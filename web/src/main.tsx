@@ -7,6 +7,7 @@ import * as m from "@compozy/i18n/messages/runtime_language";
 import { TooltipProvider, UIProvider } from "@compozy/ui";
 
 import { installChunkReloadGuard } from "@/lib/chunk-reload-guard";
+import { installFileDropGuard } from "@/lib/file-drop-guard";
 import { installPageTranslationGuard } from "@/lib/page-translation-guard";
 import { restoreScrollOutsideShell } from "@/lib/router-scroll-restoration";
 import { installDesktopRoutes } from "@/systems/os";
@@ -54,6 +55,7 @@ declare module "@tanstack/react-router" {
 installThemeRuntime();
 const disposeChunkReloadGuard = installChunkReloadGuard();
 const disposePageTranslationGuard = installPageTranslationGuard();
+const disposeFileDropGuard = installFileDropGuard();
 const disposeDesktopRoutes = installDesktopRoutes(router.history);
 const disposeLocale = installLocaleRuntime(window.compozyShell?.locale);
 function updateDescription() {
@@ -68,6 +70,7 @@ if (import.meta.hot)
     disposeDescription();
     disposeLocale();
     disposeDesktopRoutes();
+    disposeFileDropGuard();
     disposePageTranslationGuard();
     disposeChunkReloadGuard();
   });

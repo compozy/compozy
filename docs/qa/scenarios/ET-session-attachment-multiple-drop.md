@@ -4,8 +4,8 @@ area: ET
 title: Drop multiple session attachments
 persona: Théo
 journey: J-session-attachments
-expected: Dropping multiple supported files adds one preview per file, preserves their order, sends all refs in one prompt, and renders every attachment in the persisted transcript.
-entry_points: web session composer drop target; session transcript
+expected: Dropping multiple supported files anywhere on a session, on its transcript or its composer, adds one preview per file, preserves their order, sends all refs in one prompt, and renders every attachment in the persisted transcript. A dropped folder becomes a mention or its path in the desktop app and gets one refusal in a browser, never a preview. A file that misses every drop target never replaces the page.
+entry_points: web session drop target (transcript and composer); side chat draft composer; session transcript; desk and other windows for a missed drop
 qa_status: pass
 bug_ids: BUG-20260815-session-attachment-store-unavailable
 fix_status: fixed
@@ -113,3 +113,22 @@ refusal toast can outlive attachment removal or session navigation until its
 timeout, though acceptance dismisses it. The optimistic bubble can flash before
 authoritative refusal and request deliberately deleted image bytes; it must be
 gone after refusal and remain absent after a successful retry.
+
+QA impact (the complete session takes the drop): walk with real drags from the file manager, because
+a dispatched DataTransfer has no folder entries.
+
+1. Drag two images over the transcript while the agent streams. One dashed hint covers the transcript
+   and the composer, and stays steady while rows change under the pointer. Drop: two previews appear
+   in the composer. Drag again and leave the session, then press Escape during a third drag: the hint
+   closes each time and the session takes clicks.
+2. Drop a folder and an image together in a browser. The image attaches, and one notice says that a
+   folder can't be attached. Drop a folder alone: the draft stays as it was and Send sends no file.
+3. Repeat in the desktop app with a session of this computer. A folder of the project becomes a
+   mention chip, and a folder outside the project becomes its absolute path. With a session of another
+   computer, the notice from step 2 appears.
+4. Drop an image on the desk, on the menu bar and on a window that takes no files. The page stays, and
+   the draft and its previews are intact. A file field, such as the one of a command form, still takes
+   a file that is dropped on it.
+5. Drag an image that the transcript shows and release it on the transcript. Nothing attaches.
+6. Repeat step 1 in a side chat and on a new side chat draft. Only the side that is under the pointer
+   shows the hint and takes the files. A read-only session shows no hint and takes nothing.

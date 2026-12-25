@@ -106,6 +106,7 @@ import { SESSION_TRANSPORT_LIVE } from "@/systems/session/lib/session-transport"
 import type { SessionTransportState } from "@/systems/session/lib/session-transcript-thread-context-value";
 import type { SessionTranscriptThreadStatus } from "@/systems/session/lib/session-transcript-thread-context-value";
 import { sessionKeys } from "@/systems/session/lib/query-keys";
+import { workspaceKeys } from "@/systems/workspace/lib/query-keys";
 import type { SessionTranscriptData } from "@/systems/session/lib/session-transcript-query";
 import { createDeferred } from "@/test/event-recorder";
 
@@ -1406,6 +1407,48 @@ describe("SessionThread transcript states", () => {
         order.indexOf("The manager suite passes now.")
       );
       expect(within(panel).queryByTestId("session-inherited-load-older")).not.toBeInTheDocument();
+    });
+
+    // Invariant: a path in an inherited message names a file of the session that wrote it, which can
+    // run in another worktree than the session on screen.
+    it("Should open a path of the inherited conversation in the source session's directory", async () => {
+      const openInEditor = vi.fn(async () => ({ status: "opened" as const }));
+      window.compozyShell = {
+        platform: "darwin",
+        files: { openInEditor },
+      } as unknown as Window["compozyShell"];
+      onTestFinished(() => {
+        delete window.compozyShell;
+      });
+      const { child, origin } = inheritedChild();
+      stubInheritedFetch(child.id, () =>
+        jsonResponse(
+          inheritedPage([inheritedEntry(12, "assistant", "Changed `internal/a.go:42` here.")], null)
+        )
+      );
+      const queryClient = createQueryClient();
+      queryClient.setQueryData(workspaceKeys.detail(fixtureWorkspaceId()), {
+        workspace: { id: fixtureWorkspaceId(), name: "Project", root_dir: "/repo" },
+      });
+      for (const [id, workingDir] of [
+        [primarySessionFixture.id, "/repo"],
+        [child.derivation!.source_session_id, "/worktrees/source"],
+      ] as const) {
+        queryClient.setQueryData(sessionKeys.detail(fixtureWorkspaceId(), id), {
+          ...primarySessionFixture,
+          id,
+          working_dir: workingDir,
+        });
+      }
+      renderThreadState({ status: "success", origin }, queryClient);
+
+      await userEvent.click(await screen.findByTestId("session-inherited-toggle"));
+      fireEvent.click(await screen.findByText("internal/a.go:42"), { metaKey: true });
+      await waitFor(() =>
+        expect(openInEditor).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ path: "/worktrees/source/internal/a.go", line: 42 })
+        )
+      );
     });
 
     // Invariant: a replacement displays both prior ranges in chronological order.
@@ -10269,15 +10312,16 @@ describe("SessionThread composer attachments", () => {
     expect(screen.queryByTestId("composer-attachment-tile")).not.toBeInTheDocument();
   });
 
-  it("Should add a ready tile when an enabled drop contains a file", async () => {
+  it.each([
+    ["the transcript", "chat-view"],
+    ["the space around the composer", "composer-shell"],
+    ["the composer", "composer-input"],
+  ])("Should add a ready tile when an enabled drop lands on %s", async (_place, testId) => {
     renderComposer({ promptImageCapability: "supported" });
     await screen.findByTestId("composer-input");
-    const overlay = screen.getByTestId("composer-drop-overlay");
-    const dropRoot = overlay.parentElement;
-    if (!dropRoot) throw new Error("composer drop root is not mounted");
     const file = pngFile("dropped.png");
 
-    fireEvent.drop(dropRoot, {
+    fireEvent.drop(screen.getByTestId(testId), {
       dataTransfer: { dropEffect: "copy", files: [file], types: ["Files"] },
     });
 
@@ -10285,6 +10329,115 @@ describe("SessionThread composer attachments", () => {
     expect(tile).toHaveTextContent("dropped.png");
     await waitFor(() => expect(tile).toHaveAttribute("data-state", "ready"));
   });
+
+  it("Should end the drop hint when the drag leaves after the transcript changed under it", async () => {
+    renderComposer({ promptImageCapability: "supported" });
+    await screen.findByTestId("composer-input");
+    const overlay = screen.getByTestId("composer-drop-overlay");
+    const dataTransfer = { dropEffect: "none", files: [], types: ["Files"] };
+
+    // The row under the pointer left the transcript, so its own dragleave never comes.
+    fireEvent.dragEnter(screen.getByTestId("chat-view"), { dataTransfer });
+    fireEvent.dragEnter(overlay, { dataTransfer });
+    expect(overlay).toHaveAttribute("aria-hidden", "false");
+    fireEvent.dragLeave(overlay, { dataTransfer });
+
+    expect(overlay).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("Should not attach an image that is dragged inside the conversation", async () => {
+    renderComposer({ promptImageCapability: "supported" });
+    await screen.findByTestId("composer-input");
+    const transcript = screen.getByTestId("chat-view");
+    const types = ["text/html", "Files"];
+    const dataTransfer = {
+      dropEffect: "none",
+      files: [pngFile("answer.png")],
+      types,
+      setData: (type: string) => types.push(type),
+    };
+
+    fireEvent.dragStart(transcript, { dataTransfer });
+    fireEvent.dragEnter(transcript, { dataTransfer });
+    expect(screen.getByTestId("composer-drop-overlay")).toHaveAttribute("aria-hidden", "true");
+    fireEvent.drop(transcript, { dataTransfer });
+
+    expect(screen.queryByTestId("composer-attachment-tile")).not.toBeInTheDocument();
+  });
+
+  /** A drop from the file manager. A folder has a `File` too, and only its entry tells it apart. */
+  function fileManagerTransfer(entries: { file: File; folder: boolean }[]) {
+    return {
+      dropEffect: "copy",
+      files: entries.map(entry => entry.file),
+      items: entries.map(({ file, folder }) => ({
+        kind: "file",
+        type: file.type,
+        getAsFile: () => file,
+        webkitGetAsEntry: () => ({ isDirectory: folder, isFile: !folder }),
+      })),
+      types: ["Files"],
+    };
+  }
+
+  it("Should refuse dropped folders once in a browser and attach the file beside them", async () => {
+    renderComposer({ promptImageCapability: "supported" });
+    await screen.findByTestId("composer-input");
+
+    fireEvent.drop(screen.getByTestId("chat-view"), {
+      dataTransfer: fileManagerTransfer([
+        { file: new File([], "assets"), folder: true },
+        { file: pngFile("dropped.png"), folder: false },
+        { file: new File([], "docs"), folder: true },
+      ]),
+    });
+
+    const tiles = await screen.findAllByTestId("composer-attachment-tile");
+    expect(tiles.map(tile => tile.textContent)).toEqual([expect.stringContaining("dropped.png")]);
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+      "A folder can't be attached. Drop its files, or type @ to mention a folder."
+    );
+    expect(composerText()).toBe("");
+  });
+
+  it("Should mention dropped folders in the desktop app", async () => {
+    stubWorkspaceRoots({ [fixtureWorkspaceId()]: "/repo" });
+    const paths: Record<string, string> = { assets: "/repo/assets", brand: "/work/brand" };
+    window.compozyShell = {
+      platform: "darwin",
+      files: { getDroppedFilePath: (file: File) => paths[file.name] ?? "" },
+    } as unknown as Window["compozyShell"];
+    onTestFinished(() => {
+      delete window.compozyShell;
+    });
+    renderComposer({ isSessionRunning: false, promptImageCapability: "supported" });
+    await screen.findByTestId("composer-input");
+
+    fireEvent.drop(screen.getByTestId("chat-view"), {
+      dataTransfer: fileManagerTransfer([
+        { file: new File([], "assets"), folder: true },
+        { file: new File([], "brand"), folder: true },
+      ]),
+    });
+
+    await waitFor(() => expect(composerText()).toBe("@assets/\n\n/work/brand "));
+    expect(screen.queryByTestId("composer-attachment-tile")).not.toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  function stubWorkspaceRoots(roots: Record<string, string>) {
+    const base = createFetchMock();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const id = /^\/api\/workspaces\/([^/]+)$/.exec(getPathname(input))?.[1];
+        const root = id ? roots[decodeURIComponent(id)] : undefined;
+        return root
+          ? jsonResponse({ workspace: { id, name: "Project", root_dir: root } })
+          : base(input, init);
+      })
+    );
+  }
 
   function fileRowTransfer(reference: FileReference) {
     const data = new Map<string, string>();
@@ -10306,18 +10459,7 @@ describe("SessionThread composer attachments", () => {
   // resolve, or an absolute path when its file is outside the session's folder; never an
   // attachment, and never sent.
   it("Should mention a dropped row of the Files tree and write an outside file as its path", async () => {
-    const roots: Record<string, string> = { [fixtureWorkspaceId()]: "/repo", ws_other: "/other" };
-    const base = createFetchMock();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const id = /^\/api\/workspaces\/([^/]+)$/.exec(getPathname(input))?.[1];
-        const root = id ? roots[decodeURIComponent(id)] : undefined;
-        return root
-          ? jsonResponse({ workspace: { id, name: "Project", root_dir: root } })
-          : base(input, init);
-      })
-    );
+    stubWorkspaceRoots({ [fixtureWorkspaceId()]: "/repo", ws_other: "/other" });
     const sessionId = primarySessionFixture.id;
     sessionStore.trigger.composerDraftChanged({ sessionId, text: "Read these" });
     renderComposer({ isSessionRunning: false, promptImageCapability: "supported" });

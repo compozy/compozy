@@ -38,7 +38,6 @@ import {
   SessionMentionTriggerPlugin,
 } from "./session-composer-lexical-plugins";
 import { SessionAttachmentStrip } from "./session-attachment-strip";
-import { SessionComposerDropRoot } from "./session-attachment-drop-overlay";
 import { SessionComposerActionRow } from "./session-composer-action-row";
 import { SessionComposerEditBanner } from "./session-composer-edit-banner";
 import { SessionComposerFeedbackNote } from "./session-composer-feedback-note";
@@ -50,7 +49,6 @@ import {
 import type { SessionBusyInputHandler } from "./hooks/use-session-busy-input-actions";
 import type { SessionComposerState } from "./hooks/use-session-composer-state";
 import { useMentionWorkspaceId } from "./hooks/use-mention-workspace-id";
-import { useSessionComposerMentions } from "./hooks/use-session-composer-mentions";
 import { ThreadContentRail, type SessionThreadContentInset } from "./session-thread-content-rail";
 import { SESSION_THREAD_CONTENT_INSET_DEFAULT } from "./session-thread-content-rail-constants";
 import { SessionComposerProvider } from "./session-composer-provider";
@@ -156,7 +154,7 @@ export interface SessionComposerProps {
   quoteSlot?: ReactNode;
   /** Replaces the idle placeholder, for hosts without the command catalog. */
   placeholder?: string;
-  /** `false` removes every way to attach files (button, drop, paste), for hosts that carry text only. */
+  /** `false` removes the attach button and pasted files, for hosts that carry text only. */
   attachments?: boolean;
   /** `false` drops the pane fill around the composer, for hosts that sit on the desk wallpaper. */
   backdrop?: boolean;
@@ -231,7 +229,7 @@ function SessionComposerEditor() {
   const edit = use(SessionMessageEditContext);
   const state = useSessionComposerStateContext();
   const meta = useSessionComposerMetaContext();
-  const mentions = useSessionComposerMentions(meta.sessionId, meta.canPrompt);
+  const mentionWorkspaceId = useMentionWorkspaceId();
   const refusal = useSessionPromptRefusal(meta.sessionId);
   return (
     <ComposerPrimitive.Unstable_TriggerPopoverRoot>
@@ -241,57 +239,50 @@ function SessionComposerEditor() {
         isCatalogLoading={meta.commandCatalogStatus === "loading"}
         onOpen={meta.onCommandCatalogOpen}
       />
-      {mentions.workspaceId ? (
+      {mentionWorkspaceId ? (
         <SessionComposerMentionMenu
-          workspaceId={mentions.workspaceId}
+          workspaceId={mentionWorkspaceId}
           sessionId={meta.sessionId}
           trigger={meta.canPrompt ? state.mentionTrigger : null}
           recents={state.mentionRecents}
         />
       ) : null}
-      <SessionComposerDropRoot
-        disabled={!meta.canPrompt || !meta.attachments}
-        fileReferences={mentions.fileReferences}
-      >
-        <InputGroup variant="composer">
-          <ComposerPrimitive.Root
-            className="flex min-w-0 flex-col gap-transcript-inline-gap"
-            data-slot="session-composer"
-            data-testid="session-composer-stack"
-            onSubmit={event => {
-              if (!edit?.active) return;
-              event.preventDefault();
-              void edit.submit();
-            }}
-            onKeyDown={event => {
-              if (event.key !== "Escape" || !edit?.active) return;
-              // An open menu, an input method, or a popup of the composer took this Escape.
-              if (event.defaultPrevented || event.nativeEvent.isComposing) return;
-              if (!(event.target instanceof Node && event.currentTarget.contains(event.target)))
-                return;
-              event.preventDefault();
-              event.stopPropagation();
-              edit.cancel();
-            }}
-          >
-            {edit?.active ? <SessionComposerEditBanner edit={edit} /> : null}
-            {meta.quoteSlot}
-            <SessionAttachmentStrip
-              promptEmbeddedContextCapability={meta.promptEmbeddedContextCapability}
-              promptImageCapability={meta.promptImageCapability}
-            />
-            <SessionComposerInput />
-            {refusal ? (
-              <SessionComposerFeedbackNote
-                feedback={{ kind: "prompt-refusal", message: refusal }}
-              />
-            ) : state.feedback ? (
-              <SessionComposerFeedbackNote feedback={state.feedback} />
-            ) : null}
-            <SessionComposerControls />
-          </ComposerPrimitive.Root>
-        </InputGroup>
-      </SessionComposerDropRoot>
+      <InputGroup variant="composer">
+        <ComposerPrimitive.Root
+          className="flex min-w-0 flex-col gap-transcript-inline-gap"
+          data-slot="session-composer"
+          data-testid="session-composer-stack"
+          onSubmit={event => {
+            if (!edit?.active) return;
+            event.preventDefault();
+            void edit.submit();
+          }}
+          onKeyDown={event => {
+            if (event.key !== "Escape" || !edit?.active) return;
+            // An open menu, an input method, or a popup of the composer took this Escape.
+            if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+            if (!(event.target instanceof Node && event.currentTarget.contains(event.target)))
+              return;
+            event.preventDefault();
+            event.stopPropagation();
+            edit.cancel();
+          }}
+        >
+          {edit?.active ? <SessionComposerEditBanner edit={edit} /> : null}
+          {meta.quoteSlot}
+          <SessionAttachmentStrip
+            promptEmbeddedContextCapability={meta.promptEmbeddedContextCapability}
+            promptImageCapability={meta.promptImageCapability}
+          />
+          <SessionComposerInput />
+          {refusal ? (
+            <SessionComposerFeedbackNote feedback={{ kind: "prompt-refusal", message: refusal }} />
+          ) : state.feedback ? (
+            <SessionComposerFeedbackNote feedback={state.feedback} />
+          ) : null}
+          <SessionComposerControls />
+        </ComposerPrimitive.Root>
+      </InputGroup>
     </ComposerPrimitive.Unstable_TriggerPopoverRoot>
   );
 }

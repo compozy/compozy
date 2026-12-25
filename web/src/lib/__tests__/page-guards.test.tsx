@@ -1,14 +1,15 @@
 // Suite: page guards
 // Invariant: a part of the app that does not load reloads the page once for each newer build that
 // the server has, and never over an open dialog or while the server does not answer. React goes on
-// updating a page whose text the browser translated.
-// Owning layer: web/src/lib. `main.tsx` installs both guards before React renders.
-import { render, screen } from "@testing-library/react";
+// updating a page whose text the browser translated. A dropped file never replaces the page.
+// Owning layer: web/src/lib. `main.tsx` installs the guards before React renders.
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ConfirmDialog } from "@compozy/ui";
 
 import { installChunkReloadGuard } from "../chunk-reload-guard";
+import { installFileDropGuard } from "../file-drop-guard";
 import { installPageTranslationGuard } from "../page-translation-guard";
 
 const LOADED_ENTRY = "/assets/index-loaded.js";
@@ -160,4 +161,53 @@ describe("installPageTranslationGuard", () => {
       expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
     }
   );
+});
+
+describe("installFileDropGuard", () => {
+  beforeEach(() => {
+    onTestFinished(installFileDropGuard());
+  });
+
+  /** What the browser does next: `open` is its default, which leaves the page. */
+  function drag(target: HTMLElement, types: string[]) {
+    const dataTransfer = { dropEffect: "copy", types };
+    const events = [fireEvent.dragOver, fireEvent.drop];
+    const outcomes = events.map(fire => (fire(target, { dataTransfer }) ? "open" : "stay"));
+    return { dropEffect: dataTransfer.dropEffect, outcomes };
+  }
+
+  it("Should keep the page when a file misses every drop target", () => {
+    render(<p>Desk</p>);
+
+    expect(drag(screen.getByText("Desk"), ["Files"])).toEqual({
+      dropEffect: "none",
+      outcomes: ["stay", "stay"],
+    });
+  });
+
+  it("Should leave a target that takes the file alone", () => {
+    render(
+      <div onDragOver={event => event.preventDefault()} onDrop={event => event.preventDefault()}>
+        Drop here
+      </div>
+    );
+
+    expect(drag(screen.getByText("Drop here"), ["Files"])).toEqual({
+      dropEffect: "copy",
+      outcomes: ["stay", "stay"],
+    });
+  });
+
+  it("Should leave a file input and a drag without files to the browser", () => {
+    render(
+      <>
+        <input aria-label="Choose a file" type="file" />
+        <p>Desk</p>
+      </>
+    );
+
+    const untouched = { dropEffect: "copy", outcomes: ["open", "open"] };
+    expect(drag(screen.getByLabelText("Choose a file"), ["Files"])).toEqual(untouched);
+    expect(drag(screen.getByText("Desk"), ["text/plain"])).toEqual(untouched);
+  });
 });

@@ -73,6 +73,10 @@ Review [client_prompt.go] and everything in [src/]
 
 Hover a chip to see its full path. Backspace right after a chip removes the whole chip.
 
+In the desktop app, you can also drag a folder from Finder or another file manager to the session. A
+folder inside the working directory becomes a chip. For any other folder, the composer gets the
+absolute path. A browser does not give the path of a folder, so there CompozyOS refuses it.
+
 ## Step 3: Send and check the chips
 
 Press Enter. The text the composer sends is the token form of each chip:
