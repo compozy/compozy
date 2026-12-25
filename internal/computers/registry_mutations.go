@@ -296,7 +296,11 @@ func (s *registryScope) setRoutes(entry *registryEntry, routes []store.ComputerR
 		return
 	}
 	entry.view.Routes = routes
-	s.restart(entry)
+	// A working link stays when its own route did not change. The supervisor reads the new list for the
+	// next better-route check and the next reconnect.
+	if entry.run == nil || entry.link == nil || !listsRoute(routes, entry.link.route) {
+		s.restart(entry)
+	}
 	s.changed(entry.view)
 }
 

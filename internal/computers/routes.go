@@ -28,6 +28,8 @@ type routeHealth struct {
 	lastDrop  time.Time
 	heldUntil time.Time
 	retryAt   time.Time
+	// refusedUntil is the time that a rate-limited route asked the controller to wait for.
+	refusedUntil time.Time
 }
 
 func (h routeHealth) dropped(now time.Time, recoveryDelay time.Duration) routeHealth {
