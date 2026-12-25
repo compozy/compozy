@@ -1,5 +1,6 @@
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
+import { localeFormatter } from "@compozy/ui";
 import type { ProviderUsageAmount, ProviderUsageWindow } from "../types";
 
 const MINUTE_MS = 60_000;
@@ -7,19 +8,8 @@ const HOUR_MINUTES = 60;
 const DAY_MINUTES = 1_440;
 const ABSOLUTE_RESET_AFTER_MS = 7 * 24 * 60 * MINUTE_MS;
 
-const displayFormats = new Map<string, { date: Intl.DateTimeFormat; amount: Intl.NumberFormat }>();
-function formats() {
-  const locale = getLocale();
-  let result = displayFormats.get(locale);
-  if (!result) {
-    result = {
-      date: new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }),
-      amount: new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }),
-    };
-    displayFormats.set(locale, result);
-  }
-  return result;
-}
+const shortDate = localeFormatter(Intl.DateTimeFormat, { month: "short", day: "numeric" });
+const plainAmount = localeFormatter(Intl.NumberFormat, { maximumFractionDigits: 2 });
 
 function parseTime(iso: string | null | undefined): number | null {
   if (!iso) return null;
@@ -73,7 +63,7 @@ export function formatResetsAt(
   const delta = target - now;
   if (delta <= 0) return m.web_core_resetting({}, { locale });
   if (delta > ABSOLUTE_RESET_AFTER_MS)
-    return m.web_core_resets_value({ value: String(formats().date.format(target)) }, { locale });
+    return m.web_core_resets_value({ value: String(shortDate().format(target)) }, { locale });
   return m.web_core_resets_in_format_duration_minutes(
     {
       format_duration_minutes: String(formatDurationMinutes(Math.floor(delta / MINUTE_MS), locale)),
@@ -169,14 +159,14 @@ export function formatAmount(amount: ProviderUsageAmount): string {
   if (CURRENCY_CODE.test(amount.unit)) {
     return currencyFormat(amount.unit)?.format(numeric) ?? `${amount.value} ${amount.unit}`;
   }
-  const value = formats().amount.format(numeric);
+  const value = plainAmount().format(numeric);
   return amount.unit === "" ? value : `${value} ${amount.unit}`;
 }
 
 /** Calendar date for expiries and measured times ("Oct 28"). */
 export function formatShortDate(iso: string | null): string | null {
   const target = parseTime(iso);
-  return target === null ? null : formats().date.format(target);
+  return target === null ? null : shortDate().format(target);
 }
 
 export function isOlderThan(iso: string | null, now: number, maxAgeMs: number): boolean {

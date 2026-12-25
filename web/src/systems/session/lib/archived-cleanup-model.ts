@@ -1,5 +1,6 @@
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
+import { localeFormatter } from "@compozy/ui";
 /**
  * The decisions behind "Clean up history" (#1717), as pure functions over the daemon's dry run.
  *
@@ -219,13 +220,10 @@ export function plural(count: number, one: string, many: string, locale: Locale)
   return `${count.toLocaleString(locale)} ${count === 1 ? one : many}`;
 }
 
-const DAY_FORMAT = {
-  en: new Intl.DateTimeFormat("en", { month: "short", day: "numeric" }),
-  "pt-BR": new Intl.DateTimeFormat("pt-BR", { month: "short", day: "numeric" }),
-};
+const DAY_FORMAT = localeFormatter(Intl.DateTimeFormat, { month: "short", day: "numeric" });
 
 export function formatCleanupDay(day: Date, locale: Locale): string {
-  return DAY_FORMAT[locale].format(day);
+  return DAY_FORMAT(locale).format(day);
 }
 
 /** "Before a date" means before that day starts here, whatever time the picker carried. */

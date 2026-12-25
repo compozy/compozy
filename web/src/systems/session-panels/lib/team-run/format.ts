@@ -1,6 +1,7 @@
 /** Plain-language times and counts of the team views. */
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/swarm_overview";
+import { localeFormatter } from "@compozy/ui";
 
 const MINUTE_MS = 60_000;
 
@@ -33,21 +34,16 @@ function formatHoursMinutes(hours: number, minutes: number, locale: Locale): str
     : m.swarm_overview_duration_hours({ hours }, { locale });
 }
 
-const clocks = new Map<Locale, Intl.DateTimeFormat>();
+const teamClock = localeFormatter(Intl.DateTimeFormat, {
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
 const tokenFormats = new Map<Locale, Intl.NumberFormat>();
 
 /** `HH:MM` in the time zone of the operator. */
 export function formatTeamClock(at: number, locale: Locale): string {
-  let format = clocks.get(locale);
-  if (!format) {
-    format = new Intl.DateTimeFormat(locale, {
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    });
-    clocks.set(locale, format);
-  }
-  return format.format(at);
+  return teamClock(locale).format(at);
 }
 
 /** A compact count, such as `241M`. */

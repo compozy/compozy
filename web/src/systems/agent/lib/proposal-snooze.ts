@@ -1,6 +1,6 @@
 import { type Locale, getLocale } from "@compozy/i18n";
-import { agentDateTimeFormatter } from "./agent-date-time";
 import * as m from "@compozy/i18n/messages/agent_editors";
+import { localeFormatter } from "@compozy/ui";
 /**
  * Pure proposal snooze preset & validation helpers (US-005).
  *
@@ -92,12 +92,12 @@ export function validateCustomSnoozeUntil(
   return null;
 }
 
-const CLOCK_FORMAT = agentDateTimeFormatter({
+const CLOCK_FORMAT = localeFormatter(Intl.DateTimeFormat, {
   hour: "2-digit",
   minute: "2-digit",
 });
 
-const DATE_TIME_FORMAT = agentDateTimeFormatter({
+const DATE_TIME_FORMAT = localeFormatter(Intl.DateTimeFormat, {
   month: "short",
   day: "numeric",
   hour: "2-digit",
