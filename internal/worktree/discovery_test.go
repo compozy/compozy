@@ -203,6 +203,25 @@ func TestServiceDiscovery(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep a scan that Git stopped at its time limit for the cache window", func(t *testing.T) {
+		t.Parallel()
+		fixture := newDiscoveryTestFixture(t)
+		fixture.scanErr = context.DeadlineExceeded
+		var calls int
+		for range 2 {
+			listing, err := fixture.service.List(t.Context(), fixture.workspace.ID, false)
+			if err != nil || listing.Repo.Diagnostic == "" {
+				t.Fatalf("List(slow repository) = %#v, %v, want its diagnostic", listing, err)
+			}
+			if calls == 0 {
+				calls = len(fixture.runner.invocations())
+			}
+		}
+		if got := len(fixture.runner.invocations()); got != calls {
+			t.Fatalf("second List() added %d Git calls, want the kept answer", got-calls)
+		}
+	})
+
 	t.Run("Should stop a running scan before the service closes", func(t *testing.T) {
 		t.Parallel()
 		fixture := newDiscoveryTestFixture(t)

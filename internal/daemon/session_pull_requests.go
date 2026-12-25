@@ -81,19 +81,14 @@ func (a sessionPullRequestAdapter) PullRequestsWithRefresh(
 	refreshKeys map[session.BranchKey]bool,
 ) map[session.BranchKey]session.PullRequestView {
 	resolved := make(map[session.BranchKey]worktree.PullRequestKey, len(keys))
-	repos := a.branchRepositories(ctx, keys)
+	repos, roots := a.branchRepositories(ctx, keys)
 	out := make(map[session.BranchKey]session.PullRequestView, len(keys))
 	var peekList, readList []worktree.PullRequestKey
 	for _, key := range keys {
 		repo := repos[key.WorkspaceID]
 		if repo == "" {
-			out[key] = session.PullRequestView{
-				Lookup: session.PullRequestLookup{
-					State: session.LookupError,
-					Cause: pullRequestUnsupportedRemoteCause,
-					Stale: true,
-				},
-			}
+			_, found := roots[key.WorkspaceID]
+			out[key] = unresolvedRepositoryView(found)
 			continue
 		}
 		if strings.HasPrefix(repo, localRepositoryPrefix) {
@@ -136,18 +131,13 @@ func (a sessionPullRequestAdapter) pullRequests(
 	refresh bool,
 ) map[session.BranchKey]session.PullRequestView {
 	resolved := make(map[session.BranchKey]worktree.PullRequestKey, len(keys))
-	repos := a.branchRepositories(ctx, keys)
+	repos, roots := a.branchRepositories(ctx, keys)
 	out := make(map[session.BranchKey]session.PullRequestView, len(keys))
 	for _, key := range keys {
 		repo := repos[key.WorkspaceID]
 		if repo == "" {
-			out[key] = session.PullRequestView{
-				Lookup: session.PullRequestLookup{
-					State: session.LookupError,
-					Cause: pullRequestUnsupportedRemoteCause,
-					Stale: true,
-				},
-			}
+			_, found := roots[key.WorkspaceID]
+			out[key] = unresolvedRepositoryView(found)
 			continue
 		}
 		if strings.HasPrefix(repo, localRepositoryPrefix) {
@@ -177,10 +167,28 @@ func (a sessionPullRequestAdapter) pullRequests(
 	return out
 }
 
-// branchRepositories resolves the display identity of each workspace in keys once. A workspace
-// without an identity is absent.
-func (a sessionPullRequestAdapter) branchRepositories(ctx context.Context, keys []session.BranchKey) map[string]string {
-	roots := make(map[string]string)
+// unresolvedRepositoryView is pending for a workspace with a root, because Git did not tell its
+// origin yet.
+func unresolvedRepositoryView(rootFound bool) session.PullRequestView {
+	if rootFound {
+		return sessionPullRequestView(worktree.PullRequestEntry{})
+	}
+	return session.PullRequestView{
+		Lookup: session.PullRequestLookup{
+			State: session.LookupError,
+			Cause: pullRequestUnsupportedRemoteCause,
+			Stale: true,
+		},
+	}
+}
+
+// branchRepositories resolves the display identity and the root of each workspace in keys once. A
+// workspace without an identity or a root is absent from that map.
+func (a sessionPullRequestAdapter) branchRepositories(
+	ctx context.Context,
+	keys []session.BranchKey,
+) (repos, roots map[string]string) {
+	roots = make(map[string]string)
 	seen := make(map[string]bool)
 	for _, key := range keys {
 		if seen[key.WorkspaceID] {
@@ -191,7 +199,7 @@ func (a sessionPullRequestAdapter) branchRepositories(ctx context.Context, keys 
 			roots[key.WorkspaceID] = root
 		}
 	}
-	return a.displayRepositories(ctx, roots)
+	return a.displayRepositories(ctx, roots), roots
 }
 
 func (a sessionPullRequestAdapter) RefreshBranch(

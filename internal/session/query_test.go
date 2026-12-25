@@ -7312,6 +7312,35 @@ func TestSessionLinkedWorkProjection(t *testing.T) {
 			t.Fatalf("items=%+v", items)
 		}
 	})
+	// Invariant: an origin that is not known yet says nothing about a link, so the link stays one pending item.
+	t.Run("Should keep a link pending until its origin is known", func(t *testing.T) {
+		t.Parallel()
+		const repo = "example.com/a/b"
+		reader := &pullRequestQueryReader{
+			repositories: map[string]string{"ws": ""}, views: map[BranchKey]PullRequestView{},
+		}
+		branches := &linkedWorkQueryStore{
+			links: map[string][]store.SessionWorkLink{"root": {{Repository: repo, Branch: "topic", PRNumber: 17}}},
+		}
+		branches.values = map[string]string{"root": "topic"}
+		manager := &Manager{}
+		manager.ConfigurePullRequests(reader, branches)
+		for origin, want := range map[string]PullRequestLookup{
+			"":                    {State: LookupPending, Stale: true},
+			"example.com/a/other": {State: LookupError, Cause: "repository_changed", Stale: true},
+		} {
+			reader.repositories["ws"] = origin
+			got, err := manager.SessionLinkedWork(t.Context(), []*Info{{ID: "root", WorkspaceID: "ws"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			items := got["root"].Items
+			index := slices.IndexFunc(items, func(item LinkedWorkItem) bool { return item.Repository == repo })
+			if index < 0 || items[index].Lookup != want || origin == "" && len(items) != 1 {
+				t.Fatalf("items with origin %q = %+v, want lookup %+v", origin, items, want)
+			}
+		}
+	})
 	t.Run("Should omit branch only child work", func(t *testing.T) {
 		t.Parallel()
 		reader := &pullRequestQueryReader{
