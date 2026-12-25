@@ -313,6 +313,16 @@ describe("session labels", () => {
     expect(titles([])).toEqual(["Priority", "Area"]);
     expect(titles([release.id])).toEqual(["Priority", "Area", "Ungrouped"]);
   });
+
+  it("Should find a label without its accents and capital letters, as the list search does", () => {
+    const labels = [{ ...release, name: "Revisão" }, urgent];
+    const found = (search: string) =>
+      labelSections({ ...fixtureLabelCatalog, labels }, new Set(), search, "en").flatMap(section =>
+        section.labels.map(label => label.name)
+      );
+    expect(found("revisao")).toEqual(["Revisão"]);
+    expect(found(" REVISÃO ")).toEqual(["Revisão"]);
+  });
 });
 
 describe("laterPresetTime", () => {
