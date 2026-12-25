@@ -17,6 +17,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { DAEMON_NETWORK_POLICY } from "@/integrations/tanstack-query/daemon-network-policy";
 import { computersListOptions } from "@/systems/computers/lib/query-options";
 import { LOCAL_COMPUTER } from "@/systems/computers/mocks/remote-computers-fixtures";
 
@@ -91,7 +92,9 @@ function messageRow(id: string, score: number): SessionSearchResponse["messages"
 }
 
 function searchHarness(remoteNames: readonly string[]) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { ...DAEMON_NETWORK_POLICY.queries, retry: false } },
+  });
   client.setQueryData(computersListOptions(true).queryKey, {
     computers: remoteNames.map(name => ({
       id: `cmp_${name}`,
@@ -661,7 +664,9 @@ interface PreviewProps {
 }
 
 function setupPreview(props: Partial<PreviewProps> = {}) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { ...DAEMON_NETWORK_POLICY.queries, retry: false } },
+  });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );

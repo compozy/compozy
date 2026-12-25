@@ -1,6 +1,10 @@
 import { createStoreLogic } from "@xstate/store";
 
-import { MAX_PENDING_FRAMES, transcriptRecoveryDelayMs } from "./session-live-tail-store-contract";
+import {
+  FAILED_RECONNECT_RETRY_MS,
+  MAX_PENDING_FRAMES,
+  transcriptRecoveryDelayMs,
+} from "./session-live-tail-store-contract";
 import type {
   SessionLiveTailContext,
   SessionLiveTailEvents,
@@ -19,6 +23,7 @@ import {
   openStream,
   reconnectAfter,
   refreshBeforePendingTerminal,
+  reopenStream,
   scheduleBlockingRepair,
   scheduleQueryRecovery,
   scheduleSurfaceRefresh,
@@ -273,7 +278,10 @@ export const sessionLiveTailLogic = createStoreLogic<SessionLiveTailContext, Ses
       repairFailed: (context, event, enqueue) => {
         if (event.generation !== context.generation || context.applyPhase !== "repairing") return;
         // The first repair ran immediately; its retries start at the base delay.
-        const delayMs = transcriptRecoveryDelayMs(context.recoveryAttempt);
+        const delayMs =
+          context.failure === null
+            ? transcriptRecoveryDelayMs(context.recoveryAttempt)
+            : FAILED_RECONNECT_RETRY_MS;
         const recoveryAttempt = context.recoveryAttempt + 1;
         enqueue.effect(({ trigger }) => {
           const handles = handlesByTrigger.get(trigger);
@@ -326,12 +334,7 @@ export const sessionLiveTailLogic = createStoreLogic<SessionLiveTailContext, Ses
         ) {
           return;
         }
-        enqueue.effect(({ trigger }) => {
-          const handles = handlesByTrigger.get(trigger);
-          if (handles) openStream(handles, trigger, context.generation);
-        });
-        // Reopened after a drop: the gap replays by sequence before the live edge.
-        return { ...context, catchingUp: true, transportPhase: "connecting" };
+        return reopenStream(context, enqueue);
       },
       degradedReceived: (context, event) => {
         if (
@@ -361,7 +364,7 @@ export const sessionLiveTailLogic = createStoreLogic<SessionLiveTailContext, Ses
         if (event.generation !== context.generation || context.transportPhase === "disabled")
           return;
         enqueue.effect(({ trigger }) => handlesByTrigger.get(trigger)?.runtime.invalidateGoal());
-        return { ...context, reconnectAttempt: 0, transportPhase: "live" };
+        return { ...context, failure: null, reconnectAttempt: 0, transportPhase: "live" };
       },
       commandsChanged: (context, event, enqueue) => {
         if (event.generation !== context.generation || context.transportPhase === "disabled")
@@ -369,7 +372,7 @@ export const sessionLiveTailLogic = createStoreLogic<SessionLiveTailContext, Ses
         enqueue.effect(({ trigger }) =>
           handlesByTrigger.get(trigger)?.runtime.invalidateCommands()
         );
-        return { ...context, reconnectAttempt: 0, transportPhase: "live" };
+        return { ...context, failure: null, reconnectAttempt: 0, transportPhase: "live" };
       },
       terminalReceived: (context, event, enqueue) => {
         if (
@@ -385,6 +388,7 @@ export const sessionLiveTailLogic = createStoreLogic<SessionLiveTailContext, Ses
         });
         const terminalContext: SessionLiveTailContext = {
           ...context,
+          failure: null,
           pendingTerminal: { payload: event.payload, sequence: event.sequence },
           queryRecoveryPhase: context.queryRecoveryPhase === "refreshing" ? "refreshing" : "idle",
           surfaceRefreshScheduled: false,

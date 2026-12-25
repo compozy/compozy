@@ -266,6 +266,10 @@ function SessionComposerEditor() {
             }}
             onKeyDown={event => {
               if (event.key !== "Escape" || !edit?.active) return;
+              // An open menu, an input method, or a popup of the composer took this Escape.
+              if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+              if (!(event.target instanceof Node && event.currentTarget.contains(event.target)))
+                return;
               event.preventDefault();
               event.stopPropagation();
               edit.cancel();
@@ -336,6 +340,8 @@ function SessionComposerInput() {
           : meta.inactivePlaceholder
       }
       submitMode="enter"
+      // Escape cancels the edit first; it never stops a turn from under an open edit.
+      cancelOnEscape={!edit?.active}
       formatter={state.commandFormatter}
       directiveChip={SessionComposerDirectiveChip}
       directivePluginProps={{

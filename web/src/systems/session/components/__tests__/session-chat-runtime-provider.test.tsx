@@ -2425,8 +2425,10 @@ describe("SessionChatRuntimeProvider", () => {
     );
   });
 
-  it.each(["generic 504", "stalled 504"])(
-    "Should restore the draft as unconfirmed after a %s from a closed runtime's prompt",
+  // Invariant: a prompt without an authoritative answer may already run, so a closed runtime keeps
+  // its identity for Retry. A returned draft would leave as a second message with a new identity.
+  it.each(["generic 504", "stalled 504", "server error", "lost connection"])(
+    "Should keep the identity of a closed runtime's prompt for Retry after a %s",
     async response => {
       const answer = createDeferred<Response>();
       const cancelBody = vi.fn();
@@ -2453,18 +2455,29 @@ describe("SessionChatRuntimeProvider", () => {
         );
         await waitFor(() => expect(timeout).toHaveBeenCalled());
         deadline.abort();
+      } else if (response === "lost connection") {
+        answer.reject(new TypeError("Failed to fetch"));
       } else {
-        answer.resolve(jsonResponse({ error: "gateway timeout" }, { status: 504 }));
+        answer.resolve(
+          jsonResponse({ error: response }, { status: response === "server error" ? 500 : 504 })
+        );
       }
       expect(
-        await screen.findByText("Couldn't confirm the message was sent. Your draft was kept.")
+        await screen.findByText(
+          "Couldn't confirm the message was sent. Retry or discard it in the session."
+        )
       ).toBeInTheDocument();
       expect(screen.queryByText(/Message not sent/)).not.toBeInTheDocument();
       if (response === "stalled 504") expect(cancelBody).toHaveBeenCalledOnce();
 
-      renderSessionThread();
+      const unconfirmed: string[] = [];
+      renderSessionThread({ onUnconfirmedSend: messageId => unconfirmed.push(messageId) });
       await screen.findByTestId("composer-input");
-      await waitFor(() => expect(composerText()).toBe("Maybe recorded"));
+      expect(unconfirmed).toEqual([lastPromptMessageID]);
+      await act(async () => {
+        await new Promise(resolve => window.setTimeout(resolve, 0));
+      });
+      expect(composerText()).toBe("");
     }
   );
 

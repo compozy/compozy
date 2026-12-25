@@ -86,7 +86,6 @@ function page(overrides: Record<string, unknown> = {}) {
     inspectOpen: false,
     isFetchingMore: false,
     isLoading: false,
-    isPaused: false,
     isRunPending: () => false,
     isTogglePending: () => false,
     items: [],

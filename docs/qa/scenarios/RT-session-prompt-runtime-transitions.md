@@ -75,6 +75,12 @@ generic server error. Re-walk the provider-backed idle-release and retained-draf
 automated regressions do not verify the live provider scenario. Repeat the timeout through
 `compozy__session_prompt` and verify its structured error has the same code and retry guidance.
 Close the session while a prompt is awaiting its answer. If a gateway sends 504 headers and
-stalls the body, the composer should restore the draft with an unconfirmed-send notice.
+stalls the body, the session should keep the prompt as an unconfirmed row with **Retry** and
+**Discard**. The composer stays empty, because a returned draft would leave as a second message.
+
+Repeat for a dropped connection and for a 5xx answer. Leave the session, wait for the notice, and
+return: the row is there. Leave and return again: the row is still there. **Retry** sends the
+original message identity, and the daemon answers once. Repeat on the phone layout of a hosted
+computer (below 1024 px): the same row appears there.
 
 QA impact 2026-12-24 (prompt intake): select a provider whose command fails at its start, then send a message. HTTP and UDS must return `409 provider_start_failed` with `retryable: true`, and `compozy__session_prompt` must return the same code. The prior runtime binding and the transcript stay unchanged. Select a working provider and send the same message. It must reach the agent once. Walk pending.

@@ -141,7 +141,6 @@ export function useSetRuntimeMCPMode() {
 
   const queryClient = useQueryClient();
   return useMutation({
-    networkMode: "always",
     mutationFn: async ({ provider, mode }: RuntimeModeParams) => {
       const collection = await queryClient.fetchQuery(settingsProvidersListOptions());
       const entry = collection.providers.find(candidate => candidate.name === provider);

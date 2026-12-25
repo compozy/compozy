@@ -51,3 +51,18 @@ one exhausted event, one terminal error, and one provider-failure marker while p
 partial chunk. Reload and repeated reads kept the cursor at 17 without a fourth attempt. The web
 fork action created `sess-5b317987bad34359` with the original session as its parent, and the
 original remained unchanged.
+
+## Failure notice in an open session window
+
+QA impact 2026-12-24: the window adds one failure notice when a session stops with a failure. The
+notice stays last only while the session is stopped at that point.
+
+1. Keep the session window open. End the agent process during a turn so that the session stops with a
+   failure. One red notice appears after the last output.
+2. Use a session that accepts a new prompt after the failure. Send a prompt without a reload. The red
+   notice leaves. The prompt and the reply are the last rows of the conversation.
+3. Reload. The conversation has the same rows in the same order.
+4. Let a session stop because of inactivity. No red notice appears. The status row under the last
+   reply names the stop.
+
+Not walked yet. Automated: `transcript-pages.test.ts` and `use-session-live-tail.test.tsx`.

@@ -38,7 +38,6 @@ export function useAutomationLists({
     hasMorePages: jobsMore || triggersMore,
     canLoadMore: (showJobs && jobsMore) || (showTriggers && triggersMore),
     isFetchingMore: jobsQuery.isFetchingNextPage || triggersQuery.isFetchingNextPage,
-    isPaused: jobsQuery.isPaused || triggersQuery.isPaused,
     loadMore: () => {
       if (showJobs && jobsMore) void jobsQuery.fetchNextPage();
       if (showTriggers && triggersMore) void triggersQuery.fetchNextPage();

@@ -29,6 +29,7 @@ export const PRODUCT_METHOD_VALUES = [
   "files.list_open_targets",
   "files.open_with",
   "attention.set_badge",
+  "attention.reveal",
 ] as const;
 export type ProductMethod = (typeof PRODUCT_METHOD_VALUES)[number];
 export const PRODUCT_METHODS = new Set<string>(PRODUCT_METHOD_VALUES);
@@ -159,6 +160,7 @@ export function validProductParams(method: ProductMethod, value: unknown): boole
   if (method === "files.list_open_targets") return Object.keys(value).length === 0;
   if (method === "files.open_in_editor") return validOpenInEditorParams(value);
   if (method === "global_shortcuts.status") return Object.keys(value).length === 0;
+  if (method === "attention.reveal") return Object.keys(value).length === 0;
   if (method === "attention.set_badge") {
     return Object.keys(value).length === 1 && isAttentionBadgeCount(value.count);
   }
@@ -188,6 +190,7 @@ export interface ProductResponses {
   "files.open_with": OpenInEditorResult;
   "files.list_open_targets": OpenTarget[];
   "attention.set_badge": AttentionBadgeParams;
+  "attention.reveal": null;
 }
 
 export function validProductResponse<M extends ProductMethod>(
@@ -202,6 +205,7 @@ export function validProductResponse<M extends ProductMethod>(
     );
   }
   if (method === "files.list_open_targets") return validOpenTargets(value);
+  if (method === "attention.reveal") return value === null;
   if (method === "attention.set_badge") {
     return isRecord(value) && Object.keys(value).length === 1 && isAttentionBadgeCount(value.count);
   }

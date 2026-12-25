@@ -135,3 +135,10 @@ last words and the finished state appear together with the end of the turn. Duri
 trigger a permission request and a question, and check that each one appears without a delay. Stop
 one turn and one session while text streams, and compare the view with a cold load of the session.
 Repeat with a session of another computer and on the phone. Live walk pending.
+
+QA impact 2026-12-24 (automatic recovery): a live view that gave up comes back without the
+operator. Exhaust the retries, then return the connection and check each exit: focus the window,
+return the network, wake the computer, and wait 30 s without input. For a session on a linked
+computer, connect that computer again. The notice and Try again stay until the first update
+arrives, and the composer then accepts a send. Try again still reopens at once. The notice reads as
+complete sentences in English and Portuguese.

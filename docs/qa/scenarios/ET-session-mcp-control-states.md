@@ -179,3 +179,17 @@ In a narrow composer, check stale and pending server changes. Read the full upda
 2. Restart the daemon before the next probe. Open the session MCP panel.
 3. Confirm that the first row shows network advice. Confirm that the second row still reports rejected authentication.
 4. Confirm that no discovery request occurred during the read. Restore credentials and verify that recovery can start.
+
+## Rereads during a long turn
+
+QA impact 2026-12-24: the control rereads the server list once for each MCP change. It does not
+reread the list for each update of the reply.
+
+1. Start a turn that streams for more than one minute. Open the browser network panel.
+2. Change one MCP server of the session during the turn. The control shows the pending change, and
+   the panel records one read of `/mcp` for this change.
+3. Let the reply continue. The panel records no canceled read of `/mcp`.
+4. Change the server again in the same turn. The panel records one more read, and the control shows
+   the new state.
+
+Not walked yet. Automated: `use-session-live-tail.test.tsx`.

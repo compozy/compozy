@@ -1,6 +1,8 @@
 import { reportAccountGateSignal } from "./account-gate-signal";
 import { acquireHostedStreamTicket, appendHostedStreamTicket } from "./hosted-stream-auth";
 import { isHostedBrowserMode } from "./hosted-browser-auth";
+import { createStreamSilence } from "./stream-silence";
+import { listenForWake } from "./stream-wake";
 import { WebSocketEventSource } from "./web-socket-event-source";
 
 /**
@@ -38,7 +40,9 @@ const RECONNECT_STABLE_MS = RECONNECT_MAX_MS;
  * closes the socket on error and reopens it with a freshly minted ticket
  * instead. Consumers see the same `open` / `error` sequence either way.
  * Document-wide streams opt into WebSocket framing and use this same ticket,
- * cursor, and backoff lifecycle on local and remote listeners.
+ * cursor, and backoff lifecycle on local and remote listeners. A WebSocket can
+ * stay open after its peer is gone, so the heartbeats of the daemon prove that
+ * it is alive, and a wake ends a pending wait at once.
  */
 export function createStreamEventSource(
   url: string,
@@ -63,6 +67,8 @@ class TicketedEventSource implements StreamEventSource {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private stableTimer: ReturnType<typeof setTimeout> | null = null;
   private controller: AbortController | null = null;
+  private readonly lifetime = new AbortController();
+  private readonly silence = createStreamSilence(() => this.dropSilentNative());
   private attempt = 0;
   private closed = false;
   private lastEventId = "";
@@ -71,6 +77,7 @@ class TicketedEventSource implements StreamEventSource {
     private readonly url: string,
     private readonly options: StreamEventSourceOptions
   ) {
+    listenForWake(() => this.wake(), this.lifetime.signal);
     void this.connect();
   }
 
@@ -93,6 +100,7 @@ class TicketedEventSource implements StreamEventSource {
 
   close(): void {
     this.closed = true;
+    this.lifetime.abort();
     this.clearReconnect();
     this.controller?.abort();
     this.controller = null;
@@ -176,6 +184,7 @@ class TicketedEventSource implements StreamEventSource {
       this.onerror?.(event);
       this.handleNativeError(native);
     };
+    if (native instanceof WebSocketEventSource) native.onframe = this.silence.noteFrame;
     native.addEventListener("sign_in_required", this.onSignInRequiredFrame);
     for (const type of this.listeners.keys()) {
       this.attachedTypes.add(type);
@@ -198,6 +207,24 @@ class TicketedEventSource implements StreamEventSource {
     if (this.options.transport !== "websocket" && !isTicketedUrl(native.url)) return;
     this.teardownNative();
     this.scheduleReconnect();
+  }
+
+  /** The computer or the document came back: do not wait for a timer to find out. */
+  private wake(): void {
+    if (this.silence.overdue()) this.dropSilentNative();
+    if (this.closed || this.reconnectTimer === null) return;
+    this.clearReconnect();
+    void this.connect();
+  }
+
+  private dropSilentNative(): void {
+    if (this.closed || this.native === null) return;
+    if (this.native instanceof WebSocketEventSource && this.native.closedForAccess) {
+      this.close();
+      return;
+    }
+    this.teardownNative();
+    this.handleFailure();
   }
 
   private handleFailure(): void {
@@ -244,6 +271,7 @@ class TicketedEventSource implements StreamEventSource {
 
   private teardownNative(): void {
     this.clearStableReset();
+    this.silence.stop();
     const native = this.native;
     if (!native) return;
     native.onmessage = null;

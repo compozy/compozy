@@ -571,6 +571,7 @@ interface ThreadStateOptions {
   /** The Rewind dialog host's request; absent outside a host ("Rewind to here" hides). */
   rewindRequest?: SessionRewindRequestHandler | null;
   submitInterceptor?: ComponentProps<typeof SessionThread>["submitInterceptor"];
+  commandCatalog?: ComponentProps<typeof SessionThread>["commandCatalog"];
   subagentNavigation?: ComponentProps<typeof SessionThread>["subagentNavigation"];
   /** Rendered as a side chat's thread inside the main window's derive hosts (S6). */
   sideChat?: boolean;
@@ -601,6 +602,7 @@ function threadStateElement(
     forkRequest = null,
     rewindRequest = null,
     submitInterceptor,
+    commandCatalog,
     subagentNavigation = null,
     sideChat = false,
   }: ThreadStateOptions
@@ -652,6 +654,7 @@ function threadStateElement(
       subagentControl={subagentControl}
       mcpControl={mcpControl}
       submitInterceptor={submitInterceptor}
+      commandCatalog={commandCatalog}
       subagentNavigation={subagentNavigation}
     />
   );
@@ -1762,7 +1765,7 @@ describe("SessionThread transcript states", () => {
 
     expect(await screen.findByText("Saved reply")).toBeInTheDocument();
     const marker = screen.getByTestId("session-transport-failure");
-    expect(marker).toHaveTextContent("couldn't reconnect after 6 tries");
+    expect(marker).toHaveTextContent("Couldn't reconnect after 6 tries.");
     expect(screen.queryByTestId("thread-transcript-sync-failed")).not.toBeInTheDocument();
   });
 
@@ -6173,6 +6176,206 @@ describe("SessionThread transcript states", () => {
     expect(pill).toHaveAttribute("data-visible", "true");
   });
 
+  /** A box in the transcript that scrolls its own overflow, as a long tool output does. */
+  function appendScrollingOutput(viewport: HTMLElement) {
+    const output = document.createElement("pre");
+    output.style.overflowY = "auto";
+    Object.defineProperty(output, "scrollHeight", { configurable: true, value: 900 });
+    Object.defineProperty(output, "clientHeight", { configurable: true, value: 300 });
+    viewport.append(output);
+    return output;
+  }
+
+  const oneFinger = (clientX: number, clientY: number) => ({ touches: [{ clientX, clientY }] });
+
+  const inputsThatScrollNoTranscript: Array<
+    [string, (viewport: HTMLElement, output: HTMLElement) => void]
+  > = [
+    [
+      "a wheel inside a tool output",
+      (_viewport, output) => {
+        fireEvent.wheel(output, { deltaY: -120 });
+      },
+    ],
+    [
+      "a finger inside a tool output",
+      (_viewport, output) => {
+        fireEvent.touchStart(output, oneFinger(10, 10));
+        fireEvent.touchMove(output, oneFinger(10, 60));
+      },
+    ],
+    [
+      "a page key inside a tool output",
+      (_viewport, output) => {
+        fireEvent.keyDown(output, { key: "PageUp" });
+      },
+    ],
+    [
+      "a sideways swipe",
+      viewport => {
+        fireEvent.wheel(viewport, { deltaX: -120, deltaY: -10 });
+      },
+    ],
+    [
+      "a sideways finger",
+      viewport => {
+        fireEvent.touchStart(viewport, oneFinger(10, 10));
+        fireEvent.touchMove(viewport, oneFinger(80, 20));
+      },
+    ],
+    [
+      "a pinch",
+      viewport => {
+        const two = (y: number) => ({
+          touches: [
+            { clientX: 10, clientY: 10 },
+            { clientX: 10, clientY: y },
+          ],
+        });
+        fireEvent.wheel(viewport, { deltaY: -120, ctrlKey: true });
+        fireEvent.touchStart(viewport, two(60));
+        fireEvent.touchMove(viewport, two(120));
+      },
+    ],
+  ];
+
+  // Invariant: input takes the transcript only when it moves the transcript. A tool output that
+  // scrolls, a sideways swipe and a pinch leave it at the end, so the answer stays in view.
+  it.each(inputsThatScrollNoTranscript)(
+    "Should keep following the end through %s",
+    async (_input, perform) => {
+      renderThreadState({ status: "success", messages: settlingTranscript("nested-input") });
+      expect(await screen.findByText("Message 0")).toBeInTheDocument();
+      const viewport = screen.getByTestId("chat-view");
+      primeViewportAtEnd(viewport);
+      fireEvent.scroll(viewport);
+
+      perform(viewport, appendScrollingOutput(viewport));
+
+      // The answer goes on below, and the transcript is still at its end.
+      Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 3000 });
+      fireEvent.scroll(viewport);
+      expect(viewport.scrollTop).toBe(2_500);
+      expect(screen.getByTestId("scroll-to-bottom-pill")).toHaveAttribute("data-visible", "false");
+    }
+  );
+
+  it("Should hand the viewport over when the scroll of a tool output reaches the transcript", async () => {
+    renderThreadState({ status: "success", messages: settlingTranscript("chained-scroll") });
+    expect(await screen.findByText("Message 0")).toBeInTheDocument();
+    const viewport = screen.getByTestId("chat-view");
+    const output = appendScrollingOutput(viewport);
+    primeViewportAtEnd(viewport);
+    fireEvent.scroll(viewport);
+
+    // The output is at its top, so the browser gives the rest of the wheel to the transcript.
+    fireEvent.wheel(output, { deltaY: -120 });
+    scrollViewportTo(viewport, 1_200);
+
+    expect(viewport.scrollTop).toBe(1_200);
+    expect(screen.getByTestId("scroll-to-bottom-pill")).toHaveAttribute("data-visible", "true");
+  });
+
+  // Invariant: a reader near the end learns that the answer went on below. Growth sends no scroll
+  // event, so only the size of the content can say it.
+  it("Should offer the way back when the content grows below a reader near the end", async () => {
+    const callbacks = new Set<() => void>();
+    const original = window.ResizeObserver;
+    window.ResizeObserver = class implements ResizeObserver {
+      private readonly notify: () => void;
+      constructor(callback: ResizeObserverCallback) {
+        this.notify = () => callback([], this);
+      }
+      observe() {
+        callbacks.add(this.notify);
+      }
+      unobserve() {}
+      disconnect() {
+        callbacks.delete(this.notify);
+      }
+    };
+    onTestFinished(() => {
+      window.ResizeObserver = original;
+    });
+    renderThreadState({ status: "success", messages: settlingTranscript("grows-below") });
+    expect(await screen.findByText("Message 0")).toBeInTheDocument();
+    const viewport = screen.getByTestId("chat-view");
+    const pill = screen.getByTestId("scroll-to-bottom-pill");
+    primeViewportAtEnd(viewport);
+    fireEvent.scroll(viewport);
+    viewport.scrollTop = 1_480;
+    fireEvent.wheel(viewport, { deltaY: -20 });
+    fireEvent.scroll(viewport);
+    expect(pill).toHaveAttribute("data-visible", "false");
+
+    Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 2600 });
+    act(() => {
+      for (const notify of callbacks) notify();
+    });
+
+    expect(viewport.scrollTop).toBe(1_480);
+    expect(pill).toHaveAttribute("data-visible", "true");
+  });
+
+  // Invariant: the browser scrolls a control that Tab focused into view, and the transcript leaves
+  // it there. Focus the app moves itself is not the reader, so it does not stop following.
+  it("Should leave a control that Tab focused in view, and pin focus the app moved", async () => {
+    renderThreadState({ status: "success", messages: settlingTranscript("tab-focus") });
+    expect(await screen.findByText("Message 0")).toBeInTheDocument();
+    const viewport = screen.getByTestId("chat-view");
+    const pill = screen.getByTestId("scroll-to-bottom-pill");
+    const control = within(viewport).getAllByRole("button")[0]!;
+    primeViewportAtEnd(viewport);
+    fireEvent.scroll(viewport);
+
+    fireEvent.focusIn(control);
+    scrollViewportTo(viewport, 300);
+    expect(viewport.scrollTop).toBe(1_500);
+    expect(pill).toHaveAttribute("data-visible", "false");
+
+    fireEvent.keyDown(document.body, { key: "Tab", shiftKey: true });
+    fireEvent.focusIn(control);
+    scrollViewportTo(viewport, 300);
+    expect(viewport.scrollTop).toBe(300);
+    expect(pill).toHaveAttribute("data-visible", "true");
+  });
+
+  // Invariant: autoscroll goes on after the middle button is released, with no wheel event. It is
+  // the reader's until the next press; a middle press on a link opens the link instead.
+  it("Should let middle-button autoscroll leave the end and return to it", async () => {
+    renderThreadState({ status: "success", messages: settlingTranscript("autoscroll") });
+    const row = await screen.findByText("Message 0");
+    const viewport = screen.getByTestId("chat-view");
+    const pill = screen.getByTestId("scroll-to-bottom-pill");
+    const link = document.createElement("a");
+    link.href = "https://example.com";
+    viewport.append(link);
+    const middlePress = (target: HTMLElement) => {
+      fireEvent.pointerDown(target, { button: 1, pointerType: "mouse" });
+      fireEvent.pointerUp(document, { button: 1, pointerType: "mouse" });
+    };
+    primeViewportAtEnd(viewport);
+    fireEvent.scroll(viewport);
+
+    middlePress(link);
+    scrollViewportTo(viewport, 1_200);
+    expect(viewport.scrollTop).toBe(1_500);
+
+    middlePress(row);
+    scrollViewportTo(viewport, 1_200);
+    expect(viewport.scrollTop).toBe(1_200);
+    expect(pill).toHaveAttribute("data-visible", "true");
+
+    scrollViewportTo(viewport, 1_480);
+    expect(viewport.scrollTop).toBe(1_500);
+    expect(pill).toHaveAttribute("data-visible", "false");
+
+    // A press ends the autoscroll: the next move off the end is layout again.
+    fireEvent.pointerDown(document.body);
+    scrollViewportTo(viewport, 1_200);
+    expect(viewport.scrollTop).toBe(1_500);
+  });
+
   it("Should not apply a stale live-edge reconciliation after the reader scrolls away", async () => {
     const pendingFrames: FrameRequestCallback[] = [];
     const requestFrame = vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => {
@@ -9685,6 +9888,82 @@ describe("SessionThread composer attachments", () => {
     await waitFor(() => expect(tile).toHaveAttribute("data-state", "ready"));
   });
 
+  // Invariant: a paste loses neither the text nor the files that the operator copied. The files of
+  // the clipboard that only repeat the text (a picture of the cells), and the text that only
+  // repeats the files (their names), stay out.
+  it.each<[string, string[], Record<string, string>, string, string[]]>([
+    [
+      "files with their names",
+      ["shot.png", "second.png"],
+      { "text/plain": "shot.png\n/work/second.png" },
+      "Read: ",
+      ["shot.png", "second.png"],
+    ],
+    [
+      "a copied image",
+      ["shot.png"],
+      {
+        "text/plain": "https://example.com/shot.png",
+        "text/html": '<meta charset="utf-8"><img src="https://example.com/shot.png">',
+      },
+      "Read: ",
+      ["shot.png"],
+    ],
+    [
+      "a message with a picture",
+      ["shot.png"],
+      {
+        "text/plain": "the header overlaps",
+        "text/html": '<p>the header overlaps</p><img src="https://example.com/shot.png">',
+      },
+      "Read: the header overlaps",
+      ["shot.png"],
+    ],
+    [
+      "spreadsheet cells with a picture of them",
+      ["cells.png"],
+      {
+        "text/plain": "Total 42",
+        "text/html": "<table><tr><td>Total</td><td>42</td></tr></table>",
+      },
+      "Read: Total 42",
+      [],
+    ],
+    [
+      "text beside a file",
+      ["shot.png"],
+      { "text/plain": "the header overlaps" },
+      "Read: the header overlaps",
+      ["shot.png"],
+    ],
+  ])(
+    "Should keep the text and the files of a paste of %s",
+    async (_label, fileNames, data, expectedText, expectedFiles) => {
+      // jsdom has no ClipboardEvent, and the editor reads its text paste from one.
+      vi.stubGlobal("ClipboardEvent", class ClipboardEventShim extends Event {});
+      renderComposer({ promptImageCapability: "supported" });
+      const editable = await findComposerEditable();
+      await setComposerText("Read: ");
+      await waitFor(() => expect(editable).toHaveTextContent("Read:"));
+      await placeComposerCursor("Read: ".length);
+
+      await act(async () => {
+        fireEvent.paste(editable, {
+          clipboardData: {
+            files: fileNames.map(name => pngFile(name)),
+            types: ["Files", ...Object.keys(data)],
+            getData: (type: string) => data[type] ?? "",
+          },
+        });
+      });
+
+      await waitFor(() => expect(composerText()).toBe(expectedText));
+      expect(
+        screen.queryAllByTestId("composer-attachment-tile").map(tile => tile.textContent)
+      ).toEqual(expectedFiles.map(name => expect.stringContaining(name)));
+    }
+  );
+
   it.each([
     ["close", false],
     ["escape", false],
@@ -10045,6 +10324,18 @@ describe("SessionThread composer attachments", () => {
       })
     ).toBe(true);
     expect(onAttach).toHaveBeenCalledTimes(2);
+    // Copied text with a picture brings both: the picture is staged and the default runs.
+    const picture = pngFile("header.png");
+    expect(
+      fireEvent.paste(input, {
+        clipboardData: {
+          files: [picture],
+          types: ["Files", "text/plain"],
+          getData: () => "the header overlaps",
+        },
+      })
+    ).toBe(true);
+    expect(onAttach).toHaveBeenLastCalledWith([picture]);
   });
 
   it("Should clear an active file drag when prompting becomes unavailable", async () => {
@@ -12756,6 +13047,71 @@ describe("SessionThread composer mentions", () => {
     expect(await screen.findByRole("listbox", { name: "Mentions" })).toBeInTheDocument();
   });
 
+  // Invariant: one Escape does one thing. The key that closes a menu, or that an input method
+  // takes, never cancels the edit under it. Owner: composer key handling.
+  it.each([
+    ["@", "Look at @read", "composer-mention-menu"],
+    ["/", "/", "composer-command-menu"],
+  ] as const)(
+    "Should keep an edit and its files when Escape closes the %s menu",
+    async (_trigger, text, menuTestId) => {
+      onTestFinished(() => {
+        sessionStore.trigger.composerDraftDiscarded({ sessionId: primarySessionFixture.id });
+      });
+      vi.stubGlobal(
+        "fetch",
+        createMentionFetchMock({
+          files: [{ path: "README.md", name: "README.md", kind: "file" }],
+        })
+      );
+      const command = {
+        id: "frontend-qa",
+        token: "/frontend-qa",
+        label: "Frontend QA",
+        lane: "skill" as const,
+      };
+      renderThreadState({
+        status: "success",
+        messages: toReadonlyThreadMessages(sessionTranscriptFixture.slice(0, 2)),
+        durableMessageIds: ["transcript_user_001"],
+        contextControl: <ComposerAuiProbe />,
+        commandCatalog: {
+          standaloneSections: [{ id: "skills", label: "Skills", commands: [command] }],
+          inlineSkills: [command],
+        },
+      });
+      const edit = await screen.findByTestId("user-message-rewind");
+      await waitFor(() => expect(edit).toBeEnabled());
+      fireEvent.click(edit);
+      await screen.findByRole("button", { name: "Cancel edit" });
+      await act(async () => {
+        await requireComposerAui().composer.addAttachment(pngFile());
+      });
+      const editable = await findComposerEditable();
+      await setComposerText(text);
+      expect(await screen.findByTestId(menuTestId)).toBeInTheDocument();
+
+      await act(async () => {
+        fireEvent.keyDown(editable, { key: "Escape" });
+      });
+      await waitFor(() => expect(screen.queryByTestId(menuTestId)).not.toBeInTheDocument());
+      await act(async () => {
+        fireEvent.keyDown(editable, { key: "Escape", isComposing: true, keyCode: 229 });
+      });
+      expect(screen.getByRole("button", { name: "Cancel edit" })).toBeInTheDocument();
+      expect(composerText()).toBe(text);
+      expect(screen.getByTestId("composer-attachment-tile")).toHaveTextContent("shot.png");
+
+      await act(async () => {
+        fireEvent.keyDown(editable, { key: "Escape" });
+      });
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Cancel edit" })).not.toBeInTheDocument()
+      );
+      expect(composerText()).toBe("");
+    }
+  );
+
   it("Should report each failing source in its own group", async () => {
     vi.stubGlobal("fetch", createMentionFetchMock({ filesStatus: 500, sessionsStatus: 500 }));
     renderComposer({});
@@ -13459,6 +13815,27 @@ describe("useThreadScrollResume", () => {
     await frame();
     await frame();
     expect(viewport.scrollTop).toBe(150);
+  });
+
+  // Invariant: the hit test forces a layout, so it runs only for a reader whose place it keeps. The
+  // end needs none, and a streamed answer scrolls it on every line. A call count is the only
+  // observable here.
+  it("Should hit-test the reader's text only while the reader owns the viewport", () => {
+    const { viewport, store } = setupResume();
+    const hitTest = vi.fn(() => null);
+    Object.defineProperty(document, "elementFromPoint", { configurable: true, value: hitTest });
+    onTestFinished(() => {
+      Reflect.deleteProperty(document, "elementFromPoint");
+    });
+
+    viewport.scrollTop = 500;
+    fireEvent.scroll(viewport);
+    expect(hitTest).not.toHaveBeenCalled();
+
+    store.trigger.manualNavigationObserved({ awayFromEnd: true, direction: "up" });
+    viewport.scrollTop = 300;
+    fireEvent.scroll(viewport);
+    expect(hitTest).toHaveBeenCalledTimes(1);
   });
 
   it("Should let go of the resumed row when the controller moves the viewport", async () => {

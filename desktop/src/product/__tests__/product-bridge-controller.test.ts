@@ -32,6 +32,7 @@ function harness(platform: NodeJS.Platform = "darwin") {
   const openWith = vi.fn(async () => ({ status: "opened" as const }));
   const setBadgeCount = vi.fn((_count?: number) => true);
   const badge = new AttentionBadge({ setBadgeCount }, platform);
+  const reveal = vi.fn();
   const locale = { preference: "system" as const, set: vi.fn() };
   const controller = new ProductBridgeController({
     ipcMain: {
@@ -51,6 +52,7 @@ function harness(platform: NodeJS.Platform = "darwin") {
       openWith,
     },
     badge,
+    reveal,
     productTarget: () => target,
   });
   controller.register();
@@ -65,6 +67,7 @@ function harness(platform: NodeJS.Platform = "darwin") {
     controller,
     badge,
     setBadgeCount,
+    reveal,
     listOpenTargets,
     openWith,
     open,
@@ -208,6 +211,25 @@ describe("product bridge controller", () => {
       "not allowed from this frame"
     );
     expect(run.setBadgeCount).not.toHaveBeenCalled();
+  });
+
+  it("Should reveal the product window only for its main frame", async () => {
+    const run = harness();
+    expect(await run.invoke(run.productEvent, {}, "attention.reveal")).toBeNull();
+    expect(run.reveal).toHaveBeenCalledOnce();
+
+    await expect(
+      run.invoke(
+        { sender: run.productContents as never, senderFrame: frame(ORIGIN) as never },
+        {},
+        "attention.reveal"
+      )
+    ).rejects.toThrow("not allowed from this frame");
+    run.detach();
+    await expect(run.invoke(run.productEvent, {}, "attention.reveal")).rejects.toThrow(
+      "not allowed from this frame"
+    );
+    expect(run.reveal).toHaveBeenCalledOnce();
   });
 
   it("Should leave the app icon alone where Electron has no counter badge", async () => {

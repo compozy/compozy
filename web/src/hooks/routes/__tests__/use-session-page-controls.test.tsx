@@ -102,6 +102,7 @@ vi.mock("@/systems/session", async () => {
 
 import { SessionApiError, type SessionPayload } from "@/systems/session";
 import { useSessionPageControls } from "../use-session-page-controls";
+import { resetSessionPromptRecovery } from "@/systems/session/lib/session-prompt-recovery";
 import { sessionPermissionDefaults } from "@/systems/session/mocks/fixtures";
 
 const WORKSPACE_ID = "ws_alpha";
@@ -185,6 +186,7 @@ describe("useSessionPageControls", () => {
   });
 
   beforeEach(() => {
+    resetSessionPromptRecovery();
     routeHookMocks.auiState.thread.isRunning = false;
     routeHookMocks.auiState.thread.messages = [];
     routeHookMocks.transcriptMessages = [];
@@ -1217,6 +1219,33 @@ describe("useSessionPageControls", () => {
     });
     expect(outcome).toMatchObject({ disposition: "queued", replayed: true });
     await waitFor(() => expect(result.current.unconfirmedSends).toEqual([]));
+  });
+
+  // Invariant: an unconfirmed send is the only copy of its text, so it outlives its page.
+  it("Should give an unconfirmed send to the next page of its session when this page closes", async () => {
+    routeHookMocks.auiState.thread.isRunning = true;
+    routeHookMocks.sendPromptMutation.mutateAsync.mockRejectedValueOnce(
+      new TypeError("Failed to fetch")
+    );
+    const session = makeSession("active", "turn-live");
+    const first = renderControls(session);
+    await act(async () => {
+      await expect(
+        first.result.current.handleQueuePrompt({ message: "wait for me", attachments: [] })
+      ).rejects.toThrow("Failed to fetch");
+    });
+    await waitFor(() => expect(first.result.current.unconfirmedSends).toHaveLength(1));
+    const [waiting] = first.result.current.unconfirmedSends;
+    first.unmount();
+
+    const second = renderControls(session);
+    await waitFor(() => expect(second.result.current.unconfirmedSends).toEqual([waiting]));
+
+    // A discarded send stays discarded on the page after it.
+    act(() => second.result.current.handleDiscardUnconfirmedSend(waiting!.id));
+    await waitFor(() => expect(second.result.current.unconfirmedSends).toEqual([]));
+    second.unmount();
+    expect(renderControls(session).result.current.unconfirmedSends).toEqual([]);
   });
 
   it("Should discard a waiting unconfirmed send locally and clear the queue explicitly", async () => {

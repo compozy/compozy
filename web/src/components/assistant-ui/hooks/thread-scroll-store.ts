@@ -77,6 +77,8 @@ type ThreadScrollEvents = {
   composerHeightObserved: { overlayHeight: number };
   /** A fold/group/changed-files disclosure toggled: hold end-maintenance for two frames. */
   disclosureToggled: Record<never, never>;
+  /** The content or the viewport changed size with no scroll: only the pill follows it. */
+  endDistanceObserved: { awayFromEnd: boolean };
   frameElapsed: Record<never, never>;
   historyAnchorApplied: Record<never, never>;
   historyPageRequested: ThreadHistoryAnchor;
@@ -125,6 +127,11 @@ export const threadScrollLogic = createStoreLogic<ThreadScrollState, ThreadScrol
       ...context,
       ownership: scrollOwnershipTransition(context.ownership, { type: "fold-toggled" }),
     }),
+    endDistanceObserved: (context, event) =>
+      context.ownership.mode !== "free-scrolling" ||
+      context.showScrollToBottom === event.awayFromEnd
+        ? context
+        : { ...context, showScrollToBottom: event.awayFromEnd },
     frameElapsed: context => {
       const ownership = scrollOwnershipTransition(context.ownership, { type: "frame" });
       return ownership === context.ownership ? context : { ...context, ownership };
@@ -157,7 +164,8 @@ export const threadScrollLogic = createStoreLogic<ThreadScrollState, ThreadScrol
         leavingEnd: event.direction === "up",
         ownership,
         programmaticScrollTop: null,
-        showScrollToBottom: event.awayFromEnd,
+        // Following returns to the end on its own: it never offers the pill.
+        showScrollToBottom: ownership.mode !== "following-end" && event.awayFromEnd,
       };
     },
     scrollObserved: (context, event) => {

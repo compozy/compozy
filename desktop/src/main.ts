@@ -231,6 +231,7 @@ async function start(): Promise<void> {
       log: (message, fields) => logger.info(message, fields),
     }),
     badge: attentionBadge,
+    reveal: () => product?.focus(),
     productTarget: () => product?.current() ?? null,
   });
   productBridge.register();

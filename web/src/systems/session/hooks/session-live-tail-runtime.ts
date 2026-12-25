@@ -2,7 +2,6 @@ import {
   appendSyntheticTranscriptMessage,
   applyTranscriptDelta,
   applyTranscriptSnapshot,
-  entriesSessionMoveEvents,
   numberFromEventID,
   parseStreamPayload,
   reconcileTranscriptTail,
@@ -47,11 +46,7 @@ import type {
   TranscriptSnapshotPayload,
 } from "../types";
 import { applySessionMoveEventsToCache } from "../lib/session-move-events";
-import {
-  entriesContainClarifyEvent,
-  entriesContainMCPEvent,
-  terminalFailureMessage,
-} from "./session-live-tail-helpers";
+import { createWakeSignalReader, terminalFailureMessage } from "./session-live-tail-helpers";
 import type {
   SessionLiveTailAppliedFrame,
   SessionLiveTailBatchResult,
@@ -167,6 +162,9 @@ export function createSessionLiveTailRuntime({
       update(existing ?? EMPTY_SUBAGENT_ROSTER)
     );
   };
+
+  // One reader for the tail, not for one stream: a reconnect sends the running turn again.
+  const readWakeSignals = createWakeSignalReader();
 
   const invalidateSessionSurfaces = (reason?: "delta") => {
     void invalidateLive(reason).catch(error =>
@@ -298,9 +296,7 @@ export function createSessionLiveTailRuntime({
       const payload = parseStreamPayload<TranscriptSnapshotPayload>(message.data);
       if (!payload) return;
       handlers.frame({
-        containsClarification: entriesContainClarifyEvent(payload.entries),
-        containsMCPChange: entriesContainMCPEvent(payload.entries),
-        moveEvents: entriesSessionMoveEvents(payload.entries),
+        ...readWakeSignals(payload.entries),
         cursor: Math.max(payload.max_sequence, numberFromEventID(message.lastEventId) ?? 0),
         kind: "snapshot",
         payload,
@@ -311,9 +307,7 @@ export function createSessionLiveTailRuntime({
       const payload = parseStreamPayload<TranscriptDeltaPayload>(message.data);
       if (!payload) return;
       handlers.frame({
-        containsClarification: entriesContainClarifyEvent(payload.entries),
-        containsMCPChange: entriesContainMCPEvent(payload.entries),
-        moveEvents: entriesSessionMoveEvents(payload.entries),
+        ...readWakeSignals(payload.entries),
         cursor: Math.max(payload.cursor, numberFromEventID(message.lastEventId) ?? 0),
         kind: "delta",
         payload,

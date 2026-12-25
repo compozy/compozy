@@ -216,6 +216,7 @@
     "transcript_status_couldnt_send_the_message_your_draft_was_kept": "Couldn't send the message. Your draft was kept.",
     "transcript_status_message_not_sent_sentence_your_draft_was_kept": "Message not sent: {sentence} Your draft was kept.",
     "transcript_status_couldnt_confirm_the_message_was_sent_your_draft": "Couldn't confirm the message was sent. Your draft was kept.",
+    "transcript_status_couldnt_confirm_the_message_was_sent_retry": "Couldn't confirm the message was sent. Retry or discard it in the session.",
     "transcript_status_an_attachment_is_no_longer_available_send_again": "An attachment is no longer available. Send again to upload the retained file",
     "transcript_status_provider_could_not_start": "{provider} could not start. Retry, or select another provider. Reason: {reason}",
     "transcript_status_message_uses_an_unavailable_command_or_skill": "The message uses a command or skill that is not available in this session. Remove it, then send again.",

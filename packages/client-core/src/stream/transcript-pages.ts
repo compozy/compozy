@@ -19,6 +19,9 @@ type TranscriptDeltaPayload = components["schemas"]["TranscriptDeltaPayload"];
 
 const DEFAULT_TRANSCRIPT_LIMIT = 200;
 
+/** The position of a synthetic entry, which only the client holds: after every daemon entry. */
+const SYNTHETIC_ENTRY_START = Number.MAX_SAFE_INTEGER;
+
 export interface OlderTranscriptPageParam {
   beforeSequence: number;
   epoch: number;
@@ -249,7 +252,9 @@ export function reconcileRefetchedTranscriptHead<M extends TranscriptMessageLike
   return {
     ...page,
     cursor: Math.max(existingHead.cursor, page.cursor),
-    entries: mergeTranscriptEntries(existingHead.entries, page.entries),
+    entries: withoutSupersededSyntheticEntry(
+      mergeTranscriptEntries(existingHead.entries, page.entries)
+    ),
     max_sequence: Math.max(existingHead.max_sequence, page.max_sequence),
   };
 }
@@ -274,6 +279,11 @@ export function reconcileTranscriptTail<M extends TranscriptMessageLike>(
   });
 }
 
+/**
+ * Adds a message that only the client holds, such as the notice of a stop, after the loaded
+ * history. The synthetic entry stays last until the daemon writes a later entry. A stop can arrive
+ * without a sequence, so the entry counts from the latest sequence that the head holds.
+ */
 export function appendSyntheticTranscriptMessage<M extends TranscriptMessageLike>(
   data: TranscriptPages<M> | undefined,
   message: M,
@@ -281,10 +291,15 @@ export function appendSyntheticTranscriptMessage<M extends TranscriptMessageLike
 ): TranscriptPages<M> | undefined {
   const head = data?.pages[0];
   if (!data || !head) return data;
+  let latest = Math.max(sequence, head.cursor, head.max_sequence);
+  // An admitted prompt is in the entries before the cursor reaches it.
+  for (const entry of head.entries) {
+    if (entry.sequence > latest) latest = entry.sequence;
+  }
   const syntheticEntry: TranscriptEntry<M> = {
     message,
-    sequence,
-    start_sequence: Number.MAX_SAFE_INTEGER,
+    sequence: latest,
+    start_sequence: SYNTHETIC_ENTRY_START,
   };
   return withBoundedTranscriptHead(data, {
     ...head,
@@ -292,10 +307,24 @@ export function appendSyntheticTranscriptMessage<M extends TranscriptMessageLike
   });
 }
 
+/**
+ * A synthetic entry states how the loaded history ended. A later daemon entry continues the
+ * session, or is the durable record of the same stop. In both cases the synthetic entry leaves.
+ */
+function withoutSupersededSyntheticEntry<M extends TranscriptMessageLike>(
+  entries: TranscriptEntry<M>[]
+): TranscriptEntry<M>[] {
+  const last = entries.at(-1);
+  if (last?.start_sequence !== SYNTHETIC_ENTRY_START) return entries;
+  return entries.some(entry => entry.sequence > last.sequence) ? entries.slice(0, -1) : entries;
+}
+
 function withBoundedTranscriptHead<M extends TranscriptMessageLike>(
   data: TranscriptPages<M> | undefined,
-  head: TranscriptPage<M>
+  merged: TranscriptPage<M>
 ): TranscriptPages<M> {
+  const current = withoutSupersededSyntheticEntry(merged.entries);
+  const head = current === merged.entries ? merged : { ...merged, entries: current };
   const headLimit = Math.max(1, head.limit);
   const headSplit = Math.max(0, head.entries.length - headLimit);
   // Within the limit (the common live delta) the head keeps its entries array.

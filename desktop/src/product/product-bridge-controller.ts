@@ -54,6 +54,7 @@ export class ProductBridgeController {
   readonly #directories: DirectoryDialog;
   readonly #files: FileOpener;
   readonly #badge: Pick<AttentionBadge, "report" | "clear">;
+  readonly #reveal: () => void;
   readonly #productTarget: () => ProductTarget | null;
 
   constructor(options: {
@@ -64,6 +65,8 @@ export class ProductBridgeController {
     directories: DirectoryDialog;
     files: FileOpener;
     badge: Pick<AttentionBadge, "report" | "clear">;
+    /** Restores and raises the product window. */
+    reveal: () => void;
     productTarget: () => ProductTarget | null;
   }) {
     this.#ipcMain = options.ipcMain;
@@ -73,6 +76,7 @@ export class ProductBridgeController {
     this.#directories = options.directories;
     this.#files = options.files;
     this.#badge = options.badge;
+    this.#reveal = options.reveal;
     this.#productTarget = options.productTarget;
   }
 
@@ -109,6 +113,13 @@ export class ProductBridgeController {
         const { count } = params as AttentionBadgeParams;
         this.#badge.report(count, event.sender);
         return { count };
+      }
+      if (method === "attention.reveal") {
+        if (!isProductMainFrame(event, this.#productTarget())) {
+          throw new Error("The product action is not allowed from this frame.");
+        }
+        this.#reveal();
+        return null;
       }
       if (
         method === "files.open_in_editor" ||

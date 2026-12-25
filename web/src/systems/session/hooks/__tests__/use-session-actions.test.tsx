@@ -1,8 +1,14 @@
+import { getContext } from "@/integrations/tanstack-query/root-context";
 import { pendingBrowserAnnotationsStore } from "@/systems/browser";
-import { QueryClient, QueryClientProvider, type InfiniteData } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+  type InfiniteData,
+} from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   composerDraftAttachmentFiles,
@@ -1443,6 +1449,29 @@ describe("session actions", () => {
       await waitFor(() => expect(result.current.pending).toBe(false));
     }
   );
+
+  // Invariant: the internet state of the browser neither parks an action nor replays it later.
+  // Owner: the shared query client; a parked Stop is its most harmful case.
+  it("Should send a stop without internet and never send it again on reconnect", async () => {
+    onTestFinished(() => onlineManager.setOnline(true));
+    onlineManager.setOnline(false);
+    const refused = new SessionApiError("Failed to stop session", 503);
+    vi.mocked(stopSession).mockRejectedValue(refused);
+    const { queryClient } = getContext();
+    const { result } = renderHook(() => useStopSession(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    act(() => result.current.mutate(createdSession));
+    await waitFor(() => expect(result.current.error).toBe(refused));
+    expect(stopSession).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      onlineManager.setOnline(true);
+      await queryClient.resumePausedMutations();
+    });
+    expect(stopSession).toHaveBeenCalledTimes(1);
+  });
 
   it("aborts an in-flight archive request when its hook unmounts", async () => {
     let requestSignal: AbortSignal | undefined;

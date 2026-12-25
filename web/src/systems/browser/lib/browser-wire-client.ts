@@ -3,6 +3,7 @@ import * as m from "@compozy/i18n/messages/browser";
 import { BROWSER_WIRE } from "@/generated/browser-wire";
 import { isHostedBrowserMode } from "@/lib/hosted-browser-auth";
 import { acquireHostedStreamTicket, appendHostedStreamTicket } from "@/lib/hosted-stream-auth";
+import { listenForWake, type StreamWakeSources } from "@/lib/stream-wake";
 import { browserApi } from "../adapters/browser-api";
 import { BrowserApiError, browserStreamUrl } from "../adapters/browser-http";
 import { browserClientId } from "./browser-client-id";
@@ -10,7 +11,6 @@ import { disconnectAfter } from "./browser-closing-pages";
 import { BrowserFrameQueue, type ArrivedPicture } from "./browser-frame-queue";
 import { browserEventError, browserStreamError, COPY_TOO_LARGE } from "./browser-stream-error";
 import { BrowserStreamPicture } from "./browser-stream-picture";
-import { listenForWake, type StreamWakeSources } from "./browser-stream-wake";
 import {
   offeredInput,
   parseBrowserEvent,

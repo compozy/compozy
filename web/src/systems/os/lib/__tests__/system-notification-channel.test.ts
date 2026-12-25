@@ -2,20 +2,24 @@
 // Invariant: the channel reports its real platform state — unsupported, default,
 // denied, or granted — and is armed only when the operator opted in AND the
 // platform granted permission. No pretend-armed state, and no notification
-// fires from an unarmed channel.
+// fires from an unarmed channel. A click raises the desktop window, and a handled
+// subject withdraws the notification that is on screen for its tag.
 // Owning layer: unit (systems/os/lib) — the platform capability boundary.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  closeSystemNotification,
   requestSystemNotifications,
   showSystemNotification,
   systemNotificationsArmed,
   systemNotificationsSupported,
   systemNotificationState,
 } from "../system-notification-channel";
+import type { CompozyShellBridge } from "../desktop-shell-bridge";
 
 interface FakeNotification {
   onclick: (() => void) | null;
+  onclose: (() => void) | null;
   close: () => void;
 }
 
@@ -28,6 +32,7 @@ function stubNotification(
   // and an arrow-function mock is not constructible.
   class StubNotification implements FakeNotification {
     onclick: (() => void) | null = null;
+    onclose: (() => void) | null = null;
     close = vi.fn();
     constructor(
       readonly title: string,
@@ -49,6 +54,7 @@ function stubNotification(
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  delete window.compozyShell;
 });
 
 describe("system notification state (UT-070)", () => {
@@ -109,6 +115,44 @@ describe("firing (UT-070)", () => {
     instances[0]?.onclick?.();
 
     expect(onActivate).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should raise the desktop window on a click, and still activate in an older shell", () => {
+    const { instances } = stubNotification("granted");
+    const onActivate = vi.fn();
+    vi.stubGlobal("focus", vi.fn());
+    const reveal = vi.fn(async () => undefined);
+    const attention = { setBadgeCount: vi.fn(async () => undefined) };
+
+    window.compozyShell = { attention: { ...attention, reveal } } as unknown as CompozyShellBridge;
+    showSystemNotification({ title: "Chargeback flow", tag: "k", onActivate });
+    instances[0]?.onclick?.();
+    expect(reveal).toHaveBeenCalledOnce();
+    expect(onActivate).toHaveBeenCalledOnce();
+
+    window.compozyShell = { attention } as unknown as CompozyShellBridge;
+    showSystemNotification({ title: "Chargeback flow", tag: "k", onActivate });
+    instances[1]?.onclick?.();
+    expect(onActivate).toHaveBeenCalledTimes(2);
+  });
+
+  it("Should withdraw only the notification that is on screen for the tag", () => {
+    const { instances } = stubNotification("granted");
+    showSystemNotification({ title: "First question", tag: "k" });
+    showSystemNotification({ title: "Second question", tag: "k" });
+    // The platform closes the replaced notification after the new one is on screen.
+    instances[0]?.onclose?.();
+
+    closeSystemNotification("other");
+    expect(instances[1]?.close).not.toHaveBeenCalled();
+    closeSystemNotification("k");
+    expect(instances[1]?.close).toHaveBeenCalledOnce();
+
+    showSystemNotification({ title: "Third question", tag: "k" });
+    // The operator dismissed it in the platform's own list.
+    instances[2]?.onclose?.();
+    closeSystemNotification("k");
+    expect(instances[2]?.close).not.toHaveBeenCalled();
   });
 
   it("Should refuse to fire from an unarmed channel", () => {

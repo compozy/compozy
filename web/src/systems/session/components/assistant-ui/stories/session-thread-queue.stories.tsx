@@ -10,6 +10,7 @@ import { SessionChatRuntimeProvider } from "@/systems/session/components/session
 import { SessionPromptRuntimeSelector } from "@/systems/session/components/session-prompt-runtime-selector";
 import { SessionPromptRuntimeProvider } from "@/systems/session/contexts/session-prompt-runtime-context";
 import type { SubagentNavigation } from "@/systems/session/contexts/session-subagents-context-value";
+import { resetSessionPromptRecovery } from "@/systems/session/lib/session-prompt-recovery";
 import { canPromptSession } from "@/systems/session/lib/session-running";
 import { primarySessionFixture } from "@/systems/session/mocks";
 import { sessionStore } from "@/systems/session/stores/session-store";
@@ -115,10 +116,11 @@ const meta: Meta<typeof QueueStoryHost> = {
       },
     },
   },
-  // Drafts persist per session across stories in one browser; each scene
-  // starts with the composer the way its contract shows it: empty.
+  // Drafts and unconfirmed sends persist per session across stories in one browser;
+  // each scene starts with the composer the way its contract shows it: empty.
   loaders: [
     () => {
+      resetSessionPromptRecovery();
       sessionStore.trigger.composerDraftDiscarded({ sessionId: queueStorySession.id });
       return {};
     },

@@ -15,7 +15,6 @@ import { AutomationCatalogSkeleton } from "./automation-catalog-skeleton";
 export interface AutomationCatalogPagination {
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
-  isPaused?: boolean;
   onLoadMore?: () => void;
 }
 
@@ -154,24 +153,22 @@ export function AutomationCatalogShell({
 function AutomationCatalogLoadMore({ pagination }: { pagination: AutomationCatalogPagination }) {
   const locale = useLocale();
 
-  const { hasNextPage, isFetchingNextPage, isPaused, onLoadMore } = pagination;
+  const { hasNextPage, isFetchingNextPage, onLoadMore } = pagination;
   if (!hasNextPage || !onLoadMore) return null;
   return (
     <div className="flex justify-center">
       <Button
         aria-busy={isFetchingNextPage}
         data-testid="automations-list-load-more"
-        disabled={isFetchingNextPage || isPaused}
+        disabled={isFetchingNextPage}
         onClick={onLoadMore}
         size="sm"
         type="button"
         variant="ghost"
       >
-        {isPaused
-          ? m.automation_waiting_for_connection({}, { locale })
-          : isFetchingNextPage
-            ? m.automation_loading_more_automations({}, { locale })
-            : m.automation_load_more_automations({}, { locale })}
+        {isFetchingNextPage
+          ? m.automation_loading_more_automations({}, { locale })
+          : m.automation_load_more_automations({}, { locale })}
       </Button>
     </div>
   );
