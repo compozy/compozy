@@ -24,6 +24,13 @@ const PRESSED_PLATE = "aria-pressed:bg-surface-2 aria-pressed:text-fg";
 const PRESSED_BRAND_INK =
   "aria-pressed:bg-transparent aria-pressed:text-brand-strong aria-pressed:hover:text-brand-strong";
 
+// The hover of a tinted button deepens the plate and the ink together, so the label
+// keeps its contrast in both themes.
+const DESTRUCTIVE_HOVER =
+  "hover:bg-[color-mix(in_srgb,var(--color-destructive)_16%,transparent)] hover:text-[color-mix(in_srgb,var(--color-destructive)_85%,var(--color-fg-strong))]";
+const SUCCESS_HOVER =
+  "hover:bg-[color-mix(in_srgb,var(--color-success)_16%,transparent)] hover:text-[color-mix(in_srgb,var(--color-success)_85%,var(--color-fg-strong))]";
+
 // Geometry (polish contract P4): every size pairs one height with one text
 // tier and one glyph size — xs 22 / 12 / 12 · sm 26 / 12.5 / 14 · default
 // 30 / 13 / 16 · lg 34 and cta 36 / 13.5 / 16. An explicit `size-*` on the
@@ -39,9 +46,9 @@ const buttonVariants = cva(
         secondary: `bg-surface-2 text-fg hover:bg-selected aria-expanded:bg-selected aria-pressed:bg-selected ${DISABLED_FILLED} ${ALERT_PLATE}`,
         ghost: `text-fg hover:bg-surface-2 aria-expanded:bg-surface-2 aria-expanded:text-fg ${PRESSED_PLATE} ${DISABLED_BARE} ${ALERT_HOVER}`,
         quiet: `text-muted-foreground hover:bg-surface-2 hover:text-fg aria-expanded:bg-surface-2 aria-expanded:text-fg ${PRESSED_BRAND_INK} ${DISABLED_BARE} ${ALERT_HOVER}`,
-        destructive: `bg-destructive-tint text-destructive hover:bg-destructive-tint hover:opacity-90 ${DISABLED_FILLED}`,
+        destructive: `bg-destructive-tint text-destructive ${DESTRUCTIVE_HOVER} ${DISABLED_FILLED}`,
         "destructive-solid": `bg-destructive text-destructive-ink hover:bg-[color-mix(in_srgb,var(--color-destructive)_88%,black)] ${DISABLED_FILLED}`,
-        success: `bg-success-tint text-success hover:opacity-90 ${DISABLED_FILLED}`,
+        success: `bg-success-tint text-success ${SUCCESS_HOVER} ${DISABLED_FILLED}`,
         /** Text link ("Edit ›", "View all ›"): muted ink that steps to `fg` on hover, no plate. */
         link: `text-muted-foreground hover:text-fg aria-expanded:text-fg ${DISABLED_BARE}`,
         neutral: `bg-surface-2 text-fg hover:bg-selected aria-expanded:bg-selected aria-pressed:bg-selected ${DISABLED_FILLED} ${ALERT_PLATE}`,

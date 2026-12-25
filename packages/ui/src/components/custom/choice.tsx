@@ -24,8 +24,8 @@ function ChoiceRow({ children, className, type, ...props }: React.ComponentProps
       type={type ?? "button"}
       data-slot="choice-row"
       className={cn(
-        "flex w-full min-w-0 items-center gap-[9px] rounded-md border border-transparent",
-        "min-h-[30px] px-2 py-1 text-left text-small-body text-fg",
+        "flex w-full min-w-0 items-center gap-2.25 rounded-md border border-transparent",
+        "min-h-button-default px-2 py-1 text-left text-small-body text-fg",
         "transition-colors duration-base ease-out motion-reduce:transition-none",
         "hover:border-line hover:bg-hover",
         "disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-transparent disabled:hover:bg-transparent",
@@ -46,7 +46,7 @@ function ChoiceKey({ children, className, ...props }: React.ComponentProps<"kbd"
     <kbd
       data-slot="choice-key"
       className={cn(
-        "grid size-[18px] shrink-0 place-items-center rounded-xs border border-line",
+        "grid size-4.5 shrink-0 place-items-center rounded-xs border border-line",
         "font-keys text-kbd text-subtle tabular-nums",
         className
       )}
@@ -75,7 +75,7 @@ function ChoiceFree({ children, className, ...props }: React.ComponentProps<"div
   return (
     <div
       data-slot="choice-free"
-      className={cn("mt-2 flex flex-col gap-[7px]", className)}
+      className={cn("mt-2 flex flex-col gap-1.75", className)}
       {...props}
     >
       {children}
@@ -88,8 +88,8 @@ function ChoiceFreeTextarea({ className, ...props }: React.ComponentProps<"texta
     <textarea
       data-slot="choice-free-textarea"
       className={cn(
-        "min-h-[52px] w-full resize-none rounded-md border border-line bg-canvas",
-        "px-2 py-[7px] text-small-body leading-normal text-fg",
+        "min-h-13 w-full resize-none rounded-md border border-line bg-canvas",
+        "px-2 py-1.75 text-small-body leading-normal text-fg",
         "placeholder:text-subtle focus:border-line-focus focus:outline-none",
         className
       )}

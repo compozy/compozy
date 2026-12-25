@@ -110,7 +110,7 @@ function SelectLabel({ className, ...props }: SelectPrimitive.GroupLabel.Props) 
   return (
     <SelectPrimitive.GroupLabel
       data-slot="select-label"
-      className={cn("eyebrow px-1.5 py-1 text-muted-foreground", className)}
+      className={cn("eyebrow-caps px-2.5 pt-1.5 pb-1 text-subtle", className)}
       {...props}
     />
   );
