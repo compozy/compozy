@@ -126,7 +126,7 @@ func (h *Host) reconfigureListeners(
 		}
 		return explainStart(err)
 	}
-	maps.DeleteFunc(run.listenFaults, func(address listenAddress, _ Diagnosis) bool {
+	maps.DeleteFunc(run.listenFaults, func(address listenAddress, _ RemoteDiagnosis) bool {
 		return !slices.Contains(desired, address)
 	})
 	if previous.HostedListener != cfg.HostedListener || previous.CloudRoute != cfg.CloudRoute {

@@ -26,8 +26,8 @@ const (
 	windowsAddressInUse = syscall.Errno(10048)
 )
 
-// Diagnosis names the reason that stops an enabled part of remote access.
-type Diagnosis struct {
+// RemoteDiagnosis names the reason that stops an enabled part of remote access.
+type RemoteDiagnosis struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 }
@@ -69,11 +69,14 @@ func startFailure(err error) *Failure {
 	}
 }
 
-func startDiagnosis(err error) Diagnosis {
+func startDiagnosis(err error) RemoteDiagnosis {
 	if failure := startFailure(err); failure != nil {
-		return Diagnosis{Code: failure.Code, Message: failure.Message}
+		return RemoteDiagnosis{Code: failure.Code, Message: failure.Message}
 	}
-	return Diagnosis{Code: startFailed, Message: "Remote access could not start. The daemon tries again automatically."}
+	return RemoteDiagnosis{
+		Code:    startFailed,
+		Message: "Remote access could not start. The daemon tries again automatically.",
+	}
 }
 
 // explainStart adds the local reason to a start error, so a client can show it.

@@ -99,7 +99,7 @@ type Status struct {
 	Name       string                 `json:"name"`
 	Enabled    bool                   `json:"enabled"`
 	// Diagnosis is set while remote access is on but could not start. The host starts it again automatically.
-	Diagnosis             *Diagnosis         `json:"diagnosis,omitempty"`
+	Diagnosis             *RemoteDiagnosis   `json:"diagnosis,omitempty"`
 	Listener              string             `json:"listener"`
 	Direct                DirectStatus       `json:"direct"`
 	CloudRoute            HostedStatus       `json:"cloud_route"`
@@ -147,7 +147,7 @@ type Host struct {
 	config         config.RemoteConfig
 	identity       Identity
 	run            *hostRun
-	fault          *Diagnosis // Set while remote access is on without a run.
+	fault          *RemoteDiagnosis // Set while remote access is on without a run.
 	workers        sync.WaitGroup
 	closed         bool
 	revalidateWake chan struct{}
@@ -167,7 +167,7 @@ type hostRun struct {
 	published publishedAddresses
 	startedAt time.Time
 	// listenFaults is guarded by the mutex of the host. It holds each address that cannot listen now.
-	listenFaults map[listenAddress]Diagnosis
+	listenFaults map[listenAddress]RemoteDiagnosis
 	// accessWarned is owned by the sweep worker. It keeps one warning per stale period.
 	accessWarned bool
 

@@ -134,7 +134,7 @@ func (h *Host) refreshListenersLocked(run *hostRun, cfg config.RemoteConfig) {
 
 // reportListenFaultsLocked logs each address one time when it stops and one time when it works again.
 func (h *Host) reportListenFaultsLocked(run *hostRun, failed map[listenAddress]error) {
-	faults := make(map[listenAddress]Diagnosis, len(failed))
+	faults := make(map[listenAddress]RemoteDiagnosis, len(failed))
 	for address, err := range failed {
 		faults[address] = startDiagnosis(err)
 		if run.listenFaults[address] != faults[address] {
@@ -152,7 +152,7 @@ func (h *Host) reportListenFaultsLocked(run *hostRun, failed map[listenAddress]e
 }
 
 // hostedFaultLocked explains a hosted route that is on without a listener.
-func (r *hostRun) hostedFaultLocked() *Diagnosis {
+func (r *hostRun) hostedFaultLocked() *RemoteDiagnosis {
 	for address, fault := range r.listenFaults {
 		if address.kind == ListenerHosted {
 			return &fault

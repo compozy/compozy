@@ -55,7 +55,7 @@ func TestHostedRouteStateLog(t *testing.T) {
 		route := &hostedRun{
 			logger: slog.New(slog.NewTextHandler(&output, nil)), onChange: func(context.Context) {},
 		}
-		route.view.Store(new(hostedView{status: hostedStatus(hostedStateStarting, Diagnosis{})}))
+		route.view.Store(new(hostedView{status: hostedStatus(hostedStateStarting, RemoteDiagnosis{})}))
 		fail := func() {
 			for range 3 {
 				route.publish(t.Context(), "", "", hostedStateRetrying, hostedDownloadFailed)
@@ -63,7 +63,7 @@ func TestHostedRouteStateLog(t *testing.T) {
 			}
 		}
 		fail()
-		route.publish(t.Context(), "", remoteproto.HostedTunnelActive, remoteproto.HostedRouteReady, Diagnosis{})
+		route.publish(t.Context(), "", remoteproto.HostedTunnelActive, remoteproto.HostedRouteReady, RemoteDiagnosis{})
 		fail()
 		if got := strings.Count(output.String(), "level=WARN"); got != 2 {
 			t.Fatalf("warnings = %d, want one for each outage; log=%s", got, output.String())

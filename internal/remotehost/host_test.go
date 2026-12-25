@@ -192,12 +192,17 @@ func TestRemoteHostStartFault(t *testing.T) {
 		host := lab.open(t)
 		requireStartFault(t, "remote_keys_missing", host.Status())
 
-		// The browser sign-in cannot start here, so the stored link must stay.
-		if _, err := host.Link(t.Context(), ""); err == nil {
-			t.Fatal("a link without a token or a sign-in succeeded")
+		// Neither a sign-in that cannot start nor a link that the cloud refuses removes the stored link.
+		lab.refuseLinks.Store(true)
+		for _, token := range []string{"", "refused-link-token"} {
+			if _, err := host.Link(t.Context(), token); err == nil {
+				t.Fatalf("link with the token %q succeeded", token)
+			}
+			remoteEqual(t, stored.ComputerID, host.Status().ComputerID)
+			requireStartFault(t, "remote_keys_missing", host.Status())
 		}
-		remoteEqual(t, stored.ComputerID, host.Status().ComputerID)
 
+		lab.refuseLinks.Store(false)
 		linked, err := host.Link(t.Context(), "next-link-token")
 		remoteOK(t, err)
 		remoteEqual(t, remoteproto.ComputerID("cmp_2"), linked.ComputerID)
@@ -237,13 +242,14 @@ func TestRemoteHostStartFault(t *testing.T) {
 }
 
 type startFaultLab struct {
-	db      *globaldb.GlobalDB
-	account *account.Service
-	cloud   *cloudclient.Client
-	clock   *clockwork.FakeClock
-	cfg     config.RemoteConfig
-	links   atomic.Int64
-	access  atomic.Pointer[bool]
+	db          *globaldb.GlobalDB
+	account     *account.Service
+	cloud       *cloudclient.Client
+	clock       *clockwork.FakeClock
+	cfg         config.RemoteConfig
+	links       atomic.Int64
+	refuseLinks atomic.Bool
+	access      atomic.Pointer[bool]
 }
 
 // newStartFaultLab links a computer, turns on its remote access and stops its host.
@@ -252,6 +258,10 @@ func newStartFaultLab(t *testing.T) *startFaultLab {
 	lab := &startFaultLab{clock: clockwork.NewFakeClock(), cfg: config.DefaultRemoteConfig()}
 	cloudHTTP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case r.URL.Path == "/v1/computers/link" && lab.refuseLinks.Load():
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusPaymentRequired)
+			writeRenameJSON(t, w, map[string]string{"code": "plan_limit_reached"})
 		case r.URL.Path == "/v1/computers/link":
 			w.Header().Set("Content-Type", "application/json")
 			writeRenameJSON(t, w, map[string]string{

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -18,7 +19,9 @@ import (
 const (
 	hostedStateStarting = "starting"
 	hostedStateRetrying = "retrying"
-	hostedRefresh       = time.Minute
+	// Each lease also refreshes the route, so this interval only finds a change that no lease reported.
+	hostedRefresh       = 15 * time.Minute
+	hostedRefreshRetry  = time.Minute
 	hostedStartTimeout  = 35 * time.Second
 	hostedProbeInterval = 250 * time.Millisecond
 	hostedReadyInterval = time.Second
@@ -72,7 +75,7 @@ func (h *Host) replaceHostedRoute(run *hostRun, listener string, initial remotep
 		install: h.opts.InstallCloudflared, home: h.opts.Home, refresh: make(chan struct{}, 1),
 		identity: h.identity, edge: hostedEdgeClient(h.opts.HostedRouteTransport), onChange: run.syncIngress,
 	}
-	hosted.view.Store(new(hostedView{status: hostedStatus(hostedStateStarting, Diagnosis{})}))
+	hosted.view.Store(new(hostedView{status: hostedStatus(hostedStateStarting, RemoteDiagnosis{})}))
 	run.hosted.Store(hosted)
 	run.workers.Go(func() {
 		defer close(hosted.done)
@@ -121,7 +124,7 @@ func (h *hostedRun) supervise(ctx context.Context, credentials remoteproto.Hoste
 	backoff := time.Second
 	for ctx.Err() == nil {
 		var ready bool
-		var diagnosis Diagnosis
+		var diagnosis RemoteDiagnosis
 		var err error
 		if credentials.ConnectorToken == "" {
 			credentials, err = h.fetch(ctx)
@@ -139,8 +142,8 @@ func (h *hostedRun) supervise(ctx context.Context, credentials remoteproto.Hoste
 		state, mode := hostedStateRetrying, credentials.Mode
 		if cloudclient.FailureCode(err) == planRequiredCode {
 			state, mode = remoteproto.HostedTunnelEntitlementOnly, remoteproto.HostedTunnelEntitlementOnly
-			credentials.Hostname, diagnosis = "", Diagnosis{}
-		} else if diagnosis == (Diagnosis{}) {
+			credentials.Hostname, diagnosis = "", RemoteDiagnosis{}
+		} else if diagnosis == (RemoteDiagnosis{}) {
 			diagnosis = h.view.Load().status.diagnosis()
 		}
 		h.report(ctx, state, diagnosis, "error", err)
@@ -159,7 +162,7 @@ func (h *hostedRun) supervise(ctx context.Context, credentials remoteproto.Hoste
 
 func (h *hostedRun) connect(
 	ctx context.Context, client *http.Client, credentials remoteproto.HostedTunnel,
-) (bool, Diagnosis, error) {
+) (bool, RemoteDiagnosis, error) {
 	h.publish(ctx, credentials.Hostname, credentials.Mode, hostedStateStarting, h.view.Load().status.diagnosis())
 	binary, err := h.install(ctx, h.home)
 	if err != nil {
@@ -174,10 +177,10 @@ func (h *hostedRun) connect(
 
 func (h *hostedRun) observeProcess(
 	ctx context.Context, client *http.Client, process *cloudflaredProcess, credentials remoteproto.HostedTunnel,
-) (bool, Diagnosis, error) {
+) (bool, RemoteDiagnosis, error) {
 	probe := time.NewTicker(hostedProbeInterval)
 	defer probe.Stop()
-	refresh := time.NewTicker(hostedRefresh)
+	refresh := time.NewTimer(hostedRefreshWait())
 	defer refresh.Stop()
 	startup := time.NewTimer(hostedStartTimeout)
 	defer startup.Stop()
@@ -188,7 +191,7 @@ func (h *hostedRun) observeProcess(
 		select {
 		case <-ctx.Done():
 			process.stop(h.logger)
-			return everReady, Diagnosis{}, ctx.Err()
+			return everReady, RemoteDiagnosis{}, ctx.Err()
 		case err := <-process.done:
 			diagnosis := process.diagnostics.diagnosis(hostedConnectorStopped)
 			return everReady, diagnosis, process.diagnostics.failure("stopped", err)
@@ -209,8 +212,8 @@ func (h *hostedRun) observeProcess(
 				}
 			} else {
 				edge = hostedEdgeObservation{}
-				diagnosis := process.diagnostics.diagnosis(Diagnosis{})
-				if everReady || diagnosis != (Diagnosis{}) {
+				diagnosis := process.diagnostics.diagnosis(RemoteDiagnosis{})
+				if everReady || diagnosis != (RemoteDiagnosis{}) {
 					h.publish(ctx, credentials.Hostname, credentials.Mode, hostedStateRetrying, diagnosis)
 				}
 			}
@@ -230,23 +233,30 @@ func (h *hostedRun) observeProcess(
 				h.logger.WarnContext(ctx, "Could not refresh the hosted route", "code", hostFailureCode(err))
 			}
 			refreshFailed = true
+			refresh.Reset(max(hostedRefreshRetry, cloudclient.RetryDelay(h.now(), err)))
 			continue
 		}
 		refreshFailed = false
+		refresh.Reset(hostedRefreshWait())
 		if next.Hostname != credentials.Hostname || next.ConnectorToken != credentials.ConnectorToken {
 			process.stop(h.logger)
-			return everReady, Diagnosis{}, errors.New("hosted connector credentials changed")
+			return everReady, RemoteDiagnosis{}, errors.New("hosted connector credentials changed")
 		}
 		if next.Mode != credentials.Mode {
 			edge = hostedEdgeObservation{}
 			if next.Mode == remoteproto.HostedTunnelActive {
 				// Publish the active mode so the listener can serve the descriptor to the edge probe.
-				h.publish(ctx, next.Hostname, next.Mode, hostedStateStarting, Diagnosis{})
+				h.publish(ctx, next.Hostname, next.Mode, hostedStateStarting, RemoteDiagnosis{})
 				probe.Reset(hostedProbeInterval)
 			}
 		}
 		credentials = next
 	}
+}
+
+// hostedRefreshWait spreads the refreshes of the computers that started at the same moment.
+func hostedRefreshWait() time.Duration {
+	return hostedRefresh - rand.N(hostedRefresh/3) // #nosec G404 -- refresh jitter has no security role.
 }
 
 func (h *hostedRun) settled() bool {
@@ -261,7 +271,7 @@ func (h *hostedRun) observeEdge(
 ) {
 	hostname, mode := credentials.Hostname, credentials.Mode
 	if mode == remoteproto.HostedTunnelEntitlementOnly {
-		h.publish(ctx, hostname, mode, remoteproto.HostedTunnelEntitlementOnly, Diagnosis{})
+		h.publish(ctx, hostname, mode, remoteproto.HostedTunnelEntitlementOnly, RemoteDiagnosis{})
 		return
 	}
 	if time.Now().Before(observation.next) {
@@ -281,11 +291,11 @@ func (h *hostedRun) observeEdge(
 	case err == nil && descriptor.ComputerID == h.identity.ComputerID &&
 		descriptor.TLSRootSHA256 == h.identity.TLSRootSHA256 && descriptor.BrowserSignIn:
 		observation.missed = false
-		h.publish(ctx, hostname, mode, remoteproto.HostedRouteReady, Diagnosis{})
+		h.publish(ctx, hostname, mode, remoteproto.HostedRouteReady, RemoteDiagnosis{})
 	case errors.Is(err, remoteproto.ErrDescriptorPlanRequired):
 		observation.next = now.Add(hostedEdgeRetry)
 		observation.missed = false
-		h.publish(ctx, hostname, mode, remoteproto.HostedTunnelEntitlementOnly, Diagnosis{})
+		h.publish(ctx, hostname, mode, remoteproto.HostedTunnelEntitlementOnly, RemoteDiagnosis{})
 	case errors.Is(err, remoteproto.ErrDescriptorTLS):
 		observation.next = now.Add(hostedEdgeRetry)
 		h.publish(ctx, hostname, mode, hostedStateRetrying, hostedTLSFailed)
@@ -308,7 +318,7 @@ func (h *hostedRun) observeEdge(
 	}
 }
 
-func (h *hostedRun) publish(ctx context.Context, hostname, mode, state string, diagnosis Diagnosis) {
+func (h *hostedRun) publish(ctx context.Context, hostname, mode, state string, diagnosis RemoteDiagnosis) {
 	before := h.view.Load()
 	if before.mode == mode && before.status.State == state && before.status.diagnosis() == diagnosis &&
 		hostnameValue(before) == hostname {

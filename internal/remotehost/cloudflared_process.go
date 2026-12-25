@@ -54,7 +54,7 @@ func (d *cloudflaredDiagnostics) Write(p []byte) (int, error) {
 }
 
 // diagnosis prefers a cause that the connector reported to the general one of the caller.
-func (d *cloudflaredDiagnostics) diagnosis(general Diagnosis) Diagnosis {
+func (d *cloudflaredDiagnostics) diagnosis(general RemoteDiagnosis) RemoteDiagnosis {
 	if d.blocked.Load() {
 		return hostedPortBlocked
 	}
