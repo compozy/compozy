@@ -45,3 +45,7 @@ At 360px, tab through an exception in action, path, decision and remove order. E
 and verify that the inline error and blocked Save reason remain visible. Widen the pane and check
 the four controls share a row. In the access panel check the unrestricted warning, read-only source
 explanation and tool fields at narrow and wide sizes. Leave permissions unchanged after the walk.
+
+QA impact 2026-12-25: in a project, make a link whose target does not exist in a folder outside the project.
+At each level, ask the agent to write to the link. Confirm that the write is refused with the name of the
+link and that no file appears outside the project. A link to an existing file in the project still works.
