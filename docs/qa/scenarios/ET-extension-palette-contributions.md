@@ -66,7 +66,8 @@ Walk (task_11 plan):
    manifest (last-good stays, the error reaches dev diagnostics); a program edit drops open
    sessions with the "View updated" note.
 10. Check Settings > Extensions > Palette — contributed commands/views with effective and dormant
-    bindings; the unhealthy state grays contributions with the health reason.
+    bindings; a dormant default reads **Shortcut in use** with its owner, and a command with no
+    binding reads **No shortcut**; the unhealthy state grays contributions with the health reason.
 
 Expected evidence: `cmd-palette list --source ext.<name>` transcripts for healthy enable/disable
 and re-enable; `cmd-palette list --source ext.<name> --available=false` for the kill/unavailable

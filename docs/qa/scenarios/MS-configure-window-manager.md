@@ -104,3 +104,7 @@ gone (its main chords are the shipped defaults). Walk: 1) Settings › Layouts l
 layouts, Window behavior and the Advanced fold, with no shortcut table. 2) Settings › Shortcuts lists
 the shortcut table and global hotkeys; a rebind applies at once with no save bar. 3) At 390px, scroll
 the shortcut table sideways and read a complete alias in its field. Earlier results above are history.
+
+qa-impact: 2026-12-25, not walked. With a screen reader, focus the recorders in Settings › Shortcuts.
+The name of each one has the command and its keys, **unbound** when it has none, and **Press keys…**
+while it listens. The global hotkeys follow the same rule.

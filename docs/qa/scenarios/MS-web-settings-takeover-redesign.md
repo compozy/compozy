@@ -157,7 +157,7 @@ In Diagnostics, read what saving a transcript retains without opening help. Open
 
 ### Appearance loading
 
-Compare the Appearance loading state to its final pane. Four text controls follow the theme and motion group before the wallpaper grid. Confirm that the custom folder placeholder stays within Skills on narrow screens and that an invalid folder points to the error in its own window.
+Compare the Appearance loading state to its final pane. The language row comes first, then the theme and motion group, then four text controls before the wallpaper grid. Confirm that the custom folder placeholder stays within Skills on narrow screens and that an invalid folder points to the error in its own window.
 
 
 QA impact 2026-12-15 (session labels): Settings includes `/settings/labels` under Workspace beside Profiles (searchable by "labels", "session labels", "groups", and registered as `settings.labels` in the command palette). Deep links (`?computer=&profile=`) and picker "Manage labels" open the initiating owner directly without silently falling back to local, support zero sessions, keyboard reorder (`Move up`/`Move down`), inline stale 409 reload, Single-mode conflict diagnostics, and Archived restore without generic config save or restart. Owning coverage: UT-004 (`sections.test.ts`, `settings-window-nav.test.tsx`, `session-label-settings.test.tsx`), E2E-002 (`settings.spec.ts`).
@@ -166,3 +166,11 @@ QA impact 2026-12-24: not walked. Open General, Layouts, Shortcuts and Computers
 and in Portuguese. The facts below the head wrap, and no line starts or ends with a dot. The sentence
 that described the Account page and the Computers page is gone, also in the views that ask for a
 sign-in. In Plugin marketplaces the long button goes below the group title.
+
+QA impact 2026-12-25: not walked. Open Extensions, Hooks and Marketplace from a link in a window 800px
+high. The nav shows the open section, and the search field stays at the top while the list scrolls.
+Repeat at 390px, where the strip shows the open section. Scroll the nav, then resize the window without
+a change from rail to strip, and confirm the nav stays where you left it. Compare the loading state of
+General with its loaded page: the five permission levels keep their height. Each switch at the end of a
+settings row has one size, also in Computers, Extensions and Account. **Last checked** in General uses
+the short date of the other pages.
