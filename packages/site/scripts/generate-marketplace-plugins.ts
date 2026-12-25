@@ -2,8 +2,9 @@
  * Refreshes the public marketplace's plugin snapshot from the preset plugin marketplaces the daemon
  * enables by default (`catalog/v3/marketplaces.json`, `default: "on"`).
  *
- * Run by hand: `bun run generate:marketplace-plugins`. It is not part of `generate`, prebuild or CI;
- * `next build` only reads the checked-in result, so builds stay offline and deterministic.
+ * `.github/workflows/marketplace-plugins.yml` runs `bun run generate:marketplace-plugins` each week and
+ * opens a pull request with the result. It is not part of `generate` or prebuild: `next build` only
+ * reads the checked-in result, so builds stay offline and deterministic.
  *
  * Decoding mirrors `internal/marketplace/pluginsource/document.go` (document locations, name pattern,
  * duplicate names, supported sources, author/x-compozy shapes) and the icon rule in
@@ -12,6 +13,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { lookup } from "node:dns/promises";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,6 +37,8 @@ const DOCUMENT_PATHS = [
 ];
 const PLUGIN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const MAX_ICON_BYTES = 64 * 1024;
+/** How many homepages the refresh asks at one time. */
+const HOMEPAGE_CHECKS = 16;
 const ICON_TYPES: Record<string, string> = {
   "image/png": "png",
   "image/svg+xml": "svg",
@@ -228,6 +232,39 @@ async function decodePlugins(
   return decoded;
 }
 
+/** True when the address is gone. A refusal, a rate limit or a timeout does not prove that. */
+async function isGone(address: string): Promise<boolean> {
+  try {
+    await lookup(new URL(address).hostname);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOTFOUND";
+  }
+  try {
+    const response = await fetch(address, { signal: AbortSignal.timeout(15_000) });
+    await response.body?.cancel();
+    return response.status === 404 || response.status === 410;
+  } catch {
+    return false;
+  }
+}
+
+/** Publishers keep homepages that no longer open. The public page then shows no link. */
+async function dropDeadHomepages(plugins: SnapshotPlugin[]): Promise<void> {
+  const addresses = Array.from(new Set(plugins.flatMap(plugin => plugin.homepage ?? [])));
+  const gone = new Set<string>();
+  const drain = async () => {
+    for (let address = addresses.pop(); address; address = addresses.pop()) {
+      if (await isGone(address)) gone.add(address);
+    }
+  };
+  await Promise.all(Array.from({ length: HOMEPAGE_CHECKS }, drain));
+  for (const plugin of plugins) {
+    if (!plugin.homepage || !gone.has(plugin.homepage)) continue;
+    console.warn(`${plugin.source}/${plugin.name}: homepage left out, it does not open`);
+    delete plugin.homepage;
+  }
+}
+
 const presets = marketplacePresetsSchema
   .parse(JSON.parse(readFileSync(presetsPath, "utf8")))
   .entries.filter(preset => preset.default === "on");
@@ -256,6 +293,7 @@ for (const preset of presets) {
   });
   snapshot.plugins.push(...plugins);
 }
+await dropDeadHomepages(snapshot.plugins);
 pluginSnapshotSchema.parse(snapshot);
 writeFileSync(snapshotPath, `${JSON.stringify(snapshot, null, 2)}\n`, "utf8");
 // The repository formatter owns JSON layout; format here so a refresh only diffs real changes.
