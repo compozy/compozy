@@ -132,7 +132,7 @@ func renderSessionToon(info *SessionRecord) (string, error) {
 		sessionBadgeKey,
 		"attached_to",
 		"attach_expires_at",
-		"stop_reason",
+		cliStopReasonKey,
 		cliFailureKindKey,
 		"failure_summary",
 		"crash_bundle_path",

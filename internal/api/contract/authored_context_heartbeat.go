@@ -8,6 +8,7 @@ import (
 	"github.com/compozy/compozy/internal/heartbeat/source"
 
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 )
 
 // HeartbeatTimeWindowPayload is one authored local wall-clock active or quiet window.
@@ -283,7 +284,16 @@ type SessionStatusResponse struct {
 	// continue, fork); Derivation only for continued or forked sessions.
 	Lineage    *SessionLineagePayload    `json:"lineage,omitempty"`
 	Derivation *SessionDerivationPayload `json:"derivation,omitempty"`
-	UpdatedAt  time.Time                 `json:"updated_at"`
+	// The fields below repeat the values of SessionPayload, so that one status read explains why a session
+	// stopped. A daemon that predates them omits them.
+	StopReason   store.StopReason          `json:"stop_reason,omitempty"`
+	StopDetail   string                    `json:"stop_detail,omitempty"`
+	Failure      *SessionFailurePayload    `json:"failure,omitempty"`
+	Runtime      *SessionRuntimePayload    `json:"runtime,omitempty"`
+	Supervision  *session.SupervisionState `json:"supervision,omitempty"`
+	ComputerMove *ComputerMovePayload      `json:"computer_move,omitempty"`
+	CreatedAt    *time.Time                `json:"created_at,omitempty"`
+	UpdatedAt    time.Time                 `json:"updated_at"`
 }
 
 // SessionInspectResponse returns detailed health, wake audit, and policy diagnostics.

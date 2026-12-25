@@ -1738,7 +1738,7 @@ applies that configured cap inside the serialized insert transaction.
 
 When a session behaves unexpectedly:
 
-1. Run `compozy session status <id> -o json` to classify lifecycle and provider state.
+1. Run `compozy session status <id> -o json` to classify lifecycle and provider state. Read `stop_reason`, `stop_detail`, and `failure` for a stopped session, and `runtime` and `supervision` for one that runs.
 2. Run `compozy session health <id> -o json` or `compozy session inspect <id> --include-wake-events -o json` when wake policy, stale health, or Heartbeat state is relevant.
 3. Read `compozy session events <id>` for startup, prompt, tool, stop, and error events.
 4. Read `compozy session history <id>` or `compozy session recap <id> -o json` for turn-grouped output and deterministic recent context.

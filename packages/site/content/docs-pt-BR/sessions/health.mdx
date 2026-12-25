@@ -79,6 +79,8 @@ Para listar sessões com o resumo de integridade, use o comando a seguir.
 curl -s "http://localhost:2123/api/sessions?include_health=true"
 ```
 
+O comando `compozy session status` inclui o que explica o estado da sessão: `stop_reason`, `stop_detail`, `failure`, `runtime`, `supervision`, `computer_move` e `created_at`. Um campo que não se aplica não aparece, como `failure` em uma sessão que não falhou.
+
 O comando `compozy session inspect` inclui a correlação com a política de heartbeat (ID do snapshot, digest, estado de reativação e última auditoria). Para diagnóstico, também inclui o contexto do último erro com dados sensíveis ocultos, se houver.
 
 ## Elegibilidade para reativação

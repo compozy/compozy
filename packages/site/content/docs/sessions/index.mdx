@@ -780,7 +780,7 @@ compozy session release-checkout sess_1234 --preview
 The CLI prints the preflight facts and asks once. `--yes` skips the questions, `--no-wait` returns
 when the move is accepted, and `--add-project` clones the project on the target. Exit codes: `0`
 moved (or accepted with `--no-wait`), `1` failed after the start, `2` refused at preflight, `3`
-cancelled. `compozy session describe --json` shows the latest hop as `computer_move`, with its
+cancelled. `compozy session status <id> -o json` shows the latest hop as `computer_move`, with its
 `phase`, `source`, `target`, and `worktree.disposition`.
 
 HTTP and UDS expose the same operations: `POST /api/session-moves/preflight`,

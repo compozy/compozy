@@ -428,7 +428,7 @@ compozy session move-to-computer dismiss mvr_01JF8Q1A
 compozy session release-checkout sess_1234 --preview
 ```
 
-A CLI exibe os dados da verificação inicial e pede confirmação uma vez. A opção `--yes` pula as perguntas, `--no-wait` retorna assim que a transferência é aceita e `--add-project` clona o projeto no destino. Os códigos de saída são `0` para transferência concluída ou aceita com `--no-wait`, `1` para falha após o início, `2` para recusa na verificação inicial e `3` para cancelamento. O comando `compozy session describe --json` mostra a última transferência em `computer_move` com `phase`, `source`, `target` e `worktree.disposition`.
+A CLI exibe os dados da verificação inicial e pede confirmação uma vez. A opção `--yes` pula as perguntas, `--no-wait` retorna assim que a transferência é aceita e `--add-project` clona o projeto no destino. Os códigos de saída são `0` para transferência concluída ou aceita com `--no-wait`, `1` para falha após o início, `2` para recusa na verificação inicial e `3` para cancelamento. O comando `compozy session status <id> -o json` mostra a última transferência em `computer_move` com `phase`, `source`, `target` e `worktree.disposition`.
 
 HTTP e UDS expõem as mesmas operações por `POST /api/session-moves/preflight`, `POST /api/session-moves`, `GET /api/session-moves/{move_id}`, `GET /api/session-moves?state=open`, `POST /api/session-moves/{move_id}/confirm`, `POST /api/session-moves/{move_id}/cancel` e `POST /api/session-moves/requests/{request_id}/dismiss`. No computador que mantém um worktree, também oferecem `GET /api/sessions/{id}/release-checkout/preview` e `POST /api/sessions/{id}/release-checkout`. O protocolo entre computadores para transferir sessões é experimental e pode mudar entre versões.
 
