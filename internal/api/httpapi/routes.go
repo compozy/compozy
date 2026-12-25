@@ -359,8 +359,7 @@ func registerOpenAIModelRoutes(api gin.IRouter, handlers *Handlers) {
 }
 
 func registerWebhookRoutes(api gin.IRouter, handlers *Handlers) {
-	registerWebhookEndpoints(api, handlers.ingressRateLimitMiddleware(),
-		handlers.DeliverGlobalWebhook, handlers.DeliverWorkspaceWebhook)
+	registerWebhookEndpoints(api, handlers.BaseHandlers, core.WebhookIngressPolicy{Limiter: handlers.ingressLimiter})
 }
 
 func registerProviderUsageRoutes(api gin.IRouter, handlers *Handlers) {

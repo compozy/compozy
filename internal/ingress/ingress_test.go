@@ -472,6 +472,27 @@ func TestIngressRateLimiterHighCardinalityCannotResetAnActiveBudget(t *testing.T
 			t.Fatalf("victim budget after churn = allowed:%t retry:%s, want denied with guidance", allowed, retryAfter)
 		}
 	})
+
+	t.Run("Should give each new key its own budget until the table is full", func(t *testing.T) {
+		t.Parallel()
+
+		now := time.Date(2026, 8, 6, 15, 0, 0, 0, time.UTC)
+		limiter := NewRateLimiter(1, time.Minute, func() time.Time { return now })
+		for index := range maxTrackedIngressBudgets {
+			endpoint := fmt.Sprintf("/api/webhooks/global/probe-%d", index)
+			if allowed, _ := limiter.Allow(endpoint, "203.0.113.10"); !allowed {
+				t.Fatalf("first request of key %d was denied", index)
+			}
+		}
+		if allowed, retryAfter := limiter.Allow("one-more", "203.0.113.10"); allowed || retryAfter <= 0 {
+			t.Fatalf("full table = allowed:%t retry:%s, want denied with guidance", allowed, retryAfter)
+		}
+
+		now = now.Add(time.Minute)
+		if allowed, _ := limiter.Allow("one-more", "203.0.113.10"); !allowed {
+			t.Fatal("new key was denied after the tracked windows ended")
+		}
+	})
 }
 
 type ingressTestStore struct {

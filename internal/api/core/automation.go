@@ -24,6 +24,8 @@ const (
 	WebhookDeliveryIDHeader = "X-Compozy-Webhook-Delivery-ID"
 
 	maxWebhookPayloadSize = 1 << 20
+	// webhookPayloadReadTimeout bounds a slow sender on every listener.
+	webhookPayloadReadTimeout = 30 * time.Second
 )
 
 // ListAutomationJobs returns the filtered automation job list.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -93,15 +94,9 @@ func webhookRequestFromHTTP(c *gin.Context, scope automationpkg.Scope) (automati
 		)
 	}
 
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxWebhookPayloadSize)
-	payload, err := io.ReadAll(c.Request.Body)
+	payload, err := readWebhookPayload(c)
 	if err != nil {
-		if maxBytesErr, ok := errors.AsType[*http.MaxBytesError](err); ok && maxBytesErr != nil {
-			return automationpkg.WebhookRequest{}, NewAutomationValidationError(
-				fmt.Errorf("webhook request body exceeds %d bytes: %w", maxWebhookPayloadSize, err),
-			)
-		}
-		return automationpkg.WebhookRequest{}, fmt.Errorf("%s: read webhook request body: %w", c.FullPath(), err)
+		return automationpkg.WebhookRequest{}, err
 	}
 
 	request := automationpkg.WebhookRequest{
@@ -118,6 +113,43 @@ func webhookRequestFromHTTP(c *gin.Context, scope automationpkg.Scope) (automati
 		return automationpkg.WebhookRequest{}, NewAutomationValidationError(err)
 	}
 	return request, nil
+}
+
+// readWebhookPayload bounds the size and the time of a body that no signature protects yet.
+func readWebhookPayload(c *gin.Context) ([]byte, error) {
+	controller := http.NewResponseController(c.Writer)
+	deadlineErr := controller.SetReadDeadline(time.Now().Add(webhookPayloadReadTimeout))
+	if deadlineErr != nil && !errors.Is(deadlineErr, http.ErrNotSupported) {
+		return nil, fmt.Errorf("%s: bound webhook request body: %w", c.FullPath(), deadlineErr)
+	}
+
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxWebhookPayloadSize)
+	payload, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		// The deadline stays: the server drains an incomplete body before it answers.
+		return nil, webhookPayloadError(c.FullPath(), err)
+	}
+	if deadlineErr == nil {
+		// A complete body leaves the connection open while the handler works, so the limit ends here.
+		if err := controller.SetReadDeadline(time.Time{}); err != nil {
+			return nil, fmt.Errorf("%s: release webhook request body: %w", c.FullPath(), err)
+		}
+	}
+	return payload, nil
+}
+
+func webhookPayloadError(route string, err error) error {
+	if maxBytesErr, ok := errors.AsType[*http.MaxBytesError](err); ok && maxBytesErr != nil {
+		return NewAutomationValidationError(
+			fmt.Errorf("webhook request body exceeds %d bytes: %w", maxWebhookPayloadSize, err),
+		)
+	}
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		return NewAutomationValidationError(
+			fmt.Errorf("webhook request body did not arrive in %s", webhookPayloadReadTimeout),
+		)
+	}
+	return fmt.Errorf("%s: read webhook request body: %w", route, err)
 }
 
 func parseWebhookTimestampHeader(raw string) (time.Time, error) {

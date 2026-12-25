@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -2155,6 +2156,86 @@ func TestWebhookRequestValidationRejectsBodiesThatExceedTheConfiguredLimit(t *te
 	}
 }
 
+func TestWebhookRequestBoundsASlowBody(t *testing.T) {
+	t.Parallel()
+
+	deliver := func(
+		t *testing.T, manager stubAutomationManager, body func(*readDeadlineRecorder) io.Reader,
+	) *readDeadlineRecorder {
+		t.Helper()
+		writer := &readDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+		request := httptest.NewRequestWithContext(
+			t.Context(), http.MethodPost, "/webhooks/global/deploy-review--wbh_123", body(writer),
+		)
+		request.Header.Set(WebhookTimestampHeader, "2026-04-11T12:00:00Z")
+		request.Header.Set(WebhookSignatureHeader, "sha256=deadbeef")
+		request.Header.Set(WebhookDeliveryIDHeader, "delivery-slow")
+		newAutomationCoreTestRouter(t, manager).ServeHTTP(writer, request)
+		return writer
+	}
+
+	t.Run("Should refuse a body that does not arrive in time", func(t *testing.T) {
+		t.Parallel()
+
+		manager := stubAutomationManager{
+			HandleWebhookFn: func(context.Context, automationpkg.WebhookRequest) (automationpkg.TriggerResult, error) {
+				t.Error("HandleWebhook() called for an incomplete webhook body")
+				return automationpkg.TriggerResult{}, nil
+			},
+		}
+		writer := deliver(t, manager, func(writer *readDeadlineRecorder) io.Reader {
+			return stalledWebhookBody{writer: writer}
+		})
+		if writer.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want %d; body=%s", writer.Code, http.StatusBadRequest, writer.Body.String())
+		}
+		// The server drains the rest of the body before it answers, so that read needs the limit too.
+		if writer.deadline.IsZero() {
+			t.Fatal("read deadline after an incomplete body = none, want the limit")
+		}
+	})
+
+	t.Run("Should not limit the connection after a complete body", func(t *testing.T) {
+		t.Parallel()
+
+		manager := stubAutomationManager{
+			HandleWebhookFn: func(context.Context, automationpkg.WebhookRequest) (automationpkg.TriggerResult, error) {
+				return automationpkg.TriggerResult{Matched: 1}, nil
+			},
+		}
+		writer := deliver(t, manager, func(*readDeadlineRecorder) io.Reader {
+			return strings.NewReader(`{"payload":"deploy"}`)
+		})
+		if writer.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d; body=%s", writer.Code, http.StatusOK, writer.Body.String())
+		}
+		if !writer.deadline.IsZero() {
+			t.Fatalf("read deadline after a complete body = %s, want none", writer.deadline)
+		}
+	})
+}
+
+// readDeadlineRecorder records the read deadline that a real connection applies.
+type readDeadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadline time.Time
+}
+
+func (r *readDeadlineRecorder) SetReadDeadline(deadline time.Time) error {
+	r.deadline = deadline
+	return nil
+}
+
+// stalledWebhookBody fails as a connection does when its read deadline ends.
+type stalledWebhookBody struct{ writer *readDeadlineRecorder }
+
+func (b stalledWebhookBody) Read([]byte) (int, error) {
+	if b.writer.deadline.IsZero() {
+		return 0, errors.New("webhook body has no read deadline")
+	}
+	return 0, os.ErrDeadlineExceeded
+}
+
 func TestAutomationHandlersRequireConfiguredManager(t *testing.T) {
 	t.Parallel()
 
@@ -2237,8 +2318,14 @@ func newAutomationCoreTestRouter(
 		"/workspaces/:workspace_id/automation/suggestions/:suggestion_id/dismiss",
 		handlers.DismissAutomationSuggestion,
 	)
-	engine.POST("/webhooks/global/:endpoint", handlers.DeliverGlobalWebhook)
-	engine.POST("/webhooks/workspaces/:workspace_id/:endpoint", handlers.DeliverWorkspaceWebhook)
+	engine.POST(
+		"/webhooks/global/:endpoint",
+		handlers.WebhookHandler(automationpkg.AutomationScopeGlobal, WebhookIngressPolicy{}),
+	)
+	engine.POST(
+		"/webhooks/workspaces/:workspace_id/:endpoint",
+		handlers.WebhookHandler(automationpkg.AutomationScopeWorkspace, WebhookIngressPolicy{}),
+	)
 	return engine
 }
 

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,25 +10,45 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/api/core"
+	apitestutil "github.com/compozy/compozy/internal/api/testutil"
+	automationpkg "github.com/compozy/compozy/internal/automation"
 	"github.com/compozy/compozy/internal/ingress"
 	"github.com/gin-gonic/gin"
 )
 
 func TestIngressRateLimit(t *testing.T) {
 	t.Parallel()
-	t.Run("Should rate limit public ingress by source and endpoint", func(t *testing.T) {
-		t.Parallel()
 
-		now := time.Date(2026, 8, 6, 12, 0, 0, 0, time.UTC)
-		limiter := ingress.NewRateLimiter(1, time.Minute, func() time.Time { return now })
+	const (
+		signed   = "sha256=signed"
+		unsigned = "sha256=unsigned"
+	)
+	now := time.Date(2026, 8, 6, 12, 0, 0, 0, time.UTC)
+	newDeliver := func(
+		t *testing.T, maximum int,
+	) func(endpoint string, remoteAddr string, signature string) *httptest.ResponseRecorder {
+		t.Helper()
 		handlers := newHandlers(&handlerConfig{
-			ingressLimiter: limiter,
+			automation: apitestutil.StubAutomationManager{
+				HandleWebhookFn: func(
+					_ context.Context, request automationpkg.WebhookRequest,
+				) (automationpkg.TriggerResult, error) {
+					if request.Signature != signed {
+						return automationpkg.TriggerResult{}, automationpkg.ErrWebhookSignatureInvalid
+					}
+					if err := request.Verified(automationpkg.Trigger{ID: request.Endpoint}); err != nil {
+						return automationpkg.TriggerResult{}, err
+					}
+					return automationpkg.TriggerResult{Matched: 1}, nil
+				},
+			},
+			ingressLimiter: ingress.NewDeliveryLimiter(maximum, time.Minute, func() time.Time { return now }),
 			boundHost:      "127.0.0.1:2123",
 		})
 		router := gin.New()
 		RegisterRoutes(router, handlers)
-
-		request := func(endpoint string, remoteAddr string, forwardedFor string) *httptest.ResponseRecorder {
+		return func(endpoint string, remoteAddr string, signature string) *httptest.ResponseRecorder {
 			t.Helper()
 			req := httptest.NewRequestWithContext(
 				t.Context(),
@@ -36,25 +57,29 @@ func TestIngressRateLimit(t *testing.T) {
 				bytes.NewBufferString(`{"payload":"deploy"}`),
 			)
 			req.RemoteAddr = remoteAddr
-			req.Header.Set("X-Forwarded-For", forwardedFor)
+			req.Header.Set("X-Forwarded-For", "198.51.100.10")
+			req.Header.Set(core.WebhookTimestampHeader, now.Format(time.RFC3339))
+			req.Header.Set(core.WebhookDeliveryIDHeader, "delivery")
+			req.Header.Set(core.WebhookSignatureHeader, signature)
 			response := httptest.NewRecorder()
 			router.ServeHTTP(response, req)
 			return response
 		}
+	}
+	requireStatus := func(t *testing.T, response *httptest.ResponseRecorder, want int) {
+		t.Helper()
+		if response.Code != want {
+			t.Fatalf("delivery status = %d, want %d; body=%s", response.Code, want, response.Body.String())
+		}
+	}
 
-		first := request("deploy--wbh_one", "203.0.113.8:43001", "198.51.100.10")
-		if first.Code == http.StatusTooManyRequests {
-			t.Fatalf("first delivery status = %d, want request admitted", first.Code)
-		}
-		limited := request("deploy--wbh_one", "203.0.113.8:43002", "198.51.100.11")
-		if limited.Code != http.StatusTooManyRequests {
-			t.Fatalf(
-				"second delivery status = %d, want %d; body=%s",
-				limited.Code,
-				http.StatusTooManyRequests,
-				limited.Body.String(),
-			)
-		}
+	t.Run("Should rate limit unsigned requests by source and endpoint", func(t *testing.T) {
+		t.Parallel()
+
+		deliver := newDeliver(t, 1)
+		requireStatus(t, deliver("deploy--wbh_one", "203.0.113.8:43001", unsigned), http.StatusUnauthorized)
+		limited := deliver("deploy--wbh_one", "203.0.113.8:43002", unsigned)
+		requireStatus(t, limited, http.StatusTooManyRequests)
 		if got := limited.Header().Get("Retry-After"); got != "60" {
 			t.Fatalf("Retry-After = %q, want %q", got, "60")
 		}
@@ -66,13 +91,31 @@ func TestIngressRateLimit(t *testing.T) {
 			t.Fatalf("rate-limit payload = %#v, want ingress_rate_limited", payload)
 		}
 
-		otherEndpoint := request("release--wbh_two", "203.0.113.8:43003", "198.51.100.12")
-		if otherEndpoint.Code == http.StatusTooManyRequests {
-			t.Fatalf("other endpoint status = %d, want independent endpoint budget", otherEndpoint.Code)
+		requireStatus(t, deliver("release--wbh_two", "203.0.113.8:43003", unsigned), http.StatusUnauthorized)
+		requireStatus(t, deliver("deploy--wbh_one", "203.0.113.9:43004", unsigned), http.StatusUnauthorized)
+	})
+
+	t.Run("Should accept signed deliveries during a flood of unsigned requests", func(t *testing.T) {
+		t.Parallel()
+
+		deliver := newDeliver(t, 2)
+		for range 5 {
+			deliver("deploy--wbh_one", "127.0.0.1:43001", unsigned)
 		}
-		otherSource := request("deploy--wbh_one", "203.0.113.9:43004", "203.0.113.8")
-		if otherSource.Code == http.StatusTooManyRequests {
-			t.Fatalf("other source status = %d, want independent source budget", otherSource.Code)
+		requireStatus(t, deliver("deploy--wbh_one", "127.0.0.1:43002", signed), http.StatusOK)
+		requireStatus(t, deliver("deploy--wbh_one", "127.0.0.1:43003", signed), http.StatusOK)
+	})
+
+	t.Run("Should rate limit signed deliveries by trigger", func(t *testing.T) {
+		t.Parallel()
+
+		deliver := newDeliver(t, 1)
+		requireStatus(t, deliver("deploy--wbh_one", "203.0.113.8:43001", signed), http.StatusOK)
+		limited := deliver("deploy--wbh_one", "203.0.113.9:43002", signed)
+		requireStatus(t, limited, http.StatusTooManyRequests)
+		if got := limited.Header().Get("Retry-After"); got != "60" {
+			t.Fatalf("Retry-After = %q, want %q", got, "60")
 		}
+		requireStatus(t, deliver("release--wbh_two", "203.0.113.8:43003", signed), http.StatusOK)
 	})
 }
