@@ -514,6 +514,79 @@ describe("TerminalProtocolClient", () => {
     client.stop();
   });
 
+  it("Should paint the retained history when the daemon cut the start of a first attach", async () => {
+    const { client, sockets, sink, calls, inputEnabledEvents } = buildClient({});
+    client.start();
+    await sockets.waitForSocket(1);
+    const socket = sockets.last();
+    socket.open();
+    const history = "\x1b[32moldest kept line\x1b[0m\r\n";
+    const modes = "\x1b[?1h\x1b[?1049l\x1b[?2004h";
+    const end = 3000 + history.length + 2;
+    socket.deliver(attachedFrame({ seq: String(end), truncated: true, preamble: `\x1bc${modes}` }));
+    socket.deliver(serverOutputFrame("3000", history));
+    socket.deliver(serverOutputFrame(String(end - 2), "$ "));
+
+    // The keyboard opens behind the history, never behind a snapshot of one screen.
+    await inputEnabledEvents.waitForCount(1);
+    expect(sink.resets).toBe(1);
+    expect(sink.parsed.join("")).toBe(`${modes}${history}$ `);
+    expect(calls.some(url => url.includes("view=screen"))).toBe(false);
+    client.stop();
+  });
+
+  it("Should keep a full history when live output arrives before it is parsed", async () => {
+    const { client, sockets, sink, calls } = buildClient({ autoParse: false });
+    client.start();
+    await sockets.waitForSocket(1);
+    const socket = sockets.last();
+    socket.open();
+    const chunk = "x".repeat(32 * 1024);
+    const frames = 32;
+    socket.deliver(attachedFrame({ seq: String(frames * chunk.length) }));
+    for (let index = 0; index < frames; index += 1) {
+      socket.deliver(serverOutputFrame(String(index * chunk.length), chunk));
+    }
+    socket.deliver(serverOutputFrame(String(frames * chunk.length), "live tail"));
+
+    for (let index = 0; index <= frames; index += 1) {
+      await sink.waitForWrite(index + 1);
+      sink.completeWrite(index);
+    }
+    expect(sink.parsed).toHaveLength(frames + 1);
+    expect(sink.parsed.at(-1)).toBe("live tail");
+    expect(calls.some(url => url.includes("view=screen"))).toBe(false);
+    client.stop();
+  });
+
+  it("Should rebuild a resumed screen from a snapshot when the daemon cut the output", async () => {
+    const { client, sockets, sink } = buildClient({
+      screen: () => ({
+        content: "rebuilt screen",
+        seq: "9000",
+        truncated: false,
+        busy: false,
+        untrusted: true,
+      }),
+    });
+    client.start();
+    await sockets.waitForSocket(1);
+    sockets.last().open();
+    sockets.last().deliver(attachedFrame());
+    sockets.last().deliver(serverOutputFrame("0", "before"));
+    await sink.waitForParse(1);
+    sockets.last().drop();
+    await sockets.waitForSocket(2);
+    sockets.last().open();
+    sockets.last().deliver(attachedFrame({ seq: "9000", truncated: true, preamble: "\x1bc" }));
+    sockets.last().deliver(serverOutputFrame("8994", "suffix"));
+
+    await sink.waitForParse(2);
+    expect(sockets.last().path).toContain("after_seq=6");
+    expect(sink.parsed).toEqual(["before", "rebuilt screen"]);
+    client.stop();
+  });
+
   it("Should leave the screen alone when a from-zero attach has nothing to replay", async () => {
     const { client, sockets, sink } = buildClient({});
     client.start();

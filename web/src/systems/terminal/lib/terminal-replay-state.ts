@@ -1,8 +1,13 @@
+import { selectsAlternateScreen, terminalPreambleModes } from "./terminal-mode-preamble";
 import type { TerminalAttachedFrame } from "./terminal-wire-schema";
 
 export interface TerminalReplayPlan {
   inputReady: boolean;
-  resetRetainedScreen: boolean;
+  /**
+   * The modes that a replay of the retained history starts with, written after a
+   * reset. Null when this attach does not paint the history from its start.
+   */
+  historyModes: string | null;
   startResync: boolean;
 }
 
@@ -31,13 +36,28 @@ export class TerminalReplayState {
     return this.resumedFrom;
   }
 
+  /**
+   * Decides how this attach fills the screen.
+   *
+   * A first attach paints the retained history, also when the daemon already
+   * dropped its oldest part: a snapshot holds one screen and no scrollback. Two
+   * cases still need the snapshot. A resumed screen has a hole behind it, and a
+   * full-screen program that started before the retained output can miss parts.
+   */
   applyAttached(frame: TerminalAttachedFrame): TerminalReplayPlan {
     this.target = frame.seq > this.resumedFrom ? frame.seq : null;
-    this.discard = frame.truncated && this.target !== null;
+    const modes = frame.truncated ? terminalPreambleModes(frame.preamble) : "";
+    const paintsHistory =
+      this.resumedFrom === 0n &&
+      this.target !== null &&
+      modes !== null &&
+      !selectsAlternateScreen(modes);
+    const startResync = frame.truncated && !paintsHistory;
+    this.discard = startResync && this.target !== null;
     return {
-      inputReady: !frame.truncated && this.target === null,
-      resetRetainedScreen: this.resumedFrom === 0n && this.target !== null,
-      startResync: frame.truncated,
+      inputReady: !startResync && this.target === null,
+      historyModes: paintsHistory ? modes : null,
+      startResync,
     };
   }
 

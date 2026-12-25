@@ -24,6 +24,7 @@ type queuedFrame struct {
 	credit    int
 	dropped   uint64
 	sequenced bool
+	replay    bool
 }
 
 type Queue struct {
@@ -32,22 +33,25 @@ type Queue struct {
 	onDemoted func(string)
 	onEvicted func(string)
 
-	mu           sync.Mutex
-	flow         Flow
-	items        []queuedFrame
-	inflight     *queuedFrame
-	queuedBytes  int
-	pendingAck   int
-	deliveredAck int
-	high         bool
-	closed       bool
-	closeReason  string
-	closing      bool
-	fullSince    time.Time
-	ackSlowTimer *time.Timer
-	wake         chan struct{}
-	out          chan Frame
-	done         chan struct{}
+	mu    sync.Mutex
+	flow  Flow
+	items []queuedFrame
+	// replay counts the leading items that belong to the attach replay.
+	replay          int
+	inflight        *queuedFrame
+	queuedBytes     int
+	pendingAck      int
+	deliveredAck    int
+	deliveredReplay int
+	high            bool
+	closed          bool
+	closeReason     string
+	closing         bool
+	fullSince       time.Time
+	ackSlowTimer    *time.Timer
+	wake            chan struct{}
+	out             chan Frame
+	done            chan struct{}
 }
 
 func NewQueue(options QueueOptions) *Queue {
@@ -92,6 +96,20 @@ func (q *Queue) PendingBytes() int {
 	return q.pendingAck
 }
 
+// EnqueueReplay queues one frame of the attach replay and takes ownership of its payload. Call it
+// before the first Enqueue. The retained output of the terminal bounds a replay, so a replay does not
+// count against the limits for live output, and neither a trim nor a demotion drops it.
+func (q *Queue) EnqueueReplay(frame Frame, end uint64) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.closed || q.closing {
+		return
+	}
+	q.items = append(q.items, queuedFrame{frame: frame, end: end, credit: outputBytes(frame), replay: true})
+	q.replay++
+	q.notifyLocked()
+}
+
 func (q *Queue) Enqueue(frame Frame, end uint64) {
 	demoted := false
 	q.mu.Lock()
@@ -131,7 +149,10 @@ func (q *Queue) Ack(bytes int) {
 	}
 	q.mu.Lock()
 	if !q.closed && q.flow == FlowAck {
-		credited := min(bytes, q.deliveredAck)
+		// A client consumes the replay first, so its first credit belongs to the replay.
+		replayed := min(bytes, q.deliveredReplay)
+		q.deliveredReplay -= replayed
+		credited := min(bytes-replayed, q.deliveredAck)
 		q.deliveredAck -= credited
 		q.pendingAck = max(0, q.pendingAck-credited)
 		if q.high && q.pendingAck <= AckLowWatermark {
@@ -181,8 +202,12 @@ func (q *Queue) deliver() {
 		}
 		if q.inflight == nil {
 			item := q.items[0]
+			q.items[0] = queuedFrame{}
 			q.items = q.items[1:]
 			q.queuedBytes -= item.size
+			if item.replay {
+				q.replay--
+			}
 			q.inflight = &item
 		}
 		item := *q.inflight
@@ -191,7 +216,9 @@ func (q *Queue) deliver() {
 		case q.out <- item.frame:
 			q.mu.Lock()
 			q.inflight = nil
-			if q.flow == FlowAck {
+			if item.replay {
+				q.deliveredReplay += item.credit
+			} else if q.flow == FlowAck {
 				q.deliveredAck += item.credit
 			}
 			if q.queuedBytes < DropQueueLimit {
@@ -212,9 +239,10 @@ func (q *Queue) demoteLocked() bool {
 	q.stopAckSlowTimerLocked()
 	q.pendingAck = 0
 	q.deliveredAck = 0
+	live := q.items[q.replay:]
 	var from, to, dropped uint64
 	sequenced := false
-	for _, item := range q.items {
+	for _, item := range live {
 		if item.sequenced && !sequenced {
 			from = item.frame.Seq
 			sequenced = true
@@ -225,15 +253,9 @@ func (q *Queue) demoteLocked() bool {
 		// #nosec G115 -- credit is the nonnegative encoded output length.
 		dropped += uint64(item.credit) + item.dropped
 	}
-	// ATTACHED establishes the stream before any replay GAP can be interpreted.
-	if len(q.items) > 0 && q.items[0].frame.Op == ServerOpAttached {
-		clear(q.items[1:])
-		q.items = q.items[:1]
-		q.queuedBytes = q.items[0].size
-	} else {
-		q.items = nil
-		q.queuedBytes = 0
-	}
+	clear(live)
+	q.items = q.items[:q.replay]
+	q.queuedBytes = 0
 	if sequenced {
 		q.appendGapLocked(from, to, dropped)
 	}
@@ -251,16 +273,9 @@ func (q *Queue) trimDropQueueLocked() {
 	var from, to uint64
 	var dropped uint64
 	sequenced := false
-	for q.queuedBytes > DropQueueLimit && len(q.items) > 0 {
-		index := 0
-		if q.items[0].frame.Op == ServerOpAttached {
-			index = 1
-			if len(q.items) == 1 {
-				break
-			}
-		}
-		item := q.items[index]
-		q.items = slices.Delete(q.items, index, index+1)
+	for q.queuedBytes > DropQueueLimit && len(q.items) > q.replay {
+		item := q.items[q.replay]
+		q.items = slices.Delete(q.items, q.replay, q.replay+1)
 		q.queuedBytes -= item.size
 		if item.sequenced && !sequenced {
 			from = item.frame.Seq
@@ -315,7 +330,8 @@ func (q *Queue) notifyDemoted() {
 	}
 }
 
-// appendGapLocked keeps loss metadata in the queue so a later trim can merge it.
+// appendGapLocked keeps loss metadata in the queue so a later trim can merge it. The GAP follows the
+// replay, because the lost output is newer than the replay.
 func (q *Queue) appendGapLocked(from, to, dropped uint64) {
 	payload := []byte(fmt.Sprintf(
 		`{"dropped_bytes":%d,"from_seq":"%d","to_seq":"%d"}`,
@@ -323,11 +339,7 @@ func (q *Queue) appendGapLocked(from, to, dropped uint64) {
 	))
 	frame := Frame{Op: ServerOpGap, Seq: from, Payload: payload}
 	size := frameBytes(frame)
-	index := 0
-	if len(q.items) > 0 && q.items[0].frame.Op == ServerOpAttached {
-		index = 1
-	}
-	q.items = slices.Insert(q.items, index, queuedFrame{
+	q.items = slices.Insert(q.items, q.replay, queuedFrame{
 		frame: frame, end: to, size: size, dropped: dropped, sequenced: true,
 	})
 	q.queuedBytes += size

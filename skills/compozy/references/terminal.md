@@ -320,6 +320,8 @@ Read only the bounded output needed. `terminal_read` supports bounded screen or 
 CLI `terminal quote` fallback when a conversation needs the canonical `<terminal_context>` envelope.
 The envelope escapes markup and remains untrusted.
 
+A stream attachment replays the retained output, up to `scrollback_bytes`, in `OUTPUT` frames of at most
+32 KiB. When `ATTACHED` reports `truncated`, write its `preamble` before the first of these frames.
 Web attachments use `flow: "drop"`. After a gap, restore the screen before applying newer frames.
 HTTP and UDS screen reads accept `view=screen&include_modes=true`.
 When present, apply `mode_preamble` before the screen text at that sequence.

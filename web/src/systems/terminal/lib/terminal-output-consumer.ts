@@ -4,7 +4,8 @@ import { TerminalGapBuffer } from "./terminal-gap-buffer";
 type TerminalOutputConsumerOptions = {
   emulator: TerminalEmulatorQueue;
   gapBuffer: TerminalGapBuffer;
-  write: (bytes: Uint8Array) => void | Promise<void>;
+  reset: () => void;
+  write: (data: Uint8Array | string) => void | Promise<void>;
   replayTarget: () => bigint | null;
   discardReplay: () => boolean;
   finishReplay: () => void;
@@ -20,6 +21,21 @@ type TerminalOutputConsumerOptions = {
 /** Commits PTY bytes only after the emulator parses them. */
 export class TerminalOutputConsumer {
   constructor(private readonly options: TerminalOutputConsumerOptions) {}
+
+  /**
+   * Clears the screen and restores the modes that the retained history starts
+   * with. Queued on the emulator, so it lands ahead of the history itself.
+   */
+  beginHistory(modes: string): void {
+    const epoch = this.options.currentEpoch();
+    this.options.emulator
+      .run(async () => {
+        if (this.options.isStopped() || epoch !== this.options.currentEpoch()) return;
+        this.options.reset();
+        if (modes !== "") await this.options.write(modes);
+      })
+      .catch(cause => this.fail(epoch, cause));
+  }
 
   consume(seq: bigint, bytes: Uint8Array): void {
     const replayTarget = this.options.replayTarget();
@@ -46,11 +62,16 @@ export class TerminalOutputConsumer {
         this.options.commit(through);
         if (complete && epoch === this.options.currentEpoch()) this.options.onReplayComplete();
       },
-      cause => {
-        if (this.options.isStopped() || epoch !== this.options.currentEpoch()) return;
-        this.options.reportError(cause);
-        this.options.reconnect();
-      }
+      cause => this.fail(epoch, cause),
+      // The daemon bounds a replay by its retained output. Charging it here would leave no room for
+      // live output behind a full history, and the whole history would give way to a snapshot.
+      replayTarget === null ? size : 0
     );
+  }
+
+  private fail(epoch: number, cause: unknown): void {
+    if (this.options.isStopped() || epoch !== this.options.currentEpoch()) return;
+    this.options.reportError(cause);
+    this.options.reconnect();
   }
 }

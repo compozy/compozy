@@ -41,6 +41,10 @@ O emulador mantém de 1.000 a 50.000 linhas. O limite `terminal.scrollback_bytes
 O contraste automático (`0`) usa o mínimo de 4,5 em temas claros e preserva as cores originais em temas escuros.
 Defina uma razão de 1 a 21 para substituir o valor automático. O valor 1 preserva as cores originais.
 
+## Histórico de rolagem depois de recarregar
+
+O daemon mantém os últimos `terminal.scrollback_bytes` de cada terminal, 1 MiB por padrão. Quando você recarrega a página ou abre o terminal de novo, o CompozyOS restaura essa saída com as cores. A saída mais antiga não volta.
+
 ## Reconecte-se a um programa em tela cheia
 
 Uma janela oculta pode liberar recursos gráficos. O terminal continua em execução.
@@ -51,3 +55,5 @@ Clientes HTTP e UDS podem solicitar `GET /api/workspaces/{workspace_id}/terminal
 Aplique o campo opcional `mode_preamble` antes do conteúdo da tela na mesma sequência. Depois, aplique apenas a saída mais recente.
 O procedimento restaura a tela alternativa, as teclas de cursor do aplicativo, o controle do mouse e a colagem delimitada.
 Não encaminhe respostas a consultas do terminal durante a reprodução.
+
+Uma conexão de stream reproduz a saída retida em vários quadros `OUTPUT` de até 32 KiB cada. Quando `ATTACHED` informar `truncated`, escreva o `preamble` antes do primeiro desses quadros.

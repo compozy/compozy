@@ -2233,7 +2233,7 @@ func TestSessionAttachReplayAndResizeContract(t *testing.T) {
 			if err := viewer.Close(); err != nil {
 				t.Fatalf("Close() error = %v", err)
 			}
-			// A fresh ACK subscription must also survive demotion during a large replay.
+			// A fresh subscription must get the complete retained output, however large it is.
 			reconnected, err := handle.Attach(t.Context(), AttachOptions{Mode: mode, Flow: "ack", Actor: actor})
 			if err != nil {
 				t.Fatalf("Attach() after background output error = %v", err)
@@ -2251,19 +2251,29 @@ func TestSessionAttachReplayAndResizeContract(t *testing.T) {
 			})
 			// Only consume after proving that this fresh viewer cannot stall the PTY.
 			assertAttachedFrame(t, receiveSubscriptionFrame(t, reconnected), uint64(len(payload)), true)
-			var liveOutput []byte
-			sawGap := false
-			for len(liveOutput) < len("after reattach\r\n") {
+			stream := append(slices.Clone(payload), "after reattach\r\n"...)
+			next := uint64(0)
+			for next < uint64(len(stream)) {
 				frame := receiveSubscriptionFrame(t, reconnected)
 				if frame.Op == terminalwire.ServerOpGap {
-					sawGap = true
+					t.Fatalf("reattached viewer lost output at %d: %s", next, frame.Payload)
 				}
-				if frame.Op == terminalwire.ServerOpOutput && frame.Seq >= uint64(len(payload)) {
-					liveOutput = append(liveOutput, frame.Payload...)
+				if frame.Op != terminalwire.ServerOpOutput {
+					continue
 				}
-			}
-			if !sawGap || string(liveOutput) != "after reattach\r\n" {
-				t.Fatalf("reattached gap/output = %v/%q, want replay GAP followed by live output", sawGap, liveOutput)
+				if next == 0 {
+					next = frame.Seq
+					if kept := len(payload) - int(next); kept < DefaultSettings().ScrollbackBytes-256 {
+						t.Fatalf("replay holds %d bytes, want the retained output", kept)
+					}
+				}
+				end := frame.Seq + uint64(len(frame.Payload))
+				if frame.Seq != next || len(frame.Payload) > outputReadBytes || end > uint64(len(stream)) ||
+					!bytes.Equal(frame.Payload, stream[frame.Seq:end]) {
+					t.Fatalf("output frame at %d with %d bytes, want the next bytes at %d",
+						frame.Seq, len(frame.Payload), next)
+				}
+				next = end
 			}
 		})
 	}
@@ -2398,6 +2408,23 @@ func TestSessionAttachReplayAndResizeContract(t *testing.T) {
 		wantResync := []byte("cdefghij")
 		if output.Op != terminalwire.ServerOpOutput || output.Seq != 2 || !bytes.Equal(output.Payload, wantResync) {
 			t.Fatalf("resync OUTPUT = %#v, want seq=2 payload=%q", output, wantResync)
+		}
+
+		// One line above the retention limit leaves no output, but the replay still has an end.
+		item.ring.Append([]byte("0123456789\n"))
+		emptied, err := handle.Attach(t.Context(), AttachOptions{Mode: "read", Flow: "drop", Actor: actor})
+		if err != nil {
+			t.Fatalf("Attach(empty replay) error = %v", err)
+		}
+		t.Cleanup(func() {
+			if err := emptied.Close(); err != nil {
+				t.Errorf("empty replay Close() error = %v", err)
+			}
+		})
+		assertAttachedFrame(t, receiveSubscriptionFrame(t, emptied), 21, true)
+		output = receiveSubscriptionFrame(t, emptied)
+		if output.Op != terminalwire.ServerOpOutput || output.Seq != 21 || len(output.Payload) != 0 {
+			t.Fatalf("empty replay OUTPUT = %#v, want an empty frame at 21", output)
 		}
 	})
 
