@@ -303,6 +303,26 @@ describe("runtime docs truth", () => {
     ).toEqual([]);
   });
 
+  it("keeps retired Task interfaces out of current instructions", () => {
+    const docs = [
+      ...activeRuntimeDocs(),
+      { path: "README.md", content: readRepoFile("README.md") },
+    ];
+    const retired =
+      /\b(?:task_runs|ClaimNextRun|HeartbeatRunLease|task\.run_recovered|supervised_silence_exhausted)\b|\bcompozy task\s|\/api\/tasks\b|\bcompozy__task_|\btasks\.run\./;
+    const violations: string[] = [];
+    for (const { path, content } of docs) {
+      // Preserve the parser's forbidden-field table and explicit examples of rejected configuration.
+      const text = content
+        .replace("`tasks`, `task_runs`, `scheduler`, `lease`", "")
+        .replace("`tasks.run.task_runtime_rules`", "")
+        .replace("`compozy__task_*`", "");
+      const match = retired.exec(text);
+      if (match) violations.push(path + ": " + match[0]);
+    }
+    expect(violations).toEqual([]);
+  });
+
   it("keeps prod-ready hard-cut surfaces out of current runtime docs", () => {
     const content = activeRuntimeContent();
     const forbiddenSnippets = [

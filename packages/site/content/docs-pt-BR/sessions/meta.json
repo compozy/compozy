@@ -2,6 +2,7 @@
     "title": "Sessões",
     "icon": "Activity",
     "pages": [
+        "composer",
         "lifecycle",
         "checkpoints",
         "board",

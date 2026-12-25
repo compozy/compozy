@@ -137,7 +137,7 @@ export function legalDocuments(locale: Locale): Record<LegalDocId, LegalDocument
       title: m.site_legal_refunds({}, { locale }),
       route: "/legal/refunds",
       summary: m.site_legal_refunds_summary({}, { locale }),
-      lastUpdated: m.site_legal_date({}, { locale }),
+      lastUpdated: m.site_legal_refunds_date({}, { locale }),
       sections: [
         {
           id: "14-day-full-refund-window",

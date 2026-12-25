@@ -79,3 +79,7 @@ O status aceita os valores a seguir.
 `next_action` indica a próxima ação do operador, que pode ser `none`, `restart-daemon`, `new-session` ou `retry`. Após uma falha de recarga, o CompozyOS mantém `config.toml`. O registro de aplicação explica por que a geração ativa avançou ou permaneceu igual.
 
 Antes de parar o daemon atual, a reinicialização verifica o runtime que vai substituí-lo. O binário instalado lê `config.toml` e planeja a atualização do banco global sem alterar o arquivo ou o banco. Se detectar que não pode iniciar, por exemplo, por uma chave inválida ou um banco gravado por uma versão mais recente, o sistema recusa a reinicialização. O daemon atual continua a atender requisições. `POST /api/settings/actions/restart` retorna `409` com o motivo. O sistema registra a operação como `failed` com o mesmo `failure_reason`. Corrija o problema e tente reiniciar novamente. Se o binário não conseguir executar a verificação ou não responder em alguns segundos, a reinicialização seguirá o comportamento anterior.
+
+## Guias relacionados
+
+- [Atalhos de teclado](/docs/configuration/shortcuts)

@@ -28,7 +28,6 @@
         "apps",
         "marketplace",
         "skills",
-        "tools",
         "mcp",
         "resources",
         "extensions",
@@ -39,9 +38,9 @@
         "account",
         "configuration",
         "---Reference---",
-        "[Native tools](/docs/tools/reference)",
         "cli",
         "api",
-        "sdk"
+        "sdk",
+        "tools"
     ]
 }

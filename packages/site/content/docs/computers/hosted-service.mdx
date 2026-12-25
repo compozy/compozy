@@ -1,0 +1,27 @@
+---
+title: "Compozy Cloud and hosted routes"
+description: "Review a sign-in request, choose a route and understand plan limits for linked computers."
+---
+
+[Sign in](/docs/account/sign-in) to link devices and computers to the same account.
+Check the code, computer name and location before you approve a request.
+The code expires after 15 minutes. If the service limits requests, wait for the displayed interval.
+
+## Devices and approvals
+
+Use an [admin device](/docs/account/security) to manage trusted devices and access scopes.
+A [phone](/docs/computers/phone-app) cannot become an admin device.
+Check the result on the target computer after you approve an action. A delivery confirmation alone does not confirm the action.
+
+## Hosted tunnels
+
+Free has one computer slot. A reservation holds a slot for 15 minutes.
+Free supports direct connections and SSH. Pro adds [hosted routes](/docs/computers/remote-host) for ten computers by default.
+Find your address in the account's computer list. Anyone with the address still needs authorization.
+
+When Pro ends, the most recently used enabled computer keeps the Free slot. Other computers show **Needs Pro**.
+You can [restore Pro](/docs/account/billing) within seven days to recover a saved hostname.
+Hosted API calls and webhooks return `402 plan_required` during that period. After seven days, the service removes the retained tunnel.
+
+Disabling a hosted route or unlinking a computer removes its tunnel. The service also removes tunnels after 14 days offline.
+For `hosted_route_taken_down`, contact [support](mailto:support@compozy.com). [Report abuse](/abuse) if someone misuses a hosted route.

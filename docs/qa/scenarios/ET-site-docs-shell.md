@@ -37,3 +37,7 @@ QA impact 2026-12-25 (rows, wide code and headings): a page now sends less navig
 5. Open `/docs` and `/docs/examples/morning-briefing-job`. The line beside the steps keeps its place, and a screen reader reads a list of steps.
 
 QA impact 2026-12-25 (search keys): the search fields of the docs show `⌘K` on macOS and `Ctrl K` on Windows and Linux. Open `/docs/` on Windows or Linux, read the two search fields, and press Ctrl+K.
+
+Follow the legal links in English and Brazilian Portuguese. In Privacy, distinguish public site metrics from cloud sign-in cookies.
+Read the Vercel and GitHub entries and open both analytics policy links.
+In Terms, confirm the offline clause remains visible and the removed status URL is absent.

@@ -75,8 +75,8 @@ npm install -g @compozy/cli
 The CLI runs on macOS, Linux, and Windows. The
 [installation guide](https://compozy.com/docs/getting-started/installation) covers installer
 flags, Linux packages, verification, and managed updates. To build a development binary from
-source, see [CONTRIBUTING.md](.github/CONTRIBUTING.md#building-from-source) (source builds run
-without the sign-in gate and without Compozy Cloud features). See the
+source, see [CONTRIBUTING.md](.github/CONTRIBUTING.md#building-from-source). Sign-in is optional in
+source builds. Run `compozy account login` to use Compozy Cloud features. See the
 [latest release](https://github.com/compozy/compozy/releases/latest) for archives and checksums.
 
 </details>
@@ -113,7 +113,7 @@ loud colour on the screen, so you know where to look.
   <img src="imgs/readme/always-on.jpg" alt="The Agents view: always-on and on-demand agents, each with a face and what it is doing now" width="100%">
 </p>
 
-An always-on agent has a name, a face, and one main session per project. It reviews its work on a
+An [always-on agent](https://compozy.com/docs/agents/always-on) has a name, a face, and one main session per project. It reviews its work on a
 schedule, stays quiet when there is nothing to say, and calls you when something needs a decision.
 
 - **Check-ins.** On a schedule, the agent reviews its project in a hidden, read-only session. A

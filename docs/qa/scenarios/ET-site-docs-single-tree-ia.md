@@ -4,9 +4,9 @@ area: ET
 title: Single /docs tree hard-cuts /runtime and /protocol with journey groups
 persona: Dora
 journey: J-evaluate-compozy-beta
-expected: The top nav reads Home · Docs · Marketplace · Blog · Changelog. /docs renders one sidebar with seven groups: Start here, Guides & examples, Core concepts, Automation, Extensibility, Operations, Reference. Canonical pages resolve directly without a sub-tab bar. Retired /runtime and /protocol URLs return 404.
+expected: The top nav reads Home · Docs · Marketplace · Blog · Changelog. /docs renders one sidebar with seven groups: Start here, Guides & examples, Core concepts, Automation, Extensibility, Operations, Reference. Canonical pages resolve directly without a sub-tab bar. Published historical URLs redirect to their active pages.
 entry_points: compozy.com /docs; /docs/loops; /docs/extensions; legacy /runtime/* and /protocol/*
-qa_status: skipped
+qa_status: untested
 bug_ids: BUG-20260730-docs-index-invalid-hydration
 fix_status: fixed
 retest_status:
@@ -36,3 +36,11 @@ root sidebar row both changed.
 2026-10-05: Deferred from this QA cycle by the user's explicit scope reduction.
 Coverage remains outstanding; this skip is not a passing result. Resume from the dated
 report's session matrix in a future QA cycle.
+
+## Current navigation
+
+Use the English and Brazilian Portuguese documentation. Start at the app and account overviews.
+Follow the language, notifications and composer links. Open the on-device dictation fragment from the configuration reference.
+Find Always-on agents from Agents and the security model from Operations.
+Follow the desktop release and cloud service addresses from older bookmarks. Confirm that each redirect preserves the language.
+Repeat with the sidebar collapsed and expanded in light and dark themes.

@@ -680,3 +680,16 @@ A primeira consulta bem-sucedida registra o maior número de issue aberta e não
 Cada item tem a chave `owner/repo#number`, título, URL e um resumo da descrição com até 400 caracteres. O limite de bytes para resumos da consulta também se aplica. Os atributos incluem `number`, `author`, `labels`, `body_excerpt` (até 400 caracteres) e `linked_open_prs`. Cada pull request vinculado inclui `number`, `title`, `url` e `closes`. Referências que fecham a issue definem o último campo como `true`. Outras referências cruzadas o definem como `false`. A lista contém apenas pull requests abertos, sem URLs repetidas. Para cada issue, a fonte lê até cinco referências de fechamento e dez eventos de referência cruzada na linha do tempo. Por isso, a lista pode omitir alguns pull requests.
 
 A autenticação segue a mesma ordem do provider de forge. Usa primeiro o `GITHUB_TOKEN` vinculado e depois `gh auth token`. Se faltar o login, a fonte retorna `source_credential_absent` e sugere `gh auth login`. HTTP 401 resulta em `source_credential_expired` e os limites de requisições do GitHub resultam em `source_rate_limited`. Uma falha de consulta preserva o limite salvo. O estado da fonte pertence a cada instância de agente. O provider não mantém um cursor local e uma simulação não consome issues.
+
+## Sessões de veredito
+
+Use `sessions/verdict` para um turno isolado do modelo, como a revisão de uma proposta de texto.
+Solicite [`sessions:verdict`](/docs/extensions/permissions) separadamente de `sessions:write`. O limite de permissões do marketplace exclui `session.verdict`.
+
+Envie `agent` e `prompt`. Use `max_tokens` para limitar os tokens e `timeout_ms` para limitar a duração.
+O prazo padrão é de 600.000 ms. O máximo é de 1.800.000 ms.
+Se informar `invocation_id`, use uma chamada ativa da sua extensão.
+
+O turno consome tokens do provedor e usa `deny-all`. Leia `status` e `stop_reason` antes de usar `text`.
+Confira `tokens_reported` antes de usar a contagem. O host para e arquiva a sessão após o turno.
+Consulte `stop_error` e `archive_error` se houver falha nessa etapa.

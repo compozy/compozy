@@ -16,7 +16,7 @@ body:
     attributes:
       label: CompozyOS version
       description: Output of `compozy version`.
-      placeholder: compozy 0.3.0
+      placeholder: compozy X.Y.Z
     validations:
       required: true
   - type: dropdown
@@ -43,7 +43,14 @@ body:
         - CLI
         - Sessions
         - Agents & providers
-        - Loops & tasks
+        - Agents (always-on)
+        - Loops & automations
+        - Browser
+        - Terminal
+        - Files
+        - Phone app
+        - Remote computers
+        - Account & sign-in
         - Workspaces
         - Web UI
         - Desktop app
@@ -67,6 +74,8 @@ body:
         - GitHub Copilot CLI
         - Kimi CLI
         - Qwen Code
+        - Google Antigravity
+        - Pi
         - Other / custom agent
         - Not agent-specific
     validations:

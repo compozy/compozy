@@ -1,0 +1,42 @@
+---
+title: "Security model"
+description: "Understand which processes can control the daemon and where agent work runs."
+---
+
+## Trust the host
+
+CompozyOS runs agents, terminals and extensions under the daemon's operating-system account.
+A project directory or worktree does not isolate them. Protect `$COMPOZY_HOME` and the account that owns it.
+
+The local Unix socket uses mode `0600`. The default [local HTTP port](/docs/operations/production#who-can-use-the-http-port), `localhost:2123`, has no sign-in.
+Other accounts on that computer can use the port with operator authority.
+Run untrusted work in a separate virtual machine or container with its own network and CompozyOS installation.
+
+## Choose session permissions
+
+| Mode            | Effect within the session's authority                                                                           |
+| --------------- | --------------------------------------------------------------------------------------------------------------- |
+| `deny-all`      | No automatic tool approvals. The daemon rejects ACP permission requests.                                        |
+| `approve-reads` | Reads can proceed. Edits and commands require approval.                                                         |
+| `approve-edits` | Workspace edits and coordination can proceed. Commands, destructive actions and settings changes need approval. |
+| `auto`          | Request the provider reviewer. CompozyOS retains the `approve-edits` boundary.                                  |
+| `approve-all`   | Approve operations within the existing grants.                                                                  |
+
+Review [session permissions](/docs/sessions/permissions) before you allow access across projects.
+Read hooks, project agents, environment files and MCP server declarations before you trust a project.
+A hook, local MCP command or extension can run code with your rights.
+Keep credentials in the [vault](/docs/configuration/vault) or system keychain.
+An environment variable is visible to a process that receives it.
+
+## Understand remote access
+
+The selected provider receives its requests. Sign-in uses Compozy Cloud.
+[Remote access](/docs/computers/remote-host) lets authorized devices reach the computer through the configured route.
+Review [trusted devices](/docs/account/security), [app tokens](/docs/apps/app-tokens) and [webhook triggers](/docs/automation/events).
+Revoke access you no longer use. Treat webhook payloads as external input.
+[Telemetry export](/docs/operations/telemetry-export) sends data to a collector only when configured.
+
+## Report a vulnerability
+
+Use the [private security channel](https://github.com/compozy/compozy/security/advisories/new).
+Include the version, operating system and impact. Keep credentials and runtime data out of public issues.

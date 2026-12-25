@@ -1,7 +1,4 @@
----
-title: "Operações de lançamento para desktop"
-description: "Publique ou corrija os canais de atualização do Electron com artefatos verificados das releases do GitHub e alterações de branch auditáveis."
----
+# Operações de lançamento para desktop
 
 As versões estáveis para desktop leem manifestos da branch `channel-stable`. As versões da série beta v0.3 leem `channel-beta`. `channel-beta` permanece na versão beta de transição (`0.3.0-beta.39`). O aplicativo dessa versão lê `channel-stable`. Assim, todas as versões beta anteriores podem chegar à versão estável. As versões estáveis publicam somente em `channel-stable`. Os pacotes de cada versão são artefatos imutáveis da release no GitHub. Ao publicar ou corrigir um canal, a operação cria um commit de auditoria e atualiza a branch com compare-and-swap (CAS). A atualização só ocorre se a branch ainda estiver na revisão consultada.
 

@@ -1,0 +1,66 @@
+---
+title: "Write a message"
+description: "Select an agent, attach files, dictate text and send instructions while a turn runs."
+---
+
+## Prepare the prompt
+
+1. Review the active project, session and computer.
+2. Choose the agent and model in the composer. Wait for a running turn to finish before you switch agents.
+3. Type `/` for available commands. Type `@` to [mention files, folders or sessions](/docs/sessions/mentions).
+4. [Attach files](/docs/sessions#attach-files-to-prompts) to include their contents. Review the names before you send.
+
+## Send during a turn
+
+Queue a new request to wait for the next turn. Use **Steer** to change direction during the active turn.
+The provider can delay guidance until a tool finishes. If the provider lacks native steering, the daemon can cancel and restart the turn.
+You can [edit or cancel pending input](/docs/sessions/lifecycle#managing-queued-input).
+
+## Dictate a message
+
+1. Use the desktop app or a browser on `localhost` or HTTPS.
+2. Select the microphone and allow microphone access.
+3. If the app offers an on-device model, review the download size and confirm the download.
+4. Speak, stop the recording and review the text in the draft.
+5. Correct the draft before you send it. The agent receives the text.
+
+With a [transcription endpoint](/docs/configuration/config-toml), the daemon forwards each part to the configured service.
+When you target a remote computer, that computer uses its endpoint. Check its address before you record.
+
+The composer cuts a recording into parts at natural pauses, about every 15 to 28 seconds, and
+transcribes each part while you keep talking, so finishing waits only for the last part. At 30
+minutes the recording pauses on its own: what was said up to there is transcribed at once, and the
+dictation waits for you to finish or discard it. A part the endpoint fails to transcribe keeps its
+audio. It is tried again when another part succeeds and when you finish; if it still fails, the
+dictation stays open with Retry, a choice to keep the text transcribed so far, and discard with Undo.
+While recording, the composer shows a level meter, and each finished part's text joins the draft
+as soon as it is transcribed. The part being recorded is never sent early, so text already in the
+draft is final and does not change. Each part is one request. The recording dot opens a microphone
+menu that names the microphone in use and switches to another one mid-dictation: the part so far is
+transcribed and recording continues from the new one. The choice is remembered in that browser; if
+the device is gone next time, dictation records from the system default. Settings > General > Voice
+dictation edits the same keys.
+
+With an endpoint, leave `language` empty if you dictate in more than one language. Setting it forces that language for
+every recording: Whisper then writes speech in any other language in the configured one, which reads
+as a translation. If you always dictate in one language, setting it is faster: on a GTX 1650 Ti with
+`large-v3-turbo`, a 15 second part took about 3.6 seconds with `pt` and 6.6 seconds with detection.
+
+### On-device dictation
+
+Without `endpoint`, the composer offers the microphone wherever the browser can run Whisper on the
+GPU: WebGPU with 16-bit shaders, which current Chrome, Edge and the desktop app have. The first
+click asks before downloading anything. Once you agree, the daemon downloads Whisper large-v3 turbo
+(the ONNX export at a pinned Hugging Face revision, about 563 MB) and the matching ONNX Runtime
+WebAssembly build (about 27 MB) into `~/.compozy/voice-models/`, and checks each file against a
+SHA-256 digest built into the daemon; a file that does not match is deleted. The browser then loads
+the model from the daemon, never from the internet, and dictation starts. Later page loads use the
+browser cache, so only the first load takes about a minute.
+
+Audio stays in the browser: each part is decoded and transcribed there, and no recording is sent to
+the daemon. The model runs on the device of whoever is dictating, so a daemon on a server without a
+GPU still offers dictation to a laptop that has one. `language` applies here too; when it is empty,
+the browser language is used (`pt-BR` becomes `pt`), because this engine does not detect the spoken
+language. The page allows WebAssembly (`'wasm-unsafe-eval'` in its Content Security Policy); `eval`
+stays blocked. Pages opened through the hosted sign-in offer only the endpoint, and browsers without
+WebGPU show no microphone until an endpoint is set.

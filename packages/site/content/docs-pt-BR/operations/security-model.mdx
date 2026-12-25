@@ -1,0 +1,42 @@
+---
+title: "Modelo de segurança"
+description: "Entenda quais processos podem controlar o daemon e onde o trabalho dos agentes ocorre."
+---
+
+## Proteja o computador
+
+O CompozyOS executa agentes, terminais e extensões com a conta do sistema operacional que executa o daemon.
+Um diretório de projeto ou uma worktree não oferece isolamento. Proteja `$COMPOZY_HOME` e a conta responsável.
+
+O socket Unix local usa o modo `0600`. A [porta HTTP local](/docs/operations/production#who-can-use-the-http-port) padrão, `localhost:2123`, não exige login.
+Outras contas do computador podem usar a porta com permissões de operador.
+Execute trabalho não confiável em uma máquina virtual ou contêiner com rede e instalação próprias do CompozyOS.
+
+## Escolha as permissões da sessão
+
+| Modo            | Efeito nos limites da sessão                                                                                                  |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `deny-all`      | Nenhuma aprovação automática de ferramentas. O daemon recusa pedidos de permissão ACP.                                        |
+| `approve-reads` | Leituras são permitidas. Edições e comandos exigem aprovação.                                                                 |
+| `approve-edits` | Edições no workspace e coordenação são permitidas. Comandos, ações destrutivas e mudanças nas configurações exigem aprovação. |
+| `auto`          | Solicita o revisor do provedor. O CompozyOS mantém o limite de `approve-edits`.                                               |
+| `approve-all`   | Aprova operações dentro das permissões atuais.                                                                                |
+
+Revise as [permissões da sessão](/docs/sessions/permissions) antes de permitir acesso entre projetos.
+Leia hooks, agentes do projeto, arquivos de ambiente e declarações de servidores MCP antes de confiar no projeto.
+Um hook, comando MCP local ou extensão pode executar código com seus privilégios.
+Mantenha credenciais no [cofre](/docs/configuration/vault) ou no chaveiro do sistema.
+Cada processo que recebe uma variável de ambiente pode ler o valor.
+
+## Entenda o acesso remoto
+
+O provedor selecionado recebe as solicitações. O login usa o Compozy Cloud.
+O [acesso remoto](/docs/computers/remote-host) permite que dispositivos autorizados acessem o computador pela rota configurada.
+Revise os [dispositivos confiáveis](/docs/account/security), [tokens de aplicativos](/docs/apps/app-tokens) e [gatilhos de webhook](/docs/automation/events).
+Revogue acessos sem uso. Trate os dados dos webhooks como entrada externa.
+A [exportação de telemetria](/docs/operations/telemetry-export) envia dados a um coletor apenas quando configurada.
+
+## Informe uma vulnerabilidade
+
+Use o [canal privado de segurança](https://github.com/compozy/compozy/security/advisories/new).
+Inclua a versão, o sistema operacional e o impacto. Evite expor credenciais e dados do runtime em issues públicas.

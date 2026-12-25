@@ -42,7 +42,7 @@ describe("tool-first canonical surface docs", () => {
       expect(toolsets.length).toBeGreaterThan(0);
       const { pages } = JSON.parse(read("tools/reference/meta.json")) as { pages: string[] };
       expect(read("tools/meta.json")).toContain('"reference"');
-      expect(read("meta.json")).toContain("](/docs/tools/reference)");
+      expect(read("index.mdx")).toContain('href="/docs/tools/reference"');
       const overview = read("tools/toolsets.mdx");
       const index = read("tools/reference/index.mdx");
       for (const id of toolsets) {

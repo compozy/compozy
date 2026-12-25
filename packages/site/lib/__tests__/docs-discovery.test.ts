@@ -30,9 +30,7 @@ function inventory(root: string): string[] {
 
 function navigation(raw: string): string[] {
   const { pages } = JSON.parse(raw) as { pages?: string[] };
-  return (pages ?? []).map(page =>
-    page.startsWith("---") ? "---" : page.replace(/^\[[^\]]+\]\((\/docs\/[^)]+)\)$/, "$1")
-  );
+  return (pages ?? []).map(page => (page.startsWith("---") ? "---" : page));
 }
 
 function targets(raw: string) {
@@ -82,6 +80,38 @@ describe("docs discovery", () => {
       }
       expect(translated.trim(), relative).not.toEqual(original.trim());
       expect(targets(translated), relative).toEqual(targets(original));
+    }
+  });
+
+  it.each(["docs", "docs-pt-BR"])("links every guide from its section overview in %s", language => {
+    const content = resolve(siteRoot, "content", language);
+    const read = (name: string) => readFileSync(resolve(content, name), "utf8");
+    const sections = [
+      "agents",
+      "apps",
+      "configuration",
+      "extensions",
+      "loops",
+      "marketplace",
+      "sessions",
+      "workspaces",
+      "worktrees",
+      "desktop",
+      "account",
+      "computers",
+      "operations",
+      "tools",
+    ];
+    for (const section of sections) {
+      const entries = navigation(read(section + "/meta.json")).filter(
+        id => id !== "---" && id !== "index"
+      );
+      const overview = targets(read(section + "/index.mdx")).map(url =>
+        url.split("#")[0].replace(/\/$/, "")
+      );
+      expect(overview, section).toEqual(
+        expect.arrayContaining(entries.map(id => "/docs/" + section + "/" + id))
+      );
     }
   });
 

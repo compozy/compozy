@@ -1059,3 +1059,16 @@ A missing sign-in yields `source_credential_absent` with a `gh auth login` hint;
 `source_credential_expired`, and GitHub rate limits yield `source_rate_limited`. A failed poll
 leaves the saved watermark unchanged. Source state belongs to each agent instance; the provider
 keeps no local cursor and a dry run does not consume issues.
+
+## Verdict sessions
+
+Use `sessions/verdict` for one isolated model turn, such as a review of proposed text.
+Request [`sessions:verdict`](/docs/extensions/permissions) separately from `sessions:write`. The marketplace permission ceiling excludes `session.verdict`.
+
+Send `agent` and `prompt`. Set `max_tokens` to limit the turn and `timeout_ms` to limit its duration.
+The default timeout is 600,000 ms. The maximum is 1,800,000 ms.
+If you supply `invocation_id`, use an active invocation of your extension.
+
+The turn consumes provider tokens and runs with `deny-all`. Read `status` and `stop_reason` before you use `text`.
+Check `tokens_reported` before you use the count. The host stops and archives the session after the turn.
+Inspect `stop_error` and `archive_error` if cleanup fails.

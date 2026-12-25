@@ -5,7 +5,7 @@
         "daemon",
         "networks",
         "desktop-app",
-        "desktop-release",
+        "security-model",
         "mcp-serve",
         "backup-and-restore",
         "upgrade-and-rollback",

@@ -541,6 +541,16 @@ A ordem de leitura acompanha o ciclo de vida. Comece pelo ciclo de vida para ent
   />
 </RouteList>
 
+- [Escreva uma mensagem](/docs/sessions/composer)
+- [Consulte e vincule o trabalho de uma sessão](/docs/sessions/linked-work)
+- [Busca de sessões](/docs/sessions/search)
+- [Plano de controle de sessões](/docs/sessions/control-plane)
+- [Orquestração de sessões](/docs/sessions/orchestration)
+- [Criação segura de sessões](/docs/sessions/safe-spawn)
+- [Conversas laterais](/docs/sessions/side-chats)
+- [Processos da sessão](/docs/sessions/processes)
+- [Divida o trabalho em pull requests com subagentes isolados](/docs/sessions/isolated-subagents)
+
 ## Custos por turno
 
 `compozy session usage <session-id> --turns -o json` mostra o custo de cada turno. Quando um agente informa o custo acumulado da sessão, o CompozyOS subtrai o valor informado anteriormente antes de somar o custo aos totais da sessão e do dia. Se o valor diminuir, a contribuição é zero. O valor bruto passa a ser a referência do próximo turno. Essa referência persiste após a reinicialização do CompozyOS ou a liberação de um runtime ocioso. Adaptadores que informam valores por turno mantêm as cobranças relatadas.

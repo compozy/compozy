@@ -22,11 +22,13 @@ Esta introdução descreve apenas os comportamentos comuns aos grupos de comando
 
 Todos os comandos disponíveis ao usuário herdam estas opções:
 
-| Opção                 | Padrão        | Comportamento                                                                                       |
-| --------------------- | ------------- | --------------------------------------------------------------------------------------------------- |
-| `-o, --output <mode>` | `human`       | Seleciona a saída `human`, `json`, `jsonl` ou `toon`.                                               |
-| `--json`              | desativada    | Gera JSON como atalho para `--output json`.                                                         |
-| `-h, --help`          | não se aplica | Imprime a ajuda do comando atual. O Cobra adiciona esta opção a cada comando disponível ao usuário. |
+| Opção                     | Padrão            | Comportamento                                                                                       |
+| ------------------------- | ----------------- | --------------------------------------------------------------------------------------------------- |
+| `-o, --output <mode>`     | `human`           | Seleciona a saída `human`, `json`, `jsonl` ou `toon`.                                               |
+| `--profile <name>`        | perfil em uso     | Seleciona o perfil do comando.                                                                      |
+| `--computer <name-or-id>` | computador em uso | Seleciona o computador pelo nome ou ID nos comandos compatíveis.                                    |
+| `--json`                  | desativada        | Gera JSON como atalho para `--output json`.                                                         |
+| `-h, --help`              | não se aplica     | Imprime a ajuda do comando atual. O Cobra adiciona esta opção a cada comando disponível ao usuário. |
 
 Use `json` para um resultado legível por máquinas, `jsonl` para um registro JSON por linha e `toon` para saída compacta para agentes.
 Um comando sem um formato próprio de `jsonl` ou `toon` escreve o valor JSON nesse formato. Um formato desconhecido encerra o comando com o código de saída 2 antes de qualquer ação.

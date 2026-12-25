@@ -1,0 +1,69 @@
+---
+title: "Agentes sempre ativos"
+description: "Crie um agente que verifica mudanças, envia relatórios e aguarda sua escolha de uma proposta."
+---
+
+|              | Agente sob demanda                    | Agente sempre ativo                                                   |
+| ------------ | ------------------------------------- | --------------------------------------------------------------------- |
+| Início       | Abra uma sessão para cada conversa.   | Crie uma instância para um projeto ou o escopo do usuário.            |
+| Continuidade | Volte à sessão escolhida.             | Volte à sessão principal da instância.                                |
+| Horário      | Envie um prompt ou use uma automação. | Adicione verificações que podem ocorrer enquanto o daemon está ativo. |
+
+## Crie uma instância
+
+1. Selecione o projeto em que o agente vai trabalhar.
+2. Abra **Agentes → Novo agente** e selecione **Sempre ativo**.
+3. Dê um nome ao agente, selecione o provedor e escreva as instruções.
+4. Revise as permissões e selecione **Criar agente**.
+5. Abra a sessão principal e envie um prompt de teste.
+
+Você escolhe o tipo quando cria a [definição](/docs/agents/definitions#identity-and-kind).
+Para uma definição existente com `kind: always_on`, crie a instância pela CLI.
+Substitua `triage` e `my-project` pelos nomes do agente e do projeto.
+
+```bash
+compozy agent instance create triage --workspace my-project
+compozy agent instance show triage --workspace my-project -o json
+```
+
+Use `--global` no lugar de `--workspace` para o escopo do usuário. Consulte os [comandos de instâncias](/docs/cli/agent/instance).
+
+## Volte à sessão principal
+
+Cada instância tem uma sessão principal atual. O agente recebe um lembrete quando o uso de contexto se aproxima do limite configurado.
+A porcentagem de uso, por si só, não inicia outra sessão.
+Se o provedor recusar mais contexto, o daemon pode trocar a sessão principal.
+Um Goal ativo, um monitor ou entradas na fila podem adiar a troca. Inicie novos [Goals](/docs/loops/goals) em outra sessão.
+
+## Agende uma verificação
+
+1. Defina o intervalo, o fuso horário e os [dias de atividade](/docs/agents/heartbeat#select-active-weekdays).
+2. Escolha uma [fonte](/docs/agents/heartbeat#check-in-sources), como [novas issues do GitHub](/docs/guides/watch-new-github-issues) ou um script aprovado.
+3. Para o Linear, configure o [acesso de leitura](/docs/agents/heartbeat#let-a-check-in-search-linear). Para eventos, use [gatilhos de automação](/docs/automation/events).
+4. [Teste as leituras obrigatórias](/docs/agents/heartbeat#verify-a-read-before-you-schedule-a-check) antes de ativar as verificações periódicas.
+
+Um resumo vazio ou sem mudanças não inicia um turno do modelo. O modelo pode consumir tokens mesmo sem gerar propostas.
+A sessão principal define o [limite das permissões](/docs/agents/heartbeat#check-in-tools-and-authority) da verificação.
+
+## Leia os relatórios e escolha uma ação
+
+Abra **Durante sua ausência** na sessão principal. Leia as evidências antes de escolher, adiar ou dispensar uma proposta.
+Ao escolher uma proposta, você inclui um prompt na fila com as permissões atuais.
+A seleção automática exige que você aprove a configuração exata das ações.
+O limite padrão é de 20 seleções automáticas nas últimas 24 horas. Consulte as [ações das propostas](/docs/agents/heartbeat#actions-and-proposal-picks).
+
+Use **Marcar como visto** no cartão do agente para confirmar falhas anteriores.
+Responda às solicitações pendentes nas sessões ativas. Consulte os [avisos](/docs/agents/heartbeat#acknowledge-attention).
+
+## Pause ou arquive
+
+[Pause o trabalho autônomo](/docs/agents/heartbeat#pause-autonomous-work) para reter novas entradas autônomas. O turno de trabalho atual termina.
+Defina [limites diários de gasto](/docs/agents/heartbeat#optional-daily-spend-ceilings) para controlar o custo.
+[Arquive a instância](/docs/agents/heartbeat#archive-and-restore-an-instance) para parar a sessão principal e manter o histórico.
+Restaure a instância para continuar. Fixe a sessão novamente, se necessário.
+
+## Recupere um agente pausado
+
+- Para `definition_missing`, restaure a definição original no mesmo escopo e confirme o tipo.
+- Para `triage_config_unavailable`, corrija o provedor ou o modelo. Siga o [procedimento de recuperação](/docs/agents/heartbeat#recovering-rejected-check-in-configuration).
+- Para uma ferramenta recusada, consulte as permissões da sessão principal. A verificação não pode conceder mais acesso a si mesma.
