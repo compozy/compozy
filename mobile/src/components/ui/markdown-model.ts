@@ -1,5 +1,7 @@
 import { lexer, type Token, type Tokens } from "marked";
 
+import { isOpenableLink } from "@/lib/links";
+
 /** Inline content of agent markdown, reduced to what the phone renders. */
 export type MarkdownInline =
   | { type: "text"; text: string }
@@ -70,7 +72,10 @@ function toInline(tokens: Token[] | undefined): MarkdownInline[] {
         break;
       case "link": {
         const link = token as Tokens.Link;
-        out.push({ type: "link", href: link.href, children: toInline(link.tokens) });
+        const children = toInline(link.tokens);
+        // An agent links to files of the computer. The phone cannot open them, so they are names.
+        if (isOpenableLink(link.href)) out.push({ type: "link", href: link.href, children });
+        else out.push({ type: "code", text: inlineText(children) || link.href });
         break;
       }
       case "br":

@@ -17,12 +17,27 @@ export const STORE_SUBSCRIPTION_URL = {
 
 export const SUPPORT_EMAIL = "support@compozy.com";
 
+const WEB_PAGE = /^https?:\/\//i;
+const EMAIL = /^mailto:/i;
+
+/** True for a web page and for an email address. The phone opens nothing else from a computer. */
+export function isOpenableLink(url: string): boolean {
+  return WEB_PAGE.test(url) || EMAIL.test(url);
+}
+
 /**
- * Opens a web page in the in-app browser sheet. The URL of a pull request comes from the computer, so
- * a URL that is not `http` or `https` opens nothing.
+ * Opens a web page in the in-app browser sheet, or a new message in the mail app. The URL of a pull
+ * request and of a reply comes from the computer, so another kind of URL opens nothing.
  */
 export function openLink(url: string): void {
-  if (!/^https?:\/\//i.test(url)) return;
+  if (EMAIL.test(url)) {
+    Linking.openURL(url).catch(() => {
+      const email = url.replace(EMAIL, "").replace(/\?.*$/, "");
+      Alert.alert(m.mobile_errors_write_to({ email }, { locale: getLocale() }));
+    });
+    return;
+  }
+  if (!WEB_PAGE.test(url)) return;
   void WebBrowser.openBrowserAsync(url).catch(() => {
     // The sheet can fail while another one is open. The system browser still works.
     void Linking.openURL(url).catch(() => undefined);
