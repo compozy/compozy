@@ -77,7 +77,7 @@ func (e *GitEngine) summary(ctx context.Context, root projectfiles.Root, req Req
 	started := time.Now()
 	facts := summaryFacts{
 		prefix: sync.OnceValues(func() (string, error) { return e.showPrefix(ctx, root) }),
-		base:   sync.OnceValues(func() (baseChoice, error) { return e.chooseBase(ctx, root, req) }),
+		base:   sync.OnceValues(func() (baseChoice, error) { return e.resolveBase(ctx, root, req.BaseRef) }),
 	}
 	var previous Summary
 	for attempt := 1; attempt <= summaryAttempts; attempt++ {
