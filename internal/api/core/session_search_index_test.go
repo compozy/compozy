@@ -252,7 +252,7 @@ func TestBaseHandlersSearchSessions(t *testing.T) {
 			"/search?q=needle&all_workspaces=true&badge=running,idle",
 			nil,
 		)
-		if recorder.Header().Get("Compozy-Session-Search-Filters") != "badge" {
+		if recorder.Header().Get("X-Compozy-Session-Search-Filters") != "badge" {
 			t.Fatal("search did not advertise the badge filter")
 		}
 		if recorder.Code != http.StatusOK || len(service.searches) != 1 {

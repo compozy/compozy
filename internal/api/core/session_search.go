@@ -215,7 +215,7 @@ func (h *BaseHandlers) SearchSessions(c *gin.Context) {
 	}
 	// The rows need more reads after the search, and a removal can complete during them.
 	h.SessionSearchIndex.DropRemoved(&answer.Result)
-	c.Header("Compozy-Session-Search-Filters", "badge")
+	c.Header("X-Compozy-Session-Search-Filters", "badge")
 	c.JSON(http.StatusOK, sessionSearchResponse(&answer.Result, rows))
 }
 

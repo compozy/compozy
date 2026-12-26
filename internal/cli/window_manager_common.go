@@ -150,10 +150,7 @@ func executeWindowManagerCommand(
 	if err != nil {
 		return contract.WindowManagerResult{}, err
 	}
-	result, err := client.ExecuteWindowManagerCommand(cmd.Context(), string(request.WorkspaceID), request)
-	if err == nil {
-	}
-	return result, err
+	return client.ExecuteWindowManagerCommand(cmd.Context(), string(request.WorkspaceID), request)
 }
 
 func windowManagerClientFromDeps(deps commandDeps) (WindowManagerClient, error) {

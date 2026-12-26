@@ -3406,7 +3406,7 @@ describe("searchSessions", () => {
       path: "/c/cmp_devbox/api/sessions/search?q=needle&all_workspaces=true",
       callIndex: 2,
     });
-    mockJsonResponse(answer, { headers: { "Compozy-Session-Search-Filters": "badge" } });
+    mockJsonResponse(answer, { headers: { "X-Compozy-Session-Search-Filters": "badge" } });
     await searchSessions(query, undefined, "cmp_devbox");
     mockJsonResponse(answer);
     await searchSessions(filtered, undefined, "cmp_devbox");

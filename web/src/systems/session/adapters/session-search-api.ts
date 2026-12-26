@@ -31,7 +31,7 @@ export async function searchSessions(
     });
   let result = await run(request);
   if (remote && result.response.ok) {
-    if (result.response.headers.get("Compozy-Session-Search-Filters") === "badge") {
+    if (result.response.headers.get("X-Compozy-Session-Search-Filters") === "badge") {
       badgeSearchClients.add(client);
       if (query.badge && !request.badge) result = await run(query);
     } else {
