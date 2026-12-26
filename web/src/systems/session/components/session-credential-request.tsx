@@ -35,6 +35,8 @@ export function SessionCredentialRequest(props: SessionCredentialRequestProps) {
   const { item, sessionId, canAnswer } = props;
   const locale = useLocale();
   const [seconds, setSeconds] = useState(0);
+  // The daemon withdrew the chosen time. It does not come back when the daemon offers it again.
+  if (seconds > 0 && !item.request.offered_seconds?.includes(seconds)) setSeconds(0);
   const now = useRelativeTick(item.request.expires_at);
   return (
     <div

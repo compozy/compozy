@@ -2,6 +2,7 @@
 // Invariant: a request leaves the dock only with its result. Nothing dismisses it, nothing takes
 // the focus, and only the open request has a decision, below its complete command. An approval
 // signs the bytes on the screen and is sent once. When its answer is lost, the request is read.
+// The time choices are those of the latest read.
 // Boundary IN: the credentials adapter, the browser's key API and the composer around the dock.
 // Boundary OUT: HTTP, pagination (credentials suite) and the check of a signature (daemon).
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -44,6 +45,7 @@ vi.mock("@/systems/credentials/adapters/credentials-api", async importOriginal =
 
 import {
   approveCredentialRequest,
+  CredentialsApiError,
   denyCredentialRequest,
   fetchCredentialRequest,
   fetchCredentialSigningContext,
@@ -100,6 +102,15 @@ async function approveButton(of: CredentialRequest) {
   await waitFor(() => expect(button).toBeEnabled());
   return button;
 }
+
+async function chooseTime(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await approveButton(aws);
+  await user.click(screen.getByRole("combobox", { name: "How long the approval lasts" }));
+  await user.click(await screen.findByRole("option", { name }));
+  expect(await approvalTime()).toHaveTextContent(name);
+}
+
+const approvalTime = () => screen.findByRole("combobox", { name: "How long the approval lasts" });
 
 function sentStatement(): { proof: CredentialProof; statement: Record<string, unknown> } {
   const proof = vi.mocked(approveCredentialRequest).mock.calls[0]![2];
@@ -236,6 +247,51 @@ describe("SessionCredentialDock", () => {
     expect(challengeOf(systemCheck.mock.calls[0]?.[0])).toBe(
       bytesToBase64Url(await sha256(base64UrlToBytes(proof.webauthn!.statement)))
     );
+  });
+
+  it("Should return to Once when the daemon withdraws the chosen time", async () => {
+    vi.mocked(approveCredentialRequest).mockResolvedValue(closedCredentialRequest(aws));
+    const { changed, user } = renderDock();
+    await chooseTime(user, "4 hours");
+
+    // The subject keeps its bytes. Only the choices change.
+    daemonHolds([{ ...aws, offered_seconds: [0, 3600] }]);
+    await changed();
+    await waitFor(async () => expect(await approvalTime()).toHaveTextContent("Once"));
+    await user.click(await approvalTime());
+    const choices = await screen.findAllByRole("option");
+    expect(choices.map(choice => choice.textContent)).toEqual(["Once", "1 hour"]);
+    await user.click(screen.getByRole("option", { name: "Once" }));
+
+    // A time that is offered again is a new choice of the person.
+    daemonHolds([aws]);
+    await changed();
+    expect(await approvalTime()).toHaveTextContent("Once");
+    const approve = await approveButton(aws);
+    passGuard();
+    await user.click(approve);
+    await waitFor(() => expect(approveCredentialRequest).toHaveBeenCalledTimes(1));
+    expect(sentStatement().statement).toMatchObject({ scope: "once", seconds: 0 });
+  });
+
+  it("Should read the request again when the daemon rejects the time of an approval", async () => {
+    vi.mocked(approveCredentialRequest).mockImplementation(async () => {
+      daemonHolds([{ ...aws, offered_seconds: [0] }]);
+      throw new CredentialsApiError("Refused", 403, "credential_approval_invalid");
+    });
+    const { user } = renderDock();
+    await chooseTime(user, "4 hours");
+    const approve = await approveButton(aws);
+    passGuard();
+    await user.click(approve);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This approval did not match the request."
+    );
+    await waitFor(async () => expect(await approvalTime()).toHaveTextContent("Once"));
+    expect(sentStatement().statement).toMatchObject({ scope: "session", seconds: 14_400 });
+    expect(await approveButton(aws)).toBeEnabled();
+    expect(approveCredentialRequest).toHaveBeenCalledTimes(1);
   });
 
   it("Should send nothing when the person closes the system check", async () => {
