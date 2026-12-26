@@ -19,9 +19,10 @@ import (
 )
 
 const (
-	downloadsDirectory = "downloads"
-	maxDownloadBytes   = 1 << 30
-	maxTabDownloads    = 20
+	downloadsDirectory      = "downloads"
+	maxDownloadBytes        = 1 << 30
+	maxTabDownloads         = 20
+	maxDownloadStorageBytes = 20 << 30
 )
 
 // storeMedia writes only caller-authorized persistent tab artifacts.
@@ -58,8 +59,15 @@ func (m *Manager) storeMedia(
 	if err != nil {
 		return result, err
 	}
+	path := filepath.Join(base, rel)
+	var dst io.Writer = f
+	if kind == mediaDownload {
+		writer := &downloadWriter{ctx: ctx, file: f, budget: &m.downloads, workspaces: filepath.Dir(base), path: path}
+		defer writer.finish()
+		dst = writer
+	}
 	h := sha256.New()
-	n, copyErr := io.Copy(io.MultiWriter(f, h), io.LimitReader(src, maxDownloadBytes+1))
+	n, copyErr := io.Copy(io.MultiWriter(dst, h), io.LimitReader(src, maxDownloadBytes+1))
 	if n > maxDownloadBytes {
 		copyErr = failure(ErrorCodeResultTooLarge, "Select a download of 1 GiB or less.")
 	}
@@ -67,7 +75,6 @@ func (m *Manager) storeMedia(
 		return result, errors.Join(err, root.Remove(rel))
 	}
 	now := time.Now()
-	path := filepath.Join(base, rel)
 	row := workspacedb.BrowserArtifact{
 		ID:        id,
 		ProfileID: a.ProfileID,

@@ -201,8 +201,8 @@ For systemd, set resource limits in the service file when needed:
 ```ini
 [Service]
 LimitNOFILE=8192
-TimeoutStopSec=30
 Restart=on-failure
+TimeoutStopSec=90
 ```
 
 ## 8. Upgrade deliberately

@@ -8,6 +8,8 @@ import {
   choosePageMenuItem,
   clickPage,
   desktopPageOnScreen,
+  expectPageColor,
+  openDesktopPage,
   popupWindowContents,
   pressCommand,
   primaryModifier,
@@ -186,6 +188,30 @@ test("returns an app page to the waiting agent after the operator stops", async 
   toolOutput(await subagent.call("act", click));
   await expect(agentHasControl).toBeVisible();
   await expect(browserStripTab(browser, tabId)).toContainText("Step 2");
+});
+
+test("captures a background page without changing the operator's active page", async ({
+  launchDesktop,
+}) => {
+  site.serve("/background", browserRowPage(purple, "<button>Orders</button>"));
+  site.serve("/foreground", browserRowPage(green, "<button>Cart</button>"));
+  const { browser, product, runtime, subagent, tabId, workspaceId, sessionId } =
+    await openSessionPage(launchDesktop, { site, agents }, "/background");
+  const visible = await openDesktopPage(runtime, site, workspaceId, "/foreground", sessionId);
+  await showDesktopPage(product, browser, visible, "/foreground");
+  toolOutput(await subagent.call("control", { tab_id: tabId, action: "take" }));
+  const result = await subagent.call("snapshot", { tab_id: tabId, include_image: true });
+  toolOutput(result);
+  expect(result.content).toContainEqual(
+    expect.objectContaining({ type: "image", data: expect.any(String) })
+  );
+  const image = (result.content as { type: string; data?: string }[]).find(
+    ({ type }) => type === "image"
+  );
+  if (!image?.data) throw new Error("The snapshot has no image.");
+  await expectPageColor(product, image.data, purple);
+  await expect(addressOf(browser)).toHaveValue(site.url("/foreground"));
+  expect(await shownPageId(browser)).toBe(visible);
 });
 
 // E2E-009

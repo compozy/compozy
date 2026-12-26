@@ -34,6 +34,41 @@ func TestBuildBundleDescribeRoundTrip(t *testing.T) {
 		manager := testBuildBundleDescribeRoundTrip(t, sourceDir, "bin", fixture.IdentitySHA256, fixture.IdentitySHA256)
 		assertRoundTripPanel(t, manager)
 	})
+	t.Run("Should run the TypeScript tool scaffold from its published generation", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(testutil.Context(t), time.Minute)
+		defer cancel()
+		scaffold, err := ScaffoldExtension(ScaffoldRequest{
+			Name: "search-tools", Template: ScaffoldTemplateToolProviderTS,
+			Directory: filepath.Join(t.TempDir(), "search-tools"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Resolve the checkout SDK without installing dependencies or changing the scaffold source.
+		dependency := filepath.Join(scaffold.Directory, "node_modules", "@compozy", "extension-sdk")
+		if err := os.MkdirAll(dependency, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		sdk := filepath.ToSlash(filepath.Join(repoRoot, "sdk", "typescript", "src", "index.ts"))
+		writeFile(t, filepath.Join(dependency, "index.ts"), "export * from "+strconv.Quote(sdk)+";\n")
+		result, err := BuildBundle(ctx, BuildRequest{
+			SourceDir: scaffold.Directory,
+			BuildCmd:  []string{"bun", "build", "src/index.ts", "--target=node", "--outfile=dist/index.js"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry := result.Manifest.Subprocess
+		argv := append([]string{entry.Command}, entry.Args...)
+		out, err := (osBuildCommandRunner{}).Run(ctx, result.GenerationDir, append(argv, buildDescribeArgument))
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload, err := decodeDescribePayload(out.Stdout)
+		if err != nil || payload.Name != "search-tools" {
+			t.Fatalf("generation describe = %q, %v", payload.Name, err)
+		}
+	})
 	t.Run("Should build and register a TypeScript SDK bundle with separator schemas", func(t *testing.T) {
 		sourceDir := t.TempDir()
 		writeTypeScriptRoundTripSource(t, sourceDir, repoRoot, fixture.Schema)

@@ -1,6 +1,6 @@
 name = "github"
-version = "1.8.1"
-description = "Inspect GitHub repositories, issues, pull requests, and releases with GitHub's official MCP server."
+version = "1.8.2"
+description = "Inspect GitHub repositories, issues, pull requests, and releases with GitHub's official MCP server. Requires Docker."
 min_compozy_version = "0.3.0-beta.25"
 
 [[inputs]]
@@ -9,6 +9,13 @@ prompt = "GitHub personal access token"
 type = "secret"
 required = true
 binding = { type = "env", name = "GITHUB_PERSONAL_ACCESS_TOKEN" }
+
+[[inputs]]
+id = "docker_host"
+prompt = "Docker host"
+type = "string"
+required = false
+binding = { type = "env", name = "DOCKER_HOST" }
 
 [resources.mcp_servers.github]
 transport = "stdio"
@@ -23,5 +30,6 @@ args = [
   "stdio",
   "--read-only",
 ]
+env = { DOCKER_HOST = "docker_host" }
 secret_env = { GITHUB_PERSONAL_ACCESS_TOKEN = "github_personal_access_token" }
 default_scope = "workspace"

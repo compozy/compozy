@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/cloud/cloudflare"
 	"github.com/compozy/compozy/internal/cloud/plan"
 	"github.com/compozy/compozy/internal/cloud/store"
 	"github.com/compozy/compozy/internal/remoteproto"
@@ -62,7 +63,52 @@ func (s *Service) ProvisionHostedTunnel(
 			return remoteproto.HostedTunnel{}, err
 		}
 	}
-	return s.applyHostedTunnel(work, computer, tunnel.TunnelRef, origin)
+	result, err := s.applyHostedTunnel(work, computer, tunnel.TunnelRef, origin)
+	if !errors.Is(err, cloudflare.ErrTunnelMissing) {
+		return result, err
+	}
+	retired, err := s.retireMissingTunnel(work, computer, tunnel.TunnelRef, tunnel.CloudflareID)
+	if err != nil || !retired {
+		return remoteproto.HostedTunnel{}, errHostedUnavailable
+	}
+	// Recheck ownership, the plan and the route cap before a single replacement attempt.
+	next, err := s.reserveHostedTunnel(work, computer)
+	if err != nil {
+		return remoteproto.HostedTunnel{}, err
+	}
+	result, err = s.applyHostedTunnel(work, computer, next.TunnelRef, origin)
+	if errors.Is(err, cloudflare.ErrTunnelMissing) {
+		return remoteproto.HostedTunnel{}, errHostedUnavailable
+	}
+	return result, err
+}
+
+// A stale credential request must never retire a newer route or interrupt a provider call.
+func (s *Service) retireMissingTunnel(
+	ctx context.Context,
+	computer store.ControlComputer,
+	ref store.TunnelRef,
+	id string,
+) (bool, error) {
+	var retire bool
+	err := s.accountTransaction(ctx, computer.AccountID, func(q *store.Queries, _ store.ControlAccount) error {
+		current, err := q.LockHostedTunnel(ctx, ref.ComputerID)
+		if err != nil {
+			return err
+		}
+		if id == "" || current.TunnelRef != ref || current.CloudflareID != id || current.State != tunnelActive ||
+			current.TakenDown || s.config.Now().Before(current.LeaseUntil) {
+			return nil
+		}
+		retire = true
+		return markHostedDeleting(ctx, q, computer, current)
+	})
+	if err != nil || !retire {
+		return false, err
+	}
+	// Delete checks the CNAME target before removing a record.
+	err = s.DeleteHostedGeneration(ctx, ref)
+	return err == nil, err
 }
 
 func (s *Service) reserveHostedTunnel(

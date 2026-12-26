@@ -14,9 +14,10 @@ compozy uninstall [flags]
 ### Opções
 
 ```
-      --force   Confirmar a exclusão permanente dos dados do diretório inicial do CompozyOS
-  -h, --help    ajuda para uninstall
-      --purge   Remover o diretório inicial do CompozyOS após parar os componentes do runtime
+      --discard-worktrees   Permitir que --purge --force exclua worktrees com arquivos alterados, não rastreados, ignorados ou ilegíveis
+      --force               Confirmar a exclusão permanente dos dados da pasta inicial do CompozyOS
+  -h, --help                ajuda para uninstall
+      --purge               Remover a pasta inicial, sessões e backups. Proteger arquivos alterados, não rastreados e ignorados nas worktrees
 ```
 
 ### Opções herdadas dos comandos superiores

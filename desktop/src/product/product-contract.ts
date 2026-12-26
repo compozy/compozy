@@ -84,8 +84,12 @@ export function isAttentionBadgeCount(value: unknown): value is number {
 }
 
 /** Parameters and result of `attention.set_badge`: the open attention count to show. */
+export type CloseBehavior = "quit" | "tray" | "ask";
+
 export interface AttentionBadgeParams {
   count: number;
+  working?: boolean;
+  close_behavior?: CloseBehavior;
 }
 
 /** Longest path the folder dialog accepts or reports; far above any real OS limit. */
@@ -162,7 +166,17 @@ export function validProductParams(method: ProductMethod, value: unknown): boole
   if (method === "global_shortcuts.status") return Object.keys(value).length === 0;
   if (method === "attention.reveal") return Object.keys(value).length === 0;
   if (method === "attention.set_badge") {
-    return Object.keys(value).length === 1 && isAttentionBadgeCount(value.count);
+    return (
+      Object.keys(value).every(
+        key => key === "count" || key === "working" || key === "close_behavior"
+      ) &&
+      isAttentionBadgeCount(value.count) &&
+      (value.working === undefined || typeof value.working === "boolean") &&
+      (value.close_behavior === undefined ||
+        value.close_behavior === "quit" ||
+        value.close_behavior === "ask" ||
+        value.close_behavior === "tray")
+    );
   }
   if (method === "theme.set") {
     return Object.keys(value).length === 1 && isThemePreference(value.preference);

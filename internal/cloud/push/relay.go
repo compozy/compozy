@@ -24,9 +24,10 @@ const (
 
 // routing is stored with the outbox row until a terminal state. It never holds plaintext.
 type routing struct {
-	JWE         string `json:"jwe,omitempty"`
-	WorkspaceID string `json:"workspace_id"`
-	Silent      bool   `json:"silent,omitempty"`
+	ExpiresAt   time.Time `json:"expires_at,omitzero"`
+	JWE         string    `json:"jwe,omitempty"`
+	WorkspaceID string    `json:"workspace_id"`
+	Silent      bool      `json:"silent,omitempty"`
 }
 
 // Relay applies Business Rule 33 to one computer notification and returns the stored state per phone.
@@ -177,6 +178,7 @@ func (r *relayContext) enqueue(ctx context.Context, envelope remoteproto.PushEnv
 	} else {
 		payload, err := json.Marshal(routing{
 			JWE: envelope.JWE, WorkspaceID: r.input.WorkspaceID, Silent: r.input.Silent,
+			ExpiresAt: providerDeadline(r.now, r.input.ExpiresAt),
 		})
 		if err != nil {
 			return "", "", err
@@ -257,7 +259,8 @@ func recipientReason(
 	switch {
 	case len(scopes) == 0:
 		return remoteproto.PushReasonNotEligible, nil
-	case (kind == remoteproto.PushKindNeedsYou || kind == remoteproto.PushKindResolved) && !device.Prefs.NeedsYou,
+	case (kind == remoteproto.PushKindNeedsYou || kind == remoteproto.PushKindResolved ||
+		kind == remoteproto.PushKindReminder) && !device.Prefs.NeedsYou,
 		kind == remoteproto.PushKindFinished && !device.Prefs.Finished:
 		return remoteproto.PushReasonKindDisabled, nil
 	case slices.Contains(device.Prefs.MutedComputers, computer.ID):
@@ -267,7 +270,8 @@ func recipientReason(
 }
 
 func alertKind(kind string) bool {
-	return kind == remoteproto.PushKindNeedsYou || kind == remoteproto.PushKindFinished
+	return kind == remoteproto.PushKindNeedsYou || kind == remoteproto.PushKindFinished ||
+		kind == remoteproto.PushKindReminder
 }
 
 func validRelay(input remoteproto.PushRelayRequest) bool {
@@ -279,6 +283,10 @@ func validRelay(input remoteproto.PushRelayRequest) bool {
 	switch input.Kind {
 	case remoteproto.PushKindNeedsYou, remoteproto.PushKindResolved:
 		if input.RequestID == "" {
+			return false
+		}
+	case remoteproto.PushKindReminder:
+		if input.RequestID != "" {
 			return false
 		}
 	case remoteproto.PushKindFinished, remoteproto.PushKindTest:

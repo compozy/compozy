@@ -14416,6 +14416,7 @@ export interface components {
       active_sessions: number;
       http_host: string;
       http_port: number;
+      keep_awake_active?: boolean | null;
       min_app_version: string;
       os?: string;
       pid: number;
@@ -17031,7 +17032,8 @@ export interface components {
       unsupported_reason?:
         | "browser_unsupported_platform"
         | "browser_login_import_unprotected"
-        | "browser_login_import_custom_browser";
+        | "browser_login_import_custom_browser"
+        | "browser_login_import_unsigned_daemon";
       waiting_destinations?: components["schemas"]["LoginImportDestination"][];
     };
     LoginImportSummary: {
@@ -23960,6 +23962,7 @@ export interface components {
       log_file: string;
     };
     SettingsDaemonPayload: {
+      keep_awake?: string;
       memory_report_interval: string;
       reload_timeouts: components["schemas"]["SettingsDaemonReloadTimeoutsPayload"];
       socket: string;
@@ -23994,6 +23997,7 @@ export interface components {
       reasoning_effort?: string;
     };
     SettingsDesktopPayload: {
+      close_behavior?: string;
       editor_command: string;
     };
     SettingsExtensionDevPayload: {

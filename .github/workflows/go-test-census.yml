@@ -12,11 +12,14 @@ concurrency:
 
 permissions:
   actions: read
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   refresh:
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
     if: github.event_name == 'workflow_dispatch' || github.event.schedule == '23 5 * * 1'
     name: Fold shard timings into the census
     runs-on: ubuntu-latest

@@ -20,6 +20,7 @@ import { NotificationCoordinator } from "@/features/notifications/notification-c
 import { applySavedAppearance } from "@/features/settings/appearance";
 import { SessionNoticeHost } from "@/features/sessions/list/session-notice-bar";
 import { useNavigationTheme } from "@/features/shell/navigation-theme";
+import { AppUpdateNotice } from "@/features/shell/app-update-notice";
 import { RootStack } from "@/features/shell/root-stack";
 import { AppError, ScreenError } from "@/features/shell/screen-error";
 import { useShownOnce } from "@/features/shell/use-shown-once";
@@ -92,6 +93,7 @@ function Shell() {
       <AppLockProvider active={signedIn} startLocked={signedIn && state.restored === true}>
         <NeedsYouProvider>
           <RootStack state={state} appOpen={appOpen} />
+          {appOpen && <AppUpdateNotice />}
           <NotificationCoordinator />
           {appOpen && <DeliveredNotifications />}
           {appOpen && <SessionNoticeHost />}

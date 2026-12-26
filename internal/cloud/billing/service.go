@@ -104,6 +104,8 @@ const (
 	stripeStatusPaid     = "paid"
 	stripeStatusCanceled = "canceled"
 	stripeLimitParam     = "limit"
+	stripeStatusParam    = "status"
+	stripeStatusActive   = "active"
 )
 
 type Target struct {

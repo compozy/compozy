@@ -1,13 +1,6 @@
 name: Daemon follow-up diagnostics
 
 on:
-  pull_request:
-    paths:
-      - internal/daemon/daemon_test.go
-      - internal/providerusage/service_test.go
-      - internal/cli/cli_integration_test.go
-      - internal/session/manager_busy_input_test.go
-      - .github/workflows/daemon-followup-diagnostics.yml
   workflow_dispatch:
 
 permissions:

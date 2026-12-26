@@ -51,6 +51,7 @@ import (
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/worktree"
 	"github.com/spf13/cobra"
 )
 
@@ -383,6 +384,94 @@ func TestTerminalAttachCommand(t *testing.T) {
 		}
 		if client.attaches != 0 {
 			t.Fatalf("AttachTerminal() calls = %d, want zero", client.attaches)
+		}
+	})
+}
+
+func TestUninstallRegisteredWorktrees(t *testing.T) {
+	t.Parallel()
+	t.Run("Should protect a registered checkout outside the configured worktree roots", func(t *testing.T) {
+		t.Parallel()
+		deps, home, path := newPurgeCheckout(t, filepath.Join("custom", "draft"))
+		db, err := globaldb.OpenGlobalDB(t.Context(), home.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		ws := workspacepkg.Workspace{ID: "ws-project", RootDir: t.TempDir(), Name: "project"}
+		if err := db.InsertWorkspace(t.Context(), ws); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().UTC()
+		if err := db.Worktrees.Insert(t.Context(), worktree.Worktree{
+			ID: "wt-draft", ProfileID: store.DefaultProfileID, WorkspaceID: ws.ID, Name: "draft",
+			Path: path, State: worktree.StateReady, Origin: worktree.OriginManual, SetupState: worktree.SetupNone,
+			CreatedAt: at, UpdatedAt: at,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(path, "private.txt")
+		writeFile(t, file, "draft")
+		_, _, err = executeRootCommand(t, deps, "uninstall", "--purge", "--force")
+		assertErrorContains(t, err, "draft")
+		if data, err := os.ReadFile(file); err != nil || string(data) != "draft" {
+			t.Fatalf("custom worktree = %q, %v", data, err)
+		}
+	})
+}
+
+func TestConfigOfflineProfile(t *testing.T) {
+	t.Parallel()
+	t.Run("Should write only the remembered profile with a stopped daemon", func(t *testing.T) {
+		t.Parallel()
+		deps, home := newStoppedDaemonTestDeps(t)
+		profiles := newToolIntegrationProfiles(t, home)
+		chosen, err := profiles.Create(
+			t.Context(),
+			profilepkg.CreateInput{Name: "marketing", Color: "#E8572A", Icon: "megaphone"},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := profiles.PutSelection(
+			t.Context(),
+			profilepkg.Selection{Lens: profilepkg.SelectionLensGlobal, ProfileID: chosen.ID},
+		); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := executeRootCommand(t, deps, "config", "set", "defaults.provider", "codex"); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(filepath.Join(home.ProfilesDir, "marketing", "config.toml"))
+		if err != nil || !strings.Contains(string(data), "codex") {
+			t.Fatalf("profile file = %q, %v", data, err)
+		}
+		if data, err := os.ReadFile(
+			home.ConfigFile,
+		); err != nil && !errors.Is(err, os.ErrNotExist) ||
+			strings.Contains(string(data), "codex") {
+			t.Fatalf("global file = %q, %v", data, err)
+		}
+		for _, setting := range [][2]string{{"desktop.close_behavior", "tray"}, {"daemon.keep_awake", "working"}} {
+			_, _, err := executeRootCommand(t, deps, "config", "set", "--scope", "user", setting[0], setting[1])
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		cfg, err := compozyconfig.LoadGlobalConfig(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Desktop.CloseBehavior != "tray" || cfg.Daemon.KeepAwake != "working" {
+			t.Fatalf("user preferences = %q, %q", cfg.Desktop.CloseBehavior, cfg.Daemon.KeepAwake)
+		}
+		after, err := os.ReadFile(filepath.Join(home.ProfilesDir, "marketing", "config.toml"))
+		if err != nil || !bytes.Equal(after, data) {
+			t.Fatalf("user settings changed the remembered profile: %q, %v", after, err)
 		}
 	})
 }

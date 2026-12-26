@@ -6,8 +6,6 @@ on:
         description: Number of unchanged E2E-023 repetitions
         type: number
         default: 20
-  push:
-    branches: [fix/issue-941-e2e023-peer-convergence]
 permissions:
   contents: read
 jobs:

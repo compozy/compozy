@@ -4,7 +4,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -413,10 +416,10 @@ func runIntegrationSuite(ctx context.Context, suite e2elane.GoSuite, env map[str
 		return err
 	}
 	// Each runtime suite has its own receipt; never overwrite an earlier suite.
-	jsonPath := ""
-	if jsonDir != "" {
-		jsonPath = filepath.Join(jsonDir, "gotest-"+filepath.Base(artifactDir)+".json")
+	if jsonDir == "" {
+		jsonDir = artifactDir
 	}
+	jsonPath := filepath.Join(jsonDir, "gotest-"+filepath.Base(artifactDir)+".json")
 	args := gotestsumJSONArgs(jsonPath, suite.Packages...)
 	args = append(args,
 		"-race",
@@ -435,7 +438,33 @@ func runIntegrationSuite(ctx context.Context, suite e2elane.GoSuite, env map[str
 	if strings.TrimSpace(suite.Run) != "" {
 		args = append(args, "-run", suite.Run)
 	}
-	return runGotestsum(ctx, env, args...)
+	if err := runGotestsum(ctx, env, args...); err != nil {
+		return err
+	}
+	return requireIntegrationTestRun(jsonPath, suite)
+}
+
+func requireIntegrationTestRun(path string, suite e2elane.GoSuite) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("open E2E receipt: %w", err)
+	}
+	defer file.Close()
+
+	decoder := json.NewDecoder(file)
+	for {
+		var event gotestsumEvent
+		err := decoder.Decode(&event)
+		if errors.Is(err, io.EOF) {
+			return fmt.Errorf("no E2E test started in %v for pattern %q", suite.Packages, suite.Run)
+		}
+		if err != nil {
+			return fmt.Errorf("decode E2E receipt %q: %w", path, err)
+		}
+		if event.Action == "run" && event.Test != "" {
+			return nil
+		}
+	}
 }
 
 func runGotestsum(ctx context.Context, env map[string]string, args ...string) error {

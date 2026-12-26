@@ -41,6 +41,8 @@ export interface SignOutResult {
 }
 
 export interface ComputersApi {
+  /** True when this phone must update its app. Changes arrive through onChange. */
+  appUpdateRequired?(): boolean;
   /**
    * Reads the linked computers and starts the connections that are missing. It does not wait for
    * them: `onChange` reports each result. `reconnect` also tries the refused computers again.

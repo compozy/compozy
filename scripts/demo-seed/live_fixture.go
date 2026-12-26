@@ -172,15 +172,19 @@ func scenarioTurnSteps(scenario liveScenario) []map[string]any {
 		return append(steps, holdStep())
 	case liveAsk:
 		return append(steps, map[string]any{
-			fieldKind:         "permission",
-			fieldToolCallID:   "live-permission-" + scenario.key,
-			fieldTitle:        "Edit config/checkout/rollout.yaml",
-			"tool_kind":       "edit",
-			"path":            "config/checkout/rollout.yaml",
-			"status":          "pending",
-			"expect_decision": "allow-once",
-			"emit_decision":   true,
-		}, textStep("Done. Mexico is at 0% and Brazil stays at 25%."))
+			fieldKind:       "permission",
+			fieldToolCallID: "live-permission-" + scenario.key,
+			fieldTitle:      "Edit config/checkout/rollout.yaml",
+			"tool_kind":     "edit",
+			"path":          "config/checkout/rollout.yaml",
+			"status":        "pending",
+			"decision_text": map[string]string{
+				"allow-once":    "Mexico is at 0% and Brazil stays at 25%.",
+				"allow-always":  "Mexico is at 0% and Brazil stays at 25%.",
+				"reject-once":   "I left the rollout unchanged.",
+				"reject-always": "I left the rollout unchanged.",
+			},
+		})
 	case liveClarify:
 		return append(steps, map[string]any{
 			fieldKind: stepNativeTool, fieldToolID: "compozy__clarify", fieldToolCallID: "live-clarify-" + scenario.key,

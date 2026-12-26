@@ -11,6 +11,8 @@ on:
     # They stay optional because a required check runs against the caller,
     # which cannot see `staging` environment secrets.
     secrets:
+      EDGE_MAINTENANCE_TOKEN:
+        required: false
       COMPOZY_CLOUD_APNS_KEY:
         required: false
       COMPOZY_CLOUD_APPLE_PRIVATE_KEY:
@@ -127,6 +129,7 @@ jobs:
           "$RUNNER_TEMP/compozy-cloud" migrate up
 
       - name: Deploy the Worker and roll the containers
+        id: rollout
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.COMPOZY_CLOUD_CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.COMPOZY_CLOUD_CLOUDFLARE_DEPLOY_API_TOKEN }}
@@ -151,6 +154,8 @@ jobs:
           COMPOZY_CLOUD_APPLE_PRIVATE_KEY: ${{ secrets.COMPOZY_CLOUD_APPLE_PRIVATE_KEY }}
           COMPOZY_CLOUD_APPLE_SERVICES_ID: ${{ vars.COMPOZY_CLOUD_APPLE_SERVICES_ID }}
           COMPOZY_CLOUD_APPLE_BUNDLE_ID: ${{ vars.COMPOZY_CLOUD_APPLE_BUNDLE_ID }}
+          COMPOZY_CLOUD_EXPIRED_RECORD_CLEANUP: ${{ vars.COMPOZY_CLOUD_EXPIRED_RECORD_CLEANUP }}
+          COMPOZY_CLOUD_MOBILE_MIN_VERSION: ${{ vars.COMPOZY_CLOUD_MOBILE_MIN_VERSION }}
           COMPOZY_CLOUD_MOBILE_REDIRECT_URIS: ${{ vars.COMPOZY_CLOUD_MOBILE_REDIRECT_URIS }}
           COMPOZY_CLOUD_REVENUECAT_API_KEY: ${{ secrets.COMPOZY_CLOUD_REVENUECAT_API_KEY }}
           COMPOZY_CLOUD_REVENUECAT_WEBHOOK_AUTHORIZATION: ${{ secrets.COMPOZY_CLOUD_REVENUECAT_WEBHOOK_AUTHORIZATION }}
@@ -188,5 +193,7 @@ jobs:
       - name: Smoke the public cloud surface
         env:
           CLOUD_REVISION: ${{ needs.target.outputs.sha }}
+          CLOUD_GENERATION: ${{ steps.rollout.outputs.generation }}
+          EDGE_MAINTENANCE_TOKEN: ${{ secrets.EDGE_MAINTENANCE_TOKEN }}
           CLOUD_ORIGIN: ${{ inputs.target == 'staging' && 'https://staging.cloud.compozy.com' || 'https://cloud.compozy.com' }}
         run: bun .github/scripts/cloud-smoke.ts

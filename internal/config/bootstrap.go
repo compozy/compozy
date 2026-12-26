@@ -74,11 +74,10 @@ func SaveBootstrapConfig(homePaths HomePaths, provider string, model string) (Co
 	}
 
 	return EditConfigOverlay(homePaths, "", target, func(editor *OverlayEditor) error {
-		if err := editor.SetValue(
-			[]string{bootstrapDefaultsKey, string(AgentResourceKind)},
-			DefaultAgentName,
-		); err != nil {
-			return err
+		if path := []string{bootstrapDefaultsKey, string(AgentResourceKind)}; !editor.HasPath(path) {
+			if err := editor.SetValue(path, DefaultAgentName); err != nil {
+				return err
+			}
 		}
 		if err := editor.SetValue(defaultsProviderPath, selectedProvider); err != nil {
 			return err
@@ -90,11 +89,10 @@ func SaveBootstrapConfig(homePaths HomePaths, provider string, model string) (Co
 				return err
 			}
 		}
-		if err := editor.SetValue(
-			[]string{bootstrapPermissionsKey, bootstrapModeKey},
-			string(PermissionModeApproveAll),
-		); err != nil {
-			return err
+		if path := []string{bootstrapPermissionsKey, bootstrapModeKey}; !editor.HasPath(path) {
+			if err := editor.SetValue(path, string(PermissionModeApproveAll)); err != nil {
+				return err
+			}
 		}
 		if selectedModel == "" {
 			return nil

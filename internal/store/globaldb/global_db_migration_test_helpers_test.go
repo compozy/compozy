@@ -4,12 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -18,33 +15,9 @@ import (
 	"github.com/compozy/compozy/internal/testutil"
 )
 
-const (
-	globalMigrationTestTimeout         = 5 * time.Minute
-	globalMigrationUpgradeSlotsEnvVar  = "COMPOZY_GO_GLOBALDB_UPGRADE_SLOTS"
-	defaultGlobalMigrationUpgradeSlots = 2
-)
+const globalMigrationTestTimeout = 5 * time.Minute
 
-// modernc.org/libc serializes malloc/free behind a process-global allocatorMu;
-// more than 2 concurrent full-stream -race migrations per runner thrash
-// allocatorMu and slow every active migration past its deadline. Single-process
-// runs default to 2 slots; multi-process CI runners pass
-// COMPOZY_GO_GLOBALDB_UPGRADE_SLOTS=1 so 2 processes stay at 2 runner-wide.
-var globalMigrationTestUpgradeSlots = make(
-	chan struct{},
-	parseGlobalMigrationUpgradeSlots(os.Getenv(globalMigrationUpgradeSlotsEnvVar)),
-)
-
-func parseGlobalMigrationUpgradeSlots(raw string) int {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return defaultGlobalMigrationUpgradeSlots
-	}
-	count, err := strconv.Atoi(trimmed)
-	if err != nil || count < 1 {
-		return defaultGlobalMigrationUpgradeSlots
-	}
-	return count
-}
+var globalMigrationTestUpgradeSlots = testutil.GlobalMigrationSlots
 
 func globalMigrationTestContext(t *testing.T) context.Context {
 	t.Helper()
@@ -118,27 +91,6 @@ func needsGlobalMigrationUpgradeSlot(ctx context.Context, t *testing.T, path str
 	return plan.DatabaseExists && plan.Version > 0 && plan.Version < plan.HeadVersion
 }
 
-func acquireGlobalMigrationUpgradeSlot(
-	ctx context.Context,
-	slots chan struct{},
-	needsSlot bool,
-) (func(), error) {
-	if !needsSlot {
-		return func() {}, nil
-	}
-	select {
-	case slots <- struct{}{}:
-		var once sync.Once
-		return func() {
-			once.Do(func() {
-				<-slots
-			})
-		}, nil
-	case <-ctx.Done():
-		return nil, fmt.Errorf("wait for global migration upgrade slot: %w", ctx.Err())
-	}
-}
-
 func openGlobalMigrationUpgrade(t *testing.T, path string) (*GlobalDB, error) {
 	return openGlobalMigrationUpgradeWithOptions(t, path)
 }
@@ -166,7 +118,7 @@ func openGlobalMigrationUpgradeWithSlot(
 	options ...OpenOption,
 ) (*GlobalDB, error) {
 	t.Helper()
-	release, err := acquireGlobalMigrationUpgradeSlot(
+	release, err := testutil.AcquireMigrationSlot(
 		ctx,
 		globalMigrationTestUpgradeSlots,
 		needsSlot,
@@ -191,7 +143,7 @@ func applyGlobalMigrationUpgradeWithSlots(
 	slots chan struct{},
 ) error {
 	t.Helper()
-	release, err := acquireGlobalMigrationUpgradeSlot(ctx, slots, true)
+	release, err := testutil.AcquireMigrationSlot(ctx, slots, true)
 	if err != nil {
 		return err
 	}
@@ -257,9 +209,9 @@ func TestGlobalMigrationUpgradeSlotHelpers(t *testing.T) {
 		fullSlots <- struct{}{}
 		bypassCtx, cancelBypass := context.WithTimeout(t.Context(), testutil.Scaled(t, time.Second))
 		defer cancelBypass()
-		release, err := acquireGlobalMigrationUpgradeSlot(bypassCtx, fullSlots, false)
+		release, err := testutil.AcquireMigrationSlot(bypassCtx, fullSlots, false)
 		if err != nil {
-			t.Fatalf("acquireGlobalMigrationUpgradeSlot(needsSlot=false) error = %v", err)
+			t.Fatalf("testutil.AcquireMigrationSlot(needsSlot=false) error = %v", err)
 		}
 		release()
 		if got := len(fullSlots); got != 2 {
@@ -271,9 +223,9 @@ func TestGlobalMigrationUpgradeSlotHelpers(t *testing.T) {
 		t.Parallel()
 
 		slots := make(chan struct{}, 1)
-		release, err := acquireGlobalMigrationUpgradeSlot(t.Context(), slots, true)
+		release, err := testutil.AcquireMigrationSlot(t.Context(), slots, true)
 		if err != nil {
-			t.Fatalf("acquireGlobalMigrationUpgradeSlot(available) error = %v", err)
+			t.Fatalf("testutil.AcquireMigrationSlot(available) error = %v", err)
 		}
 		if got := len(slots); got != 1 {
 			t.Fatalf("occupied slots after acquire = %d, want 1", got)
@@ -281,10 +233,10 @@ func TestGlobalMigrationUpgradeSlotHelpers(t *testing.T) {
 
 		canceledCtx, cancel := context.WithCancel(t.Context())
 		cancel()
-		_, err = acquireGlobalMigrationUpgradeSlot(canceledCtx, slots, true)
+		_, err = testutil.AcquireMigrationSlot(canceledCtx, slots, true)
 		if !errors.Is(err, context.Canceled) ||
 			!strings.Contains(err.Error(), "wait for global migration upgrade slot") {
-			t.Fatalf("acquireGlobalMigrationUpgradeSlot(canceled) error = %v, want wrapped context.Canceled", err)
+			t.Fatalf("testutil.AcquireMigrationSlot(canceled) error = %v, want wrapped context.Canceled", err)
 		}
 
 		release()
@@ -308,8 +260,8 @@ func TestGlobalMigrationUpgradeSlotHelpers(t *testing.T) {
 			{raw: "-1", want: 2},
 			{raw: "invalid", want: 2},
 		} {
-			if got := parseGlobalMigrationUpgradeSlots(tc.raw); got != tc.want {
-				t.Fatalf("parseGlobalMigrationUpgradeSlots(%q) = %d, want %d", tc.raw, got, tc.want)
+			if got := testutil.MigrationSlotCount(tc.raw); got != tc.want {
+				t.Fatalf("testutil.MigrationSlotCount(%q) = %d, want %d", tc.raw, got, tc.want)
 			}
 		}
 

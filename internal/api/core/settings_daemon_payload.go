@@ -9,6 +9,9 @@ import (
 )
 
 func daemonConfigFromPayload(payload contract.SettingsDaemonPayload) (compozyconfig.DaemonConfig, error) {
+	if err := compozyconfig.ValidateKeepAwake(payload.KeepAwake); err != nil {
+		return compozyconfig.DaemonConfig{}, NewSettingsValidationError(err)
+	}
 	interval, err := parseSettingsDurationOrDefault(
 		payload.MemoryReportInterval,
 		compozyconfig.DefaultDaemonMemoryReportInterval,
@@ -23,7 +26,7 @@ func daemonConfigFromPayload(payload contract.SettingsDaemonPayload) (compozycon
 		return compozyconfig.DaemonConfig{}, err
 	}
 	return compozyconfig.DaemonConfig{
-		Socket:               strings.TrimSpace(payload.Socket),
+		Socket: strings.TrimSpace(payload.Socket), KeepAwake: payload.KeepAwake,
 		MemoryReportInterval: interval,
 		ReloadTimeouts:       reloadTimeouts,
 	}, nil

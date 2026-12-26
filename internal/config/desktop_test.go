@@ -9,6 +9,12 @@ import (
 func TestDesktopConfigValidate(t *testing.T) {
 	t.Parallel()
 
+	for _, mode := range []string{"ask", "tray", "quit", "unexpected"} {
+		err := (DesktopConfig{CloseBehavior: mode}).Validate()
+		if (err != nil) != (mode == "unexpected") {
+			t.Fatalf("Validate(%q) = %v", mode, err)
+		}
+	}
 	cases := []struct {
 		name    string
 		command string

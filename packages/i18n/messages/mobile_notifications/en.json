@@ -6,7 +6,7 @@
     "mobile_notifications_save_failed": "Couldn't save the change. Check your connection and try again.",
     "mobile_notifications_notify_when": "Notify me when",
     "mobile_notifications_needs_you": "Needs you",
-    "mobile_notifications_needs_you_detail": "An agent asks a question or needs your permission.",
+    "mobile_notifications_needs_you_detail": "An agent needs an answer or a session returns from Later.",
     "mobile_notifications_finished": "Finished",
     "mobile_notifications_finished_detail": "An agent finishes a turn.",
     "mobile_notifications_off": "Off",
@@ -29,5 +29,8 @@
     "mobile_notifications_alert_finished_anonymous": "CompozyOS: a turn finished",
     "mobile_notifications_alert_finished_body": "Finished a turn",
     "mobile_notifications_alert_test": "{computer} · Test notification",
-    "mobile_notifications_alert_test_anonymous": "CompozyOS: test notification"
+    "mobile_notifications_alert_test_anonymous": "CompozyOS: test notification",
+    "mobile_notifications_alert_reminder": "A session returned on {computer}",
+    "mobile_notifications_alert_reminder_anonymous": "CompozyOS: a session returned",
+    "mobile_notifications_alert_reminder_body": "Back from Later"
 }

@@ -607,6 +607,34 @@ func (q *Queries) ListActiveSessionWorktrees(ctx context.Context) ([]sql.NullStr
 	return items, nil
 }
 
+const listPurgeWorktreePaths = `-- name: ListPurgeWorktreePaths :many
+SELECT DISTINCT path FROM worktrees ORDER BY path
+`
+
+// A dismissed or removed row can still point to a checkout on disk.
+func (q *Queries) ListPurgeWorktreePaths(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listPurgeWorktreePaths)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		items = append(items, path)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRecoverableWorktrees = `-- name: ListRecoverableWorktrees :many
 SELECT id, profile_id, workspace_id, name, branch, path, git_dir, state, pending_phase, origin, setup_state, setup_error, create_error, create_rollback_error, base_ref, created_branch, run_namespace, created_head, run_id, created_at, updated_at, removal_mode, extension_owner FROM worktrees
 WHERE state IN ('pending', 'removing', 'missing')

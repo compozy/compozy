@@ -60,6 +60,7 @@ export function signInErrorCode(code: string): SignInErrorCode {
     case "cloud_unreachable":
     case "network_error":
       return "offline";
+    case "app_update_required":
     case "account_suspended":
     case "rate_limited":
       return code;

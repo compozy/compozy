@@ -1,4 +1,6 @@
 {
+    "desktop_boot_sandbox_disabled": "Chromium sandbox is off",
+    "desktop_boot_sandbox_warning": "Do not open untrusted pages. On Ubuntu 24.04 and later, AppArmor can restrict the AppImage. Install the .deb package and restart CompozyOS.",
     "desktop_boot_linux_launcher_comment": "CompozyOS Electron desktop shell",
     "desktop_boot_resolving": "Looking for CompozyOS",
     "desktop_boot_provisioning": "Setting up CompozyOS",

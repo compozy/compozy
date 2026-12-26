@@ -3,9 +3,31 @@ package cli
 import (
 	"strconv"
 	"strings"
-
 	"time"
 )
+
+func runtimeRestartRows(rows []keyValue, status *DaemonStatus) []keyValue {
+	info := status.RuntimeRestart
+	if info == nil {
+		return rows
+	}
+	step := humanLabel("Reinstall the runtime before you restart the daemon.")
+	if info.ReplacementAvailable {
+		step = "compozy daemon restart"
+		if info.InstalledVersion != "" {
+			step = info.InstalledVersion + " · " + step
+		}
+	}
+	return append(rows, keyValue{Label: "Restart needed", Value: step})
+}
+
+func runtimeRestartFields(labels, values []string, status *DaemonStatus) ([]string, []string) {
+	if info := status.RuntimeRestart; info != nil {
+		labels = append(labels, "restart_needed", "replacement_available", "installed_version")
+		values = append(values, "true", strconv.FormatBool(info.ReplacementAvailable), info.InstalledVersion)
+	}
+	return labels, values
+}
 
 func daemonStatusBundle(status DaemonStatus, now func() time.Time) outputBundle {
 	return outputBundle{
@@ -25,7 +47,10 @@ func daemonStatusBundle(status DaemonStatus, now func() time.Time) outputBundle 
 				{Label: "Total Sessions", Value: OutputHuman.count(status.TotalSessions)},
 				{Label: versionValue, Value: stringOrDash(status.Version)},
 			}
-			return renderHumanSection("Daemon", rows), nil
+			if status.KeepAwakeActive != nil {
+				rows = append(rows, keyValue{Label: "Keep Awake Active", Value: humanBool(*status.KeepAwakeActive)})
+			}
+			return renderHumanSection("Daemon", runtimeRestartRows(rows, &status)), nil
 		},
 		toon: func() (string, error) {
 			labels := []string{
@@ -53,6 +78,11 @@ func daemonStatusBundle(status DaemonStatus, now func() time.Time) outputBundle 
 				status.Version,
 			}
 
+			if status.KeepAwakeActive != nil {
+				labels = append(labels, "keep_awake_active")
+				values = append(values, strconv.FormatBool(*status.KeepAwakeActive))
+			}
+			labels, values = runtimeRestartFields(labels, values, &status)
 			return renderToonObject(daemonDaemonKey, labels, values), nil
 		},
 	}

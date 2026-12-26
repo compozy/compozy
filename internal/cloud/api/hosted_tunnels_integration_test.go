@@ -232,6 +232,87 @@ func TestHostedTunnelLifecycle(t *testing.T) {
 func TestHostedProviderCalls(t *testing.T) {
 	t.Parallel()
 
+	for _, guard := range []string{"provider lease", "admin takedown"} {
+		t.Run("Should preserve a missing route during restore under a "+guard, func(t *testing.T) {
+			t.Parallel()
+			h := newHostedCloudTest(t)
+			computer := h.computer(t, 1)
+			h.provision(t, computer)
+			before := h.state(t, computer, "active")
+			if guard == "provider lease" {
+				h.f.db.Exec(t, "UPDATE %s.tunnels SET provider_lease_until = $1 WHERE computer_id = $2",
+					h.f.clock.Now().Add(time.Minute), computer.id)
+			} else {
+				h.f.db.Exec(t, "UPDATE %s.tunnels SET admin_takedown_at = $1 WHERE computer_id = $2",
+					h.f.clock.Now(), computer.id)
+			}
+			h.fake.mu.Lock()
+			clear(h.fake.tunnels)
+			h.fake.mu.Unlock()
+			if err := h.service.SweepAfterRestore(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if h.state(t, computer, "active") != before {
+				t.Fatal("the restore changed a protected generation")
+			}
+			if guard == "provider lease" {
+				h.f.clock.Advance(2 * time.Minute)
+				if err := h.service.SweepAfterRestore(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				h.state(t, computer, "deleted")
+			}
+		})
+	}
+
+	for _, restored := range []bool{false, true} {
+		t.Run(
+			fmt.Sprintf("Should replace only a confirmed missing tunnel after restore %t", restored),
+			func(t *testing.T) {
+				t.Parallel()
+				h := newHostedCloudTest(t)
+				computer := h.computer(t, 1)
+				first := h.provision(t, computer)
+				previous := h.state(t, computer, "active")
+				h.f.clock.Advance(31 * time.Minute)
+				h.fake.setIntercept(func(*http.Request) int { return http.StatusBadGateway })
+				if restored && h.service.SweepAfterRestore(t.Context()) == nil {
+					t.Fatal("the restore ignored a Cloudflare outage")
+				}
+				_, err := h.client.ProvisionHostedTunnel(t.Context(), computer.id, computer.key, "")
+				expectHostedRefusal(t, err, http.StatusServiceUnavailable, "account_cloud_unreachable")
+				if current := h.state(t, computer, "active"); current != previous {
+					t.Fatal("a temporary failure replaced the original route")
+				}
+				h.fake.setIntercept(nil)
+				h.f.clock.Advance(2 * time.Second)
+				h.fake.mu.Lock()
+				clear(h.fake.tunnels) // Keep the CNAME to exercise ownership checks during repair.
+				h.fake.mu.Unlock()
+				if restored {
+					if err := h.service.SweepAfterRestore(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+					h.state(t, computer, "deleted")
+				}
+				next := h.provision(t, computer)
+				current := h.state(t, computer, "active")
+				if current.Generation != previous.Generation+1 || next.Hostname != first.Hostname {
+					t.Fatalf(
+						"replacement = %q at %d, previous = %q at %d",
+						next.Hostname,
+						current.Generation,
+						first.Hostname,
+						previous.Generation,
+					)
+				}
+				if created, deleted := h.fake.counts(); created != 2 || deleted != 0 {
+					t.Fatalf("Cloudflare creates/deletes = %d/%d, want 2/0", created, deleted)
+				}
+			},
+		)
+	}
+
 	t.Run("Should serve an unchanged route from memory until the token is old", func(t *testing.T) {
 		t.Parallel()
 		h := newHostedCloudTest(t)

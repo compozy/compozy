@@ -44,7 +44,7 @@ func TestJobRetiredTaskTarget(t *testing.T) {
 			if !ok || retiredErr.Code() != ErrCodeAutomationTargetRetired {
 				t.Fatalf("%s() error = %#v, want code %q", fn.name, err, ErrCodeAutomationTargetRetired)
 			}
-			if !strings.Contains(retiredErr.Error(), "v0.9.0") || !strings.Contains(retiredErr.Error(), "loop") {
+			if !strings.Contains(retiredErr.Error(), "v0.8.5") || !strings.Contains(retiredErr.Error(), "loop") {
 				t.Fatalf("%s() message = %q, want version and replacement", fn.name, retiredErr.Error())
 			}
 		}

@@ -101,8 +101,13 @@ contextBridge.exposeInMainWorld("compozyShell", {
   },
   attention: {
     /** Shows the open attention count on the app icon where the platform supports it; `0` hides it. */
-    async setBadgeCount(count: number): Promise<void> {
-      const params: AttentionBadgeParams = { count };
+    tray: true,
+    async setBadgeCount(
+      count: number,
+      working = false,
+      closeBehavior: AttentionBadgeParams["close_behavior"] = "quit"
+    ): Promise<void> {
+      const params: AttentionBadgeParams = { count, working, close_behavior: closeBehavior };
       await invoke("attention.set_badge", params);
     },
     /** Brings the product window forward, also from the Dock or the taskbar. */

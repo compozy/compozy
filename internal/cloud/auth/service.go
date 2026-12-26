@@ -53,15 +53,16 @@ const (
 )
 
 type Config struct {
-	Metrics          *observe.Metrics
-	OAuth            *OAuth
-	EncryptionKey    []byte
-	Turnstile        TurnstileVerifier
-	TurnstileSiteKey string
-	TrustEdge        bool
-	HostedDomain     string
-	MonthlyPriceID   string
-	AnnualPriceID    string
+	Metrics               *observe.Metrics
+	OAuth                 *OAuth
+	EncryptionKey         []byte
+	Turnstile             TurnstileVerifier
+	TurnstileSiteKey      string
+	TrustEdge             bool
+	CompactExpiredRecords bool
+	HostedDomain          string
+	MonthlyPriceID        string
+	AnnualPriceID         string
 	// MobileRedirectURIs are the app redirect URIs that may receive mobile sign-in codes.
 	MobileRedirectURIs []string
 	Logger             *slog.Logger
@@ -141,7 +142,11 @@ func (s *Service) TurnstileSiteKey() string {
 }
 
 func (s *Service) Sweep(ctx context.Context) error {
-	return s.db.SweepAuth(ctx, s.now())
+	now := s.now()
+	if err := s.db.SweepAuth(ctx, now); err != nil || !s.cfg.CompactExpiredRecords {
+		return err
+	}
+	return s.db.CompactExpiredRecords(ctx, now)
 }
 
 // Providers lists each provider that can own an identity.

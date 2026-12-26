@@ -73,6 +73,7 @@ describe("SessionLaterDialog", () => {
     await user.keyboard("{Control>}a{/Control}");
     await user.click(screen.getByRole("button", { name: "Bold" }));
     await pickPreset(user, "Tomorrow");
+    expect(screen.getByText(/or until you bring it back/)).toBeInTheDocument();
     await user.click(screen.getByTestId("session-later-confirm"));
     await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
     const request = onConfirm.mock.calls[0]?.[0] as { reason?: string; return_at?: string };

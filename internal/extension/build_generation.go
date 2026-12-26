@@ -68,6 +68,9 @@ func publishBuildGeneration(
 	if err != nil {
 		return nil, fmt.Errorf("extension: validate staged generation: %w", err)
 	}
+	if err := validateNodeEntry(stageDir, validated.Subprocess); err != nil {
+		return nil, err
+	}
 	if err := validateStaticKitResources(ctx, stageDir, validated); err != nil {
 		return nil, fmt.Errorf("extension: validate staged static resources: %w", err)
 	}
@@ -101,6 +104,36 @@ func publishBuildGeneration(
 		ManifestPath:   filepath.Join(generationDir, manifestTOMLFileName),
 		Manifest:       validated,
 	}, nil
+}
+
+// Node resolves the script from the generation root. A package start script can
+// succeed in the source directory even when that entry is absent after staging.
+func validateNodeEntry(dir string, subprocess SubprocessConfig) error {
+	switch filepath.Base(subprocess.Command) {
+	case "node", "node.exe":
+	default:
+		return nil
+	}
+	args := subprocess.Args
+	if len(args) > 0 && args[0] == "--" {
+		args = args[1:]
+	}
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") || !filepath.IsLocal(args[0]) {
+		return nil
+	}
+	switch filepath.Ext(args[0]) {
+	case ".js", ".cjs", ".mjs", ".ts", ".cts", ".mts":
+	default:
+		return nil
+	}
+	info, err := os.Stat(filepath.Join(dir, args[0]))
+	if err != nil || !info.Mode().IsRegular() {
+		return fmt.Errorf(
+			"extension: missing Node entry %q in the generation. Use a path relative to the build output",
+			args[0],
+		)
+	}
+	return nil
 }
 
 func buildResultForGeneration(generationDir, hash string) (*BuildResult, error) {

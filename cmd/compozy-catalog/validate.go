@@ -15,6 +15,7 @@ import (
 	"github.com/compozy/compozy/internal/extension/agentplugin"
 	"github.com/compozy/compozy/internal/marketplace"
 	registrypkg "github.com/compozy/compozy/internal/registry"
+	"github.com/compozy/compozy/internal/retired"
 )
 
 // validateCatalogForPublication verifies feed, compatibility metadata, and archives before publication.
@@ -105,6 +106,9 @@ func validateExtensionArtifact(
 	manifest, err := extensionpkg.LoadManifest(result.InstallPath)
 	if err != nil {
 		return fmt.Errorf("compozy-catalog: load extension artifact %q: %w", artifactName, err)
+	}
+	if err := validateCurrentResources(manifest); err != nil {
+		return err
 	}
 	if manifest.MinCompozyVersion != details.Extension.MinCompozyVersion {
 		return fmt.Errorf(
@@ -234,6 +238,22 @@ func compareSourceManifest(entryID string, source []byte, packagedPath string) e
 			"compozy-catalog: extension %q packaged manifest differs from source; regenerate with publish",
 			entryID,
 		)
+	}
+	return nil
+}
+
+func validateCurrentResources(manifest *extensionpkg.Manifest) error {
+	for _, hook := range manifest.Resources.Hooks {
+		if retired.IsRetired(retired.HookEvent, hook.Event) {
+			return fmt.Errorf("package %q uses retired hook event %q", manifest.Name, hook.Event)
+		}
+	}
+	for name, tool := range manifest.Resources.Tools {
+		for _, id := range []string{name, tool.ID} {
+			if retired.IsRetired(retired.Tool, id) {
+				return fmt.Errorf("package %q uses retired tool %q", manifest.Name, id)
+			}
+		}
 	}
 	return nil
 }
