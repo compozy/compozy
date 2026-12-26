@@ -161,7 +161,7 @@ func (s *bootState) SavedProjectDeclaration(
 		}
 	}
 	// A retry after deletion has only the ID. It must still remove any published binding.
-	return config.ProjectDeclaration{ID: id, Kind: "hook"}, nil
+	return config.ProjectDeclaration{ID: id, Kind: config.ProjectHookKind}, nil
 }
 
 func (s *bootState) ChangeProjectConsent(
@@ -187,12 +187,12 @@ func (s *bootState) ChangeProjectConsent(
 	}
 	s.workspaceResolver.Invalidate(id)
 	if s.hookBindings == nil {
-		if revoke && item.Kind == "hook" {
+		if revoke && item.Kind == config.ProjectHookKind {
 			return errors.New("daemon: hook bindings are unavailable. The hook can still run")
 		}
 		return nil
 	}
-	if revoke && item.Kind == "hook" {
+	if revoke && item.Kind == config.ProjectHookKind {
 		ctx = context.WithValue(
 			ctx,
 			hookRevocationKey{},

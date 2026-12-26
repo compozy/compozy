@@ -16,9 +16,11 @@ import (
 
 const (
 	projectDeclarationWaiting = "waiting"
-	projectPermissionsKey     = "permissions"
-	projectAgentsKey          = "agents"
-	projectRolesKey           = "roles"
+	// ProjectHookKind identifies a declaration that cannot run before approval.
+	ProjectHookKind       = "hook"
+	projectPermissionsKey = "permissions"
+	projectAgentsKey      = "agents"
+	projectRolesKey       = "roles"
 )
 
 type ProjectDeclaration struct {
@@ -73,7 +75,7 @@ func ProjectHookDigest(h hooks.HookDecl) string {
 
 func (c *Config) AddProjectHook(path string, h hooks.HookDecl) {
 	d := ProjectDeclaration{
-		Kind:    "hook",
+		Kind:    ProjectHookKind,
 		Name:    h.Name,
 		Digest:  ProjectHookDigest(h),
 		Details: hookDetails(h),
@@ -90,7 +92,7 @@ func (c *Config) AddProjectHook(path string, h hooks.HookDecl) {
 
 // Remove this transition in v0.9.0. Only hooks require consent during the transition.
 func waitingProjectActive(d ProjectDeclaration, warn bool) bool {
-	if d.Kind == "hook" {
+	if d.Kind == ProjectHookKind {
 		return false
 	}
 	if warn {
@@ -105,6 +107,19 @@ func waitingProjectActive(d ProjectDeclaration, warn bool) bool {
 		)
 	}
 	return true
+}
+
+// RevokedProjectDeclaration describes a revoked declaration when the project cannot load its details.
+func RevokedProjectDeclaration(d ProjectDeclaration) ProjectDeclaration {
+	return ProjectDeclaration{
+		ID:     d.ID,
+		Kind:   d.Kind,
+		Source: d.Source,
+		Name:   d.Name,
+		Digest: d.Digest,
+		State:  projectDeclarationWaiting,
+		Active: waitingProjectActive(d, false),
+	}
 }
 
 func (c *Config) ProjectDeclarations(root string) []ProjectDeclaration {

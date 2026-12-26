@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	settingspkg "github.com/compozy/compozy/internal/settings"
@@ -163,6 +165,20 @@ func TestRevokeProjectDeclaration(t *testing.T) {
 		}
 		if entries, err := h.hooks.Catalog(filter); err != nil || len(entries) != 0 {
 			t.Fatalf("hooks after revoke = %v, %v", entries, err)
+		}
+		agent := storepkg.ProjectApproval{
+			Kind: "agent", Source: ".compozy/agents/reviewer/AGENT.md", Name: "reviewer", Digest: "agent-v1",
+			ApprovedAt: time.Now().UTC(),
+		}
+		if err := h.db.SaveProjectApprovals(
+			ctx, storepkg.DefaultProfileID, ws.ID, []storepkg.ProjectApproval{agent}, false,
+		); err != nil {
+			t.Fatal(err)
+		}
+		// Only hooks stop without approval. The other kinds stay active until v0.9.0.
+		got, err = revoke(compozyconfig.ProjectDeclarationID(agent.Kind, agent.Source, agent.Name))
+		if err != nil || got.Name != agent.Name || got.State != "waiting" || !got.Active {
+			t.Fatalf("revoke a saved agent approval = %+v, %v", got, err)
 		}
 		filter.ProfileID = team.ID
 		if entries, err := h.hooks.Catalog(filter); err != nil || len(entries) != 2 {

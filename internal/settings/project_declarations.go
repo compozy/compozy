@@ -125,22 +125,11 @@ func (s *service) changeProjectDeclaration(
 	match := func(d ProjectDeclaration) bool { return d.ID == id }
 	var item ProjectDeclaration
 	if loadErr != nil {
-		r, ok := s.workspaceResolver.(projectResolver)
-		if !revoke || !ok || ctx.Err() != nil {
+		if !revoke {
 			return ProjectDeclaration{}, loadErr
 		}
-		// A broken config can leave a published hook running. Only revocation can use the saved grant.
-		name := cmp.Or(strings.TrimSpace(profileName), config.DefaultProfileDirName)
-		profileID, err := s.profileResolver.AvailableProfileID(ctx, name)
-		if err != nil {
-			return ProjectDeclaration{}, loadErr
-		}
-		registered, err := r.Get(ctx, workspaceID)
-		if err != nil {
-			return ProjectDeclaration{}, loadErr
-		}
-		ws.Workspace, ws.ProfileID = registered, profileID
-		item, err = s.projectConsent.SavedProjectDeclaration(ctx, profileID, registered.ID, id)
+		var err error
+		ws, item, err = s.savedProjectDeclaration(ctx, workspaceID, profileName, id, loadErr)
 		if err != nil {
 			return ProjectDeclaration{}, err
 		}
@@ -168,7 +157,7 @@ func (s *service) changeProjectDeclaration(
 		item,
 		revoke,
 	); err != nil {
-		if revoke && item.Kind == "hook" {
+		if revoke && item.Kind == config.ProjectHookKind {
 			// A masked internal error would hide the risk. Keep the cause in the daemon log.
 			slog.ErrorContext(
 				ctx,
@@ -185,12 +174,12 @@ func (s *service) changeProjectDeclaration(
 		return ProjectDeclaration{}, err
 	}
 	if loadErr != nil {
-		return revokedDeclaration(item), nil
+		return config.RevokedProjectDeclaration(item), nil
 	}
 	current, err := s.ListProjectDeclarations(ctx, ws.ID, profileName)
 	if err != nil {
 		if revoke {
-			return revokedDeclaration(item), nil
+			return config.RevokedProjectDeclaration(item), nil
 		}
 		return ProjectDeclaration{}, err
 	}
@@ -208,10 +197,30 @@ func (s *service) changeProjectDeclaration(
 	}
 }
 
-func revokedDeclaration(item ProjectDeclaration) ProjectDeclaration {
-	return ProjectDeclaration{
-		ID: item.ID, Kind: item.Kind, Source: item.Source, Name: item.Name, Digest: item.Digest, State: "waiting",
+// A broken config can leave a published hook running. Only revocation can use the saved grant.
+func (s *service) savedProjectDeclaration(
+	ctx context.Context,
+	workspaceID, profileName, id string,
+	loadErr error,
+) (workspace.ResolvedWorkspace, ProjectDeclaration, error) {
+	r, ok := s.workspaceResolver.(projectResolver)
+	if !ok || ctx.Err() != nil {
+		return workspace.ResolvedWorkspace{}, ProjectDeclaration{}, loadErr
 	}
+	name := cmp.Or(strings.TrimSpace(profileName), config.DefaultProfileDirName)
+	profileID, err := s.profileResolver.AvailableProfileID(ctx, name)
+	if err != nil {
+		return workspace.ResolvedWorkspace{}, ProjectDeclaration{}, loadErr
+	}
+	registered, err := r.Get(ctx, workspaceID)
+	if err != nil {
+		return workspace.ResolvedWorkspace{}, ProjectDeclaration{}, loadErr
+	}
+	item, err := s.projectConsent.SavedProjectDeclaration(ctx, profileID, registered.ID, id)
+	if err != nil {
+		return workspace.ResolvedWorkspace{}, ProjectDeclaration{}, err
+	}
+	return workspace.ResolvedWorkspace{Workspace: registered, ProfileID: profileID}, item, nil
 }
 
 func (s *service) RecordProjectAgentWrite(
