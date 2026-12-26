@@ -22,30 +22,35 @@ func (p permissionPolicy) guardsHomeEdits(mode compozyconfig.PermissionMode) boo
 		(mode == compozyconfig.PermissionModeApproveEdits || mode == compozyconfig.PermissionModeAuto)
 }
 
-func (p permissionPolicy) sensitiveHomeEdit(path string) bool {
+func (p permissionPolicy) sensitiveHomeEdit(requestPath, resolved string) bool {
 	if !p.guardsHomeEdits(p.mode) {
 		return false
 	}
-	if isWithinRoot(p.homeRoot, path) && fileutil.Sensitive(path) {
+	// A credential name can link to an ordinary file, and an ordinary name can link to a credential.
+	requested := p.absoluteRequestPath(requestPath)
+	if (isWithinRoot(p.homeRoot, requested) || isWithinRoot(p.homeRoot, resolved)) &&
+		(fileutil.Sensitive(requested) || fileutil.Sensitive(resolved)) {
 		return true
 	}
-	if home, err := compozyconfig.ResolveHomePaths(); err == nil && containsHomeLocation(home.HomeDir, path) {
+	if home, err := compozyconfig.ResolveHomePaths(); err == nil &&
+		containsHomeLocation(home.HomeDir, requested, resolved) {
 		return true
 	}
 	for _, location := range sensitiveHomeLocations {
-		if containsHomeLocation(filepath.Join(p.homeRoot, filepath.FromSlash(location)), path) {
+		if containsHomeLocation(filepath.Join(p.homeRoot, filepath.FromSlash(location)), requested, resolved) {
 			return true
 		}
 	}
 	return false
 }
 
-func containsHomeLocation(location, path string) bool {
-	if isWithinRoot(strings.ToLower(location), strings.ToLower(path)) {
+func containsHomeLocation(location, requested, resolved string) bool {
+	root := strings.ToLower(location)
+	if isWithinRoot(root, strings.ToLower(requested)) || isWithinRoot(root, strings.ToLower(resolved)) {
 		return true
 	}
-	resolved, err := filepath.EvalSymlinks(location)
-	return err == nil && isWithinRoot(strings.ToLower(resolved), strings.ToLower(path))
+	canonical, err := filepath.EvalSymlinks(location)
+	return err == nil && isWithinRoot(strings.ToLower(canonical), strings.ToLower(resolved))
 }
 
 func (p permissionPolicy) providerMode(
