@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 
 import { filterGroups } from "@/features/sessions/list/session-filter-options";
 import { filteredComputers } from "@/features/sessions/list/session-list-filter";
+import { selectedComputer } from "@/features/sessions/list/session-list-model";
 import type { SessionAction } from "@/features/sessions/list/session-menu";
 import { viewChoices } from "@/features/sessions/list/session-sections";
 import { sessionParams, titledSessionParams } from "@/features/sessions/list/session-sheet-routes";
@@ -23,17 +24,20 @@ export default function SessionsRoute() {
   const locale = useLocale();
   const router = useRouter();
   const now = useNow();
-  const { state: list, refreshing, loadingMore, refresh, loadMore } = useSessionsList();
+  const { state: list, computers, refreshing, loadingMore, refresh, loadMore } = useSessionsList();
   useFreshSessionsList();
   const [search, setSearch] = useState("");
   const { view, filter, folds, setView, setFilter, setFolds } = useSessionListPreferences();
   const run = useSessionActions();
   const computerId = filter.facets.computer?.values[0];
+  const { blocked, preferredId } = selectedComputer(computerId, computers, list);
   const found = useSessionSearch(list, filter, search, view);
   const groups = useMemo(
     () =>
-      found.state.status === "ready" ? filterGroups(found.state.computers, filter, locale) : [],
-    [found.state, filter, locale]
+      found.state.status === "ready"
+        ? filterGroups(found.state.computers, filter, locale, blocked)
+        : [],
+    [found.state, filter, locale, blocked]
   );
   const choices = useMemo(
     () =>
@@ -45,7 +49,7 @@ export default function SessionsRoute() {
   );
 
   const newSession = () =>
-    router.push({ pathname: "/new-session", params: computerId ? { computer: computerId } : {} });
+    router.push({ pathname: "/new-session", params: preferredId ? { computer: preferredId } : {} });
   const open = (row: ListedSession) =>
     router.push({ pathname: "/session", params: titledSessionParams(row) });
   const showMenu = (row: ListedSession) => {
@@ -97,6 +101,7 @@ export default function SessionsRoute() {
       />
       <SessionsList
         state={found.state}
+        blockedComputer={blocked}
         view={view}
         folds={folds}
         onFoldsChange={setFolds}

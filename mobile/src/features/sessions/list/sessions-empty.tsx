@@ -8,7 +8,9 @@ import SearchX from "lucide-react-native/icons/search-x";
 import { View } from "react-native";
 
 import { Button, EmptyState, Skeleton } from "@/components/ui";
+import type { ComputerSnapshot } from "@/data/types";
 
+import { presentComputerStatus } from "../../computers/computer-status";
 import {
   facetChoice,
   filterCount,
@@ -20,6 +22,7 @@ import { SessionRowSkeleton } from "./session-row";
 
 export interface SessionsEmptyProps {
   state: SessionsListState;
+  blockedComputer?: ComputerSnapshot;
   filter: SessionListFilter;
   search: string;
   searching: boolean;
@@ -34,6 +37,7 @@ export interface SessionsEmptyProps {
 /** What the list shows without a row: loading, a failure, no match, or no session yet. */
 export function SessionsEmpty({
   state,
+  blockedComputer,
   filter,
   search,
   searching,
@@ -71,6 +75,15 @@ export function SessionsEmpty({
             onPress={onRefresh}
           />
         }
+      />
+    );
+  }
+  if (blockedComputer) {
+    return (
+      <ComputersEmpty
+        title={blockedComputer.computer.name}
+        description={presentComputerStatus(blockedComputer, now, locale).line}
+        onShowComputers={onShowComputers}
       />
     );
   }

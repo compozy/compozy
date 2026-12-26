@@ -4,6 +4,7 @@ import * as m from "@compozy/i18n/messages/mobile_list";
 import { modelName } from "@/data/session-runtime";
 import { ALL_PROJECTS_ID } from "@/data/session-summary";
 import { SESSION_KINDS, type FacetMatch, type SessionKind } from "@/data/sessions";
+import type { ComputerSnapshot } from "@/data/types";
 
 import { projectName } from "../session-status";
 import {
@@ -165,7 +166,8 @@ const labelOption = ({ key, name, color }: SharedLabel): FilterOption => ({
 export function filterGroups(
   computers: readonly ComputerSessions[],
   filter: SessionListFilter,
-  locale: Locale
+  locale: Locale,
+  blockedComputer?: ComputerSnapshot
 ): FilterGroup[] {
   const group = (
     facet: FilterFacet,
@@ -202,6 +204,13 @@ export function filterGroups(
     value: computer.id,
     name: computer.name,
   }));
+  if (
+    blockedComputer &&
+    !computerOptions.some(option => option.value === blockedComputer.computer.id)
+  ) {
+    const { id, name } = blockedComputer.computer;
+    computerOptions.push({ value: id, name });
+  }
   const kinds = SESSION_KINDS.map(value => ({ value, name: kindName(value, locale) }));
   return [
     ...group("computer", m.mobile_list_computer({}, { locale }), computerOptions, 2),

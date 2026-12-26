@@ -93,6 +93,10 @@ function SessionsScreen(initial: SessionsListProps) {
   const [view, setView] = useState(initial.view ?? DEFAULT_VIEW);
   const [folds, setFolds] = useState(initial.folds ?? foldsAt(view.folds));
   const computers = state.status === "ready" ? state.computers : [];
+  const blocked =
+    initial.blockedComputer?.computer.id === filter.facets.computer?.values[0]
+      ? initial.blockedComputer
+      : undefined;
   return (
     <TabScreenFrame
       title={shell.mobile_shell_sessions({}, { locale })}
@@ -100,7 +104,7 @@ function SessionsScreen(initial: SessionsListProps) {
       actions={
         <SessionsHeaderActions
           ready={computers.length > 0}
-          groups={filterGroups(computers, filter, locale)}
+          groups={filterGroups(computers, filter, locale, blocked)}
           filter={filter}
           onFilterChange={setFilter}
           view={view}
@@ -124,6 +128,7 @@ function SessionsScreen(initial: SessionsListProps) {
       </View>
       <SessionsList
         {...initial}
+        blockedComputer={blocked}
         filter={filter}
         search={search}
         view={view}
@@ -283,6 +288,14 @@ export const WaitingForSavedComputer: Story = {
 export const FilteredByComputer: Story = { args: { filter: onComputer(studio) } };
 
 export const FilteredByOfflineComputer: Story = { args: { filter: onComputer(home) } };
+
+export const SavedComputerWithoutAccess: Story = {
+  args: {
+    state: ready(studio),
+    blockedComputer: fixtureComputersByStatus.notAllowed,
+    filter: toggleFilter(NO_FILTER, "computer", fixtureComputersByStatus.notAllowed.computer.id),
+  },
+};
 
 /** Another computer has sessions, but the selected computer has no cached rows. */
 export const OfflineComputerWithoutCache: Story = {

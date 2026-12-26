@@ -42,5 +42,5 @@ export function useSessionsList() {
     await Promise.all([refreshComputers(), store.refresh()]).finally(() => setRefreshing(false));
   }, [refreshComputers, store]);
 
-  return { state: list, loadingMore, refreshing, refresh, loadMore: store.loadMore };
+  return { state: list, computers, loadingMore, refreshing, refresh, loadMore: store.loadMore };
 }
