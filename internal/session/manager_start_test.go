@@ -387,7 +387,7 @@ func TestCreateAcceptedLogicalRuntimeLifecycle(t *testing.T) {
 	// A phone saves its selection on the session. The prompt cannot carry a runtime override.
 	t.Run("Should bind the saved phone selection on the first prompt without a runtime", func(t *testing.T) {
 		t.Parallel()
-		h := newHarness(t)
+		h := newDeriveHarness(t).harness
 		ctx := t.Context()
 		created, err := h.manager.CreateAccepted(ctx, new(CreateAcceptedOpts{
 			Session: CreateOpts{AgentName: "coder", Workspace: h.workspaceID},
