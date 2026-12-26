@@ -7,6 +7,40 @@ import (
 	"time"
 )
 
+// PanelMedia is a daemon API value.
+type PanelMedia struct {
+	Asset   string `json:"asset"`
+	Caption string `json:"caption,omitempty"`
+	Meta    string `json:"meta,omitempty"`
+	Ref     string `json:"ref,omitempty"`
+	Time    string `json:"time,omitempty"`
+}
+
+// PanelMediaSeries is a daemon API value.
+type PanelMediaSeries struct {
+	ID        string       `json:"id"`
+	Title     string       `json:"title"`
+	Items     []PanelMedia `json:"items"`
+	Originals []string     `json:"originals,omitempty"`
+}
+
+// PanelMetric is a daemon API value.
+type PanelMetric struct {
+	Label string          `json:"label"`
+	Value json.RawMessage `json:"value"`
+	Hint  string          `json:"hint,omitempty"`
+	ID    string          `json:"id,omitempty"`
+}
+
+// PanelMilestone is a daemon API value.
+type PanelMilestone struct {
+	ID    string `json:"id"`
+	Lane  string `json:"lane"`
+	At    int64  `json:"at"`
+	Label string `json:"label"`
+	Code  string `json:"code,omitempty"`
+}
+
 // PanelNode is a daemon API value.
 type PanelNode struct {
 	ID         string     `json:"id"`
@@ -412,38 +446,4 @@ type ProfileClearResult struct {
 	ClosedTabs   int      `json:"closed_tabs"`
 	Blockers     []string `json:"blockers"`
 	Partial      bool     `json:"partial"`
-}
-
-// ProfileCredentialRequirement is a daemon API value.
-type ProfileCredentialRequirement struct {
-	Provider        string `json:"provider"`
-	Slot            string `json:"slot"`
-	SourceExtension string `json:"source_extension"`
-	Missing         bool   `json:"missing"`
-}
-
-// ProfileFolderRef is a daemon API value.
-type ProfileFolderRef struct {
-	WorkspaceID   string `json:"workspace_id"`
-	WorkspaceName string `json:"workspace"`
-	Path          string `json:"path"`
-}
-
-// ProfileLens is a daemon API value.
-type ProfileLens struct {
-	ID   ProfileLensID `json:"profile_lens_id"`
-	Name string        `json:"profile_name"`
-}
-
-// ProfileLensID is a daemon API value.
-type ProfileLensID string
-
-// ProfileOperation is a daemon API value.
-type ProfileOperation struct {
-	ID      string `json:"id"`
-	Kind    string `json:"kind"`
-	Profile string `json:"profile"`
-	Status  string `json:"status"`
-	Step    string `json:"step"`
-	Error   string `json:"error,omitempty"`
 }

@@ -11,6 +11,42 @@ import (
 	"strings"
 )
 
+// AsSubagentRemovedEvent decodes this payload as SubagentRemovedEvent.
+func (f StreamSessionFrame) AsSubagentRemovedEvent() (*SubagentRemovedEvent, error) {
+	var out SubagentRemovedEvent
+	if err := json.Unmarshal(f.Raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AsSessionUsageChangedPayload decodes this payload as SessionUsageChangedPayload.
+func (f StreamSessionFrame) AsSessionUsageChangedPayload() (*SessionUsageChangedPayload, error) {
+	var out SessionUsageChangedPayload
+	if err := json.Unmarshal(f.Raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AsSessionConsumerDegradedPayload decodes this payload as SessionConsumerDegradedPayload.
+func (f StreamSessionFrame) AsSessionConsumerDegradedPayload() (*SessionConsumerDegradedPayload, error) {
+	var out SessionConsumerDegradedPayload
+	if err := json.Unmarshal(f.Raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AsSessionEventPayload decodes this payload as SessionEventPayload.
+func (f StreamSessionFrame) AsSessionEventPayload() (*SessionEventPayload, error) {
+	var out SessionEventPayload
+	if err := json.Unmarshal(f.Raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // AsTranscriptSnapshotPayload decodes this payload as TranscriptSnapshotPayload.
 func (f StreamSessionFrame) AsTranscriptSnapshotPayload() (*TranscriptSnapshotPayload, error) {
 	var out TranscriptSnapshotPayload
@@ -410,41 +446,4 @@ type SummarizeFinishedSessionsParams struct {
 	Tz            *string   `url:"tz"`
 	Profile       *string   `url:"profile"`
 	AllProfiles   *bool     `url:"all_profiles"`
-}
-
-// SummarizeFinishedSessions Count normally finished user sessions by day
-func (c *Client) SummarizeFinishedSessions(ctx context.Context, params SummarizeFinishedSessionsParams) (*FinishedSessionsSummaryResponse, error) {
-	path := "/api/sessions/finished-summary"
-	query := url.Values{}
-	if params.AllWorkspaces != nil {
-		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
-	}
-	if params.WorkspaceID != nil {
-		for _, value := range *params.WorkspaceID {
-			query.Add("workspace_id", value)
-		}
-	}
-	if params.EndedSince != nil {
-		query.Set("ended_since", *params.EndedSince)
-	}
-	if params.GroupBy != nil {
-		query.Set("group_by", *params.GroupBy)
-	}
-	if params.Tz != nil {
-		query.Set("tz", *params.Tz)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out FinishedSessionsSummaryResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

@@ -49,6 +49,7 @@ type hookBindingCodec struct {
 }
 
 type hookBindingCodecSpec struct {
+	ProjectConsentKey  string                    `json:"project_consent_key,omitempty"`
 	ProfileID          string                    `json:"profile_id,omitempty"`
 	ShadowedWorkspaces []string                  `json:"shadowed_workspaces,omitempty"`
 	Name               string                    `json:"name"`
@@ -153,6 +154,7 @@ func (c *hookBindingCodec) ValidateAndCanonicalizeRaw(
 func newHookBindingCodecSpec(decl hookspkg.HookDecl) hookBindingCodecSpec {
 	cloned := decl.Clone()
 	return hookBindingCodecSpec{
+		ProjectConsentKey:  cloned.PlacementConsentKey(),
 		ProfileID:          cloned.PlacementProfileID(),
 		ShadowedWorkspaces: cloned.PlacementWorkspaces(),
 		Name:               cloned.Name,
@@ -177,24 +179,28 @@ func newHookBindingCodecSpec(decl hookspkg.HookDecl) hookBindingCodecSpec {
 
 func (s *hookBindingCodecSpec) hookDecl() hookspkg.HookDecl {
 	return hookspkg.HookDecl{
-		HookPlacement: &hookspkg.HookPlacement{ProfileID: s.ProfileID, ShadowedWorkspaces: s.ShadowedWorkspaces},
-		Name:          s.Name,
-		Event:         s.Event,
-		Source:        s.Source,
-		Mode:          s.Mode,
-		Required:      s.Required,
-		Priority:      s.Priority,
-		PrioritySet:   s.PrioritySet,
-		Timeout:       s.Timeout,
-		Matcher:       s.Matcher,
-		ExecutorKind:  s.ExecutorKind,
-		Command:       s.Command,
-		Args:          s.Args,
-		WorkingDir:    s.WorkingDir,
-		Env:           s.Env,
-		SecretEnv:     s.SecretEnv,
-		Metadata:      s.Metadata,
-		SkillSource:   s.SkillSource,
+		HookPlacement: &hookspkg.HookPlacement{
+			ProfileID:          s.ProfileID,
+			ShadowedWorkspaces: s.ShadowedWorkspaces,
+			ProjectConsentKey:  s.ProjectConsentKey,
+		},
+		Name:         s.Name,
+		Event:        s.Event,
+		Source:       s.Source,
+		Mode:         s.Mode,
+		Required:     s.Required,
+		Priority:     s.Priority,
+		PrioritySet:  s.PrioritySet,
+		Timeout:      s.Timeout,
+		Matcher:      s.Matcher,
+		ExecutorKind: s.ExecutorKind,
+		Command:      s.Command,
+		Args:         s.Args,
+		WorkingDir:   s.WorkingDir,
+		Env:          s.Env,
+		SecretEnv:    s.SecretEnv,
+		Metadata:     s.Metadata,
+		SkillSource:  s.SkillSource,
 	}.Clone()
 }
 

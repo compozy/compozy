@@ -120,6 +120,9 @@ func TestHooksListRendersRetiredHookState(t *testing.T) {
 		hookCatalogFn: func(context.Context, HookCatalogQuery) ([]HookCatalogRecord, error) {
 			return []HookCatalogRecord{
 				{
+					Name: "project-deploy", Event: "session.started", ApprovalState: "waiting",
+				},
+				{
 					Order:                 1,
 					Name:                  "legacy-task-done",
 					Event:                 "task.completed",
@@ -144,7 +147,7 @@ func TestHooksListRendersRetiredHookState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("executeRootCommand(hooks list human) error = %v", err)
 	}
-	for _, want := range []string{"retired (use loop.execution.completed)", "legacy-no-replacement", "retired"} {
+	for _, want := range []string{"project-deploy", "Waiting for approval", "retired (use loop.execution.completed)", "legacy-no-replacement", "retired"} {
 		if !strings.Contains(humanOut, want) {
 			t.Fatalf("human output missing %q:\n%s", want, humanOut)
 		}

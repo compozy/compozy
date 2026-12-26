@@ -83,7 +83,7 @@ func (h *BaseHandlers) ReloadSettings(c *gin.Context) {
 		h.respondError(c, StatusForSettingsError(err), err)
 		return
 	}
-	c.JSON(http.StatusOK, SettingsApplyResponseFromResult(result))
+	c.JSON(http.StatusOK, SettingsApplyResponseFromResult(&result))
 }
 
 // ListSettingsApplyRecords returns persisted config apply history.
@@ -139,7 +139,7 @@ func (h *BaseHandlers) UpdateSettingsWindowManager(c *gin.Context) {
 	if !ok {
 		return
 	}
-	envelope, err := h.settingsResultEnvelope(c, req.SectionRequest, result)
+	envelope, err := h.settingsResultEnvelope(c, req.SectionRequest, &result)
 	if err != nil {
 		h.respondError(c, StatusForSettingsError(err), err)
 		return
@@ -152,7 +152,7 @@ func (h *BaseHandlers) UpdateSettingsWindowManager(c *gin.Context) {
 	projectWindowManagerShortcuts(c, &section)
 	c.JSON(http.StatusOK, contract.SettingsWindowManagerMutationResponse{
 		SettingsWindowManagerResponse: section,
-		Apply:                         SettingsApplyResponseFromResult(result),
+		Apply:                         SettingsApplyResponseFromResult(&result),
 	})
 }
 

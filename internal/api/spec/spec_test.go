@@ -3939,6 +3939,11 @@ func addNativeReadPagingSchemas(t *testing.T, baseline map[string]any) {
 
 func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	t.Helper()
+	// Project hooks can report their approval state. The required fields stay unchanged.
+	hookProperties := nodeAt(t, baseline, "paths", "/api/hooks/catalog", "get", "responses", "200",
+		"content", "application/json", "schema", "properties", "hooks", "items", "properties")
+	hookProperties["approval_state"] = map[string]any{"type": "string"}
+
 	// Queue confirmation precedes the profile selector added by addSessionRouteProfileSelectors.
 	const queuePath = "/api/workspaces/{workspace_id}/sessions/{session_id}/prompt/queue"
 	clearQueue := baseline["paths"].(map[string]any)[queuePath].(map[string]any)["delete"].(map[string]any)
@@ -8017,7 +8022,7 @@ func addDaemonOSAndSettingsRevisionSchemas(t *testing.T, baseline, components ma
 		{
 			"SettingsApplyResponse",
 			[]string{"active_config_hash", "active_generation", "apply_record_id", "write_target"},
-			[]string{"revision"},
+			[]string{"revision", "warning_codes"},
 		},
 	}
 	for _, target := range targets {
@@ -8346,6 +8351,7 @@ func addMCPHotActivationSchemas(t *testing.T, baseline, current map[string]any) 
 			}
 			if len(properties) == 1 && properties["agent"] != nil {
 				properties["warnings"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
+				properties["warning_codes"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
 			}
 			if properties["approve_scope_escalation"] != nil && properties["approved_scopes"] != nil &&
 				properties["mode"] != nil {

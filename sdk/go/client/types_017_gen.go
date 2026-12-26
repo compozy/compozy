@@ -7,6 +7,43 @@ import (
 	"time"
 )
 
+// LoopInput is a daemon API value.
+type LoopInput struct {
+	Type        InputType     `json:"type"`
+	Required    bool          `json:"required,omitzero"`
+	Description string        `json:"description,omitempty"`
+	Ref         *LoopInputRef `json:"ref,omitzero"`
+	Enum        []string      `json:"enum,omitempty"`
+	Default     any           `json:"default,omitempty"`
+}
+
+// LoopInputDefaultResponse is a daemon API value.
+type LoopInputDefaultResponse struct {
+	LoopName string                 `json:"loop_name"`
+	Key      string                 `json:"key"`
+	Scope    LoopInputDefaultsScope `json:"scope"`
+	Present  bool                   `json:"present"`
+	Value    any                    `json:"value,omitempty"`
+}
+
+// LoopInputDefaultsResponse is a daemon API value.
+type LoopInputDefaultsResponse struct {
+	LoopName string                 `json:"loop_name"`
+	Scope    LoopInputDefaultsScope `json:"scope"`
+	Values   map[string]any         `json:"values"`
+}
+
+// LoopInputDefaultsScope is a daemon API value.
+type LoopInputDefaultsScope string
+
+// LoopInputOrigin is a daemon API value.
+type LoopInputOrigin string
+
+// LoopInputRef is a daemon API value.
+type LoopInputRef struct {
+	Kind InputRefKind `json:"kind"`
+}
+
 // LoopInputValidationErrorPayload is a daemon API value.
 type LoopInputValidationErrorPayload struct {
 	Loop   string `json:"loop"`
@@ -407,40 +444,3 @@ type LoopRuntimeDefaults struct {
 	Worker LoopRuntimeSpec `json:"worker,omitempty,omitzero"`
 	Judge  LoopRuntimeSpec `json:"judge,omitempty,omitzero"`
 }
-
-// LoopRuntimeMatch is a daemon API value.
-type LoopRuntimeMatch struct {
-	ID         string `json:"id,omitempty"`
-	Type       string `json:"type,omitempty"`
-	Complexity string `json:"complexity,omitempty"`
-}
-
-// LoopRuntimeProvenance is a daemon API value.
-type LoopRuntimeProvenance struct {
-	Provider   string            `json:"provider,omitempty"`
-	Model      string            `json:"model,omitempty"`
-	Reasoning  string            `json:"reasoning,omitempty"`
-	Speed      string            `json:"speed,omitempty"`
-	ACPOptions map[string]string `json:"acp_options,omitempty"`
-}
-
-// LoopRuntimeRule is a daemon API value.
-type LoopRuntimeRule struct {
-	Match   LoopRuntimeMatch `json:"match"`
-	Runtime LoopRuntimeSpec  `json:"runtime"`
-}
-
-// LoopRuntimeSpec is a daemon API value.
-// LoopRuntimeSpec preserves its custom JSON wire representation.
-type LoopRuntimeSpec = json.RawMessage
-
-// LoopRuntimeValidationItemPayload is a daemon API value.
-type LoopRuntimeValidationItemPayload struct {
-	TaskID string `json:"task_id,omitempty"`
-	Field  string `json:"field"`
-	Value  string `json:"value"`
-	Reason string `json:"reason"`
-}
-
-// LoopSource is a daemon API value.
-type LoopSource string

@@ -4,6 +4,48 @@ package client
 
 import "time"
 
+// MediaDetail is a daemon API value.
+type MediaDetail struct {
+	Selector      string `json:"selector"`
+	TagName       string `json:"tag_name"`
+	Text          string `json:"text,omitempty"`
+	OuterHTML     string `json:"outer_html,omitempty"`
+	ComponentName string `json:"component_name,omitempty"`
+	Source        string `json:"source,omitempty"`
+}
+
+// MediaElement is a daemon API value.
+type MediaElement struct {
+	TargetID  string `json:"target_id"`
+	Selector  string `json:"selector"`
+	TagName   string `json:"tag_name"`
+	HTML      string `json:"html_preview"`
+	Styles    string `json:"styles"`
+	Role      string `json:"role"`
+	Name      string `json:"name"`
+	Component string `json:"component_name,omitempty"`
+	Source    string `json:"source,omitempty"`
+	Summary   string `json:"summary"`
+}
+
+// MediaPick is a daemon API value.
+type MediaPick struct {
+	Session  string          `json:"annotation_session_id,omitempty"`
+	Document uint64          `json:"document_seq,omitempty"`
+	X        *float64        `json:"x,omitempty"`
+	Y        *float64        `json:"y,omitempty"`
+	Region   *AnnotationRect `json:"region,omitempty"`
+}
+
+// MediaPreview is a daemon API value.
+type MediaPreview struct {
+	Session  string `json:"annotation_session_id,omitempty"`
+	Document uint64 `json:"document_seq,omitempty"`
+	TargetID string `json:"target_id"`
+	Property string `json:"property"`
+	Value    string `json:"value"`
+}
+
 // MediaRecord is a daemon API value.
 type MediaRecord struct {
 	ID               string             `json:"id"`
@@ -403,46 +445,3 @@ type MoveTargetInspection struct {
 	MissingProject     bool                    `json:"missing_project,omitzero"`
 	PermissionWarnings []MovePermissionWarning `json:"permission_warnings,omitempty"`
 }
-
-// MoveWorkspaceRequest is a daemon API value.
-type MoveWorkspaceRequest struct {
-	WorkspaceID string `json:"workspace_id"`
-	FolderID    string `json:"folder_id,omitempty"`
-}
-
-// MoveWriter is a daemon API value.
-type MoveWriter struct {
-	PID       int       `json:"pid,omitempty"`
-	StartedAt time.Time `json:"started_at,omitzero"`
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	Name      string    `json:"name"`
-	Command   string    `json:"command,omitempty"`
-}
-
-// NavigateRequest is a daemon API value.
-type NavigateRequest struct {
-	NavigationID uint64 `json:"navigation_id,omitempty"`
-	URL          string `json:"url"`
-	Direction    string `json:"direction"`
-	Readiness    string `json:"readiness"`
-	Reload       bool   `json:"reload"`
-	TimeoutMS    int    `json:"timeout_ms"`
-}
-
-// NavigateResult is a daemon API value.
-type NavigateResult struct {
-	TabID      string `json:"tab_id"`
-	URL        string `json:"url"`
-	Title      string `json:"title"`
-	LoadError  string `json:"load_error"`
-	HTTPStatus int    `json:"http_status"`
-}
-
-// NewSessionWorktreeRequest is a daemon API value.
-type NewSessionWorktreeRequest struct {
-	Name string `json:"name,omitempty"`
-}
-
-// NewWindowPolicy is a daemon API value.
-type NewWindowPolicy string

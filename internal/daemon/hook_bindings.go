@@ -137,8 +137,9 @@ func (s *hookBindingSourceSyncer) Sync(ctx context.Context) error {
 		delete(currentByID, id)
 	}
 
+	revoked, revoking := ctx.Value(hookRevocationKey{}).(hookRevocation)
 	for _, stale := range currentByID {
-		if held.keepsHook(&stale) {
+		if held.keepsHook(&stale) && !revoked.matches(stale.Spec) {
 			continue
 		}
 		if err := s.store.Delete(ctx, s.actor, stale.ID, stale.Version); err != nil {
@@ -147,7 +148,8 @@ func (s *hookBindingSourceSyncer) Sync(ctx context.Context) error {
 		changed = true
 	}
 
-	if changed && s.trigger != nil {
+	// Retry the projection even if a previous attempt deleted the record before it failed.
+	if (changed || revoking) && s.trigger != nil {
 		if err := s.trigger(ctx, hookBindingResourceKind, resources.ReconcileReasonWrite); err != nil {
 			return err
 		}

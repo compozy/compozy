@@ -9,6 +9,31 @@ import (
 	"strings"
 )
 
+// BeginSettingsMCPAuth Begin daemon-mediated OAuth for one MCP server
+func (c *Client) BeginSettingsMCPAuth(ctx context.Context, params BeginSettingsMCPAuthParams, body SettingsMCPAuthBeginRequest) (*SettingsMCPAuthBeginResponse, error) {
+	path := "/api/settings/mcp-servers/{name}/auth/begin"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	query.Set("scope", params.Scope)
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.Owner != nil {
+		query.Set("owner", *params.Owner)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SettingsMCPAuthBeginResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // BindIngress Confirm one subject against the verified public endpoint
 func (c *Client) BindIngress(ctx context.Context, body IngressBindRequest) (*IngressBindingResponse, error) {
 	path := "/api/ingress/bindings"
@@ -421,12 +446,4 @@ func (c *Client) BrowserDownload(ctx context.Context, params BrowserDownloadPara
 		return nil, err
 	}
 	return &out, nil
-}
-
-// BrowserDownloadDismissParams carries the path, query, and header parameters.
-type BrowserDownloadDismissParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	TabID       string  `url:"tab_id"`
-	DownloadID  string  `url:"download_id"`
-	Profile     *string `url:"profile"`
 }

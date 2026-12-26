@@ -202,6 +202,22 @@ func (c *Client) ApproveLoopRun(ctx context.Context, params ApproveLoopRunParams
 	return &out, nil
 }
 
+// ApproveProjectDeclarationParams carries the path, query, and header parameters.
+type ApproveProjectDeclarationParams struct {
+	ID string `url:"id"`
+}
+
+// ApproveProjectDeclaration Approve the reviewed version of a project declaration
+func (c *Client) ApproveProjectDeclaration(ctx context.Context, params ApproveProjectDeclarationParams, body ProjectDeclarationApprovalRequest) (*ProjectDeclarationResponse, error) {
+	path := "/api/settings/project-declarations/{id}/approval"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	var out ProjectDeclarationResponse
+	if err := c.doContent(ctx, "PUT", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ApproveSessionParams carries the path, query, and header parameters.
 type ApproveSessionParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -421,29 +437,4 @@ type BeginSettingsMCPAuthParams struct {
 	WorkspaceID *string `url:"workspace_id"`
 	Profile     *string `url:"profile"`
 	Owner       *string `url:"owner"`
-}
-
-// BeginSettingsMCPAuth Begin daemon-mediated OAuth for one MCP server
-func (c *Client) BeginSettingsMCPAuth(ctx context.Context, params BeginSettingsMCPAuthParams, body SettingsMCPAuthBeginRequest) (*SettingsMCPAuthBeginResponse, error) {
-	path := "/api/settings/mcp-servers/{name}/auth/begin"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	query.Set("scope", params.Scope)
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.Owner != nil {
-		query.Set("owner", *params.Owner)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SettingsMCPAuthBeginResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

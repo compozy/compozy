@@ -161,6 +161,30 @@ func (c *Client) ListProfiles(ctx context.Context) (*[]Profile, error) {
 	return &out, nil
 }
 
+// ListProjectDeclarationsParams carries the path, query, and header parameters.
+type ListProjectDeclarationsParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
+// ListProjectDeclarations List project declarations and their approval states
+func (c *Client) ListProjectDeclarations(ctx context.Context, params ListProjectDeclarationsParams) (*ProjectDeclarationsResponse, error) {
+	path := "/api/settings/project-declarations"
+	query := url.Values{}
+	query.Set("workspace_id", params.WorkspaceID)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ProjectDeclarationsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListProviderModelsParams carries the path, query, and header parameters.
 type ListProviderModelsParams struct {
 	ProviderID   *string `url:"provider_id"`
@@ -421,12 +445,4 @@ func (c *Client) ListRoles(ctx context.Context, params ListRolesParams) (*RolesR
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ListRuntimeMCPServersParams carries the path, query, and header parameters.
-type ListRuntimeMCPServersParams struct {
-	Scope       *string `url:"scope"`
-	WorkspaceID *string `url:"workspace_id"`
-	Profile     *string `url:"profile"`
-	Runtime     *string `url:"runtime"`
 }

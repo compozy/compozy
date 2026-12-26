@@ -47,7 +47,7 @@ type permissionPolicy struct {
 	root               string
 	roots              []string
 	nativeAgy          bool
-	homeRoot           bool
+	homeRoot           string
 	requireToolGateway bool
 }
 
@@ -141,33 +141,25 @@ func newPermissionPolicy(
 		mode:     effectiveMode,
 		root:     primaryRoot,
 		roots:    roots,
-		homeRoot: permissionIncludesHome(roots),
+		homeRoot: permissionHomeRoot(roots),
 	}, nil
 }
 
-func permissionIncludesHome(roots []string) bool {
+func permissionHomeRoot(roots []string) string {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return false
+		return ""
 	}
 	info, err := os.Stat(home)
 	if err != nil {
-		return false
+		return ""
 	}
 	for _, root := range roots {
 		if dir, statErr := os.Stat(root); statErr == nil && os.SameFile(dir, info) {
-			return true
+			return root
 		}
 	}
-	return false
-}
-
-// A home folder gives access to all of the operator's files, including other projects.
-func (p permissionPolicy) fileMode(mode compozyconfig.PermissionMode) compozyconfig.PermissionMode {
-	if p.homeRoot && (mode == compozyconfig.PermissionModeApproveEdits || mode == compozyconfig.PermissionModeAuto) {
-		return compozyconfig.PermissionModeApproveReads
-	}
-	return mode
+	return ""
 }
 
 func canonicalPermissionRoot(root string, label string) (string, error) {
@@ -190,7 +182,7 @@ func (p permissionPolicy) authorize(op permissionOperation) error {
 }
 
 func (p permissionPolicy) isAllowed(op permissionOperation) bool {
-	switch p.fileMode(p.mode) {
+	switch p.mode {
 	case compozyconfig.PermissionModeApproveAll:
 		return true
 	case compozyconfig.PermissionModeApproveEdits, compozyconfig.PermissionModeAuto:
@@ -238,7 +230,7 @@ func (p permissionPolicy) decide(
 			return decision, false, permissionSourceRule
 		}
 	}
-	decision, interactive := p.levelDecision(request.ToolCall.Kind, paths)
+	decision, interactive := p.levelDecision(&request.ToolCall, paths)
 	return decision, interactive, permissionSourcePolicy
 }
 
@@ -247,8 +239,9 @@ func (p permissionPolicy) nativeAgyFilePermission(kind *acpsdk.ToolKind) bool {
 		(*kind == acpsdk.ToolKindRead || *kind == acpsdk.ToolKindEdit)
 }
 
-func (p permissionPolicy) levelDecision(kind *acpsdk.ToolKind, paths []string) (permissionDecision, bool) {
-	switch p.fileMode(p.mode) {
+func (p permissionPolicy) levelDecision(call *acpsdk.ToolCallUpdate, paths []string) (permissionDecision, bool) {
+	kind := call.Kind
+	switch p.mode {
 	case compozyconfig.PermissionModeApproveAll:
 		return decisionAllowOnce, false
 	case compozyconfig.PermissionModeApproveEdits, compozyconfig.PermissionModeAuto:
@@ -257,6 +250,11 @@ func (p permissionPolicy) levelDecision(kind *acpsdk.ToolKind, paths []string) (
 		}
 		// An edit is approved only when every target location passed containment.
 		if kind != nil && *kind == acpsdk.ToolKindEdit && len(paths) > 0 {
+			for i, resolved := range paths {
+				if p.sensitiveHomeEdit(call.Locations[i].Path, resolved) {
+					return decisionPending, true
+				}
+			}
 			return decisionAllowOnce, false
 		}
 		return decisionPending, true
@@ -274,6 +272,14 @@ func (p permissionPolicy) resolvePath(requestPath string) (string, error) {
 	return p.resolveRequestPath(requestPath, false)
 }
 
+func (p permissionPolicy) absoluteRequestPath(requestPath string) string {
+	target := strings.TrimSpace(requestPath)
+	if filepath.IsAbs(target) {
+		return filepath.Clean(target)
+	}
+	return filepath.Join(p.root, target)
+}
+
 func (p permissionPolicy) resolveRequestPath(requestPath string, allowOutsideRoots bool) (string, error) {
 	target := strings.TrimSpace(requestPath)
 	if target == "" {
@@ -283,16 +289,7 @@ func (p permissionPolicy) resolveRequestPath(requestPath string, allowOutsideRoo
 		return "", fmt.Errorf("%w: request path contains NUL byte", ErrInvalidPath)
 	}
 
-	if !filepath.IsAbs(target) {
-		target = filepath.Join(p.root, target)
-	}
-
-	absTarget, err := filepath.Abs(target)
-	if err != nil {
-		return "", fmt.Errorf("acp: resolve request path %q: %w", requestPath, err)
-	}
-
-	resolvedTarget, unresolvedLink, err := resolveExistingAwarePath(absTarget)
+	resolvedTarget, unresolvedLink, err := resolveExistingAwarePath(p.absoluteRequestPath(target))
 	if err != nil {
 		return "", err
 	}

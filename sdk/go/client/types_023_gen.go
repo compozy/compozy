@@ -4,6 +4,40 @@ package client
 
 import "time"
 
+// ProfileCredentialRequirement is a daemon API value.
+type ProfileCredentialRequirement struct {
+	Provider        string `json:"provider"`
+	Slot            string `json:"slot"`
+	SourceExtension string `json:"source_extension"`
+	Missing         bool   `json:"missing"`
+}
+
+// ProfileFolderRef is a daemon API value.
+type ProfileFolderRef struct {
+	WorkspaceID   string `json:"workspace_id"`
+	WorkspaceName string `json:"workspace"`
+	Path          string `json:"path"`
+}
+
+// ProfileLens is a daemon API value.
+type ProfileLens struct {
+	ID   ProfileLensID `json:"profile_lens_id"`
+	Name string        `json:"profile_name"`
+}
+
+// ProfileLensID is a daemon API value.
+type ProfileLensID string
+
+// ProfileOperation is a daemon API value.
+type ProfileOperation struct {
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	Profile string `json:"profile"`
+	Status  string `json:"status"`
+	Step    string `json:"step"`
+	Error   string `json:"error,omitempty"`
+}
+
 // ProfilePlacement is a daemon API value.
 type ProfilePlacement struct {
 	Extension string `json:"extension"`
@@ -62,6 +96,42 @@ type ProgressRequest struct {
 	ControllerID string `json:"controller_computer_id"`
 	Attempt      int64  `json:"attempt"`
 	Step         string `json:"step"`
+}
+
+// ProjectDeclarationApprovalRequest is a daemon API value.
+type ProjectDeclarationApprovalRequest struct {
+	WorkspaceID string `json:"workspace_id"`
+	Profile     string `json:"profile,omitempty"`
+	Digest      string `json:"digest"`
+}
+
+// ProjectDeclarationDetail is a daemon API value.
+type ProjectDeclarationDetail struct {
+	Field string `json:"field"`
+	Value string `json:"value"`
+}
+
+// ProjectDeclarationPayload is a daemon API value.
+type ProjectDeclarationPayload struct {
+	ID         string                     `json:"id"`
+	Kind       string                     `json:"kind"`
+	Source     string                     `json:"source"`
+	Name       string                     `json:"name"`
+	Details    []ProjectDeclarationDetail `json:"details"`
+	Digest     string                     `json:"digest"`
+	State      string                     `json:"state"`
+	Active     bool                       `json:"active"`
+	ApprovedAt time.Time                  `json:"approved_at,omitzero"`
+}
+
+// ProjectDeclarationResponse is a daemon API value.
+type ProjectDeclarationResponse struct {
+	Declaration ProjectDeclarationPayload `json:"declaration"`
+}
+
+// ProjectDeclarationsResponse is a daemon API value.
+type ProjectDeclarationsResponse struct {
+	Declarations []ProjectDeclarationPayload `json:"declarations"`
 }
 
 // PromoteSessionInputRequest is a daemon API value.
@@ -365,83 +435,4 @@ type ProviderStatusPayload struct {
 	StatusCommand string                         `json:"status_command,omitempty"`
 	Login         ProviderLoginDescriptorPayload `json:"login"`
 	LastProbeAt   *time.Time                     `json:"last_probe_at,omitempty"`
-}
-
-// ProviderSummaryPayload is a daemon API value.
-type ProviderSummaryPayload struct {
-	ReviewerMode     string                                    `json:"reviewer_mode"`
-	SessionEnvStatus []SettingsProviderCredentialStatusPayload `json:"session_env_status,omitempty"`
-	Name             string                                    `json:"name"`
-	DisplayName      string                                    `json:"display_name,omitempty"`
-	RuntimeStrategy  ProviderRuntimeStrategy                   `json:"runtime_strategy,omitempty"`
-	RuntimeLiveApply ProviderRuntimeLiveApply                  `json:"runtime_live_apply,omitempty"`
-	Default          bool                                      `json:"default"`
-	Enabled          bool                                      `json:"enabled"`
-	AuthStatus       ProviderAuthStatusPayload                 `json:"auth_status"`
-	Adapter          *ProviderAdapterPayload                   `json:"adapter,omitempty"`
-}
-
-// ProviderUsageAccount is a daemon API value.
-type ProviderUsageAccount struct {
-	Label string `json:"label"`
-	Plan  string `json:"plan"`
-}
-
-// ProviderUsageAmount is a daemon API value.
-type ProviderUsageAmount struct {
-	Value string `json:"value"`
-	Unit  string `json:"unit"`
-}
-
-// ProviderUsageBalance is a daemon API value.
-type ProviderUsageBalance struct {
-	ID        string              `json:"id"`
-	Label     string              `json:"label"`
-	Remaining ProviderUsageAmount `json:"remaining"`
-	ExpiresAt *time.Time          `json:"expires_at"`
-}
-
-// ProviderUsageEnvelope is a daemon API value.
-type ProviderUsageEnvelope struct {
-	KeychainSupported bool                     `json:"keychain_supported"`
-	ProfileID         string                   `json:"profile_id"`
-	Revision          uint64                   `json:"revision"`
-	GeneratedAt       time.Time                `json:"generated_at"`
-	Enabled           bool                     `json:"enabled"`
-	Tray              *ProviderUsageTraySignal `json:"tray"`
-	Targets           []ProviderUsageTarget    `json:"targets"`
-}
-
-// ProviderUsageError is a daemon API value.
-type ProviderUsageError struct {
-	Code       string     `json:"code"`
-	Message    string     `json:"message"`
-	Action     string     `json:"action"`
-	RetryAfter *time.Time `json:"retry_after"`
-}
-
-// ProviderUsageRefreshRequest is a daemon API value.
-type ProviderUsageRefreshRequest struct {
-	Profile       string   `json:"profile,omitempty"`
-	ProviderIDs   []string `json:"provider_ids,omitempty"`
-	MaxAgeSeconds int64    `json:"max_age_seconds,omitempty"`
-	WaitMS        *int64   `json:"wait_ms,omitempty"`
-	Intent        string   `json:"intent,omitempty"`
-}
-
-// ProviderUsageSource is a daemon API value.
-type ProviderUsageSource struct {
-	Kind  string `json:"kind"`
-	Label string `json:"label"`
-}
-
-// ProviderUsageSpendCap is a daemon API value.
-type ProviderUsageSpendCap struct {
-	ID          string               `json:"id"`
-	Label       string               `json:"label"`
-	Used        ProviderUsageAmount  `json:"used"`
-	Limit       *ProviderUsageAmount `json:"limit"`
-	UsedPercent *float64             `json:"used_percent"`
-	ResetsAt    *time.Time           `json:"resets_at"`
-	Enabled     *bool                `json:"enabled"`
 }

@@ -10,6 +10,44 @@ import (
 	"strings"
 )
 
+// UpdateSettingsPersona Update profile-layerable persona defaults
+func (c *Client) UpdateSettingsPersona(ctx context.Context, params UpdateSettingsPersonaParams, body UpdateSettingsPersonaRequest) (*SettingsApplyResponse, error) {
+	path := "/api/settings/persona"
+	query := url.Values{}
+	if params.Scope != nil {
+		query.Set("scope", *params.Scope)
+	}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SettingsApplyResponse
+	if err := c.doContent(ctx, "PATCH", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UpdateSettingsProviderAdapters Update the managed ACP adapter settings section
+func (c *Client) UpdateSettingsProviderAdapters(ctx context.Context, body SettingsProviderAdaptersUpdateRequest) (*SettingsApplyResponse, error) {
+	path := "/api/settings/provider-adapters"
+	var out SettingsApplyResponse
+	if err := c.doContent(ctx, "PATCH", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UpdateSettingsProviderUsageParams carries the path, query, and header parameters.
+type UpdateSettingsProviderUsageParams struct {
+	CollectionProfile *string `url:"collection_profile"`
+}
+
 // UpdateSettingsProviderUsage Update the provider usage settings section
 func (c *Client) UpdateSettingsProviderUsage(ctx context.Context, params UpdateSettingsProviderUsageParams, body SettingsProviderUsageUpdateRequest) (*SettingsApplyResponse, error) {
 	path := "/api/settings/provider-usage"
@@ -405,34 +443,6 @@ func (c *Client) WakeAgentHeartbeat(ctx context.Context, params WakeAgentHeartbe
 	}
 	var out HeartbeatWakeResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// WithdrawCaseOutcomeParams carries the path, query, and header parameters.
-type WithdrawCaseOutcomeParams struct {
-	ID       string  `url:"id"`
-	Profile  *string `url:"profile"`
-	StatedAt *string `url:"stated_at"`
-}
-
-// WithdrawCaseOutcome Withdraw the result that you stated
-func (c *Client) WithdrawCaseOutcome(ctx context.Context, params WithdrawCaseOutcomeParams) (*CaseWithdrawnResult, error) {
-	path := "/api/cases/{id}/outcome"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.StatedAt != nil {
-		query.Set("stated_at", *params.StatedAt)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out CaseWithdrawnResult
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil

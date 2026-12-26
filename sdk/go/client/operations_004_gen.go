@@ -10,6 +10,14 @@ import (
 	"strings"
 )
 
+// BrowserDownloadDismissParams carries the path, query, and header parameters.
+type BrowserDownloadDismissParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	DownloadID  string  `url:"download_id"`
+	Profile     *string `url:"profile"`
+}
+
 // BrowserDownloadDismiss Dismiss a download. This operation is idempotent.
 func (c *Client) BrowserDownloadDismiss(ctx context.Context, params BrowserDownloadDismissParams) (*BrowserOK, error) {
 	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads/{download_id}/dismiss"

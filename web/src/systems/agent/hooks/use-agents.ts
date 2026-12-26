@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent";
+import { toast } from "@compozy/ui";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { createAgent, deleteAgent, duplicateAgent, updateAgent } from "../adapters/agent-api";
@@ -16,12 +19,14 @@ import {
 import type {
   AgentCatalogStableFilter,
   AgentPayload,
+  AgentResponse,
   CreateAgentParams,
   DeleteAgentResponse,
   DuplicateAgentParams,
   UpdateAgentParams,
 } from "../types";
 import type { ComputerId } from "@/lib/computer-scope";
+import { settingsKeys } from "@/systems/settings";
 import { workspaceKeys } from "@/systems/workspace";
 import { useProfileReadScope } from "@/systems/profiles";
 
@@ -43,6 +48,7 @@ function invalidateAgentCollectionQueries(
   void queryClient.invalidateQueries({ queryKey: agentKeys.catalogs() });
   if (workspace) {
     void queryClient.invalidateQueries({ queryKey: workspaceKeys.detail(workspace) });
+    void queryClient.invalidateQueries({ queryKey: settingsKeys.projectDeclarationsRoot() });
   }
   if (settledError) return;
 }
@@ -105,6 +111,13 @@ export function useAgent(name: string, workspace?: string | null) {
   return useQuery(agentDetailOptions(name, workspace, destination));
 }
 
+function savedAgent(result: AgentResponse) {
+  if (result.warning_codes?.includes("project_agent_approval_failed")) {
+    toast.warning(m.agent_project_approval_failed({}, { locale: getLocale() }));
+  }
+  return result.agent;
+}
+
 export interface CreateAgentVariables {
   params: CreateAgentParams;
   profile: string;
@@ -115,7 +128,7 @@ export function useCreateAgent() {
 
   return useMutation({
     mutationFn: ({ params, profile }: CreateAgentVariables) =>
-      createAgent(params, undefined, profile),
+      createAgent(params, undefined, profile).then(savedAgent),
     onSuccess: (agent, { params, profile }) => {
       const workspace = params.scope === "workspace" ? params.workspace : null;
       queryClient.setQueryData<AgentPayload>(
@@ -150,7 +163,7 @@ export function useUpdateAgent() {
 
   return useMutation({
     mutationFn: ({ name, params, profile }: UpdateAgentVariables) =>
-      updateAgent(name, params, undefined, profile),
+      updateAgent(name, params, undefined, profile).then(savedAgent),
     onSuccess: (agent, variables) => {
       // Write only the exact detail key for this view — never broadcast to all
       // same-name workspace caches, and never fall back to params.workspace
@@ -201,7 +214,7 @@ export function useDuplicateAgent() {
 
   return useMutation({
     mutationFn: ({ sourceName, params, profile }: DuplicateAgentVariables) =>
-      duplicateAgent(sourceName, params, undefined, profile),
+      duplicateAgent(sourceName, params, undefined, profile).then(savedAgent),
     onSuccess: (agent, variables) => {
       const workspace =
         variables.params.scope === "workspace" ? (variables.params.workspace ?? null) : null;

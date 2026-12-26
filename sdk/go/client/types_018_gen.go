@@ -7,6 +7,43 @@ import (
 	"time"
 )
 
+// LoopRuntimeMatch is a daemon API value.
+type LoopRuntimeMatch struct {
+	ID         string `json:"id,omitempty"`
+	Type       string `json:"type,omitempty"`
+	Complexity string `json:"complexity,omitempty"`
+}
+
+// LoopRuntimeProvenance is a daemon API value.
+type LoopRuntimeProvenance struct {
+	Provider   string            `json:"provider,omitempty"`
+	Model      string            `json:"model,omitempty"`
+	Reasoning  string            `json:"reasoning,omitempty"`
+	Speed      string            `json:"speed,omitempty"`
+	ACPOptions map[string]string `json:"acp_options,omitempty"`
+}
+
+// LoopRuntimeRule is a daemon API value.
+type LoopRuntimeRule struct {
+	Match   LoopRuntimeMatch `json:"match"`
+	Runtime LoopRuntimeSpec  `json:"runtime"`
+}
+
+// LoopRuntimeSpec is a daemon API value.
+// LoopRuntimeSpec preserves its custom JSON wire representation.
+type LoopRuntimeSpec = json.RawMessage
+
+// LoopRuntimeValidationItemPayload is a daemon API value.
+type LoopRuntimeValidationItemPayload struct {
+	TaskID string `json:"task_id,omitempty"`
+	Field  string `json:"field"`
+	Value  string `json:"value"`
+	Reason string `json:"reason"`
+}
+
+// LoopSource is a daemon API value.
+type LoopSource string
+
 // LoopStartBinding is a daemon API value.
 type LoopStartBinding struct {
 	Kind         string            `json:"kind"`
@@ -405,46 +442,4 @@ type MediaCommit struct {
 	Region        *AnnotationRect `json:"region,omitempty"`
 	Marks         AnnotationMarks `json:"marks"`
 	Confirm       bool            `json:"confirm_incognito,omitempty"`
-}
-
-// MediaDetail is a daemon API value.
-type MediaDetail struct {
-	Selector      string `json:"selector"`
-	TagName       string `json:"tag_name"`
-	Text          string `json:"text,omitempty"`
-	OuterHTML     string `json:"outer_html,omitempty"`
-	ComponentName string `json:"component_name,omitempty"`
-	Source        string `json:"source,omitempty"`
-}
-
-// MediaElement is a daemon API value.
-type MediaElement struct {
-	TargetID  string `json:"target_id"`
-	Selector  string `json:"selector"`
-	TagName   string `json:"tag_name"`
-	HTML      string `json:"html_preview"`
-	Styles    string `json:"styles"`
-	Role      string `json:"role"`
-	Name      string `json:"name"`
-	Component string `json:"component_name,omitempty"`
-	Source    string `json:"source,omitempty"`
-	Summary   string `json:"summary"`
-}
-
-// MediaPick is a daemon API value.
-type MediaPick struct {
-	Session  string          `json:"annotation_session_id,omitempty"`
-	Document uint64          `json:"document_seq,omitempty"`
-	X        *float64        `json:"x,omitempty"`
-	Y        *float64        `json:"y,omitempty"`
-	Region   *AnnotationRect `json:"region,omitempty"`
-}
-
-// MediaPreview is a daemon API value.
-type MediaPreview struct {
-	Session  string `json:"annotation_session_id,omitempty"`
-	Document uint64 `json:"document_seq,omitempty"`
-	TargetID string `json:"target_id"`
-	Property string `json:"property"`
-	Value    string `json:"value"`
 }

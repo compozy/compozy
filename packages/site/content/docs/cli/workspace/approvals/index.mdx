@@ -1,0 +1,42 @@
+---
+title: "compozy workspace approvals"
+description: "Review project declarations"
+---
+
+## compozy workspace approvals
+
+Review project declarations
+
+### Options
+
+```
+  -h, --help   help for approvals
+```
+
+### Options inherited from parent commands
+
+```
+      --computer string   Target a computer by name or ID
+      --json              Emit JSON output
+  -o, --output string     Output format: human, json, jsonl, or toon (default "human")
+      --profile string    Act as a profile for this command
+```
+
+## Output Formats
+
+This command displays human-readable help and its subcommand list. The inherited `-o, --output` and `--json` flags do not serialize help output.
+
+| Format  | Output                   |
+| ------- | ------------------------ |
+| `human` | Help and subcommand list |
+| `json`  | Not emitted for help     |
+| `jsonl` | Not emitted for help     |
+| `toon`  | Not emitted for help     |
+
+## Subcommands
+
+| Command                                                                    | Description                                   |
+| -------------------------------------------------------------------------- | --------------------------------------------- |
+| [compozy workspace approvals allow](/docs/cli/workspace/approvals/allow)   | Allow a project declaration                   |
+| [compozy workspace approvals list](/docs/cli/workspace/approvals/list)     | List project declarations and approval states |
+| [compozy workspace approvals revoke](/docs/cli/workspace/approvals/revoke) | Revoke approval for a project declaration     |

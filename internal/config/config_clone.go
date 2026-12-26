@@ -12,7 +12,7 @@ func CloneConfig(source *Config) Config {
 	}
 
 	cloned := *source
-	cloned.ProjectApprovals = slices.Clone(source.ProjectApprovals)
+	cloned.project.items = slices.Clone(source.project.items)
 	cloned.HTTP.Enabled = cloneBoolPtr(source.HTTP.Enabled)
 	cloned.ProviderUsage = source.ProviderUsage.Clone()
 	cloned.Marketplace.PluginSources = cloneMarketplacePluginSources(source.Marketplace.PluginSources)

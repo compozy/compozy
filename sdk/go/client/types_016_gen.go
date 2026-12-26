@@ -7,6 +7,43 @@ import (
 	"time"
 )
 
+// LoopBulkNodeResponse is a daemon API value.
+type LoopBulkNodeResponse struct {
+	Action    string                   `json:"action,omitempty"`
+	Reason    string                   `json:"reason,omitempty"`
+	Results   []LoopBulkNodeResultItem `json:"results"`
+	Succeeded int                      `json:"succeeded"`
+	Skipped   int                      `json:"skipped"`
+	Failed    int                      `json:"failed"`
+}
+
+// LoopBulkNodeResultItem is a daemon API value.
+type LoopBulkNodeResultItem struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	RunID       string `json:"run_id,omitempty"`
+	NodeID      string `json:"node_id"`
+	ItemIndex   int    `json:"item_index"`
+	Outcome     string `json:"outcome"`
+	Code        string `json:"code,omitempty"`
+	Message     string `json:"message,omitempty"`
+}
+
+// LoopCatalogAggregateEntryPayload is a daemon API value.
+type LoopCatalogAggregateEntryPayload struct {
+	WorkspaceID   string                      `json:"workspace_id,omitempty"`
+	Name          string                      `json:"name"`
+	Version       int                         `json:"version"`
+	Description   string                      `json:"description,omitempty"`
+	Source        LoopCatalogSourcePayload    `json:"source"`
+	Catalog       LoopCatalogResourceSpec     `json:"catalog"`
+	Inputs        map[string]LoopInput        `json:"inputs,omitempty"`
+	Start         []LoopStartBinding          `json:"start,omitempty"`
+	Contract      LoopContract                `json:"contract"`
+	LastRun       *LoopCatalogLastRunPayload  `json:"last_run,omitzero"`
+	Aggregate30d  LoopCatalogAggregatePayload `json:"aggregate_30d"`
+	SuccessRate30 float64                     `json:"success_rate_30d"`
+}
+
 // LoopCatalogAggregatePayload is a daemon API value.
 type LoopCatalogAggregatePayload struct {
 	Runs      int `json:"runs"`
@@ -404,41 +441,4 @@ type LoopGenerationStartedRunEventPayload struct {
 	Kind        RunEventKind                      `json:"kind"`
 	Payload     LoopGenerationStartedEventPayload `json:"payload"`
 	At          time.Time                         `json:"at"`
-}
-
-// LoopInput is a daemon API value.
-type LoopInput struct {
-	Type        InputType     `json:"type"`
-	Required    bool          `json:"required,omitzero"`
-	Description string        `json:"description,omitempty"`
-	Ref         *LoopInputRef `json:"ref,omitzero"`
-	Enum        []string      `json:"enum,omitempty"`
-	Default     any           `json:"default,omitempty"`
-}
-
-// LoopInputDefaultResponse is a daemon API value.
-type LoopInputDefaultResponse struct {
-	LoopName string                 `json:"loop_name"`
-	Key      string                 `json:"key"`
-	Scope    LoopInputDefaultsScope `json:"scope"`
-	Present  bool                   `json:"present"`
-	Value    any                    `json:"value,omitempty"`
-}
-
-// LoopInputDefaultsResponse is a daemon API value.
-type LoopInputDefaultsResponse struct {
-	LoopName string                 `json:"loop_name"`
-	Scope    LoopInputDefaultsScope `json:"scope"`
-	Values   map[string]any         `json:"values"`
-}
-
-// LoopInputDefaultsScope is a daemon API value.
-type LoopInputDefaultsScope string
-
-// LoopInputOrigin is a daemon API value.
-type LoopInputOrigin string
-
-// LoopInputRef is a daemon API value.
-type LoopInputRef struct {
-	Kind InputRefKind `json:"kind"`
 }

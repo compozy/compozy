@@ -5964,6 +5964,41 @@ export interface paths {
     patch: operations["updateSettingsPersona"];
     trace?: never;
   };
+  "/api/settings/project-declarations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List project declarations and their approval states */
+    get: operations["listProjectDeclarations"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/settings/project-declarations/{id}/approval": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Approve the reviewed version of a project declaration */
+    put: operations["approveProjectDeclaration"];
+    post?: never;
+    /** Revoke approval for a project declaration */
+    delete: operations["revokeProjectDeclaration"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/settings/provider-adapters": {
     parameters: {
       query?: never;
@@ -12218,6 +12253,7 @@ export interface components {
     };
     AgentResponse: {
       agent: components["schemas"]["AgentPayload"];
+      warning_codes?: string[];
       warnings?: string[];
     };
     AgentSessionMetricsPayload: {
@@ -17094,6 +17130,7 @@ export interface components {
       workspace_id?: string;
     };
     HookCatalogPayload: {
+      approval_state?: string;
       event: string;
       executor_kind?: string;
       matcher: components["schemas"]["HookMatcher"];
@@ -20700,6 +20737,33 @@ export interface components {
       controller_computer_id: string;
       protocol: string;
       step: string;
+    };
+    ProjectDeclarationApprovalRequest: {
+      digest: string;
+      profile?: string;
+      workspace_id: string;
+    };
+    ProjectDeclarationDetail: {
+      field: string;
+      value: string;
+    };
+    ProjectDeclarationPayload: {
+      active: boolean;
+      /** Format: date-time */
+      approved_at?: string;
+      details: components["schemas"]["ProjectDeclarationDetail"][];
+      digest: string;
+      id: string;
+      kind: string;
+      name: string;
+      source: string;
+      state: string;
+    };
+    ProjectDeclarationResponse: {
+      declaration: components["schemas"]["ProjectDeclarationPayload"];
+    };
+    ProjectDeclarationsResponse: {
+      declarations: components["schemas"]["ProjectDeclarationPayload"][];
     };
     PromoteSessionInputRequest: {
       expected_turn_id?: string;
@@ -24365,6 +24429,7 @@ export interface components {
         | "hooks";
       skipped?: boolean;
       skipped_reason?: string;
+      warning_codes?: string[];
       warnings?: string[];
       workspace_id?: string;
       /** @enum {string} */
@@ -25529,6 +25594,7 @@ export interface components {
         | "hooks";
       skipped?: boolean;
       skipped_reason?: string;
+      warning_codes?: string[];
       warnings?: string[];
       workspace_id?: string;
       /** @enum {string} */
@@ -25683,6 +25749,7 @@ export interface components {
       skipped?: boolean;
       skipped_reason?: string;
       sources: components["schemas"]["SettingsSkillSourcePayload"][];
+      warning_codes?: string[];
       warnings?: string[];
       workspace_id?: string;
       /** @enum {string} */
@@ -63685,6 +63752,249 @@ export interface operations {
       };
       /** @description Internal server error */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listProjectDeclarations: {
+    parameters: {
+      query: {
+        /** @description Workspace ID */
+        workspace_id: string;
+        /** @description Profile name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectDeclarationsResponse"];
+        };
+      };
+      /** @description Invalid declaration request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Project or declaration not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The declaration changed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Settings are unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  approveProjectDeclaration: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Project declaration ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProjectDeclarationApprovalRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectDeclarationResponse"];
+        };
+      };
+      /** @description Invalid declaration request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Project or declaration not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The declaration changed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Settings are unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  revokeProjectDeclaration: {
+    parameters: {
+      query: {
+        /** @description Workspace ID */
+        workspace_id: string;
+        /** @description Profile name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Project declaration ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectDeclarationResponse"];
+        };
+      };
+      /** @description Invalid declaration request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Project or declaration not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The declaration changed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Settings are unavailable */
+      503: {
         headers: {
           [name: string]: unknown;
         };

@@ -9,6 +9,14 @@ import (
 	"strings"
 )
 
+// ListRuntimeMCPServersParams carries the path, query, and header parameters.
+type ListRuntimeMCPServersParams struct {
+	Scope       *string `url:"scope"`
+	WorkspaceID *string `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+	Runtime     *string `url:"runtime"`
+}
+
 // ListRuntimeMCPServers List runtime MCP servers from native configuration files
 func (c *Client) ListRuntimeMCPServers(ctx context.Context, params ListRuntimeMCPServersParams) (*Inventory, error) {
 	path := "/api/settings/runtime-mcp-servers"

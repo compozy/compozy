@@ -1,4 +1,5 @@
 {
+    "agent_project_approval_failed": "CompozyOS saved the agent. Review its project approval in Settings.",
     "agent_failed_to_fetch_agent_catalog": "Failed to fetch agent catalog",
     "agent_failed_to_fetch_agents": "Failed to fetch agents",
     "agent_agent_not_found_name": "Agent not found: {name}",

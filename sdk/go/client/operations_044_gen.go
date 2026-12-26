@@ -360,6 +360,32 @@ func (c *Client) RevokeCredentialGrant(ctx context.Context, params RevokeCredent
 	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
 }
 
+// RevokeProjectDeclarationParams carries the path, query, and header parameters.
+type RevokeProjectDeclarationParams struct {
+	ID          string  `url:"id"`
+	WorkspaceID string  `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
+// RevokeProjectDeclaration Revoke approval for a project declaration
+func (c *Client) RevokeProjectDeclaration(ctx context.Context, params RevokeProjectDeclarationParams) (*ProjectDeclarationResponse, error) {
+	path := "/api/settings/project-declarations/{id}/approval"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	query.Set("workspace_id", params.WorkspaceID)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ProjectDeclarationResponse
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // RevokeRemoteDeviceParams carries the path, query, and header parameters.
 type RevokeRemoteDeviceParams struct {
 	ID string `url:"id"`
@@ -416,30 +442,4 @@ func (c *Client) RevokeToolApprovalGrant(ctx context.Context, params RevokeToolA
 		path += "?" + query.Encode()
 	}
 	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// RewindSessionConversationParams carries the path, query, and header parameters.
-type RewindSessionConversationParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-}
-
-// RewindSessionConversation Rewind a conversation. File restore requires the preview digest and files:write.
-func (c *Client) RewindSessionConversation(ctx context.Context, params RewindSessionConversationParams, body SessionConversationRewindRequest) (*SessionConversationRewindResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionConversationRewindResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

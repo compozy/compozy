@@ -7,6 +7,49 @@ import (
 	"time"
 )
 
+// MoveWorkspaceRequest is a daemon API value.
+type MoveWorkspaceRequest struct {
+	WorkspaceID string `json:"workspace_id"`
+	FolderID    string `json:"folder_id,omitempty"`
+}
+
+// MoveWriter is a daemon API value.
+type MoveWriter struct {
+	PID       int       `json:"pid,omitempty"`
+	StartedAt time.Time `json:"started_at,omitzero"`
+	ID        string    `json:"id"`
+	Kind      string    `json:"kind"`
+	Name      string    `json:"name"`
+	Command   string    `json:"command,omitempty"`
+}
+
+// NavigateRequest is a daemon API value.
+type NavigateRequest struct {
+	NavigationID uint64 `json:"navigation_id,omitempty"`
+	URL          string `json:"url"`
+	Direction    string `json:"direction"`
+	Readiness    string `json:"readiness"`
+	Reload       bool   `json:"reload"`
+	TimeoutMS    int    `json:"timeout_ms"`
+}
+
+// NavigateResult is a daemon API value.
+type NavigateResult struct {
+	TabID      string `json:"tab_id"`
+	URL        string `json:"url"`
+	Title      string `json:"title"`
+	LoadError  string `json:"load_error"`
+	HTTPStatus int    `json:"http_status"`
+}
+
+// NewSessionWorktreeRequest is a daemon API value.
+type NewSessionWorktreeRequest struct {
+	Name string `json:"name,omitempty"`
+}
+
+// NewWindowPolicy is a daemon API value.
+type NewWindowPolicy string
+
 // NoProgress is a daemon API value.
 type NoProgress struct {
 	Window int `json:"window"`
@@ -402,46 +445,4 @@ type OverviewPulseBucketPayload struct {
 	Weekday int `json:"weekday"`
 	Hour    int `json:"hour"`
 	Events  int `json:"events"`
-}
-
-// OverviewPulsePayload is a daemon API value.
-type OverviewPulsePayload struct {
-	WindowDays     int                            `json:"window_days"`
-	Buckets        []OverviewPulseBucketPayload   `json:"buckets"`
-	Busiest        *OverviewPulseBucketPayload    `json:"busiest,omitzero"`
-	LongestSession *OverviewLongestSessionPayload `json:"longest_session,omitzero"`
-}
-
-// OverviewSystemPayload is a daemon API value.
-type OverviewSystemPayload struct {
-	HookRunsToday     int `json:"hook_runs_today"`
-	HookFailuresToday int `json:"hook_failures_today"`
-	RetentionDays     int `json:"retention_days"`
-}
-
-// OverviewTodayPayload is a daemon API value.
-type OverviewTodayPayload struct {
-	RunsCompleted    int `json:"runs_completed"`
-	RunsFailed       int `json:"runs_failed"`
-	SessionsFinished int `json:"sessions_finished"`
-}
-
-// OverviewUsageDayPayload is a daemon API value.
-type OverviewUsageDayPayload struct {
-	Date   string `json:"date"`
-	Tokens int64  `json:"tokens"`
-}
-
-// OverviewUsagePayload is a daemon API value.
-type OverviewUsagePayload struct {
-	WindowDays    int                           `json:"window_days"`
-	RetentionDays int                           `json:"retention_days"`
-	Truncated     bool                          `json:"truncated"`
-	TotalTokens   int64                         `json:"total_tokens"`
-	EstimatedCost *float64                      `json:"estimated_cost,omitzero"`
-	CostCurrency  string                        `json:"cost_currency,omitempty"`
-	CostStatus    string                        `json:"cost_status,omitempty"`
-	Days          []OverviewUsageDayPayload     `json:"days"`
-	AgentShare    []OverviewAgentSharePayload   `json:"agent_share"`
-	Profiles      []OverviewProfileUsagePayload `json:"profiles"`
 }

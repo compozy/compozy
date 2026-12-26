@@ -4,7 +4,7 @@
   browser after the system check of that device. Open requests stay above the composer. The daemon gives the value to one command or one detected
   hidden prompt, and removes it from the terminal output. No call without a device proof can approve. An approval is for one use, or for up to 8
   hours of one session. The approved process can still disclose the value.
-- **User state (L-040).** Global `00277` is additive: seven `credential_*` tables, two triggers and `sessions.pending_credential_count`. It rebuilds the
+- **User state (L-040).** Global `00278` is additive: seven `credential_*` tables, two triggers and `sessions.pending_credential_count`. It rebuilds the
   attention index and the four navigator indexes with equal results for existing rows. New Vault namespace `vault:credentials/`. No user data is
   deleted. An older binary refuses the upgraded global database.
 - **Public surfaces, additive.** `/api/credentials/*` and the session route for requests, over HTTP and UDS. `compozy credential`. New optional

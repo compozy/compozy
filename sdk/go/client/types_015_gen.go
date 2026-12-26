@@ -7,6 +7,40 @@ import (
 	"time"
 )
 
+// JobPayload is a daemon API value.
+type JobPayload struct {
+	TargetInstanceScope string                           `json:"target_instance_scope,omitempty"`
+	ExpiresAt           *time.Time                       `json:"expires_at,omitempty"`
+	DeliveryMode        string                           `json:"delivery_mode,omitempty"`
+	RequiredReads       []RequiredReadSpec               `json:"required_reads,omitempty"`
+	RespectQuietWindow  *bool                            `json:"respect_quiet_window,omitempty"`
+	LastReadStatus      *JobReadStatus                   `json:"last_read_status,omitempty"`
+	ID                  string                           `json:"id"`
+	ProfileID           string                           `json:"profile_id"`
+	ProfileName         string                           `json:"profile_name"`
+	ProfileColor        string                           `json:"profile_color,omitempty"`
+	ProfileIcon         string                           `json:"profile_icon,omitempty"`
+	Scope               ModelScope                       `json:"scope"`
+	Name                string                           `json:"name"`
+	TargetKind          TargetKind                       `json:"target_kind"`
+	AgentName           string                           `json:"agent_name"`
+	WorkspaceID         string                           `json:"workspace_id,omitempty"`
+	Prompt              string                           `json:"prompt"`
+	Schedule            *ScheduleSpec                    `json:"schedule,omitzero"`
+	Task                *JobTaskConfig                   `json:"task,omitzero"`
+	LoopTarget          *LoopTarget                      `json:"loop_target,omitzero"`
+	Enabled             bool                             `json:"enabled"`
+	Retry               RetryConfig                      `json:"retry"`
+	FireLimit           FireLimitConfig                  `json:"fire_limit"`
+	FailureLimit        int                              `json:"failure_limit,omitempty"`
+	Source              JobSource                        `json:"source"`
+	CreatedAt           time.Time                        `json:"created_at"`
+	UpdatedAt           time.Time                        `json:"updated_at"`
+	NextRun             *time.Time                       `json:"next_run,omitempty"`
+	Scheduler           *AutomationSchedulerStatePayload `json:"scheduler,omitzero"`
+	LastRun             *AutomationLastRunPayload        `json:"last_run,omitzero"`
+}
+
 // JobReadStatus is a daemon API value.
 type JobReadStatus struct {
 	OccurrenceID     string            `json:"occurrence_id"`
@@ -411,40 +445,3 @@ type LoopBulkNodeAmendRequest = json.RawMessage
 // LoopBulkNodeReasonRequest is a daemon API value.
 // LoopBulkNodeReasonRequest preserves its custom JSON wire representation.
 type LoopBulkNodeReasonRequest = json.RawMessage
-
-// LoopBulkNodeResponse is a daemon API value.
-type LoopBulkNodeResponse struct {
-	Action    string                   `json:"action,omitempty"`
-	Reason    string                   `json:"reason,omitempty"`
-	Results   []LoopBulkNodeResultItem `json:"results"`
-	Succeeded int                      `json:"succeeded"`
-	Skipped   int                      `json:"skipped"`
-	Failed    int                      `json:"failed"`
-}
-
-// LoopBulkNodeResultItem is a daemon API value.
-type LoopBulkNodeResultItem struct {
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	RunID       string `json:"run_id,omitempty"`
-	NodeID      string `json:"node_id"`
-	ItemIndex   int    `json:"item_index"`
-	Outcome     string `json:"outcome"`
-	Code        string `json:"code,omitempty"`
-	Message     string `json:"message,omitempty"`
-}
-
-// LoopCatalogAggregateEntryPayload is a daemon API value.
-type LoopCatalogAggregateEntryPayload struct {
-	WorkspaceID   string                      `json:"workspace_id,omitempty"`
-	Name          string                      `json:"name"`
-	Version       int                         `json:"version"`
-	Description   string                      `json:"description,omitempty"`
-	Source        LoopCatalogSourcePayload    `json:"source"`
-	Catalog       LoopCatalogResourceSpec     `json:"catalog"`
-	Inputs        map[string]LoopInput        `json:"inputs,omitempty"`
-	Start         []LoopStartBinding          `json:"start,omitempty"`
-	Contract      LoopContract                `json:"contract"`
-	LastRun       *LoopCatalogLastRunPayload  `json:"last_run,omitzero"`
-	Aggregate30d  LoopCatalogAggregatePayload `json:"aggregate_30d"`
-	SuccessRate30 float64                     `json:"success_rate_30d"`
-}

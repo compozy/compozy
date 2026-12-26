@@ -341,7 +341,7 @@ func TestCredentialAttentionMigration(t *testing.T) {
 	t.Run("Should preserve catalog order and advance attention once per committed change (IT-012)", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00277_schema.sql"))
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00278_schema.sql"))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -1,4 +1,7 @@
 {
+    "daemon_errors_project_declaration_changed": "A declaração mudou. Revise a nova versão antes de permitir.",
+    "daemon_errors_project_declaration_not_found": "Esta declaração não existe mais. Revise as configurações do projeto.",
+    "daemon_errors_project_declaration_operator_only": "Só o operador pode alterar as aprovações do projeto.",
     "daemon_errors_agent_name_reserved": "Este nome de agente é reservado.",
     "daemon_errors_binary_version_mismatch": "As versões dos binários não coincidem.",
     "daemon_errors_bulk_too_large": "A solicitação contém itens demais.",
