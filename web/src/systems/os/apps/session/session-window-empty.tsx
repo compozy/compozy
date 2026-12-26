@@ -59,7 +59,7 @@ function EmptySessionPane({ windowId }: { windowId: string }) {
           <Empty
             action={
               <div className="flex flex-wrap items-center justify-center gap-2">
-                {phone || !sidebar.open ? (
+                {!sidebar.open ? (
                   <Button onClick={showSessions} variant="secondary" type="button">
                     {m.shell_apps_show_sessions({}, { locale })}
                   </Button>

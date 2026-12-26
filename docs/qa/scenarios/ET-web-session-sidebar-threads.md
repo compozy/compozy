@@ -342,6 +342,7 @@ different child lists, each showing its own rows. Live walk pending.
 ## Session list hierarchy
 
 At phone width, open Sessions without a selection. Select **Show sessions**. Check that the sheet opens.
+Check that the sheet lists the project sessions. Close it and verify that **Show sessions** appears again.
 
 1. Open All projects and All profiles. Compare a pinned session and a regular session.
 2. Check that status icons and titles align. Check the folder icon and project path below each title.
