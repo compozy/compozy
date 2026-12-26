@@ -14,12 +14,15 @@ last_report: docs/qa/reports/2026-12-24-case-tracking.md
 Use synthetic source items and isolated sessions. Accept a proposal, send work to an existing
 session, reply to wake the caller, and delegate from that reply turn. Confirm all three reads
 retain the recorded turn membership. After the picked turn ends, start unrelated work in the
-main session and confirm the earlier case does not change.
+main session. Request a password during that work, at least one second after the picked turn ends.
+After the summary refresh, check that the earlier case stays settled and keeps its update time.
+Confirm that the `needs_operator` filter excludes it.
 
 Request a password in a picked turn. After the summary refresh, find the case with `compozy case list --state needs_operator`.
 End the turn before the decision. Check that only the current attempt waits and keeps its result and end time.
 Deny the request without sending a message. After the next refresh, check that the case leaves the filtered list.
 Repeat with a session stop instead of a denial.
+Repeat with a second message in the same case before the decision. After that turn ends, only the latest attempt shows the wait.
 
 Create concurrent attempts, an explicit retry, a refusal without a child session, and a stalled
 session resumed by an outside sender. Confirm separate, retry and resumed relations, one

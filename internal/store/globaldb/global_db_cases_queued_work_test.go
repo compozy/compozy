@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/cases"
+	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
@@ -17,20 +18,27 @@ import (
 func TestCaseQueuedWork(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name    string
-		whole   bool
-		pending string
+		name     string
+		whole    bool
+		password bool
 	}{
-		{"Should keep the running turn current while a message waits", false, "pending_permission_count"},
-		{"Should keep the running turn of a whole session current while a message waits", true, "pending_permission_count"},
-		{"Should wait on the operator for a password request", true, "pending_credential_count"},
+		{"Should keep the running turn current while a message waits", false, false},
+		{"Should keep the running turn of a whole session current while a message waits", true, false},
+		{"Should wait on the operator for a password request", true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			db, workspace, parent, at := subagentFixture(t)
 			caseID := seedCaseLifecycleAttempt(t, db, workspace, parent, at, tc.whole)
-			if _, err := db.DB().ExecContext(
-				t.Context(), `UPDATE sessions SET state='active', `+tc.pending+`=1 WHERE id=?`, parent,
+			if tc.password {
+				if err := db.UpdateSessionState(t.Context(), store.SessionStateUpdate{
+					ID: parent, State: "active", UpdatedAt: at,
+				}); err != nil {
+					t.Fatal(err)
+				}
+				insertCasePasswordRequest(t, db, workspace, parent, at)
+			} else if _, err := db.DB().ExecContext(
+				t.Context(), `UPDATE sessions SET state='active', pending_permission_count=1 WHERE id=?`, parent,
 			); err != nil {
 				t.Fatal(err)
 			}
@@ -49,28 +57,32 @@ func TestCaseQueuedWork(t *testing.T) {
 			); err != nil {
 				t.Fatal(err)
 			}
-			if tc.pending == "pending_credential_count" {
+			if tc.password {
 				requireWaitingPick(t, db, caseID)
 			}
-			if _, ok, err := db.ClaimNextSessionInput(t.Context(), parent, sentAt); err != nil || !ok {
-				t.Fatalf("claimed=%v err=%v", ok, err)
-			}
-			if err := db.MarkSessionInputSentInTurn(
-				t.Context(), parent, entry.ID, "message-turn", sentAt,
-			); err != nil {
-				t.Fatal(err)
-			}
-			snapshot, err := db.Cases().Load(t.Context(), caseID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			pick, message := &snapshot.Attempts[0], &snapshot.Attempts[1]
-			if !pick.Superseded || pick.Status != "completed" || pick.WaitingOn != "" ||
-				message.Superseded || message.WaitingOn != "operator" || message.TurnID != "message-turn" {
-				t.Fatalf("sent message did not take over: pick=%+v message=%+v", pick, message)
+			sendWaitingCaseMessage(t, db, caseID, entry, sentAt)
+			if tc.password {
+				requireEndedMessageWait(t, db, caseID, parent, sentAt.Add(time.Minute), true)
 			}
 		})
 	}
+	t.Run("Should exclude a password request between two attempts after the second turn ends", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, at := subagentFixture(t)
+		caseID := seedCaseLifecycleAttempt(t, db, workspace, parent, at, false)
+		if err := db.UpdateSessionState(ctx, store.SessionStateUpdate{ID: parent, State: "active", UpdatedAt: at}); err != nil {
+			t.Fatal(err)
+		}
+		entry := queueCaseMessage(t, db, workspace, parent, "waits", at.Add(time.Minute))
+		if err := db.RecordCaseTurnEnd(ctx, parent, "picked-turn", "completed", "", at.Add(2*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		insertCasePasswordRequest(t, db, workspace, parent, at.Add(3*time.Minute))
+		sentAt := at.Add(4 * time.Minute)
+		sendWaitingCaseMessage(t, db, caseID, entry, sentAt)
+		requireEndedMessageWait(t, db, caseID, parent, sentAt.Add(time.Minute), false)
+	})
 	t.Run("Should keep the running turn current after the waiting message is canceled", func(t *testing.T) {
 		t.Parallel()
 		db, workspace, parent, at := subagentFixture(t)
@@ -180,5 +192,65 @@ func requireWaitingPick(t *testing.T, db *GlobalDB, caseID string) {
 	}
 	if slices.ContainsFunc(turns, func(turn sqlcgen.CaseAttemptTurn) bool { return turn.AttemptID == message.ID }) {
 		t.Fatalf("a message in the queue has a turn: %+v", turns)
+	}
+}
+
+func sendWaitingCaseMessage(t *testing.T, db *GlobalDB, caseID string, entry store.SessionInputQueueEntry, sentAt time.Time) {
+	t.Helper()
+	ctx := t.Context()
+	if _, ok, err := db.ClaimNextSessionInput(ctx, entry.SessionID, sentAt); err != nil || !ok {
+		t.Fatalf("claimed=%v err=%v", ok, err)
+	}
+	if err := db.MarkSessionInputSentInTurn(ctx, entry.SessionID, entry.ID, "message-turn", sentAt); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := db.Cases().Load(ctx, caseID)
+	if err != nil || len(snapshot.Attempts) != 2 {
+		t.Fatalf("attempts = %d, error = %v", len(snapshot.Attempts), err)
+	}
+	pick, message := &snapshot.Attempts[0], &snapshot.Attempts[1]
+	if !pick.Superseded || pick.Status != "completed" || pick.WaitingOn != "" ||
+		message.Superseded || message.WaitingOn != "operator" || message.TurnID != "message-turn" {
+		t.Fatalf("sent message did not take over: pick=%+v message=%+v", pick, message)
+	}
+}
+
+func requireEndedMessageWait(t *testing.T, db *GlobalDB, caseID, sessionID string, end time.Time, want bool) {
+	t.Helper()
+	if err := db.RecordCaseTurnEnd(t.Context(), sessionID, "message-turn", "completed", "", end); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := db.Cases().Load(t.Context(), caseID)
+	if err != nil || len(snapshot.Attempts) != 2 {
+		t.Fatalf("attempts = %d, error = %v", len(snapshot.Attempts), err)
+	}
+	pick, message := snapshot.Attempts[0], snapshot.Attempts[1]
+	if !pick.Superseded || pick.WaitingOn != "" || message.Superseded || (message.WaitingOn == "operator") != want ||
+		message.Status != "completed" || message.EndedAt != store.FormatTimestamp(end) ||
+		cases.Assemble(&snapshot).NeedsOperator != want {
+		t.Fatalf("want operator wait = %t on the latest message only: pick=%+v message=%+v", want, pick, message)
+	}
+}
+
+func insertCasePasswordRequest(t *testing.T, db *GlobalDB, workspace, session string, at time.Time) {
+	t.Helper()
+	clock := func() time.Time { return at }
+	if err := db.CredentialTransaction(t.Context(), clock, func(tx credential.Transaction, now time.Time) error {
+		return tx.Insert(credentialRow(workspace, session, "open", now))
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func credentialRow(workspace, session, id string, now time.Time) credential.Request {
+	return credential.Request{
+		RequestID:   id,
+		SessionID:   session,
+		WorkspaceID: workspace,
+		ProfileID:   store.DefaultProfileID,
+		Subject:     []byte("{}"),
+		UseDigest:   id,
+		CreatedAt:   now,
+		ExpiresAt:   now.Add(time.Hour),
 	}
 }
