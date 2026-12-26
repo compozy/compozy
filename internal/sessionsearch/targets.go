@@ -117,7 +117,7 @@ func (x *Indexer) searchTargets(
 		truncated = truncated || more
 	}
 	// A clear or a rewind can hide a session while the query runs.
-	hits := rankTargets(targets, x.servedRoots(refs), refsByID(refs))
+	hits := rankTargets(targets, x.servedRefs(refs))
 	if len(hits) > limit {
 		hits, truncated = hits[:limit], true
 	}
@@ -125,11 +125,9 @@ func (x *Indexer) searchTargets(
 	return nil
 }
 
-// rankTargets makes one row for each top-level session, with its best file or command. roots has only
+// rankTargets makes one row for each top-level session, with its best file or command. refs has only
 // the sessions that can appear.
-func rankTargets(
-	targets []searchdb.FoundTarget, roots map[string]string, refs map[string]*SessionRef,
-) []TargetHit {
+func rankTargets(targets []searchdb.FoundTarget, refs map[string]*SessionRef) []TargetHit {
 	type group struct {
 		best  *searchdb.FoundTarget
 		names map[string]struct{}
@@ -137,10 +135,11 @@ func rankTargets(
 	groups := make(map[string]*group)
 	for index := range targets {
 		target := &targets[index]
-		root, ok := roots[target.SessionID]
+		ref, ok := refs[target.SessionID]
 		if !ok {
 			continue
 		}
+		root := ref.RootID
 		found := groups[root]
 		if found == nil {
 			found = &group{best: target, names: make(map[string]struct{})}

@@ -170,18 +170,19 @@ func (g *messageGroup) titleMessage() *scoredMessage {
 	return &g.best
 }
 
-// groupMessages makes one group for each top-level session, best first. roots has only the sessions
+// groupMessages makes one group for each top-level session, best first. refs has only the sessions
 // that can appear, so a message of another session gives no row and no count.
-func groupMessages(messages []scoredMessage, roots map[string]string) []messageGroup {
-	capacity := min(len(roots), len(messages))
+func groupMessages(messages []scoredMessage, refs map[string]*SessionRef) []messageGroup {
+	capacity := min(len(refs), len(messages))
 	positions := make(map[string]int, capacity)
 	groups := make([]messageGroup, 0, capacity)
 	for index := range messages {
 		message := &messages[index]
-		root, ok := roots[message.sessionID]
+		ref, ok := refs[message.sessionID]
 		if !ok {
 			continue
 		}
+		root := ref.RootID
 		position, found := positions[root]
 		if !found {
 			position = len(groups)

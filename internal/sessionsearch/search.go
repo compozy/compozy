@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/compozy/compozy/internal/searchtext"
@@ -41,14 +42,14 @@ func (x *Indexer) Search(ctx context.Context, request Request) (Result, error) {
 		return Result{}, fmt.Errorf("sessionsearch: read searchable sessions: %w", err)
 	}
 	permitted := withoutSession(population.Sessions, request.ExcludeSessionID)
-	status, err := x.scopeStatus(ctx, permitted)
-	if err != nil {
-		return Result{}, err
-	}
-	result := Result{Terms: query.Terms, Index: status, revision: revision}
+	result := Result{Terms: query.Terms, revision: revision}
 	var filters filterSet
 	result.Filters, filters = resolveFilters(query.Filters, &population, started)
 	if !allApplied(result.Filters) {
+		result.Index, err = x.scopeStatus(ctx, permitted)
+		if err != nil {
+			return Result{}, err
+		}
 		return result, nil
 	}
 	refs := permitted
@@ -56,15 +57,35 @@ func (x *Indexer) Search(ctx context.Context, request Request) (Result, error) {
 		refs = filters.narrow(permitted)
 	}
 	result.refs = refs
+	// Progress belongs to the entire permitted population. A separate reader can
+	// count it while the search ranks matches. Filters that change refs own a copy.
+	var progress sync.WaitGroup
+	var status Status
+	var statusErr error
+	progress.Go(func() {
+		status, statusErr = x.scopeStatus(ctx, permitted)
+	})
 	size := searchSize{permitted: len(refs)}
 	if len(query.Terms) == 0 {
 		err = x.searchTargets(ctx, refs, &filters, request.Limit, &result, &size)
 	} else {
 		err = x.searchText(ctx, refs, &filters, request.Limit, &result, &size)
 	}
+	progress.Wait()
+	if statusErr != nil {
+		return Result{}, statusErr
+	}
 	if err != nil {
 		return Result{}, err
 	}
+	// A failed content read can invalidate a healthy progress snapshot.
+	if result.Index.State != "" {
+		status.State = result.Index.State
+		if result.Index.LastErrorCode != "" {
+			status.LastErrorCode = result.Index.LastErrorCode
+		}
+	}
+	result.Index = status
 	x.DropRemoved(&result)
 	if elapsed := time.Since(started); elapsed > slowSearch {
 		x.logger.Warn("session search: slow search", "duration", elapsed,
@@ -84,12 +105,12 @@ func (x *Indexer) searchText(
 	if err != nil {
 		return err
 	}
-	groups, err := x.findMessages(ctx, refs, filters, result, size)
+	matches, err := x.findMessages(ctx, refs, filters, result, size)
 	if err != nil {
 		return err
 	}
 	fillTitles(result, rankTitles(refs, result.Terms), limit)
-	if err := x.fillMessages(ctx, result, groups, refs, limit); err != nil {
+	if err := x.fillMessages(ctx, result, matches, refs, limit); err != nil {
 		return err
 	}
 	result.SessionsTruncated = result.SessionsTruncated || more
@@ -110,11 +131,11 @@ func withoutSession(refs []SessionRef, sessionID string) []SessionRef {
 	return kept
 }
 
-// findMessages reads and groups the messages that match. Only served sessions reach the database, so
+// findMessages reads and scores the messages that match. Only served sessions reach the database, so
 // the text of another session never uses a part of the candidate limit.
 func (x *Indexer) findMessages(
 	ctx context.Context, refs []SessionRef, filters *filterSet, result *Result, size *searchSize,
-) ([]messageGroup, error) {
+) ([]scoredMessage, error) {
 	match := newMatcher(result.Terms)
 	database, served := x.served(refs)
 	if match.longest < textCharacters || database == nil || len(served) == 0 {
@@ -142,8 +163,7 @@ func (x *Indexer) findMessages(
 		return nil, x.readFailed(ctx, result, err)
 	}
 	result.MessagesTruncated = more
-	// A clear or a rewind can hide a session while the query runs.
-	return groupMessages(found, x.servedRoots(refs)), nil
+	return found, nil
 }
 
 // served returns the open database and the sessions whose rows it can show.
@@ -159,16 +179,18 @@ func (x *Indexer) served(refs []SessionRef) (*searchdb.Store, []string) {
 	return x.store, ids
 }
 
-func (x *Indexer) servedRoots(refs []SessionRef) map[string]string {
+// servedRefs checks visibility again after the query. A clear or a rewind can hide a session
+// during that read. Use the same visible rows to group matches and to fill the preview.
+func (x *Indexer) servedRefs(refs []SessionRef) map[string]*SessionRef {
+	byID := make(map[string]*SessionRef, len(refs))
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	roots := make(map[string]string, len(refs))
 	for index := range refs {
 		if x.servesLocked(refs[index].ID) {
-			roots[refs[index].ID] = refs[index].RootID
+			byID[refs[index].ID] = &refs[index]
 		}
 	}
-	return roots
+	return byID
 }
 
 // readFailed turns a failure of the search database into an index state. The worker can close or
@@ -232,9 +254,13 @@ func shownMessages(result *Result, groups []messageGroup, limit int) []shownMess
 
 // fillMessages reads the text of the rows, and adds the message and the count to each of them.
 func (x *Indexer) fillMessages(
-	ctx context.Context, result *Result, groups []messageGroup, refs []SessionRef, limit int,
+	ctx context.Context, result *Result, matches []scoredMessage, refs []SessionRef, limit int,
 ) error {
-	rows := shownMessages(result, groups, limit)
+	if len(matches) == 0 {
+		return nil
+	}
+	byID := x.servedRefs(refs)
+	rows := shownMessages(result, groupMessages(matches, byID), limit)
 	if len(rows) == 0 {
 		return nil
 	}
@@ -250,7 +276,6 @@ func (x *Indexer) fillMessages(
 	if err != nil {
 		return x.readFailed(ctx, result, err)
 	}
-	byID := refsByID(refs)
 	for index := range rows {
 		row := &rows[index]
 		// The indexer can remove or replace a row between the two reads.
@@ -270,14 +295,6 @@ func (x *Indexer) fillMessages(
 		})
 	}
 	return nil
-}
-
-func refsByID(refs []SessionRef) map[string]*SessionRef {
-	byID := make(map[string]*SessionRef, len(refs))
-	for index := range refs {
-		byID[refs[index].ID] = &refs[index]
-	}
-	return byID
 }
 
 func newMatch(message *searchdb.FoundMessage, ref *SessionRef, terms []searchtext.Term) Match {
