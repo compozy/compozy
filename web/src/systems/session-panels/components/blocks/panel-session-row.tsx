@@ -3,10 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { cn, Pill, Skeleton, StateGlyph, Time } from "@compozy/ui";
 import { Cpu, GitBranch, Lock } from "@compozy/ui/icons";
 
-// Deep import: the session barrel reaches this system through the window, so a barrel edge here
-// would close a cycle.
-import { sessionBadgeWordClass } from "@/systems/session/lib/session-badge-classes";
-import { SessionBadgeMark } from "@/systems/session/components/session-badge-mark";
+import { SessionBadgeMark, sessionBadgeWordClass } from "@/systems/session/badges";
 
 import {
   panelSessionFacts,
