@@ -277,6 +277,42 @@ type ProgressRequest struct {
 	Step         string `json:"step"`
 }
 
+// ProjectDeclarationApprovalRequest is a daemon API value.
+type ProjectDeclarationApprovalRequest struct {
+	WorkspaceID string `json:"workspace_id"`
+	Profile     string `json:"profile,omitempty"`
+	Digest      string `json:"digest"`
+}
+
+// ProjectDeclarationDetail is a daemon API value.
+type ProjectDeclarationDetail struct {
+	Field string `json:"field"`
+	Value string `json:"value"`
+}
+
+// ProjectDeclarationPayload is a daemon API value.
+type ProjectDeclarationPayload struct {
+	ID         string                     `json:"id"`
+	Kind       string                     `json:"kind"`
+	Source     string                     `json:"source"`
+	Name       string                     `json:"name"`
+	Details    []ProjectDeclarationDetail `json:"details"`
+	Digest     string                     `json:"digest"`
+	State      string                     `json:"state"`
+	Active     bool                       `json:"active"`
+	ApprovedAt time.Time                  `json:"approved_at,omitzero"`
+}
+
+// ProjectDeclarationResponse is a daemon API value.
+type ProjectDeclarationResponse struct {
+	Declaration ProjectDeclarationPayload `json:"declaration"`
+}
+
+// ProjectDeclarationsResponse is a daemon API value.
+type ProjectDeclarationsResponse struct {
+	Declarations []ProjectDeclarationPayload `json:"declarations"`
+}
+
 // PromoteSessionInputRequest is a daemon API value.
 type PromoteSessionInputRequest struct {
 	Text           string `json:"text"`
@@ -410,31 +446,3 @@ type ProviderAdapterResponse struct {
 
 // ProviderAdapterState is a daemon API value.
 type ProviderAdapterState string
-
-// ProviderAuthProbeResponse is a daemon API value.
-type ProviderAuthProbeResponse struct {
-	Provider   string                    `json:"provider"`
-	AuthStatus ProviderAuthStatusPayload `json:"auth_status"`
-	Probe      *ProviderAuthProbeResult  `json:"probe,omitzero"`
-}
-
-// ProviderAuthProbeResult is a daemon API value.
-type ProviderAuthProbeResult struct {
-	ExitCode   int    `json:"exit_code"`
-	Stdout     string `json:"stdout,omitempty"`
-	Stderr     string `json:"stderr,omitempty"`
-	DurationMs int64  `json:"duration_ms"`
-}
-
-// ProviderAuthStatusPayload is a daemon API value.
-type ProviderAuthStatusPayload struct {
-	Mode        string                         `json:"mode"`
-	EnvPolicy   string                         `json:"env_policy"`
-	HomePolicy  string                         `json:"home_policy"`
-	State       string                         `json:"state"`
-	Code        string                         `json:"code,omitempty"`
-	Message     string                         `json:"message,omitempty"`
-	StatusCmd   string                         `json:"status_command,omitempty"`
-	Login       ProviderLoginDescriptorPayload `json:"login"`
-	LastProbeAt *time.Time                     `json:"last_probe_at,omitempty"`
-}

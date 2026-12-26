@@ -14,41 +14,39 @@ Assim, o comportamento do projeto é portátil. Copie um repositório com `.comp
   workspace.
 </OperatorNote>
 
-## Aprovar um arquivo do projeto
+## Revisar alterações do projeto
 
-Um projeto pode restringir `permissions.mode` ou as permissões de um agente sem aprovação. Revise cada arquivo antes de permitir hooks,
-permissões mais amplas, comandos do provider, configurações de autenticação ou configurações de execução de agentes.
-Isso inclui arquivos de perfil do projeto, `AGENT.md` e `SKILL.md`.
-Revise `command`, `session_env` e as opções de permissão em cada rota de fallback de agentes e funções.
-Sem aprovação, cada rota mantém o provider e o modelo e herda as configurações de execução.
-As configurações sem aprovação permanecem no arquivo de origem. O daemon as ignora e registra o caminho no log.
-Projetos existentes também exigem revisão.
+Quando você abre um clone, o CompozyOS mostra quantas alterações precisam de aprovação. Você pode continuar a sessão.
+A primeira atualização aprova os projetos existentes uma única vez. Ao salvar uma declaração no CompozyOS, você aprova a alteração.
+O CompozyOS registra a aprovação apenas no perfil atual e pede nova aprovação nos perfis que você criar depois.
+Agentes não podem aprovar nem revogar alterações.
 
-1. Revise a declaração, os argumentos e os scripts que ela executa.
-2. Calcule o SHA-256 do arquivo revisado.
+1. Selecione o projeto e o perfil. Abra **Configurações → Geral → Aprovações do projeto** ou selecione **Revisar alterações** no aviso.
+2. Confira o arquivo de origem, o comando, os argumentos e as permissões. Revise os scripts externos separadamente.
+3. Selecione **Permitir** para cada alteração que aceitar. Se a declaração mudar durante a revisão, confira a nova versão.
+4. Selecione **Revogar** para retirar a aprovação. As duas ações têm efeito imediato, sem reiniciar o daemon. Um hook que já está na fila ou em execução pode terminar.
+
+**Configurações → Hooks** também mostra o comando de cada hook do projeto. Um hook pendente não pode executar.
+Nesta versão, alterações pendentes em agentes, comandos de provedores, funções e permissões mais amplas continuam em vigor.
+A partir da v0.9.0, essas alterações também exigem aprovação antes de entrar em vigor.
+O projeto pode restringir permissões sem aprovação.
+
+Alterar uma declaração preserva as outras aprovações do mesmo arquivo.
+Revise os perfis do projeto, `AGENT.md` e `SKILL.md` quando aplicável.
+Nas rotas de fallback de agentes e funções, confira `command`, `session_env` e as opções de permissão.
+
+Use o ID da declaração que o primeiro comando mostra. Substitua `PROJECT` e `ID` pelos valores correspondentes.
 
 ```sh
-cd /Users/you/src/checkout-api
-shasum -a 256 .compozy/config.toml
+compozy workspace approvals list --workspace PROJECT -o json
+compozy workspace approvals allow ID --workspace PROJECT
+compozy workspace approvals revoke ID --workspace PROJECT
+compozy hooks list --workspace PROJECT
 ```
 
-3. Adicione esta entrada a `$COMPOZY_HOME/config.toml` do usuário. Substitua o marcador pelo hash completo.
+Passe `--digest` a `allow` para aprovar somente a versão revisada na lista.
+A lista mostra `state` e `active` separadamente. Um valor pendente pode continuar em vigor nesta versão.
 
-```toml
-[[project_approvals]]
-root = "/Users/you/src/checkout-api"
-file = ".compozy/config.toml"
-sha256 = "<64 caracteres hexadecimais>"
-```
-
-4. Reinicie o daemon. Use `compozy hooks list --workspace <id>` para confirmar os hooks ativos.
-
-Use a raiz que contém a declaração, inclusive para projetos adicionais.
-Para outras pastas de skills, defina `file` com o caminho relativo do `SKILL.md` revisado.
-Dois caminhos para a mesma raiz compartilham a aprovação desse arquivo relativo.
-Use uma entrada por arquivo. Mudanças no arquivo e cópias em outro caminho exigem nova revisão e hash.
-Exclua a entrada e reinicie o daemon para revogar a aprovação.
-O hash cobre somente o arquivo da declaração. Revise os comandos externos separadamente.
 Somente as configurações do usuário e de perfis pessoais podem autorizar hooks do Marketplace ou extensões.
 [Servidores MCP do projeto](/docs/mcp/project-servers) têm um processo próprio de aprovação.
 

@@ -7,6 +7,33 @@ import (
 	"time"
 )
 
+// Resolution is a daemon API value.
+type Resolution struct {
+	Requested Speed            `json:"requested"`
+	Status    ResolutionStatus `json:"status"`
+	Reason    ResolutionReason `json:"reason,omitempty"`
+}
+
+// ResolutionReason is a daemon API value.
+type ResolutionReason string
+
+// ResolutionStatus is a daemon API value.
+type ResolutionStatus string
+
+// ResolveSessionComponentRequest is a daemon API value.
+type ResolveSessionComponentRequest struct {
+	EntryKey   string          `json:"entry_key"`
+	FenceIndex int64           `json:"fence_index"`
+	NodePath   string          `json:"node_path"`
+	Component  string          `json:"component"`
+	Props      json.RawMessage `json:"props"`
+}
+
+// ResolveSessionComponentResponse is a daemon API value.
+type ResolveSessionComponentResponse struct {
+	Record SessionComponentRecord `json:"record"`
+}
+
 // ResolveToolApprovalRequest is a daemon API value.
 type ResolveToolApprovalRequest struct {
 	Decision ApprovalOutcome `json:"decision"`
@@ -416,27 +443,4 @@ type RunPayload struct {
 // RunResponse is a daemon API value.
 type RunResponse struct {
 	Run RunPayload `json:"run"`
-}
-
-// RunSessionComponentActionRequest is a daemon API value.
-type RunSessionComponentActionRequest struct {
-	ViewSession  string `json:"view_session,omitempty"`
-	Revision     string `json:"revision,omitempty"`
-	DraftVariant string `json:"draft_variant,omitempty"`
-}
-
-// RunSessionComponentActionResponse is a daemon API value.
-type RunSessionComponentActionResponse struct {
-	Result SessionComponentActionResult `json:"result"`
-}
-
-// RunStatus is a daemon API value.
-type RunStatus string
-
-// RunUsage is a daemon API value.
-type RunUsage struct {
-	Tokens        int64   `json:"tokens"`
-	CostUSD       float64 `json:"cost_usd,omitzero"`
-	BudgetUsedPct float64 `json:"budget_used_pct,omitzero"`
-	Duration      string  `json:"duration,omitempty"`
 }

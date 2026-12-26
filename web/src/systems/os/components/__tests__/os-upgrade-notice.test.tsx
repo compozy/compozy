@@ -10,10 +10,21 @@
 // snapshot. Boundary OUT: the migration HTTP adapter (mocked at the I/O boundary); the stream's
 // same-revision frame handling is owned by the stream hook suite.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, renderHook, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type * as React from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { http, HttpResponse } from "msw";
+import { setupServer } from "msw/node";
+
+import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
+import { ComputerScopeContext } from "@/lib/computer-scope-context";
+import { resetProfileViews, setProfileView } from "@/systems/profiles";
+import { handlers as profileHandlers } from "@/systems/profiles/mocks";
+import { settingsKeys } from "@/systems/settings";
+import { projectHookFixture } from "@/systems/settings/mocks/project-declaration-fixtures";
+import { setActiveWorkspaceId } from "@/systems/workspace";
+import { handlers as workspaceHandlers, primaryWorkspaceFixture } from "@/systems/workspace/mocks";
 
 import { WindowManagerApiError } from "../../adapters/window-manager-api";
 import { DeskProfileContext } from "../../contexts/desk-profile-context";
@@ -26,6 +37,8 @@ import type {
   WindowManagerSnapshot,
 } from "../../lib/window-manager-types";
 import { deriveUpgradeNoticeState } from "../../hooks/use-os-upgrade-notice";
+import { useProjectApprovalNotice } from "../../hooks/use-project-approval-notice";
+import { projectApprovalNoticeStore } from "../../stores/project-approval-notice-store";
 import { OsUpgradeNotice } from "../os-upgrade-notice";
 
 const api = vi.hoisted(() => ({ updateWindowManagerMigration: vi.fn() }));
@@ -338,5 +351,147 @@ describe("OsUpgradeNotice", () => {
     expect(await screen.findByRole("button", { name: "Replace current layout" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     expect(api.updateWindowManagerMigration).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Project approval notice", () => {
+  const server = setupServer(...profileHandlers, ...workspaceHandlers);
+  const workspaceId = primaryWorkspaceFixture.id;
+  const key = settingsKeys
+    .forComputer(LOCAL_COMPUTER_ID)
+    .projectDeclarations(workspaceId, "default");
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: React.ReactNode }) => (
+    <QueryClientProvider client={client}>
+      <ComputerScopeContext value={LOCAL_COMPUTER_ID}>{children}</ComputerScopeContext>
+    </QueryClientProvider>
+  );
+
+  beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
+  afterAll(() => server.close());
+  afterEach(() => {
+    cleanup();
+    client.clear();
+    projectApprovalNoticeStore.trigger.storageCleared();
+    server.resetHandlers();
+    resetProfileViews();
+    setActiveWorkspaceId(null);
+  });
+
+  const storageKey =
+    "compozy.project-approval." + JSON.stringify([LOCAL_COMPUTER_ID, workspaceId, "default"]);
+  const storedSignature = JSON.stringify([
+    JSON.stringify([projectHookFixture.id, projectHookFixture.digest]),
+  ]);
+
+  it("reads existing dismissals and preserves a newer dismissal from another window", async () => {
+    setActiveWorkspaceId(workspaceId);
+    setProfileView({ kind: "profile", profile: "default" });
+    const declarations = [projectHookFixture];
+    server.use(
+      http.get("*/api/settings/project-declarations", () => HttpResponse.json({ declarations }))
+    );
+    localStorage.setItem(storageKey, storedSignature);
+    const { result } = renderHook(useProjectApprovalNotice, { wrapper });
+    await waitFor(() => expect(client.getQueryData(key)).toEqual({ declarations }));
+    expect(result.current).toBeNull();
+
+    const newer = { ...projectHookFixture, digest: "build-v2" };
+    const newValue = JSON.stringify([JSON.stringify([newer.id, newer.digest])]);
+    act(() => {
+      localStorage.setItem(storageKey, newValue);
+      window.dispatchEvent(new StorageEvent("storage", { key: storageKey, newValue }));
+    });
+    await waitFor(() => expect(result.current?.count).toBe(1));
+    expect(localStorage.getItem(storageKey)).toBe(newValue);
+    act(() => {
+      client.setQueryData(key, { declarations: [newer] });
+    });
+    await waitFor(() => expect(result.current).toBeNull());
+    expect(localStorage.getItem(storageKey)).toBe(newValue);
+    act(() => {
+      localStorage.removeItem(storageKey);
+      window.dispatchEvent(new StorageEvent("storage", { key: storageKey, newValue: null }));
+    });
+    await waitFor(() => expect(result.current?.count).toBe(1));
+  });
+
+  it("retains the dismissal across remounts when storage rejects the write", async () => {
+    setActiveWorkspaceId(workspaceId);
+    setProfileView({ kind: "profile", profile: "default" });
+    server.use(
+      http.get("*/api/settings/project-declarations", () =>
+        HttpResponse.json({ declarations: [projectHookFixture] })
+      )
+    );
+    const first = renderHook(useProjectApprovalNotice, { wrapper });
+    await waitFor(() => expect(first.result.current?.count).toBe(1));
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+      throw new DOMException("Storage unavailable", "QuotaExceededError");
+    });
+    try {
+      act(() => first.result.current?.dismiss());
+      expect(write).toHaveBeenCalledWith(storageKey, storedSignature);
+      expect(localStorage.getItem(storageKey)).toBeNull();
+      expect(first.result.current).toBeNull();
+      first.unmount();
+      const next = renderHook(useProjectApprovalNotice, { wrapper });
+      expect(next.result.current).toBeNull();
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  it("remembers dismissal across remount and reorder, and resets on a new scope or version", async () => {
+    setActiveWorkspaceId(workspaceId);
+    setProfileView({ kind: "profile", profile: "default" });
+    let declarations = [
+      projectHookFixture,
+      { ...projectHookFixture, id: "hook-next", name: "next", digest: "next-v1" },
+    ];
+    server.use(
+      http.get("*/api/settings/project-declarations", () => HttpResponse.json({ declarations }))
+    );
+    const refresh = () =>
+      act(async () => {
+        await client.invalidateQueries({ queryKey: key });
+      });
+
+    const first = renderHook(useProjectApprovalNotice, { wrapper });
+    await waitFor(() => expect(first.result.current?.count).toBe(2));
+    act(() => first.result.current?.dismiss());
+    expect(localStorage.getItem(storageKey)).toBeTruthy();
+    first.unmount();
+
+    declarations.reverse();
+    client.removeQueries({ queryKey: key });
+    const next = renderHook(useProjectApprovalNotice, { wrapper });
+    await waitFor(() => expect(client.getQueryData(key)).toEqual({ declarations }));
+    next.rerender();
+    expect(next.result.current).toBeNull();
+
+    act(() => {
+      setProfileView({ kind: "profile", profile: "marketing" });
+    });
+    await waitFor(() => expect(next.result.current?.count).toBe(2));
+    act(() => {
+      setProfileView({ kind: "profile", profile: "default" });
+    });
+    expect(next.result.current).toBeNull();
+
+    declarations = declarations.map(item => ({ ...item, digest: "v3" }));
+    await refresh();
+    await waitFor(() => expect(next.result.current?.count).toBe(2));
+    act(() => next.result.current?.dismiss());
+    const previous = declarations;
+    declarations = [];
+    await refresh();
+    next.rerender();
+    expect(next.result.current).toBeNull();
+    expect(localStorage.getItem(storageKey)).toBeNull();
+    declarations = previous;
+    await refresh();
+    await waitFor(() => expect(next.result.current?.count).toBe(2));
+    next.unmount();
   });
 });

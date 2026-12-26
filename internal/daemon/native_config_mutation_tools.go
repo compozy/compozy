@@ -240,7 +240,7 @@ func applyNativeConfigLifecycle(
 	if err != nil {
 		return nativeHTTPStatusToolError(id, err, core.StatusForSettingsError(err))
 	}
-	addNativeConfigApplyFields(payload, core.SettingsApplyResponseFromResult(result))
+	addNativeConfigApplyFields(payload, core.SettingsApplyResponseFromResult(&result))
 	return nil
 }
 

@@ -41,6 +41,7 @@ func newWorkspaceCommand(deps commandDeps) *cobra.Command {
 
 	cmd.AddCommand(newWorkspaceAddCommand(deps))
 	cmd.AddCommand(newWorkspaceListCommand(deps))
+	cmd.AddCommand(newWorkspaceApprovalsCommand(deps))
 	cmd.AddCommand(newWorkspaceInfoCommand(deps))
 	cmd.AddCommand(newWorkspaceEditCommand(deps))
 	cmd.AddCommand(newWorkspaceRemoveCommand(deps))

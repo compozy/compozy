@@ -13,6 +13,20 @@ import (
 	"github.com/compozy/compozy/internal/skillscan"
 )
 
+type skillCandidate struct {
+	name      string
+	dir       string
+	source    string
+	rootOrder int
+	layer     compozyconfig.WorkspaceDiscoverySource
+}
+
+type workspaceSkillRoot struct {
+	spec   compozyconfig.SkillRootSpec
+	source string
+	layer  compozyconfig.WorkspaceDiscoverySource
+}
+
 type workspaceSkillScan struct {
 	discovery skillscan.DirectoryResult
 	names     map[string]string
@@ -96,7 +110,7 @@ func (scan *workspaceScan) scanSkillSource(
 			return fmt.Errorf("workspace: snapshot skill MCP sidecar %q: %w", skillDir, err)
 		}
 		scan.skills = append(scan.skills, skillCandidate{
-			name: name, dir: skillDir, source: root.source, rootOrder: rootOrder,
+			name: name, dir: skillDir, source: root.source, rootOrder: rootOrder, layer: root.layer,
 		})
 	}
 	return nil

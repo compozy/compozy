@@ -20,7 +20,7 @@ var ErrTriageUnsupported = errors.New("triage_unsupported")
 func triageReadOnlyMode(provider string, modes []string) string {
 	for _, mode := range modes {
 		switch strings.ToLower(strings.TrimSpace(mode)) {
-		case "read-only", "read_only", "readonly":
+		case sessionModeReadOnly, sessionModeReadOnlyUnderscore, "readonly":
 			return mode
 		}
 	}

@@ -121,6 +121,7 @@ type SettingsShellMutationResponse struct {
 	NextAction       SettingsApplyNextAction         `json:"next_action"`
 	RestartRequired  bool                            `json:"restart_required,omitzero"`
 	RestartScope     string                          `json:"restart_scope,omitempty"`
+	WarningCodes     []string                        `json:"warning_codes,omitempty"`
 	Warnings         []string                        `json:"warnings,omitempty"`
 	PartialFailures  []SettingsApplyFailurePayload   `json:"partial_failures,omitempty"`
 	Skipped          bool                            `json:"skipped,omitzero"`
@@ -263,6 +264,7 @@ type SettingsSkillsMutationResponse struct {
 	NextAction       SettingsApplyNextAction                `json:"next_action"`
 	RestartRequired  bool                                   `json:"restart_required,omitzero"`
 	RestartScope     string                                 `json:"restart_scope,omitempty"`
+	WarningCodes     []string                               `json:"warning_codes,omitempty"`
 	Warnings         []string                               `json:"warnings,omitempty"`
 	PartialFailures  []SettingsApplyFailurePayload          `json:"partial_failures,omitempty"`
 	Skipped          bool                                   `json:"skipped,omitzero"`
@@ -444,6 +446,3 @@ type SettingsUpdateRuntimePayload struct {
 
 // SettingsUpdateStatusKind is a daemon API value.
 type SettingsUpdateStatusKind string
-
-// SettingsUpdateTarget is a daemon API value.
-type SettingsUpdateTarget string

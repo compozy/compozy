@@ -9469,7 +9469,7 @@ func TestBaseHandlersWorkspaceAgentMCPApproval(t *testing.T) {
 	t.Parallel()
 	fixture, path := workspaceAgentMCPFixture(t)
 	calls := 0
-	fixture.Handlers.Settings = &agentMCPApprovalSettings{
+	settings := &agentMCPApprovalSettings{
 		stubSettingsService: &stubSettingsService{},
 		record: func(_ context.Context, write settingspkg.WorkspaceMCPWrite) (string, error) {
 			calls++
@@ -9486,6 +9486,7 @@ func TestBaseHandlersWorkspaceAgentMCPApproval(t *testing.T) {
 			return "saved but waiting for approval", nil
 		},
 	}
+	fixture.Handlers.Settings = &failedAgentConsent{settings}
 	payload := contract.CreateAgentPayload{
 		Name:       "worker",
 		Provider:   "codex",
@@ -9506,6 +9507,12 @@ func TestBaseHandlersWorkspaceAgentMCPApproval(t *testing.T) {
 		!strings.Contains(created.Body.String(), "saved but waiting for approval") ||
 		calls != 1 {
 		t.Fatalf("create=%d %s calls=%d", created.Code, created.Body.String(), calls)
+	}
+	var response contract.AgentResponse
+	decodeJSON(t, created.Body.Bytes(), &response)
+	if !slices.Equal(response.WarningCodes, []string{"", "project_agent_approval_failed"}) ||
+		len(response.Warnings) != 2 || response.Warnings[1] == "" {
+		t.Fatalf("agent warnings = %v, codes = %v", response.Warnings, response.WarningCodes)
 	}
 	agent, err := compozyconfig.LoadAgentDefFile(path)
 	if err != nil {
@@ -9563,6 +9570,16 @@ func workspaceAgentMCPFixture(t *testing.T) (handlerFixture, string) {
 	}
 	fixture := newHandlerFixture(t, &testutil.StubSessionManager{}, testutil.StubObserver{}, workspaces)
 	return fixture, path
+}
+
+type failedAgentConsent struct {
+	*agentMCPApprovalSettings
+}
+
+func (*failedAgentConsent) RecordProjectAgentWrite(
+	context.Context, string, string, *compozyconfig.AgentDef, compozyconfig.AgentDef,
+) error {
+	return errors.New("approval unavailable")
 }
 
 type agentMCPApprovalSettings struct {

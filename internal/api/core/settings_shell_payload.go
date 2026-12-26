@@ -112,7 +112,7 @@ func (h *BaseHandlers) updateSettingsShellSection(c *gin.Context, req settingspk
 	if !ok {
 		return
 	}
-	envelope, err := h.settingsResultEnvelope(c, req.SectionRequest, result)
+	envelope, err := h.settingsResultEnvelope(c, req.SectionRequest, &result)
 	if err != nil {
 		h.respondError(c, StatusForSettingsError(err), err)
 		return
@@ -122,7 +122,7 @@ func (h *BaseHandlers) updateSettingsShellSection(c *gin.Context, req settingspk
 		return
 	}
 	c.JSON(http.StatusOK, contract.SettingsShellMutationResponse{
-		SettingsApplyResponse: SettingsApplyResponseFromResult(result),
+		SettingsApplyResponse: SettingsApplyResponseFromResult(&result),
 		Config:                settingsShellPayload(envelope.Shell.Config),
 		LegacyScope: contract.SettingsShellLegacyScopePayload{
 			Value:    contract.SettingsShellSessionScope(envelope.Shell.Config.Sessions.Scope),

@@ -1,4 +1,9 @@
 {
+    "shell_core_project_waiting_one": "{count} alteração em {project} precisa da sua aprovação",
+    "shell_core_project_waiting_other": "{count} alterações em {project} precisam da sua aprovação",
+    "shell_core_review_changes": "Revisar alterações",
+    "shell_core_dismiss_approvals": "Dispensar o aviso de aprovação do projeto",
+    "shell_core_read_approvals": "Não foi possível carregar as aprovações do projeto.",
     "shell_core_settings_section": "Configurações → {section}",
     "shell_core_processes_left_running": "Processos ainda em execução",
     "shell_core_palette_open": "Paleta de comandos",

@@ -363,6 +363,7 @@ type HeartbeatWakeStatePayload struct {
 
 // HookCatalogPayload is a daemon API value.
 type HookCatalogPayload struct {
+	ApprovalState         string            `json:"approval_state,omitempty"`
 	Order                 int               `json:"order"`
 	Name                  string            `json:"name"`
 	Event                 string            `json:"event"`

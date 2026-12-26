@@ -4,6 +4,29 @@ package client
 
 import "time"
 
+// RunSessionComponentActionRequest is a daemon API value.
+type RunSessionComponentActionRequest struct {
+	ViewSession  string `json:"view_session,omitempty"`
+	Revision     string `json:"revision,omitempty"`
+	DraftVariant string `json:"draft_variant,omitempty"`
+}
+
+// RunSessionComponentActionResponse is a daemon API value.
+type RunSessionComponentActionResponse struct {
+	Result SessionComponentActionResult `json:"result"`
+}
+
+// RunStatus is a daemon API value.
+type RunStatus string
+
+// RunUsage is a daemon API value.
+type RunUsage struct {
+	Tokens        int64   `json:"tokens"`
+	CostUSD       float64 `json:"cost_usd,omitzero"`
+	BudgetUsedPct float64 `json:"budget_used_pct,omitzero"`
+	Duration      string  `json:"duration,omitempty"`
+}
+
 // RunWorktreeExitActionRequest is a daemon API value.
 type RunWorktreeExitActionRequest struct {
 	DeliveryID    string             `json:"delivery_id,omitempty"`
@@ -419,31 +442,4 @@ type SessionAnnotationPayload struct {
 	Fold      bool   `json:"fold"`
 	Outcome   string `json:"outcome,omitempty"`
 	Left      int    `json:"left,omitempty"`
-}
-
-// SessionApprovalResponse is a daemon API value.
-type SessionApprovalResponse struct {
-	Outcome          string     `json:"outcome"`
-	InteractionID    string     `json:"interaction_id,omitempty"`
-	RequestID        string     `json:"request_id"`
-	Decision         string     `json:"decision"`
-	ResolvedDecision string     `json:"resolved_decision,omitempty"`
-	ResolvedBy       string     `json:"resolved_by,omitempty"`
-	ResolvedAt       *time.Time `json:"resolved_at,omitempty"`
-}
-
-// SessionArchiveStoppedFailure is a daemon API value.
-type SessionArchiveStoppedFailure struct {
-	RootID      string `json:"root_id"`
-	WorkspaceID string `json:"workspace_id"`
-	Title       string `json:"title"`
-	Code        string `json:"code"`
-	Message     string `json:"message"`
-}
-
-// SessionArchiveStoppedRequest is a daemon API value.
-type SessionArchiveStoppedRequest struct {
-	WorkspaceID   string `json:"workspace_id,omitempty"`
-	AllWorkspaces bool   `json:"all_workspaces,omitempty"`
-	DryRun        bool   `json:"dry_run,omitempty"`
 }

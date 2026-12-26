@@ -9,6 +9,8 @@ import (
 
 // Service is the daemon-facing settings orchestration boundary.
 type Service interface {
+	ProjectDeclarationService
+	ProjectAgentRecorder
 	GetSection(ctx context.Context, req SectionRequest) (SectionEnvelope, error)
 	UpdateSection(ctx context.Context, req SectionUpdateRequest) (MutationResult, error)
 	ApplySection(ctx context.Context, req SectionUpdateRequest) (ApplyResult, error)

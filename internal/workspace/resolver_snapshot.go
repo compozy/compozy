@@ -50,7 +50,8 @@ func (r *Resolver) freshSnapshot(
 	r.mu.RLock()
 	now := r.now()
 	cached := r.cache[key]
-	fresh := cached != nil && r.snapshotTTL > 0 && !now.Before(cached.validatedAt) &&
+	fresh := cached != nil && cached.resolved.ProfileID == profileID && r.snapshotTTL > 0 &&
+		!now.Before(cached.validatedAt) &&
 		(r.snapshotsHeld || now.Sub(cached.validatedAt) < r.snapshotTTL) &&
 		now.Sub(cached.lastAccess) < r.cacheTTL &&
 		sameWorkspaceRuntimeInputs(cached.workspace, ws)
@@ -73,7 +74,7 @@ func (r *Resolver) freshSnapshot(
 func (r *Resolver) reuseValidatedCacheEntry(
 	cacheKey string,
 	ws Workspace,
-	workspaceID string,
+	workspaceID, profileID string,
 	scan workspaceScan,
 	now time.Time,
 ) (ResolvedWorkspace, bool) {
@@ -81,7 +82,7 @@ func (r *Resolver) reuseValidatedCacheEntry(
 	defer r.mu.Unlock()
 	r.evictExpiredLocked(now)
 	cached := r.cache[cacheKey]
-	if cached == nil || !cached.canReuse(ws, scan) {
+	if cached == nil || cached.resolved.ProfileID != profileID || !cached.canReuse(ws, scan) {
 		return ResolvedWorkspace{}, false
 	}
 	cached.lastAccess = now

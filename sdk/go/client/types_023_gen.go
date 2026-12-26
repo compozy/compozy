@@ -7,6 +7,34 @@ import (
 	"time"
 )
 
+// ProviderAuthProbeResponse is a daemon API value.
+type ProviderAuthProbeResponse struct {
+	Provider   string                    `json:"provider"`
+	AuthStatus ProviderAuthStatusPayload `json:"auth_status"`
+	Probe      *ProviderAuthProbeResult  `json:"probe,omitzero"`
+}
+
+// ProviderAuthProbeResult is a daemon API value.
+type ProviderAuthProbeResult struct {
+	ExitCode   int    `json:"exit_code"`
+	Stdout     string `json:"stdout,omitempty"`
+	Stderr     string `json:"stderr,omitempty"`
+	DurationMs int64  `json:"duration_ms"`
+}
+
+// ProviderAuthStatusPayload is a daemon API value.
+type ProviderAuthStatusPayload struct {
+	Mode        string                         `json:"mode"`
+	EnvPolicy   string                         `json:"env_policy"`
+	HomePolicy  string                         `json:"home_policy"`
+	State       string                         `json:"state"`
+	Code        string                         `json:"code,omitempty"`
+	Message     string                         `json:"message,omitempty"`
+	StatusCmd   string                         `json:"status_command,omitempty"`
+	Login       ProviderLoginDescriptorPayload `json:"login"`
+	LastProbeAt *time.Time                     `json:"last_probe_at,omitempty"`
+}
+
 // ProviderErrorDiagnostic is a daemon API value.
 type ProviderErrorDiagnostic struct {
 	Code            string                `json:"code"`
@@ -415,32 +443,4 @@ type QuietCheckInsResponse struct {
 	CalledModelTotal int64                `json:"called_model_total"`
 	UnknownTotal     int64                `json:"unknown_total"`
 	Agents           []QuietCheckAgent    `json:"agents"`
-}
-
-// QuietCheckSource is a daemon API value.
-type QuietCheckSource struct {
-	SourceID      string `json:"source_id"`
-	Items         int64  `json:"items"`
-	Error         *Error `json:"error,omitempty"`
-	LastSuccessAt string `json:"last_success_at,omitempty"`
-}
-
-// QuietSourceFailure is a daemon API value.
-type QuietSourceFailure struct {
-	AgentInstanceID  string `json:"agent_instance_id"`
-	AgentName        string `json:"agent_name"`
-	SourceID         string `json:"source_id"`
-	Count            int64  `json:"count"`
-	CalledModelCount int64  `json:"called_model_count"`
-	FirstAt          string `json:"first_at"`
-	LastAt           string `json:"last_at"`
-	Error            *Error `json:"error,omitempty"`
-	LastSuccessAt    string `json:"last_success_at,omitempty"`
-}
-
-// QuietWarning is a daemon API value.
-type QuietWarning struct {
-	QuietSince time.Time  `json:"quiet_since"`
-	WarnedAt   time.Time  `json:"warned_at"`
-	StopAt     *time.Time `json:"stop_at"`
 }

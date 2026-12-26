@@ -1,4 +1,9 @@
 {
+    "Project declaration ID": "ID da declaração do projeto",
+    "Invalid declaration request": "Solicitação de declaração inválida",
+    "Project or declaration not found": "Projeto ou declaração não encontrado",
+    "The declaration changed": "A declaração mudou",
+    "Settings are unavailable": "As configurações estão indisponíveis",
     "The caller cannot state a result for this case": "Quem chama não pode declarar um resultado para este caso",
     "The idempotency key came with other content": "A chave de idempotência veio com outro conteúdo",
     "The same statement already stands": "A mesma declaração já está em vigor",

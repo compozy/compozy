@@ -4,6 +4,9 @@ package client
 
 import "time"
 
+// SettingsUpdateTarget is a daemon API value.
+type SettingsUpdateTarget string
+
 // SettingsUpdateWaitingState is a daemon API value.
 type SettingsUpdateWaitingState string
 

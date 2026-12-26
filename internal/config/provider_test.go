@@ -4194,8 +4194,8 @@ func TestResolveAgentAppliesOperatorOverride(t *testing.T) {
 			}
 		}
 		cfg := loadWithOverrides(t, user+"[agents.overrides.orchestrator]\npermissions = 'deny-all'\n", project)
-		if got := cfg.ApplyAgentOverride(bundled); got.Permissions != "deny-all" {
-			t.Fatalf("project raised the operator override to %q", got.Permissions)
+		if got := cfg.ApplyAgentOverride(bundled); got.Permissions != "approve-reads" {
+			t.Fatalf("waiting override did not apply during the transition: %q", got.Permissions)
 		}
 	})
 

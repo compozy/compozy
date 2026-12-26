@@ -21,6 +21,7 @@ type SettingsApplyResponse struct {
 	NextAction       SettingsApplyNextAction       `json:"next_action"`
 	RestartRequired  bool                          `json:"restart_required,omitzero"`
 	RestartScope     string                        `json:"restart_scope,omitempty"`
+	WarningCodes     []string                      `json:"warning_codes,omitempty"`
 	Warnings         []string                      `json:"warnings,omitempty"`
 	PartialFailures  []SettingsApplyFailurePayload `json:"partial_failures,omitempty"`
 	Skipped          bool                          `json:"skipped,omitzero"`
