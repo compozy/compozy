@@ -58,7 +58,7 @@ on:
 # All publication paths share one group. Signing checks have no publication side effects.
 concurrency:
   group: >-
-    ${{ ((github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'release:') || startsWith(github.event.head_commit.message, 'ci(release):') || startsWith(github.event.head_commit.message, 'build: release ') || startsWith(github.event.head_commit.message, 'build: prepare release '))) || (github.event_name == 'workflow_dispatch' && !inputs.windows_signing_check && !inputs.macos_signing_check)) && 'release-publish' ||
+    ${{ github.workflow }}-${{ ((github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'release:') || startsWith(github.event.head_commit.message, 'ci(release):') || startsWith(github.event.head_commit.message, 'build: release ') || startsWith(github.event.head_commit.message, 'build: prepare release '))) || (github.event_name == 'workflow_dispatch' && !inputs.windows_signing_check && !inputs.macos_signing_check)) && 'release-publish' ||
     inputs.windows_signing_check && 'release-windows-signing-check' ||
     inputs.macos_signing_check && format('release-macos-signing-check-{0}', inputs.release_version) ||
     github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'ci:full' && format('release-ignored-label-{0}', github.run_id) ||
@@ -364,6 +364,11 @@ jobs:
           for example in clarify-tool notes-commands; do
             target="$(mktemp -d)"
             cp "sdk/examples/$example/"{go.mod,*.go} "$target/"
+            sdk_version="$(go -C "$target" mod edit -json | jq -er '.Require[] | select(.Path == "github.com/compozy/compozy/sdk/go") | .Version')"
+            if ! git show-ref --verify --quiet "refs/tags/sdk/go/$sdk_version"; then
+              echo "::error::Pin $example to a published Go SDK. The tag sdk/go/$sdk_version does not exist."
+              exit 1
+            fi
             go -C "$target" mod edit -dropreplace=github.com/compozy/compozy/sdk/go
             go -C "$target" build -mod=mod .
           done
@@ -1028,6 +1033,24 @@ jobs:
             exit 1
           fi
           cat "${plan_output}" >>"${GITHUB_OUTPUT}"
+
+      - name: Inspect the Homebrew tap before publication
+        if: steps.plan.outputs.homebrew_skip_upload == 'false' && !inputs.windows_signing_check && !inputs.macos_signing_check
+        uses: actions/checkout@v7
+        with:
+          repository: compozy/homebrew-compozy
+          ref: main
+          path: .release-homebrew
+          persist-credentials: false
+
+      - name: Reject obsolete Homebrew cask
+        if: steps.plan.outputs.homebrew_skip_upload == 'false' && !inputs.windows_signing_check && !inputs.macos_signing_check
+        run: &reject-obsolete-cask |
+          set -euo pipefail
+          if [[ -e .release-homebrew/Casks/compozy.rb || -L .release-homebrew/Casks/compozy.rb ]]; then
+            echo "::error::Remove the obsolete CompozyOS cask from the tap before you publish the formula."
+            exit 1
+          fi
 
       # The desktop app reads its own release channel's feed. The bridge beta reads the stable feed so
       # installed betas reach stable releases while channel-beta stays frozen on that bridge.
@@ -2287,6 +2310,10 @@ jobs:
           token: ${{ secrets.RELEASE_TOKEN }}
           path: .release-homebrew
 
+      - name: Reject obsolete Homebrew cask
+        if: needs.release-plan.outputs.homebrew_skip_upload == 'false'
+        run: *reject-obsolete-cask
+
       - name: Publish Homebrew formula after the GitHub release
         if: needs.release-plan.outputs.homebrew_skip_upload == 'false'
         env:
@@ -2295,10 +2322,6 @@ jobs:
           RELEASE_VERSION: ${{ needs.release-plan.outputs.release_version }}
         run: |
           set -euo pipefail
-          if [[ -e .release-homebrew/Casks/compozy.rb || -L .release-homebrew/Casks/compozy.rb ]]; then
-            echo "::error::Remove the obsolete CompozyOS cask from the tap before you publish the formula."
-            exit 1
-          fi
           checksum_dir="${RUNNER_TEMP}/homebrew-release"
           mkdir -p "${checksum_dir}"
           gh release download "${RELEASE_TAG}" \

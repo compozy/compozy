@@ -958,6 +958,74 @@ func TestDesktopReleaseWorkflowFailsClosedAndPublishesDraftLast(t *testing.T) {
 	release := mapAt(t, goreleaser, "release")
 	checksum := mapAt(t, goreleaser, "checksum")
 
+	t.Run("Should reject an obsolete cask at planning and before formula publication", func(t *testing.T) {
+		t.Parallel()
+
+		jobs := mapAt(t, parseYAMLMap(t, []byte(workflow), "release.yml"), "jobs")
+		for _, tc := range []struct{ job, condition string }{
+			{"release-plan", "steps.plan.outputs.homebrew_skip_upload == 'false' && !inputs.windows_signing_check && !inputs.macos_signing_check"},
+			{"npm-publish", "needs.release-plan.outputs.homebrew_skip_upload == 'false'"},
+		} {
+			t.Run(tc.job, func(t *testing.T) {
+				t.Parallel()
+
+				steps := sliceAt(t, mapAt(t, jobs, tc.job), "steps")
+				var script string
+				for i, raw := range steps {
+					step := asMap(t, raw, tc.job)
+					if step["name"] != "Reject obsolete Homebrew cask" {
+						continue
+					}
+					if i == 0 {
+						t.Fatal("the tap must be present before the cask check")
+					}
+					if tc.job == "npm-publish" && (i+1 >= len(steps) ||
+						asMap(t, steps[i+1], "formula step")["name"] != "Publish Homebrew formula after the GitHub release") {
+						t.Fatal("the cask check must precede formula publication")
+					}
+					checkout := asMap(t, steps[i-1], "tap checkout")
+					with := mapAt(t, checkout, "with")
+					assertEqualString(t, "tap repository", stringAt(t, with, "repository"), "compozy/homebrew-compozy")
+					assertEqualString(t, "tap checkout", stringAt(t, checkout, "if"), tc.condition)
+					assertEqualString(t, "cask check", stringAt(t, step, "if"), tc.condition)
+					script = stringAt(t, step, "run")
+				}
+				if script == "" {
+					t.Fatal("Homebrew cask check is missing")
+				}
+				repo := t.TempDir()
+				cask := filepath.Join(repo, ".release-homebrew", "Casks", "compozy.rb")
+				if err := os.MkdirAll(filepath.Dir(cask), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				run := func(wantBlocked bool) {
+					t.Helper()
+					cmd := exec.CommandContext(t.Context(), "bash", "-c", script)
+					cmd.Dir = repo
+					out, err := cmd.CombinedOutput()
+					if (err != nil) != wantBlocked {
+						t.Fatalf("cask check error = %v, want blocked = %t: %s", err, wantBlocked, out)
+					}
+					if wantBlocked {
+						assertContainsText(t, "cask rejection", string(out), "obsolete CompozyOS cask")
+					}
+				}
+				run(false)
+				if err := os.WriteFile(cask, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				run(true)
+				if err := os.Remove(cask); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink("missing.rb", cask); err != nil {
+					t.Fatal(err)
+				}
+				run(true)
+			})
+		}
+	})
+
 	t.Run("Should keep release merges out of PR creation and cancellable pushes", func(t *testing.T) {
 		t.Parallel()
 
@@ -981,7 +1049,7 @@ func TestDesktopReleaseWorkflowFailsClosedAndPublishesDraftLast(t *testing.T) {
 		const publishing = "(" + publishingPush + " || (github.event_name == 'workflow_dispatch' && " +
 			"!inputs.windows_signing_check && !inputs.macos_signing_check))"
 		assertEqualString(t, "publication concurrency group", stringAt(t, concurrency, "group"),
-			"${{ "+publishing+" && 'release-publish' || "+
+			"${{ github.workflow }}-${{ "+publishing+" && 'release-publish' || "+
 				"inputs.windows_signing_check && 'release-windows-signing-check' || "+
 				"inputs.macos_signing_check && format('release-macos-signing-check-{0}', inputs.release_version) || "+
 				"github.event_name == 'pull_request' && github.event.action == 'labeled' && "+
@@ -1132,7 +1200,6 @@ func TestDesktopReleaseWorkflowFailsClosedAndPublishesDraftLast(t *testing.T) {
 		npmPublishJob := workflowJobSection(t, workflow, "npm-publish", "")
 		assertContainsText(t, "npm publisher", npmPublishJob, "name: Publish verified CLI package")
 		assertContainsText(t, "npm publisher", npmPublishJob, "needs.installer-smoke.result == 'success'")
-		assertContainsText(t, "Homebrew tap", npmPublishJob, ".release-homebrew/Casks/compozy.rb")
 		installer := workflowJobSection(t, workflow, "installer-smoke", "npm-publish")
 		assertContainsText(t, "installer smoke", installer, "/releases/download/${RELEASE_TAG}/install.sh")
 		assertContainsText(t, "installer smoke", installer, "--skip-bootstrap")

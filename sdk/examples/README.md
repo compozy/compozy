@@ -28,6 +28,12 @@ compozy extension commands notes
 Start from scratch instead with `compozy extension init <name> --template <template>`. Full
 walkthrough: [Build your first extension](https://compozy.com/docs/guides/build-your-first-extension/).
 
+## Release preparation
+
+Keep each Go example on a published `sdk/go/vX.Y.Z` tag during release preparation.
+Update the pin after publication. The dry run removes the local replacement and builds each example outside the repository.
+Use a new SDK API in the examples only after users can download it.
+
 ## Working from a repository checkout
 
 Go examples include a `go.mod` that requires the published SDK version and replaces it with the local
