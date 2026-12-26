@@ -49,6 +49,7 @@ func TestAdmitMobile(t *testing.T) {
 			{http.MethodGet, session + "/changes/contents"},
 			{http.MethodGet, session + "/changes/bases"},
 			{http.MethodPost, session + "/worktree-fork"},
+			{http.MethodPut, session + "/worktree"},
 			{http.MethodPost, "/api/session-labels/edits"},
 			{http.MethodGet, "/api/sessions/search"},
 			{http.MethodGet, "/api/sessions/search/preview"},
@@ -63,6 +64,25 @@ func TestAdmitMobile(t *testing.T) {
 				t.Fatalf("AdmitMobile(%s %s) error = %v, want operation_not_allowed_for_device_kind",
 					tc.method, tc.route, err)
 			}
+		}
+	})
+
+	t.Run("Should require the current worktree for a phone to unbind a session", func(t *testing.T) {
+		t.Parallel()
+		const route = session + "/worktree"
+		op, ok := MobileOperationFor(http.MethodDelete, route)
+		if !ok || !op.Managed {
+			t.Fatal("expected a managed operation")
+		}
+		for _, values := range [][]string{nil, {""}, {" "}, {"old", "new"}} {
+			query := url.Values{"expected_worktree_id": values}
+			if err := AdmitMobile(phone, http.MethodDelete, route, query, nil); err == nil {
+				t.Fatalf("accepted expected_worktree_id = %v", values)
+			}
+		}
+		query := url.Values{"expected_worktree_id": {"old"}}
+		if err := AdmitMobile(phone, http.MethodDelete, route, query, []byte(`{"force":true}`)); err == nil {
+			t.Fatal("accepted an unbind body field")
 		}
 	})
 
@@ -141,6 +161,7 @@ func TestAdmitMobile(t *testing.T) {
 		}{
 			{http.MethodPost, session + "/pin", "profile=work", "profile"},
 			{http.MethodDelete, session, "all_profiles=true", "all_profiles"},
+			{http.MethodDelete, session + "/worktree", "expected_worktree_id=old&profile=work", "profile"},
 			{http.MethodGet, "/api/session-labels", "archived=true", "archived"},
 			{http.MethodGet, session + "/changes", "scope=session&base=main", "base"},
 			{http.MethodGet, session + "/changes/patches", "revision=r&path=a&reveal=true", "reveal"},

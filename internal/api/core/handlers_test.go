@@ -2824,6 +2824,11 @@ func TestSessionDetailFolder(t *testing.T) {
 func TestSessionDetailWorkingDirIT002(t *testing.T) {
 	t.Parallel()
 
+	missing := testutil.NewSessionInfo("sess-missing")
+	missing.ProfileID = store.DefaultProfileID
+	missing.WorkspaceID = "ws-wd"
+	missing.WorktreeID = "wt-gone"
+	missing.Type = session.SessionTypeUser
 	bound := testutil.NewSessionInfo("sess-wt")
 	bound.ProfileID = store.DefaultProfileID
 	bound.WorkspaceID = "ws-wd"
@@ -2834,7 +2839,7 @@ func TestSessionDetailWorkingDirIT002(t *testing.T) {
 	broken.Type = session.SessionTypeUser
 	manager := &testutil.StubSessionManager{
 		ListAllFn: func(context.Context) ([]*session.Info, error) {
-			return []*session.Info{bound, broken}, nil
+			return []*session.Info{bound, broken, missing}, nil
 		},
 		RenameFn: func(_ context.Context, _ string, sessionID string, name string) (*session.Info, error) {
 			if sessionID != bound.ID {
@@ -2848,11 +2853,15 @@ func TestSessionDetailWorkingDirIT002(t *testing.T) {
 			if id == bound.ID {
 				return "/wt/web", nil
 			}
+			if id == missing.ID {
+				return "", fmt.Errorf("resolve worktree: %w", worktree.ErrMissing)
+			}
 			return "", fmt.Errorf("session: resolve working-directory worktree for %q: %w", id, fs.ErrNotExist)
 		},
 	}
 	fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
 
+	fixture.Handlers.Worktrees = missingDetailWorktrees{}
 	sessionFields := func(t *testing.T, response *httptest.ResponseRecorder) map[string]json.RawMessage {
 		t.Helper()
 		if response.Code != http.StatusOK {
@@ -2866,6 +2875,18 @@ func TestSessionDetailWorkingDirIT002(t *testing.T) {
 		}
 		return envelope.Session
 	}
+
+	t.Run("Should report the missing worktree by name without a working directory", func(t *testing.T) {
+		t.Parallel()
+		fields := sessionFields(
+			t,
+			performRequest(t, fixture.Engine, http.MethodGet, "/workspaces/ws-wd/sessions/sess-missing", nil),
+		)
+		if string(fields["worktree_missing"]) != "true" || string(fields["worktree_name"]) != `"topic"` ||
+			string(fields["worktree_id"]) != `"wt-gone"` || fields["working_dir"] != nil {
+			t.Fatalf("unexpected missing worktree detail: %s", fields)
+		}
+	})
 
 	for _, path := range []string{"/sessions/sess-wt", "/workspaces/ws-wd/sessions/sess-wt"} {
 		t.Run("Should return the resolved working_dir on GET "+path, func(t *testing.T) {
@@ -2881,6 +2902,9 @@ func TestSessionDetailWorkingDirIT002(t *testing.T) {
 		t.Run("Should omit working_dir and keep 200 when resolution fails on GET "+path, func(t *testing.T) {
 			t.Parallel()
 			fields := sessionFields(t, performRequest(t, fixture.Engine, http.MethodGet, path, nil))
+			if fields["worktree_missing"] != nil {
+				t.Fatal("an unrelated directory error must not report a missing worktree")
+			}
 			if raw, ok := fields["working_dir"]; ok {
 				t.Fatalf("working_dir = %s, want omitted", raw)
 			}
@@ -2922,6 +2946,15 @@ func TestSessionDetailWorkingDirIT002(t *testing.T) {
 			}
 		}
 	})
+}
+
+type missingDetailWorktrees struct{ core.WorktreeService }
+
+func (missingDetailWorktrees) Resolve(_ context.Context, workspaceID, id string) (*worktree.Worktree, error) {
+	if workspaceID != "ws-wd" || id != "wt-gone" {
+		return nil, worktree.ErrNotFound
+	}
+	return &worktree.Worktree{ID: id, ProfileID: store.DefaultProfileID, Name: "topic"}, nil
 }
 
 // Invariant: a phone gets no permission atoms or provider capabilities on a session read, and it gets

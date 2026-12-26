@@ -22919,6 +22919,8 @@ export interface components {
       workspace_path?: string;
       worktree_binding?: components["schemas"]["WorktreeBindingAvailability"] | null;
       worktree_id?: string;
+      worktree_missing?: boolean;
+      worktree_name?: string;
     };
     SessionPermissionPolicy: {
       ancestor_mcp_ceiling?: string[] | null;
