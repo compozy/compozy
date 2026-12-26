@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/fileutil"
 )
@@ -75,16 +77,75 @@ func TestRestoreExclusions(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.write("grows", "12345678")
-		scratch := t.TempDir()
-		c.shadow.index = filepath.Join(scratch, "index")
-		c.shadow.workTree = scratch
-		if tree, err := c.writeTree(
-			t.Context(),
-			files,
-			scratch,
-		); !errors.Is(err, errUntrackedFileTooLarge) ||
+		if tree, err := f.store.writeTree(t.Context(), c, files); !errors.Is(err, errUntrackedFileTooLarge) ||
 			tree.oid != "" {
 			t.Fatalf("oversized copy = %q, %v", tree.oid, err)
+		}
+	})
+
+	t.Run("Should protect the whole clean LFS set above budget and restore other files", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.options.cleanLFSBudget = 7
+		f.write(".gitattributes", "*.dat filter=lfs -text\n")
+		f.write("a.dat", "aaaa")
+		f.write("b.dat", "bbbb")
+		f.write("edited.dat", "old")
+		f.write("plain", "before")
+		f.commit()
+		f.write("edited.dat", "updated")
+		f.write("new.dat", "untracked")
+		base := f.capture("")
+		if !slices.Equal(base.SkippedPaths, []string{"a.dat", "b.dat"}) {
+			t.Fatalf("protected LFS set = %q", base.SkippedPaths)
+		}
+		shadow := f.store.shadow(f.root).dir
+		if got := f.git(
+			shadow,
+			"ls-tree",
+			"--name-only",
+			base.TreeOID,
+		); got != ".gitattributes\nedited.dat\nnew.dat\nplain" {
+			t.Fatalf("captured files = %q", got)
+		}
+		defer f.lock(base)()
+		f.write("plain", "after")
+		plan := f.plan(base)
+		if plan.Digest == "" || len(plan.Diff.Files) != 1 || plan.Diff.Files[0].Path != "plain" {
+			t.Fatalf("unchanged protected files blocked restore: %+v", plan)
+		}
+		f.restore(plan)
+		if f.read("plain") != "before" || f.read("a.dat") != "aaaa" || f.read("b.dat") != "bbbb" {
+			t.Fatal("restore changed the protected LFS set or lost ordinary files")
+		}
+		f.write("a.dat", "agent edit")
+		plan, err := f.store.DiffWorkingTreeToBaseline(t.Context(), f.root, base.TreeOID, base.HeadSHA,
+			base.SkippedPaths, base.BaselineIgnoreRules, f.options)
+		if !errors.Is(err, ErrSkippedPathConflict) || plan.Digest != "" || f.read("a.dat") != "agent edit" {
+			t.Fatalf("protected LFS edit = %+v, %v", plan, err)
+		}
+		f.commit()
+		if plan := f.plan(base); plan.SkippedConflict != "a.dat" || plan.Digest != "" {
+			t.Fatalf("committed LFS edit = %+v", plan)
+		}
+	})
+
+	t.Run("Should restore original LFS bytes at the budget boundary", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.options.cleanLFSBudget = 6
+		f.write(".gitattributes", "*.dat filter=lfs text eol=crlf\n")
+		f.write("small.dat", "data\r\n")
+		f.commit()
+		base := f.capture("")
+		if len(base.SkippedPaths) != 0 || base.TreeOID == f.git(f.root, "rev-parse", "HEAD:") {
+			t.Fatalf("small LFS file lost raw bytes: %+v", base)
+		}
+		defer f.lock(base)()
+		f.write("small.dat", "new content\r\n")
+		f.restore(f.plan(base))
+		if got := f.read("small.dat"); got != "data\r\n" {
+			t.Fatalf("restored bytes = %q", got)
 		}
 	})
 
@@ -601,6 +662,134 @@ func TestConditionalApply(t *testing.T) {
 		}
 		if info, err := os.Stat(script); err != nil || info.Mode()&0o100 == 0 {
 			t.Fatalf("script mode = %v, %v", info, err)
+		}
+	})
+}
+
+// The wrapper blocks Git only after the capture has private copies of the working files.
+func TestCheckpointTimeoutReuse(t *testing.T) {
+	t.Run("Should reuse a completed private tree after the first capture exceeds its deadline", func(t *testing.T) {
+		if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+			t.Skip("tree reuse requires a file change identity")
+		}
+		f := newFixture(t)
+		f.write("tracked", "original")
+		f.commit()
+		f.capture("")
+		f.write("tracked", "pending")
+		git, err := exec.LookPath("git")
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		fifo := filepath.Join(dir, "release")
+		if err := exec.CommandContext(t.Context(), "mkfifo", fifo).Run(); err != nil {
+			t.Fatal(err)
+		}
+		gate, err := os.OpenFile(fifo, os.O_RDWR, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := gate.Close(); err != nil {
+				t.Error(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := f.store.Shutdown(ctx); err != nil {
+				t.Error(err)
+			}
+		})
+		wrapper := fmt.Sprintf(`#!/bin/sh
+case " $* " in *" hash-object "*)
+	if mkdir '%[1]s/entered' 2>/dev/null; then
+		read -r value < '%[1]s/release' || exit 1
+	fi ;;
+esac
+exec '%[2]s' "$@"
+`, dir, git)
+		if err := os.WriteFile(filepath.Join(dir, "git"), []byte(wrapper), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		ref := BaselineRef("session", "expired")
+		result, err := f.store.CaptureBaseline(t.Context(), f.root, ref, CaptureOptions{Timeout: 2 * time.Second})
+		if !errors.Is(err, context.DeadlineExceeded) || result.TreeOID != "" || result.RefName != "" ||
+			result.Stats.Tree <= 0 {
+			t.Fatalf("timed capture = %+v, %v", result, err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "entered")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := gate.WriteString("continue\n"); err != nil {
+			t.Fatal(err)
+		}
+		f.store.seeds.tasks.Wait()
+		shadow := f.store.shadow(f.root).dir
+		if got := f.git(shadow, "for-each-ref", ref); got != "" {
+			t.Fatalf("a timed capture published a ref: %q", got)
+		}
+		next := f.capture("")
+		if !next.Stats.Reused || f.git(shadow, "show", next.RefName+":tracked") != "pending" {
+			t.Fatalf("later capture did not reuse the private tree: %+v", next)
+		}
+		f.write("tracked", "changed")
+		last := f.capture("")
+		if last.Stats.Reused || f.git(shadow, "show", last.RefName+":tracked") != "changed" {
+			t.Fatalf("later capture used stale bytes: %+v", last)
+		}
+	})
+}
+
+// This test measures the Git process output through a wrapper on PATH.
+func TestCheckpointAttributeInventory(t *testing.T) {
+	t.Run("Should limit attribute output to defined rules in directory order", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("the wrapper is a shell script")
+		}
+		f := newFixture(t)
+		for i := range 64 {
+			f.write(fmt.Sprintf("dir%02d/file", i), "plain")
+		}
+		f.write(".gitattributes", "text.txt text eol=crlf\n*.bin -text custom=value\n")
+		f.write("text.txt", "original\r\n")
+		f.write("raw.bin", "raw")
+		f.commit()
+		git, err := exec.LookPath("git")
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		wrapper := fmt.Sprintf(`#!/bin/sh
+case " $* " in *" check-attr "*)
+	cat > '%[1]s/input' || exit 1
+	'%[2]s' "$@" < '%[1]s/input' > '%[1]s/output' || exit 1
+	exec cat '%[1]s/output' ;;
+esac
+exec '%[2]s' "$@"
+`, dir, git)
+		if err := os.WriteFile(filepath.Join(dir, "git"), []byte(wrapper), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		base := f.capture("")
+		input, err := os.ReadFile(filepath.Join(dir, "input"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		names := strings.Split(strings.TrimSuffix(string(input), "\x00"), "\x00")
+		if len(names) != 67 || !slices.IsSorted(names) {
+			t.Fatalf("unexpected inventory order: %q", names)
+		}
+		output, err := os.ReadFile(filepath.Join(dir, "output"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(output), "unspecified") {
+			t.Fatal("Git emitted records for absent attributes")
+		}
+		if got := f.git(f.store.shadow(f.root).dir, "show", base.RefName+":text.txt"); got != "original\r" {
+			t.Fatalf("checkpoint normalized the original bytes: %q", got)
 		}
 	})
 }

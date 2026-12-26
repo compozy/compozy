@@ -13,6 +13,7 @@ import (
 
 type inventoryInputs struct {
 	status, tracked       []byte
+	attributes            *attributeWriter
 	trustIndex, checkMode bool
 }
 
@@ -79,7 +80,11 @@ func (c checkout) inventoryInputs(ctx context.Context) (inventoryInputs, error) 
 	})
 	group.Go(func() error {
 		tracked, err := c.source.run(ctx, "ls-files", "--stage", "-v", "-z", "--", ".")
+		if err != nil {
+			return err
+		}
 		inputs.tracked = tracked
+		inputs.attributes, err = c.verificationPaths(ctx, tracked)
 		return err
 	})
 	group.Go(func() error {

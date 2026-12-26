@@ -82,6 +82,30 @@ func (q *seeder) start(dir string, task func(context.Context) error) *seedRun {
 	return run
 }
 
+// Share the import slot and shutdown fence. A busy slot leaves the write under the caller's deadline.
+func (q *seeder) startTree(dir string, write func(context.Context) error) <-chan error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.lifetime.Err() != nil || q.runs[dir] != nil {
+		return nil
+	}
+	select {
+	case q.slot <- struct{}{}:
+	default:
+		return nil
+	}
+	done := make(chan error, 1)
+	q.runs[dir] = &seedRun{}
+	q.tasks.Go(func() {
+		err := q.run(true, write)
+		q.mu.Lock()
+		delete(q.runs, dir)
+		q.mu.Unlock()
+		done <- err
+	})
+	return done
+}
+
 func (q *seeder) run(admitted bool, task func(context.Context) error) error {
 	if !admitted {
 		select {
