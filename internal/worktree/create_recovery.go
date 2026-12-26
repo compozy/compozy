@@ -191,6 +191,9 @@ func (s *Service) cleanCreationGitDir(ctx context.Context, commonDir string, ite
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrSafetyCheckFailed, err)
 	}
+	if err := s.rejectCoreWorktreeRedirect(ctx, item.Path); err != nil {
+		return "", fmt.Errorf("%w: %w", ErrSafetyCheckFailed, err)
+	}
 	if item.GitDir != "" && identity.adminGitDir != item.GitDir {
 		return "", errCheckoutReplaced
 	}
@@ -286,6 +289,9 @@ func (s *Service) inspectInterruptedCheckout(
 	identity, err := s.validateAdoptionIdentity(ctx, canonical, commonDir)
 	if err != nil || filepath.Clean(identity.adminGitDir) != filepath.Clean(item.GitDir) {
 		return interruptedCheckoutForeign, nil
+	}
+	if err := s.rejectCoreWorktreeRedirect(ctx, item.Path); err != nil {
+		return 0, fmt.Errorf("%w: %w", ErrSafetyCheckFailed, err)
 	}
 	// The row records its branch; a checkout switched elsewhere (or detached,
 	// which reads as HEAD) holds other files and is not this creation's.

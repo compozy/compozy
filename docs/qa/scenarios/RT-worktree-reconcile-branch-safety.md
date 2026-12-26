@@ -164,3 +164,12 @@ branch. Delete the symbolic reference `refs/remotes/upstream/HEAD` and repeat. T
 6. Restart the daemon. Verify the same clean checkout is `ready` with `setup_state=failed` and no rollback error.
 7. Retry the same member. Verify the original checkout and commit. Repeat with guarded discard before session acceptance.
 8. Repeat with an untracked file or detached HEAD. Verify the checkout stays pending and the retry preserves it.
+
+## Verify the checkout before recovery
+
+1. Retry a child named `topic` after its base `origin/topic` advances.
+2. Verify the checkout retains its original commit and tracks `origin/topic`.
+3. Repeat with another branch name. Verify the child has no upstream.
+4. Use a disposable checkout whose `core.worktree` points to a different directory. Keep a local edit in the checkout.
+5. Restart the daemon. Verify retry and discard preserve the file, branch and reservation.
+6. Repeat after Git releases the initialization lock. Verify the daemon keeps the pending reservation until the owner corrects the setting.

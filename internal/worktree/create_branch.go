@@ -53,6 +53,19 @@ func (s *Service) recordPendingBranchBase(
 	if err := s.revalidateMutationPath(ctx, workspace, *item, placementRoot, explicitPath); err != nil {
 		return err
 	}
+	// Starting at the pinned commit prevents Git from inferring the remote upstream.
+	if item.ExtensionOwner != "" && base == item.Branch && remoteBranchNamed(item.BaseRef, item.Branch) {
+		upstream := "refs/remotes/" + item.BaseRef
+		if _, stderr, err := s.runner.Run(
+			ctx, workspace.Root, "branch", "--set-upstream-to="+upstream, "--", item.Branch,
+		); err != nil {
+			return fmt.Errorf(
+				"worktree: track branch base: %s: %w",
+				diagnostics.RedactAndBound(string(stderr), 2048),
+				err,
+			)
+		}
+	}
 	key := "branch." + item.Branch + ".gh-merge-base"
 	if _, stderr, err := s.runner.Run(ctx, workspace.Root, "config", key, base); err != nil {
 		return fmt.Errorf(

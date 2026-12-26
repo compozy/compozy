@@ -214,7 +214,8 @@ func (s *Service) rejectCoreWorktreeRedirect(ctx context.Context, candidate stri
 	if configErr == nil && strings.TrimSpace(string(stdout)) != "" {
 		return refusal(ErrAdoptionUnreadable, "core.worktree redirects the checkout")
 	}
-	if configErr != nil && strings.TrimSpace(string(stderr)) != "" {
+	// Only exit code 1 with no diagnostic proves that the setting is absent.
+	if configErr != nil && (!gitExitedWithCode(configErr, 1) || strings.TrimSpace(string(stderr)) != "") {
 		return refusal(ErrAdoptionUnreadable, "core.worktree configuration is unreadable")
 	}
 	return nil

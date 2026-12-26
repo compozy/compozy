@@ -1655,6 +1655,45 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 	})
 
+	for _, tc := range []struct{ branch, upstream string }{
+		{branch: "topic", upstream: "origin/topic"},
+		{branch: "different"},
+	} {
+		t.Run("Should pin the original commit and select the upstream for "+tc.branch, func(t *testing.T) {
+			t.Parallel()
+			f := newRealGitFixture(t)
+			root, ctx := f.workspace.Root, t.Context()
+			f.git(root, "remote", "add", "origin", filepath.Join(t.TempDir(), "origin.git"))
+			initial := f.git(root, "rev-parse", "HEAD")
+			f.git(root, "update-ref", "refs/remotes/origin/topic", initial)
+			opts := CreateOptions{
+				ID: "wt-child", ProfileID: testWorktreeProfileID, Name: "Child", Branch: tc.branch,
+				ExtensionOwner: "swarm", BaseRef: "origin/topic",
+			}
+			item, err := f.service.prepareCreate(ctx, f.workspace, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := f.service.resolvePendingBranch(ctx, root, &item, opts); err != nil {
+				t.Fatal(err)
+			}
+			item.State, item.ChildBaseMode = StateFailed, ChildBaseExplicit
+			if err := f.store.Insert(ctx, item); err != nil {
+				t.Fatal(err)
+			}
+			f.git(root, "update-ref", "refs/remotes/origin/topic", f.emptyCommit(initial, "new remote tip"))
+			child, created, err := f.service.CreateOrAdoptChild(ctx, f.workspace.ID, opts)
+			if err != nil || !created || child.CreatedHead != initial ||
+				f.git(child.Path, "rev-parse", "HEAD") != initial {
+				t.Fatalf("pinned child = %#v, created = %t, error = %v", child, created, err)
+			}
+			got := f.git(root, "for-each-ref", "--format=%(upstream:short)", "refs/heads/"+tc.branch)
+			if got != tc.upstream {
+				t.Fatalf("upstream = %q, want %q", got, tc.upstream)
+			}
+		})
+	}
+
 	t.Run("Should publish a worktree and target a branch whatever the start point is", func(t *testing.T) {
 		t.Parallel()
 		f := newRealGitFixture(t)
