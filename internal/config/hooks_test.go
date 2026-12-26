@@ -2,7 +2,6 @@ package config
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -383,12 +382,17 @@ command = "/bin/workspace-shared"
 		unapproved.Hooks.Declarations[1].Command != "/bin/global-shared" {
 		t.Fatalf("unapproved overlay replaced user hooks: %#v, %v", unapproved.Hooks.Declarations, err)
 	}
-	approveConfigFixture(t, homePaths, workspaceRoot, ".compozy/config.toml")
-	cfg, err := Load(WithWorkspaceRoot(workspaceRoot))
-	if err != nil {
-		t.Fatalf("Load() error = %v", err)
+	cfg := CloneConfig(&unapproved)
+	grants := cfg.ProjectDeclarations(workspaceRoot)
+	if len(grants) != 2 {
+		t.Fatalf("hook declarations = %v", grants)
 	}
-
+	partial := CloneConfig(&cfg)
+	partial.ApplyProjectApprovals(workspaceRoot, nil, grants[:1])
+	if got := partial.Hooks.Declarations; len(got) != 2 || got[1].Command != "/bin/workspace-shared" {
+		t.Fatalf("one approval = %v", got)
+	}
+	cfg.ApplyProjectApprovals(workspaceRoot, nil, grants)
 	decls, err := HookDeclarations(cfg.Hooks, nil)
 	if err != nil {
 		t.Fatalf("HookDeclarations() error = %v", err)
@@ -579,25 +583,39 @@ func TestHookDeclarationsReturnsEmptySliceForEmptyHooksSection(t *testing.T) {
 	}
 }
 
-func approveConfigFixture(t *testing.T, home HomePaths, root, file string) {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(root, file))
-	if err != nil {
-		t.Fatal(err)
+func TestProjectHookDigest(t *testing.T) {
+	t.Parallel()
+	h := hookspkg.HookDecl{
+		Name:    "one",
+		Source:  hookspkg.HookSourceConfig,
+		Event:   hookspkg.HookSessionPostCreate,
+		Command: "script",
+		Args:    []string{"a", "b"},
+		Env:     map[string]string{"TOKEN": "secret-value"},
 	}
-	f, err := os.OpenFile(home.ConfigFile, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
-	if err != nil {
-		t.Fatal(err)
+	original := ProjectHookDigest(h)
+	if original == "" {
+		t.Fatal("empty digest")
 	}
-	_, err = fmt.Fprintf(
-		f,
-		"\n[[project_approvals]]\nroot = %q\nfile = %q\nsha256 = %q\n",
-		root,
-		file,
-		ProjectFileDigest(data),
-	)
-	if err := errors.Join(err, f.Close()); err != nil {
-		t.Fatal(err)
+	var cfg Config
+	root := t.TempDir()
+	cfg.AddProjectHook(workspaceConfigFile(root), h)
+	for _, d := range cfg.ProjectDeclarations(root)[0].Details {
+		if strings.Contains(d.Value, "secret-value") {
+			t.Fatal("environment value in review details")
+		}
+	}
+	for _, mutate := range []func(*hookspkg.HookDecl){
+		func(h *hookspkg.HookDecl) { h.Args[1] = "new" },
+		func(h *hookspkg.HookDecl) { h.Command = "other" },
+		func(h *hookspkg.HookDecl) { h.Env["TOKEN"] = "new" },
+		func(h *hookspkg.HookDecl) { h.Matcher.AgentName = "other" },
+	} {
+		changed := h.Clone()
+		mutate(&changed)
+		if ProjectHookDigest(changed) == original {
+			t.Fatal("sensitive edit retained approval")
+		}
 	}
 }
 

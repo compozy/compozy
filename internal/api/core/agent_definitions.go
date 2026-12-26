@@ -132,6 +132,7 @@ func (h *BaseHandlers) updateAgent(c *gin.Context, req contract.UpdateAgentReque
 		return
 	}
 	syncDuration := time.Since(syncStartedAt)
+	h.recordProjectAgentWrite(c, resolved.OperationWorkspace, profileName, &resolved.Entry.Def, agent, &warnings)
 	entry := h.agentCatalogEntryFromDef(agent, resolved.OperationWorkspace)
 	h.logAgentMutation("update", &entry, startedAt, syncDuration)
 	c.JSON(http.StatusOK, contract.AgentResponse{

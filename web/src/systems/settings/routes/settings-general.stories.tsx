@@ -1,3 +1,5 @@
+import { userEvent, within } from "storybook/test";
+import { projectApprovalHandlers } from "../mocks/project-declarations";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { delay, HttpResponse } from "msw";
 import { compozyApiMock } from "@/storybook/openapi-msw";
@@ -380,4 +382,52 @@ export const UpdatesRefreshFailed: Story = {
       <StorybookSettingsUpdateRefreshErrorSetup snapshot={settingsUpdateRuntimeAvailableFixture} />
     </>
   ),
+};
+
+export const ProjectApprovals: Story = {
+  parameters: {
+    ...appRouteParameters("/settings/general"),
+    ...storybookMswParameters({ settings: projectApprovalHandlers("review") }),
+  },
+  render: () => <StorybookWorkspaceSetup />,
+};
+
+export const ApprovalsLoading: Story = {
+  parameters: {
+    ...appRouteParameters("/settings/general"),
+    ...storybookMswParameters({ settings: projectApprovalHandlers("loading") }),
+  },
+  render: () => <StorybookWorkspaceSetup />,
+};
+
+export const ApprovalsError: Story = {
+  parameters: {
+    ...appRouteParameters("/settings/general"),
+    ...storybookMswParameters({ settings: projectApprovalHandlers("error") }),
+  },
+  render: () => <StorybookWorkspaceSetup />,
+};
+
+export const ApprovalsEmpty: Story = {
+  parameters: {
+    ...appRouteParameters("/settings/general"),
+    ...storybookMswParameters({ settings: projectApprovalHandlers("empty") }),
+  },
+  render: () => <StorybookWorkspaceSetup />,
+};
+
+export const DeclarationChanged: Story = {
+  parameters: {
+    ...appRouteParameters("/settings/general"),
+    ...storybookMswParameters({ settings: projectApprovalHandlers("changed") }),
+  },
+  render: () => <StorybookWorkspaceSetup />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const group = within(await canvas.findByTestId("project-approvals", {}, { timeout: 15000 }));
+    await userEvent.click(
+      await group.findByRole("button", { name: /(Allow|Permitir).*check-types/i })
+    );
+    await group.findByText(/bun run check/);
+  },
 };

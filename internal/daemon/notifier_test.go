@@ -874,10 +874,10 @@ func TestMarketplaceHookAllowedHonorsConsentKeys(t *testing.T) {
 			}
 			const file = ".compozy/profiles/test/skills/guard/SKILL.md"
 			skill.FilePath = filepath.Join(skill.Dir, file)
-			skill.DefinitionSHA256 = compozyconfig.ProjectFileDigest([]byte("first definition"))
-			cfg := compozyconfig.Config{ProjectApprovals: []compozyconfig.ProjectApproval{{
-				Root: skill.Dir, File: file, SHA256: skill.DefinitionSHA256,
-			}}}
+			skill.Hooks[0].Source = hookspkg.HookSourceSkill
+			var cfg compozyconfig.Config
+			cfg.AddProjectHook(skill.FilePath, skill.Hooks[0])
+			cfg.ApplyProjectApprovals(skill.Dir, nil, cfg.ProjectDeclarations(skill.Dir))
 			gate := newSkillHookGate(nil, discardLogger())
 			allowed := gate.allowedSkills([]*skills.Skill{skill}, &cfg)
 			if len(allowed) != 1 {
@@ -885,7 +885,8 @@ func TestMarketplaceHookAllowedHonorsConsentKeys(t *testing.T) {
 			}
 			if source == skills.SourceWorkspaceProfile {
 				changed := *skill
-				changed.DefinitionSHA256 = compozyconfig.ProjectFileDigest([]byte("edited definition"))
+				changed.Hooks = []hookspkg.HookDecl{skill.Hooks[0].Clone()}
+				changed.Hooks[0].Command = "changed"
 				if len(gate.allowedSkills([]*skills.Skill{&changed}, &cfg)) != 0 {
 					t.Fatal("changed project skill retained its old approval")
 				}

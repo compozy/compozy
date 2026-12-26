@@ -122,6 +122,20 @@ func (r *Resolver) resolveAgentConfig(
 		return ResolvedAgentConfig{}, err
 	}
 	resolved.WorkspaceID, resolved.ProfileID = workspaceID, profileID
+	if r.projectConsent != nil && ws.ID != "" {
+		snapshot := ResolvedWorkspace{
+			Workspace:   ws,
+			WorkspaceID: workspaceID,
+			ProfileName: profileName,
+			ProfileID:   profileID,
+			Config:      resolved.Config,
+			Agents:      resolved.Agents,
+		}
+		if err := r.projectConsent(ctx, &snapshot, false); err != nil {
+			return ResolvedAgentConfig{}, err
+		}
+		resolved.Config = snapshot.Config
+	}
 	r.mu.Lock()
 	r.evictExpiredLocked(now)
 	if generation == r.agentConfigGeneration {

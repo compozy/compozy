@@ -80,10 +80,8 @@ func runConfigUnsetCommand(
 		return writeCommandOutput(cmd, configUnsetBundle(*record))
 	}
 	deleted := false
-	if _, err := compozyconfig.EditConfigOverlay(
-		homePaths,
-		workspace,
-		target,
+	if err := editConfigValue(
+		cmd, deps, homePaths, workspace, target, path,
 		func(editor *compozyconfig.OverlayEditor) error {
 			deleted = editor.HasPath(path)
 			return editor.Delete(path)
@@ -283,10 +281,8 @@ func runConfigSetCommand(
 	if liveRecord != nil {
 		return writeCommandOutput(cmd, configSetBundle(*liveRecord))
 	}
-	if _, err := compozyconfig.EditConfigOverlay(
-		homePaths,
-		workspace,
-		target,
+	if err := editConfigValue(
+		cmd, deps, homePaths, workspace, target, path,
 		func(editor *compozyconfig.OverlayEditor) error {
 			return setConfigOverlayValue(editor, homePaths, target, path, kind, value)
 		},

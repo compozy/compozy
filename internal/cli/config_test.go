@@ -26,6 +26,39 @@ import (
 	"github.com/compozy/compozy/internal/windowmanager"
 )
 
+func TestWorkspaceConfigApproval(t *testing.T) {
+	t.Parallel()
+	t.Run("Should approve only the changed workspace declaration and skip a repeated save", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		client := &projectApprovalsTestClient{profileAwareStubClient: newDefaultProfileTestClient(&stubClient{
+			getWorkspaceRegistrationFn: func(context.Context, string) (WorkspaceRecord, error) {
+				return WorkspaceRecord{ID: "ws-project", RootDir: root}, nil
+			},
+		})}
+		deps := newTestDeps(t, client)
+		run := func(args ...string) {
+			t.Helper()
+			args = append(args, "--workspace", "project", "--scope", "workspace", "-o", "json")
+			out, warnings, err := executeRootCommand(t, deps, append([]string{"config"}, args...)...)
+			if err != nil || !json.Valid([]byte(out)) {
+				t.Fatalf("config %v: %v, %s, %s", args, err, out, warnings)
+			}
+		}
+		run("set", "permissions.mode", "approve-all")
+		if client.body.WorkspaceID != "ws-project" || client.body.Profile != "default" ||
+			client.body.Digest == "" || client.revoke {
+			t.Fatalf("approval = %+v", client.body)
+		}
+		client.body = contract.ProjectDeclarationApprovalRequest{}
+		run("set", "permissions.mode", "approve-all")
+		run("unset", "permissions.mode")
+		if client.body.Digest != "" {
+			t.Fatalf("unexpected approval = %+v", client.body)
+		}
+	})
+}
+
 func TestConfigCommandsMutateValidateAndInspectTempHome(t *testing.T) {
 	t.Parallel()
 	t.Run("Should write only valid browser stream settings at user scope", func(t *testing.T) {

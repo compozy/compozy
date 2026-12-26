@@ -110,6 +110,14 @@ This is automated integration evidence, not a new live-provider or browser walk.
 - Under `approve-all`, `agy` selected `mode=auto` (never `yolo`); narrower agent `agy-mode-narrow` (`--acp-option mode=accept-edits`, `sess-6d6879957cfbf2a4`) took precedence; explicit `auto`/`yolo` under `approve-reads` was refused.
 - `#1618`: global and workspace `permissions.provider_full_access` (`false` with comments and `true`) stripped only the retired line after creating exact `.retired-keys.bak` backups, emitted one `WARN config.retired_keys_removed` per file, and remained idempotent on restart. Pre-registered workspace `.compozy` (`0555`) + `config.toml` (`0444`) started safely unchanged (`chmod 0555` on `$COMPOZY_HOME` itself fails daemon startup at `mkdir gateway`).
 
-Use a temporary home folder for User scope. Select `approve-edits` and then `auto`.
-For each mode, confirm that an ACP edit request waits for approval. Confirm that a direct write fails.
-Repeat with a dedicated work folder and confirm that an edit in that folder proceeds automatically.
+## User scope home edits
+
+1. Use an isolated home folder and dummy files. Repeat each step with **Accept edits** and **Auto-review**.
+2. Confirm that an ordinary ACP edit and a direct write to `~/notes.txt` succeed without a prompt.
+3. Request edits under `~/.ssh`, `~/.config/autostart` and the CompozyOS home. Also edit `~/.zshrc`.
+4. Expect confirmation for each sensitive edit. Reject the requests. Confirm that direct writes fail and the contents stay unchanged.
+5. Repeat through a symbolic link to the dummy credentials folder. Expect the same protection.
+6. Request a move and a deletion of dummy credentials. Reject both prompts and verify the files remain unchanged.
+7. Add an explicit allow rule for one dummy file. Expect the provider request to proceed without confirmation.
+8. Change that rule to deny. Expect refusal without confirmation. Remove the test rule.
+6. Select a dedicated work folder. Confirm that ordinary edits there proceed automatically.

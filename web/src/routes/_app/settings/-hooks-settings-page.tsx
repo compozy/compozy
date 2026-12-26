@@ -3,14 +3,23 @@ import { useLocale } from "@compozy/i18n/react";
 import { inlineMessage } from "@/lib/inline-message";
 import { isSingular } from "@/lib/plural";
 import { useSettingsHooksPage } from "@/systems/settings/hooks/use-settings-hooks-page";
-import { SettingsPageFrame, SettingsPageState, useSettingsTopbar } from "@/systems/settings";
+import { useNavigate } from "@tanstack/react-router";
+import {
+  SettingsPageFrame,
+  SettingsPageState,
+  useSettingsTopbar,
+  useProjectApprovals,
+} from "@/systems/settings";
 
+import { renderProjectApprovals } from "./-project-approvals";
 import { HooksSection } from "./-hooks-section";
 
 export function HooksSettingsPage() {
   const locale = useLocale();
 
   const page = useSettingsHooksPage();
+  const review = useProjectApprovals();
+  const navigate = useNavigate();
   useSettingsTopbar();
   if (page.isLoading) return <SettingsPageState slug="hooks" state="loading" />;
   if (page.error || !page.envelope)
@@ -64,7 +73,9 @@ export function HooksSettingsPage() {
 
   return (
     <SettingsPageFrame meta={meta} restart={page.restart} slug="hooks">
+      {renderProjectApprovals(review, locale, () => void navigate({ to: "/settings/general" }))}
       <HooksSection
+        hasProjectHooks={review.data?.some(item => item.kind === "hook") ?? false}
         canMutate={page.canMutateHooks}
         catalogHooks={page.catalogHooks}
         hookError={page.hookError}

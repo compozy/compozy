@@ -1,4 +1,7 @@
 {
+    "daemon_errors_project_declaration_changed": "The declaration changed. Review it again before you allow it.",
+    "daemon_errors_project_declaration_not_found": "This declaration no longer exists. Review the project settings.",
+    "daemon_errors_project_declaration_operator_only": "Only the operator can change project approvals.",
     "daemon_errors_agent_name_reserved": "The agent name is reserved.",
     "daemon_errors_binary_version_mismatch": "The binary versions do not match.",
     "daemon_errors_bulk_too_large": "The request contains too many items.",

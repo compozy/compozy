@@ -1,4 +1,9 @@
 {
+    "shell_core_project_waiting_one": "{count} change in {project} needs your approval",
+    "shell_core_project_waiting_other": "{count} changes in {project} need your approval",
+    "shell_core_review_changes": "Review changes",
+    "shell_core_dismiss_approvals": "Dismiss the project approval notice",
+    "shell_core_read_approvals": "Could not load project approvals.",
     "shell_core_settings_section": "Settings → {section}",
     "shell_core_processes_left_running": "Processes left running",
     "shell_core_palette_open": "Command palette",

@@ -47,7 +47,7 @@ type permissionPolicy struct {
 	root               string
 	roots              []string
 	nativeAgy          bool
-	homeRoot           bool
+	homeRoot           string
 	requireToolGateway bool
 }
 
@@ -141,33 +141,25 @@ func newPermissionPolicy(
 		mode:     effectiveMode,
 		root:     primaryRoot,
 		roots:    roots,
-		homeRoot: permissionIncludesHome(roots),
+		homeRoot: permissionHomeRoot(roots),
 	}, nil
 }
 
-func permissionIncludesHome(roots []string) bool {
+func permissionHomeRoot(roots []string) string {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return false
+		return ""
 	}
 	info, err := os.Stat(home)
 	if err != nil {
-		return false
+		return ""
 	}
 	for _, root := range roots {
 		if dir, statErr := os.Stat(root); statErr == nil && os.SameFile(dir, info) {
-			return true
+			return root
 		}
 	}
-	return false
-}
-
-// A home folder gives access to all of the operator's files, including other projects.
-func (p permissionPolicy) fileMode(mode compozyconfig.PermissionMode) compozyconfig.PermissionMode {
-	if p.homeRoot && (mode == compozyconfig.PermissionModeApproveEdits || mode == compozyconfig.PermissionModeAuto) {
-		return compozyconfig.PermissionModeApproveReads
-	}
-	return mode
+	return ""
 }
 
 func canonicalPermissionRoot(root string, label string) (string, error) {
@@ -190,7 +182,7 @@ func (p permissionPolicy) authorize(op permissionOperation) error {
 }
 
 func (p permissionPolicy) isAllowed(op permissionOperation) bool {
-	switch p.fileMode(p.mode) {
+	switch p.mode {
 	case compozyconfig.PermissionModeApproveAll:
 		return true
 	case compozyconfig.PermissionModeApproveEdits, compozyconfig.PermissionModeAuto:
@@ -233,6 +225,20 @@ func (p permissionPolicy) decide(
 	if err != nil || p.mode == compozyconfig.PermissionModeDenyAll {
 		return decisionRejectOnce, false, permissionSourcePolicy
 	}
+	if request.ToolCall.Kind != nil && *request.ToolCall.Kind == acpsdk.ToolKindEdit && p.guardsHomeEdits(p.mode) {
+		for _, path := range paths {
+			if p.sensitiveHomeEdit(path) {
+				if decision, matched := p.ruleDecision(
+					request,
+					paths,
+				); providerRequest && matched &&
+					decision == decisionRejectOnce {
+					return decision, false, permissionSourceRule
+				}
+				return decisionPending, true, permissionSourcePolicy
+			}
+		}
+	}
 	if providerRequest {
 		if decision, matched := p.ruleDecision(request, paths); matched {
 			return decision, false, permissionSourceRule
@@ -248,7 +254,7 @@ func (p permissionPolicy) nativeAgyFilePermission(kind *acpsdk.ToolKind) bool {
 }
 
 func (p permissionPolicy) levelDecision(kind *acpsdk.ToolKind, paths []string) (permissionDecision, bool) {
-	switch p.fileMode(p.mode) {
+	switch p.mode {
 	case compozyconfig.PermissionModeApproveAll:
 		return decisionAllowOnce, false
 	case compozyconfig.PermissionModeApproveEdits, compozyconfig.PermissionModeAuto:

@@ -38,6 +38,7 @@ type resolverOptions struct {
 	homePaths           compozyconfig.HomePaths
 	loadConfig          ConfigLoader
 	loadProfileConfig   ProfileConfigLoader
+	projectConsent      ProjectConsent
 	profileAvailability ProfileAvailabilityChecker
 	logger              *slog.Logger
 	now                 func() time.Time
@@ -185,4 +186,11 @@ func resolveOptions(opts []Option) (resolverOptions, error) {
 	}
 
 	return resolved, nil
+}
+
+// ProjectConsent runs after discovery. Only a complete snapshot can consume an upgrade marker.
+type ProjectConsent func(ctx context.Context, resolved *ResolvedWorkspace, complete bool) error
+
+func WithProjectConsent(resolve ProjectConsent) Option {
+	return func(opts *resolverOptions) { opts.projectConsent = resolve }
 }

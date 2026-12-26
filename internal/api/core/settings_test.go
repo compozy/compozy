@@ -41,6 +41,7 @@ import (
 )
 
 type stubSettingsService struct {
+	settingspkg.ProjectDeclarationService
 	CheckMCPServerFn     func(context.Context, settingspkg.MCPAuthTargetRequest) (settingspkg.MCPServerItem, error)
 	SetMCPApprovalFn     func(context.Context, settingspkg.MCPAuthTargetRequest, string, bool) (store.MCPApproval, error)
 	GetSectionFn         func(context.Context, settingspkg.SectionRequest) (settingspkg.SectionEnvelope, error)
@@ -537,6 +538,9 @@ func newSettingsHandlerFixture(
 
 func registerSettingsRoutes(engine *gin.Engine, handlers *core.BaseHandlers) {
 	settings := engine.Group("/api/settings")
+	settings.GET("/project-declarations", handlers.ListProjectDeclarations)
+	settings.PUT("/project-declarations/:id/approval", handlers.ChangeProjectDeclarationApproval)
+	settings.DELETE("/project-declarations/:id/approval", handlers.ChangeProjectDeclarationApproval)
 	settings.PUT("/mcp-servers/:name/approval", handlers.PutSettingsMCPApproval)
 	settings.DELETE("/mcp-servers/:name/approval", handlers.DeleteSettingsMCPApproval)
 	settings.GET("/shell", handlers.GetSettingsShell)
@@ -5699,4 +5703,125 @@ func (s *stubSettingsService) CheckMCPServer(
 	req settingspkg.MCPAuthTargetRequest,
 ) (settingspkg.MCPServerItem, error) {
 	return s.CheckMCPServerFn(ctx, req)
+}
+
+type declarationServiceStub struct{ t *testing.T }
+
+func (s declarationServiceStub) ListProjectDeclarations(
+	_ context.Context,
+	workspace, profile string,
+) ([]settingspkg.ProjectDeclaration, error) {
+	s.t.Helper()
+	if workspace != "ws-project" || profile != "work" {
+		s.t.Fatalf("list scope %q %q", workspace, profile)
+	}
+	return []settingspkg.ProjectDeclaration{
+		{
+			ID:      "deploy",
+			State:   "waiting",
+			Digest:  "observed",
+			Details: []settingspkg.ProjectDeclarationDetail{{Field: "command", Value: "deploy.sh"}},
+		},
+	}, nil
+}
+
+func (s declarationServiceStub) ApproveProjectDeclaration(
+	_ context.Context,
+	workspace, profile, id, digest string,
+) (settingspkg.ProjectDeclaration, error) {
+	s.t.Helper()
+	if workspace != "ws-project" || profile != "work" || id != "deploy" {
+		s.t.Fatalf("approval scope %q %q %q", workspace, profile, id)
+	}
+	if digest != "observed" {
+		return settingspkg.ProjectDeclaration{}, &settingspkg.ProjectDeclarationError{
+			Code:    "project_declaration_changed",
+			Message: "The declaration changed.",
+		}
+	}
+	return settingspkg.ProjectDeclaration{ID: id, State: "approved", Active: true}, nil
+}
+
+func (s declarationServiceStub) RevokeProjectDeclaration(
+	_ context.Context,
+	workspace, profile, id string,
+) (settingspkg.ProjectDeclaration, error) {
+	s.t.Helper()
+	if workspace != "ws-project" || profile != "work" {
+		s.t.Fatalf("revoke scope %q %q", workspace, profile)
+	}
+	if id != "deploy" {
+		return settingspkg.ProjectDeclaration{}, &settingspkg.ProjectDeclarationError{
+			Code:    "project_declaration_not_found",
+			Message: "No such declaration.",
+		}
+	}
+	return settingspkg.ProjectDeclaration{ID: id, State: "waiting"}, nil
+}
+
+func TestSettingsProjectDeclarations(t *testing.T) {
+	t.Parallel()
+	const path = "/api/settings/project-declarations"
+	const query = "?workspace_id=ws-project&profile=work"
+	const approval = "/deploy/approval"
+	const body = `{"workspace_id":"ws-project","profile":"work","digest":"observed"}`
+	for _, tc := range []struct {
+		name, method, suffix, body string
+		agent                      bool
+		status                     int
+		code                       string
+	}{
+		{"list reviewed details", http.MethodGet, query, "", false, 200, ""},
+		{"approve the observed digest", http.MethodPut, approval, body, false, 200, ""},
+		{"revoke approval", http.MethodDelete, approval + query, "", false, 200, ""},
+		{"reject an empty scope", http.MethodGet, "", "", false, 400, ""},
+		{"reject a missing digest", http.MethodPut, approval, `{"workspace_id":"ws-project"}`, false, 400, ""},
+		{"reject a changed declaration", http.MethodPut, approval, strings.Replace(body, "observed", "old", 1), false, 409, "project_declaration_changed"},
+		{"report a missing declaration", http.MethodDelete, "/gone/approval" + query, "", false, 404, "project_declaration_not_found"},
+		{"deny agent approval", http.MethodPut, approval, body, true, 403, "project_declaration_operator_only"},
+		{"deny agent revocation", http.MethodDelete, approval + query, "", true, 403, "project_declaration_operator_only"},
+	} {
+		t.Run("Should "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			service := &stubSettingsService{ProjectDeclarationService: declarationServiceStub{t: t}}
+			fixture := newSettingsHandlerFixture(t, "api-core-http", service, nil)
+			req := httptest.NewRequest(tc.method, path+tc.suffix, strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			if tc.agent {
+				header := "X-Compozy-Session-ID"
+				if tc.method == http.MethodDelete {
+					header = "X-Compozy-Shell-Session"
+				}
+				req.Header.Set(header, "session")
+			}
+			res := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(res, req)
+			if res.Code != tc.status {
+				t.Fatalf("status %d, body %s", res.Code, res.Body)
+			}
+			if tc.code != "" {
+				var payload contract.ErrorPayload
+				decodeJSON(t, res.Body.Bytes(), &payload)
+				if payload.Code != tc.code {
+					t.Fatalf("error %+v", payload)
+				}
+			} else if tc.status == 200 {
+				if tc.method == http.MethodGet {
+					var result contract.ProjectDeclarationsResponse
+					decodeJSON(t, res.Body.Bytes(), &result)
+					if len(result.Declarations) != 1 || result.Declarations[0].Digest != "observed" ||
+						len(result.Declarations[0].Details) != 1 ||
+						result.Declarations[0].Details[0].Value != "deploy.sh" {
+						t.Fatalf("list %+v", result)
+					}
+				} else {
+					var result contract.ProjectDeclarationResponse
+					decodeJSON(t, res.Body.Bytes(), &result)
+					if result.Declaration.ID != "deploy" || result.Declaration.Active != (tc.method == http.MethodPut) {
+						t.Fatalf("response %+v", result)
+					}
+				}
+			}
+		})
+	}
 }

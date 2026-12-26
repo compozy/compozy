@@ -22,6 +22,7 @@ import type {
   UpdateAgentParams,
 } from "../types";
 import type { ComputerId } from "@/lib/computer-scope";
+import { settingsKeys } from "@/systems/settings";
 import { workspaceKeys } from "@/systems/workspace";
 import { useProfileReadScope } from "@/systems/profiles";
 
@@ -43,6 +44,7 @@ function invalidateAgentCollectionQueries(
   void queryClient.invalidateQueries({ queryKey: agentKeys.catalogs() });
   if (workspace) {
     void queryClient.invalidateQueries({ queryKey: workspaceKeys.detail(workspace) });
+    void queryClient.invalidateQueries({ queryKey: settingsKeys.projectDeclarationsRoot() });
   }
   if (settledError) return;
 }

@@ -9,6 +9,13 @@ import (
 	"strings"
 )
 
+// BindSessionWorktreeParams carries the path, query, and header parameters.
+type BindSessionWorktreeParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+}
+
 // BindSessionWorktree Bind an idle existing session to a ready worktree in place
 func (c *Client) BindSessionWorktree(ctx context.Context, params BindSessionWorktreeParams, body BindSessionWorktreeRequest) (*SessionResponse, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/worktree"
