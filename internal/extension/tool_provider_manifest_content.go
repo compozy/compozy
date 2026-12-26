@@ -31,7 +31,7 @@ func (p *ExtensionToolProvider) manifestToolDescriptors(
 
 	state := extensionManifestContentState{err: source.snapshot.err}
 	if state.err == nil {
-		manifest, err := loadManifestContentAtPath(source.info.ManifestPath, source.snapshot.content)
+		manifest, err := loadInstalledManifestContent(source.info.ManifestPath, source.snapshot.content)
 		if err != nil {
 			state.err = err
 		} else {

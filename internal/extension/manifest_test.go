@@ -433,6 +433,44 @@ layouts = [{path = "layouts"}]
 			if !reflect.DeepEqual(roundTrip.Resources, want) {
 				t.Fatalf("round-trip resources = %#v, want %#v", roundTrip.Resources, want)
 			}
+
+			// An installed package can have a mixture of explicit placements
+			// and string paths. A fresh installation must use typed paths.
+			legacy := strings.NewReplacer(
+				`{path = " skills/shared "}`, `" skills/shared "`,
+				`{"path":" skills/shared "}`, `" skills/shared "`,
+				`{path = "agents"}`, `"agents"`,
+				`{"path":"agents"}`, `"agents"`,
+			).Replace(test.content)
+			savedDir := t.TempDir()
+			savedPath := filepath.Join(savedDir, test.fileName)
+			writeFile(t, savedPath, legacy)
+			if _, err := LoadManifest(savedDir); err == nil {
+				t.Fatal("LoadManifest accepted a retired resource string")
+			}
+			checksum, err := ComputeDirectoryChecksum(savedDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			saved, err := LoadInstalledManifest(&ExtensionInfo{Name: manifest.Name, ManifestPath: savedPath})
+			if err != nil || !reflect.DeepEqual(saved.Resources, want) {
+				t.Fatalf("LoadInstalledManifest = %#v, error = %v", saved, err)
+			}
+			if _, _, _, err := loadVerifiedInstallManifest(manifest, savedDir, checksum, false); err == nil {
+				t.Fatal("registry accepted a new package with retired strings")
+			}
+			restored, _, _, err := loadVerifiedInstallManifest(manifest, savedDir, checksum, true)
+			if err != nil || !reflect.DeepEqual(restored.Resources, want) {
+				t.Fatalf("restore installed manifest = %#v, error = %v", restored, err)
+			}
+			onDisk, err := os.ReadFile(savedPath)
+			if err != nil || string(onDisk) != legacy {
+				t.Fatalf("saved manifest changed on reload: %v", err)
+			}
+			invalid := strings.Replace(legacy, "profile", "profiel", 1)
+			if _, err := loadInstalledManifestContent(savedPath, []byte(invalid)); err == nil {
+				t.Fatal("migration accepted an unknown placement field")
+			}
 		})
 	}
 }

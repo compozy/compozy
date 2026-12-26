@@ -16,6 +16,11 @@ last_report: docs/qa/reports/2026-08-07-remote-gateway.md
 overlaps: ET-extension-code-first-authoring; ET-discover-extension-command-tree; ET-044
 ---
 
+QA impact 2026-12-25. Upgrade a home with installed TOML and JSON extensions that use string resource paths.
+Keep one explicit profile placement next to a string path. Restart the daemon and confirm both assets retain their profiles.
+Confirm both package checksums remain unchanged. A new installation of the same files must fail before registration.
+Convert the string entries to path declarations and retry. Confirm validation and installation succeed.
+
 QA impact 2026-07-29: derived from the ext-improvs hard-cut contract. This scenario owns the
 cross-surface declaration invariant; behavior-specific execution remains in the dev, hook, and
 command scenarios.

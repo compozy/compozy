@@ -33,7 +33,7 @@ func LoadManifestWithAgentPluginDataDir(dir string, dataDir string) (*Manifest, 
 
 // LoadInstalledManifest retains the approved identity when reloading client plugin bytes.
 func LoadInstalledManifest(info *ExtensionInfo) (*Manifest, error) {
-	return loadManifestAtPath(info.ManifestPath, info.Name)
+	return loadInstalledManifestAtPath(info.ManifestPath, info.Name)
 }
 
 func loadManifest(dir string, dataDir string, pluginName ...string) (*Manifest, error) {
