@@ -13,16 +13,15 @@ export function useProjectApprovalNotice() {
   const waiting = data?.filter(item => item.state === "waiting");
   const signature =
     waiting && JSON.stringify(waiting.map(item => JSON.stringify([item.id, item.digest])).sort());
-  const dismissed = useSelector(projectApprovalNoticeStore, state => state.context.dismissals[key]);
+  const dismissed = useSelector(
+    projectApprovalNoticeStore,
+    state => state.context.notices[key]?.dismissed
+  );
 
   useEffect(() => {
     if (!project || error || !signature) return;
-    if (dismissed === undefined) {
-      readProjectApprovalDismissal(key);
-    } else if (dismissed && signature !== dismissed) {
-      // An empty set also resets the dismissal so a later revocation shows the notice again.
-      projectApprovalNoticeStore.trigger.declarationsChanged({ key, previous: dismissed });
-    }
+    if (dismissed === undefined) readProjectApprovalDismissal(key);
+    projectApprovalNoticeStore.trigger.declarationsObserved({ key, signature });
   }, [key, project, signature, dismissed, error]);
 
   if (

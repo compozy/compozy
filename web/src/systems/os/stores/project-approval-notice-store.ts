@@ -2,44 +2,58 @@ import { createStore } from "@xstate/store";
 
 export const PROJECT_APPROVAL_STORAGE_PREFIX = "compozy.project-approval.";
 
-// A missing key has not been read yet. A null value means the notice can appear.
-type Dismissals = Partial<Record<string, string | null>>;
+interface Notice {
+  observed?: string;
+  dismissed: string | null;
+}
 
-function persistDismissal(key: string, signature: string | null) {
+type Notices = Partial<Record<string, Notice>>;
+type Signature = { key: string; signature: string };
+
+function persistDismissal({ key, signature }: Signature) {
   try {
-    if (signature === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, signature);
+    localStorage.setItem(key, signature);
   } catch {
     // The store retains the change for this window when storage is unavailable.
   }
 }
 
+function forgetDismissal(key: string, previous: string) {
+  try {
+    // A newer write can arrive before its storage event.
+    if (localStorage.getItem(key) === previous) localStorage.removeItem(key);
+  } catch {
+    // The in-memory dismissal has already expired.
+  }
+}
+
 export const projectApprovalNoticeStore = createStore({
-  context: { dismissals: {} as Dismissals },
+  context: { notices: {} as Notices },
   on: {
     dismissalRead: (
-      { dismissals },
+      { notices },
       { key, signature }: { key: string; signature: string | null }
     ) => ({
-      dismissals: { ...dismissals, [key]: signature },
+      notices: { ...notices, [key]: { ...notices[key], dismissed: signature } },
     }),
-    storageCleared: () => ({ dismissals: {} }),
-    dismissed: (
-      { dismissals },
-      { key, signature }: { key: string; signature: string },
-      enqueue
-    ) => {
-      enqueue.effect(() => persistDismissal(key, signature));
-      return { dismissals: { ...dismissals, [key]: signature } };
+    storageCleared: () => ({ notices: {} }),
+    dismissed: ({ notices }, { key, signature }: Signature, enqueue) => {
+      enqueue.effect(() => persistDismissal({ key, signature }));
+      return { notices: { ...notices, [key]: { observed: signature, dismissed: signature } } };
     },
-    declarationsChanged: (
-      { dismissals },
-      { key, previous }: { key: string; previous: string },
-      enqueue
-    ) => {
-      if (dismissals[key] !== previous) return;
-      enqueue.effect(() => persistDismissal(key, null));
-      return { dismissals: { ...dismissals, [key]: null } };
+    declarationsObserved: ({ notices }, { key, signature }: Signature, enqueue) => {
+      const notice = notices[key];
+      if (!notice || notice.observed === signature) return;
+      // Only expire a dismissal for the set this window actually replaced.
+      const previous = notice.dismissed;
+      const expired = previous !== null && previous === notice.observed;
+      if (expired) enqueue.effect(() => forgetDismissal(key, previous));
+      return {
+        notices: {
+          ...notices,
+          [key]: { observed: signature, dismissed: expired ? null : previous },
+        },
+      };
     },
   },
 });
