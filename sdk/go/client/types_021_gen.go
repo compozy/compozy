@@ -4,6 +4,45 @@ package client
 
 import "encoding/json"
 
+// PanelDescriptor is a daemon API value.
+type PanelDescriptor struct {
+	ID          string      `json:"id"`
+	Title       string      `json:"title"`
+	Extension   string      `json:"extension"`
+	Icon        string      `json:"icon"`
+	DefaultSize string      `json:"default_size,omitempty"`
+	Healthy     bool        `json:"healthy"`
+	Badge       *PanelBadge `json:"badge,omitempty"`
+}
+
+// PanelEdge is a daemon API value.
+type PanelEdge struct {
+	From     string  `json:"from"`
+	To       string  `json:"to"`
+	Weight   float64 `json:"weight"`
+	Critical bool    `json:"critical,omitzero"`
+	Since    string  `json:"since,omitempty"`
+	Ref      string  `json:"ref,omitempty"`
+	Part     string  `json:"part,omitempty"`
+}
+
+// PanelField is a daemon API value.
+type PanelField struct {
+	ID       string          `json:"id"`
+	Type     string          `json:"type"`
+	Label    string          `json:"label"`
+	Required bool            `json:"required,omitzero"`
+	Options  []string        `json:"options,omitempty"`
+	Default  json.RawMessage `json:"default,omitempty"`
+}
+
+// PanelFileEdit is a daemon API value.
+type PanelFileEdit struct {
+	ColumnID string     `json:"column_id"`
+	Lines    PanelRange `json:"lines"`
+	Summary  string     `json:"summary,omitempty"`
+}
+
 // PanelFileEdits is a daemon API value.
 type PanelFileEdits struct {
 	Path       string          `json:"path"`
@@ -408,24 +447,4 @@ type PatchComputerRequest struct {
 	Name    *string `json:"name,omitempty"`
 	Enabled *bool   `json:"enabled,omitempty"`
 	Weight  *int    `json:"load_balancing_weight,omitempty"`
-}
-
-// PatchLocalComputerRequest is a daemon API value.
-type PatchLocalComputerRequest struct {
-	RunAgents           *bool `json:"run_agents,omitempty"`
-	LoadBalancing       *bool `json:"load_balancing,omitempty"`
-	LoadBalancingWeight *int  `json:"load_balancing_weight,omitempty"`
-}
-
-// PatchLoopRequest is a daemon API value.
-type PatchLoopRequest struct {
-	ExpectedVersion *int                   `json:"expected_version,omitzero"`
-	Definition      LoopDefinitionDocument `json:"definition"`
-}
-
-// PatchOp is a daemon API value.
-type PatchOp struct {
-	Op    string          `json:"op"`
-	Path  string          `json:"path"`
-	Value json.RawMessage `json:"value,omitempty"`
 }

@@ -83,7 +83,7 @@ to list labels and -tagfocus session_id=<id> to select one active session.`,
 		IntVar(&seconds, "seconds", profiling.DefaultSeconds, "Capture duration for cpu, mutex, block and trace (1–120 seconds)")
 	cmd.Flags().StringVar(&file, "file", "", "Destination .pprof or .trace file (required)")
 	mustMarkFlagRequired(cmd, "file")
-	cmd.AddCommand(newProfileListCommand(deps))
+	cmd.AddCommand(newDaemonProfileListCommand(deps))
 	return cmd
 }
 

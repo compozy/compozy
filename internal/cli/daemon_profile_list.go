@@ -8,7 +8,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newProfileListCommand(deps commandDeps) *cobra.Command {
+func newDaemonProfileListCommand(deps commandDeps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
 		Short: "List automatic captures in the local CompozyOS home",

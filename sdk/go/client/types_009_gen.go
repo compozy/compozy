@@ -380,6 +380,13 @@ type Deprecation struct {
 // DesktopID is a daemon API value.
 type DesktopID string
 
+// DesktopProcessSample is a daemon API value.
+type DesktopProcessSample struct {
+	ProcessType string   `json:"process_type"`
+	CPUPercent  *float64 `json:"cpu_percent"`
+	MemoryBytes *int64   `json:"memory_bytes"`
+}
+
 // DesktopTransition is a daemon API value.
 type DesktopTransition string
 
@@ -437,10 +444,3 @@ type DeviceID string
 
 // DeviceKind is a daemon API value.
 type DeviceKind string
-
-// Diagnostic is a daemon API value.
-type Diagnostic struct {
-	Code    string `json:"code"`
-	Path    string `json:"path,omitempty"`
-	Message string `json:"message"`
-}

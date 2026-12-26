@@ -4,6 +4,32 @@ package client
 
 import "time"
 
+// SessionSearchTargetMatch is a daemon API value.
+type SessionSearchTargetMatch struct {
+	SessionID    string                    `json:"session_id"`
+	SessionTitle string                    `json:"session_title,omitempty"`
+	AgentName    string                    `json:"agent_name,omitempty"`
+	Kind         SessionSearchTargetKind   `json:"kind"`
+	Action       SessionSearchTargetAction `json:"action"`
+	Target       string                    `json:"target"`
+	Uses         int                       `json:"uses"`
+	Sequence     int64                     `json:"sequence"`
+	At           time.Time                 `json:"at"`
+}
+
+// SessionSearchTargetResult is a daemon API value.
+type SessionSearchTargetResult struct {
+	Session    SessionPayload           `json:"session"`
+	Match      SessionSearchTargetMatch `json:"match"`
+	MatchCount int                      `json:"match_count"`
+	Score      float64                  `json:"score"`
+}
+
+// SessionSearchTerm is a daemon API value.
+type SessionSearchTerm struct {
+	Text string `json:"text"`
+}
+
 // SessionSearchTruncated is a daemon API value.
 type SessionSearchTruncated struct {
 	Sessions bool `json:"sessions"`
@@ -419,24 +445,3 @@ type SettingsBrowserRemotePayload struct {
 	MaxQuality int  `json:"max_quality"`
 	MaxWidth   int  `json:"max_width"`
 }
-
-// SettingsBusyInputPayload is a daemon API value.
-type SettingsBusyInputPayload struct {
-	DefaultMode string `json:"default_mode"`
-}
-
-// SettingsCmdPaletteResponse is a daemon API value.
-type SettingsCmdPaletteResponse struct {
-	Section              SettingsSectionName        `json:"section"`
-	Scope                SettingsLayeredScopeKind   `json:"scope"`
-	Revision             string                     `json:"revision,omitempty"`
-	WorkspaceID          string                     `json:"workspace_id,omitempty"`
-	Profile              string                     `json:"profile,omitempty"`
-	AvailableScopes      []SettingsLayeredScopeKind `json:"available_scopes"`
-	FallbackAgentEnabled bool                       `json:"fallback_agent_enabled"`
-	Personalization      bool                       `json:"personalization"`
-	Aliases              map[string]string          `json:"aliases"`
-}
-
-// SettingsCollectionName is a daemon API value.
-type SettingsCollectionName string

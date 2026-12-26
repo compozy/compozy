@@ -164,6 +164,12 @@ func (c *Client) ReconfirmPeerComputerMove(ctx context.Context, params Reconfirm
 	return &out, nil
 }
 
+// RecordClientPerformance Record a local batch of Web timings or desktop process samples
+func (c *Client) RecordClientPerformance(ctx context.Context, body ClientPerformanceRequest) error {
+	path := "/api/client-performance"
+	return c.doContent(ctx, "POST", path, nil, body, nil, "", "")
+}
+
 // RecordCmdPaletteUsageParams carries the path, query, and header parameters.
 type RecordCmdPaletteUsageParams struct {
 	Profile     *string `url:"profile"`

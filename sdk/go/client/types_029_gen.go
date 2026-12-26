@@ -7,6 +7,34 @@ import (
 	"time"
 )
 
+// SessionHistoryResponse is a daemon API value.
+type SessionHistoryResponse struct {
+	History []TurnHistoryPayload `json:"history"`
+}
+
+// SessionInputClearResponse is a daemon API value.
+type SessionInputClearResponse struct {
+	Inputs          []SessionInputPayload `json:"inputs"`
+	ClearedCount    int                   `json:"cleared_count"`
+	QueueGeneration int64                 `json:"queue_generation"`
+}
+
+// SessionInputListResponse is a daemon API value.
+type SessionInputListResponse struct {
+	Inputs []SessionInputPayload       `json:"inputs"`
+	Queue  *SessionQueueSummaryPayload `json:"queue,omitzero"`
+}
+
+// SessionInputMentionPayload is a daemon API value.
+type SessionInputMentionPayload struct {
+	Kind   SessionMentionKind `json:"kind"`
+	Token  string             `json:"token"`
+	Target string             `json:"target"`
+	Label  string             `json:"label"`
+	Start  int                `json:"start"`
+	End    int                `json:"end"`
+}
+
 // SessionInputPayload is a daemon API value.
 type SessionInputPayload struct {
 	BrowserAnnotations []PromptBrowserAnnotation       `json:"browser_annotations,omitempty"`
@@ -417,30 +445,3 @@ type SessionPayload struct {
 	CreatedAt                   time.Time                        `json:"created_at"`
 	UpdatedAt                   time.Time                        `json:"updated_at"`
 }
-
-// SessionPermissionPolicy is a daemon API value.
-type SessionPermissionPolicy struct {
-	MCPServersMode         PermissionIntent `json:"mcp_servers_mode,omitempty"`
-	ToolsMode              PermissionIntent `json:"tools_mode,omitempty"`
-	AncestorMCPCeiling     *[]string        `json:"ancestor_mcp_ceiling,omitzero"`
-	Tools                  []string         `json:"tools"`
-	Skills                 []string         `json:"skills"`
-	MCPServers             []string         `json:"mcp_servers"`
-	WorkspacePaths         []string         `json:"workspace_paths"`
-	MaterializedTools      bool             `json:"materialized_tools,omitempty"`
-	MaterializedMCPServers bool             `json:"materialized_mcp_servers,omitempty"`
-}
-
-// SessionPresenceRequest is a daemon API value.
-type SessionPresenceRequest struct {
-	Visible bool   `json:"visible"`
-	LeaseID string `json:"lease_id,omitempty"`
-}
-
-// SessionPresenceResponse is a daemon API value.
-type SessionPresenceResponse struct {
-	LeaseID string `json:"lease_id"`
-}
-
-// SessionProcessAttribution is a daemon API value.
-type SessionProcessAttribution string

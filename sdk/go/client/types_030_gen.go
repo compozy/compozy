@@ -4,6 +4,33 @@ package client
 
 import "time"
 
+// SessionPermissionPolicy is a daemon API value.
+type SessionPermissionPolicy struct {
+	MCPServersMode         PermissionIntent `json:"mcp_servers_mode,omitempty"`
+	ToolsMode              PermissionIntent `json:"tools_mode,omitempty"`
+	AncestorMCPCeiling     *[]string        `json:"ancestor_mcp_ceiling,omitzero"`
+	Tools                  []string         `json:"tools"`
+	Skills                 []string         `json:"skills"`
+	MCPServers             []string         `json:"mcp_servers"`
+	WorkspacePaths         []string         `json:"workspace_paths"`
+	MaterializedTools      bool             `json:"materialized_tools,omitempty"`
+	MaterializedMCPServers bool             `json:"materialized_mcp_servers,omitempty"`
+}
+
+// SessionPresenceRequest is a daemon API value.
+type SessionPresenceRequest struct {
+	Visible bool   `json:"visible"`
+	LeaseID string `json:"lease_id,omitempty"`
+}
+
+// SessionPresenceResponse is a daemon API value.
+type SessionPresenceResponse struct {
+	LeaseID string `json:"lease_id"`
+}
+
+// SessionProcessAttribution is a daemon API value.
+type SessionProcessAttribution string
+
 // SessionProcessGroupPayload is a daemon API value.
 type SessionProcessGroupPayload struct {
 	SessionID   string                      `json:"session_id"`
@@ -420,29 +447,3 @@ type SessionSearchTargetAction string
 
 // SessionSearchTargetKind is a daemon API value.
 type SessionSearchTargetKind string
-
-// SessionSearchTargetMatch is a daemon API value.
-type SessionSearchTargetMatch struct {
-	SessionID    string                    `json:"session_id"`
-	SessionTitle string                    `json:"session_title,omitempty"`
-	AgentName    string                    `json:"agent_name,omitempty"`
-	Kind         SessionSearchTargetKind   `json:"kind"`
-	Action       SessionSearchTargetAction `json:"action"`
-	Target       string                    `json:"target"`
-	Uses         int                       `json:"uses"`
-	Sequence     int64                     `json:"sequence"`
-	At           time.Time                 `json:"at"`
-}
-
-// SessionSearchTargetResult is a daemon API value.
-type SessionSearchTargetResult struct {
-	Session    SessionPayload           `json:"session"`
-	Match      SessionSearchTargetMatch `json:"match"`
-	MatchCount int                      `json:"match_count"`
-	Score      float64                  `json:"score"`
-}
-
-// SessionSearchTerm is a daemon API value.
-type SessionSearchTerm struct {
-	Text string `json:"text"`
-}
