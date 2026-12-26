@@ -191,8 +191,10 @@ function sessionCycleDirection(
   const primary = primaryShortcutModifier(navigator.platform);
   for (const direction of ["previous", "next"] as const) {
     const command = `session.cycle.${direction}`;
+    const saved = overrides?.[command];
+    const physical = saved && new Set(saved);
     const chords = (effective?.[command] ?? []).flatMap(
-      raw => parseShortcutChord(raw, overrides?.[command]?.includes(raw)) ?? []
+      raw => parseShortcutChord(raw, physical?.has(raw)) ?? []
     );
     if (chords.some(chord => shortcutMatches(event.nativeEvent, chord, primary))) return direction;
   }

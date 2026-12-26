@@ -70,8 +70,9 @@ export function buildPaletteRegistry({
     // Keep only bindings that belong to this catalog revision and this command.
     const overrides = shortcutOverrides?.[command.id];
     if (overrides) {
+      const saved = new Set(overrides);
       for (const chord of command.bindings) {
-        if (overrides.includes(chord)) physicalBindings.add(chord);
+        if (saved.has(chord)) physicalBindings.add(chord);
       }
     }
     commands.push({
