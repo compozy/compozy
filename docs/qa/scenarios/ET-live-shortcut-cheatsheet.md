@@ -37,4 +37,6 @@ Record Command plus Z on French AZERTY and verify that the dialog shows Z.
 In the composer and in a Browser field, undo an edit and confirm the tab stays open.
 Outside a field, verify that the same chord undoes the layout change.
 On Brazilian and Japanese keyboards, check that the bracket shortcuts follow the printed bracket.
+On a Russian layout, use the Browser back and forward shortcuts with Х and Ъ.
+Confirm that each shortcut moves one page in the correct direction.
 Confirm that AltGr, dead keys and IME composition still enter text.

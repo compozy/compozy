@@ -1106,6 +1106,19 @@ describe("keys of the web shell (UT-023)", () => {
     expect(guest.shortcuts()).toEqual([close, back]);
   });
 
+  it("routes both physical bracket keys when the Russian layout prints letters", async () => {
+    const guest = await shellGuest();
+    guest.rebind([
+      { ...primary, code: "BracketLeft", page: false },
+      { ...primary, code: "BracketRight", page: false },
+    ]);
+    const back = { ...press("BracketLeft"), key: "х" };
+    const forward = { ...press("BracketRight"), key: "ъ" };
+    expect(guest.type(back)).toBe(false);
+    expect(guest.type(forward)).toBe(false);
+    expect(guest.shortcuts()).toEqual([back, forward]);
+  });
+
   it("runs a page-first key only when the page did not use it", async () => {
     const guest = await shellGuest();
     expect(guest.type(press("KeyK"))).toBe(true);

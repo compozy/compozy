@@ -28,14 +28,14 @@ const punctuationCodes = new Map(
 
 /**
  * The chord grammar names US keys. Resolve the character that the active layout produced.
- * Number rows, named keys, Option symbols and non-Latin letters retain their physical bindings.
+ * Number rows, named keys, Option symbols and letters outside ASCII retain their physical bindings.
  */
 export function shortcutKeyCode(code: string, key: string, alt: boolean): string {
   if (key === "Dead" || key === "Process") return "";
   if (!key || key.length !== 1 || code.startsWith("Digit") || code.startsWith("Numpad"))
     return code;
   if (/^[A-Za-z]$/u.test(key)) return `Key${key.toUpperCase()}`;
-  if (alt) return code;
+  if (alt || /^\p{L}$/u.test(key)) return code;
   const punctuation = punctuationCodes.get(key);
   if (punctuation) return punctuation;
   // A different symbol at the US bracket position must never run a bracket command.
