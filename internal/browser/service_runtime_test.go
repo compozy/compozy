@@ -830,7 +830,7 @@ func TestServiceRuntime(t *testing.T) {
 		}
 		err = page.tab.pinLogin(
 			ctx,
-			LoginReceipt{LoginRequestRecord: LoginRequestRecord{ID: "pending", TabID: tab.TabID}, Requester: a},
+			LoginReceipt{ID: "pending", TabID: tab.TabID, Requester: a},
 		)
 		requireCode(t, err, ErrorCodePermissionDenied)
 		_, err = m.UpdateTab(ctx, a, tab.TabID, UpdateTabRequest{Pinned: new(true)})

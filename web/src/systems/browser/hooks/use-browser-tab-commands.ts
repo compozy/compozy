@@ -238,8 +238,13 @@ async function closeBrowserTabs(
     });
   }
   await refreshBrowserCatalog(client, scope);
-  if (open.size) return null;
-  return tabs.filter(tab => tab.browser_profile !== "incognito").at(-1)?.tab_id ?? null;
+  if (asking.length || failures.length || kept.length) return null;
+  // Reopen can stop the remaining closes while one request is in flight. Only a
+  // confirmed, non-private page can return with the original window.
+  return (
+    tabs.filter(tab => !open.has(tab.tab_id) && tab.browser_profile !== "incognito").at(-1)
+      ?.tab_id ?? null
+  );
 }
 
 function windowClosePrompt(scope: BrowserScope, tab: BrowserTab) {

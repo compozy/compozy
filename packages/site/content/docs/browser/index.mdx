@@ -96,7 +96,8 @@ A page with unsaved changes can ask before it closes.
 Select **Stay** to keep that page and the remaining pages open. Select **Leave** to continue closing them.
 Session pages, agent pages, pinned pages and pages with active monitors or sign-in requests stay open.
 Closing **All Projects** Start keeps the pages of each project and User open.
-A computer with an older daemon can keep all pages open when you close the window.
+An older daemon or a failed tab list request can leave all pages open.
+If you exit the app during a close, the remaining pages can stay open.
 
 Closing a tab ends its monitors, even during a sign-in or an agent action.
 If the close fails, the tab returns to its position. Select **Try again** below the address bar.
@@ -105,6 +106,8 @@ If the close fails, the tab returns to its position. Select **Try again** below 
 
 Right-click a tab and select **Reopen closed tab** to recover the last eligible tab in this Browser.
 You can also press Cmd+Shift+T on macOS or Ctrl+Shift+T on Windows and Linux.
+After a window closes, the shortcut restores that window and its last eligible page.
+A private page has no saved entry. Its window returns without an older page.
 Repeat the shortcut to recover earlier tabs.
 
 The tab keeps its ID, group, position, address, zoom and viewport.

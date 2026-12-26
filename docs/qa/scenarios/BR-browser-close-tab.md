@@ -93,6 +93,8 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
       Press the shortcut once. Verify that the Browser window returns on Start without the private page.
     - Press Reopen while Browser still closes. Close Settings. Verify that Browser returns first and the next shortcut restores Settings.
       Press Reopen again. Verify that no duplicate Browser appears.
+    - Open two personal pages. Press Reopen while the first page closes.
+      Verify that the first page returns and the second page stays open.
     - Close a personal page on another client. Verify that Reopen still selects the page that closed with this window.
     - Close the last page and its window in one project. Switch to another project.
       Press the shortcut once. Verify that the Browser from the first project stays closed.

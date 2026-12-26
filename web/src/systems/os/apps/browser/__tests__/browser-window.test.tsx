@@ -1093,6 +1093,31 @@ describe("Closing Browser pages (UT-026)", () => {
     );
   });
 
+  it("restores the completed page and cancels the second close when Reopen interrupts a request", async () => {
+    const { closeTab, reopenClosed } = await openPages([first, second]);
+    const response = createDeferred<undefined>();
+    closeTab.mockReturnValueOnce(response.promise);
+    const reopen = vi
+      .spyOn(browserApi, "reopenTab")
+      .mockResolvedValue({ ...first, life: life + 1 });
+    const settle = await closeView();
+    await settle(true);
+    await waitFor(() => expect(closeTab).toHaveBeenCalledOnce());
+    await act(async () => reopenClosed(null));
+    expect(reopen).not.toHaveBeenCalled();
+    await act(async () => response.resolve(undefined));
+    await waitFor(() =>
+      expect(reopen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), first.tab_id)
+    );
+    expect(closeTab).toHaveBeenCalledOnce();
+    expect(harness.reopenWindow).toHaveBeenCalledOnce();
+    expect(harness.navigate).toHaveBeenCalledExactlyOnceWith(
+      "browser",
+      { pathname: "/browser/brw_1", search: home },
+      "replace"
+    );
+  });
+
   it("keeps every remaining page when a new view opens during the list request", async () => {
     const { closeTab, list, pages } = await openPages([first, second]);
     const settle = await closeView();

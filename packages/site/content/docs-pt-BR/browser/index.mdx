@@ -100,7 +100,8 @@ Se uma página pedir confirmação, selecione **Ficar** para manter essa aba e a
 Selecione **Sair** para continuar fechando as abas.
 Abas de sessões, de agentes, fixadas, com monitor ativo ou com solicitação de login continuam abertas.
 Fechar a tela inicial de **Todos os projetos** mantém abertas as abas de cada projeto e do Usuário.
-Em um computador com uma versão anterior do daemon, todas as abas podem permanecer abertas ao fechar a janela.
+Se o daemon for antigo ou a lista de abas falhar, todas as abas podem permanecer abertas.
+Se você sair do aplicativo durante o fechamento, as abas restantes podem ficar abertas.
 
 Fechar a aba encerra os monitores dela, mesmo durante um login ou uma ação do agente.
 Se a ação falhar, a aba volta à posição anterior. Selecione **Tentar de novo** abaixo da barra de endereço.
@@ -110,6 +111,8 @@ Se a ação falhar, a aba volta à posição anterior. Selecione **Tentar de nov
 Clique com o botão direito em uma aba e selecione **Reabrir aba fechada**.
 O Navegador recupera a última aba fechada que ainda pode reabrir.
 Você também pode pressionar Cmd+Shift+T no macOS ou Ctrl+Shift+T no Windows e no Linux.
+Após fechar uma janela, o atalho recupera a mesma janela e a última aba que ela pode reabrir.
+O Navegador não salva abas privadas. A janela volta sem recuperar uma aba anterior no lugar da aba privada.
 Repita o atalho para recuperar abas anteriores.
 
 A aba mantém o ID, o grupo, a posição, o endereço, o zoom e a área de visualização.
