@@ -56,6 +56,23 @@ func TestPRTemplateDetection(t *testing.T) {
 		}
 	})
 
+	t.Run("Should ignore a symlink ahead of a regular executable template", func(t *testing.T) {
+		t.Parallel()
+		runner := &recordingGitRunner{responses: []gitResponse{
+			{stdout: []byte("120000 blob abc\t.github/pull_request_template.md\x00" +
+				"100755 blob def\tpull_request_template.md\x00")},
+			{stdout: []byte("Use the regular template")},
+		}}
+		service := NewService(newMemoryWorktreeStore(), runner)
+		if got := service.detectPRTemplate(t.Context(), "/repo", "main", nil); got != "Use the regular template" {
+			t.Fatalf("regular template = %q", got)
+		}
+		calls := runner.invocations()
+		if len(calls) != 2 || strings.Join(calls[1].args, " ") != "show main:pull_request_template.md" {
+			t.Fatalf("regular template reads = %#v", calls)
+		}
+	})
+
 	t.Run("Should retry incomplete listings at the same commit", func(t *testing.T) {
 		t.Parallel()
 		oid := strings.Repeat("b", 40)

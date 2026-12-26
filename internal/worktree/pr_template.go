@@ -81,13 +81,12 @@ func (s *Service) loadPRTemplate(
 	for len(args) > 0 {
 		var children []string
 		visit := func(raw []byte) error {
-			header, name, ok := strings.Cut(string(raw), "\t")
-			fields := strings.Fields(header)
-			if !ok || len(fields) != 3 || name == "" {
-				return errors.New("worktree: invalid Git tree entry")
+			name, kind, err := parsePRTemplateEntry(raw)
+			if err != nil {
+				return err
 			}
 			lower := strings.ToLower(name)
-			if fields[1] == "tree" && !visited[name] {
+			if kind == "tree" && !visited[name] {
 				if dirs[lower] || inPRTemplateDirectory(lower) {
 					visited[name] = true
 					children = append(children, name+"/")
@@ -95,7 +94,7 @@ func (s *Service) loadPRTemplate(
 					skippedTrees = true
 				}
 			}
-			if fields[1] != "blob" || (fields[0] != "100644" && fields[0] != "100755") {
+			if kind != "blob" {
 				return nil
 			}
 			if _, wanted := entries[lower]; wanted {
@@ -128,6 +127,19 @@ func (s *Service) loadPRTemplate(
 		return "", nil
 	}
 	return s.readPRTemplateBlob(ctx, worktreePath, base, name)
+}
+
+// Git lists symbolic links as blobs. Only regular files can supply a template.
+func parsePRTemplateEntry(raw []byte) (name, kind string, err error) {
+	header, name, ok := strings.Cut(string(raw), "\t")
+	fields := strings.Fields(header)
+	if !ok || len(fields) != 3 || name == "" {
+		return "", "", errors.New("worktree: invalid Git tree entry")
+	}
+	if fields[1] == "blob" && fields[0] != "100644" && fields[0] != "100755" {
+		return "", "", nil
+	}
+	return name, fields[1], nil
 }
 
 func (s *Service) unvisitedPRTemplateDirectories(
