@@ -137,12 +137,11 @@ export class SessionStore {
 
   retryPrompt = (messageId: string) => this.outbox.retry(messageId, this.currentBinding());
 
-  acceptWorktreeChange(expected: string, updated: SessionSummary, messageIds: string[]) {
+  acceptWorktreeChange(expected: string, updated: SessionSummary, action: "send" | "fork") {
     const current = this.snapshot.summary?.worktree_id;
     if (current && current !== expected) return;
     this.publish({ summary: updated, feedback: null });
-    if (updated.worktree_id) return;
-    for (const id of messageIds) this.retryPrompt(id);
+    if (!updated.worktree_id && action === "send") this.outbox.continueInProject(expected);
   }
 
   loadOlder = async (): Promise<void> => {

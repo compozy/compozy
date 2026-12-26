@@ -76,13 +76,21 @@ func TestAdmitMobile(t *testing.T) {
 		}
 		for _, values := range [][]string{nil, {""}, {" "}, {"old", "new"}} {
 			query := url.Values{"expected_worktree_id": values}
-			if err := AdmitMobile(phone, http.MethodDelete, route, query, nil); err == nil {
-				t.Fatalf("accepted expected_worktree_id = %v", values)
+			failure := DescribeError(AdmitMobile(phone, http.MethodDelete, route, query, nil))
+			if _, hasField := failure.Details["field"]; failure.Status != http.StatusBadRequest ||
+				failure.Code != "invalid_remote_request" || hasField {
+				t.Fatalf(
+					"expected_worktree_id = %q: got %+v, want 400 invalid_remote_request without a field",
+					values,
+					failure,
+				)
 			}
 		}
 		query := url.Values{"expected_worktree_id": {"old"}}
-		if err := AdmitMobile(phone, http.MethodDelete, route, query, []byte(`{"force":true}`)); err == nil {
-			t.Fatal("accepted an unbind body field")
+		failure := DescribeError(AdmitMobile(phone, http.MethodDelete, route, query, []byte(`{"force":true}`)))
+		if failure.Status != http.StatusForbidden || failure.Code != "field_not_allowed_for_device_kind" ||
+			failure.Details["field"] != "force" {
+			t.Fatalf("unbind body: got %+v, want 403 field_not_allowed_for_device_kind for force", failure)
 		}
 	})
 

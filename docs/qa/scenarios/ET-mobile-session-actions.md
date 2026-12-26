@@ -77,5 +77,7 @@ phone](ET-mobile-sessions-list.md).
 6. Repeat offline and on a computer without phone unbind support. Check the explanations in both languages.
 7. Confirm a fork while a message awaits repair. Return to the source. Verify manual retry without a conflict warning.
 8. Restore the same worktree between the fork refusal and the session read. Verify one child and no folder change prompt.
+9. Restore the worktree while the confirmation is open. Confirm and verify one child in the restored folder.
+10. Repeat with a different binding. Check that the phone keeps the new binding and cancels the fork.
 
 QA impact 2026-12-26 (#2595). Not walked.

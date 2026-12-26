@@ -13,6 +13,7 @@ import {
   missingWorktreeText,
   repairFailure,
   repairFailureText,
+  repairWorktree,
   worktreeName,
 } from "../worktree-repair";
 import { actionFailureReason } from "./session-action-failure";
@@ -58,9 +59,13 @@ async function repairFork(api: SessionsApi, ref: SessionRef, expected: string | 
     const confirmed = await confirmForkRepair(worktreeName(summary));
     if (!confirmed) return false;
     notices.show(progress);
-    const updated = await api.unbindWorktree(ref, expected);
+    const result = await repairWorktree(api, ref, expected);
+    if (result.kind === "changed") {
+      Alert.alert(m.mobile_list_couldnt_fork({}, { locale }), repairFailureText("changed", locale));
+      return false;
+    }
     const store = openSessionStore(ref);
-    store?.acceptWorktreeChange(expected, updated, []);
+    if (result.kind === "unbound") store?.acceptWorktreeChange(expected, result.updated, "fork");
     store?.refresh();
     return true;
   } catch (cause) {

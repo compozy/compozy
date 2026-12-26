@@ -167,18 +167,49 @@ function RecoverBinding({
   worktreeId: string;
   compact: boolean;
 }) {
-  const locale = useLocale();
   const [open, setOpen] = useState(false);
   const change = useChangeSessionWorktree(
     recovery.workspaceId,
     recovery.sessionId,
     recovery.computerId
   );
+  return (
+    <RecoverBindingView
+      compact={compact}
+      name={recovery.name?.trim() || ""}
+      open={open}
+      isPending={change.isPending}
+      onOpenChange={setOpen}
+      onConfirm={() =>
+        change.mutate(
+          { worktree: "", expectedWorktreeId: worktreeId },
+          { onSuccess: () => setOpen(false) }
+        )
+      }
+    />
+  );
+}
+
+export function RecoverBindingView({
+  compact,
+  name,
+  open,
+  isPending,
+  onOpenChange,
+  onConfirm,
+}: {
+  compact: boolean;
+  name: string;
+  open: boolean;
+  isPending: boolean;
+  onOpenChange(open: boolean): void;
+  onConfirm(): void;
+}) {
+  const locale = useLocale();
   const Chip = compact ? CompactSessionWorktreeBindingChip : BindingDetails;
-  const name = recovery.name?.trim() || "";
   return (
     <>
-      <Chip name={name} state="missing" onResolve={() => setOpen(true)} />
+      <Chip name={name} state="missing" onResolve={() => onOpenChange(true)} />
       {open && (
         <ConfirmDialog
           open
@@ -190,14 +221,9 @@ function RecoverBinding({
           }
           confirmLabel={session_dialogs_use_workspace_root({}, { locale })}
           cancelLabel={m.session_work_cancel({}, { locale })}
-          isPending={change.isPending}
-          onOpenChange={setOpen}
-          onConfirm={() =>
-            change.mutate(
-              { worktree: "", expectedWorktreeId: worktreeId },
-              { onSuccess: () => setOpen(false) }
-            )
-          }
+          isPending={isPending}
+          onOpenChange={onOpenChange}
+          onConfirm={onConfirm}
         />
       )}
     </>

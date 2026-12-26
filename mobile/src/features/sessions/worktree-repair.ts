@@ -3,9 +3,18 @@ import * as m from "@compozy/i18n/messages/mobile_composer";
 import { mobile_errors_computer_no_answer } from "@compozy/i18n/messages/mobile_errors";
 
 import { toComputerApiError } from "@/data/api-error";
-import type { SessionSummary } from "@/data/sessions";
+import type { SessionRef, SessionSummary, SessionsApi } from "@/data/sessions";
 
 export type RepairFailure = "busy" | "changed" | "offline" | "computer" | "failed";
+
+/** The worktree can return or change while the user reads the confirmation. */
+export async function repairWorktree(api: SessionsApi, session: SessionRef, expected: string) {
+  const current = await api.get(session);
+  if (current.worktree_id !== expected) return { kind: "changed" } as const;
+  if (current.worktree_missing === false) return { kind: "restored" } as const;
+  const updated = await api.unbindWorktree(session, expected);
+  return { kind: "unbound", updated } as const;
+}
 
 export function repairFailure(cause: unknown): RepairFailure {
   const { code, status } = toComputerApiError(cause);

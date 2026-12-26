@@ -367,6 +367,34 @@ describe("forkSession", () => {
     }
   );
 
+  it.each(["wt_old", "wt_new"])(
+    "Should check the folder again if the computer restores or replaces it during confirmation (%s)",
+    async worktreeId => {
+      const target = session({ worktree_id: "wt_old", worktree_missing: true });
+      const get = jest
+        .fn(async () => session({ worktree_id: worktreeId, worktree_missing: false }))
+        .mockResolvedValueOnce(target);
+      const unbindWorktree = jest.fn(async () => session());
+      const fork = jest
+        .fn<ReturnType<SessionsApi["fork"]>, Parameters<SessionsApi["fork"]>>()
+        .mockRejectedValueOnce(refusal(409, "worktree_missing"))
+        .mockResolvedValue({ ...ref, sessionId: "ses_fork" });
+      const alert = answer("Continue and fork");
+      const { run } = await setup({
+        ...createFixtureDataSource().sessions,
+        get,
+        fork,
+        unbindWorktree,
+      });
+      const restored = worktreeId === "wt_old";
+      await expect(run("fork", { ref, session: target })).resolves.toBe(restored);
+      expect(alert).toHaveBeenCalledTimes(restored ? 1 : 2);
+      expect(unbindWorktree).not.toHaveBeenCalled();
+      expect(fork).toHaveBeenCalledTimes(restored ? 2 : 1);
+      if (restored) expect(fork.mock.calls[1]).toEqual(fork.mock.calls[0]);
+    }
+  );
+
   it("Should keep a newer worktree when the phone has a stale fork target", async () => {
     const unbindWorktree = jest.fn(async () => session());
     const fork = jest.fn(async () => {

@@ -198,6 +198,9 @@ app build numbers, the CompozyOS version on each computer, and the `cloud-v*` ta
 11. Change the binding after the first response. Verify that the phone keeps the new binding and the unsent message.
 12. Restore the same worktree on the computer after a refusal. Check that the notice disappears and **Retry** returns.
 13. Verify that the phone sends nothing until you tap **Retry**. Check that the session keeps the restored worktree.
-14. Repeat in English and Brazilian Portuguese.
+14. Delay the second refusal until the folder change starts. Repeat with the refusal after the change ends.
+15. Check one retry per refused message with the original request keys. Verify that a repeated refusal stops automatic retries.
+16. Restore the folder just before confirmation. Check that **Retry** returns and the session keeps its folder.
+17. Repeat in English and Brazilian Portuguese.
 
 QA impact 2026-12-26 (#2595). Not walked.

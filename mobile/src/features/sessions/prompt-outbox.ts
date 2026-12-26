@@ -40,6 +40,7 @@ interface OutboxItem {
   /** Undefined until the first session read. Null means no verified worktree binding. */
   worktreeId?: string | null;
   missingWorktree?: boolean;
+  retryOnMissing?: boolean;
   /** Its local images show until the transcript has the message. */
   draft: ComposerDraft;
   takeBack: SendOptions["takeBack"];
@@ -124,6 +125,19 @@ export class PromptOutbox {
   retry(messageId: string, worktreeId?: string | null) {
     const item = this.find(messageId);
     if (item?.send.status !== "failed") return;
+    this.retryItem(item, worktreeId);
+  }
+
+  /** A refusal can arrive before, during or after the computer changes folders. */
+  continueInProject(expected: string) {
+    for (const item of this.items) {
+      if (item.worktreeId !== expected || !isUnsent(item)) continue;
+      if (item.missingWorktree) this.retryItem(item, null);
+      else if (item.send.status === "sending") item.retryOnMissing = true;
+    }
+  }
+
+  private retryItem(item: OutboxItem, worktreeId?: string | null) {
     const send = retryPromptSend(item.send);
     this.update(send, { worktreeId });
     void this.deliver(send);
@@ -141,6 +155,7 @@ export class PromptOutbox {
     for (const item of this.items) {
       // The first detail must confirm a missing binding for a prompt sent before it arrived.
       if (item.worktreeId === undefined) item.worktreeId = missing && id ? id : null;
+      if (id && id !== item.worktreeId) item.retryOnMissing = false;
       if (!refusedBefore.has(item.send)) continue;
       if (id && (missing !== false || (item.worktreeId && item.worktreeId !== id))) continue;
       item.missingWorktree = false;
@@ -253,6 +268,10 @@ export class PromptOutbox {
         return;
       }
       const error = toComputerApiError(cause);
+      if (item.retryOnMissing && error.code === "worktree_missing") {
+        this.retryItem(item, null);
+        return;
+      }
       const refused = isFinalRefusal(error);
       if (refused && item.takeBack?.(item.draft)) {
         // The composer owns the draft and its images again.
@@ -299,7 +318,14 @@ export class PromptOutbox {
     this.setItems(
       this.items.map(item =>
         item.send.messageId === send.messageId
-          ? { ...item, send, refused: false, missingWorktree: false, ...change }
+          ? {
+              ...item,
+              send,
+              refused: false,
+              missingWorktree: false,
+              retryOnMissing: false,
+              ...change,
+            }
           : item
       )
     );

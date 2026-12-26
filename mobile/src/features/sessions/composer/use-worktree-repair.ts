@@ -4,7 +4,12 @@ import type { SessionRef, SessionsApi } from "@/data/sessions";
 
 import type { OpenSessionView } from "../open-session-view";
 import type { SessionStore } from "../session-store";
-import { repairFailure, worktreeName, type RepairFailure } from "../worktree-repair";
+import {
+  repairFailure,
+  repairWorktree,
+  worktreeName,
+  type RepairFailure,
+} from "../worktree-repair";
 import { canSendDraft, type ComposerState } from "./composer-store";
 import type { WorktreeNoticeProps } from "./worktree-notice";
 
@@ -37,13 +42,13 @@ export function useWorktreeRepair(
   const [repair, setRepair] = useState<RepairState>();
   const pending = useRef(false);
   const id = summary?.worktree_id;
-  const waiting = outgoing.filter(item => item.missingWorktreeId && item.missingWorktreeId === id);
   const status = repair?.id === id ? repair?.status : undefined;
   if (!summary) return undefined;
   // The user can also unbind during a fork. Unsent prompts then keep their normal Retry action.
   if (!id) return repair?.status === "changed" ? { failure: "changed" } : undefined;
-  if (!summary.worktree_missing && waiting.length === 0) {
+  if (!summary.worktree_missing && !outgoing.some(item => item.missingWorktreeId === id)) {
     const refused = outgoing.find(item => item.missingWorktreeId !== undefined);
+    if (!refused && repair && repair.status !== "pending") setRepair(undefined);
     if (!refused) return undefined;
     // An older computer cannot confirm which worktree refused an early send.
     return { failure: refused.missingWorktreeId === null ? "computer" : "changed" };
@@ -57,13 +62,9 @@ export function useWorktreeRepair(
     pending.current = true;
     setRepair({ id: expected, status: "pending" });
     try {
-      const updated = await api.unbindWorktree(session, expected);
-      store.acceptWorktreeChange(
-        expected,
-        updated,
-        waiting.map(item => item.id)
-      );
-      setRepair(undefined);
+      const result = await repairWorktree(api, session, expected);
+      if (result.kind === "unbound") store.acceptWorktreeChange(expected, result.updated, "send");
+      setRepair(result.kind === "changed" ? { id: expected, status: "changed" } : undefined);
     } catch (cause) {
       setRepair({ id: expected, status: repairFailure(cause) });
     } finally {

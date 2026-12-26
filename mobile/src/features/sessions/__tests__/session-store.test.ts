@@ -507,6 +507,49 @@ describe("SessionStore prompts (US-014)", () => {
     }
   );
 
+  it.each([50, 150])(
+    "Should retry once when a second worktree refusal arrives at %i ms during or after unbind",
+    async delay => {
+      const { store, stop, computer, api, sent } = setup();
+      await advance(0);
+      computer.summary = { ...RUNNING, worktree_id: "wt_old" };
+      store.refresh();
+      await advance(0);
+      computer.send = async send => {
+        if (send.attempts > 1 && send.text === DRAFT.text) return { disposition: "direct" };
+        if (send.attempts === 1 && send.text === "Second") {
+          await new Promise(resolve => setTimeout(resolve, delay));
+        }
+        // Even a second refusal on the retry must not trigger another send.
+        throw new ComputerApiError({ status: 409, code: "worktree_missing" });
+      };
+      store.send(DRAFT);
+      store.send({ ...DRAFT, text: "Second" });
+      await advance(0);
+      api.unbindWorktree = async () => {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        computer.summary = RUNNING;
+        return RUNNING;
+      };
+      const { result } = await renderHook(() =>
+        useWorktreeRepair(
+          api as SessionsApi,
+          REF,
+          store,
+          openSessionViewReader(store.getSnapshot)()
+        )
+      );
+      await act(async () => {
+        result.current?.onContinue?.();
+        await advance(200);
+      });
+      expect(sent.map(send => send.attempts)).toEqual([1, 1, 2, 2]);
+      expect(sent.slice(2)).toEqual(sent.slice(0, 2).map(send => ({ ...send, attempts: 2 })));
+      expect(outgoing(store)).toContainEqual({ text: "Second", status: "failed" });
+      stop();
+    }
+  );
+
   it.each(["missing", "older", "changed"])(
     "Should use only the first binding when send precedes session detail (%s)",
     async scenario => {
@@ -605,6 +648,37 @@ describe("SessionStore prompts (US-014)", () => {
     stop();
   });
 
+  it("Should keep a folder restored before the tap and release the prompt for manual retry", async () => {
+    const { store, stop, computer, api, sent } = setup();
+    await advance(0);
+    computer.summary = { ...RUNNING, worktree_id: "wt_topic" };
+    store.refresh();
+    await advance(0);
+    computer.send = async () => {
+      throw new ComputerApiError({ status: 409, code: "worktree_missing" });
+    };
+    store.send(DRAFT);
+    await advance(0);
+    const unbind = jest.fn(async () => RUNNING);
+    api.unbindWorktree = unbind;
+    const { result, rerender } = await renderHook(() =>
+      useWorktreeRepair(api as SessionsApi, REF, store, openSessionViewReader(store.getSnapshot)())
+    );
+    computer.summary = { ...computer.summary, worktree_missing: false };
+    await act(async () => {
+      result.current?.onContinue?.();
+      await advance(0);
+    });
+    await rerender(undefined);
+    expect(result.current).toBeUndefined();
+    expect(unbind).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(1);
+    const state = screenState(store);
+    if (state.status !== "ready") throw new Error("Expected an open session");
+    expect(state.outgoing[0]!.awaitingRepair).toBeFalsy();
+    stop();
+  });
+
   it("Should leave a refused prompt for manual retry when a fork changes folders", async () => {
     const { store, stop, computer, api, sent } = setup();
     await advance(0);
@@ -616,7 +690,7 @@ describe("SessionStore prompts (US-014)", () => {
     };
     store.send(DRAFT);
     await advance(0);
-    store.acceptWorktreeChange("wt_old", RUNNING, []);
+    store.acceptWorktreeChange("wt_old", RUNNING, "fork");
     const { result } = await renderHook(() =>
       useWorktreeRepair(api as SessionsApi, REF, store, openSessionViewReader(store.getSnapshot)())
     );
@@ -651,7 +725,7 @@ describe("SessionStore prompts (US-014)", () => {
       api.unbindWorktree = async () => {
         throw new ComputerApiError({ status, code });
       };
-      const { result } = await renderHook(() =>
+      const { result, rerender } = await renderHook(() =>
         useWorktreeRepair(
           api as SessionsApi,
           REF,
@@ -666,6 +740,17 @@ describe("SessionStore prompts (US-014)", () => {
       expect(result.current?.failure).toBe(failure);
       expect(sent).toHaveLength(1);
       expect(outgoing(store)).toEqual([{ text: DRAFT.text, status: "failed" }]);
+      computer.summary = { ...RUNNING, worktree_id: "wt_1", worktree_missing: false };
+      store.refresh();
+      await advance(0);
+      await rerender(undefined);
+      expect(result.current).toBeUndefined();
+      computer.summary = { ...computer.summary, worktree_missing: true };
+      store.refresh();
+      await advance(0);
+      await rerender(undefined);
+      expect(result.current?.onContinue).toBeDefined();
+      expect(result.current?.failure).toBeUndefined();
       stop();
     }
   );
