@@ -1,4 +1,6 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render as renderView, screen, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { SessionSpeechAction, SessionSpeechControls, SessionSpeechScope } from "../session-speech";
@@ -10,6 +12,18 @@ import {
 } from "../../lib/session-transcript-thread-context-value";
 import { prepareSpeechMarkdown } from "../../lib/session-speech-text";
 import { sessionSpeech } from "../../lib/session-speech-coordinator";
+import { SessionApiError } from "../../adapters/session-api-errors";
+import { sessionKeys } from "../../lib/query-keys";
+
+function render(ui: ReactElement) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = renderView(ui, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    ),
+  });
+  return { ...view, queryClient };
+}
 
 function installSpeech(localService: boolean) {
   class Utterance {
@@ -59,11 +73,16 @@ function WindowedPane({ hasOlder, showRow }: { hasOlder: boolean; showRow: boole
   );
 }
 
+const TEST_INHERITED_SOURCE = {
+  sourceSessionId: "source-session",
+  inheritedPath: ["session", "intermediate"],
+};
+
 function CachedInheritedResponse({ available }: { available: boolean }) {
   const context = useGuardInheritedSpeech("source-session", available, ["inherited"]);
   return (
     <SpeechContext value={context}>
-      <SessionSpeechSourceContext value="source-session">
+      <SessionSpeechSourceContext value={TEST_INHERITED_SOURCE}>
         <SessionSpeechAction
           messageId="inherited"
           prepared={prepareSpeechMarkdown(["Inherited text."])}
@@ -73,10 +92,10 @@ function CachedInheritedResponse({ available }: { available: boolean }) {
   );
 }
 
-function InheritedPane({ available }: { available: boolean }) {
+function InheritedPane({ available, showRow = true }: { available: boolean; showRow?: boolean }) {
   return (
     <SessionSpeechScope sessionId="session" workspaceId="workspace">
-      <CachedInheritedResponse available={available} />
+      {showRow ? <CachedInheritedResponse available={available} /> : null}
       <SessionSpeechControls />
     </SessionSpeechScope>
   );
@@ -131,6 +150,44 @@ describe("session read aloud surface", () => {
     expect(screen.queryByTestId("assistant-message-read-aloud")).not.toBeInTheDocument();
     expect(screen.queryByTestId("session-speech-controls")).not.toBeInTheDocument();
   });
+
+  it.each([
+    { label: "transcript", queryKey: sessionKeys.inheritedTranscript("workspace", "session") },
+    { label: "predecessor detail", queryKey: sessionKeys.detail("workspace", "intermediate") },
+  ])(
+    "keeps an offscreen inherited response playing until its $label read is denied",
+    async ({ queryKey }) => {
+      const synth = installSpeech(true);
+      const view = render(<InheritedPane available />);
+      fireEvent.click(screen.getByTestId("assistant-message-read-aloud"));
+      expect(synth.speak).toHaveBeenCalledOnce();
+      view.rerender(<InheritedPane available showRow={false} />);
+      expect(synth.cancel).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("assistant-message-read-aloud")).not.toBeInTheDocument();
+      expect(screen.getByTestId("session-speech-controls")).toBeInTheDocument();
+      act(() => {
+        view.queryClient.setQueryData(queryKey, {});
+        view.queryClient.removeQueries({ queryKey, exact: true });
+      });
+      expect(synth.cancel).not.toHaveBeenCalled();
+
+      const failRead = (key: readonly unknown[], status: number) =>
+        act(async () => {
+          await view.queryClient
+            .fetchQuery({
+              queryKey: key,
+              queryFn: () => Promise.reject(new SessionApiError("Read failed", status)),
+            })
+            .catch(() => undefined);
+        });
+      await failRead(sessionKeys.detail("workspace", "unrelated"), 404);
+      await failRead(queryKey, 503);
+      expect(synth.cancel).not.toHaveBeenCalled();
+      await failRead(queryKey, 404);
+      expect(synth.cancel).toHaveBeenCalledOnce();
+      expect(screen.queryByTestId("session-speech-controls")).not.toBeInTheDocument();
+    }
+  );
 
   it("offers no action for code-only content and disables speech when only remote voices exist", () => {
     const synth = installSpeech(false);

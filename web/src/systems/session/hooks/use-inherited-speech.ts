@@ -1,8 +1,10 @@
 import { use, useLayoutEffect } from "react";
 import { useSelector } from "@xstate/store-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { SpeechContext } from "../lib/session-speech-context";
 import { sessionSpeech } from "../lib/session-speech-coordinator";
 import { sameSpeechScope } from "../lib/session-speech-types";
+import { inheritedSpeechAccessLost } from "../lib/session-speech-access";
 
 export function useStopInheritedSpeech() {
   const context = use(SpeechContext);
@@ -21,18 +23,6 @@ export function useGuardInheritedSpeech(
 ) {
   const context = use(SpeechContext);
   const key = useSelector(sessionSpeech.store, snapshot => snapshot.context.key);
-  const scope = context?.scope;
-  // A whole inherited range can disappear on predecessor-detail denial. Its
-  // lifetime owns source access; ordinary virtualized message rows do not.
-  useLayoutEffect(
-    () => () => {
-      const active = sessionSpeech.store.getSnapshot().context.key;
-      if (scope && active?.sourceSessionId === sourceSessionId && sameSpeechScope(active, scope)) {
-        sessionSpeech.stop(active);
-      }
-    },
-    [scope, sourceSessionId]
-  );
   useLayoutEffect(() => {
     if (
       !context ||
@@ -44,4 +34,37 @@ export function useGuardInheritedSpeech(
     if (!available || (messageIds && !messageIds.includes(key.messageId))) sessionSpeech.stop(key);
   }, [available, context, key, messageIds, sourceSessionId]);
   return available ? context : null;
+}
+
+/** Query authorization outlives virtualized inherited rows and their local guards. */
+export function useInheritedSpeechAccessGuard() {
+  const scope = use(SpeechContext)?.scope;
+  const client = useQueryClient();
+  useLayoutEffect(() => {
+    if (!scope) return;
+    const check = () => {
+      const key = sessionSpeech.store.getSnapshot().context.key;
+      if (
+        key?.inheritedPath &&
+        sameSpeechScope(key, scope) &&
+        inheritedSpeechAccessLost(client, key)
+      ) {
+        sessionSpeech.stop(key);
+      }
+    };
+    const unsubscribe = client.getQueryCache().subscribe(event => {
+      if (
+        event.type === "updated" &&
+        (event.action.type === "success" || event.action.type === "error")
+      ) {
+        check();
+      }
+    });
+    const speechSubscription = sessionSpeech.store.subscribe(check);
+    check();
+    return () => {
+      unsubscribe();
+      speechSubscription.unsubscribe();
+    };
+  }, [client, scope]);
 }

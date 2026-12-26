@@ -1620,6 +1620,76 @@ describe("SessionThread transcript states", () => {
       return synth;
     }
 
+    it("Should keep inherited speech playing outside the virtual window until source access is denied", async () => {
+      const user = userEvent.setup();
+      const { child, origin } = inheritedChild();
+      const synth = stubInheritedSpeech();
+      let denied = false;
+      stubInheritedFetch(child.id, () =>
+        denied
+          ? jsonResponse(
+              { code: "inherited_transcript_unavailable", error: "source transcript unavailable" },
+              { status: 404 }
+            )
+          : jsonResponse(
+              inheritedPage([inheritedEntry(10, "assistant", "Inherited response.")], null)
+            )
+      );
+      const queryClient = createQueryClient();
+      // Give the real virtualizer nonzero deterministic row heights in jsdom.
+      const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+      Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+        configurable: true,
+        get(this: HTMLElement) {
+          return this.hasAttribute("data-index") ? 120 : (offsetHeight?.get?.call(this) ?? 0);
+        },
+      });
+      onTestFinished(() => {
+        if (offsetHeight)
+          Object.defineProperty(HTMLElement.prototype, "offsetHeight", offsetHeight);
+        else Reflect.deleteProperty(HTMLElement.prototype, "offsetHeight");
+      });
+      const messages = toReadonlyThreadMessages(
+        Array.from({ length: 120 }, (_, index) => ({
+          id: `child-row-${index}`,
+          role: index % 2 === 0 ? "user" : "assistant",
+          parts: [{ type: "text", text: `Child message ${index}`, state: "done" }],
+        })) as SessionMessage[]
+      );
+      const view = renderThreadState(
+        { status: "success", messages: messages.slice(0, 1), origin },
+        queryClient
+      );
+      await user.click(await screen.findByTestId("session-inherited-toggle"));
+      const panel = await screen.findByTestId("session-inherited-panel");
+      const action = await within(panel).findByTestId("assistant-message-read-aloud");
+      await waitFor(() => expect(action).toBeEnabled());
+      await user.click(action);
+      expect(synth.speak).toHaveBeenCalledOnce();
+
+      view.rerenderWith({ messages });
+      const viewport = screen.getByTestId("chat-view");
+      Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 14_400 });
+      Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 500 });
+      fireEvent.wheel(viewport, { deltaY: -120 });
+      viewport.scrollTop = 10_800;
+      fireEvent.scroll(viewport);
+      await waitFor(() => expect(panel).not.toBeInTheDocument());
+      expect(synth.cancel).not.toHaveBeenCalled();
+      expect(screen.getByTestId("session-speech-controls")).toBeInTheDocument();
+
+      denied = true;
+      await act(async () => {
+        await queryClient.invalidateQueries({
+          queryKey: sessionKeys.inheritedTranscript(fixtureWorkspaceId(), child.id),
+          exact: true,
+          refetchType: "all",
+        });
+      });
+      expect(synth.cancel).toHaveBeenCalledOnce();
+      expect(screen.queryByTestId("session-speech-controls")).not.toBeInTheDocument();
+    });
+
     it.each(["outer transcript", "predecessor detail"] as const)(
       "Should revoke predecessor speech when a %s refresh is denied",
       async deniedRead => {

@@ -7,6 +7,7 @@ import { useSelector } from "@xstate/store-react";
 import { use, type ReactNode } from "react";
 
 import { useSessionSpeechScope, useSpeechHistoryGuard } from "../hooks/use-session-speech-scope";
+import { useInheritedSpeechAccessGuard } from "../hooks/use-inherited-speech";
 import { sessionSpeech } from "../lib/session-speech-coordinator";
 import { SpeechContext, SessionSpeechSourceContext } from "../lib/session-speech-context";
 import { nativeSpeechEngine, selectLocalSpeechVoice } from "../lib/session-speech-native";
@@ -41,6 +42,7 @@ export function SessionSpeechScope({
 
 function SpeechHistoryGuard() {
   useSpeechHistoryGuard();
+  useInheritedSpeechAccessGuard();
   return null;
 }
 
@@ -92,16 +94,16 @@ export function SessionSpeechAction({
 }) {
   const locale = useLocale();
   const context = use(SpeechContext);
-  const sourceSessionId = use(SessionSpeechSourceContext);
+  const source = use(SessionSpeechSourceContext) ?? { sourceSessionId: null };
   const own = useSelector(sessionSpeech.store, snapshot =>
     context !== null &&
-    sameSpeechKey(snapshot.context.key, { ...context.scope, messageId, sourceSessionId })
+    sameSpeechKey(snapshot.context.key, { ...context.scope, messageId, ...source })
       ? snapshot.context.phase
       : "idle"
   );
   if (!context || prepared.kind === "empty") return null;
   const { scope, device } = context;
-  const key: SpeechKey = { ...scope, messageId, sourceSessionId };
+  const key: SpeechKey = { ...scope, messageId, ...source };
   const available = selectLocalSpeechVoice(device.voices, device.preferences, locale) !== null;
   const playing = own === "playing" || own === "loading";
   const active = playing || own === "paused";

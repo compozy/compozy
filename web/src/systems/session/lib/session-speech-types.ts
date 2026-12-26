@@ -9,6 +9,8 @@ export interface SpeechScope {
 export interface SpeechKey extends SpeechScope {
   messageId: string;
   sourceSessionId?: string | null;
+  /** Child/ancestor query addresses through which an inherited response was authorized. */
+  inheritedPath?: readonly string[];
 }
 export interface SpeechPreferences {
   version: 1;
@@ -57,6 +59,11 @@ export function sameSpeechKey(a: SpeechKey | null, b: SpeechKey): boolean {
   return (
     sameSpeechScope(a, b) &&
     a?.messageId === b.messageId &&
-    (a?.sourceSessionId ?? null) === (b.sourceSessionId ?? null)
+    (a?.sourceSessionId ?? null) === (b.sourceSessionId ?? null) &&
+    sameInheritedPath(a?.inheritedPath, b.inheritedPath)
   );
+}
+
+function sameInheritedPath(a?: readonly string[], b?: readonly string[]): boolean {
+  return a?.length === b?.length && (a === undefined || a.every((id, index) => id === b?.[index]));
 }

@@ -5,4 +5,7 @@ export const SpeechContext = createContext<{
   scope: SpeechScope;
   device: { voices: readonly SpeechSynthesisVoice[]; preferences: SpeechPreferences };
 } | null>(null);
-export const SessionSpeechSourceContext = createContext<string | null>(null);
+export const SessionSpeechSourceContext = createContext<{
+  sourceSessionId: string;
+  inheritedPath: readonly string[];
+} | null>(null);

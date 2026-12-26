@@ -1,7 +1,7 @@
 import * as m from "@compozy/i18n/messages/web_chat";
 import { useLocale } from "@compozy/i18n/react";
 import { ReadonlyThreadProvider, ThreadPrimitive } from "@assistant-ui/react";
-import { type ComponentProps, useId } from "react";
+import { type ComponentProps, useId, useMemo } from "react";
 
 import { Button, Spinner, TranscriptDisclosure } from "@compozy/ui";
 import {
@@ -157,6 +157,7 @@ function InheritedRange({
       <InheritedBody
         allowEmpty={inherited.replacement === true}
         retainedOnly={retainedOnly}
+        inheritedPath={seen}
         messageComponents={messageComponents}
         sourceSessionId={sourceSessionId}
         transcript={transcript}
@@ -240,6 +241,7 @@ function inheritedSpeechAvailable(
 function InheritedBody({
   allowEmpty,
   retainedOnly,
+  inheritedPath,
   transcript,
   testSuffix,
   sourceSessionId,
@@ -248,6 +250,7 @@ function InheritedBody({
 }: {
   allowEmpty: boolean;
   retainedOnly: boolean;
+  inheritedPath: readonly string[];
   testSuffix: string;
   transcript: SessionInheritedTranscriptState;
   sourceSessionId: string;
@@ -256,6 +259,10 @@ function InheritedBody({
 }) {
   const locale = useLocale();
 
+  const speechSource = useMemo(
+    () => ({ sourceSessionId, inheritedPath }),
+    [sourceSessionId, inheritedPath]
+  );
   const speechContext = useGuardInheritedSpeech(
     sourceSessionId,
     inheritedSpeechAvailable(transcript, retainedOnly),
@@ -295,7 +302,7 @@ function InheritedBody({
         <SessionFilePathLinksProvider>
           <SessionThreadReadOnlyProvider readOnly>
             <SpeechContext value={speechContext}>
-              <SessionSpeechSourceContext value={sourceSessionId}>
+              <SessionSpeechSourceContext value={speechSource}>
                 <ReadonlyThreadProvider messages={transcript.messages}>
                   <div data-testid={`session-inherited-messages${testSuffix}`}>
                     {transcript.messages.map(message => (
