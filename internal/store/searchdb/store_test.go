@@ -120,6 +120,43 @@ func TestSearchDatabaseText(t *testing.T) {
 		}
 	})
 
+	t.Run("Should resume after a prefix, author or session outside the scope", func(t *testing.T) {
+		t.Parallel()
+		database, _ := openTestStore(t)
+		entries := []Entry{
+			message("first", 1, "release one"),
+			message("second", 2, "release two"),
+			message("partial", 3, "reliable"),
+			message("other-author", 4, "release agent"),
+		}
+		entries[3].Author = AuthorAgent
+		// The time sample has two complete matches. The next three postings must not use
+		// the candidate limit, even when the continuation starts at a tied timestamp.
+		for index := range readBlock {
+			content := "other text"
+			if index == 0 || index == readBlock-1 {
+				content = "release recent"
+			}
+			entries = append(entries, message(fmt.Sprintf("recent-%d", index), int64(index+5), content))
+		}
+		apply(t, database, "visible", entries...)
+		apply(t, database, "hidden", message("hidden", 4, "release private"))
+		for _, limit := range []int{2, 3, 4, 5} {
+			query := TextQuery{
+				SessionIDs: []string{"visible"}, Authors: []Author{AuthorOperator},
+				Phrases: []string{"release"}, Limit: limit,
+			}
+			var got []int64
+			more, err := database.SearchMessages(t.Context(), query, func(found *Candidate) {
+				got = append(got, found.ID)
+			})
+			want, wantMore := indexCandidates(t, database, &query)
+			if err != nil || more != wantMore || !slices.Equal(got, want) {
+				t.Fatalf("limit %d: candidates = %v, more = %t, %v, want %v, %t", limit, got, more, err, want, wantMore)
+			}
+		}
+	})
+
 	t.Run("Should give the candidates of the full-text index for a word of any frequency", func(t *testing.T) {
 		t.Parallel()
 		database, _ := openTestStore(t)

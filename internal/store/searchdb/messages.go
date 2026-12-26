@@ -14,19 +14,23 @@ import (
 
 // Each statement selects the messages before one position, which is a time and an ID.
 const (
-	newestPermitted = `m.session_id IN (SELECT value FROM json_each(?))
-	AND m.author IN (SELECT value FROM json_each(?))
-	AND (m.occurred_at, m.id) < (?, ?) AND m.occurred_at >= ?
+	beforePosition = `(m.occurred_at, m.id) < (?, ?) AND m.occurred_at >= ?
 ORDER BY m.occurred_at DESC, m.id DESC
 LIMIT ?`
 
+	newestPermitted = `m.session_id IN (SELECT value FROM json_each(?))
+	AND m.author IN (SELECT value FROM json_each(?))
+	AND ` + beforePosition
+
 	// The inner query sorts only IDs. Its LIMIT preserves its order and keeps SQLite from flattening
 	// it into the outer join. CROSS JOIN streams the text in that order without a second ID list.
-	selectPhraseMatches = `SELECT msg.id, msg.session_id, msg.author, msg.occurred_at, msg.content
+	phraseIDs = `SELECT msg.id, msg.session_id, msg.author, msg.occurred_at, msg.content
 FROM (SELECT m.id
 FROM messages_fts CROSS JOIN messages AS m ON m.id = messages_fts.rowid
-WHERE messages_fts MATCH ? AND ` + newestPermitted + `) AS pick
-CROSS JOIN messages AS msg ON msg.id = pick.id`
+WHERE messages_fts MATCH ? AND `
+	phraseText          = `) AS pick CROSS JOIN messages AS msg ON msg.id = pick.id`
+	selectPhraseMatches = phraseIDs + newestPermitted + phraseText
+	selectProbeMessages = phraseIDs + beforePosition + phraseText
 
 	// The unary plus keeps the index on session_id out, so the time index supplies the order and the
 	// read stops at the limit.
@@ -45,10 +49,7 @@ FROM messages AS m WHERE +` + newestPermitted
 FROM json_each(?) AS pick CROSS JOIN messages AS m ON m.id = pick.value`
 
 	selectMessagesBefore = `SELECT m.id, m.session_id, m.author, m.occurred_at, m.content
-FROM messages AS m
-WHERE (m.occurred_at, m.id) < (?, ?) AND m.occurred_at >= ?
-ORDER BY m.occurred_at DESC, m.id DESC
-LIMIT ?`
+FROM messages AS m WHERE ` + beforePosition
 )
 
 const (
@@ -122,8 +123,9 @@ func (s *Store) SearchMessages(ctx context.Context, query TextQuery, visit func(
 
 // messageReader reads the messages of one query from the newest to the oldest.
 type messageReader struct {
-	query *TextQuery
-	visit func(*Candidate)
+	query    *TextQuery
+	visit    func(*Candidate)
+	sessions map[string]struct{}
 	// phrases are the phrases of the query in the form of the full-text index.
 	phrases []string
 	// probe is one trigram that matched only complete phrases in the time sample.
@@ -146,7 +148,7 @@ func (r *messageReader) readByTime(ctx context.Context, tx *sql.Tx) (done bool, 
 	if err != nil {
 		return false, fmt.Errorf("store: read the last message: %w", err)
 	}
-	permitted := idSet(r.query.SessionIDs)
+	r.sessions = idSet(r.query.SessionIDs)
 	for _, phrase := range r.query.Phrases {
 		r.phrases = append(r.phrases, indexedForm.Replace(phrase))
 	}
@@ -169,7 +171,7 @@ func (r *messageReader) readByTime(ctx context.Context, tx *sql.Tx) (done bool, 
 				return nil
 			}
 			matched++
-			if _, ok := permitted[found.SessionID]; ok && slices.Contains(r.query.Authors, found.Author) {
+			if r.permits(&found) {
 				taken++
 				r.take(&found)
 			}
@@ -182,12 +184,17 @@ func (r *messageReader) readByTime(ctx context.Context, tx *sql.Tx) (done bool, 
 			return true, nil
 		}
 		if !r.timeCostsLess(matched, taken, stored) {
-			if taken < 2 {
+			if taken < 2 || taken != matched {
 				r.probe = ""
 			}
 			return false, nil
 		}
 	}
+}
+
+func (r *messageReader) permits(found *Candidate) bool {
+	_, ok := r.sessions[found.SessionID]
+	return ok && slices.Contains(r.query.Authors, found.Author)
 }
 
 func (r *messageReader) sampleMatch(key string) bool {
@@ -342,20 +349,22 @@ func (r *messageReader) readPicked(ctx context.Context, tx *sql.Tx) error {
 // was as selective as the full phrase. Check each key before it uses the limit. If the
 // estimate was wrong, resume the exact query strictly after the last examined row.
 func (r *messageReader) readProbe(ctx context.Context, tx *sql.Tx) (done bool, err error) {
-	args, err := r.permitted()
-	if err != nil {
-		return false, err
-	}
+	// As in the time sample, the SQL limit bounds inspected rows. The caller's scope,
+	// author and full phrase decide which rows may consume the candidate limit.
 	limit, read := r.left+1, 0
-	args = append([]any{matchExpression([]string{r.probe}, " AND ")}, args...)
+	args := []any{matchExpression([]string{r.probe}, " AND "), r.at, r.id, r.from, limit}
 	// dynamic-sql: sqlc cannot parse MATCH on the full-text table. The row data must stream.
-	err = readRows(ctx, tx, selectPhraseMatches, append(args, limit), func(rows *sql.Rows) error {
-		found, err := scanCandidate(rows)
+	err = readRows(ctx, tx, selectProbeMessages, args, func(rows *sql.Rows) error {
+		found, content, err := scanMessage(rows)
 		if err != nil {
 			return err
 		}
 		read++
 		r.at, r.id = found.OccurredAt, found.ID
+		if !r.permits(&found) {
+			return nil
+		}
+		found.Key = searchtext.MatchKey(content)
 		if hasPhrases(found.Key, r.phrases) {
 			r.take(&found)
 		}
@@ -377,9 +386,15 @@ func (r *messageReader) readText(ctx context.Context, tx *sql.Tx, picked string,
 }
 
 func scanCandidate(rows *sql.Rows) (Candidate, error) {
+	found, content, err := scanMessage(rows)
+	found.Key = searchtext.MatchKey(content)
+	return found, err
+}
+
+func scanMessage(rows *sql.Rows) (Candidate, string, error) {
 	var found Candidate
 	var author, content string
 	err := rows.Scan(&found.ID, &found.SessionID, &author, &found.OccurredAt, &content)
-	found.Author, found.Key = Author(author), searchtext.MatchKey(content)
-	return found, err
+	found.Author = Author(author)
+	return found, content, err
 }
