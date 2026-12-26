@@ -12,7 +12,7 @@ func editConfigValue(
 	cmd *cobra.Command,
 	deps commandDeps,
 	home compozyconfig.HomePaths,
-	root string,
+	root, profile string,
 	target compozyconfig.WriteTarget,
 	path []string,
 	edit func(*compozyconfig.OverlayEditor) error,
@@ -23,7 +23,9 @@ func editConfigValue(
 	}
 
 	// A local edit can repair an invalid file. Without the previous value, require manual review.
-	before, loadErr := compozyconfig.LoadForHome(home, compozyconfig.WithWorkspaceRoot(root))
+	before, loadErr := compozyconfig.LoadForHome(
+		home, compozyconfig.WithWorkspaceRoot(root), compozyconfig.WithProfile(profile),
+	)
 	after, err := compozyconfig.EditConfigOverlay(home, root, target, edit)
 	if err != nil {
 		return err
@@ -37,7 +39,7 @@ func editConfigValue(
 				return nil
 			}
 		}
-		if loadErr != nil || !approveSavedDeclaration(cmd, deps, root, item) {
+		if loadErr != nil || !approveSavedDeclaration(cmd, deps, root, profile, item) {
 			const warning = "CompozyOS saved the change. Review the project approval in Settings."
 			_, err = fmt.Fprintln(cmd.ErrOrStderr(), commandLabel(cmd, warning))
 			return err
@@ -50,7 +52,7 @@ func editConfigValue(
 func approveSavedDeclaration(
 	cmd *cobra.Command,
 	deps commandDeps,
-	root string,
+	root, profile string,
 	item compozyconfig.ProjectDeclaration,
 ) bool {
 	workspace, ok := commandWorkspaceResolution(cmd)
@@ -63,10 +65,6 @@ func approveSavedDeclaration(
 	}
 	approvals, ok := client.(projectApprovalsClient)
 	if !ok {
-		return false
-	}
-	profile, err := resolveConfigWriteProfile(cmd, deps)
-	if err != nil {
 		return false
 	}
 	_, err = approvals.ChangeProjectApproval(cmd.Context(), item.ID, contract.ProjectDeclarationApprovalRequest{

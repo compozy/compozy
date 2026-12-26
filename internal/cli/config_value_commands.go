@@ -58,7 +58,7 @@ func runConfigUnsetCommand(
 	if err := requireUnmanagedForMutation(deps, "unset config values"); err != nil {
 		return err
 	}
-	homePaths, target, workspace, err := configWriteTarget(cmd, deps, scopeRaw, workspaceRoot)
+	homePaths, target, workspace, profile, err := configWriteTarget(cmd, deps, scopeRaw, workspaceRoot)
 	if err != nil {
 		return err
 	}
@@ -81,7 +81,7 @@ func runConfigUnsetCommand(
 	}
 	deleted := false
 	if err := editConfigValue(
-		cmd, deps, homePaths, workspace, target, path,
+		cmd, deps, homePaths, workspace, profile, target, path,
 		func(editor *compozyconfig.OverlayEditor) error {
 			deleted = editor.HasPath(path)
 			return editor.Delete(path)
@@ -244,7 +244,7 @@ func runConfigSetCommand(
 	if err := requireUnmanagedForMutation(deps, "set config values"); err != nil {
 		return err
 	}
-	homePaths, target, workspace, err := configWriteTarget(cmd, deps, scopeRaw, workspaceRoot)
+	homePaths, target, workspace, profile, err := configWriteTarget(cmd, deps, scopeRaw, workspaceRoot)
 	if err != nil {
 		return err
 	}
@@ -282,7 +282,7 @@ func runConfigSetCommand(
 		return writeCommandOutput(cmd, configSetBundle(*liveRecord))
 	}
 	if err := editConfigValue(
-		cmd, deps, homePaths, workspace, target, path,
+		cmd, deps, homePaths, workspace, profile, target, path,
 		func(editor *compozyconfig.OverlayEditor) error {
 			return setConfigOverlayValue(editor, homePaths, target, path, kind, value)
 		},

@@ -199,18 +199,18 @@ func configWriteTarget(
 	deps commandDeps,
 	scopeRaw string,
 	workspaceRoot string,
-) (compozyconfig.HomePaths, compozyconfig.WriteTarget, string, error) {
+) (compozyconfig.HomePaths, compozyconfig.WriteTarget, string, string, error) {
 	scope, profileName, err := resolveConfigWriteScopeAndProfile(cmd, deps, scopeRaw)
 	if err != nil {
-		return compozyconfig.HomePaths{}, compozyconfig.WriteTarget{}, "", err
+		return compozyconfig.HomePaths{}, compozyconfig.WriteTarget{}, "", "", err
 	}
 	workspace, err := resolveConfigWriteWorkspace(cmd, deps, scope, scopeRaw, workspaceRoot)
 	if err != nil {
-		return compozyconfig.HomePaths{}, compozyconfig.WriteTarget{}, "", err
+		return compozyconfig.HomePaths{}, compozyconfig.WriteTarget{}, "", "", err
 	}
 	homePaths, err := deps.resolveHomeForWorkspace(workspace)
 	if err != nil {
-		return compozyconfig.HomePaths{}, compozyconfig.WriteTarget{}, "", err
+		return compozyconfig.HomePaths{}, compozyconfig.WriteTarget{}, "", "", err
 	}
 	writeWorkspace := ""
 	if scope == compozyconfig.WriteScopeWorkspace {
@@ -218,9 +218,9 @@ func configWriteTarget(
 	}
 	target, err := compozyconfig.ResolveConfigWriteTarget(homePaths, writeWorkspace, scope, profileName)
 	if err != nil {
-		return compozyconfig.HomePaths{}, compozyconfig.WriteTarget{}, "", err
+		return compozyconfig.HomePaths{}, compozyconfig.WriteTarget{}, "", "", err
 	}
-	return homePaths, target, workspace, nil
+	return homePaths, target, workspace, profileName, nil
 }
 
 func resolveConfigWriteScopeAndProfile(
@@ -244,6 +244,10 @@ func resolveConfigWriteScopeAndProfile(
 	scope, err := parseWriteScope(requestedScope)
 	if err != nil {
 		return "", "", err
+	}
+	if scope == compozyconfig.WriteScopeWorkspace {
+		profileName, err = resolveConfigWriteProfile(cmd, deps)
+		return scope, profileName, err
 	}
 	if scope != compozyconfig.WriteScopeProfile {
 		return scope, profileName, nil
