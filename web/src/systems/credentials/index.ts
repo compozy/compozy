@@ -45,7 +45,7 @@ export { commandLine, visibleLines, visibleText } from "./lib/visible-text";
 // Hooks
 export { useApprovalDevice, type ApprovalDevice } from "./hooks/use-approval-device";
 export { useCredentialSupport } from "./hooks/use-credential-support";
-export { useDeviceConfirmations, type DeviceConfirmations } from "./hooks/use-device-confirmations";
+export { useComputersDeviceConfirmations } from "./hooks/use-device-confirmations";
 
 // Components
 export { DeviceConfirmationsBellSection } from "./components/device-confirmations-bell-section";

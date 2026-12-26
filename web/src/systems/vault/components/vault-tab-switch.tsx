@@ -17,8 +17,7 @@ export function VaultTabSwitch({ tab, onChange }: VaultTabSwitchProps) {
       aria-label={m.vault_tabs({}, { locale })}
       items={[
         { value: "secrets", label: m.vault_tab_secrets({}, { locale }) },
-        // A product name, the same in each language.
-        { value: "1password", label: "1Password" },
+        { value: "1password", label: m.vault_tab_1password({}, { locale }) },
       ]}
       onChange={onChange}
       size="sm"

@@ -83,3 +83,5 @@ Confirm that loading and empty states omit Clear all.
 1. Start the setup of a second approval device. Open the bell on the computer that runs the agents.
 2. Check the device name and the code above the other rows. Check that the bell badge counts the device.
 3. Select **Codes match**. Check that the card leaves the bell and that the other rows stay unchanged.
+4. On a MacBook that approves for a second computer, start the setup of a new device for that computer.
+5. Open the bell on the MacBook. Check that the card names the second computer. Confirm with the system check.

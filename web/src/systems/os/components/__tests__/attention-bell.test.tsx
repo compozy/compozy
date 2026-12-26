@@ -347,6 +347,8 @@ describe("AttentionBell sections", () => {
     const confirm = vi.fn();
     const approver = pendingApproverFixture();
     const device = {
+      computerId: "local",
+      computerName: "Mac Studio",
       keyId: approver.key_id,
       name: approver.name,
       code: approver.code ?? "",

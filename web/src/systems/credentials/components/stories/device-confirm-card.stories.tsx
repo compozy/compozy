@@ -27,6 +27,8 @@ const meta: Meta<typeof DeviceConfirmCard> = {
   args: {
     check: "mac",
     device: {
+      computerId: "local",
+      computerName: "Mac Studio",
       keyId: approver.key_id,
       name: approver.name,
       code: approver.code ?? "",

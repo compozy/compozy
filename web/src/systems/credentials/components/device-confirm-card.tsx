@@ -2,6 +2,7 @@ import * as m from "@compozy/i18n/messages/credentials";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, Dock, Spinner } from "@compozy/ui";
 
+import { isRemoteComputerId } from "@/lib/computer-scope";
 import { KeyFingerprint } from "@/systems/computers/components/key-fingerprint";
 
 import { CredentialsApiError } from "../adapters/credentials-api";
@@ -38,6 +39,14 @@ export function DeviceConfirmCard({ device, confirmations, check }: DeviceConfir
         value={device.code}
       />
       <Dock.Meta>{m.credentials_compare_code({}, { locale })}</Dock.Meta>
+      {isRemoteComputerId(device.computerId) ? (
+        <Dock.Meta>
+          {m.credentials_device_for_computer(
+            { computer: visibleText(device.computerName) },
+            { locale }
+          )}
+        </Dock.Meta>
+      ) : null}
       <Dock.Actions className="flex-wrap justify-end">
         <Button
           disabled={busyKeyId !== null}

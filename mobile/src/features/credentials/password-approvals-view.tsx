@@ -63,6 +63,7 @@ export function PasswordApprovalsView({
       }
     >
       {devices}
+      {/* react-doctor-disable-next-line react-doctor/rn-no-scrollview-mapped-list -- The list has one entry for each computer of the account, and SetupCode shows nothing without a setup that waits. */}
       {supported.map(computer => (
         <SetupCode key={computer.id} computer={computer} now={current} />
       ))}

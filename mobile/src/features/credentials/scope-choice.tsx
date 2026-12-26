@@ -1,4 +1,3 @@
-import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_credentials";
 import { useLocale } from "@compozy/i18n/react";
 import Check from "lucide-react-native/icons/check";
@@ -7,25 +6,12 @@ import { Pressable, View } from "react-native";
 import { Icon, Text } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
-import { clockTime, durationText } from "./credential-copy";
+import { scopeNote, scopeText } from "./credential-copy";
 import type { ApprovalScope } from "./credential-store";
 
 const ONCE: ApprovalScope = { kind: "once" };
 
 const secondsOf = (scope: ApprovalScope) => (scope.kind === "session" ? scope.seconds : 0);
-
-export function scopeText(scope: ApprovalScope, locale: Locale): string {
-  return scope.kind === "once"
-    ? m.mobile_credentials_scope_once({}, { locale })
-    : durationText(scope.seconds, locale);
-}
-
-/** What a time choice allows, with its end. Null for one use. */
-export function scopeNote(scope: ApprovalScope, now: Date, locale: Locale): string | null {
-  if (scope.kind === "once") return null;
-  const time = clockTime(new Date(now.getTime() + scope.seconds * 1000), locale);
-  return m.mobile_credentials_scope_note({ time }, { locale });
-}
 
 export interface ScopeChoiceProps {
   value: ApprovalScope;

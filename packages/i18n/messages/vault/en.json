@@ -77,5 +77,6 @@
     "vault_cancel": "Cancel",
     "vault_delete_secret_9": "Delete secret",
     "vault_tabs": "Parts of Vault",
-    "vault_tab_secrets": "Secrets"
+    "vault_tab_secrets": "Secrets",
+    "vault_tab_1password": "1Password"
 }

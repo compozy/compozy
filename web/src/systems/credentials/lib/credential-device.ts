@@ -16,6 +16,7 @@ export function approvalPage(
   const base = { kind: desktop ? "desktop" : "browser", origin: location.origin } as const;
   if (location.hostname === "localhost" || (hosted && location.protocol === "https:"))
     return { ...base, address: { rpId: location.hostname } };
+  // react-doctor-disable-next-line react-doctor/no-unguarded-throwing-parse-call -- The only caller passes window.location, whose href the browser already parsed as an absolute URL.
   const localhost = new URL(location.href);
   localhost.hostname = "localhost";
   return { ...base, address: { rpId: null, localhostUrl: localhost.href } };
