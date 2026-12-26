@@ -2,6 +2,8 @@ package telemetry
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"time"
 
 	"go.opentelemetry.io/otel/metric"
@@ -31,6 +33,15 @@ var (
 		"classic-script", "module-script", "layout", ValueOther)
 	desktopProcessTypes = newValueSet("browser", "renderer", "gpu", "utility", "sandbox", "zygote", "plugin", ValueOther)
 )
+
+// The API schema and the sanitizer share the same value lists.
+func ClientRoutes() []string { return slices.Sorted(maps.Keys(clientRoutes)) }
+func ClientSources() []string {
+	sources := maps.Clone(interactionSources)
+	maps.Copy(sources, frameSources)
+	return slices.Sorted(maps.Keys(sources))
+}
+func DesktopProcessTypes() []string { return slices.Sorted(maps.Keys(desktopProcessTypes)) }
 
 // ValidClientTiming restricts both log fields and metric dimensions before recording.
 func ValidClientTiming(kind, route, source string) bool {

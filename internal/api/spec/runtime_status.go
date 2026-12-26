@@ -5,6 +5,7 @@ import "github.com/compozy/compozy/internal/api/contract"
 func runtimeStatusOperations() []OperationSpec {
 	return []OperationSpec{
 		daemonProfileOperation(),
+		clientPerformanceOperation(),
 		{
 			Method:      httpMethodGet,
 			Path:        contract.HostResourcesPath,

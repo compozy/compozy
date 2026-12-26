@@ -181,6 +181,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"POST /api/computers/placement",
 		"POST /api/computers/setups/:setup_id/answer",
 		"GET /api/host/resources",
+		"POST /api/client-performance",
 		"CONNECT /c/:computer_id/*path",
 		"DELETE /c/:computer_id/*path",
 		"GET /c/:computer_id/*path",
