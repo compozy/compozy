@@ -16,12 +16,16 @@ func startCredentialEngine(ctx context.Context, state *bootState, cleanup *bootC
 	}
 	// Only prompts with a credential request need a store read on resolution.
 	var requested sync.Map
+	push := state.runtimeWorkers.push
 	afterCommit := opts.AfterCommit
 	opts.AfterCommit = func(ctx context.Context, c credential.Change) {
 		if r := c.Request; r != nil && r.InputRequestID != "" && r.Status == credential.RequestPending {
 			requested.Store(r.InputRequestID, struct{}{})
 		} else if r != nil && r.Reason == "prompt_closed" {
 			requested.Delete(r.InputRequestID)
+		}
+		if c.Request != nil && push != nil {
+			push.NotifyCredentials()
 		}
 		if afterCommit != nil {
 			afterCommit(ctx, c)

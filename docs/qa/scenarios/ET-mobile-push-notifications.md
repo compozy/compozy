@@ -137,3 +137,15 @@ starts the app in the background opens no connection. Not walked. They need a ne
 7. Repeat with a new request. Remove the first phone's approval key after the alert. Keep the phone linked.
 8. Deny the request on the computer. Open the phone app. Check that the alert disappears without a new sound.
 9. Request a permission in the same visible session. Answer within 30 seconds. Both phones must stay silent.
+
+### Password alerts when a session ends
+
+1. Confirm a linked phone for password approvals on the computer.
+2. Create a test session. Request a test item from 1Password.
+3. Wait for the alert on the phone. Leave the request open.
+4. Archive the session on the computer.
+5. Check that the phone removes the alert without a sound. Check that no reminder arrives after 30 minutes.
+6. Repeat steps 2 through 5 with each alternative to step 4.
+   - Delete the test session.
+   - Replace the test session with a new session.
+   - Move the test session to another profile.

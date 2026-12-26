@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -13,6 +14,7 @@ import (
 const credentialReminderDelay = 30 * time.Minute
 
 type CredentialStore interface {
+	// CredentialPushes returns all pending requests, including sent reminders, and recent decisions.
 	CredentialPushes(context.Context, store.CredentialPushWindow) ([]store.CredentialPush, error)
 	CredentialPushPhones(
 		ctx context.Context,
@@ -28,6 +30,10 @@ type CredentialSource struct {
 	now     func() time.Time
 	logger  *slog.Logger
 	changed chan struct{}
+
+	// Replay and subscription reads must compare successive committed snapshots in order.
+	readMu  sync.Mutex
+	pending map[string]Event
 }
 
 var _ Source = (*CredentialSource)(nil)
@@ -41,6 +47,30 @@ func NewCredentialSource(db CredentialStore, now func() time.Time, logger *slog.
 		now:     now,
 		logger:  cmp.Or(logger, slog.Default()),
 		changed: make(chan struct{}, 1),
+	}
+}
+
+// NotifyCredentials runs after a credential commit. The emitter owns the source and its lifetime.
+func (e *Emitter) NotifyCredentials() {
+	if e.credentials != nil {
+		e.credentials.Notify()
+	}
+}
+
+// NotifySession runs on the catalog follower, outside the session writer. A session end
+// can bypass the credential engine, including a delete that cascades to its requests.
+func (s *CredentialSource) NotifySession(id string) {
+	// A concurrent read can miss this commit. Schedule another read without blocking the catalog.
+	if !s.readMu.TryLock() {
+		s.Notify()
+		return
+	}
+	defer s.readMu.Unlock()
+	for _, event := range s.pending {
+		if event.SessionID == id {
+			s.Notify()
+			return
+		}
 	}
 }
 
@@ -89,6 +119,8 @@ func (s *CredentialSource) Subscribe(ctx context.Context) (<-chan Event, error) 
 }
 
 func (s *CredentialSource) read(ctx context.Context, from time.Time) ([]Event, time.Time, error) {
+	s.readMu.Lock()
+	defer s.readMu.Unlock()
 	now := s.now()
 	rows, err := s.store.CredentialPushes(ctx, store.CredentialPushWindow{
 		Now: now, Since: from, FirstCutoff: now.Add(-credentialReminderDelay), RetryCutoff: now.Add(-ReplayWindow),
@@ -99,7 +131,9 @@ func (s *CredentialSource) read(ctx context.Context, from time.Time) ([]Event, t
 	// A sweep also recovers commits that did not reach Notify.
 	next := now.Add(30 * time.Second)
 	var events []Event
+	pending := make(map[string]Event)
 	for _, row := range rows {
+		delete(s.pending, row.RequestID)
 		event := Event{
 			credential: true, Kind: KindNeedsYou, ProfileID: row.ProfileID,
 			WorkspaceID: row.WorkspaceID, SessionID: row.SessionID, RequestID: row.RequestID,
@@ -111,17 +145,21 @@ func (s *CredentialSource) read(ctx context.Context, from time.Time) ([]Event, t
 			}
 			continue
 		}
+		pending[row.RequestID] = event
+		if !now.Before(row.ExpiresAt) {
+			continue
+		}
 		event.Title = sessionTitle(row.SessionName, row.AgentName)
 		if !row.CreatedAt.Before(from) {
 			event.Seq = row.CreatedAt.UnixMilli()
 			events = append(events, event)
 		}
-		switch row.ReminderState {
-		case "none":
+		switch {
+		case row.AwaitingReminder:
 			if at := row.CreatedAt.Add(credentialReminderDelay); at.Before(next) {
 				next = at
 			}
-		case "due":
+		case !row.ReminderAt.IsZero():
 			event.Attempt, event.Seq = 1, row.ReminderAt.UnixMilli()
 			events = append(events, event)
 			if at := event.deadline(); at.Before(next) {
@@ -129,6 +167,13 @@ func (s *CredentialSource) read(ctx context.Context, from time.Time) ([]Event, t
 			}
 		}
 	}
+	// ON DELETE CASCADE leaves no decision to replay. Only a full successful read
+	// can establish that a previously pending request disappeared.
+	for _, event := range s.pending {
+		event.Kind, event.Seq, event.Silent = KindResolved, now.UnixMilli(), true
+		events = append(events, event)
+	}
+	s.pending = pending
 	slices.SortStableFunc(events, func(a, b Event) int { return cmp.Compare(a.Seq, b.Seq) })
 	return events, next, nil
 }

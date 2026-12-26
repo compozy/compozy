@@ -117,7 +117,7 @@ func (d *Daemon) bootRemoteHost(ctx context.Context, state *bootState, cleanup *
 		manager.SetMoveDecisionCrypto(host.SignMoveDecision, remoteproto.VerifyMoveDecision)
 	}
 	workers.remote = host
-	workers.push = d.newMobilePush(state, host, state.cfg.Remote.Push)
+	workers.push = d.newMobilePush(state, mobilePushHost{host: host}, state.cfg.Remote.Push)
 	state.deps.Remote = remoteHostService{Host: host, push: workers.push}
 	cleanup.add(func(context.Context) error { host.Close(); return nil })
 	return nil

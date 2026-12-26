@@ -18,27 +18,28 @@ func (g *SessionRepo) CredentialPushes(
 	if err := g.checkReady(ctx, "read credential notifications"); err != nil {
 		return nil, err
 	}
-	params := sqlcgen.ListCredentialPushesParams{Now: w.Now.Unix(), Since: w.Since.Unix()}
-	rows, err := g.readQueries.ListCredentialPushes(ctx, params)
+	since := credentialTimestamp(w.Since)
+	rows, err := g.readQueries.ListCredentialPushes(ctx, since)
 	if err != nil {
 		return nil, err
 	}
 	first, retry := w.FirstCutoff.Unix(), w.RetryCutoff.Unix()
 	if slices.ContainsFunc(rows, func(r sqlcgen.ListCredentialPushesRow) bool {
-		return !r.DecidedAt.Valid && ((r.ReminderState == credential.ReminderNone && r.CreatedAt <= first) ||
-			(r.ReminderState == credential.ReminderDue && r.ReminderAt.Valid && r.ReminderAt.Int64 <= retry))
+		return !r.DecidedAt.Valid && r.ExpiresAt > w.Now.Unix() &&
+			((r.ReminderState == credential.ReminderNone && r.CreatedAt <= first) ||
+				(r.ReminderState == credential.ReminderDue && r.ReminderAt.Valid && r.ReminderAt.Int64 <= retry))
 	}) {
 		err = g.withImmediateTransaction(ctx, "schedule credential reminders", func(exec globalSQLExecutor) error {
 			q := sqlcgen.New(exec)
 			if err := q.ScheduleCredentialReminders(ctx, sqlcgen.ScheduleCredentialRemindersParams{
-				Now: sql.NullInt64{Int64: params.Now, Valid: true}, FirstCutoff: first,
+				Now: credentialTimestamp(w.Now), FirstCutoff: first,
 				RetryCutoff: sql.NullInt64{Int64: retry, Valid: true},
 			}); err != nil {
 				return err
 			}
 			// A decision can commit between the read and the conditional update.
 			var readErr error
-			rows, readErr = q.ListCredentialPushes(ctx, params)
+			rows, readErr = q.ListCredentialPushes(ctx, since)
 			return readErr
 		})
 		if err != nil {
@@ -50,9 +51,10 @@ func (g *SessionRepo) CredentialPushes(
 		event := store.CredentialPush{
 			RequestID: r.RequestID, ProfileID: r.ProfileID, WorkspaceID: r.WorkspaceID, SessionID: r.SessionID,
 			SessionName: r.SessionName.String, AgentName: r.AgentName,
-			CreatedAt: time.Unix(r.CreatedAt, 0).UTC(), ReminderState: r.ReminderState,
+			CreatedAt: time.Unix(r.CreatedAt, 0).UTC(), ExpiresAt: time.Unix(r.ExpiresAt, 0).UTC(),
+			AwaitingReminder: r.ReminderState == credential.ReminderNone && !r.DecidedAt.Valid,
 		}
-		if r.ReminderAt.Valid {
+		if r.ReminderState == credential.ReminderDue && r.ReminderAt.Valid {
 			event.ReminderAt = time.Unix(r.ReminderAt.Int64, 0).UTC()
 		}
 		if r.DecidedAt.Valid {
