@@ -67,7 +67,6 @@ jobs:
             sleep 1
           done
           "${demo[@]}" bin/compozy session list --all-workspaces --all --limit 100 --json > "$sandbox/sessions.json"
-          "${demo[@]}" bin/compozy marketplace refresh
           node web/scripts/capture-product.mjs "$sandbox/sessions.json" "$RUNNER_TEMP/product-captures"
       - name: Keep only the JPEG candidates for visual review
         if: always() && steps.photos.outcome != 'skipped'

@@ -1,12 +1,14 @@
 // The demo-seed workflow supplies a fresh, synthetic home and its session catalog.
+import { execFileSync } from "node:child_process";
 import { mkdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { chromium, expect } from "@playwright/test";
 
 const [, , catalog, output] = process.argv;
 const { sessions } = JSON.parse(await readFile(catalog, "utf8"));
 const origin = "http://127.0.0.1:47931";
-const browser = await chromium.launch();
+// Exercise the terminal's DOM renderer on the GPU-less Actions runner.
+const browser = await chromium.launch({ args: ["--disable-webgl"] });
 const context = await browser.newContext({
   locale: "en-US",
   colorScheme: "dark",
@@ -49,16 +51,17 @@ async function session(name) {
 }
 
 const projectPicker = page.locator('[data-slot="os-menubar-workspace"]');
-async function project(name) {
-  await page.getByTestId("os-desktop").waitFor();
-  if ((await projectPicker.innerText()).includes(name)) return;
-  await projectPicker.click();
-  await page
+async function project(name, target = page) {
+  const picker = target.locator('[data-slot="os-menubar-workspace"]');
+  await target.getByTestId("os-desktop").waitFor();
+  if ((await picker.innerText()).includes(name)) return;
+  await picker.click();
+  await target
     .locator('[data-testid^="os-workspace-option-"]')
     .filter({ hasText: name })
     .first()
     .click();
-  await expect(projectPicker).toContainText(name);
+  await expect(picker).toContainText(name);
 }
 
 async function frame(folder, name, height = 1000, target = page, customViewport = false) {
@@ -205,6 +208,8 @@ async function appWindows() {
       colorScheme: "dark",
     });
     try {
+      await compact.goto(origin);
+      await project("launch-hq", compact);
       await compact.goto(origin + "/loops/launch-readiness/editor");
       await compact.getByTestId("loop-editor-node").first().waitFor();
       await compact
@@ -217,6 +222,12 @@ async function appWindows() {
     }
   });
   await scene("marketplace", async () => {
+    // A full catalog refresh can outlast one turn of the mock. Record the sessions first.
+    const home = dirname(catalog);
+    execFileSync("bin/compozy", ["marketplace", "refresh"], {
+      env: { HOME: home, PATH: process.env.PATH, COMPOZY_HOME: join(home, ".compozy") },
+      stdio: "inherit",
+    });
     const win = await visit("/marketplace", "marketplace");
     await win.getByTestId("marketplace-sections").waitFor();
     await expect(win.getByTestId("marketplace-refresh")).toBeEnabled();
@@ -253,6 +264,7 @@ async function terminalSplit() {
   await page.keyboard.type("bun evidence/replay-pix.mjs");
   await page.keyboard.press("Enter");
   await expect(grid).toContainText("Residual drift");
+  await expect(grid).toHaveCSS("opacity", "1");
   await capture("s-terminal");
   const terminalTab = await active.getAttribute("data-testid");
   await page.getByTestId(sessionsTab).click({ button: "right" });
@@ -260,6 +272,8 @@ async function terminalSplit() {
   await page.getByTestId(`os-tab-split-with-${terminalTab.slice("os-tab-".length)}`).click();
   await win.waitFor();
   await terminal.waitFor();
+  await expect(grid).toContainText("Residual drift");
+  await expect(grid).toHaveCSS("opacity", "1");
   await capture("s-desktops");
 }
 
