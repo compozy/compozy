@@ -492,7 +492,14 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 		restarted := at.Add(time.Second)
 		refuse := func(stale worktreepkg.Worktree) {
 			t.Helper()
-			if err := db.Worktrees.RestartChildCreation(ctx, stale, restarted); !errors.Is(err, worktreepkg.ErrNotReady) {
+			if err := db.Worktrees.RestartChildCreation(
+				ctx,
+				stale,
+				restarted,
+			); !errors.Is(
+				err,
+				worktreepkg.ErrNotReady,
+			) {
 				t.Fatalf("stale retry = %v, want refusal", err)
 			}
 		}

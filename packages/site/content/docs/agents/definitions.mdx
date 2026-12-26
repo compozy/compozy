@@ -355,6 +355,7 @@ Older linked computers hide removal controls until their daemon supports this up
 Use `compozy agent update <name> --remove-mcp-server example`. Repeat the flag for each server.
 HTTP and UDS updates accept `agent.remove_mcp_servers` as a list of names. An empty list preserves all servers.
 An unknown name or a simultaneous attachment of the same name returns HTTP 422.
+If the save stops before confirmation, reload the agent. Check the server list before you try again. API clients must use the new definition digest.
 
 Open the agent's **Tools** sheet and choose **Add MCP server**. Pick a configured server to attach a reference by name, or choose **Add a new server** to configure a connection for this agent. Save the sheet to apply it. Package- and extension-owned agents are read-only.
 

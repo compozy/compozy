@@ -359,7 +359,8 @@ func TestExtensionInputSetup(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(status.DaemonEnv, []string{"REGION"}) || strings.Contains(string(encodedStatus), setupDaemonRegion) {
+		if !slices.Equal(status.DaemonEnv, []string{"REGION"}) ||
+			strings.Contains(string(encodedStatus), setupDaemonRegion) {
 			t.Fatal("status must report the daemon variable by name without its value")
 		}
 		results := map[toolspkg.ToolID]any{

@@ -155,7 +155,9 @@ func TestManagerResolveInstanceEnvMap(t *testing.T) {
 		getenv := func(key string) string { return values[key] }
 		ready := InputReadiness(manifest, InputState{}, getenv)
 		if ready.RequiredError(manifest) != nil || !slices.Equal(ready.BareDaemonEnv, []string{"UNTEMPLATED"}) ||
-			len(ready.DaemonEnvInputs) != 0 || InputSetupState(manifest, manifest.Inputs[0], InputState{}, getenv) != "set" {
+			len(
+				ready.DaemonEnvInputs,
+			) != 0 || InputSetupState(manifest, manifest.Inputs[0], InputState{}, getenv) != "set" {
 			t.Fatalf("readiness disagrees with explicit environment mappings: %#v", ready)
 		}
 		manager := NewManager(nil, WithGetenv(getenv))

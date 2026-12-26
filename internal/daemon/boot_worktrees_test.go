@@ -1657,7 +1657,17 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 		}
 		runtime.items = []extensioncontract.ForgePRCandidate{{Number: 42, URL: upstream + pull, Branch: "topic"}}
 		runtime.readErr = errors.New("read unavailable")
-		if _, err := adapter.WorkCandidates(ctx, "ws", "#42", "", 1, 20); !errors.Is(err, session.ErrLinkedWorkRepository) {
+		if _, err := adapter.WorkCandidates(
+			ctx,
+			"ws",
+			"#42",
+			"",
+			1,
+			20,
+		); !errors.Is(
+			err,
+			session.ErrLinkedWorkRepository,
+		) {
 			t.Fatalf("fallback accepted another base: %v", err)
 		}
 	})

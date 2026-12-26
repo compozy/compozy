@@ -50,7 +50,7 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	if len(args) > 0 && args[0] == subcommandCheck {
-		return checkSDKSampleMethods(ctx, ctx, ".")
+		return checkSDKSampleMethods(ctx, ".")
 	}
 	return nil
 }
@@ -136,7 +136,7 @@ func runSDKSamples(ctx context.Context, openapiPath string, checkOnly bool) erro
 		if err := checkSDKSamples(ctx, openapiPath); err != nil {
 			return err
 		}
-		return checkSDKSampleMethods(filepath.Dir(filepath.Dir(openapiPath)))
+		return checkSDKSampleMethods(ctx, filepath.Dir(filepath.Dir(openapiPath)))
 	}
 	return writeSDKSamples(ctx, openapiPath)
 }

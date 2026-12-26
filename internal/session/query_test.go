@@ -6185,11 +6185,27 @@ func TestManagerBoardCatalog(t *testing.T) {
 		reader.candidate.HeadRepository = reader.candidate.Repository
 		reader.candidate.URL = "https://example.com/parent/b/pull/17"
 		byNumber := store.SessionWorkLink{PRNumber: link.PRNumber}
-		if err := manager.LinkSessionWork(t.Context(), "sess-read-000", byNumber, false); !errors.Is(err, ErrLinkedWorkRepository) {
+		if err := manager.LinkSessionWork(
+			t.Context(),
+			"sess-read-000",
+			byNumber,
+			false,
+		); !errors.Is(
+			err,
+			ErrLinkedWorkRepository,
+		) {
 			t.Fatalf("accepted same-head PR from another base: %v", err)
 		}
 		reader.candidate.URL = "https://example.com/a/b/pull/18"
-		if err := manager.LinkSessionWork(t.Context(), "sess-read-000", byNumber, false); !errors.Is(err, ErrLinkedWorkInvalid) {
+		if err := manager.LinkSessionWork(
+			t.Context(),
+			"sess-read-000",
+			byNumber,
+			false,
+		); !errors.Is(
+			err,
+			ErrLinkedWorkInvalid,
+		) {
 			t.Fatalf("accepted a different PR number in the URL: %v", err)
 		}
 		got, err := catalog.SessionWorkLinks(t.Context(), []string{"sess-read-000"})
@@ -7592,8 +7608,12 @@ func TestSessionLinkedWorkProjection(t *testing.T) {
 		}
 		reader.views = map[BranchKey]PullRequestView{
 			{WorkspaceID: "ws", Branch: "direct"}: {
-				PullRequest: &PullRequest{Number: 42, State: PullRequestOpen, URL: "https://example.com/parent/b/pull/42"},
-				Lookup:      PullRequestLookup{State: LookupOK},
+				PullRequest: &PullRequest{
+					Number: 42,
+					State:  PullRequestOpen,
+					URL:    "https://example.com/parent/b/pull/42",
+				},
+				Lookup: PullRequestLookup{State: LookupOK},
 			},
 		}
 		got, err = manager.SessionLinkedWork(t.Context(), infos)

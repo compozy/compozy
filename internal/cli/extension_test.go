@@ -1406,7 +1406,8 @@ GITHUB_PAT = "{{env:GITHUB_PAT}}"
 	if !reflect.DeepEqual(item.RequiresEnv, opts.requiresEnv) {
 		t.Fatalf("RequiresEnv = %#v, want %q", item.RequiresEnv, opts.requiresEnv)
 	}
-	if !slices.Equal(item.DaemonEnv, []string{"PRESENT_TOKEN", "REGION"}) || strings.Contains(stdout, "private-region") {
+	if !slices.Equal(item.DaemonEnv, []string{"PRESENT_TOKEN", "REGION"}) ||
+		strings.Contains(stdout, "private-region") {
 		t.Fatal("daemon_env must combine unforwarded names without their values")
 	}
 	if !reflect.DeepEqual(item.MissingEnv, []string{"MISSING_TOKEN"}) {

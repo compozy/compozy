@@ -119,7 +119,9 @@ func newCreateTestFixture(t *testing.T, worktreesConfig config.WorktreesConfig) 
 			}
 			for _, entry := range entries {
 				if entry.Path == call.dir {
-					return gitResponse{stdout: []byte("# branch.oid " + entry.HeadSHA + "\x00# branch.head " + entry.Branch + "\x00")}
+					return gitResponse{
+						stdout: []byte("# branch.oid " + entry.HeadSHA + "\x00# branch.head " + entry.Branch + "\x00"),
+					}
 				}
 			}
 			return gitResponse{err: errors.New("checkout is not registered")}
@@ -458,7 +460,14 @@ func TestServiceCreate(t *testing.T) {
 				}
 				return HookVerdict{}, nil
 			}})(f.service)
-			if _, _, err := f.service.CreateOrAdoptChild(retryCtx, f.workspace.ID, opts); !errors.Is(err, context.Canceled) {
+			if _, _, err := f.service.CreateOrAdoptChild(
+				retryCtx,
+				f.workspace.ID,
+				opts,
+			); !errors.Is(
+				err,
+				context.Canceled,
+			) {
 				t.Fatalf("canceled retry = %v", err)
 			}
 			assertPinned(state)
