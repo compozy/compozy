@@ -263,6 +263,7 @@ type ObservabilityConfig struct {
 	Slow              ObservabilitySlowConfig       `toml:"slow"`
 	Capture           CaptureConfig                 `toml:"capture"`
 	OTel              ObservabilityOTelConfig       `toml:"otel"`
+	Pyroscope         ObservabilityPyroscopeConfig  `toml:"pyroscope"`
 }
 
 // ObservabilityTranscriptConfig holds the released observability.transcripts keys. All of them are

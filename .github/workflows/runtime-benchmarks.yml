@@ -7,6 +7,7 @@ on:
       - "scripts/check-runtime-benchmarks.py"
       - "scripts/test-runtime-benchmarks.py"
       - "internal/**"
+      - "sdk/go/transport.go"
       - "web/src/systems/session/**"
       - "web/src/systems/os/lib/**"
       - "packages/client-core/src/**"
@@ -65,11 +66,13 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup-go
+        with:
+          build-cache-job: runtime-benchmarks
       - name: Measure the six session search workloads
         shell: bash
         run: |
           set -euo pipefail
-          go test ./internal/sessionsearch -run '^$' -bench '^BenchmarkSearch$' -benchtime=100x -count=1 |
+          go test -trimpath ./internal/sessionsearch -run '^$' -bench '^BenchmarkSearch$' -benchtime=100x -count=1 |
             tee "$RUNNER_TEMP/session-search.txt"
           python3 scripts/check-runtime-benchmarks.py --search "$RUNNER_TEMP/session-search.txt"
       - uses: actions/upload-artifact@v7
@@ -102,6 +105,10 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-go
         if: env.GO_PACKAGES != ''
+        with:
+          # The daily comparison populates one weekly Linux slot. PRs and search only restore it.
+          build-cache-job: runtime-benchmarks
+          save-cache: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/setup-bun
         if: env.MEASURE_WEB == 'true'
       - uses: actions/checkout@v7
@@ -179,7 +186,8 @@ jobs:
           measure_go() {
             local revision=$1
             local directory=$2
-            (cd "$directory" && go test -p 1 "${packages[@]}" -run '^$' \
+            # Share unchanged packages across the two checkout paths. Measure one package at a time.
+            (cd "$directory" && go test -trimpath -p 1 "${packages[@]}" -run '^$' \
               -bench '^(BenchmarkRuntime.*|BenchmarkManagerCatalog|BenchmarkProviderUsageTargets|BenchmarkRing(Append|Read)Retention|BenchmarkFileFinder100k|BenchmarkSnapshotRankBroadQuery|BenchmarkDecode(SingleLine|MultiLineData)Events)$' \
               -benchmem -benchtime=300ms -count=3 -timeout=15m) |
               tee -a "$REPORT/$revision.txt"
@@ -189,6 +197,12 @@ jobs:
           measure_go head .
           measure_go base .benchmark-base
           python3 scripts/check-runtime-benchmarks.py --report "$REPORT"
+
+      - name: Report uncompressed benchmark cache size
+        if: github.event_name == 'schedule' && env.GO_PACKAGES != ''
+        shell: bash
+        run: |
+          echo "Go benchmark cache before compression: $(du -sh "$(go env GOCACHE)" | cut -f1). Repository limit: 10 GiB." >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v7
         if: always()

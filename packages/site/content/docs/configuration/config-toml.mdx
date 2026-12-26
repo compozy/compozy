@@ -82,6 +82,7 @@ release, read [Update and roll back](/docs/operations/upgrade-and-rollback).
 | `[[marketplace.plugin_sources]]`                             | Plugin marketplace registrations and preset choices.                                      | Preset defaults; custom registrations enabled by default                                              |
 | `[observability]`                                            | Agent activity, retention, and telemetry storage limit.                                   | enabled, 7 days, 1 GiB                                                                                |
 | `[observability.transcripts]`                                | Deprecated. These keys have no effect and are removed in v0.10.0.                         | no effect                                                                                             |
+| `[observability.pyroscope]`                                  | Continuous daemon CPU profiles for local Pyroscope. Global only.                          | disabled, port 4040                                                                                   |
 | `[observability.slow]`                                       | Global thresholds for slow SQL statements and requests.                                   | `1s` each                                                                                             |
 | `[observability.otel]`                                       | OTLP trace and metric export to an OpenTelemetry collector. Global-only.                  | disabled, `http/protobuf`, local collector, sample `1.0`, metrics every `60s`                         |
 | `[observability.otel.headers]`                               | Export request headers resolved from `env:` or `vault:observability/` refs.               | none                                                                                                  |
@@ -607,6 +608,10 @@ secret_env = { GITHUB_TOKEN = "env:GITHUB_TOKEN" }
 enabled = true
 retention_days = 7
 max_global_bytes = 1073741824
+
+[observability.pyroscope]
+enabled = false
+port = 4040
 
 [observability.slow]
 statement_threshold = "1s"
@@ -2621,6 +2626,14 @@ The gauge includes the global, telemetry, search and session databases with thei
 | `enabled`               | boolean | `true`      | `true` or `false` | Deprecated, no effect. |
 | `segment_bytes`         | integer | `1048576`   | Positive integer. | Deprecated, no effect. |
 | `max_bytes_per_session` | integer | `268435456` | Positive integer. | Deprecated, no effect. |
+
+## `[observability.pyroscope]`
+
+The daemon sends CPU profiles only when both `observability.enabled` and `observability.pyroscope.enabled` are true.
+The default for `observability.pyroscope.enabled` is `false`. The default for `observability.pyroscope.port` is `4040`.
+Set the port to an integer from 1 through 65535. The destination always uses `127.0.0.1`.
+Only the operator can change this global block. Restart the daemon after a change.
+See [Local CPU profiles](/docs/operations/telemetry-export#local-cpu-profiles).
 
 ## `[observability.slow]`
 

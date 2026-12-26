@@ -198,6 +198,7 @@ type observabilityOverlay struct {
 	Slow              *observabilitySlowOverlay       `toml:"slow"`
 	Capture           *captureOverlay                 `toml:"capture"`
 	OTel              *observabilityOTelOverlay       `toml:"otel"`
+	Pyroscope         *observabilityPyroscopeOverlay  `toml:"pyroscope"`
 }
 
 type observabilityTranscriptsOverlay struct {

@@ -115,6 +115,24 @@ Mantenha `[observability] enabled` em `true`. Se você desativar essa opção, o
 
 Para uma instalação mais completa, o repositório inclui os serviços do Grafana OSS em [`infra/observability`](https://github.com/compozy/compozy/tree/main/infra/observability). O conjunto reúne Tempo, Loki, Prometheus e Grafana, com um painel do daemon do CompozyOS já configurado e fontes de dados interligadas. Execute `docker compose up -d` nesse diretório e aponte `observability.otel.endpoint` para `http://localhost:4318`.
 
+## Perfis locais de CPU
+
+A stack em `infra/observability` inclui Grafana e Pyroscope. Execute `docker compose up -d` nesse diretório.
+O exemplo com Jaeger desta página não inclui o Pyroscope.
+
+Para exportar perfis de CPU, defina `observability.pyroscope.enabled` como `true` na configuração global.
+Mantenha `observability.enabled` ativo. Reinicie o daemon. A exportação via OTLP pode permanecer desativada.
+No Grafana, abra **Explore → Pyroscope** e selecione o perfil de CPU de `compozy-daemon`.
+
+Por padrão, o daemon envia janelas completas de 15 segundos para `127.0.0.1:4040`.
+O cliente omite caminhos de arquivos, IDs de build e labels dinâmicas. Ele recusa redirecionamentos.
+Capturas manuais e automáticas têm prioridade. O cliente descarta janelas interrompidas.
+Defina `observability.pyroscope.enabled` como `false` e reinicie o daemon para interromper a exportação.
+
+Para consultar métricas, ative o OTLP. Abra o dashboard **CompozyOS — daemon**.
+Compare leituras SQL e esperas do pool com alocações do Go, pausas de GC e atrasos de agendamento.
+Use os painéis da Web, do desktop e dos checkpoints para identificar a rota, o tipo de processo ou a etapa.
+
 ## Como configurar a exportação
 
 ```toml
