@@ -6,7 +6,8 @@ import { parseRequestSubject } from "@/data/credential-subject";
 import type { CredentialGrant, CredentialsApi } from "@/data/credentials";
 import { haptic } from "@/lib/haptics";
 
-import { revokeFailed, useCredentialSnapshot, useCredentials } from "./credentials-context";
+import { useCredentialSnapshot, useCredentials } from "./credentials-context";
+import { revokeFailed } from "./revoke-failed";
 
 export interface AccessEntry {
   key: string;

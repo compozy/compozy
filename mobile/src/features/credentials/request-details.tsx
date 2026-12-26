@@ -38,7 +38,7 @@ export function RequestFields({ subject, scope }: { subject: RequestSubject; sco
             </Text>
           </Text>
           {fields.map((field, index) => (
-            // Two fields of one item can have the same label, and one field can go to two places.
+            // react-doctor-disable-next-line react-doctor/no-array-index-as-key -- The fields of a signed request never change or move, and one field can occur two times when its value goes to two places.
             <View key={index} className="gap-0.5">
               <Text variant="callout">{fieldText(field, locale)}</Text>
               <Text variant="meta" tone="muted">
