@@ -5204,8 +5204,8 @@ func TestOpenSideFirstMessageDelivery(t *testing.T) {
 		h := newDeriveHarness(t)
 		opts := h.sideOpts(h.newDeriveSource(t), "delivery-stopped")
 		starting, _ := holdStart(h)
-		child := open(t, h, opts, starting)
 		before := len(h.promptMessages())
+		child := open(t, h, opts, starting)
 		if _, err := h.manager.CancelPrompt(t.Context(), child.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -5237,10 +5237,12 @@ func TestOpenSideFirstMessageDelivery(t *testing.T) {
 		starting, _ := holdStart(h)
 		child := open(t, h, opts, starting)
 		h.manager.markDaemonShutdown(false)
-		if err := h.manager.Stop(ctx, child.ID); err != nil {
-			t.Fatal(err)
+		stopCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if err := h.manager.Stop(stopCtx, child.ID); err != nil {
+			t.Fatalf("Stop() = %v, want it to end the agent start", err)
 		}
-		if err := h.manager.Shutdown(ctx); err != nil {
+		if err := h.manager.Shutdown(stopCtx); err != nil {
 			t.Fatal(err)
 		}
 		h.driver.startContextHook = nil

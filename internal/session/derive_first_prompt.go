@@ -97,6 +97,8 @@ func (m *Manager) runDeriveFirstPrompt(
 		return
 	}
 	side, canceled := spec.kind == store.LineageKindSide, errors.Is(err, context.Canceled)
+	// The stop of a side can land before its agent start, and then no start is canceled.
+	canceled = canceled || side && (errors.Is(err, ErrSessionNotActive) || errors.Is(err, ErrDaemonShuttingDown))
 	switch {
 	case side && errors.Is(err, store.ErrSessionPromptDispatchIndeterminate):
 		// The transcript marker of the dropped message already explains this failure.

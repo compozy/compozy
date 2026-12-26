@@ -326,13 +326,13 @@ type Session struct {
 	nativeToolsUnavailable bool
 
 	sessionDir                 string
-	metaPath                   string
-	dbPath                     string
+	metaPath, dbPath           string
 	recorder                   EventRecorder
 	contextHistory             *contextHistory // belongs to recorder
 	process                    *AgentProcess
 	worktreeForkReserved       bool
 	worktreeBindingReserved    bool
+	cancelRuntimeLaunch        context.CancelFunc // Protected by mu. Set while the agent of a turn starts.
 	worktreeBindingAdmissionMu sync.RWMutex
 	worktreeTransition         *store.SessionWorktreeTransition
 	promptSetupCount           int

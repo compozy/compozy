@@ -45,6 +45,24 @@ func (m *Manager) prepareNativeBootstrapBind(
 	return native
 }
 
+// launchPromptRuntime starts the binding's process and ends the start when the session stops.
+func (m *Manager) launchPromptRuntime(
+	ctx context.Context,
+	session *Session,
+	plan *promptRuntimePlan,
+	runtime *sessionStartRuntime,
+	native *store.SessionNativeBootstrap,
+) (*AgentProcess, error) {
+	launchCtx, release := session.runtimeLaunchContext(ctx)
+	defer release()
+	candidate, err := m.launchPromptRuntimeCandidate(launchCtx, session, plan, runtime, native)
+	if err != nil && ctx.Err() == nil && launchCtx.Err() != nil {
+		return nil, fmt.Errorf("%w: %s stopped while its agent started: %w",
+			ErrSessionNotActive, session.ID, errors.Join(launchCtx.Err(), err))
+	}
+	return candidate, err
+}
+
 // launchPromptRuntimeCandidate starts the binding's process. For a pending native clone
 // the launch runs session/load of the clone id and settles the bootstrap: loaded on
 // success; failed when the clone cannot load (see nativeCloneLoadFailed), after which the
