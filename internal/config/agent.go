@@ -197,7 +197,7 @@ func loadAgentDefFromDirectoryWithMigration(
 	agentPath string,
 	publishMigration bool,
 ) (AgentDef, error) {
-	contents, original, err := directory.ReadRegularFile(agentFileName)
+	contents, original, err := readAgentFileWithRecovery(directory, agentFileName, agentPath, publishMigration)
 	if err != nil {
 		return AgentDef{}, fmt.Errorf("read agent file %q: %w", agentPath, err)
 	}

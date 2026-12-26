@@ -25,6 +25,7 @@ type AgentMCPUpdate struct {
 
 type agentMCPFile struct {
 	name, retained, original string
+	pending                  *agentMCPJournal
 	protected                os.FileInfo
 	before, after            []byte
 	prior, committed         os.FileInfo
@@ -67,6 +68,9 @@ func (u *AgentMCPUpdate) prepare(ctx context.Context, dir *fileutil.Directory, p
 		directory:       info,
 		files:           [2]agentMCPFile{{name: name}, {name: MCPJSONName}},
 	}
+	if err := recoverAgentMCPJournals(dir, u.path); err != nil {
+		return err
+	}
 	labels := [...]string{"agent definition", "agent MCP sidecar"}
 	for i := range u.files {
 		file := &u.files[i]
@@ -108,7 +112,8 @@ func (u *AgentMCPUpdate) RecoveryContext(ctx context.Context) (context.Context, 
 // changed file, even if its parsed agent digest is unchanged.
 func (u *AgentMCPUpdate) Restore(ctx context.Context) error {
 	return u.withDirectory(ctx, func(dir *fileutil.Directory) error {
-		return u.restore(ctx, dir, writeAgentMCPFile)
+		err := u.restore(ctx, dir, writeAgentMCPFile)
+		return errors.Join(err, u.finishJournals(dir))
 	})
 }
 
@@ -199,6 +204,10 @@ func (u *AgentMCPUpdate) restore(ctx context.Context, dir *fileutil.Directory, w
 			bytes.Equal(file.before, file.after) {
 			continue
 		}
+		if err := file.beginJournal(ctx, dir); err != nil {
+			recoveryErr = errors.Join(recoveryErr, err)
+			continue
+		}
 		if err := file.revert(ctx, dir, write); err != nil {
 			recoveryErr = errors.Join(recoveryErr, fmt.Errorf("config: recover %q: %w", file.name, err))
 		}
@@ -240,7 +249,7 @@ func (f *agentMCPFile) revert(ctx context.Context, dir *fileutil.Directory, writ
 	if err := f.verify(ctx, dir, backup); err != nil {
 		return err
 	}
-	restored := agentMCPFile{name: f.name, before: f.before}
+	restored := agentMCPFile{name: f.name, before: f.before, pending: f.pending}
 	if f.original != "" {
 		if err := f.returnOriginal(ctx, dir); err != nil {
 			return err

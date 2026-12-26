@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -2447,6 +2448,95 @@ func TestPersistedAgentKindDeferredMigration(t *testing.T) {
 
 // TestAgentMCPSidecarAdditions owns lossless additions, reference boundaries and partial-write recovery.
 func TestAgentMCPSidecarAdditions(t *testing.T) {
+	if path := os.Getenv("COMPOZY_TEST_AGENT_INTERRUPTION"); path != "" {
+		interruptAgentPublication(
+			t,
+			path,
+			os.Getenv("COMPOZY_TEST_AGENT_TARGET"),
+			os.Getenv("COMPOZY_TEST_ROLLBACK") == "true",
+		)
+		return
+	}
+	for _, tc := range []struct {
+		name, target                   string
+		workspace, rollback, competing bool
+	}{
+		{name: "global definition", target: AgentDefinitionFileName},
+		{name: "workspace sidecar", target: MCPJSONName, workspace: true},
+		{name: "workspace definition rollback", target: AgentDefinitionFileName, workspace: true, rollback: true},
+		{name: "global sidecar rollback", target: MCPJSONName, rollback: true},
+		{name: "concurrent sidecar save", target: MCPJSONName, workspace: true, competing: true},
+	} {
+		t.Run("Should recover from process exit during "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			home, err := ResolveHomePathsFrom(filepath.Join(t.TempDir(), "home"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			workspace := t.TempDir()
+			root := home.AgentsDir
+			if tc.workspace {
+				root = filepath.Join(workspace, DirName, AgentsDirName)
+			}
+			dir := filepath.Join(root, "agent")
+			path := filepath.Join(dir, AgentDefinitionFileName)
+			draft := interruptedAgentDraft()
+			side := []MCPServer{{Name: "side", Reference: true}}
+			if _, err := CreateAgentDefWithMCPServers(t.Context(), path, draft, false, side, nil); err != nil {
+				t.Fatal(err)
+			}
+			active := filepath.Join(dir, tc.target)
+			want, err := os.ReadFile(active)
+			if err != nil {
+				t.Fatal(err)
+			}
+			runInterruptedAgentProcess(t, path, tc.target, tc.rollback)
+			journal := filepath.Join(dir, agentMCPJournalPrefix+tc.target+".txn")
+			if _, err := fileutil.ReadPrivateFile(journal); err != nil {
+				t.Fatalf("private journal: %v", err)
+			}
+			// Package inspection must never publish an authored recovery.
+			_, packageErr := LoadPackagedAgentDefFile(path)
+			if tc.target == AgentDefinitionFileName && !errors.Is(packageErr, os.ErrNotExist) {
+				t.Fatalf("package read error = %v", packageErr)
+			}
+			if _, err := os.Lstat(active); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("interrupted name must remain vacant until authored discovery: %v", err)
+			}
+			if tc.competing {
+				want = append(want, '\n')
+				if err := os.WriteFile(active, want, privateFileMode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			agents, err := LoadWorkspaceAgentDefs(workspace, nil, home, "")
+			if err != nil || len(agents) != 1 || agents[0].Name != "agent" {
+				t.Fatalf("discovery after restart = %v, %v", agents, err)
+			}
+			servers := indexMCPServersByName(agents[0].MCPServers)
+			for _, name := range []string{"front", "side"} {
+				if _, ok := servers[name]; !ok {
+					t.Fatalf("lost %q after restart", name)
+				}
+			}
+			if got, err := os.ReadFile(active); err != nil || !bytes.Equal(got, want) {
+				t.Fatalf("authored bytes changed after restart: %v", err)
+			}
+			if _, err := os.Lstat(journal); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("journal survived recovery: %v", err)
+			}
+			if err := os.Remove(active); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := LoadAgentDefFile(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				t.Fatal(err)
+			}
+			if _, err := os.Lstat(active); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("historical backup restored after deliberate deletion: %v", err)
+			}
+		})
+	}
+
 	t.Run("Should reject references outside agent sidecars", func(t *testing.T) {
 		t.Parallel()
 		paths, err := ResolveHomePathsFrom(filepath.Join(t.TempDir(), "home"))
@@ -3321,4 +3411,68 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 			t.Fatalf("rollback = %#v, %v", loaded, err)
 		}
 	})
+}
+
+func interruptedAgentDraft() AgentDefinitionDraft {
+	return AgentDefinitionDraft{
+		Name: "agent", Prompt: "Work.", MCPServers: []MCPServer{{Name: "front", Command: "local"}},
+	}
+}
+
+func runInterruptedAgentProcess(t *testing.T, path, target string, rollback bool) {
+	t.Helper()
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), executable, "-test.run=^TestAgentMCPSidecarAdditions$")
+	cmd.Env = append(os.Environ(),
+		"COMPOZY_TEST_AGENT_INTERRUPTION="+path,
+		"COMPOZY_TEST_AGENT_TARGET="+target,
+		fmt.Sprintf("COMPOZY_TEST_ROLLBACK=%t", rollback),
+	)
+	output, err := cmd.CombinedOutput()
+	exit, ok := errors.AsType[*exec.ExitError](err)
+	if !ok || exit.ExitCode() != 86 {
+		t.Fatalf("child did not exit at the publication boundary: %v, %s", err, output)
+	}
+}
+
+func interruptAgentPublication(t *testing.T, path, target string, rollback bool) {
+	t.Helper()
+	interrupt := func(ctx context.Context, dir *fileutil.Directory, name string, data []byte, mode os.FileMode, replace bool) (os.FileInfo, error) {
+		if name == target && !replace {
+			if _, err := LoadAgentDefFile(path); !errors.Is(err, errAgentMCPFilesChanged) {
+				t.Fatalf("discovery raced an active writer: %v", err)
+			}
+			// Interrupt the process while the live name is absent. No defers can run.
+			os.Exit(86)
+		}
+		return writeAgentMCPFile(ctx, dir, name, data, mode, replace)
+	}
+	draft := interruptedAgentDraft()
+	if !rollback {
+		remove := "front"
+		if target == MCPJSONName {
+			remove = "side"
+		}
+		_, err := createAgentDefWithMCPServers(t.Context(), path, draft, true, nil, []string{remove}, interrupt, nil)
+		t.Fatalf("removal completed before interruption: %v", err)
+	}
+	// Use the regular attachment path so rollback must publish the saved bytes.
+	draft.Prompt = "Changed."
+	var update AgentMCPUpdate
+	if _, err := update.Write(
+		t.Context(),
+		path,
+		draft,
+		[]MCPServer{{Name: "extra", Reference: true}},
+		nil,
+	); err != nil {
+		t.Fatal(err)
+	}
+	err := update.withDirectory(t.Context(), func(dir *fileutil.Directory) error {
+		return update.restore(t.Context(), dir, interrupt)
+	})
+	t.Fatalf("rollback completed before interruption: %v", err)
 }

@@ -155,7 +155,8 @@ func createAgentDefWithMCPServers(
 	if err := update.prepare(ctx, directory, path, name); err != nil {
 		return AgentDef{}, err
 	}
-	return update.commit(ctx, directory, path, draft, overwrite, additions, removals, write)
+	result, err = update.commit(ctx, directory, path, draft, overwrite, additions, removals, write)
+	return result, errors.Join(err, update.finishJournals(directory))
 }
 
 func (u *AgentMCPUpdate) commit(

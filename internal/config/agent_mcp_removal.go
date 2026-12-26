@@ -32,6 +32,9 @@ func (f *agentMCPFile) publishRemoval(
 	if f.unchanged(contents) {
 		return nil
 	}
+	if err := f.beginJournal(ctx, dir); err != nil {
+		return err
+	}
 	if err := f.retainOriginal(ctx, dir); err != nil {
 		return fmt.Errorf("config: preserve %q before removal: %w", f.name, err)
 	}

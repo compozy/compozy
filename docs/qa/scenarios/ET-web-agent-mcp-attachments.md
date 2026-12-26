@@ -43,6 +43,9 @@ overlaps: MS-web-agent-permissions, MS-web-mcp-editor-simple-advanced
 24. Write through a descriptor opened before removal. Confirm the hidden original contains the edit and the active server remains detached.
 25. Save a competing version at the vacant name during removal. Expect a conflict. Verify both versions remain available.
 26. Repeat for the other source. Check that ordinary edits and new agents create no pre-removal files.
+27. Interrupt removal after the active file moves. Restart the daemon. Confirm discovery restores the missing file and its servers.
+28. Repeat during rollback. Check both scopes and both files. Verify recovery removes the private `.compozy-agent-pending-*.txn` record.
+29. Save a competing version before restart. Confirm discovery preserves that save. Delete it and confirm historical files never restore it.
 
 Adjacent canary: change an allowed-tool entry and confirm it still saves independently of MCP attachments.
 

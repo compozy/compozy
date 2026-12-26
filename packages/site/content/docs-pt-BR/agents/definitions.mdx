@@ -254,6 +254,10 @@ As atualizações HTTP e UDS aceitam uma lista de nomes em `agent.remove_mcp_ser
 Um nome desconhecido ou o vínculo simultâneo do mesmo nome retorna HTTP 422.
 Se o salvamento parar antes da confirmação, recarregue o agente. Confira a lista de servidores antes de tentar novamente. Clientes da API devem usar o novo digest da definição.
 
+Se uma remoção ou um rollback parar, o próximo carregamento do agente restaura o `AGENT.md` ou `mcp.json` ausente.
+O CompozyOS usa um registro privado `.compozy-agent-pending-*.txn` no diretório do agente. Ele preserva o arquivo que outro editor salvou nesse caminho.
+Não inclua esse registro no controle de versão. O CompozyOS apaga o registro após a recuperação.
+
 Ao remover um servidor MCP, o CompozyOS mantém o original de cada arquivo que a remoção altera.
 Esses arquivos privados ficam no diretório do agente como `.compozy-agent-before-removal-AGENT.md-*` ou `.compozy-agent-before-removal-mcp.json-*`.
 Se outro editor salvar no mesmo caminho durante a publicação, o CompozyOS preserva essa alteração e informa o conflito.
