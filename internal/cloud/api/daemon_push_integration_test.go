@@ -78,7 +78,7 @@ type pushServices struct {
 	t        testing.TB
 	mu       sync.Mutex
 	apple    []pushDelivery
-	google   int
+	google   [][]byte
 	captured bytes.Buffer
 }
 
@@ -121,7 +121,7 @@ func (s *pushServices) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		s.reply(w, `{"access_token":"fixture","expires_in":3600}`)
 	default:
 		s.mu.Lock()
-		s.google++
+		s.google = append(s.google, body)
 		s.mu.Unlock()
 		w.WriteHeader(http.StatusNotFound)
 		s.reply(w, `{"error":{"status":"NOT_FOUND","details":[{"errorCode":"UNREGISTERED"}]}}`)
@@ -158,7 +158,7 @@ func (s *pushServices) deliveries() []pushDelivery {
 func (s *pushServices) googleRequests() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.google
+	return len(s.google)
 }
 
 func (s *pushServices) bytes() []byte {
@@ -387,6 +387,60 @@ func runPushCLI(t *testing.T, home string, args ...string) (int, string, string)
 }
 
 func TestDaemonPhonePush(t *testing.T) {
+	t.Run("Should send a localized reminder to Apple and a data message to Google", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+		services := &pushServices{t: t}
+		server := httptest.NewServer(services)
+		t.Cleanup(server.Close)
+		providers := pushSenders(t, server, func() time.Time { return now })
+		for _, computer := range []string{"Workstation", ""} {
+			message := push.Message{
+				Kind: remoteproto.PushKindReminder, Token: "fixture", SessionID: "session-1",
+				EventID: "reminder-1", Computer: computer, JWE: "sealed-preview", Seq: 3,
+			}
+			if sent := providers.APNs.Send(t.Context(), message); !sent.Accepted {
+				t.Fatalf("APNs refused: %s", sent.Code)
+			}
+			key := "mobile_notifications_alert_reminder"
+			if computer == "" {
+				key += "_anonymous"
+			}
+			deliveries := services.deliveries()
+			apple := deliveries[len(deliveries)-1]
+			data := apple.payload.Compozy
+			if apple.pushType != "alert" || !apple.shows(key, computer) || apple.payload.APS.MutableContent != 1 ||
+				data["kind"] != message.Kind || data["session_id"] != message.SessionID || data["jwe"] != message.JWE ||
+				data["computer"] != "" || data["request_id"] != "" {
+				t.Fatalf("unexpected APNs reminder: %s", apple.body)
+			}
+			if sent := providers.FCM.Send(t.Context(), message); !sent.Unregistered {
+				t.Fatalf("FCM fixture returned %s", sent.Code)
+			}
+			services.mu.Lock()
+			body := services.google[len(services.google)-1]
+			services.mu.Unlock()
+			var google struct {
+				Message struct {
+					Data    map[string]string `json:"data"`
+					Android struct {
+						Priority string `json:"priority"`
+					} `json:"android"`
+					Notification map[string]any `json:"notification"`
+				} `json:"message"`
+			}
+			if err := json.Unmarshal(body, &google); err != nil {
+				t.Fatal(err)
+			}
+			data = google.Message.Data
+			if google.Message.Notification != nil || google.Message.Android.Priority != "HIGH" ||
+				data["kind"] != message.Kind || data["session_id"] != message.SessionID || data["jwe"] != message.JWE ||
+				data["computer"] != computer || data["request_id"] != "" {
+				t.Fatalf("unexpected FCM reminder: %s", body)
+			}
+		}
+	})
+
 	t.Run("Should send the request deadline to both push providers", func(t *testing.T) {
 		t.Parallel()
 		now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)

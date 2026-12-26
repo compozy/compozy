@@ -6,7 +6,9 @@ Set up the `cloud-backups-staging` and `cloud-backups-production` GitHub environ
 
 ## Cut over
 
-A missing hosted tunnel can leave its CNAME in DNS. The finalizer confirms missing IDs with Cloudflare and retires those generations.
+A missing hosted tunnel can leave its CNAME in DNS. The finalizer confirms missing IDs with Cloudflare before it retires a generation.
+If a lease, takedown or generation change prevents retirement, the finalizer logs the computer ID and generation.
+Check the lease and takedown status before you repair the route.
 The next authorized connector request provisions the same hostname again. Check the DNS target before you resolve a conflicting record.
 
 1. Put the cloud custom domain in maintenance and drain both cloud replicas. Refuse writes and close existing control links before changing the Neon endpoints. Pause the scheduled backups so the archive writer stays on the original database until it has shipped the final batch.

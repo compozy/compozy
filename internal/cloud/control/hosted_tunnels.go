@@ -67,7 +67,8 @@ func (s *Service) ProvisionHostedTunnel(
 	if !errors.Is(err, cloudflare.ErrTunnelMissing) {
 		return result, err
 	}
-	if err := s.retireMissingTunnel(work, computer, tunnel.TunnelRef, tunnel.CloudflareID); err != nil {
+	retired, err := s.retireMissingTunnel(work, computer, tunnel.TunnelRef, tunnel.CloudflareID)
+	if err != nil || !retired {
 		return remoteproto.HostedTunnel{}, errHostedUnavailable
 	}
 	// Recheck ownership, the plan and the route cap before a single replacement attempt.
@@ -88,7 +89,8 @@ func (s *Service) retireMissingTunnel(
 	computer store.ControlComputer,
 	ref store.TunnelRef,
 	id string,
-) error {
+) (bool, error) {
+	var retire bool
 	err := s.accountTransaction(ctx, computer.AccountID, func(q *store.Queries, _ store.ControlAccount) error {
 		current, err := q.LockHostedTunnel(ctx, ref.ComputerID)
 		if err != nil {
@@ -96,15 +98,17 @@ func (s *Service) retireMissingTunnel(
 		}
 		if id == "" || current.TunnelRef != ref || current.CloudflareID != id || current.State != tunnelActive ||
 			current.TakenDown || s.config.Now().Before(current.LeaseUntil) {
-			return errHostedUnavailable
+			return nil
 		}
+		retire = true
 		return markHostedDeleting(ctx, q, computer, current)
 	})
-	if err != nil {
-		return err
+	if err != nil || !retire {
+		return false, err
 	}
 	// Delete checks the CNAME target before removing a record.
-	return s.DeleteHostedGeneration(ctx, ref)
+	err = s.DeleteHostedGeneration(ctx, ref)
+	return err == nil, err
 }
 
 func (s *Service) reserveHostedTunnel(

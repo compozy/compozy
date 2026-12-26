@@ -58,8 +58,13 @@ func (s *Service) SweepAfterRestore(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if err := s.retireMissingTunnel(ctx, computer, row.TunnelRef, row.CloudflareID); err != nil {
+		retired, err := s.retireMissingTunnel(ctx, computer, row.TunnelRef, row.CloudflareID)
+		if err != nil {
 			return err
+		}
+		if !retired {
+			s.config.Logger.WarnContext(ctx, "The restore left a protected or changed tunnel in place",
+				"computer_id", row.ComputerID, "generation", row.Generation)
 		}
 	}
 	return nil
