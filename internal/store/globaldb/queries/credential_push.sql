@@ -1,0 +1,28 @@
+-- name: ScheduleCredentialReminders :exec
+UPDATE credential_requests
+SET reminder_state = 'due', reminder_at = sqlc.arg(now)
+WHERE status = 'pending' AND expires_at > sqlc.arg(now)
+  AND ((reminder_state = 'none' AND created_at <= sqlc.arg(first_cutoff))
+    OR (reminder_state = 'due' AND reminder_at <= sqlc.arg(retry_cutoff)));
+
+-- name: ListCredentialPushes :many
+SELECT request_id, profile_id, workspace_id, session_id, created_at, reminder_state, reminder_at, decided_at
+FROM credential_requests
+WHERE (status = 'pending' AND expires_at > sqlc.arg(now)
+       AND (created_at >= sqlc.arg(since) OR reminder_state IN ('none', 'due')))
+   OR decided_at >= sqlc.arg(since)
+ORDER BY created_at, request_id;
+
+-- name: CredentialPushPhones :many
+SELECT DISTINCT device_id FROM credential_approval_keys
+WHERE device_kind = 'mobile'
+  AND (CAST(sqlc.arg(resolved) AS INTEGER) = 1 OR (state = 'active' AND EXISTS (
+    SELECT 1 FROM credential_requests r
+    WHERE r.request_id = sqlc.arg(request_id) AND r.status = 'pending' AND r.expires_at > sqlc.arg(now)
+      AND (CAST(sqlc.arg(reminder) AS INTEGER) = 0 OR reminder_state = 'due')
+  )));
+
+-- name: CompleteCredentialReminder :exec
+UPDATE credential_requests SET reminder_state = 'sent'
+WHERE request_id = sqlc.arg(request_id) AND status = 'pending' AND reminder_state = 'due'
+  AND expires_at > sqlc.arg(now);

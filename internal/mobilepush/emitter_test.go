@@ -251,12 +251,13 @@ func (o *pushObservations) all() []mobilepush.Observation {
 }
 
 type pushFixture struct {
-	state    *durableSessions
-	phones   *pushPhones
-	relay    *relayRecorder
-	observed *pushObservations
-	settings config.RemotePushConfig
-	watched  func(sessionID string) bool
+	credentials *mobilepush.CredentialSource
+	state       *durableSessions
+	phones      *pushPhones
+	relay       *relayRecorder
+	observed    *pushObservations
+	settings    config.RemotePushConfig
+	watched     func(sessionID string) bool
 }
 
 func newPushFixture() *pushFixture {
@@ -270,7 +271,7 @@ func newPushFixture() *pushFixture {
 
 func (f *pushFixture) emitter() *mobilepush.Emitter {
 	return mobilepush.NewEmitter(mobilepush.Options{
-		Source: f.state.source(), Eligibility: f.phones, Relay: f.relay, Config: f.settings,
+		Source: f.state.source(), Credentials: f.credentials, Eligibility: f.phones, Relay: f.relay, Config: f.settings,
 		Observe: f.observed.add, Now: time.Now, Watched: f.watched,
 	})
 }
@@ -872,6 +873,275 @@ func TestSessionEvents(t *testing.T) {
 			if !slices.Equal(kinds, tt.want) {
 				t.Fatalf("events = %v, want %v", kinds, tt.want)
 			}
+		})
+	}
+}
+
+const credentialCard = "crq_card"
+
+type credentialRows struct {
+	mu        sync.Mutex
+	row       store.CredentialPush
+	active    string
+	failWrite bool
+}
+
+func (f *pushFixture) credentialRequest(created time.Time) *credentialRows {
+	rows := &credentialRows{row: store.CredentialPush{
+		RequestID: credentialCard, SessionID: pushSession, WorkspaceID: "ws-1", ProfileID: "other",
+		CreatedAt: created, ReminderState: "none",
+	}, active: "dev_phone"}
+	f.credentials = mobilepush.NewCredentialSource(rows, time.Now, nil)
+	f.phones.recipients = append(
+		f.phones.recipients,
+		mobilepush.Recipient{DeviceID: "dev_other"},
+		mobilepush.Recipient{DeviceID: "dev_unconfirmed"},
+	)
+	f.phones.names = map[remoteproto.DeviceID]string{
+		"dev_phone":       "First",
+		"dev_other":       "Other",
+		"dev_unconfirmed": "Unconfirmed",
+	}
+	return rows
+}
+
+func (r *credentialRows) CredentialPushes(
+	_ context.Context,
+	w store.CredentialPushWindow,
+) ([]store.CredentialPush, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.row.DecidedAt.IsZero() && ((r.row.ReminderState == "none" && !r.row.CreatedAt.After(w.FirstCutoff)) ||
+		(r.row.ReminderState == "due" && !r.row.ReminderAt.After(w.RetryCutoff))) {
+		r.row.ReminderState, r.row.ReminderAt = "due", w.Now
+	}
+	return []store.CredentialPush{r.row}, nil
+}
+
+func (r *credentialRows) CredentialPushPhones(
+	_ context.Context,
+	id string,
+	_ time.Time,
+	reminder, resolved bool,
+) ([]string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if id != r.row.RequestID {
+		return nil, errors.New("unknown request")
+	}
+	if resolved {
+		return []string{"dev_phone", "dev_other", "dev_unlinked"}, nil
+	}
+	if !r.row.DecidedAt.IsZero() || r.active == "" || (reminder && r.row.ReminderState != "due") {
+		return nil, nil
+	}
+	return []string{r.active}, nil
+}
+
+func (r *credentialRows) CompleteCredentialReminder(_ context.Context, id string, _ time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.failWrite {
+		return errors.New("commit interrupted")
+	}
+	if r.row.RequestID == id && r.row.ReminderState == "due" {
+		r.row.ReminderState = "sent"
+	}
+	return nil
+}
+
+func (r *credentialRows) state() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.row.ReminderState
+}
+
+// The emitter delivers one reminder identity across restarts and withdraws both attempts by request ID.
+func TestCredentialPush(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should bypass the watched delay only for credential requests and remind the current approver",
+		func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				f := newPushFixture()
+				f.watched = func(string) bool { return true }
+				created := time.Now()
+				rows := f.credentialRequest(created)
+				f.state.ask(pushSession, pushRequest, created)
+				f.run(t)
+				f.credentials.Notify()
+				synctest.Wait()
+				sent := f.relay.requests()
+				if len(sent) != 1 || sent[0].RequestID != credentialCard ||
+					sent[0].EventID != wantEventID("needs_you", credentialCard) ||
+					sent[0].Seq != created.UnixMilli() ||
+					len(sent[0].Envelopes) != 1 ||
+					sent[0].Envelopes[0].DeviceID != "dev_phone" {
+					t.Fatalf("initial alerts = %+v", sent)
+				}
+				time.Sleep(30*time.Minute - time.Second)
+				synctest.Wait()
+				sent = f.relay.requests()
+				if len(sent) != 2 || sent[1].RequestID != pushRequest || sent[1].at.Sub(created) != 30*time.Second {
+					t.Fatalf("watched alerts = %+v", sent)
+				}
+				rows.mu.Lock()
+				rows.active = "dev_other"
+				rows.mu.Unlock()
+				time.Sleep(time.Second)
+				synctest.Wait()
+				sent = f.relay.requests()
+				if len(sent) != 3 || rows.state() != "sent" {
+					t.Fatalf("reminder count = %d, state = %s", len(sent)-2, rows.state())
+				}
+				reminder := sent[2]
+				if reminder.Kind != "needs_you" || reminder.RequestID != credentialCard || reminder.EventID != wantEventID("needs_you", credentialCard+"#1") ||
+					reminder.GroupKey != sent[0].GroupKey ||
+					reminder.Seq != time.Now().UnixMilli() ||
+					!reminder.ExpiresAt.Equal(time.Now().Add(remoteproto.PushDeliveryLifetime)) ||
+					len(reminder.Envelopes) != 1 ||
+					reminder.Envelopes[0].DeviceID != "dev_other" {
+					t.Fatalf("wrong reminder for %s", reminder.RequestID)
+				}
+				time.Sleep(31 * time.Minute)
+				synctest.Wait()
+				if len(f.relay.requests()) != 3 {
+					t.Fatal("duplicate reminder")
+				}
+			})
+		},
+	)
+	t.Run(
+		"Should replay a reminder after a stop before the send or before its acknowledgement commits",
+		func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				f := newPushFixture()
+				rows := f.credentialRequest(time.Now().Add(-30 * time.Minute))
+				f.phones.refuse(mobilepush.ErrAccessUnconfirmed)
+				_, stop := f.run(t)
+				stop()
+				if rows.state() != "due" || len(f.relay.requests()) != 0 {
+					t.Fatal("an unavailable route consumed a reminder")
+				}
+				first, err := f.credentials.Since(t.Context(), time.Now().Add(-mobilepush.ReplayWindow))
+				if err != nil || len(first) != 1 || first[0].Attempt != 1 || first[0].Body != credentialCard {
+					t.Fatalf("replay = %+v, %v", first, err)
+				}
+				f.phones.refuse(nil)
+				rows.failWrite = true
+				_, stop = f.run(t)
+				stop()
+				if rows.state() != "due" || len(f.relay.requests()) != 1 {
+					t.Fatal("lost durable reminder before acknowledgement")
+				}
+				rows.failWrite = false
+				time.Sleep(time.Minute)
+				f.run(t)
+				sent := f.relay.requests()
+				if len(sent) != 2 || rows.state() != "sent" || sent[0].EventID != sent[1].EventID ||
+					sent[0].Seq != sent[1].Seq ||
+					sent[1].EventID != wantEventID("needs_you", credentialCard+"#1") {
+					t.Fatalf("replay = %+v", sent)
+				}
+			})
+		},
+	)
+	t.Run("Should renew the window without changing the reminder identity during a long outage", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			start := time.Now()
+			rows := f.credentialRequest(start.Add(-30 * time.Minute))
+			f.relay.fail(&mobilepush.RelayError{Status: http.StatusServiceUnavailable})
+			f.run(t)
+			time.Sleep(11 * time.Minute)
+			synctest.Wait()
+			if rows.state() != "due" {
+				t.Fatal("outage consumed the reminder")
+			}
+			rows.mu.Lock()
+			rows.active = "dev_other"
+			rows.mu.Unlock()
+			f.relay.fail(nil)
+			time.Sleep(time.Minute)
+			synctest.Wait()
+			sent := f.relay.requests()
+			if len(sent) < 2 || rows.state() != "sent" {
+				t.Fatalf("reminder state = %s after %d attempts", rows.state(), len(sent))
+			}
+			for _, request := range sent {
+				if request.EventID != wantEventID("needs_you", credentialCard+"#1") ||
+					request.RequestID != credentialCard {
+					t.Fatal("retry changed identity")
+				}
+			}
+			last := sent[len(sent)-1]
+			if len(last.Envelopes) != 1 || last.Envelopes[0].DeviceID != "dev_other" {
+				t.Fatal("the retry used a stale approval key")
+			}
+			if last.Seq != start.Add(mobilepush.ReplayWindow).UnixMilli() ||
+				!last.ExpiresAt.Equal(time.UnixMilli(last.Seq).Add(remoteproto.PushDeliveryLifetime)) {
+				t.Fatalf("retry did not renew the window at %d", last.Seq)
+			}
+		})
+	})
+	t.Run(
+		"Should cancel the retry and withdraw silently from linked phones including a former approver",
+		func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				f := newPushFixture()
+				rows := f.credentialRequest(time.Now().Add(-30 * time.Minute))
+				f.relay.fail(&mobilepush.RelayError{Status: http.StatusServiceUnavailable})
+				emitter, _ := f.run(t)
+				rows.mu.Lock()
+				rows.active = "dev_other"
+				rows.row.DecidedAt, rows.row.ReminderState = time.Now(), "dropped"
+				rows.mu.Unlock()
+				f.relay.fail(nil)
+				f.credentials.Notify()
+				synctest.Wait()
+				if got := emitter.Status(t.Context()).Backlog; got != 0 {
+					t.Fatalf("pending sends = %d", got)
+				}
+				time.Sleep(11 * time.Minute)
+				synctest.Wait()
+				sent := f.relay.requests()
+				want := []remoteproto.PushEnvelope{{DeviceID: "dev_phone"}, {DeviceID: "dev_other"}}
+				if len(sent) != 2 || sent[1].Kind != "resolved" || !sent[1].Silent ||
+					sent[1].RequestID != credentialCard ||
+					!slices.Equal(sent[1].Envelopes, want) ||
+					rows.state() != "dropped" {
+					t.Fatalf("withdrawal = %+v", sent)
+				}
+			})
+		},
+	)
+	for _, tc := range []struct {
+		name    string
+		active  string
+		failure error
+		want    int
+	}{
+		{"Should complete a reminder with no recipient", "", nil, 0},
+		{"Should complete a permanently refused reminder", "dev_phone", &mobilepush.RelayError{Status: http.StatusBadRequest}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				f := newPushFixture()
+				rows := f.credentialRequest(time.Now().Add(-30 * time.Minute))
+				rows.active = tc.active
+				f.relay.fail(tc.failure)
+				f.run(t)
+				time.Sleep(11 * time.Minute)
+				synctest.Wait()
+				if rows.state() != "sent" || len(f.relay.requests()) != tc.want {
+					t.Fatalf("state = %s, sends = %d", rows.state(), len(f.relay.requests()))
+				}
+			})
 		})
 	}
 }

@@ -70,7 +70,7 @@ func (e *Emitter) send(
 	if computer == "" {
 		return event, remoteproto.PushRelayResult{}, ErrRouteOff
 	}
-	recipients, err := e.eligibility.Recipients(ctx, e.now())
+	recipients, err := e.recipients(ctx, event)
 	if err != nil {
 		return event, remoteproto.PushRelayResult{}, err
 	}
@@ -83,6 +83,51 @@ func (e *Emitter) send(
 	}
 	result, err := e.relayAll(ctx, event, sealed)
 	return event, result, err
+}
+
+func (e *Emitter) recipients(ctx context.Context, event Event) ([]Recipient, error) {
+	if !event.credential {
+		return e.eligibility.Recipients(ctx, e.now())
+	}
+	if event.Kind == KindResolved {
+		phones, err := e.eligibility.Phones(ctx)
+		if err != nil {
+			return nil, err
+		}
+		ids, err := e.credentials.store.CredentialPushPhones(ctx, event.RequestID, e.now(), false, true)
+		if err != nil {
+			return nil, err
+		}
+		var recipients []Recipient
+		for _, id := range ids {
+			device := remoteproto.DeviceID(id)
+			if _, linked := phones[device]; linked {
+				recipients = append(recipients, Recipient{DeviceID: device})
+			}
+		}
+		return recipients, nil
+	}
+	admitted, err := e.eligibility.Recipients(ctx, e.now())
+	if err != nil {
+		return nil, err
+	}
+	ids, err := e.credentials.store.CredentialPushPhones(
+		ctx,
+		event.RequestID,
+		e.now(),
+		event.credentialReminder(),
+		false,
+	)
+	if err != nil {
+		return nil, err
+	}
+	var recipients []Recipient
+	for _, phone := range admitted {
+		if slices.Contains(ids, string(phone.DeviceID)) {
+			recipients = append(recipients, phone)
+		}
+	}
+	return recipients, nil
 }
 
 // relayAll splits a large recipient list. A retry repeats every part, and the cloud drops the repeats.
@@ -136,6 +181,9 @@ func plaintext(event Event, computer, preview string) remoteproto.PushPayload {
 	payload := remoteproto.PushPayload{
 		V: remoteproto.PushPayloadVersion, Title: computer + " · " + event.Title, Body: event.Body,
 		TS: event.Seq / 1000,
+	}
+	if event.credential {
+		payload.Title = computer
 	}
 	if preview == config.PushPreviewTitle {
 		payload.Body = ""

@@ -1,0 +1,134 @@
+package mobilepush
+
+import (
+	"cmp"
+	"context"
+	"log/slog"
+	"slices"
+	"time"
+
+	"github.com/compozy/compozy/internal/store"
+)
+
+const credentialReminderDelay = 30 * time.Minute
+
+type CredentialStore interface {
+	CredentialPushes(context.Context, store.CredentialPushWindow) ([]store.CredentialPush, error)
+	CredentialPushPhones(
+		ctx context.Context,
+		requestID string,
+		now time.Time,
+		reminder, resolved bool,
+	) ([]string, error)
+	CompleteCredentialReminder(context.Context, string, time.Time) error
+}
+
+type CredentialSource struct {
+	store   CredentialStore
+	now     func() time.Time
+	logger  *slog.Logger
+	changed chan struct{}
+}
+
+var _ Source = (*CredentialSource)(nil)
+
+func NewCredentialSource(db CredentialStore, now func() time.Time, logger *slog.Logger) *CredentialSource {
+	if now == nil {
+		now = time.Now
+	}
+	return &CredentialSource{
+		store:   db,
+		now:     now,
+		logger:  cmp.Or(logger, slog.Default()),
+		changed: make(chan struct{}, 1),
+	}
+}
+
+// Notify coalesces commits because each read covers the entire window.
+func (s *CredentialSource) Notify() {
+	select {
+	case s.changed <- struct{}{}:
+	default:
+	}
+}
+
+func (s *CredentialSource) Since(ctx context.Context, from time.Time) ([]Event, error) {
+	events, _, err := s.read(ctx, from)
+	return events, err
+}
+
+func (s *CredentialSource) Subscribe(ctx context.Context) (<-chan Event, error) {
+	out := make(chan Event, 64)
+	go func() {
+		defer close(out)
+		timer := time.NewTimer(0)
+		defer timer.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-s.changed:
+			case <-timer.C:
+			}
+			events, next, err := s.read(ctx, s.now().Add(-ReplayWindow))
+			if err != nil {
+				if ctx.Err() != nil {
+					return
+				}
+				s.logger.WarnContext(ctx, "mobilepush: credential notifications are unavailable")
+				timer.Reset(resubscribe)
+				continue
+			}
+			if !send(ctx, out, events) {
+				return
+			}
+			timer.Reset(next.Sub(s.now()))
+		}
+	}()
+	return out, nil
+}
+
+func (s *CredentialSource) read(ctx context.Context, from time.Time) ([]Event, time.Time, error) {
+	now := s.now()
+	rows, err := s.store.CredentialPushes(ctx, store.CredentialPushWindow{
+		Now: now, Since: from, FirstCutoff: now.Add(-credentialReminderDelay), RetryCutoff: now.Add(-ReplayWindow),
+	})
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	// A sweep also recovers commits that did not reach Notify.
+	next := now.Add(30 * time.Second)
+	var events []Event
+	for _, row := range rows {
+		event := Event{
+			credential: true, Kind: KindNeedsYou, ProfileID: row.ProfileID,
+			WorkspaceID: row.WorkspaceID, SessionID: row.SessionID, RequestID: row.RequestID,
+		}
+		if !row.DecidedAt.IsZero() {
+			if !row.DecidedAt.Before(from) {
+				event.Kind, event.Seq, event.Silent = KindResolved, row.DecidedAt.UnixMilli(), true
+				events = append(events, event)
+			}
+			continue
+		}
+		event.Body = row.RequestID
+		if !row.CreatedAt.Before(from) {
+			event.Seq = row.CreatedAt.UnixMilli()
+			events = append(events, event)
+		}
+		switch row.ReminderState {
+		case "none":
+			if at := row.CreatedAt.Add(credentialReminderDelay); at.Before(next) {
+				next = at
+			}
+		case "due":
+			event.Attempt, event.Seq = 1, row.ReminderAt.UnixMilli()
+			events = append(events, event)
+			if at := event.deadline(); at.Before(next) {
+				next = at
+			}
+		}
+	}
+	slices.SortStableFunc(events, func(a, b Event) int { return cmp.Compare(a.Seq, b.Seq) })
+	return events, next, nil
+}
