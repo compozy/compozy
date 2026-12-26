@@ -1,6 +1,7 @@
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import { useScriptApprovals } from "@/systems/agent";
-import { useCredentialSupport, useDeviceConfirmations } from "@/systems/credentials";
+import { useComputers } from "@/systems/computers";
+import { useComputersDeviceConfirmations } from "@/systems/credentials";
 
 import type { DesktopOverlay } from "./use-desktop-overlays";
 import { useMenubarAttentionSelection } from "./use-menubar-attention-selection";
@@ -11,10 +12,12 @@ export function useMenubarAttention(
   bellOpen: boolean
 ) {
   const scriptApprovals = useScriptApprovals({ open: bellOpen });
-  const deviceConfirmations = useDeviceConfirmations(
+  // The shell reads the registry. A device here can approve for other computers too.
+  const { enabledComputers } = useComputers({ passive: true });
+  const deviceConfirmations = useComputersDeviceConfirmations([
     LOCAL_COMPUTER_ID,
-    useCredentialSupport(LOCAL_COMPUTER_ID)
-  );
+    ...enabledComputers.flatMap(({ id, status }) => (status === "connected" ? [id] : [])),
+  ]);
   return {
     focusAttentionRow: useMenubarAttentionSelection(onOverlayOpenChange),
     scriptApprovals,

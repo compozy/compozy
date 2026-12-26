@@ -7,6 +7,7 @@ import { KeyFingerprint } from "@/systems/computers/components/key-fingerprint";
 import type { DeviceSetup } from "../hooks/use-device-setup";
 import { CredentialsApiError } from "../adapters/credentials-api";
 import type { SystemCheckName } from "../lib/credential-device";
+import { listText } from "../lib/locale-format";
 import { setupCodeText, setupReadyText, systemCheckText } from "../lib/setup-text";
 import { visibleText } from "../lib/visible-text";
 import { SetupOfferNote } from "./setup-offer-note";
@@ -96,7 +97,10 @@ function ApprovingDevices({
 }) {
   const locale = useLocale();
   if (step !== "offer" || devices.length === 0) return null;
-  const names = new Intl.ListFormat(locale).format(devices.map(device => visibleText(device.name)));
+  const names = listText(
+    devices.map(device => visibleText(device.name)),
+    locale
+  );
   return (
     <p className="text-form-label text-subtle">
       {m.credentials_already_approve({ names }, { locale })}

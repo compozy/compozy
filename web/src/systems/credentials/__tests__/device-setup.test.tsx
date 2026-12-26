@@ -10,8 +10,12 @@ import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { runtimeIdentityFixture } from "@/systems/status/mocks/fixtures";
+
+import { DeviceConfirmationsBellSection } from "../components/device-confirmations-bell-section";
 import { DeviceSetupDialog } from "../components/device-setup-dialog";
 import { OnePasswordView } from "../components/one-password-view";
+import { useComputersDeviceConfirmations } from "../hooks/use-device-confirmations";
 import {
   activeApproverFixture,
   credentialSourceFixture,
@@ -42,6 +46,13 @@ import {
   fetchCredentialSource,
   removeCredentialApprover,
 } from "../adapters/credentials-api";
+
+vi.mock("@/systems/status/adapters/daemon-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/status/adapters/daemon-api")>()),
+  fetchRuntimeIdentity: vi.fn(),
+}));
+
+import { fetchRuntimeIdentity } from "@/systems/status/adapters/daemon-api";
 
 const keys = { create: vi.fn(), get: vi.fn() };
 const originalCredentials = Object.getOwnPropertyDescriptor(navigator, "credentials");
@@ -208,6 +219,51 @@ describe("DeviceSetupDialog", () => {
 
     expect(await screen.findByText("Connect 1Password on Mac Studio first.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
+  });
+});
+
+describe("useComputersDeviceConfirmations", () => {
+  function Confirmations() {
+    return (
+      <DeviceConfirmationsBellSection
+        {...useComputersDeviceConfirmations(["local", "cmp_studio", "cmp_old"])}
+      />
+    );
+  }
+
+  it("Should confirm a device for another computer where this page can approve", async () => {
+    vi.mocked(fetchRuntimeIdentity).mockImplementation(async (_signal, computerId) => ({
+      ...runtimeIdentityFixture,
+      capabilities: computerId === "cmp_old" ? [] : ["credentials.v1"],
+    }));
+    // This page has a key on the other computer only.
+    vi.mocked(fetchCredentialSigningContext).mockImplementation(async computerId =>
+      computerId === "cmp_studio"
+        ? signingContextFixture({ device_id: "macbook" })
+        : signingContextFixture({ computer_name: "MacBook Pro", this_device: [] })
+    );
+    vi.mocked(fetchCredentialApprovers).mockResolvedValue([
+      activeApproverFixture(),
+      pendingApproverFixture({ key_id: "cak_new" }, "Mac mini"),
+    ]);
+    const { user } = renderWithClient(<Confirmations />);
+
+    const card = within(await screen.findByTestId("credential-device-confirm-cak_new"));
+    expect(card.getByText("Let Mac mini approve passwords?")).toBeInTheDocument();
+    expect(card.getByText(/for agents on Mac Studio/)).toBeInTheDocument();
+    await user.click(card.getByRole("button", { name: "Codes match" }));
+
+    await waitFor(() =>
+      expect(confirmCredentialApprover).toHaveBeenCalledWith(
+        "cmp_studio",
+        "cak_new",
+        "K7QM2XRT9BHD",
+        expect.objectContaining({ webauthn: expect.anything() })
+      )
+    );
+    expect(keys.get).toHaveBeenCalledTimes(1);
+    expect(fetchCredentialApprovers).not.toHaveBeenCalledWith("local", expect.anything());
+    expect(fetchCredentialSigningContext).not.toHaveBeenCalledWith("cmp_old", expect.anything());
   });
 });
 
