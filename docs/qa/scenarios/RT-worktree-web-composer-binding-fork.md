@@ -36,3 +36,9 @@ QA impact 2026-12-24 (web sweep): a refused fork shows the reason in the fork di
 target, remove that worktree from a second window, and confirm: the dialog stays open with the
 reason and the target, and Fork session tries again. The dialog does not close while the request
 runs. Automated owner: `use-change-session-worktree.test.tsx`.
+
+## Read a retained worktree binding
+
+Open a session bound to a removed worktree on a remote computer. Verify that the session still shows the recorded worktree.
+Check that the fork selector excludes the removed worktree. Inspect the requests for that computer.
+The shared list must omit `include_removed`. The detail request must target only the bound record.

@@ -395,6 +395,14 @@ type PanelWindow struct {
 // ParentClosePolicy is a daemon API value.
 type ParentClosePolicy string
 
+// PartsPatch is a daemon API value.
+type PartsPatch struct {
+	BaseSequence int64 `json:"base_sequence"`
+	BaseCount    int   `json:"base_count"`
+	PartCount    int   `json:"part_count"`
+	Indexes      []int `json:"indexes"`
+}
+
 // PatchComputerRequest is a daemon API value.
 type PatchComputerRequest struct {
 	Name    *string `json:"name,omitempty"`

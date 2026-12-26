@@ -40,8 +40,8 @@ it shows every file as a new file.
 
 ### Base
 
-The base defaults to the worktree's base branch, then the remote's default branch, then `main`, then
-`master`. After a merge or a rebase, the branch can contain newer commits of the remote's default branch.
+Changes first uses the recorded worktree base. If Git cannot find that branch, Changes tries the recorded starting commit.
+The next choices are the remote default branch, `main` and `master`. After a merge or a rebase, the branch can contain newer commits of the remote's default branch.
 That default branch is then the base, so Changes shows only the work of the branch. A branch that you
 created on top of another branch keeps that branch as its base.
 

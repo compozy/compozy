@@ -24,6 +24,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	diagcontract "github.com/compozy/compozy/internal/diagnosticcontract"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/store"
@@ -380,7 +381,7 @@ func TestLocalToolHostReadTextFile(t *testing.T) {
 		t.Fatalf("os.WriteFile() error = %v", err)
 	}
 
-	content, err := host.ReadTextFile(testutil.Context(t), "notes.txt")
+	content, err := host.ReadTextFile(testutil.Context(t), acpsdk.ReadTextFileRequest{Path: "notes.txt"})
 	if err != nil {
 		t.Fatalf("ReadTextFile() error = %v", err)
 	}
@@ -388,34 +389,134 @@ func TestLocalToolHostReadTextFile(t *testing.T) {
 		t.Fatalf("ReadTextFile() = %q, want %q", content, "from disk")
 	}
 
-	if _, err := host.ReadTextFile(testutil.Context(t), "missing.txt"); err == nil {
+	if _, err := host.ReadTextFile(testutil.Context(t), acpsdk.ReadTextFileRequest{Path: "missing.txt"}); err == nil {
 		t.Fatal("ReadTextFile(missing) error = nil, want non-nil")
 	}
+	if err := os.Truncate(target, maxTextFileBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("Should refuse a complete file above the read limit", func(t *testing.T) {
+		got, err := host.ReadTextFile(t.Context(), acpsdk.ReadTextFileRequest{Path: target})
+		if got != "" || err == nil || !strings.Contains(err.Error(), "file exceeds read limit") {
+			t.Fatalf("oversized file = %d bytes, %v", len(got), err)
+		}
+	})
+	t.Run("Should refuse a directory", func(t *testing.T) {
+		got, err := host.ReadTextFile(t.Context(), acpsdk.ReadTextFileRequest{Path: root})
+		if got != "" || !errors.Is(err, fileutil.ErrDirectory) {
+			t.Fatalf("directory = %d bytes, %v", len(got), err)
+		}
+	})
+	t.Run("Should read a bounded range on either side of a large line", func(t *testing.T) {
+		file, err := os.Create(filepath.Join(root, "ranges.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := file.WriteString("ok\n"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := file.WriteAt([]byte("\nend\r\n"), maxTextFileBytes+4); err != nil {
+			t.Fatal(err)
+		}
+		if err := file.Close(); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			name        string
+			line, limit *int
+			want        string
+		}{
+			{"Should stop at the first line", new(1), new(1), "ok"},
+			{"Should skip an oversized line", new(3), new(1), "end\r"},
+			{"Should keep trailing separators", new(3), nil, "end\r\n"},
+			{"Should return no lines after EOF", new(7), nil, ""},
+			{"Should respect a zero limit", new(1), new(0), ""},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got, err := host.ReadTextFile(t.Context(), acpsdk.ReadTextFileRequest{
+					Path: file.Name(), Line: tc.line, Limit: tc.limit,
+				})
+				if err != nil || got != tc.want {
+					t.Fatalf("read range = %q, %v, want %q", got, err, tc.want)
+				}
+			})
+		}
+		got, err := host.ReadTextFile(t.Context(), acpsdk.ReadTextFileRequest{
+			Path: file.Name(), Line: new(2), Limit: new(1),
+		})
+		if got != "" || err == nil || !strings.Contains(err.Error(), "exceed the read limit") {
+			t.Fatalf("oversized range = %d bytes, %v", len(got), err)
+		}
+	})
 }
 
 func TestLocalToolHostWriteTextFile(t *testing.T) {
 	t.Parallel()
 
-	host, root := newTestLocalToolHost(t, compozyconfig.PermissionModeApproveAll)
-	if err := host.WriteTextFile(testutil.Context(t), "nested/notes.txt", "saved"); err != nil {
-		t.Fatalf("WriteTextFile() error = %v", err)
-	}
+	for _, tc := range []struct {
+		name         string
+		path         string
+		linkTarget   string
+		createMode   os.FileMode
+		existingMode os.FileMode
+	}{
+		{"Should create ordinary files with the daemon umask", "nested/notes.txt", "", 0o644, 0o600},
+		{"Should keep example files ordinary", ".env.example", "", 0o644, 0o600},
+		{"Should restrict new credential files", "nested/.env", "", 0o600, 0o640},
+		{"Should recognize the requested folder name", ".aws/credentials", "actual", 0o600, 0o640},
+		{"Should recognize the resolved folder name", "alias/credentials", ".aws", 0o600, 0o640},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			host, root := newTestLocalToolHost(t, compozyconfig.PermissionModeApproveAll)
+			target := filepath.Join(root, tc.path)
+			if tc.linkTarget != "" {
+				dir := filepath.Join(root, tc.linkTarget)
+				if err := os.Mkdir(dir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(dir, filepath.Dir(target)); err != nil {
+					t.Fatal(err)
+				}
+				target = filepath.Join(dir, filepath.Base(target))
+			}
+			if err := host.WriteTextFile(t.Context(), tc.path, "saved"); err != nil {
+				t.Fatalf("WriteTextFile() error = %v", err)
+			}
+			content, err := os.ReadFile(target)
+			if err != nil || string(content) != "saved" {
+				t.Fatalf("read %q = %q, %v, want saved", target, content, err)
+			}
 
-	target := filepath.Join(root, "nested", "notes.txt")
-	content, err := os.ReadFile(target)
+			// Compare with a local reference to respect the process umask without changing it.
+			reference := filepath.Join(root, "reference")
+			if err := os.WriteFile(reference, nil, tc.createMode); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := writtenFileMode(t, target), writtenFileMode(t, reference); got != want {
+				t.Fatalf("created mode = %v, want %04o after umask (%v)", got, tc.createMode, want)
+			}
+			if err := os.Chmod(target, tc.existingMode); err != nil {
+				t.Fatal(err)
+			}
+			before := writtenFileMode(t, target)
+			if err := host.WriteTextFile(t.Context(), target, "changed"); err != nil {
+				t.Fatal(err)
+			}
+			if after := writtenFileMode(t, target); after != before {
+				t.Fatalf("mode after overwrite = %v, want %v", after, before)
+			}
+		})
+	}
+}
+
+func writtenFileMode(t *testing.T, path string) os.FileMode {
+	t.Helper()
+	info, err := os.Stat(path)
 	if err != nil {
-		t.Fatalf("os.ReadFile(%q) error = %v", target, err)
+		t.Fatalf("os.Stat(%q) error = %v", path, err)
 	}
-	if string(content) != "saved" {
-		t.Fatalf("written content = %q, want %q", content, "saved")
-	}
-	info, err := os.Stat(target)
-	if err != nil {
-		t.Fatalf("os.Stat(%q) error = %v", target, err)
-	}
-	if got := info.Mode().Perm(); got != 0o600 {
-		t.Fatalf("written mode = %v, want 0600", got)
-	}
+	return info.Mode().Perm()
 }
 
 func TestLocalToolHostRejectsNullBytePaths(t *testing.T) {
@@ -428,7 +529,7 @@ func TestLocalToolHostRejectsNullBytePaths(t *testing.T) {
 		{
 			name: "Should reject NUL bytes for read tool paths",
 			run: func(t *testing.T, host *localToolHost) error {
-				_, err := host.ReadTextFile(testutil.Context(t), "leak\x00.txt")
+				_, err := host.ReadTextFile(testutil.Context(t), acpsdk.ReadTextFileRequest{Path: "leak\x00.txt"})
 				return err
 			},
 		},

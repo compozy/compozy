@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
@@ -236,6 +238,6 @@ func (p *process) closeUnclaimedPage(ctx context.Context, a attachment, disposit
 		err = closeTarget(work)
 	}
 	if err != nil && !errors.Is(err, cdp.ErrDisconnected) {
-		slog.WarnContext(ctx, "Cannot close an unclaimed browser target.")
+		slog.WarnContext(ctx, "Cannot close an unclaimed browser target.", "cause", diagnostics.FailureReason(err))
 	}
 }

@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 
 import { Eyebrow, MetadataList, MetadataListRow, MonoId, Pill, type PillTone } from "@compozy/ui";
 
-import { providerAuthStateLabel } from "../lib/provider-copy";
+import { providerAuthMessage, providerAuthStateLabel } from "../lib/provider-copy";
 import { providerShowsLogin } from "../lib/provider-state";
 import type { SettingsProviderEntry } from "../types";
 import { ProviderAdapterSection } from "./provider-adapter-section";
@@ -157,6 +157,7 @@ function AuthenticationSection({
   const locale = useLocale();
 
   const authStatus = provider.auth_status;
+  const message = providerAuthMessage(authStatus, locale);
   return (
     <InspectSection id="authentication" label={m.settings_providers_sign_in({}, { locale })}>
       <MetadataListRow label={m.settings_providers_mode({}, { locale })}>
@@ -174,7 +175,7 @@ function AuthenticationSection({
         <MetadataListRow label={m.settings_providers_status({}, { locale })}>
           <span className="flex flex-col gap-1" data-testid="inspect-auth-status">
             <span className="text-fg">{providerAuthStateLabel(authStatus.state, locale)}</span>
-            {authStatus.message ? <span>{authStatus.message}</span> : null}
+            {message ? <span>{message}</span> : null}
           </span>
         </MetadataListRow>
       ) : null}

@@ -261,6 +261,7 @@ type Daemon struct {
 	homePaths                            compozyconfig.HomePaths
 	loadConfig                           ConfigLoader
 	logger                               *slog.Logger
+	loggerOwned                          bool
 	closeLogger                          func() error
 	processLogger                        bool
 	now                                  func() time.Time

@@ -206,6 +206,7 @@ export function useAdoptWorktree(workspaceID: string, profile?: string, computer
 }
 
 interface WorktreeCleanupVariables {
+  confirmSubmodules?: boolean;
   worktreeID: string;
   force?: boolean;
   /** Opt-in: also delete the recorded local branch after cleanup. */
@@ -257,8 +258,19 @@ export function useRemoveWorktree(workspaceID: string, profile?: string, compute
   const remoteScope = isRemoteComputerId(scopedComputerId) ? { computerId: scopedComputerId } : {};
 
   return useMutation({
-    mutationFn: ({ worktreeID, force, deleteBranch }: WorktreeCleanupVariables) =>
-      removeWorktree(workspaceID, worktreeID, { force, deleteBranch, profile, ...remoteScope }),
+    mutationFn: ({
+      worktreeID,
+      force,
+      deleteBranch,
+      confirmSubmodules,
+    }: WorktreeCleanupVariables) =>
+      removeWorktree(workspaceID, worktreeID, {
+        force,
+        deleteBranch,
+        profile,
+        ...(confirmSubmodules ? { confirmSubmodules } : {}),
+        ...remoteScope,
+      }),
     onSuccess: (outcome, variables) => {
       reportBranchOutcome(
         outcome,

@@ -1,4 +1,5 @@
 import type { AgentEventPayload, RuntimeActivityPayload } from "@compozy/client-core";
+import { LocaleProvider } from "@compozy/i18n/react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -105,6 +106,40 @@ describe("RuntimeActivityNotice", () => {
     );
 
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("shows the unsent operator message and the reason before dispatch", () => {
+    const event: AgentEventPayload = {
+      type: "transcript_marker.created",
+      marker: {
+        kind: "transcript_marker.prompt_dropped",
+        summary: "Queued input failed before dispatch.",
+        occurred_at: "2026-08-03T18:00:00Z",
+        evidence: {
+          queue_status: "failed",
+          authored_text: "Check the totals",
+          failure_code: "timeout",
+        },
+      },
+    };
+    const { rerender } = render(
+      <LocaleProvider locale="en">
+        <RuntimeActivityNotice event={event} />
+      </LocaleProvider>
+    );
+    const notice = screen.getByRole("alert");
+    expect(notice).toHaveTextContent("Queued message not sent. The request timed out.");
+    expect(notice).toHaveTextContent("Check the totals");
+    rerender(
+      <LocaleProvider locale="pt-BR">
+        <RuntimeActivityNotice event={event} />
+      </LocaleProvider>
+    );
+    const translated = screen.getByRole("alert");
+    expect(translated).toHaveTextContent(
+      "Mensagem da fila não enviada. O prazo da solicitação terminou."
+    );
+    expect(translated).toHaveTextContent("Check the totals");
   });
 
   it.each(["prompt_queued", "prompt_interrupted", "prompt_dropped", "prompt_cancel"])(

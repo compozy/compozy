@@ -21,6 +21,17 @@ Session-scoped Vault refs use `vault:sessions/<session_id>/<name>`. They are ord
 Vault records filtered by the session prefix, and the session inspector shows only redacted metadata
 for those refs.
 
+An unavailable slash command blocks a prompt only when the first word invokes it. You can mention it in a sentence.
+
+The local ACP file host reads up to 8 MiB from a regular file. Use a line range to read a smaller section of a larger file.
+Large tool updates can omit duplicate output so the current turn can continue.
+
+On Unix, ACP requests mode `0644` for new ordinary files. It requests `0600` for recognized credential names, such as `.env` and `.aws/credentials`.
+ACP checks both the requested path and the resolved path. It does not inspect file contents to select permissions.
+The daemon's umask can restrict both modes. Other local users with directory access can read files with mode `0644`.
+For other private files, start the daemon with umask `077` or create the files with mode `0600` first.
+ACP preserves existing file permissions. A change to the umask affects only new files.
+
 ## Start without a project
 
 Run `compozy session new --user --agent general` to start in your profile's User scope.
@@ -556,6 +567,7 @@ its history, and its past token usage stays counted there.
 If the session has a worktree, the worktree moves too: the daemon removes the original's
 checkout, keeps the branch and every commit, and checks the branch out again in a new worktree
 owned by the target profile. The copy runs in that new worktree.
+If you rename the branch in Git before the move, the daemon uses its current name and preserves unpublished commits.
 
 Git does not keep ignored files such as `.env.local` or a local database, so the daemon copies them
 to the new worktree. The version from the original replaces the version that `copy_list` or the setup

@@ -751,6 +751,20 @@ func TestWorktreeInventoryLanguage(t *testing.T) {
 }
 
 func TestWorktreeRemovalLanguage(t *testing.T) {
+	t.Run("Should warn about concurrent writes before forcing submodule removal", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const message = "This worktree contains populated submodules. Stop all writes before forced removal. " +
+			"You can lose files and submodule commits written after inspection."
+		const code = "worktree_submodules_require_confirmation"
+		refusal := &worktreeRemovalAPIError{
+			payload: contract.WorktreeRemovalRefusalPayload{Code: code, Error: message},
+		}
+		got, ok := renderHumanExecutionError(refusal)
+		if !ok || !strings.Contains(got, code) || !strings.Contains(got, "Pare as gravações") ||
+			!strings.Contains(got, "commits de submódulos") || refusal.Error() != code+": "+message {
+			t.Fatalf("submodule refusal = %q, %v", got, refusal)
+		}
+	})
 	t.Run(
 		"Should describe lost changes in both single and batch refusals without mutating the error",
 		func(t *testing.T) {

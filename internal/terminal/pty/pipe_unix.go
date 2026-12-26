@@ -62,5 +62,6 @@ func reportedExitForSignal(requested Signal, exit Exit) Exit {
 	if requested != SignalKILL {
 		return exit
 	}
-	return Exit{Cause: "signaled", Signal: new(string(SignalKILL))}
+	exit.Cause, exit.Code, exit.Signal = "signaled", nil, new(string(SignalKILL))
+	return exit
 }

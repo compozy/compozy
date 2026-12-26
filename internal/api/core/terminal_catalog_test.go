@@ -5,11 +5,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/listcursor"
 	"github.com/compozy/compozy/internal/store"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -21,7 +23,7 @@ func TestTerminalCatalogShouldReplayExactlyOnceAndResetOldCursors(t *testing.T) 
 	t.Parallel()
 	t.Run("Should project every named event from its carried fields", func(t *testing.T) {
 		exitCode := 7
-		exit := &terminalpkg.Exit{Cause: "exit", Code: &exitCode}
+		exit := &terminalpkg.Exit{Cause: "exit", Code: &exitCode, BackgroundProcessesStopped: true}
 		openedInfo := &terminalpkg.Info{
 			ID: "term-a", WS: "workspace-a", ProfileID: "profile-a", Title: "build",
 			Mode: terminalpkg.ModePTY,
@@ -54,7 +56,7 @@ func TestTerminalCatalogShouldReplayExactlyOnceAndResetOldCursors(t *testing.T) 
 					"profile_id":   "",
 					"terminal_id":  terminalpkg.ID("term-a"),
 					"exit": &terminalExitPayload{
-						Cause: "exit", Code: &exitCode,
+						Cause: "exit", Code: &exitCode, BackgroundProcessesStopped: true,
 					},
 				},
 			},
@@ -130,7 +132,10 @@ func TestTerminalCatalogShouldReplayExactlyOnceAndResetOldCursors(t *testing.T) 
 		}
 		for _, testCase := range testCases {
 			t.Run("Should project "+testCase.name, func(t *testing.T) {
-				name, payload, err := terminalCatalogPayload(testCase.event, true)
+				name, payload, err := terminalCatalogPayload(
+					testCase.event,
+					terminalProjection{withContext: true, withCleanup: true},
+				)
 				if err != nil {
 					t.Fatalf("terminalCatalogPayload() error = %v", err)
 				}
@@ -151,6 +156,11 @@ func TestTerminalCatalogShouldReplayExactlyOnceAndResetOldCursors(t *testing.T) 
 			},
 			Foreground: &terminalpkg.Foreground{Command: "vim", StartedAt: time.Unix(1, 0).UTC()},
 		}
+		snapshot := info
+		snapshot.Exit = &terminalpkg.Exit{Cause: "exited", Code: new(0), BackgroundCleanupFailed: true}
+		closed := terminalpkg.Event{Kind: terminalpkg.EventKindClosed, TerminalID: info.ID,
+			Exit: &terminalpkg.Exit{Cause: "exited", Code: new(0), BackgroundProcessesStopped: true}}
+		cleanupOnly := []string{`"background_processes_stopped"`, `"background_cleanup_failed"`}
 		contextOnly := []string{
 			"event: terminal.updated", "event: terminal.input_changed", `"owner"`, `"foreground"`,
 		}
@@ -158,21 +168,23 @@ func TestTerminalCatalogShouldReplayExactlyOnceAndResetOldCursors(t *testing.T) 
 			name, query, cursor string
 			present, absent     []string
 		}{
-			{name: "released replay", cursor: "1", absent: contextOnly,
-				present: []string{"event: terminal.created", "event: terminal.title_changed", "id: 5"}},
-			{name: "replay with context", query: "&include_context=true", cursor: "1", present: contextOnly},
-			{name: "released snapshot", absent: contextOnly, present: []string{"event: terminal.snapshot"}},
-			{name: "snapshot with context", query: "&include_context=true",
+			{name: "released replay", cursor: "1", absent: slices.Concat(contextOnly, cleanupOnly),
+				present: []string{"event: terminal.created", "event: terminal.title_changed", "id: 5", "event: terminal.closed", "id: 6"}},
+			{name: "replay with context", query: "&include_context=true", cursor: "1", present: contextOnly, absent: cleanupOnly},
+			{name: "replay with cleanup", query: "&include_cleanup=true", cursor: "1", absent: contextOnly,
+				present: []string{"event: terminal.closed", `"background_processes_stopped":true`}},
+			{name: "released snapshot", absent: slices.Concat(contextOnly, cleanupOnly), present: []string{"event: terminal.snapshot"}},
+			{name: "snapshot with context", query: "&include_context=true", absent: cleanupOnly,
 				present: []string{"event: terminal.snapshot", `"owner"`, `"foreground"`}},
+			{name: "snapshot with context and cleanup", query: "&include_context=true&include_cleanup=true",
+				present: []string{"event: terminal.snapshot", `"owner"`, `"foreground"`, `"background_cleanup_failed":true`}},
 		} {
 			t.Run("Should write the "+testCase.name, func(t *testing.T) {
 				t.Parallel()
 				requestContext, cancelRequest := context.WithCancel(t.Context())
 				t.Cleanup(cancelRequest)
 				provider := &terminalProviderStub{Manager: terminalManagerStub{
-					infos: []terminalpkg.Info{
-						info,
-					},
+					infos:                []terminalpkg.Info{snapshot},
 					activeRecordingQuery: &terminalRecordingQuery{cancel: cancelRequest},
 				}}
 				handlers := NewBaseHandlers(&BaseHandlerConfig{TransportName: "udsapi", Terminal: provider})
@@ -182,6 +194,7 @@ func TestTerminalCatalogShouldReplayExactlyOnceAndResetOldCursors(t *testing.T) 
 					{Kind: terminalpkg.EventKindActivityChanged, Info: &info},
 					{Kind: terminalpkg.EventKindInputRequested},
 					{Kind: terminalpkg.EventKindTitleChanged, Detail: &terminalpkg.EventDetail{Title: "build"}},
+					closed,
 				} {
 					event.WorkspaceID, event.ProfileID, event.TerminalID = info.WS, info.ProfileID, info.ID
 					provider.emit(event)
@@ -205,20 +218,30 @@ func TestTerminalCatalogShouldReplayExactlyOnceAndResetOldCursors(t *testing.T) 
 				{Sequence: 2, Event: terminalpkg.Event{Kind: terminalpkg.EventKindOpened, Info: &info}},
 				{Sequence: 3, Event: terminalpkg.Event{Kind: terminalpkg.EventKindActivityChanged, Info: &info}},
 				{Sequence: 4, Event: terminalpkg.Event{Kind: terminalpkg.EventKindInputProvided}},
+				{Sequence: 5, Event: closed},
 			}
-			for _, withContext := range []bool{false, true} {
+			for _, projection := range []terminalProjection{
+				{}, {withContext: true}, {withCleanup: true}, {withContext: true, withCleanup: true},
+			} {
 				response := httptest.NewRecorder()
-				stream := &terminalAggregateStream{writer: response, fingerprint: "p1", withContext: withContext}
-				if err := stream.write(replay, false, 4); err != nil {
-					t.Fatalf("write(context=%t) error = %v", withContext, err)
+				stream := &terminalAggregateStream{writer: response, fingerprint: "p1", projection: projection}
+				if err := stream.write(replay, false, 5); err != nil {
+					t.Fatalf("write(%+v) error = %v", projection, err)
 				}
-				present, absent := []string{"event: terminal.created"}, contextOnly
-				if withContext {
-					present, absent = contextOnly, nil
+				present, absent := []string{"event: terminal.created", "event: terminal.closed"}, []string{}
+				if projection.withContext {
+					present = append(present, contextOnly...)
+				} else {
+					absent = append(absent, contextOnly...)
+				}
+				if projection.withCleanup {
+					present = append(present, `"background_processes_stopped":true`)
+				} else {
+					absent = append(absent, cleanupOnly...)
 				}
 				assertTerminalStreamBody(t, response.Body.String(), present, absent)
-				if stream.after != 4 {
-					t.Fatalf("cursor(context=%t) = %d, want 4", withContext, stream.after)
+				if stream.after != 5 {
+					t.Fatalf("cursor(%+v) = %d, want 5", projection, stream.after)
 				}
 			}
 		})
@@ -428,6 +451,34 @@ func TestTerminalCatalogAggregateSelection(t *testing.T) {
 
 func TestTerminalAggregateCursorSelection(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve old cursors until the client requests cleanup details", func(t *testing.T) {
+		t.Parallel()
+		breadth := WorkspaceBreadth{AllWorkspaces: true}
+		scope := store.ReadScope{ProfileID: store.DefaultProfileID}
+		for _, withContext := range []bool{false, true} {
+			previous, err := listcursor.Fingerprint(struct {
+				Breadth     WorkspaceBreadth
+				Scope       store.ReadScope
+				WithContext bool `json:",omitempty"`
+			}{breadth, scope, withContext})
+			if err != nil {
+				t.Fatal(err)
+			}
+			projection := terminalProjection{withContext: withContext}
+			same, err := terminalAggregateFingerprint(breadth, scope, projection)
+			if err != nil || same != previous {
+				t.Fatalf("legacy cursor = %q, %v, want %q", same, err, previous)
+			}
+			projection.withCleanup = true
+			next, err := terminalAggregateFingerprint(breadth, scope, projection)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if after, err := terminalAggregateCursor("12."+previous, next); err != nil || after != 0 {
+				t.Fatalf("cleanup cursor = %d, %v, want a fresh snapshot", after, err)
+			}
+		}
+	})
 	t.Run("Should reset when the selection changes and preserve matching replay positions", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {

@@ -20,6 +20,7 @@ import (
 const moveHeadsPrefix = "refs/heads/"
 
 const (
+	gitBlob   = "blob"
 	gitCommit = "commit"
 	// moveCommandTimeout is the maximum of session.move.phase_timeout. The caller sets the shorter limit of its
 	// phase, because the size of the repository sets the duration of a snapshot, a bundle or an import.

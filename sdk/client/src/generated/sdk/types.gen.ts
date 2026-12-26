@@ -3789,6 +3789,7 @@ export type EntitlementStatus = {
 
 export type Entry = {
   message: UIMessage;
+  parts_patch?: PartsPatch | null;
   sequence: number;
   start_sequence: number;
 };
@@ -8921,6 +8922,13 @@ export type PanelWindow = {
   has_earlier: boolean;
   last: number;
   total: number;
+};
+
+export type PartsPatch = {
+  base_count: number;
+  base_sequence: number;
+  indexes: Array<number>;
+  part_count: number;
 };
 
 export type PatchComputerRequest = {
@@ -15316,6 +15324,8 @@ export type TerminalExecRequest = {
 };
 
 export type TerminalExecResponse = {
+  background_cleanup_failed?: boolean;
+  background_processes_stopped?: boolean;
   command_id: string;
   duration_ms: number;
   exit_code: number | null;
@@ -15331,6 +15341,8 @@ export type TerminalExecResponse = {
 
 export type TerminalExitPayload = {
   at: string;
+  background_cleanup_failed?: boolean;
+  background_processes_stopped?: boolean;
   cause: "exited" | "signaled" | "unknown";
   code?: number | null;
   signal?: "INT" | "TERM" | "KILL" | "HUP";
@@ -15504,6 +15516,8 @@ export type TerminalWaitRequest = {
 };
 
 export type TerminalWaitResponse = {
+  background_cleanup_failed?: boolean;
+  background_processes_stopped?: boolean;
   exit_code?: number | null;
   input_pending?: boolean;
   reason: string;
@@ -42168,6 +42182,10 @@ export type ListTerminalsAggregateData = {
      */
     include_context?: boolean;
     /**
+     * Include background process cleanup results on exit
+     */
+    include_cleanup?: boolean;
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
@@ -59234,6 +59252,10 @@ export type ListTerminalsData = {
      */
     include_context?: boolean;
     /**
+     * Include background process cleanup results on exit
+     */
+    include_cleanup?: boolean;
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
@@ -59317,6 +59339,10 @@ export type CreateTerminalData = {
      * Include the owner session, the foreground program and the input request source
      */
     include_context?: boolean;
+    /**
+     * Include background process cleanup results on exit
+     */
+    include_cleanup?: boolean;
     /**
      * Act as this profile by name
      */
@@ -59452,6 +59478,10 @@ export type ExecTerminalData = {
     workspace_id: string;
   };
   query?: {
+    /**
+     * Include background process cleanup results on exit
+     */
+    include_cleanup?: boolean;
     /**
      * Act as this profile by name
      */
@@ -59819,6 +59849,10 @@ export type DeleteTerminalData = {
   };
   query?: {
     /**
+     * Include background process cleanup results on exit
+     */
+    include_cleanup?: boolean;
+    /**
      * Act as this profile by name
      */
     profile?: string;
@@ -59889,6 +59923,10 @@ export type GetTerminalData = {
      * Include the owner session, the foreground program and the input request source
      */
     include_context?: boolean;
+    /**
+     * Include background process cleanup results on exit
+     */
+    include_cleanup?: boolean;
     /**
      * Read one profile's rows by name
      */
@@ -60506,6 +60544,10 @@ export type WaitTerminalData = {
      * Include the owner session, the foreground program and the input request source
      */
     include_context?: boolean;
+    /**
+     * Include background process cleanup results on exit
+     */
+    include_cleanup?: boolean;
     /**
      * Act as this profile by name
      */
@@ -61703,6 +61745,10 @@ export type RemoveWorktreeData = {
      * Confirm destructive removal; with delete_branch, also delete an unmerged branch
      */
     force?: boolean;
+    /**
+     * Authorize forced removal of a clean checkout with populated submodules. Files and submodule commits written after inspection can be lost. Omit force and delete_branch.
+     */
+    confirm_submodules?: boolean;
     /**
      * Also delete the recorded local branch after cleanup. The root checkout HEAD and default branches are kept; an unmerged branch is kept unless force is set.
      */

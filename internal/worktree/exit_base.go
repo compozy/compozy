@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -108,6 +109,8 @@ func (s *Service) baseBranchName(ctx context.Context, path, recorded string) (st
 	return "", nil
 }
 
+var fullCommitID = regexp.MustCompile(`^([a-f0-9]{40}|[a-f0-9]{64})$`)
+
 // baseRevision names the commit to compare a pull request with. The forge uses the branch of the remote, and the
 // local branch with the same name can be old. The start point stands in for a base that this repository never read.
 func (s *Service) baseRevision(ctx context.Context, item Worktree, base string) string {
@@ -115,8 +118,11 @@ func (s *Service) baseRevision(ctx context.Context, item Worktree, base string) 
 		if revision == "" {
 			continue
 		}
-		_, _, err := s.runner.Run(ctx, item.Path, "rev-parse", "--verify", "--quiet", revision+"^{commit}")
+		output, _, err := s.runner.Run(ctx, item.Path, "rev-parse", "--verify", "--quiet", revision+"^{commit}")
 		if err == nil {
+			if oid := strings.TrimSpace(string(output)); fullCommitID.MatchString(oid) {
+				return oid
+			}
 			return revision
 		}
 	}

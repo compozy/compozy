@@ -69,3 +69,16 @@ Linux race and Windows execution are CI-owned. No local replay was run for this 
 
 QA impact 2026-12-21 (#2408): a built-in provider no longer reaches this path when its managed adapter
 is installed. Use a custom `npx` command for these steps. `RT-managed-acp-adapters` owns the installed adapter.
+
+Send a nine MiB tool result with duplicate output. Verify that the tool completes and the next message arrives. Confirm that a complete read refuses a nine MiB regular file and a directory.
+Read the first and last lines separately. Each short range must succeed.
+On Unix, use ACP to create `notes.txt`, `.env.example`, `.env` and `.aws/credentials` with sample text.
+Apply the daemon umask to the expected modes. Expect `0644` for the first two and `0600` for the others.
+Repeat with a directory symlink so only the requested or resolved path matches `.aws/credentials`. Expect `0600` in both cases.
+Set `notes.txt` to `0600` and `.env` to `0640`. Confirm that ACP preserves both modes on overwrite.
+
+## Adapter update policy
+
+1. Configure a minimum release age in npm. Publish two test versions on opposite sides of the cutoff.
+2. Trigger an update and confirm that the older eligible release starts without an adapter error.
+3. Replace the provider command. Check that the next automatic pass skips the unused adapter and retains its files.

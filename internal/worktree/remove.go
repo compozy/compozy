@@ -38,13 +38,24 @@ type HookPreRemovePayload struct {
 
 // removalMode is what a removal may discard. force deletes uncommitted files and
 // unpushed commits; keepBranch removes only the checkout, so its branch keeps any
-// unpushed commits and is never reclaimed. Only force deletes uncommitted files.
+// unpushed commits and is never reclaimed. forceSubmodules explicitly accepts
+// writes after the last checks, but cannot override a failed check.
 type removalMode struct {
 	force           bool
+	forceSubmodules bool
 	keepBranch      bool
 	guarded         bool
 	landedIn        string
 	extensionTarget *Worktree
+}
+
+// Hooks can veto either request. Only unrestricted force can skip safety checks.
+func (m removalMode) requestsForce() bool {
+	return m.force || m.forceSubmodules
+}
+
+func (m removalMode) preservesBranch() bool {
+	return m.keepBranch || m.forceSubmodules
 }
 
 func (s *Service) Remove(
@@ -57,8 +68,8 @@ func (s *Service) Remove(
 }
 
 // RemoveKeepingBranch removes a clean checkout and keeps its branch: unpushed
-// commits stay on the branch, so they do not block the removal, while uncommitted
-// files still refuse it, before and after removal hooks run. Moving a session to
+// commits on that branch do not block removal. Uncommitted files and private
+// detached commits still prevent removal before and after hooks. Moving a session to
 // another profile checks the same branch out again elsewhere.
 func (s *Service) RemoveKeepingBranch(ctx context.Context, workspaceID, id string) (*RemovalRefusal, error) {
 	return s.remove(ctx, workspaceID, id, removalMode{keepBranch: true})
@@ -121,7 +132,7 @@ func (s *Service) remove(
 	if !swapped {
 		return nil, ErrNotReady
 	}
-	item.RemovalKeepsBranch = mode.keepBranch
+	item.RemovalKeepsBranch = mode.preservesBranch()
 	return s.removeFenced(ctx, *item, mode)
 }
 
@@ -183,7 +194,7 @@ func (s *Service) removeFenced(ctx context.Context, item Worktree, mode removalM
 		return refusalResult, err
 	}
 	if err := s.dispatchGate(ctx, EventPreRemove, HookPreRemovePayload{
-		Worktree: eventPayloadFromWorktree(item, workspace.Root), Force: mode.force, Risk: risk,
+		Worktree: eventPayloadFromWorktree(item, workspace.Root), Force: mode.requestsForce(), Risk: risk,
 	}); err != nil {
 		return nil, err
 	}
@@ -217,8 +228,9 @@ func (s *Service) runFencedRemoval(
 	workspaceRoot string,
 	item Worktree,
 	commonDir string,
-	force bool,
+	mode removalMode,
 ) (bool, *RemovalRefusal, error) {
+	force := mode.force
 	presence, orphan, err := s.validateRemovalIdentity(ctx, item, commonDir)
 	if err != nil {
 		return false, nil, err
@@ -229,7 +241,11 @@ func (s *Service) runFencedRemoval(
 	if presence == checkoutAbsent {
 		return false, nil, s.removeAbsentCheckout(ctx, workspaceRoot, commonDir, item, force)
 	}
-	args := append(liveCheckoutRemovalArgs(commonDir, force), item.Path)
+	forceModules, err := s.confirmCleanSubmodules(ctx, item, mode)
+	if err != nil {
+		return false, nil, err
+	}
+	args := append(liveCheckoutRemovalArgs(commonDir, force || forceModules), item.Path)
 	_, stderr, removeErr := s.runCheckoutRemoval(ctx, workspaceRoot, args...)
 	if removeErr == nil {
 		return false, nil, nil
@@ -283,6 +299,12 @@ func (s *Service) evaluateFencedRemoval(
 	if err != nil {
 		return false, RemovalRisk{}, nil, err
 	}
+	// Consent applies only to the live request. Recovery can finish metadata
+	// cleanup after Git removed the checkout, but must leave a live path intact.
+	if presence != checkoutAbsent && item.RemovalNeedsConfirmation && !mode.forceSubmodules {
+		return false, RemovalRisk{}, &RemovalRefusal{Code: ErrSubmodulesRequireConfirmation.Error()},
+			ErrSubmodulesRequireConfirmation
+	}
 	if presence == checkoutOrphaned {
 		if err := s.checkGuardedRemoval(ctx, item, mode); err != nil {
 			return false, RemovalRisk{}, nil, err
@@ -317,23 +339,21 @@ func (s *Service) authoritativeRemovalEvaluation(
 	if err := s.requireNoActiveSession(ctx, item); err != nil {
 		return RemovalRisk{}, nil, err
 	}
-	if mode.keepBranch || mode.guarded {
+	if mode.preservesBranch() || mode.guarded {
 		if err := s.requireNoBoundSession(ctx, item); err != nil {
 			return RemovalRisk{}, nil, err
 		}
 	}
-	risk, err := s.removalRisk(ctx, item)
+	status, err := s.refreshStatus(ctx, item)
 	if err != nil {
 		return RemovalRisk{}, nil, fmt.Errorf("%w: %w", ErrSafetyCheckFailed, err)
 	}
-	classified := risk
-	if mode.keepBranch {
-		// The kept branch holds them; hooks still see the real count.
-		classified.UnpushedCommits = 0
-	}
-	refusalResult, err := classifyRemovalRisk(classified, mode.force)
+	risk, refusalResult, err := s.classifyCheckoutRemoval(ctx, item, status, mode)
 	if err == nil && refusalResult == nil {
 		err = s.checkLandedRemoval(ctx, item, mode)
+	}
+	if err == nil && refusalResult == nil && !mode.requestsForce() {
+		refusalResult, err = s.checkSubmoduleConsent(ctx, item, risk)
 	}
 	return risk, refusalResult, err
 }
@@ -391,7 +411,7 @@ func (s *Service) finishRemoval(
 ) error {
 	if mode.guarded && item.CreatedBranch && item.ExtensionOwner != "" && mode.landedIn != "" {
 		s.reclaimLandedExtensionBranch(ctx, workspace, item, mode.landedIn)
-	} else if !mode.keepBranch {
+	} else if !mode.preservesBranch() {
 		s.reclaimRemovedBranch(ctx, workspace, item)
 	}
 	if err := s.store.SetState(ctx, item.WorkspaceID, item.ID, StateRemoved, s.now().UTC()); err != nil {

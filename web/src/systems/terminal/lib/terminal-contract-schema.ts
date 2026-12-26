@@ -132,7 +132,12 @@ const terminalActorSchema = z.strictObject({
   id: z.string(),
   kind: terminalActorKindSchema,
 });
+const terminalCleanupFields = {
+  background_cleanup_failed: z.boolean().optional(),
+  background_processes_stopped: z.boolean().optional(),
+};
 export const terminalExitSchema = z.strictObject({
+  ...terminalCleanupFields,
   at: dateTimeSchema,
   cause: terminalExitCauseSchema,
   code: z.number().int().nullable().optional(),
@@ -335,6 +340,7 @@ export const terminalRecordingResponseSchema: z.ZodType<TerminalRecordingRespons
   }
 );
 export const terminalWaitResponseSchema: z.ZodType<TerminalWaitResponse> = z.strictObject({
+  ...terminalCleanupFields,
   exit_code: z.number().int().nullable().optional(),
   reason: z.string(),
   screen: z.string(),

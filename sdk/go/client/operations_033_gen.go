@@ -439,6 +439,7 @@ func (c *Client) ListTerminalInputRequests(ctx context.Context, params ListTermi
 type ListTerminalsParams struct {
 	WorkspaceID    string  `url:"workspace_id"`
 	IncludeContext *bool   `url:"include_context"`
+	IncludeCleanup *bool   `url:"include_cleanup"`
 	Profile        *string `url:"profile"`
 	AllProfiles    *bool   `url:"all_profiles"`
 }

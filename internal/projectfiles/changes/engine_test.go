@@ -1034,6 +1034,34 @@ func TestEngineLimitsAndRaces(t *testing.T) {
 		}
 	})
 
+	t.Run("Should retain branch changes when the recorded worktree branch disappears", func(t *testing.T) {
+		t.Parallel()
+		root, e := repo(t)
+		root.BaseRef = "deleted-integration"
+		root.CreatedHead = summary(t, e, root, Request{Scope: Uncommitted}).HeadSHA
+		write(t, root, "own.go", "own\n")
+		git(t, root, "add", ".")
+		git(t, root, "commit", "-m", "own")
+		s := summary(t, e, root, Request{})
+		if s.Scope != Branch || s.BaseRef != root.CreatedHead || s.BaseSource != baseSourceWorktree ||
+			!slices.Equal(changedPaths(s), []string{"own.go"}) {
+			t.Fatalf("fallback review = %+v", s)
+		}
+		bases, err := e.Bases(t.Context(), root, "", 200)
+		if err != nil || !bases.Resolvable {
+			t.Fatalf("recorded start point = %+v, %v", bases, err)
+		}
+		req := Request{Scope: Branch, BaseRef: root.BaseRef}
+		if _, err := e.Summary(t.Context(), root, req); !errors.Is(err, ErrBaseNotFound) {
+			t.Fatalf("explicit missing branch error = %v", err)
+		}
+		root.CreatedHead = ""
+		if got := summary(t, e, root, Request{Scope: Branch}); got.BaseRef != "main" ||
+			got.BaseSource != baseSourceDefaultBranch {
+			t.Fatalf("historical worktree without a recorded start = %+v", got)
+		}
+	})
+
 	t.Run("Should resolve worktree remote and fallback bases", func(t *testing.T) {
 		t.Parallel()
 		root, e := repo(t)

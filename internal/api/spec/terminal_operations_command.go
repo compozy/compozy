@@ -9,7 +9,7 @@ func terminalExecOperation(transports []Transport, workspace ParameterSpec) Oper
 		"execTerminal",
 		"Execute one supervised workspace command",
 		transports,
-		withProfileSelector(workspace),
+		withProfileSelector(workspace, terminalCleanupQueryParam()),
 		contract.TerminalExecRequest{},
 		[]ResponseSpec{
 			{Status: 200, Description: "Command finished", Body: contract.TerminalExecResponse{}},
@@ -73,7 +73,7 @@ func terminalWaitOperation(transports []Transport, workspace, id ParameterSpec) 
 		"waitTerminal",
 		"Wait for one terminal condition",
 		transports,
-		withProfileSelector(workspace, id, terminalContextQueryParam()),
+		withProfileSelector(workspace, id, terminalContextQueryParam(), terminalCleanupQueryParam()),
 		contract.TerminalWaitRequest{},
 		[]ResponseSpec{
 			{Status: 200, Description: "Wait result", Body: contract.TerminalWaitResponse{}},

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/compozy/compozy/internal/ctxlock"
 	"github.com/compozy/compozy/internal/procutil"
 )
 
@@ -42,9 +43,43 @@ type Registry struct {
 	daemonPID   int
 	logger      *slog.Logger
 
-	mu         sync.RWMutex
-	mutationMu sync.Mutex
-	active     map[string]activeProcess
+	mu        sync.RWMutex
+	mutations map[string]*processMutation
+	active    map[string]activeProcess
+}
+
+// Waiters retain the same gate through durable writes and map publication.
+// The registry lock only protects the map, so unrelated owners can progress.
+type processMutation struct {
+	mu    ctxlock.Mutex
+	users int
+}
+
+func (r *Registry) lockMutation(ctx context.Context, id string) (func(), error) {
+	r.mu.Lock()
+	gate := r.mutations[id]
+	if gate == nil {
+		gate = &processMutation{}
+		r.mutations[id] = gate
+	}
+	gate.users++
+	r.mu.Unlock()
+	release := func() {
+		r.mu.Lock()
+		gate.users--
+		if gate.users == 0 {
+			delete(r.mutations, id)
+		}
+		r.mu.Unlock()
+	}
+	if err := gate.mu.LockContext(ctx); err != nil {
+		release()
+		return nil, fmt.Errorf("toolruntime: lock process %q mutation: %w", id, err)
+	}
+	return func() {
+		gate.mu.Unlock()
+		release()
+	}, nil
 }
 
 type activeProcess struct {
@@ -141,6 +176,7 @@ func NewRegistry(store Store, opts ...Option) *Registry {
 		daemonPID:   os.Getpid(),
 		logger:      slog.Default(),
 		active:      make(map[string]activeProcess),
+		mutations:   make(map[string]*processMutation),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -217,8 +253,11 @@ func (r *Registry) Register(ctx context.Context, cfg RegisterConfig) (*Handle, e
 	if err := validateRecord(record); err != nil {
 		return nil, err
 	}
-	r.mutationMu.Lock()
-	defer r.mutationMu.Unlock()
+	unlock, err := r.lockMutation(ctx, record.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	if err := r.upsert(ctx, record); err != nil {
 		return nil, err
 	}

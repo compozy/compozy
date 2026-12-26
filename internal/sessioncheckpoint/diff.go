@@ -90,6 +90,7 @@ func parseChanges(raw, numbers []byte, from string) (DiffStats, error) {
 			Insertions:  counts[0],
 			Deletions:   counts[1],
 			currentTree: from,
+			targetOID:   fields[3],
 		}
 		switch fields[4] {
 		case "M", "T":

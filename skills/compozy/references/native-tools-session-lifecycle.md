@@ -52,7 +52,9 @@ archives it. A failed stop leaves the session unarchived with code `session_arch
 Set `with_children: true` to also archive the session's child sessions in the session list,
 recursively, in one transaction; continued and forked sessions are never included, the walk stays
 inside the session's workspace and profile, `stop` and `processes` cover the included children, and
-a failed stop archives nothing. A tree containing the calling session is denied. Unarchive restores
+a failed stop archives nothing. A refusal leaves later siblings running. Up to four accepted stops can finish together.
+After an archive or removal error, check the session states. The daemon cannot resume interrupted turns.
+A tree containing the calling session is denied. Unarchive restores
 subagent families only, so restore other children one by one.
 The CLI fallback is `compozy session archive <id> [--stop] [--with-children]`. Unarchive before
 prompting or resuming a session.

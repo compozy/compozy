@@ -94,6 +94,31 @@ func (s *Store) ApplyChange(
 	return failure
 }
 
+// VerifyRestoredPaths checks every planned result before the conversation changes.
+// The caller holds the checkout lock. External processes do not share that lock.
+func (p *RestorePlan) VerifyRestoredPaths(ctx context.Context) (err error) {
+	root, err := openCheckoutRoot(p.CheckoutRoot)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	for _, change := range p.Diff.Files {
+		local, err := localPath(change.Path)
+		if err != nil {
+			return err
+		}
+		// The expected result is the preimage for a possible rollback.
+		check := transition{name: change.Path, local: local, root: root}
+		if change.Action != FileActionDeleted {
+			check.before = treeEntry{mode: change.Mode, oid: change.targetOID}
+		}
+		if err := check.verify(ctx); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
+}
+
 type transition struct {
 	name, local   string
 	before, after treeEntry

@@ -2048,7 +2048,8 @@ Associa o nome de um cabeçalho a uma referência de segredo. O daemon resolve c
 
 O daemon grava logs estruturados em `$COMPOZY_HOME/logs/compozy.log`. O LogSink do daemon controla a rotação. O arquivo padrão dispensa uma regra externa de `logrotate`.
 
-Na v1, alterações nas chaves de `[log]` têm o ciclo de vida `restart-required`. O daemon aplica o novo mecanismo de rotação na próxima inicialização.
+Use `compozy config set log.level debug` para alterar o nível de log imediatamente.
+Use `compozy config set log.level info` para restaurar o padrão. As alterações de rotação exigem reiniciar o daemon.
 
 No nível `info`, o log mostra alterações via HTTP, socket local e conexão remota, requisições rejeitadas, falhas do servidor e reparos em segundo plano. O campo `surface` indica o ponto de entrada, e uma falha do servidor traz a causa em `error`. Leituras bem-sucedidas, leituras canceladas pelo cliente, o sinal de presença de um app aberto, execuções de hooks bem-sucedidas e varreduras em segundo plano sem alterações usam `debug`. Um estado que se repete sem mudança também usa `debug`. Ative `debug` para investigar essas operações. Os registros de execução de hooks incluem os identificadores disponíveis de sessão, workspace, turno, tarefa, execução e execução de Loop para correlacionar eventos.
 

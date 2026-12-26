@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/sessioncheckpoint"
 	"github.com/compozy/compozy/internal/store"
@@ -198,7 +200,7 @@ func (m *Manager) commitCheckpointRewind(
 	if !opts.RestoreFiles {
 		execCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 		defer cancel()
-		return m.commitConversationRewind(execCtx, id, cut)
+		return m.commitConversationRewind(execCtx, id, cut, nil)
 	}
 	var zero store.ConversationRewindResult
 	cp, err := m.checkpoint(ctx, id, cut.MessageID)
@@ -253,7 +255,6 @@ func (m *Manager) applyRewindPlan(
 	var zero store.ConversationRewindResult
 	execCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
-	shadow, journal := m.checkpoints.shadow, m.checkpoints.recovery
 	ref := sessioncheckpoint.RecoveryRef(info.ID, cut.IdempotencyKey)
 	paths := rewindJournalPaths(plan.Diff.Files)
 	identity, err := verifiedCheckpointIdentity(ctx, plan.CheckoutRoot, identityJSON)
@@ -278,40 +279,37 @@ func (m *Manager) applyRewindPlan(
 		AppliedPathsJSON:       "[]",
 		CreatedAt:              m.now().UTC(),
 	}
-	old, found, err := journal.CheckoutRecovery(execCtx, info.ID, cut.IdempotencyKey)
-	if err != nil {
-		return zero, ErrRewindRecoveryIncomplete
-	}
-	if found &&
-		(old.SessionID != info.ID || old.RequestHash != cut.RequestHash || old.Phase != checkoutRecoveryRolledBack) {
-		return zero, store.ErrConversationRewindIdempotencyConflict
-	}
-	if err := shadow.PinTree(execCtx, row.CheckoutRoot, ref, row.PreRestoreTreeOID); err != nil {
-		return zero, restoreFailedError(true)
-	}
-	if err := m.persistRecovery(execCtx, &row); err != nil {
-		// An uncertain journal write must keep its pin.
-		return zero, restoreFailedError(false)
+	if err := m.prepareRewindJournal(execCtx, &row); err != nil {
+		return zero, err
 	}
 	if err := m.applyJournalPaths(execCtx, &row, paths, cut.MessageID); err != nil {
 		return zero, err
 	}
 	if _, err := verifiedCheckpointIdentity(execCtx, plan.CheckoutRoot, identityJSON); err != nil {
+		m.logRewindFailure(ctx, &row, "verify_checkout", err)
 		return zero, m.requireCheckoutInspection(execCtx, &row)
 	}
-	stored, err := m.commitConversationRewind(execCtx, info.ID, cut)
+	stored, err := m.commitConversationRewind(execCtx, info.ID, cut, &plan)
+	if errors.Is(err, ErrRewindRecoveryIncomplete) {
+		// A concurrent edit makes an automatic rollback unsafe. Keep the safety pin.
+		m.logRewindFailure(ctx, &row, "verify_restored_paths", err)
+		return zero, m.requireCheckoutInspection(execCtx, &row)
+	}
 	recoveryCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer stop()
 	if errors.Is(err, ErrRewindOutcomeUnknown) {
+		m.logRewindFailure(ctx, &row, "unknown_commit", err)
 		// Keep files_restored and its safety pin until the writer settles.
 		return zero, ErrRewindOutcomeUnknown
 	}
 	if err != nil {
 		receipt, committed, readErr := m.confirmRewindCommit(recoveryCtx, row)
 		if readErr != nil {
+			m.logRewindFailure(ctx, &row, "confirm_commit", readErr)
 			return zero, ErrRewindOutcomeUnknown
 		}
 		if !committed {
+			m.logRewindFailure(ctx, &row, "commit", err)
 			return zero, restoreFailedError(m.compensateRewind(ctx, &row) == nil)
 		}
 		stored = receipt
@@ -321,6 +319,28 @@ func (m *Manager) applyRewindPlan(
 		m.logger.WarnContext(ctx, "session.rewind.journal_pending", "session_id", row.SessionID, "error", err)
 	}
 	return stored, nil
+}
+
+func (m *Manager) prepareRewindJournal(ctx context.Context, row *store.CheckoutRecovery) error {
+	old, found, err := m.checkpoints.recovery.CheckoutRecovery(ctx, row.SessionID, row.IdempotencyKey)
+	if err != nil {
+		m.logRewindFailure(ctx, row, "read_journal", err)
+		return ErrRewindRecoveryIncomplete
+	}
+	if found &&
+		(old.SessionID != row.SessionID || old.RequestHash != row.RequestHash || old.Phase != checkoutRecoveryRolledBack) {
+		return store.ErrConversationRewindIdempotencyConflict
+	}
+	if err := m.checkpoints.shadow.PinTree(ctx, row.CheckoutRoot, row.SafetyRef, row.PreRestoreTreeOID); err != nil {
+		m.logRewindFailure(ctx, row, "pin_tree", err)
+		return restoreFailedError(true)
+	}
+	if err := m.persistRecovery(ctx, row); err != nil {
+		// An uncertain journal write must keep its pin.
+		m.logRewindFailure(ctx, row, "prepare_journal", err)
+		return restoreFailedError(false)
+	}
+	return nil
 }
 
 func rewindJournalPaths(files []sessioncheckpoint.FileChange) []string {
@@ -380,6 +400,7 @@ func (m *Manager) applyJournalPaths(
 				row.SessionID,
 				"target_message_id",
 				messageID,
+				"cause", rewindFailureReason(err),
 				"rolled_back",
 				rolledBack,
 				"safety_ref",
@@ -396,9 +417,23 @@ func (m *Manager) applyJournalPaths(
 	}
 	row.Phase = checkoutRecoveryRestored
 	if err := m.persistRecovery(ctx, row); err != nil {
+		m.logRewindFailure(ctx, row, "record_restore", err)
 		return restoreFailedError(m.compensateRewind(ctx, row) == nil)
 	}
 	return nil
+}
+
+func rewindFailureReason(err error) string {
+	switch {
+	case errors.Is(err, sessioncheckpoint.ErrPreimageChanged):
+		return "preimage_changed"
+	case errors.Is(err, sessioncheckpoint.ErrSkippedPathConflict):
+		return "skipped_path_conflict"
+	case errors.Is(err, sessioncheckpoint.ErrUnreadableRecoveryRef):
+		return "recovery_ref_unreadable"
+	default:
+		return diagnostics.FailureReason(err)
+	}
 }
 
 func (m *Manager) compensateFailedChange(

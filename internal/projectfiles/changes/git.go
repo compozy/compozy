@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 	"unicode"
@@ -114,7 +115,13 @@ func (e *GitEngine) resolveBase(ctx context.Context, root projectfiles.Root, req
 	if request == "" {
 		remoteDefault = e.remoteDefaultBranch(ctx, root)
 	}
-	for i, ref := range []string{request, root.BaseRef, remoteDefault, "main", "master"} {
+	// A deleted integration branch can still have a durable fork point.
+	// An explicit override remains strict. Never silently substitute another ref for it.
+	start := root.CreatedHead
+	if root.BaseRef == "" {
+		start = ""
+	}
+	for i, ref := range []string{request, root.BaseRef, start, remoteDefault, "main", "master"} {
 		if ref == "" {
 			continue
 		}
@@ -122,7 +129,7 @@ func (e *GitEngine) resolveBase(ctx context.Context, root projectfiles.Root, req
 		switch i {
 		case 0:
 			choice.source = baseSourceRequest
-		case 1:
+		case 1, 2:
 			choice.source = baseSourceWorktree
 			choice.remoteDefault = remoteDefault
 		}
@@ -131,8 +138,11 @@ func (e *GitEngine) resolveBase(ctx context.Context, root projectfiles.Root, req
 				return choice, nil
 			}
 		}
-		if i < 2 {
+		if i == 0 {
 			return baseChoice{}, ErrBaseNotFound
+		}
+		if i == 1 {
+			slog.DebugContext(ctx, "changes: recorded worktree base is unavailable", "worktree_id", root.WorktreeID)
 		}
 	}
 	return baseChoice{}, ErrBaseNotFound

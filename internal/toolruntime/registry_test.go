@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/redact"
@@ -162,6 +163,60 @@ func TestRegistryRegisterValidatesPIDStartTime(t *testing.T) {
 func TestRegistryCompletionPersistsBeforeRetiringActiveHandle(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should let a different process complete during a blocked durable update", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			store := &gatedUpdateStore{
+				MemoryStore: NewMemoryStore(),
+				release:     make(chan struct{}),
+				waiting:     make(chan struct{}),
+			}
+			registry := NewRegistry(store)
+			register := func(id string) *Handle {
+				t.Helper()
+				handle, err := registry.Register(
+					t.Context(),
+					RegisterConfig{ID: id, Source: ProcessSourceSubprocess, Owner: ProcessOwner{RunID: id}},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return handle
+			}
+			held, other := register("held"), register("other")
+			done := make(chan error, 2)
+			go func() { done <- held.Complete(t.Context(), ProcessCompletion{}) }()
+			<-store.waiting
+			waitCtx, cancel := context.WithCancel(t.Context())
+			waiter := make(chan error, 1)
+			go func() { waiter <- held.Checkpoint(waitCtx, ProcessCheckpoint{}) }()
+			synctest.Wait()
+			cancel()
+			synctest.Wait()
+			select {
+			case err := <-waiter:
+				if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "held") {
+					t.Errorf("blocked checkpoint = %v, want cancellation for held", err)
+				}
+			default:
+				t.Error("canceled checkpoint still holds a gate reference")
+			}
+			go func() { done <- other.Complete(t.Context(), ProcessCompletion{}) }()
+			synctest.Wait()
+			if len(done) != 1 {
+				t.Error("an unrelated record was blocked")
+			}
+			close(store.release)
+			for range 2 {
+				if err := <-done; err != nil {
+					t.Fatal(err)
+				}
+			}
+			synctest.Wait()
+			if len(registry.mutations) != 0 {
+				t.Fatalf("retained gates: %d", len(registry.mutations))
+			}
+		})
+	})
 	// Invariant: unfinished cleanup remains recoverable, but a changed process
 	// identity is never signaled. Owner: toolruntime registry lifecycle suite.
 	for _, mode := range []string{"live retry", "boot retry", "stale identity", "periodic stale identity"} {
@@ -710,6 +765,20 @@ func TestRegistryInterruptPropagatesLiveCallbackError(t *testing.T) {
 			t.Fatalf("Interrupt() error = %v, want %v", err, wantErr)
 		}
 	})
+}
+
+type gatedUpdateStore struct {
+	*MemoryStore
+	release chan struct{}
+	waiting chan struct{}
+}
+
+func (s *gatedUpdateStore) UpdateProcessRecordState(ctx context.Context, update ProcessStateUpdate) error {
+	if update.ID == "held" {
+		close(s.waiting)
+		<-s.release
+	}
+	return s.MemoryStore.UpdateProcessRecordState(ctx, update)
 }
 
 type failOnceUpdateStore struct {

@@ -30,6 +30,31 @@ import (
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
+func newTreeStopRefusalHarness(t *testing.T) (*harness, *Session, *Session, error) {
+	t.Helper()
+	paged := &pagedRecordingSessionCatalog{recordingSessionCatalog: newRecordingSessionCatalog()}
+	catalog := &sessionTreeCatalog{familyArchiveCatalog: &familyArchiveCatalog{
+		pagedRecordingSessionCatalog: paged, members: map[string][]string{},
+	}}
+	refusal := errors.New("refused the first child stop")
+	var target atomic.Value
+	hooks := &spyHookDispatcher{
+		dispatchSessionPreStopFn: func(
+			_ context.Context, payload hookspkg.SessionPreStopPayload,
+		) (hookspkg.SessionPreStopPayload, error) {
+			if target.CompareAndSwap(payload.SessionID, "") {
+				return payload, refusal
+			}
+			return payload, nil
+		},
+	}
+	h := newHarness(t, WithSessionCatalog(catalog), WithHookSet(fullHookSet(hooks)))
+	parent, first, sibling := createSession(t, h), createSession(t, h), createSession(t, h)
+	catalog.setMembers(parent.ID, first.ID, sibling.ID)
+	target.Store(first.ID)
+	return h, parent, sibling, refusal
+}
+
 type signalingAttachmentScopeLease struct {
 	permits              chan struct{}
 	uploadLeaseAttempted chan struct{}
@@ -682,6 +707,19 @@ func TestManagerDelete(t *testing.T) {
 			if _, err := h.manager.Status(t.Context(), id); !errors.Is(err, ErrSessionNotFound) {
 				t.Fatalf("Status(%s) after tree delete = %v, want not found", id, err)
 			}
+		}
+	})
+
+	t.Run("Should leave later siblings active when a delete stop hook refuses", func(t *testing.T) {
+		t.Parallel()
+		h, parent, sibling, refusal := newTreeStopRefusalHarness(t)
+		deleted, err := h.manager.DeleteWithChildren(t.Context(), h.workspaceID, parent.ID)
+		if !errors.Is(err, refusal) || len(deleted) != 0 {
+			t.Fatalf("delete refusal = %v, %v, want no deletions", deleted, err)
+		}
+		info, err := h.manager.Status(t.Context(), sibling.ID)
+		if err != nil || info.State != StateActive {
+			t.Fatalf("later sibling = %#v, %v, want active", info, err)
 		}
 	})
 

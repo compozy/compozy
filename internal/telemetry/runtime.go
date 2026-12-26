@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/version"
@@ -167,7 +169,14 @@ func initRuntime(ctx context.Context, cfg config.ObservabilityConfig, opts runti
 	}
 	endpoint, err := exportEndpoint(otelCfg)
 	if err != nil {
-		opts.logger.WarnContext(ctx, "telemetry: exporter setup failed", "error_class", exportClassOther)
+		opts.logger.WarnContext(
+			ctx,
+			"telemetry: exporter setup failed",
+			"error_class",
+			exportClassOther,
+			"cause",
+			diagnostics.FailureReason(err),
+		)
 		return degrade(exportClassOther)
 	}
 	rt.base.EndpointHost = endpoint.Host
@@ -178,7 +187,14 @@ func initRuntime(ctx context.Context, cfg config.ObservabilityConfig, opts runti
 	opts.reg.Secrets, rt.forgetSecrets = registerHeaderSecrets(headers, opts.reg.Secrets)
 	target := exportTarget{protocol: otelCfg.Protocol, endpoint: endpoint, headers: headers, transport: opts.transport}
 	if err := rt.start(ctx, otelCfg, target, opts); err != nil {
-		opts.logger.WarnContext(ctx, "telemetry: exporter setup failed", "error_class", exportClassOther)
+		opts.logger.WarnContext(
+			ctx,
+			"telemetry: exporter setup failed",
+			"error_class",
+			exportClassOther,
+			"cause",
+			diagnostics.FailureReason(err),
+		)
 		return degrade(exportClassOther)
 	}
 	if otelCfg.ForwardToProviders {
@@ -343,7 +359,7 @@ func (r *exportRuntime) shutdown(ctx context.Context) error {
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		r.logger.Warn("telemetry: shutdown flush timed out")
+		r.logger.Warn("telemetry: shutdown flush timed out", "cause", diagnostics.FailureReason(err))
 		return err
 	}
 	return errors.Join(errs...)
@@ -365,7 +381,16 @@ func resolveHeaders(
 		ref := cfg.Headers[name]
 		value, err := resolveRef(ctx, refs, ref)
 		if err != nil {
-			logger.WarnContext(ctx, "telemetry: header ref unresolved", "header", name, "ref", ref)
+			logger.WarnContext(
+				ctx,
+				"telemetry: header ref unresolved",
+				"header",
+				name,
+				"ref",
+				ref,
+				"cause",
+				diagnostics.FailureReason(err),
+			)
 			return nil, false
 		}
 		headers[name] = value

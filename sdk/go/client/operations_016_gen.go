@@ -9,6 +9,16 @@ import (
 	"strings"
 )
 
+// GetBrowserStatus Read the hosted listener status
+func (c *Client) GetBrowserStatus(ctx context.Context) (*BrowserStatus, error) {
+	path := "/remote/v1/browser/status"
+	var out BrowserStatus
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetCaseParams carries the path, query, and header parameters.
 type GetCaseParams struct {
 	ID        string  `url:"id"`

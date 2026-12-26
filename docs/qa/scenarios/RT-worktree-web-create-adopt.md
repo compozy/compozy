@@ -100,3 +100,8 @@ worktree must both use `correcao-de-frete` for the branch and the path. In a pro
 the details of a new worktree in English and in Brazilian Portuguese. A notice must name the empty
 submodule folder and offer the command with a copy button. Run the command in the worktree, reload
 the window and open the details again. The notice must be gone. Read the notice at 320px: the command must wrap inside the dialog.
+
+## Check suggested names
+
+Open **New worktree** several times. Check that the suggestions vary and avoid existing names and branches.
+Change a field in one dialog. Verify that its suggested name stays the same.

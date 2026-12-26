@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+// UIMessage is a daemon API value.
+type UIMessage struct {
+	SentReplies []SessionReplySent `json:"sent_replies,omitempty"`
+	ID          string             `json:"id"`
+	Role        string             `json:"role"`
+	Metadata    json.RawMessage    `json:"metadata,omitempty"`
+	Parts       []UIMessagePart    `json:"parts"`
+}
+
 // UIMessagePart is a daemon API value.
 type UIMessagePart struct {
 	CanonicalToolID      string                `json:"canonicalToolId,omitempty"`

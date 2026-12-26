@@ -164,6 +164,38 @@ func TestCheckpointRefReconciliation(t *testing.T) {
 			t.Fatalf("reconciled refs = %s", refs)
 		}
 	})
+	t.Run("Should retain an unreadable session and release other orphan pins", func(t *testing.T) {
+		t.Parallel()
+		failure := errors.New("session database not readable")
+		var unreadable atomic.Bool
+		h, s, _ := newCheckpointHarness(t, WithQueryStore(
+			func(ctx context.Context, owner store.SessionDBOwner, path string) (EventReadCloser, error) {
+				if unreadable.Load() {
+					return nil, failure
+				}
+				return sessiondb.OpenSessionDBReadOnly(ctx, owner, path)
+			},
+		))
+		checkpointPrompts(t, h, s.ID, "retained")
+		pin := checkpointBaselineRef(t, h, s.ID)
+		if err := h.manager.Stop(t.Context(), s.ID); err != nil {
+			t.Fatal(err)
+		}
+		dirs, err := filepath.Glob(filepath.Join(h.homePaths.CheckpointsDir, "*.git"))
+		if err != nil || len(dirs) != 1 {
+			t.Fatalf("shadow directories = %v, %v", dirs, err)
+		}
+		orphan := sessioncheckpoint.BaselineRef("sess-removed", "msg-0123456789abcdef")
+		checkpointGit(t, dirs[0], "update-ref", orphan, pin)
+		unreadable.Store(true)
+		if err := h.manager.CheckpointGC(t.Context()); !errors.Is(err, failure) {
+			t.Fatalf("sweep error = %v, want read failure", err)
+		}
+		refs := checkpointShadowRefs(t, h)
+		if strings.Contains(refs, orphan) || !strings.Contains(refs, pin) {
+			t.Fatalf("refs = %s, want the pins of the unreadable session only", refs)
+		}
+	})
 	t.Run("Should finish the sweep and retain the pins of a moved session", func(t *testing.T) {
 		t.Parallel()
 		db := openManagerInputQueueStore(t)

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
@@ -93,7 +95,14 @@ func (t *liveTab) refreshCommittedPage(ctx context.Context) metadataRetry {
 	m.mu.Unlock()
 	if current {
 		if err := m.persistPage(ctx, t, saveTitle, &version); err != nil && ctx.Err() == nil {
-			slog.WarnContext(ctx, "Cannot save the browser location.", fieldTabID, t.id)
+			slog.WarnContext(
+				ctx,
+				"Cannot save the browser location.",
+				fieldTabID,
+				t.id,
+				"cause",
+				diagnostics.FailureReason(err),
+			)
 		}
 	}
 	return retry

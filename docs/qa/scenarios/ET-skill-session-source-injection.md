@@ -34,3 +34,5 @@ skills; all 100 remain explicitly loadable. Remove a link and repoint it to a di
 the winning skill must return to the next catalog. Codex and custom providers keep all entries.
 The earlier statement that every `.agents` skill is injected now has this exact-file exposure
 exception. Focused assembler and live-catalog suites cover this behavior; a new live walk is pending.
+
+Mention an unavailable slash command inside a prompt with a valid skill. Confirm only the skill runs. Put the unavailable command first and confirm the refusal.

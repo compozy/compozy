@@ -477,6 +477,27 @@ func TestAcquire(t *testing.T) {
 		}
 	})
 
+	t.Run("Should try an unblocked version before a blocked previous release", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, t.TempDir(), &fakeNPM{engines: map[string]string{testNext: ">=24"}})
+		f.start(t, f.baseline)
+		f.publish(testNext, 48*time.Hour)
+		f.check()
+		f.unit.mu.Lock()
+		f.unit.rec.Blocked = map[string]Failure{f.baseline: {}}
+		f.unit.mu.Unlock()
+		lease := f.acquire(t, Request{NodeVersion: "22.1.0"})
+		defer lease.Release()
+		if lease.Version != testNext {
+			t.Fatalf("selected a blocked version %s", lease.Version)
+		}
+		last := f.acquire(t, Request{Avoid: testNext, NodeVersion: "22.1.0"})
+		defer last.Release()
+		if last.Version != f.baseline {
+			t.Fatal("did not retain the last usable version")
+		}
+	})
+
 	t.Run("Should not install a replacement for an avoided version", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, t.TempDir(), &fakeNPM{})
@@ -501,6 +522,46 @@ func TestUpdates(t *testing.T) {
 		return f
 	}
 
+	t.Run("Should keep installed files without polling an unused adapter", func(t *testing.T) {
+		t.Parallel()
+		f := installed(t, &fakeNPM{})
+		reads := f.npm.reads
+		f.configured = func(string) bool { return false }
+		f.publish(testNext, 48*time.Hour)
+		f.check()
+		if f.npm.reads != reads || f.installs(t) != 1 {
+			t.Fatal("updated an unused adapter")
+		}
+		f.start(t, f.baseline)
+		f.configured = func(id string) bool { return id == testAdapter }
+		f.check()
+		f.start(t, testNext)
+	})
+	t.Run("Should respect the minimum release age of the user", func(t *testing.T) {
+		t.Parallel()
+		refusal := errors.New(
+			"npm error notarget No matching version found for pi-acp@1.0.0 with a date before 12/14/2026",
+		)
+		f := installed(t, &fakeNPM{failures: map[string]error{testLatest: refusal}})
+		f.publish(testLatest, 48*time.Hour)
+		for range maxAttempts + 1 {
+			f.check()
+			f.start(t, f.baseline)
+			if status := f.status(t); status.LastError != nil || status.State == StateFailed {
+				t.Fatalf("age restriction caused failure: %+v", status)
+			}
+		}
+		if got := f.installs(t); got != maxAttempts+2 {
+			t.Fatalf("installs=%d, want %d", got, maxAttempts+2)
+		}
+		f.publish(testNext, 10*24*time.Hour)
+		f.npm.latest = testLatest
+		f.check()
+		f.start(t, testNext)
+		f.npm.failures = nil
+		f.check()
+		f.start(t, testLatest)
+	})
 	t.Run("Should activate a release for new starts and keep a leased version", func(t *testing.T) {
 		t.Parallel()
 		f := installed(t, &fakeNPM{})
@@ -629,9 +690,7 @@ func TestUpdates(t *testing.T) {
 		for name, cause := range map[string]error{
 			"Should survive an offline registry": errOffline,
 			"Should survive a timeout":           context.DeadlineExceeded,
-			"Should respect the minimum release age of the user": errors.New(
-				"npm error notarget No matching version found for pi-acp@1.0.0 with a date before 12/14/2026",
-			),
+			"Should surface a missing version":   errors.New("npm error code ETARGET No matching version found"),
 		} {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()

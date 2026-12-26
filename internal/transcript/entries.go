@@ -8,11 +8,29 @@ import (
 
 // Entry pairs a UI message with the event sequence that last shaped it.
 type Entry struct {
-	Message       UIMessage `json:"message"`
-	StartSequence int64     `json:"start_sequence"`
-	Sequence      int64     `json:"sequence"`
-	EventType     string    `json:"-"`
-	Marker        *Marker   `json:"-"`
+	PartsPatch    *PartsPatch `json:"parts_patch,omitempty"`
+	Message       UIMessage   `json:"message"`
+	StartSequence int64       `json:"start_sequence"`
+	Sequence      int64       `json:"sequence"`
+	EventType     string      `json:"-"`
+	Marker        *Marker     `json:"-"`
+}
+
+// PatchBase identifies a full message already delivered on this stream.
+type PatchBase struct {
+	Generation    int64
+	StartSequence int64
+	Sequence      int64
+	PartCount     int
+}
+
+// PartsPatch maps message.parts to positions in the preceding revision.
+// Text and reasoning at existing positions carry only appended text.
+type PartsPatch struct {
+	BaseSequence int64 `json:"base_sequence"`
+	BaseCount    int   `json:"base_count"`
+	PartCount    int   `json:"part_count"`
+	Indexes      []int `json:"indexes"`
 }
 
 // ToUIEntries projects persisted session events into sequence-bearing AI SDK messages.

@@ -399,10 +399,6 @@ func stopSessionBeforeDelete(
 	return accepted, err
 }
 
-func (m *Manager) stopWithDeleteReceipt(ctx context.Context, id string, cause StopCause, detail string) error {
-	return deleteStopError(m.stopWithCauseReceipt(ctx, id, cause, detail))
-}
-
 func deleteStopError(accepted bool, err error) error {
 	if accepted && !errors.Is(err, ErrDeleteStopAccepted) &&
 		(errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {

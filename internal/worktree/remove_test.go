@@ -704,6 +704,69 @@ func TestServiceRemoveAndRecover(t *testing.T) {
 		}
 	})
 
+	t.Run("Should recheck stopped session bindings after the submodule removal hook", func(t *testing.T) {
+		t.Parallel()
+		f := newRemovalTestFixture(t)
+		WithSessionGuard(fixedSessionGuard{})(f.service)
+		WithHooks(removalHookDispatcher{dispatch: func(request HookRequest) (HookVerdict, error) {
+			if request.Event == EventPreRemove {
+				WithSessionGuard(fixedSessionGuard{bound: true})(f.service)
+			}
+			return HookVerdict{}, nil
+		}})(f.service)
+		refused, err := f.service.RemoveWithSubmodules(t.Context(), f.workspace.ID, f.item.ID)
+		if !errors.Is(err, ErrSessionBound) || refused != nil {
+			t.Fatalf("submodule removal after a binding = %#v, %v, want ErrSessionBound", refused, err)
+		}
+		if f.removeCalls.Load() != 0 || f.mustItem(t).State != StateReady {
+			t.Fatal("removal changed a checkout that a stopped session still uses")
+		}
+	})
+
+	t.Run("Should preserve the cause and target of a failed submodule inspection", func(t *testing.T) {
+		t.Parallel()
+		cause := errors.New("Git unavailable")
+		runner := &recordingGitRunner{responses: []gitResponse{{err: cause}, {err: cause}}}
+		service := NewService(newMemoryWorktreeStore(), runner)
+		assertFailure := func(err error, operation, target string) {
+			t.Helper()
+			if !errors.Is(err, ErrSafetyCheckFailed) || !errors.Is(err, cause) ||
+				!strings.Contains(err.Error(), operation) || !strings.Contains(err.Error(), target) {
+				t.Fatalf("submodule %s error = %v, want both causes and target %q", operation, err, target)
+			}
+		}
+		assertFailure(service.checkSubmoduleFiles(t.Context(), "checkout-a"), "status", "checkout-a")
+		assertFailure(service.checkSubmoduleHistory(t.Context(), "checkout-a", "git-b"), "history", "git-b")
+	})
+
+	t.Run("Should refuse a clean submodule status when Git could not read a directory", func(t *testing.T) {
+		t.Parallel()
+		warning := "warning: could not open directory 'local/': Permission denied"
+		runner := &recordingGitRunner{responses: []gitResponse{{stderr: []byte(warning)}}}
+		service := NewService(newMemoryWorktreeStore(), runner)
+		err := service.checkSubmoduleFiles(t.Context(), "checkout-a")
+		if !errors.Is(err, ErrSafetyCheckFailed) || !strings.Contains(err.Error(), "checkout-a") {
+			t.Fatalf("incomplete status = %v, want a safety refusal for checkout-a", err)
+		}
+	})
+
+	t.Run("Should identify which submodule root could not open during removal", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		item := Worktree{Path: filepath.Join(root, "absent-checkout"), GitDir: filepath.Join(root, "absent-git")}
+		service := NewService(newMemoryWorktreeStore(), &recordingGitRunner{})
+		_, err := service.checkSubmoduleConsent(t.Context(), item, RemovalRisk{})
+		if !errors.Is(err, ErrSafetyCheckFailed) || !errors.Is(err, os.ErrNotExist) ||
+			!strings.Contains(err.Error(), "open checkout") || !strings.Contains(err.Error(), "absent-checkout") {
+			t.Fatalf("submodule consent error = %v, want the missing checkout", err)
+		}
+		_, err = service.confirmCleanSubmodules(t.Context(), item, removalMode{forceSubmodules: true})
+		if !errors.Is(err, ErrSafetyCheckFailed) || !errors.Is(err, os.ErrNotExist) ||
+			!strings.Contains(err.Error(), "open Git directory") || !strings.Contains(err.Error(), "absent-git") {
+			t.Fatalf("submodule confirmation error = %v, want the missing Git directory", err)
+		}
+	})
+
 	t.Run("Should skip teardown when the removal hook denies", func(t *testing.T) {
 		t.Parallel()
 		f := newRemovalTestFixture(t)
@@ -1038,7 +1101,7 @@ func TestServiceRemoveAndRecover(t *testing.T) {
 		statusFailure := newRemovalTestFixture(t)
 		baseRun := statusFailure.runner.run
 		statusFailure.runner.run = func(call gitInvocation) gitResponse {
-			if strings.Join(call.args, " ") == "status --porcelain=v2 --branch --untracked-files=normal -z" {
+			if strings.Join(call.args, " ") == "status --porcelain=v2 --branch --untracked-files=all -z" {
 				return gitResponse{stderr: []byte("cannot read index"), err: errors.New("exit 128")}
 			}
 			return baseRun(call)
@@ -1706,7 +1769,7 @@ func newRemovalTestFixture(t *testing.T) *removalTestFixture {
 				return gitResponse{stdout: []byte("someone-else\n")}
 			}
 			return gitResponse{stdout: []byte(fixture.item.Branch + "\n")}
-		case command == "status --porcelain=v2 --branch --untracked-files=normal -z":
+		case command == "status --porcelain=v2 --branch --untracked-files=all -z":
 			status := "# branch.oid head\x00# branch.head " + fixture.item.Branch + "\x00"
 			if fixture.dirty.Load() {
 				status += "? changed.txt\x00"
@@ -1717,7 +1780,7 @@ func newRemovalTestFixture(t *testing.T) *removalTestFixture {
 				return gitResponse{stdout: []byte("3\t2\tchanged.txt\x00")}
 			}
 			return gitResponse{}
-		case command == "diff --cached --numstat -z":
+		case command == "diff --cached --numstat -z", command == "ls-files --stage -z":
 			return gitResponse{}
 		case command == "rev-parse --verify --quiet main^{commit}":
 			return gitResponse{stdout: []byte("base\n")}

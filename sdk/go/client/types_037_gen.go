@@ -56,17 +56,19 @@ type TerminalExecRequest struct {
 
 // TerminalExecResponse is a daemon API value.
 type TerminalExecResponse struct {
-	ExitCode     *int                  `json:"exit_code"`
-	Signal       *TerminalSignal       `json:"signal"`
-	Output       string                `json:"output"`
-	Truncated    bool                  `json:"truncated"`
-	Untrusted    bool                  `json:"untrusted"`
-	Spill        *TerminalSpillPayload `json:"spill,omitzero"`
-	DurationMs   int64                 `json:"duration_ms"`
-	CommandID    string                `json:"command_id"`
-	StillRunning bool                  `json:"still_running,omitzero"`
-	InputPending bool                  `json:"input_pending,omitzero"`
-	TerminalID   *TerminalID           `json:"terminal_id"`
+	BackgroundCleanupFailed    bool                  `json:"background_cleanup_failed,omitzero"`
+	BackgroundProcessesStopped bool                  `json:"background_processes_stopped,omitzero"`
+	ExitCode                   *int                  `json:"exit_code"`
+	Signal                     *TerminalSignal       `json:"signal"`
+	Output                     string                `json:"output"`
+	Truncated                  bool                  `json:"truncated"`
+	Untrusted                  bool                  `json:"untrusted"`
+	Spill                      *TerminalSpillPayload `json:"spill,omitzero"`
+	DurationMs                 int64                 `json:"duration_ms"`
+	CommandID                  string                `json:"command_id"`
+	StillRunning               bool                  `json:"still_running,omitzero"`
+	InputPending               bool                  `json:"input_pending,omitzero"`
+	TerminalID                 *TerminalID           `json:"terminal_id"`
 }
 
 // TerminalExitCause is a daemon API value.
@@ -74,10 +76,12 @@ type TerminalExitCause string
 
 // TerminalExitPayload is a daemon API value.
 type TerminalExitPayload struct {
-	Cause  TerminalExitCause `json:"cause"`
-	Code   *int              `json:"code,omitzero"`
-	Signal *TerminalSignal   `json:"signal,omitzero"`
-	At     time.Time         `json:"at"`
+	BackgroundCleanupFailed    bool              `json:"background_cleanup_failed,omitzero"`
+	BackgroundProcessesStopped bool              `json:"background_processes_stopped,omitzero"`
+	Cause                      TerminalExitCause `json:"cause"`
+	Code                       *int              `json:"code,omitzero"`
+	Signal                     *TerminalSignal   `json:"signal,omitzero"`
+	At                         time.Time         `json:"at"`
 }
 
 // TerminalExitResponse is a daemon API value.
@@ -306,11 +310,13 @@ type TerminalWaitRequest struct {
 
 // TerminalWaitResponse is a daemon API value.
 type TerminalWaitResponse struct {
-	Reason       string `json:"reason"`
-	ExitCode     *int   `json:"exit_code,omitzero"`
-	Screen       string `json:"screen"`
-	Untrusted    bool   `json:"untrusted"`
-	InputPending bool   `json:"input_pending,omitzero"`
+	BackgroundCleanupFailed    bool   `json:"background_cleanup_failed,omitzero"`
+	BackgroundProcessesStopped bool   `json:"background_processes_stopped,omitzero"`
+	Reason                     string `json:"reason"`
+	ExitCode                   *int   `json:"exit_code,omitzero"`
+	Screen                     string `json:"screen"`
+	Untrusted                  bool   `json:"untrusted"`
+	InputPending               bool   `json:"input_pending,omitzero"`
 }
 
 // TerminateProcessesRequest is a daemon API value.
@@ -435,12 +441,4 @@ type ToolApprovalGrantSetRequest struct {
 	Decision  ApprovalGrantDecision        `json:"decision"`
 	Scope     ApprovalGrantManagementScope `json:"scope"`
 	AgentName string                       `json:"agent_name,omitempty"`
-}
-
-// ToolApprovalPayload is a daemon API value.
-type ToolApprovalPayload struct {
-	ApprovalToken string    `json:"approval_token"`
-	ExpiresAt     time.Time `json:"expires_at"`
-	ToolID        ToolID    `json:"tool_id"`
-	InputDigest   string    `json:"input_digest"`
 }

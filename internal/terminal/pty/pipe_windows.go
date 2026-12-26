@@ -26,6 +26,9 @@ func forcePipeCommand(command *exec.Cmd) error {
 }
 
 func escalatePipeCommand(command *exec.Cmd, beforeForce func()) error {
+	if err := procutil.WaitForCommandProcessGroupExit(command, 0); err == nil {
+		return nil
+	}
 	if beforeForce != nil {
 		beforeForce()
 	}
@@ -36,5 +39,6 @@ func reportedExitForSignal(requested Signal, exit Exit) Exit {
 	if requested == "" {
 		return exit
 	}
-	return Exit{Cause: "signaled", Signal: new(string(requested))}
+	exit.Cause, exit.Code, exit.Signal = "signaled", nil, new(string(requested))
+	return exit
 }

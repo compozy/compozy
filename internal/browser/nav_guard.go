@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/diagnostics"
 )
 
 // NavGuard applies static policy before any hook sees a request. Origins includes
@@ -48,7 +50,16 @@ func (g NavGuard) Check(ctx context.Context, req NavigationRequest, matching []N
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			slog.WarnContext(ctx, "Browser navigation hook failed", "hook_name", h.Name, "required", h.Required)
+			slog.WarnContext(
+				ctx,
+				"Browser navigation hook failed",
+				"hook_name",
+				h.Name,
+				"required",
+				h.Required,
+				"cause",
+				diagnostics.FailureReason(err),
+			)
 			if h.Required {
 				return navigationBlocked()
 			}

@@ -218,11 +218,11 @@ func (p *AgentProcess) handleReadTextFile(
 	if err != nil {
 		return acpsdk.ReadTextFileResponse{}, err
 	}
-	content, err := host.ReadTextFile(ctx, request.Path)
+	content, err := host.ReadTextFile(ctx, request)
 	if err != nil {
 		return acpsdk.ReadTextFileResponse{}, err
 	}
-	return acpsdk.ReadTextFileResponse{Content: sliceLines(content, request.Line, request.Limit)}, nil
+	return acpsdk.ReadTextFileResponse{Content: content}, nil
 }
 
 func (p *AgentProcess) handleWriteTextFile(

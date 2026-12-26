@@ -25,7 +25,8 @@ const fromSessionHint = "Hint: this prompt is sent as operator input. Pass --fro
 
 // creatorSessionHint tells the same caller how to record this session as the creator of a new session.
 const creatorSessionHint = "Hint: this session is created as the operator. Pass --from-session auto to record " +
-	"this session (%s) as its creator; that becomes the default in a later release."
+	"this session (%s) as its creator. The default changes to auto in v0.8.21. " +
+	"Use --from-session none to keep the operator."
 
 type sessionPromptAsClient interface {
 	SendSessionPromptAs(

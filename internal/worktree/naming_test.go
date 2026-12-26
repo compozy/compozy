@@ -52,10 +52,25 @@ func TestNaming(t *testing.T) {
 		}
 	})
 
+	t.Run("Should use every adjective and noun without repeating a pair", func(t *testing.T) {
+		t.Parallel()
+		seen := make(map[string]bool)
+		for i := range len(nameAdjectives) * len(nameNouns) {
+			candidate := availableName(i, nil)
+			if seen[candidate] || candidate != SanitizeName(candidate) {
+				t.Fatalf("invalid or repeated pair %q", candidate)
+			}
+			seen[candidate] = true
+		}
+		if got := GenerateName(nil); !seen[got] {
+			t.Fatalf("unexpected pair %q", got)
+		}
+	})
+
 	t.Run("Should suffix a generated name when its base is taken", func(t *testing.T) {
 		t.Parallel()
-		base := GenerateName(nil)
-		got := GenerateName(func(candidate string) bool { return candidate == base })
+		base := availableName(0, nil)
+		got := availableName(0, func(candidate string) bool { return candidate == base })
 		if got != base+"-2" {
 			t.Fatalf("GenerateName() = %q, want %q", got, base+"-2")
 		}
