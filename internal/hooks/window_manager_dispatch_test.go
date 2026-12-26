@@ -3,6 +3,7 @@ package hooks
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -180,7 +181,11 @@ func TestRetiredWindowManagerHooksLoadWithoutDispatch(t *testing.T) {
 			"window_manager.stack.activated",
 		}
 		declarations := []HookDecl{}
+		active := AllHookEvents()
 		for _, event := range events {
+			if slices.Contains(active, event) {
+				t.Fatalf("AllHookEvents() still advertises retired hook %q", event)
+			}
 			declarations = append(
 				declarations,
 				HookDecl{Name: event.String(), Event: event, Mode: HookModeAsync, ExecutorKind: HookExecutorNative},

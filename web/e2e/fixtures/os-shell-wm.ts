@@ -158,6 +158,41 @@ export async function executeWindowManagerCommand(
   );
 }
 
+// Restore previous app IDs through the saved layout loader. New window commands accept registered apps only.
+export async function importSavedWindows(
+  runtime: BrowserRuntime,
+  workspaceId: string,
+  entries: readonly Pick<WindowManagerWindow, "id" | "app" | "route">[]
+): Promise<WindowManagerSnapshot> {
+  const layout = await windowManagerSnapshot(runtime, workspaceId);
+  const desktop = layout.desktops[0];
+  if (!desktop) throw new Error("The saved layout needs a desktop.");
+  for (const entry of entries) {
+    const tabId = "tab-" + entry.id;
+    // An empty desktop has no active tab until it receives its first window.
+    if (desktop.tabs.length === 0) desktop.active_tab_id = tabId;
+    desktop.tabs.push({
+      id: tabId,
+      pinned: false,
+      root: { id: "node-" + entry.id, kind: "leaf", window_id: entry.id },
+    });
+    layout.windows[entry.id] = { ...entry, desktop_id: desktop.id, tab_id: tabId, nav_stack: [] };
+  }
+  await executeWindowManagerCommand(runtime, workspaceId, {
+    commandId: "layout.replace",
+    payload: {
+      document: {
+        version: layout.version,
+        workspace_id: workspaceId,
+        desktops: layout.desktops,
+        windows: layout.windows,
+        overrides: layout.overrides,
+      },
+    },
+  });
+  return layout;
+}
+
 export async function windowManagerClient(
   runtime: BrowserRuntime,
   workspaceId: string,

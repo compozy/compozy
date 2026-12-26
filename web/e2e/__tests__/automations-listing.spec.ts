@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { reloadDaemonServedPage } from "../fixtures/navigation";
 import { appWindow, focusUserScope } from "../fixtures/os-navigation";
-import { executeWindowManagerCommand, windowManagerSnapshot } from "../fixtures/os-shell-wm";
+import { importSavedWindows, windowManagerSnapshot } from "../fixtures/os-shell-wm";
 import type { BrowserRuntime } from "../fixtures/runtime";
 import { browserAutomationOperatorFlowScenario } from "../fixtures/runtime";
 import { automationOperatorSelectors, osShellSelectors } from "../fixtures/selectors";
@@ -188,9 +188,6 @@ test("Automations E2E-007: retired Jobs and Triggers windows reopen as Automatio
   const triggersWindowId = `e2e-retired-triggers-${randomUUID().slice(0, 8)}`;
 
   await test.step("import a saved layout with Jobs and Triggers windows", async () => {
-    const layout = await windowManagerSnapshot(runtime, workspaceId);
-    const desktop = layout.desktops[0];
-    if (!desktop) throw new Error("The saved layout needs a desktop.");
     const entries = [
       { id: jobsWindowId, app: "jobs", route: { pathname: `/jobs/${job.id}`, search: {} } },
       {
@@ -199,31 +196,9 @@ test("Automations E2E-007: retired Jobs and Triggers windows reopen as Automatio
         route: { pathname: "/triggers", search: { event: "session.stopped" } },
       },
     ];
-    for (const entry of entries) {
-      const tabId = "tab-" + entry.id;
-      // An empty desktop has no active tab until it receives its first window.
-      if (desktop.tabs.length === 0) desktop.active_tab_id = tabId;
-      desktop.tabs.push({
-        id: tabId,
-        pinned: false,
-        root: { id: "node-" + entry.id, kind: "leaf", window_id: entry.id },
-      });
-      layout.windows[entry.id] = { ...entry, desktop_id: desktop.id, tab_id: tabId, nav_stack: [] };
-    }
-    await executeWindowManagerCommand(runtime, workspaceId, {
-      commandId: "layout.replace",
-      payload: {
-        document: {
-          version: layout.version,
-          workspace_id: workspaceId,
-          desktops: layout.desktops,
-          windows: layout.windows,
-          overrides: layout.overrides,
-        },
-      },
-    });
+    const layout = await importSavedWindows(runtime, workspaceId, entries);
     const snapshot = await windowManagerSnapshot(runtime, workspaceId);
-    expect(snapshot.desktops[0]?.active_tab_id).toBe(desktop.active_tab_id);
+    expect(snapshot.desktops[0]?.active_tab_id).toBe(layout.desktops[0]?.active_tab_id);
     expect(snapshot.windows[jobsWindowId]).toMatchObject({
       app: "automations",
       tab_id: layout.windows[jobsWindowId]?.tab_id,
