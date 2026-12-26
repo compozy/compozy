@@ -156,7 +156,7 @@ function buildSessionRuntimeConfig(
     const messageId = promptRequestMessageId(init?.body);
     // The transport records the prompt before it calls fetch; a later send replaces the record.
     const envelope = promptDispatch.getSnapshot().context.prompt?.envelope ?? null;
-    // Read before dispatch: the 1s control poll may land the new binding before the answer.
+    // Read before dispatch. The control poll can receive the new binding before the answer.
     const rebindsRuntime = promptRebindsRuntime(
       init?.body,
       queryClient.getQueryData<SessionPayload>(keys.detail(workspaceId, sessionId))?.runtime

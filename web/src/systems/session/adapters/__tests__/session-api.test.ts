@@ -3433,7 +3433,8 @@ describe("session component live adapter", () => {
 
       expect(openSessionComponentLiveStream(target, "vs_1", "vst_1")).toBe(source);
       expect(createStreamEventSource).toHaveBeenLastCalledWith(
-        `${base}/vs_1/stream?token=vst_1&profile=default`
+        `${base}/vs_1/stream?token=vst_1&profile=default`,
+        { transport: "websocket" }
       );
 
       mockJsonResponse({ accepted: true }, { status: 202 });

@@ -1904,7 +1904,7 @@ describe("SessionChatRuntimeProvider", () => {
       expect(sources[0]?.closed).toBe(true);
     });
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_000);
+      await vi.advanceTimersByTimeAsync(3_000);
     });
     await waitFor(() =>
       expect(countClarificationFetches(fetchMock)).toBeGreaterThan(initialClarificationFetches)
@@ -1923,11 +1923,10 @@ describe("SessionChatRuntimeProvider", () => {
   });
 
   // Invariant (Part II POST topology, IT-048 client half): while the prompt POST streams,
-  // the transcript SSE stays closed and a bounded 1s control poll — session detail, queue,
-  // pending decisions — owns control-plane freshness; it stops at settle, when the tail
-  // reopens at the durable cursor with its fences.
+  // the transcript stays closed. A three-second poll refreshes the session, queue and decisions.
+  // It stops when the tail reopens at the durable cursor with its fences.
   // Owning layer: runtime extensions. Canonical suite: this file.
-  it("Should run the 1s control poll only for the POST's duration and hand off at settle", async () => {
+  it("Should poll controls every three seconds during the POST and stop when the tail reopens", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const promptResponse = openSseResponse([
       'data: {"type":"start","messageId":"control-poll-turn"}\n\n',
@@ -1953,7 +1952,12 @@ describe("SessionChatRuntimeProvider", () => {
     const queueBefore = countQueueFetches(fetchMock);
     const detailBefore = countSessionDetailFetches(fetchMock);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_000);
+      await vi.advanceTimersByTimeAsync(2_999);
+    });
+    expect(countQueueFetches(fetchMock)).toBe(queueBefore);
+    expect(countSessionDetailFetches(fetchMock)).toBe(detailBefore);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
     });
     await waitFor(() => {
       expect(countQueueFetches(fetchMock)).toBeGreaterThan(queueBefore);
@@ -1981,7 +1985,7 @@ describe("SessionChatRuntimeProvider", () => {
     });
     const queueAfterSettle = countQueueFetches(fetchMock);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_200);
+      await vi.advanceTimersByTimeAsync(3_200);
     });
     expect(countQueueFetches(fetchMock)).toBe(queueAfterSettle);
   });
