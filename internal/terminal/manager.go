@@ -400,8 +400,7 @@ func (m *Service) drain(ctx context.Context, reaperStop chan struct{}) {
 	closeErrors := []error{m.archiveTerminals(ctx, "shutdown", "daemon-shutdown", func(terminalKey) bool {
 		return true
 	})}
-	closeErrors = append(closeErrors, m.waitAllProducers(ctx))
-	closeErrors = append(closeErrors, m.WaitCredentialDeliveries(ctx))
+	closeErrors = append(closeErrors, m.waitAllProducers(ctx), m.WaitCredentialDeliveries(ctx))
 	journalCtx, cancelJournal := context.WithTimeout(ctx, defaultJournalShutdownTimeout)
 	closeErrors = append(closeErrors, m.journal.Shutdown(journalCtx))
 	cancelJournal()

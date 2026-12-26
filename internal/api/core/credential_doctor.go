@@ -12,7 +12,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-const credentialProbeID = "runtime.credentials"
+const credentialProbeID = "runtime.credentials" // #nosec G101 -- public probe ID.
 
 func (h *BaseHandlers) registerCredentialDoctorProbe(registry *doctor.Registry) error {
 	if h.Credentials == nil || h.CredentialSources == nil {

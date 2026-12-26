@@ -57,9 +57,10 @@ func (e *Engine) Publish(ctx context.Context, change Change) {
 	if change.Request != nil {
 		r := change.Request
 		event := "credential.request.decided"
-		if r.Status == RequestPending {
+		switch r.Status {
+		case RequestPending:
 			event = "credential.request.created"
-		} else if r.Status == RequestExpired {
+		case RequestExpired:
 			event = "credential.request.expired"
 		}
 		slog.InfoContext(ctx, event, "request_id", r.RequestID, "session_id", r.SessionID, "status", r.Status)

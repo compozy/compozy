@@ -61,8 +61,6 @@ func httpServerOptions(deps *RuntimeDeps) []httpapi.Option {
 		httpapi.WithAccountService(deps.Account),
 		httpapi.WithRemoteHost(deps.Remote),
 		httpapi.WithComputers(deps.Computers),
-		httpapi.WithCredentials(deps.Credentials),
-		httpapi.WithCredentialSources(deps.CredentialSources),
 		httpapi.WithSessionMoveCoordinator(deps.MoveCoordinator),
 		httpapi.WithProviderUsageService(deps.ProviderUsage),
 		httpapi.WithProviderAdapterService(deps.ProviderAdapters),
@@ -93,6 +91,8 @@ func httpRuntimeOptions(deps *RuntimeDeps) []httpapi.Option {
 	return []httpapi.Option{
 		httpapi.WithRuntimeMemorySnapshotSource(deps.RuntimeMemory),
 		httpapi.WithHostLoadSnapshotSource(deps.HostLoad),
+		httpapi.WithCredentials(deps.Credentials),
+		httpapi.WithCredentialSources(deps.CredentialSources),
 		httpapi.WithTelemetryStatus(deps.TelemetryStatus),
 		httpapi.WithHeldSources(deps.HeldSources),
 		httpapi.WithDeadEntitySource(deps.DeadEntities),

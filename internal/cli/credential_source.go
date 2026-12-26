@@ -174,7 +174,7 @@ func newCredentialListCommand(deps commandDeps) *cobra.Command {
 				}
 				return credentialOutput(cmd, out, lines)
 			}
-			query := url.Values{"ref": {args[0]}}
+			query := url.Values{vaultRefKey: {args[0]}}
 			var out contract.CredentialFieldsResponse
 			if err := client.doJSONWithWait(
 				ctx,
