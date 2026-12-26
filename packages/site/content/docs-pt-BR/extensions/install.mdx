@@ -35,6 +35,9 @@ compozy extension install acme/review-tools
 Se o caminho não existir, a CLI retornará um erro com o caminho e dispensará a consulta por slug. A CLI rejeita URLs do Git com credenciais incorporadas antes de enviar qualquer requisição. Clientes HTTP, UDS e de ferramentas nativas enviam diretamente a estrutura que identifica o tipo de origem. A sintaxe abreviada é exclusiva da CLI.
 
 Para origens publicadas, `--version` e `--asset` selecionam uma versão específica do registro ou um arquivo.
+Se vários arquivos corresponderem a uma dependência, a API identifica o pacote em `dependency`.
+Instale esse pacote separadamente com `--asset` no mesmo escopo e perfil. Depois, repita a instalação original.
+O erro lista as dependências já instaladas em `dependencies_installed`.
 
 ## Escolha o escopo de instalação
 
@@ -367,8 +370,14 @@ O CompozyOS valida `requires_env` na instalação e ao carregar o status. Os dia
 
 O status lista em `daemon_env` as variáveis sem vínculo que o daemon tem e o processo da extensão não recebe.
 Por exemplo, o status mostra `REGION` para a entrada `region`. A configuração mantém o ID `region` e o estado `daemon_env`.
-O aviso não aparece quando um template permitido em `subprocess.env` passa a variável com o mesmo nome.
-A ativação continua disponível durante a transição. Use `compozy extension secrets set` para vincular um valor à extensão.
+O processo pode herdar uma variável como `HOME` ou recebê-la por um template permitido em `subprocess.env`.
+Nos dois casos, o aviso não aparece quando o processo recebe o valor do daemon com o mesmo nome.
+A ativação continua disponível durante a transição. Se restarem apenas avisos do daemon, a CLI sugere `compozy extension status <nome>`.
+Use `compozy extension setup <nome>` para salvar uma entrada de um servidor MCP.
+
+Para uma variável obrigatória sem entrada declarada, use `compozy extension secrets set <nome> --env <CHAVE>`.
+Se você excluir o item do Vault, o vínculo permanecerá em `bound_env_keys`. O daemon listará o nome em `missing_env`.
+O vínculo ainda tem prioridade sobre o ambiente do daemon. Restaure o valor ou remova o vínculo.
 
 Com o daemon parado, `compozy extension list -o json` consulta as instalações globais do perfil selecionado.
 A CLI compara as variáveis do shell com as entradas salvas e os vínculos ativos. Só os nomes sem vínculo aparecem em `daemon_env`.

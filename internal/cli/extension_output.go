@@ -214,11 +214,7 @@ func extensionEnableBundle(result *ExtensionEnableRecord) outputBundle {
 }
 
 func extensionEnableNextStep(item *ExtensionRecord) string {
-	names := item.MissingEnv
-	if len(names) == 0 {
-		names = item.DaemonEnv
-	}
-	if len(names) > 0 {
+	if names := item.MissingEnv; len(names) > 0 {
 		return humanLabel(extensionNextLabel) + "compozy extension secrets set " + strings.TrimSpace(item.Name) +
 			" --env " + strings.TrimSpace(names[0])
 	}

@@ -247,6 +247,13 @@ func TestChildNetworkEnv(t *testing.T) {
 			if !maps.Equal(got, tc.want) {
 				t.Fatalf("ChildNetworkEnv() = %#v, want %#v", got, tc.want)
 			}
+			for _, entry := range tc.env {
+				name, value, _ := strings.Cut(entry, "=")
+				_, inherited := got[name]
+				if ChildInheritsNetworkEnv(name, value, tc.explicit) != inherited {
+					t.Fatalf("network readiness differs from launch for %s", name)
+				}
+			}
 		})
 	}
 
@@ -260,6 +267,12 @@ func TestChildNetworkEnv(t *testing.T) {
 			"HTTP_PROXY=user:hidden@proxy.example:3128",
 			"HTTPS_PROXY=http://user:hid%den@proxy.example:3128",
 			"all_proxy=socks5://user@proxy.example:1080",
+		}
+		for _, entry := range env {
+			name, value, _ := strings.Cut(entry, "=")
+			if ChildInheritsNetworkEnv(name, value) || logs.Len() != 0 {
+				t.Fatalf("readiness must silently exclude %s", name)
+			}
 		}
 		for range 2 {
 			if got := IsolatedDaemonEnv(env); len(got) != 0 {

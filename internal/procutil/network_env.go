@@ -44,14 +44,24 @@ func NetworkEnv(lookup func(string) (string, bool)) map[string]string {
 		if strings.TrimSpace(value) == "" {
 			continue
 		}
-		// Each "@" separates a user name from the host, also in an address without a scheme.
-		if slices.Contains(proxyAddressEnvKeys, name) && strings.Contains(value, "@") {
+		if proxyHasCredentials(name, value) {
 			warnWithheldProxy(name)
 			continue
 		}
 		env[name] = value
 	}
 	return env
+}
+
+// ChildInheritsNetworkEnv checks one name without logging a warning or building the child's environment.
+func ChildInheritsNetworkEnv(name, value string, explicit ...map[string]string) bool {
+	return strings.TrimSpace(value) != "" && slices.Contains(NetworkEnvKeys(), name) &&
+		!setsEnvName(explicit, name) && !proxyHasCredentials(name, value)
+}
+
+func proxyHasCredentials(name, value string) bool {
+	// Each "@" separates a user name from the host, also in an address without a scheme.
+	return slices.Contains(proxyAddressEnvKeys, name) && strings.Contains(value, "@")
 }
 
 // ChildNetworkEnv returns the network variables for a child process with an allowlisted environment.

@@ -41,6 +41,9 @@ URL carrying embedded credentials is rejected before any request. HTTP, UDS, and
 submit the structured union directly; the shorthand is a CLI convenience.
 
 `--version` and `--asset` select a specific registry version or archive for published sources.
+If several archives match a dependency, the API identifies that package in `dependency`.
+Install it separately with `--asset` in the same scope and profile. Then retry the original install.
+The error lists any dependencies already installed in `dependencies_installed`.
 
 ## Choose an installation scope
 
@@ -535,8 +538,14 @@ settings page.
 
 Status lists unbound environment names in `daemon_env` when the daemon has a value that the extension process does not receive.
 For example, status reports `REGION` for the input `region`. Setup keeps the input ID `region` and its state `daemon_env`.
-An allowed `subprocess.env` template that passes the variable under its own name prevents that warning.
-Enablement remains available during the transition. Use `compozy extension secrets set` to bind a value to the extension.
+The process can inherit a variable such as `HOME` or receive it through a permitted `subprocess.env` template.
+Neither case triggers a warning when the process receives the daemon value under the same name.
+Enablement remains available during the transition. If only daemon warnings remain, the CLI suggests `compozy extension status <name>`.
+Use `compozy extension setup <name>` to save an input for an MCP server.
+
+For a required variable without a declared input, use `compozy extension secrets set <name> --env <KEY>`.
+If you delete the Vault item, the binding remains in `bound_env_keys`. The daemon lists the name in `missing_env`.
+The binding still takes priority over the daemon environment. Restore the value or remove the binding.
 
 With the daemon stopped, `compozy extension list -o json` checks global installations for the selected profile.
 The CLI compares the shell environment with saved inputs and active bindings. It lists only unbound names in `daemon_env`.

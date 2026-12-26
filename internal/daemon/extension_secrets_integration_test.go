@@ -1100,6 +1100,31 @@ func testExtensionSecretBindingEnableInjection(t *testing.T) {
 		string(mustExtensionTransportJSON(t, events)),
 		[]string{secretValue},
 	)
+
+	// A generic Vault deletion keeps the binding. The next status must report the unavailable secret.
+	engine := newExtensionVaultProductionEngine(t, harness, "HTTP")
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodDelete,
+		"/api/vault/secrets?ref="+url.QueryEscape(rows[0].SecretRef), nil)
+	request.Header.Set("Content-Type", "application/json")
+	request.RemoteAddr = "127.0.0.1:12345"
+	request.Host = "127.0.0.1:2123"
+	response := httptest.NewRecorder()
+	engine.ServeHTTP(response, request)
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("Vault deletion status = %d", response.Code)
+	}
+	status, err := harness.service.Status(t.Context(), extensionName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(status.BoundEnvKeys) != 1 || status.BoundEnvKeys[0] != "BOUND_SECRET" ||
+		len(status.MissingEnv) != 1 || status.MissingEnv[0] != "BOUND_SECRET" {
+		t.Fatal("status must retain the binding name and report the missing secret")
+	}
+	encoded := mustExtensionTransportJSON(t, status)
+	if bytes.Contains(encoded, []byte(secretValue)) || bytes.Contains(encoded, []byte(rows[0].SecretRef)) {
+		t.Fatal("status exposed a secret value or reference")
+	}
 }
 
 func testWorkspaceExtensionInputEnablement(t *testing.T) {

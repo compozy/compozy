@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/marketplace"
+	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/redact"
 )
 
@@ -27,7 +28,8 @@ type InputValueRecord struct {
 
 // InputState is the effective input snapshot for one extension instance.
 type InputState struct {
-	Values   map[string]InputValueRecord
+	Values map[string]InputValueRecord
+	// An entry with value false is an active binding with a missing secret. It still overrides the environment.
 	BoundEnv map[string]bool
 }
 
@@ -163,15 +165,16 @@ func InputReadiness(manifest *Manifest, state InputState, getenv func(string) st
 		result.addInput(manifest, input, state, getenv, satisfiedEnv)
 	}
 	for _, name := range manifest.RequiresEnv {
-		present, declared := satisfiedEnv[name]
-		if !declared {
-			present = state.BoundEnv[name]
-			if !present && strings.TrimSpace(getenv(name)) != "" {
-				// Remove the enablement allowance for unforwarded values in v0.10.0.
-				if !manifest.forwardsDaemonEnv(name) {
-					result.BareDaemonEnv = append(result.BareDaemonEnv, name)
-				}
-				continue
+		present, recorded := satisfiedEnv[name]
+		if !recorded {
+			present, recorded = state.BoundEnv[name]
+		}
+		if !recorded {
+			value := getenv(name)
+			present = strings.TrimSpace(value) != ""
+			// Remove the enablement allowance for unforwarded values in v0.10.0.
+			if present && !manifest.forwardsDaemonEnv(name, value) {
+				result.BareDaemonEnv = append(result.BareDaemonEnv, name)
 			}
 		}
 		if !present && !slices.Contains(result.MissingEnv, name) {
@@ -186,13 +189,16 @@ func InputReadiness(manifest *Manifest, state InputState, getenv func(string) st
 	return result
 }
 
-// An explicit template can supply the required variable. Inspect the declaration only:
-// status must neither expand values nor emit the launcher's credential warning.
-func (m *Manifest) forwardsDaemonEnv(name string) bool {
-	template, mapped := m.Subprocess.Env[name]
-	_, overridden := m.Subprocess.SecretEnv[name]
-	return mapped && !overridden && checkEnvTemplate(name) == nil &&
-		slices.Contains(envTemplateNames(template), name)
+// Explicit mappings override inherited values. Status must not expand templates or log proxy warnings.
+func (m *Manifest) forwardsDaemonEnv(name, value string) bool {
+	if _, overridden := m.Subprocess.SecretEnv[name]; overridden {
+		return false
+	}
+	if template, mapped := m.Subprocess.Env[name]; mapped {
+		return checkEnvTemplate(name) == nil && slices.Contains(envTemplateNames(template), name)
+	}
+	return slices.Contains(safeSubprocessEnvKeys, name) ||
+		procutil.ChildInheritsNetworkEnv(name, value, m.Subprocess.Env, m.Subprocess.SecretEnv)
 }
 
 func (r *Readiness) addInput(
@@ -240,7 +246,11 @@ func (m *Manifest) daemonEnvInput(input ManifestInput, state InputState, getenv 
 	if record, found := state.Values[input.ID]; found && record.Active {
 		return false
 	}
-	return !m.forwardsDaemonEnv(input.Binding.Name) && strings.TrimSpace(getenv(input.Binding.Name)) != ""
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	value := getenv(input.Binding.Name)
+	return strings.TrimSpace(value) != "" && !m.forwardsDaemonEnv(input.Binding.Name, value)
 }
 
 func effectiveInputValue(

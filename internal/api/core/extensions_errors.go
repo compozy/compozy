@@ -213,14 +213,22 @@ func classifyExtensionAcquisitionError(err error) extensionErrorKind {
 	}
 }
 
-// extensionErrorMessage gives only the text of the failed start. The errors around it can hold internal details.
+// Archive selection errors contain bounded names. Their wrappers can include internal details.
+func extensionSelectionCause(err error) error {
+	if selection, ok := errors.AsType[*registrypkg.AssetSelectionError](err); ok {
+		return selection
+	}
+	return err
+}
+
+// Use only the public message for a failed start or archive selection.
 func extensionErrorMessage(status int, err error, maskInternal bool) string {
 	if classifyExtensionError(err) == extensionErrorActivationFailed {
 		if activation, ok := errors.AsType[*extensionpkg.ExtensionActivationError](err); ok {
 			return activation.Message
 		}
 	}
-	return ErrorPayloadForStatus(status, err, maskInternal).Error
+	return ErrorPayloadForStatus(status, extensionSelectionCause(err), maskInternal).Error
 }
 
 func (h *BaseHandlers) respondExtensionError(c *gin.Context, status int, err error) {
@@ -229,7 +237,7 @@ func (h *BaseHandlers) respondExtensionError(c *gin.Context, status int, err err
 		mask = h.MaskInternalErrors
 	}
 	written := FailureStatus(c, status, err)
-	if selection, ok := errors.AsType[*registrypkg.AssetSelectionError](err); ok {
+	if selection, ok := errors.AsType[*registrypkg.AssetSelectionError](err); ok && !dependencyErrorContext(err) {
 		c.JSON(written, ErrorPayloadForStatus(status, selection, mask))
 		return
 	}

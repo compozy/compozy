@@ -2,7 +2,6 @@ package extensionpkg
 
 import (
 	"slices"
-	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
 )
@@ -86,10 +85,7 @@ func (m *Manifest) inputTargets(input ManifestInput) []string {
 func bareMissingEnv(manifest *Manifest, missing []string) []string {
 	result := []string{}
 	for _, name := range missing {
-		bound := slices.ContainsFunc(manifest.Inputs, func(input ManifestInput) bool {
-			return input.Binding.Type == manifestEnvKey && strings.TrimSpace(input.Binding.Name) == name
-		})
-		if !bound {
+		if manifest.BareRequiresEnv(name) {
 			result = append(result, name)
 		}
 	}

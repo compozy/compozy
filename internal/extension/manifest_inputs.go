@@ -102,6 +102,14 @@ func manifestRequiredEnv(existing []string, inputs []ManifestInput) []string {
 	return values
 }
 
+// BareRequiresEnv reports whether the manifest requires a name without a typed input.
+func (m *Manifest) BareRequiresEnv(name string) bool {
+	return m != nil && slices.Contains(m.RequiresEnv, name) &&
+		!slices.ContainsFunc(m.Inputs, func(input ManifestInput) bool {
+			return input.Binding.Type == manifestEnvKey && strings.TrimSpace(input.Binding.Name) == name
+		})
+}
+
 // subprocessInputsFloor is the first release that delivers subprocess-bound inputs (rule 1b).
 // Older daemons reject such inputs as unbound, so the manifest must require this release.
 const subprocessInputsFloor = "0.7.9"

@@ -1404,6 +1404,7 @@ func TestExtensionDependencyHandlers(t *testing.T) {
 			t.Fatalf("dependencies_installed = %v", payload.DependenciesInstalled)
 		}
 	})
+	selection := registrypkg.NewAssetSelectionError([]string{"linux.tar.gz", "darwin.tar.gz"})
 	dependencies := []contract.ExtensionDependencyPayload{{
 		Name: "acme-core", Source: "curated", Ref: "acme/core", MinVersion: "0.4.0",
 		RequiredBy: []string{"acme-tool"}, Depth: 1, State: "version_unmet", InstalledVersion: "0.3.0",
@@ -1454,6 +1455,27 @@ func TestExtensionDependencyHandlers(t *testing.T) {
 			check: func(payload contract.ExtensionOperationErrorPayload) bool {
 				return payload.Code == diagnosticcontract.CodeExtensionChecksumUnverified &&
 					payload.Dependency == "acme-core"
+			},
+		},
+		{
+			name:   "Should show only the bounded archive selection error for the root package",
+			err:    fmt.Errorf("internal release context: %w", selection),
+			status: http.StatusUnprocessableEntity,
+			check: func(payload contract.ExtensionOperationErrorPayload) bool {
+				return payload.Error == selection.Error() && payload.Code == "" && payload.Dependency == "" &&
+					len(payload.DependenciesInstalled) == 0
+			},
+		},
+		{
+			name: "Should retain dependency progress when archive selection fails",
+			err: &extensionpkg.DependenciesInstalledError{Installed: []string{"acme-base"}, Err: &extensionpkg.DependencyGateError{
+				Dependency: "acme-core", Err: fmt.Errorf("internal release context: %w", selection),
+			}},
+			status: http.StatusUnprocessableEntity,
+			check: func(payload contract.ExtensionOperationErrorPayload) bool {
+				return payload.Code == diagnosticcontract.CodeExtensionInstallFailed && payload.Error == selection.Error() &&
+					payload.Dependency == "acme-core" &&
+					reflect.DeepEqual(payload.DependenciesInstalled, []string{"acme-base"})
 			},
 		},
 		{

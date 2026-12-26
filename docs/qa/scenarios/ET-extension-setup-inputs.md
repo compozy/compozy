@@ -68,6 +68,9 @@ Steps:
 9. Bind `REGION` for the global installation in one profile. Export it in the shell and stop the daemon.
    Run `compozy extension list --profile <name> -o json` for that profile and another profile without the binding.
    Only the second profile lists `REGION` in `daemon_env`. Neither command shows the value or a Vault reference.
+10. Use a separate fixture with required nonsecret `region` for the MCP server alone. Supply `REGION` through the daemon.
+    Enable the extension. Confirm the CLI suggests `compozy extension status <name>` and omits `secrets set`.
+    Save the input with `compozy extension setup <name>`. Confirm the warning disappears.
 
 Pass: values never appear in output, logs, events, SSE or transcripts; the installed version,
 attachments and enablement never change.

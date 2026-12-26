@@ -110,6 +110,9 @@ Steps:
     filename, line, column, and TOML error. Run `compozy extension install <dir> --allow-unverified
     --yes` in human mode and again with `-o json`. Both exit with code 1. The human output names
     the file and line, and the JSON error on stderr carries the positioned issue.
+18. Require an absent GitHub package whose release has two matching archives. Submit the install through HTTP.
+    Expect HTTP 422 and the package name in `dependency`. Confirm the archive choices omit internal error context.
+    Install that package separately with `--asset` in the same scope and profile. Retry the original request.
 
 Pass: no dependency is installed, enabled or updated without consent for that exact artifact;
 removal never cascades; the dependent's runtime state never changes because of the guard.
