@@ -351,10 +351,8 @@ func (s *Service) authoritativeRemovalEvaluation(
 	if err == nil && refusalResult == nil {
 		err = s.checkLandedRemoval(ctx, item, mode)
 	}
-	if err == nil && refusalResult == nil && !mode.requestsForce() &&
-		len(s.projectSubmodules(ctx, item.Path)) != 0 {
-		return risk, &RemovalRefusal{Code: ErrSubmodulesRequireConfirmation.Error(), Risk: risk},
-			errors.Join(ErrSubmodulesRequireConfirmation, ErrRemovalFailed)
+	if err == nil && refusalResult == nil && !mode.requestsForce() {
+		refusalResult, err = s.checkSubmoduleConsent(ctx, item, risk)
 	}
 	return risk, refusalResult, err
 }

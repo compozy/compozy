@@ -1717,7 +1717,7 @@ func newRemovalTestFixture(t *testing.T) *removalTestFixture {
 				return gitResponse{stdout: []byte("3\t2\tchanged.txt\x00")}
 			}
 			return gitResponse{}
-		case command == "diff --cached --numstat -z":
+		case command == "diff --cached --numstat -z", command == "ls-files --stage -z":
 			return gitResponse{}
 		case command == "rev-parse --verify --quiet main^{commit}":
 			return gitResponse{stdout: []byte("base\n")}

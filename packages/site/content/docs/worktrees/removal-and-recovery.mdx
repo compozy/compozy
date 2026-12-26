@@ -162,6 +162,7 @@ For a clean registered worktree with populated submodules, stop all editors, bui
 Git can delete files and submodule commits that arrive between the safety check and removal.
 Select **I stopped all writes and accept this risk.** Then select **Force remove**.
 CompozyOS keeps your branch and checks each populated submodule, including nested submodules.
+The Git index identifies submodules even if `.gitmodules` is missing. A stale declaration alone does not require forced removal.
 Git can retain a submodule repository after `git submodule deinit` empties its directory.
 CompozyOS checks the history of those repositories in the linked worktree's Git directory.
 Local changes or commits outside the remote-tracking branches block confirmation.

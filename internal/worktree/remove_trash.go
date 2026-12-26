@@ -43,13 +43,13 @@ func newTrashCollector() *trashCollector {
 	}
 }
 
-func (s *Service) stageRemoval(workspace Workspace, item Worktree, commonDir string, force bool) (string, error) {
+func (s *Service) stageRemoval(workspace Workspace, item Worktree, commonDir string, mode removalMode) (string, error) {
 	if _, err := os.Lstat(item.Path); errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	} else if err != nil {
 		return "", err
 	}
-	if _, err := checkoutRemovalArgs(commonDir, item.Path, item.GitDir, force); err != nil {
+	if _, err := checkoutRemovalArgs(commonDir, item.Path, item.GitDir, mode.force); err != nil {
 		return "", err
 	}
 	if !hasAbsoluteCheckoutPointer(item.Path, item.GitDir) {
@@ -59,8 +59,9 @@ func (s *Service) stageRemoval(workspace Workspace, item Worktree, commonDir str
 	if _, err := os.Lstat(filepath.Join(item.Path, removalApprovalFile)); !errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
-	// Keep Git's populated-submodule safeguards on the synchronous path.
-	if hasSubmoduleRemovalMetadata(item, commonDir) {
+	// A Git link can have a populated checkout without a .gitmodules file.
+	// Always keep explicit submodule consent on the path with the final checks.
+	if mode.forceSubmodules || hasSubmoduleRemovalMetadata(item, commonDir) {
 		return "", nil
 	}
 	_, managedRoot := s.worktreeSettings(workspace)
@@ -103,7 +104,7 @@ func (s *Service) stageRemoval(workspace Workspace, item Worktree, commonDir str
 func (s *Service) completeFencedRemoval(
 	ctx context.Context, workspace Workspace, item Worktree, commonDir string, mode removalMode,
 ) (string, bool, *RemovalRefusal, error) {
-	staged, err := s.stageRemoval(workspace, item, commonDir, mode.force)
+	staged, err := s.stageRemoval(workspace, item, commonDir, mode)
 	if err != nil {
 		return "", false, nil, err
 	}

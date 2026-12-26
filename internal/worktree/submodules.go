@@ -91,6 +91,22 @@ func (s *Service) RemoveWithSubmodules(ctx context.Context, workspaceID, id stri
 	return s.remove(ctx, workspaceID, id, removalMode{forceSubmodules: true})
 }
 
+// A declaration can survive the removal of a Git link, or be absent while
+// the index still holds one. Only the index identifies a populated checkout.
+func (s *Service) checkSubmoduleConsent(
+	ctx context.Context, item Worktree, risk RemovalRisk,
+) (*RemovalRefusal, error) {
+	children, err := s.populatedGitlinks(ctx, item.Path)
+	if err != nil {
+		return nil, errors.Join(ErrSafetyCheckFailed, err)
+	}
+	if len(children) != 0 {
+		return &RemovalRefusal{Code: ErrSubmodulesRequireConfirmation.Error(), Risk: risk},
+			errors.Join(ErrSubmodulesRequireConfirmation, ErrRemovalFailed)
+	}
+	return nil, nil
+}
+
 // An ignore setting inside a submodule can hide its children from the parent.
 func (s *Service) confirmCleanSubmodules(ctx context.Context, item Worktree, mode removalMode) (bool, error) {
 	if !mode.forceSubmodules || mode.force {
@@ -125,7 +141,7 @@ func (s *Service) confirmCleanSubmodules(ctx context.Context, item Worktree, mod
 			return false, err
 		}
 	}
-	return len(checkouts) > 1 && len(s.projectSubmodules(ctx, item.Path)) > 0, nil
+	return len(checkouts) > 1, nil
 }
 
 func (s *Service) checkSubmoduleFiles(ctx context.Context, root string) error {

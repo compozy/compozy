@@ -487,6 +487,59 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		assertFileContent(t, filepath.Join(module.workspace.Root, "README.md"), "initial\n")
 	})
 
+	t.Run("Should require consent for a populated Git link without a declaration", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		module := newRealGitFixture(t)
+		head := module.git(module.workspace.Root, "rev-parse", "HEAD")
+		root := f.workspace.Root
+		f.git(root, "update-index", "--add", "--cacheinfo", "160000,"+head+",module")
+		f.git(root, "commit", "-m", "add a Git link without a declaration")
+		item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "Unlisted module",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.git(item.Path, "-c", "protocol.file.allow=always", "clone", module.workspace.Root, "module")
+		refused, err := f.service.Remove(t.Context(), f.workspace.ID, item.ID, false)
+		if !errors.Is(err, ErrSubmodulesRequireConfirmation) ||
+			refused == nil || refused.Code != ErrSubmodulesRequireConfirmation.Error() {
+			t.Fatalf("unlisted module removal = %#v, %v, want confirmation", refused, err)
+		}
+		assertFileContent(t, filepath.Join(item.Path, "module", "README.md"), "initial\n")
+		if refused, err = f.service.RemoveWithSubmodules(t.Context(), f.workspace.ID, item.ID); err != nil ||
+			refused != nil || f.item(item.ID).State != StateRemoved {
+			t.Fatalf("confirmed unlisted module removal = %#v, %v", refused, err)
+		}
+		if _, err := os.Stat(item.Path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("confirmed removal left checkout: %v", err)
+		}
+		assertFileContent(t, filepath.Join(module.workspace.Root, "README.md"), "initial\n")
+	})
+
+	t.Run("Should remove an ordinary folder despite a stale submodule declaration", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		root := f.workspace.Root
+		writeCloneFixture(t, root, ".gitmodules", "[submodule \"module\"]\npath = module\nurl = ./old\n", 0o644)
+		writeCloneFixture(t, root, "module/README.md", "ordinary\n", 0o644)
+		f.git(root, "add", ".gitmodules", "module/README.md")
+		f.git(root, "commit", "-m", "keep a stale declaration")
+		item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "Stale declaration",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertFileContent(t, filepath.Join(item.Path, "module", "README.md"), "ordinary\n")
+		if refused, err := f.service.Remove(t.Context(), f.workspace.ID, item.ID, false); err != nil ||
+			refused != nil || f.item(item.ID).State != StateRemoved {
+			t.Fatalf("ordinary folder removal = %#v, %v", refused, err)
+		}
+		assertFileContent(t, filepath.Join(root, "module", "README.md"), "ordinary\n")
+	})
+
 	t.Run("Should limit submodule confirmation to a clean checkout even if Git hides module edits", func(t *testing.T) {
 		t.Parallel()
 		f := newRealGitFixture(t)

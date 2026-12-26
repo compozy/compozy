@@ -149,5 +149,7 @@ missing-checkout dialog, and its removal text names no branch.
 15. Repeat confirmation. Verify the first submodule's private branch remains in the linked worktree's Git directory.
 16. Repeat with a private branch only in the main checkout. Confirm removal of the linked worktree.
 17. Verify the main checkout still has its private branch.
+18. Populate a tracked Git link that has no entry in `.gitmodules`. Verify the same confirmation protects removal.
+19. Replace that link with tracked files. Keep its old declaration. Verify ordinary removal needs no submodule confirmation.
 
 The nested, retained and private-branch cases await a live walk.
