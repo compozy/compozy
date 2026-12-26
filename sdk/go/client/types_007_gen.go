@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// CheckSummary is a daemon API value.
+type CheckSummary struct {
+	Title    string   `json:"title"`
+	Body     string   `json:"body"`
+	ItemKeys []string `json:"item_keys,omitempty"`
+}
+
 // CheckTargetRequest is a daemon API value.
 type CheckTargetRequest struct {
 	Protocol         string             `json:"protocol"`
@@ -436,11 +443,4 @@ type ComputerMoveCapture struct {
 	IgnoredBytes              int64    `json:"ignored_bytes"`
 	IgnoredBytesPartial       bool     `json:"ignored_bytes_partial"`
 	IgnoredRegenerablePresent []string `json:"ignored_regenerable_present"`
-}
-
-// ComputerMoveErrorPayload is a daemon API value.
-type ComputerMoveErrorPayload struct {
-	Code           string                      `json:"code"`
-	Message        string                      `json:"message"`
-	StoppedWriters []ComputerMoveWriterPayload `json:"stopped_writers,omitempty"`
 }

@@ -163,9 +163,14 @@ function isTold(checkIn: AgentInstanceCheckIn) {
   return checkIn.result === "reported" || checkIn.result === "sent" || changedSomething(checkIn);
 }
 
+/** The daemon records a quiet result also when a source did not answer: the model saw no items of it. */
+const missedSource = (checkIn: AgentInstanceCheckIn) =>
+  checkIn.result !== "skipped" && checkIn.sources.some(source => source.error);
+
 function cellOf(checkIn: AgentInstanceCheckIn): DayCell {
   if (checkIn.result === "failed") return "failed";
-  return isTold(checkIn) ? "told" : "quiet";
+  if (isTold(checkIn)) return "told";
+  return missedSource(checkIn) ? "failed" : "quiet";
 }
 
 function isToday(at: string, now: Date) {
@@ -240,6 +245,14 @@ function single(checkIn: AgentInstanceCheckIn, locale: Locale = getLocale()): Re
       title: m.agent_editors_told_you_something({}, { locale }),
       description,
       told: true,
+    };
+  }
+  if (missedSource(checkIn)) {
+    return {
+      ...base,
+      title: m.agent_editors_source_not_checked({}, { locale }),
+      description: checkIn.detail || sentence,
+      failed: true,
     };
   }
   const title =

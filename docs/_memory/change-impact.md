@@ -8749,3 +8749,20 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
   and API reference. `skills/compozy` describes the tools, the statements and the source fields.
 - **QA.** `RT-case-*`, `RT-web-case-*` and `RT-web-quiet-heartbeats` own the new walks. Five existing scenarios are reset to `untested`. None is
   walked.
+
+## Case tracking gaps (issue #2499) — 2026-12-25
+
+- **HTTP, UDS and SDKs (SD-013).** An attempt gains the optional `waits`, and a period `resolved_at` and `resolved_attempt_id`. `waiting_for`, `native_subagents` and `between` of a gap were in the
+  contract and always empty; they now have values. The `creator_missing` gap is now reported. All changes are additive.
+- **CLI.** The human output of `compozy case *` changes. JSON and TOON keep their shape. `--since` and `--until` also accept a date and a
+  duration, and `--workspace` a name or a path. `compozy doctor` names the agent and the source of a bad `case_key`, in the language of
+  the terminal; the item gains `evidence`. `compozy support bundle --no-status` now also omits `doctor.json` and `providers.json`, as its
+  help says. The dry run of a
+  source previews the grouping of its earlier items, and `new_case` numbers the cases that it would open.
+- **Native tools.** `compozy__agent_instance_quiet_check_ins` accepts `workspace`, resolved as in the HTTP route.
+- **User state, config, extensibility and hooks.** No change. The new facts come from tables that exist.
+- **Workspace and profile isolation.** No new access. The new facts follow the access of their attempt: a denied one shows no request and no wait.
+- **Web.** The detail of an attempt shows the request, the reply and who asked. Lanes mark each wait that is over. Text uses English and
+  Brazilian Portuguese.
+- **Docs and official skill.** The Cases page, the CLI reference and `native-tools-cases.md` change.
+- **QA.** `RT-case-lanes`, `RT-web-case-path`, `RT-case-history` and `RT-case-native-reads` gain steps.

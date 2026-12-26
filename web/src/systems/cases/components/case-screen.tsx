@@ -3,7 +3,9 @@ import { lazy, Suspense, type ReactNode } from "react";
 
 import { PageContent, Skeleton } from "@compozy/ui";
 
+import { useCasePlace } from "../hooks/use-case-place";
 import type { CaseViewModel } from "../hooks/use-case-view";
+import { useShowGaps } from "../hooks/use-show-gaps";
 import { useShowSelection } from "../hooks/use-show-selection";
 import type { CaseViewId } from "../lib/case-search";
 import type { GroupsChoice } from "../lib/view-memory";
@@ -47,12 +49,18 @@ export function CaseScreen({
   kinds: readonly string[];
   onKinds: (kinds: string[]) => void;
 }) {
-  const body = useShowSelection(view, model.selectedId, model.reveals);
+  const { restored, scroller } = useCasePlace(model.data.id, model.selectedId);
+  const body = useShowSelection(view, model.selectedId, model.reveals, restored);
+  const showGaps = useShowGaps(model, view, onView, body);
   const onGroups = (groups: GroupsChoice) =>
     groups === "expanded" ? model.openAllGroups() : model.closeAllGroups();
 
   return (
-    <div className="@container/case min-h-0 flex-1 overflow-y-auto">
+    <div
+      {...scroller}
+      className="@container/case min-h-0 flex-1 overflow-y-auto"
+      key={scroller["data-place"]}
+    >
       <PageContent density="comfortable">
         <div className="mx-auto flex w-full max-w-260 flex-col gap-7">
           {notice}
@@ -65,6 +73,7 @@ export function CaseScreen({
             }
             model={model}
             now={now}
+            onShowGaps={showGaps}
           />
           <div className="flex min-w-0 flex-col gap-7" data-view={view} ref={body}>
             {view === "path" ? (

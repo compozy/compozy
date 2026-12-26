@@ -94,7 +94,11 @@ func newAgentHeartbeatSourcesCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			return writeCommandOutput(cmd, outputBundle{jsonValue: catalog, human: func() (string, error) {
-				return heartbeatSourceCatalogText(catalog)
+				text, err := heartbeatSourceCatalogText(catalog)
+				if err != nil {
+					return "", err
+				}
+				return text + heartbeatSourceStateText(cmd, client, args[0], query.Workspace), nil
 			}})
 		},
 	}

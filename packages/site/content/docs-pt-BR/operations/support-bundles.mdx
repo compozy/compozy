@@ -47,7 +47,7 @@ O HTTP e o UDS oferecem o mesmo ciclo de vida das operações.
 | `GET`  | `/api/support/bundles/{operation_id}`          | Consulta o status da operação e os metadados do manifesto.  |
 | `GET`  | `/api/support/bundles/{operation_id}/download` | Baixa o arquivo `.tar.gz` concluído.                        |
 
-O corpo da requisição de criação aceita `include_status`. O valor padrão é `true`. Defina `false` para excluir do pacote `status.json` e os registros de estado relacionados ao runtime.
+O corpo da requisição de criação aceita `include_status`. O valor padrão é `true`. Defina `false` para excluir do pacote `status.json`, `doctor.json` e `providers.json`.
 
 A resposta da operação inclui `operation_id`, `status`, `status_url`, `download_url` após a conclusão, `file_name`, `size_bytes`, registros de data e hora e o manifesto, quando disponível.
 

@@ -311,6 +311,7 @@
     "agent_editors_worth_telling_you": " worth telling you",
     "agent_editors_done_of_total_heartbeats_done_today": "{done} of {total} heartbeats done today",
     "agent_editors_all_quiet": "All quiet",
+    "agent_editors_source_not_checked": "A source couldn't be checked",
     "agent_editors_told_you": "Told you",
     "agent_editors_next_9": "Next",
     "agent_editors_try_it_now": "Try it now",

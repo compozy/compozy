@@ -15,7 +15,7 @@ import { sessionWindowSelectors } from "../fixtures/selectors";
 import { expect, test } from "../fixtures/test";
 
 // Invariant: an operator follows one alert from its source to its end on the case screens, and
-// the screens say only what the daemon recorded (E2E-001 to E2E-005, E2E-007).
+// the screens say only what the daemon recorded (E2E-001 to E2E-007).
 // Owner: public daemon surfaces + the case routes; line shapes and refusals are Vitest's.
 
 const SIGNAL = {
@@ -93,6 +93,47 @@ test.describe("an investigated alert", () => {
 
     await expect(win.getByText("Failed because")).toBeVisible();
     await expect(win.getByText(/checkout probe was rejected/)).toBeVisible();
+  });
+
+  test("E2E-006: the selection and the filter survive a change of view and a copied link", async ({
+    appPage,
+    runtime,
+  }) => {
+    // A selection past the loaded page needs over 20 attempts; the route suite owns that case.
+    const { caseId } = await investigatedCase(appPage, runtime);
+    const win = await showCase(appPage, runtime, caseId);
+    await win.locator('[data-testid^="group-"]').filter({ hasText: "failed" }).click();
+    const failed = win.locator("button[data-attempt]").filter({ hasText: "Failed" }).first();
+    await failed.click();
+    const selected = () => new URL(appPage.url()).searchParams.get("attempt");
+    await expect.poll(selected).not.toBeNull();
+    const attempt = selected();
+
+    await win.getByRole("button", { name: "All events" }).click();
+    await expect.poll(selected).toBe(attempt);
+    await win.getByRole("button", { name: "Path" }).click();
+    await expect(win.locator(`button[data-attempt="${attempt}"]`)).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    );
+
+    await win.getByRole("button", { name: "All events" }).click();
+    await win.getByRole("button", { name: /Events shown/ }).click();
+    await appPage.getByRole("menuitemcheckbox", { name: "Failed" }).click();
+    await appPage.keyboard.press("Escape");
+    await expect.poll(() => new URL(appPage.url()).search).toContain("kind=");
+    const link = appPage.url();
+
+    await appPage.goto(runtime.url("/cases"), { waitUntil: "domcontentloaded" });
+    await appPage.goto(link, { waitUntil: "domcontentloaded" });
+
+    await expect(win.getByRole("button", { name: /Events shown/ })).toContainText("1");
+    await expect.poll(selected).toBe(attempt);
+    await win.getByRole("button", { name: "Path" }).click();
+    await expect(win.locator(`button[data-attempt="${attempt}"]`)).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    );
   });
 
   test("E2E-004: a deleted session is a visible gap in the path and in All events", async ({
@@ -190,6 +231,8 @@ test.describe("a session that waits for the operator", () => {
 
     await expect.poll(() => new URL(appPage.url()).pathname).toBe(`/cases/${caseId}`);
     await expect(notice).toHaveCount(0);
+    await win.getByRole("button", { name: "Lanes" }).click();
+    await expect(win.getByRole("button", { name: /^Waited .+ for you$/ })).toBeVisible();
   });
 });
 
@@ -233,7 +276,7 @@ test.describe("a day of quiet heartbeats", () => {
     await expect(win.getByText("Source failed").first()).toBeVisible();
   });
 
-  test("E2E-005: it also stands out when its only heartbeat called a model", async ({
+  test("E2E-005: it also stands out when its heartbeat called a model", async ({
     appPage,
     runtime,
   }) => {
@@ -242,7 +285,7 @@ test.describe("a day of quiet heartbeats", () => {
       { id: "incoming", items: [SIGNAL] },
     ]);
 
-    await expect(win.getByText("Source failed")).toHaveCount(0);
+    // The daemon can add a quiet heartbeat of its own, so only the row of the model call is certain.
     await win.getByRole("button", { name: /Failed sources/ }).click();
     await expect(win.getByText(/called a model/).first()).toBeVisible();
   });

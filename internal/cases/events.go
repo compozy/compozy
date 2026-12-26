@@ -58,7 +58,7 @@ func appendAttemptEvents(events []Event, a *AttemptRecord) []Event {
 	}
 	if a.WaitingOn == actorOperator {
 		at := ""
-		if a.WaitingFor != nil {
+		if a.WaitingFor != nil && !a.Denied {
 			at = a.WaitingFor.Since
 		}
 		events = append(events, Event{

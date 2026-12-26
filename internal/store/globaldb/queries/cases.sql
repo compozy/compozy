@@ -100,7 +100,7 @@ SELECT * FROM agent_instance_check_previews WHERE occurrence_id = ?;
 SELECT
  (SELECT COUNT(*) FROM cases WHERE revision <> summarized_revision) AS summary_pending,
  CAST(COALESCE((SELECT MIN(updated_at) FROM cases WHERE revision <> summarized_revision),'') AS TEXT) AS oldest_pending,
- (SELECT COUNT(*) FROM case_facts WHERE kind = 'key_conflict') AS key_conflicts;
+ (SELECT COUNT(DISTINCT case_id) FROM case_facts WHERE kind = 'key_conflict') AS key_conflicts;
 
 -- name: ListCaseUnrepairedFacts :many
 SELECT f.* FROM case_facts f WHERE f.kind = 'write_missing' AND NOT EXISTS (

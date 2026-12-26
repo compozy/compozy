@@ -253,7 +253,7 @@ const getCaseLedgerHealth = `-- name: GetCaseLedgerHealth :one
 SELECT
  (SELECT COUNT(*) FROM cases WHERE revision <> summarized_revision) AS summary_pending,
  CAST(COALESCE((SELECT MIN(updated_at) FROM cases WHERE revision <> summarized_revision),'') AS TEXT) AS oldest_pending,
- (SELECT COUNT(*) FROM case_facts WHERE kind = 'key_conflict') AS key_conflicts
+ (SELECT COUNT(DISTINCT case_id) FROM case_facts WHERE kind = 'key_conflict') AS key_conflicts
 `
 
 type GetCaseLedgerHealthRow struct {

@@ -64,6 +64,7 @@ const caseEventsInputSchema = `{"type":"object","additionalProperties":false,"re
 
 const quietCheckInsInputSchema = `{"type":"object","additionalProperties":false,"properties":{
  "instance_id":{"type":"string"},
+ "workspace":{"type":"string","description":"Workspace ID, name or path. @user reads the global agents"},
  "since":{"type":"string"},
  "until":{"type":"string"},
  "reason":{"type":"string","enum":

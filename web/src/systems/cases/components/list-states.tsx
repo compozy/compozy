@@ -1,9 +1,18 @@
 /** The list without rows, and the notices that keep the rows under them. */
 import * as m from "@compozy/i18n/messages/cases";
 import { useLocale } from "@compozy/i18n/react";
+import { Link } from "@tanstack/react-router";
 import { CircleAlert, Inbox, Search, WifiOff } from "@compozy/ui/icons";
 
-import { Alert, AlertAction, AlertTitle, Button, Empty, Skeleton } from "@compozy/ui";
+import {
+  Alert,
+  AlertAction,
+  AlertTitle,
+  Button,
+  buttonVariants,
+  Empty,
+  Skeleton,
+} from "@compozy/ui";
 
 import type { CaseListModel } from "../hooks/use-case-list";
 import { hasQuery } from "../lib/case-search";
@@ -101,7 +110,11 @@ export function ListEmpty({ model }: { model: CaseListModel }) {
           </Button>
         }
         icon={Search}
-        title={m.cases_empty_match({}, { locale })}
+        title={
+          model.search.q
+            ? m.cases_empty_match_query({ query: model.search.q }, { locale })
+            : m.cases_empty_match({}, { locale })
+        }
       />
     );
   }
@@ -117,6 +130,11 @@ export function ListEmpty({ model }: { model: CaseListModel }) {
   }
   return (
     <Empty
+      action={
+        <Link className={buttonVariants({ variant: "secondary" })} to="/agents">
+          {m.cases_view_agents({}, { locale })}
+        </Link>
+      }
       description={m.cases_empty_first_help({}, { locale })}
       icon={Inbox}
       title={m.cases_empty_first({}, { locale })}

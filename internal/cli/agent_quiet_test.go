@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"context"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +23,7 @@ func testQuietTimeFilters(t *testing.T) {
 			}{
 				{"24h", "2026-11-30T12:00:00Z", false},
 				{"2026-11-30T09:00:00-03:00", "2026-11-30T12:00:00Z", false},
+				{"2026-11-30", time.Date(2026, 11, 30, 0, 0, 0, 0, time.Local).UTC().Format(time.RFC3339), false},
 				{"-1h", "", true}, {"invalid", "", true},
 			} {
 				got, err := checkInTimeFilter(name, tc.value, func() time.Time { return now })
@@ -28,6 +31,38 @@ func testQuietTimeFilters(t *testing.T) {
 					t.Fatalf("%s %q: %q %v", name, tc.value, got, err)
 				}
 			}
+		}
+	})
+}
+
+type quietQueryClient struct {
+	*stubClient
+	query url.Values
+}
+
+func (c *quietQueryClient) InstanceQuietCheckIns(
+	_ context.Context,
+	query url.Values,
+) (contract.QuietCheckInsResponse, error) {
+	c.query = query
+	return contract.QuietCheckInsResponse{}, nil
+}
+
+func testQuietWorkspace(t *testing.T) {
+	t.Helper()
+	t.Run("Should send the ID of a workspace given by name", func(t *testing.T) {
+		t.Parallel()
+		client := &quietQueryClient{stubClient: &stubClient{}}
+		client.getWorkspaceRegistrationFn = func(_ context.Context, ref string) (WorkspaceRecord, error) {
+			return WorkspaceRecord{ID: "ws-" + ref}, nil
+		}
+		if _, _, err := executeRootCommand(
+			t, newWorkspaceTestDeps(t, client), "agent", "instance", "quiet", "--workspace", "alpha",
+		); err != nil {
+			t.Fatal(err)
+		}
+		if got := client.query.Get("workspace"); got != "ws-alpha" {
+			t.Fatalf("workspace = %q, want ws-alpha", got)
 		}
 	})
 }

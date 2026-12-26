@@ -286,9 +286,5 @@ func redactAttempt(a *Attempt) {
 	a.SignalEvidence = ""
 	a.NativeSubagents = 0
 	a.Truncated = false
-	if a.WaitingFor != nil {
-		waiting := *a.WaitingFor
-		waiting.Title = ""
-		a.WaitingFor = &waiting
-	}
+	a.WaitingFor, a.Waits = nil, nil
 }

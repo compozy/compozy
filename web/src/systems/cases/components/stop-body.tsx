@@ -2,6 +2,7 @@
 import * as m from "@compozy/i18n/messages/cases";
 import { useLocale } from "@compozy/i18n/react";
 
+import { askedOf, resumeMessage } from "../lib/exchange";
 import { duration } from "../lib/format";
 import { GapNotes } from "../lib/gap-notes";
 import { outcomeLabel, questionText, statedBy } from "../lib/labels";
@@ -9,6 +10,7 @@ import { outcomeOf } from "../lib/outcomes";
 import { resumeOf, type PathStop } from "../lib/selectors";
 import type { Attempt, Case, Step } from "../types";
 import { ExternalLink } from "./external-link";
+import { AskedText, ReplyText } from "./exchange-text";
 import { CaseStateLabel } from "./outcome-mark";
 import { UntrustedText } from "./untrusted-text";
 
@@ -70,32 +72,50 @@ function Result({ data, step }: { data: Case; step: Step }) {
   );
 }
 
+/** A later run of the same session: the message that resumed it, or the stall that it left. */
+function ResumeNote({ data, attempt }: { data: Case; attempt: Attempt }) {
+  const locale = useLocale();
+  const resume = resumeOf(data, attempt);
+  if (!resume) return null;
+  const message = resumeMessage(data, attempt, locale);
+  const text = !message
+    ? m.cases_resumed({ duration: duration(resume.pausedMs, locale) }, { locale })
+    : message.from
+      ? m.cases_resumed_message({ session: message.from }, { locale })
+      : m.cases_resumed_message_unnamed({}, { locale });
+  return (
+    <p className="m-0 text-small-body wrap-anywhere text-fg-2">
+      <UntrustedText>{text}</UntrustedText>
+    </p>
+  );
+}
+
 /** A denied step keeps its place, its status and its times. It shows no name and no text. */
 function Exchange({ data, attempt, last }: { data: Case; attempt: Attempt; last: boolean }) {
   const locale = useLocale();
-  const resume = resumeOf(data, attempt);
   const question = questionText(attempt, locale);
   const delegated = data.links.some(link => link.kind === "delegated");
+  const denied = attempt.session?.accessible === false;
   return (
     <div className="flex flex-col gap-2.5">
-      {resume ? (
-        <p className="m-0 text-small-body wrap-anywhere text-fg-2">
-          {m.cases_resumed({ duration: duration(resume.pausedMs, locale) }, { locale })}
-        </p>
-      ) : null}
+      <ResumeNote attempt={attempt} data={data} />
       <GapNotes attempt={attempt} data={data} />
-      {attempt.asked ? (
-        <p className="m-0 max-w-[68ch] text-small-body text-muted-foreground">
-          <span className="sr-only">{m.cases_asked({}, { locale })}: </span>
-          <UntrustedText>{attempt.asked}</UntrustedText>
-        </p>
-      ) : null}
-      {attempt.returned ? (
-        <p className="m-0 max-w-[68ch] text-body text-fg">
-          <span className="sr-only">{m.cases_replied({}, { locale })}: </span>
-          <UntrustedText>{attempt.returned}</UntrustedText>
-        </p>
-      ) : null}
+      {denied ? null : (
+        <>
+          <p className="m-0 max-w-[68ch] text-small-body text-muted-foreground">
+            {askedOf(data, attempt) ? (
+              <span className="sr-only">{m.cases_asked({}, { locale })}: </span>
+            ) : null}
+            <AskedText attempt={attempt} data={data} label={m.cases_asked({}, { locale })} />
+          </p>
+          <p className="m-0 max-w-[68ch] text-body text-fg">
+            {attempt.returned ? (
+              <span className="sr-only">{m.cases_replied({}, { locale })}: </span>
+            ) : null}
+            <ReplyText attempt={attempt} data={data} label={m.cases_replied({}, { locale })} />
+          </p>
+        </>
+      )}
       {question ? (
         <p className="m-0 max-w-[68ch] text-body text-fg">
           <span className="sr-only">{m.cases_asks_you({}, { locale })}: </span>

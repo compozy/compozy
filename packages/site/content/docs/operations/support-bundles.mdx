@@ -60,7 +60,7 @@ HTTP and UDS expose the same operation lifecycle:
 | `GET`  | `/api/support/bundles/{operation_id}/download` | Download the completed `.tar.gz` archive.       |
 
 The create payload accepts `include_status`. It defaults to `true`; set it to `false` to omit
-`status.json` and related runtime-status snapshots from the archive.
+`status.json`, `doctor.json` and `providers.json` from the archive.
 
 The operation response includes `operation_id`, `status`, `status_url`, `download_url` after
 completion, `file_name`, `size_bytes`, timestamps, and the manifest when available.

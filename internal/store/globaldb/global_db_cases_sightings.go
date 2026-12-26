@@ -184,7 +184,7 @@ func recordCaseSighting(
 	occurrenceIDs ...string,
 ) (string, error) {
 	s := &caseSighting{origin: origin, item: item, stamp: store.FormatTimestamp(now)}
-	known, err := s.resolve(ctx, q)
+	known, err := s.resolve(ctx, q.GetCaseAlias)
 	if err != nil || !known {
 		return s.caseID, err
 	}
@@ -218,8 +218,11 @@ func recordCaseSighting(
 	return s.caseID, nil
 }
 
+// caseAliasLookup reads the case of one alias, or sql.ErrNoRows.
+type caseAliasLookup func(context.Context, sqlcgen.GetCaseAliasParams) (string, error)
+
 // resolve finds the case the item belongs to. It reports false when there is nothing to record.
-func (s *caseSighting) resolve(ctx context.Context, q *sqlcgen.Queries) (bool, error) {
+func (s *caseSighting) resolve(ctx context.Context, lookup caseAliasLookup) (bool, error) {
 	s.alias = sqlcgen.GetCaseAliasParams{
 		ProfileID:   s.origin.ProfileID,
 		WorkspaceID: s.origin.WorkspaceID,
@@ -229,7 +232,7 @@ func (s *caseSighting) resolve(ctx context.Context, q *sqlcgen.Queries) (bool, e
 		KeyKind:     caseSignalKeyField,
 		Key:         s.item.Key,
 	}
-	caseID, err := q.GetCaseAlias(ctx, s.alias)
+	caseID, err := lookup(ctx, s.alias)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
@@ -243,8 +246,8 @@ func (s *caseSighting) resolve(ctx context.Context, q *sqlcgen.Queries) (bool, e
 	s.caseID = caseID
 	if s.item.CaseKey != "" {
 		explicitAlias := s.alias
-		explicitAlias.KeyKind, explicitAlias.Key = "explicit", s.item.CaseKey
-		id, lookupErr := q.GetCaseAlias(ctx, explicitAlias)
+		explicitAlias.KeyKind, explicitAlias.Key = caseExplicitKeyKind, s.item.CaseKey
+		id, lookupErr := lookup(ctx, explicitAlias)
 		if lookupErr != nil && !errors.Is(lookupErr, sql.ErrNoRows) {
 			return false, lookupErr
 		}
@@ -308,6 +311,11 @@ func (s *caseSighting) openCase(ctx context.Context, q *sqlcgen.Queries) error {
 	)
 }
 
+// attachesExplicit reports whether the declared case key now names this case too.
+func (s *caseSighting) attachesExplicit() bool {
+	return s.item.CaseKey != "" && s.decision.AttachExplicit && !s.conflict
+}
+
 func (s *caseSighting) insertAliases(ctx context.Context, q *sqlcgen.Queries) error {
 	params := sqlcgen.InsertCaseAliasParams{
 		ProfileID:   s.alias.ProfileID,
@@ -322,10 +330,10 @@ func (s *caseSighting) insertAliases(ctx context.Context, q *sqlcgen.Queries) er
 	if err := q.InsertCaseAlias(ctx, params); err != nil {
 		return err
 	}
-	if s.item.CaseKey == "" || !s.decision.AttachExplicit || s.conflict {
+	if !s.attachesExplicit() {
 		return nil
 	}
-	params.KeyKind, params.Key = "explicit", s.item.CaseKey
+	params.KeyKind, params.Key = caseExplicitKeyKind, s.item.CaseKey
 	return q.InsertCaseAlias(ctx, params)
 }
 

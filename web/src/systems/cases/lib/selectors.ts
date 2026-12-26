@@ -34,7 +34,7 @@ export interface PathStop {
 }
 
 /** Worst first, in the order of BR-06. "Needs you" always has its own count beside the worst one. */
-const SEVERITY: readonly AttemptStatus[] = [
+export const SEVERITY: readonly AttemptStatus[] = [
   "failed",
   "stalled",
   "interrupted",

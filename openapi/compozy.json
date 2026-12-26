@@ -6962,6 +6962,12 @@
           },
           "waiting_on": {
             "type": "string"
+          },
+          "waits": {
+            "items": {
+              "$ref": "#/components/schemas/CaseWait"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -7601,6 +7607,12 @@
           "outcome_kind": {
             "type": "string"
           },
+          "resolved_at": {
+            "type": "string"
+          },
+          "resolved_attempt_id": {
+            "type": "string"
+          },
           "started_at": {
             "type": "string"
           }
@@ -8076,6 +8088,25 @@
           "updated_at",
           "worked",
           "workspace_ids"
+        ],
+        "type": "object"
+      },
+      "CaseWait": {
+        "properties": {
+          "ended_at": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ended_at",
+          "kind",
+          "started_at"
         ],
         "type": "object"
       },
@@ -53513,6 +53544,9 @@
           },
           "item_key": {
             "type": "string"
+          },
+          "new_case": {
+            "type": "integer"
           },
           "source_id": {
             "type": "string"

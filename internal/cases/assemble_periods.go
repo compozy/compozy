@@ -10,6 +10,7 @@ type periodEvent struct {
 	at, id, kind string
 	strength     int
 	signal       string
+	attemptID    string
 }
 
 const periodEventSighting = "sighting"
@@ -45,10 +46,10 @@ func periodEvents(snapshot *Snapshot) []periodEvent {
 		if o.StatedBy == actorOrigin {
 			signal = o.SignalKey
 		}
-		events = append(events, periodEvent{o.At, o.ID, o.Kind, outcomeStrength(o.Outcome), signal})
+		events = append(events, periodEvent{o.At, o.ID, o.Kind, outcomeStrength(o.Outcome), signal, o.AttemptID})
 	}
 	for _, s := range snapshot.Sightings {
-		events = append(events, periodEvent{s.At, s.SignalKey, periodEventSighting, 0, s.SignalKey})
+		events = append(events, periodEvent{s.At, s.SignalKey, periodEventSighting, 0, s.SignalKey, ""})
 	}
 	slices.SortFunc(events, func(a, b periodEvent) int {
 		return cmp.Or(cmp.Compare(a.at, b.at), cmp.Compare(a.kind, b.kind), cmp.Compare(a.id, b.id))
@@ -78,7 +79,12 @@ func (t *periodTracker) outcome(e periodEvent) {
 	if e.strength >= t.strength && e.strength > 0 {
 		t.strength = e.strength
 		t.resultAt = e.at
-		t.periods[len(t.periods)-1].OutcomeKind = e.kind
+		period := &t.periods[len(t.periods)-1]
+		period.OutcomeKind = e.kind
+		// A later confirmation does not move the time at which the period closed.
+		if e.strength == 3 && period.ResolvedAt == "" {
+			period.ResolvedAt, period.ResolvedAttemptID = e.at, e.attemptID
+		}
 	}
 }
 

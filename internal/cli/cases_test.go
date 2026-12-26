@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/cases"
 )
@@ -83,15 +84,15 @@ func TestCaseCommands(t *testing.T) {
 	}{
 		"Should read the selected profile": {
 			args: []string{"--profile", "marketing"}, scope: url.Values{"profile": {"marketing"}},
-			want: "case-example\tFailed\t",
+			want: "case-example  Failed",
 		},
 		"Should filter by several workspaces in the default profile": {
 			args: []string{"--workspace", "first", "--workspace", "second"}, scope: url.Values{"profile": {"default"}},
-			want: "case-example\tFailed\t",
+			want: "case-example  Failed",
 		},
 		"Should read every profile and name the owner of each case": {
 			args: []string{"--all-profiles"}, scope: url.Values{"all_profiles": {"true"}},
-			want: "case-example\tmarketing\tFailed\t",
+			want: "case-example  marketing  Failed",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -116,6 +117,33 @@ func TestCaseCommands(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should send times and workspace references in the form the daemon reads", func(t *testing.T) {
+		t.Parallel()
+		var sent url.Values
+		client := &caseCommandClient{stubClient: &stubClient{}, list: func(q url.Values) (cases.Page, error) {
+			sent = q
+			return cases.Page{}, nil
+		}}
+		client.getWorkspaceRegistrationFn = func(_ context.Context, ref string) (WorkspaceRecord, error) {
+			return WorkspaceRecord{ID: "ws-" + ref}, nil
+		}
+		deps := newWorkspaceTestDeps(t, client)
+		deps.now = func() time.Time { return time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC) }
+		out, _, err := executeRootCommand(
+			t, deps, "case", "list", "--since", "24h", "--until", "2026-12-02T09:00:00-03:00",
+			"--workspace", "alpha", "--workspace", "beta", "-o", "json",
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, `"resolution_source": "cwd"`) {
+			t.Fatalf("list = %s, want the workspace of the command and not a filter", out)
+		}
+		if sent.Get("since") != "2026-12-01T12:00:00Z" || sent.Get("until") != "2026-12-02T12:00:00Z" ||
+			!reflect.DeepEqual(sent["workspace_ids"], []string{"ws-alpha", "ws-beta"}) {
+			t.Fatalf("query = %v", sent)
+		}
+	})
 	t.Run("Should forward a selected attempt without changing the case payload", func(t *testing.T) {
 		t.Parallel()
 		client := &caseCommandClient{stubClient: &stubClient{}, get: func(id, selected string) (cases.Case, error) {

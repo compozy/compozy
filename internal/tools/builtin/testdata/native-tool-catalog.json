@@ -401,7 +401,7 @@
     "read_only": true,
     "destructive": false,
     "open_world": false,
-    "input_schema_digest": "747b64d5bf7fc1faa42ed6a141bcd3003a71d8e6b2cda9f1600b3c584cbfb221",
+    "input_schema_digest": "3049f4a74f7fae19aa16d2b7b5f1eeeeb57926c291dde961e08217ee8b841326",
     "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
     "result_contract": "single",
     "single_result_reason": "caller_bounded"

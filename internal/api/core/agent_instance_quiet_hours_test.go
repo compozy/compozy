@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/agentinstance"
@@ -67,12 +68,14 @@ func testQuietAgentHours(t *testing.T) {
 			root := t.TempDir()
 			storeFailure := errors.New("synthetic workspace store failure")
 			var resolveError error
+			resolveCalls := 0
 			fixture := newHandlerFixture(
 				t,
 				&testutil.StubSessionManager{},
 				testutil.StubObserver{},
 				testutil.StubWorkspaceService{
 					ResolveFn: func(_ context.Context, ref string) (workspacepkg.ResolvedWorkspace, error) {
+						resolveCalls++
 						if resolveError != nil {
 							return workspacepkg.ResolvedWorkspace{}, resolveError
 						}
@@ -80,6 +83,12 @@ func testQuietAgentHours(t *testing.T) {
 							return workspacepkg.ResolvedWorkspace{}, workspacepkg.ErrWorkspaceNotFound
 						}
 						return workspacepkg.ResolvedWorkspace{ID: ref, RootDir: root}, nil
+					},
+					GetFn: func(_ context.Context, ref string) (workspacepkg.Workspace, error) {
+						if ref == "unreadable" {
+							return workspacepkg.Workspace{}, errors.New("read /other-workspace/identity: denied")
+						}
+						return workspacepkg.Workspace{ID: ref, RootMissing: true}, nil
 					},
 				},
 			)
@@ -106,6 +115,41 @@ func testQuietAgentHours(t *testing.T) {
 				if len(agent.ActiveHours) != expected {
 					t.Fatalf("hours: %#v", agent)
 				}
+			}
+			resolveError = workspacepkg.ErrWorkspaceRootMissing
+			response = httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(
+				response,
+				httptest.NewRequestWithContext(t.Context(), "GET", "/quiet?workspace=healthy", nil),
+			)
+			result = contract.QuietCheckInsResponse{}
+			if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+			if response.Code != 200 || len(result.Agents) != 1 || result.Agents[0].WorkspaceID != "healthy" {
+				t.Fatalf("missing root: %d %s", response.Code, response.Body.String())
+			}
+			resolveCalls = 0
+			response = httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(
+				response,
+				httptest.NewRequestWithContext(t.Context(), "GET", "/quiet?workspace=without-agents", nil),
+			)
+			result = contract.QuietCheckInsResponse{}
+			if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+			if response.Code != 200 || len(result.Agents) != 0 || resolveCalls != 0 {
+				t.Fatalf("filter: %d %s, %d runtime resolutions", response.Code, response.Body.String(), resolveCalls)
+			}
+			response = httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(
+				response,
+				httptest.NewRequestWithContext(t.Context(), "GET", "/quiet?workspace=unreadable", nil),
+			)
+			if response.Code != 422 || !strings.Contains(response.Body.String(), "unreadable") ||
+				strings.Contains(response.Body.String(), "other-workspace") {
+				t.Fatalf("unreadable workspace: %d %s", response.Code, response.Body.String())
 			}
 			resolveError = storeFailure
 			response = httptest.NewRecorder()

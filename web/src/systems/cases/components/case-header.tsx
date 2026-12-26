@@ -10,7 +10,7 @@ import { Button, cn } from "@compozy/ui";
 import type { CaseViewModel } from "../hooks/use-case-view";
 import { clock, day, plural, type CountMessage } from "../lib/format";
 import { caseDuration, caseStateText, outcomeLabel, statedBy } from "../lib/labels";
-import type { AttemptStatus, Case } from "../types";
+import { caseStateOf, type AttemptStatus, type Case } from "../types";
 import { BatchLink, CaseNotes, LastAgent, OtherResults } from "./case-header-facts";
 import { ExternalLink } from "./external-link";
 import { NeedsYou } from "./needs-you";
@@ -174,15 +174,28 @@ function Outcome({ data }: { data: Case }) {
   );
 }
 
+/** "Unknown" says that records are missing, so it leads to them. */
+function UnknownLink({ data, onShow }: { data: Case; onShow: () => void }) {
+  const locale = useLocale();
+  if (caseStateOf(data.state) !== "unknown" || data.gaps.length === 0) return null;
+  return (
+    <Button className="h-auto p-0" onClick={onShow} size="sm" type="button" variant="link">
+      {m.cases_show_missing({}, { locale })}
+    </Button>
+  );
+}
+
 export function CaseHeader({
   model,
   now,
   controls,
+  onShowGaps,
 }: {
   model: CaseViewModel;
   now: number;
   /** The place of the view switch and the view options, at the right of the title. */
   controls?: ReactNode;
+  onShowGaps: () => void;
 }) {
   const locale = useLocale();
   const { data } = model;
@@ -205,6 +218,7 @@ export function CaseHeader({
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-small-body text-fg-2">
         <CaseStateLabel className="font-medium text-fg-strong" data={data} />
+        <UnknownLink data={data} onShow={onShowGaps} />
         <LastAgent data={data} />
         <Outcome data={data} />
         <StateResult data={data} key={data.id} />
@@ -220,9 +234,12 @@ export function CaseHeader({
       </div>
       {/* A live change of the state or the result is read out; focus never moves. */}
       <span className="sr-only" role="status">
-        {[caseStateText(data, locale), data.outcome ? outcomeLabel(data.outcome, locale) : null]
-          .filter(Boolean)
-          .join(". ")}
+        {[
+          ...new Set([
+            caseStateText(data, locale),
+            ...(data.outcome ? [outcomeLabel(data.outcome, locale)] : []),
+          ]),
+        ].join(". ")}
       </span>
       <CaseNotes data={data} />
       <NeedsYou data={data} onShow={model.reveal} />

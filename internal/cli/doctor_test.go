@@ -297,3 +297,48 @@ func TestDoctorCommandExitCode(t *testing.T) {
 		}
 	})
 }
+
+func TestDoctorCaseLedgerLanguage(t *testing.T) {
+	item := diagnosticspkg.NewItem(diagnosticspkg.ItemSpec{
+		ID: doctorCasesID, Code: contract.CodeDaemonHealthUnavailable, Category: contract.CategoryDaemon,
+		Title: "Case ledger", Message: "Backfill complete: true.",
+		Severity: contract.SeverityWarn, DataFreshness: contract.FreshnessLive,
+	}, diagnosticspkg.WithEvidence(map[string]any{
+		"backfill_complete": true, "repair_pending": 2, "unrecoverable": 1, "key_conflicts": 3,
+		"source_warnings": []any{map[string]any{
+			"code": "case_key_invalid", "profile": "default", "agent": "Triage", "source": "alerts",
+		}},
+	}))
+	for _, test := range []struct {
+		name, locale string
+		want         []string
+	}{
+		{"Should write the case ledger in English", "en", []string{
+			"Case ledger", "Cases that wait for repair: 2.", "Cases with a recorded key conflict: 3.", "invalid case_key: Triage/alerts (profile default).",
+		}},
+		{"Should write the case ledger in Portuguese", cliPortuguese, []string{
+			"Histórico de casos", "Casos à espera de reparo: 2.", "Casos com um conflito de chave registrado: 3.", "case_key inválido: Triage/alerts (perfil default).",
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", test.locale)
+			deps, _ := newDoctorTestDeps(t, item)
+			stdout, _, err := executeRootCommand(t, deps, "doctor", "--only", doctorCasesID, "-o", "human")
+			if err != nil {
+				t.Fatalf("doctor error = %v", err)
+			}
+			for _, want := range test.want {
+				if !strings.Contains(stdout, want) {
+					t.Fatalf("doctor = %q, want %q", stdout, want)
+				}
+			}
+			report, err := runDoctorJSON(t, deps, "--only", doctorCasesID)
+			if err != nil {
+				t.Fatalf("doctor error = %v", err)
+			}
+			if got := doctorTestItem(t, &report, doctorCasesID); got.Message != item.Message {
+				t.Fatalf("json message = %q, want the daemon text", got.Message)
+			}
+		})
+	}
+}

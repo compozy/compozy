@@ -2,12 +2,9 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
-	"time"
 
 	"github.com/compozy/compozy/internal/cases"
 	"github.com/spf13/cobra"
@@ -68,48 +65,7 @@ func newCaseAttemptsCommand(deps commandDeps) *cobra.Command {
 				outputBundle{
 					jsonValue: page,
 					toon:      func() (string, error) { return renderJSONPreview(page) },
-					human: func() (string, error) {
-						var out strings.Builder
-						for _, a := range page.Attempts {
-							sessionID, duration := "", OutputHuman.label(cliUnknownLabel)
-							if a.Session != nil && a.Session.Accessible {
-								sessionID = a.Session.SessionID
-							}
-							start, startErr := time.Parse(time.RFC3339Nano, a.StartedAt)
-							end, endErr := time.Parse(time.RFC3339Nano, a.EndedAt)
-							if startErr == nil && endErr == nil && !end.Before(start) {
-								duration = humanDuration(end.Sub(start).String())
-							}
-							fmt.Fprintf(
-								&out,
-								"%s\t%s\t%s\t%s\t%s\t%s\n",
-								a.ID,
-								OutputHuman.label(a.Status),
-								a.StartedAt,
-								duration,
-								sessionID,
-								a.Title,
-							)
-							if a.Error != nil {
-								fmt.Fprintf(&out, "  %s\n", a.Error.Detail)
-							}
-							if a.Relation != nil {
-								fmt.Fprintf(
-									&out,
-									"  %s: %s (%s: %s)\n",
-									OutputHuman.label(a.Relation.Kind),
-									a.Relation.To,
-									OutputHuman.label(a.Relation.Evidence),
-									a.Relation.Rule,
-								)
-							}
-						}
-						fmt.Fprintf(&out, "%s: %d\n", OutputHuman.label("Attempts"), page.Total)
-						if page.NextCursor != "" {
-							fmt.Fprintf(&out, "--cursor %s\n", page.NextCursor)
-						}
-						return out.String(), nil
-					},
+					human:     func() (string, error) { return caseAttemptsText(&page), nil },
 				},
 			)
 		},
@@ -153,31 +109,7 @@ func newCaseEventsCommand(deps commandDeps) *cobra.Command {
 				outputBundle{
 					jsonValue: page,
 					toon:      func() (string, error) { return renderJSONPreview(page) },
-					human: func() (string, error) {
-						var out strings.Builder
-						for _, e := range page.Events {
-							fmt.Fprintf(&out, "%s\t%s\t%s\n", e.At, OutputHuman.label(e.Kind), e.Summary)
-						}
-						fmt.Fprintf(
-							&out,
-							"%s: %d / %d\n",
-							OutputHuman.label("Events"),
-							page.Total,
-							page.TotalUnfiltered,
-						)
-						if page.Total != page.TotalUnfiltered {
-							fmt.Fprintf(
-								&out,
-								"%s: %d (--kind)\n",
-								OutputHuman.label("Hidden events"),
-								page.TotalUnfiltered-page.Total,
-							)
-						}
-						if page.NextCursor != "" {
-							fmt.Fprintf(&out, "--cursor %s\n", page.NextCursor)
-						}
-						return out.String(), nil
-					},
+					human:     func() (string, error) { return caseEventsText(&page), nil },
 				},
 			)
 		},

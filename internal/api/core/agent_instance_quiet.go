@@ -3,6 +3,8 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"os"
 
 	"github.com/compozy/compozy/internal/agentinstance"
@@ -48,10 +50,15 @@ func (h *BaseHandlers) ListAgentInstanceQuietCheckIns(c *gin.Context) {
 		h.respondError(c, 422, err)
 		return
 	}
-	query, err := h.agentInstanceListQuery(c, scope, c.Query("workspace") == "")
+	workspaceRef := c.Query("workspace")
+	workspaceID, err := h.QuietWorkspaceID(c.Request.Context(), workspaceRef)
 	if err != nil {
 		h.respondError(c, 422, err)
 		return
+	}
+	query := agentinstance.ListQuery{
+		ProfileID: scope.ProfileID, AllProfiles: scope.AllProfiles,
+		WorkspaceID: workspaceID, AllWorkspaces: workspaceRef == "",
 	}
 	result, err := h.ReadQuietCheckIns(c.Request.Context(), actor, query, c.Query("instance"), filter)
 	if err != nil {
@@ -59,6 +66,31 @@ func (h *BaseHandlers) ListAgentInstanceQuietCheckIns(c *gin.Context) {
 		return
 	}
 	c.JSON(200, result)
+}
+
+// QuietWorkspaceID gives the workspace ID of the filter. The global agents and an empty reference have none.
+// It reads only the registration: Resolve can write the identity and the root of the workspace, and it fails
+// without the folder. The caller is not authorized yet, so the error names only the reference: the cause can
+// carry a path of another workspace.
+func (h *BaseHandlers) QuietWorkspaceID(ctx context.Context, ref string) (string, error) {
+	if ref == "" || ref == userScopeWorkspaceRef {
+		return "", nil
+	}
+	registered, err := h.Workspaces.Get(ctx, ref)
+	if err == nil {
+		return registered.ID, nil
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return "", ctxErr
+	}
+	if !errors.Is(err, workspacepkg.ErrWorkspaceNotFound) {
+		logger := h.Logger
+		if logger == nil {
+			logger = slog.Default()
+		}
+		logger.WarnContext(ctx, "api: workspace filter of quiet check-ins failed", "error", err)
+	}
+	return "", fmt.Errorf("workspace %q is not registered or cannot be read", ref)
 }
 
 // ReadQuietCheckIns is the one quiet read of HTTP, UDS, CLI and the native tool: the instances that the

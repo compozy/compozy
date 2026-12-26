@@ -104,7 +104,7 @@ func renderProviderUsage(envelope contract.ProviderUsageEnvelope, now time.Time)
 	}
 	_, headers := humanTableLabels(
 		"",
-		[]string{"PROVIDER", "STATUS", "TIGHTEST WINDOW", "USED", "RESETS IN", "UPDATED"},
+		[]string{"PROVIDER", "STATUS", "TIGHTEST WINDOW", "USED", "RESETS IN", cliUpdatedHeader},
 	)
 	rows := [][]string{headers}
 	for _, target := range envelope.Targets {

@@ -24,6 +24,10 @@ Open the case. Confirm the state, the result and who stated it, the On the way c
 attempt is inside a collapsed group that shows its count and worst outcome. Expand it and read the error. Open the
 session of a step and return: the case shows the same place. The session opens at the session, not at the turn.
 
+Read the request, the reply and who asked in the detail of an attempt. While a reply is open, the detail says for how
+long. A missing text reads "Not recorded". Use "Show what is missing" and confirm that it goes to the missing record,
+beside the attempt that it belongs to.
+
 Change to All events. Filter by kind, confirm the hidden count, fold and unfold repeated signals and messages, and
 confirm that a failure is never folded. Select an attempt, change views and confirm the selection stays. Copy the
 address and open it in another window: view and kinds are kept, group and noise choices are not.

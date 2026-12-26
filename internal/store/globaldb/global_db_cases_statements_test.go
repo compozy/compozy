@@ -2,10 +2,12 @@ package globaldb
 
 import (
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/cases"
+	"golang.org/x/sync/errgroup"
 )
 
 func statementAccess() cases.AccessFilter {
@@ -220,4 +222,77 @@ func TestCaseStatements(t *testing.T) {
 				t.Fatalf("outcome = %+v, want none", value.Outcome)
 			}
 		})
+	t.Run("Should write one row for requests that arrive together [IT-041 IT-051]", func(t *testing.T) {
+		t.Parallel()
+		db, service, id := seed(t)
+		together := func(call func() (bool, error)) {
+			t.Helper()
+			var created atomic.Int64
+			var group errgroup.Group
+			for range 8 {
+				group.Go(func() error {
+					wrote, err := call()
+					if wrote {
+						created.Add(1)
+					}
+					return err
+				})
+			}
+			if err := group.Wait(); err != nil {
+				t.Fatal(err)
+			}
+			if created.Load() != 1 {
+				t.Fatalf("created = %d, want 1", created.Load())
+			}
+		}
+		together(func() (bool, error) {
+			result, err := service.Conclude(
+				t.Context(),
+				cases.OperatorStatement{CaseID: id, Kind: "resolved", RequestKey: "same"},
+				statementAccess(),
+			)
+			return result.Created, err
+		})
+		together(func() (bool, error) {
+			result, err := service.ConcludeAttempt(t.Context(), agent("rejected", "same"))
+			return result.Created, err
+		})
+		if rows := statementRows(t, db, id); rows != 2 {
+			t.Fatalf("rows = %d, want 2", rows)
+		}
+	})
+	t.Run("Should refuse a statement of a reader who sees only one step [IT-044]", func(t *testing.T) {
+		t.Parallel()
+		db, service, id := seed(t)
+		if _, err := db.DB().ExecContext(
+			t.Context(), `UPDATE cases SET workspace_id='hidden' WHERE id=?`, id,
+		); err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err := db.Cases().Load(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reader := cases.AccessFilter{AllProfiles: true, WorkspaceIDs: []string{snapshot.Attempts[0].WorkspaceID}}
+		_, err = service.Conclude(t.Context(), cases.OperatorStatement{CaseID: id, Kind: "resolved"}, reader)
+		if !errors.Is(err, cases.ErrOutcomeOriginDenied) || statementRows(t, db, id) != 0 {
+			t.Fatalf("err = %v, rows = %d", err, statementRows(t, db, id))
+		}
+	})
+	t.Run("Should keep the statement of a deleted session without its note [IT-045]", func(t *testing.T) {
+		t.Parallel()
+		db, service, id := seed(t)
+		in := agent("no_action", "call-1")
+		in.Note = "Private words"
+		if _, err := service.ConcludeAttempt(t.Context(), in); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.DeleteSession(t.Context(), "parent"); err != nil {
+			t.Fatal(err)
+		}
+		value := readStatedCase(t, db, id)
+		if value.Outcome == nil || value.Outcome.Kind != "no_action" || value.Outcome.Note != "" {
+			t.Fatalf("outcome = %+v, want the result with no note", value.Outcome)
+		}
+	})
 }

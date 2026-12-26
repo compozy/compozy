@@ -121,8 +121,8 @@ structural rather than heuristic candidates.
 `$COMPOZY_HOME/support-bundles/`; `--output <path>` downloads a copy. It contains the doctor, provider,
 session, event-summary, and config-apply snapshots, the 20 newest session crash bundles, and the tails
 of `compozy.log`, `daemon-stdio.log` (raw daemon output with the trace of a daemon crash), and
-`update-history.jsonl`. `--no-status` omits `status.json`. `manifest.json` lists what was omitted or
-truncated. The daemon keeps at most 500 crash bundles for 30 days, so a session's `crash_bundle_path` can
+`update-history.jsonl`. `--no-status` omits `status.json`, `doctor.json` and
+`providers.json`. `manifest.json` lists what was omitted or truncated. The daemon keeps at most 500 crash bundles for 30 days, so a session's `crash_bundle_path` can
 name a removed file. A provider refusal such as a rate limit creates no
 crash bundle while the provider process runs. Treat support bundles as operator artifacts, not native
 tool calls.

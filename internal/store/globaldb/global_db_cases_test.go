@@ -364,15 +364,19 @@ func TestCaseLedgerSightings(t *testing.T) {
 	preview, err := db.Instances().SourceCases(t.Context(), instance.ID, []heartbeat.PolledSource{{
 		Polled: true, Ref: poll.Ref,
 		Result: source.Result{Items: []source.Item{
-			{Key: "ISSUE-1"}, {Key: "ISSUE-2", CaseKey: "GROUP"}, {Key: "ISSUE-3", Status: "resolved"},
+			{Key: "ISSUE-2", CaseKey: "OTHER"}, {Key: "ISSUE-1", CaseKey: "GROUP"}, {Key: "ISSUE-4", CaseKey: "GROUP"},
+			{Key: "ISSUE-3", Status: "resolved"}, {Key: "ISSUE-5", CaseKey: "NEXT"}, {Key: "ISSUE-6", CaseKey: "NEXT"},
 		}},
 	}})
 	if err != nil {
 		t.Fatalf("db.Instances().SourceCases error = %v, want nil", err)
 	}
 	if want := []heartbeat.SourceCase{
-		{SourceID: "issues", ItemKey: "ISSUE-1", CaseID: id},
-		{SourceID: "issues", ItemKey: "ISSUE-2", CaseKey: "GROUP"},
+		{SourceID: "issues", ItemKey: "ISSUE-2", CaseKey: "OTHER", NewCase: 1},
+		{SourceID: "issues", ItemKey: "ISSUE-1", CaseKey: "GROUP", CaseID: id},
+		{SourceID: "issues", ItemKey: "ISSUE-4", CaseKey: "GROUP", CaseID: id},
+		{SourceID: "issues", ItemKey: "ISSUE-5", CaseKey: "NEXT", NewCase: 2},
+		{SourceID: "issues", ItemKey: "ISSUE-6", CaseKey: "NEXT", NewCase: 2},
 	}; !slices.Equal(preview, want) {
 		t.Fatalf("source cases = %#v, want %#v", preview, want)
 	}
@@ -482,6 +486,26 @@ func TestCaseLedgerSightings(t *testing.T) {
 	write(poll, at.Add(12*time.Hour))
 	if got, periods := state(); got != "regressed" || periods != 2 {
 		t.Fatalf("state=%s periods=%d, want regressed in two periods", got, periods)
+	}
+	// The case keeps its proposals after the retention removed the delivered reports [IT-005].
+	snapshot, err = db.Cases().Load(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.DB().ExecContext(t.Context(), `UPDATE agent_instance_reports
+		SET state='delivered', picks_tracked=0, delivered_at=created_at`); err != nil {
+		t.Fatal(err)
+	}
+	swept, err := db.InstanceReports().SweepTerminalReports(t.Context(), at.AddDate(10, 0, 0), 0, 100)
+	if err != nil || swept == 0 {
+		t.Fatalf("swept = %d, err = %v, want the delivered reports", swept, err)
+	}
+	kept, err := db.Cases().Load(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(kept.Attempts, snapshot.Attempts) || !reflect.DeepEqual(kept.Links, snapshot.Links) {
+		t.Fatalf("attempts after the sweep = %+v, want %+v", kept.Attempts, snapshot.Attempts)
 	}
 }
 
