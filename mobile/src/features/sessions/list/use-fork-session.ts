@@ -53,6 +53,8 @@ async function repairFork(api: SessionsApi, ref: SessionRef, expected: string | 
       Alert.alert(m.mobile_list_couldnt_fork({}, { locale }), repairFailureText("changed", locale));
       return false;
     }
+    // The computer restored this same folder after the refusal. Retry only the fork.
+    if (summary.worktree_missing === false) return true;
     const confirmed = await confirmForkRepair(worktreeName(summary));
     if (!confirmed) return false;
     notices.show(progress);

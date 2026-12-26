@@ -335,27 +335,37 @@ describe("forkSession", () => {
     }
   );
 
-  it("Should unbind the confirmed folder and open one child", async () => {
-    const target = session({ worktree_id: "wt_old", worktree_name: "topic" });
-    const unbindWorktree = jest.fn(async () => session());
-    const fork = jest
-      .fn<ReturnType<SessionsApi["fork"]>, Parameters<SessionsApi["fork"]>>()
-      .mockRejectedValueOnce(refusal(409, "worktree_missing"))
-      .mockResolvedValue({ ...ref, sessionId: "ses_fork" });
-    answer("Continue and fork");
-    const { run } = await setup({
-      ...createFixtureDataSource().sessions,
-      get: async () => target,
-      fork,
-      unbindWorktree,
-    });
-    mockRouter.push.mockClear();
-    await expect(run("fork", { ref, session: target })).resolves.toBe(true);
-    expect(unbindWorktree).toHaveBeenCalledTimes(1);
-    expect(unbindWorktree).toHaveBeenCalledWith(ref, "wt_old");
-    expect(fork.mock.calls[1]).toEqual(fork.mock.calls[0]);
-    expect(mockRouter.push).toHaveBeenCalledTimes(1);
-  });
+  it.each([true, false, undefined])(
+    "Should keep a restored folder when the fork retries (missing %s)",
+    async missing => {
+      const target = session({ worktree_id: "wt_old", worktree_name: "topic" });
+      const unbindWorktree = jest.fn(async () => session());
+      const fork = jest
+        .fn<ReturnType<SessionsApi["fork"]>, Parameters<SessionsApi["fork"]>>()
+        .mockRejectedValueOnce(refusal(409, "worktree_missing"))
+        .mockResolvedValue({ ...ref, sessionId: "ses_fork" });
+      const alert = answer("Continue and fork");
+      const { run } = await setup({
+        ...createFixtureDataSource().sessions,
+        get: async () => ({ ...target, worktree_missing: missing }),
+        fork,
+        unbindWorktree,
+      });
+      mockRouter.push.mockClear();
+      await expect(run("fork", { ref, session: target })).resolves.toBe(true);
+      if (missing === false) {
+        expect(alert).not.toHaveBeenCalled();
+        expect(unbindWorktree).not.toHaveBeenCalled();
+      } else {
+        expect(alert).toHaveBeenCalledTimes(1);
+        expect(unbindWorktree).toHaveBeenCalledTimes(1);
+        expect(unbindWorktree).toHaveBeenCalledWith(ref, "wt_old");
+      }
+      expect(fork).toHaveBeenCalledTimes(2);
+      expect(fork.mock.calls[1]).toEqual(fork.mock.calls[0]);
+      expect(mockRouter.push).toHaveBeenCalledTimes(1);
+    }
+  );
 
   it("Should keep a newer worktree when the phone has a stale fork target", async () => {
     const unbindWorktree = jest.fn(async () => session());
@@ -364,7 +374,7 @@ describe("forkSession", () => {
     });
     const alert = answer();
     const { run } = await setup({
-      get: async () => session({ worktree_id: "wt_new" }),
+      get: async () => session({ worktree_id: "wt_new", worktree_missing: false }),
       fork,
       unbindWorktree,
     });
