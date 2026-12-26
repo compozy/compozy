@@ -18364,6 +18364,41 @@ func TestNativeSessionResultViews(t *testing.T) {
 
 func TestToolHookDeniesExternalBackends(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should enforce palette hooks without treating an approval ID as an agent session", func(t *testing.T) {
+		t.Parallel()
+		scope := cmdPaletteToolScope(cmdPaletteToolExecutionRequest())
+		call := toolspkg.CallRequest{
+			ToolID: "ext__notes__capture", ToolCallID: "invocation-a", SessionID: scope.SessionID,
+			ProfileID: scope.ProfileID, WorkspaceID: scope.WorkspaceID, ActorKind: scope.ActorKind,
+			Input: json.RawMessage(`{}`),
+		}
+		denied := errors.New("palette hook denied the call")
+		runner := &nativeToolHookRunner{
+			binder: &nativeWorkspaceInputBinder{},
+			hooks: &fakeHookRuntime{
+				onToolPreCall: func(_ context.Context, payload hookspkg.ToolPreCallPayload) error {
+					if payload.SessionID != "" || payload.ProfileID != scope.ProfileID ||
+						payload.WorkspaceID != scope.WorkspaceID || payload.ToolCallID != call.ToolCallID {
+						t.Errorf("palette hook context = %#v", payload)
+					}
+					return denied
+				},
+			},
+		}
+		descriptor := toolspkg.Descriptor{
+			ID: call.ToolID, Backend: toolspkg.BackendRef{Kind: toolspkg.BackendExtensionHost},
+		}
+		patched, _, err := runner.PreCall(t.Context(), scope, descriptor, call)
+		if !errors.Is(err, denied) || patched.SessionID != scope.SessionID {
+			t.Fatalf("palette PreCall() session = %q, error = %v", patched.SessionID, err)
+		}
+		scope.ActorKind = ""
+		if _, _, err := runner.PreCall(t.Context(), scope, descriptor, call); err == nil || errors.Is(err, denied) {
+			t.Fatalf("PreCall() accepted a palette ID without palette scope, error = %v", err)
+		}
+	})
+
 	for _, backend := range []toolspkg.BackendKind{toolspkg.BackendMCP, toolspkg.BackendExtensionHost} {
 		t.Run(string(backend), func(t *testing.T) {
 			t.Parallel()

@@ -28,7 +28,7 @@ func (r *nativeToolHookRunner) PreCall(
 	call toolspkg.CallRequest,
 ) (toolspkg.CallRequest, toolspkg.EffectiveToolDecision, error) {
 	allowed := toolspkg.EffectiveToolDecision{Callable: true}
-	ctx, sessionCtx, err := r.context(ctx, call)
+	ctx, sessionCtx, err := r.context(ctx, scope, call)
 	if err != nil {
 		return call, allowed, err
 	}
@@ -71,7 +71,7 @@ func (r *nativeToolHookRunner) PreCall(
 
 func (r *nativeToolHookRunner) PostCall(
 	ctx context.Context,
-	_ toolspkg.Scope,
+	scope toolspkg.Scope,
 	descriptor toolspkg.Descriptor,
 	call toolspkg.CallRequest,
 	result toolspkg.ToolResult,
@@ -79,7 +79,7 @@ func (r *nativeToolHookRunner) PostCall(
 	if descriptor.Backend.Kind != toolspkg.BackendNativeGo {
 		return result, nil
 	}
-	ctx, sessionCtx, err := r.context(ctx, call)
+	ctx, sessionCtx, err := r.context(ctx, scope, call)
 	if err != nil {
 		return result, err
 	}
@@ -108,7 +108,7 @@ func (r *nativeToolHookRunner) PostCall(
 
 func (r *nativeToolHookRunner) PostError(
 	ctx context.Context,
-	_ toolspkg.Scope,
+	scope toolspkg.Scope,
 	descriptor toolspkg.Descriptor,
 	call toolspkg.CallRequest,
 	callErr error,
@@ -116,7 +116,7 @@ func (r *nativeToolHookRunner) PostError(
 	if descriptor.Backend.Kind != toolspkg.BackendNativeGo {
 		return callErr, nil
 	}
-	ctx, sessionCtx, err := r.context(ctx, call)
+	ctx, sessionCtx, err := r.context(ctx, scope, call)
 	if err != nil {
 		return callErr, err
 	}
@@ -138,9 +138,13 @@ func (r *nativeToolHookRunner) PostError(
 
 func (r *nativeToolHookRunner) context(
 	ctx context.Context,
+	scope toolspkg.Scope,
 	call toolspkg.CallRequest,
 ) (context.Context, hookspkg.SessionContext, error) {
-	if call.SessionID != "" {
+	// The palette uses the session field to bind approvals to one invocation.
+	// Only the daemon's operator scope identifies this caller. Keep the ID on the dispatch request.
+	palette := scope.Operator && scope.ActorKind == cmdPaletteToolActor && scope.SessionID == call.SessionID
+	if call.SessionID != "" && !palette {
 		if r.binder.sessions == nil {
 			return ctx, hookspkg.SessionContext{}, errors.New("native tool hook session context is unavailable")
 		}
