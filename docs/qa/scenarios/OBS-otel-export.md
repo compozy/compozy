@@ -302,3 +302,18 @@ Pass when both loops serve every bind and the collector reports one outcome per
 bind per refresh. In the CI convergence test, six refreshes for 22 binds produce
 132 observations per loop. The test uses real SQLite writes and an OTLP collector.
 Calculate the declined share from the exported counts. The share can vary with load.
+
+## Grafana and local CPU export
+
+This walk needs an isolated instance of the stack in `infra/observability`. The implementation session did not run it.
+
+1. Start the lab daemon with OTLP export and the default Pyroscope settings.
+2. Generate SQL reads, session turns, checkpoints, slow Web interactions, long frames and desktop activity.
+3. Open the daemon dashboard after two metric exports. Check database, runtime, client and checkpoint units and legends.
+4. Confirm that Pyroscope has no CPU profiles from the lab daemon.
+5. Enable `observability.pyroscope.enabled` in the global lab config. Restart the lab daemon.
+6. Generate CPU activity for two complete 15-second windows. Inspect the daemon CPU profile in Grafana Explore.
+7. Trigger a manual CPU capture during a push window. Confirm that the manual capture succeeds.
+8. Trigger an automatic capture. Confirm that the next complete window reaches Pyroscope.
+9. Check for dynamic labels, private filenames and paths in the exported profile. Expect none.
+10. Stop Pyroscope. Confirm that the daemon continues and logs no response payload.

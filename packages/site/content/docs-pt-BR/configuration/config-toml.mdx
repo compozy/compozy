@@ -74,6 +74,7 @@ Uma versão anterior do CompozyOS recusa um `config.toml` com uma chave que ela 
 | `[[marketplace.plugin_sources]]`                           | Registros de marketplaces de plugins e seleção de predefinições.                                                                   | valores das predefinições e registros personalizados ativados por padrão                                                                                              |
 | `[observability]`                                          | Atividade dos agentes, retenção e limite de armazenamento da telemetria.                                                           | ativada, 7 dias e 1 GiB                                                                                                                                               |
 | `[observability.transcripts]`                              | Obsoletas. Essas chaves não têm efeito e a v0.10.0 as remove.                                                                      | sem efeito                                                                                                                                                            |
+| `[observability.pyroscope]`                                | Perfis contínuos de CPU do daemon para o Pyroscope local. Apenas no escopo global.                                                 | desativado, porta 4040                                                                                                                                                |
 | `[observability.otel]`                                     | Exportação de traces e métricas via OTLP para um coletor OpenTelemetry. Apenas no escopo global.                                   | desativada, `http/protobuf`, coletor local, amostragem `1.0` e métricas a cada `60s`                                                                                  |
 | `[observability.otel.headers]`                             | Cabeçalhos das requisições de exportação obtidos de referências `env:` ou `vault:observability/`.                                  | nenhum                                                                                                                                                                |
 | `[log]`                                                    | Nível do log estruturado e rotação gerenciada pelo daemon.                                                                         | `level = "info"`, 10 MiB, 5 backups, 30 dias e compactação ativada                                                                                                    |
@@ -568,6 +569,10 @@ secret_env = { GITHUB_TOKEN = "env:GITHUB_TOKEN" }
 enabled = true
 retention_days = 7
 max_global_bytes = 1073741824
+
+[observability.pyroscope]
+enabled = false
+port = 4040
 
 [observability.otel]
 enabled = false
@@ -2019,6 +2024,14 @@ O indicador inclui os bancos global, de telemetria, de busca e das sessões com 
 | `enabled`               | booleano | `true`      | `true` ou `false` | Obsoleta, sem efeito. |
 | `segment_bytes`         | inteiro  | `1048576`   | Inteiro positivo. | Obsoleta, sem efeito. |
 | `max_bytes_per_session` | inteiro  | `268435456` | Inteiro positivo. | Obsoleta, sem efeito. |
+
+## `[observability.pyroscope]`
+
+O daemon envia perfis de CPU somente quando `observability.enabled` e `observability.pyroscope.enabled` têm o valor `true`.
+O valor padrão de `observability.pyroscope.enabled` é `false`. O valor padrão de `observability.pyroscope.port` é `4040`.
+Use uma porta inteira entre 1 e 65535. O destino sempre usa `127.0.0.1`.
+Somente o operador pode alterar esse bloco global. Reinicie o daemon após a alteração.
+Consulte [Perfis locais de CPU](/docs/operations/telemetry-export#perfis-locais-de-cpu).
 
 ## `[observability.otel]`
 

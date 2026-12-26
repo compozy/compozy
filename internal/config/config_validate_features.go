@@ -12,6 +12,9 @@ func (c *Config) validateFeatures(lookup envLookup) error {
 	if err := c.Observability.OTel.Validate(c.Observability.Enabled); err != nil {
 		return err
 	}
+	if err := c.Observability.Pyroscope.Validate(); err != nil {
+		return err
+	}
 	if err := c.Log.Validate(); err != nil {
 		return err
 	}

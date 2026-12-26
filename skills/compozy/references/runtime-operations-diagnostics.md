@@ -146,6 +146,14 @@ Check `sample_fraction` for the share of recorded bytes in inspected files. Neve
 Use `--full --kind core` for exact sizes. Other kinds are `telemetry`, `search`, `session` and `workspace`.
 Omit `--kind` for all groups. Full scans can take minutes. Each object has a separate read transaction.
 
+## Local CPU export
+
+Read `observability.pyroscope.enabled` (default `false`) and `observability.pyroscope.port` (default `4040`) with `compozy__config_get`.
+Only the operator can change these global keys. Changes require a daemon restart.
+The daemon also requires `observability.enabled`. OTLP is independent.
+The daemon sends complete 15-second CPU profiles to Pyroscope on IPv4 loopback. Manual and automatic captures interrupt export.
+In Grafana Explore, select Pyroscope and the CPU profile for `compozy-daemon`. The daemon dashboard shows metrics from OTLP.
+
 ## OpenTelemetry Export
 
 `[observability.otel]` exports daemon traces and metrics over OTLP. It is global-only and every key

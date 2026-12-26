@@ -817,3 +817,55 @@ func TestLoadForHomeAppliesOTelProcessEnvironment(t *testing.T) {
 		}
 	})
 }
+
+func TestObservabilityPyroscope(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve explicit switches and the local port across overlays", func(t *testing.T) {
+		t.Parallel()
+		cfg := DefaultWithHome(HomePaths{})
+		if cfg.Observability.Pyroscope.Enabled || cfg.Observability.Pyroscope.Port != 4040 {
+			t.Fatalf("defaults = %+v", cfg.Observability.Pyroscope)
+		}
+		path := filepath.Join(t.TempDir(), "config.toml")
+		writeFile(t, path, "[observability.pyroscope]\nenabled = true\nport = 4041\n")
+		if err := ApplyConfigOverlayFile(path, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if !cfg.Observability.Pyroscope.Enabled || cfg.Observability.Pyroscope.Port != 4041 {
+			t.Fatalf("settings = %+v", cfg.Observability.Pyroscope)
+		}
+		writeFile(t, path, "[observability.pyroscope]\nenabled = false\n")
+		if err := ApplyConfigOverlayFile(path, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Observability.Pyroscope.Enabled || cfg.Observability.Pyroscope.Port != 4041 {
+			t.Fatalf("overlay = %+v", cfg.Observability.Pyroscope)
+		}
+	})
+	t.Run("Should refuse invalid ports and project configuration", func(t *testing.T) {
+		t.Parallel()
+		for _, port := range []int{-1, 0, 65536} {
+			if err := (ObservabilityPyroscopeConfig{Port: port}).Validate(); err != ErrPyroscopePort {
+				t.Fatalf("port %d error = %v", port, err)
+			}
+		}
+		if _, err := loadWorkspaceConfigOverlayBytes(
+			[]byte("[observability.pyroscope]\nenabled = true\n"),
+			"workspace.toml",
+		); err == nil ||
+			!strings.Contains(err.Error(), ErrPyroscopeGlobal.Error()) {
+			t.Fatalf("workspace error = %v", err)
+		}
+		for _, key := range []string{"enabled", "port"} {
+			path := []string{"observability", "pyroscope", key}
+			if ValidateConfigWriteScope(WriteScopeWorkspace, path) == nil ||
+				ValidateConfigWriteScope(WriteScopeProfile, path) == nil ||
+				!configPathIsTrustRoot(path) {
+				t.Fatalf("expected operator-only user settings for %s", key)
+			}
+			if err := ValidateConfigWriteScope(WriteScopeUser, path); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+}

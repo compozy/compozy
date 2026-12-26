@@ -44,6 +44,8 @@ type routeTemplateLister interface {
 type telemetrySlot struct {
 	mu      sync.RWMutex
 	runtime telemetry.Runtime
+
+	stopPyroscope func()
 }
 
 func (s *telemetrySlot) publish(runtime telemetry.Runtime) {
@@ -88,6 +90,7 @@ func (s *telemetrySlot) shutdown(ctx context.Context, logger *slog.Logger) {
 		return
 	}
 	// Normal stop and boot rollback both end here: no write reports to a runtime that is shutting down.
+	s.shutdownPyroscope()
 	store.SetWriteObserver(nil)
 	s.mu.RLock()
 	runtime := s.runtime
@@ -126,6 +129,7 @@ func (d *Daemon) bootTelemetry(ctx context.Context, state *bootState, cleanup *b
 		return fmt.Errorf("daemon: init telemetry: %w", err)
 	}
 	slot.publish(runtime)
+	slot.startPyroscope(ctx, cfg.Observability, state.logger)
 	// Writes record into the global providers Init just installed; like them, the observer is process-wide. Only a
 	// started export gets one, so a daemon that exports nothing adds no work to the write path.
 	if runtime.Status().State == telemetry.StateOK {

@@ -19,6 +19,7 @@ CompozyOS daemon ──OTLP──► OTel Collector ─► Tempo (traces) ──
 | Tempo                  | traces; metrics-generator for span RED metrics, service graph, TraceQL metrics | 3200             |
 | Loki                   | daemon logs, Logs Drilldown                                                    | 3100             |
 | Prometheus             | metrics through its OTLP receiver, exemplars that open the trace               | 9090             |
+| Pyroscope              | stores opt-in CPU profiles from the daemon                                     | 4040             |
 | Grafana                | provisioned data sources and the CompozyOS daemon dashboard                    | 3000             |
 
 ## Run
@@ -53,6 +54,32 @@ Open <http://localhost:3000/d/compozy-daemon>.
 - From a span: **Logs for this span** (Loki, filtered by session) and **Span p95 / errors** (Prometheus).
 - On a histogram panel, the exemplar dots open the trace.
 
+## Investigate slow operations
+
+The **CompozyOS — daemon** dashboard groups SQL read latency and pool waits by database.
+**SQLite page cache** shows the last sampled cache size of open connections. Other SQLite allocations are outside this measure.
+Compare GC pauses with scheduling delays and allocation rates. Check the Web route, interaction source and desktop process type.
+The checkpoint panel separates each stage and outcome. Automatic capture counts show the last hour.
+
+## Continuous CPU profiles
+
+The Compose stack binds Pyroscope to `127.0.0.1:4040`. The daemon sends no profiles by default.
+Enable export in the global configuration. The parent `observability.enabled` switch must be on. OTLP is independent.
+
+```bash
+compozy config set observability.pyroscope.enabled true
+compozy daemon restart
+```
+
+In Grafana, open **Explore → Pyroscope**. Select the CPU profile for `compozy-daemon`.
+Each complete window covers 15 seconds. Manual and automatic captures interrupt a window. The daemon discards interrupted windows.
+The client sends [pprof data directly to Pyroscope](https://grafana.com/docs/pyroscope/latest/reference-server-api/#ingestion).
+It uses no HTTP proxy or redirects. Pyroscope stores data in the `pyroscope-data` volume.
+
+Set `observability.pyroscope.enabled` to `false` and restart the daemon to stop export.
+For another local port, change the Compose host port and `observability.pyroscope.port` together.
+Keep the internal port at 4040 for Grafana.
+
 ## Settings
 
 | Variable                 | Default           | Use                                                                      |
@@ -63,7 +90,7 @@ Open <http://localhost:3000/d/compozy-daemon>.
 
 ## Notes
 
-- The daemon exports traces and metrics only. Logs come from the collector tailing `compozy.log` from its end, so
+- The daemon sends traces and metrics over OTLP. Pyroscope receives CPU profiles separately. Logs come from the collector tailing `compozy.log` from its end, so
   older lines are not imported. Log lines carry `session_id`, not `trace_id`, so trace-to-logs links by session.
 - Retention: Prometheus 30 days, Tempo and Loki 14 days. Data lives in the `compozy-observability_*` Docker volumes;
   `docker compose down -v` removes it.

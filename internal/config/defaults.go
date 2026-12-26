@@ -108,6 +108,7 @@ func defaultObservabilityConfig() ObservabilityConfig {
 		MaxGlobalBytes:    1 << 30,
 		AgentProbeTimeout: DefaultObservabilityAgentProbeTimeout,
 		Transcripts:       defaultObservabilityTranscriptConfig(),
+		Pyroscope:         ObservabilityPyroscopeConfig{Port: 4040},
 		OTel: ObservabilityOTelConfig{
 			Protocol:       OTelProtocolHTTPProtobuf,
 			Traces:         true,

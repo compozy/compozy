@@ -261,6 +261,7 @@ type ObservabilityConfig struct {
 	AgentProbeTimeout time.Duration                 `toml:"agent_probe_timeout"`
 	Transcripts       ObservabilityTranscriptConfig `toml:"transcripts"`
 	OTel              ObservabilityOTelConfig       `toml:"otel"`
+	Pyroscope         ObservabilityPyroscopeConfig  `toml:"pyroscope"`
 }
 
 // ObservabilityTranscriptConfig holds the released observability.transcripts keys. All of them are

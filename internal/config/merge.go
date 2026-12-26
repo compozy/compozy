@@ -196,6 +196,7 @@ type observabilityOverlay struct {
 	AgentProbeTimeout *time.Duration                  `toml:"agent_probe_timeout"`
 	Transcripts       observabilityTranscriptsOverlay `toml:"transcripts"`
 	OTel              *observabilityOTelOverlay       `toml:"otel"`
+	Pyroscope         *observabilityPyroscopeOverlay  `toml:"pyroscope"`
 }
 
 type observabilityTranscriptsOverlay struct {

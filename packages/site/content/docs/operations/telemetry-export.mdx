@@ -130,6 +130,24 @@ Prometheus and Grafana, with a provisioned CompozyOS daemon dashboard and cross-
 with `docker compose up -d` in that directory and point `observability.otel.endpoint` at
 `http://localhost:4318`.
 
+## Local CPU profiles
+
+The repository stack in `infra/observability` includes Grafana and Pyroscope. Run `docker compose up -d` in that directory.
+The example with Jaeger on this page has no Pyroscope service.
+
+To enable CPU export, set `observability.pyroscope.enabled` to `true` in the global configuration.
+Keep `observability.enabled` on. Restart the daemon. OTLP export can stay off.
+In Grafana, open **Explore → Pyroscope** and select the CPU profile for `compozy-daemon`.
+
+The daemon sends complete 15-second CPU windows to `127.0.0.1:4040` by default.
+The client omits file paths, build IDs and dynamic labels. It refuses redirects.
+Manual and automatic captures take priority. The client discards interrupted windows.
+Set `observability.pyroscope.enabled` to `false` and restart the daemon to stop export.
+
+For metrics, enable OTLP. Open the **CompozyOS — daemon** dashboard.
+Compare SQL reads and pool waits with Go allocation rates, GC pauses and scheduling delays.
+Use the Web, desktop and checkpoint panels to isolate the route, process type or stage.
+
 ## Configure export
 
 ```toml
