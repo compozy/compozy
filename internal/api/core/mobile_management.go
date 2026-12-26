@@ -13,11 +13,15 @@ import (
 // mobileManagement reports whether a phone calls an operation of Decision D9. Those operations
 // reach the sessions of the default profile only.
 func mobileManagement(c *gin.Context) bool {
-	if !MobileRequest(c.Request.Context()) {
-		return false
-	}
-	operation, admitted := remotehost.MobileOperationFor(c.Request.Method, c.FullPath())
+	operation, admitted := mobileOperation(c)
 	return admitted && operation.Managed
+}
+
+func mobileOperation(c *gin.Context) (remotehost.MobileOperation, bool) {
+	if !MobileRequest(c.Request.Context()) {
+		return remotehost.MobileOperation{}, false
+	}
+	return remotehost.MobileOperationFor(c.Request.Method, c.FullPath())
 }
 
 // listedChangeTargets keeps a phone inside the changed files. A patch target can name any file of

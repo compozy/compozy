@@ -43,6 +43,7 @@ import (
 	"github.com/compozy/compozy/internal/sessionprocess"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/store"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -4004,6 +4005,90 @@ func TestListLogsAndApproveHandlers(t *testing.T) {
 	)
 	if approveResp.Code != http.StatusBadRequest {
 		t.Fatalf("approve status = %d, want %d", approveResp.Code, http.StatusBadRequest)
+	}
+}
+
+type phoneAnswerBroker struct {
+	toolspkg.ClarifyBroker
+	scope     toolspkg.Scope
+	requestID string
+}
+
+func (b *phoneAnswerBroker) Answer(
+	_ context.Context, scope toolspkg.Scope, requestID string, answer toolspkg.ClarifyAnswerRequest,
+) (toolspkg.ClarifyAnswerResult, error) {
+	b.scope, b.requestID = scope, requestID
+	return toolspkg.ClarifyAnswerResult{
+		Outcome: "answered", RequestID: requestID, ResolvedAnswer: answer.Text,
+	}, nil
+}
+
+func TestPhoneAnswersInSessionOwnerProfile(t *testing.T) {
+	t.Parallel()
+	phone := apitestutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+	for _, tc := range []struct{ ref, workspaceID string }{
+		{"@user", ""},
+		{"ws-workspace", "ws-workspace"},
+	} {
+		t.Run("Should read and answer in the work profile under "+tc.ref, func(t *testing.T) {
+			var approved string
+			state := session.StateActive
+			handlers := newTestHandlers(t, &stubSessionManager{
+				StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+					return &session.Info{
+						ID: id, AgentName: "coder", ProfileID: "profile-work",
+						WorkspaceID: tc.workspaceID, State: state,
+					}, nil
+				},
+				ApproveFn: func(_ context.Context, id string, req acp.ApproveRequest) (session.ApprovalResult, error) {
+					approved = id
+					return session.ApprovalResult{Outcome: "applied", RequestID: req.RequestID}, nil
+				},
+			}, stubObserver{}, newTestHomePaths(t))
+			broker := &phoneAnswerBroker{}
+			handlers.Clarify = broker
+			engine := newTestRouter(t, handlers)
+			base := "/api/workspaces/" + tc.ref + "/sessions/sess-work"
+			for _, call := range []struct {
+				method, path, body string
+				want               int
+			}{
+				{http.MethodGet, "/transcript?profile=default", "", http.StatusNotFound},
+				{http.MethodGet, "/transcript", "", http.StatusOK},
+				{http.MethodPost, "/approve", `{"request_id":"req-1","decision":"allow-once"}`, http.StatusOK},
+				{http.MethodPost, "/clarifications/req-2/answer", `{"text":"Yes"}`, http.StatusOK},
+			} {
+				req := httptest.NewRequestWithContext(phone, call.method, base+call.path, strings.NewReader(call.body))
+				req.Header.Set("Content-Type", "application/json")
+				response := httptest.NewRecorder()
+				engine.ServeHTTP(response, req)
+				if response.Code != call.want {
+					t.Fatalf("%s returned %d, want %d: %s", call.path, response.Code, call.want, response.Body)
+				}
+			}
+			want := toolspkg.Scope{
+				WorkspaceID: tc.workspaceID,
+				SessionID:   "sess-work",
+				AgentName:   "coder",
+				Operator:    true,
+			}
+			if approved != want.SessionID || broker.scope != want || broker.requestID != "req-2" {
+				t.Fatalf("approval = %q, answer scope = %+v, request = %q", approved, broker.scope, broker.requestID)
+			}
+
+			// A stopped session sends the opening transcript snapshot and closes the stream.
+			state = session.StateStopped
+			stream := httptest.NewRecorder()
+			engine.ServeHTTP(stream, httptest.NewRequestWithContext(
+				phone, http.MethodGet, base+"/stream?frames=transcript", http.NoBody,
+			))
+			frames := parseSSE(t, stream.Body.String())
+			if !slices.ContainsFunc(frames, func(frame sseRecord) bool {
+				return frame.Event == contract.SessionStreamEventTranscriptSnapshot
+			}) {
+				t.Fatalf("missing transcript snapshot: %d %s", stream.Code, stream.Body)
+			}
+		})
 	}
 }
 
