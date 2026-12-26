@@ -890,6 +890,49 @@ func TestProjectDeclarationConsent(t *testing.T) {
 			t.Fatalf("review fields = %v", shown)
 		}
 	})
+	t.Run("Should mask quoted assignments inside a command and keep its arguments", func(t *testing.T) {
+		t.Parallel()
+		for _, script := range []string{
+			`echo ready; LABEL='private value' ./check`,
+			`LABEL="private value" OTHER=secret ./check`,
+			`echo ready && LABEL=private\ value ./check`,
+		} {
+			shown := reviewCommandLine([]string{"sh", "-c", script})
+			if strings.Contains(shown, "private") || strings.Contains(shown, "value") ||
+				strings.Contains(shown, "secret") ||
+				!strings.Contains(shown, "LABEL=") ||
+				!strings.Contains(shown, "./check") {
+				t.Fatalf("review command = %q", shown)
+			}
+		}
+	})
+	t.Run("Should review deny rules only with an allow rule", func(t *testing.T) {
+		t.Parallel()
+		var cfg Config
+		deny := PermissionRule{Decision: "deny", Kind: "edit", Path: "private"}
+		allow := PermissionRule{Decision: "allow", Kind: "edit"}
+		agent := AgentDef{Name: "writer", PermissionRules: []PermissionRule{deny}}
+		if _, ok := cfg.ProjectAgentDeclaration(agent); ok {
+			t.Fatal("deny alone requires approval")
+		}
+		agent.PermissionRules = []PermissionRule{deny, allow}
+		both, ok := cfg.ProjectAgentDeclaration(agent)
+		if !ok ||
+			!slices.Contains(
+				both.Details,
+				ProjectDeclarationDetail{Field: "permission_rules", Value: "deny edit private"},
+			) {
+			t.Fatalf("missing deny in review: %+v", both)
+		}
+		agent.PermissionRules = []PermissionRule{allow, deny}
+		if reordered, _ := cfg.ProjectAgentDeclaration(agent); reordered.Digest != both.Digest {
+			t.Fatal("rule order changed the digest")
+		}
+		agent.PermissionRules = []PermissionRule{allow}
+		if wider, _ := cfg.ProjectAgentDeclaration(agent); wider.Digest == both.Digest {
+			t.Fatal("removing a deny kept approval")
+		}
+	})
 	const user = `[permissions]
 mode = "approve-reads"
 [providers.claude]
@@ -930,7 +973,7 @@ command = "sample-hook"
 	})
 	root := t.TempDir()
 	writeFile(t, home.ConfigFile, user)
-	load := func(body string) Config {
+	load := func(t *testing.T, body string) Config {
 		t.Helper()
 		writeFile(t, filepath.Join(root, file), body)
 		cfg, err := LoadForHome(home, WithWorkspaceRoot(root))
@@ -939,7 +982,7 @@ command = "sample-hook"
 		}
 		return cfg
 	}
-	cfg := load(project)
+	cfg := load(t, project)
 	pending := cfg.ProjectDeclarations(root)
 	if len(pending) != 3 || len(cfg.Hooks.Declarations) != 0 || cfg.Permissions.Mode != PermissionModeApproveAll ||
 		cfg.Providers["claude"].Command != "project-provider" {
@@ -976,20 +1019,20 @@ command = "sample-hook"
 			t.Fatal("workspace edit matched profile config")
 		}
 	}
-	cfg = load("# comment\n" + project)
+	cfg = load(t, "# comment\n"+project)
 	cfg.ApplyProjectApprovals(root, nil, pending)
 	if len(cfg.Hooks.Declarations) != 1 || cfg.Extensions.Trust.AllowUnverified ||
 		len(cfg.Skills.AllowedMarketplaceHooks) != 0 {
 		t.Fatal("approval must preserve user trust policy and activate the reviewed hook")
 	}
-	cfg = load(strings.Replace(project, "sample-hook", "changed-hook", 1))
+	cfg = load(t, strings.Replace(project, "sample-hook", "changed-hook", 1))
 	cfg.ApplyProjectApprovals(root, nil, pending)
 	for _, d := range cfg.ProjectDeclarations(root) {
 		if (d.State == "waiting") != (d.Kind == "hook") {
 			t.Fatalf("changed hook affected another declaration: %+v", d)
 		}
 	}
-	cfg = load("[permissions]\nmode='deny-all'\n")
+	cfg = load(t, "[permissions]\nmode='deny-all'\n")
 	if len(cfg.ProjectDeclarations(root)) != 0 || cfg.Permissions.Mode != PermissionModeDenyAll {
 		t.Fatal("permission tightening must not need consent")
 	}
@@ -1000,25 +1043,32 @@ command = "project-route"
 session_env = { PROJECT_LABEL = "env:PROJECT_LABEL" }
 `
 	const routes = "[[agents.overrides.coder.fallback_chain]]" + route + "[[roles.auto_title.fallback_chain]]" + route
-	cfg = load(routes)
+	cfg = load(t, routes)
 	pending = cfg.ProjectDeclarations(root)
-	if len(pending) != 2 || cfg.EffectiveAgentFallbackChain(AgentDef{Name: "coder"})[0].Command != "project-route" ||
-		cfg.Roles.AutoTitle.FallbackChain[0].Command != "project-route" {
-		t.Fatal("waiting fallback lost launch settings")
-	}
-	cfg = load(strings.ReplaceAll(routes, "secondary", "replacement"))
-	cfg.ApplyProjectApprovals(root, nil, pending)
-	for _, d := range cfg.ProjectDeclarations(root) {
-		if d.State != "approved" || d.Kind != "role" {
-			t.Fatalf("model changed launch identity: %+v", d)
+	t.Run("Should retain waiting fallback commands", func(t *testing.T) {
+		if len(pending) != 2 ||
+			cfg.EffectiveAgentFallbackChain(AgentDef{Name: "coder"})[0].Command != "project-route" ||
+			cfg.Roles.AutoTitle.FallbackChain[0].Command != "project-route" {
+			t.Fatal("waiting fallback lost launch settings")
 		}
-	}
-	cfg = load(strings.ReplaceAll(routes, "project-route", "new-command"))
-	cfg.ApplyProjectApprovals(root, nil, pending)
-	for _, d := range cfg.ProjectDeclarations(root) {
-		if d.State != "waiting" || !d.Active {
-			t.Fatalf("changed command kept consent: %+v", d)
-		}
+	})
+	for _, tc := range []struct{ name, old, replacement, want string }{
+		{"Should preserve approval for a fallback model change", "secondary", "replacement", "approved"},
+		{"Should require approval for a fallback command change", "project-route", "new-command", "waiting"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			changed := load(t, strings.ReplaceAll(routes, tc.old, tc.replacement))
+			changed.ApplyProjectApprovals(root, nil, pending)
+			items := changed.ProjectDeclarations(root)
+			if len(items) != 2 {
+				t.Fatalf("fallback declarations = %+v", items)
+			}
+			for _, d := range items {
+				if d.State != tc.want || !d.Active || d.Kind != "role" {
+					t.Fatalf("fallback declaration = %+v, want %s", d, tc.want)
+				}
+			}
+		})
 	}
 }
 

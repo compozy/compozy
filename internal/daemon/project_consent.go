@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 
 	"github.com/compozy/compozy/internal/config"
@@ -30,7 +31,7 @@ func (s *bootState) resolveProjectConsent(ctx context.Context, ws *workspace.Res
 	}
 	pending, err := repo.PendingProjectBackfill(ctx, profile, ws.ID)
 	if err != nil {
-		return err
+		return fmt.Errorf("daemon: check pending backfill for profile %q workspace %q: %w", profile, ws.ID, err)
 	}
 	if pending && (!complete || ws.ProfileName == "") {
 		name := ws.ProfileName
@@ -38,12 +39,19 @@ func (s *bootState) resolveProjectConsent(ctx context.Context, ws *workspace.Res
 			name = daemonDefaultProfileName
 		}
 		if _, err := s.workspaceResolver.ResolveForProfile(ctx, ws.ID, name); err != nil {
-			return err
+			return fmt.Errorf(
+				"daemon: resolve backfill for profile %q workspace %q: %w",
+				profile,
+				ws.ID,
+				err,
+			)
 		}
 		pending = false
 	}
 	if complete {
-		collectProjectSkills(ws)
+		if err := collectProjectSkills(ctx, ws); err != nil {
+			return fmt.Errorf("daemon: collect skills for profile %q workspace %q: %w", profile, ws.ID, err)
+		}
 	}
 	if pending {
 		items := ws.Config.ProjectDeclarations(ws.RootDir)
@@ -52,12 +60,12 @@ func (s *bootState) resolveProjectConsent(ctx context.Context, ws *workspace.Res
 			rows = append(rows, projectApprovalRecord(item))
 		}
 		if err := repo.SaveProjectApprovals(ctx, profile, ws.ID, rows, true); err != nil {
-			return err
+			return fmt.Errorf("daemon: save backfill for profile %q workspace %q: %w", profile, ws.ID, err)
 		}
 	}
 	rows, err := repo.ListProjectApprovals(ctx, profile, ws.ID)
 	if err != nil {
-		return err
+		return fmt.Errorf("daemon: list approvals for profile %q workspace %q: %w", profile, ws.ID, err)
 	}
 	grants := make([]config.ProjectDeclaration, 0, len(rows))
 	for _, r := range rows {
@@ -76,8 +84,11 @@ func (s *bootState) resolveProjectConsent(ctx context.Context, ws *workspace.Res
 	return nil
 }
 
-func collectProjectSkills(ws *workspace.ResolvedWorkspace) {
+func collectProjectSkills(ctx context.Context, ws *workspace.ResolvedWorkspace) error {
 	for _, path := range ws.Skills {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		var source skills.SkillSource
 		switch path.DiscoveryLayer() {
 		case config.WorkspaceDiscoverySourceWorkspace, "":
@@ -97,6 +108,7 @@ func collectProjectSkills(ws *workspace.ResolvedWorkspace) {
 			ws.Config.AddProjectHook(skill.FilePath, h)
 		}
 	}
+	return ctx.Err()
 }
 
 func projectApprovalRecord(item config.ProjectDeclaration) store.ProjectApproval {
@@ -107,6 +119,21 @@ func projectApprovalRecord(item config.ProjectDeclaration) store.ProjectApproval
 		Digest:     item.Digest,
 		ApprovedAt: approvalTimestamp(),
 	}
+}
+
+type hookRevocationKey struct{}
+
+type hookRevocation struct {
+	profile, key string
+}
+
+func projectHookKey(workspaceID, declarationID string) string {
+	return workspaceID + "/" + declarationID
+}
+
+func (r hookRevocation) matches(decl hooks.HookDecl) bool {
+	return r.key != "" && r.key == decl.PlacementConsentKey() &&
+		(decl.PlacementProfileID() == "" || decl.PlacementProfileID() == r.profile)
 }
 
 func (s *bootState) ChangeProjectConsent(
@@ -122,14 +149,41 @@ func (s *bootState) ChangeProjectConsent(
 	row := projectApprovalRecord(item)
 	if revoke {
 		if err := repo.DeleteProjectApproval(ctx, profile, id, row); err != nil {
-			return err
+			return fmt.Errorf("daemon: delete approval %q for profile %q workspace %q: %w", item.ID, profile, id, err)
 		}
 	} else if err := repo.SaveProjectApprovals(ctx, profile, id, []store.ProjectApproval{row}, false); err != nil {
-		return err
+		return fmt.Errorf("daemon: save approval %q for profile %q workspace %q: %w", item.ID, profile, id, err)
 	}
 	s.workspaceResolver.Invalidate(id)
-	if s.hookBindings != nil {
-		return s.hookBindings.Sync(ctx)
+	if s.hookBindings == nil {
+		if revoke && item.Kind == "hook" {
+			return errors.New("daemon: hook bindings are unavailable. The hook can still run")
+		}
+		return nil
+	}
+	if revoke && item.Kind == "hook" {
+		ctx = context.WithValue(
+			ctx,
+			hookRevocationKey{},
+			hookRevocation{profile: profile, key: projectHookKey(id, item.ID)},
+		)
+		if err := s.hookBindings.Sync(ctx); err != nil {
+			return fmt.Errorf(
+				"daemon: cannot remove hook %q for profile %q workspace %q. The hook can still run: %w",
+				item.ID,
+				profile,
+				id,
+				err,
+			)
+		}
+	} else if err := s.hookBindings.Sync(ctx); err != nil {
+		return fmt.Errorf(
+			"daemon: sync hooks for declaration %q profile %q workspace %q: %w",
+			item.ID,
+			profile,
+			id,
+			err,
+		)
 	}
 	return nil
 }
@@ -151,12 +205,17 @@ func (c projectHookCatalog) CatalogForWorkspace(
 	if filter.ProfileID != "" && c.state.profiles != nil {
 		name, err = c.state.profiles.ProfileName(ctx, filter.ProfileID)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"daemon: resolve profile %q for workspace %q: %w",
+				filter.ProfileID,
+				filter.WorkspaceID,
+				err,
+			)
 		}
 	}
 	ws, err := c.state.workspaceResolver.ResolveForProfile(ctx, filter.WorkspaceID, name)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("daemon: resolve workspace %q for profile %q: %w", filter.WorkspaceID, name, err)
 	}
 	for _, raw := range scopeWorkspaceHookDecls(ws.Config.WaitingProjectHooks(), &ws) {
 		if entry, ok := hooks.WaitingCatalogEntry(raw, filter); ok {

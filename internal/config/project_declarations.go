@@ -78,7 +78,14 @@ func (c *Config) AddProjectHook(path string, h hooks.HookDecl) {
 		Digest:  ProjectHookDigest(h),
 		Details: hookDetails(h),
 	}
-	c.project.items = append(c.project.items, projectCandidate{path: path, declaration: d, hook: &h})
+	candidate := projectCandidate{path: path, declaration: d, hook: &h}
+	for i, item := range c.project.items {
+		if item.path == path && item.hook != nil && item.hook.Name == h.Name {
+			c.project.items[i] = candidate
+			return
+		}
+	}
+	c.project.items = append(c.project.items, candidate)
 }
 
 // Remove this transition in v0.9.0. Only hooks require consent during the transition.
@@ -155,9 +162,10 @@ func (c *Config) ApplyProjectApprovals(root string, agents []AgentDef, approved 
 		if item.hook == nil {
 			continue
 		}
+		h := item.hook.Clone()
+		h.HookPlacement = &hooks.HookPlacement{ProjectConsentKey: d.ID}
 		switch item.hook.Source {
 		case hooks.HookSourceConfig:
-			h := item.hook.Clone()
 			idx := slices.IndexFunc(
 				c.Hooks.Declarations,
 				func(existing hooks.HookDecl) bool { return existing.Name != "" && existing.Name == h.Name },
@@ -170,7 +178,7 @@ func (c *Config) ApplyProjectApprovals(root string, agents []AgentDef, approved 
 		case hooks.HookSourceAgentDefinition:
 			for j := range agents {
 				if agents[j].SourcePath == item.path {
-					agents[j].Hooks = append(agents[j].Hooks, item.hook.Clone())
+					agents[j].Hooks = append(agents[j].Hooks, h)
 				}
 			}
 		}
@@ -182,14 +190,20 @@ func (c *Config) ApprovedProjectHooks(path string, decls []hooks.HookDecl) []hoo
 	if c == nil {
 		return nil
 	}
-	for _, h := range decls {
-		digest := ProjectHookDigest(h)
-		if slices.ContainsFunc(c.project.items, func(item projectCandidate) bool {
-			d := item.declaration
-			return item.path == path && item.hook != nil && d.State == "approved" && d.Name == h.Name &&
-				d.Digest == digest
-		}) {
-			allowed = append(allowed, h)
+	for _, item := range c.project.items {
+		d := item.declaration
+		if item.path != path || item.hook == nil || d.State != "approved" {
+			continue
+		}
+		for i := len(decls) - 1; i >= 0; i-- {
+			if decls[i].Name == d.Name {
+				if ProjectHookDigest(decls[i]) == d.Digest {
+					h := decls[i]
+					h.HookPlacement = &hooks.HookPlacement{ProjectConsentKey: d.ID}
+					allowed = append(allowed, h)
+				}
+				break
+			}
 		}
 	}
 	return allowed

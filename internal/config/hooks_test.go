@@ -593,6 +593,24 @@ func TestProjectHookDigest(t *testing.T) {
 		Args:    []string{"check", "two words", "--token", "private-argument", "last"},
 		Env:     map[string]string{"TOKEN": "secret-value"},
 	}
+	t.Run("Should review and activate only the last hook with a given name in one file", func(t *testing.T) {
+		t.Parallel()
+		var cfg Config
+		root := t.TempDir()
+		path := workspaceConfigFile(root)
+		cfg.AddProjectHook(path, h)
+		last := h.Clone()
+		last.Command = "replacement"
+		cfg.AddProjectHook(path, last)
+		items := cfg.ProjectDeclarations(root)
+		if len(items) != 1 || items[0].Digest != ProjectHookDigest(last) {
+			t.Fatalf("duplicate hooks = %+v", items)
+		}
+		cfg.ApplyProjectApprovals(root, nil, items)
+		if len(cfg.Hooks.Declarations) != 1 || cfg.Hooks.Declarations[0].Command != last.Command {
+			t.Fatalf("active hooks = %+v", cfg.Hooks.Declarations)
+		}
+	})
 	original := ProjectHookDigest(h)
 	if original == "" {
 		t.Fatal("empty digest")

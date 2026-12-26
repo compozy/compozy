@@ -5,6 +5,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -975,6 +976,89 @@ func integrationSession() *session.Session {
 
 func TestProjectConsentUpgrade(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retry a failed revocation and remove only the revoked binding of a held project", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newHookBindingIntegrationHarness(t, nil)
+		ws := workspacepkg.Workspace{ID: "ws_0000000000000001", RootDir: t.TempDir(), Name: "held"}
+		if err := h.db.InsertWorkspace(ctx, ws); err != nil {
+			t.Fatal(err)
+		}
+		resolver, err := workspacepkg.NewResolver(h.db, workspacepkg.WithHomePaths(testHomePaths(t)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := &bootState{registry: h.db, workspaceResolver: resolver}
+		view := workspacepkg.ResolvedWorkspace{Workspace: ws}
+		path := filepath.Join(ws.RootDir, ".compozy", "config.toml")
+		for _, name := range []string{"first", "second"} {
+			view.Config.AddProjectHook(path, hookspkg.HookDecl{
+				Name: name, Event: hookspkg.HookToolPreCall, Source: hookspkg.HookSourceConfig,
+				Mode: hookspkg.HookModeSync, Command: "/bin/true",
+			})
+		}
+		items := view.Config.ProjectDeclarations(ws.RootDir)
+		if len(items) != 2 {
+			t.Fatalf("declarations = %v", items)
+		}
+		view.Config.ApplyProjectApprovals(ws.RootDir, nil, items)
+		decls, err := workspaceHookDeclarations(&view)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lenses := hookProfileLenses{profiles: []extensionpkg.ProfileLens{{ID: storepkg.DefaultProfileID}, {ID: "team"}}}
+		merged, err := lenses.merge([]profileHookDeclarations{
+			{profileID: storepkg.DefaultProfileID, hooks: projectHookDeclarations{configured: decls}},
+			{profileID: "team", hooks: projectHookDeclarations{configured: decls}},
+		}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		current := hookBindingDeclarations{decls: merged.configured}
+		codec, err := newHookBindingCodec()
+		if err != nil {
+			t.Fatal(err)
+		}
+		state.hookBindings = newHookBindingSourceSyncer(h.store, codec, h.actor, discardLogger(),
+			state.triggerHookReconcile, func(context.Context) (hookBindingDeclarations, error) { return current, nil })
+		if err := state.ChangeProjectConsent(ctx, storepkg.DefaultProfileID, ws.ID, items[0], false); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.driver.RunBoot(ctx); err != nil {
+			t.Fatal(err)
+		}
+		filter := hookspkg.CatalogFilter{
+			ProfileID:   storepkg.DefaultProfileID,
+			WorkspaceID: ws.ID,
+			Event:       hookspkg.HookToolPreCall,
+		}
+		if entries, err := h.hooks.Catalog(filter); err != nil || len(entries) != 2 {
+			t.Fatalf("published hooks = %v, %v", entries, err)
+		}
+		current = hookBindingDeclarations{held: heldSources{heldProject(&ws, errors.New("invalid hook"))}}
+		failure := errors.New("queue unavailable")
+		state.resourceReconcile = &fakeResourceReconcileDriver{triggerErr: failure}
+		revoke := func() error {
+			return state.ChangeProjectConsent(ctx, storepkg.DefaultProfileID, ws.ID, items[0], true)
+		}
+		if err := revoke(); !errors.Is(err, failure) || !strings.Contains(err.Error(), "can still run") {
+			t.Fatalf("revoke error = %v, want the projection warning and cause", err)
+		}
+		if entries, err := h.hooks.Catalog(filter); err != nil || len(entries) != 2 {
+			t.Fatalf("hooks before retry = %v, %v", entries, err)
+		}
+		state.resourceReconcile = h.driver
+		if err := revoke(); err != nil {
+			t.Fatal(err)
+		}
+		if entries, err := h.hooks.Catalog(filter); err != nil || len(entries) != 1 || entries[0].Name != "second" {
+			t.Fatalf("hooks immediately after retry = %v, %v", entries, err)
+		}
+		filter.ProfileID = "team"
+		if entries, err := h.hooks.Catalog(filter); err != nil || len(entries) != 2 {
+			t.Fatalf("revoke affected another profile: %v, %v", entries, err)
+		}
+	})
 	t.Run("Should retain an offline upgrade and approve each profile only once", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -1018,8 +1102,14 @@ func TestProjectConsentUpgrade(t *testing.T) {
 			state.workspaceResolver = r
 			return state
 		}
-		if _, err := start().workspaceResolver.Resolve(ctx, ws.ID); err == nil {
-			t.Fatal("offline resolution succeeded")
+		if _, err := start().workspaceResolver.Resolve(
+			ctx,
+			ws.ID,
+		); !errors.Is(
+			err,
+			workspacepkg.ErrWorkspaceRootMissing,
+		) {
+			t.Fatalf("offline resolution = %v, want ErrWorkspaceRootMissing", err)
 		}
 		for _, profile := range []string{storepkg.DefaultProfileID, team.ID} {
 			if pending, err := db.PendingProjectBackfill(ctx, profile, ws.ID); err != nil || !pending {

@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"strings"
 
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 )
@@ -22,4 +23,24 @@ func LoadHookDeclarationsFile(path string) ([]hookspkg.HookDecl, error) {
 		declarations = append(declarations, decl)
 	}
 	return declarations, nil
+}
+
+// ProjectHookDigest reads the last declaration in the same overlay that the writer will edit.
+func (e *OverlayEditor) ProjectHookDigest(name string) (string, error) {
+	overlay, err := loadConfigOverlayBytes(e.content, e.source)
+	if err != nil {
+		return "", err
+	}
+	for i := len(overlay.Hooks.Declarations) - 1; i >= 0; i-- {
+		raw := &overlay.Hooks.Declarations[i]
+		if strings.TrimSpace(raw.Name) != name {
+			continue
+		}
+		decl, err := raw.toHookDecl(hookspkg.HookSourceConfig, "")
+		if err != nil {
+			return "", fmt.Errorf("%s: hooks.declarations[%d]: %w", e.source, i, err)
+		}
+		return ProjectHookDigest(decl), nil
+	}
+	return "", nil
 }

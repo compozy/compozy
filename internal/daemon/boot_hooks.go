@@ -155,17 +155,30 @@ func (d *Daemon) newHookBindingPublisher(
 		hookCodec,
 		hookBindingSyncActor(),
 		state.logger,
-		func(ctx context.Context, kind resources.ResourceKind, reason resources.ReconcileReason) error {
-			if state.resourceReconcile == nil {
-				return nil
-			}
-			_, err := state.resourceReconcile.Trigger(ctx, kind, reason)
-			return err
-		},
+		state.triggerHookReconcile,
 		providers...,
 	)
 	if syncer, ok := publisher.(*hookBindingSourceSyncer); ok {
 		syncer.held = state.heldSources
 	}
 	return publisher, nil
+}
+
+func (s *bootState) triggerHookReconcile(
+	ctx context.Context,
+	kind resources.ResourceKind,
+	reason resources.ReconcileReason,
+) error {
+	_, revoking := ctx.Value(hookRevocationKey{}).(hookRevocation)
+	if s.resourceReconcile == nil {
+		if revoking {
+			return errors.New("daemon: hook reconciliation is unavailable")
+		}
+		return nil
+	}
+	ticket, err := s.resourceReconcile.Trigger(ctx, kind, reason)
+	if err != nil || !revoking {
+		return err
+	}
+	return s.resourceReconcile.WaitForIdle(ctx, ticket)
 }

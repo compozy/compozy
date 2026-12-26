@@ -812,6 +812,69 @@ func TestHomeRootEditPermissions(t *testing.T) {
 		compozyconfig.PermissionModeApproveEdits,
 		compozyconfig.PermissionModeAuto,
 	} {
+		t.Run("Should protect both names of a linked home edit in "+string(mode), func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			policy, err := newPermissionPolicy(mode, home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			host := &localToolHost{permissions: policy}
+			settings := filepath.Join(home, "settings")
+			if err := os.Mkdir(settings, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(settings, filepath.Join(home, "project")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(settings, filepath.Join(home, ".cargo")); err != nil {
+				t.Fatal(err)
+			}
+			for _, tc := range []struct {
+				path, target string
+				sensitive    bool
+			}{
+				{filepath.Join(home, ".npmrc"), "npm", true},
+				{".gitconfig", "git", true},
+				{"project/.env", "environment", true},
+				{".cargo/sub/../credentials", "cargo", true},
+				{"notes", "text", false},
+				{".gitignore", "ignore", false},
+			} {
+				path := tc.path
+				link := path
+				if !filepath.IsAbs(link) {
+					link = filepath.Join(home, path)
+				}
+				target := filepath.Join(settings, tc.target)
+				if err := os.WriteFile(target, []byte("original"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(target, link); err != nil {
+					t.Fatal(err)
+				}
+				req := acpsdk.RequestPermissionRequest{ToolCall: acpsdk.ToolCallUpdate{
+					Kind: new(acpsdk.ToolKindEdit), Locations: []acpsdk.ToolCallLocation{{Path: path}},
+				}}
+				decision, ask := policy.permissionDecision(req)
+				err := host.WriteTextFile(t.Context(), path, "changed")
+				want := "original"
+				if !tc.sensitive {
+					want = "changed"
+					if decision != decisionAllowOnce || ask || err != nil {
+						t.Fatalf("ordinary link = %s, ask %v, write %v", decision, ask, err)
+					}
+				} else if decision != decisionPending || !ask || !errors.Is(err, ErrPermissionDenied) ||
+					!strings.Contains(err.Error(), filepath.Base(path)) {
+					t.Fatalf("%s = %s, ask %v, write %v", path, decision, ask, err)
+				}
+				got, err := os.ReadFile(target)
+				if err != nil || string(got) != want {
+					t.Fatalf("%s contains %q, %v, want %q", path, got, err, want)
+				}
+			}
+		})
 		t.Run("Should ask only for sensitive home edits in "+string(mode), func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("HOME", home)
@@ -848,11 +911,22 @@ func TestHomeRootEditPermissions(t *testing.T) {
 				".zshenv",
 				".profile",
 				".gitconfig",
+				"repo/.git/config",
+				"repo/.git/config.worktree",
+				"repo/.git/hooks/pre-commit",
+				"worktree/.git",
+				"dotfiles/autostart/job",
 				"Library/LaunchAgents/job",
 				".config/systemd/user/job",
 				".config/autostart/job",
 				"custom/compozy.db",
 				".compozy/config.toml",
+			}
+			if err := os.Mkdir(filepath.Join(home, "dotfiles"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(home, "dotfiles"), filepath.Join(home, ".config")); err != nil {
+				t.Fatal(err)
 			}
 			if err := os.Mkdir(filepath.Join(home, ".ssh"), 0o700); err != nil {
 				t.Fatal(err)

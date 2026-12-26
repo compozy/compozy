@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -21,9 +22,7 @@ type ProjectConsentWriter interface {
 }
 
 type projectResolver interface {
-	ResolveRegistration(context.Context, string) (workspace.Workspace, error)
-	ResolveForProfile(context.Context, string, string) (workspace.ResolvedWorkspace, error)
-	Invalidate(string)
+	RevalidateForProfile(context.Context, string, string) (workspace.ResolvedWorkspace, error)
 }
 
 const projectDeclarationNotFound = "project_declaration_not_found"
@@ -77,13 +76,8 @@ func (s *service) currentProject(
 	if !ok {
 		return workspace.ResolvedWorkspace{}, unavailableError(errors.New("settings: project resolver is unavailable"))
 	}
-	ws, err := r.ResolveRegistration(ctx, workspaceID)
-	if err != nil {
-		return workspace.ResolvedWorkspace{}, err
-	}
-	r.Invalidate(ws.ID)
 	name := cmp.Or(strings.TrimSpace(profileName), config.DefaultProfileDirName)
-	return r.ResolveForProfile(ctx, ws.ID, name)
+	return r.RevalidateForProfile(ctx, workspaceID, name)
 }
 
 func (s *service) ListProjectDeclarations(
@@ -152,6 +146,20 @@ func (s *service) changeProjectDeclaration(
 		item,
 		revoke,
 	); err != nil {
+		if revoke && item.Kind == "hook" {
+			// A masked internal error would hide the risk. Keep the cause in the daemon log.
+			slog.ErrorContext(
+				ctx,
+				"settings: cannot revoke project hook",
+				"workspace_id",
+				ws.ID,
+				"declaration_id",
+				id,
+				"error",
+				err,
+			)
+			return ProjectDeclaration{}, conflictError(errors.New("the hook can still run. Revoke its approval again"))
+		}
 		return ProjectDeclaration{}, err
 	}
 	current, err := s.ListProjectDeclarations(ctx, ws.ID, profileName)

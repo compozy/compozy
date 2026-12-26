@@ -2,6 +2,7 @@ package config
 
 import (
 	"cmp"
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -156,7 +157,7 @@ func (c *Config) collectProjectHooks(path string, overlay hooksOverlay) error {
 	for i := range overlay.Declarations {
 		h, err := overlay.Declarations[i].toHookDecl(hooks.HookSourceConfig, "")
 		if err != nil {
-			return err
+			return fmt.Errorf("%s: hooks.declarations[%d]: %w", path, i, err)
 		}
 		c.AddProjectHook(path, h)
 	}
@@ -192,21 +193,23 @@ func (c *Config) RestrictProjectAgent(agent *AgentDef) {
 func (c *Config) ProjectAgentDeclaration(agent AgentDef) (ProjectDeclaration, bool) {
 	routes := launchRoutes(agent.FallbackChain)
 	options := permissionOptions(agent.ACPOptionsValue())
-	var allows []PermissionRule
-	for _, rule := range agent.PermissionRules {
-		if rule.Decision == "allow" {
-			allows = append(allows, rule)
-		}
+	var rules []PermissionRule
+	if slices.ContainsFunc(agent.PermissionRules, func(r PermissionRule) bool { return r.Decision == "allow" }) {
+		rules = slices.Clone(agent.PermissionRules)
+		slices.SortFunc(rules, func(a, b PermissionRule) int {
+			return cmp.Or(
+				strings.Compare(a.Kind, b.Kind),
+				strings.Compare(a.Path, b.Path),
+				strings.Compare(a.Decision, b.Decision),
+			)
+		})
 	}
-	slices.SortFunc(allows, func(a, b PermissionRule) int {
-		return cmp.Or(strings.Compare(a.Kind, b.Kind), strings.Compare(a.Path, b.Path))
-	})
 	mode := PermissionMode(agent.Permissions)
 	limit := cmp.Or(c.project.permissionLimit(agent.Name), c.Permissions.Mode)
 	if mode.Rank() <= limit.Rank() {
 		mode = ""
 	}
-	if agent.Command == "" && len(agent.SessionEnv) == 0 && mode == "" && len(allows) == 0 && len(options) == 0 &&
+	if agent.Command == "" && len(agent.SessionEnv) == 0 && mode == "" && len(rules) == 0 && len(options) == 0 &&
 		len(routes) == 0 &&
 		agent.WorkspaceAccess == "" &&
 		agent.SessionApproval == "" {
@@ -219,8 +222,11 @@ func (c *Config) ProjectAgentDeclaration(agent AgentDef) (ProjectDeclaration, bo
 	if mode != "" {
 		details = append(details, detail(projectPermissionsKey, string(mode)))
 	}
-	for _, rule := range allows {
-		details = append(details, detail("permission_rules", strings.TrimSpace("allow "+rule.Kind+" "+rule.Path)))
+	for _, rule := range rules {
+		details = append(
+			details,
+			detail("permission_rules", strings.TrimSpace(rule.Decision+" "+rule.Kind+" "+rule.Path)),
+		)
 	}
 	details = append(details, optionDetails(options)...)
 	if agent.WorkspaceAccess != "" {
@@ -234,10 +240,10 @@ func (c *Config) ProjectAgentDeclaration(agent AgentDef) (ProjectDeclaration, bo
 		Command, WorkspaceAccess, SessionApproval string
 		SessionEnv                                SessionEnv
 		Mode                                      PermissionMode
-		Allows                                    []PermissionRule
+		Rules                                     []PermissionRule
 		Options                                   []ACPOptionSelection
 		Routes                                    []RoleFallback
-	}{agent.Command, agent.WorkspaceAccess, agent.SessionApproval, agent.SessionEnv, mode, allows, options, routes}
+	}{agent.Command, agent.WorkspaceAccess, agent.SessionApproval, agent.SessionEnv, mode, rules, options, routes}
 	return ProjectDeclaration{
 		Kind:    string(AgentResourceKind),
 		Name:    agent.Name,

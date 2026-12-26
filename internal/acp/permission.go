@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	acpsdk "github.com/coder/acp-go-sdk"
@@ -231,7 +230,7 @@ func (p permissionPolicy) decide(
 			return decision, false, permissionSourceRule
 		}
 	}
-	decision, interactive := p.levelDecision(request.ToolCall.Kind, paths)
+	decision, interactive := p.levelDecision(&request.ToolCall, paths)
 	return decision, interactive, permissionSourcePolicy
 }
 
@@ -240,7 +239,8 @@ func (p permissionPolicy) nativeAgyFilePermission(kind *acpsdk.ToolKind) bool {
 		(*kind == acpsdk.ToolKindRead || *kind == acpsdk.ToolKindEdit)
 }
 
-func (p permissionPolicy) levelDecision(kind *acpsdk.ToolKind, paths []string) (permissionDecision, bool) {
+func (p permissionPolicy) levelDecision(call *acpsdk.ToolCallUpdate, paths []string) (permissionDecision, bool) {
+	kind := call.Kind
 	switch p.mode {
 	case compozyconfig.PermissionModeApproveAll:
 		return decisionAllowOnce, false
@@ -250,8 +250,10 @@ func (p permissionPolicy) levelDecision(kind *acpsdk.ToolKind, paths []string) (
 		}
 		// An edit is approved only when every target location passed containment.
 		if kind != nil && *kind == acpsdk.ToolKindEdit && len(paths) > 0 {
-			if slices.ContainsFunc(paths, p.sensitiveHomeEdit) {
-				return decisionPending, true
+			for i, resolved := range paths {
+				if p.sensitiveHomeEdit(call.Locations[i].Path, resolved) {
+					return decisionPending, true
+				}
 			}
 			return decisionAllowOnce, false
 		}
@@ -270,6 +272,14 @@ func (p permissionPolicy) resolvePath(requestPath string) (string, error) {
 	return p.resolveRequestPath(requestPath, false)
 }
 
+func (p permissionPolicy) absoluteRequestPath(requestPath string) string {
+	target := strings.TrimSpace(requestPath)
+	if filepath.IsAbs(target) {
+		return filepath.Clean(target)
+	}
+	return filepath.Join(p.root, target)
+}
+
 func (p permissionPolicy) resolveRequestPath(requestPath string, allowOutsideRoots bool) (string, error) {
 	target := strings.TrimSpace(requestPath)
 	if target == "" {
@@ -279,16 +289,7 @@ func (p permissionPolicy) resolveRequestPath(requestPath string, allowOutsideRoo
 		return "", fmt.Errorf("%w: request path contains NUL byte", ErrInvalidPath)
 	}
 
-	if !filepath.IsAbs(target) {
-		target = filepath.Join(p.root, target)
-	}
-
-	absTarget, err := filepath.Abs(target)
-	if err != nil {
-		return "", fmt.Errorf("acp: resolve request path %q: %w", requestPath, err)
-	}
-
-	resolvedTarget, unresolvedLink, err := resolveExistingAwarePath(absTarget)
+	resolvedTarget, unresolvedLink, err := resolveExistingAwarePath(p.absoluteRequestPath(target))
 	if err != nil {
 		return "", err
 	}
