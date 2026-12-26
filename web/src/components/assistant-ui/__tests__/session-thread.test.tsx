@@ -96,7 +96,10 @@ import {
   SESSION_DEBUG_EVENTS,
 } from "@/systems/session/lib/session-observability";
 import { normalizeTranscriptMessages } from "@/systems/session/lib/message-schemas";
-import { toReadonlyThreadMessages } from "@/systems/session/lib/session-thread-repository";
+import {
+  threadMessagesForTranscript,
+  toReadonlyThreadMessages,
+} from "@/systems/session/lib/session-thread-repository";
 import type {
   SessionFailurePayload,
   SessionMessage,
@@ -1620,6 +1623,126 @@ describe("SessionThread transcript states", () => {
       return synth;
     }
 
+    it("Should preserve failed-turn speech ineligibility across canonical transcript reload", async () => {
+      const synth = stubInheritedSpeech();
+      const transcript = [
+        {
+          id: "successful-before",
+          role: "assistant",
+          parts: [{ type: "text", text: "Completed earlier.", state: "done" }],
+        },
+        {
+          id: "partial-response",
+          role: "assistant",
+          parts: [
+            { type: "text", text: "Partial response before provider failure.", state: "done" },
+            {
+              type: "data-compozy-event",
+              data: { type: "error", turn_id: "failed-turn", error: "Provider failed" },
+            },
+          ],
+        },
+        {
+          id: "another-failed-message",
+          role: "assistant",
+          metadata: { turn_id: "failed-turn" },
+          parts: [{ type: "text", text: "More incomplete text.", state: "done" }],
+        },
+        {
+          id: "failure-marker",
+          role: "assistant",
+          parts: [
+            {
+              type: "data-compozy-event",
+              data: {
+                type: "transcript_marker.created",
+                title: "transcript_marker.provider_failure",
+                turn_id: "failed-turn",
+                raw: {
+                  kind: "transcript_marker.provider_failure",
+                  summary: "Provider failed",
+                  occurred_at: "2026-07-07T12:00:05Z",
+                },
+              },
+            },
+          ],
+        },
+        {
+          id: "successful-after",
+          role: "assistant",
+          parts: [{ type: "text", text: "Completed later.", state: "done" }],
+        },
+      ] as SessionMessage[];
+      const entries = transcript.map((message, index) => ({
+        start_sequence: index + 1,
+        sequence: index + 1,
+        message,
+      }));
+      const data: SessionTranscriptData = {
+        pageParams: [undefined],
+        pages: [
+          {
+            cursor: entries.length,
+            entries,
+            epoch: 1,
+            generation: 1,
+            has_older: false,
+            limit: 50,
+            max_sequence: entries.length,
+          },
+        ],
+      };
+      const initial = {
+        ...data,
+        pages: [
+          {
+            ...data.pages[0]!,
+            entries: entries
+              .slice(0, 2)
+              .map(entry =>
+                entry.message.id === "partial-response"
+                  ? {
+                      ...entry,
+                      message: { ...entry.message, parts: entry.message.parts?.slice(0, 1) },
+                    }
+                  : entry
+              ),
+          },
+        ],
+      };
+      const view = renderThreadState({
+        status: "success",
+        messages: threadMessagesForTranscript(initial),
+      });
+      const partial = (
+        await screen.findByText("Partial response before provider failure.")
+      ).closest<HTMLElement>('[data-testid="assistant-message"]')!;
+      const initiallyEligible = within(partial).getByTestId("assistant-message-read-aloud");
+      await waitFor(() => expect(initiallyEligible).toBeEnabled());
+      fireEvent.click(initiallyEligible);
+      expect(synth.speak).toHaveBeenCalledOnce();
+
+      view.rerenderWith({ messages: threadMessagesForTranscript(data) });
+      expect(synth.cancel).toHaveBeenCalledOnce();
+      expect(screen.queryByTestId("session-speech-controls")).not.toBeInTheDocument();
+
+      for (const text of ["Partial response before provider failure.", "More incomplete text."]) {
+        const row = (await screen.findByText(text)).closest<HTMLElement>(
+          '[data-testid="assistant-message"]'
+        )!;
+        expect(within(row).getByTestId("assistant-message-actions-copy")).toBeInTheDocument();
+        expect(within(row).queryByTestId("assistant-message-read-aloud")).not.toBeInTheDocument();
+      }
+      for (const text of ["Completed earlier.", "Completed later."]) {
+        const row = (await screen.findByText(text)).closest<HTMLElement>(
+          '[data-testid="assistant-message"]'
+        )!;
+        const action = within(row).getByTestId("assistant-message-read-aloud");
+        await waitFor(() => expect(action).toBeEnabled());
+      }
+      expect(synth.speak).toHaveBeenCalledOnce();
+    });
+
     it("Should keep inherited speech playing outside the virtual window until source access is denied", async () => {
       const user = userEvent.setup();
       const { child, origin } = inheritedChild();
@@ -1710,6 +1833,8 @@ describe("SessionThread transcript states", () => {
         const synth = stubInheritedSpeech();
         const base = createFetchMock();
         let denied = false;
+        let denyOuterAfterDetail = false;
+        let detailFailureStatus = 404;
         let detailReads = 0;
         let predecessorReads = 0;
         let suspendPredecessor = false;
@@ -1717,7 +1842,7 @@ describe("SessionThread transcript states", () => {
         const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
           const pathname = getPathname(input);
           if (pathname.endsWith(`/sessions/${child.id}/transcript/inherited`)) {
-            return denied && deniedRead === "outer transcript"
+            return (denied && deniedRead === "outer transcript") || denyOuterAfterDetail
               ? jsonResponse(
                   {
                     code: "inherited_transcript_unavailable",
@@ -1755,7 +1880,10 @@ describe("SessionThread transcript states", () => {
           if (pathname.endsWith(`/sessions/${parentId}`)) {
             detailReads++;
             return denied && deniedRead === "predecessor detail"
-              ? jsonResponse({ error: "source session unavailable" }, { status: 404 })
+              ? jsonResponse(
+                  { error: "source session unavailable" },
+                  { status: detailFailureStatus }
+                )
               : jsonResponse({ session: parent });
           }
           return base(input, init);
@@ -1823,6 +1951,33 @@ describe("SessionThread transcript states", () => {
           expect(within(panel).queryByText("Earlier response.")).not.toBeInTheDocument();
           expect(within(panel).getByTestId("assistant-message-read-aloud")).toBeEnabled();
           expect(detailReads).toBe(2);
+          expect(predecessorReads).toBe(1);
+
+          // A later transient detail failure cannot undo the confirmed denial.
+          detailFailureStatus = 503;
+          await act(async () => {
+            await queryClient.invalidateQueries({
+              queryKey: sessionKeys.detail(fixtureWorkspaceId(), parentId),
+              exact: true,
+            });
+          });
+          expect(within(panel).queryByText("Earlier response.")).not.toBeInTheDocument();
+          expect(detailReads).toBe(3);
+          // The outer denial switches discovery to cached-only. Never reconstruct the
+          // hidden predecessor from the old successful metadata and retained pages.
+          denyOuterAfterDetail = true;
+          await act(async () => {
+            await queryClient.invalidateQueries({
+              queryKey: sessionKeys.inheritedTranscript(fixtureWorkspaceId(), child.id),
+              exact: true,
+            });
+          });
+          expect(within(panel).getByText("Latest response.")).toBeInTheDocument();
+          expect(within(panel).queryByText("Earlier response.")).not.toBeInTheDocument();
+          expect(
+            within(panel).queryByTestId("assistant-message-read-aloud")
+          ).not.toBeInTheDocument();
+          expect(detailReads).toBe(3);
           expect(predecessorReads).toBe(1);
         }
         expect(

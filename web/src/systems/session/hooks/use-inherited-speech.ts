@@ -52,7 +52,9 @@ export function useSpeechAccessGuard() {
     const unsubscribe = client.getQueryCache().subscribe(event => {
       if (
         event.type === "updated" &&
-        (event.action.type === "success" || event.action.type === "error")
+        (event.action.type === "success" ||
+          event.action.type === "error" ||
+          event.action.type === "failed")
       ) {
         check();
       }

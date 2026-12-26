@@ -1,11 +1,7 @@
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
-import { isAgentEventPayload } from "@compozy/client-core";
-
-import { isSessionErrorEvent } from "./runtime-activity-notice";
 import type { SpeechSegment } from "./session-speech-types";
-import { isRecord } from "./timeline-message-parts";
 
 const parser = unified().use(remarkParse).use(remarkGfm);
 const MAX_SEGMENT = 600;
@@ -56,20 +52,6 @@ function prose(node: SpeechNode): string {
     return chunks.join(node.type === "root" ? "\n\n" : " ");
   }
   return "";
-}
-
-/** A persisted failure can be a data event even when the read-only runtime has no incomplete status. */
-export function speechMessageHasFailure(content: unknown): boolean {
-  return (
-    Array.isArray(content) &&
-    content.some((part: unknown) => {
-      if (!isRecord(part)) return false;
-      const event =
-        part.type === "data-compozy-event" ||
-        (part.type === "data" && part.name === "compozy-event");
-      return event && isAgentEventPayload(part.data) && isSessionErrorEvent(part.data);
-    })
-  );
 }
 
 /** Markdown blocks have already been projected by the transcript's owning UI. */

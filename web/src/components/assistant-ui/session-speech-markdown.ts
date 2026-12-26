@@ -1,9 +1,9 @@
 import {
   MAX_SPEECH_MARKDOWN_CODE_UNITS,
   prepareSpeechMarkdown,
-  speechMessageHasFailure,
   type SpeechPreparation,
 } from "@/systems/session/lib/session-speech-text";
+import { speechMessageHasFailure } from "@/systems/session/lib/session-speech-failure";
 import { isRecord, toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
 
 import { deriveSessionRows } from "./session-timeline.logic";

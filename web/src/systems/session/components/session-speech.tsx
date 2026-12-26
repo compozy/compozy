@@ -84,8 +84,11 @@ function startSpeech(
     toast.error(m.web_chat_speech_failed({}, { locale }));
     return;
   }
-  const engine = nativeSpeechEngine(locale);
-  if (!engine) return;
+  const engine = nativeSpeechEngine(locale, preferences);
+  if (!engine) {
+    toast.error(m.web_chat_speech_unavailable({}, { locale }));
+    return;
+  }
   try {
     const segments = segmentSpeechText(prepared.text, preferences.language || locale);
     sessionSpeech.start({ key, segments, preferences }, engine);
@@ -156,7 +159,7 @@ export function SessionSpeechControls() {
   const key = state.key;
   if (!context || !key || !sameSpeechScope(key, context.scope)) return null;
   const replay = () => {
-    const engine = nativeSpeechEngine(locale);
+    const engine = nativeSpeechEngine(locale, context.device.preferences);
     if (engine) sessionSpeech.replay(key, context.device.preferences, engine);
     else toast.error(m.web_chat_speech_unavailable({}, { locale }));
   };

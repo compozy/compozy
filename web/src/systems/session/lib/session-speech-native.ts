@@ -120,9 +120,17 @@ export function nativeSpeechSynthesis(): SpeechSynthesis | null {
 }
 
 /** Capture the current renderer locale for each newly started playback. */
-export function nativeSpeechEngine(locale: string): SpeechEngine | null {
+export function nativeSpeechEngine(
+  locale: string,
+  preferences: SpeechPreferences
+): SpeechEngine | null {
   const synth = nativeSpeechSynthesis();
-  return synth
-    ? createNativeSpeechEngine(synth, text => new SpeechSynthesisUtterance(text), locale)
-    : null;
+  try {
+    // Check the current list before the coordinator displaces the playing owner.
+    // The engine still checks again for each segment; a device can change at any time.
+    if (!synth || !selectLocalSpeechVoice(synth.getVoices(), preferences, locale)) return null;
+    return createNativeSpeechEngine(synth, text => new SpeechSynthesisUtterance(text), locale);
+  } catch {
+    return null;
+  }
 }

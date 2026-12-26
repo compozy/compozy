@@ -17,6 +17,7 @@ import {
   SpeechContext,
   SessionSpeechSourceContext,
 } from "@/systems/session/lib/session-speech-context";
+import { speechMessageHasFailedTurn } from "@/systems/session/lib/session-speech-failure";
 import { useGuardInheritedSpeech } from "@/systems/session/hooks/use-inherited-speech";
 import type { InheritedPredecessorMode } from "@/systems/session/hooks/use-session-inherited-transcript";
 
@@ -266,7 +267,11 @@ function InheritedBody({
   const speechContext = useGuardInheritedSpeech(
     sourceSessionId,
     inheritedSpeechAvailable(transcript, retainedOnly),
-    transcript.status === "ready" ? transcript.messages.map(message => message.id) : undefined
+    transcript.status === "ready"
+      ? transcript.messages
+          .filter(message => !speechMessageHasFailedTurn(message))
+          .map(message => message.id)
+      : undefined
   );
 
   if (transcript.status === "error") {

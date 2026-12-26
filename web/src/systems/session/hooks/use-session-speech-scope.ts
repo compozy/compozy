@@ -7,6 +7,7 @@ import { PROFILE_AGGREGATE, useProfileReadScopeParams } from "@/systems/profiles
 import { useSessionSpeechDevice } from "./use-session-speech-device";
 import { sessionSpeech } from "../lib/session-speech-coordinator";
 import { SpeechContext } from "../lib/session-speech-context";
+import { speechMessageHasFailedTurn } from "../lib/session-speech-failure";
 import { sameSpeechScope } from "../lib/session-speech-types";
 import {
   SessionTransportContext,
@@ -64,11 +65,13 @@ export function useSpeechHistoryGuard() {
   const key = useSelector(sessionSpeech.store, snapshot => snapshot.context.key);
   useLayoutEffect(() => {
     if (!context || !key || !sameSpeechScope(key, context.scope) || key.sourceSessionId) return;
+    const message = messages?.find(item => item.id === key.messageId);
     // A bounded page window may evict the playing message while it still exists.
     // Only a complete history can establish absence; transport resets stop the scope separately.
     if (
       status === "error" ||
-      (hasOlder === false && messages && !messages.some(message => message.id === key.messageId))
+      (message && speechMessageHasFailedTurn(message)) ||
+      (hasOlder === false && messages && !message)
     )
       sessionSpeech.stop(key);
   }, [context, hasOlder, key, messages, status]);

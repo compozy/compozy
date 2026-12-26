@@ -7,7 +7,7 @@ import {
 } from "@assistant-ui/react";
 
 import type { SessionMessage } from "../types";
-import { flattenTranscriptMessages, type SessionTranscriptData } from "./session-transcript-query";
+import { projectTranscriptMessages, type SessionTranscriptData } from "./session-transcript-query";
 import { SESSION_MESSAGE_PART_NAME } from "./session-message-payload";
 import { createThreadPartCache, type ThreadPartContext } from "./thread-part-cache";
 import { toolPartResult } from "./tool-part-error";
@@ -387,15 +387,38 @@ function shareSequence(
   return messages;
 }
 
+const failedThreadMessageBySource = new WeakMap<ThreadMessage, ThreadMessage>();
+
+function withSpeechFailure(message: ThreadMessage): ThreadMessage {
+  if (message.role !== "assistant") return message;
+  const cached = failedThreadMessageBySource.get(message);
+  if (cached) return cached;
+  // Keep the displayed status and error marker unchanged. Only speech needs
+  // the classification that the canonical transcript's deduplication hid.
+  const failed: ThreadMessage = {
+    ...message,
+    metadata: {
+      ...message.metadata,
+      custom: { ...message.metadata.custom, speechFailedTurn: true },
+    },
+  };
+  failedThreadMessageBySource.set(message, failed);
+  return failed;
+}
+
 export function toReadonlyThreadMessages(
   messages: SessionMessage[],
-  locale: Locale = getLocale()
+  locale: Locale = getLocale(),
+  failedMessageIds?: ReadonlySet<string>
 ): ThreadMessage[] {
   if (messages.length === 0) return emptyThreadMessages;
 
   // A streaming replacement has a new tail, so it cannot match any held view.
   // Only index prefixes when different histories actually share that tail.
-  const result = messages.map(item => toReadonlyThreadMessage(item, locale));
+  const result = messages.map(item => {
+    const message = toReadonlyThreadMessage(item, locale);
+    return failedMessageIds?.has(message.id) ? withSpeechFailure(message) : message;
+  });
   const tail = result[result.length - 1]!;
   const known = sequencesByTail.get(tail);
   if (known && "children" in known) return shareSequence(known, result);
@@ -428,7 +451,8 @@ export function threadMessagesForTranscript(
   if (!data) return emptyThreadMessages;
   const cached = threadByTranscript.get(data);
   if (cached?.locale === locale) return cached.converted;
-  const converted = toReadonlyThreadMessages(flattenTranscriptMessages(data), locale);
+  const { messages, failedMessageIds } = projectTranscriptMessages(data);
+  const converted = toReadonlyThreadMessages(messages, locale, failedMessageIds);
   threadByTranscript.set(data, { converted, locale });
   return converted;
 }

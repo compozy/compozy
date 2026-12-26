@@ -19,6 +19,7 @@ import {
 } from "../lib/session-inherited-transcript";
 import { sessionDetailOptions } from "../lib/query-options";
 import { sessionKeys } from "../lib/query-keys";
+import { hasSessionReadDenial, sessionDeniedReadHashes } from "../lib/session-read-denials";
 import { sessionOriginKind } from "../lib/session-origin";
 import { threadMessagesForTranscript } from "../lib/session-thread-repository";
 
@@ -153,8 +154,10 @@ export function useSessionInheritedPredecessor(
   const locale = useLocale();
 
   const computerId = useCurrentComputerId();
+  const client = useQueryClient();
+  const options = sessionDetailOptions(workspaceId, sourceSessionId, computerId);
   const source = useQuery({
-    ...sessionDetailOptions(workspaceId, sourceSessionId, computerId),
+    ...options,
     enabled: mode === "discover",
     retry: false,
     refetchInterval: false,
@@ -166,11 +169,18 @@ export function useSessionInheritedPredecessor(
     "detail",
     mode !== "discover"
   );
+  useEffect(() => {
+    sessionDeniedReadHashes(client);
+  }, [client]);
   if (mode === "idle") return { status: "idle" } as const;
+  if (
+    (source.isError && isInheritedTranscriptUnavailable(source.error)) ||
+    hasSessionReadDenial(client, options.queryKey)
+  ) {
+    return { status: "unavailable" } as const;
+  }
   if (mode === "discover" && source.isError) {
-    return isInheritedTranscriptUnavailable(source.error)
-      ? ({ status: "unavailable" } as const)
-      : ({ status: "error", retry: () => void source.refetch() } as const);
+    return { status: "error", retry: () => void source.refetch() } as const;
   }
   // A denied outer range may retain an already read predecessor, never discover one.
   if (!source.data) {

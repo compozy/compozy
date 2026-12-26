@@ -211,6 +211,30 @@ describe("session read aloud surface", () => {
     }
   );
 
+  it("retains the first authorization failure when the automatic retry fails transiently", async () => {
+    const synth = installSpeech(true);
+    const view = render(<InheritedPane available />);
+    fireEvent.click(screen.getByTestId("assistant-message-read-aloud"));
+    expect(synth.speak).toHaveBeenCalledOnce();
+    const queryKey = sessionKeys.transcript("workspace", "session");
+    const queryFn = vi
+      .fn()
+      .mockRejectedValueOnce(new SessionApiError("Forbidden", 403))
+      .mockRejectedValueOnce(new SessionApiError("Unavailable", 503));
+    await act(async () => {
+      view.queryClient.setQueryData(queryKey, { entries: [] });
+      await view.queryClient
+        .fetchQuery({ queryKey, queryFn, retry: 1, retryDelay: 0 })
+        .catch(() => undefined);
+    });
+    expect(queryFn).toHaveBeenCalledTimes(2);
+    expect(view.queryClient.getQueryData(queryKey)).toEqual({ entries: [] });
+    expect(synth.cancel).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId("session-speech-controls")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("assistant-message-read-aloud"));
+    expect(synth.speak).toHaveBeenCalledOnce();
+  });
+
   it("revokes cached inherited speech on the primary detail denial for the exact profile and computer", async () => {
     const synth = installSpeech(true);
     const view = render(<InheritedPane available />);
@@ -271,6 +295,33 @@ describe("session read aloud surface", () => {
     expect(authorized.getByTestId("session-speech-controls")).toBeInTheDocument();
     expect(denied.queryByTestId("session-speech-controls")).not.toBeInTheDocument();
     expect(sessionSpeech.store.getSnapshot().context.key?.sessionId).toBe("authorized");
+  });
+
+  it("does not displace playback when a replacement's compatible local voice has disappeared", () => {
+    const synth = installSpeech(true);
+    render(
+      <>
+        <div data-testid="playing-pane">
+          <Pane sessionId="playing" />
+        </div>
+        <div data-testid="replacement-pane">
+          <Pane sessionId="replacement" />
+        </div>
+      </>
+    );
+    const playing = within(screen.getByTestId("playing-pane"));
+    const replacement = within(screen.getByTestId("replacement-pane"));
+    fireEvent.click(playing.getByTestId("assistant-message-read-aloud"));
+    expect(synth.speak).toHaveBeenCalledOnce();
+    // The OS voice list changes before voiceschanged reaches the renderer.
+    synth.getVoices = () => [];
+    const readAloud = replacement.getByTestId("assistant-message-read-aloud");
+    expect(readAloud).toBeEnabled();
+    fireEvent.click(readAloud);
+    expect(synth.speak).toHaveBeenCalledOnce();
+    expect(synth.cancel).not.toHaveBeenCalled();
+    expect(playing.getByTestId("session-speech-controls")).toBeInTheDocument();
+    expect(replacement.queryByTestId("session-speech-controls")).not.toBeInTheDocument();
   });
 
   it("allows a foreign read-only history after the expected scoped miss, but stops on aggregate denial", async () => {
