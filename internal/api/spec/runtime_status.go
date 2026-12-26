@@ -107,7 +107,7 @@ func daemonProfileOperation() OperationSpec {
 				In:       "path",
 				Required: true,
 				Kind:     "string",
-				Enum:     []string{"cpu", "heap", "allocs", "goroutine", "mutex", "block", "threadcreate"},
+				Enum:     []string{"cpu", "heap", "allocs", "goroutine", "goroutineleak", "mutex", "block", "threadcreate"},
 			},
 			seconds,
 		},

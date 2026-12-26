@@ -29,7 +29,7 @@ func newDaemonProfileCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "profile <kind>",
 		Short: "Capture a runtime profile over the local daemon socket (experimental)",
-		Long: `Capture cpu, heap, allocs, goroutine, mutex, block or threadcreate as a raw .pprof file.
+		Long: `Capture cpu, heap, allocs, goroutine, goroutineleak, mutex, block or threadcreate as a raw .pprof file.
 Experimental; local UDS only. CPU, mutex and block captures sample for 1–120 seconds.
 Mutex/block sampling is enabled only during the capture. Profiles contain runtime stacks,
 counts and ID labels, without prompt or file contents. Concurrent CPU captures return
@@ -41,7 +41,7 @@ to list labels and -tagfocus session_id=<id> to select one active session.`,
   go tool pprof -http :0 cpu.pprof
   go tool pprof -tagfocus session_id=sess-example cpu.pprof`,
 		Args:      cobra.ExactArgs(1),
-		ValidArgs: []string{"cpu", "heap", "allocs", "goroutine", "mutex", "block", "threadcreate"},
+		ValidArgs: []string{"cpu", "heap", "allocs", "goroutine", "goroutineleak", "mutex", "block", "threadcreate"},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := profiling.Validate(args[0], seconds); err != nil {
 				return daemonProfileFailure(err, args[0])

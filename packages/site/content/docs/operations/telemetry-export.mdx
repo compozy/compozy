@@ -332,6 +332,21 @@ Prometheus renames dots to underscores and adds the unit, so `compozy.session.tu
 | `compozy.cases.assembly_duration`     | histogram | s               | none; time to assemble one case                                                                                                                                                                                                                                                                                   |
 | `compozy.cases.retention_removed`     | counter   | `{case}`        | none; cases that retention removed                                                                                                                                                                                                                                                                                |
 
+#### Runtime metrics
+
+The daemon exports Go metrics with the other OTLP metrics.
+Use `go.memory.used` by `go.memory.type` (`stack` or `other`), `go.memory.allocated`, and `go.memory.allocations` to compare use and allocation.
+The runtime reports `go.memory.limit` only with a limit.
+Compare `go.memory.gc.goal` and `go.config.gogc` with the `go.memory.gc.pause.duration` histogram.
+Use `go.goroutine.count`, `go.processor.limit`, and the `go.schedule.duration` histogram to check scheduler pressure.
+Both histograms use seconds. Their sums use the lower bounds of the buckets.
+
+`compozy.sqlite.memory.used` sums the last page cache sample for each open wrapped connection.
+SQLite reports these bytes when a connection returns to use. Other SQLite allocations are outside this measurement.
+
+Use `compozy daemon profile goroutineleak --file leaks.pprof` to save a local snapshot.
+Use `go tool pprof -tags cpu.pprof` to inspect fixed `operation` labels on background work.
+
 #### MCP projection observations
 
 `compozy.mcp.projection.observations` is a counter with unit `{observation}`. It records one cache decision each time a refresh evaluates an observation. The `compozy.mcp.projection.loop` attribute identifies `hosted_stream` or `session_summary`.

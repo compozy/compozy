@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"time"
+
+	"github.com/compozy/compozy/internal/profiling"
 )
 
 type eventSummaryRetry struct {
@@ -26,11 +28,11 @@ func startEventSummaryRetry(base *repoBase) *eventSummaryRetry {
 			case <-ctx.Done():
 				return
 			case <-cleanup.C:
-				if err := base.sweepDeletedSessionTelemetry(ctx); err != nil && ctx.Err() == nil {
+				if err := profiling.Operation(ctx, "telemetry.cleanup", base.sweepDeletedSessionTelemetry); err != nil && ctx.Err() == nil {
 					slog.WarnContext(ctx, "store: retry session telemetry cleanup", "error", err)
 				}
 			case <-ticker.C:
-				if err := base.flushEventSummaryOutbox(ctx); err != nil && ctx.Err() == nil {
+				if err := profiling.Operation(ctx, "telemetry.outbox", base.flushEventSummaryOutbox); err != nil && ctx.Err() == nil {
 					slog.WarnContext(ctx, "store: retry telemetry delivery", "error", err)
 				}
 			}
