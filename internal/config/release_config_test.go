@@ -1553,8 +1553,12 @@ printf 'compozy %s\n' "${FAKE_COMPOZY_VERSION:?}"
 		for _, raw := range steps {
 			step := asMap(t, raw, "release step")
 			if step["name"] == "Restore signed archive checksums for npm recovery" {
-				assertEqualString(t, "recovery condition", stringAt(t, step, "if"),
-					"steps.publication.outputs.stage_release != 'true' && steps.publication.outputs.cli_state == 'missing'")
+				assertEqualString(
+					t,
+					"recovery condition",
+					stringAt(t, step, "if"),
+					"steps.publication.outputs.stage_release != 'true' && steps.publication.outputs.cli_state == 'missing'",
+				)
 				script = stringAt(t, step, "run")
 			}
 		}
