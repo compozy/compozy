@@ -5781,13 +5781,13 @@ func TestSettingsProjectDeclarations(t *testing.T) {
 		name, method, suffix, body string
 		agent                      bool
 		status                     int
-		code                       string
+		wantError                  string
 	}{
 		{"list reviewed details", http.MethodGet, query, "", false, 200, ""},
 		{"approve the observed digest", http.MethodPut, approval, body, false, 200, ""},
 		{"revoke approval", http.MethodDelete, approval + query, "", false, 200, ""},
-		{"reject an empty scope", http.MethodGet, "", "", false, 400, ""},
-		{"reject a missing digest", http.MethodPut, approval, `{"workspace_id":"ws-project"}`, false, 400, ""},
+		{"reject an empty scope", http.MethodGet, "", "", false, 400, "workspace_id is required"},
+		{"reject a missing digest", http.MethodPut, approval, `{"workspace_id":"ws-project"}`, false, 400, "digest is required"},
 		{"reject a changed declaration", http.MethodPut, approval, strings.Replace(body, "observed", "old", 1), false, 409, "project_declaration_changed"},
 		{"report a missing declaration", http.MethodDelete, "/gone/approval" + query, "", false, 404, "project_declaration_not_found"},
 		{"deny agent approval", http.MethodPut, approval, body, true, 403, "project_declaration_operator_only"},
@@ -5811,11 +5811,15 @@ func TestSettingsProjectDeclarations(t *testing.T) {
 			if res.Code != tc.status {
 				t.Fatalf("status %d, body %s", res.Code, res.Body)
 			}
-			if tc.code != "" {
+			if tc.wantError != "" {
 				var payload contract.ErrorPayload
 				decodeJSON(t, res.Body.Bytes(), &payload)
-				if payload.Code != tc.code {
-					t.Fatalf("error %+v", payload)
+				got := payload.Code
+				if tc.status == http.StatusBadRequest {
+					got = payload.Error
+				}
+				if got != tc.wantError {
+					t.Fatalf("error = %q, want %q", got, tc.wantError)
 				}
 			} else if tc.status == 200 {
 				if tc.method == http.MethodGet {
