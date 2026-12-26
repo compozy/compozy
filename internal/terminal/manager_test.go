@@ -6884,11 +6884,12 @@ func TestCredentialProcessDelivery(t *testing.T) {
 			}
 			m.credentialUses.Add(1)
 			item.stdin.finish(t.Context(), m, "")
-			done := item.startCredentialInput()
-			<-started
+			// Read the receipt before the writer starts. The writer changes it after the timeout.
 			if l.receipt.Outcome != credential.Delivered || l.receipt.ErrorCode != "" {
 				t.Fatal("blocked stdin deferred the delivery receipt")
 			}
+			done := item.startCredentialInput()
+			<-started
 			time.Sleep(30*time.Second - time.Millisecond)
 			select {
 			case <-done:

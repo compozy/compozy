@@ -91,6 +91,7 @@ func TestScanSessionInfoReadsStopFields(t *testing.T) {
 			'',
 			NULL,
 			0,
+			3,
 			2,
 			1,
 			7,
@@ -201,6 +202,9 @@ func TestScanSessionInfoReadsStopFields(t *testing.T) {
 			t.Fatalf("info.ParentSoulDigest = %q, want %q", got, want)
 		}
 		attention := info.AttentionSnapshot()
+		if got, want := attention.PendingCredentialCount, 3; got != want {
+			t.Fatalf("info.PendingCredentialCount = %d, want %d", got, want)
+		}
 		if got, want := attention.PendingPermissionCount, 2; got != want {
 			t.Fatalf("info.PendingPermissionCount = %d, want %d", got, want)
 		}
