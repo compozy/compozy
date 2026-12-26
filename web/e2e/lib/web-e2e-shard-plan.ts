@@ -58,10 +58,12 @@ export const WEB_E2E_SPEC_DURATIONS_SECONDS: Readonly<Record<string, number>> = 
   "transcript-components.spec.ts": 47,
   // Estimate until the nightly lane measures it.
   "case-tracking.spec.ts": 45,
+  "vault.spec.ts": 45, // 13 recorded, plus an estimate for the 1Password journey.
   "sessions-board.spec.ts": 41,
   "session-provider-override.spec.ts": 37,
   "session-clarify.spec.ts": 33,
   "automations-editor.spec.ts": 32,
+  "credential-dock.spec.ts": 30, // Estimate: one journey in two windows.
   // Use the default weight until CI records the language journeys.
   "language.spec.ts": DEFAULT_UNRECORDED_SPEC_SECONDS,
   "language-perf.spec.ts": DEFAULT_UNRECORDED_SPEC_SECONDS,
@@ -79,7 +81,6 @@ export const WEB_E2E_SPEC_DURATIONS_SECONDS: Readonly<Record<string, number>> = 
   "session-composer-voice-dictation.spec.ts": 16,
   "automation.spec.ts": 15,
   "session-onboarding.spec.ts": 14,
-  "vault.spec.ts": 13,
   "session-bulk-actions.spec.ts": 12,
   "tool-approval-grants.spec.ts": 11,
   "integrated-browser.spec.ts": 300, // Estimate: eleven journeys with Chromium, one restart.
