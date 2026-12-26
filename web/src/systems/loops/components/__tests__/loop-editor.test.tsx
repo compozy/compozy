@@ -1,7 +1,7 @@
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
-  createMemoryHistory,
+  createBrowserHistory,
   createRootRoute,
   createRoute,
   createRouter,
@@ -19,7 +19,7 @@ import {
 } from "@testing-library/react";
 import { ReactFlowProvider, useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
 import { http, HttpResponse, type HttpHandler } from "msw";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { TopbarSlotValue } from "@compozy/ui";
 
@@ -285,7 +285,17 @@ describe("LoopEditor", () => {
       "fetch",
       createMswFetch(() => [...worktreeHandlers, ...handlers])
     );
-    const history = createMemoryHistory({ initialEntries: ["/", "/editor"] });
+    // Browser history runs Back through popstate. Memory history only blocks Push and Replace.
+    const originalUrl = window.location.href;
+    const originalState = window.history.state;
+    window.history.replaceState(null, "", "/");
+    const history = createBrowserHistory();
+    onTestFinished(() => {
+      history.destroy();
+      window.history.replaceState(originalState, "", originalUrl);
+    });
+    history.push("/editor");
+    history.flush();
     const root = createRootRoute();
     const list = createRoute({
       getParentRoute: () => root,
@@ -306,8 +316,10 @@ describe("LoopEditor", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Goal" }), {
       target: { value: "Unpublished goal" },
     });
+    expect(screen.getByTestId("loop-editor-dirty-chip")).toBeInTheDocument();
     act(() => history.back());
     fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/editor"));
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Keep editing" })).not.toBeInTheDocument()
     );
