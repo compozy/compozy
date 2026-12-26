@@ -52,7 +52,7 @@ func TestManagerRewindMigration(t *testing.T) {
 			<-start
 			reader, openErr := sessiondb.OpenExistingSessionReader(ctx, target.stored.owner, target.stored.dbPath)
 			if openErr == nil {
-				openErr = reader.Close()
+				openErr = reader.Close(ctx)
 			}
 			results <- openErr
 		}()
