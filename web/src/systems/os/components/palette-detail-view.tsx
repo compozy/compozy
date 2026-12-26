@@ -7,7 +7,7 @@ import type { CmdPaletteViewAction, CmdPaletteViewDetail } from "../lib/cmd-pale
 import { OsPaletteDetailSkeleton } from "./os-palette-skeletons";
 
 const PaletteDetailMarkdown = deferComponent(() =>
-  import("@compozy/ui/components/custom/markdown").then(module => module.Markdown)
+  import("@compozy/ui/markdown").then(module => module.Markdown)
 );
 
 export function PaletteDetailView({

@@ -10,6 +10,7 @@
         ".": "./src/index.ts",
         "./tokens.css": "./src/tokens.css",
         "./utils": "./src/lib/utils.ts",
+        "./markdown": "./src/components/custom/markdown.tsx",
         "./components/*": "./src/components/*.tsx",
         "./lib/*": "./src/lib/*.ts",
         "./hooks/*": "./src/hooks/*.ts",
