@@ -68,14 +68,16 @@ func (m *Manager) checkAll(ctx context.Context, opts CheckOptions, includeApp bo
 				return MultiState{}, releases, errors.Join(checkErr, err)
 			}
 			// Preserve the standalone result for the CLI and Settings. CheckAll still reports the app failure.
-			return ProjectMultiState(runtimeState, nil, operation), releases, &TargetError{Target: TargetApp, Err: err}
+			return ProjectMultiState(runtimeState, uncheckedApp(app, err), operation), releases,
+				&TargetError{Target: TargetApp, Err: err}
 		}
 	}
 	if app != nil && release != nil {
 		releases.app, err = m.appRelease(ctx, opts, bridge, release)
 		if err != nil {
 			// The bridge lookup serves only the app. The runtime release is already known.
-			return ProjectMultiState(runtimeState, nil, operation), releases, &TargetError{Target: TargetApp, Err: err}
+			return ProjectMultiState(runtimeState, uncheckedApp(app, err), operation), releases,
+				&TargetError{Target: TargetApp, Err: err}
 		}
 		app = composeAppTrack(app.CurrentVersion, app.Running, releases.app)
 	}
@@ -114,6 +116,13 @@ func (m *Manager) appRelease(
 		}
 	}
 	if !bridge || runtimeRelease.Version == "v"+m.appleTeamBridge {
+		return runtimeRelease, nil
+	}
+	promoted, err := m.bridgePromoted(runtimeRelease)
+	if err != nil {
+		return nil, err
+	}
+	if !promoted {
 		return runtimeRelease, nil
 	}
 	result, err := m.lookupRelease(ctx, opts, true)
@@ -223,6 +232,19 @@ func (m *Manager) readAppTrack(installMethod string) (*AppTrackState, error) {
 	}
 	running = running && snapshot.PID > 0 && procutil.Alive(snapshot.PID)
 	return composeAppTrack(snapshot.AppVersion, running, nil), nil
+}
+
+// uncheckedApp keeps a failed app check distinct from an absent app. It does not change the aggregate status.
+func uncheckedApp(app *AppTrackState, cause error) *AppTrackState {
+	state := &AppTrackState{
+		Status: StatusUnsupported, LastError: cause.Error(),
+		Message: "The app update check did not complete. Check for updates again.",
+	}
+	if app != nil {
+		state.CurrentVersion = app.CurrentVersion
+		state.Running = app.Running
+	}
+	return state
 }
 
 func composeAppTrack(currentVersion string, running bool, release *Release) *AppTrackState {

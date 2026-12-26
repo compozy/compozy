@@ -109,3 +109,5 @@ helper process for each step, and none for a repeated percentage.
 9. Repeat from beta `0.3.0-beta.39`. Confirm the pre-bridge DR rejects the new ZIP and the bridge accepts it.
 10. Use an isolated home with stale app state after removal. Verify the standalone CLI still offers the promoted release.
 11. Repeat the CLI check with missing and malformed app state. Verify runtime-only installation succeeds.
+12. With malformed app state, check the JSON output. Verify `app.status` is `unsupported` and `app.last_error` has the cause.
+13. Check for updates while the bridge is public but not promoted. Verify neither track offers it.

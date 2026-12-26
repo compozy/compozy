@@ -200,7 +200,7 @@ func (m *Manager) checkRuntime(ctx context.Context, opts CheckOptions) (State, *
 	if err != nil {
 		return State{}, nil, nil, err
 	}
-	result, err := m.lookupRelease(ctx, opts, bridge)
+	result, err := m.lookupOffer(ctx, opts, bridge)
 	if err != nil {
 		return State{}, nil, nil, err
 	}

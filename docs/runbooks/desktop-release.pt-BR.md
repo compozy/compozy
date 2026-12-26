@@ -99,8 +99,10 @@ A partir da ponte, os binários estáveis oficiais leem `desktop/generation.json
 Isso vale para todas as plataformas porque o GitHub Latest é global. O catálogo assinado continua protegendo cada download.
 
 A CLI e o daemon independentes seguem a versão promovida, mesmo quando o arquivo de estado permanece após a remoção do app.
-O app antigo no Mac recebe primeiro a ponte. O daemon incluído no app segue a versão do app.
+Depois que o canal promove a ponte, o app antigo no Mac recebe primeiro a ponte. O daemon incluído no app segue a versão do app.
+Antes dessa promoção, os dois componentes ficam na versão promovida.
 Em uma atualização conjunta, cada componente usa a tag, o artefato e o digest do seu catálogo assinado.
+Se o runtime promovido exige a ponte, a atualização conjunta instala só o app. A próxima verificação oferece o runtime.
 Depois da instalação da ponte, os dois componentes seguem a versão promovida.
 
 ### Release 2 — Compozy, LLC

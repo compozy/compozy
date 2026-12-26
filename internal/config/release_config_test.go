@@ -1940,14 +1940,16 @@ func TestDesktopReleaseSupportScripts(t *testing.T) {
 
 	root := findRepoRootForReleaseConfigTest(t)
 
+	const wrongRequirement = "The signed app does not have the Apple team bridge requirement."
 	for _, tc := range []struct {
-		name, designated  string
-		satisfies, wantOK bool
+		name, designated string
+		satisfies        bool
+		wantError        string
 	}{
-		{"Should accept the exact bridge requirement on a matching app", "bridge", true, true},
-		{"Should reject a single-team requirement", "old", true, false},
-		{"Should reject an extra alternative after the bridge requirement", "bridge or true", true, false},
-		{"Should reject an app that fails its own requirement", "bridge", false, false},
+		{"Should accept the exact bridge requirement on a matching app", "bridge", true, ""},
+		{"Should reject a single-team requirement", "old", true, wrongRequirement},
+		{"Should reject an extra alternative after the bridge requirement", "bridge or true", true, wrongRequirement},
+		{"Should reject an app that fails its own requirement", "bridge", false, "fixture: code failed to satisfy"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1960,7 +1962,10 @@ if [[ "$1" == "-d" ]]; then
   echo "Executable=fixture" >&2
   echo "designated => ${DR}"
 elif [[ " $* " == *" -R=bridge "* ]]; then
-  [[ "${SATISFIES}" == true ]]
+  if [[ "${SATISFIES}" != true ]]; then
+    echo "fixture: code failed to satisfy the requirement" >&2
+    exit 3
+  fi
 fi
 `,
 			} {
@@ -1972,8 +1977,9 @@ fi
 			cmd.Dir = root
 			cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 				"DR="+tc.designated, "SATISFIES="+strconv.FormatBool(tc.satisfies))
-			if output, err := cmd.CombinedOutput(); (err == nil) != tc.wantOK {
-				t.Fatalf("bridge check: %v, output %s, want success %t", err, output, tc.wantOK)
+			output, err := cmd.CombinedOutput()
+			if (err != nil) != (tc.wantError != "") || !strings.Contains(string(output), tc.wantError) {
+				t.Fatalf("bridge check: %v, output %s, want error %q", err, output, tc.wantError)
 			}
 		})
 	}

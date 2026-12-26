@@ -27,6 +27,32 @@ func (m *Manager) needsMacBridge(app *AppTrackState) (bool, error) {
 	return order < 0, err
 }
 
+// bridgePromoted reports that the channel reached the bridge. A public release is not an offer before its promotion.
+func (m *Manager) bridgePromoted(promoted *Release) (bool, error) {
+	order, err := compareVersions(promoted.Version, m.appleTeamBridge)
+	return order >= 0, err
+}
+
+// lookupOffer returns the promoted release, or the bridge that an older Mac app must install first.
+func (m *Manager) lookupOffer(ctx context.Context, opts CheckOptions, bridge bool) (releaseLookup, error) {
+	channel, err := m.lookupRelease(ctx, opts, false)
+	if err != nil || !bridge || channel.latest == nil || (channel.refreshErr != nil && !opts.AllowCachedOnFailure) {
+		return channel, err
+	}
+	promoted, err := m.bridgePromoted(channel.latest)
+	if err != nil {
+		return releaseLookup{}, err
+	}
+	if !promoted || channel.latest.Version == "v"+m.appleTeamBridge {
+		return channel, nil
+	}
+	offer, err := m.lookupRelease(ctx, opts, true)
+	if err == nil && offer.refreshErr == nil {
+		offer.refreshErr = channel.refreshErr
+	}
+	return offer, err
+}
+
 // A pre-bridge daemon must never read a later generation from the shared home.
 func (m *Manager) releaseSource(bridge bool) (string, releaseFetcher, *refreshAttempt) {
 	cache := m.cachePath()

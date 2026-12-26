@@ -640,6 +640,8 @@ func TestManagerCheck(t *testing.T) {
 		{"Should offer the bridge to an old app even with a newer daemon", "1.2.0", "1.2.0", false, 3},
 		{"Should follow the app for a bundled runtime", "1.1.0", "1.2.0", true, 3},
 		{"Should resolve a promoted bridge tag only once", "1.1.0", "1.1.0", false, 2},
+		{"Should not offer the bridge before its promotion", "1.1.0", "1.0.5", false, 2},
+		{"Should not offer the bridge to a bundled runtime before its promotion", "1.1.0", "1.0.5", true, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -672,6 +674,9 @@ func TestManagerCheck(t *testing.T) {
 				{"1.0.0", bridge}, {bridge, tc.promoted}, {"0.3.0-beta.39", bridge},
 			} {
 				writeMacAppVersion(t, manager, step.installed)
+				if tc.promoted < bridge {
+					step.wantApp = tc.promoted
+				}
 				wantRuntime := tc.promoted
 				if tc.bundled {
 					wantRuntime = step.wantApp
@@ -689,10 +694,10 @@ func TestManagerCheck(t *testing.T) {
 						err,
 					)
 				}
-				if !tc.bundled && tc.current != tc.promoted && state.Runtime.Status != StatusAvailable {
+				if !tc.bundled && tc.current < tc.promoted && state.Runtime.Status != StatusAvailable {
 					t.Fatalf("standalone runtime = %+v, want promoted update", state.Runtime)
 				}
-				if step.installed != step.wantApp && state.App.Status != StatusAvailable {
+				if step.installed < step.wantApp && state.App.Status != StatusAvailable {
 					t.Fatalf("app = %+v, want available", state.App)
 				}
 				runtime, latest, err := manager.Check(t.Context(), opts)
@@ -744,8 +749,11 @@ func TestManagerCheck(t *testing.T) {
 				t.Fatalf("CheckAll() = %+v, %v, want app error and standalone release", state, err)
 			}
 			snapshot, err := manager.Refresh(t.Context())
-			if err != nil || snapshot.Runtime.LatestVersion != "v1.2.0" || snapshot.App != nil {
-				t.Fatalf("Refresh() = %+v, %v, want standalone runtime only", snapshot, err)
+			if err != nil || snapshot.Runtime.LatestVersion != "v1.2.0" || snapshot.Aggregate != StatusAvailable {
+				t.Fatalf("Refresh() = %+v, %v, want the standalone runtime", snapshot, err)
+			}
+			if snapshot.App == nil || snapshot.App.Status != StatusUnsupported || snapshot.App.LastError == "" {
+				t.Fatalf("Refresh() app = %+v, want the failed app check", snapshot.App)
 			}
 		}
 	})
@@ -1328,12 +1336,24 @@ func TestManagerCheck(t *testing.T) {
 	})
 
 	for _, tc := range []struct {
-		name    string
-		targets []Target
+		name        string
+		targets     []Target
+		minApp      string
+		wantTargets []Target
 	}{
-		{"Should record the bridge ZIP when only the app updates", []Target{TargetApp}},
-		{"Should verify and record each release in a split update", []Target{TargetRuntime, TargetApp}},
-		{"Should plan a standalone runtime despite unreadable app state", []Target{TargetRuntime}},
+		{"Should record the bridge ZIP when only the app updates", []Target{TargetApp}, "v1.1.0", []Target{TargetApp}},
+		{
+			"Should verify and record each release in a split update",
+			[]Target{TargetRuntime, TargetApp}, "v1.0.0", []Target{TargetRuntime, TargetApp},
+		},
+		{
+			"Should install only the bridge when the promoted runtime needs it",
+			[]Target{TargetRuntime, TargetApp}, "v1.1.0", []Target{TargetApp},
+		},
+		{
+			"Should plan a standalone runtime despite unreadable app state",
+			[]Target{TargetRuntime}, "v1.1.0", []Target{TargetRuntime},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1362,7 +1382,7 @@ func TestManagerCheck(t *testing.T) {
 			bridge.Assets = append(bridge.Assets, ReleaseAsset{Name: zip, DownloadURL: bridgeServer.URL + "/app"})
 			channel, archive, channelServer := newReleaseFixtureServer(t, manager, assetFixture{
 				archiveBody: promoted, bundleBody: []byte("{}"),
-				compatibilityBody: []byte(`{"runtime_version":"v1.2.0","min_app_version":"v1.1.0"}`),
+				compatibilityBody: fmt.Appendf(nil, `{"runtime_version":"v1.2.0","min_app_version":%q}`, tc.minApp),
 			})
 			t.Cleanup(channelServer.Close)
 			channel.Version = "v1.2.0"
@@ -1406,11 +1426,16 @@ func TestManagerCheck(t *testing.T) {
 			if err != nil || recorded == nil || recorded.ID != operation.ID || verifier.calls != len(tc.targets) {
 				t.Fatalf("recorded = %+v, err %v, verified catalogs %d", recorded, err, verifier.calls)
 			}
-			if slices.Contains(tc.targets, TargetApp) && (recorded.App == nil || recorded.App.ReleaseTag != "v1.1.0" ||
-				recorded.App.ToVersion != "v1.1.0" || recorded.App.Asset != zip || recorded.App.Digest != "sha256:"+appDigest) {
+			if !slices.Equal(recorded.Targets, tc.wantTargets) ||
+				(recorded.Runtime != nil) != slices.Contains(tc.wantTargets, TargetRuntime) {
+				t.Fatalf("recorded = %+v, want targets %v", recorded, tc.wantTargets)
+			}
+			if slices.Contains(tc.wantTargets, TargetApp) &&
+				(recorded.App == nil || recorded.App.ReleaseTag != "v1.1.0" ||
+					recorded.App.ToVersion != "v1.1.0" || recorded.App.Asset != zip || recorded.App.Digest != "sha256:"+appDigest) {
 				t.Fatalf("recorded app = %+v, want bridge identity", recorded.App)
 			}
-			if slices.Contains(tc.targets, TargetRuntime) &&
+			if slices.Contains(tc.wantTargets, TargetRuntime) &&
 				(recorded.Runtime == nil || recorded.Runtime.ReleaseTag != "v1.2.0" ||
 					recorded.Runtime.ToVersion != "v1.2.0" || recorded.Runtime.Asset != archive ||
 					recorded.Runtime.Digest != "sha256:"+sha256Hex(promoted)) {

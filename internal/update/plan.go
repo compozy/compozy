@@ -42,10 +42,14 @@ func (m *Manager) PlanOperation(
 	}
 	// A joint operation can use two signed catalogs. Verify a shared catalog only once.
 	if len(targets) == 2 && releases.runtime != releases.app {
-		if err := m.planRelease(ctx, &request, state, releases.runtime, []Target{TargetRuntime}); err != nil {
+		err := m.planRelease(ctx, &request, state, releases.runtime, []Target{TargetRuntime})
+		targets = []Target{TargetApp}
+		if _, appTooOld := errors.AsType[*appTooOldError](err); appTooOld {
+			// The runtime installs first and the bridge can fail. Offer this runtime after the app has the bridge.
+			request.Targets = targets
+		} else if err != nil {
 			return OperationRequest{}, err
 		}
-		targets = []Target{TargetApp}
 	}
 	release := releases.runtime
 	if targets[0] == TargetApp {
@@ -95,9 +99,14 @@ func (m *Manager) planRelease(
 	}
 
 	if slices.Contains(targets, TargetRuntime) && slices.Contains(request.Targets, TargetApp) {
+		appVersion := state.App.LatestVersion
+		if !slices.Contains(targets, TargetApp) {
+			// Another release supplies the app. Until it installs, the runtime must work with the current app.
+			appVersion = state.App.CurrentVersion
+		}
 		if err := CheckRuntimeCompatibility(
 			compatibility,
-			InstalledApp{Present: true, Version: state.App.LatestVersion},
+			InstalledApp{Present: true, Version: appVersion},
 		); err != nil {
 			return err
 		}
