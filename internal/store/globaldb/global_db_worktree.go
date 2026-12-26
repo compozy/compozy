@@ -443,3 +443,14 @@ func (g *WorktreeRepo) ListAggregate(ctx context.Context, includeRemoved bool) (
 	}
 	return worktreesFromSQLC(rows)
 }
+
+// ReadPurgeWorktreePaths includes every profile and workspace. A purge removes the entire home.
+// Read only the stable path column so uninstall never has to upgrade a user's database.
+func ReadPurgeWorktreePaths(ctx context.Context, path string) ([]string, error) {
+	db, err := store.OpenSQLiteReadPool(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	paths, readErr := sqlcgen.New(db).ListPurgeWorktreePaths(ctx)
+	return paths, errors.Join(readErr, db.Close())
+}

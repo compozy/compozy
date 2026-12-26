@@ -208,37 +208,80 @@ func TestManagedRecommendationReportsNPMCommands(t *testing.T) {
 	})
 }
 
+func newPurgeCheckout(t *testing.T, relative string) (commandDeps, compozyconfig.HomePaths, string) {
+	t.Helper()
+	deps := newWorkspaceTestDeps(t, &stubClient{})
+	home, err := deps.resolveHome()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := compozyconfig.EnsureHomeLayout(home); err != nil {
+		t.Fatal(err)
+	}
+	source := t.TempDir()
+	path := filepath.Join(home.HomeDir, relative)
+	git := worktree.NewDeferredGitRunner(0)
+	for _, args := range [][]string{
+		{"init", "--initial-branch=base"},
+		{"-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "base"},
+		{"config", "status.showUntrackedFiles", "no"},
+		{"worktree", "add", "-b", "draft", path},
+	} {
+		if _, out, err := git.Run(t.Context(), source, args...); err != nil {
+			t.Fatalf("git %v: %s %v", args, out, err)
+		}
+	}
+	return deps, home, path
+}
+
 func TestUninstallProtectsManagedWorktrees(t *testing.T) {
 	t.Parallel()
-	newCheckout := func(t *testing.T) (commandDeps, compozyconfig.HomePaths, string) {
-		t.Helper()
+	defaultPath := filepath.Join("worktrees", "project", "draft")
+	t.Run("Should inspect a placement symlink whose target is in the home", func(t *testing.T) {
+		t.Parallel()
+		deps, home, path := newPurgeCheckout(t, filepath.Join("previous", "project", "draft"))
+		link := filepath.Join(home.HomeDir, "worktrees", "redirect")
+		if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Dir(path), link); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(path, "local.txt"), "draft")
+		_, _, err := executeRootCommand(t, deps, "uninstall", "--purge", "--force")
+		assertErrorContains(t, err, "draft")
+	})
+	t.Run("Should leave the target of an external placement symlink alone", func(t *testing.T) {
+		t.Parallel()
 		deps := newWorkspaceTestDeps(t, &stubClient{})
 		home, err := deps.resolveHome()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := compozyconfig.EnsureHomeLayout(home); err != nil {
+		link := filepath.Join(home.HomeDir, "worktrees", "redirect")
+		if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		source := t.TempDir()
-		path := filepath.Join(home.HomeDir, "worktrees", "project", "draft")
-		git := worktree.NewDeferredGitRunner(0)
-		for _, args := range [][]string{
-			{"init", "--initial-branch=base"},
-			{"-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "base"},
-			{"config", "status.showUntrackedFiles", "no"},
-			{"worktree", "add", "-b", "draft", path},
-		} {
-			if _, out, err := git.Run(t.Context(), source, args...); err != nil {
-				t.Fatalf("git %v: %s %v", args, out, err)
-			}
+		project := t.TempDir()
+		if err := os.Symlink(project, link); err != nil {
+			t.Fatal(err)
 		}
-		return deps, home, path
-	}
-
+		draft := filepath.Join(project, "draft")
+		if err := os.Mkdir(draft, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(draft, "local.txt")
+		writeFile(t, file, "private")
+		if _, _, err := executeRootCommand(t, deps, "uninstall", "--purge", "--force"); err != nil {
+			t.Fatal(err)
+		}
+		if data, err := os.ReadFile(file); err != nil || string(data) != "private" {
+			t.Fatalf("external file = %q, %v", data, err)
+		}
+	})
 	t.Run("Should keep the service if an agent creates an ignored file during shutdown", func(t *testing.T) {
 		t.Parallel()
-		deps, home, path := newCheckout(t)
+		deps, home, path := newPurgeCheckout(t, defaultPath)
 		git := worktree.NewDeferredGitRunner(0)
 		excludes := filepath.Join(t.TempDir(), "ignore")
 		writeFile(t, excludes, ".env\n")
@@ -266,7 +309,7 @@ func TestUninstallProtectsManagedWorktrees(t *testing.T) {
 
 	t.Run("Should refuse an untracked file even when Git hides untracked files", func(t *testing.T) {
 		t.Parallel()
-		deps, _, path := newCheckout(t)
+		deps, _, path := newPurgeCheckout(t, defaultPath)
 		draft := filepath.Join(path, "draft.txt")
 		writeFile(t, draft, "work")
 		if _, _, err := executeRootCommand(

@@ -51,6 +51,7 @@ Se `COMPOZY_MANAGED` estiver definida, `compozy uninstall` não altera nada e mo
 Pule esta etapa se quiser manter os dados. O comando a seguir faz o mesmo que `compozy uninstall` e depois exclui todo o diretório inicial.
 
 A exclusão para se uma worktree gerenciada tiver alterações ou arquivos não rastreados ou ignorados. Ela também para se o Git não conseguir ler a worktree.
+A verificação cobre worktrees registradas dentro da pasta inicial, mesmo após uma mudança na pasta de worktrees.
 Isso inclui pastas ignoradas como `node_modules` e arquivos privados como `.env`.
 Salve ou mova as worktrees listadas primeiro. Acrescente `--discard-worktrees` somente para excluí-las de forma permanente.
 O comando também exclui os backups na pasta inicial.

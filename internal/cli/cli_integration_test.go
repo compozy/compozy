@@ -51,6 +51,7 @@ import (
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/worktree"
 	"github.com/spf13/cobra"
 )
 
@@ -383,6 +384,42 @@ func TestTerminalAttachCommand(t *testing.T) {
 		}
 		if client.attaches != 0 {
 			t.Fatalf("AttachTerminal() calls = %d, want zero", client.attaches)
+		}
+	})
+}
+
+func TestUninstallRegisteredWorktrees(t *testing.T) {
+	t.Parallel()
+	t.Run("Should protect a registered checkout outside the configured worktree roots", func(t *testing.T) {
+		t.Parallel()
+		deps, home, path := newPurgeCheckout(t, filepath.Join("custom", "draft"))
+		db, err := globaldb.OpenGlobalDB(t.Context(), home.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		ws := workspacepkg.Workspace{ID: "ws-project", RootDir: t.TempDir(), Name: "project"}
+		if err := db.InsertWorkspace(t.Context(), ws); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().UTC()
+		if err := db.Worktrees.Insert(t.Context(), worktree.Worktree{
+			ID: "wt-draft", ProfileID: store.DefaultProfileID, WorkspaceID: ws.ID, Name: "draft",
+			Path: path, State: worktree.StateReady, Origin: worktree.OriginManual, SetupState: worktree.SetupNone,
+			CreatedAt: at, UpdatedAt: at,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(path, "private.txt")
+		writeFile(t, file, "draft")
+		_, _, err = executeRootCommand(t, deps, "uninstall", "--purge", "--force")
+		assertErrorContains(t, err, "draft")
+		if data, err := os.ReadFile(file); err != nil || string(data) != "draft" {
+			t.Fatalf("custom worktree = %q, %v", data, err)
 		}
 	})
 }
