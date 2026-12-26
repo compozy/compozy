@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"regexp"
+	"slices"
 	"time"
 )
 
@@ -142,8 +143,8 @@ func (s *ArchiveStore) prune(count int, used int64) error {
 	if err != nil {
 		return err
 	}
-	for i := len(items) - 1; i >= 0; i-- {
-		if count >= s.maxCount || items[i].Bytes > s.maxBytes-used {
+	for i, item := range slices.Backward(items) {
+		if count >= s.maxCount || item.Bytes > s.maxBytes-used {
 			for _, old := range items[:i+1] {
 				if err := s.root.Remove(old.Name); err != nil {
 					return err
@@ -151,7 +152,7 @@ func (s *ArchiveStore) prune(count int, used int64) error {
 			}
 			break
 		}
-		used += items[i].Bytes
+		used += item.Bytes
 		count++
 	}
 	return nil
@@ -177,10 +178,10 @@ func (s *ArchiveStore) Save(at time.Time, trigger string, data []byte) (err erro
 	if _, err = file.Write(data); err != nil {
 		return errors.Join(err, file.Close())
 	}
-	if err = file.Close(); err != nil {
+	if err := file.Close(); err != nil {
 		return err
 	}
-	if err = s.prune(1, int64(len(data))); err != nil {
+	if err := s.prune(1, int64(len(data))); err != nil {
 		return err
 	}
 	return s.root.Rename(pendingArchive, name)

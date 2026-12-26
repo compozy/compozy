@@ -33,7 +33,7 @@ func (p *capturePolicy) capture(ctx context.Context, reason string) error {
 	buf := captureBuffer{limit: p.cfg.MaxBytes}
 	archive := zip.NewWriter(&buf)
 	err := p.writeProfiles(ctx, archive, &snapshot)
-	if err = errors.Join(err, archive.Close(), ctx.Err()); err != nil {
+	if err := errors.Join(err, archive.Close(), ctx.Err()); err != nil {
 		return err
 	}
 	return p.archives.Save(at, reason, buf.data.Bytes())

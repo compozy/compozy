@@ -10,7 +10,7 @@ import (
 
 func newDaemonProfileListCommand(deps commandDeps) *cobra.Command {
 	return &cobra.Command{
-		Use:   "list",
+		Use:   agentListKey,
 		Short: "List automatic captures in the local CompozyOS home",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {

@@ -31,7 +31,7 @@ func (h *BaseHandlers) ClientPerformanceHandler() gin.HandlerFunc {
 			!decodePerformanceBatch(data, &batch) {
 			c.JSON(
 				http.StatusBadRequest,
-				contract.ErrorPayload{Code: "invalid_request", Error: "Invalid client performance batch."},
+				contract.ErrorPayload{Code: cmdPaletteInvalidRequestError, Error: "Invalid client performance batch."},
 			)
 			return
 		}
