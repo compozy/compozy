@@ -112,9 +112,10 @@ qa-impact: 2026-11-13 window-tabs-split S10. Snap bands, corner targets, repeate
 
 1. Put a terminal between two sessions with long names in a split.
 2. At 320 px, swipe the switcher to each end. Tap each button and check the visible window.
-3. Use Tab and Shift+Tab to reach each button. Check that the entire focused button stays inside the switcher.
-4. Press Enter. Check that the selected window appears and the previous window disappears.
-5. Confirm that a screen reader announces each full name, including names that end with an ellipsis on screen.
-6. Widen the pane until the buttons fit. Check that the group stays centered while the split remains collapsed.
+3. Leave the last button partly visible. Press Tab from the middle button and check both edges before activation.
+4. Use Shift+Tab to return. Check that the entire focused button stays inside the switcher.
+5. Press Enter. Check that the selected window appears and the previous window disappears.
+6. Confirm that a screen reader announces each full name, including names that end with an ellipsis on screen.
+7. Widen the pane until the buttons fit. Check that the group stays centered while the split remains collapsed.
 
 Repeat in light and dark themes.

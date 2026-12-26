@@ -209,6 +209,10 @@ function MemberSwitcher({ collapsed }: { collapsed: CollapsedSplit }) {
         className="mx-auto shrink-0 [&>[data-slot=pill-group-item]]:min-h-6"
         items={items}
         onChange={onShowMember}
+        onFocus={event => {
+          // Tab can focus a partly visible button without scrolling the rest into view.
+          event.target.scrollIntoView({ behavior: "instant", block: "nearest", inline: "nearest" });
+        }}
         size="sm"
         value={collapsed.shownWindowId}
       />
