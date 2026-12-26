@@ -28,6 +28,7 @@ func (d *Daemon) bootProviderAdapters(state *bootState, cleanup *bootCleanup) {
 		AutoUpdate: state.cfg.ProviderAdapters.AutoUpdate,
 		Logger:     state.logger,
 		Wanted:     d.defaultProviderAdapter,
+		Configured: d.providerAdapterConfigured,
 	})
 	if err != nil {
 		state.logger.Warn("daemon: managed provider adapters are not available", "error", err)
@@ -59,6 +60,19 @@ func (d *Daemon) defaultProviderAdapter() string {
 		return ""
 	}
 	return providerAdapterID(provider)
+}
+
+func (d *Daemon) providerAdapterConfigured(id string) bool {
+	d.mu.Lock()
+	cfg := d.config
+	d.mu.Unlock()
+	for _, name := range compozyconfig.ProviderInventoryNames(&cfg) {
+		provider, err := cfg.ResolveProvider(name)
+		if err == nil && provider.EffectiveEnabled() && providerAdapterID(provider) == id {
+			return true
+		}
+	}
+	return false
 }
 
 func providerAdapterID(provider compozyconfig.ProviderConfig) string {

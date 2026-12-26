@@ -257,15 +257,12 @@ func (s *Service) prepareCreate(
 ) (Worktree, error) {
 	name := strings.TrimSpace(options.Name)
 	if name == "" {
-		rows, err := s.store.List(ctx, workspace.ID)
+		deriveBranch := strings.TrimSpace(options.Branch) == "" && options.ExistingBranch == ""
+		generated, err := s.generateAvailableName(ctx, workspace, deriveBranch)
 		if err != nil {
-			return Worktree{}, fmt.Errorf("worktree: list names: %w", err)
+			return Worktree{}, err
 		}
-		taken := make(map[string]struct{}, len(rows))
-		for _, row := range rows {
-			taken[row.Name] = struct{}{}
-		}
-		name = GenerateName(func(candidate string) bool { _, exists := taken[candidate]; return exists })
+		name = generated
 	}
 	names := DeriveNames(name)
 	if existing, getErr := s.store.Get(ctx, workspace.ID, names.Directory); getErr == nil && existing != nil {

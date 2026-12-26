@@ -14574,6 +14574,7 @@ export interface components {
     };
     Entry: {
       message: components["schemas"]["UIMessage"];
+      parts_patch?: components["schemas"]["PartsPatch"] | null;
       /** Format: int64 */
       sequence: number;
       /** Format: int64 */
@@ -19778,6 +19779,13 @@ export interface components {
       last: number;
       /** Format: int64 */
       total: number;
+    };
+    PartsPatch: {
+      base_count: number;
+      /** Format: int64 */
+      base_sequence: number;
+      indexes: number[];
+      part_count: number;
     };
     PatchComputerRequest: {
       enabled?: boolean | null;
@@ -26176,6 +26184,8 @@ export interface components {
       yield_ms?: number;
     };
     TerminalExecResponse: {
+      background_cleanup_failed?: boolean;
+      background_processes_stopped?: boolean;
       command_id: string;
       /** Format: int64 */
       duration_ms: number;
@@ -26193,6 +26203,8 @@ export interface components {
     TerminalExitPayload: {
       /** Format: date-time */
       at: string;
+      background_cleanup_failed?: boolean;
+      background_processes_stopped?: boolean;
       /** @enum {string} */
       cause: "exited" | "signaled" | "unknown";
       code?: number | null;
@@ -26365,6 +26377,8 @@ export interface components {
       until: string;
     };
     TerminalWaitResponse: {
+      background_cleanup_failed?: boolean;
+      background_processes_stopped?: boolean;
       exit_code?: number | null;
       input_pending?: boolean;
       reason: string;
@@ -58408,6 +58422,8 @@ export interface operations {
         generation?: number;
         /** @description Maximum entries per transcript snapshot or change batch */
         limit?: number;
+        /** @description Send changed parts of an active transcript entry after its first full revision */
+        parts_patch?: boolean;
         /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
         tool_images?: "inline" | "reference";
         /** @description Read one profile's rows by name */
@@ -63126,6 +63142,8 @@ export interface operations {
         workspace_ids?: string[];
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include background process cleanup results on exit */
+        include_cleanup?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -63222,6 +63240,8 @@ export interface operations {
         last_event_id?: string;
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include background process cleanup results on exit */
+        include_cleanup?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -82872,6 +82892,8 @@ export interface operations {
         generation?: number;
         /** @description Maximum entries per transcript snapshot or change batch */
         limit?: number;
+        /** @description Send changed parts of an active transcript entry after its first full revision */
+        parts_patch?: boolean;
         /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
         tool_images?: "inline" | "reference";
         /** @description Read one profile's rows by name */
@@ -84728,6 +84750,8 @@ export interface operations {
       query?: {
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include background process cleanup results on exit */
+        include_cleanup?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -84823,6 +84847,8 @@ export interface operations {
         session_id?: string;
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include background process cleanup results on exit */
+        include_cleanup?: boolean;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -85024,6 +85050,8 @@ export interface operations {
   execTerminal: {
     parameters: {
       query?: {
+        /** @description Include background process cleanup results on exit */
+        include_cleanup?: boolean;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -85513,6 +85541,8 @@ export interface operations {
         last_event_id?: string;
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include background process cleanup results on exit */
+        include_cleanup?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -85616,6 +85646,8 @@ export interface operations {
       query?: {
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include background process cleanup results on exit */
+        include_cleanup?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -85718,6 +85750,8 @@ export interface operations {
   deleteTerminal: {
     parameters: {
       query?: {
+        /** @description Include background process cleanup results on exit */
+        include_cleanup?: boolean;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -86656,6 +86690,8 @@ export interface operations {
       query?: {
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include background process cleanup results on exit */
+        include_cleanup?: boolean;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -88413,6 +88449,8 @@ export interface operations {
       query?: {
         /** @description Confirm destructive removal; with delete_branch, also delete an unmerged branch */
         force?: boolean;
+        /** @description Authorize forced removal of a clean checkout with populated submodules. Files and submodule commits written after inspection can be lost. Omit force and delete_branch. */
+        confirm_submodules?: boolean;
         /** @description Also delete the recorded local branch after cleanup. The root checkout HEAD and default branches are kept; an unmerged branch is kept unless force is set. */
         delete_branch?: boolean;
         /** @description Act as this profile by name. If omitted, operator requests infer the target record owner; authenticated agents remain scoped to their session profile. */

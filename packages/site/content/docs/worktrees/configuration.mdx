@@ -178,7 +178,10 @@ An explicit empty command disables an inherited command.
 
 Teardown runs in the managed checkout after removal safety checks and `worktree.pre_remove`
 approval, before Git removes the directory. Hook denial skips teardown, including forced removal.
-It uses the same shell and allowlisted environment as setup: `PATH`, `HOME`, `LANG`, `TMPDIR`,
+Setup and teardown use `SHELL`. When it is unset, Windows uses PowerShell and other systems use `/bin/sh`.
+Both commands inherit `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`, `SSL_CERT_DIR` and `SSL_CERT_FILE`.
+Windows also supplies system, executable and user directory variables.
+The remaining variables are `PATH`, `HOME`, `LANG`, `TMPDIR`,
 `LC_*`, `SHELL`, `COMPOZY_WORKSPACE_ROOT`, `COMPOZY_WORKTREE_PATH`, `COMPOZY_WORKTREE_ID`, and
 `COMPOZY_WORKTREE_BRANCH`. Load any project-specific environment from the checkout explicitly.
 

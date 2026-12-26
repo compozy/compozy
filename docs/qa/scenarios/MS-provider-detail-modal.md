@@ -64,6 +64,12 @@ QA impact 2026-11-07 (issue #1326, provider enable toggle): The provider detail 
 
 QA 2026-11-07 (issue #1326): walked in an isolated lab — see `docs/qa/reports/2026-11-07-provider-enable-toggle.md`.
 
+## Native sign-in guidance
+
+1. Select a provider that uses its CLI for sign-in. Before the first check, switch between English and Brazilian Portuguese.
+2. Confirm that Overview, Technical details, and Configure show the sign-in instructions in the selected language.
+3. Run a check that returns a provider diagnostic. Confirm that a language change preserves the diagnostic.
+
 ## Responsive configuration and model sources
 
 1. Open Configure on a provider that uses native sign-in. With a wide dialog, compare the paired status and sign-in method fields. Narrow the window until they stack in the same reading order. The default method behavior stays visible.
@@ -77,6 +83,7 @@ QA 2026-11-07 (issue #1326): walked in an isolated lab — see `docs/qa/reports/
 Use an isolated QA home and a provider whose adapter CompozyOS installs.
 
 1. Open the provider Overview. The Adapter section shows the package, the state, the installed version, and the last check. The available version appears only when it differs from the installed version.
+   At 320 and 2560 px, verify the complete package name and versions in both themes and languages.
 2. Select **Check for updates**. The last check changes. When a newer release exists, the state is "Update available" and an "Update to" button shows its version.
 3. Select the update button. The state changes to "Installing", then to "Up to date", without a page reload. The running sessions continue.
 4. Select **Roll back to** the previous version. The installed version changes, and the section says that automatic updates wait.

@@ -10,6 +10,14 @@ import (
 	"strings"
 )
 
+// DownloadTerminalRecordingParams carries the path, query, and header parameters.
+type DownloadTerminalRecordingParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	ID          string  `url:"id"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
 // DownloadTerminalRecording Download one terminal recording
 func (c *Client) DownloadTerminalRecording(ctx context.Context, params DownloadTerminalRecordingParams) (*[]byte, error) {
 	path := "/api/workspaces/{workspace_id}/terminals/recordings/{id}"
@@ -235,8 +243,9 @@ func (c *Client) ExchangeSettingsMCPAuth(ctx context.Context, params ExchangeSet
 
 // ExecTerminalParams carries the path, query, and header parameters.
 type ExecTerminalParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Profile     *string `url:"profile"`
+	WorkspaceID    string  `url:"workspace_id"`
+	IncludeCleanup *bool   `url:"include_cleanup"`
+	Profile        *string `url:"profile"`
 }
 
 // ExecTerminal Execute one supervised workspace command
@@ -244,6 +253,9 @@ func (c *Client) ExecTerminal(ctx context.Context, params ExecTerminalParams, bo
 	path := "/api/workspaces/{workspace_id}/terminals/exec"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	query := url.Values{}
+	if params.IncludeCleanup != nil {
+		query.Set("include_cleanup", strconv.FormatBool(*params.IncludeCleanup))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
@@ -428,23 +440,4 @@ type ForkLoopRunParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	RunID       string  `url:"run_id"`
 	Profile     *string `url:"profile"`
-}
-
-// ForkLoopRun Fork a linked Loop run from history
-func (c *Client) ForkLoopRun(ctx context.Context, params ForkLoopRunParams, body ForkLoopRequest) (*ForkLoopResponse, error) {
-	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/fork"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ForkLoopResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

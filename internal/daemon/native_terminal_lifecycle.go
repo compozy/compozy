@@ -26,7 +26,11 @@ func (n *daemonNativeTools) terminalClose(
 	if err != nil {
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
-	return untrustedTerminalResult(map[string]any{"exit": exit}, "terminal closed")
+	preview := "terminal closed"
+	if exit != nil && exit.BackgroundCleanupFailed {
+		preview = "terminal closed with incomplete background cleanup"
+	}
+	return untrustedTerminalResult(map[string]any{"exit": exit}, preview)
 }
 
 func (n *daemonNativeTools) terminalList(

@@ -117,6 +117,19 @@ func TestTranscriptProjectionUpgrade(t *testing.T) {
 		}, "coder")); err != nil {
 			t.Fatal(err)
 		}
+		base := &transcript.PatchBase{
+			StartSequence: identity.StartSequence, Sequence: page.MaxSequence,
+			Generation: page.Generation, PartCount: len(page.Entries[0].Message.Parts),
+		}
+		for _, patch := range []*transcript.PatchBase{base, nil} {
+			changes, err := db.TranscriptChanges(ctx, transcript.ChangeQuery{
+				AfterSequence: page.MaxSequence, PatchBase: patch,
+			})
+			if err != nil || len(changes.Entries) != 1 || changes.Entries[0].PartsPatch != nil ||
+				transcript.UIMessageText(changes.Entries[0].Message) != "Keep\n  going" {
+				t.Fatalf("first append after inline upgrade = %+v, %v, want one complete reply", changes, err)
+			}
+		}
 		if err := db.Close(ctx); err != nil {
 			t.Fatal(err)
 		}

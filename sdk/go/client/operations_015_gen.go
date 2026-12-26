@@ -10,6 +10,26 @@ import (
 	"strings"
 )
 
+// GetAgentMe Resolve the calling agent session
+func (c *Client) GetAgentMe(ctx context.Context, params GetAgentMeParams) (*AgentMeResponse, error) {
+	path := "/api/agent/me"
+	headers := http.Header{}
+	headers.Set("X-Compozy-Session-ID", params.XCompozySessionID)
+	headers.Set("X-Compozy-Agent", params.XCompozyAgent)
+	var out AgentMeResponse
+	if err := c.doContent(ctx, "GET", path, headers, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetAgentMemoryParams carries the path, query, and header parameters.
+type GetAgentMemoryParams struct {
+	Name      string  `url:"name"`
+	Workspace *string `url:"workspace"`
+	Profile   *string `url:"profile"`
+}
+
 // GetAgentMemory Inspect agent memory (experimental) Experimental: pin the exact SDK version.
 func (c *Client) GetAgentMemory(ctx context.Context, params GetAgentMemoryParams) (*AgentMemoryDocument, error) {
 	path := "/api/agents/{name}/memory"
@@ -417,29 +437,4 @@ func (c *Client) GetComputerMove(ctx context.Context, params GetComputerMovePara
 type GetComputerSetupParams struct {
 	SetupID string `url:"setup_id"`
 	WaitMs  *int   `url:"wait_ms"`
-}
-
-// GetComputerSetup Read or wait for SSH setup progress
-func (c *Client) GetComputerSetup(ctx context.Context, params GetComputerSetupParams) (*ComputerSetupStatus, error) {
-	path := "/api/computers/setups/{setup_id}"
-	path = strings.ReplaceAll(path, "{setup_id}", url.PathEscape(params.SetupID))
-	query := url.Values{}
-	if params.WaitMs != nil {
-		query.Set("wait_ms", strconv.Itoa(*params.WaitMs))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ComputerSetupStatus
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetDoctorParams carries the path, query, and header parameters.
-type GetDoctorParams struct {
-	Only    *string `url:"only"`
-	Exclude *string `url:"exclude"`
-	Quiet   *bool   `url:"quiet"`
 }

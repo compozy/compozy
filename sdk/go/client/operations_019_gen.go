@@ -4,10 +4,62 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
 	"strconv"
 	"strings"
 )
+
+// AsVariant1 decodes this payload as Variant1.
+func (f GetProfileSelectionsFrame) AsVariant1() (*[]ProfileSelection, error) {
+	var out []ProfileSelection
+	if err := json.Unmarshal(f.Raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AsProfileSelection decodes this payload as ProfileSelection.
+func (f GetProfileSelectionsFrame) AsProfileSelection() (*ProfileSelection, error) {
+	var out ProfileSelection
+	if err := json.Unmarshal(f.Raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetProfileSelections Read profile selections
+func (c *Client) GetProfileSelections(ctx context.Context, params GetProfileSelectionsParams) (*GetProfileSelectionsFrame, error) {
+	path := "/api/profiles/selection"
+	query := url.Values{}
+	if params.Scope != nil {
+		query.Set("scope", *params.Scope)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out GetProfileSelectionsFrame
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetProviderParams carries the path, query, and header parameters.
+type GetProviderParams struct {
+	ProviderID string `url:"provider_id"`
+}
+
+// GetProvider Get one provider and declared auth status
+func (c *Client) GetProvider(ctx context.Context, params GetProviderParams) (*ProviderSummaryPayload, error) {
+	path := "/api/providers/{provider_id}"
+	path = strings.ReplaceAll(path, "{provider_id}", url.PathEscape(params.ProviderID))
+	var out ProviderSummaryPayload
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
 
 // GetProviderModelStatusParams carries the path, query, and header parameters.
 type GetProviderModelStatusParams struct {
@@ -389,56 +441,6 @@ func (c *Client) GetSessionCommands(ctx context.Context, params GetSessionComman
 		path += "?" + query.Encode()
 	}
 	var out SessionCommandsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetSessionComponentActionsParams carries the path, query, and header parameters.
-type GetSessionComponentActionsParams struct {
-	SessionID string  `url:"session_id"`
-	Profile   *string `url:"profile"`
-	BlockID   string  `url:"block_id"`
-}
-
-// GetSessionComponentActions List the snapshot action ids currently available to the operator Experimental: pin the exact SDK version.
-func (c *Client) GetSessionComponentActions(ctx context.Context, params GetSessionComponentActionsParams) (*SessionComponentActionsResponse, error) {
-	path := "/api/sessions/{session_id}/components/{block_id}/actions"
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	path = strings.ReplaceAll(path, "{block_id}", url.PathEscape(params.BlockID))
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionComponentActionsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetSessionComponentLibraryParams carries the path, query, and header parameters.
-type GetSessionComponentLibraryParams struct {
-	SessionID string  `url:"session_id"`
-	Profile   *string `url:"profile"`
-}
-
-// GetSessionComponentLibrary Get the OpenUI library for the session's workspace and profile Experimental: pin the exact SDK version.
-func (c *Client) GetSessionComponentLibrary(ctx context.Context, params GetSessionComponentLibraryParams) (*SessionComponentLibraryResponse, error) {
-	path := "/api/sessions/{session_id}/components/library"
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionComponentLibraryResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}

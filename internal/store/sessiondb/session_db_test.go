@@ -44,7 +44,7 @@ type EventQuery = store.EventQuery
 const SessionDatabaseName = store.SessionDatabaseName
 
 const testSessionDBWorkspaceID = "ws-sessiondb-test"
-const testSessionMigrationHead = 18
+const testSessionMigrationHead = 19
 
 const testSessionDBOwnerTableDDL = `CREATE TABLE session_db_owner (
 	singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
@@ -2640,7 +2640,7 @@ func TestSessionDBRecordPersistedBatchCoalescesPromptChunks(t *testing.T) {
 
 func TestOpenSessionDBAppliesBaselineAndRepeatedBootIsIdempotent(t *testing.T) {
 	t.Parallel()
-	t.Run("Should preserve projected parts when upgrading session schema 12 [IT-015]", testComponentMigration)
+	t.Run("Should preserve projected parts when upgrading the session schema [IT-015]", testComponentMigration)
 
 	t.Run("Should validate and normalize the complete owner before creating files", func(t *testing.T) {
 		t.Parallel()
@@ -3584,6 +3584,76 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 	t.Run("Should append tool components without resetting the active entry [IT-029]", testComponentProjection)
 	t.Run("Should preserve block structure when redacting component snapshots [IT-030]", testComponentRedaction)
 
+	t.Run("Should read only changed parts for the delivered revision of an open turn", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		const sessionID = "sess-changed-parts"
+		db := openTestSessionDB(t, sessionID)
+		record := func(event acp.AgentEvent) {
+			t.Helper()
+			event.SessionID = sessionID
+			event.TurnID = "turn"
+			if _, err := db.RecordPersisted(ctx, canonicalStoreEvent(t, event, "coder")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		record(acp.AgentEvent{Type: acp.EventTypeToolCall, ToolCallID: "a", Title: "Bash"})
+		record(
+			acp.AgentEvent{
+				Type:       acp.EventTypeToolResult,
+				ToolCallID: "a",
+				Raw:        json.RawMessage(`{"status":"completed","rawOutput":{"stdout":"payload"}}`),
+			},
+		)
+		record(acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "first"})
+		page, err := db.TranscriptPage(ctx, transcript.PageQuery{})
+		if err != nil || len(page.Entries) != 1 {
+			t.Fatalf("page=%+v err=%v", page, err)
+		}
+		entry := page.Entries[0]
+		count := len(entry.Message.Parts)
+		if count < 2 {
+			t.Fatalf("parts=%+v", entry.Message.Parts)
+		}
+		record(acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: " second"})
+		base := &transcript.PatchBase{
+			Generation:    page.Generation,
+			StartSequence: entry.StartSequence,
+			Sequence:      entry.Sequence,
+			PartCount:     count,
+		}
+		read := func(base *transcript.PatchBase) transcript.Entry {
+			t.Helper()
+			changes, err := db.TranscriptChanges(
+				ctx,
+				transcript.ChangeQuery{AfterSequence: entry.Sequence, PatchBase: base},
+			)
+			if err != nil || len(changes.Entries) != 1 {
+				t.Fatalf("changes=%+v err=%v", changes, err)
+			}
+			return changes.Entries[0]
+		}
+		delta := read(base)
+		if patch := delta.PartsPatch; patch == nil || patch.BaseSequence != entry.Sequence || len(patch.Indexes) != 1 ||
+			patch.Indexes[0] != count-1 ||
+			len(delta.Message.Parts) != 1 ||
+			delta.Message.Parts[0].Text != " second" {
+			t.Fatalf("delta=%+v patch=%+v", delta, patch)
+		}
+		base.Generation++
+		for _, queryBase := range []*transcript.PatchBase{base, nil} {
+			full := read(queryBase)
+			if full.PartsPatch != nil || len(full.Message.Parts) != count ||
+				full.Message.Parts[count-1].Text != "first second" {
+				t.Fatalf("full=%+v", full)
+			}
+		}
+		base.Generation--
+		record(acp.AgentEvent{Type: acp.EventTypeDone})
+		if final := read(base); final.PartsPatch != nil || len(final.Message.Parts) != count {
+			t.Fatalf("final=%+v", final)
+		}
+	})
 	t.Run("Should count retained conversation entries before taking the latest window", func(t *testing.T) {
 		t.Parallel()
 		const sessionID = "sess-conversation-tail"

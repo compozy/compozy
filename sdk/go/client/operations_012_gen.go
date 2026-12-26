@@ -16,6 +16,9 @@ func (c *Client) DeleteTerminal(ctx context.Context, params DeleteTerminalParams
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}
+	if params.IncludeCleanup != nil {
+		query.Set("include_cleanup", strconv.FormatBool(*params.IncludeCleanup))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
@@ -439,12 +442,4 @@ func (c *Client) DownloadTerminalArtifact(ctx context.Context, params DownloadTe
 		return nil, err
 	}
 	return &out, nil
-}
-
-// DownloadTerminalRecordingParams carries the path, query, and header parameters.
-type DownloadTerminalRecordingParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	ID          string  `url:"id"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }

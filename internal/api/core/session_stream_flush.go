@@ -14,8 +14,8 @@ const (
 	transcriptFlushBytesPerSecond = 2 << 20
 )
 
-// transcriptFlushPace spaces the frames of one live transcript stream. A frame carries the
-// complete running turn, so with a constant delay a turn costs the square of its length.
+// transcriptFlushPace spaces live frames by their measured cost. A full turn or
+// a large changed tool result can take much longer to send than a text patch.
 type transcriptFlushPace struct {
 	timer *time.Timer
 	// due is nil while no frame waits.

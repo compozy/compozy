@@ -168,6 +168,7 @@
     "settings_providers_needs_setup": "Needs setup",
     "settings_providers_not_installed": "Not installed",
     "settings_providers_needs_sign_in": "Needs sign-in",
+    "settings_providers_native_cli_sign_in_hint": "The provider manages sign-in through its CLI. Check sign-in for the current status.",
     "settings_providers_sign_in_unverified": "Sign-in unverified",
     "settings_providers_sign_in_unavailable": "Sign-in unavailable",
     "settings_providers_disabled": "Disabled",

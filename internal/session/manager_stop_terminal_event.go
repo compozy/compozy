@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/diagnostics"
@@ -56,12 +57,36 @@ func (m *Manager) recordSessionStoppedEvent(
 		}
 	}
 	session.stopTerminalRecorded = true
+	m.logStoppedSession(ctx, session, waitErr)
 	m.notifyAgentEvent(ctx, session, *normalizedStop)
 	if kind, summary, evidence, ok := sessionStoppedTranscriptMarker(*normalizedStop); ok &&
 		(!promptOwnsTerminalFailure || kind != transcript.MarkerProviderFailure) {
 		m.emitTranscriptMarker(ctx, session, normalizedStop.TurnID, kind, summary, evidence)
 	}
 	return recorderErr
+}
+
+// Emit one lifecycle record after the durable stop receipt. A retried
+// persistence pass must not repeat it. Process output stays in the crash bundle.
+func (m *Manager) logStoppedSession(ctx context.Context, session *Session, waitErr error) {
+	info := session.Info()
+	cause, _ := session.stopCauseDetail()
+	level := slog.LevelInfo
+	if info.StopReason == store.StopAgentCrashed || info.StopReason == store.StopError {
+		level = slog.LevelWarn
+	}
+	attrs := []slog.Attr{slog.String("stop_reason", string(info.StopReason)), slog.String("stop_cause", cause.String())}
+	if failure := info.Failure; failure != nil {
+		attrs = append(
+			attrs,
+			slog.String("failure_kind", string(failure.Kind)),
+			slog.String("reason_code", string(failure.ReasonCode)),
+		)
+	}
+	if waitErr != nil {
+		attrs = append(attrs, slog.String("cause", diagnostics.FailureReason(waitErr)))
+	}
+	m.sessionLogger(session).LogAttrs(ctx, level, "session.stopped", attrs...)
 }
 
 func (m *Manager) prepareSessionStoppedEvent(session *Session, waitErr error) (acp.AgentEvent, error) {

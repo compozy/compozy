@@ -9,6 +9,31 @@ import (
 	"strings"
 )
 
+// GetComputerSetup Read or wait for SSH setup progress
+func (c *Client) GetComputerSetup(ctx context.Context, params GetComputerSetupParams) (*ComputerSetupStatus, error) {
+	path := "/api/computers/setups/{setup_id}"
+	path = strings.ReplaceAll(path, "{setup_id}", url.PathEscape(params.SetupID))
+	query := url.Values{}
+	if params.WaitMs != nil {
+		query.Set("wait_ms", strconv.Itoa(*params.WaitMs))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ComputerSetupStatus
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetDoctorParams carries the path, query, and header parameters.
+type GetDoctorParams struct {
+	Only    *string `url:"only"`
+	Exclude *string `url:"exclude"`
+	Quiet   *bool   `url:"quiet"`
+}
+
 // GetDoctor Run runtime diagnostics
 func (c *Client) GetDoctor(ctx context.Context, params GetDoctorParams) (*DoctorPayload, error) {
 	path := "/api/doctor"
@@ -415,34 +440,4 @@ type GetGlobalSessionTranscriptOutlineParams struct {
 	SessionID   string  `url:"session_id"`
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// GetGlobalSessionTranscriptOutline Get the full retained sent-message trail with reply previews for a Global session
-func (c *Client) GetGlobalSessionTranscriptOutline(ctx context.Context, params GetGlobalSessionTranscriptOutlineParams) (*OutlineResult, error) {
-	path := "/api/sessions/{session_id}/transcript/outline"
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out OutlineResult
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetHookCatalogParams carries the path, query, and header parameters.
-type GetHookCatalogParams struct {
-	Workspace *string `url:"workspace"`
-	Agent     *string `url:"agent"`
-	Event     *string `url:"event"`
-	Source    *string `url:"source"`
-	Mode      *string `url:"mode"`
 }

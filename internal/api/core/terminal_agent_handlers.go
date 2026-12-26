@@ -33,6 +33,11 @@ func (h *BaseHandlers) ExecTerminal(c *gin.Context) {
 		h.respondTerminalError(c, terminalRequestError(err))
 		return
 	}
+	withCleanup, err := terminalCleanupRequested(c)
+	if err != nil {
+		h.respondTerminalError(c, err)
+		return
+	}
 	result, err := service.Exec(c.Request.Context(), terminalpkg.ExecRequest{
 		WS: workspaceID, Worktree: strings.TrimSpace(request.Worktree),
 		Command: request.Command, Args: request.Args, Cwd: request.Cwd,
@@ -52,7 +57,12 @@ func (h *BaseHandlers) ExecTerminal(c *gin.Context) {
 	if result.StillRunning {
 		status = http.StatusAccepted
 	}
-	c.JSON(status, contract.TerminalExecResponseFromDomain(*result))
+	response := contract.TerminalExecResponseFromDomain(*result)
+	if !withCleanup {
+		response.BackgroundCleanupFailed = false
+		response.BackgroundProcessesStopped = false
+	}
+	c.JSON(status, response)
 }
 
 func (h *BaseHandlers) ReadTerminal(c *gin.Context) {
@@ -125,7 +135,7 @@ func (h *BaseHandlers) WaitTerminal(c *gin.Context) {
 		)
 		return
 	}
-	withContext, err := terminalContextRequested(c)
+	projection, err := requestedTerminalProjection(c)
 	if err != nil {
 		h.respondTerminalError(c, err)
 		return
@@ -133,7 +143,10 @@ func (h *BaseHandlers) WaitTerminal(c *gin.Context) {
 	result, err := handle.Wait(
 		c.Request.Context(),
 		terminalpkg.WaitCondition{
-			Until: request.Until, Pattern: request.Pattern, TimeoutMs: request.TimeoutMs, ReturnOnInput: withContext,
+			Until:         request.Until,
+			Pattern:       request.Pattern,
+			TimeoutMs:     request.TimeoutMs,
+			ReturnOnInput: projection.withContext,
 		},
 	)
 	if err != nil {
@@ -141,7 +154,11 @@ func (h *BaseHandlers) WaitTerminal(c *gin.Context) {
 		return
 	}
 	response := contract.TerminalWaitResponseFromDomain(*result)
-	response.InputPending = response.InputPending && withContext
+	response.InputPending = response.InputPending && projection.withContext
+	if !projection.withCleanup {
+		response.BackgroundCleanupFailed = false
+		response.BackgroundProcessesStopped = false
+	}
 	c.JSON(http.StatusOK, response)
 }
 

@@ -383,6 +383,7 @@ func (c *Client) ListTerminalInputRequests(ctx context.Context, params ListTermi
 type ListTerminalsParams struct {
 	WorkspaceID    string  `url:"workspace_id"`
 	IncludeContext *bool   `url:"include_context"`
+	IncludeCleanup *bool   `url:"include_cleanup"`
 	Profile        *string `url:"profile"`
 	AllProfiles    *bool   `url:"all_profiles"`
 }
@@ -394,6 +395,9 @@ func (c *Client) ListTerminals(ctx context.Context, params ListTerminalsParams) 
 	query := url.Values{}
 	if params.IncludeContext != nil {
 		query.Set("include_context", strconv.FormatBool(*params.IncludeContext))
+	}
+	if params.IncludeCleanup != nil {
+		query.Set("include_cleanup", strconv.FormatBool(*params.IncludeCleanup))
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -416,6 +420,7 @@ type ListTerminalsAggregateParams struct {
 	AllWorkspaces  *bool     `url:"all_workspaces"`
 	WorkspaceIds   *[]string `url:"workspace_ids"`
 	IncludeContext *bool     `url:"include_context"`
+	IncludeCleanup *bool     `url:"include_cleanup"`
 	Profile        *string   `url:"profile"`
 	AllProfiles    *bool     `url:"all_profiles"`
 }

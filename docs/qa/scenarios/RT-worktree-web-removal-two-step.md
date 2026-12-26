@@ -129,3 +129,41 @@ QA impact 2026-12-25: not walked. Only a primary that removes something is red. 
 and **Open session** use the default color and an icon that fits the action. The checkbox of **Also delete
 local branch** sits on the first line of its label. A detached worktree shows no **Branch** row, also in the
 missing-checkout dialog, and its removal text names no branch.
+
+## Confirm clean submodules
+
+1. Initialize a submodule in a clean registered worktree.
+2. Select **Remove** and verify that CompozyOS requests confirmation before it deletes any files.
+3. Check the late-write warning. Verify that **Force remove** stays disabled until you accept the risk.
+4. Create an untracked file in the submodule and stop all writes to that checkout.
+5. Select **I stopped all writes and accept this risk.** Select **Force remove**. Verify that the file remains.
+6. Save the file elsewhere. Remove it from the submodule and repeat the confirmation.
+7. Inspect the DELETE request. Expect `force=false` and `confirm_submodules=true`. Verify that it omits `delete_branch`.
+8. Verify that the checkout disappears. Check that the original repository and your branch remain.
+9. Repeat in Brazilian Portuguese with **Parei as gravações e aceito esse risco.** and **Forçar remoção**.
+10. Initialize a nested submodule. Set its parent to ignore submodule changes. Add a draft in the nested checkout.
+11. Confirm removal. Check that the draft and the registered worktree remain.
+12. In a clean submodule, create a local branch with an unpublished commit. Return to the original commit.
+13. Confirm removal. Verify that the private branch still points to the unpublished commit.
+14. Initialize a second clean submodule. Deinitialize the first submodule in the linked worktree.
+15. Repeat confirmation. Verify the first submodule's private branch remains in the linked worktree's Git directory.
+16. Repeat with a private branch only in the main checkout. Confirm removal of the linked worktree.
+17. Verify the main checkout still has its private branch.
+18. Populate a tracked Git link that has no entry in `.gitmodules`. Verify the same confirmation protects removal.
+19. Replace that link with tracked files. Keep its old declaration. Verify ordinary removal needs no submodule confirmation.
+
+20. Detach `HEAD` in the worktree. Create a private commit. Record its ID.
+21. Interrupt the daemon after it records the submodule request and before it checks the checkout.
+22. Restart the daemon with no populated submodules. Verify that the checkout returns to `ready` with the same commit.
+23. Submit the submodule request again. Expect `worktree_unpushed_requires_force` and one unpublished commit.
+24. Repeat with an attached branch. Verify that the branch and checkout still contain your private commit.
+25. Stop a session that uses a clean checkout with a populated submodule. Leave the session unarchived.
+26. Confirm submodule removal. Expect HTTP 409 with `worktree_session_bound`. Verify that the checkout remains ready.
+27. Archive the session. Repeat the confirmation. Verify that Git removes the checkout and keeps its branch.
+28. Create another worktree with a nested submodule. Add an ignored `.env` file to the nested checkout.
+29. Use `git check-ignore .env` there. Verify that Git reports `.env`.
+30. Confirm submodule removal. Verify the file contents and the `ready` state. Save the file elsewhere.
+31. Repeat with the ignored file in the parent submodule, then in the worktree root.
+32. Remove the saved copies from the worktree. Confirm that CompozyOS can now remove the clean worktree.
+
+The nested, retained, private-branch and restart cases await a live walk.

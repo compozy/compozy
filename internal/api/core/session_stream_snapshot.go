@@ -42,9 +42,10 @@ func (h *BaseHandlers) writeTranscriptSnapshot(
 	sessionID string,
 	info *session.Info,
 	limit int,
-	reset bool,
 	reason string,
+	patches *transcriptRevisions,
 ) (transcriptSnapshotResult, error) {
+	reset := reason != ""
 	startedAt := time.Now()
 	page, err := h.Sessions.TranscriptPage(ctx, sessionID, transcript.PageQuery{Limit: limit})
 	h.logTranscriptAssembly(
@@ -83,6 +84,7 @@ func (h *BaseHandlers) writeTranscriptSnapshot(
 	}); err != nil {
 		return result, err
 	}
+	patches.remember(payload.Entries, page.Generation, true)
 	h.emitTranscriptSnapshotServed(ctx, sessionID, info, transcriptSnapshotServedPayload{
 		WorkspaceID:        workspaceID,
 		WorkspacePath:      workspacePath,

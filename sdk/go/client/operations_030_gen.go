@@ -9,6 +9,36 @@ import (
 	"strings"
 )
 
+// ListRolesParams carries the path, query, and header parameters.
+type ListRolesParams struct {
+	Workspace *string `url:"workspace"`
+}
+
+// ListRoles List effective background role configuration
+func (c *Client) ListRoles(ctx context.Context, params ListRolesParams) (*RolesResponse, error) {
+	path := "/api/roles"
+	query := url.Values{}
+	if params.Workspace != nil {
+		query.Set("workspace", *params.Workspace)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out RolesResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListRuntimeMCPServersParams carries the path, query, and header parameters.
+type ListRuntimeMCPServersParams struct {
+	Scope       *string `url:"scope"`
+	WorkspaceID *string `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+	Runtime     *string `url:"runtime"`
+}
+
 // ListRuntimeMCPServers List runtime MCP servers from native configuration files
 func (c *Client) ListRuntimeMCPServers(ctx context.Context, params ListRuntimeMCPServersParams) (*Inventory, error) {
 	path := "/api/settings/runtime-mcp-servers"

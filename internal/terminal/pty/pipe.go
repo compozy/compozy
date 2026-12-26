@@ -177,13 +177,9 @@ func (p *pipeProc) execHandler(
 			waitErr = nil
 		}
 		commandExit := classifyExit(waitErr, command)
-		descendantErr := escalatePipeCommand(command, nil)
-		p.mu.Lock()
-		if p.command == command {
-			p.command = nil
-		}
-		p.exit = &commandExit
-		p.mu.Unlock()
+		forced := false
+		descendantErr := escalatePipeCommand(command, func() { forced = true })
+		p.recordCommandExit(command, commandExit, forced && !canceled, descendantErr)
 		if canceled {
 			// The owner ordered this stop, so only a group that survived it is a failure.
 			if err := errors.Join(cancellationErr, descendantErr); err != nil {
@@ -193,6 +189,19 @@ func (p *pipeProc) execHandler(
 		}
 		return pipeCommandError(args[0], waitErr, descendantErr)
 	}
+}
+
+// A cleanup error does not change the exit code or signal of the command leader.
+// Store the outcome with the exit so later waits can report it without signaling a reused group ID.
+func (p *pipeProc) recordCommandExit(command *exec.Cmd, exit Exit, forced bool, cleanupErr error) {
+	exit.BackgroundCleanupFailed = cleanupErr != nil
+	exit.BackgroundProcessesStopped = forced && cleanupErr == nil
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.command == command {
+		p.command = nil
+	}
+	p.exit = &exit
 }
 
 // pipeCommandError reports the end of a command that nobody canceled.

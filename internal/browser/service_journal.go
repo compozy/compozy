@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/diagnostics"
 )
 
 func (t *liveTab) record(ctx context.Context, a Actor, e JournalEntry) error {
@@ -219,7 +221,14 @@ func (t *liveTab) writeInteractions(life context.Context) {
 			err := t.recordAt(ctx, event.actor, &event.info, event.entry)
 			cancel()
 			if err != nil && life.Err() == nil {
-				slog.WarnContext(life, "Cannot record browser input", fieldTabID, t.id)
+				slog.WarnContext(
+					life,
+					"Cannot record browser input",
+					fieldTabID,
+					t.id,
+					"cause",
+					diagnostics.FailureReason(err),
+				)
 			}
 		}
 	}

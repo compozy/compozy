@@ -5,11 +5,14 @@ package session
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/compozy/compozy/internal/diagnostics"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/config"
@@ -419,6 +422,8 @@ func TestManagerCheckpointCommitRecovery(t *testing.T) {
 			checkpointWrite(t, root, "tracked.txt", "manual")
 			cp := checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0]
 			req := checkpointRestoreRequest(checkpointPreviewFor(t, h.manager, s.ID, cp.MessageID), "deadline")
+			logs := diagnostics.NewTailBuffer(64 << 10)
+			h.manager.logger = slog.New(slog.NewJSONHandler(logs, nil))
 			open := h.manager.openStore
 			h.manager.openStore = func(ctx context.Context, owner store.SessionDBOwner, path string) (EventRecorder, error) {
 				recorder, err := open(ctx, owner, path)
@@ -438,6 +443,8 @@ func TestManagerCheckpointCommitRecovery(t *testing.T) {
 				}
 			} else if failure, ok := errors.AsType[*RewindError](err); !ok || failure.Details["rolled_back"] != "true" {
 				t.Fatalf("restore failure = %v", err)
+			} else if content := logs.String(); !strings.Contains(content, `"step":"commit"`) || !strings.Contains(content, `"cause":"deadline"`) {
+				t.Fatalf("missing rewind failure reason: %s", content)
 			}
 			requireCheckpointFile(t, root, "tracked.txt", tc.content)
 			row, found, err := h.manager.checkpoints.recovery.CheckoutRecovery(t.Context(), s.ID, req.IdempotencyKey)

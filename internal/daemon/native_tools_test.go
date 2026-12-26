@@ -188,7 +188,10 @@ func nativeTerminalListViewFixtures(t *testing.T) []nativeResultViewFixture {
 	items, err := adapter.terminalToolInfos(t.Context(), []terminalpkg.Info{{
 		ID: "term-aaaaaaaaaaaa", State: "exited", Title: strings.Repeat("界", 81), Mode: terminalpkg.ModePTY,
 		Owner: &terminalpkg.Owner{SessionID: "mine", HomeSessionID: "mine", OpenedBy: terminalpkg.ActorKindAgent},
-		Exit:  &terminalpkg.Exit{Code: &code, Cause: "exit", At: time.Now().UTC()}, CreatedAt: time.Now().UTC(),
+		Exit: &terminalpkg.Exit{
+			Code: &code, Cause: "exit", At: time.Now().UTC(), BackgroundCleanupFailed: true,
+		},
+		CreatedAt: time.Now().UTC(),
 	}})
 	if err != nil {
 		t.Fatal(err)

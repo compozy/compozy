@@ -95,7 +95,7 @@ function AdapterFacts({ adapter }: { adapter: ProviderAdapter }) {
   const locale = useLocale();
   const { installed_version: installed, available_version: available } = adapter;
   return (
-    <MetadataList>
+    <MetadataList className="[&_[data-slot=mono-id]]:max-w-full [&_[data-slot=mono-id-value]]:whitespace-normal [&_[data-slot=mono-id-value]]:wrap-anywhere">
       <MetadataListRow label={m.settings_providers_adapter_package({}, { locale })}>
         <MonoId preserveCase value={adapter.package} />
       </MetadataListRow>

@@ -897,13 +897,20 @@ then starts the installed version directly, without npm.
 
 - **Install.** The first start installs the version that your CompozyOS release was tested with. If
   this install fails, the session starts with `npx`. Installs are in `$COMPOZY_HOME/tools/acp`.
-- **Update.** The daemon checks npm about every six hours. It installs a release that is at least 24
+- **Update.** The daemon checks npm about every six hours for adapters that enabled providers use.
+  If your npm release age policy excludes a version, the daemon tries an older candidate.
+  It considers up to five candidates per check. It keeps inactive adapters on disk. It installs a release that is at least 24
   hours old and never a version above the npm `latest` tag. The version becomes active only after
   the adapter completes the ACP `initialize` handshake. If the author moves `latest` back, the next
   check follows it.
 - **Running sessions.** A session keeps its version until it ends. Only new sessions use a changed
   version.
 - **Recovery.** If the active version does not start, CompozyOS starts the previous one.
+
+A managed adapter reads npm proxy settings and `node-options` from the global, user, and project files, in that order.
+Set `globalconfig` in the user file to select the global file. The environment variable `npm_config_globalconfig` takes priority.
+Otherwise, the adapter reads `<prefix>/etc/npmrc`. The environment variable `npm_config_prefix` takes priority over the user `prefix`.
+Use `proxy=null` or an empty `node-options=` in a later file to clear an earlier value.
 
 A provider with your own `command` has no managed adapter. This is also true for the built-in command
 with a pinned version, an extra argument, or an npm or Node setting such as `npm_config_registry=…`

@@ -1,4 +1,9 @@
 {
+    "transcript_queue_failure_provider": "Mensagem da fila não enviada. O provedor não iniciou.",
+    "transcript_queue_failure_timeout": "Mensagem da fila não enviada. O prazo da solicitação terminou.",
+    "transcript_queue_failure_canceled": "Mensagem da fila não enviada. A solicitação foi cancelada.",
+    "transcript_queue_failure_input": "Mensagem da fila não enviada. Confira os dados.",
+    "transcript_queue_failure_dispatch": "Mensagem da fila não enviada. A sessão não iniciou o turno.",
     "transcript_cancel": "Cancelar",
     "transcript_mark_as_seen": "Marcar como visto",
     "transcript_paused": "Em pausa",

@@ -123,8 +123,7 @@ A session created from inside another session records that origin in its `lineag
   session lands in the caller's workspace.
 - `compozy session new` creates the session as the operator, with no parent. Inside a managed session,
   `--from-session auto` links that session as the creator, and the command prints a hint without the
-  flag. `--from-session <session-id>` names another active session as the creator. A later release makes
-  `auto` the default inside a managed session.
+  flag. `--from-session <session-id>` names another active session as the creator. The managed-session default changes to `auto` in v0.8.21. Use `--from-session none` to keep the operator as creator.
 - `compozy session new --parent <session-id>` and `parent_session_id` on `POST /api/sessions` link
   explicitly. The parent must exist in the target workspace; it does not need to be active. CompozyOS
   refuses the creation when the parent is in another workspace.
@@ -944,6 +943,9 @@ Archiving a session archives its subagents and leaves its other child sessions i
 in one transaction. Continued and forked sessions are never included, and the walk stays inside the
 session's workspace and profile. With `--stop`, live children stop first and a failed stop archives
 nothing. `GET /api/workspaces/:workspace/sessions/:id/descendants` lists what the option includes.
+The daemon requests sibling stops in order. A refusal leaves later siblings running.
+Up to four accepted stops can finish together. If termination fails, the daemon cannot resume turns it already interrupted.
+
 Unarchiving restores subagents with their parent; restore other children one by one.
 
 ### Archiving every stopped thread
@@ -1047,6 +1049,8 @@ If a batch fails, the daemon retries it, including after a restart. Other sessio
 Removing a session leaves its child sessions in place as top-level sessions. Add `--with-children`
 (`with_children=true` over HTTP and UDS) to remove them too, deepest first. Removal is not atomic: on
 a failure, the sessions it did not reach remain and the error names the child that failed.
+The daemon requests sibling stops in order before it deletes history. A refusal leaves later siblings running.
+Up to four accepted stops can finish together. A failure does not restart a stopped session.
 
 ### Cleaning up archived history
 

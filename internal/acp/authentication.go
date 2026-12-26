@@ -322,7 +322,7 @@ type authRefusingToolHost struct{}
 
 var _ ToolHost = authRefusingToolHost{}
 
-func (authRefusingToolHost) ReadTextFile(_ context.Context, _ string) (string, error) {
+func (authRefusingToolHost) ReadTextFile(_ context.Context, _ acpsdk.ReadTextFileRequest) (string, error) {
 	return "", errAuthInboundRefused
 }
 

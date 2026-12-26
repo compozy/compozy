@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
@@ -99,7 +101,7 @@ func (t *liveTab) closeMedia() error {
 func (t *liveTab) broadcastMedia(msg any) {
 	data, err := json.Marshal(msg)
 	if err != nil {
-		slog.Warn("Cannot encode the browser event", fieldTabID, t.id)
+		slog.Warn("Cannot encode the browser event", fieldTabID, t.id, "cause", diagnostics.FailureReason(err))
 		return
 	}
 	for _, viewer := range t.hub.Viewers() {
@@ -323,30 +325,6 @@ func (t *liveTab) endDesktopAuth(e CDPEvent) error {
 	return nil
 }
 
-func (t *liveTab) sendDialogLocked(viewer *Viewer) error {
-	data, err := json.Marshal(map[string]any{fieldType: actionDialog, actionDialog: t.info.PendingDialog})
-	if err != nil {
-		return err
-	}
-	return viewer.window.Control(data)
-}
-
-func (t *liveTab) broadcastDialog(opening bool) {
-	viewers := t.hub.Viewers()
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	for _, viewer := range viewers {
-		// Drop pending stills and invalidate any capture in progress. The
-		// close notice wakes even a viewer of an otherwise static page.
-		if opening {
-			viewer.window.DiscardFrames()
-		}
-		if err := t.sendDialogLocked(viewer); err != nil {
-			slog.Debug("Cannot send the browser dialog.", fieldTabID, t.id)
-		}
-	}
-}
-
 func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answer DialogAnswer) error {
 	return t.submitDialog(ctx, a, epoch, answer, &dialogResult{})
 }
@@ -466,7 +444,14 @@ func (t *liveTab) invalidateMedia(ctx context.Context, e CDPEvent) (bool, error)
 		t.control.invalidateFrameInput(e, p)
 	}
 	if err := t.annotationEvent(ctx, e, p, main); err != nil {
-		slog.WarnContext(ctx, "Cannot restore browser styles after navigation", fieldTabID, t.id)
+		slog.WarnContext(
+			ctx,
+			"Cannot restore browser styles after navigation",
+			fieldTabID,
+			t.id,
+			"cause",
+			diagnostics.FailureReason(err),
+		)
 	}
 	t.mu.Lock()
 	wasWaiting := t.waitingForInputLocked()

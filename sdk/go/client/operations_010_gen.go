@@ -189,6 +189,7 @@ type CreateTerminalParams struct {
 	XCompozyClientWorkspace *string `url:"X-Compozy-Client-Workspace"`
 	SessionID               *string `url:"session_id"`
 	IncludeContext          *bool   `url:"include_context"`
+	IncludeCleanup          *bool   `url:"include_cleanup"`
 	Profile                 *string `url:"profile"`
 }
 
@@ -209,6 +210,9 @@ func (c *Client) CreateTerminal(ctx context.Context, params CreateTerminalParams
 	}
 	if params.IncludeContext != nil {
 		query.Set("include_context", strconv.FormatBool(*params.IncludeContext))
+	}
+	if params.IncludeCleanup != nil {
+		query.Set("include_cleanup", strconv.FormatBool(*params.IncludeCleanup))
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -441,10 +445,4 @@ func (c *Client) DeleteAgentHeartbeat(ctx context.Context, params DeleteAgentHea
 		return nil, err
 	}
 	return &out, nil
-}
-
-// DeleteAgentSoulParams carries the path, query, and header parameters.
-type DeleteAgentSoulParams struct {
-	Name    string  `url:"name"`
-	Profile *string `url:"profile"`
 }

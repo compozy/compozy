@@ -24,6 +24,9 @@ func (c *Client) ListTerminalsAggregate(ctx context.Context, params ListTerminal
 	if params.IncludeContext != nil {
 		query.Set("include_context", strconv.FormatBool(*params.IncludeContext))
 	}
+	if params.IncludeCleanup != nil {
+		query.Set("include_cleanup", strconv.FormatBool(*params.IncludeCleanup))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}

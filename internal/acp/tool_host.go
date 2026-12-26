@@ -1,9 +1,11 @@
 package acp
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -11,6 +13,7 @@ import (
 
 	acpsdk "github.com/coder/acp-go-sdk"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/fileutil"
 )
 
 type permissionOperation = PermissionOperation
@@ -132,19 +135,76 @@ func newLocalToolHostFromPolicy(
 	}
 }
 
-func (h *localToolHost) ReadTextFile(_ context.Context, path string) (string, error) {
+// A file response must fit in a single ACP message with room for the envelope.
+const maxTextFileBytes = 8 << 20
+
+func (h *localToolHost) ReadTextFile(ctx context.Context, req acpsdk.ReadTextFileRequest) (string, error) {
 	if err := h.Authorize(permissionReadTextFile); err != nil {
 		return "", err
 	}
-	resolvedPath, err := h.ResolvePath(path)
+	resolvedPath, err := h.ResolvePath(req.Path)
 	if err != nil {
 		return "", err
 	}
-	content, err := os.ReadFile(resolvedPath)
-	if err != nil {
-		return "", fmt.Errorf("acp: read %q: %w", resolvedPath, err)
+	if req.Line == nil && req.Limit == nil {
+		content, _, err := fileutil.ReadRegularFile(resolvedPath, maxTextFileBytes)
+		if err != nil {
+			return "", fmt.Errorf("acp: read %q: %w", resolvedPath, err)
+		}
+		return string(content), nil
 	}
-	return string(content), nil
+	file, err := fileutil.OpenRegularFile(resolvedPath)
+	if err != nil {
+		return "", fmt.Errorf("acp: open %q: %w", resolvedPath, err)
+	}
+	content, err := readTextLines(ctx, file, req.Line, req.Limit)
+	if err := errors.Join(err, file.Close()); err != nil {
+		return "", fmt.Errorf("acp: read range %q: %w", resolvedPath, err)
+	}
+	return content, nil
+}
+
+// Count one-based lines without retaining skipped bytes. Keep the original
+// separators except for the newline that ends the last requested line.
+func readTextLines(ctx context.Context, source io.Reader, line, limit *int) (string, error) {
+	skip, remaining := 0, -1
+	if line != nil && *line > 1 {
+		skip = *line - 1
+	}
+	if limit != nil {
+		remaining = *limit
+	}
+	reader := bufio.NewReader(source)
+	var result strings.Builder
+	for remaining != 0 {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		part, err := reader.ReadSlice('\n')
+		switch {
+		case err != nil && !errors.Is(err, bufio.ErrBufferFull) && !errors.Is(err, io.EOF):
+			return "", err
+		case skip > 0:
+			if err == nil {
+				skip--
+			}
+		default:
+			if err == nil && remaining > 0 {
+				remaining--
+				if remaining == 0 {
+					part = part[:len(part)-1]
+				}
+			}
+			if len(part) > maxTextFileBytes-result.Len() {
+				return "", errors.New("acp: requested lines exceed the read limit")
+			}
+			result.Write(part)
+		}
+		if errors.Is(err, io.EOF) {
+			break
+		}
+	}
+	return result.String(), nil
 }
 
 func (h *localToolHost) WriteTextFile(_ context.Context, path string, content string) error {
@@ -155,12 +215,12 @@ func (h *localToolHost) WriteTextFile(_ context.Context, path string, content st
 	if err != nil {
 		return err
 	}
-	return h.permissions.writeFile(resolvedPath, []byte(content))
+	return h.permissions.writeFile(path, resolvedPath, []byte(content))
 }
 
 // writeFile writes a resolved path through its open root, so a link that appears after the
 // containment check cannot move the write out of the root.
-func (p permissionPolicy) writeFile(resolvedPath string, content []byte) (err error) {
+func (p permissionPolicy) writeFile(requestPath, resolvedPath string, content []byte) (err error) {
 	rootPath, allowed := p.allowedRoot(resolvedPath)
 	if !allowed {
 		return fmt.Errorf("%w: %s", ErrPathOutsideWorkspace, resolvedPath)
@@ -183,7 +243,12 @@ func (p permissionPolicy) writeFile(resolvedPath string, content []byte) (err er
 			return fmt.Errorf("acp: create parent directories for %q: %w", resolvedPath, err)
 		}
 	}
-	if err := root.WriteFile(relative, content, 0o600); err != nil {
+	// WriteFile applies the mode only when it creates the file. Either name can identify a credential file.
+	mode := os.FileMode(0o644)
+	if fileutil.Sensitive(filepath.Clean(strings.TrimSpace(requestPath))) || fileutil.Sensitive(resolvedPath) {
+		mode = 0o600
+	}
+	if err := root.WriteFile(relative, content, mode); err != nil {
 		return fmt.Errorf("acp: write %q: %w", resolvedPath, err)
 	}
 	return nil

@@ -5,6 +5,7 @@ import type { PillTone } from "@compozy/ui";
 import { isProviderEnabled } from "@/systems/providers";
 
 import type { SettingsProviderEntry } from "../types";
+import { providerAuthMessage } from "./provider-copy";
 
 export type ProviderStateLabel =
   | "disabled"
@@ -147,7 +148,7 @@ export function getProviderStateView(
         label,
         display: m.settings_providers_sign_in_unverified({}, { locale }),
         hint:
-          provider.auth_status?.message?.trim() ||
+          providerAuthMessage(provider.auth_status, locale)?.trim() ||
           m.settings_providers_compozyos_couldnt_confirm_youre_signed_in({}, { locale }),
         cta: signInCheckCta(provider, locale),
       };

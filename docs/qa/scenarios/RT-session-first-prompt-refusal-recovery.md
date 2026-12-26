@@ -38,3 +38,13 @@ For Enter, delay the attachment upload, type text, attach a file and press Enter
 Review remediation 2026-10-19 (PR #822): a refused draft now returns whole, with its own text and files, and only into an empty composer. While the operator is writing a newer draft, or a previous refused draft is being restored, it waits instead of losing its text or merging its files into another message. Recovery keeps each restored draft until a composer confirms the restore, so closing the composer mid-restore hands the draft to the next one. Every outcome settles only its own `message_id`. Covered in `session-chat-runtime-provider.test.tsx` and `session-prompt-recovery.test.ts`. A re-walk is optional because the daemon contract is unchanged.
 
 QA impact 2026-12-24 (prompt intake): skill expansion now runs before the at-most-once dispatch commit, so a missing skill no longer produces `prompt_dispatch_indeterminate` or a `prompt_dropped` marker. The refusal walk of 2026-10-19 above is history. Provider start failures have their own code. The name collision, provider refusal and disconnected client walks are new. All four walks are pending.
+
+## Queued message failures
+
+1. Queue a message for a fixed provider and make that provider refuse the next turn.
+2. Inspect the transcript on web and mobile. Check the unsent text and the localized cause.
+3. Confirm that synthetic wake text stays private. A message without a fixed provider must remain queued after a startup failure.
+4. Allow a turn to start and interrupt the receipt write. Confirm one provider delivery and no false failure notice.
+5. Reject a queued input before the request has a turn ID. Check for one persisted failure marker.
+6. Repeat with a queued turn ID. Verify that the marker keeps it and omits private agent text.
+7. Repeat with an operator message from an extension. Copy the unsent message and confirm that automated extension messages stay private.

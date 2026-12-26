@@ -168,6 +168,7 @@
     "settings_providers_needs_setup": "Requer configuração",
     "settings_providers_not_installed": "Não instalado",
     "settings_providers_needs_sign_in": "Requer login",
+    "settings_providers_native_cli_sign_in_hint": "A CLI do provedor gerencia o login. Verifique o login para ver o status atual.",
     "settings_providers_sign_in_unverified": "Login não verificado",
     "settings_providers_sign_in_unavailable": "Login indisponível",
     "settings_providers_disabled": "Desativado",

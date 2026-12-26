@@ -59,3 +59,12 @@ coverage: `use-session-sidebar-state.test.ts` (UT-067 and the upgrade case) and 
 
 
 QA impact 2026-12-15 (session labels): In Kanban label-column mode, each displayed root renders one card with an accessible direct-child disclosure alongside the open button; Enter, Space, or click expands navigable descendants (without opening or dragging the root, adding child label editors, or changing column counts), and returning to Status restores saved `Hide child sessions` and horizontal grouping choices. Owning coverage: UT-007 (`sessions-board.test.tsx`), E2E-006 (`sessions-board.spec.ts`).
+
+## Concurrent sibling stops
+
+1. Start five sibling sessions and one grandchild. Select archive with children, stop, and process termination.
+2. Check that all sessions stop and the tree archives once. Confirm that each owned process has an audit result.
+3. Repeat with delete. Check that an unrelated session and its processes remain active.
+4. Make a pre-stop hook refuse the first child. Repeat archive and delete with separate trees.
+5. Confirm that the error reaches the caller. No later sibling may stop. Check that every history remains available.
+6. Refuse the second stop while the first child terminates. Confirm that the first stop completes and the third child stays active.

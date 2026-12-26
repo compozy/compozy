@@ -72,6 +72,7 @@ type bootState struct {
 	cfg                  compozyconfig.Config // Boot configuration; read it through currentConfig.
 	activeCfg            atomic.Pointer[compozyconfig.Config]
 	logger               *slog.Logger
+	logLevel             *slog.LevelVar
 	closeLogger          func() error
 	lock                 *Lock
 	harnessResolver      *HarnessContextResolver

@@ -140,6 +140,62 @@ func (f fixture) restore(plan RestorePlan) {
 
 func TestStore(t *testing.T) {
 	t.Parallel()
+	t.Run("Should reuse a staged deletion and refresh the tree when the file returns", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("tracked", "original")
+		f.write("keep", "untouched")
+		f.commit()
+		f.remove("tracked")
+		f.git(f.root, "add", "-u")
+		first := f.capture("")
+		next := f.capture("")
+		if !next.Stats.Reused || next.TreeOID != first.TreeOID {
+			t.Fatalf("the matching index did not reuse the stored tree: %+v", next)
+		}
+		f.write("tracked", "different")
+		replaced := f.capture("")
+		if replaced.TreeOID == first.TreeOID || replaced.Stats.Reused {
+			t.Fatalf("a new file reused a deleted entry: %+v", replaced)
+		}
+	})
+
+	t.Run("Should retain only matching bytes when dirty file names and times stay the same", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("src/tracked", "original")
+		f.commit()
+		f.write("src/tracked", "before")
+		f.write("src/new", "first")
+		f.write("src/.gitignore", "private/\n")
+		f.write("src/private/hidden", "ignored")
+		stamp := time.Unix(123456789, 0)
+		for _, name := range []string{"src/tracked", "src/new"} {
+			if err := os.Chtimes(filepath.Join(f.root, name), stamp, stamp); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before := f.capture("src")
+		again := f.capture("src")
+		if before.TreeOID != again.TreeOID {
+			t.Fatal("an unchanged checkout produced two different trees")
+		}
+		f.write("src/tracked", "second")
+		f.write("src/new", "other")
+		for _, name := range []string{"src/tracked", "src/new"} {
+			if err := os.Chtimes(filepath.Join(f.root, name), stamp, stamp); err != nil {
+				t.Fatal(err)
+			}
+		}
+		after := f.capture("src")
+		dir := f.store.shadow(after.CheckoutRoot).dir
+		if after.TreeOID == before.TreeOID || f.git(dir, "show", after.RefName+":tracked") != "second" ||
+			f.git(dir, "show", after.RefName+":new") != "other" ||
+			strings.Contains(f.git(dir, "ls-tree", "-r", "--name-only", after.TreeOID), "hidden") {
+			t.Fatalf("stale or excluded file in %+v", after)
+		}
+	})
+
 	t.Run("Should seed a clean scoped tree without refreshing the source index or changing refs", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)

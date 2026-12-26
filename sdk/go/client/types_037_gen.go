@@ -37,17 +37,19 @@ type TerminalExecRequest struct {
 
 // TerminalExecResponse is a daemon API value.
 type TerminalExecResponse struct {
-	ExitCode     *int                  `json:"exit_code"`
-	Signal       *TerminalSignal       `json:"signal"`
-	Output       string                `json:"output"`
-	Truncated    bool                  `json:"truncated"`
-	Untrusted    bool                  `json:"untrusted"`
-	Spill        *TerminalSpillPayload `json:"spill,omitzero"`
-	DurationMs   int64                 `json:"duration_ms"`
-	CommandID    string                `json:"command_id"`
-	StillRunning bool                  `json:"still_running,omitzero"`
-	InputPending bool                  `json:"input_pending,omitzero"`
-	TerminalID   *TerminalID           `json:"terminal_id"`
+	BackgroundCleanupFailed    bool                  `json:"background_cleanup_failed,omitzero"`
+	BackgroundProcessesStopped bool                  `json:"background_processes_stopped,omitzero"`
+	ExitCode                   *int                  `json:"exit_code"`
+	Signal                     *TerminalSignal       `json:"signal"`
+	Output                     string                `json:"output"`
+	Truncated                  bool                  `json:"truncated"`
+	Untrusted                  bool                  `json:"untrusted"`
+	Spill                      *TerminalSpillPayload `json:"spill,omitzero"`
+	DurationMs                 int64                 `json:"duration_ms"`
+	CommandID                  string                `json:"command_id"`
+	StillRunning               bool                  `json:"still_running,omitzero"`
+	InputPending               bool                  `json:"input_pending,omitzero"`
+	TerminalID                 *TerminalID           `json:"terminal_id"`
 }
 
 // TerminalExitCause is a daemon API value.
@@ -55,10 +57,12 @@ type TerminalExitCause string
 
 // TerminalExitPayload is a daemon API value.
 type TerminalExitPayload struct {
-	Cause  TerminalExitCause `json:"cause"`
-	Code   *int              `json:"code,omitzero"`
-	Signal *TerminalSignal   `json:"signal,omitzero"`
-	At     time.Time         `json:"at"`
+	BackgroundCleanupFailed    bool              `json:"background_cleanup_failed,omitzero"`
+	BackgroundProcessesStopped bool              `json:"background_processes_stopped,omitzero"`
+	Cause                      TerminalExitCause `json:"cause"`
+	Code                       *int              `json:"code,omitzero"`
+	Signal                     *TerminalSignal   `json:"signal,omitzero"`
+	At                         time.Time         `json:"at"`
 }
 
 // TerminalExitResponse is a daemon API value.
@@ -287,11 +291,13 @@ type TerminalWaitRequest struct {
 
 // TerminalWaitResponse is a daemon API value.
 type TerminalWaitResponse struct {
-	Reason       string `json:"reason"`
-	ExitCode     *int   `json:"exit_code,omitzero"`
-	Screen       string `json:"screen"`
-	Untrusted    bool   `json:"untrusted"`
-	InputPending bool   `json:"input_pending,omitzero"`
+	BackgroundCleanupFailed    bool   `json:"background_cleanup_failed,omitzero"`
+	BackgroundProcessesStopped bool   `json:"background_processes_stopped,omitzero"`
+	Reason                     string `json:"reason"`
+	ExitCode                   *int   `json:"exit_code,omitzero"`
+	Screen                     string `json:"screen"`
+	Untrusted                  bool   `json:"untrusted"`
+	InputPending               bool   `json:"input_pending,omitzero"`
 }
 
 // TerminateProcessesRequest is a daemon API value.
@@ -438,13 +444,4 @@ type ToolApprovalRequest struct {
 // ToolApprovalResponse is a daemon API value.
 type ToolApprovalResponse struct {
 	Approval ToolApprovalPayload `json:"approval"`
-}
-
-// ToolApprovalStatusResponse is a daemon API value.
-type ToolApprovalStatusResponse struct {
-	ApprovalStatus  ApprovalOutcome         `json:"approval_status"`
-	ExecutionStatus ApprovalExecutionStatus `json:"execution_status,omitempty"`
-	Result          json.RawMessage         `json:"result,omitempty"`
-	Error           json.RawMessage         `json:"error,omitempty"`
-	ExpiresAt       *time.Time              `json:"expires_at,omitempty"`
 }

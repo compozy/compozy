@@ -62,6 +62,7 @@ import {
   terminalScopeQuery,
   terminalViewerHeaders,
   terminalWorkspaceRoot,
+  withTerminalCleanup,
   withTerminalQuery,
 } from "./terminal-api-http";
 
@@ -74,7 +75,10 @@ export async function fetchTerminals(
   computerId?: ComputerId
 ): Promise<TerminalInfo[]> {
   const payload = await parseTerminalResponse(
-    withTerminalQuery(terminalWorkspaceRoot(workspaceId, computerId), terminalContextQuery(scope)),
+    withTerminalQuery(
+      terminalWorkspaceRoot(workspaceId, computerId),
+      withTerminalCleanup(terminalContextQuery(scope))
+    ),
     terminalListResponseSchema,
     { method: "GET", signal }
   );
@@ -91,7 +95,7 @@ export async function fetchTerminalsAggregate(
   signal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<TerminalInfo[]> {
-  const query = terminalContextQuery(scope);
+  const query = withTerminalCleanup(terminalContextQuery(scope));
   query.set("all_workspaces", "true");
   for (const id of workspaceIds) query.append("workspace_ids", id);
   const payload = await parseTerminalResponse(
@@ -111,7 +115,7 @@ export async function fetchTerminal(
 ): Promise<TerminalInfo> {
   const url = terminalResourceURL(workspaceId, terminalId, "", computerId);
   const payload = await parseTerminalResponse(
-    withTerminalQuery(url, terminalContextQuery({ profile: scope.profile })),
+    withTerminalQuery(url, withTerminalCleanup(terminalContextQuery({ profile: scope.profile }))),
     terminalResponseSchema,
     { method: "GET", signal }
   );
@@ -145,7 +149,7 @@ export async function createTerminal(
   computerId?: ComputerId
 ): Promise<TerminalInfo> {
   const { session_id: sessionId, ...request } = input;
-  const query = terminalContextQuery({ profile: scope.profile });
+  const query = withTerminalCleanup(terminalContextQuery({ profile: scope.profile }));
   if (sessionId) query.set("session_id", sessionId);
   const payload = await parseTerminalResponse(
     withTerminalQuery(terminalWorkspaceRoot(workspaceId, computerId), query),
@@ -177,7 +181,7 @@ export async function closeTerminal(
   }
   const url = terminalResourceURL(workspaceId, terminalId, "", computerId);
   const payload = await parseTerminalResponse(
-    withTerminalQuery(url, terminalScopeQuery({ profile: scope.profile })),
+    withTerminalQuery(url, withTerminalCleanup(terminalScopeQuery({ profile: scope.profile }))),
     terminalExitResponseSchema,
     {
       method: "DELETE",
@@ -274,7 +278,7 @@ export async function waitTerminal(
 ): Promise<TerminalWaitResult> {
   const url = terminalResourceURL(workspaceId, terminalId, "/wait", computerId);
   return parseTerminalResponse(
-    withTerminalQuery(url, terminalScopeQuery({ profile: scope.profile })),
+    withTerminalQuery(url, withTerminalCleanup(terminalScopeQuery({ profile: scope.profile }))),
     terminalWaitResponseSchema,
     { method: "POST", body: JSON.stringify(condition), signal: abortSignal }
   );

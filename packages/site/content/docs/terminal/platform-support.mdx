@@ -3,6 +3,24 @@ title: Platform support
 description: Interactive and execute-only terminal capabilities across local operating systems.
 ---
 
+When a hidden `terminal_exec` command exits, CompozyOS tries to stop the remaining processes in its group.
+The exit code describes the command. Check the cleanup result separately.
+
+- `background_processes_stopped: true` means that CompozyOS forced the remaining processes to stop.
+- `background_cleanup_failed: true` means that processes can still run, even with exit code 0.
+
+The flags appear in exec and wait results and in the exit records for close and the HTTP terminal list.
+For `compozy__terminal_list`, use `state: "exited"` and `result_view: "full"` to read the flags.
+The compact view includes only the exit code when available.
+Use `compozy terminal kill <id> -o json` to read the exit record from the CLI.
+A repeated wait or close reports the recorded result. It does not retry cleanup.
+Older daemons can omit both flags. Run long jobs in the foreground. Use `terminal_open` for an interactive shell.
+
+For HTTP and UDS, add `include_cleanup=true` to exec, wait, close, create, get, list and catalog stream requests.
+The CLI and Web client request these details automatically.
+Without this parameter, the daemon omits both flags even when you request `include_context=true`.
+An older daemon ignores the parameter. Do not repeat a command if the flags are absent.
+
 Terminal records report `capabilities.interactive`. Clients must use that value instead of assuming
 support from the route, operating-system label, or presence of a Terminal launcher.
 

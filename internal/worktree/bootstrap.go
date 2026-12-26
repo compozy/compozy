@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -238,6 +239,17 @@ func (s *Service) runSetup(
 	return s.runWorktreeCommand(ctx, workspace, item, command, settings.SetupTimeout, nil)
 }
 
+func bootstrapShell(platform, configured, command string) (string, []string) {
+	shell := strings.TrimSpace(configured)
+	if platform == "windows" && shell == "" {
+		return "powershell.exe", []string{"-NoProfile", "-NonInteractive", "-Command", command}
+	}
+	if shell == "" {
+		shell = defaultPOSIXShell
+	}
+	return shell, []string{"-c", command}
+}
+
 func (s *Service) runWorktreeCommand(
 	ctx context.Context,
 	workspace Workspace,
@@ -246,17 +258,14 @@ func (s *Service) runWorktreeCommand(
 	timeout time.Duration,
 	onOutput GitOutputHandler,
 ) (SetupState, string) {
-	shell := strings.TrimSpace(s.getenv("SHELL"))
-	if shell == "" {
-		shell = defaultPOSIXShell
-	}
+	shell, args := bootstrapShell(runtime.GOOS, s.getenv("SHELL"), command)
 	setupCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	if err := setupCtx.Err(); err != nil {
 		return SetupFailed, err.Error()
 	}
 	// #nosec G204 -- the worktree setup command is explicit operator configuration for this shell.
-	cmd := execabs.CommandContext(context.WithoutCancel(setupCtx), shell, "-c", command)
+	cmd := execabs.CommandContext(context.WithoutCancel(setupCtx), shell, args...)
 	cmd.WaitDelay = gitOutputDrainLimit
 	cmd.Dir = item.Path
 	cmd.Stdin = nil
@@ -317,8 +326,17 @@ func (s *Service) runWorktreeCommand(
 	return SetupFailed, diagnostics.RedactAndBound(fmt.Sprintf("%v: %s", runErr, detail), setupDiagnosticLimit)
 }
 
+func windowsSetupVariable(name string) bool {
+	switch name {
+	case "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE", "TEMP", "TMP", "APPDATA", "LOCALAPPDATA":
+		return true
+	}
+	return false
+}
+
 func setupEnvironment(parent []string, workspace Workspace, item Worktree, shell string) []string {
 	allowed := make([]string, 0, len(parent)+5)
+	trust := procutil.CATrustEnvKeys()
 	for _, entry := range parent {
 		name, _, ok := strings.Cut(entry, "=")
 		if !ok {
@@ -326,7 +344,8 @@ func setupEnvironment(parent []string, workspace Workspace, item Worktree, shell
 		}
 		upper := strings.ToUpper(strings.TrimSpace(name))
 		if upper == "PATH" || upper == "HOME" || upper == "LANG" || upper == "TMPDIR" ||
-			strings.HasPrefix(upper, "LC_") {
+			strings.HasPrefix(upper, "LC_") || slices.Contains(trust, upper) ||
+			(runtime.GOOS == "windows" && windowsSetupVariable(upper)) {
 			allowed = append(allowed, entry)
 		}
 	}

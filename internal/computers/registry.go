@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/jonboulle/clockwork"
 	"golang.org/x/sync/semaphore"
 
@@ -401,7 +403,14 @@ func (s *registryScope) refreshComputerRoutes(entry *registryEntry, info remotep
 	routes, err := s.learnRoutes(entry, advertisedRoutes(info))
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
-			s.registry.logger.WarnContext(s.ctx, "Could not refresh remote routes", "computer_id", entry.view.ID)
+			s.registry.logger.WarnContext(
+				s.ctx,
+				"Could not refresh remote routes",
+				"computer_id",
+				entry.view.ID,
+				"cause",
+				diagnostics.FailureReason(err),
+			)
 		}
 		return
 	}

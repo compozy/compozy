@@ -9,6 +9,12 @@ import (
 	"strings"
 )
 
+// DeleteAgentSoulParams carries the path, query, and header parameters.
+type DeleteAgentSoulParams struct {
+	Name    string  `url:"name"`
+	Profile *string `url:"profile"`
+}
+
 // DeleteAgentSoul Delete SOUL.md through managed authoring
 func (c *Client) DeleteAgentSoul(ctx context.Context, params DeleteAgentSoulParams, body AgentSoulDeleteByPathRequest) (*AgentSoulMutationResponse, error) {
 	path := "/api/agents/{name}/soul"
@@ -429,7 +435,8 @@ func (c *Client) DeleteSubagent(ctx context.Context, params DeleteSubagentParams
 
 // DeleteTerminalParams carries the path, query, and header parameters.
 type DeleteTerminalParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	ID          string  `url:"id"`
-	Profile     *string `url:"profile"`
+	WorkspaceID    string  `url:"workspace_id"`
+	ID             string  `url:"id"`
+	IncludeCleanup *bool   `url:"include_cleanup"`
+	Profile        *string `url:"profile"`
 }

@@ -1515,9 +1515,18 @@ func TestHelperUtilities(t *testing.T) {
 		t.Fatalf("extractContentText(resource_link) = %q", got)
 	}
 
-	if sliceLines("a\nb\nc", new(2), new(2)) != "b\nc" {
-		t.Fatalf("sliceLines() returned unexpected content")
-	}
+	t.Run("Should read the requested line range", func(t *testing.T) {
+		t.Parallel()
+		if got, err := readTextLines(
+			t.Context(),
+			strings.NewReader("a\nb\nc"),
+			new(2),
+			new(2),
+		); err != nil ||
+			got != "b\nc" {
+			t.Fatalf("readTextLines() = %q, %v, want b and c", got, err)
+		}
+	})
 
 	raw := mustMarshalJSON(map[string]string{"hello": "world"})
 	if string(CloneRawMessage(raw)) != string(raw) {
@@ -2413,7 +2422,7 @@ func (fn toolExecutionGatewayFunc) Intercept(
 	return fn(ctx, req)
 }
 
-func (h contextAwareToolHost) ReadTextFile(context.Context, string) (string, error) {
+func (h contextAwareToolHost) ReadTextFile(context.Context, acpsdk.ReadTextFileRequest) (string, error) {
 	return "", nil
 }
 

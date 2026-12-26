@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -121,6 +123,117 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep the logger controllable across daemon boots", func(t *testing.T) {
+		t.Parallel()
+		home := testHomePaths(t)
+		cfg := testConfig(t, home)
+		cfg.Log.Level = "info"
+		d, err := New(WithHomePaths(home), WithConfig(&cfg))
+		if err != nil {
+			t.Fatal(err)
+		}
+		first := &bootState{}
+		if err := d.bootConfig(first, &bootCleanup{}); err != nil {
+			t.Fatal(err)
+		}
+		closeFirst := first.closeLogger
+		closed := 0
+		first.closeLogger = func() error {
+			closed++
+			return closeFirst()
+		}
+		d.publishBootState(first)
+		if err := first.closeLogger(); err != nil {
+			t.Fatal(err)
+		}
+		first.logger.Info("late shutdown event")
+		d.mu.Lock()
+		d.resetRuntimeStateLocked()
+		d.mu.Unlock()
+		second := &bootState{}
+		if err := d.bootConfig(second, &bootCleanup{}); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := second.closeLogger(); err != nil {
+				t.Error(err)
+			}
+		})
+		d.publishBootState(second)
+		if closed != 2 {
+			t.Fatalf("close calls on the old logger = %d, want shutdown and replacement", closed)
+		}
+		if record := findLogRecord(
+			t,
+			readLogRecords(t, home.LogFile),
+			"late shutdown event",
+		); record["level"] != "INFO" {
+			t.Fatalf("late shutdown event = %+v", record)
+		}
+		next := cfg
+		next.Log.Level = "debug"
+		applier := daemonSettingsRuntimeApplier{daemon: d, state: second}
+		if failures := applier.ApplyActiveConfig(t.Context(), &next); len(failures) != 0 ||
+			!second.logger.Enabled(t.Context(), slog.LevelDebug) || first.logger.Enabled(t.Context(), slog.LevelDebug) {
+			t.Fatalf("log level change affected the wrong boot: %v", failures)
+		}
+	})
+	t.Run("Should reject a change to a fixed logger before publishing other settings", func(t *testing.T) {
+		t.Parallel()
+		home := testHomePaths(t)
+		cfg := testConfig(t, home)
+		cfg.Log.Level = "info"
+		d, err := New(WithHomePaths(home), WithConfig(&cfg), WithLogger(discardLogger()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := &bootState{}
+		if err := d.bootConfig(state, &bootCleanup{}); err != nil {
+			t.Fatal(err)
+		}
+		next := cfg
+		next.Log.Level = "debug"
+		next.Attention.System = !cfg.Attention.System
+		applier := daemonSettingsRuntimeApplier{daemon: d, state: state}
+		failures := applier.ApplyActiveConfig(t.Context(), &next)
+		if len(failures) != 1 || failures[0].Subsystem != "log" ||
+			!strings.Contains(failures[0].Diagnostic.Message, "injected logger") ||
+			state.currentConfig().Attention.System != cfg.Attention.System || state.currentConfig().Log.Level != "info" {
+			t.Fatalf("fixed logger apply = %+v, want log failure and unchanged settings", failures)
+		}
+	})
+	t.Run("Should publish log levels only after successful configuration apply", func(t *testing.T) {
+		t.Parallel()
+		previous := compozyconfig.DefaultWithHome(compozyconfig.HomePaths{})
+		state := &bootState{cfg: previous, logLevel: new(slog.LevelVar)}
+		applier := daemonSettingsRuntimeApplier{daemon: &Daemon{config: previous}, state: state}
+		next := previous
+		next.Log.Level = "debug"
+		if failures := applier.ApplyActiveConfig(
+			t.Context(),
+			&next,
+		); len(failures) > 0 ||
+			state.logLevel.Level() != slog.LevelDebug {
+			t.Fatalf("debug level=%v errors=%v", state.logLevel.Level(), failures)
+		}
+		next.Log.Level = "invalid"
+		if failures := applier.ApplyActiveConfig(
+			t.Context(),
+			&next,
+		); len(failures) != 1 || failures[0].Subsystem != "log" ||
+			failures[0].Diagnostic.Title != "Invalid log level" ||
+			!strings.Contains(failures[0].Diagnostic.Message, "unsupported log level") ||
+			state.logLevel.Level() != slog.LevelDebug {
+			t.Fatalf("invalid level=%v errors=%v", state.logLevel.Level(), failures)
+		}
+		if failures := applier.ApplyActiveConfig(
+			t.Context(),
+			&previous,
+		); len(failures) > 0 ||
+			state.logLevel.Level() != slog.LevelInfo {
+			t.Fatalf("initial level=%v errors=%v", state.logLevel.Level(), failures)
+		}
+	})
 	t.Run("Should apply attention config before publishing active config", func(t *testing.T) {
 		t.Parallel()
 

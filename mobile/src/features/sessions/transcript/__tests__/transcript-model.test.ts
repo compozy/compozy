@@ -110,6 +110,32 @@ describe("transcriptRows", () => {
     expect(rows[0]).toMatchObject({ kind: "user", text: "Start two workers." });
   });
 
+  it("tells the operator why a queued message did not reach the provider", () => {
+    const marker = {
+      kind: "transcript_marker.prompt_dropped",
+      summary: "Queued input failed before dispatch.",
+      evidence: {
+        queue_status: "failed",
+        authored_text: "Confira os totais",
+        failure_code: "provider_unavailable",
+      },
+    };
+    const parts = [event({ type: "marker", marker })];
+    const rows = transcriptRows(fixtureTranscript([agentMessage("msg_1", parts)]), false, "pt-BR");
+    expect(rows).toEqual([
+      expect.objectContaining({
+        kind: "notice",
+        tone: "warning",
+        text: "Mensagem da fila não enviada. O provedor não iniciou. Confira os totais",
+      }),
+    ]);
+    expect(
+      rowsOf([
+        event({ type: "marker", marker: { ...marker, evidence: { queue_status: "failed" } } }),
+      ])
+    ).toEqual([]);
+  });
+
   it.each(["transcript_marker.prompt_cancel", "transcript_marker.prompt_interrupted"])(
     "says that the turn stopped for %s (US-015.AC-1)",
     kind => {

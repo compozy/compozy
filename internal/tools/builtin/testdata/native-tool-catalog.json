@@ -4640,7 +4640,7 @@
     "destructive": true,
     "open_world": true,
     "input_schema_digest": "8a18967993509b4b659c19c1dc4d9cec5d41d66c96132839ba43b376f0bfc4b5",
-    "output_schema_digest": "a94ce4556526bd1d9e3c072d8b69cc88810870e441a115fb50bd23c690bfb603",
+    "output_schema_digest": "87cbe4f78b0a7ede8a7153d0ce857bba8bd5da5acccd356b605865610b5e8676",
     "result_contract": "single",
     "single_result_reason": "minimal",
     "required_capabilities": [
@@ -4658,7 +4658,7 @@
     "destructive": true,
     "open_world": true,
     "input_schema_digest": "17c5b59d6355455c0ab3067b6f19465abff495dd3b5d96d5cac53d2f0e477f1d",
-    "output_schema_digest": "5c27e455f3d3b3e5ecb59ce2625fe448ae6ee5ccda3a981740cc956ac266af28",
+    "output_schema_digest": "e294842c37dee12bcf6ace47925aeed7fc3dc6e8f03bec49b8155787d9b1a434",
     "result_contract": "single",
     "single_result_reason": "content",
     "required_capabilities": [
@@ -4679,7 +4679,7 @@
     "output_schema_digest": "f0615469aa627cba3819193d4a70f5ca931a401c9f264e8f4d63057cc08480d0",
     "result_contract": "compact_full",
     "compact_output_schema_digest": "f0615469aa627cba3819193d4a70f5ca931a401c9f264e8f4d63057cc08480d0",
-    "full_output_schema_digest": "3ef763efafaa9101a6add9a3649724792cb698140c973fa05537f034aa23f505",
+    "full_output_schema_digest": "811062667b4a754fd9591ccb8c5ee2d615d64173ab5bc9a5a3ecf3c78c7e75e8",
     "required_capabilities": [
       "terminal.observe"
     ]
@@ -4767,7 +4767,7 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "0f15870e471057c7ef0dd660b2b6308f18bae33ad85e9737139cb1a7ffddf585",
-    "output_schema_digest": "ada14adbb2a5b61a77ac49d2503559534803a26b4ecd7feb7b9549ed50fce79c",
+    "output_schema_digest": "b3ffbfe17abfc51ed32e090154ef52af19483b9f0c2a0929eadb552b16836464",
     "result_contract": "single",
     "single_result_reason": "content",
     "required_capabilities": [

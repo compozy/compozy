@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remoteproto"
 )
@@ -245,7 +247,14 @@ func (r *hostRun) close() {
 func (h *Host) deleteKeys(ctx context.Context, identity Identity) {
 	for _, ref := range []string{identity.ComputerKeyRef, identity.TLSRootRef, linkDigestRef} {
 		if err := h.account.DeleteHostSecret(ref); err != nil {
-			h.opts.Logger.WarnContext(ctx, "Could not delete a remote computer key", "computer_id", identity.ComputerID)
+			h.opts.Logger.WarnContext(
+				ctx,
+				"Could not delete a remote computer key",
+				"computer_id",
+				identity.ComputerID,
+				"cause",
+				diagnostics.FailureReason(err),
+			)
 		}
 	}
 }

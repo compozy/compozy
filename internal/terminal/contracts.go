@@ -94,17 +94,19 @@ type OutputShape struct {
 }
 
 type ExecResult struct {
-	ExitCode     *int      `json:"exit_code"`
-	Signal       *string   `json:"signal"`
-	Output       string    `json:"output"`
-	Truncated    bool      `json:"truncated"`
-	Untrusted    bool      `json:"untrusted"`
-	Spill        *SpillRef `json:"spill,omitzero"`
-	DurationMs   int64     `json:"duration_ms"`
-	CommandID    string    `json:"command_id"`
-	StillRunning bool      `json:"still_running,omitzero"`
-	InputPending bool      `json:"input_pending,omitzero"`
-	TerminalID   *ID       `json:"terminal_id"`
+	BackgroundCleanupFailed    bool      `json:"background_cleanup_failed,omitzero"`
+	BackgroundProcessesStopped bool      `json:"background_processes_stopped,omitzero"`
+	ExitCode                   *int      `json:"exit_code"`
+	Signal                     *string   `json:"signal"`
+	Output                     string    `json:"output"`
+	Truncated                  bool      `json:"truncated"`
+	Untrusted                  bool      `json:"untrusted"`
+	Spill                      *SpillRef `json:"spill,omitzero"`
+	DurationMs                 int64     `json:"duration_ms"`
+	CommandID                  string    `json:"command_id"`
+	StillRunning               bool      `json:"still_running,omitzero"`
+	InputPending               bool      `json:"input_pending,omitzero"`
+	TerminalID                 *ID       `json:"terminal_id"`
 }
 
 type SpillRef struct {
@@ -135,10 +137,12 @@ type Foreground struct {
 }
 
 type Exit struct {
-	Cause  string    `json:"cause"`
-	Code   *int      `json:"code,omitzero"`
-	Signal *string   `json:"signal,omitzero"`
-	At     time.Time `json:"at"`
+	BackgroundCleanupFailed    bool      `json:"background_cleanup_failed,omitzero"`
+	BackgroundProcessesStopped bool      `json:"background_processes_stopped,omitzero"`
+	Cause                      string    `json:"cause"`
+	Code                       *int      `json:"code,omitzero"`
+	Signal                     *string   `json:"signal,omitzero"`
+	At                         time.Time `json:"at"`
 }
 
 type Info struct {
@@ -216,11 +220,13 @@ type WaitCondition struct {
 }
 
 type WaitResult struct {
-	Reason       string `json:"reason"`
-	ExitCode     *int   `json:"exit_code,omitzero"`
-	Screen       string `json:"screen"`
-	Untrusted    bool   `json:"untrusted"`
-	InputPending bool   `json:"input_pending,omitzero"`
+	BackgroundCleanupFailed    bool   `json:"background_cleanup_failed,omitzero"`
+	BackgroundProcessesStopped bool   `json:"background_processes_stopped,omitzero"`
+	Reason                     string `json:"reason"`
+	ExitCode                   *int   `json:"exit_code,omitzero"`
+	Screen                     string `json:"screen"`
+	Untrusted                  bool   `json:"untrusted"`
+	InputPending               bool   `json:"input_pending,omitzero"`
 }
 
 type InputRequest struct {

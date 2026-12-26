@@ -35,6 +35,18 @@ Uma versão recusa todo banco que uma versão mais nova alterou. As versões at�
 store: database schema is ahead of this binary: <path> stream global is at version 272, binary head is 236
 ```
 
+### Histórico de sessões após uma atualização incompleta
+
+O esquema 19 das sessões adiciona uma revisão a cada parte da transcrição.
+Um executável que só aceita o esquema 18 não consegue abrir uma sessão atualizada.
+A verificação de reinício pode passar mesmo se o daemon deixar sessões indisponíveis com `schema_ahead`.
+Execute `compozy doctor --only runtime.session_recovery`. Identifique as sessões afetadas.
+
+Pare o daemon. Mantenha todo o diretório inicial e os arquivos dos bancos juntos.
+Instale a versão que atualizou as sessões ou uma versão compatível mais recente.
+Inicie o daemon com o mesmo diretório e confira os históricos.
+Um diretório novo não recupera esses históricos. Para usar uma versão anterior, restaure o backup completo feito antes da atualização.
+
 ## Copie o diretório inicial antes de atualizar
 
 Primeiro, faça [o backup de todo o diretório inicial](/docs/operations/backup-and-restore#back-up-the-complete-home). A cópia contém os bancos, a configuração, os agentes, as skills e o runtime que pertence ao app desktop.

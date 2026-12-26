@@ -355,6 +355,12 @@ func (g *WorktreeRepo) FenceRemoval(
 	return g.fenceWorktreeRemoval(ctx, workspaceID, id, mode, updatedAt)
 }
 
+func (g *WorktreeRepo) FenceSubmoduleRemoval(
+	ctx context.Context, workspaceID, id string, updatedAt time.Time,
+) (bool, error) {
+	return g.fenceWorktreeRemoval(ctx, workspaceID, id, worktreeRemovalSubmodules, updatedAt)
+}
+
 func (g *WorktreeRepo) FenceGuardedRemoval(
 	ctx context.Context, workspaceID, id, landedIn string, updatedAt time.Time,
 ) (bool, error) {

@@ -102,6 +102,41 @@ func TestCheckpointIsolation(t *testing.T) {
 		requireCheckoutConflict(t, h.manager, src.ID, src.CWD, since, parent.ID)
 	})
 
+	t.Run("Should refresh archive status independently of cached checkout metadata", func(t *testing.T) {
+		t.Parallel()
+		h := newIsolationHarness(t)
+		target := createSession(t, h.harness)
+		other := createSession(t, h.harness)
+		ctx := t.Context()
+		if err := h.manager.Stop(ctx, other.ID); err != nil {
+			t.Fatal(err)
+		}
+		since := h.manager.now().Add(time.Second)
+		requireCheckoutConflict(t, h.manager, target.ID, target.CWD, since, other.ID)
+		if _, err := h.manager.Archive(ctx, h.workspaceID, other.ID); err != nil {
+			t.Fatal(err)
+		}
+		h.manager.forgetInventoryMetadata(other.ID)
+		reads := 0
+		h.manager.readSessionMeta = func(path string) (store.SessionMeta, error) {
+			if filepath.Base(filepath.Dir(path)) == other.ID {
+				reads++
+			}
+			return store.ReadSessionMeta(path)
+		}
+		requireCheckoutConflict(t, h.manager, target.ID, target.CWD, since, "")
+		requireCheckoutConflict(t, h.manager, target.ID, target.CWD, since, "")
+		if reads != 1 {
+			t.Fatalf("metadata reads for an unchanged session = %d, want 1", reads)
+		}
+		if err := h.db.RecordCheckoutActivity(ctx, store.CheckoutActivity{
+			SessionID: other.ID, CheckoutRoot: target.CWD, LastTurnAt: since,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		requireCheckoutConflict(t, h.manager, target.ID, target.CWD, since, other.ID)
+	})
+
 	t.Run("Should match a symlinked checkout and an active descendant", func(t *testing.T) {
 		t.Parallel()
 		h := newIsolationHarness(t)

@@ -107,3 +107,13 @@ first case in a repository whose only remote is `upstream`. After a merge of `or
 `empty_submodules`. The text output of `inspect` must show an Empty Submodules section with the folder and
 the command. Run the command in the worktree. The section and the field must disappear. `remove` must then
 fail without `--force` and must succeed with it.
+
+### Check default names, setup and review
+
+1. Create two worktrees without names. Verify distinct directory names and branches.
+   In the fixture, reserve the generated names as local Git branches without registered worktrees.
+   Repeat creation without a name. Verify that the new branch has a suffix. Select an existing branch explicitly and verify its reuse.
+2. Run setup and teardown with a test CA path. Verify the CA path and the absence of unrelated environment variables.
+3. On Windows, leave `SHELL` unset. Confirm that both commands run in PowerShell.
+4. Commit a file in a worktree. Remove its temporary base branch in the fixture repository.
+5. In Changes, confirm that Branch still shows the file against the recorded starting commit.

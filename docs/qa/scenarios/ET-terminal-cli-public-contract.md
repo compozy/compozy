@@ -105,3 +105,20 @@ no local runtime walk was run under the parallel execution restriction.
 2026-12-23 qa-impact (terminal UX): `compozy terminal open --session <id>` gives the terminal to a session. A session
 of another workspace or profile fails with `profile_session_conflict`. `compozy terminal list` adds the SESSION and
 PROGRAM columns. Check the text and JSON output.
+
+## Hidden command cleanup
+
+For HTTP and UDS, request `include_cleanup=true` on each operation and catalog stream in this scenario.
+Repeat a read and a stream replay with only `include_context=true`. Neither response can contain cleanup flags.
+Use an older daemon with the current CLI. Check that one exec request starts one command.
+
+1. Run a hidden shell command that starts a background job and exits.
+2. Check the JSON result for `background_processes_stopped: true`. Check that the job ended.
+3. Run a plain foreground command. Confirm that both cleanup flags are absent and stdout stays unchanged.
+4. Let a hidden command return a terminal ID before it exits. Check its wait result and catalog exit.
+5. Call `compozy__terminal_list` with `state: "exited"`. Confirm that the compact exit contains only the code.
+6. Repeat with `result_view: "full"`. Check the cleanup flag and the same omission counts.
+7. Check that the HTTP terminal list returns the flag without the native `omitted` counters.
+8. Check the same cleanup flag in the close result and in `compozy terminal kill <id> -o json`.
+9. Use the process fixture to simulate failed cleanup after a successful command. Check for `background_cleanup_failed: true`.
+10. Repeat wait and close. Check that the command code remains 0 and the failure flag remains true.

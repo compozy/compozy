@@ -23,7 +23,11 @@ func (m *Manager) reconcileCheckoutWriters(ctx context.Context, blocked *Checkpo
 	if len(writers) == 0 {
 		return nil
 	}
-	owners, incomplete, err := m.checkoutOwners(ctx)
+	sessions := make(map[string]bool, len(writers))
+	for _, writer := range writers {
+		sessions[writer.SessionID] = true
+	}
+	owners, incomplete, err := m.checkoutOwners(ctx, sessions)
 	if err != nil {
 		for _, writer := range writers {
 			blocked.blockCheckout(writer.CheckoutRoot, writer.SessionID)
@@ -49,7 +53,7 @@ func (m *Manager) closeExitedCheckoutWriters(
 	ctx context.Context, stopped []store.CheckoutWriter, blocked *CheckpointResumeFilter,
 ) error {
 	c := m.checkpoints
-	snapshot, err := c.liveProcesses(ctx)
+	snapshot, err := m.scanCheckoutProcesses(ctx)
 	if err != nil || !snapshot.Supported || snapshot.Incomplete {
 		for _, writer := range stopped {
 			blocked.blockCheckout(writer.CheckoutRoot, writer.SessionID)
@@ -102,11 +106,8 @@ func writerHasProcess(writer store.CheckoutWriter, processes []sessionprocess.Pr
 		if p.Owner.SessionID == writer.SessionID {
 			return true
 		}
-		if p.Owner.SessionID == "" {
-			cwd, err := checkoutPath(p.CWD)
-			if p.CWD == "" || err != nil || CheckoutPathsOverlap(writer.CheckoutRoot, cwd) {
-				return true
-			}
+		if p.Owner.SessionID == "" && processInsideCheckout(writer.CheckoutRoot, p.CWD) {
+			return true
 		}
 	}
 	return false

@@ -76,6 +76,33 @@ func transcriptComponentArraySchema(listItem bool) map[string]any {
 	}
 }
 
+func addTranscriptPartPatches(t *testing.T, baseline, current map[string]any) {
+	t.Helper()
+	integer := map[string]any{"type": "integer"}
+	patch := map[string]any{
+		"type": "object", "nullable": true,
+		"required": []any{"base_count", "base_sequence", "indexes", "part_count"},
+		"properties": map[string]any{
+			"base_sequence": map[string]any{"type": "integer", "format": "int64"},
+			"base_count":    integer,
+			"indexes":       map[string]any{"type": "array", "items": integer},
+			"part_count":    integer,
+		},
+	}
+	// Each historical session API has three inline entry schemas, the read and two stream frames.
+	for _, root := range []string{"/api/sessions/{session_id}", "/api/workspaces/{workspace_id}/sessions/{session_id}"} {
+		addOptionalQueryFlag(t, baseline, current, root+"/stream", "get", "limit", "parts_patch")
+		for suffix, count := range map[string]int{"/transcript": 1, "/stream": 2} {
+			op := nodeAt(t, baseline, "paths", root+suffix, "get")
+			got := addSchemaPropertiesBySignature(op, []string{"message", "sequence", "start_sequence"}, 3,
+				[]string{"parts_patch"}, map[string]any{"parts_patch": patch}, nil)
+			if got != count {
+				t.Fatalf("%s%s: found %d historical entry schemas, want %d", root, suffix, got, count)
+			}
+		}
+	}
+}
+
 // addTranscriptToolImages declares the optional tool_images parameter of the transcript reads. The
 // document comparison reads only the schema of a parameter, so the helper also pins its name, its
 // place in the request and its optional state.

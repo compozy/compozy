@@ -103,23 +103,6 @@ func reasonCodesAsStrings(reasons []toolspkg.ReasonCode) []string {
 	return values
 }
 
-func sliceLines(content string, line, limit *int) string {
-	if line == nil && limit == nil {
-		return content
-	}
-
-	lines := strings.Split(content, "\n")
-	start := 0
-	if line != nil && *line > 1 {
-		start = min(*line-1, len(lines))
-	}
-	end := len(lines)
-	if limit != nil && *limit >= 0 && start+*limit < end {
-		end = start + *limit
-	}
-	return strings.Join(lines[start:end], "\n")
-}
-
 func extractContentText(block acpsdk.ContentBlock) string {
 	switch {
 	case block.Text != nil:

@@ -67,7 +67,7 @@ func (m *Manager) Acquire(ctx context.Context, id string, req Request) (*Lease, 
 }
 
 func (m *Manager) selectLocked(u *unit, req Request) *Lease {
-	var fallback *receipt
+	var fallback, blockedFallback *receipt
 	consider := func(r receipt) *Lease {
 		if supportsNode(r.NodeEngine, req.NodeVersion) {
 			return m.leaseLocked(u, r)
@@ -85,6 +85,12 @@ func (m *Manager) selectLocked(u *unit, req Request) *Lease {
 		if err != nil {
 			u.stale = true
 			m.poke()
+			continue
+		}
+		if _, blocked := u.rec.Blocked[version]; blocked {
+			if preferBlockedReceipt(blockedFallback, r, req.NodeVersion) {
+				blockedFallback = &r
+			}
 			continue
 		}
 		if lease := consider(r); lease != nil {
@@ -105,10 +111,17 @@ func (m *Manager) selectLocked(u *unit, req Request) *Lease {
 			return lease
 		}
 	}
+	if fallback == nil {
+		fallback = blockedFallback
+	}
 	if fallback != nil {
 		return m.leaseLocked(u, *fallback)
 	}
 	return nil
+}
+
+func preferBlockedReceipt(previous *receipt, candidate receipt, node string) bool {
+	return previous == nil || (!supportsNode(previous.NodeEngine, node) && supportsNode(candidate.NodeEngine, node))
 }
 
 func (m *Manager) leaseLocked(u *unit, r receipt) *Lease {

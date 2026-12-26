@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"slices"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/desktoprelay"
 )
@@ -30,6 +32,28 @@ func activityCapability(kind string) string {
 		return "audio_state"
 	}
 	return kind
+}
+
+func (s *browserRelaySession) notify(e *desktoprelay.Envelope) {
+	switch e.Type {
+	case "attached":
+		if b := s.binding(e.TabID, e.DriverGen); b != nil {
+			select {
+			case b.attached <- struct{}{}:
+			default:
+			}
+		}
+	case relayInputActivity, relayDependentWindow, relayAudible, relayGesture, relayPageOpen:
+		if slices.Contains(s.cfg.Capabilities, activityCapability(e.Type)) {
+			s.queueNotice(e)
+		}
+	case desktoprelay.CertificateError:
+		if slices.Contains(s.cfg.Capabilities, desktoprelay.CapabilityCertificateTrust) {
+			s.queueNotice(e)
+		}
+	case "human_input", "devtools", "detached", relayViewerSize, "load_failed", "fence_drained":
+		s.queueNotice(e)
+	}
 }
 
 func (s *browserRelaySession) applyActivity(
@@ -112,7 +136,14 @@ func (s *browserRelaySession) runPageOpens(ctx context.Context, b *browserRelayB
 		open := b.pageOpens[0].open
 		s.mu.Unlock()
 		if err := open(ctx); err != nil && ctx.Err() == nil {
-			slog.WarnContext(ctx, "Cannot open a desktop browser page.", "tab_id", b.tab.ID)
+			slog.WarnContext(
+				ctx,
+				"Cannot open a desktop browser page.",
+				"tab_id",
+				b.tab.ID,
+				"cause",
+				diagnostics.FailureReason(err),
+			)
 		}
 		s.mu.Lock()
 		b.pageOpens = slices.Delete(b.pageOpens, 0, 1)

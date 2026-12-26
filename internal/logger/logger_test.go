@@ -21,6 +21,34 @@ import (
 )
 
 func TestNewWritesStructuredLogsToFile(t *testing.T) {
+	t.Run("Should apply a live threshold to existing children of only one logger", func(t *testing.T) {
+		t.Parallel()
+		threshold := new(slog.LevelVar)
+		path := filepath.Join(t.TempDir(), "daemon.log")
+		logger, closeLogger, err := New(
+			WithLevel("warn"),
+			WithLevelVar(threshold),
+			WithFile(path),
+			WithMirrorToStderr(false),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		child := logger.With("session_id", "sample")
+		child.Info("before live change")
+		threshold.Set(slog.LevelDebug)
+		child.Debug("during live change")
+		threshold.Set(slog.LevelInfo)
+		child.Debug("after live change")
+		if err := closeLogger(); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil || !bytes.Contains(data, []byte("during live change")) ||
+			bytes.Count(data, []byte("live change")) != 1 {
+			t.Fatalf("log=%s err=%v", data, err)
+		}
+	})
 	logFile := filepath.Join(t.TempDir(), "logs", "compozy.log")
 
 	log, closeFn, err := New(WithLevel("debug"), WithFile(logFile), WithMirrorToStderr(false))

@@ -148,7 +148,7 @@ func (flags *sessionCreateCommandFlags) run(cmd *cobra.Command, deps commandDeps
 }
 
 // creatorCredentials resolves the session that the daemon records as the creator. The operator stays the
-// default this release, because an identity limits the new session to the access of its creator.
+// default through v0.8.20. In v0.8.21 remove the managed-session hint and default to auto (SD-013).
 func (flags *sessionCreateCommandFlags) creatorCredentials(
 	cmd *cobra.Command,
 	deps commandDeps,

@@ -32,6 +32,7 @@ Walk (isolated lab, two profiles `default` and `work`, acpmock agent, git worksp
    original is archived in `default`. The new worktree has the same `.env.local` and ignored folder,
    also when `copy_list` names `.env.local`, and it has no copied `node_modules`. No folder stays in
    `.compozy-moved-files` of the worktree root. Prompt the copy under `--profile work`; it answers.
+   Repeat after you rename the source branch in Git. Verify the new name and unpublished commit in the target worktree.
 5. In the web session list, right-click a stopped worktree session → Move ▸ Move to profile → `work`: the
    dialog shows "Usage so far stays counted in default." and the worktree note, which says that
    ignored files are copied and folders such as node_modules are not; confirming shows

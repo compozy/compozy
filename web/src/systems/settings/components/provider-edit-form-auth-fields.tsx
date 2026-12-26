@@ -6,7 +6,7 @@ import { KeyRound, ShieldOff, TerminalSquare } from "@compozy/ui/icons";
 
 import { Alert, AlertDescription, Eyebrow, FormSection, Input, RadioCardGroup } from "@compozy/ui";
 
-import { providerAuthStateLabel } from "../lib/provider-copy";
+import { providerAuthMessage, providerAuthStateLabel } from "../lib/provider-copy";
 import { withProviderAuthMode } from "../lib/provider-draft";
 import type { ProviderAuthMode, ProviderDraft, SettingsProviderEntry } from "../types";
 import type { ProviderDraftChange } from "./provider-edit-form";
@@ -158,7 +158,7 @@ function ProviderNativeAuthFields({ draft, entry, onChange }: ProviderNativeAuth
   const authStatus = entry?.auth_status ?? null;
   const supportsProtocolMethod = draft.harness === "acp";
   const statusLabel = authStatus?.state ? providerAuthStateLabel(authStatus.state, locale) : null;
-  const message = authStatus?.message?.trim();
+  const message = providerAuthMessage(authStatus, locale)?.trim();
 
   return (
     <>

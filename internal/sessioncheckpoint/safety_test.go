@@ -17,6 +17,40 @@ import (
 func TestRestoreExclusions(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should exclude ignored ancestors only within the selected directory chain", func(t *testing.T) {
+		t.Parallel()
+		c := checkout{scope: "src/sub"}
+		files := inventory{entries: make(map[string]treeEntry)}
+		raw := []byte("!! src/\x00!! src/sub/\x00?? src/sub/local\x00")
+		if _, _, err := c.statusPaths(raw, &files); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := files.entries["local"]; !ok || len(files.entries) != 1 {
+			t.Fatalf("scoped entries = %+v", files.entries)
+		}
+		for _, record := range []string{"!! sr/", "!! src/sibling/", "!! src", "?? src/"} {
+			if _, _, err := c.statusPaths([]byte(record), &files); !errors.Is(err, ErrSkippedPathConflict) {
+				t.Fatalf("out-of-scope record %q = %v", record, err)
+			}
+		}
+	})
+
+	t.Run("Should capture tracked files under an ignored ancestor without its untracked contents", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("src/sub/keep", "tracked")
+		f.commit()
+		f.write(".gitignore", "src/\n")
+		f.write("src/sub/private", "ignored")
+		f.write("src/sub/keep", "updated")
+		base := f.capture("src/sub")
+		dir := f.store.shadow(base.CheckoutRoot).dir
+		if f.git(dir, "ls-tree", "-r", "--name-only", base.TreeOID) != "keep" ||
+			f.git(dir, "show", base.RefName+":keep") != "updated" {
+			t.Fatalf("scoped capture lost tracked bytes or included an ignored path: %+v", base)
+		}
+	})
+
 	t.Run("Should stop an untracked file that grows after inventory at the byte limit", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
@@ -36,7 +70,7 @@ func TestRestoreExclusions(t *testing.T) {
 		}
 		defer f.lock(base)()
 		c := checkout{source: gitRepo{dir: f.root, excludes: os.DevNull}, shadow: shadow, top: f.root, scope: "."}
-		files, _, _, err := c.inventory(t.Context(), nil, opts)
+		files, _, _, err := c.inventory(t.Context(), opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -49,8 +83,8 @@ func TestRestoreExclusions(t *testing.T) {
 			files,
 			scratch,
 		); !errors.Is(err, errUntrackedFileTooLarge) ||
-			tree != "" {
-			t.Fatalf("oversized copy = %q, %v", tree, err)
+			tree.oid != "" {
+			t.Fatalf("oversized copy = %q, %v", tree.oid, err)
 		}
 	})
 
@@ -82,6 +116,25 @@ func TestRestoreExclusions(t *testing.T) {
 		if plan.SkippedConflict != "grows" || !slices.Equal(plan.SkippedPaths, []string{"grows"}) ||
 			len(plan.Diff.Files) != 0 {
 			t.Fatalf("unsafe overwrite: %+v", plan)
+		}
+	})
+
+	t.Run("Should report the path conflict when a file replaces a tracked rule directory", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("dir/.gitignore", "*.private\n")
+		f.write("dir/a", "tracked")
+		f.commit()
+		base := f.capture("")
+		f.remove("dir/.gitignore")
+		f.remove("dir/a")
+		f.remove("dir")
+		f.write("dir", "replacement")
+		defer f.lock(base)()
+		plan := f.plan(base)
+		if plan.SkippedConflict != "dir" || plan.Digest != "" || len(plan.Diff.Files) != 0 ||
+			!slices.Contains(plan.SkippedPaths, "dir") || f.read("dir") != "replacement" {
+			t.Fatalf("replacement file escaped the conflict guard: %+v", plan)
 		}
 	})
 
@@ -216,6 +269,40 @@ func TestRestoreExclusions(t *testing.T) {
 
 func TestConditionalApply(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should detect a restored file edit or a recreated deletion before the cut", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("changed", "old")
+		f.write("missing", "original")
+		f.commit()
+		base := f.capture("")
+		defer f.lock(base)()
+		f.write("changed", "new")
+		f.write("added", "added")
+		f.remove("missing")
+		plan := f.plan(base)
+		f.restore(plan)
+		if err := plan.VerifyRestoredPaths(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"added", "changed", "missing"} {
+			f.write(name, "editor")
+			if err := plan.VerifyRestoredPaths(t.Context()); !errors.Is(err, ErrPreimageChanged) {
+				t.Fatalf("verify edit of %q = %v", name, err)
+			}
+			if f.read(name) != "editor" {
+				t.Fatalf("verification replaced an edit of %q", name)
+			}
+			switch name {
+			case "added":
+				f.remove(name)
+			case "changed":
+				f.write(name, "old")
+			}
+		}
+	})
+
 	t.Run("Should refuse changed permissions and canceled creation after opening the parent", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
@@ -555,10 +642,72 @@ exec '%[2]s' "$@"
 			t.Fatalf("baseline after the commit = %+v, %v", base, err)
 		}
 	})
+	t.Run("Should refuse a replaced index when HEAD stays fixed", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("the wrapper is a shell script")
+		}
+		f := newFixture(t)
+		f.write("tracked", "original")
+		f.write("sibling", "before")
+		f.commit()
+		head := f.git(f.root, "rev-parse", "HEAD")
+		f.write("tracked", "staged")
+		f.git(f.root, "add", "--", "tracked")
+		staged := f.capture("")
+		f.write("tracked", "original")
+		f.write("sibling", "dirty")
+		git, err := exec.LookPath("git")
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		// Return the old index records and then replace that index before ls-files exits.
+		wrapper := fmt.Sprintf(`#!/bin/sh
+case " $* " in *" ls-files --stage "*)
+	if mkdir '%[1]s/replaced' 2>/dev/null; then
+		'%[2]s' "$@" || exit 1
+		exec '%[2]s' -C '%[3]s' add -- tracked
+	fi ;;
+esac
+exec '%[2]s' "$@"
+`, dir, git, f.root)
+		if err := os.WriteFile(filepath.Join(dir, "git"), []byte(wrapper), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		ref := BaselineRef("session", "index")
+		base, err := f.store.CaptureBaseline(t.Context(), f.root, ref, CaptureOptions{})
+		if !errors.Is(err, errIndexMoved) || base.TreeOID != "" || base.RefName != "" {
+			t.Fatalf("baseline during index replacement = %+v, %v", base, err)
+		}
+		shadow := f.store.shadow(f.root).dir
+		if f.git(f.root, "rev-parse", "HEAD") != head || f.git(shadow, "for-each-ref", ref) != "" ||
+			f.git(shadow, "show", staged.RefName+":tracked") != "staged" {
+			t.Fatal("index replacement changed HEAD or the saved baseline, or published an inconsistent ref")
+		}
+		next, err := f.store.CaptureBaseline(t.Context(), f.root, ref, CaptureOptions{})
+		if err != nil || next.TreeOID == "" || f.git(shadow, "show", ref+":tracked") != "original" ||
+			f.git(shadow, "show", ref+":sibling") != "dirty" {
+			t.Fatalf("baseline after index replacement = %+v, %v", next, err)
+		}
+	})
 }
 
 // This test changes the process-wide Git config location.
 func TestCheckpointGlobalExcludes(t *testing.T) {
+	t.Run("Should reject a global excludes path below a regular file", func(t *testing.T) {
+		f := newFixture(t)
+		f.write("file", "ordinary file")
+		c := checkout{
+			source:             gitRepo{excludes: filepath.Join(f.root, "file", "ignore")},
+			excludesConfigured: true,
+		}
+		var rules []string
+		if err := c.globalExcludes(&rules); !errors.Is(err, fileutil.ErrNotDirectory) || len(rules) != 0 {
+			t.Fatalf("invalid global excludes path produced %v, %v", rules, err)
+		}
+	})
+
 	setExcludes := func(f fixture, file string) {
 		f.t.Helper()
 		config := filepath.Join(f.t.TempDir(), "config")

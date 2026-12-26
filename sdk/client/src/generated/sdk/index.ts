@@ -3475,6 +3475,7 @@ export type {
   PanelSubmit,
   PanelTab,
   PanelWindow,
+  PartsPatch,
   PatchAccountDeviceData,
   PatchAccountDeviceError,
   PatchAccountDeviceErrors,

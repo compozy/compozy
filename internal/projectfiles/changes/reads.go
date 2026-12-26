@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/projectfiles"
 	"github.com/compozy/compozy/internal/worktree"
 )
@@ -17,7 +18,7 @@ func (e *GitEngine) sensitive(ctx context.Context, root projectfiles.Root, path 
 	}
 	c, err := e.reader.Read(ctx, root, path, projectfiles.ReadOptions{})
 	if errors.Is(err, projectfiles.ErrNotFound) {
-		return projectfiles.Sensitive(path), nil
+		return fileutil.Sensitive(path), nil
 	}
 	return c.Sensitive, err
 }

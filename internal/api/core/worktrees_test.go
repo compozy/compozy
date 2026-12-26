@@ -59,6 +59,7 @@ type worktreeServiceStub struct {
 	listDetails     func(context.Context, string, bool, bool) (*worktree.DetailedListing, error)
 	listAggregate   func(context.Context, store.ReadScope, map[string]bool, bool) (*worktree.DetailedListing, error)
 	remove          func(context.Context, string, string, bool) (*worktree.RemovalRefusal, error)
+	removeModules   func(context.Context, string, string) (*worktree.RemovalRefusal, error)
 	removeFound     func(context.Context, string, string, bool) (*worktree.RemovalRefusal, error)
 	deleteBranch    func(context.Context, string, string, bool) (worktree.BranchOutcome, error)
 	inspect         func(context.Context, string, string) (*worktree.Inspection, error)
@@ -696,6 +697,16 @@ func (s worktreeServiceStub) Remove(
 	return s.remove(ctx, workspaceID, worktreeID, force)
 }
 
+func (s worktreeServiceStub) RemoveWithSubmodules(
+	ctx context.Context,
+	workspaceID, id string,
+) (*worktree.RemovalRefusal, error) {
+	if s.removeModules == nil {
+		return nil, errors.New("unexpected RemoveWithSubmodules call")
+	}
+	return s.removeModules(ctx, workspaceID, id)
+}
+
 func (s worktreeServiceStub) Dismiss(ctx context.Context, workspaceID, id string) error {
 	if s.dismiss != nil {
 		return s.dismiss(ctx, workspaceID, id)
@@ -1083,6 +1094,16 @@ func TestWorktreeErrorCodes(t *testing.T) {
 		}
 	})
 
+	t.Run("Should report a stopped session binding as a worktree conflict", func(t *testing.T) {
+		t.Parallel()
+		cause := fmt.Errorf("confirm submodule removal: %w", worktree.ErrSessionBound)
+		status := StatusForWorktreeError(cause)
+		payload := ErrorPayloadForStatus(status, cause, false)
+		if status != http.StatusConflict || payload.Code != "worktree_session_bound" {
+			t.Fatalf("response = %d %+v, want 409 worktree_session_bound", status, payload)
+		}
+	})
+
 	t.Run("Should map every sentinel to one unique wire code", func(t *testing.T) {
 		t.Parallel()
 
@@ -1111,11 +1132,13 @@ func TestWorktreeErrorCodes(t *testing.T) {
 			{worktree.ErrDiscoveredChanged, "worktree_discovered_changed"},
 			{worktree.ErrOperationInProgress, "worktree_operation_in_progress"},
 			{worktree.ErrSessionActive, "worktree_session_active"},
+			{worktree.ErrSessionBound, "worktree_session_bound"},
 			{worktree.ErrStatusUnreadable, "worktree_status_unreadable"},
 			{worktree.ErrDirtyRequiresForce, "worktree_dirty_requires_force"},
 			{worktree.ErrUnpushedRequiresForce, "worktree_unpushed_requires_force"},
 			{worktree.ErrSafetyCheckFailed, "worktree_safety_check_failed"},
 			{worktree.ErrRemovalFailed, "worktree_removal_failed"},
+			{worktree.ErrSubmodulesRequireConfirmation, "worktree_submodules_require_confirmation"},
 			{worktree.ErrCheckoutOrphaned, "worktree_checkout_orphaned"},
 			{worktree.ErrPerRunMaterialization, "per_run_materialization_failed"},
 			{worktree.ErrConfigInvalid, "worktree_config_invalid"},
@@ -1640,6 +1663,18 @@ func TestRemoveWorktreeRefusal(t *testing.T) {
 				wantStatus: http.StatusNoContent,
 			},
 			{
+				name: "Should confirm a clean checkout with populated submodules", method: http.MethodDelete,
+				query: "?confirm_submodules=true", wantStatus: http.StatusNoContent,
+			},
+			{
+				name: "Should refuse simultaneous force and submodule confirmation", method: http.MethodDelete,
+				query: "?confirm_submodules=true&force=true", wantStatus: http.StatusBadRequest,
+			},
+			{
+				name: "Should refuse branch deletion with submodule confirmation", method: http.MethodDelete,
+				query: "?confirm_submodules=true&delete_branch=true", wantStatus: http.StatusBadRequest,
+			},
+			{
 				name: "Should report the removal branch outcome", method: http.MethodDelete,
 				query: "?delete_branch=true&force=true", wantStatus: http.StatusOK, wantForce: true,
 				wantBody: `{"branch":{"name":"fix/a","deleted":true}}`,
@@ -1688,7 +1723,22 @@ func TestRemoveWorktreeRefusal(t *testing.T) {
 								ID: id, WorkspaceID: workspaceID, ProfileID: store.DefaultProfileID,
 							}, nil
 						},
+						removeModules: func(_ context.Context, workspaceID, id string) (*worktree.RemovalRefusal, error) {
+							if tc.query != "?confirm_submodules=true" || workspaceID != "registry-alpha" ||
+								id != "wt-a" {
+								t.Fatalf(
+									"unexpected submodule confirmation for %s/%s with %s",
+									workspaceID,
+									id,
+									tc.query,
+								)
+							}
+							return nil, nil
+						},
 						remove: func(context.Context, string, string, bool) (*worktree.RemovalRefusal, error) {
+							if strings.Contains(tc.query, "confirm_submodules") {
+								t.Fatal("submodule confirmation reached general removal")
+							}
 							if tc.refuse {
 								return &worktree.RemovalRefusal{Code: worktree.ErrDirtyRequiresForce.Error()},
 									worktree.ErrDirtyRequiresForce
@@ -1778,6 +1828,15 @@ func TestRemoveWorktreeRefusal(t *testing.T) {
 				want: `{"code":"worktree_dirty_requires_force","error":"The worktree has uncommitted changes. ` +
 					`Force removal discards them.","risk":{"changed_files":2,"insertions":4,"deletions":1,` +
 					`"unpushed_commits":3,"exists_on_remote":false,"leftover_files":0},"downgrade":false}`,
+			},
+			{
+				name:    "populated submodules",
+				refusal: worktree.RemovalRefusal{Code: worktree.ErrSubmodulesRequireConfirmation.Error()},
+				err:     worktree.ErrSubmodulesRequireConfirmation,
+				want: `{"code":"worktree_submodules_require_confirmation","error":"This worktree contains populated submodules. ` +
+					`Stop all writes before forced removal. You can lose files and submodule commits written after inspection.` +
+					`","risk":{"changed_files":0,"insertions":0,` +
+					`"deletions":0,"unpushed_commits":0,"exists_on_remote":false,"leftover_files":0},"downgrade":false}`,
 			},
 			{
 				name: "orphaned",

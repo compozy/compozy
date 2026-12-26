@@ -1,3 +1,4 @@
+import { LocaleProvider } from "@compozy/i18n/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -439,6 +440,48 @@ describe("ProviderDetailDialog", () => {
 
     await user.click(screen.getByTestId("provider-detail-summary-action"));
     expect(screen.getByTestId("settings-providers-editor-basics")).toBeVisible();
+  });
+
+  it("translates only the default sign-in guidance across the summary, details and editor", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = (locale: "en" | "pt-BR", entry = nativeACPProvider) => (
+      <QueryClientProvider client={client}>
+        <LocaleProvider locale={locale}>
+          <Harness mode="inspect" entry={entry} />
+        </LocaleProvider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view("en"));
+    const summary = screen.getByTestId("provider-detail-summary");
+    expect(summary).toHaveTextContent(
+      "The provider manages sign-in through its CLI. Check sign-in for the current status."
+    );
+    rerender(view("pt-BR"));
+    const hint = "A CLI do provedor gerencia o login. Verifique o login para ver o status atual.";
+    expect(summary).toHaveTextContent(hint);
+    await user.click(within(dialog()).getByRole("button", { name: "Detalhes técnicos" }));
+    expect(screen.getByTestId("inspect-auth-status")).toHaveTextContent(hint);
+
+    const diagnostic = "CLI status failed: invalid profile";
+    rerender(
+      view("pt-BR", {
+        ...nativeACPProvider,
+        auth_status: { ...nativeACPProvider.auth_status!, message: diagnostic },
+      })
+    );
+    expect(summary).toHaveTextContent(diagnostic);
+    expect(screen.getByTestId("inspect-auth-status")).toHaveTextContent(diagnostic);
+    rerender(
+      view("pt-BR", {
+        ...nativeACPProvider,
+        auth_status: { ...nativeACPProvider.auth_status!, last_probe_at: "2026-04-17T18:10:00Z" },
+      })
+    );
+    expect(summary).toHaveTextContent(nativeACPProvider.auth_status!.message!);
+    rerender(view("pt-BR"));
+    await user.click(screen.getByTestId("provider-detail-tab-configure"));
+    expect(screen.getByTestId("settings-providers-editor-auth-status")).toHaveTextContent(hint);
   });
 
   it("Should check an unverified sign-in in place without opening the editor", async () => {
