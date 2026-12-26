@@ -39,6 +39,16 @@ global database, the telemetry database or one session database is newer. The er
 store: database schema is ahead of this binary: <path> stream global is at version 272, binary head is 236
 ```
 
+### Session history after an interrupted update
+
+Session schema 19 adds a revision to each transcript part. A binary that supports only schema 18 cannot open an upgraded session.
+A restart check can pass while the daemon excludes individual sessions with `schema_ahead`.
+Run `compozy doctor --only runtime.session_recovery`. Check which sessions the daemon excluded.
+
+Stop the daemon. Keep the complete home and all database files together.
+Install the release that upgraded those sessions or a newer compatible release. Start it with the same home and check the histories.
+A fresh home does not restore these histories. To use an older release, restore the complete backup from before the update.
+
 ## Copy the home before you update
 
 Do [the backup of the complete home](/docs/operations/backup-and-restore#back-up-the-complete-home)

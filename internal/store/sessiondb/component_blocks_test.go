@@ -80,6 +80,39 @@ func testProjectedRowsMigration(t *testing.T, tail string) {
 	if err != nil || status.Version != testSessionMigrationHead {
 		t.Fatalf("migration status = %+v, %v", status, err)
 	}
+	if tail != "00019_schema.sql" {
+		return
+	}
+	if err := db.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("Should reopen preserved history after a version 18 refusal", func(t *testing.T) {
+		ctx := t.Context()
+		older, err := store.OpenSQLiteDatabase(ctx, path, func(ctx context.Context, db *sql.DB) error {
+			return store.Apply(ctx, db, prefix)
+		})
+		if older != nil {
+			registerTestSQLDBCleanup(t, "unexpected downgrade", older)
+			t.Fatal("the older migration stream opened a newer session")
+		}
+		refusal, ok := errors.AsType[*store.MigrationRefusalError](err)
+		if !errors.Is(err, store.ErrSchemaAhead) || !ok || refusal.Stream != prefix.Name ||
+			refusal.Version != status.Version || refusal.MaxVersion != 18 {
+			t.Fatalf("older migration refusal = %v, want schema_ahead for session version 18", err)
+		}
+		recovered, err := OpenSessionDB(ctx, owner, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := recovered.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		})
+		if got := componentMigrationRows(t, recovered.readDB); got != want {
+			t.Fatalf("older binary refusal changed history: got %q, want %q", got, want)
+		}
+	})
 }
 
 func componentMigrationRows(t *testing.T, db *sql.DB) [3]string {

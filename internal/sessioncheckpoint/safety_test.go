@@ -275,9 +275,10 @@ func TestConditionalApply(t *testing.T) {
 			if f.read(name) != "editor" {
 				t.Fatalf("verification replaced an edit of %q", name)
 			}
-			if name == "added" {
+			switch name {
+			case "added":
 				f.remove(name)
-			} else if name == "changed" {
+			case "changed":
 				f.write(name, "old")
 			}
 		}
