@@ -463,6 +463,41 @@ func TestProvider(t *testing.T) {
 			}
 		},
 	)
+	for _, tc := range []struct {
+		name     string
+		options  []providerOption
+		lifetime time.Duration
+	}{
+		{"keep the fork target for eleven minutes by default", nil, 11 * time.Minute},
+		{"preserve the capability cache margin for a short lifetime", []providerOption{withTargetCacheLifetime(time.Minute)}, 11 * time.Minute},
+		{"honor a longer target lifetime", []providerOption{withTargetCacheLifetime(20 * time.Minute)}, 20 * time.Minute},
+	} {
+		t.Run("Should "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			provider := newProvider(tc.options...)
+			now := time.Now()
+			provider.now = func() time.Time { return now }
+			remotes := []string{"https://github.com/alice/repo", "https://github.com/acme/project"}
+			origin, ok := selectRepository(remotes)
+			if !ok {
+				t.Fatal("missing fork origin")
+			}
+			provider.rememberTarget(remotes, origin, &repositoryPayload{
+				FullName: "alice/repo", Fork: true, Parent: &repositoryPayload{FullName: "acme/project"},
+			})
+			now = now.Add(tc.lifetime - time.Nanosecond)
+			if got, ok := provider.pullTarget(
+				remotes,
+			); !ok || got.base.url != remotes[1] ||
+				got.head("topic") != "alice:topic" {
+				t.Fatalf("target before expiry = %+v, found = %t", got, ok)
+			}
+			now = now.Add(time.Nanosecond)
+			if got, ok := provider.pullTarget(remotes); !ok || got.base != origin || got.head("topic") != "topic" {
+				t.Fatalf("target at expiry = %+v, found = %t", got, ok)
+			}
+		})
+	}
 	t.Run("Should refuse redirected writes and reads outside the API origin", func(t *testing.T) {
 		t.Parallel()
 		get := httptest.NewRequestWithContext(
@@ -478,18 +513,22 @@ func TestProvider(t *testing.T) {
 			http.NoBody,
 		)
 		for _, tc := range []struct {
-			url string
-			via []*http.Request
+			name, url string
+			via       []*http.Request
 		}{
-			{"https://other.example/repos/acme/repo", []*http.Request{get}},
-			{"http://api.github.com/repos/acme/repo", []*http.Request{get}},
-			{"https://api.github.com/repos/acme/repo", []*http.Request{post}},
-			{"https://api.github.com/repos/acme/repo", []*http.Request{get, get, get, get}},
+			{"refuse a different host", "https://other.example/repos/acme/repo", []*http.Request{get}},
+			{"refuse a downgrade to HTTP", "http://api.github.com/repos/acme/repo", []*http.Request{get}},
+			{"refuse a redirected write", "https://api.github.com/repos/acme/repo", []*http.Request{post}},
+			{"refuse a fourth redirect", "https://api.github.com/repos/acme/repo", []*http.Request{get, get, get, get}},
 		} {
-			next := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.url, http.NoBody)
-			if err := followRepositoryRedirect(next, tc.via); err == nil {
-				t.Errorf("accepted redirect to %s", tc.url)
-			}
+			t.Run("Should "+tc.name, func(t *testing.T) {
+				t.Parallel()
+				next := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.url, http.NoBody)
+				err := followRepositoryRedirect(next, tc.via)
+				if err == nil || !strings.Contains(err.Error(), "github forge: refused repository redirect") {
+					t.Fatalf("redirect to %s returned %v, want repository redirect refusal", tc.url, err)
+				}
+			})
 		}
 	})
 	// Invariant: discovery scopes search to the repository and preserves PR number, title and branch.
@@ -2075,15 +2114,14 @@ func TestParseRepository(t *testing.T) {
 func testProvider(t *testing.T, handler http.HandlerFunc) (*Provider, func()) {
 	t.Helper()
 	server := httptest.NewServer(handler)
-	provider := &Provider{
-		credentials: credentialResolver{
-			getenv:   func(string) string { return "secret" },
-			lookPath: func(string) (string, error) { return "", exec.ErrNotFound },
-			runGH:    func(context.Context, string) ([]byte, error) { return nil, errors.New("unexpected gh call") },
-		},
-		api: githubClient{baseURL: server.URL, client: server.Client()},
-		now: func() time.Time { return time.Date(2026, time.August, 12, 12, 0, 0, 0, time.UTC) },
+	provider := newProvider()
+	provider.credentials = credentialResolver{
+		getenv:   func(string) string { return "secret" },
+		lookPath: func(string) (string, error) { return "", exec.ErrNotFound },
+		runGH:    func(context.Context, string) ([]byte, error) { return nil, errors.New("unexpected gh call") },
 	}
+	provider.api = githubClient{baseURL: server.URL, client: server.Client()}
+	provider.now = func() time.Time { return time.Date(2026, time.August, 12, 12, 0, 0, 0, time.UTC) }
 	return provider, func() { provider.closeBatches(); server.Close() }
 }
 

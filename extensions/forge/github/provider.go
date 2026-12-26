@@ -26,6 +26,8 @@ const (
 	githubProviderName    = "github"
 	githubPullLookupPages = 10
 	githubPullPageSize    = 100
+	// The daemon reuses capabilities for ten minutes. Keep the matching target for one extra minute.
+	defaultTargetCacheLifetime = 11 * time.Minute
 )
 
 const prStateMerged = "merged"
@@ -44,8 +46,9 @@ type Provider struct {
 	batchCancel context.CancelFunc
 	batchClosed bool
 	// credentialFlight is the running native lookup. batchMu guards it.
-	credentialFlight *credentialFlight
-	targets          map[string]repositoryTarget
+	credentialFlight    *credentialFlight
+	targets             map[string]repositoryTarget
+	targetCacheLifetime time.Duration
 }
 
 type repositoryPayload struct {
@@ -77,8 +80,23 @@ type pullRef struct {
 	SHA string `json:"sha"`
 }
 
-func newProvider() *Provider {
-	return &Provider{credentials: newCredentialResolver(), api: newGitHubClient(), now: time.Now}
+type providerOption func(*Provider)
+
+func withTargetCacheLifetime(lifetime time.Duration) providerOption {
+	return func(p *Provider) {
+		p.targetCacheLifetime = max(defaultTargetCacheLifetime, lifetime)
+	}
+}
+
+func newProvider(options ...providerOption) *Provider {
+	p := &Provider{
+		credentials: newCredentialResolver(), api: newGitHubClient(), now: time.Now,
+		targetCacheLifetime: defaultTargetCacheLifetime,
+	}
+	for _, option := range options {
+		option(p)
+	}
+	return p
 }
 
 func (p *Provider) Capabilities(

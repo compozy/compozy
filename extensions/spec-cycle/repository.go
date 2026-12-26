@@ -308,6 +308,29 @@ type forgeCache struct {
 	flights map[forgeKey]chan struct{}
 	mu      sync.Mutex
 	entries map[forgeKey]forgeEntry
+	refresh forgeRefreshOptions
+}
+
+// Each cache owns its schedule. Unset intervals use the default for that step.
+type forgeRefreshOptions struct {
+	openTTL     time.Duration
+	terminalTTL time.Duration
+	retryDelays [4]time.Duration
+}
+
+func (o forgeRefreshOptions) withDefaults() forgeRefreshOptions {
+	if o.openTTL <= 0 {
+		o.openTTL = time.Minute
+	}
+	if o.terminalTTL <= 0 {
+		o.terminalTTL = time.Hour
+	}
+	for i, delay := range [...]time.Duration{time.Minute, 2 * time.Minute, 5 * time.Minute, 15 * time.Minute} {
+		if o.retryDelays[i] <= 0 {
+			o.retryDelays[i] = delay
+		}
+	}
+	return o
 }
 
 func (c *forgeCache) last(key forgeKey) forgeEntry {
@@ -375,7 +398,7 @@ func (c *forgeCache) finish(ctx context.Context, key forgeKey, done chan struct{
 	if ctx.Err() != nil {
 		return entry.unavailable()
 	}
-	entry.update(pr, time.Now())
+	entry.update(pr, time.Now(), c.refresh)
 	if c.entries == nil {
 		c.entries = make(map[forgeKey]forgeEntry)
 	}
@@ -383,19 +406,19 @@ func (c *forgeCache) finish(ctx context.Context, key forgeKey, done chan struct{
 	return entry
 }
 
-func (entry *forgeEntry) update(pr forgePR, now time.Time) {
+func (entry *forgeEntry) update(pr forgePR, now time.Time, options forgeRefreshOptions) {
+	refresh := options.withDefaults()
 	switch pr.State {
 	case forgeOpen, "MERGED", "CLOSED":
 		entry.pr, entry.readAt, entry.failures = pr, now, 0
-		delay := time.Minute
+		delay := refresh.openTTL
 		if pr.State != forgeOpen {
-			delay = time.Hour
+			delay = refresh.terminalTTL
 		}
 		entry.until = now.Add(delay)
 	default:
-		delays := [...]time.Duration{time.Minute, 2 * time.Minute, 5 * time.Minute, 15 * time.Minute}
-		entry.failures = min(entry.failures+1, len(delays))
-		entry.until = now.Add(delays[entry.failures-1])
+		entry.failures = min(entry.failures+1, len(refresh.retryDelays))
+		entry.until = now.Add(refresh.retryDelays[entry.failures-1])
 	}
 }
 

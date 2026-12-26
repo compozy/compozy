@@ -97,7 +97,7 @@ func (p *Provider) rememberTarget(remotes []string, origin repository, details *
 		}
 	}
 	now := p.now()
-	target.until = now.Add(11 * time.Minute)
+	target.until = now.Add(p.targetCacheLifetime)
 	p.batchMu.Lock()
 	defer p.batchMu.Unlock()
 	if p.targets == nil {

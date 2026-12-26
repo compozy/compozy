@@ -123,7 +123,7 @@ func TestSpecCyclePanelRefresh(t *testing.T) {
 			setReadyDelivery(&source)
 			key := forgeKey{"project", 418}
 			var expired forgeEntry
-			expired.update(source.PR, time.Now().Add(-2*time.Minute))
+			expired.update(source.PR, time.Now().Add(-2*time.Minute), forgeRefreshOptions{})
 			cache := forgeCache{entries: map[forgeKey]forgeEntry{key: expired}}
 			ctx, cancel := context.WithCancel(t.Context())
 			_, owner := cache.begin(ctx, key)
@@ -175,27 +175,66 @@ func TestSpecCyclePanelRefresh(t *testing.T) {
 	t.Run("Should retain last successful facts and increase delays only after failed reads", func(t *testing.T) {
 		t.Parallel()
 		var entry forgeEntry
+		var defaults forgeRefreshOptions
 		now := time.Now()
-		entry.update(forgePR{State: forgeOpen, HeadRefOid: "head"}, now)
+		entry.update(forgePR{State: forgeOpen, HeadRefOid: "head"}, now, defaults)
+		if entry.until.Sub(now) != time.Minute {
+			t.Fatalf("open refresh = %+v", entry)
+		}
 		start := now
 		for _, minutes := range []int{1, 2, 5, 15, 15} {
 			now = entry.until
-			entry.update(forgePR{}, now)
+			entry.update(forgePR{}, now, defaults)
 			if entry.pr.HeadRefOid != "head" || !entry.readAt.Equal(start) ||
 				entry.until.Sub(now) != time.Duration(minutes)*time.Minute {
 				t.Fatalf("failed refresh = %+v, delay %d minutes", entry, minutes)
 			}
 		}
 		for _, state := range []string{"MERGED", "CLOSED"} {
-			entry.update(forgePR{State: state}, now)
+			entry.update(forgePR{State: state}, now, defaults)
 			if entry.failures != 0 || entry.until.Sub(now) != time.Hour {
 				t.Fatalf("terminal refresh = %+v", entry)
 			}
-			entry.update(forgePR{}, now)
+			entry.update(forgePR{}, now, defaults)
 			if entry.until.Sub(now) != time.Minute {
 				t.Fatalf("fresh backoff = %+v", entry)
 			}
 		}
+	})
+	t.Run("Should reuse each forge result until its configured refresh deadline", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			cache := forgeCache{refresh: forgeRefreshOptions{
+				openTTL: 30 * time.Second, terminalTTL: 3 * time.Hour,
+				retryDelays: [4]time.Duration{5 * time.Second, 10 * time.Second, 20 * time.Second, 40 * time.Second},
+			}}
+			key := forgeKey{"project", 418}
+			refresh := func(state string, delay time.Duration) {
+				t.Helper()
+				_, owner := cache.begin(t.Context(), key)
+				if owner == nil {
+					t.Fatalf("cache did not expire at %v", time.Now())
+				}
+				entry := cache.finish(t.Context(), key, owner, forgePR{State: state})
+				if got := time.Until(entry.until); got != delay {
+					t.Fatalf("refresh after %q = %v, want %v", state, got, delay)
+				}
+				time.Sleep(delay - time.Nanosecond)
+				if cached, next := cache.begin(t.Context(), key); next != nil || !cached.until.Equal(entry.until) {
+					t.Fatalf("cache expired before the deadline for %q", state)
+				}
+				time.Sleep(time.Nanosecond)
+			}
+			refresh(forgeOpen, 30*time.Second)
+			refresh("", 5*time.Second)
+			refresh("", 10*time.Second)
+			refresh("", 20*time.Second)
+			refresh("", 40*time.Second)
+			refresh("", 40*time.Second)
+			refresh("MERGED", 3*time.Hour)
+			refresh("", 5*time.Second)
+			refresh("CLOSED", 3*time.Hour)
+		})
 	})
 	t.Run("Should route a child notification solely to its bound run and read that child", func(t *testing.T) {
 		t.Parallel()
