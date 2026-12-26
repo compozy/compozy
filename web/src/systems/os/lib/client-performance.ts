@@ -94,7 +94,8 @@ export function installClientPerformance(
 
   let observer: PerformanceObserver | undefined;
   let stopped = false;
-  let nextFlush = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let nextHiddenFlush = 0;
   const pending: Timing[] = [];
   function enqueue(sample: Timing) {
     if (stopped || !Number.isFinite(sample.duration_ms) || sample.duration_ms > maxDurationMs)
@@ -107,10 +108,14 @@ export function installClientPerformance(
       pending.splice(frame, 1);
     }
     pending.push(sample);
+    // Schedule once per batch. A late callback cannot suppress the next scheduled send.
+    timer ??= setTimeout(flush, intervalMs);
   }
   function flush() {
-    if (!endpoint || stopped || pending.length === 0 || performance.now() < nextFlush) return;
-    nextFlush = performance.now() + intervalMs;
+    if (!endpoint || stopped || pending.length === 0) return;
+    clearTimeout(timer);
+    timer = undefined;
+    nextHiddenFlush = performance.now() + intervalMs;
     void sendTimings(endpoint, pending.splice(0))
       .then(status => {
         if (status === 404 || status === 405) stop();
@@ -118,13 +123,12 @@ export function installClientPerformance(
       .catch(() => undefined);
   }
   function onHidden() {
-    if (document.visibilityState === "hidden") flush();
+    if (document.visibilityState === "hidden" && performance.now() >= nextHiddenFlush) flush();
   }
-  const timer = setInterval(flush, intervalMs);
   function stop() {
     if (stopped) return;
     stopped = true;
-    clearInterval(timer);
+    clearTimeout(timer);
     observer?.disconnect();
     unsubscribe();
     document.removeEventListener("visibilitychange", onHidden);
