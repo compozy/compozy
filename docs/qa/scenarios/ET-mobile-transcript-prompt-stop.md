@@ -196,6 +196,8 @@ app build numbers, the CompozyOS version on each computer, and the `cloud-v*` ta
 9. Send two messages before the first refusal appears. Confirm once. Check one accepted copy of each message.
 10. Send before session detail arrives. Confirm the missing folder. Verify one accepted copy and the original request key.
 11. Change the binding after the first response. Verify that the phone keeps the new binding and the unsent message.
-12. Repeat in English and Brazilian Portuguese.
+12. Restore the same worktree on the computer after a refusal. Check that the notice disappears and **Retry** returns.
+13. Verify that the phone sends nothing until you tap **Retry**. Check that the session keeps the restored worktree.
+14. Repeat in English and Brazilian Portuguese.
 
 QA impact 2026-12-26 (#2595). Not walked.

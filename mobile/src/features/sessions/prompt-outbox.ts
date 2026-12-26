@@ -10,7 +10,7 @@ import {
 import { AppState, type NativeEventSubscription } from "react-native";
 
 import { isSuspended, toComputerApiError } from "@/data/api-error";
-import type { QueuedInput } from "@/data/sessions";
+import type { QueuedInput, SessionSummary } from "@/data/sessions";
 
 import {
   draftPrompt,
@@ -129,11 +129,24 @@ export class PromptOutbox {
     void this.deliver(send);
   }
 
-  /** An early send can only use a binding that the first session read confirms is missing. */
-  captureFirstBinding(missingId: string | undefined) {
+  /** Only a read that starts after the refusal can confirm a restore. */
+  worktreeRefusals() {
+    return new Set(this.items.filter(item => item.missingWorktree).map(item => item.send));
+  }
+
+  /** Release a restored prompt for manual retry. A restore is not consent to send it. */
+  syncWorktree(summary: SessionSummary, refusedBefore: ReadonlySet<PromptSend>) {
+    const { worktree_id: id, worktree_missing: missing } = summary;
+    let restored = false;
     for (const item of this.items) {
-      if (item.worktreeId === undefined) item.worktreeId = missingId ?? null;
+      // The first detail must confirm a missing binding for a prompt sent before it arrived.
+      if (item.worktreeId === undefined) item.worktreeId = missing && id ? id : null;
+      if (!refusedBefore.has(item.send)) continue;
+      if (id && (missing !== false || (item.worktreeId && item.worktreeId !== id))) continue;
+      item.missingWorktree = false;
+      restored = true;
     }
+    return restored;
   }
 
   /** Gives the refused prompts, with their images, to the composer of a screen that opens. */

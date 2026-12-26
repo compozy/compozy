@@ -447,6 +447,7 @@ describe("SessionStore prompts (US-014)", () => {
       store.refresh();
       await advance(0);
       if (refused) {
+        computer.summary = { ...computer.summary, worktree_missing: true };
         computer.send = async () => {
           throw new ComputerApiError({
             status: 409,
@@ -561,6 +562,48 @@ describe("SessionStore prompts (US-014)", () => {
       opened.stop();
     }
   );
+
+  it("Should release the prompt for manual retry when the computer restores the same worktree", async () => {
+    const { store, stop, computer, api, sent } = setup();
+    await advance(0);
+    const available = { ...RUNNING, worktree_id: "wt_topic", worktree_missing: false };
+    computer.summary = available;
+    store.refresh();
+    await advance(0);
+    // A read that began before the refusal cannot confirm a restore.
+    jest.spyOn(api, "get").mockImplementationOnce(async () => {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      return available;
+    });
+    store.refresh();
+    computer.summary = { ...available, worktree_missing: undefined };
+    computer.send = async () => {
+      throw new ComputerApiError({ status: 409, code: "worktree_missing" });
+    };
+    store.send(DRAFT);
+    await advance(100);
+    const { result, rerender } = await renderHook(() =>
+      useWorktreeRepair(api as SessionsApi, REF, store, openSessionViewReader(store.getSnapshot)())
+    );
+    expect(result.current?.onContinue).toBeDefined();
+    expect(screenState(store)).toMatchObject({ outgoing: [{ awaitingRepair: true }] });
+    computer.summary = available;
+    store.refresh();
+    await advance(0);
+    await rerender(undefined);
+    expect(result.current).toBeUndefined();
+    expect(store.getSnapshot().feedback).toBeNull();
+    const state = screenState(store);
+    if (state.status !== "ready") throw new Error("Expected an open session");
+    expect(state.outgoing[0]!.awaitingRepair).toBeFalsy();
+    expect(sent).toHaveLength(1);
+    computer.send = async () => ({ disposition: "direct" });
+    store.retryPrompt(state.outgoing[0]!.id);
+    await advance(0);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.idempotencyKey).toBe(sent[0]!.idempotencyKey);
+    stop();
+  });
 
   it("Should leave a refused prompt for manual retry when a fork changes folders", async () => {
     const { store, stop, computer, api, sent } = setup();

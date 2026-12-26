@@ -132,6 +132,16 @@ describe("createComputerSessionsApi", () => {
     expect(sent(route)[0]!.body).toBeUndefined();
   });
 
+  it("Should distinguish a resolved worktree from an unknown directory without retaining the path", async () => {
+    const bound = { ...session, worktree_id: "wt_topic" };
+    const { api, answers } = setup({ [`GET ${SESSION}`]: { body: { session: bound } } });
+    expect((await api.get(REF)).worktree_missing).toBeUndefined();
+    answers[`GET ${SESSION}`] = { body: { session: { ...bound, working_dir: "/wt/topic" } } };
+    const restored = await api.get(REF);
+    expect(restored.worktree_missing).toBe(false);
+    expect(restored).not.toHaveProperty("working_dir");
+  });
+
   it("Should show the new labels in every session answer after a label change", async () => {
     const { api, answers } = setup({
       "GET /api/sessions": {

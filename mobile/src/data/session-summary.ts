@@ -139,6 +139,11 @@ export function toSessionSummary(
   const workspaceId = allProjects ? ALL_PROJECTS_ID : (payload.workspace_id ?? "");
   return {
     ...pickFields(payload),
+    // Only a resolved directory confirms that a bound worktree is available again.
+    // An older computer can omit both fields. Keep the path out of the phone cache.
+    ...(payload.worktree_id && payload.working_dir && !payload.worktree_missing
+      ? { worktree_missing: false }
+      : {}),
     // A computer of an earlier release can leave these lists out.
     available_commands: payload.available_commands ?? [],
     pending_interactions: payload.pending_interactions ?? [],

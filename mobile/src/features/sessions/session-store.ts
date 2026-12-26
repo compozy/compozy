@@ -430,6 +430,7 @@ export class SessionStore {
 
   private async fetchSummary(): Promise<void> {
     const queuedBefore = this.outbox.queuedIds();
+    const refusedBefore = this.outbox.worktreeRefusals();
     try {
       const [summary, queue] = await Promise.all([
         this.deps.api.get(this.ref),
@@ -440,15 +441,18 @@ export class SessionStore {
       // These frames are older than the answer, and a stopped session closes its stream.
       this.frames.drain();
       const wasStopped = this.snapshot.summary?.state === "stopped";
-      if (!this.snapshot.summary) {
-        this.outbox.captureFirstBinding(summary.worktree_missing ? summary.worktree_id : undefined);
-      }
+      const restored = this.outbox.syncWorktree(summary, refusedBefore);
       if (queue) {
         this.queue = queue;
         this.outbox.syncQueue(queue, queuedBefore);
         this.queueActions.sync(queue);
       }
-      this.publish({ summary, stopping: this.snapshot.stopping && summary.turn_running });
+      const { feedback, stopping } = this.snapshot;
+      this.publish({
+        summary,
+        stopping: stopping && summary.turn_running,
+        feedback: restored && feedback?.rest === "worktree_missing" ? null : feedback,
+      });
       this.markSeen(summary);
       if (summary.state === "stopped" && !wasStopped) {
         this.closeStream();
