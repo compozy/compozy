@@ -396,8 +396,14 @@ func listSettingsMCPServersOperationSpec() OperationSpec {
 		Summary:     "List manual and extension-owned MCP servers",
 		Tags:        []string{specSettingsKey},
 		Transports:  []Transport{TransportHTTP, TransportUDS},
-		Parameters: append(settingsLayeredParameters(),
-			enumQueryParam("status", "Read cached status with background refresh or wait for a live probe (default)", []string{"cached", "live"})),
+		Parameters: append(
+			settingsLayeredParameters(),
+			enumQueryParam(
+				"status",
+				"Read cached status with background refresh or wait for a live probe (default)",
+				[]string{"cached", "live"},
+			),
+		),
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.SettingsMCPServersResponse{}},
 			{Status: 400, Description: specInvalidSettingsScopeDescription, Body: contract.ErrorPayload{}},

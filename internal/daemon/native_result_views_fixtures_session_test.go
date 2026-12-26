@@ -369,8 +369,15 @@ func nativeSessionDescribeViewFixtures(t *testing.T, payload *contract.SessionPa
 		Goal: &contract.GoalPromptMeta{Kind: "initial", RunID: "run-view", NodeID: "node-view", Turn: new(1)},
 	}
 	page := nativeSessionPage{Limit: 1, HasMore: true, NextBeforeSequence: 12, NextAfterSequence: 13}
-	populated := sessionDescribeResult{Session: annotated, Events: []any{event}, EventsPage: page,
-		History: []nativeHistoryTurn{{TurnID: "turn-view", Events: []contract.SessionEventPayload{event}}}, HistoryPage: page}
+	populated := sessionDescribeResult{
+		Session:    annotated,
+		Events:     []any{event},
+		EventsPage: page,
+		History: []nativeHistoryTurn{
+			{TurnID: "turn-view", Events: []contract.SessionEventPayload{event}},
+		},
+		HistoryPage: page,
+	}
 	empty := sessionDescribeResult{Session: *payload, Events: []any{}, History: []nativeHistoryTurn{},
 		EventsPage: nativeSessionPage{Limit: 1}, HistoryPage: nativeSessionPage{Limit: 1}}
 	return []nativeResultViewFixture{

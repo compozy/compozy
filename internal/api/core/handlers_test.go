@@ -1122,7 +1122,13 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 	})
 
 	t.Run("Should reject a stop without a wait choice", func(t *testing.T) {
-		response := performRequest(t, fixture.Engine, http.MethodPost, "/workspaces/ws-workspace/sessions/sess-a/stop", nil)
+		response := performRequest(
+			t,
+			fixture.Engine,
+			http.MethodPost,
+			"/workspaces/ws-workspace/sessions/sess-a/stop",
+			nil,
+		)
 		assertAPIErrorResponse(t, response, http.StatusBadRequest, "set wait to true or false")
 	})
 

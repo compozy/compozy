@@ -24,7 +24,10 @@ func toolSummaries(views []toolspkg.ToolView) contract.ToolSummariesResponse {
 				Source:       contract.ToolSourceRefPayload{Kind: d.Source.Kind, Owner: d.Source.Owner},
 			},
 			Availability: toolAvailabilityPayload(view.Availability),
-			Decision:     contract.ToolSummaryDecision{Callable: view.Decision.Callable, ReasonCodes: view.Decision.ReasonCodes},
+			Decision: contract.ToolSummaryDecision{
+				Callable:    view.Decision.Callable,
+				ReasonCodes: view.Decision.ReasonCodes,
+			},
 		}
 	}
 	return contract.ToolSummariesResponse{Tools: rows, Count: len(rows), Total: len(rows)}
@@ -39,7 +42,9 @@ func (h *BaseHandlers) writeToolList(c *gin.Context, views []toolspkg.ToolView, 
 		contentType = contract.ToolSummaryMediaType
 		body, err = json.Marshal(toolSummaries(views))
 	} else {
-		body, err = json.Marshal(contract.ToolsResponse{Tools: ToolPayloadsFromViews(views), Count: len(views), Total: len(views)})
+		body, err = json.Marshal(
+			contract.ToolsResponse{Tools: ToolPayloadsFromViews(views), Count: len(views), Total: len(views)},
+		)
 	}
 	if err != nil {
 		h.respondToolError(c, err)

@@ -201,7 +201,16 @@ func (s *Service) SweepExpired(ctx context.Context, workspaceID string, at time.
 		return fmt.Errorf("terminal journal: sweep expired files: %w", err)
 	}
 	if files > 0 {
-		s.logger.InfoContext(ctx, "Expired terminal files removed", "workspace_id", workspaceID, "files", files, "bytes", bytes)
+		s.logger.InfoContext(
+			ctx,
+			"Expired terminal files removed",
+			"workspace_id",
+			workspaceID,
+			"files",
+			files,
+			"bytes",
+			bytes,
+		)
 	}
 	return nil
 }

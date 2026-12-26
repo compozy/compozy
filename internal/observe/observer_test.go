@@ -523,7 +523,8 @@ func TestObservabilityConfigStopsActivityRecord(t *testing.T) {
 				outcomes++
 			}
 		}
-		if outcomes != 1 || len(messages) != 2 || !slices.Contains(messages, "before limit") || !slices.Contains(messages, "after limit") {
+		if outcomes != 1 || len(messages) != 2 || !slices.Contains(messages, "before limit") ||
+			!slices.Contains(messages, "after limit") {
 			t.Fatalf("messages = %q, outcomes = %d", messages, outcomes)
 		}
 	})

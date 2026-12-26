@@ -66,7 +66,11 @@ func (m *Manager) openQueryRecorderOnce(ctx context.Context, id string) (EventRe
 }
 
 // openStoredQuery preserves the owner's original lookup for derive snapshots and usage windows.
-func (m *Manager) openStoredQuery(ctx context.Context, owner store.SessionDBOwner, path string) (EventReadCloser, error) {
+func (m *Manager) openStoredQuery(
+	ctx context.Context,
+	owner store.SessionDBOwner,
+	path string,
+) (EventReadCloser, error) {
 	reader, err := m.openQueryStore(ctx, owner, path)
 	if !errors.Is(err, store.ErrSchemaBehind) || ctx.Err() != nil {
 		return reader, err

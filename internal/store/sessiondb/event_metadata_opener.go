@@ -12,7 +12,11 @@ import (
 
 // OpenExistingSessionReader serves daemon readers outside the manager's recorder pool.
 // A missing file must stay missing. Only the guarded writer for an existing owner may migrate it.
-func OpenExistingSessionReader(ctx context.Context, owner store.SessionDBOwner, path string) (*ReadOnlySessionDB, error) {
+func OpenExistingSessionReader(
+	ctx context.Context,
+	owner store.SessionDBOwner,
+	path string,
+) (*ReadOnlySessionDB, error) {
 	reader, err := OpenSessionDBReadOnly(ctx, owner, path)
 	if !errors.Is(err, store.ErrSchemaBehind) {
 		return reader, err

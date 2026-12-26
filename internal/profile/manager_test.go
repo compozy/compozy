@@ -2329,7 +2329,8 @@ func TestManagerRecoveryAndReservation(t *testing.T) {
 			t.Fatal(err)
 		}
 		updated, err := manager.PrepareDelete(ctx, profile.Name)
-		if err != nil || updated.Removed.EventSummaries != plan.Removed.EventSummaries+1 || updated.Revision != plan.Revision {
+		if err != nil || updated.Removed.EventSummaries != plan.Removed.EventSummaries+1 ||
+			updated.Revision != plan.Revision {
 			t.Fatalf("telemetry changed the plan revision: plan = %+v, updated = %+v, err = %v", plan, updated, err)
 		}
 		dir := filepath.Join(manager.profileDir(profile.Name), "agents")

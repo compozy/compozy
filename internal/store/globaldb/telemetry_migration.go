@@ -62,7 +62,11 @@ type telemetryRelocationOptions struct {
 
 // A SQLite index build has no row counter. Use the existing indeterminate stage
 // so the restart observer keeps the desktop informed for the full operation.
-func openTelemetryWithProgress(ctx context.Context, path string, progress MigrationProgressFunc) (*telemetrydb.Store, error) {
+func openTelemetryWithProgress(
+	ctx context.Context,
+	path string,
+	progress MigrationProgressFunc,
+) (*telemetrydb.Store, error) {
 	if progress == nil {
 		return telemetrydb.Open(ctx, path)
 	}

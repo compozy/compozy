@@ -123,7 +123,11 @@ func TestGlobalDBTelemetryRelocation(t *testing.T) {
 		}
 		var stages []MigrationProgress
 		for range 2 {
-			ledger, err := openTelemetryWithProgress(ctx, path, func(p MigrationProgress) { stages = append(stages, p) })
+			ledger, err := openTelemetryWithProgress(
+				ctx,
+				path,
+				func(p MigrationProgress) { stages = append(stages, p) },
+			)
 			if err != nil {
 				t.Fatal(err)
 			}

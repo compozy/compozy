@@ -3445,7 +3445,8 @@ func TestSettingsCollectionHandlersDelegateValidPayloads(t *testing.T) {
 			path:   "/api/settings/mcp-servers?scope=workspace&workspace_id=ws-1",
 			assert: func(t *testing.T, service *stubSettingsService) {
 				t.Helper()
-				if service.LastListCollectionRequest.CachedRuntimeStatus || service.LastListCollectionRequest.RefreshRuntimeStatus ||
+				if service.LastListCollectionRequest.CachedRuntimeStatus ||
+					service.LastListCollectionRequest.RefreshRuntimeStatus ||
 					service.LastListCollectionRequest.Collection != settingspkg.CollectionMCPServers ||
 					service.LastListCollectionRequest.Scope != settingspkg.ScopeWorkspace ||
 					service.LastListCollectionRequest.WorkspaceID != "ws-1" {

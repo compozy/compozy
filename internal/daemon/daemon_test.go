@@ -124,7 +124,10 @@ func TestRuntimeMemoryMonitor(t *testing.T) {
 			stats  *runtime.MemStats
 			want   bool
 		}{{0, high, false}, {1, low, false}, {2, high, false}, {3, high, true}, {4, high, false}, {5, high, false}, {8, high, true}} {
-			if got := monitor.releaseIdleMemory(now.Add(time.Duration(sample.minute)*time.Minute), sample.stats); got != sample.want {
+			if got := monitor.releaseIdleMemory(
+				now.Add(time.Duration(sample.minute)*time.Minute),
+				sample.stats,
+			); got != sample.want {
 				t.Fatalf("release at minute %d = %t, want %t", sample.minute, got, sample.want)
 			}
 		}
@@ -9253,7 +9256,10 @@ func TestBootSessionRepair(t *testing.T) {
 			t.Fatalf("ready=%d, queue=%+v, error=%v", len(ready), state.idleUpgrades, err)
 		}
 		slices.Sort(manager.upgraded)
-		if !slices.Equal(manager.upgraded, []string{"active", "crashed", "instance", "missing", "restart", "uncertain"}) {
+		if !slices.Equal(
+			manager.upgraded,
+			[]string{"active", "crashed", "instance", "missing", "restart", "uncertain"},
+		) {
 			t.Fatalf("eager sessions = %v", manager.upgraded)
 		}
 		if _, ok := marks.current("idle"); ok {

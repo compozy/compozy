@@ -2103,7 +2103,8 @@ func TestStopSessionHandlerRequiresWait(t *testing.T) {
 	engine := newTestRouter(t, handlers)
 
 	recorder := performRequest(t, engine, http.MethodPost, "/api/workspaces/ws-workspace/sessions/sess-123/stop", nil)
-	if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), "set wait to true or false") {
+	if recorder.Code != http.StatusBadRequest ||
+		!strings.Contains(recorder.Body.String(), "set wait to true or false") {
 		t.Fatalf("bodyless stop: %d, %s", recorder.Code, recorder.Body)
 	}
 }

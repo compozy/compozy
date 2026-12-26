@@ -136,7 +136,8 @@ func markSearchableSessions(
 	var permitted, titles map[string]struct{}
 	var err error
 	facets := query.Facets
-	if len(query.Badges) > 0 || query.AgentName != "" || facets != nil && len(facets.Kinds)+len(facets.Agents)+len(facets.Models) > 0 {
+	if len(query.Badges) > 0 || query.AgentName != "" ||
+		facets != nil && len(facets.Kinds)+len(facets.Agents)+len(facets.Models) > 0 {
 		if permitted, err = readCatalogSessionIDs(ctx, tx, narrowed, now); err != nil {
 			return err
 		}
@@ -173,7 +174,10 @@ func readCatalogSessionIDs(
 		return nil, err
 	}
 	// dynamic-sql: use the same instance projection and filters as the catalog page.
-	rows, err := tx.QueryContext(ctx, store.AppendWhere("SELECT id FROM "+source, where), append(sourceArgs, args...)...)
+	rows, err := tx.QueryContext(
+		ctx,
+		store.AppendWhere("SELECT id FROM "+source, where),
+		append(sourceArgs, args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("store: query searchable session IDs: %w", err)
 	}

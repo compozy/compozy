@@ -207,6 +207,5 @@ runtime state; bell/title counts represent unread notifications. An acknowledged
 hidden across reconnects; a new source revision/run/request can notify again. Safety notices for
 retired `task.run.pre_claim` hooks remain visible across Clear-all until individually dismissed.
 
-
 In the receiver transcript, `session_reply_sent` identifies the assistant answer that CompozyOS sent.
 Read `sent_replies` for each sender and the interim state. A reply without an answer has no marker.

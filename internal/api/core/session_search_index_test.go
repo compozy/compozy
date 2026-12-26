@@ -245,7 +245,13 @@ func TestBaseHandlersSearchSessions(t *testing.T) {
 			WorkspaceID: "ws-a", State: session.StateStopped,
 		}}}
 		f := newSearchFixture(t, service, catalog)
-		recorder := performRequest(t, f.Engine, http.MethodGet, "/search?q=needle&all_workspaces=true&badge=running,idle", nil)
+		recorder := performRequest(
+			t,
+			f.Engine,
+			http.MethodGet,
+			"/search?q=needle&all_workspaces=true&badge=running,idle",
+			nil,
+		)
 		if recorder.Header().Get("Compozy-Session-Search-Filters") != "badge" {
 			t.Fatal("search did not advertise the badge filter")
 		}

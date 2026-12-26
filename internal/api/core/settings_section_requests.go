@@ -62,7 +62,9 @@ func parseSettingsCollectionRequest(
 			cached = true
 		case "live":
 		default:
-			return settingspkg.CollectionRequest{}, NewSettingsValidationError(errors.New("use status=cached or status=live"))
+			return settingspkg.CollectionRequest{}, NewSettingsValidationError(
+				errors.New("use status=cached or status=live"),
+			)
 		}
 		owner = strings.TrimSpace(c.Query("owner"))
 		if err := vault.ValidateMCPOwner(owner); err != nil {

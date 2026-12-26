@@ -171,7 +171,11 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 			}
 		}
 		if len(population.Sessions) != 52 || !slices.Equal(matches, []string{"needle-00"}) {
-			t.Fatalf("population = %d, permitted = %v, want the oldest of 52 sessions", len(population.Sessions), matches)
+			t.Fatalf(
+				"population = %d, permitted = %v, want the oldest of 52 sessions",
+				len(population.Sessions),
+				matches,
+			)
 		}
 	})
 

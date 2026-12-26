@@ -35,7 +35,14 @@ func TestToolCommandsRenderJSON(t *testing.T) {
 			}
 			return sampleToolsResponse(), nil
 		}}
-		if _, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, client), "tool", "list", "-o", string(OutputHuman)); err != nil {
+		if _, _, err := executeRootCommand(
+			t,
+			newWorkspaceTestDeps(t, client),
+			"tool",
+			"list",
+			"-o",
+			string(OutputHuman),
+		); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -45,7 +52,8 @@ func TestToolCommandsRenderJSON(t *testing.T) {
 
 		client := &stubClient{
 			listToolsFn: func(_ context.Context, query ToolQuery) (ToolsResponseRecord, error) {
-				if query.Summary || query.WorkspaceID != "ws-1" || query.SessionID != "sess-1" || query.AgentName != "coder" {
+				if query.Summary || query.WorkspaceID != "ws-1" || query.SessionID != "sess-1" ||
+					query.AgentName != "coder" {
 					t.Fatalf("ListTools query = %#v, want scoped query", query)
 				}
 				return sampleToolsResponse(), nil

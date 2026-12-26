@@ -68,7 +68,11 @@ func markSessionDeleted(ctx context.Context, q *sqlcgen.Queries, id string, at t
 	return markDerivationChildDeleted(ctx, q, id, at)
 }
 
-func (g *SessionRepo) withSessionDeleteTransaction(ctx context.Context, action string, run func(globalSQLExecutor) error) error {
+func (g *SessionRepo) withSessionDeleteTransaction(
+	ctx context.Context,
+	action string,
+	run func(globalSQLExecutor) error,
+) error {
 	if err := g.withImmediateTransaction(ctx, action, run); err != nil {
 		return err
 	}
@@ -92,9 +96,13 @@ func (g *repoBase) sweepDeletedSessionTelemetry(ctx context.Context) error {
 		if _, err := g.telemetry.DeleteScope(ctx, "session", id); err != nil {
 			return fmt.Errorf("store: purge session telemetry: %w", err)
 		}
-		if err := g.writeBackground(ctx, "complete session telemetry cleanup", func(ctx context.Context, tx *store.WriteTx) error {
-			return sqlcgen.New(tx).CompleteSessionTelemetryDeletion(ctx, id)
-		}); err != nil {
+		if err := g.writeBackground(
+			ctx,
+			"complete session telemetry cleanup",
+			func(ctx context.Context, tx *store.WriteTx) error {
+				return sqlcgen.New(tx).CompleteSessionTelemetryDeletion(ctx, id)
+			},
+		); err != nil {
 			return err
 		}
 	}

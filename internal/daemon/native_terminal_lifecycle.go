@@ -45,8 +45,13 @@ func (n *daemonNativeTools) terminalList(
 	if (input.Scope != "session" && input.Scope != "project") ||
 		(input.State != "running" && input.State != "exited" && input.State != "all") ||
 		(input.Limit != nil && *input.Limit < 1) {
-		return toolspkg.ToolResult{}, toolspkg.NewToolError(toolspkg.ErrorCodeInvalidInput, req.ToolID,
-			"Specify a valid terminal scope, state and positive limit.", toolspkg.ErrToolInvalidInput, toolspkg.ReasonSchemaInvalid)
+		return toolspkg.ToolResult{}, toolspkg.NewToolError(
+			toolspkg.ErrorCodeInvalidInput,
+			req.ToolID,
+			"Specify a valid terminal scope, state and positive limit.",
+			toolspkg.ErrToolInvalidInput,
+			toolspkg.ReasonSchemaInvalid,
+		)
 	}
 	items, err := manager.List(ctx, workspaceID, store.ReadScope{ProfileID: actor.ProfileID})
 	if err != nil {
@@ -72,7 +77,10 @@ type terminalListOmissions struct {
 	Limit int `json:"limit"`
 }
 
-func (input terminalListInput) selectTerminals(items []terminalpkg.Info, sessionID string) ([]terminalpkg.Info, terminalListOmissions) {
+func (input terminalListInput) selectTerminals(
+	items []terminalpkg.Info,
+	sessionID string,
+) ([]terminalpkg.Info, terminalListOmissions) {
 	var omitted terminalListOmissions
 	var selected []terminalpkg.Info
 	for _, item := range items {
@@ -90,7 +98,11 @@ func (input terminalListInput) selectTerminals(items []terminalpkg.Info, session
 	return selected, omitted
 }
 
-func terminalListResult(view toolspkg.ResultView, items []terminalToolInfo, omitted terminalListOmissions) (toolspkg.ToolResult, error) {
+func terminalListResult(
+	view toolspkg.ResultView,
+	items []terminalToolInfo,
+	omitted terminalListOmissions,
+) (toolspkg.ToolResult, error) {
 	type fullRow struct {
 		terminalToolInfo
 		TitlePreview string `json:"title_preview,omitempty"`
@@ -120,7 +132,10 @@ func terminalListResult(view toolspkg.ResultView, items []terminalToolInfo, omit
 		}
 		rows = append(rows, row)
 	}
-	return untrustedTerminalResult(map[string]any{"terminals": rows, "omitted": omitted}, fmt.Sprintf("%d terminals", len(rows)))
+	return untrustedTerminalResult(
+		map[string]any{"terminals": rows, "omitted": omitted},
+		fmt.Sprintf("%d terminals", len(rows)),
+	)
 }
 
 func (n *daemonNativeTools) terminalRequestInput(

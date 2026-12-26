@@ -844,7 +844,16 @@ func TestGlobalDBTelemetryDelivery(t *testing.T) {
 		var late store.EventSummary
 		for _, id := range []string{"removed", "survivor"} {
 			ws := registerSessionForGlobalTests(t, db, id)
-			summary := store.EventSummary{SessionID: id, ID: "event-" + id, WorkspaceID: ws, ProfileID: store.DefaultProfileID, AgentName: "coder", Type: "agent_message", Summary: "session text", Timestamp: time.Now().UTC()}
+			summary := store.EventSummary{
+				SessionID:   id,
+				ID:          "event-" + id,
+				WorkspaceID: ws,
+				ProfileID:   store.DefaultProfileID,
+				AgentName:   "coder",
+				Type:        "agent_message",
+				Summary:     "session text",
+				Timestamp:   time.Now().UTC(),
+			}
 			if err := db.WriteEventSummary(ctx, summary); err != nil {
 				t.Fatal(err)
 			}
@@ -853,19 +862,26 @@ func TestGlobalDBTelemetryDelivery(t *testing.T) {
 				late.ID = "late"
 			}
 		}
-		if _, err := db.telemetry.DB().ExecContext(ctx, `CREATE TRIGGER fail_session_purge BEFORE DELETE ON event_summaries
+		if _, err := db.telemetry.DB().
+			ExecContext(ctx, `CREATE TRIGGER fail_session_purge BEFORE DELETE ON event_summaries
 			WHEN OLD.session_id = 'removed' BEGIN SELECT RAISE(ABORT, 'cleanup interrupted'); END`); err != nil {
 			t.Fatal(err)
 		}
 		if err := db.DeleteSession(ctx, "removed"); err != nil {
 			t.Fatal(err)
 		}
-		rows, err := db.ListEventSummaries(ctx, store.EventSummaryQuery{ReadScope: store.ReadScope{AllProfiles: true}, SessionID: "removed"})
+		rows, err := db.ListEventSummaries(
+			ctx,
+			store.EventSummaryQuery{ReadScope: store.ReadScope{AllProfiles: true}, SessionID: "removed"},
+		)
 		if err != nil || len(rows) != 0 {
 			t.Fatalf("visible rows = %d, err = %v", len(rows), err)
 		}
 		var physical int
-		if err := db.telemetry.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM event_summaries WHERE session_id='removed'`).Scan(&physical); err != nil || physical != 1 {
+		if err := db.telemetry.DB().
+			QueryRowContext(ctx, `SELECT COUNT(*) FROM event_summaries WHERE session_id='removed'`).
+			Scan(&physical); err != nil ||
+			physical != 1 {
 			t.Fatalf("pending rows = %d, err = %v", physical, err)
 		}
 		if _, err := db.telemetry.DB().ExecContext(ctx, `DROP TRIGGER fail_session_purge`); err != nil {
@@ -881,7 +897,10 @@ func TestGlobalDBTelemetryDelivery(t *testing.T) {
 			t.Fatal(err)
 		}
 		for id, want := range map[string]int{"removed": 0, "survivor": 1} {
-			if err := db.telemetry.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM event_summaries WHERE session_id=? AND type='agent_message'`, id).Scan(&physical); err != nil || physical != want {
+			if err := db.telemetry.DB().
+				QueryRowContext(ctx, `SELECT COUNT(*) FROM event_summaries WHERE session_id=? AND type='agent_message'`, id).
+				Scan(&physical); err != nil ||
+				physical != want {
 				t.Fatalf("physical summaries for %q = %d, want %d, err = %v", id, physical, want, err)
 			}
 		}

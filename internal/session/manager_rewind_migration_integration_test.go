@@ -20,20 +20,23 @@ import (
 func TestManagerRewindMigration(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should preserve an interrupted rewind when the first read upgrades its history [IT-004]", func(t *testing.T) {
-		t.Parallel()
-		h, id := legacyRewindHarness(t)
-		if _, err := h.manager.Events(t.Context(), id, store.EventQuery{}); err != nil {
-			t.Fatal(err)
-		}
-		pending, found, err := h.manager.pendingRewind(t.Context(), id)
-		if err != nil || !found || pending.IdempotencyKey != "interrupted" || pending.Finalized {
-			t.Fatalf("pending receipt after first read = %+v, %t, %v", pending, found, err)
-		}
-		requireRewindAudits(t, h, id, "completed")
-		requireLegacyRewindReplay(t, h, id)
-		requireLegacyRewindRecovered(t, h, id)
-	})
+	t.Run(
+		"Should preserve an interrupted rewind when the first read upgrades its history [IT-004]",
+		func(t *testing.T) {
+			t.Parallel()
+			h, id := legacyRewindHarness(t)
+			if _, err := h.manager.Events(t.Context(), id, store.EventQuery{}); err != nil {
+				t.Fatal(err)
+			}
+			pending, found, err := h.manager.pendingRewind(t.Context(), id)
+			if err != nil || !found || pending.IdempotencyKey != "interrupted" || pending.Finalized {
+				t.Fatalf("pending receipt after first read = %+v, %t, %v", pending, found, err)
+			}
+			requireRewindAudits(t, h, id, "completed")
+			requireLegacyRewindReplay(t, h, id)
+			requireLegacyRewindRecovered(t, h, id)
+		},
+	)
 
 	t.Run("Should replay the original five-field request after migration [IT-004]", func(t *testing.T) {
 		t.Parallel()

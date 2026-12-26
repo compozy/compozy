@@ -89,7 +89,10 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.ExecContext(ctx, `INSERT INTO telemetry_deleted_scopes(kind,scope_id) VALUES ('workspace','old-project')`); err != nil {
+		if _, err := db.ExecContext(
+			ctx,
+			`INSERT INTO telemetry_deleted_scopes(kind,scope_id) VALUES ('workspace','old-project')`,
+		); err != nil {
 			t.Fatal(err)
 		}
 		if err := db.Close(); err != nil {

@@ -192,7 +192,8 @@ func ToolErrorResponseForError(err error, status int, maskInternal bool) contrac
 
 // untypedToolErrorPayload describes a registry failure without a ToolError.
 func untypedToolErrorPayload(err error, status int) contract.ToolErrorPayload {
-	if status == http.StatusNotFound && (errors.Is(err, workspacepkg.ErrAgentNotAvailable) || errors.Is(err, compozyconfig.ErrAgentDefinitionNotFound)) {
+	if status == http.StatusNotFound &&
+		(errors.Is(err, workspacepkg.ErrAgentNotAvailable) || errors.Is(err, compozyconfig.ErrAgentDefinitionNotFound)) {
 		return contract.ToolErrorPayload{
 			Code:    toolspkg.ErrorCodeAgentNotFound,
 			Message: "The agent of this request does not exist. " + agentListGuidance,

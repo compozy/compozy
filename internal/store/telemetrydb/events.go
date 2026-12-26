@@ -25,7 +25,12 @@ func occupiedTelemetryBytes(ctx context.Context, tx *store.WriteTx) (int64, erro
 
 // Check the actual page allocation inside the serialized writer. An index split can cost
 // more than the row. Undo only that optional insert and retain required rows in the batch.
-func insertWithinActivityLimit(ctx context.Context, tx *store.WriteTx, queries *sqlcgen.Queries, summary store.EventSummary) error {
+func insertWithinActivityLimit(
+	ctx context.Context,
+	tx *store.WriteTx,
+	queries *sqlcgen.Queries,
+	summary store.EventSummary,
+) error {
 	if summary.ActivityMaxBytes <= 0 {
 		return insertEventSummary(ctx, queries, summary)
 	}
@@ -79,7 +84,11 @@ func eventSummaryParams(summary store.EventSummary) sqlcgen.InsertEventSummaryPa
 	}
 }
 
-func (s *Store) WriteOutbox(ctx context.Context, summaries []store.EventSummary, deleted func(context.Context, string) (int64, error)) []error {
+func (s *Store) WriteOutbox(
+	ctx context.Context,
+	summaries []store.EventSummary,
+	deleted func(context.Context, string) (int64, error),
+) []error {
 	operations := make([]store.BackgroundWriteOperation, 0, len(summaries))
 	for _, summary := range summaries {
 		operations = append(operations, store.BackgroundWriteOperation{

@@ -35,15 +35,27 @@ func TestTelemetryCleanupOptions(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		optional := store.EventSummary{ID: "too-large", Type: "agent_message", ProfileID: "a", Timestamp: time.Now(), ActivityMaxBytes: before + 1}
+		optional := store.EventSummary{
+			ID:               "too-large",
+			Type:             "agent_message",
+			ProfileID:        "a",
+			Timestamp:        time.Now(),
+			ActivityMaxBytes: before + 1,
+		}
 		optional.SetContent([]byte(`"` + strings.Repeat("x", 1<<20) + `"`))
 		required := store.EventSummary{ID: "keep", Type: "permission", ProfileID: "a", Timestamp: time.Now()}
-		if err := db.Write(ctx, []store.EventSummary{optional, required}, func(context.Context) error { return nil }); err != nil {
+		if err := db.Write(
+			ctx,
+			[]store.EventSummary{optional, required},
+			func(context.Context) error { return nil },
+		); err != nil {
 			t.Fatal(err)
 		}
 		var count int
 		var id string
-		if err := db.readDB.QueryRowContext(ctx, "SELECT COUNT(*),MIN(id) FROM event_summaries").Scan(&count, &id); err != nil || count != 1 || id != "keep" {
+		if err := db.readDB.QueryRowContext(ctx, "SELECT COUNT(*),MIN(id) FROM event_summaries").
+			Scan(&count, &id); err != nil || count != 1 ||
+			id != "keep" {
 			t.Fatalf("retained count = %d, ID = %q, err = %v", count, id, err)
 		}
 	})
