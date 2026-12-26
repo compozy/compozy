@@ -226,21 +226,6 @@ func (s *Session) runtimeLaunchContext(ctx context.Context) (launch context.Cont
 	}
 }
 
-// retainStoppedStart keeps the process of a start that the session stop ended and the cleanup could not
-// stop. The stop then verifies the exit of this process.
-func (s *Session) retainStoppedStart(process *AgentProcess) {
-	if process == nil {
-		return
-	}
-	release := &runtimeRelease{process: process, done: make(chan struct{})}
-	release.finish(ErrStopVerificationFailed)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.State == StateStopping && s.process == nil {
-		s.runtimeRelease = release
-	}
-}
-
 // resolveSpawnTTLStopCauseLocked classifies an expired child at the same
 // lifecycle lock that transitions it to stopping. This prevents a new prompt
 // from being admitted between a reaper snapshot and the stop decision.

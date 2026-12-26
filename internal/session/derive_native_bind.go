@@ -92,7 +92,8 @@ func (m *Manager) launchPromptRuntimeCandidate(
 		}
 		return candidate, nil
 	}
-	if !nativeCloneLoadFailed(ctx, err) {
+	if candidate != nil || !nativeCloneLoadFailed(ctx, err) {
+		// A second agent must not start while the process of the failed load runs.
 		return candidate, err
 	}
 	plan.spec.resumeReplayReason = resumeFallbackReason(err)
