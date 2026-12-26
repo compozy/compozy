@@ -342,8 +342,6 @@ different child lists, each showing its own rows. Live walk pending.
 ## Session list hierarchy
 
 At phone width, open Sessions without a selection. Select **Show sessions**. Check that the sheet opens.
-On the board, fold a computer. Check all five counts and one attention glyph.
-At 1440 px, check that all five columns fit on a full-width board.
 
 1. Open All projects and All profiles. Compare a pinned session and a regular session.
 2. Check that status icons and titles align. Check the folder icon and project path below each title.

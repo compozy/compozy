@@ -38,6 +38,8 @@ Walk (E2E-006, US-017–US-019, US-008.AC-2, Business Rule 24):
    - Open a session with two pending requests. The request is in the place of the composer and shows
      "1/2". Answer it. The second one shows. Answer that one. The composer returns with the draft
      that it had.
+   - Request permission to write a file with one line and a final newline. Compare the preview with the desktop transcript.
+     Both show one line. Repeat with two final newlines. Both show one additional blank line.
    - Request a command longer than the card. **Show full command** opens all of it.
    - Request a tool of an MCP server and a notebook edit. Each card shows all the arguments, not only
      the name of the tool or the path.
@@ -90,5 +92,3 @@ added **More choices**. On 2026-12-22 the card changed to show the complete inpu
 3. Use **Back** to review the saved answers. Send once. Confirm one ordered answer on the computer.
 4. Repeat with a group of one and a separate multiple-choice request in the session dock.
 5. Connect an older computer without `mobile_answers.v1`. Check that the card directs you to that computer.
-
-Compare the file preview with the desktop transcript. A final newline ends the last line. A second newline adds a blank line.

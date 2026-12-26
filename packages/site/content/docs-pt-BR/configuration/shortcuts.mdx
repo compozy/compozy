@@ -29,9 +29,11 @@ compozy config get window_manager -o json
 
 ## Como configurar uma combinação
 
-Cada ação aceita uma string com uma combinação de teclas ou um array dessas strings. Uma string ou um array vazio desativa a ação. Uma combinação contém nomes de teclas modificadoras seguidos por um valor `KeyboardEvent.code` do navegador.
+Cada ação aceita uma string com uma combinação de teclas ou um array dessas strings. Uma string ou um array vazio desativa a ação. Uma combinação usa os nomes das teclas modificadoras e um nome da lista `KeyboardEvent.code` do navegador.
+Teclas como `ArrowLeft` e as do teclado numérico mantêm suas posições físicas.
 
-Letras e sinais de pontuação seguem o layout do teclado. No AZERTY francês, `meta+KeyZ` usa a tecla Z.
+Para letras de A a Z e sinais de pontuação do teclado americano, o CompozyOS usa o caractere digitado.
+No AZERTY francês, `meta+KeyZ` usa a tecla Z.
 Em teclados brasileiros e japoneses, `BracketLeft` representa `[`. Os atalhos numéricos usam a fileira física de números.
 Para letras fora do conjunto ASCII, os atalhos usam a tecla física. No layout russo, Х e Ъ mantêm os atalhos dos colchetes.
 
