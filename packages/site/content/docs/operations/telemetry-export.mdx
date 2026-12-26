@@ -420,7 +420,7 @@ go tool trace execution.trace
 ```
 
 Manual traces work with automatic capture off. A trace larger than 64 MiB fails. Use a shorter duration.
-The daemon removes source file paths from profiles and keeps only function names in the trace string table.
+Local profiles and traces retain source positions. Builds without `-trimpath` can include local source paths.
 Local profiles can contain session IDs. Review the files before you share them.
 
 #### Web and desktop performance

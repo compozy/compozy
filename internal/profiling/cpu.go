@@ -1,6 +1,7 @@
 package profiling
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"sync"
@@ -73,9 +74,13 @@ func CaptureBackgroundCPU(ctx context.Context, dst io.Writer, seconds int) error
 		c.interrupt = nil
 		c.mu.Unlock()
 	}()
-	err := writeProfile(dst, true, func(out io.Writer) error { return sampleCPU(run, out, seconds) })
+	var raw bytes.Buffer
+	err := sampleCPU(run, &raw, seconds)
 	if cause := context.Cause(run); cause != nil {
 		return cause
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return sanitizeProfile(dst, raw.Bytes())
 }

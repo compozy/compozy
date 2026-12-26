@@ -344,6 +344,6 @@ Walk status is pending. Use an isolated daemon and local collector.
 5. Enable automatic capture and heap snapshots. Set `max_count = 2` and `cooldown = "10s"`. Restart the lab daemon.
 6. Trigger a slow write, a slow request and sustained CPU use in separate windows. Repeat one trigger during cooldown.
 7. Run `compozy daemon profile list -o json`. Verify the two newest archives and the total byte limit.
-8. Check mode 0600 and inspect the CPU, trace and heap files. Confirm that no private paths or prompt canaries appear.
+8. Check mode 0600. Confirm that local profiles retain source positions and labels. Check for prompt canaries.
 9. Confirm Go memory, GC, goroutine and scheduling metrics, SQLite page cache bytes and capture outcomes in the collector.
 10. Disable automatic capture. Restart the lab daemon and confirm that slow operations create no new archives.

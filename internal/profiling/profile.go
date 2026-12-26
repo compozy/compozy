@@ -55,10 +55,6 @@ func Capture(ctx context.Context, dst io.Writer, kind string, seconds int) error
 	if kind == traceKind {
 		return captureTrace(ctx, dst, seconds)
 	}
-	return writeProfile(dst, false, func(out io.Writer) error { return collectProfile(ctx, out, kind, seconds) })
-}
-
-func collectProfile(ctx context.Context, dst io.Writer, kind string, seconds int) error {
 	if kind == cpuKind {
 		return captureCPU(ctx, dst, seconds)
 	}

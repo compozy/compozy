@@ -178,9 +178,7 @@ func daemonProfileFailure(err error, kind string) error {
 			return fmt.Sprintf(format.label(unknown), kind)
 		case fmt.Sprintf(duration, profiling.MaxSeconds):
 			return fmt.Sprintf(format.label(duration), profiling.MaxSeconds)
-		case "profiling: cannot save execution trace",
-			"profiling: capture exceeds the size limit",
-			"profiling: cannot decode runtime profile":
+		case "profiling: capture exceeds the size limit":
 			return format.label(message)
 		case "seconds requires an integer from 1 to 120 and a cpu, mutex, block or trace profile":
 			return format.label(message)

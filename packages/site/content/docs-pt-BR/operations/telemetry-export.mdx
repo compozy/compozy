@@ -383,7 +383,7 @@ go tool trace execution.trace
 ```
 
 O trace manual funciona com a captura automática desativada. Se o trace ultrapassar 64 MiB, reduza a duração.
-O daemon remove os caminhos dos arquivos de código nos perfis. A tabela de strings do trace preserva somente nomes de funções.
+Os perfis e traces locais preservam as posições no código. Builds sem `-trimpath` podem incluir caminhos locais dos arquivos de código.
 Os perfis locais podem conter IDs de sessão. Revise os arquivos antes de compartilhar.
 
 #### Desempenho da Web e do desktop
