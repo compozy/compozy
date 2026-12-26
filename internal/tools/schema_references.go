@@ -16,30 +16,35 @@ type schemaReferences struct {
 }
 
 func (v schemaValidator) validateReference(path string, raw json.RawMessage, value any) error {
-	// Bound recursive and branching references from tool providers without fetching external documents.
+	// External documents and named anchors remain the provider's responsibility. Never fetch a schema.
+	var ref string
+	if v.refs == nil || json.Unmarshal(raw, &ref) != nil || !strings.HasPrefix(ref, "#") {
+		return nil
+	}
+	// Bound recursive and branching references from tool providers.
 	if v.refDepth >= 128 || v.refs.visits >= 65536 {
 		return errors.New("schema reference limit exceeded")
 	}
 	v.refs.visits++
 	v.refDepth++
-	var ref string
-	if json.Unmarshal(raw, &ref) != nil || !strings.HasPrefix(ref, "#") {
-		return errors.New("expected a local schema reference")
-	}
 	node, ok := v.refs.cache[ref]
 	if !ok {
 		fragment, err := url.PathUnescape(ref[1:])
 		if err != nil || !jsontext.Pointer(fragment).IsValid() {
-			return errors.New("invalid local schema reference")
+			return nil
 		}
 		node, err = resolveSchemaPointer(v.refs.root, jsontext.Pointer(fragment))
 		if err != nil {
-			return err
+			// Preserve legacy handling for unresolved references. Still validate sibling constraints.
+			node = nil
 		}
 		if v.refs.cache == nil {
 			v.refs.cache = make(map[string]map[string]json.RawMessage)
 		}
 		v.refs.cache[ref] = node
+	}
+	if node == nil {
+		return nil
 	}
 	return v.validateSchemaNode(path, node, value)
 }

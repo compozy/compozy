@@ -636,6 +636,11 @@ func TestManagerCrashLoopGenerationFencing(t *testing.T) {
 			if err != nil || len(logs.Entries) != 20 || logs.Entries[0].Message != "failure detail" {
 				t.Fatalf("retained logs = %+v, error = %v", logs, err)
 			}
+			cursor := ExtensionLogCursor{Sequence: logs.Entries[18].Sequence, StreamEpoch: logs.StreamEpoch}
+			last, err := restarted.Logs(key, cursor)
+			if err != nil || len(last.Entries) != 1 || last.Entries[0].Sequence != logs.Entries[19].Sequence {
+				t.Fatalf("retained log cursor = %+v, %v", last, err)
+			}
 			if err := reopened.Enable(key.Name); err != nil {
 				t.Fatal(err)
 			}

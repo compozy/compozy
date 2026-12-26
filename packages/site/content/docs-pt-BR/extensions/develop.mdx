@@ -348,6 +348,9 @@ Retorne `sdk.NewToolFailure("tool_invalid_input", "missing_query", "Informe a co
 Inclua apenas dados seguros para o agente. Uma falha da Host API mantém o contexto do handler e o código original em `data.host_code`.
 Em Go, use `sdk.RetryAfter(err)` para identificar limites. Consulte os [limites da Host API](/docs/extensions/permissions) antes de repetir a chamada.
 
+**Nota de atualização do SDK Go.** A Host API agora pode encapsular `*sdk.RPCError` e incluir o motivo na mensagem.
+Use `errors.As` ou `errors.AsType[*sdk.RPCError](err)` para ler o código do erro. Asserções diretas de tipo e comparações de mensagens exatas podem falhar.
+
 Declare em uma única lista os métodos que a extensão chama.
 
 ```go

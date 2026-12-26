@@ -107,7 +107,15 @@ Uma visualização programável usa `program: true` em vez de `source`. A interf
 compozy extension init notes --template view-provider-ts
 ```
 
-Declare `view.provider`. Solicite `view/patch` somente se o provider enviar frames entre eventos do usuário. Em seguida, associe cada ID de visualização declarado a um componente React.
+Declare `view.provider` e solicite `view/patch` para as visualizações React.
+
+Extensões do Marketplace podem solicitar `view/patch` para as próprias sessões de visualização.
+Os hooks de dados precisam dessa permissão para publicar resultados assíncronos.
+Use uma função estável com `useCachedPromise`. O hook mostra o cache e atualiza a primeira página.
+Use `mutate()` para recarregar a primeira página e reiniciar a paginação.
+Os handlers recebem `{ signal }` como último argumento. Use `useViewSignal()` para acompanhar a sessão.
+
+Associe cada ID de visualização declarado a um componente React.
 
 Extensões do Marketplace podem solicitar `view/patch` para as próprias sessões de visualização.
 Os hooks de dados precisam dessa permissão para publicar resultados assíncronos.

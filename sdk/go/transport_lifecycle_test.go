@@ -58,6 +58,30 @@ func TestStdioTransportLifecycle(t *testing.T) {
 		})
 	})
 
+	t.Run("Should fail every in-flight call when the daemon closes stdin", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			input := newControlledLineReader()
+			var output bytes.Buffer
+			transport := NewStdioTransport(StdioTransportOptions{Input: input, Output: &output})
+			errs := make(chan error, 2)
+			for range 2 {
+				go func() { errs <- transport.Call(t.Context(), "sessions/list", nil, nil) }()
+			}
+			input.WaitForRead(t)
+			synctest.Wait()
+			if count := bytes.Count(output.Bytes(), []byte{'\n'}); count != 2 {
+				t.Fatalf("wrote %d requests, want two", count)
+			}
+			input.Close()
+			for range 2 {
+				if err := <-errs; !errors.Is(err, io.EOF) {
+					t.Fatalf("pending request error = %v, want EOF", err)
+				}
+			}
+		})
+	})
+
 	t.Run("Should deliver an accepted result when the context ends before the writer returns", func(t *testing.T) {
 		t.Parallel()
 		input := newControlledLineReader()

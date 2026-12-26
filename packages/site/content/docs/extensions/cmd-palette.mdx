@@ -121,8 +121,15 @@ template:
 compozy extension init notes --template view-provider-ts
 ```
 
-Declare `view.provider`, request `view/patch` only if the provider pushes frames between user events,
-then map each declared view ID to a React component:
+Declare `view.provider` and request `view/patch` for React views.
+
+Marketplace extensions can request `view/patch` for their own view sessions.
+Data hooks need this permission to publish asynchronous results.
+Use a stable function with `useCachedPromise`. The hook shows cached results while it refreshes the first page.
+Call `mutate()` to refresh the first page and reset pagination.
+Handlers receive `{ signal }` as the final argument. Use `useViewSignal()` to track the view lifetime.
+
+Map each declared view ID to a React component.
 
 Marketplace extensions can request `view/patch` for their own view sessions.
 Data hooks need this permission to publish asynchronous results.

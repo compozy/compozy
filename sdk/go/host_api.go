@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 )
 
@@ -178,11 +179,15 @@ func scanSensitive(method HostAPIMethod, value any, path string) (string, bool) 
 	case map[string]any:
 		for key, entry := range typed {
 			childPath := path + "." + key
+			if method == HostAPIMethodResourcesSnapshot && key == "secret_env" {
+				if !validHookReferences(entry) {
+					return childPath, true
+				}
+				continue
+			}
 			webhook := (method == "automation/triggers/create" || method == "automation/triggers/update") &&
-				path == "$" &&
-				key == "webhook_secret_value"
-			reference := method == HostAPIMethodResourcesSnapshot && key == "secret_env"
-			if !webhook && !reference && sensitiveKey(key) {
+				path == "$" && key == "webhook_secret_value"
+			if !webhook && sensitiveKey(key) {
 				return childPath, true
 			}
 			if found, ok := scanSensitive(method, entry, childPath); ok {
@@ -202,6 +207,28 @@ func scanSensitive(method HostAPIMethod, value any, path string) (string, bool) 
 		}
 	}
 	return "", false
+}
+
+// Hook environment keys describe a destination. Only env and hook Vault references can supply its value.
+var hookEnvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+var hookSecretRef = regexp.MustCompile(
+	`^(?:env:[A-Za-z_][A-Za-z0-9_]*|vault:hooks/[a-z0-9][a-z0-9_.-]*(?:/[A-Za-z0-9][A-Za-z0-9_.-]*)*)$`,
+)
+
+func validHookReferences(value any) bool {
+	entries, ok := value.(map[string]any)
+	if !ok {
+		return false
+	}
+	for name, raw := range entries {
+		ref, ok := raw.(string)
+		if !ok || !hookEnvName.MatchString(name) || strings.Contains(strings.ToLower(name), "claim_token") ||
+			claimTokenPattern.MatchString(name) || claimTokenPattern.MatchString(ref) ||
+			!hookSecretRef.MatchString(strings.TrimSpace(ref)) {
+			return false
+		}
+	}
+	return true
 }
 
 func sensitiveKey(key string) bool {

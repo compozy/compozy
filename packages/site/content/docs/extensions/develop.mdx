@@ -482,6 +482,9 @@ Return `sdk.NewToolFailure("tool_invalid_input", "missing_query", "Enter a query
 Only include facts safe for the agent. A wrapped Host API failure retains the handler context and the original code in `data.host_code`.
 In Go, use `sdk.RetryAfter(err)` to identify rate limits. Check the [Host API limits](/docs/extensions/permissions) before retrying.
 
+**Go SDK upgrade note.** The Host API can now wrap `*sdk.RPCError` and include a reason in the message.
+Use `errors.As` or `errors.AsType[*sdk.RPCError](err)` to read the error code. Direct type assertions and exact message comparisons can fail.
+
 Declare the methods you call in one list:
 
 ```go

@@ -241,6 +241,23 @@ func TestRuntimeRegistryDispatchValidationAndPolicy(t *testing.T) {
 		}
 	})
 
+	t.Run(
+		"Should retain provider validation for unsupported references and enforce their siblings",
+		func(t *testing.T) {
+			t.Parallel()
+			for _, ref := range []string{"other.json#/x", "https://example.invalid/schema", "#/definitions/missing", "#node"} {
+				d := validDispatchDescriptor()
+				d.InputSchema = json.RawMessage(`{"type":"object","$ref":"` + ref + `","required":["name"]}`)
+				if err := validateCallInput(d, json.RawMessage(`{"name":"alpha"}`)); err != nil {
+					t.Fatalf("accepted input for %s = %v", ref, err)
+				}
+				if err := validateCallInput(d, json.RawMessage(`{}`)); !errors.Is(err, ErrToolInvalidInput) {
+					t.Fatalf("missing required sibling for %s = %v", ref, err)
+				}
+			}
+		},
+	)
+
 	t.Run("Should accept and enforce boolean subschemas", func(t *testing.T) {
 		t.Parallel()
 		d := validDispatchDescriptor()

@@ -34,7 +34,7 @@ type RPCError struct {
 	Data    json.RawMessage
 }
 
-// Error returns the stable error message.
+// Error returns the message and a bounded reason when the host supplies one.
 func (e *RPCError) Error() string {
 	if e == nil {
 		return ""

@@ -506,13 +506,32 @@ func TestHostAPIRejectsSensitiveParams(t *testing.T) {
 				t.Fatal("claim token sent")
 			}
 		}
-		if err := host.Request(
-			t.Context(),
-			"resources/snapshot",
-			map[string]any{"secret_env": map[string]string{"KEY": "ref"}},
-			nil,
-		); err != nil {
+		sendSnapshot := func(value any) error {
+			return host.Request(t.Context(), compozysdk.HostAPIMethodResourcesSnapshot, map[string]any{
+				"records": []any{map[string]any{"kind": "hook", "spec": map[string]any{"secret_env": value}}},
+			}, nil)
+		}
+		if err := sendSnapshot(map[string]string{
+			"KEY": "env:KEY", "GITHUB_TOKEN": "vault:hooks/github/token", "API_KEY": "env:API_KEY",
+			"DB_PASSWORD": "vault:hooks/database/password",
+		}); err != nil {
 			t.Fatal(err)
+		}
+		for _, invalid := range []any{
+			map[string]string{"DB_PASSWORD": "raw"}, map[string]string{"GITHUB_TOKEN": "compozy_claim_hidden"},
+			map[string]string{"GITHUB_TOKEN": "env:COMPOZY_CLAIM_HIDDEN"}, map[string]string{"claim_token": "env:VALUE"},
+			map[string]any{"DB_PASSWORD": map[string]string{"password": "env:NESTED"}}, "raw",
+		} {
+			if err := sendSnapshot(
+				invalid,
+			); err == nil ||
+				!strings.Contains(err.Error(), "$.records[].spec.secret_env") {
+				t.Fatalf("invalid hook reference reached the host or lost its field path: %v", err)
+			}
+		}
+		if err := host.Request(t.Context(), compozysdk.HostAPIMethodResourcesSnapshot,
+			map[string]string{"DB_PASSWORD": "env:DB_PASSWORD"}, nil); err == nil {
+			t.Fatal("sensitive key outside secret_env reached the host")
 		}
 		if err := host.Request(
 			t.Context(),
