@@ -66,6 +66,7 @@ func newCredentialCommand(deps commandDeps) *cobra.Command {
 	root := &cobra.Command{Use: "credential", Short: "Request and manage access to credentials"}
 	devices := &cobra.Command{Use: "approver", Short: "Manage approval devices"}
 	root.AddCommand(newCredentialRequestCommand(deps), devices)
+	root.AddCommand(newCredentialSourceCommand(deps), newCredentialListCommand(deps))
 	for _, spec := range []struct {
 		parent     *cobra.Command
 		name, help string

@@ -419,3 +419,94 @@ func TestCredentialRequestCommand(t *testing.T) {
 		}
 	})
 }
+
+type sourceCLIClient struct {
+	*approvalCLIClient
+	reads, writes int
+}
+
+func (c *sourceCLIClient) doJSON(ctx context.Context, method, path string, q url.Values, body, out any) error {
+	if method == "GET" && path == credentialSourcePath {
+		c.reads++
+		if c.writes > 0 {
+			out.(*contract.CredentialSourceResponse).Source = &contract.CredentialSource{Revision: "csr_saved"}
+		}
+		return nil
+	}
+	if method == "DELETE" && path == credentialSourcePath {
+		c.writes--
+		return context.DeadlineExceeded
+	}
+	return c.approvalCLIClient.doJSON(ctx, method, path, q, body, out)
+}
+
+func (c *sourceCLIClient) doJSONWithWait(
+	_ context.Context,
+	wait time.Duration,
+	method, path string,
+	_ url.Values,
+	body, _ any,
+) error {
+	req, ok := body.(contract.PutCredentialSourceRequest)
+	if !ok || req.Token != "synthetic-input" || method != "PUT" || path != credentialSourcePath ||
+		wait < 20*time.Second {
+		return errors.New("unexpected source request")
+	}
+	c.writes++
+	return context.DeadlineExceeded
+}
+
+func TestCredentialSourceCommand(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should read stdin only for a supported operator and reconcile timeouts without replay (IT-006)",
+		func(t *testing.T) {
+			t.Parallel()
+			client := &sourceCLIClient{approvalCLIClient: &approvalCLIClient{stubClient: &stubClient{}}}
+			deps := newTestDeps(t, client)
+			input := strings.NewReader("synthetic-input\n")
+			var output strings.Builder
+			cmd := newCredentialSourceCommand(deps)
+			cmd.Flags().String(outputFlagName, "json", "")
+			cmd.SetContext(t.Context())
+			cmd.SetIn(input)
+			cmd.SetOut(&output)
+			cmd.SetErr(io.Discard)
+			deps.getenv = func(string) string { return "" }
+			if err := changeCredentialSource(
+				cmd,
+				deps,
+				true,
+				false,
+			); !errors.Is(err, credential.ErrUnsupported) ||
+				input.Len() == 0 {
+				t.Fatal("unsupported target consumed input")
+			}
+			client.supported = true
+			deps.getenv = func(key string) string {
+				if key == agentidentity.EnvSessionID {
+					return "sess-1"
+				}
+				return ""
+			}
+			if err := changeCredentialSource(
+				cmd,
+				deps,
+				true,
+				false,
+			); !errors.Is(err, credential.ErrOperatorOnly) ||
+				input.Len() == 0 {
+				t.Fatal("session consumed input")
+			}
+			deps.getenv = func(string) string { return "" }
+			for _, connect := range []bool{true, false} {
+				if err := changeCredentialSource(cmd, deps, connect, false); err != nil {
+					t.Fatal("revision recovery failed", err)
+				}
+			}
+			if client.reads != 4 || client.writes != 0 || strings.Contains(output.String(), "synthetic-input") {
+				t.Fatal("unexpected source request count or private output")
+			}
+		},
+	)
+}

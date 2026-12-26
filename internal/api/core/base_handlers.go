@@ -129,6 +129,7 @@ type BaseHandlerConfig struct {
 	Remote                      RemoteHostService
 	Computers                   ComputersService
 	Credentials                 *credential.Engine
+	CredentialSources           credential.Connections
 	MoveCoordinator             *sessionmove.Coordinator
 	Ingress                     IngressService
 	MigrationNotices            MigrationNoticeStore
@@ -237,6 +238,7 @@ type BaseHandlers struct {
 	Remote                       RemoteHostService
 	Computers                    ComputersService
 	Credentials                  *credential.Engine
+	CredentialSources            credential.Connections
 	MoveCoordinator              *sessionmove.Coordinator
 	Ingress                      IngressService
 	MigrationNotices             MigrationNoticeStore
@@ -281,6 +283,7 @@ func NewBaseHandlers(cfg *BaseHandlerConfig) *BaseHandlers {
 	handlers.Remote = cfg.Remote
 	handlers.Computers = cfg.Computers
 	handlers.Credentials = cfg.Credentials
+	handlers.CredentialSources = cfg.CredentialSources
 	handlers.MoveCoordinator = cfg.MoveCoordinator
 	handlers.Ingress = cfg.Ingress
 	handlers.MigrationNotices = cfg.MigrationNotices

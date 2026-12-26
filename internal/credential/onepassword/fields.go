@@ -252,11 +252,7 @@ func resolve(
 	id credential.FieldID,
 	field sdk.ItemField,
 ) (credential.Secret, error) {
-	ref := scheme + id.VaultID + "/" + id.ItemID + "/"
-	if id.SectionID != "" {
-		ref += id.SectionID + "/"
-	}
-	ref += id.FieldID
+	ref := string(id.Ref())
 	otp := field.FieldType == sdk.ItemFieldTypeTOTP
 	if otp {
 		ref += "?attribute=otp"

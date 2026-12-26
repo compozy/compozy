@@ -86,6 +86,7 @@ type handlerConfig struct {
 	remote                core.RemoteHostService
 	computers             core.ComputersService
 	credentials           *credential.Engine
+	credentialSources     credential.Connections
 	moveCoordinator       *sessionmove.Coordinator
 	providerUsage         core.ProviderUsageService
 	providerAdapters      core.ProviderAdapterService
@@ -257,6 +258,7 @@ func coreHandlerDependencies(cfg *handlerConfig) *core.BaseHandlerConfig {
 		Remote:                 cfg.remote,
 		Computers:              cfg.computers,
 		Credentials:            cfg.credentials,
+		CredentialSources:      cfg.credentialSources,
 		MoveCoordinator:        cfg.moveCoordinator,
 		ProviderUsage:          cfg.providerUsage,
 		MarketplaceCatalog:     cfg.marketplaceCatalog,

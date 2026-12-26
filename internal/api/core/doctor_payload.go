@@ -20,6 +20,9 @@ import (
 func (h *BaseHandlers) doctorPayload(ctx context.Context, opts doctor.RunOptions) (contract.DoctorPayload, error) {
 	start := h.nowUTC()
 	registry := doctor.NewRegistry()
+	if err := h.registerCredentialDoctorProbe(registry); err != nil {
+		return contract.DoctorPayload{}, err
+	}
 	if err := h.registerCaseDoctorProbe(registry); err != nil {
 		return contract.DoctorPayload{}, err
 	}

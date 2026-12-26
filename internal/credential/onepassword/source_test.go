@@ -243,7 +243,7 @@ func TestSource(t *testing.T) {
 		id := credential.FieldID{VaultID: "v1", ItemID: "i1", FieldID: "password"}
 		secrets.result = "private-canary"
 		value, err := source.Read(t.Context(), id)
-		if err != nil || value.Reveal() != secrets.result || fmt.Sprint(value) != "[REDACTED]" {
+		if err != nil || value.Reveal() != secrets.result || value.String() != "[REDACTED]" {
 			t.Fatal("incorrect password delivery")
 		}
 		id.FieldID = "otp"

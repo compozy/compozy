@@ -49,7 +49,7 @@ func bootCredentials(ctx context.Context, state *bootState, cleanup *bootCleanup
 			}
 		},
 	}
-	if err := configureCredentialFixture(ctx, state, &opts); err != nil {
+	if err := configureCredentialSources(ctx, state, cleanup, &opts); err != nil {
 		return err
 	}
 	engine := credential.New(opts)

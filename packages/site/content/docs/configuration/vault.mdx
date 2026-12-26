@@ -26,6 +26,27 @@ Before approval, 1Password sends the complete item to the adapter so it can iden
 The adapter returns only names, IDs, and field types. For a one-time password, an approved read
 returns the current code. The setup key stays private.
 
+### Manage a connection from the CLI
+
+Run these commands as the operator on the computer that runs the session.
+Supply the service account token through standard input, for example from the macOS clipboard.
+
+```sh
+pbpaste | compozy credential source connect --token-stdin
+compozy credential source status --check
+compozy credential list
+compozy credential list "op://Agents/Demo"
+compozy doctor --only runtime.credentials
+```
+
+The lists contain only metadata. The doctor report shows connection errors, active approval devices, and the hosted route for phone approvals.
+Use `compozy credential source status -o json` to read the revision. A different revision after a timeout means a change was saved.
+The CLI reads the status once after a timeout. It never resends the token.
+
+Use `compozy credential source disconnect` to remove the token and end access in the selected profile.
+To start again, run the connect command locally with `--reset-approvers` and the token of the current connection.
+This removes all devices and connections and ends access in all profiles. Only the current profile reconnects.
+
 ## Ref Model
 
 CompozyOS accepts two secret ref families:

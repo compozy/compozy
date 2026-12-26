@@ -9,6 +9,7 @@ func (s *Server) handlerConfig() *handlerConfig {
 	config.heldSources = s.heldSources
 	config.ingress = s.ingress
 	config.credentials = s.credentials
+	config.credentialSources = s.credentialSources
 	config.moveCoordinator = s.moveCoordinator
 	config.migrationNotices = s.migrationNotices
 	return config

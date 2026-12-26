@@ -38,6 +38,7 @@ type RuntimeDeps struct {
 	Subagents           session.SubagentService
 	SessionMonitors     core.SessionMonitorService
 	Credentials         *credential.Engine
+	CredentialSources   credential.Connections
 	MoveCoordinator     *sessionmove.Coordinator
 	SessionProcesses    core.SessionProcessService
 	SessionComponents   core.SessionComponentService
