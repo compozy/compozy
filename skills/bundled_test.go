@@ -47,6 +47,7 @@ var expectedCompozyReferences = []string{
 	"references/cli-fallback.md",
 	"references/computers.md",
 	"references/configuration.md",
+	"references/credentials.md",
 	"references/desktop.md",
 	"references/extension-authoring.md",
 	"references/extensions.md",

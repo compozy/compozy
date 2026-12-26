@@ -114,10 +114,7 @@ Clearing a custom value under `acp` removes the local override so the built-in d
 Set `[credentials]` only in the user configuration. `request_ttl` defaults to `"24h"` and accepts `"10m"` through `"72h"`.
 `max_grant` defaults to `"8h"` and accepts `"0"` through `"24h"`. Use `"0"` for single uses only.
 
-In an active session, use `compozy credential request` with field references and a purpose.
-Use `compozy credential status` to read the decision. Never ask for a value in chat.
-Only a registered device can approve a request. A session grant covers any command or hidden prompt in that session.
-Use `compozy credential cancel <request-id>` to cancel your own request.
+For 1Password references, requests and approved uses, read [credentials.md](credentials.md).
 
 ### Declared Session Environment
 
@@ -139,26 +136,6 @@ For an optional binding, pass a quoted JSON object such as
 `'{"ref":"env:SSH_AUTH_SOCK","required":false}'`. The complete `providers.<id>.session_env` table
 also accepts a JSON object. The matching native config tool accepts structured objects directly.
 Read the same path back and inspect the apply lifecycle before starting a new session.
-
-### 1Password references
-
-Use `op://<vault>/<item>/<field>` only in credential requests and approved uses.
-For a field in a section, use `op://<vault>/<item>/<section>/<field>`.
-Use IDs if names are ambiguous. A one-time password field supplies the current code.
-Never request the service account token. Vault hides the `credentials` namespace.
-Session environments, hooks, MCP servers, and extensions cannot resolve that namespace or `op://` references.
-
-Only a person changes the connection, the approval devices, and active access. When a request cannot
-continue, name the place: **Vault → 1Password** in the web UI of the computer that runs the session.
-A person connects, checks, replaces, or disconnects 1Password there. They also set up and remove approval
-devices, revoke access, and read the history of uses. If no device can approve, **Start again** needs a
-valid service account token. It removes all approval devices and connections and ends access in every profile.
-
-Use `compozy credential list` to find item references in the session profile.
-Use `compozy credential list "op://vault/item"` to find field references. Neither command returns a value.
-Only the operator can run `compozy credential source status --check` or change the connection.
-If a change times out, compare the revision with `compozy credential source status -o json`.
-Never repeat a token submission. Use `compozy doctor --only runtime.credentials` to diagnose approval setup.
 
 ### Vault Key Provider
 

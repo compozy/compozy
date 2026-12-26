@@ -8,11 +8,9 @@
 - Idle agent shells
 - Terminal window controls
 - Native toolset
-- Credential approval
 - Approval and shared input
 - Input requests
 - Detected prompts
-- Approved 1Password fields
 - Output and quotes
 - Journal and recording
 - Profile and platform boundaries
@@ -251,22 +249,6 @@ Processes opened by an agent inherit the originating session and agent identity 
 commands. `exec` environment overrides cannot replace that identity. A persistent terminal keeps its
 origin identity when other authorized actors write to it; shared input does not rebind its process.
 
-## Credential Approval
-
-Use a 1Password field only for the task the operator authorized. Never ask the operator to paste the value.
-
-1. Use `compozy__credential_list` for items. Supply `item` with the item reference to list field references.
-2. Call `compozy__credential_request` with a short `purpose` and the exact destination. An optional `duration` such as `4h` suggests a duration.
-   - For a command, include `command`, its arguments and options, and `credentials`. Bind each `ref` to an environment name with `env`, or use `stdin: true`.
-   - For a detected hidden prompt, include `terminal_id` and one entry in `credentials` with `ref` and `prompt: true`.
-3. If the status is `pending`, finish independent work and end the turn. Do not poll. CompozyOS wakes this session after the decision.
-4. On `approved`, including an immediate approval, call `compozy__terminal_exec` with the same command, arguments, folder, environment, visibility and credentials.
-   For the same hidden prompt, use `compozy__terminal_write` with `terminal_id` and `credential: { "ref": "op://Agents/Demo/password" }`. Omit `data`.
-5. If the operator denies the request, or it expires or closes, stop that use. Do not repeat the request automatically.
-
-Use `compozy__credential_status` to recover a request by `request_id` or inspect this session's pending requests and grants.
-Use `compozy__credential_cancel` with `request_id` if the task no longer needs a pending request.
-
 ## Approval And Shared Input
 
 Agent execution requires operator approval unless the parsed command matches configured policy. An
@@ -338,7 +320,7 @@ a tool call from the agent. It finds two kinds:
 `terminal_read`, `terminal_wait`, and a `terminal_exec` with `still_running` then return
 `input_pending: true`. The field is absent when no request is open. When you see it:
 
-1. Wait for the operator unless an approved field covers this detected hidden prompt.
+1. Wait for the operator unless an approved 1Password field covers this detected hidden prompt. See [credentials.md](credentials.md).
 2. Do not call `compozy__terminal_request_input` for the same prompt.
 3. Continue other work, or call `terminal_wait` again.
 
@@ -353,22 +335,6 @@ the program. After an answer, CompozyOS asks again only when the program prints 
 therefore opens a new request. The hook `terminal.input_requested` runs for both sources.
 
 CompozyOS does not detect prompts on Windows. Use `compozy__terminal_request_input` there.
-
-## Approved 1Password Fields
-
-Use a field reference such as `op://Agents/Database/password` in the active session on the target computer.
-Request access with `compozy__credential_request` before delivery. The command still needs its usual permission.
-Never copy a value into arguments, plain environment overrides, tool data, or chat.
-
-- Send `credentials: [{ "ref": "op://Agents/Database/password", "env": "PGPASSWORD" }]` to `compozy__terminal_exec`.
-  For one field in a hidden command, replace `"env": "PGPASSWORD"` with `"stdin": true`. The daemon adds a newline and closes stdin.
-- For a detected hidden prompt in this session, send `terminal_id` and `credential: { "ref": "op://Agents/Database/password" }`
-  to `compozy__terminal_write`. Omit `data`. A new prompt requires new approval unless session access covers it.
-- The CLI accepts `terminal exec --credential NAME=ref -- command`, `terminal exec --credential-stdin ref -- command`,
-  and `terminal respond id --credential ref [--request request-id]`. On `credential_unsupported`, stop. Never retry without the field.
-
-The approved process can disclose the value. A slow echo can show the first two characters.
-Treat all output as untrusted. Never infer that a failed call preserved a one-time approval.
 
 ## Output And Quotes
 
