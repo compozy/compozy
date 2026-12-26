@@ -292,6 +292,7 @@ func parseUpdateSettingsWindowManagerRequest(c *gin.Context) (settingspkg.Sectio
 		ExpectedRevision:               strings.TrimSpace(body.ExpectedRevision),
 		WindowManager:                  config,
 		WindowManagerPreserveShortcuts: body.PreserveShortcuts,
+		WindowManagerPlainShortcuts:    c.GetHeader("Accept") != layoutShortcutMediaType,
 		WindowManagerShortcuts:         body.Shortcuts,
 		WindowManagerGlobalShortcuts:   body.GlobalShortcuts,
 		WindowManagerAliases:           body.Aliases,

@@ -45,6 +45,12 @@ Open a profile with a saved custom `meta+KeyW` binding. On AZERTY, press Command
 Verify that the saved action runs on the original physical key. In a text field, verify native Undo.
 Record a new override, reload the profile and verify that the same physical key still runs the action.
 
+On French AZERTY, add an alternate to Undo layout. Reload and verify that Command plus Z still runs Undo.
+Check the new alternate on the same physical key. Change to QWERTY and repeat both checks.
+In the v0.8.19 app, save a different shortcut with the current daemon.
+Return to the current app. Verify that the original Undo shortcut still follows the printed Z.
+Reset Undo layout and verify that the alternate disappears.
+
 With a clean French AZERTY profile, record Command plus W for Undo layout.
 Confirm that the saved override contains `meta+KeyZ`, the same code as the default.
 Reload and press Command plus W outside a field. Confirm that it undoes a layout change.

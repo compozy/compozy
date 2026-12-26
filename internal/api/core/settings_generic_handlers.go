@@ -44,6 +44,10 @@ func (h *BaseHandlers) getSettingsSection(c *gin.Context, section settingspkg.Se
 		return
 	}
 
+	if manager, ok := payload.(contract.SettingsWindowManagerResponse); ok {
+		projectWindowManagerShortcuts(c, &manager)
+		payload = manager
+	}
 	c.JSON(http.StatusOK, payload)
 }
 

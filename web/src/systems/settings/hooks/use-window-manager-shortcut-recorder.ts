@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent } from "react";
 import { useSelector, useStore } from "@xstate/store-react";
 
 import {
+  appendShortcutAlternate,
   chordFromKeyboardEvent,
   findShortcutConflicts,
   shortcutLabel,
@@ -133,12 +134,8 @@ export function useWindowManagerShortcutRecorder(
     event.preventDefault();
     event.stopPropagation();
     const { commandId, mode } = activeRecording;
-    const current =
-      section.config.effectiveShortcuts[commandId] ??
-      overrides[commandId] ??
-      defaults[commandId] ??
-      [];
-    const binding = mode === "alternate" ? [...new Set([...current, chord])] : [chord];
+    const binding =
+      mode === "alternate" ? appendShortcutAlternate(section, commandId, chord) : [chord];
     // A recorded code selects a physical key even when the default has the same spelling.
     // Only Reset restores the layout-dependent default.
     const next = { ...overrides, [commandId]: binding };

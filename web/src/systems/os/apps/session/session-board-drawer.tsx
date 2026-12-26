@@ -46,6 +46,7 @@ import {
 import { useDesktop } from "../../hooks/use-desktop";
 import {
   parseShortcutChord,
+  physicalShortcutCodes,
   primaryShortcutModifier,
   shortcutActionLabel,
   shortcutMatches,
@@ -192,7 +193,7 @@ function sessionCycleDirection(
   for (const direction of ["previous", "next"] as const) {
     const command = `session.cycle.${direction}`;
     const saved = overrides?.[command];
-    const physical = saved && new Set(saved);
+    const physical = saved && physicalShortcutCodes(saved);
     const chords = (effective?.[command] ?? []).flatMap(
       raw => parseShortcutChord(raw, physical?.has(raw)) ?? []
     );

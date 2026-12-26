@@ -84,6 +84,27 @@ describe("cmd-palette registry projection", () => {
     );
   });
 
+  it("Should keep the printed Undo key when a physical alternate was saved on AZERTY", () => {
+    const id = "layout.undo";
+    const registry = buildPaletteRegistry({
+      ...base,
+      catalog: catalog([{ id, bindings: ["meta+KeyZ", "meta+KeyQ"] }]),
+      shortcutOverrides: { [id]: ["layout:meta+KeyZ", "meta+KeyQ"] },
+    });
+    const bindings = paletteKeyBindings(registry);
+    const run = (code: string, key: string) =>
+      eligiblePaletteKeyBinding(
+        new KeyboardEvent("keydown", { code, key, metaKey: true }),
+        bindings,
+        "meta",
+        "none"
+      )?.commandId;
+    expect(run("KeyW", "z")).toBe(id);
+    expect(run("KeyZ", "w")).toBeUndefined();
+    expect(run("KeyQ", "a")).toBe(id);
+    expect(run("KeyA", "q")).toBeUndefined();
+  });
+
   it("Should keep physical keyboard matching local to the command that saved it", () => {
     const registry = buildPaletteRegistry({
       ...base,

@@ -130,6 +130,36 @@ describe("window-manager settings API adapter", () => {
     });
   });
 
+  it("Should negotiate layout markers on both the initial read and the mutation receipt", async () => {
+    const accept = "application/json; shortcuts=layout-v1";
+    const scope = { workspaceId: null };
+    const wire = sectionWire();
+    const shortcuts = { "layout.undo": ["layout:meta+KeyZ", "meta+KeyQ"] };
+    wire.config.shortcuts = shortcuts;
+    wire.effective_shortcuts["layout.undo"] = ["meta+KeyZ", "meta+KeyQ"];
+    const ok = () => new Response(null, { headers: { "Content-Type": accept } });
+    apiClient.GET.mockResolvedValueOnce({ data: wire, response: ok() });
+    apiClient.PATCH.mockResolvedValueOnce({
+      data: { ...wire, apply: settingsReloadAppliedFixture },
+      response: ok(),
+    });
+    const loaded = await fetchWindowManagerSettings(scope);
+    expect(loaded.layoutShortcuts).toBe(true);
+    expect(loaded.config.shortcuts).toEqual(shortcuts);
+    expect(apiClient.GET.mock.calls[0]?.[1]).toMatchObject({ headers: { Accept: accept } });
+    const { section } = await updateWindowManagerBindings({
+      ...scope,
+      shortcuts: loaded.config.shortcuts,
+    });
+    expect(apiClient.PATCH.mock.calls[0]?.[1]).toMatchObject({
+      headers: { Accept: accept },
+      body: { shortcuts },
+    });
+    expect(section.layoutShortcuts).toBe(true);
+    expect(section.config.shortcuts).toEqual(shortcuts);
+    expect(section.config.effectiveShortcuts["layout.undo"]).toEqual(["meta+KeyZ", "meta+KeyQ"]);
+  });
+
   it("Should encode trimmed workspace and client on the query [RA0252]", async () => {
     const wire = sectionWire();
     apiClient.GET.mockResolvedValue({

@@ -149,6 +149,7 @@ func (h *BaseHandlers) UpdateSettingsWindowManager(c *gin.Context) {
 		h.respondError(c, http.StatusInternalServerError, err)
 		return
 	}
+	projectWindowManagerShortcuts(c, &section)
 	c.JSON(http.StatusOK, contract.SettingsWindowManagerMutationResponse{
 		SettingsWindowManagerResponse: section,
 		Apply:                         SettingsApplyResponseFromResult(result),

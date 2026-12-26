@@ -1107,6 +1107,40 @@ bottom_center = 42
 		}
 	})
 
+	t.Run("Should retain a layout default through reload and a physical-only client edit", func(t *testing.T) {
+		t.Parallel()
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+		service := testService(t, homePaths, Dependencies{})
+		const undo = "layout.undo"
+		persist := func(bindings map[string]windowmanager.ShortcutBinding, plain bool, want windowmanager.ShortcutBinding) {
+			t.Helper()
+			if _, err := service.UpdateSection(t.Context(), SectionUpdateRequest{
+				Section:                     SectionWindowManager,
+				WindowManagerShortcuts:      &bindings,
+				WindowManagerPlainShortcuts: plain,
+			}); err != nil {
+				t.Fatalf("UpdateSection() error = %v", err)
+			}
+			loaded, err := compozyconfig.LoadForHome(homePaths)
+			if err != nil {
+				t.Fatalf("LoadForHome() error = %v", err)
+			}
+			if got := loaded.WindowManager.Shortcuts[undo]; !slices.Equal(got, want) {
+				t.Fatalf("stored Undo = %q, want %q", got, want)
+			}
+		}
+		copied := windowmanager.ShortcutBinding{"layout:meta+KeyZ", "control+alt+KeyU"}
+		persist(map[string]windowmanager.ShortcutBinding{undo: copied}, false, copied)
+		persist(map[string]windowmanager.ShortcutBinding{
+			undo:             {"meta+KeyZ", "control+alt+KeyU"},
+			"layout.balance": {"control+alt+KeyY"},
+		}, true, copied)
+		physical := windowmanager.ShortcutBinding{"meta+KeyZ"}
+		persist(map[string]windowmanager.ShortcutBinding{undo: physical}, false, physical)
+		persist(map[string]windowmanager.ShortcutBinding{}, true, nil)
+	})
+
 	t.Run("Should keep a stored chord a newer default collides with and still reject a new one", func(t *testing.T) {
 		t.Parallel()
 

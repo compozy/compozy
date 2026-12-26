@@ -5,10 +5,37 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // ShortcutBinding is one action's ordered shortcut list. An empty binding disables the action.
 type ShortcutBinding []string
+
+// A copied default follows the printed character. Existing overrides retain their physical key.
+const layoutShortcutPrefix = "layout:"
+
+// ShortcutCode removes storage metadata for keymap comparison and legacy clients.
+func ShortcutCode(raw string) string {
+	return strings.TrimPrefix(raw, layoutShortcutPrefix)
+}
+
+// Codes returns the plain chords used by the command catalog and conflict resolver.
+func (b ShortcutBinding) Codes() ShortcutBinding {
+	codes := slices.Clone(b)
+	for i, chord := range codes {
+		codes[i] = ShortcutCode(chord)
+	}
+	return codes
+}
+
+// PreserveLayout keeps a copied default when a physical-only client echoes the binding.
+func (b ShortcutBinding) PreserveLayout(previous ShortcutBinding) {
+	for i, chord := range b {
+		if slices.Contains(previous, layoutShortcutPrefix+chord) {
+			b[i] = layoutShortcutPrefix + chord
+		}
+	}
+}
 
 // UnmarshalJSON accepts the public v2 string-or-array shape.
 func (b *ShortcutBinding) UnmarshalJSON(data []byte) error {

@@ -140,6 +140,14 @@ const CODE_GLYPHS: Readonly<Record<string, string>> = {
   PageDown: "⇟",
 };
 
+export const LAYOUT_SHORTCUT_PREFIX = "layout:";
+
+export function shortcutCode(value: string): string {
+  return value.startsWith(LAYOUT_SHORTCUT_PREFIX)
+    ? value.slice(LAYOUT_SHORTCUT_PREFIX.length)
+    : value;
+}
+
 export function parseShortcutChord(value: string, physical = false): ParsedShortcutChord | null {
   const tokens = value.split("+").map(token => token.trim());
   if (tokens.length < 2 || tokens.some(token => token === "")) return null;
@@ -161,6 +169,11 @@ export function parseShortcutChord(value: string, physical = false): ParsedShort
     canonical: [...ordered, code].join("+"),
     ...(physical ? { physical } : {}),
   };
+}
+
+/** Only a recorded override owns the key position. The default still follows the layout. */
+export function physicalShortcutCodes(binding: ShortcutBinding): ReadonlySet<string> {
+  return new Set(binding.flatMap(raw => parseShortcutChord(raw)?.canonical ?? []));
 }
 
 export function shortcutKeyGlyphs(
@@ -273,7 +286,7 @@ export function shortcutBindingProblem(
     }
     if (range !== null)
       return m.shell_commands_range_bindings_are_valid_only_for_indexed_shortcut({}, { locale });
-    if (parseShortcutChord(member) === null) {
+    if (parseShortcutChord(shortcutCode(member)) === null) {
       return m.shell_commands_shortcut_must_contain_modifiers_plus_one_keyboard_event(
         {},
         { locale }

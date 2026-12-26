@@ -241,7 +241,8 @@ func canonicalShortcutBinding(action string, binding ShortcutBinding) (ShortcutB
 				ErrInvalidCommand,
 			)
 		}
-		chord, err := canonicalShortcutChord(raw)
+		code := ShortcutCode(raw)
+		chord, err := canonicalShortcutChord(code)
 		if err != nil {
 			return nil, err
 		}
@@ -249,6 +250,9 @@ func canonicalShortcutBinding(action string, binding ShortcutBinding) (ShortcutB
 			return nil, fmt.Errorf("action %q repeats chord %q: %w", action, chord, ErrInvalidCommand)
 		}
 		seen[chord] = struct{}{}
+		if code != raw {
+			chord = layoutShortcutPrefix + chord
+		}
 		canonical = append(canonical, chord)
 	}
 	return canonical, nil
@@ -338,7 +342,8 @@ func validateShortcutConflicts(shortcuts map[string]ShortcutBinding) error {
 		if RetiredShortcut(action) {
 			continue
 		}
-		for _, chord := range shortcuts[action] {
+		for _, raw := range shortcuts[action] {
+			chord := ShortcutCode(raw)
 			if owner, exists := owners[chord]; exists {
 				return &ShortcutConflictError{Chord: chord, Owner: owner, Command: action}
 			}

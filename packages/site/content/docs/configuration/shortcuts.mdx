@@ -44,6 +44,25 @@ The shortcut stays on W until you reset it.
 On Brazilian and Japanese keyboards, `BracketLeft` means `[`. Number shortcuts use the physical number row.
 For letters outside ASCII, shortcuts use the physical key. On a Russian layout, Х and Ъ keep the bracket shortcuts.
 
+### Add an alternate
+
+An alternate keeps the original default on the printed key.
+For example, add another shortcut to Undo layout on AZERTY.
+The editor stores `layout:meta+KeyZ` for the default and a physical code for the new shortcut.
+Command plus Z still undoes a layout change.
+**Reset** removes both codes and restores the current default.
+
+The v0.8.19 app and daemon use physical codes for saved shortcuts.
+When you use either version with a newer peer, the editor exchanges plain codes.
+A newer daemon preserves the layout marker when an older app saves the same key.
+Update both before you add an alternate to a default that must follow the keyboard layout.
+
+On the Settings API, send `Accept: application/json; shortcuts=layout-v1` on GET and PATCH to read the markers in `config.shortcuts`.
+The daemon returns that content type when it supports the format.
+The `effective_shortcuts` map always contains plain codes.
+
+### Examples
+
 ```toml
 [window_manager.shortcuts]
 "window.focus.left" = ["control+ArrowLeft", "alt+KeyH"]

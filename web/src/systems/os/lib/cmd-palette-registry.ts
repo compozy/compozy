@@ -8,6 +8,7 @@ import type {
   ResolvedPaletteCommand,
 } from "./cmd-palette-types";
 import {
+  physicalShortcutCodes,
   primaryShortcutModifier,
   shortcutLabel,
   type ShortcutMap,
@@ -70,7 +71,7 @@ export function buildPaletteRegistry({
     commands.push({
       ...command,
       ...availability,
-      ...(overrides?.length ? { physicalBindings: new Set(overrides) } : {}),
+      ...(overrides?.length ? { physicalBindings: physicalShortcutCodes(overrides) } : {}),
       ...localizeCoreCommand(command, availability, locale),
       chords: command.bindings.flatMap(binding => {
         const label = shortcutLabel(binding, primaryModifier);

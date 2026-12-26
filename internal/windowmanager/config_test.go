@@ -76,6 +76,29 @@ func TestEffectiveConfig(t *testing.T) {
 }
 
 func TestCanonicalShortcutsV2(t *testing.T) {
+	t.Run("Should compare inherited and physical keys in the same conflict domain", func(t *testing.T) {
+		t.Parallel()
+		const undo = "layout.undo"
+		stored := map[string]ShortcutBinding{undo: {"layout:meta+KeyZ", "control+alt+KeyU"}}
+		canonical, err := CanonicalShortcutsV2(stored, DefaultBindableIDs())
+		if err != nil || !slices.Equal(canonical[undo], stored[undo]) {
+			t.Fatalf("stored Undo = %q, %v", canonical[undo], err)
+		}
+		effective, _, err := TolerantEffectiveKeymap(canonical, DefaultBindableIDs())
+		if err != nil || !slices.Equal(effective[undo], ShortcutBinding{"meta+KeyZ", "control+alt+KeyU"}) {
+			t.Fatalf("effective Undo = %q, %v", effective[undo], err)
+		}
+		stored["layout.balance"] = ShortcutBinding{"meta+KeyZ"}
+		_, err = CanonicalStoredShortcutsV2(stored)
+		conflict, ok := errors.AsType[*ShortcutConflictError](err)
+		if !ok || conflict.Chord != "meta+KeyZ" {
+			t.Fatalf("stored key collision = %v", err)
+		}
+		if _, err := CanonicalShortcutChord("layout:meta+KeyZ"); err == nil {
+			t.Fatal("extension declarations must use plain chords")
+		}
+	})
+
 	t.Run("Should decode scalar and array bindings from JSON", func(t *testing.T) {
 		t.Parallel()
 

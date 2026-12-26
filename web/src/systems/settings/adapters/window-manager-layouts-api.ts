@@ -1,6 +1,7 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_layout";
 import {
+  LAYOUT_SHORTCUT_MEDIA_TYPE,
   parseWindowManagerSettingsApply,
   parseSettingsWindowManagerSection,
   fetchWindowManagerSnapshot,
@@ -108,10 +109,10 @@ async function requireJson(response: Response, fallback: string): Promise<unknow
 }
 
 /** Encode a settings mutation as JSON while preserving cancellation at the transport boundary. */
-function jsonRequest(body: unknown, signal?: AbortSignal): RequestInit {
+function jsonRequest(body: unknown, signal?: AbortSignal, accept?: string): RequestInit {
   return {
     body: JSON.stringify(body),
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(accept ? { Accept: accept } : {}) },
     signal,
   };
 }
@@ -152,7 +153,8 @@ export async function updateWindowManagerSettings(
           preserve_shortcuts: true,
           ...(trimmedRevision ? { expected_revision: trimmedRevision } : {}),
         },
-        signal
+        signal,
+        LAYOUT_SHORTCUT_MEDIA_TYPE
       ),
       method: "PATCH",
     });
