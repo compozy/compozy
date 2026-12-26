@@ -1,4 +1,7 @@
 {
+    "List project declarations and their approval states": "Listar as declarações do projeto e seus estados de aprovação",
+    "Approve the reviewed version of a project declaration": "Aprovar a versão revisada de uma declaração do projeto",
+    "Revoke approval for a project declaration": "Revogar a aprovação de uma declaração do projeto",
     "Read quiet groups and failed sources across recorded check-ins": "Ler grupos silenciosos e origens com falha nos check-ins registrados",
     "Find cases by their signals and work": "Encontrar casos pelos sinais e pelo trabalho",
     "Read a case and its work history": "Ler um caso e seu histórico de trabalho",

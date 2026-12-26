@@ -183,7 +183,10 @@ at the other.
 Each tool applies its own access policy after a level or rule permits a request.
 
 In **User** scope, **Accept edits** (`approve-edits`) and **Auto-review** (`auto`) allow ordinary ACP edits in your home folder.
-For sensitive locations, CompozyOS applies the matching explicit rule. Without a rule, CompozyOS asks for confirmation.
+The sensitive location prompt covers only edits that the provider submits for approval.
+CompozyOS applies the matching explicit rule. Without a rule, CompozyOS asks for confirmation.
+In Codex **Auto-review** (`auto`), the provider's reviewer decides.
+CompozyOS receives no request for edits that the provider makes on its own.
 CompozyOS blocks direct ACP writes to these locations.
 
 These paths start in your home folder.
