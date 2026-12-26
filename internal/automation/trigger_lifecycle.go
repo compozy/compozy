@@ -63,7 +63,13 @@ func (e *TriggerEngine) replaceRegistrations(staged *TriggerEngine) {
 
 	e.registrations, staged.registrations = staged.registrations, e.registrations
 	e.webhookIndex, staged.webhookIndex = staged.webhookIndex, e.webhookIndex
-	clear(e.fireLimitHolds)
+	for id := range e.fireLimitHolds {
+		previous := staged.registrations[id]
+		current, registered := e.registrations[id]
+		if !registered || !sameTriggerLimit(&previous.Trigger, &current.Trigger) {
+			delete(e.fireLimitHolds, id)
+		}
+	}
 }
 
 // Register adds a new trigger definition to the runtime.

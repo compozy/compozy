@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -617,6 +618,19 @@ func TestAutomationJobResourceApplyFailurePreservesPreviousRuntime(t *testing.T)
 
 func TestAutomationTriggerResourceEventDelivery(t *testing.T) {
 	t.Parallel()
+	start := func(t *testing.T, h *managerResourceHarness, opts ...Option) *Manager {
+		t.Helper()
+		manager := h.newResourceManager(t, opts...)
+		if err := manager.Start(h.ctx); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := manager.Shutdown(testutil.Context(t)); err != nil {
+				t.Errorf("manager.Shutdown() error = %v", err)
+			}
+		})
+		return manager
+	}
 	for _, tc := range []struct {
 		name   string
 		event  string
@@ -636,15 +650,7 @@ func TestAutomationTriggerResourceEventDelivery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			manager := h.newResourceManager(t, WithDispatcherOptions(WithDispatcherMaxConcurrent(1)))
-			if err := manager.Start(h.ctx); err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() {
-				if err := manager.Shutdown(testutil.Context(t)); err != nil {
-					t.Errorf("manager.Shutdown() error = %v", err)
-				}
-			})
+			manager := start(t, h, WithDispatcherOptions(WithDispatcherMaxConcurrent(1)))
 
 			// Keep the first reservation pending until the new definition and both callbacks arrive.
 			if !manager.dispatcher.tryAcquire() {
@@ -694,6 +700,121 @@ func TestAutomationTriggerResourceEventDelivery(t *testing.T) {
 			}
 		})
 	}
+	for _, tc := range []struct {
+		name   string
+		remove bool
+	}{
+		{"Should cancel the pending run if the trigger is deleted during admission", true},
+		{"Should cancel the pending run if the trigger is disabled during admission", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newManagerResourceHarness(t)
+			waiting, resume := make(chan struct{}), make(chan struct{})
+			pause := sync.OnceFunc(func() {
+				close(waiting)
+				<-resume
+			})
+			manager := start(t, h, WithDispatcherOptions(WithDispatcherLocalExecution(func() error {
+				pause()
+				return nil
+			})))
+			release := sync.OnceFunc(func() { close(resume) })
+			defer release()
+			trigger, err := manager.CreateTrigger(
+				h.ctx,
+				testEventTrigger(AutomationScopeWorkspace, "edit", h.workspace.ID, sessionEventStopped),
+				WebhookSecretWrite{},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			manager.SessionObserver().OnSessionStopped(h.ctx, &session.Session{
+				ID: "stopped", WorkspaceID: h.workspace.ID, AgentName: "reviewer",
+			})
+			waitForAutomationSignal(t, waiting, "the pending event at the admission check")
+			pending, err := manager.pendingEvents(h.ctx)
+			if err != nil || len(pending) != 1 {
+				t.Fatalf("pending = %+v, error = %v", pending, err)
+			}
+			if tc.remove {
+				err = manager.DeleteTrigger(h.ctx, trigger.ID)
+			} else {
+				_, err = manager.SetTriggerEnabled(h.ctx, trigger.ID, false)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			release()
+			joinOwnedRuns(t, manager)
+			run, err := manager.GetRun(h.ctx, pending[0].ID)
+			if err != nil || run.Status != RunCancelled || run.SessionID != "" || run.Error == "" ||
+				h.sessions.promptCount() != 0 {
+				t.Fatalf("run = %+v, prompts = %d, error = %v", run, h.sessions.promptCount(), err)
+			}
+		})
+	}
+	t.Run(
+		"Should retain a hook limit across prompt edits and honor a new limit after a delayed rejection",
+		func(t *testing.T) {
+			t.Parallel()
+			h := newManagerResourceHarness(t)
+			manager := start(t, h)
+			definition := testEventTrigger(
+				AutomationScopeWorkspace,
+				"limited",
+				h.workspace.ID,
+				hookCompletionEvent("audit"),
+			)
+			definition.FireLimit.Max = 1
+			trigger, err := manager.CreateTrigger(h.ctx, definition, WebhookSecretWrite{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.sessions.setStatus(&session.Info{ID: "source", WorkspaceID: h.workspace.ID})
+			fire := func() {
+				t.Helper()
+				record := hookspkg.HookRunRecord{HookName: "audit", Outcome: hookspkg.HookRunOutcomeApplied}
+				if err := manager.HookTelemetrySink().WriteHookRecord(h.ctx, "source", record); err != nil {
+					t.Fatal(err)
+				}
+				joinOwnedRuns(t, manager)
+			}
+			fire()
+			fire()
+			trigger.Prompt = "Edited {{ .Data.session_id }}"
+			edited, err := manager.UpdateTrigger(h.ctx, trigger, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fire()
+			runs := listManagerRuns(t, h.managerHarness, manager)
+			if len(runs) != 2 || h.sessions.promptCount() != 1 || h.sessions.statusReadCount() != 2 ||
+				!slices.ContainsFunc(runs, func(run Run) bool {
+					return run.Status == RunCancelled && run.Metadata[SchedulerSkipReasonMetadataKey] == "fire_limit"
+				}) {
+				t.Fatalf(
+					"runs = %+v, prompts = %d, reads = %d",
+					runs,
+					h.sessions.promptCount(),
+					h.sessions.statusReadCount(),
+				)
+			}
+			edited.FireLimit.Max = 2
+			if _, err := manager.UpdateTrigger(h.ctx, edited, nil); err != nil {
+				t.Fatal(err)
+			}
+			// A refusal from the previous policy can arrive after the new definition.
+			manager.triggerEngineSnapshot().holdAfterFireLimit(&trigger, &FireLimitError{
+				Limit: 1, RetryAt: time.Now().Add(time.Hour),
+			})
+			fire()
+			calls := h.sessions.creator.promptCalls()
+			if len(calls) != 2 || calls[1].message != "Edited source" || h.sessions.statusReadCount() != 3 {
+				t.Fatalf("prompts = %+v, reads = %d", calls, h.sessions.statusReadCount())
+			}
+		},
+	)
 }
 
 func TestAutomationTriggerResourceApplyFailurePreservesPreviousRuntime(t *testing.T) {

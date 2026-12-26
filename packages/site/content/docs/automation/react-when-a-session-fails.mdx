@@ -153,6 +153,11 @@ app calls a link**; see [Link automations (webhooks)](/docs/automation/webhooks)
 
 ## If something goes wrong
 
+A queued session or hook event keeps its place when you edit the trigger.
+Before a run starts, CompozyOS checks the current trigger and its conditions.
+If you disable or delete the trigger, CompozyOS cancels the pending run when it checks the event.
+A prompt edit does not reset the run limit.
+
 | What you see                                              | What to do                                                                                                                    |
 | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | The preview says **won't start on this sample**           | Read the condition it names; the value must match exactly, including case.                                                    |

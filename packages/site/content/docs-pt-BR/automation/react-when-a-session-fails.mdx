@@ -125,6 +125,11 @@ Para reagir a uma solicitação de outro app, como uma execução de CI ou um de
 
 ## Se algo der errado
 
+Um evento de sessão ou de hook mantém sua posição na fila quando você edita o gatilho.
+Antes de iniciar a execução, o CompozyOS verifica o gatilho atual e suas condições.
+Se você desativar ou excluir o gatilho, o CompozyOS cancela a execução pendente ao verificar o evento.
+Editar o prompt mantém o limite de execuções.
+
 | O que você vê                                                       | O que fazer                                                                                                                                  |
 | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | A prévia mostra **não inicia com este exemplo**                     | Leia a condição indicada. O valor precisa corresponder exatamente, inclusive nas letras maiúsculas e minúsculas.                             |

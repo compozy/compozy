@@ -66,6 +66,9 @@ func (d *Dispatcher) dispatchAttempt(ctx context.Context, req DispatchRequest, a
 		}
 	}
 
+	if attempt == 1 && req.eventCurrent != nil && !req.eventCurrent(req.Trigger) {
+		return nil, errPendingEventChanged
+	}
 	scheduledRun, err := d.reserveRun(ctx, req, attempt)
 	if err != nil {
 		return scheduledRun, err

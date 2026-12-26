@@ -21,6 +21,8 @@ const (
 	eventQueueLimit = 50
 )
 
+var errPendingEventChanged = errors.New("automation: trigger changed before event reservation")
+
 // pendingEvent stores only a normalized observer or hook envelope. Webhook and
 // extension senders own redelivery. Their requests never enter this queue.
 type pendingEvent struct {
@@ -196,13 +198,13 @@ func (q *eventAdmission) run(source context.Context, run Run, release func()) er
 		}
 		req := DispatchRequest{
 			Kind: DispatchKindTrigger, Trigger: &registration.Trigger, Envelope: &event.Envelope,
-			ReservedRun: &run, onEventAdmitted: release,
+			ReservedRun: &run, eventCurrent: q.engine.eventCurrent, onEventAdmitted: release,
 		}
 		attemptCtx, cancel := context.WithTimeout(ctx, maxOwnedDispatchDuration)
 		result, err := d.Dispatch(attemptCtx, req)
 		cancel()
 		if result != nil {
-			q.engine.holdAfterFireLimit(run.TriggerID, err)
+			q.engine.holdAfterFireLimit(req.Trigger, err)
 			return err
 		}
 		if ctx.Err() != nil {
@@ -211,6 +213,9 @@ func (q *eventAdmission) run(source context.Context, run Run, release func()) er
 		var ready <-chan struct{}
 		var timer <-chan time.Time
 		switch {
+		case errors.Is(err, errPendingEventChanged):
+			// Match the same queued event again. A disabled or deleted trigger cancels its run.
+			continue
 		case errors.Is(err, ErrConcurrencyLimitReached):
 			ready = d.CapacityAvailable()
 		case errors.Is(err, admission.ErrStarting), errors.Is(err, admission.ErrDraining), eventReservationBusy(err):
@@ -250,6 +255,18 @@ func (q *eventAdmission) registration(run Run, envelope ActivationEnvelope) (Tri
 		return TriggerRegistration{}, false
 	}
 	return cloneTriggerRegistration(reg), true
+}
+
+// The admission checks can block while an operator edits the trigger.
+// Recheck the definition at the reservation boundary without holding engine locks during I/O.
+func (e *TriggerEngine) eventCurrent(trigger *Trigger) bool {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	current, ok := e.registrations[trigger.ID]
+	return ok && !e.stopped && current.Trigger.ProfileID == trigger.ProfileID &&
+		current.Trigger.GrantCeiling == trigger.GrantCeiling &&
+		current.Trigger.TargetInstanceScope == trigger.TargetInstanceScope &&
+		sameTriggerDefinition(current.Trigger, *trigger)
 }
 
 func (q *eventAdmission) refuse(run Run, err error) error {
