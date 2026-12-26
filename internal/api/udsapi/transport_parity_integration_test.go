@@ -2225,8 +2225,8 @@ func TestUDSTransportStoppedSessionRemainsUnattachable(t *testing.T) {
 		runtimeHarness.UDSClient,
 		http.MethodPost,
 		runtimeHarness.UDSURL(transportHarnessSessionPath(t, runtimeHarness, created.Session.ID, "/stop")),
-		nil,
-		nil,
+		[]byte(`{"wait":true}`),
+		map[string]string{"Content-Type": "application/json"},
 	)
 	body, readErr := io.ReadAll(stopResp.Body)
 	closeErr := stopResp.Body.Close()
@@ -2236,13 +2236,21 @@ func TestUDSTransportStoppedSessionRemainsUnattachable(t *testing.T) {
 	if closeErr != nil {
 		t.Fatalf("close UDS stop body error = %v", closeErr)
 	}
-	if stopResp.StatusCode != http.StatusNoContent {
+	if stopResp.StatusCode != http.StatusOK {
 		t.Fatalf(
 			"UDS stop session status = %d, want %d; body=%s",
 			stopResp.StatusCode,
-			http.StatusNoContent,
+			http.StatusOK,
 			string(body),
 		)
+	}
+	var verifiedStop compozycontract.SessionStopPayload
+	if err := json.Unmarshal(
+		body,
+		&verifiedStop,
+	); err != nil || !verifiedStop.Verified ||
+		verifiedStop.SessionID != created.Session.ID {
+		t.Fatalf("verified stop = %+v, error = %v", verifiedStop, err)
 	}
 
 	// The same durable stop cause is available to the Web resource and native readers.

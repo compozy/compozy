@@ -3484,14 +3484,18 @@ func stopIntegrationSession(t *testing.T, runtime integrationRuntime, sessionID 
 		runtime.client,
 		http.MethodPost,
 		mustURL(runtime.host, runtime.port, "/api/workspaces/ws-workspace/sessions/"+sessionID+"/stop"),
-		nil,
-		nil,
+		[]byte(`{"wait":true}`),
+		map[string]string{"Content-Type": "application/json"},
 	)
-	if resp.StatusCode != http.StatusNoContent {
+	if resp.StatusCode != http.StatusOK {
 		body := readAndCloseHTTPBody(t, resp)
-		t.Fatalf("stop status = %d, want %d; body=%s", resp.StatusCode, http.StatusNoContent, string(body))
+		t.Fatalf("stop status = %d, want %d; body=%s", resp.StatusCode, http.StatusOK, string(body))
 	}
-	closeHTTPBody(t, resp.Body)
+	body := readAndCloseHTTPBody(t, resp)
+	var stopped contract.SessionStopPayload
+	if err := json.Unmarshal(body, &stopped); err != nil || !stopped.Verified || stopped.SessionID != sessionID {
+		t.Fatalf("verified stop = %+v, error = %v", stopped, err)
+	}
 }
 
 func containsAutomationRun(runs []contract.RunPayload, id string) bool {

@@ -104,7 +104,7 @@ func localExtensionRecord(
 			Enabled: info.Enabled,
 		},
 	}
-	if manifest, err := extensionpkg.LoadManifest(filepath.Dir(info.ManifestPath)); err == nil {
+	if manifest, err := extensionpkg.LoadInstalledManifest(info); err == nil {
 		ext.Manifest = manifest
 		ext.Status.MissingEnv = manifest.MissingEnv(getenv)
 		ext.Status.MissingEnvChecked = len(manifest.RequiresEnv) > 0

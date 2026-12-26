@@ -9273,6 +9273,12 @@ func TestBootSessionRepair(t *testing.T) {
 		if worker.upgradeIdleSessions(t.Context()) || len(worker.idleUpgrades) != 2 {
 			t.Fatal("a draining worker consumed the upgrade queue")
 		}
+		for _, err := range []error{context.Canceled, context.DeadlineExceeded} {
+			worker.reportIdleFailure(t.Context(), manager, idleSessionUpgrade{id: "idle"}, err)
+			if len(manager.held) != 0 || len(worker.skipped) != 0 {
+				t.Fatalf("interruption held a healthy history: %+v, %+v", manager.held, worker.skipped)
+			}
+		}
 		draining = false
 		if !worker.upgradeIdleSessions(t.Context()) || len(manager.held) != 1 ||
 			manager.held[0].Cause != session.RecoveryCauseOwnerMismatch {

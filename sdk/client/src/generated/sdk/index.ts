@@ -1403,6 +1403,7 @@ export type {
   DeliverWorkspaceWebhookErrors,
   DeliverWorkspaceWebhookResponse,
   DeliverWorkspaceWebhookResponses,
+  Deprecation,
   DetailBody,
   DevExtensionData,
   DevExtensionError,

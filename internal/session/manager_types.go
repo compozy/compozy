@@ -8,8 +8,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"golang.org/x/sync/singleflight"
-
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/admission"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -161,7 +159,7 @@ type sessionResumeRun struct {
 
 // Manager owns active session lifecycle and runtime orchestration.
 type Manager struct {
-	databaseUpgrades              singleflight.Group
+	databaseUpgrades              sessionDatabaseUpgrades
 	pendingSidePromotions         sync.Map
 	checkpoints                   *checkpointServices
 	childWakePending              sync.Map

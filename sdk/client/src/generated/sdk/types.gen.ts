@@ -3185,6 +3185,10 @@ export type ContractWindowManagerPreview = {
   changed: boolean;
   changes: ChangeSet;
   client?: ContractWindowManagerClientView | null;
+  /**
+   * @deprecated
+   */
+  deprecations: Array<Deprecation>;
   diagnostics?: Array<Diagnostic>;
   snapshot: ContractWindowManagerSnapshot;
 };
@@ -3193,6 +3197,10 @@ export type ContractWindowManagerResult = {
   applied: boolean;
   changes: ChangeSet;
   client?: ContractWindowManagerClientView | null;
+  /**
+   * @deprecated
+   */
+  deprecations: Array<Deprecation>;
   diagnostics?: Array<Diagnostic>;
   rebased_from?: number;
   snapshot: ContractWindowManagerSnapshot;
@@ -3502,6 +3510,14 @@ export type DeleteSideFamilyResponse = {
   deleted_predecessor_ids: Array<string>;
   deleted_session_id: string;
   deleted_subagent_ids: Array<string>;
+};
+
+export type Deprecation = {
+  code: string;
+  message: string;
+  removal_release: string;
+  replacement?: string;
+  surface: string;
 };
 
 export type DetailBody = {
@@ -14747,7 +14763,7 @@ export type StepProgress = {
 
 export type StopSessionRequest = {
   processes?: "keep" | "terminate";
-  wait: boolean | null;
+  wait: boolean;
 };
 
 export type StopWhenSpec =
@@ -42367,7 +42383,7 @@ export type ListToolsResponses = {
   /**
    * The default projection includes schemas. Use view=summary to get the compact JSON representation.
    */
-  200: ToolsResponse;
+  200: ToolsResponse | ToolSummariesResponse;
 };
 
 export type ListToolsResponse = ListToolsResponses[keyof ListToolsResponses];

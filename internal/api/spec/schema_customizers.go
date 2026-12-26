@@ -20,6 +20,15 @@ const (
 )
 
 var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
+	reflect.TypeFor[contract.StopSessionRequest](): func(schema *openapi3.Schema) {
+		schema.Properties["wait"].Value.Nullable = false
+	},
+	reflect.TypeFor[contract.WindowManagerPreview](): func(schema *openapi3.Schema) {
+		schema.Properties["deprecations"].Value.Deprecated = true
+	},
+	reflect.TypeFor[contract.WindowManagerResult](): func(schema *openapi3.Schema) {
+		schema.Properties["deprecations"].Value.Deprecated = true
+	},
 	reflect.TypeFor[browser.OpenRequest](): func(schema *openapi3.Schema) {
 		schema.Properties["background"].Value.Description = "For an operator in the desktop app, " +
 			"save the tab as dormant until the operator selects it. Other runtimes and callers ignore this field."

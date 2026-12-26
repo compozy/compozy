@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -4749,6 +4750,53 @@ func TestManagerOpenQueryRecorderValidationAndCleanup(t *testing.T) {
 			}
 		})
 	}
+
+	// Invariant: unrelated readers can cancel or finish the migration after the first reader disconnects.
+	t.Run("Should isolate cancellation between callers of one session database upgrade", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var upgrades sessionDatabaseUpgrades
+			var attempts atomic.Int32
+			apply := func(ctx context.Context, _ string) error {
+				if attempts.Add(1) == 1 {
+					<-ctx.Done()
+					return ctx.Err()
+				}
+				return nil
+			}
+			start := func(ctx context.Context) <-chan error {
+				result := make(chan error, 1)
+				go func() { result <- upgrades.run(ctx, "session", apply) }()
+				synctest.Wait()
+				return result
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			leader := start(ctx)
+			live := start(t.Context())
+			waiterCtx, quit := context.WithCancel(t.Context())
+			waiter := start(waiterCtx)
+			quit()
+			synctest.Wait()
+			select {
+			case err := <-waiter:
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("canceled waiter = %v", err)
+				}
+			default:
+				t.Fatal("waiter blocked after cancellation")
+			}
+			if got := attempts.Load(); got != 1 {
+				t.Fatalf("concurrent writers = %d, want 1", got)
+			}
+			cancel()
+			if err := <-leader; !errors.Is(err, context.Canceled) {
+				t.Fatalf("canceled leader = %v", err)
+			}
+			if err := <-live; err != nil || attempts.Load() != 2 {
+				t.Fatalf("live reader = %v, attempts = %d", err, attempts.Load())
+			}
+		})
+	})
 
 	// Invariant: concurrent first reads and background maintenance share one migration of a stopped history.
 	t.Run("Should upgrade an older schema once across concurrent history reads", func(t *testing.T) {

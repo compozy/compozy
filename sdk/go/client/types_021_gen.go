@@ -2,10 +2,50 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "encoding/json"
+
+// PanelFileEdits is a daemon API value.
+type PanelFileEdits struct {
+	Path       string          `json:"path"`
+	Edits      []PanelFileEdit `json:"edits"`
+	ResolvedBy string          `json:"resolved_by,omitempty"`
+	Recorded   bool            `json:"recorded,omitzero"`
+}
+
+// PanelFilter is a daemon API value.
+type PanelFilter struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+// PanelFinding is a daemon API value.
+type PanelFinding struct {
+	ID           string `json:"id"`
+	ActorID      string `json:"actor_id"`
+	Severity     string `json:"severity"`
+	Disposition  string `json:"disposition"`
+	Title        string `json:"title"`
+	Summary      string `json:"summary,omitempty"`
+	RepairStatus string `json:"repair_status,omitempty"`
+	Location     string `json:"location,omitempty"`
+	OverlapKey   string `json:"overlap_key,omitempty"`
+	Evidence     string `json:"evidence,omitempty"`
+	Ref          string `json:"ref,omitempty"`
+	TimeLabel    string `json:"time_label,omitempty"`
+}
+
+// PanelFocus is a daemon API value.
+type PanelFocus struct {
+	Tab string `json:"tab"`
+	Ref int64  `json:"ref"`
+}
+
+// PanelHostCapabilities is a daemon API value.
+type PanelHostCapabilities struct {
+	ProtocolVersion int      `json:"protocol_version"`
+	Blocks          []string `json:"blocks"`
+	Capabilities    []string `json:"capabilities"`
+}
 
 // PanelItem is a daemon API value.
 type PanelItem struct {
@@ -380,66 +420,4 @@ type PatchOp struct {
 	Op    string          `json:"op"`
 	Path  string          `json:"path"`
 	Value json.RawMessage `json:"value,omitempty"`
-}
-
-// PendingInteractionPayload is a daemon API value.
-type PendingInteractionPayload struct {
-	Mode               string        `json:"mode,omitempty"`
-	ChoicesOnly        bool          `json:"choices_only,omitempty"`
-	Multiple           bool          `json:"multiple,omitempty"`
-	Description        string        `json:"description,omitempty"`
-	Recommended        *int          `json:"recommended,omitzero"`
-	ChoiceDescriptions []string      `json:"choice_descriptions,omitempty"`
-	Questions          []ClarifyItem `json:"questions,omitempty"`
-	ExpiresAt          *time.Time    `json:"expires_at,omitempty"`
-	SessionID          string        `json:"session_id"`
-	InteractionID      string        `json:"interaction_id"`
-	Kind               string        `json:"kind"`
-	ProviderRequestID  string        `json:"provider_request_id"`
-	TurnID             string        `json:"turn_id,omitempty"`
-	Title              string        `json:"title,omitempty"`
-	Choices            []string      `json:"choices,omitempty"`
-	Decisions          []string      `json:"decisions,omitempty"`
-	ToolID             string        `json:"tool_id,omitempty"`
-	Status             string        `json:"status"`
-	CreatedAt          time.Time     `json:"created_at"`
-	ResolvedAt         *time.Time    `json:"resolved_at,omitempty"`
-	Resolution         string        `json:"resolution,omitempty"`
-	ResolvedBy         string        `json:"resolved_by,omitempty"`
-}
-
-// PendingLogin is a daemon API value.
-type PendingLogin struct {
-	CloseReason        CloseReason             `json:"close_reason,omitempty"`
-	ID                 string                  `json:"request_id"`
-	TabID              string                  `json:"tab_id"`
-	SessionID          string                  `json:"session_id"`
-	Status             string                  `json:"status"`
-	DeliveryMode       string                  `json:"delivery_mode"`
-	DeliveryState      string                  `json:"delivery_state"`
-	DeadlineAt         time.Time               `json:"deadline_at"`
-	LoginImport        LoginImportAvailability `json:"login_import,omitempty"`
-	CompletedBy        LoginCompletedBy        `json:"completed_by,omitempty"`
-	Reason             string                  `json:"reason"`
-	ExpectedURLPattern string                  `json:"expected_url_pattern"`
-	TimeoutSeconds     int                     `json:"timeout_seconds"`
-	Agent              AgentRef                `json:"agent"`
-	HomeSessionID      string                  `json:"home_session_id"`
-	Tab                TabSnapshot             `json:"tab"`
-}
-
-// PendingPhase is a daemon API value.
-type PendingPhase string
-
-// PermissionDailyRollupPayload is a daemon API value.
-type PermissionDailyRollupPayload struct {
-	Day       string `json:"day"`
-	AgentName string `json:"agent_name"`
-	Decision  string `json:"decision"`
-	Count     int64  `json:"count"`
-}
-
-// PermissionEntriesResponse is a daemon API value.
-type PermissionEntriesResponse struct {
-	Entries []PermissionEntryPayload `json:"entries"`
 }

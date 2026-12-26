@@ -132,7 +132,8 @@ var terminalToolSpecs = []terminalDescriptorSpec{
 		id:         toolspkg.ToolIDTerminalList,
 		nativeName: "terminal_list",
 		title:      "Terminal List",
-		description: "List running terminals in this session. Set scope to project and state to all for the complete profile list. " +
+		description: "List running terminals in this session. " +
+			"Set scope to project and state to all for all terminals in this project and profile. " +
 			"Use limit to restrict rows. Read omitted for counts by filter.",
 		inputSchema:  terminalListInputSchema,
 		outputSchema: terminalListOutputSchema,

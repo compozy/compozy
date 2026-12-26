@@ -6350,6 +6350,7 @@ func addSessionProcessPolicyParameters(t *testing.T, baseline map[string]any) {
 	stop["requestBody"].(map[string]any)["required"] = true
 	body := stop["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)
 	body["schema"].(map[string]any)["required"] = []any{"wait"}
+	body["schema"].(map[string]any)["properties"].(map[string]any)["wait"] = map[string]any{"type": "boolean"}
 	body["schema"].(map[string]any)["properties"].(map[string]any)["processes"] = map[string]any{
 		"type": "string",
 		"enum": []any{"keep", "terminate"},

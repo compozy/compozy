@@ -25,6 +25,15 @@ func CompatibilityShims() []Shim {
 	}
 
 	return []Shim{
+		public(
+			"window-result-deprecations",
+			"v0.8.21",
+			"Ignore the empty deprecations array in command previews and results.",
+			"internal/api/contract/windowmanager_types.go",
+			"internal/api/contract/windowmanager_conversions.go",
+			"internal/api/spec/schema_customizers.go",
+			"web/src/systems/os/lib/window-manager-schemas.ts",
+		),
 		public("session-creator", "v0.8.21", "Select the creator with --from-session auto or none.",
 			"internal/cli/session_create.go", "internal/cli/session_prompt_origin.go"),
 		public("extension-sdk-hook", "v0.8.21", "Register a one-shot SDK hook handler.",

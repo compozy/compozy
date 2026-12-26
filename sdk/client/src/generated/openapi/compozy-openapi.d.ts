@@ -14038,6 +14038,8 @@ export interface components {
       changed: boolean;
       changes: components["schemas"]["ChangeSet"];
       client?: components["schemas"]["ContractWindowManagerClientView"] | null;
+      /** @deprecated */
+      deprecations: components["schemas"]["Deprecation"][];
       diagnostics?: components["schemas"]["Diagnostic"][];
       snapshot: components["schemas"]["ContractWindowManagerSnapshot"];
     };
@@ -14045,6 +14047,8 @@ export interface components {
       applied: boolean;
       changes: components["schemas"]["ChangeSet"];
       client?: components["schemas"]["ContractWindowManagerClientView"] | null;
+      /** @deprecated */
+      deprecations: components["schemas"]["Deprecation"][];
       diagnostics?: components["schemas"]["Diagnostic"][];
       rebased_from?: number;
       snapshot: components["schemas"]["ContractWindowManagerSnapshot"];
@@ -14342,6 +14346,13 @@ export interface components {
       deleted_predecessor_ids: string[];
       deleted_session_id: string;
       deleted_subagent_ids: string[];
+    };
+    Deprecation: {
+      code: string;
+      message: string;
+      removal_release: string;
+      replacement?: string;
+      surface: string;
     };
     DetailBody: {
       actions?: components["schemas"]["RowAction"][];
@@ -25692,7 +25703,7 @@ export interface components {
     StopSessionRequest: {
       /** @enum {string} */
       processes?: "keep" | "terminate";
-      wait: boolean | null;
+      wait: boolean;
     };
     StopWhenSpec:
       | string
@@ -28523,6 +28534,8 @@ export interface components {
       changed: boolean;
       changes: components["schemas"]["ChangeSet"];
       client?: components["schemas"]["ContractWindowManagerClientView"] | null;
+      /** @deprecated */
+      deprecations: components["schemas"]["Deprecation"][];
       diagnostics?: components["schemas"]["Diagnostic"][];
       snapshot: components["schemas"]["ContractWindowManagerSnapshot"];
     };
@@ -28557,6 +28570,8 @@ export interface components {
       applied: boolean;
       changes: components["schemas"]["ChangeSet"];
       client?: components["schemas"]["ContractWindowManagerClientView"] | null;
+      /** @deprecated */
+      deprecations: components["schemas"]["Deprecation"][];
       diagnostics?: components["schemas"]["Diagnostic"][];
       rebased_from?: number;
       snapshot: components["schemas"]["ContractWindowManagerSnapshot"];

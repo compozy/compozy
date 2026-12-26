@@ -38,6 +38,39 @@ func TestManagerRewindMigration(t *testing.T) {
 		},
 	)
 
+	t.Run("Should serialize external metadata and manager reads of a legacy history", func(t *testing.T) {
+		t.Parallel()
+		h, id := legacyRewindHarness(t)
+		ctx := t.Context()
+		target, err := h.manager.resolveRecorderOpenTarget(ctx, id, true)
+		if err != nil || target.stored == nil {
+			t.Fatalf("stopped history unavailable: %v", err)
+		}
+		start := make(chan struct{})
+		results := make(chan error, 2)
+		go func() {
+			<-start
+			reader, openErr := sessiondb.OpenExistingSessionReader(ctx, target.stored.owner, target.stored.dbPath)
+			if openErr == nil {
+				openErr = reader.Close()
+			}
+			results <- openErr
+		}()
+		go func() {
+			<-start
+			_, readErr := h.manager.Events(ctx, id, store.EventQuery{})
+			results <- readErr
+		}()
+		close(start)
+		for range cap(results) {
+			if err := <-results; err != nil {
+				t.Errorf("first read = %v", err)
+			}
+		}
+		requireRewindAudits(t, h, id, "completed")
+		requireLegacyRewindReplay(t, h, id)
+	})
+
 	t.Run("Should replay the original five-field request after migration [IT-004]", func(t *testing.T) {
 		t.Parallel()
 		h, id := migratedRewindHarness(t)

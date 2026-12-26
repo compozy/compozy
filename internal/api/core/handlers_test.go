@@ -1164,6 +1164,8 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 				requests: 1, waits: 1, attention: "stop_verification_failed"},
 			{name: "avoid restarting an already completed stop", body: `{"wait":true}`, state: session.StateStopped,
 				status: http.StatusOK, wantState: session.StateStopped},
+			{name: "reject null wait", body: `{"wait":null}`, state: session.StateActive,
+				status: http.StatusBadRequest},
 			{name: "reject invalid wait type", body: `{"wait":"yes"}`, state: session.StateActive,
 				status: http.StatusBadRequest},
 			{name: "retain operational wait errors", body: `{"wait":true}`, state: session.StateActive,

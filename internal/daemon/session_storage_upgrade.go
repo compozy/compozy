@@ -108,7 +108,8 @@ func (w *sessionStorageWorker) upgradeIdleSessions(ctx context.Context) bool {
 func (w *sessionStorageWorker) reportIdleFailure(
 	ctx context.Context, manager idleUpgradeManager, item idleSessionUpgrade, err error,
 ) {
-	if errors.Is(err, sessiondb.ErrSessionDBInUse) || errors.Is(err, session.ErrSessionNotFound) ||
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, sessiondb.ErrSessionDBInUse) || errors.Is(err, session.ErrSessionNotFound) ||
 		errors.Is(err, os.ErrNotExist) {
 		return
 	}

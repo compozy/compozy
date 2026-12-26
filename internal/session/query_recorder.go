@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-
 	"strings"
+	"sync"
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb"
@@ -130,13 +130,47 @@ func (m *Manager) UpgradeSessionDatabase(ctx context.Context, id string) error {
 	if ctx == nil {
 		return errors.New("session: upgrade context is required")
 	}
-	if err := ctx.Err(); err != nil {
-		return err
+	return m.databaseUpgrades.run(ctx, id, m.upgradeSessionDatabase)
+}
+
+type sessionDatabaseUpgrades struct {
+	active sync.Map // session ID to *sessionDatabaseUpgrade
+}
+
+type sessionDatabaseUpgrade struct {
+	done     chan struct{}
+	err      error
+	canceled bool
+}
+
+// Keep the owner's lifetime tied to its caller. A waiter can leave independently.
+// If the owner loses its context, the next live caller checks the database again.
+func (g *sessionDatabaseUpgrades) run(
+	ctx context.Context, id string, upgrade func(context.Context, string) error,
+) error {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		candidate := &sessionDatabaseUpgrade{done: make(chan struct{})}
+		value, joined := g.active.LoadOrStore(id, candidate)
+		if !joined {
+			defer close(candidate.done)
+			defer g.active.Delete(id)
+			candidate.err = upgrade(ctx, id)
+			candidate.canceled = candidate.err != nil && ctx.Err() != nil
+			return candidate.err
+		}
+		owner := value.(*sessionDatabaseUpgrade)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-owner.done:
+			if !owner.canceled {
+				return owner.err
+			}
+		}
 	}
-	_, err, _ := m.databaseUpgrades.Do(id, func() (any, error) {
-		return nil, m.upgradeSessionDatabase(ctx, id)
-	})
-	return err
 }
 
 func (m *Manager) upgradeSessionDatabase(ctx context.Context, id string) error {
