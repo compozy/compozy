@@ -89,7 +89,17 @@ export const BrowserWithoutKey: Story = {
     device: {
       context: signingContextFixture({ this_device: [] }),
       key: null,
-      offer: { kind: "no-device-key" },
+      offer: { kind: "no-device-key", app: false },
+    },
+  },
+};
+
+export const AppWithoutKey: Story = {
+  args: {
+    device: {
+      context: signingContextFixture({ this_device: [] }),
+      key: null,
+      offer: { kind: "no-device-key", app: true },
     },
   },
 };

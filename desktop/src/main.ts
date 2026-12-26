@@ -3,7 +3,7 @@ import { configureWayland, prepareLinuxDesktop, sandboxAlert } from "./window/li
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 
 import {
   app,
@@ -34,12 +34,12 @@ import { ControlServer } from "./control/control-server";
 import { deleteControlToken, rotateControlToken } from "./control/control-token";
 import { publishLegacyControl, removeLegacyControl } from "./control/legacy-control";
 import {
-  desktopProtocolName,
   parseDeepLink,
   productDeepLink,
   DeepLinkQueue,
   lastDeepLink,
 } from "./deep-links/deep-link";
+import { registerProtocol } from "./deep-links/protocol-registration";
 import { exportDiagnostics } from "./diagnostics/export-diagnostics";
 import { MINIMUM_RUNTIME } from "./generated/build-config";
 import { resolveDesktopPaths } from "./home";
@@ -63,6 +63,7 @@ import { BootWindow } from "./window/boot-window";
 import { ProductWindow } from "./window/product-window";
 import { operatorQuit, updateRestart } from "./window/unload-prompt";
 import { DesktopLocale } from "./window/desktop-locale";
+import { deviceKeySetup } from "./window/device-keys";
 import { WindowTheme } from "./window/window-theme";
 import { recoveryPresentation, type WindowPresentation } from "./window/window-presentation";
 import { applyDefaultDenyPermissions, removeDebugSwitches } from "./window/security";
@@ -178,7 +179,11 @@ async function start(): Promise<void> {
     path: join(paths.home, "desktop-theme.json"),
   });
   let tray: TrayStatus | undefined;
+  const configureDeviceKeys = await deviceKeySetup(app, error => {
+    logger.error("read the device key settings", error);
+  });
   const menu = () => {
+    configureDeviceKeys();
     installApplicationMenu(() => product, commandLineTool?.install);
     tray?.refresh();
   };
@@ -445,15 +450,6 @@ async function start(): Promise<void> {
   }
 
   await runBootstrap();
-}
-
-function registerProtocol(): void {
-  const scheme = desktopProtocolName(app.isPackaged);
-  if (process.defaultApp && process.argv[1]) {
-    app.setAsDefaultProtocolClient(scheme, process.execPath, [resolve(process.argv[1])]);
-  } else {
-    app.setAsDefaultProtocolClient(scheme);
-  }
 }
 
 registerProtocol();

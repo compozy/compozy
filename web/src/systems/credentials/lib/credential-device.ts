@@ -36,8 +36,8 @@ export type SetupOffer =
   /** Nothing is connected, so no device can be set up. */
   | { kind: "connect-first"; ownComputer: boolean }
   | { kind: "wrong-address"; url: string }
-  /** This browser can't keep a key. */
-  | { kind: "no-device-key" }
+  /** This browser, or this build of the app, can't keep a key. */
+  | { kind: "no-device-key"; app: boolean }
   /** `first`: activates itself. `computer`, `device`: where a person confirms the code. */
   | { kind: "set-up"; confirm: "first" | "computer" | "device" }
   /** Setup is done and no device can approve. Only the 1Password token opens it again. */
@@ -58,7 +58,7 @@ export function setupOffer(
     return { kind: "start-again", ownComputer };
   if (page.address.rpId === null) return { kind: "wrong-address", url: page.address.localhostUrl };
   if (ownComputer && onlyOldAddress(context, page)) return { kind: "start-again", ownComputer };
-  if (!hasDeviceKey) return { kind: "no-device-key" };
+  if (!hasDeviceKey) return { kind: "no-device-key", app: page.kind === "desktop" };
   if (context.admission === "open")
     return { kind: "set-up", confirm: ownComputer ? "first" : "computer" };
   return { kind: "set-up", confirm: "device" };

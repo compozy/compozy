@@ -39,7 +39,7 @@ export {
   credentialItemGroups,
   credentialItemsText,
 } from "./lib/credential-request-text";
-export { systemCheckText } from "./lib/setup-text";
+export { noDeviceKeyText, systemCheckText } from "./lib/setup-text";
 export { commandLine, visibleLines, visibleText } from "./lib/visible-text";
 
 // Hooks

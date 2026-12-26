@@ -9,6 +9,10 @@ The desktop release workflow is the only place that may use production publicati
 - `COMPOZY_WEB_ASSETS_TOKEN`: preferred web-assets module publication authority for an explicit
   release whose source branch has a stale deterministic Web build pin.
 - `APPLE_CERTIFICATE` and `APPLE_CERTIFICATE_PASSWORD`: macOS signing identity.
+- `APPLE_PROVISIONING_PROFILE`: optional Developer ID provisioning profile of `com.compozy.os`, in base64.
+  It authorizes the keychain group that holds the Touch ID keys of the Mac app. The profile is not
+  secret material, but a wrong one stops the app at start. Create and replace it with the
+  [profile steps](desktop-release.md#touch-id-and-the-provisioning-profile).
 - `APPLE_API_KEY`, `APPLE_API_KEY_ID`, and `APPLE_API_ISSUER`: Apple notarization authority.
 - GitHub Actions OIDC: keyless Sigstore identity for signed compatibility catalogs; there is no exported private key to back up.
 

@@ -108,11 +108,35 @@ describe("DeviceSetupDialog", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }));
 
     expect(await screen.findByText(/can approve now/)).toBeInTheDocument();
+    expect(createCredentialChallenge).toHaveBeenCalledWith("local", "browser");
     expect(keys.create).toHaveBeenCalledTimes(1);
     expect(addCredentialApprover).toHaveBeenCalledWith(
       "local",
       expect.objectContaining({ registration: REGISTRATION })
     );
+  });
+
+  it("Should register the desktop app as an app, not as a browser", async () => {
+    vi.stubGlobal("compozyShell", { platform: "darwin" });
+    daemonHas({});
+    vi.mocked(addCredentialApprover).mockResolvedValue(own());
+    const { user } = renderDialog();
+
+    await user.click(await screen.findByRole("button", { name: "Continue" }));
+
+    await waitFor(() => expect(createCredentialChallenge).toHaveBeenCalledWith("local", "desktop"));
+  });
+
+  it("Should offer no setup in an app build that can't keep a key", async () => {
+    vi.stubGlobal("compozyShell", { platform: "darwin" });
+    vi.stubGlobal("PublicKeyCredential", {
+      isUserVerifyingPlatformAuthenticatorAvailable: () => Promise.resolve(false),
+    });
+    daemonHas({});
+    renderDialog();
+
+    expect(await screen.findByText(/This app can't set up this device/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
   });
 
   it("Should send nothing when the person closes the system check", async () => {
