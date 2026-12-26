@@ -11,7 +11,9 @@ Envie `/side what is it doing right now?` ou `/btw what is it doing right now?` 
 
 Para citar a sessão principal, selecione um trecho do histórico e escolha **Perguntar na conversa lateral**. O CompozyOS abre um novo rascunho com a citação de até 2.000 caracteres.
 
-O rascunho só cria uma conversa lateral quando você envia a primeira pergunta ou o primeiro arquivo. Se a abertura falhar, o rascunho mantém o texto, os arquivos, o agente e o runtime. **Tentar novamente** repete a mesma solicitação uma vez.
+O rascunho só cria uma conversa lateral quando você envia a primeira pergunta ou o primeiro arquivo. A pergunta vai para a conversa na hora, e você pode escrever a próxima mensagem enquanto o agente inicia.
+
+Se a abertura falhar, a pergunta continua no painel. **Tentar de novo** repete a mesma solicitação uma vez. **Editar** devolve a pergunta e os arquivos ao campo de mensagem. Se a conversa lateral abrir, mas o agente não iniciar ou você parar a conversa antes, a pergunta informa que o agente não a recebeu. **Enviar de novo** envia a pergunta na mesma conversa lateral.
 
 ## Escolha o agente e o runtime
 
@@ -86,6 +88,8 @@ HTTP e UDS compartilham as rotas a seguir.
 | DELETE | `/api/workspaces/{workspace_id}/sessions/{session_id}/sides/{side_id}`     | `{ "deleted_session_id", "deleted_subagent_ids", "deleted_predecessor_ids" }` |
 
 POST `.../sides` exige `idempotency_key` e uma `message` ou pelo menos um item em `attachments`. Os campos opcionais são `name`, `agent_name` e `runtime` (`provider`, `model`, `reasoning_effort`, `speed` e `acp_options`). Repita a mesma solicitação com a mesma chave para receber a mesma sessão filha. Alterar os dados e manter a chave retorna `idempotency_conflict`. Na resposta, `derived` inclui `child_session_id`, `source_session_id`, `seed`, `source_turn_in_progress` e `replayed`. Uma falha após a criação inclui `child_session_id` para permitir a abertura da conversa já registrada.
+
+O POST responde quando a primeira mensagem é admitida, antes de o agente iniciar. Até o agente receber essa mensagem, a sessão da conversa lateral tem `derivation.first_message` com `text` e `attachments`, e a transcrição não tem uma entrada para ela. Se a sessão não tiver um prompt em andamento, o agente não recebeu a mensagem. Depois de reiniciar o daemon, o CompozyOS envia de novo uma mensagem admitida, exceto se uma pessoa parou a conversa lateral ou se o agente falhou.
 
 Cada item da lista inclui `id`, `name`, `agent_name`, `state`, `badge`, `prompting`, `has_failure`, `last_reply_revision`, `owned_subagent_count`, `delete_family_revision`, `pending_permission_count`, `pending_clarify_count`, o campo opcional `subagent_summary`, `archived_at` (que aceita nulo), `created_at` e `updated_at`. O valor de `last_reply_revision` só muda quando uma resposta visível termina. Compare-o com o último valor exibido para identificar respostas não lidas. A lista é completa, exclui conversas substituídas e mostra primeiro as atualizadas mais recentemente. O stream do catálogo emite `session_side_changed` com o `session_id` da sessão principal e o `side_session_id` da conversa alterada. Consulte a lista novamente após o evento.
 

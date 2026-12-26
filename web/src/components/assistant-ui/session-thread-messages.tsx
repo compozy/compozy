@@ -149,6 +149,7 @@ function ThreadMessageRows({
   isFetchingOlder,
   loadOlder,
   inherited,
+  leadingMessage,
 }: {
   messageIds: readonly string[];
   measureVirtualElement: (element: HTMLDivElement | null) => void;
@@ -158,6 +159,8 @@ function ThreadMessageRows({
   isFetchingOlder: boolean;
   loadOlder: () => void;
   inherited: InheritedDisclosure;
+  /** Opens the transcript, above its first row. */
+  leadingMessage: ReactNode;
 }) {
   const origin = use(SessionOriginContext);
   const subagentOrigin = use(SubagentOriginContext);
@@ -208,6 +211,7 @@ function ThreadMessageRows({
                 onOpenParent={subagentOrigin.onOpenParent}
               />
             ) : null}
+            {messageIndex === 0 ? leadingMessage : null}
             <SessionInboundGroupSlot messageId={messageId}>
               <ThreadPrimitive.Unstable_MessageById
                 messageId={messageId}
@@ -305,6 +309,7 @@ export function ThreadMessages({
   startupFailed,
   onJumpToMessage,
   emptyState,
+  undeliveredMessage = null,
 }: {
   agentName: string;
   sessionId: string;
@@ -328,6 +333,8 @@ export function ThreadMessages({
   onJumpToMessage?: (threadMessageId: string) => void;
   /** Optional custom empty state rendered when the session has zero narrative messages. */
   emptyState?: ReactNode;
+  /** The sent first message, until the transcript holds a message of the operator. */
+  undeliveredMessage?: ReactNode;
 }) {
   const locale = useLocale();
 
@@ -358,6 +365,10 @@ export function ThreadMessages({
     });
   }, [agentName, emptyWhileActive, messageCount, sessionId, transcriptStatus]);
 
+  const leadingMessage =
+    showLoadOlder || transcriptMessages.some(message => message.role === "user")
+      ? null
+      : undeliveredMessage;
   // Nothing said yet: no messages, or only status events that render no row. With
   // older history still unloaded the window cannot claim the session is empty.
   const saidNothing =
@@ -377,11 +388,21 @@ export function ThreadMessages({
   }
 
   if (saidNothing) {
+    // The sent message tells more than a loading, starting or empty pane. A failure pane stays.
+    if (
+      leadingMessage &&
+      transcriptStatus !== "error" &&
+      syncFailure === null &&
+      !(startupFailed && failure)
+    ) {
+      return leadingMessage;
+    }
     return (
       <>
         {showLoadOlder ? (
           <SessionLoadOlderButton isLoading={isFetchingOlder} onClick={loadOlder} />
         ) : null}
+        {leadingMessage}
         <ThreadStatePane
           status={transcriptStatus}
           agentName={agentName}
@@ -411,6 +432,7 @@ export function ThreadMessages({
             isFetchingOlder={isFetchingOlder}
             loadOlder={loadOlder}
             inherited={inherited}
+            leadingMessage={leadingMessage}
           />
         </SessionInboundGroupsProvider>
       </SessionHiddenReportsProvider>

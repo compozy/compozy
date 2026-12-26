@@ -30,8 +30,8 @@ export const meta = definePrototype({
   roles: ["operator", "viewer"],
   states: [
     { id: "draft", label: "New side chat draft" },
-    { id: "opening", label: "Draft starting" },
-    { id: "failed", label: "Draft failed with Retry" },
+    { id: "opening", label: "Question sent, side chat opening" },
+    { id: "failed", label: "Open failed with Edit and Retry" },
     { id: "answering", label: "Answering" },
     { id: "permission", label: "Side permission pending" },
     { id: "rename", label: "Inline rename" },
@@ -67,7 +67,7 @@ const draftHeader = sideChatHeaderModelFixture({
   onDiscardDraft: ignore,
 });
 
-function draftBody(opening: { message: string; error: string | null } | null) {
+function draftBody(sent: { message: string; error: string | null } | null) {
   return {
     kind: "draft",
     hero: {
@@ -77,9 +77,16 @@ function draftBody(opening: { message: string; error: string | null } | null) {
       modelLabel: "Opus 5.5",
       quoted: false,
     },
-    opening,
+    question: sent
+      ? {
+          ...sent,
+          attachments: [],
+          workspaceId: sideChatMainSessionFixture.workspace_id,
+          sessionId: sideChatMainSessionFixture.id,
+        }
+      : null,
     onRetry: ignore,
-    retrying: false,
+    onEdit: ignore,
     readOnly: false,
     composer: null,
   } satisfies SessionSidePanelBodyState;

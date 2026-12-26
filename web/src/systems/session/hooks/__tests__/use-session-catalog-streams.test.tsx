@@ -24,6 +24,7 @@ import { filesKeys } from "@/systems/files";
 import { sessionKeys } from "../../lib/query-keys";
 import { sessionCatalogOptions } from "../../lib/session-catalog-options";
 import { sessionChangesKeys } from "../../lib/session-changes-query";
+import { SIDE_CHAT_REREAD_MS } from "../../lib/session-side-reconciler";
 import { sessionRightRegionStore } from "@/systems/session-panels/right-region";
 import {
   requestSessionReviewChanges,
@@ -479,6 +480,67 @@ describe("useSessionCatalogStreams", () => {
     expect(queryClient.getQueryState(sideDetail)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(otherList)?.isInvalidated).toBe(false);
     unmount();
+  });
+
+  // A side chat reports each tool call of its turn: the lists read once at the start and once per
+  // interval, and the last change is always read.
+  it("Should coalesce a burst of session_side_changed and read its last change", async () => {
+    vi.useFakeTimers();
+    const queryClient = new QueryClient();
+    const sideDetail = sessionKeys.detail(WORKSPACE_ID, "sess-side-1");
+    queryClient.setQueryData(sideDetail, primarySessionFixture);
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const detailReads = () =>
+      invalidate.mock.calls.filter(
+        ([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(sideDetail)
+      ).length;
+    const sources: FakeCatalogEventSource[] = [];
+    const { unmount } = renderHook(
+      () =>
+        useSessionCatalogStreams({
+          eventSourceFactory: url => {
+            const source = new FakeCatalogEventSource(url);
+            sources.push(source);
+            return source;
+          },
+        }),
+      { wrapper: wrapper(queryClient) }
+    );
+    const change = () =>
+      sources
+        .find(source => !source.closed)
+        ?.emit("session_side_changed", {
+          name: "session_side_changed",
+          kind: "upserted",
+          workspace_id: WORKSPACE_ID,
+          profile_id: "prof-1",
+          session_id: SESSION_ID,
+          side_session_id: "sess-side-1",
+        });
+    try {
+      act(() => {
+        for (let index = 0; index < 20; index += 1) change();
+      });
+      expect(detailReads()).toBe(1);
+
+      act(() => vi.advanceTimersByTime(SIDE_CHAT_REREAD_MS));
+      expect(detailReads()).toBe(2);
+
+      // Nothing changed since: the interval ends without another read, and the next change is fresh.
+      act(() => vi.advanceTimersByTime(SIDE_CHAT_REREAD_MS * 3));
+      expect(detailReads()).toBe(2);
+      act(() => {
+        change();
+        change();
+      });
+      expect(detailReads()).toBe(3);
+
+      unmount();
+      vi.advanceTimersByTime(SIDE_CHAT_REREAD_MS * 3);
+      expect(detailReads()).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   // B-006: a User-scope side carries an empty workspace id; its reads live under the User selector.

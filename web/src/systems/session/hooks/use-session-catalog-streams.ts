@@ -23,6 +23,7 @@ import {
 } from "../lib/session-catalog-stream-coverage";
 import { invalidateSessionMonitorsQueries } from "../lib/session-query-invalidation";
 import { isSessionSidesQuery } from "../lib/session-side-query-options";
+import { createSideChatReconciler } from "../lib/session-side-reconciler";
 import {
   createCatalogReconciler,
   createSessionReadReconciler,
@@ -205,6 +206,7 @@ function openSessionCatalogStream(
 ): () => void {
   const reconciler = createCatalogReconciler(queryClient);
   const subagentLists = createSubagentListReconciler(queryClient);
+  const sideChats = createSideChatReconciler(queryClient);
   const sessionReads = createSessionReadReconciler(queryClient);
   let staleTimer: ReturnType<typeof setTimeout> | undefined;
   const clearStaleTimer = () => {
@@ -372,12 +374,10 @@ function openSessionCatalogStream(
     markLive();
     const sideWorkspaceId = payload.workspace_id.trim() || USER_SCOPE_SELECTOR;
     // Every window showing the parent rereads the same list (US-006); the side's own read follows.
-    void queryClient.invalidateQueries({
-      predicate: query => isSessionSidesQuery(query.queryKey, payload.session_id),
-    });
-    void queryClient.invalidateQueries({
-      queryKey: sessionKeys.detail(sideWorkspaceId, payload.side_session_id),
-      exact: true,
+    sideChats.changed({
+      workspaceId: sideWorkspaceId,
+      parentId: payload.session_id,
+      sideId: payload.side_session_id,
     });
   };
   const listeners: Array<[string, EventListener]> = [
@@ -395,6 +395,7 @@ function openSessionCatalogStream(
     clearStaleTimer();
     reconciler.close();
     subagentLists.close();
+    sideChats.close();
     sessionReads.close();
     for (const [type, listener] of listeners) source.removeEventListener(type, listener);
   };

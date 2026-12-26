@@ -158,6 +158,7 @@ import {
   sessionComposerArrivalsStore,
 } from "@/systems/session";
 import { parseSideCommand, SessionSideThreadBoundary } from "@/systems/session";
+import { SessionSideFirstQuestion } from "@/systems/os/apps/session/session-side-first-question";
 
 beforeEach(() => {
   vi.spyOn(toast, "error").mockReturnValue("toast");
@@ -579,6 +580,7 @@ interface ThreadStateOptions {
   subagentNavigation?: ComponentProps<typeof SessionThread>["subagentNavigation"];
   /** Rendered as a side chat's thread inside the main window's derive hosts (S6). */
   sideChat?: boolean;
+  undeliveredMessage?: ComponentProps<typeof SessionThread>["undeliveredMessage"];
 }
 
 function threadStateElement(
@@ -609,6 +611,7 @@ function threadStateElement(
     commandCatalog,
     subagentNavigation = null,
     sideChat = false,
+    undeliveredMessage,
   }: ThreadStateOptions
 ) {
   if (durableMessageIds.length > 0) {
@@ -660,6 +663,7 @@ function threadStateElement(
       submitInterceptor={submitInterceptor}
       commandCatalog={commandCatalog}
       subagentNavigation={subagentNavigation}
+      undeliveredMessage={undeliveredMessage}
     />
   );
 
@@ -3368,6 +3372,98 @@ describe("SessionThread transcript states", () => {
     expect(await screen.findByTestId("user-message-rewind")).toBeInTheDocument();
     expect(screen.queryByTestId("user-message-fork")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Fork from here" })).not.toBeInTheDocument();
+  });
+
+  function sideQuestion(props: { running: boolean; canSend?: boolean; failure?: string }) {
+    const { running, canSend = true, failure } = props;
+    return (
+      <SessionSideFirstQuestion
+        canSend={canSend}
+        message={{
+          text: "what is this repo?",
+          attachments: [
+            {
+              id: "att-1",
+              name: "run.log",
+              mime_type: "text/plain",
+              bytes: 12,
+              sha256: "aa",
+              kind: "file",
+              width: 0,
+              height: 0,
+            },
+          ],
+        }}
+        running={running}
+        side={{
+          ...primarySessionFixture,
+          runtime: { ...primarySessionFixture.runtime, ...(failure ? { failure } : {}) },
+        }}
+        workspaceId={fixtureWorkspaceId()}
+      />
+    );
+  }
+
+  // Invariant: the question that opened a side chat is on screen from its first frame until the
+  // transcript holds it, and exactly once. Owner: thread rendering.
+  it("Should show a side chat's question while its transcript loads and its agent starts", async () => {
+    const base = {
+      isSessionRunning: true,
+      sideChat: true,
+      undeliveredMessage: sideQuestion({ running: true }),
+    };
+    const view = renderThreadState({ ...base, status: "pending" });
+
+    const sent = await screen.findByTestId("session-sent-message");
+    expect(sent).toHaveTextContent("what is this repo?");
+    expect(sent).toHaveTextContent("run.log");
+    expect(screen.queryByTestId("thread-transcript-skeleton")).not.toBeInTheDocument();
+
+    view.rerenderWith({ status: "success" });
+    expect(screen.getByTestId("session-sent-message")).toBeVisible();
+    expect(screen.queryByText(/a message to get started/i)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("side-chat-question-notice")).not.toBeInTheDocument();
+
+    // The transcript holds the question now: its own row takes over.
+    view.rerenderWith({
+      status: "success",
+      messages: toReadonlyThreadMessages(sessionTranscriptFixture.slice(0, 1)),
+    });
+    expect(await screen.findByTestId("user-message-bubble")).toBeVisible();
+    expect(screen.queryByTestId("session-sent-message")).not.toBeInTheDocument();
+  });
+
+  it("Should say that the agent did not get a side chat's question and send it again", async () => {
+    const promptCalls: string[] = [];
+    vi.stubGlobal("fetch", createPromptRecordingFetchMock(promptCalls));
+    renderThreadState({
+      status: "success",
+      sideChat: true,
+      undeliveredMessage: sideQuestion({ running: false, failure: "claude did not start" }),
+    });
+
+    const notice = await screen.findByTestId("side-chat-question-notice");
+    expect(notice).toHaveTextContent("The agent didn't get this question.");
+    expect(notice).toHaveTextContent("claude did not start");
+    fireEvent.click(screen.getByTestId("side-chat-send-again"));
+
+    await waitFor(() => expect(promptCalls).toHaveLength(1));
+    expect(promptCalls[0]).toContain("what is this repo?");
+    expect(promptCalls[0]).toContain("att-1");
+    expect(screen.queryByTestId("side-chat-question-notice")).not.toBeInTheDocument();
+    expect(screen.getByTestId("session-sent-message")).toHaveTextContent("what is this repo?");
+  });
+
+  it("Should offer no way to send a side chat's question again to a viewer", async () => {
+    renderThreadState({
+      status: "success",
+      sideChat: true,
+      readOnly: true,
+      undeliveredMessage: sideQuestion({ running: false, canSend: false }),
+    });
+
+    expect(await screen.findByTestId("side-chat-question-notice")).toBeVisible();
+    expect(screen.queryByTestId("side-chat-send-again")).not.toBeInTheDocument();
   });
 
   it("Should not offer Fork from here for an optimistic tail, without a host, or read-only", async () => {
@@ -10704,7 +10800,7 @@ describe("SessionThread composer attachments", () => {
       runtimeSpeed: "normal",
       runtimeError: null,
       canSend: false,
-      opening: false,
+      sent: false,
       onTextChange: vi.fn(),
       onAgentChange: vi.fn(),
       onRuntimeChange: vi.fn(),
@@ -10716,7 +10812,7 @@ describe("SessionThread composer attachments", () => {
     };
   }
 
-  // A viewer's draft, or one whose send is on its way, keeps its staged files.
+  // A viewer's draft keeps its staged files.
   it.each([
     ["an editable draft", false, true],
     ["a read-only draft", true, false],
@@ -10762,52 +10858,38 @@ describe("SessionThread composer attachments", () => {
     }
   );
 
-  // Send takes focus on the way; a refusal gives the draft back, so the question takes it back,
-  // unless the operator moved focus out of the composer meanwhile.
-  it.each([
-    ["Send kept focus", false, "question"],
-    ["focus moved out of the composer", true, "outside"],
-  ] as const)(
-    "Should refocus a refused draft's question only when %s",
-    async (_label, moveOut, expected) => {
-      const user = userEvent.setup();
-      const draft = { ...emptySideDraft("draft-1"), text: "is this too early?" };
-      const sending = {
-        ...draft,
-        opening: {
-          key: "k-1",
-          message: draft.text,
-          request: { idempotency_key: "k-1", message: draft.text },
-          error: null,
-          edited: false,
-        },
-      };
-      const queryClient = createQueryClient();
-      const view = (current: typeof draft, model: SideDraftComposerModel) => (
-        <QueryClientProvider client={queryClient}>
-          <button type="button">Outside</button>
-          <SessionSideDraftComposer
-            commands={[]}
-            disabled={false}
-            draft={current}
-            model={model}
-            parent={primarySessionFixture}
-            workspaceId={fixtureWorkspaceId()}
-          />
-        </QueryClientProvider>
-      );
-      const { rerender } = render(view(draft, sideDraftModel({ canSend: true })));
-      const question = await screen.findByTestId("side-chat-question-input");
+  // The question left the composer: the next message is typed at once, on the runtime already sent.
+  it("Should keep a side chat draft's composer ready to type after Send, with its choices locked", async () => {
+    const user = userEvent.setup();
+    const send = vi.fn();
+    const onTextChange = vi.fn<(text: string) => void>();
+    const queryClient = createQueryClient();
+    const view = (model: SideDraftComposerModel) => (
+      <QueryClientProvider client={queryClient}>
+        <SessionSideDraftComposer
+          commands={[]}
+          disabled={false}
+          draft={emptySideDraft("draft-1")}
+          model={model}
+          parent={primarySessionFixture}
+          workspaceId={fixtureWorkspaceId()}
+        />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view(sideDraftModel({ canSend: true, send })));
+    const question = await screen.findByTestId("side-chat-question-input");
 
-      await user.click(screen.getByTestId("side-chat-question-send"));
-      rerender(view(sending, sideDraftModel({ opening: true })));
-      if (moveOut) screen.getByRole("button", { name: "Outside" }).focus();
-      rerender(view(draft, sideDraftModel({ canSend: true })));
+    await user.click(screen.getByTestId("side-chat-question-send"));
 
-      if (expected === "question") expect(question).toHaveFocus();
-      else expect(screen.getByRole("button", { name: "Outside" })).toHaveFocus();
-    }
-  );
+    expect(send).toHaveBeenCalledOnce();
+    expect(question).toHaveFocus();
+    rerender(view(sideDraftModel({ onTextChange, sent: true })));
+    expect(question).toHaveFocus();
+    await user.keyboard("n");
+    expect(onTextChange).toHaveBeenLastCalledWith("n");
+    expect(screen.getByTestId("side-chat-question-send")).toBeDisabled();
+    expect(screen.getByTestId("side-composer-attach-button")).toBeDisabled();
+  });
 
   // A side chat draft stages its own files (`model.onAttach`) through the same drop handling.
   it("Should stage dropped and pasted files on a side chat draft and keep a text paste", async () => {

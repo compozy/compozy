@@ -10,8 +10,9 @@ import {
 import type { SessionWindowSideChat } from "./use-session-window-side-chat";
 
 /**
- * A side chat draft in the panel (`_uiux.md` S2): who will answer and on what, its question while
- * it opens or after it failed (Retry sends the same request), and its composer. A viewer reads the
+ * A side chat draft in the panel (`_uiux.md` S2): who will answer and on what, the question
+ * it sent until its side chat opens (after a failure, Retry sends the same request and Edit puts it
+ * back in the composer), and its composer. A viewer reads the
  * draft but cannot send it.
  */
 export function SessionSideDraftPane({
@@ -52,11 +53,20 @@ export function SessionSideDraftPane({
           modelLabel,
           quoted: draft.text.trimStart().startsWith(">"),
         },
-        opening: draft.opening
-          ? { message: draft.opening.message, error: draft.opening.error }
+        question: draft.opening
+          ? {
+              message: draft.opening.message,
+              attachments: draft.opening.attachments.flatMap(({ serverId, name, mimeType }) =>
+                serverId ? [{ id: serverId, name, mimeType }] : []
+              ),
+              error: draft.opening.error,
+              workspaceId,
+              sessionId: parent.id,
+              computerId: parent.computerId,
+            }
           : null,
         onRetry: () => chat.opener.retry(draft.id),
-        retrying: chat.opener.pending,
+        onEdit: () => chat.opener.edit(draft.id),
         readOnly,
         composer: (
           <SessionSideDraftComposer

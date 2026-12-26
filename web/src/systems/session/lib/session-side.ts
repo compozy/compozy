@@ -151,9 +151,6 @@ export const sideChatCopy = (locale: Locale) =>
     get attach() {
       return m.composer_states_side_attach({}, { locale });
     },
-    get opening() {
-      return m.composer_states_side_opening({}, { locale });
-    },
     get openFailed() {
       return m.composer_states_side_open_failed({}, { locale });
     },

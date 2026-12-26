@@ -15,16 +15,16 @@ export interface SessionSideDraftAttachment {
 }
 
 /**
- * The open request of a draft, frozen when it was sent: Retry re-sends this exact request with
- * its key, so it reaches the same side chat (US-001.EC-5) whatever the draft shows since.
+ * The question a draft sent. It left the composer: the panel shows it as a sent message, and the
+ * composer starts on the next one. Retry re-sends this exact request with its key, so it reaches
+ * the same side chat (US-001.EC-5).
  */
 export interface SessionSideDraftOpening {
   key: string;
   message: string;
+  attachments: SessionSideDraftAttachment[];
   request: OpenSessionSideRequest;
   error: string | null;
-  /** The draft changed after this request was sent: its side chat opening keeps the draft. */
-  edited: boolean;
 }
 
 /**
@@ -201,14 +201,7 @@ export function openSideDraft(
   );
 }
 
-/** A change to a draft whose request was already sent: the content now differs from it. */
-function edited(draft: SessionSideDraft): SessionSideDraft {
-  return draft.opening && !draft.opening.edited
-    ? { ...draft, opening: { ...draft.opening, edited: true } }
-    : draft;
-}
-
-/** Edits a draft's text, agent or runtime; a change after a send marks the request outdated. */
+/** Edits a draft's text, agent or runtime. */
 export function editSideDraft(
   state: SessionSidePanelState,
   draftId: string,
@@ -218,7 +211,7 @@ export function editSideDraft(
     const changed = (Object.keys(patch) as (keyof typeof patch)[]).some(
       key => patch[key] !== draft[key]
     );
-    return changed ? edited({ ...draft, ...patch }) : draft;
+    return changed ? { ...draft, ...patch } : draft;
   });
 }
 
@@ -228,7 +221,7 @@ export function stageSideDraftAttachment(
   attachment: SessionSideDraftAttachment
 ): SessionSidePanelState {
   return updateDraft(state, draftId, draft => ({
-    ...edited(draft),
+    ...draft,
     attachments: [
       ...draft.attachments.filter(item => item.localId !== attachment.localId),
       attachment,
@@ -266,7 +259,7 @@ export function releaseSideDraftAttachments(
 ): SessionSidePanelState {
   const released = new Set(localIds);
   return updateDraft(state, draftId, draft => ({
-    ...edited(draft),
+    ...draft,
     attachments: draft.attachments.filter(item => !released.has(item.localId)),
   }));
 }
@@ -293,48 +286,94 @@ function fallbackView(state: SessionSidePanelState, openIds: readonly string[]) 
   return { ...state, open: false, view: null, lastViewedId: null, drillIn: null };
 }
 
+/** Sends the draft: its question and files move from the composer into the open request. */
 export function requestSideDraftOpen(
   state: SessionSidePanelState,
   draftId: string,
-  opening: SessionSideDraftOpening
+  { key, request }: Pick<SessionSideDraftOpening, "key" | "request">
 ): SessionSidePanelState {
-  return updateDraft(state, draftId, draft => ({ ...draft, opening }));
+  return updateDraft(state, draftId, draft => ({
+    ...draft,
+    text: "",
+    attachments: [],
+    opening: {
+      key,
+      request,
+      message: draft.text.trim(),
+      attachments: draft.attachments,
+      error: null,
+    },
+  }));
 }
 
-/**
- * The draft's side chat exists: the draft leaves and its tab becomes that side chat. A draft
- * changed after its request was sent stays as an editable draft beside the new side chat, so a
- * Retry of the sent request never drops what the operator wrote since.
- */
+/** Retry: the same request is on its way again. Text typed since stays in the composer. */
+export function retrySideDraftOpen(
+  state: SessionSidePanelState,
+  key: string
+): SessionSidePanelState {
+  return updateOpening(state, key, opening => ({ ...opening, error: null }));
+}
+
+/** The draft's side chat exists: the draft leaves and its tab becomes that side chat. */
 export function settleSideDraftOpen(
   state: SessionSidePanelState,
   key: string,
   sideId: string
 ): SessionSidePanelState {
-  const draft = state.drafts.find(item => item.opening?.key === key);
+  const draft = findOpeningDraft(state, key);
   if (!draft) return state;
-  const drafts = draft.opening?.edited
-    ? state.drafts.map(item => (item.id === draft.id ? { ...item, opening: null } : item))
-    : state.drafts.filter(item => item.id !== draft.id);
+  const drafts = state.drafts.filter(item => item.id !== draft.id);
   const viewing = state.view?.kind === "draft" && state.view.draftId === draft.id;
   return viewing
     ? { ...state, drafts, view: { kind: "side", id: sideId }, lastViewedId: sideId }
     : { ...state, drafts };
 }
 
-/** A failed open keeps the draft with Retry; a refusal (`error: null`) puts it back to edit. */
+/** An open without an answer: the question stays sent, with its error. */
 export function failSideDraftOpen(
   state: SessionSidePanelState,
   key: string,
-  error: string | null
+  error: string
 ): SessionSidePanelState {
-  const draft = state.drafts.find(item => item.opening?.key === key);
-  if (!draft || !draft.opening) return state;
-  const opening = draft.opening;
+  return updateOpening(state, key, opening => ({ ...opening, error }));
+}
+
+/**
+ * Puts a sent question back in the composer: the daemon refused it, or the operator edits one that
+ * failed. The question comes before any text typed since.
+ */
+export function returnSideDraftQuestion(
+  state: SessionSidePanelState,
+  key: string
+): SessionSidePanelState {
+  const draft = findOpeningDraft(state, key);
+  const opening = draft?.opening;
+  if (!draft || !opening) return state;
   return updateDraft(state, draft.id, item => ({
     ...item,
-    opening: error === null ? null : { ...opening, error },
+    text: [opening.message, item.text].filter(part => part.trim() !== "").join("\n\n"),
+    attachments: [...opening.attachments, ...item.attachments],
+    opening: null,
   }));
+}
+
+/** The draft whose open request carries `key`. */
+export function findOpeningDraft(
+  state: SessionSidePanelState,
+  key: string
+): SessionSideDraft | undefined {
+  return state.drafts.find(draft => draft.opening?.key === key);
+}
+
+function updateOpening(
+  state: SessionSidePanelState,
+  key: string,
+  update: (opening: SessionSideDraftOpening) => SessionSideDraftOpening
+): SessionSidePanelState {
+  const draft = findOpeningDraft(state, key);
+  if (!draft?.opening) return state;
+  const opening = update(draft.opening);
+  return updateDraft(state, draft.id, item => ({ ...item, opening }));
 }
 
 /**

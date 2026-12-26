@@ -22,11 +22,14 @@ import {
   type SubagentNavigation,
   sessionWindowDrawerKind,
   sessionWindowDrawerLogic,
+  takeSessionComposerArrivals,
 } from "@/systems/session";
 import { SessionApiError } from "@/systems/session/adapters/session-api-errors";
+import { SessionDeriveCommittedError } from "@/systems/session/adapters/session-derive-api";
 import { SessionSideDeletePartialError } from "@/systems/session/adapters/session-side-api";
 import type { SessionSideDraftComposerProps } from "@/systems/session/components/side-chat/session-side-draft-composer";
 import { subagentFixture } from "@/systems/session/components/subagents/stories/subagent-story-fixtures";
+import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import {
   sideChatAnsweringFixture,
   sideChatArchivedFixture,
@@ -120,7 +123,6 @@ vi.mock("@/systems/session/components/side-chat/session-side-draft-composer", ()
         data-testid="side-chat-question-input"
         disabled={disabled}
         onChange={event => model.onTextChange(event.target.value)}
-        readOnly={model.opening}
         value={draft.text}
       />
       <button
@@ -259,6 +261,44 @@ async function sidesLoaded() {
   await act(async () => {
     await Promise.resolve();
   });
+}
+
+const RUN_LOG = {
+  localId: "l-1",
+  serverId: "att-1",
+  name: "run.log",
+  mimeType: "text/plain",
+  bytes: 12,
+};
+
+/** Enter in the main composer: what the composer gets back at once. */
+async function submitFromMain(text: string, attachments: (typeof RUN_LOG)[] = []) {
+  let result: unknown;
+  await act(async () => {
+    result = await chat.submitInterceptor.submit({
+      text,
+      attachmentCount: attachments.length,
+      attachments,
+      attachmentBlocker: null,
+    });
+  });
+  return result;
+}
+
+/** Sends `text` from the panel's own draft. */
+async function askInPanel(text: string) {
+  act(() => chat.control?.onToggle());
+  fireEvent.change(await screen.findByTestId("side-chat-question-input"), {
+    target: { value: text },
+  });
+  fireEvent.click(screen.getByTestId("side-chat-question-send"));
+}
+
+/** What waits for the composer of side chat `id` until it opens. */
+function waitingText(id: string) {
+  return takeSessionComposerArrivals(sessionRowKeyFor({ id, computerId: "local" })).map(
+    arrival => arrival.text
+  );
 }
 
 function drafts() {
@@ -512,7 +552,7 @@ describe("Side chat opening", () => {
 
   // A bare `/side` or `/btw` with files sends the files alone (docs `side-chats.mdx`, ET step 4).
   it.each(["/side", "/btw"])(
-    "Should send the main composer's files alone for a bare `%s` and consume them once opened",
+    "Should send the main composer's files alone for a bare `%s` and consume them",
     async command => {
       mocks.openSessionSide.mockResolvedValue(deriveResult("sess-side-files-only"));
       renderWindow();
@@ -550,51 +590,6 @@ describe("Side chat opening", () => {
     }
   );
 
-  // The composer keeps its files until the side chat exists: Retry, not a second Enter, sends them.
-  it("Should hold a bare `/btw` with files through a failed open and consume them once Retry opens it", async () => {
-    mocks.openSessionSide
-      .mockRejectedValueOnce(new Error("network down"))
-      .mockResolvedValueOnce(deriveResult("sess-side-files-retried"));
-    renderWindow();
-    await sidesLoaded();
-    let settled = false;
-    let submission: Promise<unknown> = Promise.resolve();
-    act(() => {
-      submission = Promise.resolve(
-        chat.submitInterceptor.submit({
-          text: "/btw",
-          attachmentCount: 1,
-          attachments: [
-            {
-              localId: "l-1",
-              serverId: "att-1",
-              name: "run.log",
-              mimeType: "text/plain",
-              bytes: 12,
-            },
-          ],
-          attachmentBlocker: null,
-        })
-      ).finally(() => {
-        settled = true;
-      });
-    });
-
-    expect(await screen.findByTestId("side-chat-failed")).toBeVisible();
-    expect(settled).toBe(false);
-    listsAfterOpen("sess-side-files-retried");
-    fireEvent.click(screen.getByTestId("side-chat-retry"));
-
-    await expect(submission).resolves.toEqual({ consumeAttachments: true });
-    expect(mocks.openSessionSide).toHaveBeenCalledTimes(2);
-    const [first, second] = mocks.openSessionSide.mock.calls;
-    expect(first?.[2]).toEqual({
-      attachments: ["att-1"],
-      idempotency_key: expect.stringMatching(/^web-side-/),
-    });
-    expect(second?.[2]).toEqual(first?.[2]);
-  });
-
   it("Should keep a `/side` question in the composer while one of its files can't travel", async () => {
     renderWindow();
     await sidesLoaded();
@@ -617,135 +612,24 @@ describe("Side chat opening", () => {
     );
   });
 
-  it("UT-051: Should show a failed open with Retry, and retry with the original key once", async () => {
+  it("UT-051: Should keep a failed question with its files, and Retry it with the original request", async () => {
     mocks.openSessionSide
       .mockRejectedValueOnce(new Error("network down"))
       .mockResolvedValueOnce(deriveResult("sess-side-retried"));
     renderWindow();
     await sidesLoaded();
-    listsAfterOpen("sess-side-retried");
 
-    let submission: Promise<unknown> = Promise.resolve();
-    act(() => {
-      submission = Promise.resolve(
-        chat.submitInterceptor.submit({
-          text: "/side what now?",
-          attachmentCount: 0,
-          attachments: [],
-          attachmentBlocker: null,
-        })
-      );
+    // The main composer is free whatever happens to the open: the panel owns the question.
+    expect(await submitFromMain("/side what now?", [RUN_LOG])).toEqual({
+      consumeAttachments: true,
     });
-    expect(await screen.findByTestId("side-chat-failed")).toHaveTextContent(
+    expect(await screen.findByTestId("side-chat-question-notice")).toHaveTextContent(
       "Couldn't open the side chat."
     );
-    expect(screen.getByTestId("side-chat-question")).toHaveTextContent("what now?");
-
-    fireEvent.click(screen.getByTestId("side-chat-retry"));
-
-    expect(await screen.findByTestId("side-thread-stub")).toHaveAttribute(
-      "data-session",
-      "sess-side-retried"
-    );
-    // The composer lets go of the question only once its side chat exists.
-    await expect(submission).resolves.toBe(true);
-    const [first, second] = mocks.openSessionSide.mock.calls;
-    expect(second?.[2]).toEqual(first?.[2]);
-    expect(mocks.openSessionSide).toHaveBeenCalledTimes(2);
-  });
-
-  // The request may still open its side chat: the draft stays until it settles, and its
-  // success consumes what the composer sent.
-  it("Should offer no discard while a `/btw` with files is on its way, then consume it once opened", async () => {
-    let respond: (result: unknown) => void = () => {};
-    mocks.openSessionSide.mockReturnValueOnce(
-      new Promise(resolve => {
-        respond = resolve;
-      })
-    );
-    renderWindow({ sides: [sideChatIdleFixture] });
-    await waitFor(() => expect(chat.control?.count).toBe(1));
-    let submission: Promise<unknown> = Promise.resolve();
-    act(() => {
-      submission = Promise.resolve(
-        chat.submitInterceptor.submit({
-          text: "/btw check this",
-          attachmentCount: 1,
-          attachments: [
-            {
-              localId: "l-1",
-              serverId: "att-1",
-              name: "run.log",
-              mimeType: "text/plain",
-              bytes: 12,
-            },
-          ],
-          attachmentBlocker: null,
-        })
-      );
-    });
-    expect(await screen.findByTestId("side-chat-opening")).toBeVisible();
-    expect(screen.queryByTestId("side-chat-discard-draft")).not.toBeInTheDocument();
-    const [sending] = drafts();
-    act(() => chat.opener.discard(sending!.id, [sideChatIdleFixture.id]));
-    expect(drafts()).toHaveLength(1);
-    listsAfterOpen("sess-side-late");
-
-    await act(async () => {
-      respond(deriveResult("sess-side-late"));
-    });
-
-    await expect(submission).resolves.toEqual({ consumeAttachments: true });
-    expect(mocks.openSessionSide).toHaveBeenCalledOnce();
-    expect(drafts()).toHaveLength(0);
-  });
-
-  it("Should give a failed `/side` back to the composer when its draft is discarded", async () => {
-    mocks.openSessionSide.mockRejectedValueOnce(new Error("network down"));
-    renderWindow();
-    await sidesLoaded();
-    let submission: Promise<unknown> = Promise.resolve();
-    act(() => {
-      submission = Promise.resolve(
-        chat.submitInterceptor.submit({
-          text: "/side what now?",
-          attachmentCount: 0,
-          attachments: [],
-          attachmentBlocker: null,
-        })
-      );
-    });
-    expect(await screen.findByTestId("side-chat-failed")).toBeVisible();
-
-    fireEvent.click(screen.getByTestId("side-chat-discard-draft"));
-
-    await expect(submission).resolves.toBe(false);
-    expect(drafts()).toHaveLength(0);
-    expect(mocks.openSessionSide).toHaveBeenCalledOnce();
-  });
-
-  // A lost response may have committed: Retry sends the frozen request, never the edited draft.
-  it("Should retry a failed draft's frozen request after the draft was edited", async () => {
-    mocks.openSessionSide
-      .mockRejectedValueOnce(new Error("network down"))
-      .mockResolvedValueOnce(deriveResult("sess-side-retried"));
-    renderWindow();
-    await sidesLoaded();
-    act(() => chat.control?.onToggle());
-    fireEvent.change(await screen.findByTestId("side-chat-question-input"), {
-      target: { value: "first wording" },
-    });
-    fireEvent.click(screen.getByTestId("side-chat-question-send"));
-    expect(await screen.findByTestId("side-chat-failed")).toBeVisible();
-    mocks.uploadSessionAttachment.mockResolvedValue({ id: "att-later" });
-    fireEvent.change(screen.getByTestId("side-chat-question-input"), {
-      target: { value: "edited wording" },
-    });
-    const file = new File(["log"], "later.log", { type: "text/plain" });
-    fireEvent.change(screen.getByTestId("side-chat-attach"), { target: { files: [file] } });
-    await waitFor(() =>
-      expect(screen.getByTestId("side-chat-attachments")).toHaveTextContent("later.log:ready")
-    );
+    expect(screen.getByTestId("session-sent-message")).toHaveTextContent("what now?");
+    expect(screen.getByTestId("session-sent-message")).toHaveTextContent("run.log");
+    expect(screen.getByTestId("side-chat-question-input")).toHaveValue("");
+    expect(screen.getByTestId("side-chat-attachments").textContent).toBe("");
     listsAfterOpen("sess-side-retried");
 
     fireEvent.click(screen.getByTestId("side-chat-retry"));
@@ -756,102 +640,143 @@ describe("Side chat opening", () => {
     );
     const [first, second] = mocks.openSessionSide.mock.calls;
     expect(first?.[2]).toEqual({
-      message: "first wording",
+      message: "what now?",
+      attachments: ["att-1"],
       idempotency_key: expect.stringMatching(/^web-side-/),
     });
     expect(second?.[2]).toEqual(first?.[2]);
-    // What the operator wrote after the failure stays in its own draft, ready to send.
-    expect(drafts()).toEqual([
-      expect.objectContaining({
-        text: "edited wording",
-        opening: null,
-        attachments: [expect.objectContaining({ name: "later.log", serverId: "att-later" })],
-      }),
-    ]);
+    expect(mocks.openSessionSide).toHaveBeenCalledTimes(2);
+    expect(drafts()).toHaveLength(0);
   });
 
-  it("Should send an edited draft after a failure as a new request with a new key", async () => {
+  // The request may still open its side chat: the draft stays until it settles.
+  it("Should offer no discard while a question is on its way, and discard it once it failed", async () => {
+    let fail: (error: Error) => void = () => {};
+    mocks.openSessionSide.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      })
+    );
+    renderWindow({ sides: [sideChatIdleFixture] });
+    await waitFor(() => expect(chat.control?.count).toBe(1));
+    await submitFromMain("/btw check this", [RUN_LOG]);
+    expect(await screen.findByTestId("side-chat-sent")).toBeVisible();
+    expect(screen.queryByTestId("side-chat-discard-draft")).not.toBeInTheDocument();
+    const [sending] = drafts();
+    act(() => chat.opener.discard(sending!.id, [sideChatIdleFixture.id]));
+    expect(drafts()).toHaveLength(1);
+
+    await act(async () => fail(new Error("network down")));
+    fireEvent.click(await screen.findByTestId("side-chat-discard-draft"));
+
+    expect(drafts()).toHaveLength(0);
+    expect(mocks.openSessionSide).toHaveBeenCalledOnce();
+  });
+
+  it("Should put a failed question back in the composer on Edit, and send it as a new request", async () => {
     mocks.openSessionSide
       .mockRejectedValueOnce(new Error("network down"))
       .mockResolvedValueOnce(deriveResult("sess-side-edited"));
     renderWindow();
     await sidesLoaded();
-    act(() => chat.control?.onToggle());
-    fireEvent.change(await screen.findByTestId("side-chat-question-input"), {
-      target: { value: "first wording" },
-    });
-    fireEvent.click(screen.getByTestId("side-chat-question-send"));
-    expect(await screen.findByTestId("side-chat-failed")).toBeVisible();
+    await submitFromMain("/side first wording", [RUN_LOG]);
     fireEvent.change(screen.getByTestId("side-chat-question-input"), {
-      target: { value: "edited wording" },
+      target: { value: "and one more thing" },
     });
-    listsAfterOpen("sess-side-edited");
+    // A failed question decides first: the text typed since is not a second question.
+    expect(screen.getByTestId("side-chat-question-send")).toBeDisabled();
 
+    fireEvent.click(await screen.findByTestId("side-chat-edit"));
+
+    expect(screen.queryByTestId("side-chat-sent")).not.toBeInTheDocument();
+    expect(screen.getByTestId("side-chat-question-input")).toHaveValue(
+      "first wording\n\nand one more thing"
+    );
+    expect(screen.getByTestId("side-chat-attachments")).toHaveTextContent("run.log:ready");
+    listsAfterOpen("sess-side-edited");
     fireEvent.click(screen.getByTestId("side-chat-question-send"));
 
     await waitFor(() => expect(mocks.openSessionSide).toHaveBeenCalledTimes(2));
     const [first, second] = mocks.openSessionSide.mock.calls;
     expect(second?.[2]).toEqual({
-      message: "edited wording",
+      message: "first wording\n\nand one more thing",
+      attachments: ["att-1"],
       idempotency_key: expect.stringMatching(/^web-side-/),
     });
     expect(second?.[2].idempotency_key).not.toBe(first?.[2].idempotency_key);
   });
 
-  it("UT-052: Should show only the question while the side chat starts, then bind the side session", async () => {
+  it("UT-052: Should move the question to the conversation at once, and carry the next message to its side chat", async () => {
     let settle!: (value: unknown) => void;
     mocks.openSessionSide.mockReturnValue(new Promise(resolve => (settle = resolve)));
     renderWindow();
     await sidesLoaded();
     listsAfterOpen("sess-side-fresh");
 
-    act(() => {
-      void chat.submitInterceptor.submit({
-        text: "/side what now?",
-        attachmentCount: 0,
-        attachments: [],
-        attachmentBlocker: null,
-      });
-    });
-    expect(await screen.findByTestId("side-chat-opening")).toHaveTextContent("what now?");
-    expect(screen.getByTestId("side-chat-question-input")).toHaveAttribute("readonly");
+    await askInPanel("what now?");
+
+    // The question reads once, as a sent message above the status line of a working agent.
+    expect(await screen.findByTestId("session-sent-message")).toHaveTextContent("what now?");
+    expect(screen.getByTestId("session-thinking-row")).toHaveTextContent("Thinking");
+    const composer = screen.getByTestId("side-chat-question-input");
+    expect(composer).toHaveValue("");
     expect(screen.queryByTestId("side-thread-stub")).not.toBeInTheDocument();
+    fireEvent.change(composer, { target: { value: "also check the config" } });
 
     await act(async () => settle(deriveResult("sess-side-fresh")));
 
-    const thread = await screen.findByTestId("side-thread-stub");
-    expect(thread).toHaveAttribute("data-session", "sess-side-fresh");
+    expect(await screen.findByTestId("side-thread-stub")).toHaveAttribute(
+      "data-session",
+      "sess-side-fresh"
+    );
     expect(drafts()).toHaveLength(0);
+    expect(mocks.openSessionSide).toHaveBeenCalledOnce();
+    expect(waitingText("sess-side-fresh")).toEqual(["also check the config"]);
   });
 
-  it("Should hide the panel and toast the daemon's reason when an open from main is refused", async () => {
+  it("Should show the side chat the daemon created although it refused its question", async () => {
     mocks.openSessionSide.mockRejectedValue(
-      refusal("Send a message first, then open a side chat.", "session_side_source_empty")
+      new SessionDeriveCommittedError("busy", 503, "session_busy", "sess-side-committed")
     );
     renderWindow();
     await sidesLoaded();
+    listsAfterOpen("sess-side-committed");
 
-    let result: unknown;
-    await act(async () => {
-      result = await chat.submitInterceptor.submit({
-        text: "/side early?",
-        attachmentCount: 0,
-        attachments: [],
-        attachmentBlocker: null,
-      });
-    });
+    await askInPanel("what now?");
 
-    expect(result).toBe(false);
-    expect(mocks.toastError).toHaveBeenCalledWith(
-      "Send a message first, then open a side chat.",
-      expect.anything()
+    expect(await screen.findByTestId("side-thread-stub")).toHaveAttribute(
+      "data-session",
+      "sess-side-committed"
     );
-    expect(screen.queryByTestId("side-chat-opening")).not.toBeInTheDocument();
     expect(drafts()).toHaveLength(0);
-    expect(chat.control?.open).toBe(false);
   });
 
-  it("Should keep a side chat chosen meanwhile on screen when a `/side` refusal lands late", async () => {
+  // B-010: the daemon created nothing, so the question is editable in the panel again.
+  it.each(["main", "panel"] as const)(
+    "Should put a question refused after a send from %s back in the draft's composer",
+    async origin => {
+      mocks.openSessionSide.mockRejectedValue(
+        refusal("Send a message first, then open a side chat.", "session_side_source_empty")
+      );
+      renderWindow();
+      await sidesLoaded();
+
+      if (origin === "main") expect(await submitFromMain("/side too early?")).toBe(true);
+      else await askInPanel("too early?");
+
+      await waitFor(() =>
+        expect(mocks.toastError).toHaveBeenCalledWith(
+          "Send a message first, then open a side chat.",
+          expect.anything()
+        )
+      );
+      expect(screen.getByTestId("side-chat-question-input")).toHaveValue("too early?");
+      expect(screen.queryByTestId("side-chat-sent")).not.toBeInTheDocument();
+      expect(chat.control?.open).toBe(true);
+    }
+  );
+
+  it("Should keep a side chat chosen meanwhile on screen when a refusal lands late", async () => {
     let refuse: (error: unknown) => void = () => {};
     mocks.openSessionSide.mockReturnValue(
       new Promise((_resolve, reject) => {
@@ -860,59 +785,18 @@ describe("Side chat opening", () => {
     );
     renderWindow({ sides: [sideChatIdleFixture] });
     await waitFor(() => expect(chat.control?.count).toBe(1));
-    let submission: Promise<unknown> = Promise.resolve();
-    let result: unknown;
-    act(() => {
-      submission = Promise.resolve(
-        chat.submitInterceptor.submit({
-          text: "/side early?",
-          attachmentCount: 0,
-          attachments: [],
-          attachmentBlocker: null,
-        })
-      );
-    });
-    expect(await screen.findByTestId("side-chat-opening")).toBeVisible();
+    await submitFromMain("/side early?");
     act(() => chat.show({ kind: "side", id: sideChatIdleFixture.id }));
 
     await act(async () => {
       refuse(refusal("Send a message first, then open a side chat.", "session_side_source_empty"));
-      result = await submission;
     });
 
-    expect(result).toBe(false);
-
-    expect(drafts()).toHaveLength(0);
-    expect(chat.control?.open).toBe(true);
     expect(screen.getByTestId("side-thread-stub")).toHaveAttribute(
       "data-session",
       sideChatIdleFixture.id
     );
-  });
-
-  // B-010: a question typed in the panel stays in the panel, editable, when the daemon refuses it.
-  // Focus after the refusal is the real composer's (session thread suite): this stub autofocuses.
-  it("Should keep a question refused in the panel in its draft and editable", async () => {
-    mocks.openSessionSide.mockRejectedValue(
-      refusal("Send a message first, then open a side chat.", "session_side_source_empty")
-    );
-    renderWindow();
-    await sidesLoaded();
-    act(() => chat.control?.onToggle());
-    const question = await screen.findByTestId("side-chat-question-input");
-    fireEvent.change(question, { target: { value: "is this too early?" } });
-
-    fireEvent.click(screen.getByTestId("side-chat-question-send"));
-
-    await waitFor(() =>
-      expect(mocks.toastError).toHaveBeenCalledWith(
-        "Send a message first, then open a side chat.",
-        expect.anything()
-      )
-    );
-    await waitFor(() => expect(question).not.toHaveAttribute("readonly"));
-    expect(question).toHaveValue("is this too early?");
-    expect(chat.control?.open).toBe(true);
+    expect(drafts()).toEqual([expect.objectContaining({ text: "early?", opening: null })]);
   });
 
   // B-015: a typed `/side` follows the same host eligibility as the toggle (`side_ingress.go`).

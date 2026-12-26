@@ -28,7 +28,6 @@ import { AgentCommandSelect } from "@/systems/agent";
 import { RuntimeSelector } from "@/systems/runtime";
 
 import type { SessionSideDraft } from "../../contexts/session-side-panel-state";
-import { useRefocusOnRefusal } from "../../hooks/use-refocus-on-refusal";
 import type { SideDraftComposerModel } from "../../hooks/use-side-draft-composer";
 import { useSideDraftTextSync } from "../../hooks/use-side-draft-text-sync";
 import { formatAttachmentBytes } from "../../lib/session-attachment-items";
@@ -49,7 +48,7 @@ function DraftVoiceScope({ children }: { children: ReactNode }) {
   return <AssistantRuntimeProvider runtime={runtime}>{children}</AssistantRuntimeProvider>;
 }
 
-/** The draft's staged files; a locked composer (viewer, or a send on its way) keeps them. */
+/** The draft's staged files; a locked composer (viewer, or a sent question) keeps them. */
 function DraftAttachments({
   draft,
   locked,
@@ -191,10 +190,8 @@ function DraftComposerSurface({
 
   const aui = useAui();
   const setText = useSideDraftTextSync(draft.text, model.onTextChange);
-  const locked = disabled || model.opening;
-  const rootRef = useRef<HTMLDivElement>(null);
+  const locked = disabled || model.sent;
   const questionRef = useRef<HTMLTextAreaElement>(null);
-  useRefocusOnRefusal(draft, model.opening, rootRef, questionRef);
   return (
     // The session composer marker: dictation owns Enter here (to stop recording), not Send.
     <div
@@ -202,7 +199,6 @@ function DraftComposerSurface({
       data-composer-mode="draft"
       data-slot="session-composer"
       data-testid="side-chat-new-panel"
-      ref={rootRef}
     >
       {model.runtimeError ? (
         <p className="px-1 text-form-hint text-destructive" role="alert">
@@ -243,7 +239,6 @@ function DraftComposerSurface({
                 if (files.length > 0) model.onAttach(files);
                 if (!keepsText) event.preventDefault();
               }}
-              readOnly={model.opening}
               ref={questionRef}
               onKeyDown={event => {
                 if (event.key !== "Enter" || event.shiftKey || isImeKey(event)) return;
@@ -261,7 +256,11 @@ function DraftComposerSurface({
                   className="shrink-0"
                   data-testid="side-chat-question-send"
                   disabled={disabled || !model.canSend}
-                  onClick={model.send}
+                  onClick={() => {
+                    model.send();
+                    // The button disables with the send: typing goes on in the question.
+                    questionRef.current?.focus();
+                  }}
                   size="send"
                   type="button"
                 >
@@ -272,11 +271,11 @@ function DraftComposerSurface({
               testId="side-composer-action-row"
             >
               <AttachButton disabled={locked} onAttach={model.onAttach} />
-              <SessionVoiceButton disabled={locked} />
+              <SessionVoiceButton disabled={disabled} />
               <SessionComposerMCP session={parent} />
               <SessionSideComposerShortcuts
                 commands={commands}
-                disabled={locked}
+                disabled={disabled}
                 onInsert={token =>
                   setText(draft.text.trim() ? `${draft.text.trimEnd()} ${token} ` : `${token} `)
                 }
