@@ -52,7 +52,7 @@ jobs:
     timeout-minutes: 5
     if: github.event_name == 'pull_request'
     steps:
-      - uses: amannn/action-semantic-pull-request@48f256284bd46cdaab1048c3721360e808335d50 # v6
+      - uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
@@ -325,7 +325,7 @@ jobs:
       - name: Set up Turborepo remote cache (OIDC)
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false
         continue-on-error: true
-        uses: vercel/setup-turborepo-remote-cache-action@135046f5efcadb17337d9b29b8d5b4035ae64b10 # v1.0.0
+        uses: vercel/setup-turborepo-remote-cache-action@49d7b1b46ba4c9251e1977986bfe18336feabc8f # v1.1.0
         with:
           team: ${{ vars.TURBO_TEAM }}
 
@@ -872,7 +872,7 @@ jobs:
       - name: Set up Turborepo remote cache (OIDC)
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false
         continue-on-error: true
-        uses: vercel/setup-turborepo-remote-cache-action@135046f5efcadb17337d9b29b8d5b4035ae64b10 # v1.0.0
+        uses: vercel/setup-turborepo-remote-cache-action@49d7b1b46ba4c9251e1977986bfe18336feabc8f # v1.1.0
         with:
           team: ${{ vars.TURBO_TEAM }}
 
@@ -988,7 +988,7 @@ jobs:
       - name: Set up Turborepo remote cache (OIDC)
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false
         continue-on-error: true
-        uses: vercel/setup-turborepo-remote-cache-action@135046f5efcadb17337d9b29b8d5b4035ae64b10 # v1.0.0
+        uses: vercel/setup-turborepo-remote-cache-action@49d7b1b46ba4c9251e1977986bfe18336feabc8f # v1.1.0
         with:
           team: ${{ vars.TURBO_TEAM }}
       - name: Run the Browser scenarios in the packaged app
@@ -1091,7 +1091,7 @@ jobs:
       - name: Set up Turborepo remote cache (OIDC)
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false
         continue-on-error: true
-        uses: vercel/setup-turborepo-remote-cache-action@135046f5efcadb17337d9b29b8d5b4035ae64b10 # v1.0.0
+        uses: vercel/setup-turborepo-remote-cache-action@49d7b1b46ba4c9251e1977986bfe18336feabc8f # v1.1.0
         with:
           team: ${{ vars.TURBO_TEAM }}
 
@@ -1201,7 +1201,7 @@ jobs:
       - name: Set up Turborepo remote cache (OIDC)
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false
         continue-on-error: true
-        uses: vercel/setup-turborepo-remote-cache-action@135046f5efcadb17337d9b29b8d5b4035ae64b10 # v1.0.0
+        uses: vercel/setup-turborepo-remote-cache-action@49d7b1b46ba4c9251e1977986bfe18336feabc8f # v1.1.0
         with:
           team: ${{ vars.TURBO_TEAM }}
 
@@ -1388,7 +1388,7 @@ jobs:
       - name: Set up Turborepo remote cache (OIDC)
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false
         continue-on-error: true
-        uses: vercel/setup-turborepo-remote-cache-action@135046f5efcadb17337d9b29b8d5b4035ae64b10 # v1.0.0
+        uses: vercel/setup-turborepo-remote-cache-action@49d7b1b46ba4c9251e1977986bfe18336feabc8f # v1.1.0
         with:
           team: ${{ vars.TURBO_TEAM }}
 
