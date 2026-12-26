@@ -129,18 +129,19 @@ type rewindHistoryFixture struct {
 // Boot has no watermark on the first upgrade. A clear history must keep its old schema.
 // A pending cut must finish before ordinary session reads can trigger a migration.
 func testBootRewindRecovery(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		fixture rewindHistoryFixture
 	}{
-		{"before receipt support", rewindHistoryFixture{version: 5}},
-		{"empty receipt table", rewindHistoryFixture{version: 6}},
-		{"audited legacy cuts", rewindHistoryFixture{version: 13, completed: true}},
-		{"finalized cuts", rewindHistoryFixture{version: 14, completed: true}},
-		{"interrupted legacy cut", rewindHistoryFixture{version: 13}},
-		{"unfinalized cut", rewindHistoryFixture{version: 14}},
-		{"foreign owner", rewindHistoryFixture{version: 13, foreignOwner: true}},
-		{"unreadable receipts", rewindHistoryFixture{version: 14, missingReceipts: true}},
+		{"Should defer histories that predate receipts", rewindHistoryFixture{version: 5}},
+		{"Should defer the first receipt schema with no rows", rewindHistoryFixture{version: 6}},
+		{"Should defer earlier rewinds with audit events", rewindHistoryFixture{version: 13, completed: true}},
+		{"Should defer finalized rewinds", rewindHistoryFixture{version: 14, completed: true}},
+		{"Should finish an earlier rewind without its audit event", rewindHistoryFixture{version: 13}},
+		{"Should finish an unfinalized rewind", rewindHistoryFixture{version: 14}},
+		{"Should block a database with a different workspace owner", rewindHistoryFixture{version: 13, foreignOwner: true}},
+		{"Should block a database with unreadable receipts", rewindHistoryFixture{version: 14, missingReceipts: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
