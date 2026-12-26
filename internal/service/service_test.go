@@ -62,6 +62,44 @@ func TestUserServiceStatus(t *testing.T) {
 func TestUserServiceIsolation(t *testing.T) {
 	t.Parallel()
 	for _, platform := range []string{linuxPlatform, darwinPlatform} {
+		for _, problem := range []string{"malformed", "unreadable"} {
+			t.Run("Should preserve a registration that is "+problem+" on "+platform, func(t *testing.T) {
+				t.Parallel()
+				manager := Manager{
+					operatorHome: t.TempDir(), home: "/test/home", binary: "/bin/compozy", platform: platform,
+					command: func(context.Context, string, ...string) (string, error) {
+						t.Fatal("cannot manage a service without proof of its home")
+						return "", nil
+					},
+				}
+				path := manager.unitPath()
+				if platform == darwinPlatform {
+					path = manager.plistPath()
+				}
+				data := []byte("incomplete registration")
+				if problem == "unreadable" {
+					// A directory fails ReadFile even under a privileged test runner.
+					if err := os.MkdirAll(path, 0o700); err != nil {
+						t.Fatal(err)
+					}
+				} else if err := writeService(path, data); err != nil {
+					t.Fatal(err)
+				}
+				for _, action := range []func(context.Context) (Result, error){manager.Install, manager.Uninstall} {
+					if _, err := action(t.Context()); err == nil {
+						t.Fatal("managed an unverified service registration")
+					}
+					if problem == "unreadable" {
+						if info, err := os.Stat(path); err != nil || !info.IsDir() {
+							t.Fatalf("the unreadable registration changed: %v", err)
+						}
+					} else if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, data) {
+						t.Fatalf("the incomplete registration changed: %q, %v", got, err)
+					}
+				}
+			})
+		}
+
 		t.Run("Should keep the registered home for "+platform, func(t *testing.T) {
 			t.Parallel()
 			manager := Manager{

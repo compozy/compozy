@@ -26,6 +26,24 @@ import (
 )
 
 func TestManagerCheck(t *testing.T) {
+	t.Run("Should recommend a manual Windows update without probing the install folder", func(t *testing.T) {
+		t.Parallel()
+		manager, _ := newManagerWithExecutable(t, &Config{RuntimeOS: runtimeOSWindows, RuntimeArch: runtimeArchAMD64})
+		manager.canReplaceBinary = func(string) bool {
+			t.Fatal("Windows direct installs must not probe the install folder")
+			return false
+		}
+		state := manager.composeState(
+			installInfo{Method: string(InstallMethodDirectBinary)},
+			&Release{Version: "v1.1.0"},
+			nil,
+		)
+		if state.Status != StatusUnsupported || !state.Available || state.Supported ||
+			!strings.Contains(state.Recommendation, compozyWindowsBinaryName) {
+			t.Fatalf("Windows direct update = %+v", state)
+		}
+	})
+
 	t.Run("Should refuse a download when the direct install folder is read only", func(t *testing.T) {
 		t.Parallel()
 		manager, path := newManagerWithExecutable(t, &Config{RuntimeOS: runtimeOSLinux, RuntimeArch: runtimeArchAMD64})

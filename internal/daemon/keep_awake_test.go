@@ -7,6 +7,9 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/session"
 )
 
 type testPromptActivity struct {
@@ -18,8 +21,59 @@ func (a *testPromptActivity) PromptActivity() (int, <-chan struct{}) {
 	return int(a.turns.Load()), a.changes
 }
 
+type observedPromptManager struct {
+	*session.Manager
+	observed chan (<-chan struct{})
+}
+
+func (m *observedPromptManager) PromptActivity() (int, <-chan struct{}) {
+	count, changed := m.Manager.PromptActivity()
+	select {
+	case m.observed <- changed:
+	default:
+	}
+	return count, changed
+}
+
 func TestDaemonIdleSleep(t *testing.T) {
 	t.Parallel()
+	t.Run("Should subscribe to the session manager during boot and stop on cleanup", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			manager := &observedPromptManager{
+				Manager: &session.Manager{}, observed: make(chan (<-chan struct{}), 1),
+			}
+			state := &bootState{sessions: manager, logger: discardLogger()}
+			state.cfg.Daemon.KeepAwake = compozyconfig.KeepAwakeWorking
+			var d Daemon
+			var cleanup bootCleanup
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			d.bootKeepAwake(ctx, state, &cleanup)
+			synctest.Wait()
+			select {
+			case observed := <-manager.observed:
+				count, changed := manager.Manager.PromptActivity()
+				if count != 0 || changed == nil || observed != changed || d.KeepAwakeActive() {
+					t.Fatal("boot did not subscribe to the idle session manager")
+				}
+			default:
+				t.Fatal("boot did not read prompt activity")
+			}
+			worker := state.runtimeWorkers.keepAwake
+			if worker == nil {
+				t.Fatal("boot lost the idle sleep worker")
+			}
+			err := errors.New("boot failed")
+			cleanup.run(ctx, &err)
+			select {
+			case <-worker.done:
+			default:
+				t.Fatalf("boot cleanup left the worker running: %v", err)
+			}
+		})
+	})
+
 	t.Run("Should share one assertion across concurrent and successive turns", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
