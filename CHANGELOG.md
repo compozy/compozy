@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.8.20 - 2026-12-26
+
+### Bug Fixes
+
+- Preserve installer settings and make release and cloud checks reliable (#2572)
+- Recover Loop events, bind project approvals and drain extension requests (#2571)
+- Preserve process results, transcript updates and checkpoint history (#2574)
+- Defer idle migrations, bound activity storage and retire expired API aliases (#2576)
+- Keep session drafts, remote controls and navigation consistent across clients (#2573)
+- Preserve catalog releases and reconcile extension, Git and operator workflows (#2575)
+
 ## 0.8.19 - 2026-12-25
 
 ### Bug Fixes
@@ -2474,6 +2485,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - _(repo)_ Many improvements
 - _(repo)_ Add cy prefix for skills and memory system
 
+[0.8.20]: https://github.com/compozy/compozy/compare/v0.8.19...v0.8.20
 [0.8.19]: https://github.com/compozy/compozy/compare/v0.8.18...v0.8.19
 [0.8.18]: https://github.com/compozy/compozy/compare/v0.8.17...v0.8.18
 [0.8.17]: https://github.com/compozy/compozy/compare/v0.8.16...v0.8.17
