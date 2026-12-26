@@ -19,6 +19,8 @@ Assim, o comportamento do projeto é portátil. Copie um repositório com `.comp
 Um projeto pode restringir `permissions.mode` ou as permissões de um agente sem aprovação. Revise cada arquivo antes de permitir hooks,
 permissões mais amplas, comandos do provider, configurações de autenticação ou configurações de execução de agentes.
 Isso inclui arquivos de perfil do projeto, `AGENT.md` e `SKILL.md`.
+Revise `command`, `session_env` e as opções de permissão em cada rota de fallback de agentes e funções.
+Sem aprovação, cada rota mantém o provider e o modelo e herda as configurações de execução.
 As configurações sem aprovação permanecem no arquivo de origem. O daemon as ignora e registra o caminho no log.
 Projetos existentes também exigem revisão.
 

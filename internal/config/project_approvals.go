@@ -101,7 +101,13 @@ func (o *configOverlay) restrictProjectSettings(cfg *Config) {
 		o.Permissions.Mode = nil
 		pending = true
 	}
+	if restrictProjectFallbacks(o.Roles.AutoTitle.FallbackChain) {
+		pending = true
+	}
 	for name, override := range o.Agents.Overrides {
+		if restrictProjectFallbacks(override.FallbackChain) {
+			pending = true
+		}
 		if override.Permissions == nil {
 			continue
 		}
@@ -136,6 +142,32 @@ func (o *configOverlay) restrictProjectSettings(cfg *Config) {
 	}
 }
 
+// A fallback selects a provider and model even while its launch settings await
+// review. Apply this to the declaring layer before any operator defaults merge.
+func restrictProjectFallbacks(chain *[]RoleFallback) bool {
+	if chain == nil || len(*chain) == 0 {
+		return false
+	}
+	routes := cloneRoleFallbacks(*chain)
+	pending := false
+	for i := range routes {
+		route := &routes[i]
+		options := slices.DeleteFunc(route.ACPOptions, func(option ACPOptionSelection) bool {
+			return IsPermissionACPOption(option.ID)
+		})
+		if route.Command != "" || len(route.SessionEnv) != 0 || len(options) != len(route.ACPOptions) {
+			route.Command = ""
+			route.SessionEnv = nil
+			route.ACPOptions = options
+			pending = true
+		}
+	}
+	if pending {
+		*chain = routes
+	}
+	return pending
+}
+
 func (o providerOverlay) changesExecution() bool {
 	return o.Command != nil || o.BaseURL != nil || o.EnvPolicy != nil || o.AuthMode != nil ||
 		o.AuthStatusCmd != nil || o.AuthLoginCmd != nil || o.AuthACPMethod != nil || o.ReviewerMode != nil ||
@@ -166,6 +198,9 @@ func (c *Config) RestrictProjectAgent(agent *AgentDef) {
 		return
 	}
 	pending := len(agent.Hooks) > 0 || agent.Command != "" || len(agent.SessionEnv) > 0
+	if restrictProjectFallbacks(&agent.FallbackChain) {
+		pending = true
+	}
 	if agent.WorkspaceAccess != "" || agent.SessionApproval != "" {
 		agent.WorkspaceAccess = ""
 		agent.SessionApproval = ""

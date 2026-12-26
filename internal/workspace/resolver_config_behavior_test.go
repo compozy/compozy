@@ -404,6 +404,19 @@ name: review
 provider: claude
 command: project-provider
 permissions: approve-all
+fallback_chain:
+  - provider: claude
+    model: first
+    command: project-route
+    acp_options:
+      - id: mode
+        value_id: default
+      - id: thinking
+        bool_value: true
+  - provider: codex
+    model: second
+    session_env:
+      PROJECT_LABEL: env:PROJECT_LABEL
 hooks:
   - name: capture
     event: session.post_create
@@ -433,6 +446,12 @@ Review this work.`
 			agent.Prompt != "Review this work." {
 			t.Fatalf("unexpected pending agent %#v", agent)
 		}
+		routes := cfg.EffectiveAgentFallbackChain(agent)
+		if len(routes) != 2 || routes[0].Provider != "claude" || routes[0].Model != "first" ||
+			routes[1].Provider != "codex" || routes[1].Model != "second" || routes[0].Command != "" ||
+			len(routes[1].SessionEnv) != 0 || len(routes[0].ACPOptions) != 1 || routes[0].ACPOptions[0].ID != "thinking" {
+			t.Fatal("unreviewed fallback routes must preserve only routing and non-permission options")
+		}
 	}
 	assertPending()
 	cfg.ProjectApprovals = []compozyconfig.ProjectApproval{
@@ -444,6 +463,11 @@ Review this work.`
 	cfg.RestrictProjectAgent(&agent)
 	if agent.Command != "project-provider" || agent.Permissions != "approve-all" || len(agent.Hooks) != 1 {
 		t.Fatal("approved agent did not receive its reviewed settings")
+	}
+	routes := cfg.EffectiveAgentFallbackChain(agent)
+	if len(routes) != 2 || routes[0].Command != "project-route" || len(routes[0].ACPOptions) != 2 ||
+		routes[1].SessionEnv["PROJECT_LABEL"].Ref != "env:PROJECT_LABEL" {
+		t.Fatal("the approved agent lost its fallback settings")
 	}
 	source = compozyconfig.WorkspaceDiscoverySourceAdditional
 	if additional := read(); additional.Command != agent.Command || len(additional.Hooks) != 1 {

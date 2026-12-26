@@ -882,6 +882,51 @@ command = "sample-hook"
 				cfg.Extensions.Trust.AllowUnverified, cfg.Skills.AllowedMarketplaceHooks)
 		}
 	}
+	t.Run("Should apply consent to project agent and role fallback settings", func(t *testing.T) {
+		t.Parallel()
+		home, err := ResolveHomePathsFrom(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, home.ConfigFile, user)
+		const route = `
+provider = "claude"
+model = "secondary"
+command = "project-route"
+session_env = { PROJECT_LABEL = "env:PROJECT_LABEL" }
+`
+		const routes = "[[agents.overrides.coder.fallback_chain]]" + route +
+			"[[roles.auto_title.fallback_chain]]" + route
+		root := t.TempDir()
+		writeFile(t, filepath.Join(root, file), routes)
+		assertRoutes := func(approved bool) {
+			t.Helper()
+			cfg, err := LoadForHome(home, WithWorkspaceRoot(root))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, chain := range [][]RoleFallback{
+				cfg.EffectiveAgentFallbackChain(AgentDef{Name: "coder"}), cfg.Roles.AutoTitle.FallbackChain,
+			} {
+				if len(chain) != 1 || chain[0].Provider != "claude" || chain[0].Model != "secondary" {
+					t.Fatal("the project lost its fallback selection")
+				}
+				if approved {
+					if chain[0].Command != "project-route" ||
+						chain[0].SessionEnv["PROJECT_LABEL"].Ref != "env:PROJECT_LABEL" {
+						t.Fatal("the approved project lost its fallback launch settings")
+					}
+				} else if chain[0].Command != "" || len(chain[0].SessionEnv) != 0 {
+					t.Fatal("an unreviewed project supplied fallback launch settings")
+				}
+			}
+		}
+		assertRoutes(false)
+		approveConfigFixture(t, home, root, file)
+		assertRoutes(true)
+		writeFile(t, filepath.Join(root, file), strings.ReplaceAll(routes, "project-route", "updated-route"))
+		assertRoutes(false)
+	})
 	assertEffective(first, "user-provider", PermissionModeApproveReads, 0)
 	approveConfigFixture(t, home, first, file)
 	assertEffective(first, "project-provider", PermissionModeApproveAll, 1)

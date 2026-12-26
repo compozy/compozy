@@ -21,7 +21,10 @@ comes with it.
 
 A project can tighten `permissions.mode` or an agent’s permission level without approval. Review each file before you allow project hooks,
 higher permissions, provider commands, authentication settings, or agent execution settings.
-This includes project profile files, `AGENT.md`, and `SKILL.md`. Unapproved settings stay in the source file.
+This includes project profile files, `AGENT.md`, and `SKILL.md`.
+Review `command`, `session_env`, and permission options on each agent and role fallback route.
+Without approval, each route keeps its provider and model and inherits the launch settings.
+Unapproved settings stay in the source file.
 The daemon omits them from active settings and logs the source path. Existing projects also need review.
 
 1. Review the declaration, its arguments, and any scripts it calls.
