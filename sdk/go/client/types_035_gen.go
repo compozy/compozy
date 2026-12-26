@@ -2,10 +2,129 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
+
+// SettingsUpdateWaitingState is a daemon API value.
+type SettingsUpdateWaitingState string
+
+// SettingsUserScopeKind is a daemon API value.
+type SettingsUserScopeKind string
+
+// SettingsVoicePayload is a daemon API value.
+type SettingsVoicePayload struct {
+	Endpoint string `json:"endpoint"`
+	Model    string `json:"model"`
+	Language string `json:"language"`
+	Timeout  string `json:"timeout"`
+	MaxBytes int64  `json:"max_bytes"`
+}
+
+// SettingsWindowDesktopTransition is a daemon API value.
+type SettingsWindowDesktopTransition string
+
+// SettingsWindowDragModifier is a daemon API value.
+type SettingsWindowDragModifier string
+
+// SettingsWindowFocusPolicy is a daemon API value.
+type SettingsWindowFocusPolicy string
+
+// SettingsWindowManagerCommandPayload is a daemon API value.
+type SettingsWindowManagerCommandPayload struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Section string `json:"section"`
+	Source  string `json:"source"`
+}
+
+// SettingsWindowManagerConfigPayload is a daemon API value.
+type SettingsWindowManagerConfigPayload struct {
+	NewWindowPolicy     SettingsWindowNewPolicy           `json:"new_window_policy"`
+	SmallViewportPolicy SettingsWindowSmallViewportPolicy `json:"small_viewport_policy"`
+	FocusPolicy         SettingsWindowFocusPolicy         `json:"focus_policy"`
+	FocusWrap           bool                              `json:"focus_wrap"`
+	FocusFollowsPointer bool                              `json:"focus_follows_pointer"`
+	SwapModifier        SettingsWindowDragModifier        `json:"swap_modifier"`
+	HistoryLimit        int                               `json:"history_limit"`
+	NavStackLimit       int                               `json:"nav_stack_limit"`
+	ClosedEntryLimit    int                               `json:"closed_entry_limit"`
+	DesktopTransition   SettingsWindowDesktopTransition   `json:"desktop_transition"`
+	Gaps                SettingsWindowManagerGapsPayload  `json:"gaps"`
+	Shortcuts           map[string][]string               `json:"shortcuts"`
+	GlobalShortcuts     map[string]string                 `json:"global_shortcuts"`
+}
+
+// SettingsWindowManagerDefaultPayload is a daemon API value.
+type SettingsWindowManagerDefaultPayload struct {
+	CommandID    string   `json:"command"`
+	Binding      []string `json:"binding"`
+	Dormant      bool     `json:"dormant"`
+	ConflictWith string   `json:"conflict_with,omitempty"`
+}
+
+// SettingsWindowManagerDiagnosticPayload is a daemon API value.
+type SettingsWindowManagerDiagnosticPayload struct {
+	CommandID string `json:"command_id"`
+	Message   string `json:"message"`
+}
+
+// SettingsWindowManagerGapsPayload is a daemon API value.
+type SettingsWindowManagerGapsPayload struct {
+	Inner  int `json:"inner"`
+	Top    int `json:"top"`
+	Right  int `json:"right"`
+	Bottom int `json:"bottom"`
+	Left   int `json:"left"`
+}
+
+// SettingsWindowManagerMutationResponse is a daemon API value.
+type SettingsWindowManagerMutationResponse struct {
+	Section            SettingsSectionName                      `json:"section"`
+	Scope              SettingsWorkspaceScopeKind               `json:"scope"`
+	Revision           string                                   `json:"revision,omitempty"`
+	WorkspaceID        string                                   `json:"workspace_id,omitempty"`
+	AvailableScopes    []SettingsWorkspaceScopeKind             `json:"available_scopes"`
+	Config             SettingsWindowManagerConfigPayload       `json:"config"`
+	Defaults           map[string][]string                      `json:"defaults"`
+	EffectiveShortcuts map[string][]string                      `json:"effective_shortcuts"`
+	Aliases            map[string]string                        `json:"aliases"`
+	Commands           []SettingsWindowManagerCommandPayload    `json:"commands"`
+	ExtensionDefaults  []SettingsWindowManagerDefaultPayload    `json:"extension_defaults"`
+	Diagnostics        []SettingsWindowManagerDiagnosticPayload `json:"diagnostics"`
+	GlobalShortcuts    []SettingsGlobalShortcutPayload          `json:"global_shortcuts"`
+	Apply              SettingsApplyResponse                    `json:"apply"`
+}
+
+// SettingsWindowManagerResponse is a daemon API value.
+type SettingsWindowManagerResponse struct {
+	Section            SettingsSectionName                      `json:"section"`
+	Scope              SettingsWorkspaceScopeKind               `json:"scope"`
+	Revision           string                                   `json:"revision,omitempty"`
+	WorkspaceID        string                                   `json:"workspace_id,omitempty"`
+	AvailableScopes    []SettingsWorkspaceScopeKind             `json:"available_scopes"`
+	Config             SettingsWindowManagerConfigPayload       `json:"config"`
+	Defaults           map[string][]string                      `json:"defaults"`
+	EffectiveShortcuts map[string][]string                      `json:"effective_shortcuts"`
+	Aliases            map[string]string                        `json:"aliases"`
+	Commands           []SettingsWindowManagerCommandPayload    `json:"commands"`
+	ExtensionDefaults  []SettingsWindowManagerDefaultPayload    `json:"extension_defaults"`
+	Diagnostics        []SettingsWindowManagerDiagnosticPayload `json:"diagnostics"`
+	GlobalShortcuts    []SettingsGlobalShortcutPayload          `json:"global_shortcuts"`
+}
+
+// SettingsWindowNewPolicy is a daemon API value.
+type SettingsWindowNewPolicy string
+
+// SettingsWindowSmallViewportPolicy is a daemon API value.
+type SettingsWindowSmallViewportPolicy string
+
+// SettingsWorkspaceScopeKind is a daemon API value.
+type SettingsWorkspaceScopeKind string
+
+// SettingsWriteTargetKind is a daemon API value.
+type SettingsWriteTargetKind string
+
+// SetupState is a daemon API value.
+type SetupState string
 
 // SideRuntimeOverrideInput is a daemon API value.
 type SideRuntimeOverrideInput struct {
@@ -321,120 +440,3 @@ type StartBinding struct {
 	Inputs       map[string]any    `json:"inputs,omitempty"`
 	InputMapping map[string]string `json:"input_mapping,omitempty"`
 }
-
-// StartComputerMoveRequest is a daemon API value.
-type StartComputerMoveRequest struct {
-	Source           ComputerMoveSourceInput   `json:"source"`
-	Target           ComputerMoveTargetInput   `json:"target"`
-	Message          string                    `json:"message,omitempty"`
-	AddProject       bool                      `json:"add_project,omitzero"`
-	ReleaseRetained  *ComputerMoveReleaseInput `json:"release_retained,omitempty"`
-	ConfirmedWriters []string                  `json:"confirmed_writers,omitempty"`
-	RequestID        string                    `json:"request_id,omitempty"`
-	IdempotencyKey   string                    `json:"idempotency_key,omitempty"`
-}
-
-// StartComputerMoveResponse is a daemon API value.
-type StartComputerMoveResponse struct {
-	MoveID    string `json:"move_id"`
-	Phase     string `json:"phase"`
-	StatusURL string `json:"status_url"`
-}
-
-// StartKind is a daemon API value.
-type StartKind string
-
-// State is a daemon API value.
-type State string
-
-// Status is a daemon API value.
-type Status string
-
-// StatusPayload is a daemon API value.
-type StatusPayload struct {
-	SchemaVersion    string                           `json:"schema_version"`
-	GeneratedAt      time.Time                        `json:"generated_at"`
-	Daemon           DaemonStatusPayload              `json:"daemon"`
-	Sessions         SessionAggregatePayload          `json:"sessions"`
-	SubprocessHealth SubprocessHealthAggregatePayload `json:"subprocess_health"`
-	Health           ObserveHealthPayload             `json:"health"`
-	Automation       AutomationHealthPayload          `json:"automation"`
-	LoopExecutions   LoopExecutionHealthPayload       `json:"loop_executions"`
-	SchedulerPause   SchedulerPauseHealthPayload      `json:"scheduler_pause"`
-	Providers        []ProviderStatusPayload          `json:"providers,omitempty"`
-	MCPServers       []MCPServerStatusPayload         `json:"mcp_servers,omitempty"`
-	Skills           SkillRuntimeStatusPayload        `json:"skills"`
-	Config           ConfigRuntimeStatusPayload       `json:"config"`
-	LogTail          LogTailStatusPayload             `json:"log_tail"`
-	OTel             *OTelStatusPayload               `json:"otel,omitzero"`
-}
-
-// StatusResult is a daemon API value.
-type StatusResult struct {
-	Awake         int                 `json:"awake"`
-	Asleep        int                 `json:"asleep"`
-	Limit         int                 `json:"limit"`
-	Engine        EngineStatus        `json:"engine"`
-	DesktopBridge bool                `json:"desktop_bridge"`
-	ActiveTabs    int                 `json:"active_tabs"`
-	DevServers    []DevServerInfo     `json:"dev_servers"`
-	LoginImport   *LoginImportSummary `json:"login_import,omitempty"`
-}
-
-// SteerCapability is a daemon API value.
-type SteerCapability string
-
-// SteerDeliveryMode is a daemon API value.
-type SteerDeliveryMode string
-
-const (
-	SteerDeliveryModeInjected          SteerDeliveryMode = "injected"
-	SteerDeliveryModePendingInjection  SteerDeliveryMode = "pending_injection"
-	SteerDeliveryModePendingBoundary   SteerDeliveryMode = "pending_boundary"
-	SteerDeliveryModeAfterTurn         SteerDeliveryMode = "after_turn"
-	SteerDeliveryModeInterruptFallback SteerDeliveryMode = "interrupt_fallback"
-)
-
-// SteerPromptRequest is a daemon API value.
-type SteerPromptRequest struct {
-	BrowserAnnotations []PromptBrowserAnnotation `json:"browser_annotations,omitempty"`
-	Attachments        []PromptAttachmentRef     `json:"attachments,omitempty"`
-	Text               string                    `json:"text"`
-	MessageID          string                    `json:"message_id"`
-	IdempotencyKey     string                    `json:"idempotency_key"`
-	ExpectedTurnID     string                    `json:"expected_turn_id,omitempty"`
-}
-
-// StepProgress is a daemon API value.
-type StepProgress struct {
-	Round      int `json:"round"`
-	StepsDone  int `json:"steps_done"`
-	StepsTotal int `json:"steps_total"`
-}
-
-// StopPhase is a daemon API value.
-type StopPhase string
-
-// StopReason is a daemon API value.
-type StopReason string
-
-// StopSessionRequest is a daemon API value.
-type StopSessionRequest struct {
-	Processes SessionProcessPolicy `json:"processes,omitempty"`
-	Wait      *bool                `json:"wait"`
-}
-
-// StopWhenSpec is a daemon API value.
-// StopWhenSpec preserves its custom JSON wire representation.
-type StopWhenSpec = json.RawMessage
-
-// StrategyKind is a daemon API value.
-type StrategyKind string
-
-// StrategySpec is a daemon API value.
-// StrategySpec preserves its custom JSON wire representation.
-type StrategySpec = json.RawMessage
-
-// StrategyThreshold is a daemon API value.
-// StrategyThreshold preserves its custom JSON wire representation.
-type StrategyThreshold = json.RawMessage

@@ -318,6 +318,7 @@ type HeartbeatWakeStatePayload struct {
 
 // HookCatalogPayload is a daemon API value.
 type HookCatalogPayload struct {
+	ApprovalState         string            `json:"approval_state,omitempty"`
 	Order                 int               `json:"order"`
 	Name                  string            `json:"name"`
 	Event                 string            `json:"event"`
@@ -438,13 +439,4 @@ type Identity struct {
 type IgnoredMoveEntry struct {
 	Path  string
 	Bytes int64
-}
-
-// IgnoredMoveInventory is a daemon API value.
-type IgnoredMoveInventory struct {
-	Entries            []IgnoredMoveEntry
-	Count              int
-	Bytes              int64
-	BytesPartial       bool
-	RegenerablePresent []string
 }

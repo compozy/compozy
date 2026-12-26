@@ -82,6 +82,9 @@ import type {
   ApproveLoopRunData,
   ApproveLoopRunErrors,
   ApproveLoopRunResponses,
+  ApproveProjectDeclarationData,
+  ApproveProjectDeclarationErrors,
+  ApproveProjectDeclarationResponses,
   ApproveSessionData,
   ApproveSessionErrors,
   ApproveSessionResponses,
@@ -1330,6 +1333,9 @@ import type {
   ListProfilesData,
   ListProfilesErrors,
   ListProfilesResponses,
+  ListProjectDeclarationsData,
+  ListProjectDeclarationsErrors,
+  ListProjectDeclarationsResponses,
   ListProviderModelsByProviderData,
   ListProviderModelsByProviderErrors,
   ListProviderModelsByProviderResponses,
@@ -1918,6 +1924,9 @@ import type {
   RevokeAppTokenData,
   RevokeAppTokenErrors,
   RevokeAppTokenResponses,
+  RevokeProjectDeclarationData,
+  RevokeProjectDeclarationErrors,
+  RevokeProjectDeclarationResponses,
   RevokeRemoteDeviceData,
   RevokeRemoteDeviceErrors,
   RevokeRemoteDeviceResponses,
@@ -11597,6 +11606,79 @@ export class settings extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/settings/persona",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List project declarations and their approval states
+   */
+  public listProjectDeclarations<ThrowOnError extends boolean = true>(
+    options: Options<ListProjectDeclarationsData, ThrowOnError>
+  ): RequestResult<
+    ListProjectDeclarationsResponses,
+    ListProjectDeclarationsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListProjectDeclarationsResponses,
+      ListProjectDeclarationsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/project-declarations",
+      ...options,
+    });
+  }
+
+  /**
+   * Revoke approval for a project declaration
+   */
+  public revokeProjectDeclaration<ThrowOnError extends boolean = true>(
+    options: Options<RevokeProjectDeclarationData, ThrowOnError>
+  ): RequestResult<
+    RevokeProjectDeclarationResponses,
+    RevokeProjectDeclarationErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      RevokeProjectDeclarationResponses,
+      RevokeProjectDeclarationErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/project-declarations/{id}/approval",
+      ...options,
+    });
+  }
+
+  /**
+   * Approve the reviewed version of a project declaration
+   */
+  public approveProjectDeclaration<ThrowOnError extends boolean = true>(
+    options: Options<ApproveProjectDeclarationData, ThrowOnError>
+  ): RequestResult<
+    ApproveProjectDeclarationResponses,
+    ApproveProjectDeclarationErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).put<
+      ApproveProjectDeclarationResponses,
+      ApproveProjectDeclarationErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/project-declarations/{id}/approval",
       ...options,
       headers: {
         "Content-Type": "application/json",

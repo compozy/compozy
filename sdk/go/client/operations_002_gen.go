@@ -171,6 +171,22 @@ func (c *Client) ApproveLoopRun(ctx context.Context, params ApproveLoopRunParams
 	return &out, nil
 }
 
+// ApproveProjectDeclarationParams carries the path, query, and header parameters.
+type ApproveProjectDeclarationParams struct {
+	ID string `url:"id"`
+}
+
+// ApproveProjectDeclaration Approve the reviewed version of a project declaration
+func (c *Client) ApproveProjectDeclaration(ctx context.Context, params ApproveProjectDeclarationParams, body ProjectDeclarationApprovalRequest) (*ProjectDeclarationResponse, error) {
+	path := "/api/settings/project-declarations/{id}/approval"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	var out ProjectDeclarationResponse
+	if err := c.doContent(ctx, "PUT", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ApproveSessionParams carries the path, query, and header parameters.
 type ApproveSessionParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -425,11 +441,4 @@ func (c *Client) BindIngress(ctx context.Context, body IngressBindRequest) (*Ing
 		return nil, err
 	}
 	return &out, nil
-}
-
-// BindSessionWorktreeParams carries the path, query, and header parameters.
-type BindSessionWorktreeParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
 }

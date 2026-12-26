@@ -5,10 +5,30 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/gin-gonic/gin"
 )
+
+func projectOperator(c *gin.Context) bool {
+	_, app := AppTokenFromContext(c.Request.Context())
+	return !app && !hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) &&
+		strings.TrimSpace(c.GetHeader(agentidentity.HeaderShellSession)) == ""
+}
+
+func (h *BaseHandlers) recordProjectAgentWrite(
+	c *gin.Context, workspaceID, profileName string, before *compozyconfig.AgentDef, after compozyconfig.AgentDef, warnings *[]string,
+) {
+	recorder, ok := h.Settings.(settingspkg.ProjectAgentRecorder)
+	if !ok || workspaceID == "" || !projectOperator(c) {
+		return
+	}
+	if err := recorder.RecordProjectAgentWrite(h.settingsMutationContext(c), workspaceID, profileName, before, after); err != nil {
+		*warnings = append(*warnings, "CompozyOS saved the agent. Review its project approval in Settings.")
+	}
+}
 
 func projectDeclarationPayload(item settingspkg.ProjectDeclaration) contract.ProjectDeclarationPayload {
 	details := make([]contract.ProjectDeclarationDetail, len(item.Details))
@@ -52,7 +72,7 @@ func (h *BaseHandlers) ListProjectDeclarations(c *gin.Context) {
 }
 
 func (h *BaseHandlers) ChangeProjectDeclarationApproval(c *gin.Context) {
-	if hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) {
+	if !projectOperator(c) {
 		h.respondError(c, http.StatusForbidden, &settingspkg.ProjectDeclarationError{
 			Code: "project_declaration_operator_only", Message: "Only the operator can change project approvals.",
 		})
@@ -77,7 +97,7 @@ func (h *BaseHandlers) ChangeProjectDeclarationApproval(c *gin.Context) {
 	if !ok {
 		return
 	}
-	ctx, id := c.Request.Context(), c.Param("id")
+	ctx, id := h.settingsMutationContext(c), c.Param("id")
 	var item settingspkg.ProjectDeclaration
 	var err error
 	if revoke {

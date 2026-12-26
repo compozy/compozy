@@ -37,7 +37,7 @@ func newAgentCreateCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return wrapCLIError("cli: build create-agent request", err)
 			}
-			agent, err := client.CreateAgent(cmd.Context(), request)
+			agent, err := client.CreateAgent(withClientAgentShell(cmd.Context(), deps), request)
 			if err != nil {
 				return wrapCLIError("cli: create agent", err)
 			}
@@ -82,7 +82,7 @@ func newAgentUpdateCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return wrapCLIError("cli: build update-agent request", err)
 			}
-			agent, err := client.UpdateAgent(cmd.Context(), args[0], request)
+			agent, err := client.UpdateAgent(withClientAgentShell(cmd.Context(), deps), args[0], request)
 			if err != nil {
 				return wrapCLIError("cli: update agent", err)
 			}

@@ -1,4 +1,8 @@
 {
+    "Review project declarations": "Revisar declarações do projeto",
+    "List project declarations and approval states": "Listar declarações do projeto e estados de aprovação",
+    "Allow a project declaration": "Permitir uma declaração do projeto",
+    "Revoke approval for a project declaration": "Revogar a aprovação de uma declaração do projeto",
     "Remove the home, sessions and backups. Protect changed, untracked and ignored files in worktrees": "Remover a pasta inicial, sessões e backups. Proteger arquivos alterados, não rastreados e ignorados nas worktrees",
     "Confirm permanent removal of CompozyOS home data": "Confirmar a exclusão permanente dos dados da pasta inicial do CompozyOS",
     "Allow --purge --force to delete worktrees with changed, untracked, ignored or unreadable files": "Permitir que --purge --force exclua worktrees com arquivos alterados, não rastreados, ignorados ou ilegíveis",

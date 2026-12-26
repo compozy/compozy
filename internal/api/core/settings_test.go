@@ -5766,7 +5766,11 @@ func TestSettingsProjectDeclarations(t *testing.T) {
 			req := httptest.NewRequest(tc.method, path+tc.suffix, strings.NewReader(tc.body))
 			req.Header.Set("Content-Type", "application/json")
 			if tc.agent {
-				req.Header.Set("X-Compozy-Session-ID", "session")
+				header := "X-Compozy-Session-ID"
+				if tc.method == http.MethodDelete {
+					header = "X-Compozy-Shell-Session"
+				}
+				req.Header.Set(header, "session")
 			}
 			res := httptest.NewRecorder()
 			fixture.Engine.ServeHTTP(res, req)
