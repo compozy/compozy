@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { SpeechContext } from "../lib/session-speech-context";
 import { sessionSpeech } from "../lib/session-speech-coordinator";
 import { sameSpeechScope } from "../lib/session-speech-types";
-import { inheritedSpeechAccessLost } from "../lib/session-speech-access";
+import { createInheritedSpeechAccessTracker } from "../lib/session-speech-access";
 
 export function useStopInheritedSpeech() {
   const context = use(SpeechContext);
@@ -42,17 +42,15 @@ export function useInheritedSpeechAccessGuard() {
   const client = useQueryClient();
   useLayoutEffect(() => {
     if (!scope) return;
+    const access = createInheritedSpeechAccessTracker(client, scope);
     const check = () => {
       const key = sessionSpeech.store.getSnapshot().context.key;
-      if (
-        key?.inheritedPath &&
-        sameSpeechScope(key, scope) &&
-        inheritedSpeechAccessLost(client, key)
-      ) {
+      if (key?.inheritedPath && sameSpeechScope(key, scope) && access.accessLost(key)) {
         sessionSpeech.stop(key);
       }
     };
     const unsubscribe = client.getQueryCache().subscribe(event => {
+      access.observe(event);
       if (
         event.type === "updated" &&
         (event.action.type === "success" || event.action.type === "error")

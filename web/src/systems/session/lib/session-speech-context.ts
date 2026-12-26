@@ -8,4 +8,5 @@ export const SpeechContext = createContext<{
 export const SessionSpeechSourceContext = createContext<{
   sourceSessionId: string;
   inheritedPath: readonly string[];
+  inheritedWorkspaceId: string;
 } | null>(null);

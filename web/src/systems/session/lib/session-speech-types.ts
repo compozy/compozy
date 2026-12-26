@@ -11,6 +11,8 @@ export interface SpeechKey extends SpeechScope {
   sourceSessionId?: string | null;
   /** Child/ancestor query addresses through which an inherited response was authorized. */
   inheritedPath?: readonly string[];
+  /** The inherited read can use a different workspace key than the pane prop. */
+  inheritedWorkspaceId?: string;
 }
 export interface SpeechPreferences {
   version: 1;
@@ -60,6 +62,7 @@ export function sameSpeechKey(a: SpeechKey | null, b: SpeechKey): boolean {
     sameSpeechScope(a, b) &&
     a?.messageId === b.messageId &&
     (a?.sourceSessionId ?? null) === (b.sourceSessionId ?? null) &&
+    a?.inheritedWorkspaceId === b.inheritedWorkspaceId &&
     sameInheritedPath(a?.inheritedPath, b.inheritedPath)
   );
 }

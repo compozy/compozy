@@ -76,6 +76,7 @@ function WindowedPane({ hasOlder, showRow }: { hasOlder: boolean; showRow: boole
 const TEST_INHERITED_SOURCE = {
   sourceSessionId: "source-session",
   inheritedPath: ["session", "intermediate"],
+  inheritedWorkspaceId: "inherited-workspace",
 };
 
 function CachedInheritedResponse({ available }: { available: boolean }) {
@@ -152,8 +153,16 @@ describe("session read aloud surface", () => {
   });
 
   it.each([
-    { label: "transcript", queryKey: sessionKeys.inheritedTranscript("workspace", "session") },
-    { label: "predecessor detail", queryKey: sessionKeys.detail("workspace", "intermediate") },
+    {
+      label: "transcript",
+      queryKey: sessionKeys.inheritedTranscript("inherited-workspace", "session"),
+    },
+    {
+      label: "predecessor detail",
+      queryKey: sessionKeys.detail("inherited-workspace", "intermediate"),
+    },
+    { label: "owner transcript", queryKey: sessionKeys.transcript("workspace", "session") },
+    { label: "owner detail", queryKey: sessionKeys.detail("workspace", "session") },
   ])(
     "keeps an offscreen inherited response playing until its $label read is denied",
     async ({ queryKey }) => {
@@ -188,6 +197,39 @@ describe("session read aloud surface", () => {
       expect(screen.queryByTestId("session-speech-controls")).not.toBeInTheDocument();
     }
   );
+
+  it("retains an owner denial across a temporary error until a successful owner reread", async () => {
+    const synth = installSpeech(true);
+    const view = render(<InheritedPane available />);
+    const queryKey = sessionKeys.transcript("workspace", "session");
+    const reread = (status: number) =>
+      act(async () => {
+        await view.queryClient
+          .fetchQuery({
+            queryKey,
+            queryFn: () => Promise.reject(new SessionApiError("Read failed", status)),
+          })
+          .catch(() => undefined);
+      });
+    fireEvent.click(screen.getByTestId("assistant-message-read-aloud"));
+    await reread(403);
+    expect(synth.cancel).toHaveBeenCalledOnce();
+
+    await reread(503);
+    fireEvent.click(screen.getByTestId("assistant-message-read-aloud"));
+    expect(synth.speak).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId("session-speech-controls")).not.toBeInTheDocument();
+
+    await act(async () => {
+      await view.queryClient.fetchQuery({
+        queryKey,
+        queryFn: async () => ({ pages: [], pageParams: [] }),
+      });
+    });
+    expect(synth.speak).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByTestId("assistant-message-read-aloud"));
+    expect(synth.speak).toHaveBeenCalledTimes(2);
+  });
 
   it("offers no action for code-only content and disables speech when only remote voices exist", () => {
     const synth = installSpeech(false);

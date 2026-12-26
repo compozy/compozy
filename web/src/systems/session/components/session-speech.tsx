@@ -10,6 +10,7 @@ import { useSessionSpeechScope, useSpeechHistoryGuard } from "../hooks/use-sessi
 import { useInheritedSpeechAccessGuard } from "../hooks/use-inherited-speech";
 import { sessionSpeech } from "../lib/session-speech-coordinator";
 import { SpeechContext, SessionSpeechSourceContext } from "../lib/session-speech-context";
+import { SessionRuntimeRenderContext } from "../lib/session-runtime-render-context-value";
 import { nativeSpeechEngine, selectLocalSpeechVoice } from "../lib/session-speech-native";
 import { segmentSpeechText, type SpeechPreparation } from "../lib/session-speech-text";
 import {
@@ -31,7 +32,9 @@ export function SessionSpeechScope({
   workspaceId: string;
   children: ReactNode;
 }) {
-  const value = useSessionSpeechScope(sessionId, workspaceId);
+  const runtime = use(SessionRuntimeRenderContext);
+  const ownerWorkspaceId = runtime?.sessionId === sessionId ? runtime.workspaceId : workspaceId;
+  const value = useSessionSpeechScope(sessionId, ownerWorkspaceId);
   return (
     <SpeechContext value={value}>
       <SpeechHistoryGuard />

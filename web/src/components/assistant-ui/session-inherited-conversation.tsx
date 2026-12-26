@@ -260,8 +260,8 @@ function InheritedBody({
   const locale = useLocale();
 
   const speechSource = useMemo(
-    () => ({ sourceSessionId, inheritedPath }),
-    [sourceSessionId, inheritedPath]
+    () => ({ sourceSessionId, inheritedPath, inheritedWorkspaceId: workspaceId }),
+    [sourceSessionId, inheritedPath, workspaceId]
   );
   const speechContext = useGuardInheritedSpeech(
     sourceSessionId,

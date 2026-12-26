@@ -1625,7 +1625,7 @@ describe("SessionThread transcript states", () => {
       const { child, origin } = inheritedChild();
       const synth = stubInheritedSpeech();
       let denied = false;
-      stubInheritedFetch(child.id, () =>
+      const fetchMock = stubInheritedFetch(child.id, () =>
         denied
           ? jsonResponse(
               { code: "inherited_transcript_unavailable", error: "source transcript unavailable" },
@@ -1686,6 +1686,7 @@ describe("SessionThread transcript states", () => {
           refetchType: "all",
         });
       });
+      expect(inheritedCalls(fetchMock)).toHaveLength(2);
       expect(synth.cancel).toHaveBeenCalledOnce();
       expect(screen.queryByTestId("session-speech-controls")).not.toBeInTheDocument();
     });

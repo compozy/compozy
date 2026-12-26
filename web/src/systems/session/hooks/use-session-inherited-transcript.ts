@@ -90,7 +90,7 @@ function useCancelInactiveInheritedRead(
       query &&
       previous === query.queryHash &&
       !query.isActive() &&
-      query.state.fetchStatus === "fetching"
+      query.state.fetchStatus !== "idle"
     ) {
       void client.cancelQueries({ queryKey, exact: true }, { revert: true });
     }
