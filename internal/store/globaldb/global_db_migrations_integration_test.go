@@ -4784,3 +4784,71 @@ func assertAlwaysOnConstraints(t *testing.T, db *sql.DB) {
 		t.Errorf("duplicate live triage session: %v", err)
 	}
 }
+
+func TestGlobalDBProjectDeclarationMigration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve one backfill per existing profile and workspace across restarts", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00277_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ws := registerPrefixWorkspace(t, prior, "existing", filepath.Join(t.TempDir(), "offline"))
+		const other = "01J00000000000000000000001"
+		insertPrefixRow(t, prior, "profiles", map[string]any{"id": other, "name": "team", "color": "blue", "emoji": "x", "created_at": "2026-01-01T00:00:00Z"})
+		if err := errors.Join(bindGlobalMigrationFixtureTelemetry(ctx, prior, path), prior.Close()); err != nil {
+			t.Fatal(err)
+		}
+		open := func() *GlobalDB {
+			t.Helper()
+			db, err := openGlobalMigrationUpgrade(t, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return db
+		}
+		db := open()
+		if err := db.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		db = open()
+		t.Cleanup(func() {
+			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		for _, id := range []string{store.DefaultProfileID, other} {
+			if pending, err := db.PendingProjectBackfill(ctx, id, ws); err != nil || !pending {
+				t.Fatalf("pending %s = %v, %v", id, pending, err)
+			}
+		}
+		if err := db.InsertWorkspace(ctx, compozyworkspace.Workspace{ID: "ws_new", Name: "new", RootDir: t.TempDir()}); err != nil {
+			t.Fatal(err)
+		}
+		if pending, err := db.PendingProjectBackfill(ctx, other, "ws_new"); err != nil || pending {
+			t.Fatalf("new workspace pending=%v, %v", pending, err)
+		}
+		record := store.ProjectApproval{Kind: "hook", Source: ".compozy/config.toml", Name: "review", Digest: "original", ApprovedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+		for _, digest := range []string{"original", "edited"} {
+			record.Digest = digest
+			if err := db.SaveProjectApprovals(ctx, other, ws, []store.ProjectApproval{record}, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rows, err := db.ListProjectApprovals(ctx, other, ws)
+		if err != nil || len(rows) != 1 || rows[0].Digest != "original" || !rows[0].ApprovedAt.Equal(record.ApprovedAt) {
+			t.Fatalf("rows=%v, %v", rows, err)
+		}
+		if pending, err := db.PendingProjectBackfill(ctx, store.DefaultProfileID, ws); err != nil || !pending {
+			t.Fatalf("default profile pending=%v, %v", pending, err)
+		}
+		if err := db.DeleteProjectApproval(ctx, other, ws, record); err != nil {
+			t.Fatal(err)
+		}
+		if rows, err := db.ListProjectApprovals(ctx, other, ws); err != nil || len(rows) != 0 {
+			t.Fatalf("revoked=%v, %v", rows, err)
+		}
+	})
+}
