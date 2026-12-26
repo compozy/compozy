@@ -4450,7 +4450,7 @@ func TestRequestLoggingLevels(t *testing.T) {
 	})
 	const (
 		sessionsRoute    = "/api/sessions"
-		performanceRoute = "/api" + clientPerformanceRoute
+		performanceRoute = "/api/client-performance"
 		presenceRoute    = "/api/workspaces/:workspace_id/sessions/:session_id/presence"
 	)
 	for _, tc := range []struct {

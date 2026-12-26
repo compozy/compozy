@@ -8,8 +8,6 @@ import (
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
-const clientPerformanceRoute = "/client-performance"
-
 // RegisterRoutes registers the shared Compozy API routes on the supplied Gin router.
 func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 	if handlers == nil {
@@ -48,7 +46,7 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 		registerFilePreviewRoutes(router, handlers)
 	})
 	signIn.RequireSignedIn(core.SignInAccount, func() {
-		api.POST(clientPerformanceRoute, handlers.privilegedMutationGuard(), handlers.ClientPerformanceHandler())
+		api.POST("/client-performance", handlers.privilegedMutationGuard(), handlers.ClientPerformanceHandler())
 		core.RegisterComputerRoutes(api, handlers.BaseHandlers, handlers.privilegedMutationGuard())
 		router.Any(core.ComputerBridgeRoute,
 			browserRequestProtectionMiddleware(handlers.boundHost), sameOriginFetchGuard,
