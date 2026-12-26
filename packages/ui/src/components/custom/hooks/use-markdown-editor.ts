@@ -110,6 +110,10 @@ export function useMarkdownEditor({
     editor.commands.setTextSelection(editor.state.doc.content.size);
     editor.view.focus();
     editor.commands.scrollIntoView();
+    return () => {
+      // StrictMode detaches the view after cleanup. Restore only focus that the editor still owns.
+      focusOnMount.current = !editor.isDestroyed && editor.view.hasFocus();
+    };
   }, [editor]);
 
   React.useEffect(() => {

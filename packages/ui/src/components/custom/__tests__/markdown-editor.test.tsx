@@ -28,27 +28,50 @@ describe("MarkdownEditor", () => {
     expect(box.querySelectorAll("li")).toHaveLength(2);
   });
 
-  it("Should focus on mount and leave focus on a field selected before the next frame", () => {
-    vi.useFakeTimers();
-    const { unmount } = render(
+  it.each([false, true])(
+    "Should focus on mount and respect focus changes before the next frame with StrictMode %s",
+    reactStrictMode => {
+      vi.useFakeTimers();
+      const { unmount } = render(
+        <>
+          <Harness autoFocus initial="draft" />
+          <input aria-label="Next field" />
+        </>,
+        { reactStrictMode }
+      );
+      try {
+        expect(screen.getByRole("textbox", { name: "Note" })).toHaveFocus();
+        const field = screen.getByRole("textbox", { name: "Next field" });
+        act(() => field.focus());
+        act(() => {
+          vi.advanceTimersToNextFrame();
+        });
+        expect(field).toHaveFocus();
+      } finally {
+        unmount();
+        vi.runOnlyPendingTimers();
+        vi.useRealTimers();
+      }
+    }
+  );
+
+  it("Should leave focus on another field selected before StrictMode replays the mount", () => {
+    let transferred = false;
+    render(
       <>
         <Harness autoFocus initial="draft" />
-        <input aria-label="Next field" />
-      </>
+        <input
+          aria-label="Next field"
+          ref={field => {
+            if (!field || transferred) return;
+            transferred = true;
+            field.focus();
+          }}
+        />
+      </>,
+      { reactStrictMode: true }
     );
-    try {
-      expect(screen.getByRole("textbox", { name: "Note" })).toHaveFocus();
-      const field = screen.getByRole("textbox", { name: "Next field" });
-      act(() => field.focus());
-      act(() => {
-        vi.advanceTimersToNextFrame();
-      });
-      expect(field).toHaveFocus();
-    } finally {
-      unmount();
-      vi.runOnlyPendingTimers();
-      vi.useRealTimers();
-    }
+    expect(screen.getByRole("textbox", { name: "Next field" })).toHaveFocus();
   });
 
   it("Should write a toolbar mark back as Markdown", async () => {
