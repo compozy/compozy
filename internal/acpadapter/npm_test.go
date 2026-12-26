@@ -16,7 +16,6 @@ import (
 )
 
 func TestNPMRegistryAnswers(t *testing.T) {
-	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake npm is a shell script")
 	}
@@ -29,7 +28,14 @@ func TestNPMRegistryAnswers(t *testing.T) {
 	}
 	bin := t.TempDir()
 	var script strings.Builder
-	script.WriteString("#!/bin/sh\ncase \"$2\" in\n")
+	// Finish writing the executable before any parallel child can inherit a writable descriptor.
+	// Each install records its arguments in its own temporary working directory.
+	script.WriteString(`#!/bin/sh
+case "$1" in
+install|ci) echo "$@" > arguments; exit 0 ;;
+esac
+case "$2" in
+`)
 	for spec, answer := range answers {
 		script.WriteString(spec + ") echo '" + answer + "' ;;\n")
 	}
@@ -37,6 +43,7 @@ func TestNPMRegistryAnswers(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "npm"), []byte(script.String()), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	t.Parallel()
 	client := npmCLI{
 		environment: func() []string { return []string{"PATH=" + bin} },
 		logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -83,13 +90,7 @@ func TestNPMRegistryAnswers(t *testing.T) {
 	})
 	t.Run("Should trust the npm cache only for a locked install", func(t *testing.T) {
 		t.Parallel()
-		bin, dir := t.TempDir(), t.TempDir()
-		script := "#!/bin/sh\necho \"$@\" > arguments\n"
-		if err := os.WriteFile(filepath.Join(bin, "npm"), []byte(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		client := client
-		client.environment = func() []string { return []string{"PATH=" + bin} }
+		dir := t.TempDir()
 		for want, req := range map[string]installRequest{
 			"ci --prefer-offline ":     {locked: true},
 			"install --prefer-online ": {},
@@ -109,13 +110,7 @@ func TestNPMRegistryAnswers(t *testing.T) {
 	t.Run("Should own the lockfile settings and leave the version policy to the user", func(t *testing.T) {
 		t.Parallel()
 		// npm reads a flag before an .npmrc file.
-		bin, dir := t.TempDir(), t.TempDir()
-		script := "#!/bin/sh\necho \"$@\" > arguments\n"
-		if err := os.WriteFile(filepath.Join(bin, "npm"), []byte(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		client := client
-		client.environment = func() []string { return []string{"PATH=" + bin} }
+		dir := t.TempDir()
 		if err := client.install(t.Context(), dir, installRequest{}); err != nil {
 			t.Fatalf("install() error = %v", err)
 		}
