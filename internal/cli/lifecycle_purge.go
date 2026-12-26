@@ -53,7 +53,7 @@ func checkPurgeWorktrees(ctx context.Context, runtime *runtimeContext) error {
 	}
 	if len(unsafe) > 0 {
 		return cliErrorf(
-			"cli: purge refused. Save or move the worktrees with unsaved or unreadable files first: %s",
+			"cli: purge refused. Save or move the worktrees with changed, untracked, ignored or unreadable files first: %s",
 			strings.Join(unsafe, ", "),
 		)
 	}

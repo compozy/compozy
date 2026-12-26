@@ -12,7 +12,7 @@
     "Remove the desktop app if you no longer need it.": "Remova o app desktop se não precisar mais dele.",
     "Locate the compozy executable in PATH before you remove it.": "Localize o executável compozy no PATH antes de removê-lo.",
     "cli: inspect worktree folder %q": "cli: falha ao inspecionar a pasta de worktrees %q",
-    "cli: purge refused. Save or move the worktrees with unsaved or unreadable files first: %s": "cli: exclusão recusada. Primeiro salve ou mova as worktrees com arquivos não salvos ou ilegíveis: %s",
+    "cli: purge refused. Save or move the worktrees with changed, untracked, ignored or unreadable files first: %s": "cli: exclusão recusada. Primeiro salve ou mova as worktrees com arquivos alterados, não rastreados, ignorados ou ilegíveis: %s",
     "service: the registered service does not match COMPOZY_HOME. Select the original home first": "serviço: o serviço registrado não corresponde a COMPOZY_HOME. Selecione a pasta original primeiro",
     "cli: run compozy install as your own user without sudo": "cli: execute compozy install com seu usuário, sem sudo",
     "Hidden events": "Eventos ocultos",

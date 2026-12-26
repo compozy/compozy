@@ -1,7 +1,7 @@
 {
-    "Remove the CompozyOS home, including sessions, backups and clean worktrees": "Remover a pasta inicial do CompozyOS, inclusive sessões, backups e worktrees sem alterações",
+    "Remove the home, sessions and backups. Protect changed, untracked and ignored files in worktrees": "Remover a pasta inicial, sessões e backups. Proteger arquivos alterados, não rastreados e ignorados nas worktrees",
     "Confirm permanent removal of CompozyOS home data": "Confirmar a exclusão permanente dos dados da pasta inicial do CompozyOS",
-    "Allow --purge --force to delete worktrees with unsaved or unreadable files": "Permitir que --purge --force exclua worktrees com arquivos não salvos ou ilegíveis",
+    "Allow --purge --force to delete worktrees with changed, untracked, ignored or unreadable files": "Permitir que --purge --force exclua worktrees com arquivos alterados, não rastreados, ignorados ou ilegíveis",
     "Read attempts of a case step": "Ler tentativas de uma etapa do caso",
     "Read case events in time order": "Ler eventos do caso em ordem cronológica",
     "Step identifier": "Identificador da etapa",

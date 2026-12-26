@@ -162,10 +162,11 @@ func newUninstallCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	cmd.Flags().
-		BoolVar(&purge, "purge", false, "Remove the CompozyOS home, including sessions, backups and clean worktrees")
+		BoolVar(&purge, "purge", false,
+			"Remove the home, sessions and backups. Protect changed, untracked and ignored files in worktrees")
 	cmd.Flags().
 		BoolVar(&discardWorktrees, "discard-worktrees", false,
-			"Allow --purge --force to delete worktrees with unsaved or unreadable files")
+			"Allow --purge --force to delete worktrees with changed, untracked, ignored or unreadable files")
 	cmd.Flags().BoolVar(&force, "force", false, "Confirm permanent removal of CompozyOS home data")
 	return cmd
 }
@@ -195,6 +196,13 @@ func uninstallLocal(cmd *cobra.Command, deps commandDeps, state managedState, pu
 	}
 	record.DaemonStopped = stopped
 
+	// Refuse before unregistering the service if an agent saved a file during shutdown.
+	if stopped && purge && !discardWorktrees {
+		if err := checkPurgeWorktrees(cmd.Context(), runtime); err != nil {
+			return err
+		}
+	}
+
 	record.ServiceRemoved, err = removeHomeUserService(cmd.Context(), deps, runtime.HomePaths)
 	if err != nil {
 		return err
@@ -210,7 +218,7 @@ func uninstallLocal(cmd *cobra.Command, deps commandDeps, state managedState, pu
 	record.Removed = removed
 
 	if purge {
-		// Stopping active agents can leave new files in a previously clean checkout.
+		// Check again immediately before deletion. Service removal can take time.
 		if !discardWorktrees {
 			if err := checkPurgeWorktrees(cmd.Context(), runtime); err != nil {
 				return err

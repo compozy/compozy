@@ -210,8 +210,8 @@ func TestManagedRecommendationReportsNPMCommands(t *testing.T) {
 
 func TestUninstallProtectsManagedWorktrees(t *testing.T) {
 	t.Parallel()
-	t.Run("Should refuse an untracked file even when Git hides untracked files", func(t *testing.T) {
-		t.Parallel()
+	newCheckout := func(t *testing.T) (commandDeps, compozyconfig.HomePaths, string) {
+		t.Helper()
 		deps := newWorkspaceTestDeps(t, &stubClient{})
 		home, err := deps.resolveHome()
 		if err != nil {
@@ -233,6 +233,40 @@ func TestUninstallProtectsManagedWorktrees(t *testing.T) {
 				t.Fatalf("git %v: %s %v", args, out, err)
 			}
 		}
+		return deps, home, path
+	}
+
+	t.Run("Should keep the service if an agent creates an ignored file during shutdown", func(t *testing.T) {
+		t.Parallel()
+		deps, home, path := newCheckout(t)
+		git := worktree.NewDeferredGitRunner(0)
+		excludes := filepath.Join(t.TempDir(), "ignore")
+		writeFile(t, excludes, ".env\n")
+		if _, out, err := git.Run(t.Context(), path, "config", "core.excludesFile", excludes); err != nil {
+			t.Fatalf("git config: %s %v", out, err)
+		}
+		file := filepath.Join(path, ".env")
+		writeFile(t, home.DaemonInfo, `{"pid":999999,"port":0,"started_at":"2026-04-03T12:00:00Z"}`)
+		running := true
+		deps.processAlive = func(int) bool { return running }
+		manager := &testUserService{enabled: true, mainPID: 999999, onStop: func() {
+			writeFile(t, file, "private")
+			running = false
+		}}
+		deps.newUserService = func(compozyconfig.HomePaths, string) (userService, error) { return manager, nil }
+		_, _, err := executeRootCommand(t, deps, "uninstall", "--purge", "--force")
+		assertErrorContains(t, err, "draft")
+		if manager.uninstalls != 0 || !manager.enabled {
+			t.Fatal("uninstall removed the service after a refused purge")
+		}
+		if data, err := os.ReadFile(file); err != nil || string(data) != "private" {
+			t.Fatalf("ignored file = %q, %v", data, err)
+		}
+	})
+
+	t.Run("Should refuse an untracked file even when Git hides untracked files", func(t *testing.T) {
+		t.Parallel()
+		deps, _, path := newCheckout(t)
 		draft := filepath.Join(path, "draft.txt")
 		writeFile(t, draft, "work")
 		if _, _, err := executeRootCommand(
