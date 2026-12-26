@@ -589,6 +589,55 @@ exec '%[2]s' "$@"
 			t.Fatalf("baseline after the commit = %+v, %v", base, err)
 		}
 	})
+	t.Run("Should refuse a replaced index when HEAD stays fixed", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("the wrapper is a shell script")
+		}
+		f := newFixture(t)
+		f.write("tracked", "original")
+		f.write("sibling", "before")
+		f.commit()
+		head := f.git(f.root, "rev-parse", "HEAD")
+		f.write("tracked", "staged")
+		f.git(f.root, "add", "--", "tracked")
+		staged := f.capture("")
+		f.write("tracked", "original")
+		f.write("sibling", "dirty")
+		git, err := exec.LookPath("git")
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		// Return the old index records and then replace that index before ls-files exits.
+		wrapper := fmt.Sprintf(`#!/bin/sh
+case " $* " in *" ls-files --stage "*)
+	if mkdir '%[1]s/replaced' 2>/dev/null; then
+		'%[2]s' "$@" || exit 1
+		exec '%[2]s' -C '%[3]s' add -- tracked
+	fi ;;
+esac
+exec '%[2]s' "$@"
+`, dir, git, f.root)
+		if err := os.WriteFile(filepath.Join(dir, "git"), []byte(wrapper), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		ref := BaselineRef("session", "index")
+		base, err := f.store.CaptureBaseline(t.Context(), f.root, ref, CaptureOptions{})
+		if !errors.Is(err, errIndexMoved) || base.TreeOID != "" || base.RefName != "" {
+			t.Fatalf("baseline during index replacement = %+v, %v", base, err)
+		}
+		shadow := f.store.shadow(f.root).dir
+		if f.git(f.root, "rev-parse", "HEAD") != head || f.git(shadow, "for-each-ref", ref) != "" ||
+			f.git(shadow, "show", staged.RefName+":tracked") != "staged" {
+			t.Fatal("index replacement changed HEAD or the saved baseline, or published an inconsistent ref")
+		}
+		next, err := f.store.CaptureBaseline(t.Context(), f.root, ref, CaptureOptions{})
+		if err != nil || next.TreeOID == "" || f.git(shadow, "show", ref+":tracked") != "original" ||
+			f.git(shadow, "show", ref+":sibling") != "dirty" {
+			t.Fatalf("baseline after index replacement = %+v, %v", next, err)
+		}
+	})
 }
 
 // This test changes the process-wide Git config location.

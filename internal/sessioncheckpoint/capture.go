@@ -108,7 +108,10 @@ func (g gitRepo) value(ctx context.Context, args ...string) (string, error) {
 	return strings.TrimSuffix(string(data), "\n"), err
 }
 
-var errHeadMoved = errors.New("the Git HEAD moved during the checkpoint capture")
+var (
+	errHeadMoved  = errors.New("the Git HEAD moved during the checkpoint capture")
+	errIndexMoved = errors.New("the Git index changed during the checkpoint capture")
+)
 
 // head returns no commit for an unborn branch.
 func (g gitRepo) head(ctx context.Context) (string, error) {
@@ -168,16 +171,10 @@ func (s *Store) snapshot(ctx context.Context, root string, opts CaptureOptions) 
 		return result, err
 	}
 	start = time.Now()
-	files, skipped, rules, err := c.inventory(ctx, opts)
+	files, skipped, rules, err := c.snapshotInventory(ctx, opts)
 	result.Stats.InventoryMS = time.Since(start).Milliseconds()
 	if err != nil {
 		return result, err
-	}
-	// The import can wait for seconds. A commit in that time makes the status describe another tree.
-	if head, err := c.source.head(ctx); err != nil {
-		return result, err
-	} else if head != c.head {
-		return result, errHeadMoved
 	}
 	start = time.Now()
 	defer func() { result.Stats.TreeMS = time.Since(start).Milliseconds() }()

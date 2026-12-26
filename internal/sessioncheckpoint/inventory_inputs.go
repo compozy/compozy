@@ -3,9 +3,11 @@ package sessioncheckpoint
 import (
 	"context"
 	"errors"
+	"os"
 	"path"
 	"strings"
 
+	"github.com/compozy/compozy/internal/fileutil"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -14,8 +16,58 @@ type inventoryInputs struct {
 	trustIndex, checkMode bool
 }
 
-// Read the index, worktree and repository options independently. Only the excludes
-// lookup can read global user configuration. The status reader also suppresses filters.
+// Git replaces the index independently of HEAD. Reject mixed status and staging
+// records before the capture can reuse a blob or publish a tree.
+func (c checkout) snapshotInventory(
+	ctx context.Context, opts CaptureOptions,
+) (inventory, []string, []string, error) {
+	index, err := c.source.value(ctx, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err != nil {
+		return inventory{}, nil, nil, err
+	}
+	before, err := sourceIndexInfo(index)
+	if err != nil {
+		return inventory{}, nil, nil, err
+	}
+	files, skipped, rules, err := c.inventory(ctx, opts)
+	if err != nil {
+		return inventory{}, nil, nil, err
+	}
+	if head, err := c.source.head(ctx); err != nil {
+		return inventory{}, nil, nil, err
+	} else if head != c.head {
+		return inventory{}, nil, nil, errHeadMoved
+	}
+	after, err := sourceIndexInfo(index)
+	if err != nil {
+		return inventory{}, nil, nil, err
+	}
+	if !sameSourceIndex(before, after) {
+		return inventory{}, nil, nil, errIndexMoved
+	}
+	return files, skipped, rules, nil
+}
+
+func sourceIndexInfo(name string) (os.FileInfo, error) {
+	info, err := os.Stat(name)
+	// A new checkout can have no index until the first staged change.
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	return info, err
+}
+
+func sameSourceIndex(before, after os.FileInfo) bool {
+	if before == nil || after == nil {
+		return before == nil && after == nil
+	}
+	first, _ := fileutil.ChangeIdentity(before)
+	last, _ := fileutil.ChangeIdentity(after)
+	return os.SameFile(before, after) && first == last && before.Size() == after.Size() &&
+		before.ModTime().Equal(after.ModTime())
+}
+
+// Only the excludes lookup can read global user configuration. The status reader suppresses filters.
 func (c checkout) inventoryInputs(ctx context.Context) (inventoryInputs, error) {
 	var inputs inventoryInputs
 	group, ctx := errgroup.WithContext(ctx)
