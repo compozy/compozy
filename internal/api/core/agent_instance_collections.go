@@ -9,6 +9,7 @@ import (
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	profilepkg "github.com/compozy/compozy/internal/profile"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/gin-gonic/gin"
 )
 
@@ -212,6 +213,11 @@ func (h *BaseHandlers) ResolveInstanceWorkspace(ctx context.Context, ref string)
 		return "", nil
 	}
 	resolved, err := h.Workspaces.Resolve(ctx, ref)
+	if workspacepkg.IsRootUnavailable(err) {
+		// The stored agents and their history stay readable without the folder.
+		registered, getErr := h.Workspaces.Get(ctx, ref)
+		return registered.ID, getErr
+	}
 	return resolved.ID, err
 }
 

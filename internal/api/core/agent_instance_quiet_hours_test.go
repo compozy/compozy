@@ -81,6 +81,9 @@ func testQuietAgentHours(t *testing.T) {
 						}
 						return workspacepkg.ResolvedWorkspace{ID: ref, RootDir: root}, nil
 					},
+					GetFn: func(_ context.Context, ref string) (workspacepkg.Workspace, error) {
+						return workspacepkg.Workspace{ID: ref, RootMissing: true}, nil
+					},
 				},
 			)
 			fixture.Handlers.AgentInstances = &core.AgentInstanceAPI{
@@ -106,6 +109,19 @@ func testQuietAgentHours(t *testing.T) {
 				if len(agent.ActiveHours) != expected {
 					t.Fatalf("hours: %#v", agent)
 				}
+			}
+			resolveError = workspacepkg.ErrWorkspaceRootMissing
+			response = httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(
+				response,
+				httptest.NewRequestWithContext(t.Context(), "GET", "/quiet?workspace=healthy", nil),
+			)
+			result = contract.QuietCheckInsResponse{}
+			if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+			if response.Code != 200 || len(result.Agents) != 1 || result.Agents[0].WorkspaceID != "healthy" {
+				t.Fatalf("missing root: %d %s", response.Code, response.Body.String())
 			}
 			resolveError = storeFailure
 			response = httptest.NewRecorder()
