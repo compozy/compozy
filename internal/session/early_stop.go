@@ -272,7 +272,7 @@ func (m *Manager) earlyStopEligible(ctx context.Context, info *Info, turnID stri
 		return false
 	}
 	if !supervisionProvesNoOpenWork(info.Supervision) || HasBlockingInteraction(info.PendingInteractions) ||
-		info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 {
+		info.PendingCredentialCount > 0 || info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 {
 		return false
 	}
 	parentID := store.NormalizeSessionLineage(info.ID, info.Lineage).ParentSessionID

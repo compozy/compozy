@@ -5604,7 +5604,7 @@ func TestInstanceSupersededAdmission(t *testing.T) {
 }
 
 func TestInstanceRotationPublication(t *testing.T) {
-	for _, scenario := range []string{"publish", "indeterminate admission", "stale pointer", "new admission", "placement failure", "busy predecessor", "busy successor", "pending interaction", "live descendant", "pending child delivery", "open child wake", "armed reply watch", "fired reply watch"} {
+	for _, scenario := range []string{"publish", "indeterminate admission", "stale pointer", "new admission", "placement failure", "busy predecessor", "busy successor", "pending interaction", "pending password request", "live descendant", "pending child delivery", "open child wake", "armed reply watch", "fired reply watch"} {
 		t.Run("Should fence rotation publication for "+scenario, func(t *testing.T) {
 			t.Parallel()
 			db := openTestGlobalDB(t)
@@ -5697,6 +5697,16 @@ func TestInstanceRotationPublication(t *testing.T) {
 				}
 				_, err = db.DB().
 					ExecContext(t.Context(), `UPDATE sessions SET activity_json='{"turn_id":"busy"}' WHERE id=?`, id)
+			case "pending password request":
+				_, err = db.DB().
+					ExecContext(t.Context(), "UPDATE sessions SET pending_credential_count=1 WHERE id=?", main)
+				if err != nil {
+					t.Fatal(err)
+				}
+				reasons, readErr := repo.RotationBlockers(t.Context(), main)
+				if readErr != nil || !slices.Contains(reasons, "pending_interaction") {
+					t.Fatalf("rotation blockers = %v, %v, want pending_interaction", reasons, readErr)
+				}
 			case "pending interaction":
 				_, err = db.DB().
 					ExecContext(t.Context(), `INSERT INTO session_pending_interactions (interaction_id,session_id,kind,provider_request_id,status,created_at) VALUES ('interaction',?,'permission','req','pending','2026-11-01T00:00:00Z')`, main)
@@ -6894,6 +6904,31 @@ func assertRotationMetadata(
 
 func TestInstanceCatalogAttention(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep a password request visible until it settles, even after shutdown", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, main := catalogMainFixture(t)
+		repo := db.Instances()
+		for _, step := range []struct {
+			state, reason string
+			pending       int
+		}{{"active", "", 1}, {"stopped", "shutdown", 1}, {"stopped", "shutdown", 0}} {
+			if _, err := db.DB().ExecContext(ctx,
+				"UPDATE sessions SET state=?, stop_reason=NULLIF(?,''), pending_credential_count=? WHERE id=?",
+				step.state, step.reason, step.pending, main.MainSessionID,
+			); err != nil {
+				t.Fatal(err)
+			}
+			want := step.pending > 0
+			if got, err := repo.NeedsAttention(ctx, main.ID); err != nil || got != want {
+				t.Fatalf("NeedsAttention for %v = %t, %v, want %t", step, got, err, want)
+			}
+			if got, err := repo.HasLiveInteractions(ctx, main.ID); err != nil || got != want {
+				t.Fatalf("HasLiveInteractions for %v = %t, %v, want %t", step, got, err, want)
+			}
+		}
+	})
+
 	t.Run(
 		"Should count unresolved proposal indexes and pending reviews independently of failure delivery",
 		func(t *testing.T) {

@@ -135,7 +135,8 @@ func (r *instanceMainRotator) deferRotationRetry(id string) {
 }
 
 func rotationRuntimeBlocker(info *session.Info, monitors []monitor.Monitor) string {
-	if info.State != session.StateActive || info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 {
+	if info.State != session.StateActive || info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 ||
+		info.PendingCredentialCount > 0 {
 		return "session_state_or_interaction"
 	}
 	if info.Liveness != nil && info.Liveness.Activity != nil && info.Liveness.Activity.TurnID != "" {
