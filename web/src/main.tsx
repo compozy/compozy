@@ -92,11 +92,11 @@ if (rootElement && !rootElement.innerHTML) {
           <TanStackQueryProvider {...TanStackQueryProviderContext}>
             <RouterProvider router={router} />
           </TanStackQueryProvider>
-          {/* Keep notifications below the window actions at both Sonner breakpoints. */}
+          {/* Leave the header and the controls at the end of the first row available. */}
           <ThemeToaster
-            position="top-right"
+            position="top-center"
             visibleToasts={3}
-            offset={{ top: toastTop, right: "0.75rem" }}
+            offset={{ top: toastTop }}
             mobileOffset={{
               top: toastTop,
               left: "0.5rem",
