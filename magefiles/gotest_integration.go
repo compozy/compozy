@@ -168,6 +168,42 @@ func integrationSubShardEnv(
 	return env, nil
 }
 
+// runIntegrationPlan runs store replays before the concurrent globaldb upgrades.
+// The two packages share the runner, but the globaldb slot limit is process-local.
+// Keep the planned indices so the two phases never overwrite each other's receipts.
+func runIntegrationPlan(
+	ctx context.Context,
+	specs []goTestShard,
+	plans [][]goUnitTestInvocation,
+	run func(context.Context, goTestShard, int, goUnitTestInvocation) error,
+) error {
+	byShard := make(map[int][]goUnitTestInvocation, len(specs))
+	var failures []error
+	for i, sub := range specs {
+		byShard[sub.index] = plans[i]
+		for index, invocation := range plans[i] {
+			if !slices.Contains(invocation.packages, goIntegrationStorePackage) {
+				continue
+			}
+			if err := run(ctx, sub, index, invocation); err != nil {
+				failures = append(failures, fmt.Errorf("integration sub-shard %d/%d: %w", sub.index+1, sub.total, err))
+			}
+		}
+	}
+	err := runIntegrationSubShards(ctx, specs, func(runCtx context.Context, sub goTestShard) error {
+		for index, invocation := range byShard[sub.index] {
+			if slices.Contains(invocation.packages, goIntegrationStorePackage) {
+				continue
+			}
+			if err := run(runCtx, sub, index, invocation); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return errors.Join(append(failures, err)...)
+}
+
 // runIntegrationSubShards runs every sub-shard concurrently, waits for all
 // processes to finish so timing and flake receipts flush, and fails closed if
 // any sub-shard exits non-zero.
