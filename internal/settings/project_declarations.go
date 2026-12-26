@@ -247,6 +247,7 @@ func (s *service) recordProjectConfigWrite(ctx context.Context, result *Mutation
 		)
 	}
 	if err != nil {
+		result.WarningCodes = append(make([]string, len(result.Warnings)), "project_declaration_approval_failed")
 		result.Warnings = append(
 			result.Warnings,
 			"CompozyOS saved the declaration but could not apply consent. Review it again.",

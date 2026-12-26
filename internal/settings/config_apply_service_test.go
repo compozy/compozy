@@ -654,7 +654,8 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 		})
 
 		service := testService(t, homePaths, Dependencies{
-			ApplyRecords: NewConfigApplyRecordRepository(db.DB(), nil),
+			ApplyRecords:   NewConfigApplyRecordRepository(db.DB(), nil),
+			ProjectConsent: failedProjectConsent{},
 			WorkspaceResolver: fakeWorkspaceResolver{resolved: map[string]workspacepkg.ResolvedWorkspace{
 				workspaceID: {
 					ID: workspaceID, RootDir: workspaceRoot,
@@ -710,6 +711,16 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 		if envelope.Scope != ScopeWorkspace ||
 			!reflect.DeepEqual(envelope.AvailableScopes, []ScopeKind{ScopeUser, ScopeWorkspace}) {
 			t.Fatalf("GetSection(workspace roles) envelope = %#v", envelope)
+		}
+		// The write succeeds even when the operator's approval cannot be recorded.
+		roles.AutoTitle.FallbackChain[0].Command = "codex acp"
+		result, err = service.ApplySection(WithProjectOperator(WithMutationSource(ctx, "uds")), SectionUpdateRequest{
+			Section: SectionRoles, Scope: ScopeWorkspace, WorkspaceID: workspaceID, Roles: &roles,
+		})
+		if err != nil || !result.Applied || !slices.Equal(result.WarningCodes, []string{"project_declaration_approval_failed"}) ||
+			len(result.Warnings) != 1 ||
+			result.Warnings[0] == "" {
+			t.Fatalf("approval warning = %v, %v, err = %v", result.WarningCodes, result.Warnings, err)
 		}
 	})
 
@@ -3303,4 +3314,12 @@ func TestApplyProviderAdaptersSection(t *testing.T) {
 			t.Fatalf("persisted = %#v, %v", persisted.ProviderAdapters, err)
 		}
 	})
+}
+
+type failedProjectConsent struct{}
+
+func (failedProjectConsent) ChangeProjectConsent(
+	context.Context, string, string, ProjectDeclaration, bool,
+) error {
+	return errors.New("approval unavailable")
 }

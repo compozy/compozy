@@ -3784,6 +3784,12 @@
           "agent": {
             "$ref": "#/components/schemas/AgentPayload"
           },
+          "warning_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "warnings": {
             "items": {
               "type": "string"
@@ -47364,6 +47370,12 @@
           "skipped_reason": {
             "type": "string"
           },
+          "warning_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "warnings": {
             "items": {
               "type": "string"
@@ -50968,6 +50980,12 @@
           "skipped_reason": {
             "type": "string"
           },
+          "warning_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "warnings": {
             "items": {
               "type": "string"
@@ -51491,6 +51509,12 @@
           "sources": {
             "items": {
               "$ref": "#/components/schemas/SettingsSkillSourcePayload"
+            },
+            "type": "array"
+          },
+          "warning_codes": {
+            "items": {
+              "type": "string"
             },
             "type": "array"
           },

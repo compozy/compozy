@@ -1,4 +1,5 @@
 {
+    "settings_forms_project_approval_failed": "CompozyOS saved the change but could not approve it. Review it in Project approvals.",
     "settings_forms_approval_immediate": "You can allow or revoke a project change without restarting CompozyOS.",
     "settings_forms_project_approvals": "Project approvals · {project} · {profile}",
     "settings_forms_project_hooks": "Project hooks · {project}",

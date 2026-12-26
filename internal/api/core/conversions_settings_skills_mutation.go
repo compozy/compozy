@@ -23,6 +23,7 @@ func SettingsSkillsMutationResponseFromResult(
 		RestartRequired:        apply.RestartRequired,
 		RestartScope:           apply.RestartScope,
 		Warnings:               apply.Warnings,
+		WarningCodes:           apply.WarningCodes,
 		PartialFailures:        apply.PartialFailures,
 		Skipped:                apply.Skipped,
 		SkippedReason:          apply.SkippedReason,

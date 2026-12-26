@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { useMCPOverrideEditor } from "../use-mcp-override-editor";
 import type { SettingsMCPServerEntry } from "../../types";
 import { toast } from "@compozy/ui";
@@ -359,6 +360,33 @@ describe("useUpdateSettingsAttention", () => {
 });
 
 describe("useUpdateSettingsRoles", () => {
+  it("Should translate the approval warning and preserve uncoded and unknown messages", async () => {
+    const previous = getLocalePreference();
+    const { queryClient, wrapper } = createWrapper();
+    vi.mocked(updateSettingsRoles).mockResolvedValue({
+      ...generalMutation,
+      section: "roles",
+      warnings: ["Uncoded", "Saved but waiting", "Other"],
+      warning_codes: ["", "project_declaration_approval_failed", "future_code"],
+    });
+    const { result, unmount } = renderHook(() => useUpdateSettingsRoles(), { wrapper });
+    try {
+      setLocalePreference("pt-BR");
+      await act(async () => {
+        await result.current.mutateAsync({ config: settingsRolesSectionFixture.config });
+      });
+      expect(settingsRestartStore.getSnapshot().context.lastMutation?.warnings).toEqual([
+        "Uncoded",
+        "O CompozyOS salvou a alteração, mas não conseguiu aprová-la. Revise a alteração em Aprovações do projeto.",
+        "Other",
+      ]);
+    } finally {
+      unmount();
+      queryClient.clear();
+      setLocalePreference(previous);
+    }
+  });
+
   it("Should reconcile the section cache and invalidate role consumers", async () => {
     const { queryClient, wrapper } = createWrapper();
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");

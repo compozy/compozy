@@ -412,6 +412,7 @@ export function useSetProviderEnabled() {
 }
 
 export function usePutSettingsHook() {
+  const locale = useLocale();
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -421,7 +422,12 @@ export function usePutSettingsHook() {
       filter,
     }: NameBodyParams<SettingsHookRequest> & { filter?: SettingsHookPutFilter }) =>
       putSettingsHook(name, body, filter ?? {}),
-    onSuccess: recordSettingsMutation,
+    onSuccess: result => {
+      recordSettingsMutation(result);
+      if (result.warning_codes?.includes("project_declaration_approval_failed")) {
+        toast.warning(m.settings_forms_project_approval_failed({}, { locale }));
+      }
+    },
     onSettled: () => invalidateHooks(queryClient),
   });
 }

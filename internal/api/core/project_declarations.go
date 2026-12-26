@@ -23,7 +23,7 @@ func (h *BaseHandlers) recordProjectAgentWrite(
 	workspaceID, profileName string,
 	before *compozyconfig.AgentDef,
 	after compozyconfig.AgentDef,
-	warnings *[]string,
+	result *contract.AgentResponse,
 ) {
 	recorder, ok := h.Settings.(settingspkg.ProjectAgentRecorder)
 	if !ok || workspaceID == "" || !projectOperator(c) {
@@ -36,7 +36,8 @@ func (h *BaseHandlers) recordProjectAgentWrite(
 		before,
 		after,
 	); err != nil {
-		*warnings = append(*warnings, "CompozyOS saved the agent. Review its project approval in Settings.")
+		result.WarningCodes = append(make([]string, len(result.Warnings)), "project_agent_approval_failed")
+		result.Warnings = append(result.Warnings, "CompozyOS saved the agent. Review its project approval in Settings.")
 	}
 }
 
