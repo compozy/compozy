@@ -2,15 +2,22 @@ import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { isAgentEventPayload } from "@compozy/client-core";
-import { deriveSessionRows } from "@/components/assistant-ui/session-timeline.logic";
 
 import { isSessionErrorEvent } from "./runtime-activity-notice";
 import type { SpeechSegment } from "./session-speech-types";
-import { isRecord, toTimelineParts } from "./timeline-message-parts";
+import { isRecord } from "./timeline-message-parts";
 
 const parser = unified().use(remarkParse).use(remarkGfm);
 const MAX_SEGMENT = 600;
 const MAX_RESPONSE = 100_000;
+/** Bound raw Markdown before parsing, including supplementary Unicode characters. */
+export const MAX_SPEECH_MARKDOWN_CODE_UNITS = 200_000;
+
+export type SpeechPreparation =
+  | { kind: "ready"; text: string }
+  | { kind: "empty" }
+  | { kind: "too-long" }
+  | { kind: "failed" };
 interface SpeechNode {
   type: string;
   value?: string;
@@ -65,23 +72,29 @@ export function speechMessageHasFailure(content: unknown): boolean {
   );
 }
 
-/** Only typed, visible assistant text is passed to this extractor by the message action. */
-export function extractSpeechText(content: unknown): string {
-  if (speechMessageHasFailure(content)) return "";
-  // Use the transcript's own projection to preserve split words, Markdown fences,
-  // and boundaries at rendered tool/reasoning rows while skipping invisible receipts.
-  const parts =
-    typeof content === "string"
-      ? [content]
-      : deriveSessionRows(toTimelineParts({ content })).flatMap(row =>
-          row.kind === "text" && !row.part.parentToolCallId ? [row.part.text] : []
-        );
+/** Markdown blocks have already been projected by the transcript's owning UI. */
+export function extractSpeechText(parts: readonly string[]): string {
   const chunks: string[] = [];
   for (const part of parts) {
     const text = prose(parser.parse(part)).trim();
     if (text) chunks.push(text);
   }
   return chunks.join("\n\n");
+}
+
+/** Keep parsing work bounded and errors inside the optional speech feature. */
+export function prepareSpeechMarkdown(parts: readonly string[]): SpeechPreparation {
+  let length = 0;
+  for (const part of parts) {
+    length += part.length;
+    if (length > MAX_SPEECH_MARKDOWN_CODE_UNITS) return { kind: "too-long" };
+  }
+  try {
+    const text = extractSpeechText(parts);
+    return text ? { kind: "ready", text } : { kind: "empty" };
+  } catch {
+    return { kind: "failed" };
+  }
 }
 
 /** Preserve Unicode codepoints and original order, preferring sentence boundaries. */

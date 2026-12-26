@@ -4,6 +4,8 @@ Read a completed assistant response in the web or desktop app by selecting its s
 
 In Settings → General → Read aloud, set the language, an installed voice and speed. Automatic language uses the application locale; automatic voice chooses a local voice with a matching language. Choose another language or install an appropriate operating-system voice if the control is unavailable. Some Chromium/Electron builds and operating systems do not expose local voices. Device preferences apply to the next playback and are not daemon configuration. No network voice or external endpoint is selected, and no speech audio or response text is saved by this feature.
 
+For bounded renderer work, speech preparation rejects responses above 4,096 parts or 200,000 raw Markdown UTF-16 code units before Markdown parsing. Spoken text remains limited to 100,000 Unicode codepoints, split into segments of at most 600 codepoints; oversized responses are rejected, never silently truncated.
+
 ## Focused QA (not yet executed on real devices)
 
 Repeat in the web app and packaged desktop app, in English and Brazilian Portuguese:
@@ -15,5 +17,5 @@ Repeat in the web app and packaged desktop app, in English and Brazilian Portugu
 5. Pick a language, installed voice and speed; reload and verify the preferences. Remove the compatible voice or use a device with no local voices. The control is unavailable rather than sending text to a remote service.
 6. Use keyboard navigation and a screen reader; verify accessible names, playback state, and language changes. Verify no new prompt or microphone permission request and no TTS network request. Exercise the existing composer dictation separately.
 
-Mocked engine tests can establish the renderer's selection and state contract, but do not establish actual audible output or OS voice availability. Record real-device evidence and current-head CI before marking the PR ready.
+Mocked engine tests can establish the renderer's selection and state contract, but do not establish actual audible output or OS voice availability. Record real-device evidence and current-head CI before merging the PR.
 

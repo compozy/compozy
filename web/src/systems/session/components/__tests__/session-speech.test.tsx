@@ -8,6 +8,7 @@ import {
   SessionTranscriptHasOlderContext,
   SessionTranscriptMessagesContext,
 } from "../../lib/session-transcript-thread-context-value";
+import { prepareSpeechMarkdown } from "../../lib/session-speech-text";
 import { sessionSpeech } from "../../lib/session-speech-coordinator";
 
 function installSpeech(localService: boolean) {
@@ -41,7 +42,7 @@ function Pane({
   return (
     <SessionSpeechScope sessionId={sessionId} workspaceId="workspace">
       {showRow ? (
-        <SessionSpeechAction messageId="message" content={[{ type: "text", text: content }]} />
+        <SessionSpeechAction messageId="message" prepared={prepareSpeechMarkdown([content])} />
       ) : null}
       <SessionSpeechControls />
     </SessionSpeechScope>
@@ -63,7 +64,10 @@ function CachedInheritedResponse({ available }: { available: boolean }) {
   return (
     <SpeechContext value={context}>
       <SessionSpeechSourceContext value="source-session">
-        <SessionSpeechAction messageId="inherited" content="Inherited text." />
+        <SessionSpeechAction
+          messageId="inherited"
+          prepared={prepareSpeechMarkdown(["Inherited text."])}
+        />
       </SessionSpeechSourceContext>
     </SpeechContext>
   );

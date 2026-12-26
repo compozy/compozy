@@ -32,23 +32,21 @@ describe("device speech preferences", () => {
   });
 
   it("keeps a failed storage write in memory when consumers remount", () => {
-    const key = "compozy.speech.playback";
-    const before = window.localStorage.getItem(key);
-    window.localStorage.setItem(key, JSON.stringify({ version: 1, rate: 0.75 }));
-    const write = vi.spyOn(Storage.prototype, "setItem");
+    const getItem = vi.fn(() => JSON.stringify({ version: 1, rate: 0.75 }));
+    const setItem = vi.fn(() => {
+      throw new Error("Storage unavailable");
+    });
+    vi.stubGlobal("window", { localStorage: { getItem, setItem } });
     try {
       loadSpeechPreferences();
       expect(speechPreferences.getSnapshot().context.rate).toBe(0.75);
-      write.mockImplementationOnce(() => {
-        throw new Error("Storage unavailable");
-      });
       saveSpeechPreferences({ rate: 1.5 });
       loadSpeechPreferences();
       expect(speechPreferences.getSnapshot().context.rate).toBe(1.5);
+      expect(getItem).toHaveBeenCalledOnce();
+      expect(setItem).toHaveBeenCalledOnce();
     } finally {
-      write.mockRestore();
-      if (before === null) window.localStorage.removeItem(key);
-      else window.localStorage.setItem(key, before);
+      vi.unstubAllGlobals();
     }
   });
 });

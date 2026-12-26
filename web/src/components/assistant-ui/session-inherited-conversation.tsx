@@ -120,7 +120,7 @@ function InheritedRange({
   const inspectSource =
     followPredecessors &&
     transcript.status === "ready" &&
-    !transcript.hasOlder &&
+    transcript.olderStatus === "exhausted" &&
     !seen.includes(sourceSessionId);
   return (
     <>
@@ -220,7 +220,7 @@ function InheritedBody({
     sourceSessionId,
     transcript.status !== "error" &&
       transcript.status !== "unavailable" &&
-      !(transcript.status === "ready" && transcript.olderUnavailable),
+      transcript.olderStatus !== "unavailable",
     transcript.status === "ready" ? transcript.messages.map(message => message.id) : undefined
   );
 
@@ -313,26 +313,27 @@ function InheritedOlderControl({
   const locale = useLocale();
 
   // The source went away after the tail loaded: the rows already read stay, paging stops.
-  if (transcript.olderUnavailable) return <InheritedUnavailable testSuffix={testSuffix} />;
-  if (!transcript.hasOlder) return null;
+  if (transcript.olderStatus === "unavailable")
+    return <InheritedUnavailable testSuffix={testSuffix} />;
+  if (transcript.olderStatus === "exhausted") return null;
   return (
     <div className="flex items-center gap-2">
-      {transcript.olderFailed ? (
+      {transcript.olderStatus === "error" ? (
         <span className={META_CLASS} role="alert">
           {m.web_chat_couldnt_load_earlier_messages({}, { locale })}
         </span>
       ) : null}
       <Button
-        aria-busy={transcript.isFetchingOlder}
+        aria-busy={transcript.olderStatus === "loading"}
         data-testid={`session-inherited-load-older${testSuffix}`}
-        disabled={transcript.isFetchingOlder}
+        disabled={transcript.olderStatus === "loading"}
         onClick={transcript.loadOlder}
         size="xs"
         type="button"
         variant="ghost"
       >
-        {transcript.isFetchingOlder ? <Spinner aria-hidden="true" /> : null}
-        {transcript.olderFailed
+        {transcript.olderStatus === "loading" ? <Spinner aria-hidden="true" /> : null}
+        {transcript.olderStatus === "error"
           ? m.web_chat_try_again({}, { locale })
           : m.web_chat_show_earlier_messages({}, { locale })}
       </Button>

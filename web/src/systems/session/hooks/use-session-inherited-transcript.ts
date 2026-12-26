@@ -20,16 +20,14 @@ export type SessionInheritedTranscriptStatus =
   | "error"
   | "ready";
 
+export type InheritedOlderStatus = "available" | "loading" | "error" | "unavailable" | "exhausted";
+
 export interface SessionInheritedTranscriptState {
   status: SessionInheritedTranscriptStatus;
   /** Oldest first, read-only: the source's rows through the cut, never the child's. */
   messages: readonly ThreadMessage[];
-  hasOlder: boolean;
-  isFetchingOlder: boolean;
-  /** An older page failed transiently; the loaded rows stay and the older control retries. */
-  olderFailed: boolean;
-  /** An older page found the source gone; the loaded rows stay and paging stops. */
-  olderUnavailable: boolean;
+  /** Loaded rows survive transient paging errors and confirmed source loss. */
+  olderStatus: InheritedOlderStatus;
   loadOlder: () => void;
   retry: () => void;
 }
@@ -57,16 +55,16 @@ export function useSessionInheritedTranscript(
   else if (query.isError) {
     status = isInheritedTranscriptUnavailable(query.error) ? "unavailable" : "error";
   } else if (expanded) status = "pending";
-  const olderError = loaded && query.isFetchNextPageError;
-  const olderUnavailable = olderError && isInheritedTranscriptUnavailable(query.error);
+  let olderStatus: InheritedOlderStatus = query.hasNextPage ? "available" : "exhausted";
+  if (query.isFetchingNextPage) olderStatus = "loading";
+  else if (loaded && query.isFetchNextPageError) {
+    olderStatus = isInheritedTranscriptUnavailable(query.error) ? "unavailable" : "error";
+  }
   const messages = loaded ? threadMessagesForTranscript(query.data, locale) : NO_MESSAGES;
   return {
     status,
     messages,
-    hasOlder: query.hasNextPage,
-    isFetchingOlder: query.isFetchingNextPage,
-    olderFailed: olderError && !olderUnavailable,
-    olderUnavailable,
+    olderStatus,
     loadOlder: () => void query.fetchNextPage(),
     retry: () => void query.refetch(),
   };

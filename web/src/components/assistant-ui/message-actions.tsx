@@ -1,6 +1,7 @@
 import * as m from "@compozy/i18n/messages/web_chat";
 import { useLocale } from "@compozy/i18n/react";
 import { useAuiState } from "@assistant-ui/react";
+import { use, useMemo, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 import {
@@ -16,6 +17,8 @@ import {
 } from "@/systems/session";
 import { CopyIconButton } from "@compozy/ui";
 import { SessionSpeechAction } from "@/systems/session/components/session-speech";
+import { SpeechContext } from "@/systems/session/lib/session-speech-context";
+import { prepareAssistantSpeech } from "./session-speech-markdown";
 import { deriveMessageActions } from "./message-actions.logic";
 import { useSessionThreadReadOnly } from "./hooks/use-session-thread-read-only";
 
@@ -30,6 +33,55 @@ export interface MessageActionsProps {
   speechEligible?: boolean;
 }
 
+interface ActionMessage {
+  id: string;
+  role: string;
+  content?: unknown;
+  status?: { type?: string };
+}
+
+function AssistantReadAloudAction({ message }: { message: ActionMessage }) {
+  const hasScope = use(SpeechContext) !== null;
+  const { id, content } = message;
+  const prepared = useMemo(
+    () => (hasScope ? prepareAssistantSpeech({ id, content }) : ({ kind: "empty" } as const)),
+    [id, content, hasScope]
+  );
+  return <SessionSpeechAction messageId={id} prepared={prepared} />;
+}
+
+function AssistantActionItems({
+  copy,
+  timestamp,
+  source,
+  message,
+  speechEligible,
+  streaming,
+}: {
+  copy: ReactNode;
+  timestamp: ReactNode;
+  source: string;
+  message: ActionMessage;
+  speechEligible: boolean;
+  streaming: boolean;
+}) {
+  return (
+    <>
+      {copy}
+      {speechEligible && !streaming && message.role === "assistant" ? (
+        <AssistantReadAloudAction message={message} />
+      ) : null}
+      {streaming ? null : <SessionSendToMainAction text={source} />}
+      {timestamp ? (
+        <>
+          <span aria-hidden="true" className="size-[3px] rounded-full bg-line-strong" />
+          {timestamp}
+        </>
+      ) : null}
+    </>
+  );
+}
+
 export function MessageActions({
   align,
   copyLabel,
@@ -38,10 +90,7 @@ export function MessageActions({
 }: MessageActionsProps) {
   const locale = useLocale();
 
-  const message = useAuiState(
-    state =>
-      state.message as { id: string; role: string; content?: unknown; status?: { type?: string } }
-  );
+  const message = useAuiState(state => state.message as ActionMessage);
   const { source, timestampMs, streaming, visible } = deriveMessageActions(message);
   const readOnly = useSessionThreadReadOnly();
   const gate = useSessionMessageActionGate();
@@ -95,19 +144,14 @@ export function MessageActions({
           )}
         </>
       ) : (
-        <>
-          {copy}
-          {speechEligible && !streaming && message.role === "assistant" ? (
-            <SessionSpeechAction messageId={message.id} content={message.content} />
-          ) : null}
-          {streaming ? null : <SessionSendToMainAction text={source} />}
-          {timestamp ? (
-            <>
-              <span aria-hidden="true" className="size-[3px] rounded-full bg-line-strong" />
-              {timestamp}
-            </>
-          ) : null}
-        </>
+        <AssistantActionItems
+          copy={copy}
+          timestamp={timestamp}
+          source={source}
+          message={message}
+          speechEligible={speechEligible}
+          streaming={streaming}
+        />
       )}
     </div>
   );

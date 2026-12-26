@@ -52,6 +52,28 @@ function SessionMessageErrorNotice() {
   );
 }
 
+function useAssistantMessageTail(isTail: boolean, isSteerReceiptOnly: boolean) {
+  const activeTurnId = use(SessionActiveTurnContext);
+  const threadRunning = use(SessionThreadRunningContext);
+  const inheritedSource = use(SessionSpeechSourceContext);
+  const isRunning = useAuiState(state => {
+    const status = state.message.status;
+    return status?.type === "running" || status?.type === "incomplete";
+  });
+  // Read-only transcript projections omit `status.type = "running"`, so detect
+  // an active tail directly above the live status row via thread/turn state too.
+  // Completed steer-receipt-only messages keep turn-level separation even when
+  // they are the visible tail of a running thread.
+  const isActiveTail =
+    isRunning || (isTail && !isSteerReceiptOnly && (threadRunning || activeTurnId !== undefined));
+
+  return {
+    isActiveTail,
+    speechEligible:
+      !isRunning && !isSteerReceiptOnly && (inheritedSource !== null || !isActiveTail),
+  };
+}
+
 /**
  * One assistant turn: the derived timeline, its error marker, and hover meta.
  * No shell exists before content (ADR-006 rule 3): while the turn is only
@@ -72,20 +94,8 @@ export function AssistantMessage() {
     joinsNext,
     isTail,
   } = useAssistantMessagePlacement();
-  const activeTurnId = use(SessionActiveTurnContext);
-  const threadRunning = use(SessionThreadRunningContext);
-  const inheritedSource = use(SessionSpeechSourceContext);
+  const { isActiveTail, speechEligible } = useAssistantMessageTail(isTail, isSteerReceiptOnly);
   const hasContent = useAuiState(state => assistantMessageHasContent(state.message.content));
-  const isRunning = useAuiState(state => {
-    const status = state.message.status;
-    return status?.type === "running" || status?.type === "incomplete";
-  });
-  // Read-only transcript projections omit `status.type = "running"`, so detect
-  // an active tail directly above the live status row via thread/turn state too.
-  // Completed steer-receipt-only messages keep turn-level separation even when
-  // they are the visible tail of a running thread.
-  const isActiveTail =
-    isRunning || (isTail && !isSteerReceiptOnly && (threadRunning || activeTurnId !== undefined));
 
   if (!renders) {
     return null;
@@ -120,9 +130,7 @@ export function AssistantMessage() {
             align="start"
             copyLabel={m.web_chat_copy_message({}, { locale })}
             testId="assistant-message-actions"
-            speechEligible={
-              !isRunning && !isSteerReceiptOnly && (inheritedSource !== null || !isActiveTail)
-            }
+            speechEligible={speechEligible}
           />
         ) : null}
       </div>

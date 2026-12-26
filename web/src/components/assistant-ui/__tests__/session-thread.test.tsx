@@ -1599,9 +1599,26 @@ describe("SessionThread transcript states", () => {
       ).toBe(false);
     });
 
-    it("Should stop paging and say the source is gone when an older page finds it unavailable", async () => {
+    it("Should stop paging and revoke active speech when an older page finds the source unavailable", async () => {
       const user = userEvent.setup();
       const { child, origin } = inheritedChild();
+      class Utterance {
+        onstart: (() => void) | null = null;
+        onend: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        constructor(readonly text: string) {}
+      }
+      const synth = Object.assign(new EventTarget(), {
+        getVoices: () => [
+          { voiceURI: "test-local", name: "Test voice", lang: "en-US", localService: true },
+        ],
+        speak: vi.fn((utterance: Utterance) => utterance.onstart?.()),
+        pause: vi.fn(),
+        resume: vi.fn(),
+        cancel: vi.fn(),
+      });
+      vi.stubGlobal("SpeechSynthesisUtterance", Utterance);
+      vi.stubGlobal("speechSynthesis", synth);
       stubInheritedFetch(child.id, url =>
         url.searchParams.has("before_sequence")
           ? jsonResponse(
@@ -1609,7 +1626,13 @@ describe("SessionThread transcript states", () => {
               { status: 404 }
             )
           : jsonResponse(
-              inheritedPage([inheritedEntry(10, "user", "Retry the manager suite.")], 10)
+              inheritedPage(
+                [
+                  inheritedEntry(10, "user", "Retry the manager suite."),
+                  inheritedEntry(12, "assistant", "The manager suite passes now."),
+                ],
+                10
+              )
             )
       );
       const transcript = [
@@ -1623,10 +1646,20 @@ describe("SessionThread transcript states", () => {
 
       await user.click(await screen.findByTestId("session-inherited-toggle"));
       const panel = await screen.findByTestId("session-inherited-panel");
+      const readAloud = await within(panel).findByTestId("assistant-message-read-aloud");
+      await waitFor(() => expect(readAloud).toBeEnabled());
+      await user.click(readAloud);
+      expect(synth.speak).toHaveBeenCalledOnce();
+      expect(screen.getByTestId("session-speech-controls")).toBeInTheDocument();
+
       await user.click(await within(panel).findByTestId("session-inherited-load-older"));
       expect(await within(panel).findByTestId("session-inherited-unavailable")).toBeInTheDocument();
       expect(within(panel).getByText("Retry the manager suite.")).toBeInTheDocument();
+      expect(within(panel).getByText("The manager suite passes now.")).toBeInTheDocument();
       expect(within(panel).queryByTestId("session-inherited-load-older")).not.toBeInTheDocument();
+      expect(within(panel).queryByTestId("assistant-message-read-aloud")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("session-speech-controls")).not.toBeInTheDocument();
+      expect(synth.cancel).toHaveBeenCalledOnce();
     });
 
     it("Should say the source is no longer available while the unprompted child keeps its carried context", async () => {

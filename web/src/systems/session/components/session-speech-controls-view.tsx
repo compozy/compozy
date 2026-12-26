@@ -1,5 +1,6 @@
 import * as m from "@compozy/i18n/messages/web_chat";
 import { useLocale } from "@compozy/i18n/react";
+import type { Locale } from "@compozy/i18n";
 import { Button } from "@compozy/ui";
 import { Pause, Play, RotateCcw, Square } from "@compozy/ui/icons";
 
@@ -13,6 +14,25 @@ export interface SessionSpeechControlsViewProps {
   onStop(): void;
   onReplay(): void;
 }
+function speechStatus(phase: SpeechPhase, failure: SpeechFailure | null, locale: Locale) {
+  switch (phase) {
+    case "error":
+      if (failure === "unavailable") return m.web_chat_speech_unavailable({}, { locale });
+      if (failure === "too-long") return m.web_chat_speech_too_long({}, { locale });
+      return m.web_chat_speech_failed({}, { locale });
+    case "ended":
+      return m.web_chat_speech_ended({}, { locale });
+    case "paused":
+      return m.web_chat_speech_paused({}, { locale });
+    case "loading":
+      return m.web_chat_speech_loading({}, { locale });
+    case "playing":
+      return m.web_chat_speech_playing({}, { locale });
+    case "idle":
+      return "";
+  }
+}
+
 export function SessionSpeechControlsView({
   phase,
   failure,
@@ -25,20 +45,7 @@ export function SessionSpeechControlsView({
   if (phase === "idle") return null;
   const pause = phase === "playing" || phase === "loading";
   const replay = phase === "ended" || phase === "error";
-  const status =
-    phase === "error"
-      ? failure === "unavailable"
-        ? m.web_chat_speech_unavailable({}, { locale })
-        : failure === "too-long"
-          ? m.web_chat_speech_too_long({}, { locale })
-          : m.web_chat_speech_failed({}, { locale })
-      : phase === "ended"
-        ? m.web_chat_speech_ended({}, { locale })
-        : phase === "paused"
-          ? m.web_chat_speech_paused({}, { locale })
-          : phase === "loading"
-            ? m.web_chat_speech_loading({}, { locale })
-            : m.web_chat_speech_playing({}, { locale });
+  const status = speechStatus(phase, failure, locale);
   const label = pause
     ? m.web_chat_speech_pause({}, { locale })
     : replay
