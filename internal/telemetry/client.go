@@ -31,7 +31,16 @@ var (
 	interactionSources = newValueSet("pointer", "keyboard", ValueOther)
 	frameSources       = newValueSet("event-listener", "user-callback", "resolve-promise", "reject-promise",
 		"classic-script", "module-script", "layout", ValueOther)
-	desktopProcessTypes = newValueSet("browser", "renderer", "gpu", "utility", "sandbox", "zygote", "plugin", ValueOther)
+	desktopProcessTypes = newValueSet(
+		"browser",
+		"renderer",
+		"gpu",
+		"utility",
+		"sandbox",
+		"zygote",
+		"plugin",
+		ValueOther,
+	)
 )
 
 // The API schema and the sanitizer share the same value lists.
@@ -87,8 +96,21 @@ func RecordDesktopProcess(ctx context.Context, processType string, cpuPercent fl
 		cpu.Record(ctx, cpuPercent, labels)
 	}
 	const mib = 1 << 20
-	memory, err := meter.Int64Histogram(MetricDesktopProcessMemory, metric.WithUnit("By"),
-		metric.WithExplicitBucketBoundaries(16*mib, 32*mib, 64*mib, 128*mib, 256*mib, 512*mib, 1024*mib, 2048*mib, 4096*mib))
+	memory, err := meter.Int64Histogram(
+		MetricDesktopProcessMemory,
+		metric.WithUnit("By"),
+		metric.WithExplicitBucketBoundaries(
+			16*mib,
+			32*mib,
+			64*mib,
+			128*mib,
+			256*mib,
+			512*mib,
+			1024*mib,
+			2048*mib,
+			4096*mib,
+		),
+	)
 	if err == nil {
 		memory.Record(ctx, memoryBytes, labels)
 	}

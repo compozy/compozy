@@ -26,7 +26,10 @@ func TestClientPerformanceExport(t *testing.T) {
 			}
 			point := data.DataPoints[0]
 			if name == telemetry.MetricDesktopProcessCPU {
-				if got, _ := point.Attributes.Value(telemetry.AttrDesktopProcessType); got.AsString() != "renderer" || point.Count != 2 {
+				if got, _ := point.Attributes.Value(
+					telemetry.AttrDesktopProcessType,
+				); got.AsString() != "renderer" ||
+					point.Count != 2 {
 					t.Fatalf("CPU point = %+v", point)
 				}
 			} else if point.Attributes.Len() != 2 {
@@ -47,7 +50,15 @@ func TestClientPerformanceExport(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			h.Record(t.Context(), 1, metric.WithAttributes(telemetry.AttrClientRoute.String("/session/private"), telemetry.AttrClientSource.String("private"), telemetry.AttrDesktopProcessType.String("private")))
+			h.Record(
+				t.Context(),
+				1,
+				metric.WithAttributes(
+					telemetry.AttrClientRoute.String("/session/private"),
+					telemetry.AttrClientSource.String("private"),
+					telemetry.AttrDesktopProcessType.String("private"),
+				),
+			)
 		}
 		_, exported := metrics.collect(t)
 		for _, name := range []string{telemetry.MetricClientInteractionDuration, telemetry.MetricDesktopProcessCPU} {

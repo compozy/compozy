@@ -28,7 +28,10 @@ func (h *BaseHandlers) ClientPerformanceHandler() gin.HandlerFunc {
 		}
 		if err != nil || c.ContentType() != gin.MIMEJSON ||
 			json.Unmarshal(data, &batch, json.RejectUnknownMembers(true)) != nil || !validPerformanceBatch(batch) {
-			c.JSON(http.StatusBadRequest, contract.ErrorPayload{Code: "invalid_request", Error: "Invalid client performance batch."})
+			c.JSON(
+				http.StatusBadRequest,
+				contract.ErrorPayload{Code: "invalid_request", Error: "Invalid client performance batch."},
+			)
 			return
 		}
 		source := "web"
@@ -36,14 +39,37 @@ func (h *BaseHandlers) ClientPerformanceHandler() gin.HandlerFunc {
 			source = "desktop"
 		}
 		if ok, _ := limiter.Allow("client_performance", source); !ok {
-			c.JSON(http.StatusTooManyRequests, contract.ErrorPayload{Code: "rate_limited", Error: "Client performance limit reached."})
+			c.JSON(
+				http.StatusTooManyRequests,
+				contract.ErrorPayload{Code: "rate_limited", Error: "Client performance limit reached."},
+			)
 			return
 		}
 		ctx := c.Request.Context()
 		for _, sample := range batch.Timings {
-			h.Logger.InfoContext(ctx, "client timing", "kind", sample.Kind, "route", sample.Route, "source", sample.Source,
-				"duration_ms", sample.DurationMS, "script_ms", *sample.ScriptMS, "layout_ms", *sample.LayoutMS)
-			telemetry.RecordClientTiming(ctx, sample.Kind, sample.Route, sample.Source, time.Duration(sample.DurationMS)*time.Millisecond)
+			h.Logger.InfoContext(
+				ctx,
+				"client timing",
+				"kind",
+				sample.Kind,
+				"route",
+				sample.Route,
+				"source",
+				sample.Source,
+				"duration_ms",
+				sample.DurationMS,
+				"script_ms",
+				*sample.ScriptMS,
+				"layout_ms",
+				*sample.LayoutMS,
+			)
+			telemetry.RecordClientTiming(
+				ctx,
+				sample.Kind,
+				sample.Route,
+				sample.Source,
+				time.Duration(sample.DurationMS)*time.Millisecond,
+			)
 		}
 		for _, sample := range batch.Processes {
 			h.Logger.InfoContext(ctx, "desktop process", "process_type", sample.ProcessType,
@@ -59,25 +85,34 @@ func validPerformanceBatch(batch contract.ClientPerformanceRequest) bool {
 		return false
 	}
 	if batch.Processes != nil {
-		if len(batch.Processes) == 0 || len(batch.Processes) > contract.MaxDesktopProcesses {
-			return false
-		}
-		for _, s := range batch.Processes {
-			if !telemetry.ValidDesktopProcess(s.ProcessType) || s.CPUPercent == nil || *s.CPUPercent < 0 ||
-				*s.CPUPercent > contract.MaxDesktopCPUPercent || s.MemoryBytes == nil || *s.MemoryBytes < 0 ||
-				*s.MemoryBytes > contract.MaxDesktopMemoryBytes {
-				return false
-			}
-		}
-		return true
+		return validDesktopSamples(batch.Processes)
 	}
 	if len(batch.Timings) == 0 || len(batch.Timings) > contract.MaxClientTimings {
 		return false
 	}
 	for _, s := range batch.Timings {
-		if !telemetry.ValidClientTiming(s.Kind, s.Route, s.Source) || s.DurationMS < 1 || s.DurationMS > contract.MaxClientDurationMS ||
-			s.ScriptMS == nil || *s.ScriptMS < 0 || *s.ScriptMS > s.DurationMS ||
-			s.LayoutMS == nil || *s.LayoutMS < 0 || *s.LayoutMS > s.DurationMS {
+		if !telemetry.ValidClientTiming(s.Kind, s.Route, s.Source) || s.DurationMS < 1 ||
+			s.DurationMS > contract.MaxClientDurationMS ||
+			!validTimingPart(s.ScriptMS, s.DurationMS) ||
+			!validTimingPart(s.LayoutMS, s.DurationMS) {
+			return false
+		}
+	}
+	return true
+}
+
+func validTimingPart(part *int, duration int) bool {
+	return part != nil && *part >= 0 && *part <= duration
+}
+
+func validDesktopSamples(samples []contract.DesktopProcessSample) bool {
+	if len(samples) == 0 || len(samples) > contract.MaxDesktopProcesses {
+		return false
+	}
+	for _, s := range samples {
+		if !telemetry.ValidDesktopProcess(s.ProcessType) || s.CPUPercent == nil || *s.CPUPercent < 0 ||
+			*s.CPUPercent > contract.MaxDesktopCPUPercent || s.MemoryBytes == nil || *s.MemoryBytes < 0 ||
+			*s.MemoryBytes > contract.MaxDesktopMemoryBytes {
 			return false
 		}
 	}

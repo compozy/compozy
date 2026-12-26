@@ -36,19 +36,42 @@ func TestClientPerformanceHandler(t *testing.T) {
 		var logs bytes.Buffer
 		engine := router(t, &logs)
 		for range 6 {
-			if r := performRequest(t, engine, http.MethodPost, path, []byte(web)); r.Code != http.StatusNoContent || r.Body.Len() != 0 {
+			if r := performRequest(
+				t,
+				engine,
+				http.MethodPost,
+				path,
+				[]byte(web),
+			); r.Code != http.StatusNoContent ||
+				r.Body.Len() != 0 {
 				t.Fatalf("web response = %d %s", r.Code, r.Body)
 			}
 		}
-		if r := performRequest(t, engine, http.MethodPost, path, []byte(web)); r.Code != http.StatusTooManyRequests || !strings.Contains(r.Body.String(), "rate_limited") {
+		if r := performRequest(
+			t,
+			engine,
+			http.MethodPost,
+			path,
+			[]byte(web),
+		); r.Code != http.StatusTooManyRequests ||
+			!strings.Contains(r.Body.String(), "rate_limited") {
 			t.Fatalf("web limit = %d %s", r.Code, r.Body)
 		}
-		if r := performRequest(t, engine, http.MethodPost, path, []byte(desktop)); r.Code != http.StatusNoContent || r.Body.Len() != 0 {
+		if r := performRequest(
+			t,
+			engine,
+			http.MethodPost,
+			path,
+			[]byte(desktop),
+		); r.Code != http.StatusNoContent ||
+			r.Body.Len() != 0 {
 			t.Fatalf("desktop response = %d %s", r.Code, r.Body)
 		}
 		output := logs.String()
-		if strings.Count(output, `"msg":"client timing"`) != 12 || !strings.Contains(output, `"route":"/session/$id"`) ||
-			!strings.Contains(output, `"source":"user-callback"`) || !strings.Contains(output, `"memory_bytes":1234`) {
+		if strings.Count(output, `"msg":"client timing"`) != 12 ||
+			!strings.Contains(output, `"route":"/session/$id"`) ||
+			!strings.Contains(output, `"source":"user-callback"`) ||
+			!strings.Contains(output, `"memory_bytes":1234`) {
 			t.Fatalf("unexpected sample logs %s", output)
 		}
 	})
@@ -94,7 +117,8 @@ func TestClientPerformanceHandler(t *testing.T) {
 			strings.TrimSuffix(web, "}") + "," + strings.TrimPrefix(desktop, "{"),
 		} {
 			r := performRequest(t, engine, http.MethodPost, path, []byte(body))
-			if r.Code != http.StatusBadRequest || !strings.Contains(r.Body.String(), "invalid_request") || strings.Contains(r.Body.String(), "private") {
+			if r.Code != http.StatusBadRequest || !strings.Contains(r.Body.String(), "invalid_request") ||
+				strings.Contains(r.Body.String(), "private") {
 				t.Fatalf("response for %s = %d %s", body, r.Code, r.Body)
 			}
 		}

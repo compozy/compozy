@@ -11,7 +11,8 @@ func TestClientPerformanceContract(t *testing.T) {
 		t.Parallel()
 		const path = "/api/client-performance"
 		op := operationSpecFor(t, Operations(), path, httpMethodPost)
-		if op.OperationID != "recordClientPerformance" || op.AppAccess != AppAccessDenied || !slices.Equal(op.Transports, []Transport{TransportHTTP}) {
+		if op.OperationID != "recordClientPerformance" || op.AppAccess != AppAccessDenied ||
+			!slices.Equal(op.Transports, []Transport{TransportHTTP}) {
 			t.Fatalf("client performance access = %+v", op)
 		}
 		operation := operationFor(t, sharedSpecDocument(t), path, httpMethodPost)
