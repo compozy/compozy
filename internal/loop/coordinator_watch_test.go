@@ -288,6 +288,45 @@ func TestCoordinatorRunnerWatchSource(t *testing.T) {
 		}
 	})
 
+	t.Run("Should give a previously unscheduled watch exactly one silence window", func(t *testing.T) {
+		t.Parallel()
+		resumedAt := time.Date(2026, 7, 5, 12, 0, 0, 0, time.UTC)
+		loopRun := watchLoopRun(StatusWatching, 1, resumedAt.Add(-24*time.Hour))
+		coordinatorRun := watchCoordinatorRun(loopRun)
+		ref := `{"kind":"watch_source_pending","state_digest":"sha256:old"}`
+		for i := range 3 {
+			now := resumedAt.Add(time.Duration(i) * time.Minute)
+			runner := newWatchCoordinatorRunnerForTest(
+				t, loopRun, &coordinatorRun, nil, watchSourceOutputsForTest(ref),
+				watchPollerFunc(func(_ context.Context, req watchpkg.PollRequest) (watchpkg.PollResponse, error) {
+					if req.ExpectedStateDigest != "sha256:old" {
+						t.Fatalf("lost source state: %+v", req)
+					}
+					return watchpkg.PollResponse{Ready: false, StateDigest: "sha256:old", EventKey: "reviews:poll"}, nil
+				}),
+			)
+			runner.now = func() time.Time { return now }
+			plan, err := runner.Run(t.Context(), coordinatorRun.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if i == 2 {
+				if plan.Terminal == nil || plan.Terminal.ReasonCode != watchSourceSilenceReason {
+					t.Fatalf("terminal after the new window = %+v", plan.Terminal)
+				}
+				continue
+			}
+			if !plan.Yield || plan.Terminal != nil {
+				t.Fatalf("poll %d: yield = %v, terminal = %+v", i, plan.Yield, plan.Terminal)
+			}
+			ref = outputsByNodeForTest(coordinatorSnapshotPayloadForTest(t, plan).Outputs)["watch_reviews"].OutputRef
+			schedule, err := watchpkg.PollScheduleFromOutputRef(ref)
+			if err != nil || !schedule.PollingResumedAt.Equal(resumedAt) {
+				t.Fatalf("poll %d: schedule = %+v, error = %v", i, schedule, err)
+			}
+		}
+	})
+
 	t.Run("Should stall watching source after silence window", func(t *testing.T) {
 		t.Parallel()
 

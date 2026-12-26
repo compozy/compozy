@@ -1,6 +1,8 @@
 package daemon
 
 import (
+	"github.com/compozy/compozy/internal/retry"
+
 	"context"
 	"strings"
 	"time"
@@ -92,20 +94,16 @@ func (w timerMonitorWaiter) Wait(
 	}
 	remaining := delay
 	if !target.CreatedAt.IsZero() {
-		remaining = time.Until(target.CreatedAt.Add(delay))
+		remaining = time.Until(target.CreatedAt.UTC().Add(delay))
 	}
-	timer := time.NewTimer(remaining)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return monitorWaitOutcome{}, ctx.Err()
-	case <-timer.C:
-		return monitorWaitOutcome{
-			Kind: dsl.MonitorKindTimer, Status: monitorWaitStatusSettled,
-			Reason: monitorWaitReasonTimerElapsed,
-			Timer:  &monitorTimerOutcome{DelayMS: delay.Milliseconds()},
-		}, nil
+	if err := retry.WaitWallClock(ctx, remaining); err != nil {
+		return monitorWaitOutcome{}, err
 	}
+	return monitorWaitOutcome{
+		Kind: dsl.MonitorKindTimer, Status: monitorWaitStatusSettled,
+		Reason: monitorWaitReasonTimerElapsed,
+		Timer:  &monitorTimerOutcome{DelayMS: delay.Milliseconds()},
+	}, nil
 }
 
 // sessionMonitorWaiter follows the sessions named by the rendered targets.

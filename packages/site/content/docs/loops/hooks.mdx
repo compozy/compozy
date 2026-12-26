@@ -42,6 +42,8 @@ Execution lifecycle hooks dispatch at the owning store or daemon call site after
 | `loop.execution.completed`       | A Loop execution completes                        | **yes**       | observe-only                                      |
 | `loop.execution.failed`          | A Loop execution fails                            | **yes**       | observe-only                                      |
 
+The daemon emits `loop.execution.enqueued` once for each new committed reservation. This includes coordinators, recovered workers and Goal continuations. Reuse and rollback do not emit it.
+
 `loop.execution.*` payloads carry `profile_id`, `workspace_id`, `execution_id`, `loop_run_id`,
 `loop_name`, `node_id`, `kind`, `attempt`, `session_id`, `agent_name`, and actor/origin metadata.
 Raw claim tokens never appear in hook payloads. A denied `loop.execution.pre_claim` leaves the

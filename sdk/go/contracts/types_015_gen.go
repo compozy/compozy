@@ -7,6 +7,7 @@ import (
 	"time"
 )
 
+// LoopExecutionTerminalPayload is delivered after a Loop execution settles as completed or failed.
 type LoopExecutionTerminalPayload struct {
 	Event           HookEvent       `json:"event"`
 	Timestamp       time.Time       `json:"timestamp"`
@@ -30,6 +31,7 @@ type LoopExecutionTerminalPayload struct {
 	FailureMetadata json.RawMessage `json:"failure_metadata,omitempty"`
 }
 
+// LoopExecutionsParams filters executions within the extension instance's profile.
 type LoopExecutionsParams struct {
 	WorkspaceID string              `json:"workspace_id,omitempty"`
 	RunID       string              `json:"run_id,omitempty"`
@@ -41,11 +43,13 @@ type LoopExecutionsParams struct {
 	Limit       int                 `json:"limit,omitempty"`
 }
 
+// LoopExecutionsResponse is one page of execution records.
 type LoopExecutionsResponse struct {
 	Executions []LoopExecutionRecord `json:"executions"`
 	Page       LoopExecutionPage     `json:"page"`
 }
 
+// LoopGatePostPayload is shared by gate decision hooks.
 type LoopGatePostPayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -81,11 +85,13 @@ type LoopGatePostPayload struct {
 	DenyReason     string          `json:"deny_reason,omitempty"`
 }
 
+// LoopGatePrePatch denies sync loop control hooks.
 type LoopGatePrePatch struct {
 	Deny       bool   `json:"deny,omitempty"`
 	DenyReason string `json:"deny_reason,omitempty"`
 }
 
+// LoopGatePrePayload is shared by gate decision hooks.
 type LoopGatePrePayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -121,6 +127,7 @@ type LoopGatePrePayload struct {
 	DenyReason     string          `json:"deny_reason,omitempty"`
 }
 
+// LoopGenerationOrigin is the closed provenance vocabulary for generation boundary hooks.
 type LoopGenerationOrigin string
 
 const (
@@ -133,6 +140,7 @@ const (
 	LoopGenerationOriginRatchetRestore     LoopGenerationOrigin = "ratchet_restore"
 )
 
+// LoopGenerationPostPayload is shared by generation boundary hooks.
 type LoopGenerationPostPayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -166,11 +174,13 @@ type LoopGenerationPostPayload struct {
 	DenyReason       string               `json:"deny_reason,omitempty"`
 }
 
+// LoopGenerationPrePatch denies sync loop control hooks.
 type LoopGenerationPrePatch struct {
 	Deny       bool   `json:"deny,omitempty"`
 	DenyReason string `json:"deny_reason,omitempty"`
 }
 
+// LoopGenerationPrePayload is shared by generation boundary hooks.
 type LoopGenerationPrePayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -204,6 +214,7 @@ type LoopGenerationPrePayload struct {
 	DenyReason       string               `json:"deny_reason,omitempty"`
 }
 
+// LoopLifecyclePayload is shared by loop started and terminal events.
 type LoopLifecyclePayload struct {
 	Event           HookEvent       `json:"event"`
 	Timestamp       time.Time       `json:"timestamp"`
@@ -231,6 +242,7 @@ type LoopLifecyclePayload struct {
 	Details         json.RawMessage `json:"details,omitempty"`
 }
 
+// LoopNodeTerminalPayload is delivered after a loop node task run reaches a terminal state.
 type LoopNodeTerminalPayload struct {
 	Event           HookEvent       `json:"event"`
 	Timestamp       time.Time       `json:"timestamp"`
@@ -262,16 +274,19 @@ type LoopNodeTerminalPayload struct {
 	Details         json.RawMessage `json:"details,omitempty"`
 }
 
+// LoopObservationPatch captures optional labels for committed autonomy lifecycle events.
 type LoopObservationPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
 
+// LoopRunUsage is the measured token usage of one loop run.
 type LoopRunUsage struct {
 	RunID      string `json:"run_id"`
 	LoopName   string `json:"loop_name,omitempty"`
 	TokensUsed int64  `json:"tokens_used"`
 }
 
+// LoopStartedPayload is shared by loop started and terminal events.
 type LoopStartedPayload struct {
 	Event           HookEvent       `json:"event"`
 	Timestamp       time.Time       `json:"timestamp"`
@@ -299,6 +314,7 @@ type LoopStartedPayload struct {
 	Details         json.RawMessage `json:"details,omitempty"`
 }
 
+// LoopTarget configures an automation fire to start a Loop instead of an agent session.
 type LoopTarget struct {
 	WorkspaceID  string            `json:"workspace_id"`
 	LoopName     string            `json:"loop_name"`
@@ -307,6 +323,7 @@ type LoopTarget struct {
 	InputCommand string            `json:"input_command,omitempty"`
 }
 
+// LoopTerminalPayload is shared by loop started and terminal events.
 type LoopTerminalPayload struct {
 	Event           HookEvent       `json:"event"`
 	Timestamp       time.Time       `json:"timestamp"`
@@ -334,12 +351,14 @@ type LoopTerminalPayload struct {
 	Details         json.RawMessage `json:"details,omitempty"`
 }
 
+// LoopsUsageParams identifies one loop run and whether to include direct child runs.
 type LoopsUsageParams struct {
 	WorkspaceID     string `json:"workspace_id"`
 	RunID           string `json:"run_id"`
 	IncludeChildren bool   `json:"include_children"`
 }
 
+// LoopsUsageResult reports measured usage for a run and its direct child runs.
 type LoopsUsageResult struct {
 	RunID       string         `json:"run_id"`
 	LoopName    string         `json:"loop_name,omitempty"`
@@ -351,6 +370,7 @@ type LoopsUsageResult struct {
 	Missing     []string       `json:"missing"`
 }
 
+// MarketplaceInputBindingPayload identifies the sole allowed materialization target.
 type MarketplaceInputBindingPayload struct {
 	Type string `json:"type"`
 	Name string `json:"name"`
@@ -365,6 +385,7 @@ type MarketplaceInputPayload struct {
 	Default  json.RawMessage                `json:"default,omitempty"`
 }
 
+// MessageDeltaPatch mutates or denies message-scoped operations.
 type MessageDeltaPatch struct {
 	Deny       bool    `json:"deny,omitempty"`
 	DenyReason string  `json:"deny_reason,omitempty"`
@@ -373,6 +394,7 @@ type MessageDeltaPatch struct {
 	Text       *string `json:"text,omitempty"`
 }
 
+// MessageDeltaPayload is shared by message start, delta, and end events.
 type MessageDeltaPayload struct {
 	Event           HookEvent       `json:"event"`
 	Timestamp       time.Time       `json:"timestamp"`
@@ -400,6 +422,7 @@ type MessageDeltaPayload struct {
 	Raw             json.RawMessage `json:"raw,omitempty"`
 }
 
+// MessageEndPatch mutates or denies message-scoped operations.
 type MessageEndPatch struct {
 	Deny       bool    `json:"deny,omitempty"`
 	DenyReason string  `json:"deny_reason,omitempty"`

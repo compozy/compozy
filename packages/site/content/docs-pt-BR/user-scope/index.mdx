@@ -30,6 +30,8 @@ work_dir = "~"
 
 O diretório de trabalho padrão é a pasta pessoal. Uma sobreposição de perfil pode definir uma pasta diferente para cada perfil. Após a expansão de `~`, o valor precisa indicar uma pasta existente por caminho absoluto. Caso contrário, as novas execuções falham com `user_scope_work_dir_invalid`. Os itens existentes continuam na lista. As alterações valem a partir da próxima inicialização. Consulte [`[user_scope]`](/docs/configuration/config-toml#user_scope).
 
+Quando a sessão usa a pasta pessoal como raiz, `approve-edits` e `auto` pedem confirmação para edições ACP, salvo regra explícita. O CompozyOS recusa gravações ACP diretas nessa pasta. Configure `user_scope.work_dir` com uma pasta exclusiva para permitir edições automáticas nela.
+
 <OperatorNote>
   O diretório de trabalho é o ponto inicial da execução. Ele não isola os arquivos. As ferramentas
   do provider podem ler e gravar em qualquer local acessível à sua conta do sistema operacional. O

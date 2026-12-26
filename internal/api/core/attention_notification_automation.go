@@ -20,7 +20,7 @@ const (
 
 func (h *BaseHandlers) automationFailureNotificationItems(
 	ctx context.Context, reader attention.AutomationFailureReader, scope attention.Scope,
-	labels map[string]string,
+	labels map[string]string, groups automationFailureGroups,
 ) ([]contract.AttentionNotificationPayload, error) {
 	if h.Automation == nil {
 		return nil, nil
@@ -34,6 +34,11 @@ func (h *BaseHandlers) automationFailureNotificationItems(
 	}
 	items := make([]contract.AttentionNotificationPayload, 0, len(failures))
 	for _, run := range failures {
+		if groups != nil {
+			groups[run.OccurrenceID] = automationFailureSource{
+				profile: run.ProfileID, workspace: run.WorkspaceID, job: run.JobID, trigger: run.TriggerID,
+			}
+		}
 		kind, owner := automationJobFailureNotification, run.JobID
 		if run.TriggerID != "" {
 			kind, owner = automationTriggerFailureNotification, run.TriggerID
@@ -45,6 +50,34 @@ func (h *BaseHandlers) automationFailureNotificationItems(
 		})
 	}
 	return items, nil
+}
+
+type automationFailureSource struct {
+	profile, workspace, job, trigger string
+}
+
+type automationFailureGroups map[string]automationFailureSource
+
+// Collapse only visible occurrences after receipt filtering and newest-first sorting.
+// The snapshot retains every underlying run so a receipt cannot clear a later failure.
+func (groups automationFailureGroups) collapse(
+	items []contract.AttentionNotificationPayload,
+) []contract.AttentionNotificationPayload {
+	leaders := make(map[automationFailureSource]int)
+	rows := items[:0]
+	for _, item := range items {
+		if source, ok := groups[item.ID]; ok {
+			if index, found := leaders[source]; found {
+				rows[index].UnreadFailures++
+				continue
+			}
+			leaders[source] = len(rows)
+			item.ID = attention.AutomationFailureGroupPrefix + item.RunID
+			item.UnreadFailures = 1
+		}
+		rows = append(rows, item)
+	}
+	return rows
 }
 
 func automationFailureDetail(run attention.AutomationFailure) string {

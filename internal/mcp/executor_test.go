@@ -4143,6 +4143,22 @@ func TestNormalizeMCPErrorWithContext(t *testing.T) {
 }
 
 func TestConnectClientRejectsUnsupportedNegotiatedProtocol(t *testing.T) {
+	t.Run("Should accept older versions only for the supported client transports", func(t *testing.T) {
+		t.Parallel()
+		for _, version := range []string{"2025-06-18", "2025-03-26", "2024-11-05"} {
+			if !supportsNegotiatedProtocol(mcpStdioTransport{}, version) || supportedProtocolVersion(version) ||
+				supportsNegotiatedProtocol(
+					&mcpsdk.StreamableClientTransport{},
+					version,
+				) != (version == protocolVersionJune2025) {
+				t.Fatalf("unexpected protocol support for %s", version)
+			}
+		}
+		if supportsNegotiatedProtocol(mcpStdioTransport{}, "unknown") {
+			t.Fatal("accepted an unknown protocol")
+		}
+	})
+
 	t.Run("Should reject an unsupported negotiated protocol", func(t *testing.T) {
 		t.Parallel()
 

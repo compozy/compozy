@@ -262,9 +262,10 @@ type LoopConfigResponse struct {
 	EffectiveConfig LoopEffectiveConfig `json:"effective_config"`
 }
 
-// PutLoopConfigRequest replaces the stored no-fork config override.
+// PutLoopConfigRequest updates only the specified overrides. A null value restores inheritance.
 type PutLoopConfigRequest struct {
-	Config LoopConfig `json:"config"`
+	Config  LoopConfig      `json:"config"`
+	Cleared map[string]bool `json:"-"`
 }
 
 // LoopEnvironmentMode selects the execution root for Loop agent actions.

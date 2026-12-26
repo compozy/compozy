@@ -23,18 +23,19 @@ const (
 // OutputRef is the JSON payload persisted in loop_generation_outputs.output_ref
 // for coordinator-owned watch nodes.
 type OutputRef struct {
-	Kind          string                 `json:"kind"`
-	StateDigest   string                 `json:"state_digest,omitempty"`
-	EventKey      string                 `json:"event_key,omitempty"`
-	Payload       json.RawMessage        `json:"payload,omitempty"`
-	SettledAt     *time.Time             `json:"settled_at,omitempty"`
-	NextPollAt    *time.Time             `json:"next_poll_at,omitempty"`
-	PollFailures  int                    `json:"poll_failures,omitzero"`
-	PollError     string                 `json:"poll_error,omitempty"`
-	Subscriptions []EventSubscriptionRef `json:"subscriptions,omitempty"`
-	Cursors       map[string]int64       `json:"cursors,omitempty"`
-	CursorVersion int                    `json:"cursor_version,omitzero"`
-	Events        json.RawMessage        `json:"events,omitempty"`
+	Kind             string                 `json:"kind"`
+	StateDigest      string                 `json:"state_digest,omitempty"`
+	EventKey         string                 `json:"event_key,omitempty"`
+	Payload          json.RawMessage        `json:"payload,omitempty"`
+	SettledAt        *time.Time             `json:"settled_at,omitempty"`
+	NextPollAt       *time.Time             `json:"next_poll_at,omitempty"`
+	PollingResumedAt *time.Time             `json:"polling_resumed_at,omitempty"`
+	PollFailures     int                    `json:"poll_failures,omitzero"`
+	PollError        string                 `json:"poll_error,omitempty"`
+	Subscriptions    []EventSubscriptionRef `json:"subscriptions,omitempty"`
+	Cursors          map[string]int64       `json:"cursors,omitempty"`
+	CursorVersion    int                    `json:"cursor_version,omitzero"`
+	Events           json.RawMessage        `json:"events,omitempty"`
 }
 
 // EventSubscriptionRef is the durable subscription shape stored while a
@@ -54,6 +55,9 @@ type EventsPendingState struct {
 // PollSchedule is the durable poll state of a parked watch source. A zero NextPollAt is due now.
 type PollSchedule struct {
 	NextPollAt time.Time
+	// An older pending output without a poll schedule did not get regular polls.
+	Unscheduled      bool
+	PollingResumedAt time.Time
 	// Failures counts the polls that failed in sequence.
 	Failures  int
 	LastError string
@@ -84,7 +88,12 @@ func PollScheduleFromOutputRef(ref string) (PollSchedule, error) {
 	if err != nil || !found {
 		return PollSchedule{}, err
 	}
-	schedule := PollSchedule{Failures: output.PollFailures, LastError: output.PollError}
+	schedule := PollSchedule{
+		Failures: output.PollFailures, LastError: output.PollError, Unscheduled: output.NextPollAt == nil,
+	}
+	if output.PollingResumedAt != nil {
+		schedule.PollingResumedAt = output.PollingResumedAt.UTC()
+	}
 	if output.NextPollAt != nil {
 		schedule.NextPollAt = output.NextPollAt.UTC()
 	}
@@ -98,6 +107,9 @@ func marshalPendingOutputRef(output OutputRef, schedule PollSchedule) (string, e
 	if !schedule.NextPollAt.IsZero() {
 		next := schedule.NextPollAt.UTC().Truncate(time.Second)
 		output.NextPollAt = &next
+	}
+	if !schedule.PollingResumedAt.IsZero() {
+		output.PollingResumedAt = new(schedule.PollingResumedAt.UTC())
 	}
 	output.PollFailures = schedule.Failures
 	output.PollError = strings.TrimSpace(schedule.LastError)

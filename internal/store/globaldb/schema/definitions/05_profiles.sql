@@ -84,6 +84,7 @@ CREATE TABLE extension_profile_enablement (
 	enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
 	-- Reserved by migration 00246. Lifecycle tokens now live in extension_profile_lifecycle.
 	lifecycle_token TEXT NOT NULL DEFAULT '',
+	supervisor_failure_json TEXT NOT NULL DEFAULT '',
 	PRIMARY KEY (extension_name, profile_id)
 );
 

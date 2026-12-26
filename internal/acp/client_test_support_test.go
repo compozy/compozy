@@ -116,6 +116,7 @@ func startHelperProcess(
 	opts.SetExecutionPolicy(overrides.ExecutionPolicyValue())
 	if overrides.PermissionPolicy != nil {
 		opts.PermissionPolicy.ElicitationAsker = overrides.PermissionPolicy.ElicitationAsker
+		opts.PermissionPolicy.RequireToolGateway = overrides.PermissionPolicy.RequireToolGateway
 	}
 
 	proc, err := driver.Start(testutil.Context(t), opts)

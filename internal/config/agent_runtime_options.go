@@ -15,6 +15,8 @@ type ACPOptionSelection = runtimeoption.Selection
 // AgentRuntimeDefaults keeps optional speed and ACP selections compact while
 // its embedded fields preserve the flat agent wire format.
 type AgentRuntimeDefaults struct {
+	// Only the agent file reader sets this non-serialized digest of its parse input.
+	projectDigest     string
 	AutoCompactWindow *int                 `json:"auto_compact_window,omitempty" yaml:"auto_compact_window,omitempty" toml:"auto_compact_window,omitempty"`
 	LeanEnvironment   *bool                `json:"lean_environment,omitempty"    yaml:"lean_environment,omitempty"    toml:"lean_environment,omitempty"`
 	Speed             speedpkg.Speed       `json:"speed,omitempty"               yaml:"speed,omitempty"               toml:"speed,omitempty"`
@@ -139,7 +141,7 @@ func setAgentRuntimeACPOptions(state **AgentRuntimeDefaults, selections []ACPOpt
 
 func clearEmptyAgentRuntimeDefaults(state **AgentRuntimeDefaults) {
 	if *state != nil && (*state).Speed == "" && len((*state).ACPOptions) == 0 && (*state).AutoCompactWindow == nil &&
-		(*state).LeanEnvironment == nil && len((*state).Accepts) == 0 {
+		(*state).LeanEnvironment == nil && len((*state).Accepts) == 0 && (*state).projectDigest == "" {
 		*state = nil
 	}
 }

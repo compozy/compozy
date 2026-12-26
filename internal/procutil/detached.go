@@ -35,7 +35,9 @@ type DetachedLaunchRequest struct {
 	Binary  string
 	Args    []string
 	Sandbox []string
-	LogPath string
+	// DaemonHandoff preserves explicit environment references only for the daemon and its restart helpers.
+	DaemonHandoff bool
+	LogPath       string
 }
 
 // DetachedProcess wraps a detached child process whose stderr/stdout were appended to a log file.
@@ -176,6 +178,13 @@ func resolveLaunchBinary(binary string) (string, error) {
 	return resolved, nil
 }
 
+func (r DetachedLaunchRequest) environment() []string {
+	if r.DaemonHandoff && r.Sandbox != nil {
+		return filterDaemonEnv(r.Sandbox, daemonChild)
+	}
+	return launchSandbox(r.Sandbox)
+}
+
 // launchSandbox keeps internal handoff variables from an explicit sandbox: detached launches are
 // the handoff channel and callers set those variables for the process they start. The inherited
 // fallback environment never carries them.
@@ -183,7 +192,7 @@ func launchSandbox(sandbox []string) []string {
 	if sandbox == nil {
 		return FilteredDaemonEnv(nil)
 	}
-	return filterDaemonEnv(sandbox, true)
+	return filterDaemonEnv(sandbox, detachedChild)
 }
 
 func closeDetachedLaunchHandles(stdinFile *os.File, logFile *os.File, logPath string) error {

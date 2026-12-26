@@ -7,7 +7,9 @@ import (
 )
 
 const (
-	HostAPIMethodWorktreesGet    HostAPIMethod = "worktrees/get"
+	// HostAPIMethodWorktreesGet requests the Git state of a working copy.
+	HostAPIMethodWorktreesGet HostAPIMethod = "worktrees/get"
+	// HostAPIMethodWorktreesRemove requests removal of a working copy.
 	HostAPIMethodWorktreesRemove HostAPIMethod = "worktrees/remove"
 )
 

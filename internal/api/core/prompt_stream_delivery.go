@@ -16,8 +16,15 @@ func DeliverPromptEventStream(
 	encoder *PromptStreamEncoder,
 	writer FlushWriter,
 ) {
+	keepAlive := newSSEKeepAlive()
+	defer keepAlive.Stop()
 	for {
 		select {
+		case <-keepAlive.C:
+			if err := WriteSSEComment(writer, sessionStreamKeepAliveComment); err != nil {
+				cancel()
+				return
+			}
 		case <-ctx.Done():
 			cancel()
 			return

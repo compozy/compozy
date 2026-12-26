@@ -41,6 +41,7 @@ export class Compozy extends Client {
   }
 
   static async start(options: StartOptions = {}): Promise<Compozy> {
+    options.signal?.throwIfAborted();
     const timeoutMs = options.timeoutMs ?? 30_000;
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
       throw new CompozyConfigError("start timeoutMs must be a positive number.");
@@ -48,12 +49,13 @@ export class Compozy extends Client {
     if (options.home !== undefined && !options.home.trim()) {
       throw new CompozyConfigError("start home must be a non-empty directory path.");
     }
-    const deadline = Date.now() + timeoutMs;
+    const deadline = options.timeoutMs === undefined ? Infinity : Date.now() + timeoutMs;
     const home = await prepareHome(resolveHome(options.home));
     const existing = await this.connectHome(home, options, deadline);
     if (existing) return existing;
 
     const binary = await resolveBinary(options.binaryPath);
+    options.signal?.throwIfAborted();
     if (Date.now() >= deadline) {
       throw new CompozyUnavailableError(`compozy daemon start timed out after ${timeoutMs}ms.`);
     }
@@ -62,6 +64,7 @@ export class Compozy extends Client {
     const launch = await launchDaemon(binary, home);
     try {
       while (Date.now() < deadline) {
+        options.signal?.throwIfAborted();
         if (launch.error || launch.exited) {
           throw await launchError(launch, "exited before readiness");
         }
@@ -77,7 +80,7 @@ export class Compozy extends Client {
       }
       throw await launchError(launch, `timed out after ${timeoutMs}ms waiting for readiness`);
     } catch (cause) {
-      await terminateLaunch(launch);
+      await terminateLaunch(launch, Math.min(10_000, Math.max(500, timeoutMs)));
       throw cause;
     }
   }
@@ -132,6 +135,7 @@ export class Compozy extends Client {
       }
       // Readiness and ownership must describe the same record, even during a restart.
       if ((await readDaemonInfo(home))?.pid !== info.pid) return undefined;
+      options.signal?.throwIfAborted();
       return client;
     } catch (error) {
       if (error instanceof CompozyUnavailableError) return undefined;

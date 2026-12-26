@@ -170,5 +170,8 @@ func nullableLoopConfigJSON(value any) (sql.NullString, error) {
 	if err != nil {
 		return sql.NullString{}, fmt.Errorf("store: marshal loop runtime config: %w", err)
 	}
+	if string(data) == "null" {
+		return sql.NullString{}, nil
+	}
 	return sql.NullString{String: string(data), Valid: true}, nil
 }

@@ -19,6 +19,8 @@ type ForgeStatusRequest = contracts.ForgeStatusRequest
 
 // ForgeStatusResponse reports the current pull-request state.
 type ForgeStatusResponse = contracts.ForgeStatusResponse
+
+// ForgeChecks reports check results for a pull request.
 type ForgeChecks = contracts.ForgeChecks
 
 // ForgeReviews is optional review activity: submitted reviews and unresolved threads.
@@ -36,12 +38,19 @@ type ForgePRCreateRequest = contracts.ForgePRCreateRequest
 // ForgePRCreateResponse reports the created or existing pull request.
 type ForgePRCreateResponse = contracts.ForgePRCreateResponse
 
-// ForgeProviderHandlers implements the daemon-initiated forge provider services.
+// ForgePRSearchRequest sets the criteria for a pull request search.
 type ForgePRSearchRequest = contracts.ForgePRSearchRequest
+
+// ForgePRReadRequest identifies a pull request to read.
 type ForgePRReadRequest = contracts.ForgePRReadRequest
+
+// ForgePRCandidate describes one pull request from a search or read.
 type ForgePRCandidate = contracts.ForgePRCandidate
+
+// ForgePRSearchResponse returns pull requests that match a search.
 type ForgePRSearchResponse = contracts.ForgePRSearchResponse
 
+// ForgeProviderHandlers implements the forge services that the daemon calls.
 type ForgeProviderHandlers struct {
 	SearchPRs    func(context.Context, ExtensionContext, ForgePRSearchRequest) (ForgePRSearchResponse, error)
 	ReadPR       func(context.Context, ExtensionContext, ForgePRReadRequest) (ForgePRCandidate, error)

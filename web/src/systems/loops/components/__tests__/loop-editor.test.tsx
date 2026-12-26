@@ -1,6 +1,13 @@
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  createBrowserHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import {
   act,
   cleanup,
   fireEvent,
@@ -12,7 +19,7 @@ import {
 } from "@testing-library/react";
 import { ReactFlowProvider, useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
 import { http, HttpResponse, type HttpHandler } from "msw";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { TopbarSlotValue } from "@compozy/ui";
 
@@ -273,6 +280,65 @@ describe("LoopEditor", () => {
     expect(flow.getZoom()).toBeCloseTo(zoom);
   });
 
+  it("Should protect a changed Loop when the user goes back and discard only after confirmation", async () => {
+    vi.stubGlobal(
+      "fetch",
+      createMswFetch(() => [...worktreeHandlers, ...handlers])
+    );
+    // Browser history runs Back through popstate. Memory history only blocks Push and Replace.
+    const originalUrl = window.location.href;
+    const originalState = window.history.state;
+    window.history.replaceState(null, "", "/");
+    const history = createBrowserHistory();
+    onTestFinished(() => {
+      history.destroy();
+      window.history.replaceState(originalState, "", originalUrl);
+    });
+    history.push("/editor");
+    history.flush();
+    const root = createRootRoute();
+    const list = createRoute({
+      getParentRoute: () => root,
+      path: "/",
+      component: () => <span>Loop list</span>,
+    });
+    const edit = createRoute({
+      getParentRoute: () => root,
+      path: "/editor",
+      component: () => (
+        <LoopEditor workspaceId={WS} name="quality-gate-demo" onPublished={() => history.back()} />
+      ),
+    });
+    const router = createRouter({ routeTree: root.addChildren([list, edit]), history });
+    renderWithTopbar(<RouterProvider router={router} />);
+    await screen.findByTestId("loop-editor");
+    openInspectorRail();
+    fireEvent.change(screen.getByRole("textbox", { name: "Goal" }), {
+      target: { value: "Unpublished goal" },
+    });
+    expect(screen.getByTestId("loop-editor-dirty-chip")).toBeInTheDocument();
+    act(() => history.back());
+    fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/editor"));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Keep editing" })).not.toBeInTheDocument()
+    );
+    expect(screen.getByRole("textbox", { name: "Goal" })).toHaveValue("Unpublished goal");
+    act(() => history.back());
+    fireEvent.click(await screen.findByRole("button", { name: "Discard changes" }));
+    await screen.findByText("Loop list");
+    act(() => history.forward());
+    await screen.findByTestId("loop-editor");
+    expect(screen.queryByTestId("loop-editor-dirty-chip")).not.toBeInTheDocument();
+    openInspectorRail();
+    fireEvent.change(screen.getByRole("textbox", { name: "Goal" }), {
+      target: { value: "Published goal" },
+    });
+    fireEvent.click(screen.getByTestId("loop-editor-publish"));
+    await screen.findByText("Loop list");
+    expect(screen.queryByRole("button", { name: "Discard changes" })).not.toBeInTheDocument();
+  });
+
   // Invariant: an editor draft and its publish request belong to one profile/workspace.
   // Owner: the mounted editor and its real query/mutation hooks; canonical suite: this file.
   it("Should replace a foreign profile draft before publishing in the newly selected profile", async () => {
@@ -315,6 +381,11 @@ describe("LoopEditor", () => {
     });
     fireEvent.click(screen.getByTestId("loop-editor-publish"));
     await waitFor(() => expect(published).toEqual([{ profile: "studio", goal: "Studio draft" }]));
+    void act(() => setProfileView({ kind: "profile", profile: "engineering" }));
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Goal" })).toHaveValue("Engineering draft")
+    );
+    expect(screen.getByTestId("loop-editor-dirty-chip")).toBeInTheDocument();
   });
 
   // Regression: a suspended window disables the Loop read; with no data yet the

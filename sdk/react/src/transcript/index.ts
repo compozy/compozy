@@ -57,3 +57,4 @@ export type {
 } from "./register-react-components.js";
 export { showToast } from "../view-effects.js";
 export type { ToastOptions } from "../view-effects.js";
+export { useViewSignal } from "../hooks/use-view-runtime.js";

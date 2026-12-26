@@ -88,6 +88,8 @@
     "agent_editors_discard": "Discard",
     "agent_editors_instructions": "Instructions",
     "agent_editors_loading_what_it_does": "Loading what it does",
+    "agent_editors_one_tool_call": "1 tool call",
+    "agent_editors_one_change": "1 change",
     "agent_editors_max_tool_calls_tool_calls": "{max_tool_calls} tool calls",
     "agent_editors_max_write_calls_changes": "{max_write_calls} changes",
     "agent_editors_up_to_value_per_check_in": "Up to {value} per check-in",

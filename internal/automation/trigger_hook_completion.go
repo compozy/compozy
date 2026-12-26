@@ -34,9 +34,16 @@ func (e *TriggerEngine) fireLimitHeld(triggerID string) bool {
 	return e.fireLimitHolds[triggerID].After(now)
 }
 
+// A hold only saves a hook session read. The run store enforces the rolling limit.
+func sameTriggerLimit(previous, current *Trigger) bool {
+	return current.Enabled && previous.ID == current.ID && previous.ProfileID == current.ProfileID &&
+		previous.Scope == current.Scope && previous.WorkspaceID == current.WorkspaceID &&
+		previous.FireLimit == current.FireLimit
+}
+
 // holdAfterFireLimit stops the hook events of a trigger until its fire limit has room. Each refused
 // event would otherwise read the session, open a transaction and write a warning.
-func (e *TriggerEngine) holdAfterFireLimit(triggerID string, err error) {
+func (e *TriggerEngine) holdAfterFireLimit(trigger *Trigger, err error) {
 	limit, ok := errors.AsType[*FireLimitError](err)
 	if !ok || limit.RetryAt.IsZero() {
 		return
@@ -44,7 +51,9 @@ func (e *TriggerEngine) holdAfterFireLimit(triggerID string, err error) {
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if _, registered := e.registrations[triggerID]; registered {
-		e.fireLimitHolds[triggerID] = limit.RetryAt
+	registration, registered := e.registrations[trigger.ID]
+	if registered && sameTriggerLimit(trigger, &registration.Trigger) &&
+		limit.RetryAt.After(e.fireLimitHolds[trigger.ID]) {
+		e.fireLimitHolds[trigger.ID] = limit.RetryAt
 	}
 }

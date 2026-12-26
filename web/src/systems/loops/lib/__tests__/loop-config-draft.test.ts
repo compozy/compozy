@@ -54,14 +54,26 @@ describe("initialConfigDraft", () => {
     expect(draft.reattemptStrategy).toBe("halt");
   });
 
-  it("Should clamp a stored value that exceeds its ceiling", () => {
+  it("Should retain uncapped values and apply only the daemon gate ceiling", () => {
     const draft = initialConfigDraft(
       descriptors,
-      { ...loopConfigFixture, iteration_cap: 5_000, gate_max_revisions: 99 },
+      {
+        ...loopConfigFixture,
+        iteration_cap: 5_000,
+        budget_tokens: 23_000_000,
+        budget_wall_sec: 691_233,
+        no_progress_window: 17,
+        gate_max_revisions: 99,
+      },
       loopEffectiveConfigFixture
     );
-    expect(draft.limits.values.iteration_cap).toBe(100);
-    expect(draft.limits.values.gate_max_revisions).toBe(10);
+    expect(buildLoopConfigRequest(draft, descriptors).config).toMatchObject({
+      iteration_cap: 5_000,
+      budget_tokens: 23_000_000,
+      budget_wall_sec: 691_233,
+      no_progress_window: 17,
+      gate_max_revisions: 64,
+    });
   });
 });
 
@@ -118,9 +130,7 @@ describe("buildLoopConfigRequest", () => {
   });
 
   /**
-   * `PUT /config` replaces the stored block wholesale, so an environment default
-   * the operator never touched must still ride every save — omitting it would
-   * silently unpin the loop's environment on an unrelated edit.
+   * An unrelated edit must preserve the environment.
    */
   it("Should round-trip the loop environment default through a save", () => {
     const stored: LoopConfig = {
@@ -145,6 +155,7 @@ describe("buildLoopConfigRequest", () => {
     const draft = resetConfigDraft(descriptors, loopEffectiveConfigFixture);
     const { config } = buildLoopConfigRequest(draft, descriptors);
     expect(config.environment).toBeNull();
+    expect(config.budget_on_exceeded).toBeNull();
   });
 
   it("Should NEVER emit a cost field (cost is display-only)", () => {

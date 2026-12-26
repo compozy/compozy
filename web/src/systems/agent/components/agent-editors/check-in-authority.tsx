@@ -21,18 +21,22 @@ import type { HeartbeatAuthority } from "../../hooks/use-check-in-authority";
 
 function caps(checkIns: HeartbeatAuthority["check_ins"], locale: Locale = getLocale()) {
   const parts = [
-    typeof checkIns.max_tool_calls === "number"
-      ? m.agent_editors_max_tool_calls_tool_calls(
-          { max_tool_calls: checkIns.max_tool_calls },
-          { locale }
-        )
-      : "",
-    typeof checkIns.max_write_calls === "number"
-      ? m.agent_editors_max_write_calls_changes(
-          { max_write_calls: checkIns.max_write_calls },
-          { locale }
-        )
-      : "",
+    checkIns.max_tool_calls === 1
+      ? m.agent_editors_one_tool_call({}, { locale })
+      : typeof checkIns.max_tool_calls === "number"
+        ? m.agent_editors_max_tool_calls_tool_calls(
+            { max_tool_calls: checkIns.max_tool_calls },
+            { locale }
+          )
+        : "",
+    checkIns.max_write_calls === 1
+      ? m.agent_editors_one_change({}, { locale })
+      : typeof checkIns.max_write_calls === "number"
+        ? m.agent_editors_max_write_calls_changes(
+            { max_write_calls: checkIns.max_write_calls },
+            { locale }
+          )
+        : "",
   ].filter(Boolean);
   return parts.length > 0
     ? m.agent_editors_up_to_value_per_check_in(

@@ -81,7 +81,18 @@ func (h *HostAPIHandler) publishProgramViewFrame(
 		ExtensionProfile:   cmdpalette.ProfileLensID(hostAPIProfileID(ctx)),
 		ExtensionWorkspace: cmdpalette.WorkspaceID(key.WorkspaceID),
 	}, frame); err != nil {
-		return nil, fmt.Errorf("extension: publish command palette view frame: %w", err)
+		var reason string
+		switch {
+		case errors.Is(err, cmdpalette.ErrViewSessionGone):
+			reason = "view_session_gone"
+		case errors.Is(err, cmdpalette.ErrViewFrameStale):
+			reason = "view_frame_stale"
+		case errors.Is(err, cmdpalette.ErrViewRevisionMismatch):
+			reason = "view_revision_mismatch"
+		default:
+			return nil, fmt.Errorf("extension: publish command palette view frame: %w", err)
+		}
+		return nil, hostAPICodedError(hostAPIInternalErrorCode, "Internal error", reason, err)
 	}
 	return extensioncontract.EmptyResult{}, nil
 }

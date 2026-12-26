@@ -4,7 +4,7 @@ import type {
   ExtensionToolRuntimeDescriptor,
 } from "./types.js";
 import type { ExtensionContext, RegisteredTool } from "./extension-contract.js";
-import { InvalidParamsError, MethodNotFoundError, isRPCError } from "./errors.js";
+import { InvalidParamsError, MethodNotFoundError, isRPCError, hostErrorOf } from "./errors.js";
 import {
   normalizeToolResult,
   parseToolCallRequest,
@@ -40,9 +40,10 @@ export async function callRegisteredTool(
     const result = await registered.handler(makeExtensionToolContext(call, context));
     return { result: normalizeToolResult(result) };
   } catch (error) {
-    if (isRPCError(error)) {
+    const hostError = hostErrorOf(error);
+    if (isRPCError(error) && !hostError) {
       throw error;
     }
-    throw toolExecutionError(error, call, registered.sensitiveInputFields);
+    throw toolExecutionError(error, call, registered.sensitiveInputFields, hostError?.code);
   }
 }

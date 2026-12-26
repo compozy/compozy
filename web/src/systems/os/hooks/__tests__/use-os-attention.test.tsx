@@ -570,6 +570,14 @@ describe("useOsAttention", () => {
   });
 
   it.each([
+    { unread_failures: 3, reason: "3 unread failures" },
+    { unread_failures: 1, reason: "Run failed" },
+    {
+      unread_failures: 8,
+      failure_streak: 5,
+      paused_job: true,
+      reason: "Paused after 5 failed runs",
+    },
     { failure_streak: 5, paused_job: true, reason: "Paused after 5 failed runs" },
     { failure_streak: 1, paused_job: true, reason: "Paused after 1 failed run" },
     { failure_streak: 5, reason: "5 runs failed in a row" },

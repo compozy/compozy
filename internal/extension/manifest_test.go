@@ -843,6 +843,30 @@ min_compozy_version = "0.5.0"
 	}
 }
 
+func TestExtensionLoopMatcher(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain Loop filters when an extension normalizes its manifest", func(t *testing.T) {
+		t.Parallel()
+		var cfg HookConfig
+		if _, err := toml.Decode(`event="loop.execution.enqueued"
+[matcher]
+loop_name="sync-*"
+loop_run_id="run"
+node_id="write"`, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		m := hookConfigMatcher(normalizeHooks([]HookConfig{cfg})[0].Matcher)
+		payload := hookspkg.LoopContext{LoopName: "sync-assets", LoopRunID: "run", NodeID: "write"}
+		if !m.MatchesLoop(payload) {
+			t.Fatal("expected a match")
+		}
+		payload.LoopRunID = "other"
+		if m.MatchesLoop(payload) {
+			t.Fatal("extension ignored the run filter")
+		}
+	})
+}
+
 func TestCloneHookDeclDeepCopiesMatcherPointers(t *testing.T) {
 	t.Parallel()
 

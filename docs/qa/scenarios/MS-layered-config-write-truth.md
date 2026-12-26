@@ -74,3 +74,21 @@ QA impact 2026-12-24: a config change says truthfully if it is active.
    `agents.heartbeat.max_interval`. Verify that both succeed.
 6. Write a retired key, for example `task.orchestration.max_active_runs_per_workspace`, in the user file. Verify that
    `compozy__config_unset` removes it and that `compozy__config_set` refuses it.
+
+For a socket-only host, set `http.enabled` to `false` in the user config and restart the daemon.
+Verify that CLI status reports port zero. Confirm that the local TCP listener is absent.
+Save an unrelated General setting with a client that omits `enabled`. Restart and verify that TCP stays off.
+Set `http.enabled` to `true` and restart. Verify the configured HTTP port and the private socket.
+
+Add a project hook, an agent hook, a skill hook, a test provider command and a more permissive mode.
+Confirm that the user settings remain active and that the project hooks do not run.
+Add an operator approval for each reviewed file. Reload and confirm that `project_approvals` requires a restart.
+Restart the daemon. Verify the effective settings and hook catalog.
+Edit one file. Restart and verify that only the unchanged approvals remain effective.
+Repeat with a project profile and a second copy of the project. Verify that approvals stay local to the reviewed path.
+Open the same root through a symbolic link. Verify that the original approval still applies.
+Approve a skill from a configured directory outside `.compozy`. Change the file and verify that the hook stops.
+Set a stricter agent permission in the project. Verify that the agent keeps any stricter level in its own file.
+Declare a fallback command and a test environment reference in the project agent and role settings.
+Check that the effective routes retain their models and omit both launch settings until file approval.
+Edit the approved file. Verify that the daemon omits the launch settings again.

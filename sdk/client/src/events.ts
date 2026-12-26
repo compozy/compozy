@@ -47,6 +47,7 @@ export async function* events<Id extends SseOperationId>(
     let failure: unknown;
     let parsedJSON = false;
     let receivedFrame = false;
+    let openedAt: number | undefined;
     let frame: StreamEvent<unknown> | undefined;
     let activeStream: AsyncGenerator<unknown> | undefined;
     const headers = new Headers(state.headers);
@@ -65,6 +66,7 @@ export async function* events<Id extends SseOperationId>(
         }
         const response = await state.fetch(request);
         if (!response.ok) throw await responseError(response);
+        openedAt = Date.now();
         return response;
       },
     });
@@ -137,7 +139,10 @@ export async function* events<Id extends SseOperationId>(
       (failure instanceof CompozyApiError && failure.status >= 400 && failure.status < 500)
     )
       throw failure;
-    if (!receivedFrame && ++failures >= 20) {
+    if (openedAt !== undefined && Date.now() - openedAt >= 30_000) {
+      failures = 0;
+      delay = 500;
+    } else if (!receivedFrame && ++failures >= 20) {
       throw new CompozyStreamError(`${operationId} failed after 20 consecutive stream attempts.`, {
         cause: failure,
       });

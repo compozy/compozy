@@ -7,6 +7,7 @@ import (
 	"time"
 )
 
+// SessionMessagePersistedPayload is delivered after an assistant message is durably persisted.
 type SessionMessagePersistedPayload struct {
 	Event           HookEvent       `json:"event"`
 	Timestamp       time.Time       `json:"timestamp"`
@@ -38,6 +39,7 @@ type SessionMessagePersistedPayload struct {
 	ActorID         string          `json:"actor_id,omitempty"`
 }
 
+// SessionPanelManifest declares an experimental session panel resource.
 type SessionPanelManifest struct {
 	ID          string           `json:"id"`
 	Kind        string           `json:"kind,omitempty"`
@@ -49,6 +51,7 @@ type SessionPanelManifest struct {
 	DefaultSize string           `json:"default_size,omitempty"`
 }
 
+// SessionPostCreatePatch mutates or denies session lifecycle operations.
 type SessionPostCreatePatch struct {
 	Deny        bool    `json:"deny,omitempty"`
 	DenyReason  string  `json:"deny_reason,omitempty"`
@@ -59,6 +62,7 @@ type SessionPostCreatePatch struct {
 	Workspace   *string `json:"workspace,omitempty"`
 }
 
+// SessionPostCreatePayload is shared by post-create, resume, and stop events.
 type SessionPostCreatePayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -80,6 +84,7 @@ type SessionPostCreatePayload struct {
 	UpdatedAt       time.Time `json:"updated_at"`
 }
 
+// SessionPostResumePatch mutates or denies session lifecycle operations.
 type SessionPostResumePatch struct {
 	Deny        bool    `json:"deny,omitempty"`
 	DenyReason  string  `json:"deny_reason,omitempty"`
@@ -90,6 +95,7 @@ type SessionPostResumePatch struct {
 	Workspace   *string `json:"workspace,omitempty"`
 }
 
+// SessionPostResumePayload is shared by post-create, resume, and stop events.
 type SessionPostResumePayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -111,6 +117,7 @@ type SessionPostResumePayload struct {
 	UpdatedAt       time.Time `json:"updated_at"`
 }
 
+// SessionPostStopPatch mutates or denies session lifecycle operations.
 type SessionPostStopPatch struct {
 	Deny        bool    `json:"deny,omitempty"`
 	DenyReason  string  `json:"deny_reason,omitempty"`
@@ -121,6 +128,7 @@ type SessionPostStopPatch struct {
 	Workspace   *string `json:"workspace,omitempty"`
 }
 
+// SessionPostStopPayload is shared by post-create, resume, and stop events.
 type SessionPostStopPayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -142,6 +150,7 @@ type SessionPostStopPayload struct {
 	UpdatedAt       time.Time `json:"updated_at"`
 }
 
+// SessionPreCreatePayload is delivered before a session is created.
 type SessionPreCreatePayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -163,6 +172,7 @@ type SessionPreCreatePayload struct {
 	UpdatedAt       time.Time `json:"updated_at"`
 }
 
+// SessionPreResumePatch mutates or denies session lifecycle operations.
 type SessionPreResumePatch struct {
 	Deny        bool    `json:"deny,omitempty"`
 	DenyReason  string  `json:"deny_reason,omitempty"`
@@ -173,6 +183,7 @@ type SessionPreResumePatch struct {
 	Workspace   *string `json:"workspace,omitempty"`
 }
 
+// SessionPreResumePayload is shared by post-create, resume, and stop events.
 type SessionPreResumePayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -194,6 +205,7 @@ type SessionPreResumePayload struct {
 	UpdatedAt       time.Time `json:"updated_at"`
 }
 
+// SessionPreStopPatch mutates or denies session lifecycle operations.
 type SessionPreStopPatch struct {
 	Deny        bool    `json:"deny,omitempty"`
 	DenyReason  string  `json:"deny_reason,omitempty"`
@@ -204,6 +216,7 @@ type SessionPreStopPatch struct {
 	Workspace   *string `json:"workspace,omitempty"`
 }
 
+// SessionPreStopPayload is shared by post-create, resume, and stop events.
 type SessionPreStopPayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -225,6 +238,7 @@ type SessionPreStopPayload struct {
 	UpdatedAt       time.Time `json:"updated_at"`
 }
 
+// SessionPromptResult reports an immediate or deferred prompt admission.
 type SessionPromptResult struct {
 	Disposition           Disposition       `json:"disposition,omitempty"`
 	SteerDelivery         SteerDeliveryMode `json:"steer_delivery,omitempty"`
@@ -244,12 +258,14 @@ type SessionPromptResult struct {
 	CanceledQueuedEntries int               `json:"canceled_queued_entries,omitempty"`
 }
 
+// SessionPromptStatusParams identifies one durable prompt admission.
 type SessionPromptStatusParams struct {
 	WorkspaceID    string `json:"workspace_id"`
 	SessionID      string `json:"session_id"`
 	IdempotencyKey string `json:"idempotency_key"`
 }
 
+// SessionPromptStatusResult reports the state of the prompt identified by the admission.
 type SessionPromptStatusResult struct {
 	ReceiptMissing       bool                 `json:"receipt_missing,omitempty"`
 	ReservationRetryable bool                 `json:"reservation_retryable,omitempty"`
@@ -258,22 +274,29 @@ type SessionPromptStatusResult struct {
 	QueueEntryID         string               `json:"queue_entry_id,omitempty"`
 }
 
+/*
+SessionQueueSummaryPayload exposes the daemon's current admission capacity. Entries counts every pending
+row; Cap bounds operator input, whose pool excludes agent messages and daemon wakes.
+*/
 type SessionQueueSummaryPayload struct {
 	Entries int `json:"entries"`
 	Cap     int `json:"cap"`
 }
 
+// SessionReadMessage contains visible text from a user or assistant message.
 type SessionReadMessage struct {
 	Origin *SessionInputOrigin `json:"origin,omitempty"`
 	Role   string              `json:"role"`
 	Text   string              `json:"text"`
 }
 
+// SessionReadParams identifies one session within the extension's workspace.
 type SessionReadParams struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	SessionID   string `json:"session_id"`
 }
 
+// SessionReadResult is a bounded projection of one session's retained conversation.
 type SessionReadResult struct {
 	SessionID    string               `json:"session_id"`
 	Title        string               `json:"title"`
@@ -284,12 +307,14 @@ type SessionReadResult struct {
 	HasOlder     bool                 `json:"has_older"`
 }
 
+// SessionRuntimeClearParams clears the durable runtime selection.
 type SessionRuntimeClearParams struct {
 	WorkspaceID      string `json:"workspace_id"`
 	SessionID        string `json:"session_id"`
 	ExpectedRevision *int64 `json:"expected_revision"`
 }
 
+// SessionRuntimePayload reports the current ACP binding and its effective runtime.
 type SessionRuntimePayload struct {
 	Status            SessionRuntimeStatus           `json:"status"`
 	Transition        SessionRuntimeTransition       `json:"transition,omitempty"`
@@ -305,6 +330,7 @@ type SessionRuntimePayload struct {
 	ACPCaps           *ACPCapsPayload                `json:"acp_caps,omitempty"`
 }
 
+// SessionRuntimeRecoveryExhaustedPayload reports one automatic runtime recovery lifecycle event.
 type SessionRuntimeRecoveryExhaustedPayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -333,6 +359,7 @@ type SessionRuntimeRecoveryExhaustedPayload struct {
 	FailureDetail   string    `json:"failure_detail,omitempty"`
 }
 
+// SessionRuntimeRecoveryPayload reports bounded automatic recovery progress.
 type SessionRuntimeRecoveryPayload struct {
 	Reason        SessionRuntimeRecoveryReason `json:"reason,omitempty"`
 	Attempt       int                          `json:"attempt"`

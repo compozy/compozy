@@ -29,7 +29,7 @@ Uma versão anterior do CompozyOS recusa um `config.toml` com uma chave que ela 
 | `[daemon]`                                                 | Socket UDS, relatórios de memória dos processos e escalonamento de falhas de subprocessos durante execuções de Loop.               | `socket = "$COMPOZY_HOME/daemon.sock"`, relatórios de memória a cada `5m` e escalonamento após `3` verificações com falha                                             |
 | `[daemon.reload_timeouts]`                                 | Obsoletas. Essas chaves não têm efeito e a v0.10.0 as remove.                                                                      | sem efeito                                                                                                                                                            |
 | `[daemon.load]`                                            | Prioridade de CPU dos agentes e admissão de trabalho em segundo plano conforme a carga.                                            | prioridade nice `10`, limite `1.5` e espera máxima `2m`                                                                                                               |
-| `[http]`                                                   | Endereço de escuta do HTTP e do SSE.                                                                                               | `host = "localhost"`, `port = 2123`                                                                                                                                   |
+| `[http]`                                                   | Endereço de escuta do HTTP e do SSE.                                                                                               | `enabled = true`, `host = "localhost"`, `port = 2123`                                                                                                                 |
 | `[app]`                                                    | Política de verificação de atualizações do aplicativo para desktop.                                                                | verificação ativa a cada 15 minutos                                                                                                                                   |
 | `[desktop]`                                                | Comando de editor usado pelo destino Editor configurado em Abrir com no aplicativo para desktop.                                   | `editor_command = ""` (editor de texto do sistema)                                                                                                                    |
 | `[attention]`                                              | Entrega de notificações ao operador e política de silenciamento por workspace, com aplicação imediata.                             | avisos e som ativados, notificações do sistema desativadas e nenhum workspace silenciado                                                                              |
@@ -869,14 +869,20 @@ O CompozyOS inicia cada agente no próprio grupo de processos. No Linux, ele apl
 
 Com `admission_threshold` acima de zero, o daemon mede a carga média a cada cinco segundos. Enquanto a carga normalizada excede o limite, as novas sessões e os prompts iniciados por automações agendadas ou acionadas, por Loops e pelo agendador aguardam. A espera termina quando a carga cai ou quando `admission_max_wait` se esgota. As sessões e os prompts que você inicia e as execuções manuais de automações nunca aguardam. O item `runtime.load` de `compozy doctor -o json` informa o estado atual: a carga medida e a normalizada, se há trabalho em espera e quantas admissões sofreram atraso. As plataformas sem carga média, como o Windows, informam que o recurso não está disponível e nunca atrasam o trabalho. Alterar qualquer campo exige reinicialização.
 
+Somente o arquivo do usuário aceita `[[project_approvals]]`. Cada entrada associa um arquivo revisado do projeto ao seu SHA-256.
+Veja [Aprovar um arquivo do projeto](/docs/workspaces/config-overlays).
+
 ## `[http]`
 
-| Campo  | Tipo    | Padrão      | Valores válidos                       | Descrição                                                                                         |
-| ------ | ------- | ----------- | ------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `host` | string  | `localhost` | Host ou endereço de escuta não vazio. | Host do servidor HTTP e SSE. Com um host que não é de loopback, a API de operador responde `403`. |
-| `port` | inteiro | `2123`      | De `1` a `65535`                      | Porta do servidor HTTP e SSE.                                                                     |
+| Campo     | Tipo    | Padrão      | Valores válidos                       | Descrição                                                                                         |
+| --------- | ------- | ----------- | ------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `enabled` | boolean | `true`      | `true`, `false`                       | Controla a porta TCP. O socket privado continua disponível.                                       |
+| `host`    | string  | `localhost` | Host ou endereço de escuta não vazio. | Host do servidor HTTP e SSE. Com um host que não é de loopback, a API de operador responde `403`. |
+| `port`    | inteiro | `2123`      | De `1` a `65535`                      | Porta do servidor HTTP e SSE.                                                                     |
 
-Alterar qualquer um dos campos exige reinicialização.
+Cada alteração exige uma reinicialização. Use `enabled = false` na configuração do usuário para fechar a porta TCP.
+Os apps web e desktop locais precisam dessa porta. A CLI continua a usar o socket privado.
+Com o TCP desativado, o status do daemon informa `http_host` vazio e `http_port = 0`.
 
 ## `[app]`
 
@@ -1507,6 +1513,8 @@ Os heartbeats silenciosos, inclusive o resultado de cada origem, seguem
 `agents.heartbeat.wake_event_retention`.
 
 ## `[permissions]`
+
+Somente o operador pode definir ou remover `permissions.mode` e `agents.overrides.*` pela CLI.
 
 | Campo  | Tipo   | Padrão        | Valores válidos                                                     | Descrição                                                                                 |
 | ------ | ------ | ------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
@@ -2376,7 +2384,7 @@ O sistema combina hooks de configuração por `name`. Uma camada posterior subst
 | `executor.env`        | mapa de strings  | vazio                                                                  | Chaves e valores do tipo string.                                                                    | Ambiente em formato aninhado.                                                                  |
 | `executor.secret_env` | mapa de strings  | vazio                                                                  | Referências `env:NAME` ou `vault:hooks/**`.                                                         | secret_env em formato aninhado.                                                                |
 
-Os campos de correspondência aceitos são `agent_name`, `agent_type`, `workspace_id`, `workspace_root`, `session_type`, `input_class`, `acp_event_type`, `turn_id`, `tool_id`, `tool_name`, `tool_read_only`, `decision_class`, `message_role`, `message_delta_type` e `compaction_trigger`. Cada família de eventos aceita apenas parte deles. `compaction_trigger` aceita `requested` ou `agent` e restringe `context.pre_compact` e `context.post_compact`, que observam compactações reais do agente. `compaction_reason` e `compaction_strategy` foram descontinuados e são arquivados durante a leitura. Consulte [Declarações de hooks](/docs/hooks/declaration#matchers).
+Os campos de correspondência aceitos são `agent_name`, `agent_type`, `workspace_id`, `workspace_root`, `session_type`, `input_class`, `acp_event_type`, `turn_id`, `tool_id`, `tool_name`, `tool_read_only`, `decision_class`, `message_role`, `message_delta_type`, `loop_name`, `loop_run_id`, `node_id` e `compaction_trigger`. Cada família de eventos aceita apenas parte deles. `compaction_trigger` aceita `requested` ou `agent` e restringe `context.pre_compact` e `context.post_compact`, que observam compactações reais do agente. `compaction_reason` e `compaction_strategy` foram descontinuados e são arquivados durante a leitura. Consulte [Declarações de hooks](/docs/hooks/declaration#matchers).
 
 Os eventos de hook atuais são os seguintes.
 

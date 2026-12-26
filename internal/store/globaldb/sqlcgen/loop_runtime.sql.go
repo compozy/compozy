@@ -896,6 +896,7 @@ SELECT lr.id, lr.generation
 FROM loop_runs lr
 WHERE lr.status = 'running'
   AND lr.historical = 0
+  AND (CAST(?1 AS TEXT) = '' OR lr.profile_id = ?1)
   AND EXISTS (SELECT 1 FROM profiles owner WHERE owner.id = lr.profile_id AND owner.state = 'active')
   AND NOT EXISTS (
     SELECT 1 FROM profile_lifecycle_ops op WHERE op.profile_id = lr.profile_id AND op.status <> 'done'
@@ -914,8 +915,8 @@ type ListLoopRunsMissingActiveCoordinatorRow struct {
 }
 
 // The runs of an archived profile stay frozen, because the database refuses new executions for them.
-func (q *Queries) ListLoopRunsMissingActiveCoordinator(ctx context.Context) ([]ListLoopRunsMissingActiveCoordinatorRow, error) {
-	rows, err := q.db.QueryContext(ctx, listLoopRunsMissingActiveCoordinator)
+func (q *Queries) ListLoopRunsMissingActiveCoordinator(ctx context.Context, profileID string) ([]ListLoopRunsMissingActiveCoordinatorRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLoopRunsMissingActiveCoordinator, profileID)
 	if err != nil {
 		return nil, err
 	}
@@ -942,6 +943,7 @@ SELECT q.id, q.workspace_id, q.loop_name, q.generation
 FROM loop_runs q
 WHERE q.status = 'queued'
   AND q.historical = 0
+  AND (CAST(?1 AS TEXT) = '' OR q.profile_id = ?1)
   AND EXISTS (SELECT 1 FROM profiles owner WHERE owner.id = q.profile_id AND owner.state = 'active')
   AND NOT EXISTS (
     SELECT 1 FROM profile_lifecycle_ops op WHERE op.profile_id = q.profile_id AND op.status <> 'done'
@@ -969,8 +971,8 @@ type ListQueuedLoopRunsReadyForPromotionRow struct {
 	Generation  int64  `json:"generation"`
 }
 
-func (q *Queries) ListQueuedLoopRunsReadyForPromotion(ctx context.Context) ([]ListQueuedLoopRunsReadyForPromotionRow, error) {
-	rows, err := q.db.QueryContext(ctx, listQueuedLoopRunsReadyForPromotion)
+func (q *Queries) ListQueuedLoopRunsReadyForPromotion(ctx context.Context, profileID string) ([]ListQueuedLoopRunsReadyForPromotionRow, error) {
+	rows, err := q.db.QueryContext(ctx, listQueuedLoopRunsReadyForPromotion, profileID)
 	if err != nil {
 		return nil, err
 	}

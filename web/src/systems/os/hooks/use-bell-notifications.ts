@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { SessionAgentLabelOf } from "@compozy/client-core";
 import { type Locale, getLocale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
@@ -30,6 +31,7 @@ import {
   type TerminalInputOwner,
 } from "./use-terminal-input-owners";
 
+const BELL_PAGE_SIZE = 100;
 const BELL_REFETCH_INTERVAL_MS = 5_000;
 const BELL_HIDDEN_OR_ERROR_REFETCH_INTERVAL_MS = 30_000;
 /** The daemon's own watcher opens a request for a prompt that it finds. It is not an agent. */
@@ -43,8 +45,10 @@ export function useBellNotifications(mutedWorkspaceIds: ReadonlySet<string>) {
   const { destination } = useProfileReadScope();
   const queryClient = useQueryClient();
   const documentVisible = useDocumentVisible();
+  const [selection, setSelection] = useState({ destination, number: 1 });
+  const number = selection.destination === destination ? selection.number : 1;
   const query = useQuery({
-    ...attentionNotificationsOptions(destination),
+    ...attentionNotificationsOptions(destination, number),
     // The notification count also owns the tab title while the document is hidden,
     // where nobody reads the bell itself, so the hidden cadence only keeps that title.
     refetchInterval: query =>
@@ -61,6 +65,9 @@ export function useBellNotifications(mutedWorkspaceIds: ReadonlySet<string>) {
         { surface: "bell", profile, receipt_profile: profile },
         { snapshot, id }
       ),
+    onSuccess: (_, { id, profile }) => {
+      if (!id || query.data?.items.length === 1) setSelection({ destination: profile, number: 1 });
+    },
     onSettled: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: notificationKeys.attentionRoot() }),
@@ -87,6 +94,11 @@ export function useBellNotifications(mutedWorkspaceIds: ReadonlySet<string>) {
   const complete = isBellListComplete(stale, query.data);
   return {
     sections,
+    page: {
+      number,
+      canAdvance: !stale && number * BELL_PAGE_SIZE < (query.data?.total ?? 0),
+      onChange: (next: number) => setSelection({ destination, number: next }),
+    },
     clearable,
     complete,
     count: stale ? 0 : (query.data?.needs_you ?? 0),
@@ -174,10 +186,17 @@ function buildBellSections(
   return sections;
 }
 
-/** The run that reached the failure limit says how many runs failed; the others keep the detail. */
+/** Keep the pause reason separate from the unread count, which can span successful runs. */
 function automationFailureReason(item: AttentionNotification, locale: Locale): string {
   const count = item.failure_streak ?? 0;
-  if (count === 0) return item.detail;
+  const unread = item.unread_failures ?? 0;
+  if (count === 0 && unread > 1) {
+    return m.shell_commands_unread_failed_runs(
+      { count: unread.toLocaleString(locale) },
+      { locale }
+    );
+  }
+  if (count === 0) return unread === 1 ? m.shell_commands_run_failed({}, { locale }) : item.detail;
   if (!item.paused_job) return m.shell_commands_failed_runs_in_a_row({ count }, { locale });
   return new Intl.PluralRules(locale).select(count) === "one"
     ? m.shell_commands_paused_after_one_failed_run({ count }, { locale })
@@ -210,7 +229,12 @@ function notificationRow(
         reason: item.detail,
         occurredAt: item.occurred_at,
         stale,
-        ...browserLoginNoticeText(item, locale),
+        ...(item.action === "restart_limit_reached" && item.resource && !item.redacted
+          ? {
+              title: m.shell_commands_extension_auto_disabled({ name: item.resource }, { locale }),
+              reason: m.shell_commands_extension_auto_disabled_recovery({}, { locale }),
+            }
+          : browserLoginNoticeText(item, locale)),
       };
     case "automation-job-failure":
     case "automation-trigger-failure":

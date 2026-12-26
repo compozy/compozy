@@ -207,6 +207,7 @@
     "daemon_errors_role_agent_not_found": "Nenhum agente foi encontrado para esta função.",
     "daemon_errors_role_resolution_failed": "Não foi possível determinar a função.",
     "daemon_errors_role_unknown": "Função desconhecida.",
+    "daemon_errors_restart_limit_reached": "A extensão atingiu o limite de reinicializações e foi desativada.",
     "daemon_errors_retry_chain_too_deep": "O limite de tentativas foi atingido.",
     "daemon_errors_scheduler_ready": "O agendador está pronto.",
     "daemon_errors_scheduler_paused": "O agendador está pausado.",

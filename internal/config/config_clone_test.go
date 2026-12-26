@@ -31,6 +31,7 @@ func TestCloneConfig(t *testing.T) {
 		source := configCloneFixture()
 		cloned := CloneConfig(&source)
 
+		*cloned.HTTP.Enabled = true
 		cloned.ProviderUsage.Providers["claude"] = ProviderUsageProviderConfig{Enabled: false}
 		cloned.WindowManager.Shortcuts["focus"][0] = "mutated"
 		cloned.MCPServers[0].Args[0] = "mutated"
@@ -97,6 +98,7 @@ func configCloneFixture() Config {
 	enabled := true
 	toolReadOnly := true
 	return Config{
+		HTTP: HTTPConfig{Enabled: new(false)},
 		ProviderUsage: ProviderUsageConfig{
 			Providers: map[string]ProviderUsageProviderConfig{"claude": {Enabled: true, KeychainAccess: true}},
 		},

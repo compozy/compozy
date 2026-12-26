@@ -65,20 +65,11 @@ export const DEFAULT_SCHEDULE_INTERVAL_PICKS: readonly string[] = [
   "1d",
 ];
 
-export const DEFAULT_SCHEDULE_TIMEZONES: readonly ScheduleTimezoneOption[] = [
-  { id: "America/Sao_Paulo", label: "America/Sao_Paulo" },
-  { id: "America/New_York", label: "America/New_York" },
-  { id: "America/Chicago", label: "America/Chicago" },
-  { id: "America/Denver", label: "America/Denver" },
-  { id: "America/Los_Angeles", label: "America/Los_Angeles" },
-  { id: "Europe/London", label: "Europe/London" },
-  { id: "Europe/Berlin", label: "Europe/Berlin" },
-  { id: "Europe/Paris", label: "Europe/Paris" },
-  { id: "Asia/Tokyo", label: "Asia/Tokyo" },
-  { id: "Asia/Singapore", label: "Asia/Singapore" },
-  { id: "Australia/Sydney", label: "Australia/Sydney" },
-  { id: "UTC", label: "UTC" },
-];
+/** Include UTC and the local alias even if the runtime lists only canonical zone names. */
+export const DEFAULT_SCHEDULE_TIMEZONES: readonly ScheduleTimezoneOption[] = Array.from(
+  new Set([getLocalTimezone(), "UTC", ...Intl.supportedValuesOf("timeZone")]),
+  id => ({ id, label: id })
+);
 
 const INTERVAL_RE = /^(\d+)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)$/i;
 

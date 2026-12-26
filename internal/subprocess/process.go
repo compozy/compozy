@@ -16,7 +16,8 @@ import (
 )
 
 const (
-	defaultMaxMessageBytes  = 10 << 20
+	// DefaultMaxMessageBytes bounds each extension protocol frame.
+	DefaultMaxMessageBytes  = 10 << 20
 	defaultShutdownTimeout  = 10 * time.Second
 	defaultPostSignalGrace  = 250 * time.Millisecond
 	defaultProcessGroupWait = time.Second
@@ -232,7 +233,7 @@ func resolveLaunchRuntime(cfg LaunchConfig) launchRuntimeConfig {
 
 	maxMessageBytes := cfg.MaxMessageBytes
 	if maxMessageBytes <= 0 {
-		maxMessageBytes = defaultMaxMessageBytes
+		maxMessageBytes = DefaultMaxMessageBytes
 	}
 
 	shutdownTimeout := cfg.ShutdownTimeout

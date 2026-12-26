@@ -22,6 +22,7 @@ var searchInputSchema = map[string]any{
 }
 
 func main() {
+	// Reserve stdout for JSON-RPC. Send logs to stderr.
 	extension := compozysdk.NewExtension(compozysdk.ExtensionDefinition{
 		Name:        "__EXTENSION_NAME__",
 		Version:     "0.1.0",

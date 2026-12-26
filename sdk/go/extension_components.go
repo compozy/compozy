@@ -11,20 +11,32 @@ import (
 )
 
 const (
+	// CapabilityProvideTranscriptComponentProvider advertises transcript component rendering.
 	CapabilityProvideTranscriptComponentProvider = "transcript.component_provider"
-	ExtensionServiceMethodComponentRender        = "component/render"
-	TranscriptComponentsFloor                    = contracts.TranscriptComponentsFloor
+	// ExtensionServiceMethodComponentRender identifies the transcript render request.
+	ExtensionServiceMethodComponentRender = "component/render"
+	// TranscriptComponentsFloor is the minimum daemon version for transcript components.
+	TranscriptComponentsFloor = contracts.TranscriptComponentsFloor
 )
 
+// TranscriptConfig declares transcript components in the extension manifest.
 type TranscriptConfig = contracts.TranscriptConfig
+
+// TranscriptComponent describes one component in a transcript.
 type TranscriptComponent = contracts.TranscriptComponent
+
+// ComponentRenderRequest supplies the props and context of a component instance.
 type ComponentRenderRequest = contracts.ComponentRenderRequest
+
+// ComponentContext identifies the session and tool that own a component.
 type ComponentContext = contracts.ComponentContext
 
+// ComponentHandler renders a request as a static transcript block.
 type ComponentHandler func(context.Context, ComponentRenderRequest) (transcript.Block, error)
 
 var componentIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
+// Component registers a transcript renderer before initialization.
 func (e *Extension) Component(id string, handler ComponentHandler) error {
 	if e == nil {
 		return NewInternalError("extension is required")

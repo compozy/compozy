@@ -9,6 +9,7 @@ type Pagination struct {
 	PageSize int  `json:"page_size,omitempty"`
 }
 
+// Panel is the v1 host-rendered tree. Block members are selected by type.
 type Panel struct {
 	ProtocolVersion int               `json:"protocol_version,omitzero"`
 	Requires        []string          `json:"requires,omitempty"`
@@ -60,6 +61,7 @@ type PanelAnnotationMatch struct {
 	Kinds     []string `json:"kinds"`
 }
 
+// PanelAttention is filled by the daemon on headless reads.
 type PanelAttention struct {
 	Pending             []PanelAttentionItem `json:"pending,omitempty"`
 	UnavailableSessions int                  `json:"unavailable_sessions,omitzero"`
@@ -165,6 +167,7 @@ type PanelBlock struct {
 	Next            string                     `json:"next,omitempty"`
 }
 
+// PanelCause tells why a member stopped or cannot continue. Until is an RFC 3339 time.
 type PanelCause struct {
 	Code   string `json:"code"`
 	Until  string `json:"until,omitempty"`
@@ -251,6 +254,7 @@ type PanelFinding struct {
 	TimeLabel    string `json:"time_label,omitempty"`
 }
 
+// PanelFocus moves the host to a numbered feed entry in a root tab.
 type PanelFocus struct {
 	Tab string `json:"tab"`
 	Ref int64  `json:"ref"`
@@ -304,6 +308,7 @@ type PanelLaneArc struct {
 	Detail   string `json:"detail,omitempty"`
 }
 
+// PanelLink is a navigation destination without a tool binding.
 type PanelLink struct {
 	Label string `json:"label"`
 	URL   string `json:"url"`

@@ -207,6 +207,7 @@
     "daemon_errors_role_agent_not_found": "No agent was found for this role.",
     "daemon_errors_role_resolution_failed": "Could not determine the role.",
     "daemon_errors_role_unknown": "Unknown role.",
+    "daemon_errors_restart_limit_reached": "The extension reached the restart limit and was disabled.",
     "daemon_errors_retry_chain_too_deep": "The retry limit was reached.",
     "daemon_errors_scheduler_ready": "The scheduler is ready.",
     "daemon_errors_scheduler_paused": "The scheduler is paused.",

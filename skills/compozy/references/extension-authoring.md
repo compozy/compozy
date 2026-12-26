@@ -81,6 +81,9 @@ extension.Run(context.Background())
 TypeScript uses `new Extension({...})`, `extension.tool<TInput>(name, options, handler)`, and
 `extension.start()`. Hook resources run through their declared one-shot subprocess executor; the
 persistent extension protocol has no hook-execution method.
+Register `extension.hook(event, options, handler)` in TypeScript or `extension.Hook(event, options, handler)` in Go.
+The SDK declares the event and handles `--hook <event>` before startup. Return a patch for the single input object.
+Migrate bare `supported_hook_events` declarations to handlers before 0.8.21.
 
 Registering a tool adds `tool.provider` to `capabilities.provides` automatically; do not declare it.
 The handler name plus the extension name produce the tool ID `ext__<extension>__<tool>`: each segment
@@ -99,7 +102,15 @@ before `Run`/`start`.
 
 ## Ready Callback Lifecycle
 
-Go `OnReady` callbacks start after initialization. Register them before `Run`, treat `ctx.Done()` as
+The TypeScript SDK selects protocol 1 when `supported_protocol_versions` includes it.
+Use `extension.onReady((host, session, { signal }) => ...)` to start work after initialization.
+Pass `{ signal }` to Host API methods. Shutdown and stdin closure abort the signal.
+Register cleanup with `extension.onClose`. The default stdio runtime exits after a one-second grace period.
+Use `exitOnClose: false` when another application owns the process.
+
+Reserve stdout for JSON-RPC. Write diagnostics to stderr.
+Check `supported_protocol_versions` for protocol 1 when the daemon prefers a newer version.
+Go `OnReady` callbacks start after the SDK writes the initialization response. Register them before `Run`, treat `ctx.Done()` as
 the stop signal, and return promptly. On shutdown, the SDK cancels accepted callbacks and takes one
 bounded drain snapshot at the request deadline or negotiated runtime timeout. Observable completion
 wins when completion and deadline are both ready; `Run` reports non-cancellation failures captured
@@ -107,6 +118,16 @@ by that snapshot, while failures recorded after a deadline decision are excluded
 outlives that decision may outlive `Run`. Registrations after shutdown or runtime closure are ignored.
 
 ## Permissions And Consent
+
+The default Host API limit is 10 calls per second with a burst of 20.
+`view/patch` permits 60 per second with a burst of 120 per profile and workspace.
+Use `sdk.RetryAfter(err)` for `-32002` and `429`. Retry only safe operations.
+View handlers have three seconds. Publish slow results later.
+For `sessions/events`, set `limit: 200` and `forward: true`. Continue from the last sequence with `offset`.
+Each JSON-RPC frame must fit in 10 MiB. An oversized result fails only its own call.
+Use `sdk.NewToolFailure` for public domain errors. Keep private details out of messages.
+The Go SDK accepts `webhook_secret_value` only for trigger creation and updates.
+Use `extensiontest.NewHost` for tests with real frames, deadlines and grants.
 
 `permissions.requires` is the single authored list: the Host API method paths the extension calls,
 validated against the closed Host API method set at build, validate, install, and load. An unknown value is a
@@ -387,7 +408,9 @@ For a programmable view, start with `view-provider-ts`, declare `program: true`,
 React components with `registerReactViews` from `@compozy/extension-react`. This registers the
 `view.provider` surface (`view/open`, `view/event`, `view/close`). Add `view/patch`
 to `permissions.requires` when the provider pushes frames. Each attached client owns an isolated
-session. The SDK cancels handler `AbortSignal`s when work is superseded or the session closes.
+session. Marketplace extensions can request `view/patch` for their own sessions.
+Data hooks use this permission to publish updates. Each handler receives `{ signal }` last.
+Use `useViewSignal()` to cancel work when the session closes.
 Go extensions can implement the same service methods. For the dedicated Go and TypeScript panel
 APIs, see [Session Panels](session-panels.md).
 

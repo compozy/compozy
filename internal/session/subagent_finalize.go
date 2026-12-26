@@ -26,6 +26,8 @@ type childSettlementReporter interface {
 	onChildSettled(ctx context.Context, child string) (settled bool, err error)
 }
 
+var _ childSettlementReporter = (*subagentService)(nil)
+
 func (s *subagentService) OnChildSettled(ctx context.Context, child string) error {
 	_, err := s.onChildSettled(ctx, child)
 	return err

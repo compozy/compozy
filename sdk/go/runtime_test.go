@@ -198,6 +198,28 @@ func testExtensionRuntimeBuiltInAndCustomMethods(t *testing.T) {
 }
 
 func TestHostAPIRawRequestAndResultHelpers(t *testing.T) {
+	t.Run("Should report rate limits and safe RPC details", func(t *testing.T) {
+		t.Parallel()
+		for _, code := range []int{compozysdk.HostAPIRateLimitedCode, 429} {
+			err := compozysdk.NewRPCError(code, "Rate limited", map[string]any{"retry_after_ms": 42})
+			if delay, ok := compozysdk.RetryAfter(errors.Join(err, io.EOF)); !ok || delay != 42*time.Millisecond {
+				t.Fatalf("delay=%s, limited=%v", delay, ok)
+			}
+			if delay, ok := compozysdk.RetryAfter(
+				compozysdk.NewRPCError(code, "Rate limited", nil),
+			); !ok ||
+				delay != 0 {
+				t.Fatalf("missing delay=%s, limited=%v", delay, ok)
+			}
+		}
+		err := compozysdk.NewInvalidParamsError("missing input compozy_claim_hidden", nil)
+		if err.Error() != "Invalid params: missing input [REDACTED]" || err.Message != "Invalid params" {
+			t.Fatal(err)
+		}
+		if _, limited := compozysdk.RetryAfter(err); limited {
+			t.Fatal("invalid input reported as rate limit")
+		}
+	})
 	t.Parallel()
 	t.Run("Should complete host API raw-request and result helper contracts", testHostAPIRawRequestAndResultHelpers)
 }
@@ -418,6 +440,9 @@ func TestTransportAndReadyCallbackBranches(t *testing.T) {
 		for !seenInitialize || !seenHostCall {
 			message := readMessage(t, reader)
 			if method, _ := message["method"].(string); method == "sessions/list" {
+				if !seenInitialize {
+					t.Fatal("Host API call preceded the initialize response")
+				}
 				seenHostCall = true
 				writeResponse(t, runtime.daemonWriter, message["id"], []map[string]string{{"id": "sess-1"}})
 				continue

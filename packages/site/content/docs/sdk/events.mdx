@@ -7,7 +7,7 @@ description: Follow server-sent event operations, with reconnection handled for 
 
 ## Subscribe to a stream
 
-The TypeScript client reconnects dropped event streams and 5xx responses with `Last-Event-ID`, starting at 500 ms and doubling to 8 seconds. It also reconnects after a clean server close, so end the subscription by aborting its signal. It stops after 20 consecutive failed reconnects; a received frame resets that count. A 4xx stops immediately. Go streams do not reconnect: they return `io.EOF` when the server closes them.
+The TypeScript client reconnects dropped event streams and 5xx responses with `Last-Event-ID`, starting at 500 ms and doubling to 8 seconds. It also reconnects after a clean server close, so end the subscription by aborting its signal. It stops after 20 consecutive failed reconnects; a frame or a connection of at least 30 seconds resets that count. A 4xx stops immediately. Go streams do not reconnect: they return `io.EOF` when the server closes them.
 
 <SdkSymbol lang="ts">
 

@@ -807,10 +807,100 @@ func TestEditLevelPermissionRequests(t *testing.T) {
 	}
 }
 
+func TestHomeRootEditPermissions(t *testing.T) {
+	for _, mode := range []compozyconfig.PermissionMode{
+		compozyconfig.PermissionModeApproveEdits,
+		compozyconfig.PermissionModeAuto,
+	} {
+		t.Run("Should require an explicit decision for home edits in "+string(mode), func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			policy, err := newPermissionPolicy(mode, home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := acpsdk.RequestPermissionRequest{ToolCall: acpsdk.ToolCallUpdate{
+				Kind:      new(acpsdk.ToolKindEdit),
+				Locations: []acpsdk.ToolCallLocation{{Path: "notes.txt"}},
+			}}
+			if decision, ask := policy.permissionDecision(req); decision != decisionPending || !ask {
+				t.Fatalf("home edit = %s, ask = %v", decision, ask)
+			}
+			host := &localToolHost{permissions: policy}
+			if err := host.WriteTextFile(t.Context(), "notes.txt", "change"); !errors.Is(err, ErrPermissionDenied) {
+				t.Fatalf("direct write = %v, want denied", err)
+			}
+			if !policy.isAllowed(permissionReadTextFile) {
+				t.Fatal("read permission changed")
+			}
+			got := preferredSessionMode(
+				[]string{"default", "auto", "acceptEdits"},
+				policy.fileMode(mode),
+				true,
+				"claude",
+				"auto",
+			)
+			if got != "default" {
+				t.Fatalf("provider mode = %q, want default", got)
+			}
+			dedicated := filepath.Join(home, "work")
+			if err := os.Mkdir(dedicated, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			project, err := newPermissionPolicy(mode, dedicated)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if decision, ask := project.permissionDecision(req); decision != decisionAllowOnce || ask {
+				t.Fatalf("dedicated folder edit = %s, ask = %v", decision, ask)
+			}
+		})
+	}
+}
+
 func TestPermissionRuleDecisions(t *testing.T) {
 	t.Parallel()
 	// Invariant (UT-091/095): one allowed path cannot authorize another path or a symlink escape.
 	// Owning layer: ACP request permission; canonical suite: TestPermissionRuleDecisions.
+	t.Run("Should apply a required hook before deciding a standard ACP permission", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			kind       acpsdk.ToolKind
+			tool, want string
+		}{
+			{acpsdk.ToolKindEdit, providerNativeToolIDWrite, "allow"},
+			{acpsdk.ToolKindExecute, providerNativeToolIDBash, "reject"},
+		} {
+			proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+			proc.permissions.requireToolGateway = true
+			var calls int
+			proc.toolGateway = toolExecutionGatewayFunc(
+				func(_ context.Context, req ToolExecutionRequest) (ToolExecutionRequest, error) {
+					calls++
+					if req.ToolID != tc.tool {
+						t.Fatalf("tool = %q, want %q", req.ToolID, tc.tool)
+					}
+					if req.Execute {
+						return req, ErrPermissionDenied
+					}
+					return req, nil
+				},
+			)
+			response, err := proc.handleRequestPermission(t.Context(), acpsdk.RequestPermissionRequest{
+				SessionId: "sess-direct",
+				ToolCall:  acpsdk.ToolCallUpdate{ToolCallId: "tool-1", Kind: &tc.kind},
+				Options: []acpsdk.PermissionOption{
+					{OptionId: "allow", Name: "Allow", Kind: acpsdk.PermissionOptionKindAllowOnce},
+					{OptionId: "reject", Name: "Reject", Kind: acpsdk.PermissionOptionKindRejectOnce},
+				},
+			})
+			if err != nil || calls != 1 || response.Outcome.Selected == nil ||
+				string(response.Outcome.Selected.OptionId) != tc.want {
+				t.Fatalf("%s permission = %+v, calls = %d, err = %v", tc.kind, response.Outcome, calls, err)
+			}
+		}
+	})
 	t.Run("Should require allow coverage for every location and resolve symlinks", func(t *testing.T) {
 		root := t.TempDir()
 		if err := os.MkdirAll(filepath.Join(root, "docs"), 0o700); err != nil {

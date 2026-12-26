@@ -54,7 +54,7 @@ func spawnDetachedLoggedProcess(
 	// Windows ends every process of a console that closes. Unix uses Setsid for
 	// both. HideWindow stays off: this launch also starts the desktop app.
 	process, err := startDetachedProcess(binary, launchArgv(binary, req.Args), &os.ProcAttr{
-		Env:   launchSandbox(req.Sandbox),
+		Env:   req.environment(),
 		Files: []*os.File{stdinFile, logFile, logFile},
 		Sys: &syscall.SysProcAttr{
 			CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_NO_WINDOW,

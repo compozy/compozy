@@ -1876,6 +1876,33 @@ func assertHostAPISessionRuntimePayload(t testing.TB, runtime apicontract.Sessio
 func TestHostAPIHandlerSessionsEventsSupportsSinceFilter(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should preserve unlimited reads in bounded pages and refuse oversized data", func(t *testing.T) {
+		t.Parallel()
+		handler := &HostAPIHandler{sessions: promptSessionManagerStub{
+			eventsFn: func(_ context.Context, id string, q store.EventQuery) ([]store.SessionEvent, error) {
+				if q.Limit != hostEventPageSize || !q.Forward || q.Type != "example" {
+					t.Fatalf("query = %#v", q)
+				}
+				if id == "large" {
+					return []store.SessionEvent{
+						{Sequence: 1, Content: strings.Repeat("x", subprocess.DefaultMaxMessageBytes+1)},
+					}, nil
+				}
+				events := make([]store.SessionEvent, 0)
+				for seq := q.AfterSequence + 1; seq <= hostEventPageSize+2 && len(events) < q.Limit; seq++ {
+					events = append(events, store.SessionEvent{Sequence: seq, Content: "{}"})
+				}
+				return events, nil
+			},
+		}}
+		events, err := handler.sessionEventPage(t.Context(), "normal", store.EventQuery{Type: "example"})
+		if err != nil || len(events) != hostEventPageSize+2 ||
+			events[hostEventPageSize].Sequence != hostEventPageSize+1 {
+			t.Fatalf("events = %d, error = %v", len(events), err)
+		}
+		_, err = handler.sessionEventPage(t.Context(), "large", store.EventQuery{Type: "example"})
+		assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
+	})
 	env := newHostAPITestEnv(t)
 	env.grant("ext-events", []string{"sessions/events", "sessions/prompt"}, []string{"session.read", "session.write"})
 

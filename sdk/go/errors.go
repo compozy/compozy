@@ -9,6 +9,8 @@ import (
 	"maps"
 	"regexp"
 	"strings"
+	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -32,12 +34,35 @@ type RPCError struct {
 	Data    json.RawMessage
 }
 
-// Error returns the stable error message.
+// Error returns the message and a bounded reason when the host supplies one.
 func (e *RPCError) Error() string {
 	if e == nil {
 		return ""
 	}
-	return redactClaimTokens(e.Message)
+	message := redactClaimTokens(e.Message)
+	var data map[string]json.RawMessage
+	if json.Unmarshal(e.Data, &data) != nil {
+		return message
+	}
+	for _, key := range []string{"error", "reason", "message"} {
+		var reason string
+		if json.Unmarshal(data[key], &reason) != nil {
+			continue
+		}
+		reason = redactClaimTokens(strings.TrimSpace(reason))
+		if reason == "" || reason == message {
+			continue
+		}
+		if len(reason) > 512 {
+			end := 512
+			for end > 0 && !utf8.RuneStart(reason[end]) {
+				end--
+			}
+			reason = reason[:end]
+		}
+		return message + ": " + reason
+	}
+	return message
 }
 
 func (e *RPCError) object() JSONRPCErrorObject {
@@ -199,3 +224,36 @@ func redactClaimTokensJSONValue(value any) (any, bool) {
 		return value, false
 	}
 }
+
+// NewToolFailure returns a tool error with an extension-specific code and safe details for the caller.
+func NewToolFailure(category, code, message string, details map[string]any) *RPCError {
+	return NewRPCError(-32010, message, map[string]any{
+		"code": category, "domain_code": code, "message": message, "details": details,
+	})
+}
+
+// HostAPIRateLimitedCode identifies a Host API rate limit.
+const HostAPIRateLimitedCode = -32002
+
+// RetryAfter returns the delay and whether the host applied a rate limit.
+// Zero means that the host supplied no delay.
+func RetryAfter(err error) (time.Duration, bool) {
+	rpc, ok := errors.AsType[*RPCError](err)
+	if !ok || (rpc.Code != HostAPIRateLimitedCode && rpc.Code != 429) {
+		return 0, false
+	}
+	var data struct {
+		RetryAfterMS int64 `json:"retry_after_ms"`
+	}
+	if json.Unmarshal(rpc.Data, &data) != nil || data.RetryAfterMS <= 0 {
+		return 0, true
+	}
+	return time.Duration(
+		min(data.RetryAfterMS, int64((time.Duration(1<<63-1))/time.Millisecond)),
+	) * time.Millisecond, true
+}
+
+type hostResponseError struct{ rpc *RPCError }
+
+func (e *hostResponseError) Error() string { return e.rpc.Error() }
+func (e *hostResponseError) Unwrap() error { return e.rpc }

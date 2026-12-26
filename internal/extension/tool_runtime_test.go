@@ -40,7 +40,7 @@ func TestExtensionToolCallErrorShouldRestoreStructuredOperatorFailure(t *testing
 			t.Fatalf("extensionToolCallError() type = %T, want *tools.ToolError", restored)
 		}
 		if toolErr.Code != toolspkg.ErrorCodeInvalidInput || toolErr.ToolID != toolID ||
-			toolErr.Operator == nil || toolErr.Operator.Cause != remote.Operator.Cause ||
+			toolErr.PublicMessage != remote.Message || toolErr.Operator == nil || toolErr.Operator.Cause != remote.Operator.Cause ||
 			toolErr.Operator.Recovery != remote.Operator.Recovery {
 			t.Fatalf("extensionToolCallError() = %#v, want restored operator failure", toolErr)
 		}
@@ -85,7 +85,7 @@ func TestExtensionToolCallErrorMapsStandardRPCErrorsToDeterministicToolCodes(t *
 		if toolErr.ToolID != "ext__open_design__lint_artifact" {
 			t.Fatalf("ToolID = %q, want the calling tool", toolErr.ToolID)
 		}
-		if !strings.Contains(toolErr.Message, "no such file") {
+		if !strings.Contains(toolErr.Message, "no such file") || toolErr.PublicMessage != toolErr.Message {
 			t.Fatalf("Message = %q, want the concrete data.error detail preserved", toolErr.Message)
 		}
 		if !errors.Is(restored, rpcErr) {
@@ -186,15 +186,19 @@ func TestExtensionToolCallErrorMapsStandardRPCErrorsToDeterministicToolCodes(t *
 		}
 	})
 
-	t.Run("Should leave JSON-RPC internal errors generic so they stay retryable", func(t *testing.T) {
+	t.Run("Should preserve the RPC cause and keep internal failures retryable", func(t *testing.T) {
 		t.Parallel()
 
 		rpcErr := subprocess.NewRPCError(-32603, "Internal error", map[string]any{
 			"error": "workspace unavailable",
 		})
 
-		if got := extensionToolCallError("ext__open_design__lint_artifact", rpcErr); got != rpcErr {
-			t.Fatalf("extensionToolCallError(-32603) = %T %v, want original RPC error", got, got)
+		got := extensionToolCallError("ext__open_design__lint_artifact", rpcErr)
+		cause, ok := errors.AsType[*subprocess.RPCError](got)
+		detail, mapped := errors.AsType[*toolspkg.ToolError](got)
+		if !ok || cause != rpcErr || !mapped || detail.Code != toolspkg.ErrorCodeBackendFailed ||
+			!errors.Is(got, toolspkg.ErrToolBackendFailed) || detail.PublicMessage != "workspace unavailable" {
+			t.Fatalf("extensionToolCallError(-32603) = %T %v, want retryable RPC failure with the reason", got, got)
 		}
 	})
 

@@ -171,6 +171,8 @@ func (s CompletionState) Valid() bool {
 //
 //nolint:revive // TechSpec "Core Interfaces" names this public type LoopConfig.
 type LoopConfig struct {
+	// Cleared records explicit nulls on a configuration update. It does not persist in a run snapshot.
+	Cleared            map[string]bool      `json:"-"                             yaml:"-"`
 	HumanGateEnabled   *bool                `json:"human_gate_enabled,omitzero"   yaml:"human_gate_enabled,omitempty"`
 	ReattemptStrategy  *ReattemptStrategy   `json:"reattempt_strategy,omitzero"   yaml:"reattempt_strategy,omitempty"`
 	EnabledChecks      json.RawMessage      `json:"enabled_checks_json,omitempty" yaml:"enabled_checks_json,omitempty"`

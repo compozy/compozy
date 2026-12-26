@@ -268,7 +268,8 @@ func checkClaimCapsWithExecutor(
 		if err != nil {
 			return fmt.Errorf("store: count active coordinator execution leases: %w", err)
 		}
-		if count > 0 {
+		// uq_loop_executions_active_coordinator independently enforces one coordinator per run.
+		if count >= int64(mutation.CoordinatorConcurrency()) {
 			return execution.ErrActiveCoordinatorLease
 		}
 		// A coordinator plans and settles the work of its run. A project full of workers must not

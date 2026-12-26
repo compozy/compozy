@@ -161,6 +161,28 @@ describe("buildTriggerPreview", () => {
     expect(preview.failingCondition).toEqual({ key: "data.stop_reason", value: "completed" });
   });
 
+  it("matches session and hook conditions against values the daemon emits", () => {
+    const start = (filter: Record<string, string>) =>
+      buildTriggerPreview(
+        draftFor({ event: "session.created", scope: "workspace", workspace_id: "ws_docs", filter })
+      ).matchState;
+    expect(
+      start({ "data.session_type": "user", "data.state": "active", "data.workspace_id": "ws_docs" })
+    ).toBe("match");
+    expect(start({ "data.session_type": "interactive" })).toBe("nomatch");
+    const hook = (filter: Record<string, string>) =>
+      buildTriggerPreview(draftFor({ event: "hook.audit.completed", filter })).matchState;
+    expect(
+      hook({
+        "data.hook_name": "audit",
+        "data.hook_mode": "sync",
+        "data.hook_event": "prompt.post_assemble",
+      })
+    ).toBe("match");
+    expect(hook({ "data.hook_mode": "blocking" })).toBe("nomatch");
+    expect(hook({ "data.hook_event": "after_agent_run" })).toBe("nomatch");
+  });
+
   it("starts on every event with no conditions", () => {
     const preview = buildTriggerPreview(draftFor({ event: "session.created", filter: {} }));
     expect(preview.matchState).toBe("all");

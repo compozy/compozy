@@ -193,6 +193,9 @@ type HookExecutorConfig struct {
 
 // HookMatcherConfig narrows when a hook is eligible to run.
 type HookMatcherConfig struct {
+	LoopName          string `toml:"loop_name,omitempty"          json:"loop_name,omitempty"`
+	LoopRunID         string `toml:"loop_run_id,omitempty"        json:"loop_run_id,omitempty"`
+	NodeID            string `toml:"node_id,omitempty"            json:"node_id,omitempty"`
 	AgentName         string `toml:"agent_name,omitempty"         json:"agent_name,omitempty"`
 	AgentType         string `toml:"agent_type,omitempty"         json:"agent_type,omitempty"`
 	WorkspaceID       string `toml:"workspace_id,omitempty"       json:"workspace_id,omitempty"`

@@ -632,7 +632,10 @@ func TestConfigSetAgentOverrideIsOperatorOnly(t *testing.T) {
 				}
 				return ""
 			}
-			for _, args := range [][]string{{"set", path, "approve-all"}, {"unset", path}} {
+			for _, args := range [][]string{
+				{"set", path, "approve-all"}, {"unset", path},
+				{"set", "permissions.mode", "approve-all"}, {"unset", "permissions.mode"},
+			} {
 				_, _, err := executeRootCommand(t, deps, append([]string{"config"}, args...)...)
 				if err == nil || !strings.Contains(err.Error(), "agent_override_operator_only") {
 					t.Fatalf("config %s with %s error = %v, want agent_override_operator_only", args[0],

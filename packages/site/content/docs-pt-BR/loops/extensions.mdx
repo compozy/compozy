@@ -80,6 +80,8 @@ Depois que um Loop com `watch-source` inicia, o ciclo de vida difere do de um Lo
 - **`no-op` em ciclos sem trabalho** — um ciclo que não encontra trabalho encerra a geração com `no-op`. Ele não registra `done`, pois apenas ficou ocioso.
 - **Estagnação por silêncio** — se uma fonte monitorada ficar em silêncio além da janela definida, a execução termina em `stalled` com o motivo `watch_source_silence`, sem indicar `done`. O cálculo usa `last_progress_at` mais a janela de 30 minutos. Uma consulta que responde `ready: false` faz essa verificação. Uma consulta com falha não faz.
 
+Quando uma atualização retoma uma fonte sem consultas agendadas, a primeira consulta inicia uma nova janela de silêncio. Reiniciar o daemon preserva essa janela.
+
 Extensões podem publicar tipos próprios de fontes de monitoramento para sinais externos que exijam consultas periódicas.
 
 ## O que permanece igual

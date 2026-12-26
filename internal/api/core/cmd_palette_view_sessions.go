@@ -98,8 +98,14 @@ func (h *BaseHandlers) runCmdPaletteViewSessionStream(
 	writer FlushWriter,
 	frames <-chan cmdpalette.ViewFrame,
 ) {
+	keepAlive := newSSEKeepAlive()
+	defer keepAlive.Stop()
 	for {
 		select {
+		case <-keepAlive.C:
+			if err := WriteSSEComment(writer, sessionStreamKeepAliveComment); err != nil {
+				return
+			}
 		case <-ctx.Done():
 			return
 		case <-h.StreamDoneChannel():

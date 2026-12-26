@@ -225,7 +225,7 @@ describe("LoopDetailView", () => {
     const limits = within(screen.getByTestId("loop-limits"));
 
     expect(limits.getByText("Max rounds").parentElement).toHaveTextContent("3");
-    expect(limits.getByText("3").closest("[title]")).toHaveAttribute("title", "Up to 100");
+    expect(limits.getByText("3").closest("[title]")).toHaveAttribute("title", "No fixed limit");
     expect(limits.getByText("Rounds without progress").parentElement).toHaveTextContent("2");
     expect(limits.queryByText("50")).not.toBeInTheDocument();
     expect(limits.getByText("Pause and ask me")).toBeInTheDocument();

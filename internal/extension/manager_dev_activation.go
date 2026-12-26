@@ -179,7 +179,7 @@ func (m *Manager) stopReplacedDevProcess(ctx context.Context, previous *managedE
 	key := previous.instanceKey()
 	m.mu.Lock()
 	previous.supervisionStopped = true
-	proc := previous.process
+	proc, calls := previous.process, previous.toolCalls
 	capabilityGrantID := previous.capabilityGrantID
 	previous.process = nil
 	previous.capabilityGrantID = ""
@@ -188,6 +188,7 @@ func (m *Manager) stopReplacedDevProcess(ctx context.Context, previous *managedE
 	cleanups := previous.redactionCleanups
 	previous.redactionCleanups = nil
 	m.mu.Unlock()
+	m.drainProcess(ctx, proc, calls, key.runtimeID())
 	if capabilityGrantID != "" {
 		m.capChecker.Unregister(capabilityGrantID)
 	}

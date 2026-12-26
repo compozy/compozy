@@ -738,6 +738,35 @@ min_compozy_version = "9.9.9"
 func TestManifestFromDescribeResources(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should Select One Shot Mode Only For Registered Hook Handlers", func(t *testing.T) {
+		t.Parallel()
+		payload := validDescribePayload()
+		payload.Subprocess.Args = []string{"serve"}
+		payload.HookEvents = []extensioncontract.DescribeHookEvent{
+			{Event: "prompt.post_assemble", Handler: true},
+			{Event: "input.pre_submit"},
+		}
+		manifest, err := manifestFromDescribe(&payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(manifest.Resources.Hooks) != 2 {
+			t.Fatalf("hooks = %#v", manifest.Resources.Hooks)
+		}
+		for _, hook := range manifest.Resources.Hooks {
+			want := []string{"serve"}
+			if hook.Event == "prompt.post_assemble" {
+				want = append(want, "--hook", hook.Event)
+			}
+			if !slices.Equal(hook.Executor.Args, want) {
+				t.Fatalf("hook %s args = %q, want %q", hook.Event, hook.Executor.Args, want)
+			}
+		}
+		if !slices.Equal(manifest.Subprocess.Args, []string{"serve"}) {
+			t.Fatalf("server args = %q", manifest.Subprocess.Args)
+		}
+	})
+
 	fixture := unicodeSeparatorSchemaFixture(t)
 	for _, tc := range []struct {
 		name         string

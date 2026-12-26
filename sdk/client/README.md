@@ -27,7 +27,11 @@ if (reply.kind === "stream") {
 
 Node discovery checks `baseUrl`, `COMPOZY_URL`, the `daemon.json` in `home`/`COMPOZY_HOME`/`~/.compozy`,
 then `http://127.0.0.1:2123`. Browsers default to `http://localhost:2123`. Pass `token` for an app token;
-Node also reads `COMPOZY_APP_TOKEN`. All operations accept an abort signal.
+Node also reads `COMPOZY_APP_TOKEN`. Pass `signal` to cancel connection or startup.
+By default, `start()` waits for the daemon to start or exit, even during migrations.
+Set `timeoutMs` to limit this wait. An invalid explicit binary path stops startup.
+A stream that stays open for 30 seconds resets the reconnect count even without data.
+Use `attachments`, `browserAnnotations`, `runtime`, `inReplyTo`, `profile`, and `supersede` for scoped prompts.
 
 Use `promptResponse()` in a server route to forward the AI SDK UI message stream unchanged. Read
 other SSE operations through `events(operationId, options)`, which reconnects with `Last-Event-ID`

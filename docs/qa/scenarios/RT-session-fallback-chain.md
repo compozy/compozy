@@ -20,7 +20,11 @@ Planning 2026-09-28 (fallback-account task_02): new behavior. Walk with a seat t
 `session/new` (rate limit, missing login, or a missing CLI):
 
 1. `compozy agent update reviewer --fallback-route 'provider=claude,model=opus-4-8,command=CLAUDE_CONFIG_DIR=/Users/ada/.claude-work claude --acp'`
-   then `compozy agent info reviewer -o json` lists the route with `command_fingerprint`.
+   For a project agent, inspect the route with `compozy agent info reviewer -o json` before approval.
+   The route keeps its provider and model. It omits `command` and `command_fingerprint`.
+   Review the project `AGENT.md` and its commands.
+   Record the project root, relative file path and SHA-256 digest in `[[project_approvals]]` in `$COMPOZY_HOME/config.toml`.
+   Restart the daemon. Confirm that `compozy agent info reviewer -o json` lists the route with `command_fingerprint`.
 2. `compozy session new --agent reviewer`, then `compozy session prompt <id> "Review the diff on main"`
    while seat one refuses. The prompt streams on seat two.
 3. `compozy logs --session <id> --type session.fallback.used -o json` shows attempt 1, phase `bind`,
@@ -30,9 +34,11 @@ Planning 2026-09-28 (fallback-account task_02): new behavior. Walk with a seat t
 5. `compozy session show <id> -o json` `.session.runtime.effective` is the accepted route.
 6. A later rate limit during a turn keeps today's behavior (`retry`, session available) and writes no
    `session.fallback.used` event.
-7. Stop and resume: the session loads its native ACP session on seat two. Remove the route, stop, and
-   resume again: the native id is cleared, the session restarts on the primary route, and the
-   `context_rebuilt` marker carries `fallback_reason: accepted_route_missing`.
+7. Stop and resume the session. Confirm that it loads the native ACP session on seat two.
+   Remove the route and stop the session.
+   If the project `AGENT.md` changed, review it again, update its approval digest and restart the daemon.
+   Resume the session. Confirm that it clears the native ID and restarts on the primary route.
+   The `context_rebuilt` marker carries `fallback_reason: accepted_route_missing`.
 
 Automated evidence at authoring time: session manager suites (bind, eager create, spawn, resume) and the
 real-daemon `TestDaemonE2EAgentFallbackChain` integration case. task_04/05 own the walk.

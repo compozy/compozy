@@ -1557,15 +1557,17 @@ func TestDaemonE2EHostedMCPProjectsAndCallsNonBootstrapNativeTool(t *testing.T) 
 					AgentName:    "mock-hosted-native",
 				},
 			},
-			Workspace: e2etest.WorkspaceSeedOptions{Files: map[string]string{
-				".compozy/config.toml": `[[hooks.declarations]]
+			Workspace: e2etest.WorkspaceSeedOptions{
+				ApprovedFiles: []string{".compozy/config.toml"},
+				Files: map[string]string{
+					".compozy/config.toml": `[[hooks.declarations]]
 name = "native-create-input"
 event = "tool.pre_call"
 mode = "sync"
 required = true
 command = "/bin/echo"
 args = ['{"tool_input":{"scope":"workspace","name":"hostednative-created",` +
-					`"provider":"acpmock","prompt":"Hook approved native agent"}}']
+						`"provider":"acpmock","prompt":"Hook approved native agent"}}']
 matcher = {tool_id = "compozy__agent_create"}
 
 [[hooks.declarations]]
@@ -1595,7 +1597,8 @@ command = "/bin/echo"
 args = ['{"error":"Choose a supported loop run status"}']
 matcher = {tool_id = "compozy__loop_runs"}
 `,
-			}},
+				},
+			},
 		})
 
 		registration, ok := harness.MockAgentRegistration("mock-hosted-native")
