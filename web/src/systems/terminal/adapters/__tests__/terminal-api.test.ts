@@ -10,7 +10,11 @@ import {
   parseTerminalCatalogEvent,
   TerminalCatalogProtocolError,
 } from "../../lib/terminal-catalog-stream";
-import { DEV_SERVER_TERMINAL, JOURNAL_FIXTURES } from "../../mocks/terminal-fixtures";
+import {
+  DEV_SERVER_TERMINAL,
+  JOURNAL_FIXTURES,
+  SSH_STAGING_TERMINAL,
+} from "../../mocks/terminal-fixtures";
 import {
   TerminalApiError,
   TerminalProtocolError,
@@ -93,6 +97,33 @@ describe("terminal REST requests", () => {
       DEV_SERVER_TERMINAL
     );
     expect(lastRequest().url).toContain("/term%2Fone?profile=work+profile");
+  });
+
+  it.each([
+    {},
+    { background_processes_stopped: true },
+    { background_cleanup_failed: true },
+    { background_processes_stopped: false, background_cleanup_failed: false },
+  ])("Should preserve cleanup fields %j on terminal close, reads and wait", async cleanup => {
+    const exit = { ...SSH_STAGING_TERMINAL.exit, ...cleanup };
+    const terminal = { ...SSH_STAGING_TERMINAL, exit };
+    respond({ exit });
+    await expect(closeTerminal(WORKSPACE_ID, terminal.id, PROFILE, "TERM")).resolves.toStrictEqual(
+      exit
+    );
+
+    respond({ terminal });
+    await expect(fetchTerminal(WORKSPACE_ID, terminal.id, PROFILE)).resolves.toStrictEqual(
+      terminal
+    );
+    respond({ terminals: [terminal] });
+    await expect(fetchTerminals(WORKSPACE_ID, PROFILE)).resolves.toStrictEqual([terminal]);
+
+    const wait = { reason: "exit", screen: "", untrusted: true, exit_code: 0, ...cleanup };
+    respond(wait);
+    await expect(
+      waitTerminal(WORKSPACE_ID, terminal.id, { until: "exit" }, PROFILE)
+    ).resolves.toStrictEqual(wait);
   });
 
   it("Should read the optional executable name and current directory on a busy PTY", async () => {
@@ -426,6 +457,21 @@ describe("terminal REST failures", () => {
       name: "TerminalProtocolError",
       message: "CompozyOS returned an invalid terminal response.",
     });
+  });
+
+  it.each([
+    { background_processes_stopped: "true" },
+    { background_cleanup_failed: 1 },
+    { unknown_cleanup_field: true },
+  ])("Should reject invalid cleanup fields %j on terminal close and wait", async cleanup => {
+    respond({ exit: { ...SSH_STAGING_TERMINAL.exit, ...cleanup } });
+    await expect(closeTerminal(WORKSPACE_ID, TERMINAL_ID, PROFILE, "TERM")).rejects.toBeInstanceOf(
+      TerminalProtocolError
+    );
+    respond({ reason: "exit", screen: "", untrusted: true, exit_code: 0, ...cleanup });
+    await expect(
+      waitTerminal(WORKSPACE_ID, TERMINAL_ID, { until: "exit" }, PROFILE)
+    ).rejects.toBeInstanceOf(TerminalProtocolError);
   });
 
   it("Should reject malformed terminal success envelopes instead of casting them", async () => {
