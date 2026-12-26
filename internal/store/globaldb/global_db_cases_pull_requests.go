@@ -22,9 +22,9 @@ func recordCasePullRequest(
 	exec globalSQLExecutor,
 	entry worktree.PullRequestEntry,
 	now time.Time,
-) {
+) []string {
 	if entry.Facts == nil || entry.Facts.PRURL == "" {
-		return
+		return nil
 	}
 	q := sqlcgen.New(exec)
 	rows, err := q.ListCasePullRequestAttempts(
@@ -37,16 +37,68 @@ func recordCasePullRequest(
 	)
 	if err != nil {
 		warnCaseRead(ctx, "case ledger write failed", "transition", caseKindPullRequest, "error", err)
-		return
+		return nil
 	}
+	var recorded []string
 	source := entry.Key.WorkspaceID + "\n" + entry.Key.RepoKey + "\n" + entry.Key.Branch
 	for index := range rows {
 		row := &rows[index]
+		if !casePullRequestMatches(row, entry) {
+			continue
+		}
 		caseID := row.CaseID
 		caseSavepoint(ctx, exec, caseKindPullRequest, &caseID, source, now, func() error {
-			return writeCasePullRequest(ctx, q, row.ID, row.Evidence, caseID, entry.Facts, now)
+			if err := writeCasePullRequest(ctx, q, row.ID, row.Evidence, caseID, entry.Facts, now); err != nil {
+				return err
+			}
+			recorded = append(recorded, caseID)
+			return nil
 		})
 	}
+	return recorded
+}
+
+// A numbered link selects the origin slot even on the session's own branch.
+// An old observation cannot establish an outcome for a later attempt.
+func casePullRequestMatches(row *sqlcgen.ListCasePullRequestAttemptsRow, entry worktree.PullRequestEntry) bool {
+	if (row.LinkedNumber > 0) != entry.Key.OriginOnly {
+		return false
+	}
+	if entry.Key.OriginOnly && !matchesLinkedOrigin(entry, row.LinkedNumber) {
+		return false
+	}
+	if at := entry.Facts.FetchedAt; at != nil && row.StartedAt != "" {
+		started, err := store.ParseTimestamp(row.StartedAt)
+		return err == nil && !at.Before(started)
+	}
+	return !entry.Key.OriginOnly
+}
+
+// Replay both slots independently. A branch lookup can name a parent, while
+// a numbered session on another branch may have only an origin observation.
+func replayCasePullRequests(
+	ctx context.Context, exec globalSQLExecutor, row sqlcgen.ForgePullRequest, now time.Time,
+) []string {
+	var recorded []string
+	branch, err := pullRequestEntry(row)
+	if err != nil {
+		warnCaseRead(ctx, "case branch observation unavailable", "error", err)
+	} else {
+		recorded = recordCasePullRequest(ctx, exec, branch, now)
+	}
+	if row.OriginObservation.Valid {
+		origin, err := storedOriginEntry(row)
+		if err != nil {
+			warnCaseRead(ctx, "case origin observation unavailable", "error", err)
+			return recorded
+		}
+		return append(recorded, recordCasePullRequest(ctx, exec, origin, now)...)
+	}
+	if err == nil && matchesLinkedOrigin(branch, row.PrNumber.Int64) {
+		branch.Key.OriginOnly = true
+		recorded = append(recorded, recordCasePullRequest(ctx, exec, branch, now)...)
+	}
+	return recorded
 }
 
 func casePullRequestState(facts *worktree.ForgeStatus) (state string, strength int64) {
@@ -66,12 +118,13 @@ func casePullRequestState(facts *worktree.ForgeStatus) (state string, strength i
 	return state, strength
 }
 
-// casePullRequestSeen reports whether the last fact already holds this title and state.
+// casePullRequestSeen suppresses repeated evidence and out-of-order observations.
 func casePullRequestSeen(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	attemptID, title, state string,
 	prURL string,
+	observed time.Time,
 ) (bool, error) {
 	previous, err := q.GetLatestCasePullRequestFact(ctx, sqlcgen.GetLatestCasePullRequestFactParams{
 		AttemptID: sql.NullString{String: attemptID, Valid: true}, Url: prURL,
@@ -81,6 +134,10 @@ func casePullRequestSeen(
 	}
 	if err != nil {
 		return false, err
+	}
+	at, err := store.ParseTimestamp(previous.At)
+	if err != nil || observed.Before(at) {
+		return true, err
 	}
 	var prior struct {
 		Artifact cases.Artifact `json:"artifact"`
@@ -99,13 +156,13 @@ func writeCasePullRequest(
 	now time.Time,
 ) error {
 	state, strength := casePullRequestState(facts)
-	seen, err := casePullRequestSeen(ctx, q, attemptID, facts.Title, state, facts.PRURL)
-	if err != nil || seen {
-		return err
-	}
 	at := now
 	if facts.FetchedAt != nil {
 		at = *facts.FetchedAt
+	}
+	seen, err := casePullRequestSeen(ctx, q, attemptID, facts.Title, state, facts.PRURL, at)
+	if err != nil || seen {
+		return err
 	}
 	detail, err := json.Marshal(struct {
 		Artifact cases.Artifact `json:"artifact"`

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -297,24 +298,8 @@ func (r *caseRepair) pullRequest(ctx context.Context, fact *sqlcgen.CaseFact, so
 	if err != nil {
 		return false, err
 	}
-	entry, err := pullRequestEntry(row)
-	if err != nil {
-		noteCaseReplayUnreadable(ctx)
-		skipCaseBackfillRow(ctx, fact.ID, caseBackfillDataError{err})
-		return false, nil
-	}
-	recordCasePullRequest(ctx, r.exec, entry, r.now)
-	outcomes, err := r.q.ListCaseFacts(ctx, fact.CaseID)
-	if err != nil {
-		return false, err
-	}
-	for index := range outcomes {
-		outcome := &outcomes[index]
-		if outcome.Kind == globalDBOutcomeKey && outcome.Url == row.PrUrl && outcome.At >= fact.At {
-			return true, nil
-		}
-	}
-	return false, nil
+	recorded := replayCasePullRequests(ctx, r.exec, row, r.now)
+	return slices.Contains(recorded, fact.CaseID), nil
 }
 
 func caseReportProposalsComplete(

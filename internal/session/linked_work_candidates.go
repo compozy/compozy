@@ -4,8 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -90,15 +88,6 @@ func (m *Manager) resolveWorkNumber(ctx context.Context, info *Info, link *store
 	return nil
 }
 
-const (
-	httpsScheme = "https"
-	httpScheme  = "http"
-)
-
-var workCandidatePRPath = regexp.MustCompile(
-	`^(.+?)/(?:-/)?(?:pull|pulls|merge_requests|pull-requests)/([0-9]+)(?:/.*)?$`,
-)
-
 // WorkCandidateNumber binds a pasted pull request URL to the project that owns the link.
 func WorkCandidateNumber(query, repository string) (int, error) {
 	query = strings.TrimSpace(query)
@@ -109,21 +98,14 @@ func WorkCandidateNumber(query, repository string) (int, error) {
 }
 
 func workURLNumber(query, repository string) (int, error) {
-	parsed, err := url.Parse(query)
-	if err != nil || (parsed.Scheme != httpsScheme && parsed.Scheme != httpScheme) {
+	repo, number, recognized := worktree.PullRequestURLIdentity(query)
+	if !recognized {
 		return 0, nil
 	}
-	match := workCandidatePRPath.FindStringSubmatch(parsed.Path)
-	if match == nil {
-		return 0, nil
-	}
-	parsed.Path, parsed.RawPath, parsed.RawQuery, parsed.Fragment = match[1], "", "", ""
-	repo, err := worktree.NormalizeRepoKey(parsed.String())
-	if err != nil || repo != repository {
+	if repo == "" || repo != repository {
 		return 0, ErrLinkedWorkRepository
 	}
-	number, err := strconv.Atoi(match[2])
-	if err != nil || number < 1 {
+	if number < 1 {
 		return 0, ErrLinkedWorkInvalid
 	}
 	return number, nil

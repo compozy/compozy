@@ -34,6 +34,21 @@ SELECT f.* FROM forge_pull_requests f JOIN json_each(sqlc.arg(keys)) k
  AND f.repo_key = json_extract(k.value, '$.repo_key')
  AND f.branch = json_extract(k.value, '$.branch');
 
+-- name: ReadLinkedOriginCandidates :many
+-- Only a numbered link can claim an observation from before the split.
+-- The caller verifies the repository and number in the URL before reuse.
+SELECT f.* FROM json_each(sqlc.arg(keys)) k
+JOIN forge_pull_requests f
+ ON f.workspace_id = json_extract(k.value, '$.workspace_id')
+ AND f.repo_key = json_extract(k.value, '$.repo_key')
+ AND f.branch = json_extract(k.value, '$.branch')
+WHERE f.origin_observation IS NOT NULL OR (f.observed_at IS NOT NULL AND f.pr_number IS NOT NULL
+ AND EXISTS (
+  SELECT 1 FROM session_work_links l
+  WHERE l.workspace_id = f.workspace_id AND l.repo_key = f.repo_key AND l.branch = f.branch
+   AND l.unlinked = 0 AND l.pr_number = f.pr_number
+ ));
+
 -- name: UpsertForgeOriginObservation :exec
 INSERT INTO forge_pull_requests (workspace_id, repo_key, branch, origin_observation)
 VALUES (sqlc.arg(workspace_id), sqlc.arg(repo_key), sqlc.arg(branch), sqlc.narg(origin_observation))

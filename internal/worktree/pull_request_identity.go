@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -52,6 +54,33 @@ func NormalizeRepoKey(remote string) (string, error) {
 		}
 	}
 	return strings.ToLower(parsed.Hostname() + "/" + path), nil
+}
+
+var workCandidatePRPath = regexp.MustCompile(
+	`^(.+?)/(?:-/)?(?:pull|pulls|merge_requests|pull-requests)/([0-9]+)(?:/.*)?$`,
+)
+
+// PullRequestURLIdentity reads a repository and number from a supported forge URL.
+// A recognized but invalid URL returns an empty repository or a zero number.
+func PullRequestURLIdentity(raw string) (repository string, number int, recognized bool) {
+	parsed, err := url.Parse(raw)
+	if err != nil || (parsed.Scheme != httpsScheme && parsed.Scheme != httpScheme) {
+		return "", 0, false
+	}
+	match := workCandidatePRPath.FindStringSubmatch(parsed.Path)
+	if match == nil {
+		return "", 0, false
+	}
+	parsed.Path, parsed.RawPath, parsed.RawQuery, parsed.Fragment = match[1], "", "", ""
+	repository, err = NormalizeRepoKey(parsed.String())
+	if err != nil {
+		return "", 0, true
+	}
+	number, err = strconv.Atoi(match[2])
+	if err != nil {
+		return repository, 0, true
+	}
+	return repository, number, true
 }
 
 // RepositoryKey returns the key that computers compare to find the same project. It keeps an SSH host alias,
