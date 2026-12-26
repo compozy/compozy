@@ -15,34 +15,30 @@ const stableGenerationURL = "https://api.github.com/repos/" + githubRepositorySl
 
 type releaseFetcher func(context.Context) (*Release, error)
 
-// Older daemons use GitHub Latest even when the desktop feed points elsewhere.
-func (m *Manager) releaseSource(installMethod string) (string, releaseFetcher, error) {
-	cache := m.cachePath()
-	if m.appleTeamBridge == "" || m.releaseTrack != releaseTrackStable {
-		return cache, m.fetchLatestRelease, nil
-	}
-	if m.runtimeOS == runtimeOSDarwin {
-		app, err := m.readAppTrack(nil, "")
-		if err != nil {
-			return "", nil, err
-		}
-		needsBridge := app == nil && installMethod == string(InstallMethodDesktopApp)
-		if app != nil {
-			order, err := compareVersions(app.CurrentVersion, m.appleTeamBridge)
-			if err != nil {
-				return "", nil, err
-			}
-			needsBridge = order < 0
-		}
-		if needsBridge {
-			return cache + ".bridge", func(ctx context.Context) (*Release, error) {
-				return m.ResolveReleaseByTag(ctx, "v"+m.appleTeamBridge)
-			}, nil
-		}
-	}
+func (m *Manager) usesStableGeneration() bool {
+	return m.appleTeamBridge != "" && m.releaseTrack == releaseTrackStable
+}
 
-	// A pre-bridge daemon must never read a later generation from the shared home.
-	return cache + ".channel", m.fetchStableGeneration, nil
+func (m *Manager) needsMacBridge(app *AppTrackState) (bool, error) {
+	if app == nil || m.runtimeOS != runtimeOSDarwin || !m.usesStableGeneration() {
+		return false, nil
+	}
+	order, err := compareVersions(app.CurrentVersion, m.appleTeamBridge)
+	return order < 0, err
+}
+
+// A pre-bridge daemon must never read a later generation from the shared home.
+func (m *Manager) releaseSource(bridge bool) (string, releaseFetcher, *refreshAttempt) {
+	cache := m.cachePath()
+	if !m.usesStableGeneration() {
+		return cache, m.fetchLatestRelease, &m.channelAttempt
+	}
+	if bridge {
+		return cache + ".bridge", func(ctx context.Context) (*Release, error) {
+			return m.ResolveReleaseByTag(ctx, "v"+m.appleTeamBridge)
+		}, &m.bridgeAttempt
+	}
+	return cache + ".channel", m.fetchStableGeneration, &m.channelAttempt
 }
 
 func (m *Manager) fetchStableGeneration(ctx context.Context) (*Release, error) {

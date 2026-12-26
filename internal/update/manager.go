@@ -171,104 +171,121 @@ func resolveExecutablePath(
 	return resolved, nil
 }
 
-// Check returns the current update state and the latest release metadata when available.
+// Check returns the runtime release. Only a bundled Mac runtime follows the installed app.
 func (m *Manager) Check(ctx context.Context, opts CheckOptions) (State, *Release, error) {
-	m.checkMu.Lock()
-	defer m.checkMu.Unlock()
+	state, release, _, err := m.checkRuntime(ctx, opts)
+	return state, release, err
+}
+
+func (m *Manager) checkRuntime(ctx context.Context, opts CheckOptions) (State, *Release, *AppTrackState, error) {
 	if err := ctx.Err(); err != nil {
-		return State{}, nil, err
+		return State{}, nil, nil, err
 	}
 	install, err := m.detectInstall(ctx)
 	if err != nil {
-		return State{}, nil, err
+		return State{}, nil, nil, err
 	}
 	if isDevVersion(m.currentVersion) {
-		return m.composeState(install, nil, nil), nil, nil
+		return m.composeState(install, nil, nil), nil, nil, nil
 	}
 
-	var (
-		latest    *Release
-		checkedAt *time.Time
-	)
-	cachePath, fetch, err := m.releaseSource(install.Method)
+	var app *AppTrackState
+	if install.Method == string(InstallMethodDesktopApp) && m.runtimeOS == runtimeOSDarwin && m.usesStableGeneration() {
+		app, err = m.readAppTrack(install.Method)
+		if err != nil {
+			return State{}, nil, nil, err
+		}
+	}
+	bridge, err := m.needsMacBridge(app)
 	if err != nil {
-		return State{}, nil, err
+		return State{}, nil, nil, err
 	}
-	if cached, err := readCache(cachePath); err == nil {
-		latest = cached.release()
-		checkedAt = new(cached.CheckedAt.UTC())
-	} else if !errors.Is(err, ErrNoCachedRelease) {
-		return State{}, nil, err
+	result, err := m.lookupRelease(ctx, opts, bridge)
+	if err != nil {
+		return State{}, nil, nil, err
 	}
-
-	needRefresh := opts.ForceRefresh || checkedAt == nil
-	if !needRefresh && checkedAt != nil {
-		needRefresh = m.now().UTC().Sub(checkedAt.UTC()) >= cacheTTL
-	}
-	needRefresh = needRefresh && !m.refreshThrottled(checkedAt, opts.MinimumRefreshInterval)
-
-	if needRefresh {
-		attemptedAt := m.now().UTC()
-		freshRelease, err := fetch(ctx)
-		// Caller cancellation is transient; an exhausted check budget is a shared failed attempt.
-		if ctxErr := ctx.Err(); errors.Is(ctxErr, context.Canceled) && errors.Is(err, ctxErr) {
-			return State{}, nil, ctxErr
-		}
-		m.lastCheckAttempt = attemptedAt
-		m.lastCheckError = err
-		if limited, ok := errors.AsType[*githubauth.RateLimitError](err); ok {
-			m.checkBackoffUntil = limited.RetryAt
-		}
-		if err != nil {
-			return m.checkResult(install, latest, checkedAt, opts)
-		}
-
-		latest = freshRelease
-		checked := m.now().UTC()
-		checkedAt = &checked
-		entry, err := cacheEntryFromRelease(latest, checked)
-		if err != nil {
-			return State{}, nil, err
-		}
-		if err := writeCache(cachePath, entry); err != nil {
-			return State{}, nil, err
-		}
-	}
-
-	return m.checkResult(install, latest, checkedAt, opts)
-}
-
-func (m *Manager) checkResult(
-	install installInfo,
-	latest *Release,
-	checkedAt *time.Time,
-	opts CheckOptions,
-) (State, *Release, error) {
-	state := m.composeState(install, latest, checkedAt)
-	if m.lastCheckError != nil {
-		state.LastError = m.lastCheckError.Error()
+	state := m.composeState(install, result.latest, result.checkedAt)
+	if result.refreshErr != nil {
+		state.LastError = result.refreshErr.Error()
 		state.Message = "Failed to check for a newer CompozyOS release on the active channel."
-		if latest == nil || !opts.AllowCachedOnFailure {
+		if result.latest == nil || !opts.AllowCachedOnFailure {
 			state.Status = StatusFailed
-			return state, nil, m.lastCheckError
+			return state, nil, app, result.refreshErr
 		}
 	}
-	return state, latest, nil
+	return state, result.latest, app, nil
 }
 
-// refreshThrottled always honors upstream backoff, then applies the interval to the latest attempt or success.
-func (m *Manager) refreshThrottled(checkedAt *time.Time, interval time.Duration) bool {
-	if m.now().Before(m.checkBackoffUntil) {
-		return true
+type refreshAttempt struct {
+	at  time.Time
+	err error
+}
+
+type releaseLookup struct {
+	latest     *Release
+	checkedAt  *time.Time
+	refreshErr error
+}
+
+// Throttle each cache independently. A GitHub rate limit applies to both sources.
+func (m *Manager) lookupRelease(ctx context.Context, opts CheckOptions, bridge bool) (releaseLookup, error) {
+	m.checkMu.Lock()
+	defer m.checkMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return releaseLookup{}, err
 	}
-	if interval <= 0 {
-		return false
+	cachePath, fetch, attempt := m.releaseSource(bridge)
+	result := releaseLookup{refreshErr: attempt.err}
+	if cached, err := readCache(cachePath); err == nil {
+		if !bridge || cached.LatestVersion == "v"+m.appleTeamBridge {
+			result.latest = cached.release()
+			result.checkedAt = new(cached.CheckedAt.UTC())
+		}
+	} else if !errors.Is(err, ErrNoCachedRelease) {
+		return releaseLookup{}, err
 	}
-	lastAttempt := m.lastCheckAttempt
-	if checkedAt != nil && checkedAt.After(lastAttempt) {
-		lastAttempt = *checkedAt
+
+	now := m.now().UTC()
+	if m.checkBackoff != nil && now.Before(m.checkBackoff.RetryAt) {
+		result.refreshErr = m.checkBackoff
+		return result, nil
 	}
-	return !lastAttempt.IsZero() && m.now().Sub(lastAttempt) < interval
+	last := attempt.at
+	if result.checkedAt != nil {
+		if !opts.ForceRefresh && now.Sub(*result.checkedAt) < cacheTTL {
+			return result, nil
+		}
+		if result.checkedAt.After(last) {
+			last = *result.checkedAt
+		}
+	}
+	if opts.MinimumRefreshInterval > 0 && !last.IsZero() && now.Sub(last) < opts.MinimumRefreshInterval {
+		return result, nil
+	}
+
+	fresh, err := fetch(ctx)
+	// Caller cancellation is transient. An exhausted check budget is a shared failed attempt.
+	if ctxErr := ctx.Err(); errors.Is(ctxErr, context.Canceled) && errors.Is(err, ctxErr) {
+		return releaseLookup{}, ctxErr
+	}
+	*attempt = refreshAttempt{at: now, err: err}
+	if limited, ok := errors.AsType[*githubauth.RateLimitError](err); ok {
+		m.checkBackoff = limited
+	}
+	if err != nil {
+		result.refreshErr = err
+		return result, nil
+	}
+
+	checked := m.now().UTC()
+	entry, err := cacheEntryFromRelease(fresh, checked)
+	if err != nil {
+		return releaseLookup{}, err
+	}
+	if err := writeCache(cachePath, entry); err != nil {
+		return releaseLookup{}, err
+	}
+	return releaseLookup{latest: fresh, checkedAt: &checked}, nil
 }
 
 // RuntimeTargetPath returns the concrete executable path owned by this manager.

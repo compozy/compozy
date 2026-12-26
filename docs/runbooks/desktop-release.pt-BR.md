@@ -97,7 +97,11 @@ A beta `0.3.0-beta.39` escolhe a maior versão estável entre as primeiras 100 r
 Congelar apenas o manifesto antigo deixa esses dois caminhos abertos.
 A partir da ponte, os binários estáveis oficiais leem `desktop/generation.json` pela API do GitHub e consultam a tag exata.
 Isso vale para todas as plataformas porque o GitHub Latest é global. O catálogo assinado continua protegendo cada download.
-Um daemon novo com um app antigo no Mac seleciona primeiro a tag da ponte.
+
+A CLI e o daemon independentes seguem a versão promovida, mesmo quando o arquivo de estado permanece após a remoção do app.
+O app antigo no Mac recebe primeiro a ponte. O daemon incluído no app segue a versão do app.
+Em uma atualização conjunta, cada componente usa a tag, o artefato e o digest do seu catálogo assinado.
+Depois da instalação da ponte, os dois componentes seguem a versão promovida.
 
 ### Release 2 — Compozy, LLC
 

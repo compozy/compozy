@@ -129,7 +129,11 @@ Beta `0.3.0-beta.39` selects the highest stable version from the first 100 relea
 Freezing the old manifest alone cannot protect either path.
 Official stable binaries from the bridge read `desktop/generation.json` through the GitHub API and resolve its exact tag.
 This applies to all platforms because GitHub Latest is global. The signed catalog still binds each download.
-A newer daemon with an older Mac app selects the bridge tag first.
+
+A standalone CLI or daemon follows the promoted version, even if an old app state file remains after removal.
+An older Mac app receives the bridge first. Its bundled daemon follows the app.
+A joint update records each target's tag, asset and digest from its signed catalog.
+After the app installs the bridge, both tracks use the promoted version.
 
 ### Release 2 — Compozy, LLC
 

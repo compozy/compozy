@@ -23,48 +23,98 @@ type appStateSnapshot struct {
 	AppVersion    string    `json:"app_version"`
 }
 
-// CheckAll computes both installed tracks and the live operation from one release lookup.
+type trackReleases struct {
+	runtime *Release
+	app     *Release
+}
+
+// CheckAll returns both projections and the runtime release. The planner retains both release identities.
 func (m *Manager) CheckAll(ctx context.Context, opts CheckOptions) (MultiState, *Release, error) {
+	state, releases, err := m.checkAll(ctx, opts, true)
+	return state, releases.runtime, err
+}
+
+func (m *Manager) checkAll(ctx context.Context, opts CheckOptions, includeApp bool) (MultiState, trackReleases, error) {
+	var releases trackReleases
 	operation, err := m.operationStore.Read(ctx)
 	if err != nil {
-		return MultiState{}, nil, err
+		return MultiState{}, releases, err
 	}
 	blocked, err := m.operationStore.BlocksManualDaemonRestart(operation)
 	if err != nil {
-		return MultiState{}, nil, err
+		return MultiState{}, releases, err
 	}
 	if operation != nil && !blocked {
 		// The durable holder stays available for recovery and executor fencing.
 		operation.Holder = nil
 	}
-	runtimeState, release, checkErr := m.Check(ctx, opts)
+	runtimeState, release, bundledApp, checkErr := m.checkRuntime(ctx, opts)
 	if checkErr != nil && strings.TrimSpace(runtimeState.Message) == "" &&
 		strings.TrimSpace(runtimeState.LastError) == "" {
-		return MultiState{}, nil, checkErr
+		return MultiState{}, releases, checkErr
 	}
-	appRelease := release
-	if release != nil && m.runtimeOS == runtimeOSWindows {
-		if _, err := m.resolveAppReleaseAsset(ctx, release); err != nil {
-			appRelease = nil
-		}
-	}
-	app, err := m.readAppTrack(appRelease, runtimeState.InstallMethod)
-	if err != nil {
-		return MultiState{}, release, err
-	}
+	releases.runtime = release
 	archivedRuntime, err := m.operationStore.LatestArchivedRuntime(ctx)
 	if err != nil {
-		return MultiState{}, release, err
+		return MultiState{}, releases, err
 	}
 	applyArchivedRuntimeOutcome(&runtimeState, archivedRuntime)
+	if !includeApp {
+		return ProjectMultiState(runtimeState, nil, operation), releases, checkErr
+	}
+
+	// A bundled Mac runtime already selected its release from this exact app snapshot.
+	app := bundledApp
+	var bridge bool
+	if app == nil {
+		app, err = m.readAppTrack(runtimeState.InstallMethod)
+		if err == nil {
+			bridge, err = m.needsMacBridge(app)
+		}
+		if err != nil {
+			if checkErr != nil || release == nil || runtimeState.InstallMethod == string(InstallMethodDesktopApp) {
+				return MultiState{}, releases, errors.Join(checkErr, err)
+			}
+			// Preserve the standalone result for the CLI and Settings. CheckAll still reports the app failure.
+			return ProjectMultiState(runtimeState, nil, operation), releases, &TargetError{Target: TargetApp, Err: err}
+		}
+	}
+	if app != nil && release != nil {
+		releases.app, err = m.appRelease(ctx, opts, bridge, release)
+		if err != nil {
+			return MultiState{}, releases, err
+		}
+		app = composeAppTrack(app.CurrentVersion, app.Running, releases.app)
+	}
 	archivedApp, err := m.operationStore.LatestArchivedApp(ctx)
 	if err != nil {
-		return MultiState{}, release, err
+		return MultiState{}, releases, err
 	}
-	if appRelease == release {
+	if releases.app != nil || release == nil {
 		applyArchivedAppFailure(app, archivedApp, opts.ForceRefresh)
 	}
-	return ProjectMultiState(runtimeState, app, operation), release, checkErr
+	return ProjectMultiState(runtimeState, app, operation), releases, checkErr
+}
+
+func (m *Manager) appRelease(
+	ctx context.Context, opts CheckOptions, bridge bool, runtimeRelease *Release,
+) (*Release, error) {
+	if m.runtimeOS == runtimeOSWindows {
+		if _, err := m.resolveAppReleaseAsset(ctx, runtimeRelease); err != nil {
+			return nil, nil
+		}
+	}
+	if !bridge || runtimeRelease.Version == "v"+m.appleTeamBridge {
+		return runtimeRelease, nil
+	}
+	result, err := m.lookupRelease(ctx, opts, true)
+	if err != nil {
+		return nil, err
+	}
+	if result.refreshErr != nil && (result.latest == nil || !opts.AllowCachedOnFailure) {
+		return nil, result.refreshErr
+	}
+	return result.latest, nil
 }
 
 // applyArchivedRuntimeOutcome projects historical failures only until the installed runtime reaches their target.
@@ -104,7 +154,7 @@ func applyArchivedAppFailure(app *AppTrackState, archived *Operation, forceRefre
 	app.Message = "Automatic app update checks are paused after the previous install failed. Retry manually."
 }
 
-// Snapshot returns the cached live projection, tolerating a recorded upstream refresh error.
+// Snapshot preserves a usable runtime projection when the app state cannot be read.
 func (m *Manager) Snapshot(ctx context.Context) (MultiState, error) {
 	state, _, err := m.CheckAll(ctx, CheckOptions{AllowCachedOnFailure: true, MinimumRefreshInterval: time.Minute})
 	if err != nil && strings.TrimSpace(state.Runtime.Message) == "" &&
@@ -132,11 +182,11 @@ func (m *Manager) OperationStore() *OperationStore { return m.operationStore }
 
 // AppRunning reads only local desktop state; it never refreshes release metadata.
 func (m *Manager) AppRunning() (bool, error) {
-	app, err := m.readAppTrack(nil, "")
+	app, err := m.readAppTrack("")
 	return app != nil && app.Running, err
 }
 
-func (m *Manager) readAppTrack(release *Release, installMethod string) (*AppTrackState, error) {
+func (m *Manager) readAppTrack(installMethod string) (*AppTrackState, error) {
 	appStatePath := firstPath(
 		m.homePaths.AppStateFile,
 		filepath.Join(m.homePaths.HomeDir, compozyconfig.AppStateFileName),
@@ -147,7 +197,7 @@ func (m *Manager) readAppTrack(release *Release, installMethod string) (*AppTrac
 			if installMethod != string(InstallMethodDesktopApp) {
 				return nil, nil
 			}
-			return composeAppTrack(m.currentVersion, false, release), nil
+			return composeAppTrack(m.currentVersion, false, nil), nil
 		}
 		return nil, fmt.Errorf("update: read desktop app state: %w", err)
 	}
@@ -163,7 +213,7 @@ func (m *Manager) readAppTrack(release *Release, installMethod string) (*AppTrac
 		return nil, err
 	}
 	running = running && snapshot.PID > 0 && procutil.Alive(snapshot.PID)
-	return composeAppTrack(snapshot.AppVersion, running, release), nil
+	return composeAppTrack(snapshot.AppVersion, running, nil), nil
 }
 
 func composeAppTrack(currentVersion string, running bool, release *Release) *AppTrackState {

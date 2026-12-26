@@ -631,61 +631,120 @@ func TestManagerCheck(t *testing.T) {
 		}
 	})
 
-	t.Run("Should offer the bridge before a promoted Mac release even with a newer daemon", func(t *testing.T) {
+	for _, tc := range []struct {
+		name, current, promoted string
+		bundled                 bool
+		wantRequests            int32
+	}{
+		{"Should update the standalone CLI at the bridge despite old app state", "1.1.0", "1.2.0", false, 3},
+		{"Should offer the bridge to an old app even with a newer daemon", "1.2.0", "1.2.0", false, 3},
+		{"Should follow the app for a bundled runtime", "1.1.0", "1.2.0", true, 3},
+		{"Should resolve a promoted bridge tag only once", "1.1.0", "1.1.0", false, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			const bridge = "1.1.0"
+			var requests atomic.Int32
+			manager, _ := newManagerWithExecutable(t, &Config{
+				RuntimeOS: runtimeOSDarwin, RuntimeArch: runtimeArchARM64, CurrentVersion: tc.current,
+				HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+					requests.Add(1)
+					if request.URL.String() == stableGenerationURL {
+						return stableGenerationResponse(t, tc.promoted), nil
+					}
+					tag := strings.TrimPrefix(request.URL.Path, "/repos/compozy/compozy/releases/tags/v")
+					if tag != bridge && tag != tc.promoted {
+						t.Fatalf("unexpected release request %s", request.URL)
+					}
+					return jsonHTTPResponse(t, http.StatusOK, githubReleaseResponse{
+						TagName: "v" + tag, HTMLURL: "https://example.test/" + tag,
+						Prerelease: tag != bridge, Assets: testGitHubAssets(t, nil),
+					}), nil
+				})},
+			})
+			manager.appleTeamBridge = bridge
+			if tc.bundled {
+				manager.install = &installInfo{Method: string(InstallMethodDesktopApp)}
+			}
+			// Reuse both caches across app upgrades and a return to the old beta.
+			opts := CheckOptions{MinimumRefreshInterval: time.Minute}
+			for _, step := range []struct{ installed, wantApp string }{
+				{"1.0.0", bridge}, {bridge, tc.promoted}, {"0.3.0-beta.39", bridge},
+			} {
+				writeMacAppVersion(t, manager, step.installed)
+				wantRuntime := tc.promoted
+				if tc.bundled {
+					wantRuntime = step.wantApp
+				}
+				state, release, err := manager.CheckAll(t.Context(), opts)
+				if err != nil || release == nil || release.Version != "v"+wantRuntime ||
+					state.Runtime.LatestVersion != release.Version || state.Runtime.ReleaseURL != "https://example.test/"+wantRuntime ||
+					state.App == nil || state.App.LatestVersion != "v"+step.wantApp || state.App.ReleaseURL != "https://example.test/"+step.wantApp {
+					t.Fatalf(
+						"installed %s: state %+v, app %+v, release %+v, err %v",
+						step.installed,
+						state,
+						state.App,
+						release,
+						err,
+					)
+				}
+				if !tc.bundled && tc.current != tc.promoted && state.Runtime.Status != StatusAvailable {
+					t.Fatalf("standalone runtime = %+v, want promoted update", state.Runtime)
+				}
+				if step.installed != step.wantApp && state.App.Status != StatusAvailable {
+					t.Fatalf("app = %+v, want available", state.App)
+				}
+				runtime, latest, err := manager.Check(t.Context(), opts)
+				if err != nil || latest == nil || latest.Version != release.Version ||
+					runtime.LatestVersion != release.Version {
+					t.Fatalf("Check() = %+v, %+v, %v, want runtime %s", runtime, latest, err, release.Version)
+				}
+			}
+			if requests.Load() != tc.wantRequests {
+				t.Fatalf("metadata requests = %d, want %d", requests.Load(), tc.wantRequests)
+			}
+			if _, err := readCache(manager.cachePath()); !errors.Is(err, ErrNoCachedRelease) {
+				t.Fatalf("pre-bridge cache changed: %v", err)
+			}
+		})
+	}
+
+	t.Run("Should isolate the standalone runtime from missing or unreadable Mac app state", func(t *testing.T) {
 		t.Parallel()
-		const bridge = "1.1.0"
-		const promoted = "1.2.0"
-		generation := []byte(`{"operation_id":"stable","operation":"publish","version":"1.2.0",
-			"min_app_version":"1.0.0","published_at":"2026-12-25T12:00:00Z"}`)
 		manager, _ := newManagerWithExecutable(t, &Config{
-			RuntimeOS: runtimeOSDarwin, RuntimeArch: runtimeArchARM64, CurrentVersion: promoted,
+			RuntimeOS: runtimeOSDarwin, RuntimeArch: runtimeArchARM64, CurrentVersion: "1.1.0",
 			HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
 				if request.URL.String() == stableGenerationURL {
-					return jsonHTTPResponse(t, http.StatusOK, map[string]any{
-						"content": generation, "encoding": "base64",
-					}), nil
-				}
-				tag := strings.TrimPrefix(request.URL.Path, "/repos/compozy/compozy/releases/tags/v")
-				if tag != bridge && tag != promoted {
-					t.Fatalf("unexpected release request %s", request.URL)
+					return stableGenerationResponse(t, "1.2.0"), nil
 				}
 				return jsonHTTPResponse(t, http.StatusOK, githubReleaseResponse{
-					TagName: "v" + tag, Prerelease: tag == promoted, Assets: testGitHubAssets(t, nil),
+					TagName: "v1.2.0", Assets: testGitHubAssets(t, nil),
 				}), nil
 			})},
 		})
-		manager.appleTeamBridge = bridge
-		if err := os.MkdirAll(filepath.Dir(manager.homePaths.AppStateFile), 0o700); err != nil {
-			t.Fatal(err)
+		manager.appleTeamBridge = "1.1.0"
+		state, _, err := manager.CheckAll(t.Context(), CheckOptions{})
+		if err != nil || state.App != nil || state.Runtime.LatestVersion != "v1.2.0" {
+			t.Fatalf("missing app = %+v, %v", state, err)
 		}
-		// Exercise both transitions with a warm cache and no forced refresh.
-		for _, step := range []struct{ installed, want string }{
-			{"1.0.0", bridge}, {bridge, promoted}, {"0.3.0-beta.39", bridge},
-		} {
-			data, err := json.Marshal(appStateSnapshot{
-				SchemaVersion: appstatecontract.SchemaVersion, AppVersion: step.installed,
-			})
-			if err != nil {
+		invalidVersion := fmt.Sprintf(`{"schema_version":%d,"app_version":"unknown"}`, appstatecontract.SchemaVersion)
+		for _, data := range []string{"{", `{"schema_version":-1}`, invalidVersion} {
+			if err := os.WriteFile(manager.homePaths.AppStateFile, []byte(data), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(manager.homePaths.AppStateFile, data, 0o600); err != nil {
-				t.Fatal(err)
+			runtime, release, err := manager.Check(t.Context(), CheckOptions{ForceRefresh: true})
+			if err != nil || runtime.Status != StatusAvailable || release == nil || release.Version != "v1.2.0" {
+				t.Fatalf("Check() = %+v, %+v, %v", runtime, release, err)
 			}
-			state, release, err := manager.CheckAll(t.Context(), CheckOptions{})
-			if err != nil || release == nil || release.Version != "v"+step.want || state.App == nil ||
-				state.App.Status != StatusAvailable || state.App.LatestVersion != release.Version {
-				t.Fatalf(
-					"installed %s: app %+v, release %+v, err %v, want %s",
-					step.installed,
-					state.App,
-					release,
-					err,
-					step.want,
-				)
+			state, _, err = manager.CheckAll(t.Context(), CheckOptions{})
+			if target, _ := ErrorTarget(err); target != TargetApp || state.Runtime.LatestVersion != "v1.2.0" {
+				t.Fatalf("CheckAll() = %+v, %v, want app error and standalone release", state, err)
 			}
-		}
-		if _, err := readCache(manager.cachePath()); !errors.Is(err, ErrNoCachedRelease) {
-			t.Fatalf("pre-bridge cache changed: %v", err)
+			snapshot, err := manager.Refresh(t.Context())
+			if err != nil || snapshot.Runtime.LatestVersion != "v1.2.0" || snapshot.App != nil {
+				t.Fatalf("Refresh() = %+v, %v, want standalone runtime only", snapshot, err)
+			}
 		}
 	})
 
@@ -1266,6 +1325,98 @@ func TestManagerCheck(t *testing.T) {
 		}
 	})
 
+	for _, tc := range []struct {
+		name    string
+		targets []Target
+	}{
+		{"Should record the bridge ZIP when only the app updates", []Target{TargetApp}},
+		{"Should verify and record each release in a split update", []Target{TargetRuntime, TargetApp}},
+		{"Should plan a standalone runtime despite unreadable app state", []Target{TargetRuntime}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			verifier := &stubBundleVerifier{}
+			manager, _ := newManagerWithExecutable(t, &Config{
+				RuntimeOS: runtimeOSDarwin, RuntimeArch: runtimeArchARM64, CurrentVersion: "1.1.0",
+				Now: func() time.Time { return testOperationNow }, BundleVerifier: verifier,
+			})
+			manager.operationStore.now = manager.now
+			manager.appleTeamBridge = "1.1.0"
+			writeMacAppVersion(t, manager, "1.0.0")
+			if !slices.Contains(tc.targets, TargetApp) {
+				if err := os.WriteFile(manager.homePaths.AppStateFile, []byte("{"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			const zip = "CompozyOS-1.1.0-mac-arm64.zip"
+			appDigest := sha256Hex([]byte("bridge app"))
+			promoted := []byte("promoted runtime")
+			bridge, _, bridgeServer := newReleaseFixtureServer(t, manager, assetFixture{
+				checksumsBody: fmt.Appendf(nil, "%s  %s\n", appDigest, zip),
+				bundleBody:    []byte("{}"),
+			})
+			t.Cleanup(bridgeServer.Close)
+			bridge.Assets = append(bridge.Assets, ReleaseAsset{Name: zip, DownloadURL: bridgeServer.URL + "/app"})
+			channel, archive, channelServer := newReleaseFixtureServer(t, manager, assetFixture{
+				archiveBody: promoted, bundleBody: []byte("{}"),
+				compatibilityBody: []byte(`{"runtime_version":"v1.2.0","min_app_version":"v1.1.0"}`),
+			})
+			t.Cleanup(channelServer.Close)
+			channel.Version = "v1.2.0"
+			manager.httpClient = &http.Client{
+				Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+					if request.URL.Host != "api.github.com" {
+						return channelServer.Client().Transport.RoundTrip(request)
+					}
+					if request.URL.String() == stableGenerationURL {
+						return stableGenerationResponse(t, "1.2.0"), nil
+					}
+					for _, release := range []*Release{bridge, channel} {
+						if request.URL.Path != "/repos/compozy/compozy/releases/tags/"+release.Version {
+							continue
+						}
+						payload := githubReleaseResponse{TagName: release.Version}
+						for _, asset := range release.Assets {
+							payload.Assets = append(payload.Assets, githubAssetResponse{
+								Name: asset.Name, BrowserDownloadURL: asset.DownloadURL,
+							})
+						}
+						return jsonHTTPResponse(t, http.StatusOK, payload), nil
+					}
+					return nil, fmt.Errorf("unexpected request %s", request.URL)
+				}),
+			}
+			request, err := manager.PlanOperation(
+				t.Context(),
+				ActorCLI,
+				tc.targets,
+				operationTestRequest(testOperationNow).Holder,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			operation, err := manager.AcquireOperation(t.Context(), request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			recorded, err := manager.operationStore.Read(t.Context())
+			if err != nil || recorded == nil || recorded.ID != operation.ID || verifier.calls != len(tc.targets) {
+				t.Fatalf("recorded = %+v, err %v, verified catalogs %d", recorded, err, verifier.calls)
+			}
+			if slices.Contains(tc.targets, TargetApp) && (recorded.App == nil || recorded.App.ReleaseTag != "v1.1.0" ||
+				recorded.App.ToVersion != "v1.1.0" || recorded.App.Asset != zip || recorded.App.Digest != "sha256:"+appDigest) {
+				t.Fatalf("recorded app = %+v, want bridge identity", recorded.App)
+			}
+			if slices.Contains(tc.targets, TargetRuntime) &&
+				(recorded.Runtime == nil || recorded.Runtime.ReleaseTag != "v1.2.0" ||
+					recorded.Runtime.ToVersion != "v1.2.0" || recorded.Runtime.Asset != archive ||
+					recorded.Runtime.Digest != "sha256:"+sha256Hex(promoted)) {
+				t.Fatalf("recorded runtime = %+v, want promoted identity", recorded.Runtime)
+			}
+		})
+	}
+
 	t.Run("Should plan desktop-owned joint updates through the app bundle", func(t *testing.T) {
 		t.Parallel()
 
@@ -1473,6 +1624,27 @@ func TestManagerCheck(t *testing.T) {
 			t.Fatalf("planner network requests = %d, want zero", got)
 		}
 	})
+}
+
+func stableGenerationResponse(t *testing.T, version string) *http.Response {
+	t.Helper()
+	generation := fmt.Appendf(nil, `{"operation_id":"stable","operation":"publish","version":%q,
+		"min_app_version":"1.0.0","published_at":"2026-12-25T12:00:00Z"}`, version)
+	return jsonHTTPResponse(t, http.StatusOK, map[string]any{"content": generation, "encoding": "base64"})
+}
+
+func writeMacAppVersion(t *testing.T, manager *Manager, version string) {
+	t.Helper()
+	data, err := json.Marshal(appStateSnapshot{SchemaVersion: appstatecontract.SchemaVersion, AppVersion: version})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(manager.homePaths.AppStateFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manager.homePaths.AppStateFile, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestManagerFetchGitHubJSONCleanup(t *testing.T) {

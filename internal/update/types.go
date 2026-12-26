@@ -207,9 +207,9 @@ type Manager struct {
 	install           *installInfo
 	operationStore    *OperationStore
 	checkMu           sync.Mutex
-	lastCheckAttempt  time.Time
-	lastCheckError    error
-	checkBackoffUntil time.Time
+	channelAttempt    refreshAttempt
+	bridgeAttempt     refreshAttempt
+	checkBackoff      *githubauth.RateLimitError
 }
 
 func (m *Manager) cachePath() string {

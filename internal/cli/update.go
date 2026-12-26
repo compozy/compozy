@@ -110,7 +110,12 @@ func runUpdateCommand(cmd *cobra.Command, deps commandDeps, options updateComman
 	})
 	record := updateRecordFromState(state)
 	if checkErr != nil {
-		return writeUpdateFailure(cmd, failedUpdateRecord(record, checkErr), checkErr)
+		// A standalone runtime can still update when the app state is unreadable.
+		if target, _ := compozyupdate.ErrorTarget(checkErr); target != compozyupdate.TargetApp ||
+			state.Runtime.LatestVersion == "" || state.Runtime.InstallMethod == string(compozyupdate.InstallMethodDesktopApp) {
+			return writeUpdateFailure(cmd, failedUpdateRecord(record, checkErr), checkErr)
+		}
+		deps.reportProgress("%s", checkErr.Error())
 	}
 	targets := applicableUpdateTargets(state)
 	if options.checkOnly || len(targets) == 0 {
