@@ -896,6 +896,7 @@ func TestProjectDeclarationConsent(t *testing.T) {
 			`echo ready; LABEL='private value' ./check`,
 			`LABEL="private value" OTHER=secret ./check`,
 			`echo ready && LABEL=private\ value ./check`,
+			`LABEL=private-value$ ./check`,
 		} {
 			shown := reviewCommandLine([]string{"sh", "-c", script})
 			if strings.Contains(shown, "private") || strings.Contains(shown, "value") ||
