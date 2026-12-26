@@ -1,10 +1,12 @@
 package config
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -27,9 +29,10 @@ func (a ProjectApproval) path() string {
 func validateProjectApprovals(approvals []ProjectApproval) error {
 	seen := make(map[string]bool, len(approvals))
 	for i, a := range approvals {
-		if !filepath.IsAbs(a.Root) || !filepath.IsLocal(a.File) ||
-			!strings.HasPrefix(filepath.ToSlash(filepath.Clean(a.File)), DirName+"/") {
-			return fmt.Errorf("project_approvals[%d] requires an absolute root and a file under .compozy", i)
+		file := filepath.Clean(a.File)
+		projectFile := strings.HasPrefix(filepath.ToSlash(file), DirName+"/")
+		if !filepath.IsAbs(a.Root) || !filepath.IsLocal(a.File) || (!projectFile && filepath.Base(file) != "SKILL.md") {
+			return fmt.Errorf("project_approvals[%d] requires an absolute root and a relative .compozy file or SKILL.md", i)
 		}
 		if digest, err := hex.DecodeString(a.SHA256); err != nil || len(digest) != sha256.Size {
 			return fmt.Errorf("project_approvals[%d].sha256 requires the full file digest", i)
@@ -53,8 +56,26 @@ func (c *Config) ProjectFileApproved(source, digest string) bool {
 	}
 	path := filepath.Clean(source)
 	return slices.ContainsFunc(c.ProjectApprovals, func(a ProjectApproval) bool {
-		return a.path() == path && strings.EqualFold(a.SHA256, digest)
+		return strings.EqualFold(a.SHA256, digest) && a.matchesSource(path)
 	})
+}
+
+// Compare only the roots by identity. A shared file or a link below the root must
+// not extend approval to another project or to a different relative file.
+func (a ProjectApproval) matchesSource(path string) bool {
+	if a.path() == path {
+		return true
+	}
+	root, ok := strings.CutSuffix(path, filepath.Clean(a.File))
+	if !ok || !filepath.IsAbs(root) || !strings.HasSuffix(root, string(filepath.Separator)) {
+		return false
+	}
+	approved, err := os.Stat(a.Root)
+	if err != nil || !approved.IsDir() {
+		return false
+	}
+	source, err := os.Stat(root)
+	return err == nil && os.SameFile(approved, source)
 }
 
 var warnProjectTrust = sync.OnceFunc(func() {
@@ -81,10 +102,12 @@ func (o *configOverlay) restrictProjectSettings(cfg *Config) {
 		if override.Permissions == nil {
 			continue
 		}
-		// An existing operator override is the upper bound. A project cannot remove it.
-		current, exists := cfg.AgentOverride(name)
+		current, _ := cfg.AgentOverride(name)
+		limit := cmp.Or(PermissionMode(current.Permissions), cfg.Permissions.Mode)
 		mode := PermissionMode(strings.TrimSpace(*override.Permissions))
-		if exists && mode.Rank() >= 0 && mode.Rank() <= PermissionMode(current.Permissions).Rank() {
+		if mode.Rank() >= 0 && mode.Rank() <= limit.Rank() {
+			override.permissionsCeiling = current.Permissions == "" || current.permissionsCeiling
+			o.Agents.Overrides[name] = override
 			continue
 		}
 		override.Permissions = nil

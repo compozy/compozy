@@ -74,7 +74,8 @@ Read and write scalar keys with `compozy config show|list|get|set|unset|path` or
 ## Project approvals and local HTTP
 
 Only the operator can add `[[project_approvals]]` to the user config.
-Each entry contains an absolute `root`, a relative `file` under `.compozy`, and a reviewed `sha256`.
+Each entry contains an absolute `root`, a relative `file`, and a reviewed `sha256`.
+Use a path under `.compozy` or the path to an alternative skill source's `SKILL.md`.
 Recheck approvals after changes to project config, `AGENT.md`, or `SKILL.md`.
 Unapproved execution settings and hooks stay inactive. Refer to the operator for review.
 The user can set `http.enabled = false` to disable the TCP listener and retain the private socket.

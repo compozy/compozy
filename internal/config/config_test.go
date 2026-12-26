@@ -885,7 +885,26 @@ command = "sample-hook"
 	assertEffective(first, "user-provider", PermissionModeApproveReads, 0)
 	approveConfigFixture(t, home, first, file)
 	assertEffective(first, "project-provider", PermissionModeApproveAll, 1)
+	alias := filepath.Join(t.TempDir(), "project")
+	if err := os.Symlink(first, alias); err != nil {
+		t.Fatal(err)
+	}
+	assertEffective(alias, "project-provider", PermissionModeApproveAll, 1)
 	assertEffective(second, "user-provider", PermissionModeApproveReads, 0)
+	const skill = ".agents/skills/review/SKILL.md"
+	writeFile(t, filepath.Join(first, skill), "review")
+	approveConfigFixture(t, home, first, skill)
+	cfg, err := LoadForHome(home, WithWorkspaceRoot(first))
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := ProjectFileDigest([]byte("review"))
+	if !cfg.ProjectFileApproved(filepath.Join(alias, skill), digest) ||
+		cfg.ProjectFileApproved(filepath.Join(second, skill), digest) ||
+		cfg.ProjectFileApproved(filepath.Join(first, ".other/skills/review/SKILL.md"), digest) ||
+		cfg.ProjectFileApproved(filepath.Join(first, skill), ProjectFileDigest([]byte("changed"))) {
+		t.Fatal("the approval must match the project, relative skill file and revision")
+	}
 	writeFile(t, filepath.Join(first, file), strings.Replace(project, "sample-hook", "changed-hook", 1))
 	assertEffective(first, "user-provider", PermissionModeApproveReads, 0)
 	writeFile(t, workspaceProfileConfigFile(first, "alpha"), project)

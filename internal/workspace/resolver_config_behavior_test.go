@@ -415,10 +415,11 @@ Review this work.`
 	writeFile(t, path, body)
 	cfg := compozyconfig.DefaultWithHome(newTestHomePaths(t))
 	cfg.Permissions.Mode = compozyconfig.PermissionModeApproveReads
+	source := compozyconfig.WorkspaceDiscoverySourceWorkspace
 	read := func() compozyconfig.AgentDef {
 		t.Helper()
 		state, err := buildWorkspaceAgentState(t.Context(), Workspace{RootDir: root}, &cfg, []agentCandidate{{
-			path: path, source: compozyconfig.WorkspaceDiscoverySourceWorkspace,
+			path: path, source: source,
 		}})
 		if err != nil || len(state.agents) != 1 {
 			t.Fatalf("agent load error = %v, diagnostics = %#v", err, state.diagnostics)
@@ -444,7 +445,13 @@ Review this work.`
 	if agent.Command != "project-provider" || agent.Permissions != "approve-all" || len(agent.Hooks) != 1 {
 		t.Fatal("approved agent did not receive its reviewed settings")
 	}
+	source = compozyconfig.WorkspaceDiscoverySourceAdditional
+	if additional := read(); additional.Command != agent.Command || len(additional.Hooks) != 1 {
+		t.Fatal("the approved additional root lost its reviewed settings")
+	}
 	writeFile(t, path, strings.Replace(body, "sample-hook", "changed-hook", 1))
+	assertPending()
+	source = compozyconfig.WorkspaceDiscoverySourceWorkspace
 	assertPending()
 }
 

@@ -85,3 +85,6 @@ Confirm that the user settings remain active and that the project hooks do not r
 Add an operator approval for each reviewed file and restart. Verify the effective settings and hook catalog.
 Edit one file. Restart and verify that only the unchanged approvals remain effective.
 Repeat with a project profile and a second copy of the project. Verify that approvals stay local to the reviewed path.
+Open the same root through a symbolic link. Verify that the original approval still applies.
+Approve a skill from a configured directory outside `.compozy`. Change the file and verify that the hook stops.
+Set a stricter agent permission in the project. Verify that the agent keeps any stricter level in its own file.
