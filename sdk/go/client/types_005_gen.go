@@ -435,17 +435,3 @@ type CaseCounts struct {
 	WaitingOperator int `json:"waiting_operator"`
 	Gaps            int `json:"gaps"`
 }
-
-// CaseEvent is a daemon API value.
-type CaseEvent struct {
-	ID        string       `json:"id"`
-	At        string       `json:"at,omitempty"`
-	Kind      string       `json:"kind"`
-	StepID    string       `json:"step_id,omitempty"`
-	AttemptID string       `json:"attempt_id,omitempty"`
-	Summary   string       `json:"summary,omitempty"`
-	SignalKey string       `json:"signal_key,omitempty"`
-	StatedBy  string       `json:"stated_by,omitempty"`
-	Outcome   *CaseOutcome `json:"outcome,omitempty"`
-	Evidence  string       `json:"evidence"`
-}

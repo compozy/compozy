@@ -2,8 +2,9 @@ import type { PromptSend, PromptSendMode, SendPromptResult } from "@compozy/clie
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_composer";
 import { mobile_errors_try_again } from "@compozy/i18n/messages/mobile_errors";
+import { mobile_transcript_sign_in_on } from "@compozy/i18n/messages/mobile_transcript";
 
-import type { ComputerApiError } from "@/data/api-error";
+import { providerNeedsLogin, type ComputerApiError } from "@/data/api-error";
 
 type Word = (inputs: Record<string, never>, options: { locale: Locale }) => string;
 
@@ -39,6 +40,7 @@ const REST = {
   left_queue: m.mobile_composer_rest_left_queue,
   /** The computer refused and did not say why. */
   try_again: mobile_errors_try_again,
+  worktree_missing: m.mobile_composer_worktree_missing,
 } satisfies Record<string, Word>;
 
 export type FeedbackLead = keyof typeof LEAD;
@@ -46,7 +48,8 @@ export type FeedbackLead = keyof typeof LEAD;
 export type FeedbackRest = keyof typeof REST | { text: string };
 
 /** The computer's own text for a refusal that the app does not know. */
-export function refusalRest({ reason }: ComputerApiError): FeedbackRest {
+export function refusalRest({ reason, code }: ComputerApiError): FeedbackRest {
+  if (code === "worktree_missing") return "worktree_missing";
   return reason === null ? "try_again" : { text: reason };
 }
 
@@ -57,16 +60,26 @@ export interface SendFeedback {
   rest: FeedbackRest;
   /** The place in the queue, when the computer reported it. */
   position?: number;
+  needsLogin?: boolean;
 }
 
 /** The feedback in the words of the desktop composer. */
-export function sendFeedbackText({ lead, rest, position }: SendFeedback, locale: Locale) {
+export function sendFeedbackText(
+  { lead, rest, position, needsLogin }: SendFeedback,
+  locale: Locale,
+  computerName?: string
+) {
+  const detail = typeof rest === "string" ? REST[rest]({}, { locale }) : rest.text;
+  const guidance =
+    needsLogin && computerName
+      ? mobile_transcript_sign_in_on({ computer: computerName }, { locale })
+      : null;
   return {
     lead:
       lead === "queued" && position
         ? m.mobile_composer_lead_queued_position({ position }, { locale })
         : LEAD[lead]({}, { locale }),
-    rest: typeof rest === "string" ? REST[rest]({}, { locale }) : rest.text,
+    rest: guidance ? (rest === "try_again" ? guidance : `${detail}\n${guidance}`) : detail,
   };
 }
 
@@ -88,6 +101,7 @@ export function refusalFeedback(error: ComputerApiError): SendFeedback | null {
   const known = isFinalRefusal(error) ? FINAL_REFUSAL[error.code!] : undefined;
   return {
     kind: "refused",
+    ...(providerNeedsLogin(error.code) && { needsLogin: true }),
     ...(known ?? { lead: "not_sent", rest: refusalRest(error) }),
   };
 }

@@ -135,6 +135,44 @@ include bounded, redacted `desktop.log` and `desktop-bootstrap.jsonl` tails from
 from a boot that crashed before it; it never includes `compozy.log`, raw logs, databases,
 configuration, credentials, sessions, or transcripts.
 
+## Local database storage
+
+Use `compozy daemon storage -o json` for a read-only report across the local home.
+Read `databases[].totals` first. Check `partial` before you compare free bytes, objects or event types across groups.
+Check `sampled`, each group's `inventory_partial` and `unreadable`, and each object's `lower_bound`.
+The inventory covers up to 8,192 entries per directory. Details cover the eight largest files per group.
+Multiply `free_pages` by `page_size` for reusable space. Session content covers up to 4,096 recent events per file.
+Check `sample_fraction` for the share of recorded bytes in inspected files. Never extrapolate sampled event bytes to the whole home.
+Use `--full --kind core` for exact sizes. Other kinds are `telemetry`, `search`, `session` and `workspace`.
+Omit `--kind` for all groups. Full scans can take minutes. Each object has a separate read transaction.
+
+## Local CPU export
+
+Read `observability.pyroscope.enabled` (default `false`) and `observability.pyroscope.port` (default `4040`) with `compozy__config_get`.
+Only the operator can change these global keys. Changes require a daemon restart.
+The daemon also requires `observability.enabled`. OTLP is independent.
+The daemon sends complete 15-second CPU profiles to Pyroscope on IPv4 loopback. Manual and automatic captures interrupt export.
+In Grafana Explore, select Pyroscope and the CPU profile for `compozy-daemon`. The daemon dashboard shows metrics from OTLP.
+
+## Slow SQLite statements and requests
+
+Read `observability.slow.statement_threshold` and `observability.slow.request_threshold` with `compozy__config_get`.
+Each duration defaults to `1s`. Zero restores the default. The daemon rejects negative durations.
+Only the operator can change these global keys. Changes require a daemon restart.
+
+Local diagnostics work without OTLP export. Successful slow GET requests appear at `info`, except for event streams and WebSocket upgrades.
+Session, terminal and browser waits, tool calls and manual profiles do not trigger automatic request captures.
+Group `slow SQLite statement` warnings by `database` and `statement_id`.
+Use `statement_shape` to locate the query in the code. It shows up to 400 bytes of normalized SQL.
+The daemon omits comments and masks literals, quoted identifiers, parameters and `IN` lists.
+Each group permits one warning per minute, with 256 groups per minute.
+The statement threshold also identifies slow writes for automatic capture.
+
+With metric export on, compare `compozy.db.read.duration` with changes in `compozy.db.pool.wait.count` and `compozy.db.pool.wait.duration`.
+Read duration includes the time that the caller spends between rows until the result closes.
+The counters measure waits for a connection and cumulative wait seconds.
+Group by `compozy.db.kind` (`core`, `telemetry`, `search`, `session` or `other`).
+
 ## OpenTelemetry Export
 
 `[observability.otel]` exports daemon traces and metrics over OTLP. It is global-only and every key

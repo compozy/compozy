@@ -3047,6 +3047,8 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionQuestionnaireFields(t, baseline, newComponents)
 		addSessionLabelFields(t, baseline, newComponents)
 		addSessionRewindFields(t, baseline)
+		// #2586: a side chat reports its first message until its agent gets it.
+		addSideFirstMessageField(t, baseline, newComponents)
 		addTranscriptSearchWords(t, baseline, current)
 		// Insert the resume cursor first. It shifts the historical index of limit.
 		addOptionalStreamUpgrades(t, baseline, current)
@@ -5705,7 +5707,7 @@ func addSessionWorktreeBindingSchemas(value any) int {
 	return count
 }
 
-// addSessionWorkingDir adds the optional `working_dir` string to every historical session payload schema.
+// addSessionWorkingDir adds the optional directory and missing worktree details to historical session payloads.
 func addSessionWorkingDir(value any) int {
 	count := 0
 	switch node := value.(type) {
@@ -5721,6 +5723,9 @@ func addSessionWorkingDir(value any) int {
 		if ok && properties["badge"] != nil && properties["attachable"] != nil && properties["workspace_id"] != nil &&
 			properties["worktree_id"] != nil && properties["id"] != nil && properties["working_dir"] == nil {
 			properties["working_dir"] = map[string]any{"type": "string"}
+			// #2595: only session detail reports a confirmed missing worktree and its display name.
+			properties["worktree_missing"] = map[string]any{"type": "boolean"}
+			properties["worktree_name"] = map[string]any{"type": "string"}
 			count++
 		}
 	}
@@ -6008,6 +6013,16 @@ func addSessionInstanceThreadMainField(t *testing.T, baseline, components map[st
 	if addSchemaPropertiesBySignature(baseline, []string{"id", "agent_name", "attachable", "runtime", "state"}, 0,
 		[]string{"instance_thread_main_session_id"}, source, components) == 0 {
 		t.Fatal("approved instance_thread_main_session_id: no historical session schemas found")
+	}
+}
+
+func addSideFirstMessageField(t *testing.T, baseline, components map[string]any) {
+	t.Helper()
+	source := components["SessionDerivationPayload"].(map[string]any)["properties"].(map[string]any)
+	if addSchemaPropertiesBySignature(baseline,
+		[]string{"kind", "source_session_id", "seed", "first_prompt", "inherited_message_count"}, 0,
+		[]string{"first_message"}, source, components) == 0 {
+		t.Fatal("approved derivation first_message: no historical derivation schemas found")
 	}
 }
 

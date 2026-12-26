@@ -23,6 +23,9 @@ func (h *BaseHandlers) doctorPayload(ctx context.Context, opts doctor.RunOptions
 	if err := h.registerCaseDoctorProbe(registry); err != nil {
 		return contract.DoctorPayload{}, err
 	}
+	if err := h.registerCheckpointDoctorProbe(registry); err != nil {
+		return contract.DoctorPayload{}, err
+	}
 	loadSessions := h.doctorSessionLoader()
 	if err := h.registerStatusDoctorProbe(registry, loadSessions); err != nil {
 		return contract.DoctorPayload{}, err

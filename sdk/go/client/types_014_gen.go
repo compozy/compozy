@@ -7,6 +7,52 @@ import (
 	"time"
 )
 
+// HostResourcesResponse is a daemon API value.
+type HostResourcesResponse struct {
+	CPUCount     int       `json:"cpu_count"`
+	CPUUtil      *float64  `json:"cpu_util"`
+	MemTotal     *uint64   `json:"mem_total"`
+	MemAvailable *uint64   `json:"mem_available"`
+	SampledAt    time.Time `json:"sampled_at"`
+}
+
+// HostedPeer is a daemon API value.
+type HostedPeer struct {
+	ComputerID ComputerID `json:"computer_id"`
+	Name       string     `json:"name"`
+	HostedURL  string     `json:"hosted_url"`
+}
+
+// HostedStatus is a daemon API value.
+type HostedStatus struct {
+	Enabled       bool    `json:"enabled"`
+	State         string  `json:"state"`
+	Hostname      *string `json:"hostname"`
+	Diagnosis     string  `json:"diagnosis,omitempty"`
+	DiagnosisCode string  `json:"diagnosis_code,omitempty"`
+}
+
+// Identity is a daemon API value.
+type Identity struct {
+	Kind ActorKind2 `json:"kind"`
+	Ref  string     `json:"ref"`
+}
+
+// IgnoredMoveEntry is a daemon API value.
+type IgnoredMoveEntry struct {
+	Path  string
+	Bytes int64
+}
+
+// IgnoredMoveInventory is a daemon API value.
+type IgnoredMoveInventory struct {
+	Entries            []IgnoredMoveEntry
+	Count              int
+	Bytes              int64
+	BytesPartial       bool
+	RegenerablePresent []string
+}
+
 // Image is a daemon API value.
 type Image struct {
 	URL   string `json:"url,omitempty"`
@@ -395,35 +441,4 @@ type LoginImportRequest struct {
 	KeepInSync      *bool                   `json:"keep_in_sync,omitempty"`
 	PromptAnnounced bool                    `json:"prompt_announced,omitempty"`
 	LoginRequest    *LoginImportRequestLink `json:"login_request,omitempty"`
-}
-
-// LoginImportRequestLink is a daemon API value.
-type LoginImportRequestLink struct {
-	WorkspaceID string `json:"workspace_id"`
-	TabID       string `json:"tab_id"`
-	RequestID   string `json:"request_id"`
-}
-
-// LoginImportSite is a daemon API value.
-type LoginImportSite struct {
-	Site        string `json:"site"`
-	CookieCount int    `json:"cookie_count"`
-	Selected    bool   `json:"selected"`
-}
-
-// LoginImportSites is a daemon API value.
-type LoginImportSites struct {
-	Sites []LoginImportSite `json:"sites"`
-}
-
-// LoginImportSource is a daemon API value.
-type LoginImportSource struct {
-	ID               string `json:"id"`
-	NeedsMacOSPrompt bool   `json:"needs_macos_prompt"`
-}
-
-// LoginImportSourceProfile is a daemon API value.
-type LoginImportSourceProfile struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
 }

@@ -13,10 +13,13 @@ tags:
 - runFlow: ../subflows/fresh-start.yml
 - runFlow: ../subflows/sign-in.yml
 
+# Enter through the tab. Only a tap on a computer should select it.
+- tapOn: "Sessions"
 # The first list of a new phone has the projects, with every thread folded.
 - extendedWaitUntil:
     visible: "View options"
     timeout: 60000
+- assertNotVisible: "Remove filter demo"
 - scrollUntilVisible:
     element: "risk-engine, [0-9]+"
     timeout: 60000
@@ -56,10 +59,20 @@ tags:
 - scrollUntilVisible:
     element: "Rerun the October backtest by partition, .*demo, Working, .*"
     timeout: 60000
+    centerElement: true
+# A visit to the transcript must preserve the computer filter.
+- tapOn: "Rerun the October backtest by partition, .*demo, Working, .*"
+- extendedWaitUntil:
+    visible: "Message"
+    timeout: 45000
+- runFlow: ../subflows/leave-session.yml
 - scrollUntilVisible:
     element: "Recent, [0-9]+"
     timeout: 60000
-
+- scrollUntilVisible:
+    element: "Remove filter demo"
+    direction: UP
+    timeout: 60000
 - scrollUntilVisible:
     element: "Clear filters"
     direction: UP
@@ -85,4 +98,8 @@ tags:
     timeout: 45000
 - runFlow: ../subflows/leave-session.yml
 
+- extendedWaitUntil:
+    visible: "View options, changed"
+    timeout: 10000
+- assertVisible: "Filter"
 - runFlow: ../subflows/sign-out.yml

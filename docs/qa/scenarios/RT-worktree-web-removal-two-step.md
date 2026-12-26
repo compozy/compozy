@@ -4,7 +4,7 @@ area: RT
 title: Remove a worktree through the two-step safety flow
 persona: Ada
 journey: J-worktree-management
-expected: A clean worktree removes after one confirm that quotes the record label and states the branch is not deleted. A dirty or unpushed worktree refuses with quantified risk rows (changed files, ± lines, unpushed commits) and offers the assisted exit as the primary; force is a ghost-danger doorway after Cancel that leads to a second confirm re-stating the quantities. A bound idle session is reported as stopping; a session mid-turn blocks removal outright. A branch that also exists on a remote downgrades to an informational note and single-step removal.
+expected: A clean worktree removes after one confirm that quotes the record label and states the branch is not deleted. A dirty or unpushed worktree refuses with quantified risk rows (changed files, ± lines, unpushed commits) and offers the assisted exit as the primary; force is a ghost-danger doorway after Cancel that leads to a second confirm re-stating the quantities. The idle session count explains that history stays available and that users must select the project folder to continue. A session mid-turn blocks removal. A branch that also exists on a remote downgrades to an informational note and single-step removal.
 entry_points: S15 Workspaces overview → worktree nest → Remove
 qa_status: untested
 bug_ids:
@@ -167,3 +167,8 @@ missing-checkout dialog, and its removal text names no branch.
 32. Remove the saved copies from the worktree. Confirm that CompozyOS can now remove the clean worktree.
 
 The nested, retained, private-branch and restart cases await a live walk.
+
+QA impact 2026-12-26 (#2595). Not walked.
+
+Open the removal dialog with one stopped session, then with two. Check the existing count in English and Brazilian Portuguese.
+Verify that the warning explains how to continue in the project folder and that history stays available.

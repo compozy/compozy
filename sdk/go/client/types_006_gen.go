@@ -7,6 +7,20 @@ import (
 	"time"
 )
 
+// CaseEvent is a daemon API value.
+type CaseEvent struct {
+	ID        string       `json:"id"`
+	At        string       `json:"at,omitempty"`
+	Kind      string       `json:"kind"`
+	StepID    string       `json:"step_id,omitempty"`
+	AttemptID string       `json:"attempt_id,omitempty"`
+	Summary   string       `json:"summary,omitempty"`
+	SignalKey string       `json:"signal_key,omitempty"`
+	StatedBy  string       `json:"stated_by,omitempty"`
+	Outcome   *CaseOutcome `json:"outcome,omitempty"`
+	Evidence  string       `json:"evidence"`
+}
+
 // CaseEventsPage is a daemon API value.
 type CaseEventsPage struct {
 	Events          []CaseEvent `json:"events"`
@@ -427,20 +441,4 @@ type CheckInToolCall struct {
 	ErrorCode      string   `json:"error_code,omitempty"`
 	ArgsPreview    string   `json:"args_preview,omitempty"`
 	DurationMS     int64    `json:"duration_ms"`
-}
-
-// CheckInToolSummary is a daemon API value.
-type CheckInToolSummary struct {
-	Errors      int64 `json:"errors"`
-	Total       int64 `json:"total"`
-	WritesDone  int64 `json:"writes_done"`
-	WritesMaybe int64 `json:"writes_maybe"`
-	Denied      int64 `json:"denied"`
-}
-
-// CheckInsPolicy is a daemon API value.
-type CheckInsPolicy struct {
-	AllowWrites   []string `json:"allow_writes,omitempty"`
-	MaxToolCalls  *int     `json:"max_tool_calls,omitempty"`
-	MaxWriteCalls *int     `json:"max_write_calls,omitempty"`
 }

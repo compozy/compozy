@@ -11,7 +11,7 @@ const profileConfigKeyDeniedCode = "profile_config_key_denied"
 
 var profileOverlayDeniedRoots = []string{
 	projectApprovalsKey, "http", daemonConfigKey, "log", "database", toolSurfaceShellKey, desktopConfigKey,
-	toolSurfaceMarketplaceKey, "observability", vaultConfigKey, ProviderUsageConfigKey,
+	toolSurfaceMarketplaceKey, observabilityConfigKey, vaultConfigKey, ProviderUsageConfigKey,
 	ProviderAdaptersConfigKey, "client",
 }
 

@@ -4386,6 +4386,7 @@ func (h *deriveHarness) openSide(t *testing.T, source *Session, key string) *Ses
 	if !ok {
 		t.Fatal("side runtime missing")
 	}
+	waitForDeriveConsumption(t, h, child.ID)
 	waitForCondition(t, "side first turn settled", func() bool { return !child.IsPrompting() })
 	return child
 }
@@ -5106,6 +5107,253 @@ func TestOpenSideIdentityAndGuards(t *testing.T) {
 			}
 		},
 	)
+}
+
+// Invariant: opening a side answers when its question is admitted, and the side reports the question
+// until its agent gets it. Owner: daemon side admission.
+func TestOpenSideFirstMessageDelivery(t *testing.T) {
+	t.Parallel()
+
+	// The agent of the side starts and then waits for the test to finish or cancel the start.
+	holdStart := func(h *deriveHarness) (starting chan struct{}, finish func(error)) {
+		starting, outcome := make(chan struct{}, 1), make(chan error, 1)
+		h.driver.startContextHook = func(ctx context.Context, opts acp.StartOpts, sequence int) (*fakeProcess, error) {
+			starting <- struct{}{}
+			select {
+			case err := <-outcome:
+				if err != nil {
+					return nil, err
+				}
+				id := fmt.Sprintf("acp-held-side-%d", sequence)
+				return newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, id), nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		return starting, func(err error) { outcome <- err }
+	}
+	open := func(t *testing.T, h *deriveHarness, opts OpenSideOpts, starting <-chan struct{}) *Info {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		result, err := h.manager.OpenSide(ctx, opts)
+		if err != nil || result.Child == nil {
+			t.Fatalf("OpenSide() = %+v, %v, want an answer while the agent starts", result, err)
+		}
+		awaitSideTestSignal(t, "side agent start", starting)
+		return result.Child
+	}
+	status := func(t *testing.T, h *deriveHarness, id string) *Info {
+		t.Helper()
+		info, err := h.manager.Status(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info
+	}
+	settle := func(t *testing.T, h *deriveHarness) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	requireUndelivered := func(t *testing.T, info *Info, question string) {
+		t.Helper()
+		if message, pending := info.UndeliveredFirstMessage(); !pending || message.Message != question {
+			t.Fatalf("undelivered first message = %+v, %t, want %q", message, pending, question)
+		}
+	}
+
+	t.Run("Should answer while the agent starts and report the question until the agent gets it", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		opts := h.sideOpts(h.newDeriveSource(t), "delivery-held")
+		starting, finish := holdStart(h)
+		child := open(t, h, opts, starting)
+		if !child.Prompting {
+			t.Fatal("opened side does not report its turn")
+		}
+		requireUndelivered(t, child, opts.Message)
+		finish(nil)
+		waitForDeriveConsumption(t, h, child.ID)
+		settle(t, h)
+		if message, pending := status(t, h, child.ID).UndeliveredFirstMessage(); pending {
+			t.Fatalf("delivered question still reported: %+v", message)
+		}
+	})
+
+	t.Run("Should report the question and the cause after the agent failed to start", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		opts := h.sideOpts(h.newDeriveSource(t), "delivery-failed")
+		starting, finish := holdStart(h)
+		child := open(t, h, opts, starting)
+		finish(errors.New("side agent fixture failed"))
+		settle(t, h)
+		failed := status(t, h, child.ID)
+		requireUndelivered(t, failed, opts.Message)
+		if failed.Prompting || !strings.Contains(failed.RuntimeFailure, "side agent fixture failed") {
+			t.Fatalf("failed side = prompting %t, failure %q", failed.Prompting, failed.RuntimeFailure)
+		}
+	})
+
+	t.Run("Should not send a question again after a person stopped it", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		opts := h.sideOpts(h.newDeriveSource(t), "delivery-stopped")
+		starting, _ := holdStart(h)
+		before := len(h.promptMessages())
+		child := open(t, h, opts, starting)
+		if _, err := h.manager.CancelPrompt(t.Context(), child.ID); err != nil {
+			t.Fatal(err)
+		}
+		settle(t, h)
+		stopped := status(t, h, child.ID)
+		requireUndelivered(t, stopped, opts.Message)
+		if stopped.RuntimeFailure != "" {
+			t.Fatalf("a stopped question reported the runtime failure %q", stopped.RuntimeFailure)
+		}
+		h.driver.startContextHook = nil
+		if _, err := h.manager.ReconcileDerivedSessionEvents(t.Context(), []*Info{stopped}, time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+		settle(t, h)
+		if after := len(h.promptMessages()); after != before {
+			t.Fatalf("agent prompts = %d, want %d after the stop", after, before)
+		}
+		sendDeriveChildPrompt(t, h, child.ID, opts.Message, "asked-again", "asked-again-key")
+		if message, pending := status(t, h, child.ID).UndeliveredFirstMessage(); pending {
+			t.Fatalf("question still reported after a new send: %+v", message)
+		}
+	})
+
+	t.Run("Should report a process that stayed after a person stopped the agent start", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		opts := h.sideOpts(h.newDeriveSource(t), "delivery-cleanup-failed")
+		starting := make(chan struct{}, 1)
+		h.driver.startContextHook = func(ctx context.Context, _ acp.StartOpts, _ int) (*fakeProcess, error) {
+			starting <- struct{}{}
+			<-ctx.Done()
+			return nil, errors.Join(ctx.Err(), fmt.Errorf("%w: fixture process stayed", acp.ErrStartCleanupFailed))
+		}
+		child := open(t, h, opts, starting)
+		if _, err := h.manager.CancelPrompt(t.Context(), child.ID); err != nil {
+			t.Fatal(err)
+		}
+		settle(t, h)
+		if got := status(t, h, child.ID).RuntimeFailure; !strings.Contains(got, "fixture process stayed") {
+			t.Fatalf("runtime failure = %q, want the failed cleanup", got)
+		}
+	})
+
+	// The cleanup of the agent start fails, and its process stays until the test ends it.
+	surviveStart := func(h *deriveHarness, awaitStop bool) (starting chan struct{}, survivor chan *fakeProcess) {
+		starting, survivor = make(chan struct{}, 1), make(chan *fakeProcess, 1)
+		h.driver.startContextHook = func(ctx context.Context, opts acp.StartOpts, _ int) (*fakeProcess, error) {
+			starting <- struct{}{}
+			cause := errors.New("side agent fixture failed")
+			if awaitStop {
+				<-ctx.Done()
+				cause = ctx.Err()
+			}
+			proc := newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, "acp-surviving-start")
+			survivor <- proc
+			return proc, errors.Join(cause, fmt.Errorf("%w: fixture process stayed", acp.ErrStartCleanupFailed))
+		}
+		return starting, survivor
+	}
+	for _, tc := range []struct {
+		name      string
+		awaitStop bool
+	}{
+		{"Should keep a stop unverified while the process of the start that it ended runs", true},
+		{"Should keep a stop unverified while the process of a failed start runs", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newDeriveHarness(t)
+			opts := h.sideOpts(h.newDeriveSource(t), "delivery-stop-unverified")
+			starting, survivor := surviveStart(h, tc.awaitStop)
+			refuse := func(proc *fakeProcess) error {
+				if proc.handle.SessionID == "acp-surviving-start" && !isProcessDone(proc.handle) {
+					return errors.New("fixture process refused to stop")
+				}
+				proc.exit()
+				return nil
+			}
+			h.driver.stopHook, h.driver.killHook = refuse, refuse
+			child := open(t, h, opts, starting)
+			if !tc.awaitStop {
+				settle(t, h)
+			}
+			if err := h.manager.Stop(t.Context(), child.ID); !errors.Is(err, ErrStopVerificationFailed) {
+				t.Fatalf("Stop() = %v, want the running process to keep it unverified", err)
+			}
+			if got := status(t, h, child.ID).State; got != StateStopping {
+				t.Fatalf("state = %s, want stopping", got)
+			}
+			(<-survivor).exit()
+			if err := h.manager.Stop(t.Context(), child.ID); err != nil {
+				t.Fatalf("Stop() after the exit = %v", err)
+			}
+			if got := status(t, h, child.ID).State; got != StateStopped {
+				t.Fatalf("state = %s, want stopped", got)
+			}
+		})
+	}
+
+	t.Run("Should stop the process of a failed start before the next question starts an agent", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		opts := h.sideOpts(h.newDeriveSource(t), "delivery-survivor-replaced")
+		starting, survivor := surviveStart(h, false)
+		child := open(t, h, opts, starting)
+		settle(t, h)
+		failed := <-survivor
+		h.driver.startContextHook = func(_ context.Context, opts acp.StartOpts, _ int) (*fakeProcess, error) {
+			if !isProcessDone(failed.handle) {
+				t.Error("a second agent started while the first one still ran")
+			}
+			return newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, "acp-next-start"), nil
+		}
+		sendDeriveChildPrompt(t, h, child.ID, opts.Message, "asked-again", "asked-again-key")
+		if message, pending := status(t, h, child.ID).UndeliveredFirstMessage(); pending {
+			t.Fatalf("question still reported after a new send: %+v", message)
+		}
+	})
+
+	t.Run("Should send an admitted question after the daemon stopped during the agent start", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		opts := h.sideOpts(h.newDeriveSource(t), "delivery-restarted")
+		starting, _ := holdStart(h)
+		child := open(t, h, opts, starting)
+		h.manager.markDaemonShutdown(false)
+		stopCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if err := h.manager.Stop(stopCtx, child.ID); err != nil {
+			t.Fatalf("Stop() = %v, want it to end the agent start", err)
+		}
+		if err := h.manager.Shutdown(stopCtx); err != nil {
+			t.Fatal(err)
+		}
+		h.driver.startContextHook = nil
+		h.restartManager(t)
+		stopped := status(t, h, child.ID)
+		requireUndelivered(t, stopped, opts.Message)
+		if _, err := h.manager.ReconcileDerivedSessionEvents(ctx, []*Info{stopped}, time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+		waitForDeriveConsumption(t, h, child.ID)
+		if events := managerUserPromptEvents(t, h.harness, child.ID); len(events) != 1 ||
+			events[0].Text != opts.Message {
+			t.Fatalf("user turns = %+v, want the question once", events)
+		}
+	})
 }
 
 func TestSideCommitRecoveryAndRaces(t *testing.T) {

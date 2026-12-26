@@ -190,6 +190,7 @@ func sessionInfoFromMeta(meta *store.SessionMeta) *Info {
 		Type:                   normalizeSessionType(Type(meta.SessionType)),
 		Lineage:                store.NormalizeSessionLineage(meta.ID, meta.Lineage),
 		Derivation:             store.CloneSessionDerivation(meta.Derivation),
+		FirstMessagePending:    sideFirstMessagePending(meta.Derivation, meta.ImportedContext),
 		State:                  State(meta.State),
 		StopActor:              meta.StopActor,
 		StopSeq:                meta.StopSeq,

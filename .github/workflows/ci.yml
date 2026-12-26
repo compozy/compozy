@@ -1342,6 +1342,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Upload side chat QA evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: side-chat-evidence-shard-${{ matrix.shard }}
+          path: .tmp/playwright/test-results/*session-derive*/compozy-artifacts/browser_screenshots/*side-chat*.png
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Upload worktree cleanup UI evidence
         if: always()
         uses: actions/upload-artifact@v7

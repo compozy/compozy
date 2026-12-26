@@ -18,7 +18,10 @@ export default function NewSessionRoute() {
   const sheet = useNewSession({
     preferredComputerId: computer ?? null,
     onStarted: (ref: SessionRef) => {
-      const session = { pathname: "/session", params: sessionParams(ref) } as const;
+      const session = {
+        pathname: "/session",
+        params: { ...sessionParams(ref), focus: "composer" },
+      } as const;
       // The session takes the place of the sheet, so "Back" returns to the list.
       if (leave(() => router.replace(session))) return;
       offerStartedSession(sessions, ref, () => router.push(session));

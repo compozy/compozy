@@ -16,14 +16,7 @@ import {
   lastSettledTurn,
   type SessionStopFacts,
 } from "@/systems/session/lib/session-thread-status";
-
-// Thinking needs nothing from the session resource; a surface without one
-// (read-only rows, stories) still reads the pending reply truthfully.
-const NO_STATUS_SESSION: SessionWorkingStatusInput["session"] = {
-  activity: null,
-  pending_interactions: [],
-  supervision: null,
-};
+import { NO_STATUS_SESSION } from "@/systems/session/lib/session-working-status";
 
 export type SessionThreadStatusSession = SessionWorkingStatusInput["session"] & SessionStopFacts;
 
@@ -77,6 +70,7 @@ export function SessionThreadStatusRow({
 
   return (
     <SessionThinkingRow
+      // A surface without a session (read-only rows, stories) still reads the pending reply truthfully.
       session={session ?? NO_STATUS_SESSION}
       running={running}
       stopping={stopping}

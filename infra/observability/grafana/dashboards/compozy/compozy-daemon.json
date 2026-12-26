@@ -545,13 +545,684 @@
             ]
         },
         {
+            "id": 24,
+            "type": "timeseries",
+            "title": "DB read p95 by database",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+            },
+            "gridPos": {
+                "x": 0,
+                "y": 52,
+                "w": 12,
+                "h": 8
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "s",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "prometheus"
+                    },
+                    "refId": "A",
+                    "expr": "histogram_quantile(0.95, sum by (le, compozy_db_kind) (rate(compozy_db_read_duration_seconds_bucket[5m])))",
+                    "legendFormat": "{{compozy_db_kind}}",
+                    "exemplar": false
+                }
+            ]
+        },
+        {
+            "id": 25,
+            "type": "timeseries",
+            "title": "SQLite page cache",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+            },
+            "gridPos": {
+                "x": 12,
+                "y": 52,
+                "w": 12,
+                "h": 8
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "bytes",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "prometheus"
+                    },
+                    "refId": "A",
+                    "expr": "sum(compozy_sqlite_memory_used_bytes)",
+                    "legendFormat": "open connections",
+                    "exemplar": false
+                }
+            ]
+        },
+        {
+            "id": 26,
+            "type": "timeseries",
+            "title": "Connection pool waits per second",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+            },
+            "gridPos": {
+                "x": 0,
+                "y": 60,
+                "w": 12,
+                "h": 8
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "ops",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "prometheus"
+                    },
+                    "refId": "A",
+                    "expr": "sum by (compozy_db_kind) (rate(compozy_db_pool_wait_count_total[5m]))",
+                    "legendFormat": "{{compozy_db_kind}}",
+                    "exemplar": false
+                }
+            ]
+        },
+        {
+            "id": 27,
+            "type": "timeseries",
+            "title": "Connection pool wait time in 5 minutes",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+            },
+            "gridPos": {
+                "x": 12,
+                "y": 60,
+                "w": 12,
+                "h": 8
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "s",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "prometheus"
+                    },
+                    "refId": "A",
+                    "expr": "sum by (compozy_db_kind) (increase(compozy_db_pool_wait_duration_seconds_total[5m]))",
+                    "legendFormat": "{{compozy_db_kind}}",
+                    "exemplar": false
+                }
+            ]
+        },
+        {
+            "id": 28,
+            "type": "row",
+            "title": "Go runtime",
+            "collapsed": false,
+            "gridPos": {
+                "x": 0,
+                "y": 68,
+                "w": 24,
+                "h": 1
+            },
+            "panels": []
+        },
+        {
+            "id": 29,
+            "type": "timeseries",
+            "title": "Go memory by type",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+            },
+            "gridPos": {
+                "x": 0,
+                "y": 69,
+                "w": 12,
+                "h": 8
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "bytes",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "prometheus"
+                    },
+                    "refId": "A",
+                    "expr": "sum by (go_memory_type) (go_memory_used_bytes)",
+                    "legendFormat": "{{go_memory_type}}",
+                    "exemplar": false
+                }
+            ]
+        },
+        {
+            "id": 30,
+            "type": "timeseries",
+            "title": "Go memory limit and GC goal",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+            },
+            "gridPos": {
+                "x": 12,
+                "y": 69,
+                "w": 12,
+                "h": 8
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "bytes",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "prometheus"
+                    },
+                    "refId": "A",
+                    "expr": "max(go_memory_limit_bytes)",
+                    "legendFormat": "limit",
+                    "exemplar": false
+                },
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "prometheus"
+                    },
+                    "refId": "B",
+                    "expr": "max(go_memory_gc_goal_bytes)",
+                    "legendFormat": "GC goal",
+                    "exemplar": false
+                }
+            ]
+        },
+        {
+            "id": 31,
+            "type": "timeseries",
+            "title": "Allocation throughput",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+            },
+            "gridPos": {
+                "x": 0,
+                "y": 77,
+                "w": 8,
+                "h": 8
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "Bps",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "prometheus"
+                    },
+                    "refId": "A",
+                    "expr": "sum(rate(go_memory_allocated_bytes_total[5m]))",
+                    "legendFormat": "bytes",
+                    "exemplar": false
+                }
+            ]
+        },
+        {
+            "id": 32,
+            "type": "timeseries",
+            "title": "Allocations per second",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+            },
+            "gridPos": {
+                "x": 8,
+                "y": 77,
+                "w": 8,
+                "h": 8
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "ops",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "prometheus"
+                    },
+                    "refId": "A",
+                    "expr": "sum(rate(go_memory_allocations_total[5m]))",
+                    "legendFormat": "allocations",
+                    "exemplar": false
+                }
+            ]
+        },
+        {
+            "id": 33,
+            "type": "timeseries",
+            "title": "GC target (GOGC)",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+            },
+            "gridPos": {
+                "x": 16,
+                "y": 77,
+                "w": 8,
+                "h": 8
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "percent",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "prometheus"
+                    },
+                    "refId": "A",
+                    "expr": "max(go_config_gogc_percent)",
+                    "legendFormat": "GOGC",
+                    "exemplar": false
+                }
+            ]
+        },
+        {
+            "id": 34,
+            "type": "timeseries",
+            "title": "Goroutines",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+            },
+            "gridPos": {
+                "x": 0,
+                "y": 85,
+                "w": 8,
+                "h": 8
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "prometheus"
+                    },
+                    "refId": "A",
+                    "expr": "sum(go_goroutine_count)",
+                    "legendFormat": "goroutines",
+                    "exemplar": false
+                }
+            ]
+        },
+        {
+            "id": 35,
+            "type": "timeseries",
+            "title": "Processor limit",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+            },
+            "gridPos": {
+                "x": 8,
+                "y": 85,
+                "w": 8,
+                "h": 8
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "prometheus"
+                    },
+                    "refId": "A",
+                    "expr": "max(go_processor_limit)",
+                    "legendFormat": "GOMAXPROCS",
+                    "exemplar": false
+                }
+            ]
+        },
+        {
+            "id": 36,
+            "type": "timeseries",
+            "title": "GC pause and scheduling delay p95",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+            },
+            "gridPos": {
+                "x": 16,
+                "y": 85,
+                "w": 8,
+                "h": 8
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "s",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "prometheus"
+                    },
+                    "refId": "A",
+                    "expr": "histogram_quantile(0.95, sum by (le) (rate(go_memory_gc_pause_duration_seconds_bucket[5m])))",
+                    "legendFormat": "GC pause",
+                    "exemplar": false
+                },
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "prometheus"
+                    },
+                    "refId": "B",
+                    "expr": "histogram_quantile(0.95, sum by (le) (rate(go_schedule_duration_seconds_bucket[5m])))",
+                    "legendFormat": "scheduling",
+                    "exemplar": false
+                }
+            ]
+        },
+        {
+            "id": 37,
+            "type": "row",
+            "title": "Web and desktop",
+            "collapsed": false,
+            "gridPos": {
+                "x": 0,
+                "y": 93,
+                "w": 24,
+                "h": 1
+            },
+            "panels": []
+        },
+        {
+            "id": 38,
+            "type": "timeseries",
+            "title": "Slow interactions p95",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+            },
+            "gridPos": {
+                "x": 0,
+                "y": 94,
+                "w": 12,
+                "h": 8
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "s",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "prometheus"
+                    },
+                    "refId": "A",
+                    "expr": "histogram_quantile(0.95, sum by (le, compozy_client_route, compozy_client_source) (rate(compozy_client_interaction_duration_seconds_bucket[5m])))",
+                    "legendFormat": "{{compozy_client_route}} · {{compozy_client_source}}",
+                    "exemplar": false
+                }
+            ]
+        },
+        {
+            "id": 39,
+            "type": "timeseries",
+            "title": "Long frames p95",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+            },
+            "gridPos": {
+                "x": 12,
+                "y": 94,
+                "w": 12,
+                "h": 8
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "s",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "prometheus"
+                    },
+                    "refId": "A",
+                    "expr": "histogram_quantile(0.95, sum by (le, compozy_client_route, compozy_client_source) (rate(compozy_client_long_frame_duration_seconds_bucket[5m])))",
+                    "legendFormat": "{{compozy_client_route}} · {{compozy_client_source}}",
+                    "exemplar": false
+                }
+            ]
+        },
+        {
+            "id": 40,
+            "type": "timeseries",
+            "title": "Desktop CPU p95 by process type",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+            },
+            "gridPos": {
+                "x": 0,
+                "y": 102,
+                "w": 12,
+                "h": 8
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "percent",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "prometheus"
+                    },
+                    "refId": "A",
+                    "expr": "histogram_quantile(0.95, sum by (le, compozy_desktop_process_type) (rate(compozy_desktop_process_cpu_percent_bucket[5m])))",
+                    "legendFormat": "{{compozy_desktop_process_type}}",
+                    "exemplar": false
+                }
+            ]
+        },
+        {
+            "id": 41,
+            "type": "timeseries",
+            "title": "Desktop memory p95 by process type",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+            },
+            "gridPos": {
+                "x": 12,
+                "y": 102,
+                "w": 12,
+                "h": 8
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "bytes",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "prometheus"
+                    },
+                    "refId": "A",
+                    "expr": "histogram_quantile(0.95, sum by (le, compozy_desktop_process_type) (rate(compozy_desktop_process_memory_bytes_bucket[5m])))",
+                    "legendFormat": "{{compozy_desktop_process_type}}",
+                    "exemplar": false
+                }
+            ]
+        },
+        {
+            "id": 42,
+            "type": "row",
+            "title": "Checkpoint and profile captures",
+            "collapsed": false,
+            "gridPos": {
+                "x": 0,
+                "y": 110,
+                "w": 24,
+                "h": 1
+            },
+            "panels": []
+        },
+        {
+            "id": 43,
+            "type": "timeseries",
+            "title": "Checkpoint duration p95 by stage and outcome",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+            },
+            "gridPos": {
+                "x": 0,
+                "y": 111,
+                "w": 12,
+                "h": 8
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "s",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "prometheus"
+                    },
+                    "refId": "A",
+                    "expr": "histogram_quantile(0.95, sum by (le, compozy_checkpoint_stage, compozy_outcome) (rate(compozy_checkpoint_capture_duration_seconds_bucket[5m])))",
+                    "legendFormat": "{{compozy_checkpoint_stage}} · {{compozy_outcome}}",
+                    "exemplar": false
+                }
+            ]
+        },
+        {
+            "id": 44,
+            "type": "timeseries",
+            "title": "Automatic profile captures in 1 hour",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+            },
+            "gridPos": {
+                "x": 12,
+                "y": 111,
+                "w": 12,
+                "h": 8
+            },
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "prometheus"
+                    },
+                    "refId": "A",
+                    "expr": "sum by (compozy_outcome) (increase(compozy_profile_captures_total[1h]))",
+                    "legendFormat": "{{compozy_outcome}}",
+                    "exemplar": false
+                }
+            ]
+        },
+        {
             "id": 21,
             "type": "row",
             "title": "Spans (Tempo metrics-generator)",
             "collapsed": false,
             "gridPos": {
                 "x": 0,
-                "y": 52,
+                "y": 119,
                 "w": 24,
                 "h": 1
             },
@@ -567,7 +1238,7 @@
             },
             "gridPos": {
                 "x": 0,
-                "y": 53,
+                "y": 120,
                 "w": 12,
                 "h": 8
             },
@@ -600,7 +1271,7 @@
             },
             "gridPos": {
                 "x": 12,
-                "y": 53,
+                "y": 120,
                 "w": 12,
                 "h": 8
             },
@@ -633,7 +1304,7 @@
             },
             "gridPos": {
                 "x": 0,
-                "y": 61,
+                "y": 128,
                 "w": 24,
                 "h": 9
             },
@@ -661,7 +1332,7 @@
             },
             "gridPos": {
                 "x": 0,
-                "y": 70,
+                "y": 137,
                 "w": 24,
                 "h": 10
             },

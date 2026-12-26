@@ -2824,6 +2824,11 @@ func TestSessionDetailFolder(t *testing.T) {
 func TestSessionDetailWorkingDirIT002(t *testing.T) {
 	t.Parallel()
 
+	missing := testutil.NewSessionInfo("sess-missing")
+	missing.ProfileID = store.DefaultProfileID
+	missing.WorkspaceID = "ws-wd"
+	missing.WorktreeID = "wt-gone"
+	missing.Type = session.SessionTypeUser
 	bound := testutil.NewSessionInfo("sess-wt")
 	bound.ProfileID = store.DefaultProfileID
 	bound.WorkspaceID = "ws-wd"
@@ -2834,7 +2839,7 @@ func TestSessionDetailWorkingDirIT002(t *testing.T) {
 	broken.Type = session.SessionTypeUser
 	manager := &testutil.StubSessionManager{
 		ListAllFn: func(context.Context) ([]*session.Info, error) {
-			return []*session.Info{bound, broken}, nil
+			return []*session.Info{bound, broken, missing}, nil
 		},
 		RenameFn: func(_ context.Context, _ string, sessionID string, name string) (*session.Info, error) {
 			if sessionID != bound.ID {
@@ -2848,11 +2853,15 @@ func TestSessionDetailWorkingDirIT002(t *testing.T) {
 			if id == bound.ID {
 				return "/wt/web", nil
 			}
+			if id == missing.ID {
+				return "", fmt.Errorf("resolve worktree: %w", worktree.ErrMissing)
+			}
 			return "", fmt.Errorf("session: resolve working-directory worktree for %q: %w", id, fs.ErrNotExist)
 		},
 	}
 	fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
 
+	fixture.Handlers.Worktrees = missingDetailWorktrees{}
 	sessionFields := func(t *testing.T, response *httptest.ResponseRecorder) map[string]json.RawMessage {
 		t.Helper()
 		if response.Code != http.StatusOK {
@@ -2866,6 +2875,18 @@ func TestSessionDetailWorkingDirIT002(t *testing.T) {
 		}
 		return envelope.Session
 	}
+
+	t.Run("Should report the missing worktree by name without a working directory", func(t *testing.T) {
+		t.Parallel()
+		fields := sessionFields(
+			t,
+			performRequest(t, fixture.Engine, http.MethodGet, "/workspaces/ws-wd/sessions/sess-missing", nil),
+		)
+		if string(fields["worktree_missing"]) != "true" || string(fields["worktree_name"]) != `"topic"` ||
+			string(fields["worktree_id"]) != `"wt-gone"` || fields["working_dir"] != nil {
+			t.Fatalf("unexpected missing worktree detail: %s", fields)
+		}
+	})
 
 	for _, path := range []string{"/sessions/sess-wt", "/workspaces/ws-wd/sessions/sess-wt"} {
 		t.Run("Should return the resolved working_dir on GET "+path, func(t *testing.T) {
@@ -2881,6 +2902,9 @@ func TestSessionDetailWorkingDirIT002(t *testing.T) {
 		t.Run("Should omit working_dir and keep 200 when resolution fails on GET "+path, func(t *testing.T) {
 			t.Parallel()
 			fields := sessionFields(t, performRequest(t, fixture.Engine, http.MethodGet, path, nil))
+			if fields["worktree_missing"] != nil {
+				t.Fatal("an unrelated directory error must not report a missing worktree")
+			}
 			if raw, ok := fields["working_dir"]; ok {
 				t.Fatalf("working_dir = %s, want omitted", raw)
 			}
@@ -2924,8 +2948,25 @@ func TestSessionDetailWorkingDirIT002(t *testing.T) {
 	})
 }
 
-// Invariant: a phone gets no permission atoms or provider capabilities on a session read, and it gets
-// the command catalog only from the detail read. A list gives the same small rows to a reader that
+type missingDetailWorktrees struct{ core.WorktreeService }
+
+func (missingDetailWorktrees) Resolve(_ context.Context, workspaceID, id string) (*worktree.Worktree, error) {
+	if workspaceID != "ws-wd" || id != "wt-gone" {
+		return nil, worktree.ErrNotFound
+	}
+	return &worktree.Worktree{ID: id, ProfileID: store.DefaultProfileID, Name: "topic"}, nil
+}
+
+type mobileBindingSessions struct{ *testutil.StubSessionManager }
+
+func (m mobileBindingSessions) ChangeWorktreeBinding(
+	ctx context.Context, id, _ string, _ *string,
+) (*session.Info, error) {
+	return m.Status(ctx, id)
+}
+
+// Invariant: phone reads and unbind responses omit permission atoms and provider capabilities.
+// Detail and unbind keep the command catalog. A list gives the same small rows to a reader that
 // declines the capabilities. Every other caller keeps every field.
 func TestSessionReadsLeaveOutCatalogs(t *testing.T) {
 	t.Parallel()
@@ -2947,6 +2988,11 @@ func TestSessionReadsLeaveOutCatalogs(t *testing.T) {
 		ListAllFn: func(context.Context) ([]*session.Info, error) { return []*session.Info{info}, nil },
 	}
 	fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+	fixture.Handlers.Sessions = mobileBindingSessions{defaultCoreSessionManager(manager)}
+	fixture.Engine.DELETE(
+		"/api/workspaces/:workspace_id/sessions/:session_id/worktree",
+		fixture.Handlers.UnbindSessionWorktree,
+	)
 	desktop := testutil.RemoteRequestContext(t, remoteproto.ScopeSessions)
 	phone := testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
 
@@ -2968,22 +3014,23 @@ func TestSessionReadsLeaveOutCatalogs(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		name, path    string
-		decode        func(*testing.T, []byte) contract.SessionPayload
-		phoneCommands int
+		name, method, path string
+		decode             func(*testing.T, []byte) contract.SessionPayload
+		phoneCommands      int
 	}{
-		{"Should slim the session list", "/sessions?all_workspaces=true", list, 0},
-		{"Should keep the commands on the detail read", "/workspaces/ws-phone/sessions/sess-phone", detail, 1},
+		{"Should slim the session list", http.MethodGet, "/sessions?all_workspaces=true", list, 0},
+		{"Should keep the commands on the detail read", http.MethodGet, "/workspaces/ws-phone/sessions/sess-phone", detail, 1},
+		{"Should slim the phone unbind response", http.MethodDelete, "/api/workspaces/ws-phone/sessions/sess-phone/worktree?expected_worktree_id=wt-old", detail, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			read := func(ctx context.Context) (string, contract.SessionPayload) {
 				t.Helper()
 				reply := httptest.NewRecorder()
-				request := httptest.NewRequestWithContext(ctx, http.MethodGet, tc.path, http.NoBody)
+				request := httptest.NewRequestWithContext(ctx, tc.method, tc.path, http.NoBody)
 				fixture.Engine.ServeHTTP(reply, request)
 				if reply.Code != http.StatusOK {
-					t.Fatalf("GET %s = %d %s, want 200", tc.path, reply.Code, reply.Body)
+					t.Fatalf("%s %s = %d %s, want 200", tc.method, tc.path, reply.Code, reply.Body)
 				}
 				return reply.Body.String(), tc.decode(t, reply.Body.Bytes())
 			}
@@ -8328,6 +8375,53 @@ func TestDaemonStatusProjectsWorkspaceSkills(t *testing.T) {
 			t.Fatalf("status.skills = %#v, want one workspace skill", payload.Skills)
 		}
 	})
+}
+
+type checkpointDoctorSessions struct {
+	testutil.StubSessionManager
+	attempts, failures int
+}
+
+func (m *checkpointDoctorSessions) CheckpointCaptureCounts() (int, int) {
+	return m.attempts, m.failures
+}
+
+func TestDoctorCheckpointCapture(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name               string
+		attempts, failures int
+		warn               bool
+	}{
+		{"Should ignore a short burst", 9, 9, false},
+		{"Should ignore a minority of failed attempts", 11, 5, false},
+		{"Should warn when half of ten attempts fail", 10, 5, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			source := &checkpointDoctorSessions{attempts: tc.attempts, failures: tc.failures}
+			fixture := newHandlerFixture(
+				t,
+				&source.StubSessionManager,
+				okStatusObserver(),
+				testutil.StubWorkspaceService{},
+			)
+			fixture.Handlers.Sessions = source
+			response := performRequest(t, fixture.Engine, http.MethodGet, "/doctor?only=runtime.checkpoints", nil)
+			var payload contract.DoctorPayload
+			decodeJSON(t, response.Body.Bytes(), &payload)
+			if response.Code != http.StatusOK || (len(payload.Items) != 0) != tc.warn {
+				t.Fatalf("checkpoint report = %d, %+v", response.Code, payload)
+			}
+			if tc.warn {
+				item := payload.Items[0]
+				if item.ID != "runtime.checkpoints" || item.Severity != contract.SeverityWarn ||
+					fmt.Sprint(item.Evidence["failures"]) != "5" || fmt.Sprint(item.Evidence["attempts"]) != "10" {
+					t.Fatalf("checkpoint warning = %+v", item)
+				}
+			}
+		})
+	}
 }
 
 type subprocessHealthSessionManager struct {

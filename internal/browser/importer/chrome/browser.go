@@ -14,6 +14,9 @@ type Browser struct {
 	folder string
 	// item has the password of the cookie key.
 	item macsec.Item
+	// ownOrder says that the browser shows its profiles in the order of profile.profiles_order. The names in the
+	// profile list can differ from the names that it shows, so the order identifies a profile.
+	ownOrder bool
 }
 
 // GoogleChrome uses the item of components/os_crypt/common/keychain_password_mac.mm.
@@ -28,7 +31,8 @@ func GoogleChrome() Browser {
 func Dia() Browser {
 	return Browser{
 		app: "Dia.app", folder: filepath.Join("Dia", "User Data"),
-		item: macsec.Item{Service: "Dia Safe Storage", Account: "Dia"},
+		item:     macsec.Item{Service: "Dia Safe Storage", Account: "Dia"},
+		ownOrder: true,
 	}
 }
 

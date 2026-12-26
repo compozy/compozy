@@ -289,6 +289,9 @@ func (m *Manager) rebindReleasedRuntime(
 // releaseBoundRuntime verifies the old writer has exited before a worktree move
 // or MCP refresh loads the same native session in a replacement process.
 func (m *Manager) releaseBoundRuntime(ctx context.Context, target *Session) error {
+	if err := m.stopStartSurvivor(target); err != nil {
+		return err
+	}
 	target.mu.Lock()
 	release := target.runtimeRelease
 	if target.process != nil {

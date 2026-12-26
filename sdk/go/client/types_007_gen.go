@@ -7,6 +7,22 @@ import (
 	"time"
 )
 
+// CheckInToolSummary is a daemon API value.
+type CheckInToolSummary struct {
+	Errors      int64 `json:"errors"`
+	Total       int64 `json:"total"`
+	WritesDone  int64 `json:"writes_done"`
+	WritesMaybe int64 `json:"writes_maybe"`
+	Denied      int64 `json:"denied"`
+}
+
+// CheckInsPolicy is a daemon API value.
+type CheckInsPolicy struct {
+	AllowWrites   []string `json:"allow_writes,omitempty"`
+	MaxToolCalls  *int     `json:"max_tool_calls,omitempty"`
+	MaxWriteCalls *int     `json:"max_write_calls,omitempty"`
+}
+
 // CheckSummary is a daemon API value.
 type CheckSummary struct {
 	Title    string   `json:"title"`
@@ -142,6 +158,22 @@ type ClientID string
 
 // ClientKind is a daemon API value.
 type ClientKind string
+
+// ClientPerformanceRequest is a daemon API value.
+type ClientPerformanceRequest struct {
+	Timings   []ClientTimingSample   `json:"timings,omitempty"`
+	Processes []DesktopProcessSample `json:"processes,omitempty"`
+}
+
+// ClientTimingSample is a daemon API value.
+type ClientTimingSample struct {
+	Kind       string `json:"kind"`
+	Route      string `json:"route"`
+	Source     string `json:"source"`
+	DurationMS int    `json:"duration_ms"`
+	ScriptMS   *int   `json:"script_ms"`
+	LayoutMS   *int   `json:"layout_ms"`
+}
 
 // CloseFailure is a daemon API value.
 type CloseFailure struct {
@@ -413,34 +445,4 @@ type ComputerEvent struct {
 	ID    string         `json:"id"`
 	Event string         `json:"event"`
 	Data  ComputerChange `json:"data"`
-}
-
-// ComputerID is a daemon API value.
-type ComputerID string
-
-// ComputerListResponse is a daemon API value.
-type ComputerListResponse struct {
-	Computers []Computer    `json:"computers"`
-	Local     LocalComputer `json:"local"`
-}
-
-// ComputerMoveBranch is a daemon API value.
-type ComputerMoveBranch struct {
-	Name       string `json:"name"`
-	TargetName string `json:"target_name"`
-	State      string `json:"state"`
-}
-
-// ComputerMoveCapture is a daemon API value.
-type ComputerMoveCapture struct {
-	Branch                    string   `json:"branch"`
-	UnpushedCommits           int      `json:"unpushed_commits"`
-	StagedFiles               int      `json:"staged_files"`
-	UnstagedFiles             int      `json:"unstaged_files"`
-	EstimatedBytes            int64    `json:"estimated_bytes"`
-	RunsInWorkspaceRoot       bool     `json:"runs_in_workspace_root"`
-	IgnoredEntries            int      `json:"ignored_entries"`
-	IgnoredBytes              int64    `json:"ignored_bytes"`
-	IgnoredBytesPartial       bool     `json:"ignored_bytes_partial"`
-	IgnoredRegenerablePresent []string `json:"ignored_regenerable_present"`
 }

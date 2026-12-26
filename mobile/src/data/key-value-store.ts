@@ -8,9 +8,10 @@ export interface KeyValueStore {
 }
 
 /** In-memory store: fixtures, tests, and the time before the encrypted store opens. */
-export function createMemoryStore(): KeyValueStore {
+export function createMemoryStore(): KeyValueStore & { clearAll(): void } {
   const values = new Map<string, string | number | boolean>();
   return {
+    clearAll: () => values.clear(),
     getString: key => {
       const value = values.get(key);
       return typeof value === "string" ? value : undefined;

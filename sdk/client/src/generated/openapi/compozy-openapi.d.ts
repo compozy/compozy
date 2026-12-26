@@ -1994,6 +1994,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/client-performance": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Record a local batch of Web timings or desktop process samples */
+    post: operations["recordClientPerformance"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/cmd-palette/clients": {
     parameters: {
       query?: never;
@@ -13248,6 +13265,98 @@ export interface components {
       choice_indices?: number[];
       text?: string;
     };
+    ClientPerformanceRequest: {
+      processes?: components["schemas"]["DesktopProcessSample"][];
+      timings?: components["schemas"]["ClientTimingSample"][];
+    };
+    ClientTimingSample: {
+      duration_ms: number;
+      /** @enum {string} */
+      kind: "interaction" | "long_frame";
+      layout_ms: number;
+      /** @enum {string} */
+      route:
+        | "/"
+        | "/activity"
+        | "/agents"
+        | "/agents/$name"
+        | "/agents/$name/$page"
+        | "/agents/$name/sessions/$id"
+        | "/agents/$name/settings"
+        | "/automations"
+        | "/automations/jobs/$jobId"
+        | "/automations/triggers/$triggerId"
+        | "/browser"
+        | "/browser/$tabId"
+        | "/browser/journal"
+        | "/cases"
+        | "/cases/$id"
+        | "/design-system"
+        | "/files"
+        | "/files/$workspaceId"
+        | "/loop-runs"
+        | "/loop-runs/$runId"
+        | "/loop-runs/$runId/diff"
+        | "/loops"
+        | "/loops/$name"
+        | "/loops/$name/configure"
+        | "/loops/$name/editor"
+        | "/loops/$name/run"
+        | "/marketplace"
+        | "/marketplace/$entryId"
+        | "/marketplace/categories/$category"
+        | "/marketplace/installed"
+        | "/new-tab"
+        | "/quiet-heartbeats"
+        | "/session/$id"
+        | "/sessions"
+        | "/settings"
+        | "/settings/account"
+        | "/settings/appearance"
+        | "/settings/attention"
+        | "/settings/automation"
+        | "/settings/browser"
+        | "/settings/computers"
+        | "/settings/defaults"
+        | "/settings/extensions"
+        | "/settings/gateway"
+        | "/settings/general"
+        | "/settings/hooks"
+        | "/settings/labels"
+        | "/settings/layouts"
+        | "/settings/marketplace"
+        | "/settings/mcp"
+        | "/settings/observability"
+        | "/settings/palette"
+        | "/settings/profiles"
+        | "/settings/provider-usage"
+        | "/settings/providers"
+        | "/settings/roles"
+        | "/settings/shortcuts"
+        | "/settings/skills"
+        | "/settings/terminal"
+        | "/sign-in"
+        | "/tasks"
+        | "/tasks/$"
+        | "/terminal"
+        | "/terminal/$terminalId"
+        | "/usage"
+        | "/vault"
+        | "other";
+      script_ms: number;
+      /** @enum {string} */
+      source:
+        | "classic-script"
+        | "event-listener"
+        | "keyboard"
+        | "layout"
+        | "module-script"
+        | "other"
+        | "pointer"
+        | "reject-promise"
+        | "resolve-promise"
+        | "user-callback";
+    };
     CloseFailure: {
       code: string;
       message: string;
@@ -14372,6 +14481,22 @@ export interface components {
       removal_release: string;
       replacement?: string;
       surface: string;
+    };
+    DesktopProcessSample: {
+      /** Format: double */
+      cpu_percent: number;
+      /** Format: int64 */
+      memory_bytes: number;
+      /** @enum {string} */
+      process_type:
+        | "browser"
+        | "gpu"
+        | "other"
+        | "plugin"
+        | "renderer"
+        | "sandbox"
+        | "utility"
+        | "zygote";
     };
     DetailBody: {
       actions?: components["schemas"]["RowAction"][];
@@ -22209,6 +22334,7 @@ export interface components {
     };
     SessionDerivationPayload: {
       copy_omitted_count?: number | null;
+      first_message?: components["schemas"]["SessionFirstMessagePayload"] | null;
       first_prompt: string;
       forked_from_moved?: boolean;
       inherited_message_count?: number | null;
@@ -22377,6 +22503,10 @@ export interface components {
     SessionFilesResponse: {
       entries: components["schemas"]["SessionFileEntryPayload"][];
       truncated: boolean;
+    };
+    SessionFirstMessagePayload: {
+      attachments?: components["schemas"]["PromptAttachmentRef"][];
+      text?: string;
     };
     SessionFolderPayload: {
       /** Format: date-time */
@@ -22919,6 +23049,8 @@ export interface components {
       workspace_path?: string;
       worktree_binding?: components["schemas"]["WorktreeBindingAvailability"] | null;
       worktree_id?: string;
+      worktree_missing?: boolean;
+      worktree_name?: string;
     };
     SessionPermissionPolicy: {
       ancestor_mcp_ceiling?: string[] | null;
@@ -42374,6 +42506,74 @@ export interface operations {
       };
     };
   };
+  recordClientPerformance: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ClientPerformanceRequest"];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Invalid performance batch */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Sign in required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Payload too large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   listCmdPaletteClients: {
     parameters: {
       query: {
@@ -44768,18 +44968,27 @@ export interface operations {
   captureDaemonProfile: {
     parameters: {
       query?: {
-        /** @description Capture window for cpu, mutex and block only; snapshot profiles reject this parameter */
+        /** @description Capture window for cpu, mutex, block and trace only */
         seconds?: number;
       };
       header?: never;
       path: {
-        kind: "cpu" | "heap" | "allocs" | "goroutine" | "mutex" | "block" | "threadcreate";
+        kind:
+          | "cpu"
+          | "heap"
+          | "allocs"
+          | "goroutine"
+          | "goroutineleak"
+          | "mutex"
+          | "block"
+          | "threadcreate"
+          | "trace";
       };
       cookie?: never;
     };
     requestBody?: never;
     responses: {
-      /** @description Raw gzip-compressed pprof protobuf */
+      /** @description Go execution trace or gzip-compressed pprof protobuf */
       200: {
         headers: {
           [name: string]: unknown;
@@ -44797,7 +45006,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description profile_busy: CPU or contention capture already active */
+      /** @description profile_busy: CPU, trace or contention capture already active */
       409: {
         headers: {
           [name: string]: unknown;

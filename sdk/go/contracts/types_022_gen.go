@@ -4,6 +4,8 @@ package contracts
 
 import "time"
 
+type RuntimeKind string
+
 // RuntimeSelectionPayload is the effective runtime bound to a logical session.
 type RuntimeSelectionPayload struct {
 	Provider        string                    `json:"provider"`
@@ -216,15 +218,4 @@ type SessionContext struct {
 	SoulDigest      string    `json:"soul_digest,omitempty"`
 	CreatedAt       time.Time `json:"created_at"`
 	UpdatedAt       time.Time `json:"updated_at"`
-}
-
-// SessionCreatePatch mutates or denies session lifecycle operations.
-type SessionCreatePatch struct {
-	Deny        bool    `json:"deny,omitempty"`
-	DenyReason  string  `json:"deny_reason,omitempty"`
-	SessionName *string `json:"session_name,omitempty"`
-	SessionType *string `json:"session_type,omitempty"`
-	AgentName   *string `json:"agent_name,omitempty"`
-	WorkspaceID *string `json:"workspace_id,omitempty"`
-	Workspace   *string `json:"workspace,omitempty"`
 }

@@ -27,6 +27,7 @@ import {
   loginDestinationNames,
   loginImportDestinations,
   loginImportFailureText,
+  profileNamesCanDiffer,
   type BrowserLoginImportFailure,
   type BrowserLoginImportPhase,
 } from "../lib/browser-login-import";
@@ -127,8 +128,10 @@ export function BrowserLoginMacosNotice({ browser: id }: { browser: string }) {
 /** The browser and its profile. Each selector appears only if there is a choice. */
 export function BrowserLoginSourceSelect({ login }: { login: LoginOriginChoice }) {
   const locale = useLocale();
+  const hintId = useId();
   if (!login.browsers && !login.sources) return null;
   const browser = loginBrowserName(login.browser);
+  const namesDiffer = login.sources !== undefined && profileNamesCanDiffer(login.browser);
   return (
     <div className="flex flex-wrap items-center gap-2">
       {login.browsers && (
@@ -146,8 +149,14 @@ export function BrowserLoginSourceSelect({ login }: { login: LoginOriginChoice }
           items={login.sources.map(({ id, name }) => ({ value: id, label: name }))}
           value={login.source}
           disabled={login.busy}
+          describedBy={namesDiffer ? hintId : undefined}
           onChange={login.chooseSource}
         />
+      )}
+      {namesDiffer && (
+        <p id={hintId} className="w-full text-pretty text-form-label text-muted-foreground">
+          {m.browser_login_import_profile_names_differ({ browser }, { locale })}
+        </p>
       )}
     </div>
   );
@@ -158,12 +167,14 @@ function LoginSelect({
   items,
   value,
   disabled,
+  describedBy,
   onChange,
 }: {
   label: string;
   items: { value: string; label: string }[];
   value: string | undefined;
   disabled: boolean;
+  describedBy?: string;
   onChange: (value: string) => void;
 }) {
   return (
@@ -175,7 +186,7 @@ function LoginSelect({
         if (next) onChange(next);
       }}
     >
-      <SelectTrigger size="sm" aria-label={label}>
+      <SelectTrigger size="sm" aria-label={label} aria-describedby={describedBy}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

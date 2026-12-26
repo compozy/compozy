@@ -21,10 +21,14 @@ import type { SendFeedback } from "./send-feedback";
 import { SendModeMenu } from "./send-mode-menu";
 import { openCommands, type SlashCommand } from "./slash-commands";
 import { SlashMenu } from "./slash-menu";
+import { WorktreeNotice, type WorktreeNoticeProps } from "./worktree-notice";
 
 export type { ImageSource };
 
 export interface ComposerProps {
+  autoFocus?: boolean;
+  onFocus?: () => void;
+  computerName?: string;
   text: string;
   /** A part of the transcript that goes with the message. */
   quote?: string | null;
@@ -33,6 +37,7 @@ export interface ComposerProps {
   notice?: ComposerNotice | null;
   /** What the computer did with the last message. */
   feedback?: SendFeedback | null;
+  worktree?: WorktreeNoticeProps;
   /** Messages that wait for the running turn. */
   queued?: readonly QueuedPrompt[];
   /** A turn runs, so a queued message can join it. */
@@ -77,11 +82,15 @@ const NO_COMMANDS: readonly SlashCommand[] = [];
 
 /** The message field with what waits above it, and the controls of the session's turn below it. */
 export function Composer({
+  autoFocus = false,
+  onFocus,
+  computerName,
   text,
   quote = null,
   images,
   notice = null,
   feedback = null,
+  worktree,
   queued = NO_QUEUED,
   canSteer = false,
   editing = false,
@@ -120,6 +129,7 @@ export function Composer({
 
   return (
     <View className="gap-2 bg-background px-3 pt-2" style={{ paddingBottom: bottomInset + 8 }}>
+      {worktree && <WorktreeNotice {...worktree} />}
       <ComposerStatus
         turnRunning={turnRunning}
         stopping={stopping}
@@ -128,6 +138,7 @@ export function Composer({
         canSteer={canSteer}
         onQueueAction={onQueueAction}
         feedback={feedback}
+        computerName={computerName}
         notice={notice}
       />
       {choosing && (
@@ -149,7 +160,13 @@ export function Composer({
             <ComposerImages images={images} onRemove={onRemoveImage} onRetry={onRetryImage} />
           </>
         )}
-        <MessageField text={text} hasCommands={commands.length > 0} onChangeText={onChangeText} />
+        <MessageField
+          autoFocus={autoFocus}
+          onFocus={onFocus}
+          text={text}
+          hasCommands={commands.length > 0}
+          onChangeText={onChangeText}
+        />
         <View className="flex-row items-center px-1 pb-1">
           {editing ? <View className="w-2.5" /> : <AttachMenu onAttach={onAttach} />}
           <View className="flex-1 flex-row items-center gap-2">
@@ -208,11 +225,15 @@ function ComposerImages({
 }
 
 function MessageField({
+  autoFocus,
+  onFocus,
   text,
   hasCommands,
   onChangeText,
 }: {
   text: string;
+  autoFocus: boolean;
+  onFocus?: () => void;
   hasCommands: boolean;
   onChangeText(text: string): void;
 }) {
@@ -221,6 +242,8 @@ function MessageField({
   const cursor = useThemeColor("brand");
   return (
     <TextInput
+      autoFocus={autoFocus}
+      onFocus={onFocus}
       className="max-h-48 min-h-11 px-3.5 pb-1.5 pt-3 font-sans text-body text-foreground"
       value={text}
       onChangeText={onChangeText}
