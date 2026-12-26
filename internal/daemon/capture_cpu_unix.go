@@ -3,6 +3,7 @@
 package daemon
 
 import (
+	"fmt"
 	"syscall"
 	"time"
 )
@@ -10,7 +11,7 @@ import (
 func daemonCPUTime() (time.Duration, error) {
 	var usage syscall.Rusage
 	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &usage); err != nil {
-		return 0, err
+		return 0, fmt.Errorf("daemon: read process CPU time: %w", err)
 	}
 	return time.Duration(usage.Utime.Nano() + usage.Stime.Nano()), nil
 }

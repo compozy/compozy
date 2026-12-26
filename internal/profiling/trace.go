@@ -55,7 +55,10 @@ func captureTrace(ctx context.Context, dst io.Writer, seconds int) error {
 }
 
 // Snapshot copies the pre-trigger window without interrupting the recorder.
-func Snapshot(fr *trace.FlightRecorder, dst io.Writer) error {
+func Snapshot(ctx context.Context, fr *trace.FlightRecorder, dst io.Writer) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	_, err := fr.WriteTo(&traceWriter{dst: dst, remaining: maxTraceBytes})
 	return err
 }

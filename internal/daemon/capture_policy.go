@@ -161,10 +161,7 @@ func (p *capturePolicy) run(ctx context.Context) {
 					errors.Is(err, profiling.ErrBusy),
 				)
 			}
-			if count, countErr := telemetry.Meter(telemetry.ScopeObserve).
-				Int64Counter(telemetry.MetricProfileCaptures, metric.WithUnit("{capture}")); countErr == nil {
-				count.Add(ctx, 1, metric.WithAttributes(telemetry.AttrOutcome.String(telemetry.Outcome(err))))
-			}
+			p.count(ctx, err)
 			if !waitCaptureCooldown(ctx, p.cfg.Cooldown) {
 				return
 			}
@@ -172,6 +169,16 @@ func (p *capturePolicy) run(ctx context.Context) {
 			p.busy.Store(false)
 		}
 	}
+}
+
+func (p *capturePolicy) count(ctx context.Context, result error) {
+	count, err := telemetry.Meter(telemetry.ScopeObserve).
+		Int64Counter(telemetry.MetricProfileCaptures, metric.WithUnit("{capture}"))
+	if err != nil {
+		p.logger.DebugContext(ctx, "daemon: capture counter unavailable", "error", err)
+		return
+	}
+	count.Add(ctx, 1, metric.WithAttributes(telemetry.AttrOutcome.String(telemetry.Outcome(result))))
 }
 
 func waitCaptureCooldown(ctx context.Context, d time.Duration) bool {

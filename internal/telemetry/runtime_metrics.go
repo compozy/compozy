@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"context"
+	"fmt"
 	"runtime/metrics"
 	"time"
 
@@ -24,7 +25,10 @@ const (
 var goMemoryTypes = newValueSet("stack", "other")
 
 func startRuntimeMetrics(provider metric.MeterProvider) error {
-	return otelruntime.Start(otelruntime.WithMeterProvider(provider))
+	if err := otelruntime.Start(otelruntime.WithMeterProvider(provider)); err != nil {
+		return fmt.Errorf("telemetry: start runtime metrics: %w", err)
+	}
+	return nil
 }
 
 // RegisterSQLiteCache reads the sum of the last samples from open connections.
@@ -34,7 +38,10 @@ func RegisterSQLiteCache(bytes func() int64) error {
 			o.Observe(bytes())
 			return nil
 		}))
-	return err
+	if err != nil {
+		return fmt.Errorf("telemetry: register the SQLite cache gauge: %w", err)
+	}
+	return nil
 }
 
 // The runtime instrumentation at v0.72 provides the scheduler histogram only.
@@ -49,6 +56,9 @@ func runtimeHistograms() sdkmetric.ReaderOption {
 
 func (p runtimeProducer) Produce(ctx context.Context) ([]metricdata.ScopeMetrics, error) {
 	scopes, err := p.schedule.Produce(ctx)
+	if err != nil {
+		err = fmt.Errorf("telemetry: read the scheduler histogram: %w", err)
+	}
 	samples := []metrics.Sample{{Name: "/sched/pauses/total/gc:seconds"}}
 	metrics.Read(samples)
 	if samples[0].Value.Kind() != metrics.KindFloat64Histogram {

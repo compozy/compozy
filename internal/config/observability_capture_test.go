@@ -50,18 +50,22 @@ max_bytes = 33554432
 			t.Fatalf("capture = %+v", got)
 		}
 	})
-	t.Run("Should reject unbounded or empty limits", func(t *testing.T) {
-		t.Parallel()
-		for _, edit := range []func(*CaptureConfig){
-			func(c *CaptureConfig) { c.CPUPercent = 0 }, func(c *CaptureConfig) { c.Sustained = 0 },
-			func(c *CaptureConfig) { c.Seconds = 121 }, func(c *CaptureConfig) { c.Cooldown = -1 },
-			func(c *CaptureConfig) { c.MaxCount = 0 }, func(c *CaptureConfig) { c.MaxBytes = 1 << 31 },
-		} {
+	for key, edit := range map[string]func(*CaptureConfig){
+		"cpu_percent": func(c *CaptureConfig) { c.CPUPercent = 0 },
+		"sustained":   func(c *CaptureConfig) { c.Sustained = 0 },
+		"seconds":     func(c *CaptureConfig) { c.Seconds = 121 },
+		"cooldown":    func(c *CaptureConfig) { c.Cooldown = -1 },
+		"max_count":   func(c *CaptureConfig) { c.MaxCount = 0 },
+		"max_bytes":   func(c *CaptureConfig) { c.MaxBytes = 1 << 31 },
+	} {
+		t.Run("Should reject an invalid "+key, func(t *testing.T) {
+			t.Parallel()
 			c := defaultCaptureConfig()
 			edit(&c)
-			if c.Validate() == nil {
-				t.Errorf("accepted %+v", c)
+			if err := c.Validate(); err == nil ||
+				!strings.Contains(err.Error(), "observability.capture."+key+" must be ") {
+				t.Fatalf("error = %v, config = %+v", err, c)
 			}
-		}
-	})
+		})
+	}
 }

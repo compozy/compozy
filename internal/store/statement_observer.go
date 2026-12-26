@@ -132,19 +132,31 @@ func isReadPragma(query string) bool {
 		name, rest = nextStatementToken(rest)
 		next, _ = nextStatementToken(rest)
 	}
-	name = strings.Trim(name, "'\"[]`")
-	return name != "" && next != "=" && !strings.EqualFold(name, "wal_checkpoint") &&
-		!strings.EqualFold(name, "optimize") && !strings.EqualFold(name, "incremental_vacuum")
+	name = strings.ToLower(strings.Trim(name, "'\"[]`"))
+	// An argument in parentheses is an assignment, except in the inspection pragmas.
+	if next == "(" {
+		switch name {
+		case "table_info", "table_xinfo", "table_list", "index_info", "index_xinfo", "index_list",
+			"foreign_key_list", "foreign_key_check", "integrity_check", "quick_check":
+			return true
+		}
+		return false
+	}
+	return name != "" && next != "=" && name != "wal_checkpoint" && name != "optimize" && name != "incremental_vacuum"
 }
 
+// The outer operation follows the parenthesis that closes the last CTE. A CTE can have the name of an operation.
 func sqliteOuterOperation(query string) string {
 	depth := 0
+	afterCTE := false
 	for i := 0; i < len(query); {
 		n, invalid := skipSQLLeadingTrivia(query[i:])
 		i += n
 		if invalid || i == len(query) {
 			break
 		}
+		closed := afterCTE
+		afterCTE = false
 		switch query[i] {
 		case '\'', '"', '`':
 			i = skipSQLQuoted(query, i+1, query[i])
@@ -155,12 +167,13 @@ func sqliteOuterOperation(query string) string {
 			i++
 		case ')':
 			depth--
+			afterCTE = depth == 0
 			i++
 		default:
 			if depth == 0 && isSQLIdentAlpha(query[i]) {
 				word, next, _ := readSQLUpperKeyword(query, i)
-				switch word {
-				case sqliteSelect, "VALUES", "INSERT", "DELETE", "UPDATE", "REPLACE":
+				// AS follows a CTE column list.
+				if closed && word != "AS" {
 					return word
 				}
 				i = next

@@ -24,7 +24,7 @@ func TestExecutionTrace(t *testing.T) {
 		const canary = "local-trace-annotation"
 		trace.Log(t.Context(), "message", canary)
 		var snapshot, manual bytes.Buffer
-		if err := Snapshot(fr, &snapshot); err != nil {
+		if err := Snapshot(t.Context(), fr, &snapshot); err != nil {
 			t.Fatal(err)
 		}
 		if !bytes.Contains(snapshot.Bytes(), []byte(canary)) {
@@ -103,6 +103,8 @@ func TestProfilePrivacy(t *testing.T) {
 			Function: []*profile.Function{
 				{ID: 1, Name: "worker", Filename: "/private/source.go"},
 				{ID: 2, Name: "read", Filename: "example.org/pkg/read.go"},
+				{ID: 3, Name: "drive", Filename: "C:/private/source.go"},
+				{ID: 4, Name: "rooted", Filename: `\private\source.go`},
 			},
 			Sample: []*profile.Sample{
 				{
@@ -129,7 +131,7 @@ func TestProfilePrivacy(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(got.Comments) != 0 || got.Mapping[0].File != "" || got.Mapping[0].BuildID != "" ||
-			got.Function[0].Filename != "" {
+			got.Function[0].Filename != "" || got.Function[2].Filename != "" || got.Function[3].Filename != "" {
 			t.Fatal("private profile metadata escaped")
 		}
 		if got.Function[1].Filename != "example.org/pkg/read.go" || got.Function[1].Name != "read" {

@@ -85,27 +85,32 @@ func TestClientPerformanceHandler(t *testing.T) {
 		t.Parallel()
 		var logs bytes.Buffer
 		engine := router(t, &logs)
-		for _, body := range []string{
-			"{}", web + web, `{"timings":[]}`, `{"timings":[` + strings.Repeat(frame+",", 8) + frame + `]}`,
-			strings.Replace(web, "/session/$id", "/session/private", 1),
-			strings.Replace(web, "user-callback", "private", 1),
-			strings.Replace(web, "long_frame", "interaction", 1),
-			strings.Replace(web, "300", "-1", 1),
-			strings.Replace(web, "15", "301", 1),
-			strings.Replace(web, `"kind":`, `"title":"private","kind":`, 1),
-			strings.Replace(web, `"kind":`, `"kind":"private","kind":`, 1),
-			strings.Replace(desktop, "gpu", "private", 1),
-			strings.Replace(desktop, "1234", "null", 1),
-			strings.Replace(desktop, ":0", ":-1", 1),
-			strings.Replace(desktop, `"cpu_percent":0,`, "", 1),
-			strings.TrimSuffix(web, "}") + `,"processes":null}`,
-			strings.TrimSuffix(web, "}") + "," + strings.TrimPrefix(desktop, "{"),
+		for _, tc := range []struct{ name, body string }{
+			{"an empty object", "{}"},
+			{"two JSON values", web + web},
+			{"an empty list", `{"timings":[]}`},
+			{"too many samples", `{"timings":[` + strings.Repeat(frame+",", 8) + frame + `]}`},
+			{"a concrete route", strings.Replace(web, "/session/$id", "/session/private", 1)},
+			{"an unknown source", strings.Replace(web, "user-callback", "private", 1)},
+			{"a source of another kind", strings.Replace(web, "long_frame", "interaction", 1)},
+			{"a negative duration", strings.Replace(web, "300", "-1", 1)},
+			{"a layout time above the duration", strings.Replace(web, "15", "301", 1)},
+			{"an unknown field", strings.Replace(web, `"kind":`, `"title":"private","kind":`, 1)},
+			{"a duplicate field", strings.Replace(web, `"kind":`, `"kind":"private","kind":`, 1)},
+			{"an unknown process type", strings.Replace(desktop, "gpu", "private", 1)},
+			{"a null memory size", strings.Replace(desktop, "1234", "null", 1)},
+			{"a negative CPU share", strings.Replace(desktop, ":0", ":-1", 1)},
+			{"a missing CPU share", strings.Replace(desktop, `"cpu_percent":0,`, "", 1)},
+			{"a null process list", strings.TrimSuffix(web, "}") + `,"processes":null}`},
+			{"web and desktop samples together", strings.TrimSuffix(web, "}") + "," + strings.TrimPrefix(desktop, "{")},
 		} {
-			r := performRequest(t, engine, http.MethodPost, path, []byte(body))
-			if r.Code != http.StatusBadRequest || !strings.Contains(r.Body.String(), "invalid_request") ||
-				strings.Contains(r.Body.String(), "private") {
-				t.Fatalf("response for %s = %d %s", body, r.Code, r.Body)
-			}
+			t.Run("Should reject "+tc.name, func(t *testing.T) {
+				r := performRequest(t, engine, http.MethodPost, path, []byte(tc.body))
+				if r.Code != http.StatusBadRequest || !strings.Contains(r.Body.String(), "invalid_request") ||
+					strings.Contains(r.Body.String(), "private") {
+					t.Fatalf("response for %s = %d %s", tc.body, r.Code, r.Body)
+				}
+			})
 		}
 		r := performRequest(t, engine, http.MethodPost, path, []byte(strings.Repeat(" ", 16<<10)+web))
 		if r.Code != http.StatusRequestEntityTooLarge || !strings.Contains(r.Body.String(), "request body too large") {

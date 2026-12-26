@@ -111,7 +111,7 @@ func (c pyroscopeClient) collect(ctx context.Context) error {
 	var data bytes.Buffer
 	start := time.Now()
 	if err := c.capture(ctx, &data, pyroscopeSeconds); err != nil {
-		return err
+		return fmt.Errorf("daemon: capture a CPU profile: %w", err)
 	}
 	if data.Len() == 0 || data.Len() > pyroscopeMaxBytes {
 		return errors.New("daemon: invalid CPU profile size")
@@ -123,16 +123,16 @@ func (c pyroscopeClient) collect(ctx context.Context) error {
 	endpoint := fmt.Sprintf("http://127.0.0.1:%d/ingest?%s", c.port, params.Encode())
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, &data)
 	if err != nil {
-		return err
+		return fmt.Errorf("daemon: create the Pyroscope request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/octet-stream")
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return err
+		return fmt.Errorf("daemon: send a CPU profile: %w", err)
 	}
 	_, readErr := io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 	if err := errors.Join(readErr, resp.Body.Close()); err != nil {
-		return err
+		return fmt.Errorf("daemon: read the Pyroscope response: %w", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return errors.New("daemon: Pyroscope rejected a CPU profile")

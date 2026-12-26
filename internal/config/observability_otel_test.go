@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -842,30 +843,42 @@ func TestObservabilityPyroscope(t *testing.T) {
 			t.Fatalf("overlay = %+v", cfg.Observability.Pyroscope)
 		}
 	})
-	t.Run("Should refuse invalid ports and project configuration", func(t *testing.T) {
-		t.Parallel()
-		for _, port := range []int{-1, 0, 65536} {
-			if err := (ObservabilityPyroscopeConfig{Port: port}).Validate(); err != ErrPyroscopePort {
-				t.Fatalf("port %d error = %v", port, err)
+	for _, port := range []int{-1, 0, 65536} {
+		t.Run(fmt.Sprintf("Should refuse port %d", port), func(t *testing.T) {
+			t.Parallel()
+			if err := (ObservabilityPyroscopeConfig{Port: port}).Validate(); !errors.Is(err, ErrPyroscopePort) {
+				t.Fatalf("error = %v", err)
 			}
-		}
-		if _, err := loadWorkspaceConfigOverlayBytes(
+		})
+	}
+	t.Run("Should refuse project configuration and name its file", func(t *testing.T) {
+		t.Parallel()
+		_, err := loadWorkspaceConfigOverlayBytes(
 			[]byte("[observability.pyroscope]\nenabled = true\n"),
 			"workspace.toml",
-		); err == nil ||
-			!strings.Contains(err.Error(), ErrPyroscopeGlobal.Error()) {
+		)
+		if !errors.Is(err, ErrPyroscopeGlobal) || !strings.Contains(err.Error(), "workspace.toml") {
 			t.Fatalf("workspace error = %v", err)
 		}
-		for _, key := range []string{"enabled", "port"} {
+	})
+	for _, key := range []string{"enabled", "port"} {
+		t.Run("Should accept "+key+" only in user settings", func(t *testing.T) {
+			t.Parallel()
 			path := []string{"observability", "pyroscope", key}
-			if ValidateConfigWriteScope(WriteScopeWorkspace, path) == nil ||
-				ValidateConfigWriteScope(WriteScopeProfile, path) == nil ||
-				!configPathIsTrustRoot(path) {
-				t.Fatalf("expected operator-only user settings for %s", key)
+			if err := ValidateConfigWriteScope(WriteScopeWorkspace, path); err == nil ||
+				!strings.Contains(err.Error(), "global-only") {
+				t.Errorf("workspace scope error = %v", err)
+			}
+			if err := ValidateConfigWriteScope(WriteScopeProfile, path); err == nil ||
+				!strings.Contains(err.Error(), "machine-only") {
+				t.Errorf("profile scope error = %v", err)
+			}
+			if !configPathIsTrustRoot(path) {
+				t.Error("path is not a trust root")
 			}
 			if err := ValidateConfigWriteScope(WriteScopeUser, path); err != nil {
-				t.Fatal(err)
+				t.Error(err)
 			}
-		}
-	})
+		})
+	}
 }

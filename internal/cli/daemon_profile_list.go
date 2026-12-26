@@ -20,7 +20,7 @@ func newDaemonProfileListCommand(deps commandDeps) *cobra.Command {
 			}
 			items, err := profiling.ListCaptures(home.HomeDir)
 			if err != nil {
-				return cliErrorf("cli: cannot list automatic captures")
+				return wrapCLIError("cli: cannot list automatic captures", err)
 			}
 			return writeCommandOutput(cmd, outputBundle{
 				jsonValue: items,
@@ -30,6 +30,7 @@ func newDaemonProfileListCommand(deps commandDeps) *cobra.Command {
 					}
 					var out strings.Builder
 					for _, item := range items {
+						// A strings.Builder write never returns an error.
 						fmt.Fprintf(
 							&out,
 							"%s  %s  %s\n",

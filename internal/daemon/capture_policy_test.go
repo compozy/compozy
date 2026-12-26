@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"archive/zip"
-	"context"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -68,7 +67,7 @@ func TestCapturePolicy(t *testing.T) {
 		if p == nil {
 			t.Fatal("capture worker missing")
 		}
-		defer p.stop(context.Background())
+		defer p.stop(t.Context())
 		p.slowRequest(time.Second)
 		var saved []profiling.SavedCapture
 		waitForConditionWithin(t, "automatic capture", 15*time.Second, func() bool {

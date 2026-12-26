@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -66,7 +67,8 @@ func TestPyroscope(t *testing.T) {
 		if err := c.collect(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if err := c.collect(t.Context()); err == nil || calls.Load() != 2 {
+		if err := c.collect(t.Context()); err == nil || !strings.Contains(err.Error(), "rejected a CPU profile") ||
+			calls.Load() != 2 {
 			t.Fatalf("redirect error = %v, calls = %d", err, calls.Load())
 		}
 		c.capture = func(_ context.Context, dst io.Writer, _ int) error {

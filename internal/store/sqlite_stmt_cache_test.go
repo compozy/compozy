@@ -441,7 +441,11 @@ func TestSQLiteStatementObservation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer stmt.Close()
+		t.Cleanup(func() {
+			if err := stmt.Close(); err != nil {
+				t.Error(err)
+			}
+		})
 		for _, run := range []func() (*sql.Rows, error){
 			func() (*sql.Rows, error) { return db.QueryContext(ctx, query, 1) },
 			func() (*sql.Rows, error) { return stmt.QueryContext(ctx, 1) },
@@ -453,14 +457,12 @@ func TestSQLiteStatementObservation(t *testing.T) {
 				t.Fatal(err)
 			}
 			if !rows.Next() || len(samples) != before {
-				rows.Close()
-				t.Fatalf("early observations = %v, rows error = %v", samples, rows.Err())
+				t.Fatalf("early observations = %v, rows error = %v", samples, errors.Join(rows.Err(), rows.Close()))
 			}
 			held := time.Now()
 			var n int
 			if err := rows.Scan(&n); err != nil {
-				rows.Close()
-				t.Fatal(err)
+				t.Fatal(errors.Join(err, rows.Close()))
 			}
 			untilClose := time.Since(held)
 			if err := rows.Close(); err != nil {
@@ -480,8 +482,9 @@ func TestSQLiteStatementObservation(t *testing.T) {
 		if _, err := db.ExecContext(ctx, "INSERT INTO items VALUES (?)", 1); err != nil {
 			t.Fatal(err)
 		}
-		if err := db.QueryRowContext(ctx, "SELECT missing FROM items").Scan(new(int)); err == nil {
-			t.Fatal("invalid query succeeded")
+		if err := db.QueryRowContext(ctx, "SELECT missing FROM items").Scan(new(int)); err == nil ||
+			!strings.Contains(err.Error(), "no such column: missing") {
+			t.Fatalf("missing column error = %v", err)
 		}
 		var n int
 		if err := db.QueryRowContext(ctx, "INSERT INTO items VALUES (2) RETURNING id").Scan(&n); err != nil || n != 2 {
@@ -562,13 +565,18 @@ func TestSQLiteStatementObservation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer db.Close()
+		t.Cleanup(func() {
+			if err := db.Close(); err != nil {
+				t.Error(err)
+			}
+		})
 		db.SetMaxOpenConns(1)
 		conn, err := db.Conn(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer conn.Close()
+		// The test closes and checks this connection below. This call only covers an earlier failure.
+		defer func() { _ = conn.Close() }()
 		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 		defer cancel()
 		if err := db.PingContext(ctx); !errors.Is(err, context.DeadlineExceeded) {
@@ -595,7 +603,11 @@ func TestSQLiteStatementObservation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer db.Close()
+		t.Cleanup(func() {
+			if err := db.Close(); err != nil {
+				t.Error(err)
+			}
+		})
 		if got := SQLiteCacheBytes(); got != before {
 			t.Fatalf("sampling disabled, bytes = %d", got)
 		}
@@ -664,14 +676,17 @@ func TestSQLiteStatementIdentity(t *testing.T) {
 		t.Parallel()
 		for _, query := range []string{
 			"PRAGMA wal_checkpoint(PASSIVE)", "pragma main.OPTIMIZE", "PRAGMA incremental_vacuum(10)",
+			"PRAGMA journal_mode(OFF)", `PRAGMA main."cache_size" (128)`,
 			`PRAGMA /* mode */ [main]."wal_checkpoint"`, "PRAGMA cache_size = 128",
 		} {
 			if statementID(query).read {
 				t.Fatalf("%q classified as a read", query)
 			}
 		}
-		if !statementID("PRAGMA main.table_info(items)").read {
-			t.Fatal("schema inspection must count as a read")
+		for _, query := range []string{"PRAGMA main.table_info(items)", "PRAGMA journal_mode"} {
+			if !statementID(query).read {
+				t.Fatalf("%q must count as a read", query)
+			}
 		}
 	})
 	t.Run("Should classify the outer operation after a common table expression", func(t *testing.T) {
@@ -680,6 +695,16 @@ func TestSQLiteStatementIdentity(t *testing.T) {
 		if !statementID(prefix+"SELECT value FROM q").read ||
 			statementID(prefix+"DELETE FROM items RETURNING id").read {
 			t.Fatal("wrong outer operation")
+		}
+		for query, read := range map[string]bool{
+			"WITH replace AS (SELECT 1 AS x) SELECT x FROM replace":                                   true,
+			"WITH RECURSIVE a(x) AS NOT MATERIALIZED (SELECT 1), replace(y) AS (SELECT 2) VALUES (3)": true,
+			"WITH a AS (SELECT 1), [select] AS (SELECT 2) UPDATE items SET id = 1 RETURNING id":       false,
+			"WITH values_ AS (SELECT 1) REPLACE INTO items SELECT * FROM values_ RETURNING id":        false,
+		} {
+			if statementID(query).read != read {
+				t.Errorf("%q read = %v", query, !read)
+			}
 		}
 	})
 	t.Run("Should bound new identities and admit them after the interval", func(t *testing.T) {

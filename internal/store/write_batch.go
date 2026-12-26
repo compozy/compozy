@@ -206,7 +206,7 @@ func (w *BackgroundWriter) run() {
 			continue
 		}
 		completed := profiling.Operation(
-			context.Background(),
+			w.ctx,
 			"db.write",
 			func(context.Context) int { return w.commit(batch, admission) },
 		)

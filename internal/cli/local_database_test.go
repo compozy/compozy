@@ -341,9 +341,8 @@ func TestDaemonStorage(t *testing.T) {
 				strings.Contains(detailed, "telemetry") {
 				t.Fatalf("full output = %q, progress = %q, error = %v", detailed, progress, err)
 			}
-			if _, _, err := executeRootCommand(t, deps, "daemon", "storage", "--kind", "core"); err == nil {
-				t.Fatal("expected --kind to require --full")
-			}
+			_, _, err = executeRootCommand(t, deps, "daemon", "storage", "--kind", "core")
+			assertErrorContains(t, err, "--kind requires --full")
 			_, jsonProgress, err := executeRootCommand(t, deps, "daemon", "storage", "--full", "-o", "json")
 			if err != nil || jsonProgress != "" {
 				t.Fatalf("json progress = %q, error = %v", jsonProgress, err)

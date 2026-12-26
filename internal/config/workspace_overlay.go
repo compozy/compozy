@@ -134,7 +134,7 @@ func validateWorkspaceConfigOverlayTracked(path string, overlay *configOverlay, 
 func validateWorkspaceObservability(path string, overlay *observabilityOverlay) error {
 	switch {
 	case overlay.Pyroscope != nil:
-		return ErrPyroscopeGlobal
+		return fmt.Errorf("workspace config %q: %w", path, ErrPyroscopeGlobal)
 	case overlay.Slow != nil:
 		return fmt.Errorf(
 			"workspace config %q: %w", path, ObservabilitySettingError("observability.slow settings are global-only"),

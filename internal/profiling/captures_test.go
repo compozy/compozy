@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -64,8 +65,12 @@ func TestArchiveStore(t *testing.T) {
 		if err := os.Symlink(t.TempDir(), filepath.Join(home, captureDir)); err != nil {
 			t.Skipf("symlink unavailable: %v", err)
 		}
-		if store, err := OpenArchiveStore(home, 1, 100); err == nil {
+		store, err := OpenArchiveStore(home, 1, 100)
+		if err == nil {
 			t.Fatal("accepted symlink", store.Close())
+		}
+		if !strings.Contains(err.Error(), "invalid capture directory") {
+			t.Fatalf("symlink error = %v", err)
 		}
 	})
 }

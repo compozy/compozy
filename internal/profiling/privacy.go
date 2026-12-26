@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"strings"
 
 	"github.com/google/pprof/profile"
 )
@@ -20,7 +21,8 @@ func sanitizeProfile(dst io.Writer, data []byte) error {
 		m.BuildID = ""
 	}
 	for _, f := range p.Function {
-		if !filepath.IsLocal(f.Filename) {
+		// A module path has no colon or backslash, so these characters show a Windows path on any host.
+		if !filepath.IsLocal(f.Filename) || strings.ContainsAny(f.Filename, `:\`) {
 			f.Filename = ""
 		}
 	}

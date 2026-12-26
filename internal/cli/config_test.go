@@ -864,8 +864,8 @@ func TestConfigSetReportsMutationLifecycle(t *testing.T) {
 			"set",
 			"observability.pyroscope.port",
 			"65536",
-		); err == nil {
-			t.Fatal("invalid port accepted")
+		); !errors.Is(err, compozyconfig.ErrPyroscopePort) {
+			t.Fatalf("invalid port error = %v", err)
 		}
 	})
 

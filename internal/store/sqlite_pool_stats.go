@@ -41,6 +41,7 @@ func OpenSQLitePool(connector driver.Connector, database string) *sql.DB {
 }
 
 // Close preserves cumulative counts across pool churn and releases the original connector's lease.
+// The totals keep the count, but not the duration, of a wait that this close interrupts.
 func (p *trackedSQLitePool) Close() error {
 	sqlitePools.Lock()
 	if kind, ok := sqlitePools.open[p.db]; ok {
