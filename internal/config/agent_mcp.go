@@ -40,27 +40,30 @@ var ErrAgentMCPRemoval = errors.New("invalid agent MCP server removal")
 // Remove matching definitions from both sources so an override cannot reveal a server with the same name.
 func removeAgentMCPServers(
 	doc *editableMCPJSONDocument, draft *AgentDefinitionDraft, additions []MCPServer, removals []string,
-) error {
+) (bool, error) {
 	if len(removals) == 0 {
-		return nil
+		return false, nil
 	}
+	sidecarChanged := false
 	attached := indexMCPServersByName(additions)
 	frontmatter := slices.Clone(draft.MCPServers)
 	for _, raw := range removals {
 		name := normalizeMCPServerName(raw)
 		if _, ok := attached[name]; ok {
-			return fmt.Errorf("%w: cannot attach and remove %q in one update", ErrAgentMCPRemoval, name)
+			return false, fmt.Errorf("%w: cannot attach and remove %q in one update", ErrAgentMCPRemoval, name)
 		}
 		before := len(frontmatter)
 		frontmatter = slices.DeleteFunc(frontmatter, func(server MCPServer) bool {
 			return normalizeMCPServerName(server.Name) == name
 		})
-		if !doc.Delete(name) && before == len(frontmatter) {
-			return fmt.Errorf("%w: server %q is not attached to this agent", ErrAgentMCPRemoval, name)
+		if doc.Delete(name) {
+			sidecarChanged = true
+		} else if before == len(frontmatter) {
+			return false, fmt.Errorf("%w: server %q is not attached to this agent", ErrAgentMCPRemoval, name)
 		}
 	}
 	draft.MCPServers = frontmatter
-	return nil
+	return sidecarChanged, nil
 }
 
 func prepareAgentMCPSidecar(
@@ -73,7 +76,8 @@ func prepareAgentMCPSidecar(
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := removeAgentMCPServers(doc, draft, additions, removals); err != nil {
+	sidecarChanged, err := removeAgentMCPServers(doc, draft, additions, removals)
+	if err != nil {
 		return nil, nil, err
 	}
 	for i, server := range additions {
@@ -99,6 +103,9 @@ func prepareAgentMCPSidecar(
 		return nil, nil, err
 	}
 	servers, err := parseMCPServersJSON(rendered, path, true)
+	if !sidecarChanged && len(additions) == 0 {
+		rendered = content
+	}
 	return rendered, servers, err
 }
 
@@ -164,21 +171,25 @@ func (u *AgentMCPUpdate) commit(
 	if err != nil {
 		return AgentDef{}, err
 	}
+	publish := (*agentMCPFile).publish
+	if len(removals) > 0 {
+		publish = (*agentMCPFile).publishRemoval
+	}
 	agent, err := createAgentDefFile(ctx, path, draft, overwrite, func(_ string, contents []byte) error {
-		return definition.publish(ctx, directory, contents, overwrite, write)
+		return publish(definition, ctx, directory, contents, overwrite, write)
 	})
 	if err == nil && (sidecar.prior != nil || len(additions) > 0) {
-		err = sidecar.publish(ctx, directory, rendered, true, write)
+		err = publish(sidecar, ctx, directory, rendered, true, write)
 	}
 	if err == nil {
-		err = u.verify(ctx, directory)
+		err = u.verifyPublication(ctx, directory)
 	}
 	if err == nil {
 		agent.MCPServers = OverrideMCPServers(agent.MCPServers, servers)
 		return agent, nil
 	}
-	if definition.committed == nil {
-		return AgentDef{}, err
+	if !definition.needsRecovery() && !sidecar.needsRecovery() {
+		return AgentDef{}, u.WithRecoveryFiles(err)
 	}
 	// Finish local recovery after cancellation, including cancellation between the two writes.
 	recovery, cancel := u.RecoveryContext(ctx)

@@ -39,6 +39,10 @@ overlaps: MS-web-agent-permissions, MS-web-mcp-editor-simple-advanced
 20. Keep a writable descriptor open on the published file during recovery. Write through it after recovery finishes.
 21. Confirm the reported `.compozy-agent-recovery-*` file contains the late write. Verify the active configuration remains unchanged.
 22. Close the descriptor. Compare both versions. Repeat a successful update and confirm it creates no additional recovery files.
+23. Remove a server from one source. Verify only that file has a private `.compozy-agent-before-removal-*` original in the agent directory.
+24. Write through a descriptor opened before removal. Confirm the hidden original contains the edit and the active server remains detached.
+25. Save a competing version at the vacant name during removal. Expect a conflict. Verify both versions remain available.
+26. Repeat for the other source. Check that ordinary edits and new agents create no pre-removal files.
 
 Adjacent canary: change an allowed-tool entry and confirm it still saves independently of MCP attachments.
 

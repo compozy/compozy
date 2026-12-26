@@ -24,9 +24,10 @@ type AgentMCPUpdate struct {
 }
 
 type agentMCPFile struct {
-	name, retained   string
-	before, after    []byte
-	prior, committed os.FileInfo
+	name, retained, original string
+	protected                os.FileInfo
+	before, after            []byte
+	prior, committed         os.FileInfo
 }
 
 type agentMCPWriter func(context.Context, *fileutil.Directory, string, []byte, os.FileMode, bool) (os.FileInfo, error)
@@ -114,6 +115,9 @@ func (u *AgentMCPUpdate) Restore(ctx context.Context) error {
 // WithRecoveryFiles identifies displaced files without changing the original failure.
 func (u *AgentMCPUpdate) WithRecoveryFiles(cause error) error {
 	for _, file := range u.files {
+		if file.original != "" {
+			cause = fmt.Errorf("%w\nconfig: inspect %q for earlier edits to %q", cause, file.original, file.name)
+		}
 		if file.retained != "" {
 			cause = fmt.Errorf("%w\nconfig: inspect %q for later edits to %q", cause, file.retained, file.name)
 		}
@@ -173,8 +177,21 @@ func (f agentMCPFile) verify(ctx context.Context, dir *fileutil.Directory, name 
 }
 
 func (u *AgentMCPUpdate) restore(ctx context.Context, dir *fileutil.Directory, write agentMCPWriter) error {
-	if err := u.verify(ctx, dir); err != nil {
-		return err
+	// A rejected write did not take ownership of its target. Preserve any
+	// concurrent save there and recover only the files we actually published.
+	var recoveryErr error
+	for i := range u.files {
+		file := &u.files[i]
+		if file.committed == nil && file.original != "" {
+			recoveryErr = errors.Join(recoveryErr, file.returnOriginal(ctx, dir))
+		}
+	}
+	for _, file := range u.files {
+		if file.committed != nil {
+			if err := file.verify(ctx, dir, file.name); err != nil {
+				return errors.Join(recoveryErr, err)
+			}
+		}
 	}
 	for i := range u.files {
 		file := &u.files[i]
@@ -183,10 +200,10 @@ func (u *AgentMCPUpdate) restore(ctx context.Context, dir *fileutil.Directory, w
 			continue
 		}
 		if err := file.revert(ctx, dir, write); err != nil {
-			return fmt.Errorf("config: recover %q: %w", file.name, err)
+			recoveryErr = errors.Join(recoveryErr, fmt.Errorf("config: recover %q: %w", file.name, err))
 		}
 	}
-	return u.verify(ctx, dir)
+	return errors.Join(recoveryErr, u.verify(ctx, dir))
 }
 
 // Move the candidate aside and inspect the displaced bytes. A check before a
@@ -224,7 +241,12 @@ func (f *agentMCPFile) revert(ctx context.Context, dir *fileutil.Directory, writ
 		return err
 	}
 	restored := agentMCPFile{name: f.name, before: f.before}
-	if f.prior != nil {
+	if f.original != "" {
+		if err := f.returnOriginal(ctx, dir); err != nil {
+			return err
+		}
+		restored.prior = f.prior
+	} else if f.prior != nil {
 		restored.prior, err = write(ctx, dir, f.name, f.before, f.prior.Mode().Perm(), false)
 		if err != nil {
 			return err

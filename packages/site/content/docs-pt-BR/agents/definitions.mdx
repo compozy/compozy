@@ -254,10 +254,15 @@ As atualizações HTTP e UDS aceitam uma lista de nomes em `agent.remove_mcp_ser
 Um nome desconhecido ou o vínculo simultâneo do mesmo nome retorna HTTP 422.
 Se o salvamento parar antes da confirmação, recarregue o agente. Confira a lista de servidores antes de tentar novamente. Clientes da API devem usar o novo digest da definição.
 
+Ao remover um servidor MCP, o CompozyOS mantém o original de cada arquivo que a remoção altera.
+Esses arquivos privados ficam no diretório do agente como `.compozy-agent-before-removal-AGENT.md-*` ou `.compozy-agent-before-removal-mcp.json-*`.
+Se outro editor salvar no mesmo caminho durante a publicação, o CompozyOS preserva essa alteração e informa o conflito.
+
 Se uma falha ao salvar exigir recuperação, o CompozyOS pode manter um arquivo oculto `.compozy-agent-recovery-*` junto do `AGENT.md` ou `mcp.json`.
 Um editor que já tinha o arquivo aberto ainda pode gravar no arquivo de recuperação.
 Feche o editor antes de comparar as versões. Copie as alterações necessárias para o arquivo ativo.
-O CompozyOS não carrega nem apaga o arquivo de recuperação automaticamente. Apague esse arquivo somente depois de confirmar a configuração ativa.
+O CompozyOS não carrega nem apaga esses arquivos ocultos automaticamente. Não inclua esses arquivos no controle de versão.
+Apague-os somente depois de confirmar a configuração ativa.
 
 Abra o painel **Ferramentas** do agente e escolha **Adicionar servidor MCP**. Selecione um servidor configurado para vinculá-lo pelo nome ou escolha **Adicionar um novo servidor** para configurar uma conexão exclusiva do agente. Salve o painel para aplicar a alteração. Agentes fornecidos por pacotes e extensões são somente leitura.
 

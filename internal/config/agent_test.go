@@ -2684,7 +2684,7 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 				case name == MCPJSONName && scenario == "sidecar durability":
 					editorBytes = append(bytes.Clone(data), '\n')
 					err = os.WriteFile(filepath.Join(filepath.Dir(path), name), editorBytes, mode)
-				case scenario == "cancellation" && replace:
+				case scenario == "cancellation" && name == AgentDefinitionFileName:
 					cancel()
 					return info, nil
 				default:
@@ -2723,6 +2723,159 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 	}
 
 	for _, name := range []string{AgentDefinitionFileName, MCPJSONName} {
+		for _, scenario := range []string{"competing save", "descriptor during publication", "descriptor after publication"} {
+			t.Run("Should preserve "+scenario+" on removal from "+name, func(t *testing.T) {
+				t.Parallel()
+				ctx := t.Context()
+				root := filepath.Join(t.TempDir(), "agent")
+				path := filepath.Join(root, AgentDefinitionFileName)
+				front, local, peer := "remove", "keep", MCPJSONName
+				if name == MCPJSONName {
+					front, local, peer = "keep", "remove", AgentDefinitionFileName
+				}
+				draft := AgentDefinitionDraft{
+					Name: "agent", Prompt: "Work.", MCPServers: []MCPServer{{Name: front, Command: "local"}},
+				}
+				if _, err := CreateAgentDefWithMCPServers(ctx, path, draft, false, []MCPServer{
+					{Name: local, Reference: true},
+				}, nil); err != nil {
+					t.Fatal(err)
+				}
+				dir, err := fileutil.OpenDirectoryForMutation(root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() {
+					if err := dir.Close(); err != nil {
+						t.Error(err)
+					}
+				}()
+				originals := filepath.Join(root, agentMCPOriginalPrefix+"*")
+				if got, err := filepath.Glob(originals); err != nil || len(got) != 0 {
+					t.Fatalf("creation retained files: %v, %v", got, err)
+				}
+				otherBytes, _, err := dir.ReadRegularFile(peer)
+				if err != nil {
+					t.Fatal(err)
+				}
+				otherBytes = append(otherBytes, '\n')
+				if err := dir.AtomicWriteFile(peer, otherBytes, 0o600, true); err != nil {
+					t.Fatal(err)
+				}
+				_, other, err := dir.ReadRegularFile(peer)
+				if err != nil {
+					t.Fatal(err)
+				}
+				before, _, err := dir.ReadRegularFile(name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := dir.RemoveRegularFile(name); err != nil {
+					t.Fatal(err)
+				}
+				editor, err := dir.CreateRegularFile(name, 0o600)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() {
+					if err := editor.Close(); err != nil {
+						t.Error(err)
+					}
+				}()
+				if _, err := editor.Write(before); err != nil {
+					t.Fatal(err)
+				}
+				if runtime.GOOS != "windows" {
+					if err := editor.Chmod(0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				old, err := editor.Stat()
+				if err != nil {
+					t.Fatal(err)
+				}
+				edit := func() {
+					t.Helper()
+					if _, err := editor.WriteString("\n"); err != nil {
+						t.Fatal(err)
+					}
+					if err := editor.Sync(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				edited := append(bytes.Clone(before), '\n')
+				write := func(
+					ctx context.Context, parent *fileutil.Directory, file string, data []byte, mode os.FileMode, replace bool,
+				) (os.FileInfo, error) {
+					if file != name || replace {
+						t.Fatalf("unexpected removal write to %q with replace=%t", file, replace)
+					}
+					switch scenario {
+					case "competing save":
+						if err := parent.AtomicWriteFile(file, edited, mode, false); err != nil {
+							t.Fatal(err)
+						}
+					case "descriptor during publication":
+						edit()
+					}
+					return writeAgentMCPFile(ctx, parent, file, data, mode, replace)
+				}
+				_, publishErr := createAgentDefWithMCPServers(
+					ctx,
+					path,
+					draft,
+					true,
+					nil,
+					[]string{"remove"},
+					write,
+					nil,
+				)
+				live, current, err := dir.ReadRegularFile(name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				saved, err := filepath.Glob(originals)
+				if err != nil {
+					t.Fatal(err)
+				}
+				switch scenario {
+				case "competing save":
+					if !errors.Is(publishErr, os.ErrExist) || !errors.Is(publishErr, errAgentMCPFilesChanged) ||
+						!bytes.Equal(
+							live,
+							edited,
+						) || len(saved) != 1 || !strings.Contains(publishErr.Error(), filepath.Base(saved[0])) {
+						t.Fatalf("competing save = %q, %v, %v", live, saved, publishErr)
+					}
+				case "descriptor during publication":
+					if !errors.Is(publishErr, errAgentMCPFilesChanged) || !bytes.Equal(live, edited) ||
+						!os.SameFile(old, current) || len(saved) != 0 {
+						t.Fatalf("displaced edit = %q, %v, %v", live, saved, publishErr)
+					}
+				case "descriptor after publication":
+					if publishErr != nil || len(saved) != 1 || os.SameFile(old, current) {
+						t.Fatalf("published removal = %v, %v", saved, publishErr)
+					}
+					edit()
+					before = edited
+					loaded, err := LoadAgentDefFile(path)
+					if err != nil || len(loaded.MCPServers) != 1 || loaded.MCPServers[0].Name != "keep" {
+						t.Fatalf("active servers = %#v, %v", loaded.MCPServers, err)
+					}
+				}
+				if len(saved) == 1 {
+					retained, err := fileutil.ReadPrivateFile(saved[0])
+					if err != nil || !bytes.Equal(retained, before) {
+						t.Fatalf("private original = %q, %v", retained, err)
+					}
+				}
+				data, info, err := dir.ReadRegularFile(peer)
+				if err != nil || !bytes.Equal(data, otherBytes) || !os.SameFile(info, other) {
+					t.Fatalf("unaffected file changed: %v", err)
+				}
+			})
+		}
+
 		t.Run("Should retain writes through an open descriptor after recovery of "+name, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
