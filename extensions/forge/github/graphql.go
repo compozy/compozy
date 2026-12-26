@@ -258,17 +258,22 @@ func (p *Provider) graphStatus(
 	switch {
 	case err == nil:
 		response.Reviews = reviews
+	case graphOptionalQueryUnsupported(err):
+		// The PR and checks already resolved. A missing review endpoint does not invalidate them.
+		return response, nil
 	case githubErrorCause(err) != "":
 		// Reviews are optional, but a limit or credential failure applies to the whole read.
 		return response, err
-	case !graphReviewsUnsupported(err):
+	default:
 		// Checks stay good, and a transient failure must not read as a forge without reviews.
 		response.ReviewsUnavailable = true
 	}
 	return response, nil
 }
 
-func graphReviewsUnsupported(err error) bool {
+// After the required query succeeds, a 404 or 501 on an optional operation
+// means the endpoint cannot supply that detail. Keep the observed facts.
+func graphOptionalQueryUnsupported(err error) bool {
 	if errors.Is(err, errGraphUnsupported) {
 		return true
 	}

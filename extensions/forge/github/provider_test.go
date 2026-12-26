@@ -1705,6 +1705,14 @@ func TestProviderGraphQL(t *testing.T) {
 				},
 			},
 			{
+				name:        "missing workflow endpoint",
+				conclusions: "SUCCESS", nodes: []string{canceled, check("test", "SUCCESS", "pull_request", 2)},
+				detail: "status:404",
+				want: extensioncontract.ForgeChecks{
+					State: "failing", Passed: 1, Failed: 1, FailedNames: []string{"test"},
+				},
+			},
+			{
 				name:        "token without access to workflow runs",
 				conclusions: "SUCCESS", nodes: []string{canceled, check("test", "SUCCESS", "pull_request", 2)},
 				detail: `{"data":{"repository":null},"errors":[{"type":"FORBIDDEN"}]}`,
@@ -1840,6 +1848,7 @@ func TestProviderGraphQL(t *testing.T) {
 		{"Should mark reviews unavailable on an undecodable response", `not json`, true},
 		{"Should mark reviews unavailable on an untyped execution error", `{"errors":[{"message":"Something went wrong"}]}`, true},
 		{"Should report no capability when the endpoint is missing", "status:404", false},
+		{"Should keep checks when the server does not implement reviews", "status:501", false},
 		{"Should report no capability when the schema lacks the field", `{"errors":[{"extensions":{"code":"undefinedField"},"message":"Field 'x' doesn't exist on type 'y'"}]}`, false},
 		{"Should report no capability when the query is forbidden", `{"errors":[{"type":"FORBIDDEN"}]}`, false},
 	} {
@@ -1853,7 +1862,8 @@ func TestProviderGraphQL(t *testing.T) {
 			})
 			defer closeServer()
 			got, err := provider.Status(t.Context(), graphTopicRequest())
-			if err != nil || got.Cause != "" || got.Checks == nil || got.Reviews != nil ||
+			if err != nil || got.Cause != "" || got.PRNumber == nil || *got.PRNumber != 2 ||
+				got.HeadSHA != "head-a" || got.Checks == nil || got.Reviews != nil ||
 				got.ReviewsUnavailable != testCase.unavailable {
 				t.Fatalf("status = %+v err = %v", got, err)
 			}

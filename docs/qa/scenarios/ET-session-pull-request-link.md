@@ -41,6 +41,11 @@ claim that walk passed.
 
 Review regression checks:
 
+- Load a PR and its checks through GraphQL. Return HTTP 404 for the optional review query.
+  Confirm the PR and checks stay visible. Confirm the provider sends no REST request.
+  Repeat with HTTP 501. Repeat with a missing workflow endpoint and a canceled check.
+  The check count must include that check when the provider cannot verify a newer run.
+
 - Configure a GitHub fork as `origin` and its parent as `upstream`.
   Use PRs with the same number and head branch in both repositories.
   Paste the fork URL and link the result. Confirm the fork URL and PR number.
