@@ -4,7 +4,11 @@ import type { ReactNode } from "react";
 import { ComputerApiError } from "@/data/api-error";
 import { DataSourceProvider } from "@/data/data-source-context";
 import { createFixtureDataSource } from "@/data/fixture-data-source";
-import { fixtureSessionOptions, fixtureStudioSessions } from "@/data/fixture-sessions";
+import {
+  fixtureSessionOptions,
+  fixtureSessionOptionsFor,
+  fixtureStudioSessions,
+} from "@/data/fixture-sessions";
 import { createMemoryStore } from "@/data/key-value-store";
 import type { SessionsApi, SessionSummary } from "@/data/sessions";
 
@@ -118,20 +122,61 @@ describe("SessionStarter", () => {
 });
 
 describe("useNewSession", () => {
+  function openSheet(
+    source: ReturnType<typeof createFixtureDataSource>,
+    onStarted = jest.fn(),
+    onFailed = jest.fn()
+  ) {
+    return renderHook(() => useNewSession({ preferredComputerId: null, onStarted, onFailed }), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <DataSourceProvider value={source}>{children}</DataSourceProvider>
+      ),
+    });
+  }
+
+  it("Should refresh agents once per project selection and keep the known list while waiting", async () => {
+    const source = createFixtureDataSource({ latencyMs: 0 });
+    const options = jest.spyOn(source.sessions, "options").mockResolvedValue(fixtureSessionOptions);
+    const { result } = await openSheet(source);
+    await waitFor(() => expect(result.current.canStart).toBe(true));
+    expect(result.current.projectId).toBe(INPUT.projectId);
+    options.mockResolvedValueOnce({
+      ...fixtureSessionOptions,
+      agents: fixtureSessionOptions.agents.slice(1),
+    });
+    await act(async () => result.current.onSelectProject("ws_docs"));
+    await waitFor(() => expect(result.current.agentName).toBe("frontend"));
+
+    const refreshed = fixtureSessionOptionsFor(INPUT.projectId);
+    let respond: () => void = () => undefined;
+    options.mockImplementationOnce(
+      () =>
+        new Promise<typeof fixtureSessionOptions>(resolve => {
+          respond = () => resolve(refreshed);
+        })
+    );
+    await act(async () => result.current.onSelectProject(INPUT.projectId));
+    expect(result.current.agents).toEqual({ status: "ready", items: fixtureSessionOptions.agents });
+    await act(async () => respond());
+    expect(result.current.agents).toMatchObject({
+      status: "ready",
+      items: expect.arrayContaining([expect.objectContaining({ name: "checker" })]),
+    });
+    expect(options.mock.calls.map(([, project]) => project)).toEqual([
+      undefined,
+      INPUT.projectId,
+      "ws_docs",
+      INPUT.projectId,
+    ]);
+  });
+
   it("Should reload agents when the same project immediately returns after a refusal", async () => {
     const source = createFixtureDataSource({ latencyMs: 0 });
     const options = jest.spyOn(source.sessions, "options").mockResolvedValue(fixtureSessionOptions);
     jest
       .spyOn(source.sessions, "create")
       .mockRejectedValueOnce(new ComputerApiError({ status: 404, code: "agent_not_found" }));
-    const { result } = await renderHook(
-      () => useNewSession({ preferredComputerId: null, onStarted: jest.fn(), onFailed: jest.fn() }),
-      {
-        wrapper: ({ children }: { children: ReactNode }) => (
-          <DataSourceProvider value={source}>{children}</DataSourceProvider>
-        ),
-      }
-    );
+    const { result } = await openSheet(source);
     await waitFor(() => expect(result.current.agentName).toBe("analyst"));
     const projectId = result.current.projectId;
     options.mockImplementation(async (_computer, project) =>
@@ -156,14 +201,7 @@ describe("useNewSession", () => {
     const send = jest.spyOn(source.sessions, "sendPrompt");
     const onStarted = jest.fn();
     const onFailed = jest.fn();
-    const wrapper = ({ children }: { children: ReactNode }) => (
-      <DataSourceProvider value={source}>{children}</DataSourceProvider>
-    );
-    const openSheet = () =>
-      renderHook(() => useNewSession({ preferredComputerId: null, onStarted, onFailed }), {
-        wrapper,
-      });
-    const first = await openSheet();
+    const first = await openSheet(source, onStarted, onFailed);
     await waitFor(() => expect(first.result.current.canStart).toBe(true));
     await act(async () => first.result.current.onSelectProject("ws_docs"));
     await waitFor(() => expect(first.result.current.canStart).toBe(true));
@@ -179,7 +217,7 @@ describe("useNewSession", () => {
     expect(send).not.toHaveBeenCalled();
     await first.unmount();
 
-    const second = await openSheet();
+    const second = await openSheet(source, onStarted, onFailed);
     await waitFor(() => expect(second.result.current.canStart).toBe(true));
     expect(second.result.current).toMatchObject({
       computerId: INPUT.computerId,

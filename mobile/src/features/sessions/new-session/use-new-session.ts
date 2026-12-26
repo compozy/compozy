@@ -51,28 +51,35 @@ function chooseComputer(computers: readonly { id: string; name: string }[], pick
 /** What each computer and each of its projects offers. */
 function useAnswers(sessions: SessionsApi) {
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
+  const [projectRefresh, setProjectRefresh] = useState(0);
   const load = useCallback(
-    (fromComputer: string, project?: string) =>
-      sessions
+    (fromComputer: string, project?: string) => {
+      let current = true;
+      void sessions
         .options(fromComputer, project)
         .catch(() => "error" as const)
         .then(options => {
+          if (!current) return;
           const key = answerKey(fromComputer, project);
           // A failed repeat does not take away the options that the user sees.
           setAnswers(known =>
             options === "error" && known[key] ? known : { ...known, [key]: options }
           );
-        }),
+        });
+      return () => {
+        current = false;
+      };
+    },
     [sessions]
   );
   const answerOf = (fromComputer: string | null, project?: string) =>
     fromComputer === null ? undefined : answers[answerKey(fromComputer, project)];
-  const forget = useCallback(
-    (fromComputer: string, project?: string) =>
-      setAnswers(known => ({ ...known, [answerKey(fromComputer, project)]: undefined })),
-    []
-  );
-  return { answerOf, load, forget };
+  const forget = useCallback((fromComputer: string, project?: string) => {
+    setAnswers(known => ({ ...known, [answerKey(fromComputer, project)]: undefined }));
+    // A missing agent or a retry can leave the same project selected.
+    if (project) setProjectRefresh(count => count + 1);
+  }, []);
+  return { answerOf, load, forget, projectRefresh };
 }
 
 /**
@@ -98,10 +105,10 @@ export function useNewSession({ preferredComputerId, onStarted, onFailed }: NewS
   const computers = onlineComputers(list);
   const computer = chooseComputer(computers ?? [], pickedComputer);
   const computerId = computer?.id ?? null;
-  const { answerOf, load, forget } = useAnswers(sessions);
+  const { answerOf, load, forget, projectRefresh } = useAnswers(sessions);
 
   useEffect(() => {
-    if (computerId) void load(computerId);
+    if (computerId) return load(computerId);
   }, [computerId, load]);
 
   const computerAnswer = answerOf(computerId);
@@ -114,8 +121,8 @@ export function useNewSession({ preferredComputerId, onStarted, onFailed }: NewS
   const projectAnswer = projectId === null ? undefined : answerOf(computerId, projectId);
 
   useEffect(() => {
-    if (computerId && projectId && !projectAnswer) void load(computerId, projectId);
-  }, [computerId, load, projectId, projectAnswer]);
+    if (computerId && projectId) return load(computerId, projectId);
+  }, [computerId, load, projectId, projectRefresh]);
 
   // Without a project there is nothing to start, and the global agents of the computer show.
   const agents = optionList(projectId === null ? computerAnswer : projectAnswer, "agents");

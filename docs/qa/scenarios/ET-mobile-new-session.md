@@ -40,7 +40,10 @@ Walk (E2E-005, US-016):
    Repeat steps 1 to 3 with a computer on v0.8.19.
 4. Leave a new session with **Back** before you send anything.
    The list opens. Open the same session again. It still has no messages.
-5. Add an agent to one project. Confirm that only this project offers the agent and its saved face.
+5. Select a project, then another one. Keep the sheet open.
+   Add an agent to the first project on the computer. Select that project again on the phone.
+   The previous list stays visible until the new agent and its saved face appear.
+   Confirm that the other project does not offer this agent.
    Check the project order. The last project comes first, then the desktop order.
    Start a session in each of two projects with different agents.
    Open **New session** again. The last computer, project and agent are selected.
