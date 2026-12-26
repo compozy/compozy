@@ -22,6 +22,7 @@ import { approveReason, problemText, resultText } from "./credential-copy";
 import {
   CredentialStore,
   belongsTo,
+  isWaiting,
   requestKey,
   type ApprovalScope,
   type CredentialSnapshot,
@@ -176,10 +177,11 @@ export function usePasswordRequest(
   const { requests, computers } = useCredentialSnapshot();
   const key = requestKey(computerId, requestId);
   const listed = requests.find(entry => entry.key === key);
-  // The queue drops an ended request, and this screen still shows its result.
+  // The queue drops an ended request, and this screen still shows its result. A request that left
+  // before it ended has no result, so the screen reads it again.
   const [last, setLast] = useState(listed);
   if (listed && listed !== last) setLast(listed);
-  const shown = listed ?? (last?.key === key ? last : undefined);
+  const shown = listed ?? (last?.key === key && !isWaiting(last) ? last : undefined);
   const [attempt, setAttempt] = useState(0);
   // A notification can open the app before the computer connects. The connection starts a new read.
   const online = computers.some(computer => computer.id === computerId && computer.online);
