@@ -144,40 +144,44 @@ func (l *ProfileLease) conflict() error {
 
 // Acquire reserves the tab before launch. Release the reservation if launch fails.
 func (l *ProfileLease) Acquire(tab pageKey, requested RuntimeKind, interactiveDesktop bool) (RuntimeKind, error) {
-	kind, _, err := l.tryAcquire(tab, requested, interactiveDesktop)
+	kind, _, _, err := l.tryAcquire(tab, requested, interactiveDesktop, false)
 	return kind, err
 }
 
 // A conflict is temporary only while every remaining driver is stopping.
 // Register the waiter under the same lock as the decision to avoid a lost wakeup.
 func (l *ProfileLease) tryAcquire(
-	tab pageKey, requested RuntimeKind, interactiveDesktop bool,
-) (RuntimeKind, <-chan struct{}, error) {
+	tab pageKey, requested RuntimeKind, interactiveDesktop, canAdopt bool,
+) (kind RuntimeKind, leased bool, wait <-chan struct{}, err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	failed := l.reapFailedClosesLocked()
-	if requested == RuntimeAuto || requested == "" {
-		requested = l.runtime
-		if requested == "" {
-			requested = RuntimeHeadless
-			if interactiveDesktop {
-				requested = RuntimeDesktop
-			}
-		}
+	auto := requested == RuntimeAuto || requested == ""
+	if tab.id == "" || tab.incarnation == 0 || !auto && requested != RuntimeDesktop && requested != RuntimeHeadless {
+		return "", false, nil, invalidAction()
 	}
-	if tab.id == "" || tab.incarnation == 0 || requested != RuntimeDesktop && requested != RuntimeHeadless {
-		return "", nil, invalidAction()
+	// A live sibling can supersede a saved runtime. A retiring driver only reserves
+	// its runtime until it stops. Decide and reserve under the same lock.
+	adopt := canAdopt && requested != l.runtime && len(l.tabs) > len(l.closing)
+	leased = l.runtime != "" && (auto || adopt)
+	if leased {
+		requested = l.runtime
+	} else if auto {
+		requested = RuntimeHeadless
+		if interactiveDesktop {
+			requested = RuntimeDesktop
+		}
 	}
 	if l.runtime != "" && l.runtime != requested {
 		if !failed && len(l.closing) == len(l.tabs) && l.runtimeChanged == nil {
 			l.runtimeChanged = make(chan struct{})
 		}
-		return "", l.runtimeChanged, l.conflict()
+		return "", false, l.runtimeChanged, l.conflict()
 	}
 	l.runtime = requested
 	l.tabs[tab] = struct{}{}
 	l.notifyRuntimeWaitersLocked()
-	return requested, nil, nil
+	return requested, leased, nil, nil
 }
 
 // A nil channel means the driver is still closing. After a failed close only

@@ -61,6 +61,8 @@ Browser UX · S5 · US-005 · US-026 · E2E-011
    - Restart with a saved desktop tab. Connect the desktop relay before a local viewer opens the tab.
    - Request the tab remotely with browser read access. Expect HTTP 403 and no new desktop guest.
    - Open a headless tab in the same profile. Confirm that the remote request can use it.
+   - Close the last headless tab. Immediately open the saved tab in the local desktop app.
+   - Verify the same tab ID opens on desktop after the headless driver stops. Restart and check the runtime again.
 19. Open a streamed tab in Fill mode. Take control and enter unsaved text.
 20. Open the same tab in a second window as the same operator. Keep both windows visible.
 21. Confirm the second window shows **This page is in another window** and **Show here**. Switch focus twice.
