@@ -295,18 +295,7 @@ function MCPServerRow({
           waiting={waiting}
           approvalNote={approvalNote}
         />
-        {server.runtime_status?.checking && (
-          <span className="text-form-hint text-subtle">
-            {m.settings_mcp_checking({}, { locale })}
-          </span>
-        )}
-        {server.runtime_status?.observed_at && (
-          <Time
-            className="text-form-hint text-subtle"
-            iso={server.runtime_status.observed_at}
-            mode="relative"
-          />
-        )}
+        <MCPServerObservation runtime={server.runtime_status} />
       </div>
       <MCPServerRowActions
         server={server}
@@ -335,6 +324,23 @@ function MCPServerRow({
         }
       />
     </div>
+  );
+}
+
+function MCPServerObservation({ runtime }: { runtime: SettingsMCPServerEntry["runtime_status"] }) {
+  const locale = useLocale();
+  if (!runtime) return null;
+  return (
+    <>
+      {runtime.checking && (
+        <span className="text-form-hint text-subtle">
+          {m.settings_mcp_checking({}, { locale })}
+        </span>
+      )}
+      {runtime.observed_at && (
+        <Time className="text-form-hint text-subtle" iso={runtime.observed_at} mode="relative" />
+      )}
+    </>
   );
 }
 
