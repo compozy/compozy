@@ -13,6 +13,8 @@ O CompozyOS divide o histórico do terminal em três classes de dados.
 
 O prazo de `terminal.recording_retention_days` vale para a saída salva dos comandos e as gravações. A leitura termina na expiração.
 Após a inicialização, o daemon remove arquivos expirados a cada hora. Arquivos compartilhados permanecem até a última referência expirar.
+Se o caminho de um arquivo for inválido, o daemon mantém o registro e continua com os outros arquivos.
+Ele registra um aviso e repete as remoções que falharam na próxima execução.
 
 O diário cria uma linha a cada limite de comando detectado em um terminal do CompozyOS. Ele registra autor, comando, diretório de trabalho, tempos, motivo do encerramento, aprovação, tamanho da saída, truncamento e método de detecção. A lista do diário contém os dados dos comandos.
 Consulte a saída recente em separado enquanto o daemon ainda a mantém.

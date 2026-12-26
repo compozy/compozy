@@ -48,14 +48,24 @@ func (d *DB) TerminalRecording(ctx context.Context, id string) (TerminalRecordin
 }
 
 // TerminalFileSweep tracks one fixed cutoff across short, independently locked batches.
-// Only failed removals remain ahead of the next batch. A new sweep retries them.
+// Advance past each attempted row. A new sweep retries failures that still exist.
 type TerminalFileSweep struct {
-	ExpiresAt         int64
-	Remove            func(string) error
-	AliasPath         func(string) string
-	skippedArtifacts  int64
-	skippedRecordings int64
-	firstFailure      error
+	ExpiresAt    int64
+	Remove       func(string) error
+	AliasPath    func(string) string
+	artifacts    terminalFileCursor
+	recordings   terminalFileCursor
+	firstFailure error
+}
+
+type terminalFileCursor struct {
+	expiresAt sql.NullInt64
+	id        string
+}
+
+func (c *terminalFileCursor) advance(expiresAt int64, id string) {
+	c.expiresAt = sql.NullInt64{Int64: expiresAt, Valid: true}
+	c.id = id
 }
 
 func (s *TerminalFileSweep) alias(path string) string {
@@ -65,12 +75,11 @@ func (s *TerminalFileSweep) alias(path string) string {
 	return path
 }
 
-func (s *TerminalFileSweep) removed(path string, skipped *int64) bool {
+func (s *TerminalFileSweep) removed(path string) bool {
 	if err := s.Remove(path); err != nil {
 		if s.firstFailure == nil {
 			s.firstFailure = err
 		}
-		*skipped++
 		return false
 	}
 	return true
@@ -82,25 +91,31 @@ func (d *DB) SweepExpiredTerminalFiles(ctx context.Context, sweep *TerminalFileS
 	const batchSize = 250
 	queries := sqlcgen.New(d.db)
 	artifacts, err := queries.ListExpiredTerminalArtifacts(ctx, sqlcgen.ListExpiredTerminalArtifactsParams{
-		ExpiresAt: sweep.ExpiresAt, BatchSize: batchSize, Skipped: sweep.skippedArtifacts,
+		ExpiresAt: sweep.ExpiresAt, BatchSize: batchSize,
+		AfterExpiresAt: sweep.artifacts.expiresAt, AfterID: sweep.artifacts.id,
 	})
 	if err != nil {
 		return false, fmt.Errorf("store: list expired terminal artifacts: %w", err)
 	}
 	recordings, err := queries.ListExpiredTerminalRecordings(ctx, sqlcgen.ListExpiredTerminalRecordingsParams{
-		ExpiresAt: sweep.ExpiresAt, BatchSize: batchSize, Skipped: sweep.skippedRecordings,
+		ExpiresAt: sweep.ExpiresAt, BatchSize: batchSize,
+		AfterExpiresAt: sweep.recordings.expiresAt, AfterID: sweep.recordings.id,
 	})
 	if err != nil {
 		return false, fmt.Errorf("store: list expired terminal recordings: %w", err)
 	}
 	if len(recordings) > 0 {
-		if err := queries.ClearExpiredTerminalRecordingLinks(ctx, sqlcgen.ClearExpiredTerminalRecordingLinksParams{
-			ExpiresAt: sweep.ExpiresAt, BatchSize: batchSize, Skipped: sweep.skippedRecordings,
-		}); err != nil {
+		// Clear only the selected links, even if another writer changes the eligible rows.
+		ids := make([]sql.NullString, len(recordings))
+		for i := range recordings {
+			ids[i] = nullableString(&recordings[i].ID)
+		}
+		if err := queries.ClearExpiredTerminalRecordingLinks(ctx, ids); err != nil {
 			return false, fmt.Errorf("store: clear expired terminal recording links: %w", err)
 		}
 	}
 	for _, artifact := range artifacts {
+		sweep.artifacts.advance(artifact.ExpiresAt, artifact.ID)
 		refs, countErr := queries.CountOtherTerminalArtifactPathRefs(
 			ctx,
 			sqlcgen.CountOtherTerminalArtifactPathRefsParams{
@@ -110,7 +125,7 @@ func (d *DB) SweepExpiredTerminalFiles(ctx context.Context, sweep *TerminalFileS
 		if countErr != nil {
 			return false, fmt.Errorf("store: count terminal artifact path references %q: %w", artifact.ID, countErr)
 		}
-		if refs == 0 && !sweep.removed(artifact.Path, &sweep.skippedArtifacts) {
+		if refs == 0 && !sweep.removed(artifact.Path) {
 			continue
 		}
 		if err := queries.DeleteTerminalArtifact(ctx, artifact.ID); err != nil {
@@ -118,6 +133,7 @@ func (d *DB) SweepExpiredTerminalFiles(ctx context.Context, sweep *TerminalFileS
 		}
 	}
 	for _, recording := range recordings {
+		sweep.recordings.advance(recording.ExpiresAt, recording.ID)
 		refs, countErr := queries.CountOtherTerminalRecordingPathRefs(
 			ctx,
 			sqlcgen.CountOtherTerminalRecordingPathRefsParams{
@@ -127,7 +143,7 @@ func (d *DB) SweepExpiredTerminalFiles(ctx context.Context, sweep *TerminalFileS
 		if countErr != nil {
 			return false, fmt.Errorf("store: count terminal recording path references %q: %w", recording.ID, countErr)
 		}
-		if refs == 0 && !sweep.removed(recording.Path, &sweep.skippedRecordings) {
+		if refs == 0 && !sweep.removed(recording.Path) {
 			continue
 		}
 		if err := queries.DeleteTerminalRecording(ctx, recording.ID); err != nil {

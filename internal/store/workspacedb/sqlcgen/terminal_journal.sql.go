@@ -8,25 +8,27 @@ package sqlcgen
 import (
 	"context"
 	"database/sql"
+	"strings"
 )
 
 const clearExpiredTerminalRecordingLinks = `-- name: ClearExpiredTerminalRecordingLinks :exec
 UPDATE terminal_commands
 SET recording_id = NULL
-WHERE recording_id IN (
-  SELECT id FROM terminal_recordings WHERE expires_at <= ?1
-  ORDER BY expires_at, id LIMIT ?3 OFFSET ?2
-)
+WHERE recording_id IN (/*SLICE:recording_ids*/?)
 `
 
-type ClearExpiredTerminalRecordingLinksParams struct {
-	ExpiresAt int64 `json:"expires_at"`
-	Skipped   int64 `json:"skipped"`
-	BatchSize int64 `json:"batch_size"`
-}
-
-func (q *Queries) ClearExpiredTerminalRecordingLinks(ctx context.Context, arg ClearExpiredTerminalRecordingLinksParams) error {
-	_, err := q.db.ExecContext(ctx, clearExpiredTerminalRecordingLinks, arg.ExpiresAt, arg.Skipped, arg.BatchSize)
+func (q *Queries) ClearExpiredTerminalRecordingLinks(ctx context.Context, recordingIds []sql.NullString) error {
+	query := clearExpiredTerminalRecordingLinks
+	var queryParams []any
+	if len(recordingIds) > 0 {
+		for _, v := range recordingIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:recording_ids*/?", strings.Repeat(",?", len(recordingIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:recording_ids*/?", "NULL", 1)
+	}
+	_, err := q.db.ExecContext(ctx, query, queryParams...)
 	return err
 }
 
@@ -289,24 +291,34 @@ func (q *Queries) InsertTerminalRecording(ctx context.Context, arg InsertTermina
 }
 
 const listExpiredTerminalArtifacts = `-- name: ListExpiredTerminalArtifacts :many
-SELECT id, path FROM terminal_artifacts
+SELECT id, path, expires_at FROM terminal_artifacts
 WHERE expires_at <= ?1
-ORDER BY expires_at, id LIMIT ?3 OFFSET ?2
+  AND (expires_at > ?2
+    OR (expires_at = ?2 AND id > ?3)
+    OR ?2 IS NULL)
+ORDER BY expires_at, id LIMIT ?4
 `
 
 type ListExpiredTerminalArtifactsParams struct {
-	ExpiresAt int64 `json:"expires_at"`
-	Skipped   int64 `json:"skipped"`
-	BatchSize int64 `json:"batch_size"`
+	ExpiresAt      int64         `json:"expires_at"`
+	AfterExpiresAt sql.NullInt64 `json:"after_expires_at"`
+	AfterID        string        `json:"after_id"`
+	BatchSize      int64         `json:"batch_size"`
 }
 
 type ListExpiredTerminalArtifactsRow struct {
-	ID   string `json:"id"`
-	Path string `json:"path"`
+	ID        string `json:"id"`
+	Path      string `json:"path"`
+	ExpiresAt int64  `json:"expires_at"`
 }
 
 func (q *Queries) ListExpiredTerminalArtifacts(ctx context.Context, arg ListExpiredTerminalArtifactsParams) ([]ListExpiredTerminalArtifactsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listExpiredTerminalArtifacts, arg.ExpiresAt, arg.Skipped, arg.BatchSize)
+	rows, err := q.db.QueryContext(ctx, listExpiredTerminalArtifacts,
+		arg.ExpiresAt,
+		arg.AfterExpiresAt,
+		arg.AfterID,
+		arg.BatchSize,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -314,7 +326,7 @@ func (q *Queries) ListExpiredTerminalArtifacts(ctx context.Context, arg ListExpi
 	items := []ListExpiredTerminalArtifactsRow{}
 	for rows.Next() {
 		var i ListExpiredTerminalArtifactsRow
-		if err := rows.Scan(&i.ID, &i.Path); err != nil {
+		if err := rows.Scan(&i.ID, &i.Path, &i.ExpiresAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -329,24 +341,34 @@ func (q *Queries) ListExpiredTerminalArtifacts(ctx context.Context, arg ListExpi
 }
 
 const listExpiredTerminalRecordings = `-- name: ListExpiredTerminalRecordings :many
-SELECT id, path FROM terminal_recordings
+SELECT id, path, expires_at FROM terminal_recordings
 WHERE expires_at <= ?1
-ORDER BY expires_at, id LIMIT ?3 OFFSET ?2
+  AND (expires_at > ?2
+    OR (expires_at = ?2 AND id > ?3)
+    OR ?2 IS NULL)
+ORDER BY expires_at, id LIMIT ?4
 `
 
 type ListExpiredTerminalRecordingsParams struct {
-	ExpiresAt int64 `json:"expires_at"`
-	Skipped   int64 `json:"skipped"`
-	BatchSize int64 `json:"batch_size"`
+	ExpiresAt      int64         `json:"expires_at"`
+	AfterExpiresAt sql.NullInt64 `json:"after_expires_at"`
+	AfterID        string        `json:"after_id"`
+	BatchSize      int64         `json:"batch_size"`
 }
 
 type ListExpiredTerminalRecordingsRow struct {
-	ID   string `json:"id"`
-	Path string `json:"path"`
+	ID        string `json:"id"`
+	Path      string `json:"path"`
+	ExpiresAt int64  `json:"expires_at"`
 }
 
 func (q *Queries) ListExpiredTerminalRecordings(ctx context.Context, arg ListExpiredTerminalRecordingsParams) ([]ListExpiredTerminalRecordingsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listExpiredTerminalRecordings, arg.ExpiresAt, arg.Skipped, arg.BatchSize)
+	rows, err := q.db.QueryContext(ctx, listExpiredTerminalRecordings,
+		arg.ExpiresAt,
+		arg.AfterExpiresAt,
+		arg.AfterID,
+		arg.BatchSize,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -354,7 +376,7 @@ func (q *Queries) ListExpiredTerminalRecordings(ctx context.Context, arg ListExp
 	items := []ListExpiredTerminalRecordingsRow{}
 	for rows.Next() {
 		var i ListExpiredTerminalRecordingsRow
-		if err := rows.Scan(&i.ID, &i.Path); err != nil {
+		if err := rows.Scan(&i.ID, &i.Path, &i.ExpiresAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
