@@ -53,6 +53,8 @@
     "Attempts": "Tentativas",
     "Failures": "Falhas",
     "Cases": "Casos",
+    "Checkpoint capture failures": "Falhas na captura de checkpoints",
+    "At least half of recent checkpoint captures failed. Check the stage durations in the daemon log.": "Pelo menos metade das capturas recentes de checkpoints falhou. Consulte a duração de cada etapa no log do daemon.",
     "Case ledger": "Histórico de casos",
     "The history of old cases is complete.": "O histórico dos casos antigos está completo.",
     "The history of old cases is still loading.": "O histórico dos casos antigos ainda está sendo carregado.",

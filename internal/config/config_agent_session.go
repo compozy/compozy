@@ -260,6 +260,7 @@ type ObservabilityConfig struct {
 	MaxGlobalBytes    int64                         `toml:"max_global_bytes"`
 	AgentProbeTimeout time.Duration                 `toml:"agent_probe_timeout"`
 	Transcripts       ObservabilityTranscriptConfig `toml:"transcripts"`
+	Slow              ObservabilitySlowConfig       `toml:"slow"`
 	OTel              ObservabilityOTelConfig       `toml:"otel"`
 	Pyroscope         ObservabilityPyroscopeConfig  `toml:"pyroscope"`
 }

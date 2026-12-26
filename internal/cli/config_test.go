@@ -3291,6 +3291,18 @@ func TestConfigRenderingAndMutationHelpers(t *testing.T) {
 				wantAllowed: true,
 			},
 			{
+				name:        "Should allow the slow statement duration",
+				path:        "observability.slow.statement_threshold",
+				wantKind:    configSetDuration,
+				wantAllowed: true,
+			},
+			{
+				name:        "Should allow the slow request duration",
+				path:        "observability.slow.request_threshold",
+				wantKind:    configSetDuration,
+				wantAllowed: true,
+			},
+			{
 				name:        "Should allow the OTel metric interval [UT-008]",
 				path:        "observability.otel.metric_interval",
 				wantKind:    configSetDuration,

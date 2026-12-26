@@ -248,6 +248,9 @@ var configScalarMutationKinds = mergeConfigSetValueKinds(map[string]configSetVal
 	"agents.heartbeat.session_health_hook_min_interval": configSetDuration,
 	"observability.pyroscope.enabled":                   configSetBool,
 	"observability.pyroscope.port":                      configSetInt,
+
+	"observability.slow.statement_threshold": configSetDuration,
+	"observability.slow.request_threshold":   configSetDuration,
 },
 	roleConfigSetPathKinds(),
 	loopAndGoalConfigSetPathKinds(),

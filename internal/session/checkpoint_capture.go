@@ -13,6 +13,7 @@ import (
 	"github.com/compozy/compozy/internal/sessioncheckpoint"
 	"github.com/compozy/compozy/internal/sessionprocess"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/telemetry"
 )
 
 const (
@@ -41,6 +42,7 @@ type checkpointServices struct {
 	captureMu   sync.Mutex
 	capturing   map[string]int
 	slowUntil   map[string]time.Time
+	health      checkpointHealth
 	// settling holds the ended turns whose files are not on record yet.
 	settling map[*turnCheckpoint]chan struct{}
 	sweep    *sessioncheckpoint.RefOwners
@@ -97,14 +99,15 @@ func checkpointOptions(cfg *config.SessionCheckpointsConfig) sessioncheckpoint.C
 }
 
 type turnCheckpoint struct {
-	once    sync.Once
-	release func()
-	session *Session
-	root    string
-	turnID  string
-	row     store.SessionCheckpoint
-	options sessioncheckpoint.CaptureOptions
-	stats   sessioncheckpoint.CaptureStats
+	once                   sync.Once
+	release                func()
+	session                *Session
+	root                   string
+	turnID                 string
+	row                    store.SessionCheckpoint
+	options                sessioncheckpoint.CaptureOptions
+	stats                  sessioncheckpoint.CaptureStats
+	shadowStart, shadowEnd time.Time
 }
 
 func (m *Manager) reserveTurnCheckout(ctx context.Context, s *Session, turn *promptTurnDispatchState) error {
@@ -167,22 +170,11 @@ func (m *Manager) captureTurnCheckpoint(ctx context.Context, turn *promptTurnDis
 	defer cancel()
 	row, found, err := repo.CheckpointForTurn(capture, c.turnID)
 	if err != nil || !found {
-		if errors.Is(capture.Err(), context.DeadlineExceeded) {
-			m.checkpoints.recordCapture(c.root, m.now(), checkpointCaptureTimeout)
+		reason := "projection_unavailable"
+		if errors.Is(capture.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+			reason = checkpointCaptureTimeout
 		}
-		m.logger.WarnContext(
-			ctx,
-			checkpointCaptureDegraded,
-			"session_id",
-			s.ID,
-			"turn_id",
-			c.turnID,
-			"phase",
-			"baseline",
-			"reason",
-			"projection_unavailable",
-			"error", err,
-		)
+		m.logCapture(ctx, c, row, "baseline", start, reason, err)
 		return
 	}
 	if row.BaselineTreeOID != "" || row.FileState == "pruned" {
@@ -199,19 +191,7 @@ func (m *Manager) captureTurnCheckpoint(ctx context.Context, turn *promptTurnDis
 			m.queueCheckpointTimeout(ctx, repo, row)
 			return
 		}
-		m.logger.WarnContext(
-			ctx,
-			checkpointCaptureDegraded,
-			"session_id",
-			s.ID,
-			"message_id",
-			row.MessageID,
-			"phase",
-			"baseline",
-			"reason",
-			"storage_failed",
-			"error", err,
-		)
+		m.logCapture(ctx, c, row, "baseline", start, "storage_failed", err)
 		return
 	}
 	c.row = row
@@ -244,7 +224,7 @@ func (m *Manager) queueCheckpointTimeout(
 				failed.MessageID,
 				"reason",
 				"storage_failed",
-				"error", err,
+				"error_type", telemetry.Classify(err),
 			)
 		}
 	})
@@ -280,13 +260,14 @@ func (m *Manager) captureBaseline(capture context.Context, c *turnCheckpoint, ro
 			break
 		}
 		identity := captureCheckoutIdentity(capture, meta.CWDValue())
+		c.shadowStart = time.Now()
 		result, captureErr := m.checkpoints.shadow.CaptureBaseline(
 			capture,
 			meta.CWDValue(),
 			sessioncheckpoint.BaselineRef(s.ID, row.MessageID),
 			c.options,
 		)
-		c.stats = result.Stats
+		c.shadowEnd, c.stats = time.Now(), result.Stats
 		switch {
 		case captureErr != nil:
 			cause = fmt.Errorf("session: capture baseline tree: %w", captureErr)
@@ -353,46 +334,13 @@ func checkpointStrings(values []string) string {
 	return string(b)
 }
 
-func (m *Manager) logCapture(
-	ctx context.Context,
-	c *turnCheckpoint,
-	row store.SessionCheckpoint,
-	phase string,
-	start time.Time,
-	reason string,
-	cause error,
-) {
-	m.checkpoints.recordCapture(c.root, m.now(), reason)
-	logger := m.logger.With(
-		"session_id", c.session.ID, "message_id", row.MessageID, "phase", phase,
-		"duration_ms", time.Since(start).Milliseconds(),
-		"discovery_ms", c.stats.DiscoveryMS, "seed_ms", c.stats.SeedMS,
-		"inventory_ms", c.stats.InventoryMS, "tree_ms", c.stats.TreeMS, "tree_reused", c.stats.Reused,
-	)
-	if reason != "" {
-		logger.InfoContext(ctx, checkpointCaptureDegraded, "reason", reason, "error", cause)
-		return
-	}
-	var skipped []string
-	if err := json.Unmarshal([]byte(row.SkippedPathsJSON), &skipped); err != nil {
-		return
-	}
-	logger.InfoContext(
-		ctx,
-		"session.checkpoint.captured",
-		"files_changed",
-		row.FilesChanged,
-		"skipped_count",
-		len(skipped),
-	)
-}
-
 // recordTurnFiles pins the checkout at the end of a turn and counts the changes since its baseline.
 func (m *Manager) recordTurnFiles(c *turnCheckpoint) {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(m.fallbackLifecycleContext()), c.options.Timeout)
 	defer cancel()
 	c.stats = sessioncheckpoint.CaptureStats{}
+	c.shadowStart, c.shadowEnd = time.Time{}, time.Time{}
 	err := m.captureAfter(ctx, c)
 	reason := ""
 	if err != nil {
@@ -411,13 +359,14 @@ func (m *Manager) captureAfter(ctx context.Context, c *turnCheckpoint) error {
 		return err
 	}
 	shadow := m.checkpoints.shadow
+	c.shadowStart = time.Now()
 	result, err := shadow.CaptureAfter(
 		ctx,
 		row.CheckoutRoot,
 		sessioncheckpoint.AfterRef(c.session.ID, row.MessageID),
 		c.options,
 	)
-	c.stats = result.Stats
+	c.shadowEnd, c.stats = time.Now(), result.Stats
 	if err != nil {
 		return err
 	}

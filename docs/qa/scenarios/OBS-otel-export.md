@@ -317,3 +317,17 @@ This walk needs an isolated instance of the stack in `infra/observability`. The 
 8. Trigger an automatic capture. Confirm that the next complete window reaches Pyroscope.
 9. Check for dynamic labels, private filenames and paths in the exported profile. Expect none.
 10. Stop Pyroscope. Confirm that the daemon continues and logs no response payload.
+
+## Slow requests, SQL reads and pool waits
+
+Status: not run. Use an isolated lab.
+
+1. Disable OTLP export. Set both thresholds in `[observability.slow]` to `"1ns"` in the global lab configuration.
+2. Restart the lab daemon. Request the session list twice within one minute.
+3. Check for successful GET lines at `info` with route templates. Check that event streams stay at `debug`.
+4. Find `slow SQLite statement` warnings. Check for at most one line per database kind and statement ID.
+5. Check that the warnings omit SQL text, arguments, paths and session content.
+6. Enable metric export as in walk 1. Restart the lab daemon and request the session list again.
+7. Inspect `compozy.db.read.duration`, `compozy.db.pool.wait.count` and `compozy.db.pool.wait.duration` at the collector.
+8. Confirm that only `compozy.db.kind` identifies the database. Both wait counters can stay at zero without contention.
+9. Remove the two lab thresholds and restart the lab daemon.

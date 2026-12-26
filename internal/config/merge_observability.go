@@ -36,6 +36,9 @@ func (o observabilityOverlay) Apply(dst *ObservabilityConfig) {
 	if o.Pyroscope != nil {
 		o.Pyroscope.apply(&dst.Pyroscope)
 	}
+	if o.Slow != nil {
+		o.Slow.apply(&dst.Slow)
+	}
 	if o.OTel != nil {
 		o.OTel.Apply(&dst.OTel)
 	}

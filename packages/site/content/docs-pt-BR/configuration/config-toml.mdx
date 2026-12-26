@@ -75,6 +75,7 @@ Uma versão anterior do CompozyOS recusa um `config.toml` com uma chave que ela 
 | `[observability]`                                          | Atividade dos agentes, retenção e limite de armazenamento da telemetria.                                                           | ativada, 7 dias e 1 GiB                                                                                                                                               |
 | `[observability.transcripts]`                              | Obsoletas. Essas chaves não têm efeito e a v0.10.0 as remove.                                                                      | sem efeito                                                                                                                                                            |
 | `[observability.pyroscope]`                                | Perfis contínuos de CPU do daemon para o Pyroscope local. Apenas no escopo global.                                                 | desativado, porta 4040                                                                                                                                                |
+| `[observability.slow]`                                     | Limites globais para comandos SQL e requisições lentas.                                                                            | `1s` para cada limite                                                                                                                                                 |
 | `[observability.otel]`                                     | Exportação de traces e métricas via OTLP para um coletor OpenTelemetry. Apenas no escopo global.                                   | desativada, `http/protobuf`, coletor local, amostragem `1.0` e métricas a cada `60s`                                                                                  |
 | `[observability.otel.headers]`                             | Cabeçalhos das requisições de exportação obtidos de referências `env:` ou `vault:observability/`.                                  | nenhum                                                                                                                                                                |
 | `[log]`                                                    | Nível do log estruturado e rotação gerenciada pelo daemon.                                                                         | `level = "info"`, 10 MiB, 5 backups, 30 dias e compactação ativada                                                                                                    |
@@ -573,6 +574,10 @@ max_global_bytes = 1073741824
 [observability.pyroscope]
 enabled = false
 port = 4040
+
+[observability.slow]
+statement_threshold = "1s"
+request_threshold = "1s"
 
 [observability.otel]
 enabled = false
@@ -2032,6 +2037,20 @@ O valor padrão de `observability.pyroscope.enabled` é `false`. O valor padrão
 Use uma porta inteira entre 1 e 65535. O destino sempre usa `127.0.0.1`.
 Somente o operador pode alterar esse bloco global. Reinicie o daemon após a alteração.
 Consulte [Perfis locais de CPU](/docs/operations/telemetry-export#perfis-locais-de-cpu).
+
+## `[observability.slow]`
+
+Defina os limites no arquivo global `config.toml`. Reinicie o daemon após a alteração.
+Os logs locais funcionam mesmo com a exportação do OpenTelemetry desativada.
+
+| Campo                 | Tipo    | Padrão | Efeito no limite ou acima dele |
+| --------------------- | ------- | ------ | ------------------------------ |
+| `statement_threshold` | duração | `"1s"` | O daemon registra um aviso para o comando SQL. O mesmo limite identifica gravações lentas para captura. |
+| `request_threshold`   | duração | `"1s"` | O daemon registra requisições GET bem-sucedidas em `info`. O limite exclui streams de eventos. |
+
+Use uma duração como `"500ms"` ou `"2s"`. O valor `"0s"` restaura o padrão.
+O daemon rejeita valores negativos. Apenas o operador pode alterar os limites.
+Consulte [Métricas de leitura e espera](/docs/operations/telemetry-export#sqlite).
 
 ## `[observability.otel]`
 

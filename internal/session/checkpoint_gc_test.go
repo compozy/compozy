@@ -1,9 +1,11 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -253,6 +255,46 @@ func TestCheckpointCaptureBoundaries(t *testing.T) {
 			t.Fatal(err)
 		}
 		requireCheckpointFile(t, root, "notes.private", "existing")
+	})
+
+	t.Run("Should report durations and a safe error class on degraded captures", func(t *testing.T) {
+		t.Parallel()
+		now := time.Unix(100000, 0)
+		var output bytes.Buffer
+		m := &Manager{
+			now: func() time.Time { return now }, checkpoints: &checkpointServices{},
+			logger: slog.New(slog.NewJSONHandler(&output, nil)),
+		}
+		c := &turnCheckpoint{session: &Session{}, stats: sessioncheckpoint.CaptureStats{Lock: 250 * time.Millisecond}}
+		err := &os.PathError{Op: "read", Path: "private-checkout", Err: context.DeadlineExceeded}
+		m.logCapture(t.Context(), c, store.SessionCheckpoint{}, "baseline", time.Now(), checkpointCaptureTimeout, err)
+		log := output.String()
+		for _, want := range []string{`"outcome":"timeout"`, `"error_type":"deadline_exceeded"`, `"lock_ms":250`, `"finalize_ms":0`} {
+			if !strings.Contains(log, want) || strings.Contains(log, "private-checkout") {
+				t.Fatalf("degraded capture log = %s", log)
+			}
+		}
+	})
+
+	t.Run("Should age failures out of a bounded sample and ignore ineligible turns", func(t *testing.T) {
+		t.Parallel()
+		now := time.Unix(100000, 0)
+		m := &Manager{now: func() time.Time { return now }}
+		WithSessionCheckpoints(CheckpointDependencies{})(m)
+		for range 21 {
+			m.checkpoints.recordCapture("slow", now, checkpointCaptureTimeout)
+		}
+		for range 10 {
+			m.checkpoints.recordCapture("fast", now, "")
+			m.checkpoints.recordCapture("slow", now, "shared_workspace")
+		}
+		if attempts, failures := m.CheckpointCaptureCounts(); attempts != 20 || failures != 10 {
+			t.Fatalf("capture counts = %d attempts, %d failures", attempts, failures)
+		}
+		now = now.Add(15 * time.Minute)
+		if attempts, failures := m.CheckpointCaptureCounts(); attempts != 0 || failures != 0 {
+			t.Fatalf("expired capture counts = %d attempts, %d failures", attempts, failures)
+		}
 	})
 
 	t.Run("Should shorten only the affected checkout budget until success or a new full probe", func(t *testing.T) {

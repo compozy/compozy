@@ -26,7 +26,7 @@ func SetSlowRequestObserver(observer func(time.Duration)) {
 	slowRequestObserver.Store(&observer)
 }
 
-func observeSlowRequest(elapsed time.Duration, notes *requestNotes, header http.Header) bool {
+func observeSlowRequest(elapsed time.Duration, notes *requestNotes, header http.Header, route string) bool {
 	threshold := time.Duration(slowRequestThreshold.Load())
 	if threshold <= 0 {
 		threshold = time.Second
@@ -38,7 +38,8 @@ func observeSlowRequest(elapsed time.Duration, notes *requestNotes, header http.
 	if strings.EqualFold(strings.TrimSpace(mediaType), "text/event-stream") {
 		return false
 	}
-	if observer := slowRequestObserver.Load(); observer != nil {
+	// Manual profiles deliberately hold the request open. Do not start another capture when they finish.
+	if observer := slowRequestObserver.Load(); observer != nil && route != "/api/daemon/profile/:kind" {
 		(*observer)(elapsed)
 	}
 	return true

@@ -8,13 +8,15 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
 
 const (
-	gcRecordFile = "compozy-gc"
-	gcMaxDelay   = 24 * time.Hour
+	captureScratch = "capture-"
+	gcRecordFile   = "compozy-gc"
+	gcMaxDelay     = 24 * time.Hour
 )
 
 // Prune expires unreachable objects. It skips a shadow that did not change after
@@ -56,6 +58,9 @@ func (s *Store) pruneShadow(ctx context.Context, dir string, retention time.Dura
 	if s.seeds.active(dir) {
 		return nil
 	}
+	if err := removeAbandonedCaptures(dir); err != nil {
+		return err
+	}
 	pinned, err := hasRefs(dir)
 	if err != nil {
 		return err
@@ -75,6 +80,27 @@ func (s *Store) pruneShadow(ctx context.Context, dir string, retention time.Dura
 		return err
 	}
 	return os.WriteFile(filepath.Join(dir, gcRecordFile), []byte(packedRefsVersion(dir)), 0o600)
+}
+
+// The caller holds the shadow lock and has excluded private writes that outlived their prompt.
+func removeAbandonedCaptures(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		suffix, ok := strings.CutPrefix(entry.Name(), captureScratch)
+		if !ok || !entry.IsDir() {
+			continue
+		}
+		if _, err := strconv.ParseUint(suffix, 10, 32); err != nil {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(dir, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // forgetCollection makes the next pass collect the shadow. Call it before the

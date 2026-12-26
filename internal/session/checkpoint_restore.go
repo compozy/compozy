@@ -175,6 +175,7 @@ func (m *Manager) restorePlanLocked(
 		ctx,
 		cp.CheckoutRoot,
 		cp.BaselineTreeOID,
+		cp.HeadSHA,
 		skipped,
 		rules,
 		opts,
