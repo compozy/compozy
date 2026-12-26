@@ -115,6 +115,7 @@ func savedStateShims() []Shim {
 		saved("window-layouts", "Translate saved window settings and application IDs.",
 			"internal/windowmanager/saved_config.go", "internal/windowmanager/layout_apps.go",
 			"internal/windowmanager/saved_shortcuts.go", "internal/windowmanager/snapshot_v4.go",
+			"internal/windowmanager/retired_shortcuts.go",
 			"internal/windowmanager/snapshot_v5.go", "internal/config/merge_window_manager.go"),
 		saved("empty-desktops", "Remove seeded New Tabs only once per saved desktop.",
 			"internal/windowmanager/empty_desktop.go", "internal/windowmanager/statekeys/keys.go",

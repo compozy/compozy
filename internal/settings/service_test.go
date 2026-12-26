@@ -951,6 +951,39 @@ bottom_center = 42
 		})
 	}
 
+	t.Run("Should preserve inactive Automations shortcuts when saving a history limit", func(t *testing.T) {
+		t.Parallel()
+		home := testHomePaths(t)
+		const bindings = `
+[window_manager.shortcuts]
+"app.open.automations" = [""]
+"app.open.jobs" = "alt+KeyY"
+
+[window_manager.global_shortcuts]
+"app.open.jobs" = "control+alt+KeyJ"
+"app.open.triggers" = "control+alt+KeyT"
+`
+		writeFile(t, home.ConfigFile, baseSettingsConfig()+bindings)
+		service := testService(t, home, Dependencies{})
+		desired := compozyconfig.DefaultWindowManagerConfig()
+		desired.HistoryLimit++
+		if _, err := service.UpdateSection(t.Context(), SectionUpdateRequest{
+			Section: SectionWindowManager, WindowManager: &desired, WindowManagerPreserveShortcuts: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		loaded, err := compozyconfig.LoadForHome(home)
+		if err != nil || loaded.WindowManager.HistoryLimit != desired.HistoryLimit {
+			t.Fatalf("history limit = %d, err = %v", loaded.WindowManager.HistoryLimit, err)
+		}
+		saved := readFile(t, home.ConfigFile)
+		for line := range strings.SplitSeq(strings.TrimSpace(bindings), "\n") {
+			if !strings.Contains(saved, line) {
+				t.Fatalf("saved shortcut changed %q in %s", line, saved)
+			}
+		}
+	})
+
 	t.Run("Should preserve current shortcuts when saving stale behavior with zero gaps", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

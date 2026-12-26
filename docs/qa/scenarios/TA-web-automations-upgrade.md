@@ -31,6 +31,11 @@ overlaps: TA-web-automations-listing; ET-palette-domain-views
 13. Assign the Triggers global shortcut to a different local command. Restart the daemon.
 14. Check that Triggers keeps the global slot for Automations. Confirm that the Jobs shortcut works inside the app.
 15. Repeat with an explicit global Automations shortcut. Verify that it and the local command keep their bindings.
+16. Assign both old global shortcuts to other local commands. Remove the explicit global Automations shortcut.
+17. Restart the daemon. Confirm that Jobs keeps the global slot and the warning identifies the inactive Triggers shortcut.
+18. Set the local Automations binding to `[""]`. Keep the old Jobs shortcut. Verify that Automations stays unbound locally.
+19. Repeat with `[]` and `""`. Change the history limit. Verify that the settings file retains both old global shortcuts.
+20. Restore an open and a closed Automations window with old navigation paths. Check both app IDs after Undo and Redo.
 
 The daemon migrates saved routes during an upgrade or layout import. Its migration fixtures cover old filters and nested paths.
 

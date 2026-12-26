@@ -4,6 +4,7 @@ type: breaking
 ---
 
 - Send `wait: true` for a verified stop or `wait: false` for immediate acceptance on HTTP, UDS, and `compozy__session_stop`.
+  HTTP and UDS reject a missing body, an omitted `wait`, or `wait: null` with status 400.
 - Use `--expected-turn` with `session prompt` and `session input steer`. The rewind command still uses `--expected-turn-id`.
 - A tool that requires a caller session returns `tool_denied` with reason `session_required`. Pass `--session` when you invoke it.
 - Use the current project name or ID after a reserved name migration. Old project names no longer resolve.
@@ -20,5 +21,7 @@ type: breaking
 - Update `window_manager.stack.grouped`, `window_manager.stack.ungrouped`, and `window_manager.stack.activated` hooks to `window_manager.tab.split`, `window_manager.tab.unsplit`, and `window_manager.tab.activated`.
 - Use `automations` for `jobs` and `triggers`. Update palette IDs to `app.open.automations` and `palette.view.automations`.
 - Change `/jobs/<id>` and `/triggers/<id>` links to `/automations/jobs/<id>` and `/automations/triggers/<id>`.
-- Jobs and Triggers shortcuts now open Automations. Each command keeps one global shortcut. Additional shortcuts work inside the app if their keys are free. Existing local bindings take priority. The original settings file stays intact.
+- Jobs and Triggers shortcuts now open Automations. Each command keeps one global shortcut.
+  Additional shortcuts work inside the app if their keys are free. An explicit empty Automations binding stays empty.
+  The daemon warns when a global shortcut has no free slot. The saved keys stay in the original settings file.
 - Saved layouts and config files still load. The loader maps the old floating policy to `tab` and keeps retired shortcuts inactive.

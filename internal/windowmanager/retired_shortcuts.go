@@ -9,7 +9,9 @@ const (
 // RetiredShortcut accepts stored bindings without assigning an action.
 func RetiredShortcut(id string) bool {
 	switch id {
-	case retiredWindowMinimize, "window.zoom", "window.toggle_floating",
+	case openAppShortcutPrefix + retiredJobsApp, openAppShortcutPrefix + retiredTriggersApp,
+		viewShortcutPrefix + retiredJobsApp, viewShortcutPrefix + retiredTriggersApp,
+		retiredWindowMinimize, "window.zoom", "window.toggle_floating",
 		retiredWindowMergeAll, retiredWindowTabDetach,
 		"window.tile.top-left", "window.tile.top-right", "window.tile.bottom-left", "window.tile.bottom-right":
 		return true

@@ -53,7 +53,7 @@ func DecodeWorkspaceConfigJSON(data []byte) (WorkspaceConfig, []Deprecation, err
 	if err := decoder.Decode(&decoded); err != nil {
 		return WorkspaceConfig{}, nil, err
 	}
-	decoded.Shortcuts = MigrateSavedAutomationShortcuts(decoded.Shortcuts, nil)
+	decoded.Shortcuts, _ = MigrateSavedAutomationShortcuts(decoded.Shortcuts, nil)
 	return decoded, deprecations, nil
 }
 
@@ -143,5 +143,5 @@ func migrateSavedHistoryState(state *State) {
 	if overrides.NewWindowPolicy != nil && *overrides.NewWindowPolicy == "floating" {
 		overrides.NewWindowPolicy = new(NewWindowTab)
 	}
-	overrides.Shortcuts = MigrateSavedAutomationShortcuts(overrides.Shortcuts, nil)
+	overrides.Shortcuts, _ = MigrateSavedAutomationShortcuts(overrides.Shortcuts, nil)
 }
