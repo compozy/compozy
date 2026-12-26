@@ -862,6 +862,25 @@ func TestHomeRootEditPermissions(t *testing.T) {
 			if got := policy.providerMode(modes, mode, false, "claude", "absent"); got != "default" {
 				t.Fatalf("fallback = %q", got)
 			}
+			for _, tc := range []struct {
+				provider, reviewer, want string
+				modes                    []string
+			}{
+				{"gemini", "", "default", []string{"plan", "default", "auto_edit"}},
+				{"opencode", "plan", "ask", []string{"plan", "ask"}},
+				{"claude", "", "acceptEdits", []string{"plan", "acceptEdits"}},
+				{"codex", "", "workspace-write", []string{"read-only", "workspace-write"}},
+				{"codex", "agent", "", []string{"read-only", "agent", "full-access"}},
+				{"cursor", "", "", []string{"plan"}},
+			} {
+				want := tc.want
+				if mode == compozyconfig.PermissionModeAuto && tc.reviewer == "agent" {
+					want = "agent"
+				}
+				if got := policy.providerMode(tc.modes, mode, true, tc.provider, tc.reviewer); got != want {
+					t.Fatalf("%s %v mode = %q, want %q", tc.provider, tc.modes, got, want)
+				}
+			}
 			unrestricted, err := newPermissionPolicy(compozyconfig.PermissionModeApproveAll, home)
 			if err != nil {
 				t.Fatal(err)

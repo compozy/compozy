@@ -1,11 +1,9 @@
 package config
 
 type configOverlay struct {
-	ProjectApprovals []ProjectApproval `toml:"project_approvals"`
-	projectSource    string
-	projectDigest    string
-	Cases            casesOverlay `toml:"cases"`
-	UserScope        struct {
+	projectSource string
+	Cases         casesOverlay `toml:"cases"`
+	UserScope     struct {
 		WorkDir *string `toml:"work_dir"`
 	} `toml:"user_scope"`
 	ProviderUsage    *providerUsageOverlay      `toml:"provider_usage"`

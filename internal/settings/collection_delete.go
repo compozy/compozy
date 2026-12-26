@@ -61,7 +61,7 @@ func (s *service) putHook(
 		return MutationResult{}, err
 	}
 
-	if _, err := compozyconfig.EditConfigOverlay(
+	committed, err := compozyconfig.EditConfigOverlay(
 		s.homePaths,
 		root,
 		target,
@@ -73,13 +73,15 @@ func (s *service) putHook(
 				hookDeclarationMap(normalized),
 			)
 		},
-	); err != nil {
+	)
+	if err != nil {
 		return MutationResult{}, fmt.Errorf("settings: write hook %q: %w", name, err)
 	}
 
 	result := mutationResultForCollection(CollectionHooks, scope, workspaceID, target.Kind())
 	result.ProfileName = profileName
 	result.writePath = target.Path()
+	s.recordProjectConfigWrite(ctx, &result, root, &committed, "hook", name)
 	return result, nil
 }
 

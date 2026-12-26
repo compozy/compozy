@@ -34,6 +34,7 @@ type Resolver struct {
 	homePaths           compozyconfig.HomePaths
 	loadConfig          ConfigLoader
 	loadProfileConfig   ProfileConfigLoader
+	projectConsent      ProjectConsent
 	profileAvailability ProfileAvailabilityChecker
 	logger              *slog.Logger
 	now                 func() time.Time
@@ -92,6 +93,7 @@ func NewResolver(store Store, opts ...Option) (*Resolver, error) {
 		homePaths:           resolvedOpts.homePaths,
 		loadConfig:          resolvedOpts.loadConfig,
 		loadProfileConfig:   resolvedOpts.loadProfileConfig,
+		projectConsent:      resolvedOpts.projectConsent,
 		profileAvailability: resolvedOpts.profileAvailability,
 		logger:              resolvedOpts.logger,
 		now:                 resolvedOpts.now,
@@ -191,6 +193,11 @@ func (r *Resolver) resolve(
 	}
 	resolved.WorkspaceID = identity.WorkspaceID
 	resolved.ProfileID = strings.TrimSpace(profileID)
+	if r.projectConsent != nil {
+		if err := r.projectConsent(ctx, &resolved, true); err != nil {
+			return ResolvedWorkspace{}, err
+		}
+	}
 	r.storeResolvedCacheEntry(cacheKey, generation, ws, &resolved, scan, now)
 	return resolved, nil
 }

@@ -25,7 +25,7 @@ func (p permissionPolicy) sensitiveHomeEdit(path string) bool {
 	if !p.guardsHomeEdits(p.mode) {
 		return false
 	}
-	if fileutil.Sensitive(path) {
+	if isWithinRoot(p.homeRoot, path) && fileutil.Sensitive(path) {
 		return true
 	}
 	if home, err := compozyconfig.ResolveHomePaths(); err == nil && containsHomeLocation(home.HomeDir, path) {
@@ -49,7 +49,7 @@ func containsHomeLocation(location, path string) bool {
 
 func (p permissionPolicy) providerMode(modes []string, mode compozyconfig.PermissionMode, gateway bool, provider, reviewer string) string {
 	if p.guardsHomeEdits(mode) {
-		if mode == compozyconfig.PermissionModeAuto && reviewer != "" {
+		if mode == compozyconfig.PermissionModeAuto && reviewer != "" && !planningMode(reviewer) {
 			for _, candidate := range modes {
 				if strings.EqualFold(strings.TrimSpace(candidate), strings.TrimSpace(reviewer)) &&
 					!compozyconfig.IsUnrestrictedACPOption(provider, sessionConfigModeKey, candidate) {
@@ -57,7 +57,25 @@ func (p permissionPolicy) providerMode(modes []string, mode compozyconfig.Permis
 				}
 			}
 		}
-		return preferredSessionMode(modes, compozyconfig.PermissionModeApproveReads, true, provider, "")
+		for _, callback := range permissionGatewayModeCandidates() {
+			for _, candidate := range modes {
+				if strings.EqualFold(strings.TrimSpace(candidate), callback) {
+					return strings.TrimSpace(candidate)
+				}
+			}
+		}
+		// Providers without a callback mode can handle edits internally. The daemon can
+		// guard only edits that reach ACP. Plan and read-only modes would prevent edits.
+		return preferredSessionMode(modes, compozyconfig.PermissionModeApproveEdits, false, provider, "")
 	}
 	return preferredSessionMode(modes, mode, gateway, provider, reviewer)
+}
+
+func planningMode(mode string) bool {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "plan", "read-only", "readonly", "read_only":
+		return true
+	default:
+		return false
+	}
 }
