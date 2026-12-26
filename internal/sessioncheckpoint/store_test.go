@@ -18,9 +18,10 @@ import (
 )
 
 type fixture struct {
-	t     *testing.T
-	root  string
-	store *Store
+	t       *testing.T
+	root    string
+	store   *Store
+	options CaptureOptions
 }
 
 func newFixture(t *testing.T) fixture {
@@ -97,7 +98,7 @@ func (f fixture) remove(name string) {
 func (f fixture) capture(subdir string) CaptureResult {
 	f.t.Helper()
 	ref := BaselineRef("session:one", "msg/one")
-	result, err := f.store.CaptureBaseline(f.t.Context(), filepath.Join(f.root, subdir), ref, CaptureOptions{})
+	result, err := f.store.CaptureBaseline(f.t.Context(), filepath.Join(f.root, subdir), ref, f.options)
 	if err != nil || result.UnavailableReason != "" || result.TreeOID == "" || result.RefName != ref {
 		f.t.Fatalf("baseline = %+v, error = %v", result, err)
 	}
@@ -115,8 +116,8 @@ func (f fixture) lock(base CaptureResult) func() {
 
 func (f fixture) plan(base CaptureResult) RestorePlan {
 	f.t.Helper()
-	plan, err := f.store.DiffWorkingTreeToBaseline(f.t.Context(), base.CheckoutRoot, base.TreeOID,
-		base.SkippedPaths, base.BaselineIgnoreRules, CaptureOptions{})
+	plan, err := f.store.DiffWorkingTreeToBaseline(f.t.Context(), base.CheckoutRoot, base.TreeOID, base.HeadSHA,
+		base.SkippedPaths, base.BaselineIgnoreRules, f.options)
 	if err != nil {
 		f.t.Fatal(err)
 	}

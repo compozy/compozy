@@ -89,6 +89,72 @@ func TestRestoreExclusions(t *testing.T) {
 		}
 	})
 
+	t.Run("Should protect the whole clean LFS set above budget and restore other files", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.options.cleanLFSBudget = 7
+		f.write(".gitattributes", "*.dat filter=lfs -text\n")
+		f.write("a.dat", "aaaa")
+		f.write("b.dat", "bbbb")
+		f.write("edited.dat", "old")
+		f.write("plain", "before")
+		f.commit()
+		f.write("edited.dat", "updated")
+		f.write("new.dat", "untracked")
+		base := f.capture("")
+		if !slices.Equal(base.SkippedPaths, []string{"a.dat", "b.dat"}) {
+			t.Fatalf("protected LFS set = %q", base.SkippedPaths)
+		}
+		shadow := f.store.shadow(f.root).dir
+		if got := f.git(
+			shadow,
+			"ls-tree",
+			"--name-only",
+			base.TreeOID,
+		); got != ".gitattributes\nedited.dat\nnew.dat\nplain" {
+			t.Fatalf("captured files = %q", got)
+		}
+		defer f.lock(base)()
+		f.write("plain", "after")
+		plan := f.plan(base)
+		if plan.Digest == "" || len(plan.Diff.Files) != 1 || plan.Diff.Files[0].Path != "plain" {
+			t.Fatalf("unchanged protected files blocked restore: %+v", plan)
+		}
+		f.restore(plan)
+		if f.read("plain") != "before" || f.read("a.dat") != "aaaa" || f.read("b.dat") != "bbbb" {
+			t.Fatal("restore changed the protected LFS set or lost ordinary files")
+		}
+		f.write("a.dat", "agent edit")
+		plan, err := f.store.DiffWorkingTreeToBaseline(t.Context(), f.root, base.TreeOID, base.HeadSHA,
+			base.SkippedPaths, base.BaselineIgnoreRules, f.options)
+		if !errors.Is(err, ErrSkippedPathConflict) || plan.Digest != "" || f.read("a.dat") != "agent edit" {
+			t.Fatalf("protected LFS edit = %+v, %v", plan, err)
+		}
+		f.commit()
+		if plan := f.plan(base); plan.SkippedConflict != "a.dat" || plan.Digest != "" {
+			t.Fatalf("committed LFS edit = %+v", plan)
+		}
+	})
+
+	t.Run("Should restore original LFS bytes at the budget boundary", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.options.cleanLFSBudget = 6
+		f.write(".gitattributes", "*.dat filter=lfs text eol=crlf\n")
+		f.write("small.dat", "data\r\n")
+		f.commit()
+		base := f.capture("")
+		if len(base.SkippedPaths) != 0 || base.TreeOID == f.git(f.root, "rev-parse", "HEAD:") {
+			t.Fatalf("small LFS file lost raw bytes: %+v", base)
+		}
+		defer f.lock(base)()
+		f.write("small.dat", "new content\r\n")
+		f.restore(f.plan(base))
+		if got := f.read("small.dat"); got != "data\r\n" {
+			t.Fatalf("restored bytes = %q", got)
+		}
+	})
+
 	t.Run("Should preserve oversized untracked files in both size transitions", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)

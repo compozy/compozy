@@ -21,6 +21,8 @@ import (
 type CaptureOptions struct {
 	Timeout               time.Duration
 	MaxUntrackedFileBytes int64
+	protected             map[string]bool
+	cleanLFSBudget        int64
 }
 
 // CaptureStats separates Git and filesystem costs without retaining paths or content.

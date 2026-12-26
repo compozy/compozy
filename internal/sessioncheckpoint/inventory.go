@@ -105,15 +105,17 @@ func (c checkout) inventory(
 		files.entries[name] = entry
 	}
 	names := slices.Sorted(maps.Keys(files.entries))
-	verify, err := c.verificationPaths(ctx, names, files.entries, inputs.trustIndex)
-	if err != nil {
-		return files, nil, nil, err
+	// Refuse a modified or deleted protected path before reading its working bytes.
+	for name := range changed {
+		if opts.protected[name] {
+			return files, nil, nil, ErrSkippedPathConflict
+		}
 	}
 	root, err := os.OpenRoot(c.source.dir)
 	if err != nil {
 		return files, nil, nil, err
 	}
-	skipped, err := files.inspect(ctx, root, names, opts.MaxUntrackedFileBytes, verify, inputs.checkMode)
+	skipped, err := files.inspect(ctx, root, names, opts, inputs)
 	if err := errors.Join(err, root.Close()); err != nil {
 		return files, nil, nil, err
 	}
@@ -125,12 +127,16 @@ func (files *inventory) inspect(
 	ctx context.Context,
 	root *os.Root,
 	names []string,
-	limit int64,
-	verify map[string]bool,
-	checkMode bool,
+	opts CaptureOptions,
+	inputs inventoryInputs,
 ) ([]string, error) {
+	limit := opts.MaxUntrackedFileBytes
 	if limit <= 0 {
 		limit = defaultUntrackedLimit
+	}
+	skipLFS, err := files.exceedsLFSBudget(ctx, root, names, inputs.attributes.lfs, opts.cleanLFSBudget)
+	if err != nil {
+		return nil, err
 	}
 	skipped := make(map[string]bool)
 	dirs := map[string]bool{".": true}
@@ -142,6 +148,11 @@ func (files *inventory) inspect(
 		local, err := localPath(name)
 		if err != nil {
 			return nil, err
+		}
+		if skipLFS && entry.oid != "" && inputs.attributes.lfs[name] {
+			skipped[name] = true
+			delete(files.entries, name)
+			continue
 		}
 		blocked, err := checkAncestors(root, name, dirs)
 		if err != nil {
@@ -157,10 +168,11 @@ func (files *inventory) inspect(
 			delete(files.entries, name)
 			continue
 		}
-		if entry.oid != "" && !verify[name] && !checkMode {
+		verify := !inputs.trustIndex || inputs.attributes.verify[name]
+		if entry.oid != "" && !verify && !inputs.checkMode {
 			continue
 		}
-		skip, err := files.inspectFile(ctx, root, name, local, limit, verify[name])
+		skip, err := files.inspectFile(ctx, root, name, local, limit, verify)
 		if err != nil {
 			return nil, err
 		}
