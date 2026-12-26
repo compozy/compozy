@@ -122,11 +122,6 @@ async function sessionsAndBoard() {
     await win.getByTestId("companion-action-proposals").scrollIntoViewIfNeeded();
     await capture("s-proposal");
   });
-  await scene("clarify", async () => {
-    const win = await session(clarify);
-    await win.getByTestId("clarification-dock-question").first().waitFor();
-    await capture("s-clarify");
-  });
   await scene("session", async () => {
     const win = await session(investigation);
     await win.getByTestId("composer-context-button").waitFor();
@@ -170,7 +165,7 @@ async function sessionsAndBoard() {
     await capture("board", "board");
     await board.getByText(clarify, { exact: true }).first().click();
     await win.getByTestId("clarification-dock-question").first().waitFor();
-    await capture("clarify-board");
+    await capture("s-clarify");
   });
 }
 
