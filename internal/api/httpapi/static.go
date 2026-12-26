@@ -266,21 +266,32 @@ func (a *compressedAssets) read(name string, file io.Reader) ([]byte, error) {
 	load := a.entries[name]
 	if load == nil {
 		load = sync.OnceValues(func() ([]byte, error) {
-			var buffer bytes.Buffer
-			writer := gzip.NewWriter(&buffer)
-			if _, err := io.Copy(writer, file); err != nil {
-				return nil, err
+			data, err := compressAsset(file)
+			if err != nil {
+				// Evict once, before waking waiters. A late waiter must not evict a successful retry.
+				a.mu.Lock()
+				delete(a.entries, name)
+				a.mu.Unlock()
 			}
-			if err := writer.Close(); err != nil {
-				return nil, err
-			}
-			return buffer.Bytes(), nil
+			return data, err
 		})
 		a.entries[name] = load
 	}
 	a.mu.Unlock()
 	// The first caller also waits here, so its file remains open through compression.
 	return load()
+}
+
+func compressAsset(file io.Reader) ([]byte, error) {
+	var buffer bytes.Buffer
+	writer := gzip.NewWriter(&buffer)
+	if _, err := io.Copy(writer, file); err != nil {
+		return nil, err
+	}
+	if err := writer.Close(); err != nil {
+		return nil, err
+	}
+	return buffer.Bytes(), nil
 }
 
 func compressibleAsset(asset string) bool {

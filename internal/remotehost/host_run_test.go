@@ -307,12 +307,15 @@ func TestHostPublishesDirectAddresses(t *testing.T) {
 
 	t.Run("Should skip local virtual networks while retaining LAN and VPN interfaces", func(t *testing.T) {
 		t.Parallel()
-		for _, name := range []string{"docker0", "veth024", "br-968c3", "virbr0", "bridge100", "vmnet8", "vEthernet (WSL)"} {
+		for _, name := range []string{
+			"docker0", "veth024", "br-968c3", "virbr0", "bridge100", "vmnet8",
+			"vEthernet (WSL)", "vEthernet (WSL (Hyper-V firewall))", "vEthernet (Default Switch)",
+		} {
 			if directInterface(net.Interface{Name: name, Flags: net.FlagUp}) {
 				t.Errorf("direct discovery included %q", name)
 			}
 		}
-		for _, name := range []string{"en0", "eth0", "wlan0", "utun8", "tailscale0", "wg0"} {
+		for _, name := range []string{"en0", "eth0", "wlan0", "utun8", "tailscale0", "wg0", "vEthernet (Office LAN)"} {
 			if !directInterface(net.Interface{Name: name, Flags: net.FlagUp}) ||
 				directInterface(net.Interface{Name: name}) {
 				t.Errorf("direct discovery ignored link state for %q", name)

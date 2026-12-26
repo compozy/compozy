@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -116,6 +117,33 @@ func TestStaticRoutesServeEmbeddedIndexForRootAndDeepLinks(t *testing.T) {
 }
 
 func TestStaticRoutesServeEmbeddedAssets(t *testing.T) {
+	t.Run("Should retry a failed asset read and cache only the successful gzip response", func(t *testing.T) {
+		t.Parallel()
+		cache := &compressedAssets{}
+		const name = "assets/main-ABcd1234.js"
+		if _, err := cache.read(name, iotest.ErrReader(io.ErrUnexpectedEOF)); err == nil {
+			t.Fatal("Expected the first asset read to fail")
+		}
+		const source = "export const result = 42"
+		data, err := cache.read(name, strings.NewReader(source))
+		if err != nil {
+			t.Fatal(err)
+		}
+		reader, err := gzip.NewReader(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reader.Close()
+		decoded, err := io.ReadAll(reader)
+		if err != nil || string(decoded) != source {
+			t.Fatalf("Decoded retry = %q, error = %v", decoded, err)
+		}
+		cached, err := cache.read(name, iotest.ErrReader(io.ErrUnexpectedEOF))
+		if err != nil || !bytes.Equal(data, cached) {
+			t.Fatalf("Expected the successful result to be cached, error = %v", err)
+		}
+	})
+
 	t.Run("Should negotiate gzip only for full requests for immutable hosted assets", func(t *testing.T) {
 		dir := t.TempDir()
 		if err := os.Mkdir(filepath.Join(dir, "assets"), 0o700); err != nil {

@@ -65,6 +65,8 @@ overlaps: RT-sessions-by-computer-states; ET-web-sessions-by-computer-list; ET-w
 22. Read a transcript of more than 1 MB through `/c/{computer_id}` with `Accept-Encoding: gzip`.
     Check for `Content-Encoding: gzip` and the same JSON as on the target. Repeat without the header and check for plain JSON.
     Check that session streams continue to show each event at once.
+    In a hosted test distribution, make the first read of a versioned script fail. Restore access.
+    Repeat the gzip request without restarting the daemon. Verify the decoded script and a subsequent cached response.
 23. On the target, open an attachment that contains HTML with a script. Open its `/c/{computer_id}` URL on the controller.
     Check that the script does not run and that `Set-Cookie`, `Location` and `Access-Control-*` headers are absent.
     Make a fixture target answer with a redirect. Check that the controller returns `computer_request_failed`.
@@ -123,6 +125,8 @@ Move the Sidecar session with its uncommitted prefix-search change. Confirm the 
 - Leave a session wait pending for more than six seconds. Complete the turn. Check for the final state.
 - Repeat with a slow tool and a transcript read. Cancel an active request and verify that the caller stops waiting.
 - Enable automatic direct access with Docker and a VPN active. Verify that the VPN appears and the container bridge does not.
+- On Windows, connect through an external Hyper-V switch. Confirm that direct discovery lists the LAN address.
+  Check that it omits the WSL and Default Switch addresses.
 
 - Give the controller only `sessions:operate`. Choose another agent in the composer, cancel, then use **Continue** with that agent.
   Confirm that the target creates the new session and still refuses the agent management APIs.
