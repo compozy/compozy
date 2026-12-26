@@ -962,7 +962,7 @@ async function openPages(tabs: BrowserTab[], { bar = false, fresh = false } = {}
       {bar && <CloseFailureBar />}
     </QueryClientProvider>
   );
-  const { rerender } = render(desktop());
+  const { rerender, unmount } = render(desktop());
   const pages = () =>
     within(screen.getByRole("list", { name: "Open pages" }))
       .queryAllByRole("listitem")
@@ -978,6 +978,7 @@ async function openPages(tabs: BrowserTab[], { bar = false, fresh = false } = {}
     list,
     closeTab,
     pages,
+    unmountWindow: unmount,
     present: (next: { shown: boolean; pathname?: string }) => {
       Object.assign(harness, next);
       rerender(desktop());
@@ -1094,13 +1095,14 @@ describe("Closing Browser pages (UT-026)", () => {
   });
 
   it("restores the completed page and cancels the second close when Reopen interrupts a request", async () => {
-    const { closeTab, reopenClosed } = await openPages([first, second]);
+    const { closeTab, reopenClosed, unmountWindow } = await openPages([first, second]);
     const response = createDeferred<undefined>();
     closeTab.mockReturnValueOnce(response.promise);
     const reopen = vi
       .spyOn(browserApi, "reopenTab")
       .mockResolvedValue({ ...first, life: life + 1 });
     const settle = await closeView();
+    unmountWindow();
     await settle(true);
     await waitFor(() => expect(closeTab).toHaveBeenCalledOnce());
     await act(async () => reopenClosed(null));
@@ -1158,7 +1160,7 @@ describe("Closing Browser pages (UT-026)", () => {
   });
 
   it("reopens the exact page closed with the window after another client closed a different page", async () => {
-    const { reopenClosed } = await openPages([first, second]);
+    const { reopenClosed, unmountWindow } = await openPages([first, second]);
     const reopen = vi
       .spyOn(browserApi, "reopenTab")
       .mockResolvedValue({ ...second, life: life + 1 });
@@ -1166,6 +1168,7 @@ describe("Closing Browser pages (UT-026)", () => {
       .spyOn(browserApi, "reopenLast")
       .mockResolvedValue({ ...first, tab_id: "brw_other" });
     const settle = await closeView();
+    unmountWindow();
     await settle(true);
     await act(async () => reopenClosed(null));
     await waitFor(() =>
