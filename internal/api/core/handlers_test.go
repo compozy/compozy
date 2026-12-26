@@ -8353,7 +8353,13 @@ func TestDoctorCheckpointCapture(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			source := &checkpointDoctorSessions{attempts: tc.attempts, failures: tc.failures}
-			fixture := newHandlerFixture(t, source, okStatusObserver(), testutil.StubWorkspaceService{})
+			fixture := newHandlerFixture(
+				t,
+				&source.StubSessionManager,
+				okStatusObserver(),
+				testutil.StubWorkspaceService{},
+			)
+			fixture.Handlers.Sessions = source
 			response := performRequest(t, fixture.Engine, http.MethodGet, "/doctor?only=runtime.checkpoints", nil)
 			var payload contract.DoctorPayload
 			decodeJSON(t, response.Body.Bytes(), &payload)
