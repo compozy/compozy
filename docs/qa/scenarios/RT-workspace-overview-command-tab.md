@@ -72,6 +72,8 @@ their monogram well and corner dot. Expected text only; status fields untouched.
 1. Register two projects in an isolated lab and retain stopped session history in one.
 2. In the picker, open the project's context menu and choose Archive project. Confirm it.
 3. Verify the project disappears from the picker, project cycle, sidebar and default All projects lists.
+   Keep Home, Agents, Terminals and session search open during the change. Verify that each aggregate excludes the archived project.
+   Confirm that the Run on picker updates. Restore the project and check these views again.
 4. In Settings → General → Projects → Archived, unarchive it. Verify the same project ID, stopped
    history, worktrees and desktop layouts remain available.
 5. With a non-stopped session, a live Loop or an enabled automation, try archiving. Verify

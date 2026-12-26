@@ -275,3 +275,5 @@ QA impact 2026-12-15 (session labels): Continuing a labeled root transfers effec
 3. Check the wait message. Neither Continue nor Enter can submit a replacement during this turn.
 4. Let the turn finish. The wait message disappears and Continue becomes available without reopening the dialog.
 5. Connect an older remote computer without source replacement. Continue can still copy the completed conversation.
+6. Repeat on a current host. After a busy preview, interrupt only the source session read.
+7. Verify that Continue becomes available. Submit while the turn runs. The daemon must still refuse the replacement.

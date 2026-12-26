@@ -3322,6 +3322,14 @@ describe("SessionList Later", () => {
     expect(screen.queryByTestId("session-sidebar-later-count")).not.toBeInTheDocument();
   });
 
+  it("Should show the Later note and announce its reason outside the Later list", () => {
+    renderList({ sessions: [parked] });
+
+    const target = screen.getByTestId("session-sidebar-session-parked");
+    expect(within(target.parentElement!).getByText("Later")).toBeInTheDocument();
+    expect(target).toHaveAccessibleName(/In Later, Waiting on the vendor/);
+  });
+
   it("Should show a parked row's reason, return date and waiting messages", () => {
     renderList({ sessions: [parked], view: { ...view, shelf: "later" } });
 

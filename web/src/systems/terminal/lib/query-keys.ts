@@ -3,13 +3,15 @@ import type { TerminalJournalFilters, TerminalScopeKey } from "../types";
 
 export function terminalKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
   const root = computerQueryKey(computerId, "terminal");
+  const aggregates = () => [...root, "aggregate"] as const;
   return {
     all: () => root,
     catalog: (scope: TerminalScopeKey) =>
       [...root, "catalog", scope.workspaceId, scope.profileKey] as const,
+    aggregates,
     /** The All projects list, per Project-filter selection and profile lens. */
     aggregate: (selection: string, profileKey: string) =>
-      [...root, "aggregate", selection, profileKey] as const,
+      [...aggregates(), selection, profileKey] as const,
     detail: (scope: TerminalScopeKey, terminalId: string) =>
       [...root, "detail", scope.workspaceId, scope.profileKey, terminalId] as const,
     activity: (scope: TerminalScopeKey, terminalId: string) =>

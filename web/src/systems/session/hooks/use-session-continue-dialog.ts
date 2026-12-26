@@ -81,9 +81,10 @@ function useContinueSourceTurn(
     staleTime: 0,
     select: hasActivePrompt,
   });
+  // Wait for a fresh read. If that read fails, the daemon still checks the turn on submit.
   const waitingForTurn =
     busyPreview &&
-    (!liveSource.isFetchedAfterMount || (liveSource.data ?? hasActivePrompt(source)));
+    (!liveSource.isFetchedAfterMount || (!liveSource.isError && liveSource.data === true));
   return {
     waitingForTurn,
     previewView:

@@ -39,7 +39,7 @@ export function rowMeta(
     orphanedSubagent,
     archiveShelf = false,
     laterShelf = false,
-    details = null,
+    details,
   }: {
     /** What the row calls the agent; `agent_name` stays its id. */
     agentLabel?: string;
@@ -51,7 +51,7 @@ export function rowMeta(
     archiveShelf?: boolean;
     /** The Later list says that a row is in Later by itself; every other list says it on the row. */
     laterShelf?: boolean;
-    details?: SessionLaterDetails | null;
+    details: SessionLaterDetails | null;
   },
   locale: Locale = getLocale()
 ): RowMeta {

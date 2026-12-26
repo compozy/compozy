@@ -14,7 +14,10 @@ import {
   type CreateWorkspaceParams,
   type ResolveWorkspaceParams,
 } from "@/systems/workspace/adapters/workspace-api";
+import { agentKeys } from "@/systems/agent";
 import { automationKeys } from "@/systems/automation";
+import { dashboardKeys } from "@/systems/dashboard";
+import { terminalKeys } from "@/systems/terminal";
 import { loopsKeys } from "@/systems/loops";
 import { sessionKeys } from "@/systems/session";
 import { workspaceKeys } from "@/systems/workspace/lib/query-keys";
@@ -123,6 +126,8 @@ export function useSetWorkspaceArchived() {
           ? current?.filter(item => item.id !== workspace.id)
           : reconcileWorkspaceList(current, workspace)
       );
+      // The Run on picker stores the full local project list directly at the root key.
+      void queryClient.invalidateQueries({ queryKey: workspaceKeys.all, exact: true });
       // The mutation has committed. A slow catalog must not keep the dialog open.
       for (const queryKey of [
         workspaceKeys.lists(),
@@ -130,6 +135,14 @@ export function useSetWorkspaceArchived() {
         workspaceKeys.worktrees(workspace.id),
         workspaceKeys.worktreeAggregates(),
         sessionKeys.lists(),
+        sessionKeys.attentionSummary(),
+        sessionKeys.launchPreview({ all_workspaces: true }),
+        [...sessionKeys.searches(), { all_workspaces: true }],
+        agentKeys.aggregates(),
+        terminalKeys.aggregates(),
+        dashboardKeys.overviewRoot(),
+        dashboardKeys.summariesRoot(),
+        dashboardKeys.attentionNodesRoot(),
         automationKeys.all,
         loopsKeys.all,
       ]) {

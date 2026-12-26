@@ -4,7 +4,10 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { agentKeys } from "@/systems/agent";
 import { FIXTURE_AGENT_DEFINITION_DIGEST } from "@/systems/agent/mocks";
+import { dashboardKeys } from "@/systems/dashboard";
+import { terminalKeys } from "@/systems/terminal";
 import { sessionKeys } from "@/systems/session";
 import { statusKeys } from "@/systems/status";
 import { ACTIVE_WORKSPACE_PERSIST_KEY } from "@/systems/workspace";
@@ -87,6 +90,24 @@ describe("workspace hooks", () => {
       const updated = archived ? makeWorkspace({ archived_at: "2026-10-28T12:00:00Z" }) : project;
       const after = archived ? [] : [updated];
       const pending = createDeferred<WorkspacePayload[]>();
+      const aggregates = [
+        workspaceKeys.all,
+        sessionKeys.search({ q: "draft", all_workspaces: true }),
+        sessionKeys.launchPreview({ all_workspaces: true, limit: 1 }),
+        sessionKeys.attentionSummary(),
+        terminalKeys.aggregate("", "default"),
+        agentKeys.aggregate([]),
+        dashboardKeys.overview({ allWorkspaces: true }),
+        dashboardKeys.finishedSessionsSummary({ all_workspaces: true }, "2026-10-28", {
+          profile: "default",
+        }),
+      ];
+      const unchanged = [
+        workspaceKeys.detail("other"),
+        terminalKeys.forComputer("cmp_other").aggregate("", "default"),
+        sessionKeys.search({ q: "draft", workspace_id: "other" }),
+      ];
+      for (const key of [...aggregates, ...unchanged]) client.setQueryData(key, []);
       client.setQueryData(workspaceKeys.list(), archived ? [project] : []);
       vi.mocked(fetchWorkspaces).mockReturnValueOnce(pending.promise);
       vi.mocked(setWorkspaceArchived).mockResolvedValue(updated);
@@ -105,6 +126,8 @@ describe("workspace hooks", () => {
         await waitFor(() => expect(result.current.action.isSuccess).toBe(true));
         expect(result.current.list.isFetching).toBe(true);
         expect(result.current.list.data).toEqual(after);
+        for (const key of aggregates) expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+        for (const key of unchanged) expect(client.getQueryState(key)?.isInvalidated).toBe(false);
         expect(read).toHaveBeenCalledTimes(1);
       } finally {
         pending.resolve(after);
