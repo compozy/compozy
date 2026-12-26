@@ -9,6 +9,17 @@ import (
 	"strings"
 )
 
+// SummarizeLoopExecutionsParams carries the path, query, and header parameters.
+type SummarizeLoopExecutionsParams struct {
+	AllWorkspaces *bool     `url:"all_workspaces"`
+	WorkspaceID   *[]string `url:"workspace_id"`
+	EndedSince    *string   `url:"ended_since"`
+	GroupBy       *string   `url:"group_by"`
+	Tz            *string   `url:"tz"`
+	Profile       *string   `url:"profile"`
+	AllProfiles   *bool     `url:"all_profiles"`
+}
+
 // SummarizeLoopExecutions Count finished worker and Goal executions by day
 func (c *Client) SummarizeLoopExecutions(ctx context.Context, params SummarizeLoopExecutionsParams) (*Summary, error) {
 	path := "/api/loop-executions/summary"

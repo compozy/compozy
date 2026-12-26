@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"cmp"
+	"context"
 	"maps"
 	"slices"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/modelcatalog"
+	"github.com/compozy/compozy/internal/profiling"
 )
 
 const (
@@ -75,7 +77,12 @@ func (r *modelCatalogRuntime) startDynamicRefreshLoop() {
 				case <-r.ctx.Done():
 					return
 				case <-ticker.C():
-					r.refreshDynamicSourcesInBackground()
+					profiling.Do(
+						r.ctx,
+						func(context.Context) { r.refreshDynamicSourcesInBackground() },
+						"operation",
+						"models.refresh",
+					)
 				}
 			}
 		}()

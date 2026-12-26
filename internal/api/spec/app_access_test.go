@@ -250,6 +250,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"waitForSession",
 		},
 		AppAccessDenied: {
+			"recordClientPerformance",
 			"getCredentialSource",
 			"putCredentialSource",
 			"deleteCredentialSource",

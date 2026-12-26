@@ -272,3 +272,17 @@ LIMIT 2;
 
 -- name: DeleteTranscriptToolRoutesForEntry :exec
 DELETE FROM transcript_tool_routes WHERE entry_key = sqlc.arg(entry_key);
+
+-- name: SummarizeRecentEventContent :many
+-- The inner query reads stored lengths from row headers. It does not read payload or overflow pages.
+SELECT kind, COUNT(*) AS row_count, CAST(COALESCE(SUM(size), 0) AS INTEGER) AS size_bytes
+FROM (
+    SELECT CAST(substr(type, 1, 64) AS TEXT) AS kind, octet_length(content) AS size
+    FROM events
+    ORDER BY rowid DESC
+    LIMIT sqlc.arg(row_limit)
+)
+GROUP BY kind;
+
+-- name: HasEventsBeyond :one
+SELECT EXISTS(SELECT 1 FROM events LIMIT 1 OFFSET sqlc.arg(row_limit));

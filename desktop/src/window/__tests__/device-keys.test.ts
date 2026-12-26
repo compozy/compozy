@@ -51,7 +51,7 @@ describe("desktop device keys", () => {
     await writeReleaseMetadata(true);
     const app = fakeApp();
     const onError = vi.fn();
-    const configure = await deviceKeySetup(app, onError);
+    const configure = await deviceKeySetup(app, { error: onError });
 
     configure();
 
@@ -65,7 +65,7 @@ describe("desktop device keys", () => {
   it("Should change the reason of the system check with the language", async () => {
     await writeReleaseMetadata(true);
     const app = fakeApp();
-    const configure = await deviceKeySetup(app, vi.fn());
+    const configure = await deviceKeySetup(app, { error: vi.fn() });
     configure();
     setLocalePreference("pt-BR");
 
@@ -82,7 +82,7 @@ describe("desktop device keys", () => {
     const app = fakeApp();
     const onError = vi.fn();
 
-    (await deviceKeySetup(app, onError))();
+    (await deviceKeySetup(app, { error: onError }))();
 
     expect(app.configureWebAuthn).not.toHaveBeenCalled();
     expect(onError).not.toHaveBeenCalled();
@@ -92,7 +92,7 @@ describe("desktop device keys", () => {
     const app = fakeApp();
     const onError = vi.fn();
 
-    (await deviceKeySetup(app, onError))();
+    (await deviceKeySetup(app, { error: onError }))();
 
     expect(app.configureWebAuthn).not.toHaveBeenCalled();
     expect(onError).toHaveBeenCalledTimes(1);

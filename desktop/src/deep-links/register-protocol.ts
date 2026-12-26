@@ -1,7 +1,5 @@
 import { resolve } from "node:path";
-
 import { app } from "electron";
-
 import { desktopProtocolName } from "./deep-link";
 
 export function registerProtocol(): void {

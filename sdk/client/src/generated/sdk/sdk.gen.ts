@@ -1783,6 +1783,9 @@ import type {
   ReconfirmPeerComputerMoveData,
   ReconfirmPeerComputerMoveErrors,
   ReconfirmPeerComputerMoveResponses,
+  RecordClientPerformanceData,
+  RecordClientPerformanceErrors,
+  RecordClientPerformanceResponses,
   RecordCmdPaletteUsageData,
   RecordCmdPaletteUsageErrors,
   RecordCmdPaletteUsageResponses,
@@ -8059,6 +8062,204 @@ export class cases extends HeyApiClient {
   }
 }
 
+export class diagnostics extends HeyApiClient {
+  /**
+   * Record a local batch of Web timings or desktop process samples
+   */
+  public recordClientPerformance<ThrowOnError extends boolean = true>(
+    options: Options<RecordClientPerformanceData, ThrowOnError>
+  ): RequestResult<
+    RecordClientPerformanceResponses,
+    RecordClientPerformanceErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      RecordClientPerformanceResponses,
+      RecordClientPerformanceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/client-performance",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Capture a runtime profile over the local socket
+   *
+   * @stability experimental
+   */
+  public captureDaemonProfile<ThrowOnError extends boolean = true>(
+    options: Options<CaptureDaemonProfileData, ThrowOnError>
+  ): RequestResult<
+    CaptureDaemonProfileResponses,
+    CaptureDaemonProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      CaptureDaemonProfileResponses,
+      CaptureDaemonProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/daemon/profile/{kind}",
+      ...options,
+    });
+  }
+
+  /**
+   * Run runtime diagnostics
+   */
+  public getDoctor<ThrowOnError extends boolean = true>(
+    options?: Options<GetDoctorData, ThrowOnError>
+  ): RequestResult<GetDoctorResponses, GetDoctorErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetDoctorResponses,
+      GetDoctorErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/doctor",
+      ...options,
+    });
+  }
+
+  /**
+   * Get daemon drain status without changing admission
+   */
+  public getDrainStatus<ThrowOnError extends boolean = true>(
+    options?: Options<GetDrainStatusData, ThrowOnError>
+  ): RequestResult<GetDrainStatusResponses, GetDrainStatusErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetDrainStatusResponses,
+      GetDrainStatusErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/drain",
+      ...options,
+    });
+  }
+
+  /**
+   * Stop admitting new work
+   */
+  public drainDaemon<ThrowOnError extends boolean = true>(
+    options?: Options<DrainDaemonData, ThrowOnError>
+  ): RequestResult<DrainDaemonResponses, DrainDaemonErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).post<
+      DrainDaemonResponses,
+      DrainDaemonErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/drain",
+      ...options,
+    });
+  }
+
+  /**
+   * Get the latest host resource sample
+   */
+  public getHostResources<ThrowOnError extends boolean = true>(
+    options?: Options<GetHostResourcesData, ThrowOnError>
+  ): RequestResult<GetHostResourcesResponses, unknown, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetHostResourcesResponses,
+      unknown,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/host/resources",
+      ...options,
+    });
+  }
+
+  /**
+   * Get the running daemon's OpenAPI document
+   */
+  public getOpenAPIDocument<ThrowOnError extends boolean = true>(
+    options?: Options<GetOpenAPIDocumentData, ThrowOnError>
+  ): RequestResult<GetOpenAPIDocumentResponses, GetOpenAPIDocumentErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetOpenAPIDocumentResponses,
+      GetOpenAPIDocumentErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/openapi.json",
+      ...options,
+    });
+  }
+
+  /**
+   * Get the runtime status snapshot
+   */
+  public getStatus<ThrowOnError extends boolean = true>(
+    options?: Options<GetStatusData, ThrowOnError>
+  ): RequestResult<GetStatusResponses, GetStatusErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetStatusResponses,
+      GetStatusErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/status",
+      ...options,
+    });
+  }
+
+  /**
+   * Get the bounded runtime identity
+   */
+  public getRuntimeIdentity<ThrowOnError extends boolean = true>(
+    options?: Options<GetRuntimeIdentityData, ThrowOnError>
+  ): RequestResult<GetRuntimeIdentityResponses, unknown, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetRuntimeIdentityResponses,
+      unknown,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/status/identity",
+      ...options,
+    });
+  }
+
+  /**
+   * Resume admission of new work
+   */
+  public undrainDaemon<ThrowOnError extends boolean = true>(
+    options?: Options<UndrainDaemonData, ThrowOnError>
+  ): RequestResult<UndrainDaemonResponses, UndrainDaemonErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).post<
+      UndrainDaemonResponses,
+      UndrainDaemonErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/undrain",
+      ...options,
+    });
+  }
+}
+
 export class cmdPalette extends HeyApiClient {
   /**
    * List attached command palette clients
@@ -9145,177 +9346,6 @@ export class credentials extends HeyApiClient {
         "Content-Type": "application/json",
         ...options.headers,
       },
-    });
-  }
-}
-
-export class diagnostics extends HeyApiClient {
-  /**
-   * Capture a runtime profile over the local socket
-   *
-   * @stability experimental
-   */
-  public captureDaemonProfile<ThrowOnError extends boolean = true>(
-    options: Options<CaptureDaemonProfileData, ThrowOnError>
-  ): RequestResult<
-    CaptureDaemonProfileResponses,
-    CaptureDaemonProfileErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      CaptureDaemonProfileResponses,
-      CaptureDaemonProfileErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/daemon/profile/{kind}",
-      ...options,
-    });
-  }
-
-  /**
-   * Run runtime diagnostics
-   */
-  public getDoctor<ThrowOnError extends boolean = true>(
-    options?: Options<GetDoctorData, ThrowOnError>
-  ): RequestResult<GetDoctorResponses, GetDoctorErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetDoctorResponses,
-      GetDoctorErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/doctor",
-      ...options,
-    });
-  }
-
-  /**
-   * Get daemon drain status without changing admission
-   */
-  public getDrainStatus<ThrowOnError extends boolean = true>(
-    options?: Options<GetDrainStatusData, ThrowOnError>
-  ): RequestResult<GetDrainStatusResponses, GetDrainStatusErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetDrainStatusResponses,
-      GetDrainStatusErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/drain",
-      ...options,
-    });
-  }
-
-  /**
-   * Stop admitting new work
-   */
-  public drainDaemon<ThrowOnError extends boolean = true>(
-    options?: Options<DrainDaemonData, ThrowOnError>
-  ): RequestResult<DrainDaemonResponses, DrainDaemonErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).post<
-      DrainDaemonResponses,
-      DrainDaemonErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/drain",
-      ...options,
-    });
-  }
-
-  /**
-   * Get the latest host resource sample
-   */
-  public getHostResources<ThrowOnError extends boolean = true>(
-    options?: Options<GetHostResourcesData, ThrowOnError>
-  ): RequestResult<GetHostResourcesResponses, unknown, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetHostResourcesResponses,
-      unknown,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/host/resources",
-      ...options,
-    });
-  }
-
-  /**
-   * Get the running daemon's OpenAPI document
-   */
-  public getOpenAPIDocument<ThrowOnError extends boolean = true>(
-    options?: Options<GetOpenAPIDocumentData, ThrowOnError>
-  ): RequestResult<GetOpenAPIDocumentResponses, GetOpenAPIDocumentErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetOpenAPIDocumentResponses,
-      GetOpenAPIDocumentErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/openapi.json",
-      ...options,
-    });
-  }
-
-  /**
-   * Get the runtime status snapshot
-   */
-  public getStatus<ThrowOnError extends boolean = true>(
-    options?: Options<GetStatusData, ThrowOnError>
-  ): RequestResult<GetStatusResponses, GetStatusErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetStatusResponses,
-      GetStatusErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/status",
-      ...options,
-    });
-  }
-
-  /**
-   * Get the bounded runtime identity
-   */
-  public getRuntimeIdentity<ThrowOnError extends boolean = true>(
-    options?: Options<GetRuntimeIdentityData, ThrowOnError>
-  ): RequestResult<GetRuntimeIdentityResponses, unknown, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetRuntimeIdentityResponses,
-      unknown,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/status/identity",
-      ...options,
-    });
-  }
-
-  /**
-   * Resume admission of new work
-   */
-  public undrainDaemon<ThrowOnError extends boolean = true>(
-    options?: Options<UndrainDaemonData, ThrowOnError>
-  ): RequestResult<UndrainDaemonResponses, UndrainDaemonErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).post<
-      UndrainDaemonResponses,
-      UndrainDaemonErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/undrain",
-      ...options,
     });
   }
 }
@@ -19164,6 +19194,11 @@ export class Compozy extends HeyApiClient {
     return (this._cases ??= new cases({ client: this.client }));
   }
 
+  private _diagnostics?: diagnostics;
+  get diagnostics(): diagnostics {
+    return (this._diagnostics ??= new diagnostics({ client: this.client }));
+  }
+
   private _cmdPalette?: cmdPalette;
   get cmdPalette(): cmdPalette {
     return (this._cmdPalette ??= new cmdPalette({ client: this.client }));
@@ -19177,11 +19212,6 @@ export class Compozy extends HeyApiClient {
   private _credentials?: credentials;
   get credentials(): credentials {
     return (this._credentials ??= new credentials({ client: this.client }));
-  }
-
-  private _diagnostics?: diagnostics;
-  get diagnostics(): diagnostics {
-    return (this._diagnostics ??= new diagnostics({ client: this.client }));
   }
 
   private _extensions?: extensions;

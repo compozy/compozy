@@ -29,6 +29,30 @@
   `ET-web-session-permission-dock`, `ET-web-vault-opendesign-listing`, `RT-session-attention-catalog` and `RT-web-attention-bell-jump`. No walk has run with a
   real vault, phone, Touch ID or Windows Hello.
 
+## Performance observability (PR #2589) — 2026-12-26
+
+- **Behavior.** The daemon logs slow SQLite statements and slow requests with a time limit from the config. A log line shows the masked statement
+  shape and never a value. Background CPU, heap and trace captures can start on their own when the CPU stays high. Session checkpoints no longer
+  read each clean Git LFS file again on each turn, so large checkouts can complete a checkpoint inside the time limit.
+- **Checkpoint coverage.** A checkpoint leaves out clean LFS files above a budget of 256 MiB. A restore stops with `skipped_path_conflict` when one
+  of those files changed. It never overwrites the file. `compozy doctor` reports `runtime.checkpoints` when most recent attempts fail.
+- **Public surfaces, additive.** New CLI commands: `compozy daemon storage`, `compozy daemon profile list` and
+  `compozy daemon profile trace|goroutineleak`. `POST /api/client-performance` (`recordClientPerformance`) accepts batches from the local Web app
+  and desktop. It is HTTP only, needs the signed-in account and rejects app tokens. OpenAPI and the generated clients carry it.
+- **Config, additive and global only.** `[observability.slow]` has a default of 1 second. `[observability.capture]` and
+  `[observability.pyroscope]` are off by default. All three need a daemon restart. The Pyroscope address must be a loopback address.
+  Agents cannot write these keys with the native config tools.
+- **User state.** No SQLite migration and no change to existing rows. Automatic captures use `$COMPOZY_HOME/captures` with mode 0600, a file limit
+  and a size limit.
+- **Privacy and isolation.** Metrics and the profiles that leave the daemon carry fixed labels only. Client samples carry route templates, not URLs,
+  titles or paths. Local profiles and traces stay on the machine and can contain session IDs and source paths.
+- **Native tools, hooks and extensions.** No tool ID, hook event, manifest or SDK behavior changes.
+- **Web, skill and docs.** The Web app and the desktop send samples and add no screen. The guides change in English and Brazilian Portuguese with
+  the official skill. The local Grafana stack gains panels and Pyroscope.
+- **CI.** The search p95 limit of 100 ms fails the job again. Pull requests measure only the packages that they change, and a daily run on `main`
+  measures all of them.
+- **QA.** `OBS-otel-export`, `RT-compozy-global-database` and `RT-conversation-rewind` have the new steps.
+
 ## Catalog, extensions and operator workflows (PR #2575) — 2026-12-25
 
 - **Native tools and CLI.** An agent can remove an MCP server by name. A saved reference and its Vault credentials have separate lifetimes.

@@ -121,8 +121,8 @@ func validateWorkspaceConfigOverlayTracked(path string, overlay *configOverlay, 
 	if overlay.Vault != nil {
 		return fmt.Errorf("workspace config %q: vault key settings are global-only", path)
 	}
-	if overlay.Observability.OTel != nil {
-		return fmt.Errorf("workspace config %q: observability.otel settings are global-only", path)
+	if err := validateWorkspaceObservability(path, &overlay.Observability); err != nil {
+		return err
 	}
 	if overlay.MCP.StatusProbeTimeout != nil || overlay.MCP.ToolCallTimeout != nil ||
 		overlay.MCP.Stdio != (mcpStdioOverlay{}) {
@@ -130,6 +130,26 @@ func validateWorkspaceConfigOverlayTracked(path string, overlay *configOverlay, 
 			"workspace config %q: mcp.status_probe_timeout, mcp.tool_call_timeout and mcp.stdio settings are global-only",
 			path,
 		)
+	}
+	return nil
+}
+
+func validateWorkspaceObservability(path string, overlay *observabilityOverlay) error {
+	switch {
+	case overlay.Pyroscope != nil:
+		return fmt.Errorf("workspace config %q: %w", path, ErrPyroscopeGlobal)
+	case overlay.Slow != nil:
+		return fmt.Errorf(
+			"workspace config %q: %w", path, ObservabilitySettingError("observability.slow settings are global-only"),
+		)
+	case overlay.Capture != nil:
+		return fmt.Errorf(
+			"workspace config %q: %w",
+			path,
+			ObservabilitySettingError("observability.capture settings are global-only"),
+		)
+	case overlay.OTel != nil:
+		return fmt.Errorf("workspace config %q: observability.otel settings are global-only", path)
 	}
 	return nil
 }

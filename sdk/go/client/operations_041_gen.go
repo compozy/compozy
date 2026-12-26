@@ -203,6 +203,12 @@ func (c *Client) ReconfirmPeerComputerMove(ctx context.Context, params Reconfirm
 	return &out, nil
 }
 
+// RecordClientPerformance Record a local batch of Web timings or desktop process samples
+func (c *Client) RecordClientPerformance(ctx context.Context, body ClientPerformanceRequest) error {
+	path := "/api/client-performance"
+	return c.doContent(ctx, "POST", path, nil, body, nil, "", "")
+}
+
 // RecordCmdPaletteUsageParams carries the path, query, and header parameters.
 type RecordCmdPaletteUsageParams struct {
 	Profile     *string `url:"profile"`
@@ -427,22 +433,4 @@ func (c *Client) RegisterWindowManagerClient(ctx context.Context, params Registe
 type RejectAgentSkillReviewParams struct {
 	ID      string  `url:"id"`
 	Profile *string `url:"profile"`
-}
-
-// RejectAgentSkillReview Decide a skill review as the operator (experimental)
-func (c *Client) RejectAgentSkillReview(ctx context.Context, params RejectAgentSkillReviewParams, body AgentSkillReviewDecisionRequest) (*AgentSkillReviewResponse, error) {
-	path := "/api/agent-skill-reviews/{id}/reject"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentSkillReviewResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

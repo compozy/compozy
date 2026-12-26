@@ -30,6 +30,9 @@ func humanDoctorText(item *contract.DiagnosticItem) (title, message string) {
 	if strings.HasPrefix(item.ID, "runtime.credentials.") {
 		return item.Title, humanLabel(item.Message)
 	}
+	if item.ID == "runtime.checkpoints" {
+		return humanLabel(item.Title), humanLabel(item.Message)
+	}
 	if item.ID != doctorCasesID {
 		return item.Title, item.Message
 	}

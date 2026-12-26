@@ -24,6 +24,7 @@ func (c *checkpointServices) baselineBudget(root string, now time.Time, configur
 func (c *checkpointServices) recordCapture(root string, now time.Time, reason string) {
 	c.captureMu.Lock()
 	defer c.captureMu.Unlock()
+	c.health.record(now, reason)
 	switch reason {
 	case "":
 		delete(c.slowUntil, root)

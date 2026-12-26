@@ -5,6 +5,7 @@ import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/desktop_dialog";
 import type { App } from "electron";
 
+import type { DesktopLogger } from "../logging/desktop-logger";
 import { KEYCHAIN_GROUP_METADATA } from "../release/mac-keychain";
 
 async function keychainGroup(appPath: string): Promise<string | null> {
@@ -21,13 +22,13 @@ async function keychainGroup(appPath: string): Promise<string | null> {
  */
 export async function deviceKeySetup(
   app: Pick<App, "configureWebAuthn" | "getAppPath">,
-  onError: (error: unknown) => void
+  logger: Pick<DesktopLogger, "error">
 ): Promise<() => void> {
   let group: string | null = null;
   try {
     group = await keychainGroup(app.getAppPath());
   } catch (error) {
-    onError(error);
+    logger.error("read the device key settings", error);
   }
   return () => {
     if (!group) return;

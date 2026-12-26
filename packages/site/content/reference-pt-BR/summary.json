@@ -754,5 +754,6 @@
     "Remove an approval device": "Remover um dispositivo de aprovação",
     "Request access for a session": "Solicitar acesso para uma sessão",
     "Revoke access": "Revogar o acesso",
-    "Start device registration": "Iniciar o registro de um dispositivo"
+    "Start device registration": "Iniciar o registro de um dispositivo",
+    "Record a local batch of Web timings or desktop process samples": "Registrar um lote local de tempos da Web ou amostras de processos do desktop"
 }

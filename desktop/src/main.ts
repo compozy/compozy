@@ -39,7 +39,8 @@ import {
   DeepLinkQueue,
   lastDeepLink,
 } from "./deep-links/deep-link";
-import { registerProtocol } from "./deep-links/protocol-registration";
+import { registerProtocol } from "./deep-links/register-protocol";
+import { monitorProcessPerformance } from "./diagnostics/process-performance";
 import { exportDiagnostics } from "./diagnostics/export-diagnostics";
 import { MINIMUM_RUNTIME } from "./generated/build-config";
 import { resolveDesktopPaths } from "./home";
@@ -88,6 +89,7 @@ let boot: BootWindow | null = null;
 let controlServer: ControlServer | null = null;
 let operationWatcher: OperationWatcher | null = null;
 let updateConsumer: AppUpdateConsumer | null = null;
+let stopProcessMonitor: (() => void) | undefined;
 let runtimeMonitor: RuntimeHealthMonitor | null = null;
 let publisher: AppStatePublisher | null = null;
 let productBridge: ProductBridgeController | null = null;
@@ -129,6 +131,7 @@ async function cleanup(): Promise<void> {
   if (cleanupPromise) return await cleanupPromise;
   cleanupPromise = (async () => {
     bootstrapAbort.abort();
+    stopProcessMonitor?.();
     const steps = new ShutdownSteps(logger);
     try {
       await steps.run("bootstrap", async () => {
@@ -179,9 +182,7 @@ async function start(): Promise<void> {
     path: join(paths.home, "desktop-theme.json"),
   });
   let tray: TrayStatus | undefined;
-  const configureDeviceKeys = await deviceKeySetup(app, error => {
-    logger.error("read the device key settings", error);
-  });
+  const configureDeviceKeys = await deviceKeySetup(app, logger);
   const menu = () => {
     configureDeviceKeys();
     installApplicationMenu(() => product, commandLineTool?.install);
@@ -343,6 +344,7 @@ async function start(): Promise<void> {
       await statePublisher.setRuntime(runtime.version, runtime.owned);
       if (bootstrapAbort.signal.aborted) return;
       runtimeMonitor?.stop();
+      stopProcessMonitor?.();
       // One monitor follows one resolved runtime, however many windows a page crash replaces.
       const monitor = monitorProductRuntime(runtime, {
         stopped: () => bootstrapAbort.signal.aborted,
@@ -398,6 +400,7 @@ async function start(): Promise<void> {
       await candidate.create(bootstrapAbort.signal);
       if (bootstrapAbort.signal.aborted || product !== candidate || !candidate.current()) return;
       monitor.start();
+      stopProcessMonitor = monitorProcessPerformance(runtime.origin, () => app.getAppMetrics());
       boot?.close();
       commandLineTool?.firstRun();
     } catch (error) {

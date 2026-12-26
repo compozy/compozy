@@ -4,6 +4,20 @@ package client
 
 import "time"
 
+// ContinueSessionRequest is a daemon API value.
+type ContinueSessionRequest struct {
+	AgentName           string                         `json:"agent_name"`
+	Runtime             *PromptRuntimeSelectionPayload `json:"runtime,omitzero"`
+	Route               int                            `json:"route,omitzero"`
+	Name                string                         `json:"name,omitempty"`
+	Message             string                         `json:"message,omitempty"`
+	IdempotencyKey      string                         `json:"idempotency_key"`
+	ReplaceSource       bool                           `json:"replace_source,omitempty"`
+	ExpectedEpoch       *int64                         `json:"expected_epoch,omitzero"`
+	ExpectedGeneration  *int64                         `json:"expected_generation,omitzero"`
+	ExpectedMaxSequence *int64                         `json:"expected_max_sequence,omitzero"`
+}
+
 // Contract is a daemon API value.
 type Contract struct {
 	Goal             string             `json:"goal"`
@@ -428,22 +442,4 @@ type CredentialSigningKey struct {
 	RPID         string `json:"rp_id"`
 	State        string `json:"state"`
 	CredentialID string `json:"credential_id"`
-}
-
-// CredentialSource is a daemon API value.
-type CredentialSource struct {
-	Revision      string            `json:"revision"`
-	Kind          string            `json:"kind"`
-	Vaults        []CredentialVault `json:"vaults"`
-	ConnectedAt   time.Time         `json:"connected_at"`
-	CheckedAt     time.Time         `json:"checked_at"`
-	LastReadAt    *time.Time        `json:"last_read_at"`
-	LastErrorCode string            `json:"last_error_code"`
-}
-
-// CredentialSourceResponse is a daemon API value.
-type CredentialSourceResponse struct {
-	Source          *CredentialSource `json:"source"`
-	Admission       string            `json:"admission"`
-	ActiveApprovers int               `json:"active_approvers"`
 }

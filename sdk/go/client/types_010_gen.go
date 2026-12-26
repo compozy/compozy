@@ -4,6 +4,24 @@ package client
 
 import "time"
 
+// CredentialSource is a daemon API value.
+type CredentialSource struct {
+	Revision      string            `json:"revision"`
+	Kind          string            `json:"kind"`
+	Vaults        []CredentialVault `json:"vaults"`
+	ConnectedAt   time.Time         `json:"connected_at"`
+	CheckedAt     time.Time         `json:"checked_at"`
+	LastReadAt    *time.Time        `json:"last_read_at"`
+	LastErrorCode string            `json:"last_error_code"`
+}
+
+// CredentialSourceResponse is a daemon API value.
+type CredentialSourceResponse struct {
+	Source          *CredentialSource `json:"source"`
+	Admission       string            `json:"admission"`
+	ActiveApprovers int               `json:"active_approvers"`
+}
+
 // CredentialUse is a daemon API value.
 type CredentialUse struct {
 	UseID       string                 `json:"use_id"`
@@ -167,6 +185,13 @@ type Deprecation struct {
 
 // DesktopID is a daemon API value.
 type DesktopID string
+
+// DesktopProcessSample is a daemon API value.
+type DesktopProcessSample struct {
+	ProcessType string   `json:"process_type"`
+	CPUPercent  *float64 `json:"cpu_percent"`
+	MemoryBytes *int64   `json:"memory_bytes"`
+}
 
 // DesktopTransition is a daemon API value.
 type DesktopTransition string
@@ -418,32 +443,3 @@ type DslNode struct {
 
 // DslTerminalState is a daemon API value.
 type DslTerminalState string
-
-// DuplicateAgentOverrides is a daemon API value.
-type DuplicateAgentOverrides struct {
-	DisplayName       *string                             `json:"display_name,omitempty"`
-	Description       *string                             `json:"description,omitempty"`
-	Kind              string                              `json:"kind,omitempty"`
-	Appearance        map[string]any                      `json:"appearance,omitempty"`
-	SessionEnv        map[string]SessionEnvBindingPayload `json:"session_env,omitempty"`
-	AutoCompactWindow *int                                `json:"auto_compact_window,omitempty"`
-	LeanEnvironment   *bool                               `json:"lean_environment,omitempty"`
-	Provider          string                              `json:"provider,omitempty"`
-	Command           string                              `json:"command,omitempty"`
-	Model             string                              `json:"model,omitempty"`
-	ReasoningEffort   Effort                              `json:"reasoning_effort,omitempty"`
-	Speed             Speed                               `json:"speed,omitempty"`
-	ACPOptions        []AgentACPOptionSelection           `json:"acp_options,omitempty"`
-	ClearSpeed        bool                                `json:"clear_speed,omitzero"`
-	ClearACPOptions   bool                                `json:"clear_acp_options,omitzero"`
-	Tools             []string                            `json:"tools,omitempty"`
-	Toolsets          []string                            `json:"toolsets,omitempty"`
-	DenyTools         []string                            `json:"deny_tools,omitempty"`
-	SessionApproval   string                              `json:"session_approval,omitempty"`
-	PermissionRules   []AgentPermissionRulePayload        `json:"permission_rules,omitempty"`
-	WorkspaceAccess   string                              `json:"workspace_access,omitempty"`
-	Permissions       SettingsPermissionMode              `json:"permissions,omitempty"`
-	CategoryPath      []string                            `json:"category_path,omitempty"`
-	Skills            *CreateAgentSkillsConfig            `json:"skills,omitzero"`
-	Prompt            string                              `json:"prompt,omitempty"`
-}
