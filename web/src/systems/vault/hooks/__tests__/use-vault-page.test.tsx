@@ -30,6 +30,11 @@ const mocks = vi.hoisted(() => ({
   vaultFilter: vi.fn(),
   allSecretsRefetch: vi.fn(),
   toast: { message: vi.fn(), success: vi.fn() },
+  credentialSupport: false,
+}));
+
+vi.mock("@/systems/credentials", () => ({
+  useCredentialSupport: () => mocks.credentialSupport,
 }));
 
 vi.mock("@compozy/ui", async importOriginal => ({
@@ -107,12 +112,30 @@ describe("useVaultPage route state", () => {
     mocks.deleteReset.mockReset();
     mocks.deleteState.error = null;
     mocks.secrets = [];
+    mocks.credentialSupport = false;
     mocks.allSecretsState.error = null;
     mocks.allSecretsState.isFetching = false;
     mocks.allSecretsState.isError = false;
     mocks.allSecretsState.isLoading = false;
     mocks.allSecretsState.isStale = false;
     mocks.allSecretsState.isSuccess = true;
+  });
+
+  it("Should open 1Password from the route only on a computer that has it", () => {
+    const { result, rerender } = renderHook(() => useVaultPage({ tab: "1password" }));
+    expect(result.current).toMatchObject({ hasOnePassword: false, tab: "secrets" });
+
+    mocks.credentialSupport = true;
+    rerender();
+    expect(result.current).toMatchObject({ hasOnePassword: true, tab: "1password" });
+
+    act(() => result.current.setTab("secrets"));
+    const { search } = mocks.navigate.mock.calls[0]![0];
+    expect(search({ namespace: "browser", ref: "vault:browser/a", tab: "1password" })).toEqual({
+      namespace: "browser",
+      ref: undefined,
+      tab: undefined,
+    });
   });
 
   it("Should start a browser secret in the filtered namespace", () => {

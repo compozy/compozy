@@ -82,6 +82,23 @@ Operadores também podem usar `compozy__session_tool_grant_list` e `compozy__ses
 
 Por padrão, a hierarquia de um agente sempre ativo só pode responder a pedidos de permissão e esclarecimento de seus descendentes. Uma definição `session_approval: workspace` criada pelo operador permite aprovar pedidos de sessões já acessíveis, sem conceder acesso a outros workspaces. A concessão efetiva fica fixa no início da sessão. O sistema ignora concessões criadas por extensões. Agentes não podem editar essas concessões nem definir aprovações persistentes de ferramentas. Aprovações expiradas continuam negadas, geram um relatório `approval_expired` e notificam o operador, salvo se as notificações estiverem silenciadas. Repetir a mesma requisição expirada resulta em recusa imediata até que uma intervenção humana remova a restrição.
 
+## Pedidos de senha
+
+Um agente pode pedir para usar uma senha do seu cofre de agentes no 1Password. Esse pedido não é uma decisão de permissão, então nenhum modo de permissão o aprova. Só a verificação do sistema de um dispositivo configurado por você pode aprovar.
+
+O pedido fica acima da caixa de mensagem até um dispositivo responder ou até o prazo terminar. Ao recarregar a página ou abrir outra janela, você vê o mesmo pedido. O cartão mostra:
+
+- o agente que pede e o motivo informado por ele
+- cada item e campo, e o destino do valor
+- o comando completo, a pasta e o computador, ou o prompt do terminal que está à espera
+- a duração da aprovação
+
+Selecione **Aprovar** e conclua a verificação do dispositivo. Por exemplo, use o Touch ID, a senha do Mac ou o Windows Hello. Selecione **Negar** para recusar. Se você escolher um período em vez de **Uma vez**, qualquer comando ou prompt oculto daquela sessão poderá usar os mesmos campos até o fim do período.
+
+Se a resposta do computador se perder, o cartão lê o resultado e não envia sua aprovação de novo. As visualizações somente leitura mostram o pedido sem **Aprovar** e **Negar**.
+
+A lista de sessões mostra que a sessão espera por você. Configure um dispositivo em [Cofre → 1Password](/docs/configuration/vault#1password-na-página-do-cofre).
+
 ## Abrangência da política estática
 
 | Operação                                                                          | `deny-all` | `approve-reads` | `approve-edits` | `auto`    | `approve-all` |

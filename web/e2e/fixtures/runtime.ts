@@ -82,6 +82,8 @@ export interface BrowserRuntimeOptions {
   host?: string;
   /** Gives the daemon a synthetic Chrome with these logins, and a synthetic Keychain. */
   chromeLogins?: readonly ChromeLogin[];
+  /** Runs the daemon that has a synthetic 1Password connection: vault Agents, item Demo. */
+  credentialSource?: boolean;
   modelsDevEnabled?: boolean;
   /** Pins `window_manager.new_window_policy` for specs whose invariants need one placement. */
   newWindowPolicy?: "beside_focus" | "tab";
@@ -181,9 +183,7 @@ async function createBrowserRuntimeAttempt(
   }
 
   const repoRoot = await findRepoRoot();
-  const binaryPath = options.chromeLogins
-    ? loginImportDaemonBinary()
-    : await ensureDaemonBinary(repoRoot);
+  const binaryPath = await runtimeDaemonBinary(options, repoRoot);
   const paths = await createRuntimePaths();
   const boundHost = options.host ?? DEFAULT_HOST;
   let marketplaceCatalog: Awaited<ReturnType<typeof startMarketplaceCatalogServer>> = undefined;
@@ -243,6 +243,7 @@ async function createBrowserRuntimeAttempt(
     const runtimeEnv = await createRuntimeEnv(paths, binaryPath, repoRoot, {
       ...env,
       ...chromeEnv,
+      ...(options.credentialSource ? { COMPOZY_TEST_CREDENTIAL_SOURCE: "1" } : {}),
     });
     runtime = startDaemonProcess(binaryPath, repoRoot, runtimeEnv, paths.daemonLog);
     runtime.marketplaceCatalogServer = marketplaceCatalog?.server;
@@ -568,6 +569,17 @@ async function waitForRuntimeReady(
 
   const daemonLog = await safeReadFile(daemonLogPath);
   throw new Error(`timed out waiting for daemon readiness at ${baseURL}\n${daemonLog}`.trim());
+}
+
+async function runtimeDaemonBinary(
+  options: BrowserRuntimeOptions,
+  repoRoot: string
+): Promise<string> {
+  if (options.chromeLogins) return loginImportDaemonBinary();
+  if (!options.credentialSource) return ensureDaemonBinary(repoRoot);
+  const binary = process.env.COMPOZY_E2E_CREDENTIAL_DAEMON_BIN?.trim();
+  if (!binary) throw new Error("Run the credential scenario through make test-e2e-web.");
+  return binary;
 }
 
 async function ensureDaemonBinary(repoRoot: string): Promise<string> {

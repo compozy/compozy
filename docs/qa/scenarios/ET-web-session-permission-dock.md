@@ -144,3 +144,9 @@ In a 320px pane with all four decisions enabled, inspect a long subject with the
 4. Confirm that the dock shows the question on the next response. Answer the question.
 5. Confirm that session detail and queue requests keep their three-second interval during the stream.
 6. After the prompt ends, confirm that the transcript resumes and the periodic clarification requests stop.
+
+### Password request next to other decisions
+
+1. Open a permission, a question and a password request in one session.
+2. Check that the password request stays above the subagent notice. Check that keys 1 to 4 answer only the permission.
+3. Answer the permission and the question. Check that the password request stays open.
