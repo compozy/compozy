@@ -2170,6 +2170,28 @@ func newStoppedDaemonTestDeps(t *testing.T) (commandDeps, compozyconfig.HomePath
 func TestConfigCommandsWithoutDaemon(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should show the workspace path when the profile database is unreadable", func(t *testing.T) {
+		t.Parallel()
+		deps, home := newStoppedDaemonTestDeps(t)
+		writeFile(t, home.DatabaseFile, "invalid SQLite database")
+		workspace := t.TempDir()
+
+		stdout, _, err := executeRootCommand(
+			t, deps, "config", "path", "--scope", "workspace", "--workspace", workspace, "-o", "json",
+		)
+		if err != nil {
+			t.Fatalf("config path error = %v", err)
+		}
+		var record configPathRecord
+		if err := json.Unmarshal([]byte(stdout), &record); err != nil {
+			t.Fatalf("decode config path: %v", err)
+		}
+		want := filepath.Join(workspace, compozyconfig.DirName, compozyconfig.ConfigName)
+		if record.Scope != "workspace" || record.WorkspaceConfig != want || record.SelectedConfigTarget != want {
+			t.Fatalf("config path = %#v, want workspace target %q", record, want)
+		}
+	})
+
 	t.Run("Should validate the user file and name the reduced scope once", func(t *testing.T) {
 		t.Parallel()
 		deps, homePaths := newStoppedDaemonTestDeps(t)

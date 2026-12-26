@@ -245,7 +245,8 @@ func resolveConfigWriteScopeAndProfile(
 	if err != nil {
 		return "", "", err
 	}
-	if scope == compozyconfig.WriteScopeWorkspace {
+	// The workspace path is shared by all profiles. Only writes need the profile for approval.
+	if scope == compozyconfig.WriteScopeWorkspace && cmd.Name() != configPathKey {
 		profileName, err = resolveConfigWriteProfile(cmd, deps)
 		return scope, profileName, err
 	}
