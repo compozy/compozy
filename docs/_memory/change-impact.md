@@ -2,6 +2,9 @@
 
 - **Web.** Select a page in All Projects in the current window. Reuse an existing owner window when available.
   Reserve local desktop pages before the app requests a guest. Keep explicit splits.
+- **Latency.** Preload the Start list for its actual owner. Refresh only the affected Browser lists after a page opens.
+  The daemon reuses the validated layout only for an identical stored value. It still checks the revision on every write.
+  Reconciliation copies changed collections. A layout update counts workspace keys only when it inserts a new key.
 - **User data.** Close personal pages only after the last window for that Browser closes. Preserve pinned, shared and session pages.
   Keep the existing leave prompt, tab identity, recovery policy and workspace, profile and computer boundaries.
 - **Native tools, hooks, extensions and config.** The existing open, close, wake and window commands retain their contracts.

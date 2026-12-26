@@ -10,11 +10,18 @@ import (
 func decodeWindowManagerSnapshot(
 	encoded []byte,
 	workspaceID windowmanager.WorkspaceID,
+	version uint32,
 ) (windowmanager.Snapshot, error) {
-	if version := storedWindowManagerSnapshotVersion(encoded); version > windowmanager.SnapshotVersion {
+	if version > windowmanager.SnapshotVersion {
 		return windowmanager.Snapshot{}, &windowmanager.SnapshotVersionError{Version: version}
 	}
-	snapshot, _, err := windowmanager.DecodeSnapshot(encoded)
+	var snapshot windowmanager.Snapshot
+	var err error
+	if version == windowmanager.SnapshotVersion {
+		snapshot, err = windowmanager.DecodeCurrentSnapshot(encoded)
+	} else {
+		snapshot, _, err = windowmanager.DecodeSnapshot(encoded)
+	}
 	if err != nil {
 		return windowmanager.Snapshot{}, fmt.Errorf("decode stored snapshot: %w", err)
 	}
