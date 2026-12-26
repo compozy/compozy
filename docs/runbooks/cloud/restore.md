@@ -24,6 +24,8 @@ The next authorized connector request provisions the same hostname again. Check 
 
    The finalizer bumps every account's security epoch by 1,000, revokes device and web sessions and invalidates pending sign-in credentials. It removes account-token installations with post-point activity, reapplies archived revocations and deletion tombstones, replays Stripe and sweeps Cloudflare. Retry a failed attempt with the same point and cutoff. The epoch change is recorded transactionally and applies once. The finalizer also deletes every push registration, so phones get alerts again after the next sign-in.
    The finalizer also restores unexpired complimentary grants. It reads RevenueCat for restored mobile accounts, store records and accounts with archived events.
+   An incomplete grant produces a `cloud_restore_grant_skipped` event. Check its `event_id` against the archive before you issue a replacement.
+   The finalizer ends complimentary grants when account deletion starts.
    Each restore issues at most five subscriber reads per second. A failed read keeps ingress closed.
    When RevenueCat is disabled, a generic archived event alone does not require credentials.
 

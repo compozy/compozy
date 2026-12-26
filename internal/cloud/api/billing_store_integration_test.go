@@ -26,6 +26,7 @@ import (
 	"github.com/compozy/compozy/internal/cloud"
 	"github.com/compozy/compozy/internal/cloud/billing"
 	"github.com/compozy/compozy/internal/cloud/observe"
+	"github.com/compozy/compozy/internal/cloud/store"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/testutil/remotetest"
 )
@@ -90,6 +91,91 @@ func storeTombstone(transaction string) string {
 
 func TestCloudStoreBilling(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should restore only verifiable grants and end them on account deletion", func(t *testing.T) {
+		t.Parallel()
+		f, _, _ := newStoreBillingFixture(t, nil)
+		owner := newBillingDevice(t, f, "grant-restore@example.test")
+		db := f.replica.App.Store
+		now := f.clock.Now().Truncate(time.Microsecond)
+		point := now.Add(-time.Hour)
+		if _, err := db.BeginRestore(t.Context(), point, now); err != nil {
+			t.Fatal(err)
+		}
+		grant := func(id int64, actor string, details map[string]any) store.ArchivedEvent {
+			return store.ArchivedEvent{
+				ID: id, Type: "complimentary_pro_granted", AccountID: owner.account,
+				Actor: actor, Details: details, At: point.Add(time.Duration(id) * time.Second),
+			}
+		}
+		end := now.Add(time.Hour).Format(time.RFC3339Nano)
+		const admin = "admin:operator"
+		events := []store.ArchivedEvent{
+			grant(101, admin, nil),
+			grant(102, admin, map[string]any{"ends_at": end}),
+			grant(103, admin, map[string]any{"subscription_id": "csub_invalid", "ends_at": "invalid"}),
+			grant(104, "system", map[string]any{"subscription_id": "csub_system", "ends_at": end}),
+			grant(105, admin, map[string]any{"subscription_id": "csub_valid", "ends_at": end}),
+			{ID: 106, Type: "account_deletion_started", AccountID: owner.account, Actor: "system",
+				At: point.Add(106 * time.Second)},
+			grant(107, admin, map[string]any{"subscription_id": "csub_late", "ends_at": end}),
+		}
+		for range 2 {
+			if err := db.ApplyRestore(t.Context(), point, now, 107, events); err != nil {
+				t.Fatal(err)
+			}
+		}
+		assertAuthRow(t, f, "SELECT count(*) FROM subscriptions WHERE source = 'complimentary'", 1)
+		assertAuthRow(t, f, "SELECT count(*) FROM security_events WHERE type = 'cloud_restore_grant_skipped'", 4)
+		assertAuthRow(t, f, `SELECT count(*) FROM security_events WHERE type = 'cloud_restore_grant_skipped'
+			AND details_json = '{"event_id": 101}'::jsonb`, 1)
+		var ended time.Time
+		err := f.conn.QueryRow(t.Context(), "SELECT ends_at FROM subscriptions WHERE id = 'csub_valid'").Scan(&ended)
+		if err != nil || !ended.Equal(events[5].At) {
+			t.Fatalf("restored grant ended at %v, want %v (%v)", ended, events[5].At, err)
+		}
+	})
+
+	t.Run("Should reconcile live archived purchases and report missing accounts in order", func(t *testing.T) {
+		t.Parallel()
+		f, stripe, revenueCat := newStoreBillingFixture(t, nil)
+		live := newBillingDevice(t, f, "archived-live@example.test")
+		deleting := newBillingDevice(t, f, "archived-deleting@example.test")
+		revenueCat.Put(live.account, appStorePurchase(f.clock.Now()))
+		stripe.Put(proStripeSub(f.clock.Now(), "sub_missing", "acc_stripe"))
+		const purchase = "store_purchase_activated"
+		events := []store.ArchivedEvent{
+			{AccountID: live.account, Type: purchase},
+			{AccountID: deleting.account, Type: purchase},
+			{AccountID: deleting.account, Type: "account_deletion_started"},
+			{AccountID: "acc_deleted", Type: "account_deleted"},
+			{AccountID: "acc_deleted", Type: purchase},
+			{AccountID: "acc_stripe", Type: "device_revoked"},
+			{AccountID: "acc_store", Type: purchase},
+			{AccountID: "acc_store", Type: "device_revoked"},
+			{AccountID: "acc_archive", Type: "device_revoked"},
+			{AccountID: "invalid", Type: purchase},
+		}
+		missing, err := f.replica.App.Billing.ReplayStoreAfterRestore(t.Context(), events)
+		want := []store.MissingRestoreAccount{
+			{AccountID: "acc_archive", Source: "archive"},
+			{AccountID: "acc_store", Source: "store_archive"},
+			{AccountID: "acc_stripe", SubscriptionID: "sub_missing", Source: "stripe"},
+		}
+		if err != nil || !slices.Equal(missing, want) {
+			t.Fatalf("missing accounts = %+v, want %+v (%v)", missing, want, err)
+		}
+		assertAuthRow(t, f, "SELECT count(*) FROM subscriptions WHERE source = 'apple'", 1)
+		for _, event := range events {
+			wantReads := 0
+			if event.AccountID == live.account {
+				wantReads = 1
+			}
+			if reads := revenueCat.Reads(event.AccountID); reads != wantReads {
+				t.Fatalf("subscriber reads for %s = %d, want %d", event.AccountID, reads, wantReads)
+			}
+		}
+	})
 
 	t.Run("Should refresh a mobile account after restore without a subscription or intent", func(t *testing.T) {
 		t.Parallel()

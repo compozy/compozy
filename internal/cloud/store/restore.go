@@ -387,6 +387,9 @@ func (q *Queries) restoreAccountState(ctx context.Context, event ArchivedEvent) 
 		if event.Type == restoredAccountDeleted {
 			return q.FinishAccountDeletion(ctx, event.AccountID, event.At)
 		}
+		if err := q.EndComplimentarySubscriptions(ctx, event.AccountID, event.At); err != nil {
+			return err
+		}
 		if err := q.BeginAccountDeletion(ctx, event.AccountID, event.At); err != nil {
 			return err
 		}

@@ -85,9 +85,7 @@ func (s *Service) claimPurchase(
 		target:    target,
 		id:        "checkout_" + rand.Text(),
 	}
-	wait, cancel := context.WithTimeout(ctx, 25*time.Second)
-	defer cancel()
-	for {
+	err := waitForPurchase(ctx, func(wait context.Context) (bool, error) {
 		var acquired bool
 		err := s.accountTransaction(wait, account, authorize, func(q *store.Queries, a store.AuthAccount) error {
 			var err error
@@ -97,16 +95,29 @@ func (s *Service) claimPurchase(
 			}
 			return p.validate(wait, q, a)
 		})
-		if err != nil {
-			return nil, err
+		return acquired, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func waitForPurchase(ctx context.Context, claim func(context.Context) (bool, error)) error {
+	wait, cancel := context.WithTimeoutCause(ctx, 25*time.Second, ErrUnavailable)
+	defer cancel()
+	for {
+		acquired, err := claim(wait)
+		if err != nil && wait.Err() != nil && errors.Is(err, wait.Err()) {
+			return context.Cause(wait)
 		}
-		if acquired {
-			return p, nil
+		if err != nil || acquired {
+			return err
 		}
 		// Wait outside the transaction. A competing checkout can still finish or expire.
 		select {
 		case <-wait.Done():
-			return nil, wait.Err()
+			return context.Cause(wait)
 		case <-time.After(50 * time.Millisecond):
 		}
 	}

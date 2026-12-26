@@ -18,6 +18,8 @@ qa_status: pending
 4. Interrupt the finalizer after the database changes by making the Stripe or Cloudflare dependency temporarily unavailable. Check that ingress remains held. Restore the dependency and retry with the same arguments. Every account should have advanced its epoch by exactly 1,000.
    Confirm missing RevenueCat credentials stop the restore. Retry with the staging keys and original cutoff.
    Confirm one current purchase, one complimentary grant and one missing account report with IDs only.
+   Replay a legacy grant without an end date. Verify a single `cloud_restore_grant_skipped` receipt and no new subscription.
+   Replay a grant followed by an account deletion request. Confirm the grant ended at the request time.
    Confirm the restore creates no RevenueCat customer for a missing account. Repeat the command and verify no duplicate grant or audit event.
 5. Verify a formerly valid device and web session are revoked, the revoked device is still refused, and the retained device can sign in with its existing key. Confirm the Stripe subscription is `canceled` and the post-point tunnel is gone.
 6. Reopen staging. Connect the linked computer and read its signed snapshot at the new epoch. Confirm the revoked device is absent. Verify a mint with the pre-restore grant is refused and a freshly minted grant works.

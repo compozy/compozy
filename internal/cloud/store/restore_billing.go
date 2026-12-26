@@ -43,8 +43,14 @@ func (q *Queries) restoreComplimentaryGrant(ctx context.Context, event ArchivedE
 	}
 	id := restoredDetail[string](event, "subscription_id")
 	end, err := time.Parse(time.RFC3339Nano, restoredDetail[string](event, "ends_at"))
-	if err != nil || !strings.HasPrefix(id, "csub_") || !strings.HasPrefix(event.Actor, "admin:") {
-		return false, errors.New("invalid archived complimentary grant")
+	subscription, validID := strings.CutPrefix(id, "csub_")
+	admin, validActor := strings.CutPrefix(event.Actor, "admin:")
+	if err != nil || !validID || strings.TrimSpace(subscription) == "" || !validActor || strings.TrimSpace(admin) == "" {
+		// Older archives can lack grant details. Retain the receipt without granting access.
+		return false, q.AppendSecurityEvent(ctx, SecurityEvent{
+			AccountID: account.ID, Type: "cloud_restore_grant_skipped", Actor: systemActor, At: now,
+			Details: map[string]any{"event_id": event.ID},
+		})
 	}
 	if !end.After(now) {
 		return false, nil
