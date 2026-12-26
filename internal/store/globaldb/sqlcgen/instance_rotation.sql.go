@@ -115,6 +115,7 @@ SELECT 'queued_input' AS reason WHERE EXISTS(SELECT 1 FROM session_input_queue W
 UNION ALL SELECT 'active_goal' WHERE EXISTS(SELECT 1 FROM loop_runs WHERE origin_kind='session' AND origin_session_id=?1 AND historical=0 AND status IN ('queued','running','watching','needs-approval','paused'))
 UNION ALL SELECT 'prompt_admission' WHERE EXISTS(SELECT 1 FROM session_prompt_admissions WHERE session_id=?1 AND state IN ('reserved','dispatch_committed'))
 UNION ALL SELECT 'pending_interaction' WHERE EXISTS(SELECT 1 FROM session_pending_interactions WHERE session_id=?1 AND status IN ('pending','orphaned'))
+ OR EXISTS(SELECT 1 FROM sessions WHERE id=?1 AND pending_credential_count>0)
 UNION ALL SELECT 'reply_watch' WHERE EXISTS(SELECT 1 FROM session_prompt_reply_watches WHERE (sender_session_id=?1 OR target_session_id=?1) AND state IN ('armed','fired'))
 UNION ALL SELECT 'child_wake' WHERE EXISTS(SELECT 1 FROM session_subagent_wakes WHERE parent_session_id=?1 AND state IN ('open','dispatched'))
 UNION ALL SELECT 'child_delivery' WHERE EXISTS(SELECT 1 FROM session_subagents WHERE parent_session_id=?1 AND origin='delegated' AND delivery NOT IN ('delivered','acknowledged','disposed'))
@@ -150,7 +151,8 @@ WITH RECURSIVE descendants(id) AS (
  UNION SELECT s.id FROM descendants d CROSS JOIN sessions s INDEXED BY idx_sessions_parent ON s.parent_session_id=d.id
 )
 SELECT EXISTS(SELECT 1 FROM sessions s WHERE s.id=?1
- AND s.state='active' AND trim(COALESCE(json_extract(CASE WHEN json_valid(s.activity_json) THEN s.activity_json ELSE '{}' END, '$.turn_id'), ''))='' AND s.archived_at IS NULL)
+ AND s.state='active' AND s.pending_credential_count=0
+ AND trim(COALESCE(json_extract(CASE WHEN json_valid(s.activity_json) THEN s.activity_json ELSE '{}' END, '$.turn_id'), ''))='' AND s.archived_at IS NULL)
 AND NOT EXISTS(SELECT 1 FROM descendants d CROSS JOIN sessions s INDEXED BY sqlite_autoindex_sessions_1 ON s.id=d.id WHERE s.state NOT IN ('stopped','failed','crashed'))
 AND NOT EXISTS(SELECT 1 FROM session_subagents WHERE parent_session_id=?1
  AND origin='delegated' AND delivery NOT IN ('delivered','acknowledged','disposed'))

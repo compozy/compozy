@@ -592,15 +592,15 @@ Envie exatamente um dos campos `workspace_id` ou `all_workspaces: true`. Use `?p
 
 O sistema ignora uma conversa pelo primeiro motivo aplicável da tabela.
 
-| Motivo           | Quando ocorre                                                                   |
-| ---------------- | ------------------------------------------------------------------------------- |
-| `instance_main`  | Uma das sessões é a sessão principal de um agente sempre ativo.                 |
-| `running`        | Uma das sessões ainda não parou ou está sendo retomada.                         |
-| `waiting_on_you` | Uma das sessões tem um pedido de permissão ou esclarecimento pendente ou órfão. |
-| `queued_input`   | Uma das sessões tem entradas na fila ou em envio.                               |
-| `pinned`         | Uma das sessões está fixada.                                                    |
-| `later`          | Uma das sessões está em Mais tarde.                                             |
-| `caller`         | A conversa inclui a sessão que fez a requisição.                                |
+| Motivo           | Quando ocorre                                                                                             |
+| ---------------- | --------------------------------------------------------------------------------------------------------- |
+| `instance_main`  | Uma das sessões é a sessão principal de um agente sempre ativo.                                           |
+| `running`        | Uma das sessões ainda não parou ou está sendo retomada.                                                   |
+| `waiting_on_you` | Uma sessão tem um pedido de senha pendente ou um pedido de permissão ou esclarecimento pendente ou órfão. |
+| `queued_input`   | Uma das sessões tem entradas na fila ou em envio.                                                         |
+| `pinned`         | Uma das sessões está fixada.                                                                              |
+| `later`          | Uma das sessões está em Mais tarde.                                                                       |
+| `caller`         | A conversa inclui a sessão que fez a requisição.                                                          |
 
 Sessões já arquivadas na conversa não impedem a operação nem são arquivadas de novo. Cada conversa usa uma transação própria que verifica todas as regras novamente. Se algo mudar após a leitura, o sistema ignora a conversa pelo motivo atual. Uma falha em uma conversa (`archive_failed`) mantém as outras arquivadas. Se uma conversa deixar de ser de nível superior após a leitura por arquivamento, exclusão ou mudança para outra sessão, não há mais o que arquivar e ela sai do relatório. O campo `archived[].session_ids` lista todas as sessões arquivadas pela requisição, começando pela de nível superior. O campo `archived[].restore_ids` traz a mesma lista sem os subagentes, que são restaurados com a sessão pai. Para desfazer a operação, desarquive as sessões dessa lista uma por vez, na ordem indicada. Os campos `skip_counts` e `failure_count` contam todas as conversas ignoradas e com falha. Já `skipped` e `failures` listam as primeiras 100 de cada grupo e definem `skipped_truncated` ou `failures_truncated` quando esse limite é excedido.
 

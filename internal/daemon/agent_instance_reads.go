@@ -83,7 +83,8 @@ func projectInstanceMain(payload *contract.AgentInstancePayload, info *session.I
 	if info.Failure != nil && info.Failure.Kind != store.FailureCanceled {
 		payload.Activity = "failed"
 	}
-	if info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 {
+	if info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 ||
+		info.PendingCredentialCount > 0 {
 		payload.Activity = "waiting"
 	}
 	if payload.Activity != "working" {

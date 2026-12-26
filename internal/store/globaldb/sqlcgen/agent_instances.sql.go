@@ -723,6 +723,9 @@ SELECT EXISTS (
  SELECT 1 FROM session_pending_interactions p JOIN instance_sessions s ON p.session_id = s.id
  JOIN sessions live ON live.id = s.id
  WHERE p.status IN ('pending', 'orphaned') AND live.state <> 'stopped'
+ UNION ALL
+ SELECT 1 FROM instance_sessions s JOIN sessions owner ON owner.id = s.id
+ WHERE owner.pending_credential_count > 0
 )
 `
 

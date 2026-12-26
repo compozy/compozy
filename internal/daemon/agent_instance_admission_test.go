@@ -681,6 +681,7 @@ func TestInstanceMainReadModel(t *testing.T) {
 		{"Should show a starting main as unknown", session.Info{State: session.StateStarting}, "unknown"},
 		{"Should show a failed main", session.Info{State: session.StateActive, Failure: &store.SessionFailure{}}, "failed"},
 		{"Should keep a canceled main idle after a clean stop", session.Info{State: session.StateStopped, Failure: &store.SessionFailure{Kind: store.FailureCanceled}}, "idle"},
+		{"Should wait for a password request", session.Info{State: session.StateActive, PendingCredentialCount: 1}, "waiting"},
 		{"Should prioritize pending permission over failure", session.Info{State: session.StateActive, Failure: &store.SessionFailure{}, PendingPermissionCount: 1}, "waiting"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -761,14 +762,15 @@ func (f rotationEligibilityFixture) RotationPersistenceReady(context.Context, st
 
 func TestInstanceRotationEligibility(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		exhausted bool
-		used      int64
-		unknown   bool
-		compact   bool
-		monitor   monitor.Status
-		blocked   bool
-		want      bool
+		name        string
+		exhausted   bool
+		used        int64
+		unknown     bool
+		compact     bool
+		monitor     monitor.Status
+		blocked     bool
+		credentials int
+		want        bool
 	}{
 		{name: "Should rotate only after real exhaustion", exhausted: true, used: 80, want: true},
 		{name: "Should never rotate at high usage alone", used: 99},
@@ -777,13 +779,14 @@ func TestInstanceRotationEligibility(t *testing.T) {
 		{name: "Should wait for active monitors", exhausted: true, used: 90, monitor: monitor.StatusActive},
 		{name: "Should wait for monitors retrying delivery", exhausted: true, used: 90, monitor: monitor.StatusDelivering},
 		{name: "Should ignore completed monitor history", exhausted: true, used: 90, monitor: monitor.StatusFired, want: true},
+		{name: "Should wait for password requests", exhausted: true, used: 90, credentials: 1},
 		{name: "Should wait for persisted dependencies", exhausted: true, used: 90, blocked: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			size := int64(100)
 			f := rotationEligibilityFixture{
-				info:      &session.Info{State: session.StateActive},
+				info:      &session.Info{State: session.StateActive, PendingCredentialCount: tc.credentials},
 				ready:     !tc.blocked,
 				exhausted: tc.exhausted,
 			}

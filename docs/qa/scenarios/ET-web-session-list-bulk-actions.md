@@ -207,6 +207,8 @@ threads with an unresolved interaction.
    scope it is absent.
 5. With a thread whose archive fails (or a restore that fails), the error toast names up to three
    titles and "and {n} more"; Undo stays available for the threads that were archived.
+6. Restart the daemon with a pending password request in a child session. Keep the thread stopped.
+   Choose "Archive stopped". Verify that the thread stays visible with the request pending and the skip reason `waiting_on_you`.
 
 Verification ownership: the session hook suite (`use-archive-stopped.test.tsx`) owns the request
 scope, the toast outcomes, the in-flight hold, and Undo's exact, root-first replay; the project

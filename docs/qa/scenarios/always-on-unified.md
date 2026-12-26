@@ -20,6 +20,8 @@ overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on
 
 2. **Pinning, Session Labels, Rotation Continuity & Archive Restore (`US-002`):**
    - Pin the active always-on main session, assign a Session Label, and place it in a folder.
+   - In a project, open a password request from an always-on main session. Verify that the agent appears in Needs you.
+   - Trigger rotation while the request is pending. Verify that the main session stays in place. Deny the request.
    - Trigger main-session context rotation and verify the successor atomically inherits the pin slot, labels, and folder placement while the predecessor is unpinned and rejects stale pin attempts with `409 session_superseded`.
    - Confirm `Later` on an active always-on main returns `409 session_later_instance_main` without stopping the main session, child sessions, or active monitors.
    - Archive the agent. Verify that Archive shows its unpinned current main and the rotated session.

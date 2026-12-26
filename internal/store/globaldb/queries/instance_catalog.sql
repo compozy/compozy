@@ -17,6 +17,9 @@ SELECT i.id, i.profile_id, i.workspace_id, i.agent_name,
  CAST(EXISTS (
   SELECT 1 FROM lineage l JOIN session_pending_interactions p ON p.session_id = l.session_id
   WHERE l.instance_id = i.id AND p.status IN ('pending','orphaned')
+ ) OR EXISTS (
+  SELECT 1 FROM lineage l JOIN sessions s ON s.id = l.session_id
+  WHERE l.instance_id = i.id AND s.pending_credential_count > 0
  ) AS INTEGER) AS interaction,
  CAST((SELECT count(*) FROM (
   SELECT 1 FROM agent_instance_reports r JOIN json_each(r.payload, '$.proposals') proposal
