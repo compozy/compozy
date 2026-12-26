@@ -19,6 +19,8 @@ Unknown TOML keys are errors. Use the supported sections below. Retired tables a
 CompozyOS archives them on load instead of failing; see
 [Archived retired settings](#archived-retired-settings).
 
+When the daemon is offline, `compozy config set` reads the saved profile selection from the local database. Use `--profile default` to edit the default profile explicitly.
+
 <OperatorNote>
   The daemon takes `COMPOZY_HOME` from its own process environment and ignores a value in
   `<workspace>/.env`. See [`.env` and
@@ -845,6 +847,12 @@ local_load_balancing_weight = 50
 
 ## `[daemon]`
 
+Use the home config for this setting. Set `daemon.keep_awake` to `off` (default), `working`, or `always`. Restart the daemon after a change.
+The `working` mode prevents idle sleep during agent turns, including turns from Loops and automations.
+It releases the request 15 seconds after the last turn. The `always` mode keeps the request while the daemon runs.
+The display can turn off. Closing a laptop lid or forcing sleep can still suspend the computer.
+Check `compozy daemon status -o json` for `keep_awake_active`. Linux needs `systemd-inhibit` and permission from the host.
+
 `shutdown_grace` defaults to `"30s"` and accepts durations from `"0s"` through `"5m"`.
 On a requested restart it gives admitted turns time to finish before CompozyOS records interruptions
 and stops provider processes concurrently. That wait is the smaller of `shutdown_grace` and 5 seconds,
@@ -975,6 +983,11 @@ check succeeds. Manual checks remain available when automatic checks are disable
 Changes to both keys require a daemon restart.
 
 ## `[desktop]`
+
+Set `desktop.close_behavior` to `quit` (default), `ask`, or `tray` in **Settings → General → Advanced**.
+The `tray` option hides the desktop window. The tray opens it again and shows work and pending requests.
+Without a tray, closing the window quits the app. **Quit** and installer restarts always exit.
+Use `compozy config set --scope user desktop.close_behavior tray` to change the same preference from the CLI.
 
 Settings for the desktop app. The section is machine-only: it is accepted only in
 `$COMPOZY_HOME/config.toml`. A workspace overlay that sets it fails to load with
@@ -1271,7 +1284,7 @@ API `runtime` fields) wins over them. A config layer that changes `provider` dro
 `reasoning_effort` inherited from lower layers, and writing a different `provider` with
 `compozy config set defaults.provider` or Settings removes that layer's saved model and reasoning, so a
 model chosen for one provider never runs on another. `compozy install` replaces both with its own model
-choice. Existing configs without these keys resolve exactly as before.
+choice. It keeps the existing values of `defaults.agent` and `permissions.mode`. Existing configs without these keys resolve exactly as before.
 
 Settings → General → **Session defaults** edits this section for the active profile: the agent, a
 runtime selector for provider, model and reasoning (**Automatic (recommended)** stores an empty

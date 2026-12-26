@@ -16,5 +16,7 @@ docker run --rm --env COMPOZY_CLOUD_NEON_DIRECT_URL --env PGSSLROOTCERT=system \
   --entrypoint sh postgres:17-alpine -c \
   'exec pg_dump --format=custom --no-owner --no-acl --dbname="$COMPOZY_CLOUD_NEON_DIRECT_URL"' > "$dump"
 
+docker run --rm -i --entrypoint pg_restore postgres:17-alpine --list < "$dump" > /dev/null
+
 aws --endpoint-url "$COMPOZY_CLOUD_R2_ENDPOINT" s3 cp --only-show-errors "$dump" \
   "s3://$COMPOZY_CLOUD_R2_BACKUP_BUCKET/postgres/$snapshot-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.dump"

@@ -18,15 +18,20 @@ const (
 
 // DesktopConfig holds machine-only preferences consumed by the desktop app.
 type DesktopConfig struct {
+	CloseBehavior string `toml:"close_behavior"`
 	// EditorCommand is an argv template with {path}, {line}, {col}; empty uses the OS text editor.
 	EditorCommand string `toml:"editor_command"`
 }
 
 type desktopOverlay struct {
+	CloseBehavior *string `toml:"close_behavior"`
 	EditorCommand *string `toml:"editor_command"`
 }
 
 func (o *desktopOverlay) Apply(dst *DesktopConfig) {
+	if o.CloseBehavior != nil {
+		dst.CloseBehavior = *o.CloseBehavior
+	}
 	if o.EditorCommand != nil {
 		dst.EditorCommand = *o.EditorCommand
 	}
@@ -39,6 +44,11 @@ func (c DesktopConfig) Validate() error {
 }
 
 func (c DesktopConfig) validateForOS(goos string) error {
+	switch c.CloseBehavior {
+	case "", "ask", "tray", "quit":
+	default:
+		return ValidationError{Path: "desktop.close_behavior", Message: "must be ask, tray, or quit"}
+	}
 	if !utf8.ValidString(c.EditorCommand) {
 		return desktopEditorCommandError("must be valid UTF-8")
 	}

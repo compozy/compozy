@@ -2,7 +2,8 @@ import * as m from "@compozy/i18n/messages/shell_commands";
 import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useEffectEvent, useRef, type RefObject } from "react";
 import { shallowEqual } from "@xstate/store";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { settingsGeneralOptions } from "@/systems/settings";
 
 import { notifyUser } from "@/lib/user-feedback";
 
@@ -200,7 +201,13 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
   const switcherOpen =
     overlays.activeOverlay === "workspace-menu" || overlays.activeOverlay === "workspaces";
   const worktreesByWorkspace = useWorktreeListings(model.workspaces, { enabled: switcherOpen });
-  const workingSessionsByWorkspace = useWorkspaceWorkingSessions(switcherOpen);
+  const tray = desktopShellBridge()?.attention?.tray === true;
+  const closeBehavior = useQuery({
+    ...settingsGeneralOptions(),
+    enabled: tray,
+    select: settings => settings.config.desktop?.close_behavior,
+  });
+  const workingSessionsByWorkspace = useWorkspaceWorkingSessions(switcherOpen || tray);
   const attention = useOsAttention(
     model.runtimeWorkspace,
     model.sessionCatalogStreamStatus,
@@ -209,7 +216,11 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
     false
   );
   const jumpToSession = useAttentionJump();
-  useDocumentTitleBadge(attention.notificationCount);
+  useDocumentTitleBadge(
+    attention.notificationCount,
+    tray && Object.keys(workingSessionsByWorkspace).length > 0,
+    closeBehavior.data
+  );
   useAttentionNotifier({
     sections: attention.sections,
     sectionsComplete: attention.notificationsComplete,
@@ -394,6 +405,10 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
     const dialog = openShellDialog();
     if (dialog !== null) {
       dialog.focus();
+      return;
+    }
+    if (payload.command_id === "attention.open") {
+      overlays.setOverlayOpen("bell", true);
       return;
     }
     overlays.setOverlayOpen("palette", true);

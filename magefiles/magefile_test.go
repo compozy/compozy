@@ -42,16 +42,11 @@ func TestShouldEnsureWebBundle(t *testing.T) {
 		{
 			name: "Should require the bundle for the nightly-only lane",
 			plan: e2elane.Plan{
-				GoSuites: []e2elane.GoSuite{{
-					Packages: []string{"./internal/daemon"},
-					Run:      e2elane.NightlyRuntimeE2EPattern,
-				}},
 				ScriptSuites: []e2elane.ScriptSuite{{
 					Dir:    e2elane.WebDir,
 					Script: e2elane.NightlyWebScript,
 				}},
 				RequiresDaemonServedBrowser: true,
-				IncludesCredentialedNightly: true,
 			},
 			want: true,
 		},
@@ -154,6 +149,41 @@ func TestIntegrationEnsureE2EAssetsRespectsCodegenChecked(t *testing.T) {
 			}
 			if got := strings.Join(calls, ","); got != tc.want {
 				t.Fatalf("ensureE2EAssetsWith() calls = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestIntegrationSuiteReceipt(t *testing.T) {
+	t.Parallel()
+
+	suite := e2elane.GoSuite{Packages: []string{"./internal/daemon"}, Run: "^TestDaemonE2E"}
+	for _, tt := range []struct {
+		name      string
+		receipt   string
+		wantError string
+	}{
+		{"Should reject an empty file", "", "no E2E test started"},
+		{"Should reject a package pass without tests", `{"Action":"start"}
+{"Action":"pass","Package":"daemon"}`, "no E2E test started"},
+		{"Should reject an event without a test name", `{"Action":"run"}`, "no E2E test started"},
+		{"Should reject invalid JSON", `{"Action":`, "decode E2E receipt"},
+		{"Should accept a named test start", `{"Action":"start"}
+{"Action":"run","Test":"TestDaemonE2EContract"}`, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeTestFile(t, dir, "receipt.json", tt.receipt)
+			err := requireIntegrationTestRun(filepath.Join(dir, "receipt.json"), suite)
+			if tt.wantError == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantError) {
+				t.Fatalf("requireIntegrationTestRun() error = %v, want %q", err, tt.wantError)
 			}
 		})
 	}
@@ -618,6 +648,49 @@ func TestDirectoryDigest(t *testing.T) {
 		}
 		if firstDigest == secondDigest {
 			t.Fatalf("directoryDigest() = %s for different contents", firstDigest)
+		}
+	})
+}
+
+func TestThirdPartyNotices(t *testing.T) {
+	t.Parallel()
+	t.Run("Should use the source of each linked module once and fail if its license is missing", func(t *testing.T) {
+		t.Parallel()
+		modules := map[string]noticeModule{}
+		listing := `{"Module":{"Main":true}}
+{"Module":{"Path":"a.io/module","Replace":{"Path":"b.io/module","Version":"v1.0.0","Dir":"b"}}}
+{"Module":{"Path":"x.io/module","Version":"v1.2.3","Dir":"x"}}
+{"Module":{"Path":"x.io/module","Version":"v1.2.3","Dir":"x"}}`
+		if err := readNoticeModules(strings.NewReader(listing), modules); err != nil {
+			t.Fatal(err)
+		}
+		if len(modules) != 2 {
+			t.Fatalf("linked modules = %#v", modules)
+		}
+		for key, m := range modules {
+			m.Dir = t.TempDir()
+			modules[key] = m
+			if err := os.WriteFile(filepath.Join(m.Dir, "NOTICE"), []byte("NOTICE "+key), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := renderGoNotices(modules); err == nil || !strings.Contains(err.Error(), "b.io/module") {
+			t.Fatalf("missing license = %v", err)
+		}
+		for key, m := range modules {
+			if err := os.WriteFile(filepath.Join(m.Dir, "LICENSE.txt"), []byte("LICENSE "+key), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		data, err := renderGoNotices(modules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(data)
+		if strings.Index(text, "b.io/module") >= strings.Index(text, "x.io/module") ||
+			strings.Count(text, "NOTICE x.io/module") != 1 || !strings.Contains(text, "LICENSE b.io/module") ||
+			!strings.Contains(text, "https://proxy.golang.org/b.io/module/@v/v1.0.0.zip") {
+			t.Fatalf("notices = %q", text)
 		}
 	})
 }

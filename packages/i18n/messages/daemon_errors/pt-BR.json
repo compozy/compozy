@@ -379,6 +379,7 @@
     "daemon_errors_browser_login_import_missing": "Importe primeiro os logins do seu navegador no app Navegador.",
     "daemon_errors_browser_login_import_needs_app": "O CompozyOS não reconheceu esta janela. Recarregue-a e tente novamente.",
     "daemon_errors_browser_login_import_busy": "Há outra importação de logins em andamento.",
+    "daemon_errors_browser_login_import_unsigned_daemon": "O macOS não pôde verificar o CompozyOS. Encerre o CompozyOS pelo terminal e abra o aplicativo novamente.",
     "daemon_errors_browser_login_import_unprotected": "Instale ou atualize o app do CompozyOS para computador para importar logins do navegador.",
     "daemon_errors_browser_login_import_custom_browser": "A importação de logins não funciona com um caminho de navegador personalizado.",
     "daemon_errors_browser_login_import_prompt_required": "O macOS precisa pedir acesso à chave do navegador de origem. Inicie a importação novamente.",

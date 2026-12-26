@@ -308,33 +308,89 @@ func expectedBadge(behavior string) string {
 }
 
 func (r *liveRun) badges(ctx context.Context) (map[string]string, error) {
-	output, err := r.compozyOutput(ctx, "session", "list", "--all-workspaces", "--json")
-	if err != nil {
-		return nil, err
+	badges := map[string]string{}
+	args := []string{"session", "list", "--all-workspaces", "--limit", "100", "--json"}
+	seen := map[string]bool{}
+	for {
+		output, err := r.compozyOutput(ctx, args...)
+		if err != nil {
+			return nil, err
+		}
+		var listed struct {
+			Sessions []struct {
+				ID    string `json:"id"`
+				Badge string `json:"badge"`
+			} `json:"sessions"`
+			Page struct {
+				Next string `json:"next_cursor"`
+			} `json:"page"`
+		}
+		if err := json.Unmarshal(output, &listed); err != nil {
+			return nil, fmt.Errorf("demo seed: read session list: %w", err)
+		}
+		for _, session := range listed.Sessions {
+			badges[session.ID] = session.Badge
+		}
+		cursor := listed.Page.Next
+		if cursor == "" {
+			return badges, nil
+		}
+		if seen[cursor] {
+			return nil, errors.New("demo seed: repeated session cursor")
+		}
+		seen[cursor] = true
+		args = append(args[:6], "--cursor", cursor)
 	}
-	var listed struct {
-		Sessions []struct {
-			ID    string `json:"id"`
-			Badge string `json:"badge"`
-		} `json:"sessions"`
-	}
-	if err := json.Unmarshal(output, &listed); err != nil {
-		return nil, fmt.Errorf("demo seed: read session list: %w", err)
-	}
-	badges := make(map[string]string, len(listed.Sessions))
-	for _, session := range listed.Sessions {
-		badges[session.ID] = session.Badge
-	}
-	return badges, nil
 }
 
-// holdUntilDone re-sends a prompt when its state ended; permission and clarify asks time out.
-// A state must stay ended for rearmDelay first, so an E2E flow can see that nothing waits.
+type liveState struct {
+	waitingSince, endedAt time.Time
+}
+
+func (s *liveState) rearm(behavior, badge string, now time.Time, delay time.Duration) bool {
+	expected := expectedBadge(behavior)
+	if expected == "" {
+		return false
+	}
+	if badge == expected {
+		if s.waitingSince.IsZero() || !s.endedAt.IsZero() {
+			s.waitingSince = now
+		}
+		s.endedAt = time.Time{}
+		return false
+	}
+	if s.endedAt.IsZero() {
+		s.endedAt = now
+	}
+	// The first poll can observe a five-minute permission up to one interval late.
+	if behavior == liveAsk && !s.waitingSince.IsZero() &&
+		s.endedAt.Sub(s.waitingSince) >= 5*time.Minute-liveRearmInterval {
+		return true
+	}
+	return now.Sub(s.endedAt) >= delay
+}
+
+func (r *liveRun) rearmScenario(ctx context.Context, scenario liveScenario) error {
+	id := r.ids[scenario.key]
+	if scenario.behavior != liveAsk && scenario.behavior != liveClarify {
+		return r.prompt(ctx, id, scenario.prompt)
+	}
+	if id != "" {
+		if _, err := r.compozyOutput(ctx, "session", "archive", id, "--stop"); err != nil && !sessionMissing(err) {
+			return fmt.Errorf("demo seed: archive previous request: %w", err)
+		}
+		r.created = slices.DeleteFunc(r.created, func(previous string) bool { return previous == id })
+		delete(r.ids, scenario.key)
+	}
+	return r.startScenario(ctx, scenario)
+}
+
 func (r *liveRun) holdUntilDone(ctx context.Context) error {
 	scenarios := r.options.scenarios()
-	endedAt := map[string]time.Time{}
+	states := make([]liveState, len(scenarios))
 	ticker := time.NewTicker(liveRearmInterval)
 	defer ticker.Stop()
+	failures := 0
 	for {
 		select {
 		case <-ctx.Done():
@@ -346,28 +402,24 @@ func (r *liveRun) holdUntilDone(ctx context.Context) error {
 			if ctx.Err() != nil {
 				return nil
 			}
+			failures++
+			if failures >= 3 {
+				return fmt.Errorf("demo seed: three consecutive daemon checks failed: %w", err)
+			}
 			fmt.Fprintln(r.output, "demo seed: live check failed:", err)
 			continue
 		}
-		for _, scenario := range scenarios {
-			expected := expectedBadge(scenario.behavior)
-			if expected == "" {
+		failures = 0
+		now := time.Now()
+		for i, scenario := range scenarios {
+			if !states[i].rearm(scenario.behavior, badges[r.ids[scenario.key]], now, r.options.rearmDelay) {
 				continue
 			}
-			if badges[r.ids[scenario.key]] == expected {
-				delete(endedAt, scenario.key)
-				continue
-			}
-			if _, ended := endedAt[scenario.key]; !ended {
-				endedAt[scenario.key] = time.Now()
-			}
-			if time.Since(endedAt[scenario.key]) < r.options.rearmDelay {
-				continue
-			}
-			delete(endedAt, scenario.key)
-			if err := r.prompt(ctx, r.ids[scenario.key], scenario.prompt); err != nil {
+			if err := r.rearmScenario(ctx, scenario); err != nil {
 				fmt.Fprintln(r.output, err)
+				continue
 			}
+			states[i] = liveState{}
 		}
 	}
 }

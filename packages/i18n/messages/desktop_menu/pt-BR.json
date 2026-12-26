@@ -50,5 +50,11 @@
     "desktop_menu_zoom": "Zoom",
     "desktop_menu_front": "Trazer tudo para a frente",
     "desktop_menu_attention_one": "1 item precisa de você",
-    "desktop_menu_attention_count": "{count} itens precisam de você"
+    "desktop_menu_attention_count": "{count} itens precisam de você",
+    "desktop_menu_tray_open": "Abrir {app}",
+    "desktop_menu_tray_working": "Agentes trabalhando",
+    "desktop_menu_tray_idle": "Sem atividade",
+    "desktop_menu_tray_ask": "Manter o CompozyOS na bandeja?",
+    "desktop_menu_tray_keep": "Manter na bandeja",
+    "desktop_menu_tray_cancel": "Cancelar"
 }

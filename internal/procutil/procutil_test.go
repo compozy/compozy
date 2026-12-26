@@ -1,6 +1,7 @@
 package procutil
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -14,6 +15,22 @@ import (
 
 	"github.com/gofrs/flock"
 )
+
+// A daemon that already stopped cannot acquire an OS sleep assertion on any platform.
+func TestHoldIdleSleepCanceled(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	done, release, err := HoldIdleSleep(ctx)
+	if release != nil {
+		if releaseErr := release(); releaseErr != nil {
+			t.Errorf("release unexpected sleep assertion: %v", releaseErr)
+		}
+	}
+	if !errors.Is(err, context.Canceled) || done != nil || release != nil {
+		t.Fatalf("canceled sleep assertion returned handles or an unexpected error: %v", err)
+	}
+}
 
 func TestAliveCurrentProcess(t *testing.T) {
 	t.Parallel()

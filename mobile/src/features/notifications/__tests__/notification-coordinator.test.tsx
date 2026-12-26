@@ -130,26 +130,29 @@ describe("a tap on a notification", () => {
     expect(mockNavigate.mock.calls).toEqual([[CARD_ROUTE, { withAnchor: true }]]);
   });
 
-  it("Should open the transcript of a finished turn while the app is open", async () => {
-    const opens = createOpens();
-    const { settle } = await renderCoordinator({ notifications: { opens } });
-    opens.tap({
-      kind: "finished",
-      computerId: "cmp_1",
-      workspaceId: "ws_1",
-      sessionId: "sess-1",
-    });
-    await settle();
-    expect(mockNavigate.mock.calls).toEqual([
-      [
-        {
-          pathname: "/session",
-          params: { computer: "cmp_1", workspace: "ws_1", session: "sess-1" },
-        },
-        { withAnchor: true },
-      ],
-    ]);
-  });
+  it.each(["finished", "reminder"] as const)(
+    "Should open the transcript of %s while the app is open",
+    async kind => {
+      const opens = createOpens();
+      const { settle } = await renderCoordinator({ notifications: { opens } });
+      opens.tap({
+        kind,
+        computerId: "cmp_1",
+        workspaceId: "ws_1",
+        sessionId: "sess-1",
+      });
+      await settle();
+      expect(mockNavigate.mock.calls).toEqual([
+        [
+          {
+            pathname: "/session",
+            params: { computer: "cmp_1", workspace: "ws_1", session: "sess-1" },
+          },
+          { withAnchor: true },
+        ],
+      ]);
+    }
+  );
 
   it("Should close the screen that covers the tabs before it opens the card", async () => {
     mockRoute = { pathname: "/account", params: {}, tabs: false };

@@ -18,6 +18,8 @@ export interface ProductView {
   readonly routes: ShellRoutes;
   /** The page loaded once, so the window shows the product. Until then the window is hidden. */
   ready: boolean;
+  /** An explicit activation while a replacement loads takes precedence over its old visibility. */
+  focusOnLoad?: boolean;
 }
 
 export function newProductWindow(options: {

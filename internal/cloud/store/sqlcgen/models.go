@@ -99,6 +99,12 @@ type BillingJob struct {
 	CreatedAt     pgtype.Timestamptz
 }
 
+type BillingPurchaseClaim struct {
+	AccountID string
+	ClaimID   string
+	ExpiresAt pgtype.Timestamptz
+}
+
 type BrowserCode struct {
 	CodeSha256      []byte
 	AccountID       string

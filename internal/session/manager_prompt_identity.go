@@ -54,6 +54,7 @@ func (m *Manager) publishOrReplaceActivePromptRun(session *Session, state *promp
 		return ErrPromptInProgress
 	}
 	m.activePromptRuns[identity.SessionID] = identity
+	m.signalPromptActivityLocked()
 	return nil
 }
 
@@ -97,6 +98,7 @@ func (m *Manager) publishAsyncResumeRunIfCurrent(session *Session, state *prompt
 		return ErrPromptInProgress
 	}
 	m.activePromptRuns[identity.SessionID] = identity
+	m.signalPromptActivityLocked()
 	session.mu.RUnlock()
 	return nil
 }
@@ -117,6 +119,7 @@ func (m *Manager) clearActivePromptRun(session *Session, identity PromptRunIdent
 	current, ok := m.activePromptRuns[identity.SessionID]
 	if ok && current.RunID == identity.RunID && current.Generation == identity.Generation {
 		delete(m.activePromptRuns, identity.SessionID)
+		m.signalPromptActivityLocked()
 	}
 }
 
@@ -154,4 +157,22 @@ func promptRunIdentity(session *Session, state *promptTurnDispatchState) (Prompt
 		return PromptRunIdentity{}, errors.New("session: prompt run identity is incomplete")
 	}
 	return identity, nil
+}
+
+// PromptActivity returns the current number of active turns and a wake signal for the daemon.
+// The signal coalesces changes. A fresh count under the same lock is authoritative.
+func (m *Manager) PromptActivity() (int, <-chan struct{}) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.promptActivity == nil {
+		m.promptActivity = make(chan struct{}, 1)
+	}
+	return len(m.activePromptRuns), m.promptActivity
+}
+
+func (m *Manager) signalPromptActivityLocked() {
+	select {
+	case m.promptActivity <- struct{}{}:
+	default:
+	}
 }

@@ -39,6 +39,7 @@ func (d *Daemon) bootSessionRuntime(
 		return d.shutdownSessionManager(cleanupCtx, sessions)
 	})
 	state.sessions = sessions
+	d.bootKeepAwake(ctx, state, cleanup)
 	d.bootTranscriptComponents(ctx, state, cleanup)
 	if state.providerUsage != nil && !state.providerUsage.setAuthRecovery(sessions) {
 		state.logger.WarnContext(ctx, "daemon: session manager does not support provider authentication recovery")

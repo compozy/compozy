@@ -31,7 +31,7 @@ func (s *Store) PublishSigningKeys(ctx context.Context, retired string, now time
 			}
 			if changed != 0 {
 				if err := q.AppendSecurityEvent(ctx, SecurityEvent{
-					Type: "cloud_signing_key_retired", Actor: "system", At: now,
+					Type: "cloud_signing_key_retired", Actor: systemActor, At: now,
 					Details: map[string]any{"kid": retired},
 				}); err != nil {
 					return err

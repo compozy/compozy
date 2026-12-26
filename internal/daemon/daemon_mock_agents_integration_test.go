@@ -3623,6 +3623,7 @@ func TestDaemonWorkspaceMCPExecutionConsent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		waitingDiagnostics = acpmock.DiagnosticsForCompozySession(waitingDiagnostics, waitingSession.ID)
 		waitingClient := startHostedMCPClient(
 			t,
 			ctx,
@@ -3658,6 +3659,8 @@ func TestDaemonWorkspaceMCPExecutionConsent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// The earlier session can also publish session_load while the approval changes.
+		diagnostics = acpmock.DiagnosticsForCompozySession(diagnostics, allowedSession.ID)
 		client := startHostedMCPClient(
 			t,
 			ctx,
@@ -3676,6 +3679,16 @@ func TestDaemonWorkspaceMCPExecutionConsent(t *testing.T) {
 		assertListed := func(want bool) {
 			t.Helper()
 			var lastErr string
+			started := time.Now()
+			reads := 0
+			defer func() {
+				if !t.Failed() {
+					return
+				}
+				_, statErr := os.Stat(marker)
+				t.Logf("consented MCP listing: want tool=%t, completed reads=%d, server started=%t, duration=%s",
+					want, reads, statErr == nil, time.Since(started))
+			}()
 			waitForRuntimeCondition(t, "consented MCP listing", 15*time.Second, func() bool {
 				found := false
 				for tool, err := range client.Tools(ctx, nil) {
@@ -3690,6 +3703,7 @@ func TestDaemonWorkspaceMCPExecutionConsent(t *testing.T) {
 						found = true
 					}
 				}
+				reads++
 				return found == want
 			})
 		}

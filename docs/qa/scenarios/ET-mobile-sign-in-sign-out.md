@@ -105,3 +105,20 @@ QA impact 2026-12-21: authored by the CompozyOS Mobile App spec (slice S11). Not
 needs a TestFlight build and a Play internal testing build from the release candidate, the staging
 or production cloud with real APNs and FCM credentials, and the always-on demo computer. Record the
 app build numbers, the CompozyOS version on each computer, and the `cloud-v*` tag in the report.
+
+### Sign out offline
+
+1. Enable notifications. Lock the phone and confirm delivery of a new question.
+2. Disable the network. Sign out and close the app during the cloud request.
+3. Restart the app offline. Verify the signed-out screen and an empty notification tray.
+4. Trigger another question on the old account. Restore the network and check for late alerts.
+5. Sign in to another account. Confirm delivery only for its questions and check notification taps.
+
+### A minimum app version
+
+1. Set a staging minimum above the installed release. Start enrollment with Apple and with a browser provider.
+2. Verify the update message on each platform. Check that the cloud created no device.
+3. Remove the minimum and sign in again. Confirm that a supported build can sign out with the floor enabled.
+4. Delay the Computers list response. Open Needs You and receive the update message from the newer request.
+5. Release the older successful response. Verify that the message remains and no computer reconnects.
+6. Reverse the two responses after a rollback. The older refusal cannot hide the restored computers.

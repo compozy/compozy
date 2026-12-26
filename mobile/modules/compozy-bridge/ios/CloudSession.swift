@@ -1,4 +1,6 @@
 import Foundation
+import UIKit
+import UserNotifications
 
 /// Cloud device session persisted in the Keychain. Tokens never leave native code, and the
 /// string forms of this type never show them.
@@ -127,6 +129,7 @@ actor CloudSession {
   /// finishes a sign-out that stopped halfway.
   func signOut() async -> Bool {
     SignOutMark.set()
+    stopPush()
     // The revoke does not need this key. Without it, a notification shows no text of a session.
     PushKey.delete()
     let revoked = await finishSignOut()
@@ -138,11 +141,22 @@ actor CloudSession {
   /// rest of the sign-out runs in the background.
   func resumeSignOut() throws -> Bool {
     guard try SignOutMark.isSet() else { return false }
+    stopPush()
     // JavaScript empties its store after this answer and asks for a key. A later deletion would
     // take the key of a store in use.
     StorageKey.delete()
     Task { _ = await self.finishSignOut() }
     return true
+  }
+
+  /// Stop delivery even if the cloud cannot revoke the old device.
+  private func stopPush() {
+    Task { @MainActor in
+      // An enrollment that completed before this task ran owns its own registration.
+      if let _ = try? StoredSession.load(), (try? SignOutMark.isSet()) != true { return }
+      UIApplication.shared.unregisterForRemoteNotifications()
+      UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+    }
   }
 
   private func finishSignOut() async -> Bool {
@@ -202,6 +216,7 @@ actor CloudSession {
     wipe()
     // JavaScript already knows that this phone signs out.
     if signingOut { return }
+    stopPush()
     StorageKey.delete()
     onRevoked?()
   }

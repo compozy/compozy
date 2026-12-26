@@ -443,6 +443,31 @@ func TestLogConfigDefaultsAndValidation(t *testing.T) {
 	}
 }
 
+func TestDaemonKeepAwake(t *testing.T) {
+	t.Parallel()
+	cfg := DefaultWithHome(HomePaths{})
+	if cfg.Daemon.KeepAwake != "off" || cfg.Desktop.CloseBehavior != "quit" {
+		t.Fatal("A default configuration must allow idle sleep and quit on window close.")
+	}
+	for _, mode := range []string{"working", "always", "off"} {
+		if err := ValidateKeepAwake(mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ValidateKeepAwake("never"); err == nil {
+		t.Fatal("Accepted an unknown wake behavior.")
+	}
+	for _, scope := range []WriteScope{WriteScopeWorkspace, WriteScopeProfile} {
+		if err := ValidateConfigWriteScope(scope, []string{"daemon", "keep_awake"}); err == nil {
+			t.Fatalf("accepted a host sleep policy in %s scope", scope)
+		}
+	}
+	_, err := loadWorkspaceConfigOverlayBytes([]byte("[daemon]\nkeep_awake = \"always\"\n"), "workspace.toml")
+	if err == nil || !strings.Contains(err.Error(), "daemon.keep_awake is global-only") {
+		t.Fatalf("workspace sleep policy = %v, want a global-only error", err)
+	}
+}
+
 func TestDaemonMemoryReportIntervalDefaultsAndValidation(t *testing.T) {
 	t.Parallel()
 

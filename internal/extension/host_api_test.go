@@ -2337,8 +2337,8 @@ func TestHostAPIHandlerRetiredMethodReturnsMethodNotFound(t *testing.T) {
 		if rpcError.Data["replacement"] != "loops/executions/get" {
 			t.Fatalf("Host API error data.replacement = %v, want loops/executions/get", rpcError.Data["replacement"])
 		}
-		if rpcError.Data["removed_in"] != "v0.9.0" {
-			t.Fatalf("Host API error data.removed_in = %v, want v0.9.0", rpcError.Data["removed_in"])
+		if rpcError.Data["removed_in"] != "v0.8.5" {
+			t.Fatalf("Host API error data.removed_in = %v, want v0.8.5", rpcError.Data["removed_in"])
 		}
 		statuses := manager.Statuses()
 		if len(statuses) != 1 || !statuses[0].Active {

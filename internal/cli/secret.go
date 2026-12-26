@@ -274,7 +274,7 @@ func secretMutationBundle(profile contract.Profile, parsed parsedSecretPath, ref
 		toon: func() (string, error) {
 			return renderToonObject(
 				"profile_secret",
-				[]string{"ref", profileFlagName, automationStatusKey, "warnings"},
+				[]string{"ref", profileFlagName, automationStatusKey, configWarningsKey},
 				[]string{record.Ref, record.Profile, record.Status, strings.Join(record.Warnings, "; ")},
 			), nil
 		},

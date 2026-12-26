@@ -26,6 +26,15 @@ Evidence must name `release_ref`, `release_commit`, `release_version`, `release_
 into the consuming workflow steps, and show that the shared preflight rejects both tracked and
 untracked release-workspace contamination.
 
+Stable publication requires a tap without `Casks/compozy.rb`. Check the plan with a regular file and a broken symlink.
+Both cases must stop the plan before publication. Repeat the check before the formula push.
+Skip the tap check for beta releases and signing checks.
+Use published Go SDK tags for standalone examples. The dry run must reject a missing tag before the build.
+
+For npm recovery, use the original draft or public release and a rebuilt package with different archive digests.
+Confirm that the launcher references the original URLs and signed digests on every platform.
+An invalid signature, a missing or duplicate checksum, or an incorrect release URL must stop recovery before upload.
+
 Task 12 QA plan: pre-publish only. Live publication and registry acceptance remain Task 10's
 authorized human runbook.
 

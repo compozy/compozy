@@ -387,6 +387,33 @@ describe("app state publisher", () => {
     }
   });
 
+  it("ignores a late marker from Windows sign-out but reports a later crash", async () => {
+    const home = await mkdtemp(join(tmpdir(), "compozy-end-session-"));
+    try {
+      const startupMarker = join(home, "desktop-startup.json");
+      const create = (bootId: string) =>
+        AppStatePublisher.create({
+          path: join(home, "app.json"),
+          startupMarker,
+          bootId,
+          appVersion: "1",
+          channel: "development",
+          startedAt: new Date(),
+        });
+      const current = await create("ending");
+      const late = await readFile(startupMarker);
+      current.sessionEnded();
+      await expect(access(startupMarker)).rejects.toMatchObject({ code: "ENOENT" });
+      await writeFile(startupMarker, late);
+      const next = await create("next");
+      expect(next.diagnosticReport().previous_crash).toBeNull();
+      const recovered = await create("recovered");
+      expect(recovered.diagnosticReport().previous_crash?.boot_id).toBe("next");
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
   it("Should recover an unclean prior launch and clear the marker on clean shutdown", async () => {
     const home = await mkdtemp(join(tmpdir(), "compozy-startup-marker-"));
     const path = join(home, "app.json");

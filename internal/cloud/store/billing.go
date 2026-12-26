@@ -160,3 +160,22 @@ func (q *Queries) BillingCheckoutInterval(ctx context.Context, id string) (strin
 	}
 	return interval, err
 }
+
+func (q *Queries) ClaimBillingPurchase(ctx context.Context, account, id string) (bool, error) {
+	count, err := q.generated.ClaimBillingPurchase(
+		ctx,
+		sqlcgen.ClaimBillingPurchaseParams{AccountID: account, ClaimID: id},
+	)
+	return count == 1, err
+}
+
+func (q *Queries) HoldsBillingPurchase(ctx context.Context, account, id string) (bool, error) {
+	return q.generated.HoldsBillingPurchase(ctx, sqlcgen.HoldsBillingPurchaseParams{AccountID: account, ClaimID: id})
+}
+
+func (q *Queries) ReleaseBillingPurchase(ctx context.Context, account, id string) error {
+	return q.generated.ReleaseBillingPurchase(
+		ctx,
+		sqlcgen.ReleaseBillingPurchaseParams{AccountID: account, ClaimID: id},
+	)
+}

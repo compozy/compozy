@@ -200,6 +200,10 @@ func TestServiceStatus(t *testing.T) {
 			missing: true, want: browser.ErrorCodeLoginImportUnprotected, wantLive: StatePaused,
 		},
 		{
+			name: "Should name an untrusted daemon without blaming the desktop app", gate: browser.ErrorCodeLoginImportUnsignedDaemon,
+			want: browser.ErrorCodeLoginImportUnsignedDaemon, wantLive: StateActive,
+		},
+		{
 			name: "Should name a custom browser", gate: browser.ErrorCodeLoginImportCustomBrowser,
 			missing: true, want: browser.ErrorCodeLoginImportCustomBrowser, wantLive: StatePaused,
 		},

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -31,6 +32,8 @@ const (
 var errInstallCanceled = cliErrorf("cli: install canceled")
 
 type installWizardInput struct {
+	Agent            string
+	Permissions      string
 	Providers        []string
 	SelectedProvider string
 	SuggestedModels  map[string]string
@@ -90,6 +93,9 @@ func newInstallCommand(deps commandDeps) *cobra.Command {
   compozy install --provider codex --model gpt-5.6-sol -o json`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if os.Geteuid() == 0 && deps.getenv("SUDO_USER") != "" {
+				return cliErrorf("cli: run compozy install as your own user without sudo")
+			}
 			homePaths, err := deps.resolveHome()
 			if err != nil {
 				return err
@@ -117,7 +123,7 @@ func newInstallCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			record := installRecord{
-				AgentName:    compozyconfig.DefaultAgentName,
+				AgentName:    cfg.Defaults.Agent,
 				Provider:     cfg.Defaults.Provider,
 				Model:        cfg.Providers[cfg.Defaults.Provider].Models.Default,
 				Permissions:  string(cfg.Permissions.Mode),
@@ -222,12 +228,12 @@ func buildInstallWizardInput(cfg *compozyconfig.Config) installWizardInput {
 		resolved, err := cfg.ResolveProvider(provider)
 		if err == nil {
 			suggestedModels[provider] = strings.TrimSpace(resolved.Models.Default)
-			modelRequired[provider] = installProviderRequiresModel(resolved)
+			modelRequired[provider] = resolved.RequiresRuntimeModel()
 			continue
 		}
 		configured := cfg.Providers[provider]
 		suggestedModels[provider] = strings.TrimSpace(configured.Models.Default)
-		modelRequired[provider] = installProviderRequiresModel(configured)
+		modelRequired[provider] = configured.RequiresRuntimeModel()
 	}
 
 	selectedProvider := compozyconfig.CanonicalProviderName(cfg.Defaults.Provider)
@@ -241,15 +247,13 @@ func buildInstallWizardInput(cfg *compozyconfig.Config) installWizardInput {
 	}
 
 	return installWizardInput{
+		Agent:            cfg.Defaults.Agent,
+		Permissions:      string(cfg.Permissions.Mode),
 		Providers:        providers,
 		SelectedProvider: selectedProvider,
 		SuggestedModels:  suggestedModels,
 		ModelRequired:    modelRequired,
 	}
-}
-
-func installProviderRequiresModel(provider compozyconfig.ProviderConfig) bool {
-	return provider.RequiresRuntimeModel()
 }
 
 func installBundle(record installRecord) outputBundle {
@@ -323,6 +327,8 @@ func runInstallWizard(_ context.Context, input installWizardInput) (installWizar
 }
 
 func newInstallWizardModel(input installWizardInput) *installWizardModel {
+	input.Agent = cmp.Or(input.Agent, compozyconfig.DefaultAgentName)
+	input.Permissions = cmp.Or(input.Permissions, string(compozyconfig.PermissionModeApproveAll))
 	modelInput := textinput.New()
 	modelInput.Prompt = humanLabel("model> ")
 	modelInput.Placeholder = humanLabel("default model")
@@ -405,11 +411,11 @@ func (m *installWizardModel) View() tea.View {
 		builder.WriteString(humanLabel("\nPress Enter to continue, Esc to go back, Ctrl+C to cancel.\n"))
 	case installWizardStepConfirm:
 		builder.WriteString(humanLabel("Review the bootstrap configuration.\n\n"))
-		builder.WriteString(humanLabel("Agent:       ") + compozyconfig.DefaultAgentName + "\n")
+		builder.WriteString(humanLabel("Agent:       ") + m.input.Agent + "\n")
 		builder.WriteString("Provider:    " + m.provider + "\n")
 		builder.WriteString(humanLabel("Model:       ") + stringOrDash(strings.TrimSpace(m.modelInput.Value())) + "\n")
 		builder.WriteString(
-			humanLabel("Permissions: ") + humanLabel(string(compozyconfig.PermissionModeApproveAll)) + "\n",
+			humanLabel("Permissions: ") + humanLabel(m.input.Permissions) + "\n",
 		)
 		builder.WriteString(
 			humanLabel(

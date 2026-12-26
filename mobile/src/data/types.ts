@@ -92,7 +92,12 @@ export type SignInOutcome =
   | { kind: "cancelled" }
   | { kind: "error"; error: SignInErrorCode };
 
-export type SignInErrorCode = "offline" | "account_suspended" | "rate_limited" | "unknown";
+export type SignInErrorCode =
+  | "app_update_required"
+  | "offline"
+  | "account_suspended"
+  | "rate_limited"
+  | "unknown";
 
 /** How the user leaves the signed-in state. Drives the sign-in screen notice. */
 export type SignedOutReason = "user" | "revoked" | "deleted";

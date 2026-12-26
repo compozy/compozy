@@ -40,6 +40,7 @@ func diffGeneralSettings(cfg *compozyconfig.Config, desired GeneralSettings) []s
 		changed = append(changed, "permissions.mode")
 	}
 	changed = append(changed, diffHTTPSettings(cfg.HTTP, desired.HTTP)...)
+	changed = append(changed, diffBackgroundSettings(cfg, desired)...)
 	if cfg.Daemon.Socket != desired.Daemon.Socket {
 		changed = append(changed, "daemon.socket")
 	}
@@ -81,6 +82,18 @@ func diffHTTPSettings(current, desired compozyconfig.HTTPConfig) []string {
 	return changed
 }
 
+func diffBackgroundSettings(cfg *compozyconfig.Config, desired GeneralSettings) []string {
+	var changed []string
+	if desired.Daemon.KeepAwake != "" && cfg.Daemon.KeepAwake != desired.Daemon.KeepAwake {
+		changed = append(changed, "daemon.keep_awake")
+	}
+	if desired.Desktop != nil && desired.Desktop.CloseBehavior != "" &&
+		cfg.Desktop.CloseBehavior != desired.Desktop.CloseBehavior {
+		changed = append(changed, "desktop.close_behavior")
+	}
+	return changed
+}
+
 func diffTerminalSettings(current, desired compozyconfig.TerminalConfig) []string {
 	if current == desired {
 		return nil
@@ -117,11 +130,6 @@ func applyGeneralSettings(
 			value: settings.Daemon.MemoryReportInterval.String(),
 		},
 		{path: []string{"redact", sectionsEnabledKey}, value: settings.Redact.Enabled},
-	}
-	if settings.HTTP.Enabled != nil && slices.Contains(changed, "http.enabled") {
-		if err := editor.SetValue([]string{sectionsHTTPKey, sectionsEnabledKey}, *settings.HTTP.Enabled); err != nil {
-			return err
-		}
 	}
 	updates = append(updates, terminalSettingUpdates(settings.Terminal)...)
 	if settings.Browser != nil {
@@ -198,6 +206,20 @@ func applyChangedGeneralSettings(
 		if err := editor.SetValue(strings.Split(field.path, "."), field.value.String()); err != nil {
 			return err
 		}
+	}
+	// Omitted fields from older clients must leave the existing preferences intact.
+	if settings.HTTP.Enabled != nil && slices.Contains(changed, "http.enabled") {
+		if err := editor.SetValue([]string{sectionsHTTPKey, sectionsEnabledKey}, *settings.HTTP.Enabled); err != nil {
+			return err
+		}
+	}
+	if slices.Contains(changed, "daemon.keep_awake") {
+		if err := editor.SetValue([]string{sectionsDaemonKey, "keep_awake"}, settings.Daemon.KeepAwake); err != nil {
+			return err
+		}
+	}
+	if settings.Desktop != nil && slices.Contains(changed, "desktop.close_behavior") {
+		return editor.SetValue([]string{sectionsDesktopKey, "close_behavior"}, settings.Desktop.CloseBehavior)
 	}
 	return nil
 }

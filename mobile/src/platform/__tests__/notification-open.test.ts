@@ -33,6 +33,19 @@ describe("the target of a notification (US-020.AC-2)", () => {
     });
   });
 
+  it("Should open a reminder without a request ID on both platforms", () => {
+    const fields = { ...FIELDS, kind: "reminder", request_id: "" };
+    const target = {
+      kind: "reminder",
+      computerId: "cmp_1",
+      workspaceId: "ws_1",
+      sessionId: "sess-1",
+    };
+    expect(readNotificationOpen(fields)?.target).toEqual(target);
+    expect(
+      readNotificationLink(`compozy://notification?${new URLSearchParams(fields)}`)?.target
+    ).toEqual(target);
+  });
   it("Should read the same target from the Android link", () => {
     const query = new URLSearchParams(FIELDS).toString();
     expect(readNotificationLink(`compozy://notification?${query}`)?.target).toEqual(CARD);
@@ -66,6 +79,12 @@ describe("the target of a notification (US-020.AC-2)", () => {
 });
 
 describe("PendingOpens", () => {
+  it("Should forget a queued tap at sign-out", () => {
+    const opens = new PendingOpens(createMemoryStore());
+    opens.receive(readNotificationOpen(FIELDS));
+    opens.clear();
+    expect(opens.take()).toBeNull();
+  });
   it("Should give a tap once, also when Android starts the app with the same link again", () => {
     const store = createMemoryStore();
     const first = new PendingOpens(store);

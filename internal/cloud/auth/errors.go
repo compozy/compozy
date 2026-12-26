@@ -49,6 +49,7 @@ var (
 		"turnstile_required",
 		"We couldn't verify this browser. Try again.",
 	)
+	errVerifier   = failure(http.StatusInternalServerError, "server_error", "Start a new sign-in from CompozyOS.")
 	errOAuthState = failure(http.StatusBadRequest, "sign_in_state_invalid", "Start a new sign-in from CompozyOS.")
 	errProvider   = failure(http.StatusBadGateway, "sign_in_provider_failed", "Sign-in failed. Try again.")
 	errFreshAuth  = failure(http.StatusForbidden, "fresh_sign_in_required",

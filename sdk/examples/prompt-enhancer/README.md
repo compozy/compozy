@@ -40,9 +40,11 @@ To run it as a standalone project, copy this directory out of the repository and
 dependency with the published version matching your daemon. Include the first SDK release with `Extension.hook` or a later release.
 Set `COMPOZY_VERSION` to the matching release number without the `v` prefix.
 
-```json
-"dependencies": { "@compozy/extension-sdk": "^0.3.0-beta.1" }
+```sh
+npm pkg set "dependencies.@compozy/extension-sdk=${COMPOZY_VERSION}"
 ```
+
+Set `COMPOZY_VERSION` to the matching release number without the `v` prefix before you run this command.
 
 Then `bun install` inside the copied directory so the runtime dependency is materialized under the
 extension root. CompozyOS's managed installer rejects dependency symlinks that escape the package

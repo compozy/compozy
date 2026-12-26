@@ -8,10 +8,14 @@ After a workflow repair, dispatch `release.yml` from `main` with the original
 `release_ref`, `release_version`, and `release_channel`, plus
 `desktop_artifacts_run_id=<original-run-id>`. The source run must be complete,
 belong to this repository's release workflow, and target the exact release
-commit. Each desktop matrix entry reuses its non-expired completed artifact when
-available, or builds the missing target. A different source commit, ambiguous
-artifact, failed download, or mismatched version stops recovery. Reused packages
-still pass the normal packaged-desktop smoke and publication inventory checks.
+commit. The workflow can build a missing installer only before GitHub has a draft or release for that version.
+After that, reuse every original installer within 14 days. A new build cannot replace an installer in the signed checksum list.
+If an artifact expires, stop recovery and prepare a new release. Never move a public tag.
+
+The workflow compares the channel generation with the release version after a recovery.
+A missing or older channel must advance before npm publication. The installer and npm smoke jobs must both pass.
+Release pushes and recovery dispatches share one publication group. GitHub keeps one waiting run and replaces it on another dispatch.
+Wait for the current publication to finish before you start another recovery.
 
 The Intel macOS production job forces Apple's ticket requests to HTTPS over TCP
 because GitHub-hosted Intel runners drop HTTP/3 connections with

@@ -27,6 +27,7 @@ export type NotificationTarget =
       sessionId: string;
       requestId: string;
     }
+  | { kind: "reminder"; computerId: string; workspaceId: string; sessionId: string }
   | { kind: "finished"; computerId: string; workspaceId: string; sessionId: string }
   /** The list behind a group of notifications. Only Android groups them with their own tap. */
   | { kind: "needs_you_list" }

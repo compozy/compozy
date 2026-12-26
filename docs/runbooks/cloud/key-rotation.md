@@ -12,3 +12,5 @@ Rotate the Ed25519 signing key separately in staging and production every 90 day
 If the affected key is still active anywhere, take public traffic into maintenance and switch both replicas to a fresh signer. Publish the replacement in advance when available. Retire the compromised ID as soon as the replacement can sign, using the command in step 4. An instance configured with the retired signer fails readiness. Verify the old ID is absent from the public `keys` list and a formerly accepted grant and remote session signed by it are refused. Verify a fresh grant before reopening ingress.
 
 Record the environment, key IDs, retirement time and verification in the incident. Use the current safe secrets during a rollback.
+
+Use the [deployment checks](deploy.md#deployment-checks) to confirm the revision and settings on both instances. For emergency changes, [hold ingress](restore.md#hold-ingress) until the smoke checks pass.

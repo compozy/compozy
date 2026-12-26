@@ -25,7 +25,7 @@ const (
 )
 
 // Integration selects only tests introduced by the integration build tag. Unit
-// tests retain their race lane; the E2E plan owns runtime and credentialed tests.
+// tests retain their race lane; the E2E plan owns runtime tests.
 func goIntegrationTestInvocations(ctx context.Context) ([]goUnitTestInvocation, error) {
 	shard, group, err := goIntegrationShardAndGroup()
 	if err != nil {

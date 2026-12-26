@@ -36,3 +36,12 @@ The Brazil Pix incident uses the live companion after the offline seed. Follow t
 Verify the four CSV inputs, the six captures and the four initial specialist assignments.
 Answer the risk question and start the isolated replay. Verify that replay and release join the existing team.
 Record each release outcome in a separate run. Check that the finished feed retains the selected outcome and all evidence.
+
+## Dedicated demo computer
+
+1. Start the demo service with a linked demo account. Confirm one permission request and one question.
+2. Allow one request. Wait for the next request and refuse it. Check the response in each session.
+3. Leave a request open for five minutes. Confirm a new request within one poll after expiry.
+4. Add a session in a seeded project. Restart the service and confirm the original sessions and account link.
+5. Stop the daemon. Confirm service recovery after three failed polls.
+6. Check CPU, memory, task and network limits with `systemctl show compozy-demo.service`.

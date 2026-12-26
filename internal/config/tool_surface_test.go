@@ -56,6 +56,10 @@ func TestToolConfigPathPolicy(t *testing.T) {
 			path: "provider_usage.providers.claude.enabled", kind: ConfigValueBool},
 		{name: "Should reject parent provider usage replacement",
 			path: "provider_usage.providers.claude", denial: ConfigPathForbidden},
+		{name: "Should keep desktop close behavior under operator control",
+			path: "desktop.close_behavior", denial: ConfigPathForbidden},
+		{name: "Should keep host sleep behavior under operator control",
+			path: "daemon.keep_awake", denial: ConfigPathTrustForbidden},
 		{name: "Should reject agent mutation of the desktop editor command",
 			path: "desktop.editor_command", denial: ConfigPathForbidden},
 
@@ -1010,6 +1014,7 @@ var configKeyIndirectReaders = map[string]string{
 	"browser.custom_search_url":                  "web browser app",
 	"browser.search_engine":                      "web browser app",
 	"cmd_palette.fallback_targets":               "web command palette",
+	"desktop.close_behavior":                     "web useDesktopShellBody sends the preference to the Electron tray",
 	"desktop.editor_command":                     "web open-in-editor action",
 	"loops.max_active_executions_per_workspace":  "LoopsConfig.ActiveExecutionLimit",
 	"observability.agent_probe_timeout":          "ObservabilityConfig.AgentProbeTimeoutOrDefault",

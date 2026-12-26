@@ -138,3 +138,26 @@ func (q *Queries) SweepAuth(ctx context.Context, now time.Time) error {
 	const abandonedDeviceTTL = 10 * time.Minute
 	return q.generated.SweepUnactivatedBrowserDevices(ctx, timestamp(now.Add(-abandonedDeviceTTL)))
 }
+
+// CompactExpiredRecords keeps replay receipts past the credential lifetime and provider restore window.
+// Each cleanup pass removes one bounded batch per table. Other replicas skip rows that are already locked.
+func (q *Queries) CompactExpiredRecords(ctx context.Context, now time.Time) error {
+	for _, sweep := range []struct {
+		keep time.Duration
+		run  func(context.Context, pgtype.Timestamptz) error
+	}{
+		{24 * time.Hour, q.generated.PurgeExpiredEnrollments},
+		{24 * time.Hour, q.generated.PurgeExpiredDeviceGrants},
+		{0, q.generated.PurgeExpiredWebSessions},
+		{30 * 24 * time.Hour, q.generated.PurgeExpiredLinkTokens},
+		{30 * 24 * time.Hour, q.generated.PurgeExpiredReservations},
+		{30 * 24 * time.Hour, q.generated.PurgeClosedApprovals},
+		{90 * 24 * time.Hour, q.generated.PurgeStripeReceipts},
+		{90 * 24 * time.Hour, q.generated.PurgeRevenueCatReceipts},
+	} {
+		if err := sweep.run(ctx, timestamp(now.Add(-sweep.keep))); err != nil {
+			return err
+		}
+	}
+	return nil
+}

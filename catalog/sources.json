@@ -53,7 +53,7 @@
         {
             "entry_id": "github",
             "name": "GitHub",
-            "description": "Inspect GitHub repositories, issues, pull requests, and releases with GitHub's official MCP server.",
+            "description": "Inspect GitHub repositories, issues, pull requests, and releases with GitHub's official MCP server. Requires Docker.",
             "install_slug": "compozy/github",
             "tier": "official",
             "format": "compozy",
@@ -261,7 +261,7 @@
         {
             "entry_id": "grafana",
             "name": "Grafana",
-            "description": "Inspect Grafana dashboards, metrics, logs, traces, and alerts with write tools disabled.",
+            "description": "Inspect Grafana dashboards, metrics, logs, traces, and alerts with write tools disabled. Requires uvx.",
             "install_slug": "compozy/grafana",
             "tier": "official",
             "format": "compozy",

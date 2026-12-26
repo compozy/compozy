@@ -14,8 +14,7 @@ from bridge_state import (AGENT_ID, COMPOZY_SOCK, SOURCE, STATE_DIR, Locked,
                           log, normalize_workspace, pane_alive, private_file, save_map)
 
 LOOP_EVENTS = {"loop.started", "loop.generation.pre", "loop.generation.post",
-               "loop.gate.post", "loop.node.terminal", "loop.terminal",
-               "coordinator.decision"}
+               "loop.gate.post", "loop.node.terminal", "loop.terminal"}
 
 LOOP_TASK_ID = re.compile(r"^loop\.(looprun-[a-z0-9]+)\.g(\d+)(?:\.node\.(.+))?$")
 
@@ -87,12 +86,11 @@ def handle_loop(payload):
     """Apply a loop hook to its row without closing active sibling runs."""
     event = payload.get("event") or ""
     run_id = payload.get("loop_run_id")
-    gen_from_task = node_from_task = None
+    gen_from_task = None
     m = LOOP_TASK_ID.match(str(payload.get("task_id") or ""))
     if m:
         run_id = run_id or m.group(1)
         gen_from_task = int(m.group(2))
-        node_from_task = m.group(3)
     if not run_id:
         return
     with Locked():
@@ -117,17 +115,10 @@ def handle_loop(payload):
             info["state"] = "working"
             gen = payload.get("generation")
             info["gen"] = gen if gen is not None else gen_from_task
-        elif event == "coordinator.decision":
-            # Synchronous delivery survives even very short loops.
-            info["state"] = "working"
-            if gen_from_task is not None:
-                info["gen"] = gen_from_task
-            if node_from_task:
-                info["node"] = f"{node_from_task}:{payload.get('decision') or 'running'}"
         elif event == "loop.gate.post":
             info["gate"] = payload.get("status") or payload.get("disposition")
         elif event == "loop.node.terminal":
-            label = node_label(payload.get("task_id"))
+            label = payload.get("node_id") or node_label(payload.get("task_id"))
             if label:
                 info["node"] = f"{label}:{payload.get('disposition') or payload.get('run_status') or '?'}"
         elif event == "loop.terminal":

@@ -80,6 +80,13 @@ describe("product preload contract", () => {
   it("Should accept only a whole, non-negative attention count and echo it back", () => {
     expect(validProductParams("attention.set_badge", { count: 0 })).toBe(true);
     expect(validProductParams("attention.set_badge", { count: 12 })).toBe(true);
+    expect(
+      validProductParams("attention.set_badge", { count: 0, working: true, close_behavior: "ask" })
+    ).toBe(true);
+    expect(validProductParams("attention.set_badge", { count: 0, working: 1 })).toBe(false);
+    expect(validProductParams("attention.set_badge", { count: 0, close_behavior: "kill" })).toBe(
+      false
+    );
     for (const count of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 1_000_001, "3", null]) {
       expect(validProductParams("attention.set_badge", { count })).toBe(false);
     }

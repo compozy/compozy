@@ -334,7 +334,7 @@ func extensionUpdateBundle(items []extensionUpdateItem) outputBundle {
 			"latest_version",
 			extensionMarketplacePathKey,
 			automationStatusKey,
-			"warnings",
+			configWarningsKey,
 		},
 		func(item extensionUpdateItem) []string {
 			return []string{

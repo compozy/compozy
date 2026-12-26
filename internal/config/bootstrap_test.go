@@ -99,6 +99,34 @@ func TestDefaultsAgentNameValidation(t *testing.T) {
 	})
 }
 
+func TestSaveBootstrapConfigPreservesOperatorSettings(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []PermissionMode{PermissionModeDenyAll, PermissionModeApproveReads} {
+		t.Run("Should keep the selected agent and "+string(mode)+" on reinstall", func(t *testing.T) {
+			t.Parallel()
+			paths, err := ResolveHomePathsFrom(filepath.Join(t.TempDir(), "home"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeFile(
+				t,
+				paths.ConfigFile,
+				"[defaults]\nagent = \"reviewer\"\n[permissions]\nmode = \""+string(mode)+"\"\n",
+			)
+			for _, provider := range []string{"codex", "claude"} {
+				cfg, err := SaveBootstrapConfig(paths, provider, "a-model")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if cfg.Defaults.Agent != "reviewer" || cfg.Permissions.Mode != mode ||
+					cfg.Defaults.Provider != provider {
+					t.Fatalf("bootstrap defaults = %+v, permissions = %q", cfg.Defaults, cfg.Permissions.Mode)
+				}
+			}
+		})
+	}
+}
+
 func TestSaveBootstrapConfigWritesManagedDefaults(t *testing.T) {
 	t.Parallel()
 

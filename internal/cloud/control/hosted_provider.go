@@ -58,6 +58,9 @@ func (s *Service) connectorToken(ctx context.Context, tunnel store.HostedTunnel)
 	)
 	if err != nil {
 		s.hostedProviderFailed(ctx, tunnel, err)
+		if errors.Is(err, cloudflare.ErrTunnelMissing) {
+			return "", cloudflare.ErrTunnelMissing
+		}
 		return "", errHostedUnavailable
 	}
 	s.tokens.put(tunnel, token, s.config.Now())
@@ -81,6 +84,9 @@ func (s *Service) changeHostedRoute(
 	}
 	if err != nil {
 		return "", err
+	}
+	if tunnel.State == tunnelActive && errors.Is(callErr, cloudflare.ErrTunnelMissing) {
+		return "", cloudflare.ErrTunnelMissing
 	}
 	if callErr != nil || tunnel.State != tunnelActive {
 		return "", errHostedUnavailable

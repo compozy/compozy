@@ -75,6 +75,10 @@ export class PushRegistration {
     };
   }
 
+  accepts(deviceId: unknown): boolean {
+    return this.deviceId !== null && (deviceId == null || deviceId === this.deviceId);
+  }
+
   stop(): void {
     this.deviceId = null;
     this.attemptedToken = null;

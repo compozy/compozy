@@ -117,3 +117,11 @@ card. Not walked.
 Step 20 came on 2026-12-23 with the groups of the app. Not walked.
 Steps 21 to 23 came on 2026-12-25. The app removes notifications that have no news, and a push that
 starts the app in the background opens no connection. Not walked. They need a new native build.
+
+### Reminders and delayed delivery
+
+1. Enable **Needs you**. Schedule a session to return from Later. Check that one reminder opens that session.
+2. Disable **Needs you** and repeat. Check that the phone stays silent.
+3. Enable **Needs you** and airplane mode. Ask an unbounded question. Leave it pending for 15 minutes.
+4. Restore the network. Check the alert and open the question. Answer it from the phone.
+5. Repeat with a five-minute permission. Verify that the expired request no longer alerts the phone.

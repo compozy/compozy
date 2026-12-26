@@ -43,6 +43,9 @@ Pinned local distributions are exact so a catalog refresh cannot silently select
 package. A Docker distribution is additionally pinned to a verified image digest. Hosted integrations carry a package version for the authored configuration; the provider owns
 the running service version.
 
+The GitHub catalog package requires Docker. For a custom socket, set the optional `docker_host` input to its URI.
+The package passes this value as `DOCKER_HOST` to Docker. Leave it empty for the default socket. Grafana requires `uvx`.
+
 ## Inputs and authorization
 
 Package manifests declare typed inputs rather than arbitrary environment maps. A secret input can be

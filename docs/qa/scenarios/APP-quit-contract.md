@@ -30,3 +30,20 @@ the Compozy menubar. Reset so the native close path proves the runtime and activ
 
 2026-08-17 QA: packaged macOS quit/relaunch checks passed with the native close control enabled.
 Linux remains blocked until the charter is walked on a Linux desktop environment.
+
+## Windows session end and diagnostic retention
+
+- On Windows, sign out while the app runs. Open it again. Check that diagnostics report no crash for that boot.
+- Export a diagnostic archive. Repeat after 24 hours. Verify that the first archive remains and interrupted temporary archives expire.
+
+## Tray and close preferences
+
+- Start a turn. Confirm that the tray shows activity, then the attention count when the agent needs an answer.
+- Select the count. Check that the bell opens in the product window.
+- Close with the default preference. Confirm that only the desktop app quits.
+- Select `ask`. Close the window, cancel, then close again and choose the tray.
+- Leave the prompt open. Confirm that a second close shows no additional prompt and runtime updates continue.
+- Replace the product window during recovery. Check that the old prompt cannot hide or quit the replacement.
+- Select `tray`. Close the window. Restore it from the tray and from a global shortcut.
+- Quit from the tray with unsaved edits. Choose Stay. Confirm that the editor and its changes remain visible.
+- On Linux without a status area, confirm that close quits the app. Check that the daemon continues.

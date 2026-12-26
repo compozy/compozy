@@ -55,19 +55,16 @@ on:
         default: false
         type: boolean
 
-# Release merges ("build: release "/"build: prepare release ", plus legacy
-# "release:"/"ci(release):" subjects) land in their
-# own non-cancellable "-publish" group so a routine push to main can never
-# cancel an in-flight publication. Actions cannot interpolate YAML aliases inside
-# expressions, and workflow concurrency/job if cannot read env. Keep the inline
-# subject predicates aligned through the release workflow contract test.
-# Unrelated label events skip all jobs and use a unique group so they cannot
-# cancel an active PR validation run.
+# All publication paths share one group. Signing checks have no publication side effects.
 concurrency:
   group: >-
-    release-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}${{ inputs.windows_signing_check && '-windows-signing-check' || '' }}${{ inputs.macos_signing_check && format('-macos-signing-check-{0}', inputs.release_version) || '' }}${{ (github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'release:') || startsWith(github.event.head_commit.message, 'ci(release):') || startsWith(github.event.head_commit.message, 'build: release ') || startsWith(github.event.head_commit.message, 'build: prepare release '))) && '-publish' || '' }}${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'ci:full' && format('-ignored-label-{0}', github.run_id) || '' }}
+    ${{ github.workflow }}-${{ ((github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'release:') || startsWith(github.event.head_commit.message, 'ci(release):') || startsWith(github.event.head_commit.message, 'build: release ') || startsWith(github.event.head_commit.message, 'build: prepare release '))) || (github.event_name == 'workflow_dispatch' && !inputs.windows_signing_check && !inputs.macos_signing_check)) && 'release-publish' ||
+    inputs.windows_signing_check && 'release-windows-signing-check' ||
+    inputs.macos_signing_check && format('release-macos-signing-check-{0}', inputs.release_version) ||
+    github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'ci:full' && format('release-ignored-label-{0}', github.run_id) ||
+    format('release-{0}-{1}', github.ref, github.event_name) }}
   cancel-in-progress: >-
-    ${{ !(github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'release:') || startsWith(github.event.head_commit.message, 'ci(release):') || startsWith(github.event.head_commit.message, 'build: release ') || startsWith(github.event.head_commit.message, 'build: prepare release '))) }}
+    ${{ !((github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'release:') || startsWith(github.event.head_commit.message, 'ci(release):') || startsWith(github.event.head_commit.message, 'build: release ') || startsWith(github.event.head_commit.message, 'build: prepare release '))) || (github.event_name == 'workflow_dispatch' && !inputs.windows_signing_check && !inputs.macos_signing_check)) }}
 
 env:
   CGO_ENABLED: 0
@@ -82,16 +79,16 @@ env:
 
 permissions:
   actions: read
-  contents: write
-  packages: write
-  pull-requests: write
-  issues: write
-  id-token: write
-  attestations: write
+  contents: read
+  pull-requests: read
 
 jobs:
   # Create or update the release PR.
   release-pr:
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
     name: Create/Update Release PR
     if: |
       (github.event_name == 'push' &&
@@ -197,7 +194,7 @@ jobs:
       - &load-release-workflow-tools
         name: Load release workflow tools
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           WORKFLOW_COMMIT: ${{ github.sha }}
         run: |
           set -euo pipefail
@@ -207,7 +204,7 @@ jobs:
             release-preflight.sh
             prepare-desktop-smoke-artifact.sh
             smoke-desktop-release-artifact.sh
-            smoke-public-cli-package.sh
+            fix-npm-cli-wrapper.mjs
             validate-release-body.sh
             verify-process-start.py
           )
@@ -220,6 +217,7 @@ jobs:
             case "${workflow_tool}" in
               *.sh) bash -n "${target}" ;;
               *.py) python3 -m py_compile "${target}" ;;
+              *.mjs) node --check "${target}" ;;
               *)
                 echo "Unsupported release workflow tool: ${workflow_tool}" >&2
                 exit 1
@@ -356,7 +354,25 @@ jobs:
       - name: Validate TypeScript SDK packages
         run: |
           scripts/publish-sdk-package.sh --dry-run sdk/typescript 0.0.0-beta.0 beta
+          scripts/publish-sdk-package.sh --dry-run sdk/react 0.0.0-beta.0 beta
           scripts/publish-sdk-package.sh --dry-run sdk/client 0.0.0-beta.0 beta
+
+      - name: Build standalone Go extension examples
+        env:
+          GOWORK: "off"
+        run: |
+          sdk_module="$(go -C sdk/go mod edit -json | jq -er '.Module.Path')"
+          for example in clarify-tool notes-commands; do
+            target="$(mktemp -d)"
+            cp "sdk/examples/$example/"{go.mod,*.go} "$target/"
+            sdk_version="$(go -C "$target" mod edit -json | jq -er --arg sdk "$sdk_module" '.Require[] | select(.Path == $sdk) | .Version')"
+            if ! git show-ref --verify --quiet "refs/tags/sdk/go/$sdk_version"; then
+              echo "::error::Pin $example to a published Go SDK. The tag sdk/go/$sdk_version does not exist."
+              exit 1
+            fi
+            go -C "$target" mod edit -dropreplace="$sdk_module"
+            go -C "$target" build -mod=mod .
+          done
 
       - name: Validate prospective release body
         id: prospective
@@ -451,8 +467,8 @@ jobs:
 
       - name: Run pr-release Dry-Run (goreleaser build validation)
         env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
           GITHUB_PRERELEASE: ${{ steps.prospective.outputs.github_prerelease }}
@@ -671,17 +687,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # Run the credentialed nightly E2E gate on a fresh runner.
   e2e-nightly:
-    name: E2E Nightly Lane
+    name: Extension lifecycle
     if: |
       github.event_name == 'pull_request' &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci:full') &&
       (startsWith(github.event.pull_request.title, 'build: release ') ||
        startsWith(github.base_ref, 'release/v'))
     runs-on: ubuntu-latest
-    # Runs only the nightly-only Go and @nightly Playwright suites; ci.yml
-    # verifies e2e-runtime and sharded e2e-web on the same release PR head.
+    # CI runs the runtime and sharded web suites for the same release PR head.
     timeout-minutes: 120
     # The Remote Computers specs start the in-process cloud test server, which needs Postgres.
     services:
@@ -735,7 +749,7 @@ jobs:
           zsh -fc 'autoload -Uz compaudit; compaudit'
           zsh --version
 
-      - name: Run E2E nightly lane (credentialed)
+      - name: Run the extension lifecycle
         env:
           CI: "true"
           CGO_ENABLED: 0
@@ -876,6 +890,12 @@ jobs:
       homebrew_skip_upload: ${{ steps.plan.outputs.homebrew_skip_upload }}
       desktop_channel: ${{ steps.desktop-feed.outputs.desktop_channel }}
     steps:
+      - name: Require main for the installer signing identity
+        if: github.event_name == 'workflow_dispatch' && !inputs.windows_signing_check && !inputs.macos_signing_check && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Dispatch this workflow from main. Use release_ref for the source branch."
+          exit 1
+
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.release_ref || github.sha }}
@@ -1015,6 +1035,24 @@ jobs:
           fi
           cat "${plan_output}" >>"${GITHUB_OUTPUT}"
 
+      - name: Inspect the Homebrew tap before publication
+        if: steps.plan.outputs.homebrew_skip_upload == 'false' && !inputs.windows_signing_check && !inputs.macos_signing_check
+        uses: actions/checkout@v7
+        with:
+          repository: compozy/homebrew-compozy
+          ref: main
+          path: .release-homebrew
+          persist-credentials: false
+
+      - name: Reject obsolete Homebrew cask
+        if: steps.plan.outputs.homebrew_skip_upload == 'false' && !inputs.windows_signing_check && !inputs.macos_signing_check
+        run: &reject-obsolete-cask |
+          set -euo pipefail
+          if [[ -e .release-homebrew/Casks/compozy.rb || -L .release-homebrew/Casks/compozy.rb ]]; then
+            echo "::error::Remove the obsolete CompozyOS cask from the tap before you publish the formula."
+            exit 1
+          fi
+
       # The desktop app reads its own release channel's feed. The bridge beta reads the stable feed so
       # installed betas reach stable releases while channel-beta stays frozen on that bridge.
       - name: Resolve desktop update feed
@@ -1038,6 +1076,8 @@ jobs:
   # with desktop builds and smokes so Stage Production Release never pays cold
   # preflight or cross-compile latency on the critical path.
   release-preflight:
+    permissions:
+      contents: read
     name: Release Preflight & Cross-Compile Cache
     needs: release-plan
     if: |
@@ -1128,6 +1168,10 @@ jobs:
 
   # Publish only from an explicit, validated plan.
   release:
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
     name: Stage Production Release
     needs: [release-plan, release-preflight, desktop-compatibility, desktop-build, desktop-smoke]
     if: |
@@ -1146,6 +1190,7 @@ jobs:
       release_state: ${{ steps.publication.outputs.release_state }}
       cli_state: ${{ steps.publication.outputs.cli_state }}
       extension_sdk_state: ${{ steps.publication.outputs.extension_sdk_state }}
+      react_sdk_state: ${{ steps.publication.outputs.react_sdk_state }}
       client_sdk_state: ${{ steps.publication.outputs.client_sdk_state }}
       stage_release: ${{ steps.publication.outputs.stage_release }}
       desktop_required: ${{ steps.publication.outputs.desktop_required }}
@@ -1210,10 +1255,11 @@ jobs:
       - name: Resolve publication state
         id: publication
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           RELEASE_COMMIT: ${{ needs.release-plan.outputs.release_commit }}
           RELEASE_TAG: ${{ needs.release-plan.outputs.release_tag }}
           RELEASE_VERSION: ${{ needs.release-plan.outputs.release_version }}
+          RELEASE_CHANNEL: ${{ needs.release-plan.outputs.release_channel }}
         run: bash "${RUNNER_TEMP}/release-publication-state.sh"
 
       - name: Download exact desktop release inventory
@@ -1284,11 +1330,15 @@ jobs:
           go run ./cmd/compozy-manifest-check --version "${{ needs.release-plan.outputs.release_version }}"
           scripts/publish-sdk-package.sh --dry-run sdk/typescript "${{ needs.release-plan.outputs.release_version }}" "${{ needs.release-plan.outputs.npm_tag }}"
 
+      - name: Validate React SDK release assets
+        if: steps.publication.outputs.react_sdk_state == 'missing'
+        run: scripts/publish-sdk-package.sh --dry-run sdk/react "${{ needs.release-plan.outputs.release_version }}" "${{ needs.release-plan.outputs.npm_tag }}"
+
       - name: Validate app SDK release assets
         if: steps.publication.outputs.client_sdk_state == 'missing'
         run: scripts/publish-sdk-package.sh --dry-run sdk/client "${{ needs.release-plan.outputs.release_version }}" "${{ needs.release-plan.outputs.npm_tag }}"
 
-      - name: Create and push annotated release tag
+      - name: Prepare annotated release tags locally
         if: steps.publication.outputs.stage_release == 'true'
         env:
           RELEASE_COMMIT: ${{ needs.release-plan.outputs.release_commit }}
@@ -1323,9 +1373,8 @@ jobs:
           git check-ref-format "refs/tags/${sdk_go_tag}" >/dev/null
           ensure_annotated_tag "${RELEASE_TAG}"
           ensure_annotated_tag "${sdk_go_tag}"
-          git push origin "refs/tags/${RELEASE_TAG}" "refs/tags/${sdk_go_tag}"
 
-      - uses: goreleaser/goreleaser-action@v7
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
         name: Prepare release artifacts without publication
         if: |
           steps.publication.outputs.stage_release == 'true' ||
@@ -1342,6 +1391,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          MACOS_SIGN_P12: ${{ secrets.APPLE_CERTIFICATE }}
+          MACOS_SIGN_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           GORELEASER_KEY: ${{ secrets.GORELEASER_KEY }}
           GOTMPDIR: ${{ runner.temp }}/go-tmp
           GORELEASER_CURRENT_TAG: ${{ needs.release-plan.outputs.release_tag }}
@@ -1381,7 +1432,49 @@ jobs:
             test ! -e .release-dist/release/npm
           fi
 
-      - uses: goreleaser/goreleaser-action@v7
+      - name: Prepare the verified npm launcher
+        if: steps.publication.outputs.cli_state == 'missing'
+        run: node "$RUNNER_TEMP/fix-npm-cli-wrapper.mjs" .release-dist/npm/@compozy/cli
+
+      # A new macOS signature changes archive bytes. The npm launcher must
+      # authenticate the files already attached to this draft or public release.
+      - name: Restore signed archive checksums for npm recovery
+        if: steps.publication.outputs.stage_release != 'true' && steps.publication.outputs.cli_state == 'missing'
+        env:
+          CHECKSUMS: ${{ steps.publication.outputs.recovery_checksums }}
+          RELEASE_TAG: ${{ needs.release-plan.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          : "${CHECKSUMS:?Missing release checksums}"
+          cosign verify-blob "$CHECKSUMS" \
+            --bundle "$CHECKSUMS.sigstore.json" \
+            --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/heads/main" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+          package=".release-dist/npm/@compozy/cli/package.json"
+          prefix="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/"
+          jq -e --arg prefix "$prefix" --rawfile checksums "$CHECKSUMS" '
+            ($checksums | split("\n") | map([scan("\\S+")])) as $entries |
+            .archives[] |= (
+              .name as $name |
+              [$entries[] | select(.[1] == $name) | .[0]] as $matches |
+              if .url != ($prefix + $name) or ($matches | length) != 1
+                 or ($matches[0] | test("^[0-9a-f]{64}$") | not)
+              then error("Expected one signed release checksum for \($name)")
+              else .checksum.digest = $matches[0] end
+            )
+          ' "$package" >"$package.tmp"
+          mv "$package.tmp" "$package"
+
+      - name: Publish prepared tags after signing
+        if: steps.publication.outputs.stage_release == 'true'
+        env:
+          RELEASE_TAG: ${{ needs.release-plan.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          sdk_go_tag="sdk/go/${RELEASE_TAG}"
+          git push --atomic origin "refs/tags/${RELEASE_TAG}" "refs/tags/${sdk_go_tag}"
+
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
         name: Stage GitHub draft without publishing npm
         if: steps.publication.outputs.stage_release == 'true'
         with:
@@ -1756,6 +1849,9 @@ jobs:
           retention-days: 7
 
   desktop-publish:
+    permissions:
+      actions: read
+      contents: write
     name: Publish Desktop Channel
     needs: [release-plan, release, desktop-build, desktop-finalize]
     if: |
@@ -1956,12 +2052,15 @@ jobs:
           retention-days: 14
 
   desktop-finalize:
+    permissions:
+      actions: read
+      contents: write
     name: Publish GitHub Release
     needs: [release-plan, release]
     if: |
       always() &&
       needs.release.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -1995,6 +2094,17 @@ jobs:
           release_id="$(jq -r '.[0].id' <<<"$matching_releases")"
           release_draft="$(jq -r '.[0].draft' <<<"$matching_releases")"
           if [[ "${release_draft}" == "true" ]]; then
+            # Match the exact Developer ID requirement in internal/macsec/backend_darwin.go.
+            requirement='identifier "compozy" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "B652LX5VLB"'
+            for arch in arm64 x86_64; do
+              asset="compozy_darwin_${arch}.tar.gz"
+              id=$(jq -er --arg name "$asset" '.[0].assets[] | select(.name == $name) | .id' <<<"$matching_releases")
+              dir=$(mktemp -d "$RUNNER_TEMP/cli-signature.XXXXXX")
+              gh api -H 'Accept: application/octet-stream' \
+                "repos/$GITHUB_REPOSITORY/releases/assets/$id" >"$dir/$asset"
+              tar -xzf "$dir/$asset" -C "$dir" compozy
+              codesign --verify --strict -R="$requirement" "$dir/compozy"
+            done
             gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${release_id}" \
               -F draft=false \
               -F prerelease="${GITHUB_PRERELEASE}" \
@@ -2063,14 +2173,22 @@ jobs:
             runner: macos-15
           - name: Linux x86_64
             runner: ubuntu-22.04
+          - name: Windows x64
+            runner: windows-latest
+    defaults:
+      run:
+        shell: bash
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.release-plan.outputs.release_ref }}
-
-      - *load-release-workflow-tools
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/setup-node
+            scripts/smoke-public-cli-package.sh
+          sparse-checkout-cone-mode: false
 
       - uses: ./.github/actions/setup-node
         with:
@@ -2093,18 +2211,51 @@ jobs:
           if [[ "${CLI_STATE}" == "published" ]]; then
             package_spec="@compozy/cli@${RELEASE_VERSION}"
           fi
-          bash "${RUNNER_TEMP}/smoke-public-cli-package.sh" \
+          bash scripts/smoke-public-cli-package.sh \
             "${package_spec}" \
             "${RELEASE_VERSION}"
 
-  npm-publish:
-    name: Publish Package Manager Artifacts
-    needs: [release-plan, release, cli-public-install-smoke]
+  installer-smoke:
+    name: Install signed CLI with install.sh (${{ matrix.os }})
+    needs: [release-plan, release, desktop-finalize, desktop-publish]
     if: |
       always() &&
       needs.release-plan.result == 'success' &&
       needs.release.result == 'success' &&
-      needs.cli-public-install-smoke.result == 'success'
+      needs.desktop-finalize.result == 'success' &&
+      (needs.release.outputs.desktop_required != 'true' || needs.desktop-publish.result == 'success')
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-15]
+    steps:
+      - name: Verify the public installer and the signed binary
+        env:
+          RELEASE_TAG: ${{ needs.release-plan.outputs.release_tag }}
+          RELEASE_VERSION: ${{ needs.release-plan.outputs.release_version }}
+        run: |
+          set -euo pipefail
+          root="$(mktemp -d "${RUNNER_TEMP}/installer.XXXXXX")"
+          curl --fail --silent --show-error --location             "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/install.sh"             --output "${root}/install.sh"
+          COMPOZY_HOME="${root}/home" sh "${root}/install.sh" --dir "${root}/bin" --version "${RELEASE_TAG}" --skip-bootstrap
+          version="$(COMPOZY_HOME="${root}/home" "${root}/bin/compozy" version)"
+          [[ "${version}" == *"${RELEASE_VERSION}"* ]]
+
+  npm-publish:
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    name: Publish Package Manager Artifacts
+    needs: [release-plan, release, cli-public-install-smoke, installer-smoke]
+    if: |
+      always() &&
+      needs.release-plan.result == 'success' &&
+      needs.release.result == 'success' &&
+      needs.cli-public-install-smoke.result == 'success' &&
+      needs.installer-smoke.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -2116,7 +2267,7 @@ jobs:
           ref: ${{ needs.release-plan.outputs.release_ref }}
           fetch-depth: 0
           fetch-tags: true
-          token: ${{ secrets.RELEASE_TOKEN }}
+          persist-credentials: false
 
       - uses: ./.github/actions/setup-node
         with:
@@ -2156,6 +2307,13 @@ jobs:
           NPM_TAG: ${{ needs.release-plan.outputs.npm_tag }}
         run: scripts/publish-sdk-package.sh sdk/typescript "${RELEASE_VERSION}" "${NPM_TAG}"
 
+      - name: Publish React extension SDK
+        if: needs.release.outputs.react_sdk_state == 'missing'
+        env:
+          RELEASE_VERSION: ${{ needs.release-plan.outputs.release_version }}
+          NPM_TAG: ${{ needs.release-plan.outputs.npm_tag }}
+        run: scripts/publish-sdk-package.sh sdk/react "${RELEASE_VERSION}" "${NPM_TAG}"
+
       - name: Publish TypeScript app SDK
         if: needs.release.outputs.client_sdk_state == 'missing'
         env:
@@ -2181,6 +2339,10 @@ jobs:
           ref: main
           token: ${{ secrets.RELEASE_TOKEN }}
           path: .release-homebrew
+
+      - name: Reject obsolete Homebrew cask
+        if: needs.release-plan.outputs.homebrew_skip_upload == 'false'
+        run: *reject-obsolete-cask
 
       - name: Publish Homebrew formula after the GitHub release
         if: needs.release-plan.outputs.homebrew_skip_upload == 'false'
@@ -2222,7 +2384,25 @@ jobs:
             "${NPM_TAG}" \
             @compozy/cli \
             @compozy/extension-sdk \
+            @compozy/extension-react \
             @compozy/client
+
+  homebrew-smoke:
+    name: Install the published Homebrew formula
+    needs: [release-plan, npm-publish]
+    if: needs.release-plan.outputs.homebrew_skip_upload == 'false'
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Check the formula version
+        env:
+          RELEASE_VERSION: ${{ needs.release-plan.outputs.release_version }}
+        run: |
+          set -euo pipefail
+          tap="${GITHUB_REPOSITORY_OWNER}/compozy"
+          brew install --formula "${tap}/compozy"
+          version="$(compozy version)"
+          [[ "${version}" == *"${RELEASE_VERSION}"* ]]
 
   flake-census:
     name: Collect recovered release test flakes

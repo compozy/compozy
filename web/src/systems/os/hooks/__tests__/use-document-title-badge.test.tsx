@@ -120,6 +120,28 @@ describe("useDocumentTitleBadge (UT-054)", () => {
     }
   });
 
+  it("Should update tray activity when the attention count stays at zero", () => {
+    const setBadgeCount = vi.fn(async () => undefined);
+    window.compozyShell = {
+      attention: { tray: true, setBadgeCount },
+    } as unknown as Window["compozyShell"];
+    try {
+      const { rerender, unmount } = renderHook(
+        ({ working }) => useDocumentTitleBadge(0, working, "tray"),
+        {
+          initialProps: { working: false },
+        }
+      );
+      expect(setBadgeCount).toHaveBeenLastCalledWith(0, false, "tray");
+      rerender({ working: true });
+      expect(setBadgeCount).toHaveBeenLastCalledWith(0, true, "tray");
+      unmount();
+      expect(setBadgeCount).toHaveBeenLastCalledWith(0, false, "quit");
+    } finally {
+      delete window.compozyShell;
+    }
+  });
+
   it("Should format over whatever base title the document declares", () => {
     expect(formatTitleBadge("CompozyOS", 0)).toBe("CompozyOS");
     expect(formatTitleBadge("CompozyOS", 5)).toBe("(5) CompozyOS");

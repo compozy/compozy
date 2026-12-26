@@ -58,7 +58,10 @@ func settingsGeneralConfigPayload(value settingspkg.GeneralSettings) contract.Se
 		}
 	}
 	if value.Desktop != nil {
-		payload.Desktop = &contract.SettingsDesktopPayload{EditorCommand: value.Desktop.EditorCommand}
+		payload.Desktop = &contract.SettingsDesktopPayload{
+			EditorCommand: value.Desktop.EditorCommand,
+			CloseBehavior: value.Desktop.CloseBehavior,
+		}
 	}
 	payload.Timezone = value.Timezone
 	if value.Voice != nil {

@@ -1,0 +1,64 @@
+name: Browser stream report
+
+on:
+  pull_request:
+    paths:
+      - internal/browser/**
+      - .github/workflows/browser-stream-report.yml
+  schedule:
+    - cron: "47 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-stream-report-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  browser-stream:
+    name: Browser stream report (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            cache: ~/.cache/compozy/chrome-headless-shell
+          - os: macos-latest
+            cache: ~/Library/Caches/compozy/chrome-headless-shell
+          - os: windows-latest
+            cache: ~/AppData/Local/compozy/chrome-headless-shell
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-go
+        with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+      - name: Restore Chromium
+        id: chromium
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ matrix.cache }}
+          key: compozy-chrome-headless-shell-${{ runner.os }}-${{ runner.arch }}-158.0.8127.88
+      - name: Measure screencast density and stream performance
+        shell: bash
+        env:
+          COMPOZY_STREAM_REPORT: "1"
+          CGO_ENABLED: "0"
+        run: |
+          set -eo pipefail
+          go run ./internal/browser/driver/headless/cmd/chromium
+          go test -p 4 -tags integration -count=1 -v -timeout 100s -run '^TestBrowserStreamReport$' ./internal/browser | tee stream-report.txt
+      - name: Save Chromium on main
+        if: github.ref == 'refs/heads/main' && steps.chromium.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ matrix.cache }}
+          key: ${{ steps.chromium.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: browser-stream-${{ runner.os }}
+          path: stream-report.txt

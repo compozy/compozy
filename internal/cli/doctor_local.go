@@ -1,12 +1,15 @@
 package cli
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -21,6 +24,7 @@ const (
 	doctorLocalDaemonID  = "local.daemon"
 	doctorLocalServiceID = "local.service"
 	doctorLocalDiskID    = "local.disk"
+	doctorLocalLogID     = "local.log"
 
 	daemonStartCommand     = "compozy daemon start"
 	doctorStartLogKey      = "start_log"
@@ -45,6 +49,7 @@ func (d *localDoctor) registry() (*doctor.Registry, error) {
 		{ProbeID: doctorLocalConfigID, ProbeCategory: contract.CategoryConfig, RunFunc: d.checkConfig},
 		{ProbeID: doctorLocalDaemonID, ProbeCategory: contract.CategoryDaemon, RunFunc: d.checkDaemon},
 		{ProbeID: doctorLocalServiceID, ProbeCategory: contract.CategoryDaemon, RunFunc: d.checkService},
+		{ProbeID: doctorLocalLogID, ProbeCategory: contract.CategoryDaemon, RunFunc: d.checkLog},
 		{ProbeID: doctorLocalDiskID, ProbeCategory: contract.CategoryHome, RunFunc: d.checkDisk},
 	} {
 		if err := registry.Register(probe); err != nil {
@@ -179,6 +184,59 @@ func (d *localDoctor) checkDisk(context.Context, *doctor.ProbeEnv) ([]contract.D
 		d.label("The disk of this home has %d MB free. A write to a database can fail."), free>>20,
 	)
 	return doctorItems(spec, diagnosticspkg.WithEvidence(map[string]any{"free_bytes": free})), nil
+}
+
+// Only counts leave the log. Messages and attributes can contain user data.
+func (d *localDoctor) checkLog(ctx context.Context, env *doctor.ProbeEnv) ([]contract.DiagnosticItem, error) {
+	const logTailLimit = 256 << 10
+	data, err := readFileTail(d.homePaths.LogFile, logTailLimit)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	now := env.Now()
+	since := now.Add(-24 * time.Hour)
+	var warnings, failures int
+	for line := range bytes.Lines(data) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		var entry struct {
+			Level string
+			Time  time.Time
+		}
+		if json.Unmarshal(line, &entry) != nil || entry.Time.Before(since) || entry.Time.After(now) {
+			continue
+		}
+		switch entry.Level {
+		case "WARN":
+			warnings++
+		case "ERROR":
+			failures++
+		}
+	}
+	if failures+warnings == 0 {
+		return nil, nil
+	}
+	return doctorItems(diagnosticspkg.ItemSpec{
+		ID:       doctorLocalLogID,
+		Code:     contract.CodeDaemonStateSuspect,
+		Category: contract.CategoryDaemon,
+		Title: d.label(
+			"Recent daemon log entries",
+		),
+		Severity:      contract.SeverityWarn,
+		DataFreshness: contract.FreshnessOffline,
+		Message: fmt.Sprintf(
+			d.label("Last 24 hours in the final 256 KiB of compozy.log. Warnings: %d. Errors: %d."),
+			warnings,
+			failures,
+		),
+	}, diagnosticspkg.WithEvidence(map[string]any{
+		configWarningsKey: warnings, "errors": failures, "tail_bytes": logTailLimit,
+	})), nil
 }
 
 func doctorItems(spec diagnosticspkg.ItemSpec, options ...diagnosticspkg.ItemOption) []contract.DiagnosticItem {

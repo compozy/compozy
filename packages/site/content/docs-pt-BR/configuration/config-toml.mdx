@@ -14,6 +14,8 @@ description: "Consulte o esquema completo de config.toml do CompozyOS, os padrõ
 
 Chaves TOML desconhecidas geram erros. Use as seções compatíveis descritas a seguir. A única exceção são as tabelas descontinuadas. O CompozyOS as arquiva durante a leitura e continua o carregamento. Consulte [Arquivamento das configurações descontinuadas](#archived-retired-settings).
 
+Quando o daemon está offline, `compozy config set` lê a seleção de perfil salva no banco de dados local. Use `--profile default` para editar o perfil padrão explicitamente.
+
 <OperatorNote>
   O daemon lê `COMPOZY_HOME` do ambiente do próprio processo e ignora um valor em `<workspace>/.env`. Consulte [`.env` e `COMPOZY_HOME`](/docs/workspaces/config-overlays#env-and-compozy_home).
 </OperatorNote>
@@ -807,6 +809,12 @@ local_load_balancing_weight = 50
 
 ## `[daemon]`
 
+Use a configuração do usuário para esta preferência. Defina `daemon.keep_awake` como `off` (padrão), `working` ou `always`. Reinicie o daemon depois de alterar a preferência.
+O modo `working` impede a suspensão por inatividade durante turnos dos agentes, inclusive em Loops e automações.
+O pedido termina 15 segundos depois do último turno. O modo `always` mantém o pedido enquanto o daemon roda.
+A tela pode apagar. Fechar a tampa do notebook ou forçar a suspensão ainda pode suspender o computador.
+Consulte `keep_awake_active` em `compozy daemon status -o json`. No Linux, o host precisa permitir o uso de `systemd-inhibit`.
+
 O padrão de `shutdown_grace` é `"30s"`. O campo aceita durações de `"0s"` a `"5m"`. Em uma reinicialização solicitada, esse prazo permite que os turnos admitidos terminem antes de o CompozyOS registrar interrupções e encerrar os processos dos provedores em paralelo. A espera usa o menor valor entre `shutdown_grace` e 5 segundos. Ela termina assim que nenhum turno está em execução e ignora os turnos que aguardam uma aprovação ou uma resposta. O próximo início retoma um turno interrompido a partir do ponto de controle, por isso uma espera maior só atrasa a reinicialização. O valor `"0s"` desativa a espera. O prazo total de encerramento também reserva tempo para as etapas de término das sessões e para a limpeza de recursos. O auxiliar de reinicialização aguarda esse prazo. A parada explícita do daemon não aguarda a continuação e nunca retoma o trabalho automaticamente. Alterar esse campo exige reinicialização.
 
 | Campo                                    | Tipo              | Padrão                      | Valores válidos                              | Descrição                                                                                                                                                |
@@ -892,6 +900,11 @@ Configurações → Geral → Atualizações mostra o horário da última verifi
 Alterar qualquer uma das chaves exige a reinicialização do daemon.
 
 ## `[desktop]`
+
+Defina `desktop.close_behavior` como `quit` (padrão), `ask` ou `tray` em **Configurações → Geral → Avançado**.
+A opção `tray` oculta a janela. A bandeja abre a janela de novo e mostra trabalho e pedidos pendentes.
+Sem bandeja, fechar a janela encerra o app. **Sair** e reinicializações pelo instalador sempre encerram o app.
+Use `compozy config set --scope user desktop.close_behavior tray` para alterar a mesma preferência pela CLI.
 
 Configurações do aplicativo para desktop. A seção pertence à máquina e só vale em `$COMPOZY_HOME/config.toml`. Uma camada de workspace que a define não carrega e retorna `desktop settings are global-only`. Uma camada de perfil a rejeita com `profile_config_key_denied`.
 
@@ -1077,7 +1090,7 @@ Esta tabela associa qualquer ID da paleta de comandos a um atalho global do desk
 
 `timezone` é o fuso horário do usuário para todo o CompozyOS. Se estiver ausente, os agentes usam primeiro o valor explícito de `automation.timezone`, depois o fuso detectado na máquina e, por último, `UTC`. Defina o fuso em **Configurações → Geral → Fuso horário** ou com `compozy config set --scope user defaults.timezone America/Sao_Paulo` e reinicie o CompozyOS. Para removê-lo, use a opção de limpar no seletor ou `compozy config unset --scope user defaults.timezone`. O nome da opção indica o padrão que ela restaura, **Usar o fuso horário desta máquina** ou **Usar padrão (…, de Automação)** quando `automation.timezone` está definido. Valores `"Local"` de versões anteriores continuam válidos para leitura, mas o sistema recusa novas gravações de `Local`. Essa opção pertence apenas à configuração do usuário. O CompozyOS recusa gravações no perfil e no workspace e ignora essa chave nessas camadas com um aviso. Os agentes recebem os demais horários em UTC e os convertem com o fuso e a diferença para UTC no bloco `clock`.
 
-`model` e `reasoning_effort` pertencem a `provider`. Agentes que definem o próprio provedor não herdam esses valores. Uma seleção explícita de runtime na sessão (`--provider`, `--model`, `--reasoning-effort` ou campos `runtime` da API) tem prioridade. Uma camada de configuração que altera `provider` descarta `model` e `reasoning_effort` herdados das camadas inferiores. Gravar outro `provider` com `compozy config set defaults.provider` ou pelas Configurações remove o modelo e o nível de raciocínio salvos nessa camada. Assim, um modelo escolhido para um provedor nunca é executado em outro. `compozy install` substitui ambos com a própria escolha de modelo. Configurações existentes sem essas chaves continuam a funcionar como antes.
+`model` e `reasoning_effort` pertencem a `provider`. Agentes que definem o próprio provedor não herdam esses valores. Uma seleção explícita de runtime na sessão (`--provider`, `--model`, `--reasoning-effort` ou campos `runtime` da API) tem prioridade. Uma camada de configuração que altera `provider` descarta `model` e `reasoning_effort` herdados das camadas inferiores. Gravar outro `provider` com `compozy config set defaults.provider` ou pelas Configurações remove o modelo e o nível de raciocínio salvos nessa camada. Assim, um modelo escolhido para um provedor nunca é executado em outro. `compozy install` substitui ambos com a própria escolha de modelo. O comando mantém os valores de `defaults.agent` e `permissions.mode`. Configurações existentes sem essas chaves continuam a funcionar como antes.
 
 Em Configurações → Geral → **Padrões de sessão**, edite esta seção do perfil ativo. Você pode escolher o agente, definir provedor, modelo e nível de raciocínio no seletor de runtime (**Automático (recomendado)** salva o provedor vazio) e ajustar a preferência **Streaming suave** local do navegador. A antiga página Configurações → Padrões e os links `/settings/defaults` redirecionam para essa seção. As alterações valem para a próxima sessão nova, sem reiniciar o daemon. As sessões abertas mantêm o runtime. `timezone` é a única chave `defaults.*` que exige a reinicialização do daemon. Escolha **Usar padrão do provedor** para manter o provedor e limpar as substituições de modelo e raciocínio. Escolha **Usar automático** para remover também o provedor.
 

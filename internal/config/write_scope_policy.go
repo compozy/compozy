@@ -28,7 +28,8 @@ func bootConsumedGlobalPath(clean []string) bool {
 	hasPrefix := func(prefix []string) bool {
 		return slices.Equal(clean[:min(len(clean), len(prefix))], prefix)
 	}
-	return slices.Equal(clean, toolSurfaceToolsClarifyTimeoutSegments) ||
+	return slices.Equal(clean, []string{daemonConfigKey, "keep_awake"}) ||
+		slices.Equal(clean, toolSurfaceToolsClarifyTimeoutSegments) ||
 		slices.Equal(clean, mcpStatusProbeTimeoutSegments) ||
 		slices.Equal(clean, mcpToolCallTimeoutSegments) ||
 		hasPrefix(mcpStdioConfigSegments) ||

@@ -24,6 +24,7 @@ type settingsGeneralUpdateConfigPayload struct {
 }
 
 type settingsGeneralUpdateDesktopPayload struct {
+	CloseBehavior string  `json:"close_behavior"`
 	EditorCommand *string `json:"editor_command"`
 }
 
@@ -65,7 +66,7 @@ func (p settingsGeneralUpdateConfigPayload) validatedPayload() (contract.Setting
 			)
 		}
 		p.SettingsGeneralConfigPayload.Desktop = &contract.SettingsDesktopPayload{
-			EditorCommand: *p.Desktop.EditorCommand,
+			EditorCommand: *p.Desktop.EditorCommand, CloseBehavior: p.Desktop.CloseBehavior,
 		}
 	}
 	return p.SettingsGeneralConfigPayload, p.Terminal != nil, nil
@@ -202,7 +203,10 @@ func desktopSettingsFromPayload(payload *contract.SettingsDesktopPayload) (*comp
 	if payload == nil {
 		return nil, nil
 	}
-	desktop := compozyconfig.DesktopConfig{EditorCommand: strings.TrimSpace(payload.EditorCommand)}
+	desktop := compozyconfig.DesktopConfig{
+		EditorCommand: strings.TrimSpace(payload.EditorCommand),
+		CloseBehavior: payload.CloseBehavior,
+	}
 	if err := desktop.Validate(); err != nil {
 		return nil, NewSettingsValidationError(err)
 	}

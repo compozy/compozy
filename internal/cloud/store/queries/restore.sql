@@ -83,7 +83,7 @@ WHERE d.id = sqlc.arg(device_id) AND d.account_id = sqlc.arg(account_id)
 ON CONFLICT (device_id, computer_id) DO UPDATE SET scopes = excluded.scopes;
 
 -- name: RestoreKnownTunnels :many
-SELECT hostname, generation, cf_tunnel_id FROM tunnels WHERE state <> 'deleted' ORDER BY hostname;
+SELECT computer_id, hostname, generation, cf_tunnel_id, state FROM tunnels WHERE state <> 'deleted' ORDER BY hostname;
 
 -- name: MarkRestoredTunnelDeleting :exec
 UPDATE tunnels t SET state = 'deleting'
@@ -118,3 +118,11 @@ FROM computers c
 WHERE t.computer_id = c.id AND c.account_id = sqlc.arg(account_id)
   AND t.computer_id = sqlc.arg(computer_id) AND t.hostname = sqlc.arg(hostname)
   AND t.generation <= sqlc.arg(generation);
+
+-- name: RestoreBillingAccounts :many
+SELECT a.id, a.state, (
+    EXISTS (SELECT 1 FROM devices d WHERE d.account_id = a.id AND d.kind = 'mobile')
+    OR EXISTS (SELECT 1 FROM store_purchase_intents i WHERE i.account_id = a.id)
+    OR EXISTS (SELECT 1 FROM subscriptions s WHERE s.account_id = a.id AND s.source IN ('apple', 'google_play'))
+)::boolean AS store_candidate
+FROM accounts a ORDER BY a.id;

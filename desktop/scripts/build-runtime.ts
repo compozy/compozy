@@ -1,4 +1,4 @@
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { executableSha256File } from "../src/bootstrap/executable-digest";
@@ -60,6 +60,23 @@ const ldflags = [
     ? ["-X github.com/compozy/compozy/internal/version.SignInRequired=true"]
     : []),
 ].join(" ");
+
+if (process.env.COMPOZY_RELEASE_BUILD === "1" || process.env.COMPOZY_RELEASE_CHANNEL) {
+  const notices = Bun.spawn(
+    ["go", "run", "github.com/magefile/mage@v1.17.2", "thirdPartyNotices"],
+    {
+      cwd: repositoryRoot,
+      stdout: "inherit",
+      stderr: "inherit",
+    }
+  );
+  if ((await notices.exited) !== 0) throw new Error("Could not prepare the third-party notices.");
+  await copyFile(
+    join(repositoryRoot, ".artifacts", "THIRD_PARTY_NOTICES.md"),
+    join(output, "THIRD_PARTY_NOTICES.md")
+  );
+  await copyFile(join(repositoryRoot, "LICENSE"), join(output, "LICENSE"));
+}
 
 const build = Bun.spawn(
   ["go", "build", "-trimpath", "-ldflags", ldflags, "-o", runtimePath, "./cmd/compozy"],

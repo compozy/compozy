@@ -13,9 +13,19 @@ export function downloadRetry(item: DownloadItem) {
   let most = 0;
   let abandoned = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let expired = false;
+  // Small bursts can reset the stall counter forever. Bound each transfer independently.
+  const deadline = setTimeout(() => {
+    expired = true;
+    clearTimeout(timer);
+    item.cancel();
+  }, 30 * 60_000);
   return {
+    get expired() {
+      return expired;
+    },
     interrupted() {
-      if (timer) return;
+      if (timer || expired) return;
       const received = item.getReceivedBytes();
       if (received > most) {
         most = received;
@@ -39,6 +49,7 @@ export function downloadRetry(item: DownloadItem) {
       if (timer) item.cancel();
     },
     stop() {
+      clearTimeout(deadline);
       clearTimeout(timer);
       timer = undefined;
     },

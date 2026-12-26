@@ -243,7 +243,7 @@ func executeContextWithDeps(
 
 func writeExecutionError(stderr io.Writer, args []string, err error) int {
 	exitCode := cliExitCodeForError(err)
-	if errors.Is(err, errLaunchdKeepAlive) {
+	if errors.Is(err, errServiceKeepAlive) {
 		return exitCode
 	}
 	if payload, ok := marshalStructuredExecutionError(args, err); ok {

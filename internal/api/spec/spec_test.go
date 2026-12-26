@@ -3899,6 +3899,7 @@ func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 		t.Fatal("approved component origin variant: no historical prompt origin schemas found")
 	}
 	addRuntimeRestartSchemas(baseline)
+	addKeepAwakeSchemas(t, baseline)
 	artifactRead := baseline["paths"].(map[string]any)["/api/workspaces/{workspace_id}/tool-artifacts/{artifact_id}"].(map[string]any)["get"].(map[string]any)
 	parameters := artifactRead["parameters"].([]any)
 	artifactRead["parameters"] = append(parameters, map[string]any{
@@ -4336,6 +4337,24 @@ func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	// #1826: optional additive `insert_edge` on window.open; existing fields stay unchanged.
 	if addWindowOpenInsertEdge(baseline) == 0 {
 		t.Fatal("approved insert_edge addition: no historical window spec schemas found")
+	}
+}
+
+// Only full status can report an active sleep assertion. Both settings directions accept the optional mode.
+// The historical required sets remain unchanged. Spell out the exact wire types independently of the generator.
+func addKeepAwakeSchemas(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	daemon := nodeAt(t, baseline, "paths", "/api/status", "get", "responses", "200", "content",
+		"application/json", "schema", "properties", "daemon", "properties")
+	daemon["keep_awake_active"] = map[string]any{"type": "boolean", "nullable": true}
+	general := nodeAt(t, baseline, "paths", "/api/settings/general")
+	for _, body := range []map[string]any{
+		nodeAt(t, general, "get", "responses", "200"),
+		nodeAt(t, general, "patch", "requestBody"),
+	} {
+		properties := nodeAt(t, body, "content", "application/json", "schema", "properties",
+			"config", "properties", "daemon", "properties")
+		properties["keep_awake"] = map[string]any{"type": "string"}
 	}
 }
 
@@ -5298,9 +5317,12 @@ func schemaIncludesType(schema *openapi3.Schema, want string) bool {
 func addSettingsGeneralDesktop(baseline map[string]any) int {
 	components := baseline["components"].(map[string]any)["schemas"].(map[string]any)
 	components["SettingsDesktopPayload"] = map[string]any{
-		"type":       "object",
-		"required":   []any{"editor_command"},
-		"properties": map[string]any{"editor_command": map[string]any{"type": "string"}},
+		"type":     "object",
+		"required": []any{"editor_command"},
+		"properties": map[string]any{
+			"editor_command": map[string]any{"type": "string"},
+			"close_behavior": map[string]any{"type": "string"},
+		},
 	}
 	var walk func(any) int
 	walk = func(value any) int {

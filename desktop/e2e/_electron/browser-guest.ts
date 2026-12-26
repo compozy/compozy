@@ -252,3 +252,20 @@ export async function choosePageMenuItem(item: Locator): Promise<void> {
   }).toPass({ timeout: 10_000 });
   await item.click();
 }
+
+/** Samples the lower corner of the full guest viewport, away from page controls. */
+export async function expectPageColor(product: Page, image: string, background: string) {
+  const color = await product.evaluate(async data => {
+    const bytes = Uint8Array.from(atob(data), character => character.charCodeAt(0));
+    const frame = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const context = new OffscreenCanvas(frame.width, frame.height).getContext("2d");
+    context?.drawImage(frame, 0, 0);
+    return Array.from(
+      context?.getImageData(frame.width - 4, frame.height - 4, 1, 1).data.slice(0, 3) ?? []
+    );
+  }, image);
+  const expected = [1, 3, 5].map(index => Number.parseInt(background.slice(index, index + 2), 16));
+  expect(color).toHaveLength(3);
+  for (const [index, part] of expected.entries())
+    expect(Math.abs(part - (color[index] ?? 0))).toBeLessThan(12);
+}
