@@ -58,6 +58,7 @@ import (
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/mobilepush"
 	"github.com/compozy/compozy/internal/modelcatalog"
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/observe"
@@ -19701,6 +19702,13 @@ func newTerminalApprovals(
 	m *terminalpkg.Service,
 ) *terminalApprovals {
 	t.Helper()
+	return newDaemonApprovals(t, home, ws, p, &bootState{terminals: m}, nil)
+}
+
+func newDaemonApprovals(
+	t *testing.T, home, ws string, p *credentialProbe, state *bootState, host mobilePushTransport,
+) *terminalApprovals {
+	t.Helper()
 	ctx := t.Context()
 	paths, err := compozyconfig.ResolveHomePathsFrom(home)
 	if err != nil {
@@ -19716,10 +19724,14 @@ func newTerminalApprovals(
 		caller: credential.Caller{SessionID: "session-a", ProfileID: store.DefaultProfileID, WorkspaceID: ws},
 	}
 	a.clock.Store(time.Now().Unix())
-	state := &bootState{terminals: m, logger: discardLogger()}
+	state.registry, state.logger = db, discardLogger()
+	if host != nil {
+		d := &Daemon{now: a.now}
+		state.runtimeWorkers.push = d.newMobilePush(state, host, compozyconfig.DefaultRemoteConfig().Push)
+	}
 	a.close = sync.OnceFunc(func() {
 		cleanup := testutil.Context(t)
-		if err := shutdownTerminalCredentials(cleanup, m, state.runtimeWorkers.credentials); err != nil {
+		if err := shutdownTerminalCredentials(cleanup, state.terminals, state.runtimeWorkers.credentials); err != nil {
 			t.Error(err)
 		}
 		if err := db.Close(cleanup); err != nil {
@@ -19794,14 +19806,19 @@ func (a *terminalApprovals) registerPhone(t *testing.T) {
 			return err
 		}
 		k := credential.Approver{
-			Key:  remoteproto.ApprovalKey{KeyID: "key", DeviceID: "phone", PublicKey: der},
-			Name: "Phone", Kind: remoteproto.DeviceKindMobile, State: "pending", Generation: admission.Generation,
-			Subject: []byte("{}"), CreatedAt: at, ExpiresAt: at.Add(time.Minute),
+			Key:        remoteproto.ApprovalKey{KeyID: "key", DeviceID: "phone", PublicKey: der},
+			Name:       "Phone",
+			Kind:       remoteproto.DeviceKindMobile,
+			State:      credential.ApproverPending,
+			Generation: admission.Generation,
+			Subject:    []byte("{}"),
+			CreatedAt:  at,
+			ExpiresAt:  at.Add(time.Minute),
 		}
 		if err := tx.Register(k); err != nil {
 			return err
 		}
-		return tx.Activate(k, "operator", "")
+		return tx.Activate(k, credential.ActorOperator, "")
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -19818,7 +19835,7 @@ func (a *terminalApprovals) request(
 		a.caller,
 		credential.RequestInput{SessionID: a.caller.SessionID, Purpose: "terminal test", Fields: fields, Use: dest},
 	)
-	if err != nil || r.Status != "pending" || r.RequestID == "" {
+	if err != nil || r.Status != credential.RequestPending || r.RequestID == "" {
 		t.Fatalf("request terminal approval: %v", err)
 	}
 	return r
@@ -19910,6 +19927,172 @@ func assertTerminalCredentialAbsent(t testing.TB, name string, b []byte) {
 			}
 		}
 	}
+}
+
+type credentialPushSessions struct {
+	*fakeSessionManager
+	events chan session.CatalogEvent
+}
+
+func (s *credentialPushSessions) SubscribeSessionCatalogEvents(
+	context.Context, session.CatalogScope,
+) (<-chan session.CatalogEvent, func(), error) {
+	return s.events, func() {}, nil
+}
+
+type credentialPushRelay struct {
+	sent chan remoteproto.PushRelayRequest
+}
+
+func (*credentialPushRelay) HasPushPhones() bool                        { return true }
+func (*credentialPushRelay) Identity() (remoteproto.ComputerID, string) { return "cmp_test", "Studio" }
+func (*credentialPushRelay) Recipients(context.Context, time.Time) ([]mobilepush.Recipient, error) {
+	return []mobilepush.Recipient{{DeviceID: "phone"}, {DeviceID: "other"}}, nil
+}
+func (*credentialPushRelay) Phones(context.Context) (map[remoteproto.DeviceID]string, error) {
+	return map[remoteproto.DeviceID]string{"phone": "First", "other": "Second"}, nil
+}
+func (*credentialPushRelay) Outcome(context.Context, string) (remoteproto.PushOutcome, error) {
+	return remoteproto.PushOutcome{}, nil
+}
+
+func (r *credentialPushRelay) Send(
+	ctx context.Context,
+	req remoteproto.PushRelayRequest,
+) (remoteproto.PushRelayResult, error) {
+	select {
+	case r.sent <- req:
+	case <-ctx.Done():
+		return remoteproto.PushRelayResult{}, ctx.Err()
+	}
+	// Hold the alert until a decision or worker shutdown cancels the relay call.
+	if req.Kind == remoteproto.PushKindNeedsYou {
+		<-ctx.Done()
+		return remoteproto.PushRelayResult{}, ctx.Err()
+	}
+	return remoteproto.PushRelayResult{}, nil
+}
+
+func (r *credentialPushRelay) receive(
+	t *testing.T,
+	id, kind string,
+	device remoteproto.DeviceID,
+) remoteproto.PushRelayRequest {
+	t.Helper()
+	select {
+	case got := <-r.sent:
+		if got.Kind != kind || got.RequestID != id || len(got.Envelopes) != 1 ||
+			got.Envelopes[0].DeviceID != device || (kind == remoteproto.PushKindResolved && !got.Silent) {
+			t.Fatalf("unexpected credential notification for %s", id)
+		}
+		return got
+	case <-time.After(5 * time.Second):
+		t.Fatalf("missing %s for %s", kind, id)
+		return remoteproto.PushRelayRequest{}
+	}
+}
+
+func startCredentialPushTest(t *testing.T, state *bootState) func() {
+	t.Helper()
+	if err := startMobilePush(t.Context(), state, &bootCleanup{}); err != nil {
+		t.Fatal(err)
+	}
+	worker := state.runtimeWorkers.pushWorker
+	stop := sync.OnceFunc(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), shutdownWorkersBudget)
+		defer cancel()
+		if err := stopOwnedWorker(ctx, mobilePushWorkerLabel, worker); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Cleanup(stop)
+	return stop
+}
+
+// UT-011: the daemon couples committed requests to the phone worker and reads the keys again on replay.
+func TestDaemonCredentialPush(t *testing.T) {
+	t.Parallel()
+	setup := func(t *testing.T) (*terminalApprovals, *bootState, *credentialPushRelay, chan session.CatalogEvent) {
+		t.Helper()
+		events := make(chan session.CatalogEvent, 1)
+		state := &bootState{
+			sessions: &credentialPushSessions{fakeSessionManager: &fakeSessionManager{}, events: events},
+		}
+		relay := &credentialPushRelay{sent: make(chan remoteproto.PushRelayRequest, 4)}
+		a := newDaemonApprovals(t, t.TempDir(), "ws", &credentialProbe{root: t.TempDir()}, state, relay)
+		return a, state, relay, events
+	}
+	request := func(t *testing.T, a *terminalApprovals, arg string) credential.Request {
+		t.Helper()
+		dest := credential.Destination{
+			Command: &credential.Command{Command: "/bin/true", Cwd: a.root, Args: []string{arg}},
+		}
+		return a.request(t, dest, []credential.FieldBinding{{Ref: probePasswordRef, Env: "KEY"}})
+	}
+	t.Run(
+		"Should cancel an in-flight push on approval and withdraw a cascaded session on deletion",
+		func(t *testing.T) {
+			t.Parallel()
+			a, state, relay, events := setup(t)
+			startCredentialPushTest(t, state)
+			first := request(t, a, "first")
+			relay.receive(t, first.RequestID, remoteproto.PushKindNeedsYou, "phone")
+			a.approve(t, first, credential.ScopeOnce)
+			relay.receive(t, first.RequestID, remoteproto.PushKindResolved, "phone")
+			second := request(t, a, "second")
+			relay.receive(t, second.RequestID, remoteproto.PushKindNeedsYou, "phone")
+			if err := a.db.CredentialTransaction(
+				t.Context(),
+				a.now,
+				func(tx credential.Transaction, _ time.Time) error {
+					return tx.RemoveKey("key")
+				},
+			); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.db.DeleteSession(t.Context(), second.SessionID); err != nil {
+				t.Fatal(err)
+			}
+			events <- session.CatalogEvent{
+				Name: session.CatalogEventNameChanged, Kind: session.CatalogEventDeleted, SessionID: second.SessionID,
+			}
+			relay.receive(t, second.RequestID, remoteproto.PushKindResolved, "phone")
+		},
+	)
+	t.Run("Should replay a due reminder with the same identity to the current phone after restart", func(t *testing.T) {
+		t.Parallel()
+		a, state, relay, _ := setup(t)
+		r := request(t, a, "reminder")
+		a.clock.Add(int64(30 * time.Minute / time.Second))
+		stop := startCredentialPushTest(t, state)
+		first := relay.receive(t, r.RequestID, remoteproto.PushKindNeedsYou, "phone")
+		stop()
+		if err := a.db.CredentialTransaction(t.Context(), a.now, func(tx credential.Transaction, at time.Time) error {
+			key, err := tx.Key("key")
+			if err != nil {
+				return err
+			}
+			key.Key = remoteproto.ApprovalKey{KeyID: "other-key", DeviceID: "other", PublicKey: []byte("synthetic")}
+			key.CreatedAt, key.ExpiresAt = at, at.Add(time.Minute)
+			if err := tx.Register(key); err != nil {
+				return err
+			}
+			if err := tx.Activate(key, "key", "activation"); err != nil {
+				return err
+			}
+			return tx.RemoveKey("key")
+		}); err != nil {
+			t.Fatal(err)
+		}
+		d := &Daemon{now: a.now}
+		state.runtimeWorkers.push = d.newMobilePush(state, relay, compozyconfig.DefaultRemoteConfig().Push)
+		startCredentialPushTest(t, state)
+		replay := relay.receive(t, r.RequestID, remoteproto.PushKindNeedsYou, "other")
+		if first.EventID != mobilepush.EventID("cmp_test", mobilepush.KindNeedsYou, r.RequestID+"#1") ||
+			replay.EventID != first.EventID || replay.Seq != first.Seq {
+			t.Fatal("restart changed the reminder identity or time")
+		}
+	})
 }
 
 func TestNativeTerminalCredentialDelivery(t *testing.T) {

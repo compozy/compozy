@@ -72,19 +72,12 @@ func (q *Queries) CredentialPushPhones(ctx context.Context, arg CredentialPushPh
 }
 
 const listCredentialPushes = `-- name: ListCredentialPushes :many
-SELECT r.request_id, r.profile_id, r.workspace_id, r.session_id, r.created_at, r.reminder_state,
+SELECT r.request_id, r.profile_id, r.workspace_id, r.session_id, r.created_at, r.expires_at, r.reminder_state,
        r.reminder_at, r.decided_at, s.name AS session_name, s.agent_name
 FROM credential_requests r JOIN sessions s ON s.id = r.session_id
-WHERE (r.status = 'pending' AND r.expires_at > ?1
-       AND (r.created_at >= ?2 OR r.reminder_state IN ('none', 'due')))
-   OR r.decided_at >= ?2
+WHERE r.status = 'pending' OR r.decided_at >= ?1
 ORDER BY r.created_at, r.request_id
 `
-
-type ListCredentialPushesParams struct {
-	Now   int64 `json:"now"`
-	Since int64 `json:"since"`
-}
 
 type ListCredentialPushesRow struct {
 	RequestID     string         `json:"request_id"`
@@ -92,6 +85,7 @@ type ListCredentialPushesRow struct {
 	WorkspaceID   string         `json:"workspace_id"`
 	SessionID     string         `json:"session_id"`
 	CreatedAt     int64          `json:"created_at"`
+	ExpiresAt     int64          `json:"expires_at"`
 	ReminderState string         `json:"reminder_state"`
 	ReminderAt    sql.NullInt64  `json:"reminder_at"`
 	DecidedAt     sql.NullInt64  `json:"decided_at"`
@@ -99,8 +93,8 @@ type ListCredentialPushesRow struct {
 	AgentName     string         `json:"agent_name"`
 }
 
-func (q *Queries) ListCredentialPushes(ctx context.Context, arg ListCredentialPushesParams) ([]ListCredentialPushesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listCredentialPushes, arg.Now, arg.Since)
+func (q *Queries) ListCredentialPushes(ctx context.Context, since sql.NullInt64) ([]ListCredentialPushesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCredentialPushes, since)
 	if err != nil {
 		return nil, err
 	}
@@ -114,6 +108,7 @@ func (q *Queries) ListCredentialPushes(ctx context.Context, arg ListCredentialPu
 			&i.WorkspaceID,
 			&i.SessionID,
 			&i.CreatedAt,
+			&i.ExpiresAt,
 			&i.ReminderState,
 			&i.ReminderAt,
 			&i.DecidedAt,

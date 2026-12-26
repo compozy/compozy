@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/listcursor"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -6127,22 +6128,22 @@ func TestSessionAttentionReplay(t *testing.T) {
 				}
 			}
 			due := created.Add(30 * time.Minute)
-			if rows := read(due.Add(-time.Second), 0); len(rows) != 2 || rows[0].ReminderState != "none" {
+			if rows := read(due.Add(-time.Second), 0); len(rows) != 2 || !rows[0].AwaitingReminder {
 				t.Fatalf("early reminders = %+v", rows)
 			}
 			rows := read(due, 1)
-			if len(rows) != 2 || rows[0].ReminderState != "due" || !rows[0].ReminderAt.Equal(due) ||
+			if len(rows) != 2 || rows[0].AwaitingReminder || !rows[0].ReminderAt.Equal(due) ||
 				rows[0].AgentName != "coder" ||
-				rows[1].ReminderState != "none" {
+				!rows[1].AwaitingReminder {
 				t.Fatalf("due reminders = %+v", rows)
 			}
 			second := due.Add(time.Second)
 			rows = read(second, 1)
-			if len(rows) != 2 || rows[1].ReminderState != "due" || !rows[1].ReminderAt.Equal(second) {
+			if len(rows) != 2 || rows[1].AwaitingReminder || !rows[1].ReminderAt.Equal(second) {
 				t.Fatalf("second reminder = %+v", rows)
 			}
 			rows = read(due.Add(9*time.Minute), 0)
-			if len(rows) != 2 || rows[0].ReminderState != "due" || !rows[0].ReminderAt.Equal(due) {
+			if len(rows) != 2 || rows[0].AwaitingReminder || !rows[0].ReminderAt.Equal(due) {
 				t.Fatalf("unchanged reminders = %+v", rows)
 			}
 			if err := db.CompleteCredentialReminder(ctx, "crq_one", due.Add(9*time.Minute)); err != nil {
@@ -6150,8 +6151,8 @@ func TestSessionAttentionReplay(t *testing.T) {
 			}
 			renewed := second.Add(10 * time.Minute)
 			rows = read(renewed, 1)
-			if len(rows) != 1 || rows[0].RequestID != "crq_two" ||
-				!rows[0].ReminderAt.Equal(renewed) {
+			if len(rows) != 2 || rows[0].RequestID != "crq_one" || rows[0].AwaitingReminder ||
+				!rows[0].ReminderAt.IsZero() || rows[1].RequestID != "crq_two" || !rows[1].ReminderAt.Equal(renewed) {
 				t.Fatalf("renewed reminders = %+v", rows)
 			}
 			if _, err := q.SettleCredentialRequest(ctx, sqlcgen.SettleCredentialRequestParams{
@@ -6160,8 +6161,8 @@ func TestSessionAttentionReplay(t *testing.T) {
 					Valid: true,
 				},
 				ID:     "crq_two",
-				Wanted: "denied",
-				Actor:  "operator",
+				Wanted: credential.RequestDenied,
+				Actor:  credential.ActorOperator,
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -6169,12 +6170,65 @@ func TestSessionAttentionReplay(t *testing.T) {
 				t.Fatal(err)
 			}
 			rows = read(renewed, 0)
-			if len(rows) != 1 || rows[0].ReminderState != "dropped" ||
-				!rows[0].DecidedAt.Equal(renewed) {
+			if len(rows) != 2 || !rows[0].ReminderAt.IsZero() || !rows[1].ReminderAt.IsZero() ||
+				!rows[1].DecidedAt.Equal(renewed) {
 				t.Fatalf("settled reminders = %+v", rows)
+			}
+			for id, want := range map[string]string{"crq_one": "sent", "crq_two": "dropped"} {
+				row, err := q.CredentialRequestByID(ctx, id)
+				if err != nil || row.ReminderState != want {
+					t.Fatalf("stored reminder for %s = %s, %v", id, row.ReminderState, err)
+				}
 			}
 		},
 	)
+	// UT-011: each session transition that keeps the request row must replay the original routing IDs.
+	for _, transition := range []string{"archive", "profile move", "replacement"} {
+		t.Run("Should replay a credential withdrawal after "+transition, func(t *testing.T) {
+			t.Parallel()
+			db, ws, id, _ := subagentFixture(t)
+			ctx := t.Context()
+			now := time.Now().UTC().Truncate(time.Second)
+			const requestID = "crq_ended"
+			err := db.CredentialTransaction(ctx, time.Now, func(tx credential.Transaction, at time.Time) error {
+				return tx.Insert(credential.Request{
+					RequestID: requestID, SessionID: id, ProfileID: store.DefaultProfileID, WorkspaceID: ws,
+					Subject: []byte("{}"), UseDigest: requestID, CreatedAt: at, ExpiresAt: at.Add(time.Hour),
+				})
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch transition {
+			case "archive":
+				_, err = db.SetSessionArchived(ctx, ws, id, true)
+			case "profile move":
+				const profile = "01J00000000000000000000009"
+				insertAttentionTestProfile(t, db, profile, "second")
+				_, err = db.DB().ExecContext(ctx, "UPDATE sessions SET profile_id=? WHERE id=?", profile, id)
+			case "replacement":
+				registerSubagentSession(t, db, ws, "successor", "", "", now)
+				err = db.SessionRepo.withImmediateTransaction(
+					ctx,
+					"replace session",
+					func(exec globalSQLExecutor) error {
+						return replaceDerivedSource(ctx, exec, store.SessionDerivationReceipt{
+							WorkspaceID: ws, ProfileID: store.DefaultProfileID, SourceSessionID: id,
+							ChildSessionID: "successor", Kind: store.LineageKindContinue,
+						})
+					},
+				)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows, err := db.CredentialPushes(ctx, store.CredentialPushWindow{Now: time.Now(), Since: now})
+			if err != nil || len(rows) != 1 || rows[0].RequestID != requestID || rows[0].SessionID != id ||
+				rows[0].ProfileID != store.DefaultProfileID || rows[0].WorkspaceID != ws || rows[0].DecidedAt.IsZero() {
+				t.Fatalf("withdrawal after %s = %+v, %v", transition, rows, err)
+			}
+		})
+	}
 	t.Run("Should limit alerts to active mobile keys and include former keys only for withdrawal", func(t *testing.T) {
 		t.Parallel()
 		db, workspace, sessionID, now := subagentFixture(t)
@@ -6193,7 +6247,7 @@ func TestSessionAttentionReplay(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		for _, id := range []string{"active", "pending", "revoked", "desktop"} {
+		for _, id := range []string{credential.ApproverActive, credential.ApproverPending, credential.ApproverRevoked, "desktop"} {
 			key := sqlcgen.AddCredentialKeyParams{
 				KeyID:         id,
 				DeviceID:      id,
@@ -6217,7 +6271,7 @@ func TestSessionAttentionReplay(t *testing.T) {
 			if err := q.AddCredentialKey(ctx, key); err != nil {
 				t.Fatal(err)
 			}
-			if id == "pending" {
+			if id == credential.ApproverPending {
 				continue
 			}
 			at := sql.NullInt64{Valid: true, Int64: now.Unix()}
@@ -6228,7 +6282,7 @@ func TestSessionAttentionReplay(t *testing.T) {
 				n != 1 {
 				t.Fatalf("activate = %d, %v", n, err)
 			}
-			if id == "revoked" {
+			if id == credential.ApproverRevoked {
 				if n, err := q.RevokeCredentialKey(
 					ctx,
 					sqlcgen.RevokeCredentialKeyParams{KeyID: id, RevokedAt: at},
@@ -6246,10 +6300,10 @@ func TestSessionAttentionReplay(t *testing.T) {
 				t.Fatalf("phones = %v, %v, want %v", phones, err, want)
 			}
 		}
-		check(now, false, false, "active")
+		check(now, false, false, credential.ApproverActive)
 		check(now, true, false)
 		check(now.Add(time.Hour), false, false)
-		check(now, false, true, "active", "pending", "revoked")
+		check(now, false, true, credential.ApproverActive, credential.ApproverPending, credential.ApproverRevoked)
 	})
 	t.Run("Should return unanswered requests of any age and recent resolutions", func(t *testing.T) {
 		t.Parallel()

@@ -6,8 +6,11 @@ import "time"
 type CredentialPush struct {
 	RequestID, ProfileID, WorkspaceID, SessionID string
 	SessionName, AgentName                       string
-	CreatedAt, ReminderAt, DecidedAt             time.Time
-	ReminderState                                string
+	CreatedAt, ExpiresAt, DecidedAt              time.Time
+	// The source schedules the first reminder only while AwaitingReminder is true.
+	// ReminderAt identifies a due send and stays zero after acknowledgement.
+	AwaitingReminder bool
+	ReminderAt       time.Time
 }
 
 type CredentialPushWindow struct {
