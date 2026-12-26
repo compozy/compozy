@@ -5761,6 +5761,18 @@ func (s declarationServiceStub) RevokeProjectDeclaration(
 
 func TestSettingsProjectDeclarations(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve approval warning codes beside the original messages", func(t *testing.T) {
+		t.Parallel()
+		result := settingspkg.ApplyResult{
+			Warnings:     []string{"Other warning", "Review the project approval."},
+			WarningCodes: []string{"", "project_declaration_approval_failed"},
+		}
+		response := core.SettingsApplyResponseFromResult(result)
+		if !slices.Equal(response.WarningCodes, result.WarningCodes) ||
+			!slices.Equal(response.Warnings, result.Warnings) {
+			t.Fatalf("settings warnings = %v, codes = %v", response.Warnings, response.WarningCodes)
+		}
+	})
 	const path = "/api/settings/project-declarations"
 	const query = "?workspace_id=ws-project&profile=work"
 	const approval = "/deploy/approval"

@@ -119,13 +119,14 @@ func (h *BaseHandlers) CreateAgent(c *gin.Context) {
 		h.respondError(c, http.StatusInternalServerError, syncErr)
 		return
 	}
-	h.recordProjectAgentWrite(c, workspaceID, profileName, nil, agent, &warnings)
 	entry := h.agentCatalogEntryFromDef(agent, workspaceID)
 	h.logAgentMutation("create", &entry, startedAt, time.Since(syncStartedAt))
-	c.JSON(http.StatusCreated, contract.AgentResponse{
+	response := contract.AgentResponse{
 		Agent:    AgentPayloadFromEntryWithConfig(&entry, &runtimeConfig),
 		Warnings: warnings,
-	})
+	}
+	h.recordProjectAgentWrite(c, workspaceID, profileName, nil, agent, &response)
+	c.JSON(http.StatusCreated, response)
 }
 
 // rollbackCreatedAgentDefinition reports deletion separately from catalog reconciliation failures.

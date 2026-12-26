@@ -67,6 +67,31 @@ func TestWorkspaceConfigApproval(t *testing.T) {
 			t.Fatalf("unexpected approval = %+v", client.body)
 		}
 	})
+	t.Run("Should leave an unchanged permission increase waiting in the selected profile", func(t *testing.T) {
+		t.Parallel()
+		deps, client := newFixture(t)
+		client.profiles = append(client.profiles, contract.Profile{Name: "marketing", State: "active"})
+		home, err := deps.resolveHome()
+		if err != nil {
+			t.Fatal(err)
+		}
+		profilePath := filepath.Join(home.ProfilesDir, "marketing", compozyconfig.ConfigName)
+		writeFile(t, profilePath, "[permissions]\nmode = \"approve-edits\"\n")
+		ws, err := client.GetWorkspaceRegistration(t.Context(), "project")
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(ws.RootDir, compozyconfig.DirName, compozyconfig.ConfigName)
+		writeFile(t, path, "[permissions]\nmode = \"approve-all\"\n")
+		_, stderr := run(t, deps, "set", "permissions.mode", "approve-all", "--profile", "marketing")
+		if client.body != (contract.ProjectDeclarationApprovalRequest{}) || client.revoke || stderr != "" {
+			t.Fatalf("unchanged save: approval = %+v, stderr = %q", client.body, stderr)
+		}
+		run(t, deps, "set", "permissions.mode", "auto", "--profile", "marketing")
+		if client.body.Profile != "marketing" || client.body.Digest == "" || client.revoke {
+			t.Fatalf("changed save: approval = %+v", client.body)
+		}
+	})
 	t.Run("Should save the default user permission level without approval or warnings", func(t *testing.T) {
 		t.Parallel()
 		deps, client := newFixture(t)

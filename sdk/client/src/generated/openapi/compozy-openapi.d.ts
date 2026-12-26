@@ -11921,6 +11921,7 @@ export interface components {
     };
     AgentResponse: {
       agent: components["schemas"]["AgentPayload"];
+      warning_codes?: string[];
       warnings?: string[];
     };
     AgentSessionMetricsPayload: {
@@ -23760,6 +23761,7 @@ export interface components {
         | "hooks";
       skipped?: boolean;
       skipped_reason?: string;
+      warning_codes?: string[];
       warnings?: string[];
       workspace_id?: string;
       /** @enum {string} */
@@ -24921,6 +24923,7 @@ export interface components {
         | "hooks";
       skipped?: boolean;
       skipped_reason?: string;
+      warning_codes?: string[];
       warnings?: string[];
       workspace_id?: string;
       /** @enum {string} */
@@ -25075,6 +25078,7 @@ export interface components {
       skipped?: boolean;
       skipped_reason?: string;
       sources: components["schemas"]["SettingsSkillSourcePayload"][];
+      warning_codes?: string[];
       warnings?: string[];
       workspace_id?: string;
       /** @enum {string} */

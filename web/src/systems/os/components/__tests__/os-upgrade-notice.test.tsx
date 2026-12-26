@@ -22,7 +22,7 @@ import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { resetProfileViews, setProfileView } from "@/systems/profiles";
 import { handlers as profileHandlers } from "@/systems/profiles/mocks";
 import { settingsKeys } from "@/systems/settings";
-import { projectHookFixture } from "@/systems/settings/mocks/project-declarations";
+import { projectHookFixture } from "@/systems/settings/mocks/project-declaration-fixtures";
 import { setActiveWorkspaceId } from "@/systems/workspace";
 import { handlers as workspaceHandlers, primaryWorkspaceFixture } from "@/systems/workspace/mocks";
 
@@ -38,6 +38,7 @@ import type {
 } from "../../lib/window-manager-types";
 import { deriveUpgradeNoticeState } from "../../hooks/use-os-upgrade-notice";
 import { useProjectApprovalNotice } from "../../hooks/use-project-approval-notice";
+import { projectApprovalNoticeStore } from "../../stores/project-approval-notice-store";
 import { OsUpgradeNotice } from "../os-upgrade-notice";
 
 const api = vi.hoisted(() => ({ updateWindowManagerMigration: vi.fn() }));
@@ -371,9 +372,73 @@ describe("Project approval notice", () => {
   afterEach(() => {
     cleanup();
     client.clear();
+    projectApprovalNoticeStore.trigger.storageCleared();
     server.resetHandlers();
     resetProfileViews();
     setActiveWorkspaceId(null);
+  });
+
+  const storageKey =
+    "compozy.project-approval." + JSON.stringify([LOCAL_COMPUTER_ID, workspaceId, "default"]);
+  const storedSignature = JSON.stringify([
+    JSON.stringify([projectHookFixture.id, projectHookFixture.digest]),
+  ]);
+
+  it("reads existing dismissals and follows changes from another window", async () => {
+    setActiveWorkspaceId(workspaceId);
+    setProfileView({ kind: "profile", profile: "default" });
+    const declarations = [projectHookFixture];
+    server.use(
+      http.get("*/api/settings/project-declarations", () => HttpResponse.json({ declarations }))
+    );
+    localStorage.setItem(storageKey, storedSignature);
+    const { result } = renderHook(useProjectApprovalNotice, { wrapper });
+    await waitFor(() => expect(client.getQueryData(key)).toEqual({ declarations }));
+    expect(result.current).toBeNull();
+
+    act(() => {
+      localStorage.removeItem(storageKey);
+      window.dispatchEvent(new StorageEvent("storage", { key: storageKey, newValue: null }));
+    });
+    await waitFor(() => expect(result.current?.count).toBe(1));
+    act(() => {
+      localStorage.setItem(storageKey, storedSignature);
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: storageKey, newValue: storedSignature })
+      );
+    });
+    expect(result.current).toBeNull();
+    act(() => {
+      localStorage.removeItem(storageKey);
+      window.dispatchEvent(new StorageEvent("storage", { key: null }));
+    });
+    await waitFor(() => expect(result.current?.count).toBe(1));
+  });
+
+  it("retains the dismissal across remounts when storage rejects the write", async () => {
+    setActiveWorkspaceId(workspaceId);
+    setProfileView({ kind: "profile", profile: "default" });
+    server.use(
+      http.get("*/api/settings/project-declarations", () =>
+        HttpResponse.json({ declarations: [projectHookFixture] })
+      )
+    );
+    const first = renderHook(useProjectApprovalNotice, { wrapper });
+    await waitFor(() => expect(first.result.current?.count).toBe(1));
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+      throw new DOMException("Storage unavailable", "QuotaExceededError");
+    });
+    try {
+      act(() => first.result.current?.dismiss());
+      expect(write).toHaveBeenCalledWith(storageKey, storedSignature);
+      expect(localStorage.getItem(storageKey)).toBeNull();
+      expect(first.result.current).toBeNull();
+      first.unmount();
+      const next = renderHook(useProjectApprovalNotice, { wrapper });
+      expect(next.result.current).toBeNull();
+    } finally {
+      write.mockRestore();
+    }
   });
 
   it("remembers dismissal across remount and reorder, and resets on a new scope or version", async () => {
@@ -394,6 +459,7 @@ describe("Project approval notice", () => {
     const first = renderHook(useProjectApprovalNotice, { wrapper });
     await waitFor(() => expect(first.result.current?.count).toBe(2));
     act(() => first.result.current?.dismiss());
+    expect(localStorage.getItem(storageKey)).toBeTruthy();
     first.unmount();
 
     declarations.reverse();
@@ -421,6 +487,7 @@ describe("Project approval notice", () => {
     await refresh();
     next.rerender();
     expect(next.result.current).toBeNull();
+    expect(localStorage.getItem(storageKey)).toBeNull();
     declarations = previous;
     await refresh();
     await waitFor(() => expect(next.result.current?.count).toBe(2));

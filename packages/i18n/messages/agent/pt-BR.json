@@ -1,4 +1,5 @@
 {
+    "agent_project_approval_failed": "O CompozyOS salvou o agente. Revise a aprovação do projeto em Configurações.",
     "agent_failed_to_fetch_agent_catalog": "Não foi possível carregar o catálogo de agentes",
     "agent_failed_to_fetch_agents": "Não foi possível carregar os agentes",
     "agent_agent_not_found_name": "Agente não encontrado: {name}",

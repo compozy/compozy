@@ -132,13 +132,14 @@ func (h *BaseHandlers) updateAgent(c *gin.Context, req contract.UpdateAgentReque
 		return
 	}
 	syncDuration := time.Since(syncStartedAt)
-	h.recordProjectAgentWrite(c, resolved.OperationWorkspace, profileName, &resolved.Entry.Def, agent, &warnings)
 	entry := h.agentCatalogEntryFromDef(agent, resolved.OperationWorkspace)
 	h.logAgentMutation("update", &entry, startedAt, syncDuration)
-	c.JSON(http.StatusOK, contract.AgentResponse{
+	response := contract.AgentResponse{
 		Agent:    AgentPayloadFromEntryWithConfig(&entry, &resolved.Config),
 		Warnings: warnings,
-	})
+	}
+	h.recordProjectAgentWrite(c, resolved.OperationWorkspace, profileName, &resolved.Entry.Def, agent, &response)
+	c.JSON(http.StatusOK, response)
 }
 
 func validateUpdateAgentRequest(routeName string, req contract.UpdateAgentRequest) error {
@@ -304,14 +305,11 @@ func (h *BaseHandlers) DuplicateAgent(c *gin.Context) {
 		return
 	}
 	syncDuration := time.Since(syncStartedAt)
-	var warnings []string
-	h.recordProjectAgentWrite(c, target.WorkspaceID, profileName, nil, agent, &warnings)
 	entry := AgentCatalogEntry{Def: agent, Origin: target.Origin, WorkspaceID: target.WorkspaceID}
 	h.logAgentMutation("duplicate", &entry, startedAt, syncDuration)
-	c.JSON(http.StatusCreated, contract.AgentResponse{
-		Agent:    AgentPayloadFromEntryWithConfig(&entry, &target.Config),
-		Warnings: warnings,
-	})
+	response := contract.AgentResponse{Agent: AgentPayloadFromEntryWithConfig(&entry, &target.Config)}
+	h.recordProjectAgentWrite(c, target.WorkspaceID, profileName, nil, agent, &response)
+	c.JSON(http.StatusCreated, response)
 }
 
 func updateAgentDraft(

@@ -1024,6 +1024,7 @@ export type AgentRef = {
 
 export type AgentResponse = {
   agent: AgentPayload;
+  warning_codes?: Array<string>;
   warnings?: Array<string>;
 };
 
@@ -12750,6 +12751,7 @@ export type SettingsApplyResponse = {
     | "hooks";
   skipped?: boolean;
   skipped_reason?: string;
+  warning_codes?: Array<string>;
   warnings?: Array<string>;
   workspace_id?: string;
   write_target?:
@@ -13932,6 +13934,7 @@ export type SettingsShellMutationResponse = {
     | "hooks";
   skipped?: boolean;
   skipped_reason?: string;
+  warning_codes?: Array<string>;
   warnings?: Array<string>;
   workspace_id?: string;
   write_target?:
@@ -14079,6 +14082,7 @@ export type SettingsSkillsMutationResponse = {
   skipped?: boolean;
   skipped_reason?: string;
   sources: Array<SettingsSkillSourcePayload>;
+  warning_codes?: Array<string>;
   warnings?: Array<string>;
   workspace_id?: string;
   write_target?:

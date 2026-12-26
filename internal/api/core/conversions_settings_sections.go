@@ -187,6 +187,7 @@ func SettingsApplyResponseFromResult(result settingspkg.ApplyResult) contract.Se
 		RestartRequired:  result.RestartRequired,
 		RestartScope:     strings.TrimSpace(result.RestartScope),
 		Warnings:         cloneStrings(result.Warnings),
+		WarningCodes:     cloneStrings(result.WarningCodes),
 		PartialFailures:  settingsApplyFailurePayloads(result.PartialFailures),
 		Skipped:          result.Skipped,
 		SkippedReason:    strings.TrimSpace(result.SkippedReason),

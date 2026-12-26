@@ -10,12 +10,13 @@ import { setupServer } from "msw/node";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createDeferred } from "@/test/event-recorder";
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { resetProfileViews, setProfileView } from "@/systems/profiles";
 import { defaultProfileFixture, marketingProfileFixture } from "@/systems/profiles/mocks";
 import type { HookCatalogEntry, SettingsHookEntry } from "@/systems/settings";
-import { projectHookFixture } from "@/systems/settings/mocks/project-declarations";
+import { projectHookFixture } from "@/systems/settings/mocks/project-declaration-fixtures";
 import { setActiveWorkspaceId } from "@/systems/workspace";
 import { primaryWorkspaceFixture } from "@/systems/workspace/mocks";
 
@@ -173,7 +174,18 @@ describe("Project hook review", () => {
     return render(
       <QueryClientProvider client={cache}>
         <ComputerScopeContext value={LOCAL_COMPUTER_ID}>
-          <ProjectApprovals openAll={vi.fn()} />
+          <ProjectApprovals
+            openAll={vi.fn()}
+            fallback={
+              <HooksSection
+                canMutate
+                hooks={[]}
+                hookError={null}
+                onToggle={vi.fn()}
+                pendingHookName={null}
+              />
+            }
+          />
         </ComputerScopeContext>
       </QueryClientProvider>
     );
@@ -191,6 +203,34 @@ describe("Project hook review", () => {
     server.resetHandlers();
     resetProfileViews();
     setActiveWorkspaceId(null);
+  });
+
+  it("keeps the hook guidance and docs until a successful review lists a project hook", async () => {
+    const user = userEvent.setup();
+    const pending = createDeferred<void>();
+    const path = "*/api/settings/project-declarations";
+    server.use(
+      http.get(path, async () => {
+        await pending.promise;
+        return HttpResponse.json({ error: "Unavailable" }, { status: 403 });
+      })
+    );
+    renderReview();
+    const docs = () => screen.getByRole("link", { name: "Read the docs" });
+    try {
+      expect(await screen.findByText(/Loading project approvals/)).toBeVisible();
+      expect(screen.getByText("No hooks yet")).toBeVisible();
+      expect(docs()).toHaveAttribute("href", "https://compozy.com/docs/hooks");
+    } finally {
+      pending.resolve();
+    }
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(docs()).toBeVisible();
+
+    server.use(http.get(path, () => HttpResponse.json({ declarations: [projectHookFixture] })));
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText(/bun run typecheck/)).toBeVisible();
+    expect(screen.queryByTestId("settings-page-hooks-empty")).toBeNull();
   });
 
   it("uses the displayed digest, refreshes a conflict and revokes only the selected hook", async () => {

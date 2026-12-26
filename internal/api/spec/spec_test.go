@@ -8003,7 +8003,7 @@ func addDaemonOSAndSettingsRevisionSchemas(t *testing.T, baseline, components ma
 		{
 			"SettingsApplyResponse",
 			[]string{"active_config_hash", "active_generation", "apply_record_id", "write_target"},
-			[]string{"revision"},
+			[]string{"revision", "warning_codes"},
 		},
 	}
 	for _, target := range targets {
@@ -8332,6 +8332,7 @@ func addMCPHotActivationSchemas(t *testing.T, baseline, current map[string]any) 
 			}
 			if len(properties) == 1 && properties["agent"] != nil {
 				properties["warnings"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
+				properties["warning_codes"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
 			}
 			if properties["approve_scope_escalation"] != nil && properties["approved_scopes"] != nil &&
 				properties["mode"] != nil {

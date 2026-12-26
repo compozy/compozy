@@ -330,6 +330,7 @@ type MutationResult struct {
 	Applied         bool             `json:"applied"`
 	RestartRequired bool             `json:"restart_required"`
 	RestartScope    string           `json:"restart_scope,omitempty"`
+	WarningCodes    []string         `json:"warning_codes,omitempty"`
 	Warnings        []string         `json:"warnings,omitempty"`
 	Lifecycle       lifecycle.Lifecycle
 	DiffClass       lifecycle.DiffClass
@@ -379,6 +380,7 @@ type ApplyResult struct {
 	NextAction      lifecycle.NextAction
 	RestartRequired bool
 	RestartScope    string
+	WarningCodes    []string
 	Warnings        []string
 	PartialFailures []ApplyFailure
 	Skipped         bool
