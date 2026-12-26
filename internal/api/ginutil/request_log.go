@@ -128,6 +128,11 @@ func (l *RequestLog) write(ctx context.Context, logger *slog.Logger, c *gin.Cont
 		target = l.bridgedRoute(method, notes.bridgedPath)
 	}
 	level := l.level(method, target, status, notes, ctx.Err() != nil)
+	elapsed := time.Since(started)
+	if observeSlowRequest(elapsed, notes, c.Writer.Header()) && method == http.MethodGet &&
+		status >= http.StatusOK && status < http.StatusMultipleChoices && level == slog.LevelDebug {
+		level = slog.LevelInfo
+	}
 	if !logger.Enabled(ctx, level) {
 		return
 	}
@@ -138,7 +143,7 @@ func (l *RequestLog) write(ctx context.Context, logger *slog.Logger, c *gin.Cont
 		slog.String("method", method),
 		slog.String("path", route),
 		slog.Int("status", status),
-		slog.Int64("latency_ms", time.Since(started).Milliseconds()),
+		slog.Int64("latency_ms", elapsed.Milliseconds()),
 	)
 	if !notes.streamedAt.IsZero() {
 		attrs = append(attrs, slog.Bool("streamed", true),
