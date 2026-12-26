@@ -55,22 +55,23 @@ func TestMCPAuthCommandTreeHardCutsAuthorizeAlias(t *testing.T) {
 func TestMCPAuthLoginUsesDaemonOwnedManualExchange(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should exchange a pasted code without exposing it", func(t *testing.T) {
-		t.Parallel()
-
+	// A workspace selector must not add metadata to the redacted daemon response.
+	checkExchange := func(t *testing.T, scope contract.SettingsLayeredScopeKind, workspaceID string) {
+		t.Helper()
+		want := mcpAuthStatus("linear", string(scope), workspaceID, true, new(fixedTestNow))
 		client := &stubClient{}
 		client.getSettingsMCPAuthStatusFn = func(
 			context.Context,
 			SettingsMCPAuthTarget,
 		) (SettingsMCPAuthStatusRecord, error) {
-			return mcpAuthStatus("linear", "user", "", false, nil), nil
+			return mcpAuthStatus("linear", string(scope), workspaceID, false, nil), nil
 		}
 		client.beginSettingsMCPAuthFn = func(
 			_ context.Context,
 			target SettingsMCPAuthTarget,
 			request SettingsMCPAuthBeginRequest,
 		) (SettingsMCPAuthBeginRecord, error) {
-			if target.Name != "linear" || target.Scope != contract.SettingsLayeredScopeUser {
+			if target.Name != "linear" || target.Scope != scope || target.WorkspaceID != workspaceID {
 				t.Fatalf("begin target = %#v", target)
 			}
 			if request.Mode != contract.SettingsMCPAuthBeginModeManual {
@@ -89,17 +90,22 @@ func TestMCPAuthLoginUsesDaemonOwnedManualExchange(t *testing.T) {
 		) (SettingsMCPAuthStatusRecord, error) {
 			wantRedirectURL := "http://127.0.0.1:2123/api/mcp/oauth/callback" +
 				"?code=one-time-code&state=public-state"
-			if target.Name != "linear" || request.RedirectURL != wantRedirectURL {
+			if target.Name != "linear" || target.Scope != scope || target.WorkspaceID != workspaceID ||
+				request.RedirectURL != wantRedirectURL {
 				t.Fatalf("exchange target/request = %#v / %#v", target, request)
 			}
-			return mcpAuthStatus("linear", "user", "", true, new(time.Now())), nil
+			return want, nil
 		}
 
+		args := []string{"mcp", "auth", "login", "linear", "--manual", "-o", "json"}
+		if workspaceID != "" {
+			args = append(args, "--scope", string(scope), "--workspace", workspaceID)
+		}
 		stdout, stderr, err := executeMCPAuthCommandWithInput(
 			t,
 			newWorkspaceTestDeps(t, client),
 			"http://127.0.0.1:2123/api/mcp/oauth/callback?code=one-time-code&state=public-state\n",
-			"mcp", "auth", "login", "linear", "--manual", "-o", "json",
+			args...,
 		)
 		if err != nil {
 			t.Fatalf("execute mcp auth login --manual error = %v", err)
@@ -110,6 +116,7 @@ func TestMCPAuthLoginUsesDaemonOwnedManualExchange(t *testing.T) {
 		if strings.Contains(stdout+stderr, "one-time-code") {
 			t.Fatalf("command output leaked authorization code: stdout=%q stderr=%q", stdout, stderr)
 		}
+		requireCompactJSON(t, stdout, string(mustJSON(t, want)))
 		var status SettingsMCPAuthStatusRecord
 		if err := json.Unmarshal([]byte(stdout), &status); err != nil {
 			t.Fatalf("json.Unmarshal(status) error = %v", err)
@@ -117,6 +124,14 @@ func TestMCPAuthLoginUsesDaemonOwnedManualExchange(t *testing.T) {
 		if !confirmedMCPAuthStatus(status) {
 			t.Fatalf("status = %#v, want confirmed credential", status)
 		}
+	}
+	t.Run("Should exchange a pasted code without exposing it", func(t *testing.T) {
+		t.Parallel()
+		checkExchange(t, contract.SettingsLayeredScopeUser, "")
+	})
+	t.Run("Should preserve the daemon login JSON for a workspace", func(t *testing.T) {
+		t.Parallel()
+		checkExchange(t, contract.SettingsLayeredScopeWorkspace, "workspace-a")
 	})
 
 	t.Run("Should reject a false-success exchange without token presence", func(t *testing.T) {
@@ -585,6 +600,7 @@ func TestMCPAuthLoginWaitsForAChangedConfirmedCredential(t *testing.T) {
 		if err := json.Unmarshal([]byte(stdout), &status); err != nil {
 			t.Fatalf("json.Unmarshal(status) error = %v", err)
 		}
+		requireCompactJSON(t, stdout, string(mustJSON(t, mcpAuthStatus("linear", "user", "", true, &newUpdatedAt))))
 		if status.UpdatedAt == nil || !status.UpdatedAt.Equal(newUpdatedAt) {
 			t.Fatalf("status.UpdatedAt = %v, want %v", status.UpdatedAt, newUpdatedAt)
 		}
@@ -681,6 +697,9 @@ func TestMCPAuthStatusAndLogoutHonorWorkspaceIdentity(t *testing.T) {
 
 		workspaceID := "workspace-a"
 		wantStatus := mcpAuthStatus("linear", "workspace", workspaceID, true, new(time.Now()))
+		wantLogout := wantStatus
+		wantLogout.Status = string(mcpauth.StatusNeedsLogin)
+		wantLogout.TokenPresent = false
 		client := &stubClient{}
 		client.getSettingsMCPAuthStatusFn = func(
 			_ context.Context,
@@ -698,10 +717,7 @@ func TestMCPAuthStatusAndLogoutHonorWorkspaceIdentity(t *testing.T) {
 			if target.Scope != contract.SettingsLayeredScopeWorkspace || target.WorkspaceID != workspaceID {
 				t.Fatalf("logout target = %#v", target)
 			}
-			status := wantStatus
-			status.Status = string(mcpauth.StatusNeedsLogin)
-			status.TokenPresent = false
-			return status, nil
+			return wantLogout, nil
 		}
 		deps := newDefaultProfileWorkspaceTestDeps(t, client)
 
@@ -717,6 +733,7 @@ func TestMCPAuthStatusAndLogoutHonorWorkspaceIdentity(t *testing.T) {
 		if strings.Contains(stdout, "access-token") || strings.Contains(stdout, "refresh-token") {
 			t.Fatalf("status output leaked token material: %s", stdout)
 		}
+		requireCompactJSON(t, stdout, string(mustJSON(t, []SettingsMCPAuthStatusRecord{wantStatus})))
 		var fields []map[string]json.RawMessage
 		if err := json.Unmarshal([]byte(stdout), &fields); err != nil {
 			t.Fatalf("json.Unmarshal(status fields) error = %v", err)
@@ -744,6 +761,7 @@ func TestMCPAuthStatusAndLogoutHonorWorkspaceIdentity(t *testing.T) {
 		if err != nil {
 			t.Fatalf("execute mcp auth logout error = %v", err)
 		}
+		requireCompactJSON(t, logout, string(mustJSON(t, wantLogout)))
 		var logoutFields map[string]json.RawMessage
 		if err := json.Unmarshal([]byte(logout), &logoutFields); err != nil {
 			t.Fatalf("json.Unmarshal(logout fields) error = %v", err)

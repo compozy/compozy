@@ -1,6 +1,6 @@
 # BUG-20260825-playbook-changelog-task-unsourced: The release-week scenario asks for a changelog it gives no source for
 
-- **Status:** open <!-- open | fixed | verified | wont-fix | invalid -->
+- **Status:** fixed <!-- open | fixed | verified | wont-fix | invalid -->
 - **Impact (user-side):** Friction
 - **Severity:** Low · **Priority:** P3
 - **Persona Affected:** Ada
@@ -72,5 +72,15 @@ re-taken on a clean pass.
   repository. This is a change to
   `.agents/skills/eng/eng-real-scenario-qa/references/playbooks/devtool-oss-launch.md`, and it needs a
   fresh scenario run to verify, which this pass did not perform.
-- **Fix commit:**
-- **Regression test:**
+- **Correction on 2026-12-26:** The Helix playbook now supplies a fictional issue index in the
+  generated `project/workspaces/docs-site/README.md`. Task 005 directs its owner to this file.
+  Issues `HELIX-101` through `HELIX-108` cover the six sections, stable API and compatibility table.
+  The later flag change has its own citation, `HELIX-109`, in the minute 14 event.
+- **Regression test:** `.agents/skills/eng/eng-qa-bootstrap/scripts/bootstrap-qa-env-smoke-test.py`
+  seeds a workspace and checks the sources available to the owner.
+
+## Verification boundary
+
+This change corrects the missing source. It makes no claim about the original retry behavior.
+Commit `40599852f4` retired Tasks. The original activation helper still requires that runtime.
+No new lab run or provider session forms part of this correction.

@@ -245,6 +245,31 @@ def main() -> None:
     if playbook.get("playbook_ref") != "devtool-oss-launch":
         raise AssertionError(f"loaded playbook_ref = {playbook.get('playbook_ref')!r}")
 
+    # The changelog owner must have a citable source inside the project, independent of the task scheduler.
+    with tempfile.TemporaryDirectory() as raw_dir:
+        workspace_path = Path(raw_dir)
+        summary = module.seed_playbook_workspace(repo_root, workspace_path, "devtool-oss-launch")
+        tasks = json.loads(Path(summary["open_tasks_path"]).read_text(encoding="utf-8"))
+        changelog = next(task for task in tasks if task["runtime_id"] == "task-devtool-oss-launch-005")
+        docs_site = Path(summary["runtime_workspace_path"]) / "workspaces" / "docs-site"
+        if Path(changelog["owner_workspace_path"]) != docs_site or "README.md" not in changelog["description"]:
+            raise AssertionError("the changelog assignment does not identify the docs-site source")
+        readme = (docs_site / "README.md").read_text(encoding="utf-8")
+        sections = ("Added", "Changed", "Deprecated", "Removed", "Fixed", "Performance", "Stable API", "Compatibility")
+        for number, section in enumerate(sections, start=101):
+            entry = f"- HELIX-{number} ({section}) "
+            if not any(line.startswith(entry) and line.removeprefix(entry).strip() for line in readme.splitlines()):
+                raise AssertionError(f"missing Helix source for {section}")
+        seeds = json.loads(Path(summary["disruption_seeds_path"]).read_text(encoding="utf-8"))["seeds"]
+        rename = next(seed for seed in seeds if seed["type"] == "breaking_change_undocumented")
+        if (
+            "HELIX-109" in readme
+            or "HELIX-109" in changelog["description"]
+            or rename["seed_at_minute"] != 14
+            or "HELIX-109" not in rename["expected_recovery"]
+        ):
+            raise AssertionError("the flag rename must have a citation only in the later event")
+
     with tempfile.TemporaryDirectory() as raw_dir:
         workspace_info = module.run_init_workspace(repo_root, "path-resolution-smoke", raw_dir)
         workspace_path = Path(workspace_info["WORKSPACE_PATH"])

@@ -8,9 +8,9 @@ expected: install of a package declaring [[requires.extensions]] refuses with ex
 entry_points: compozy extension install <source> [--with-dependencies] [--allow-unverified-dependency <name>] [--confirm-gateway-requirement <name>=<digest>]; compozy extension remove|disable <name> [--force]; compozy extension status <name>; POST /api/extensions and /api/extensions/preview-install; DELETE /api/extensions/{name}?force=true; PUT /api/extensions/{name}/enablement {force}; compozy__extensions_install|remove|disable
 qa_status: fail
 bug_ids: [BUG-20261122-dependency-install-automation-disabled, BUG-20261122-dependency-exists-code-collapsed, BUG-20261122-enable-dependency-guidance-flag, BUG-20261122-local-dependency-elsewhere-retry-no-unblock]
-fix_status: open
+fix_status: fixed
 retest_status: fail
-fix_commits: [08bd19a60, 0cb8b750d]
+fix_commits: [08bd19a60, 0cb8b750d, f0b712302]
 evidence: docs/qa/evidence/2026-11-22-gh-1845-pr-b; docs/qa/evidence/2026-11-22-gh-1845-pr-b-rewalk; docs/qa/evidence/2026-11-22-gh-1845-pr-b-s9-s12
 last_report: docs/qa/reports/2026-11-22-gh-1845-pr-b-extension-dependencies-rewalk.md
 overlaps: ET-extension-setup-inputs; ET-web-extension-union-install; ET-extension-profile-enablement
@@ -187,3 +187,10 @@ QA re-walk of step 12 2026-11-22 (head `f0b712302`, fresh isolated lab, CLI/API,
 - A root installed into a workspace (`--scope workspace`) whose dependency is installed globally at a
   version that is too old gets `compozy extension update acme-mdep3 --scope global` (G-9). Running it
   unblocks the workspace install.
+
+### Defect records on 2026-12-26
+
+The [November 22 report](../reports/2026-11-22-gh-1845-pr-b-extension-dependencies-rewalk.md)
+confirms installation with automation disabled, collision codes and enable guidance on `0cb8b750d`.
+The third run confirmed the local dependency retry on `f0b712302`.
+These four fixes retain their original evidence. No new run covered all 13 steps.

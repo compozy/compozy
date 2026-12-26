@@ -10,13 +10,13 @@ qa_status: skipped
 bug_ids: BUG-20260729-mcp-cli-json-parity
 fix_status: fixed
 retest_status:
-fix_commits:
+fix_commits: 7f3fb64152
 evidence: /Users/pedronauck/dev/qa-labs/compozy-mcp-2026-catalog-v2-final-rerun-20260730-204949-514647-lab/qa-artifacts/qa/notes/cli-mcp-install-inline.json; /Users/pedronauck/dev/qa-labs/compozy-mcp-2026-catalog-v2-final-rerun-20260730-204949-514647-lab/qa-artifacts/qa/notes/cli-mcp-install-vault.json; /Users/pedronauck/dev/qa-labs/compozy-mcp-2026-catalog-v2-final-rerun-20260730-204949-514647-lab/qa-artifacts/qa/notes/cli-mcp-install-foreign.stderr; /Users/pedronauck/dev/qa-labs/compozy-mcp-2026-catalog-v2-final-rerun-20260730-204949-514647-lab/qa-artifacts/qa/notes/mcp-list-after-cli-installs.json
 last_report: docs/qa/reports/2026-07-30-mcp-2026-catalog-v2.md
 overlaps: ET-api-mcp-catalog-install; ET-cli-marketplace-search; MS-029
 ---
 
-Retired by marketplace-catalog task05. The catalog MCP installer and its CLI/API entry points are removed. Marketplace acquisition now uses extension packages; manual MCP settings and credentials remain supported. Current coverage belongs to ET-web-marketplace-installed-management, ET-web-mcp-authorize-manual and ET-api-marketplace-namespace. Final tasks09/10 verify the replacement journeys and removed-route rejection. Historical evidence below does not verify the new contract.
+Commit `7f3fb64152` corrected the install JSON. Commit `d56f88967b` retired the installer in marketplace-catalog task05. The catalog MCP installer and its CLI/API entry points are removed. Marketplace acquisition now uses extension packages; manual MCP settings and credentials remain supported. Current coverage belongs to ET-web-marketplace-installed-management, ET-web-mcp-authorize-manual and ET-api-marketplace-namespace. Final tasks09/10 verify the replacement journeys and removed-route rejection. Historical evidence below does not verify the new contract.
 
 
 Passed in the 2026-07-30 final rerun: Brave Search installed through both an inline secret and an

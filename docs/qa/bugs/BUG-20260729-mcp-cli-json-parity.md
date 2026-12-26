@@ -1,6 +1,6 @@
 # BUG-20260729-mcp-cli-json-parity: Workspace MCP CLI JSON diverged from daemon payloads
 
-- **Status:** open
+- **Status:** fixed
 - **Impact (user-side):** Trust-Damage
 - **Severity:** High · **Priority:** P1
 - **Persona Affected:** Ada
@@ -35,15 +35,24 @@ diagnostics are available only through an explicit contract.
 - **Root cause:** `writeCommandOutput` routes structured output through `writeJSON`, which augments
   every payload whenever workspace resolution was recorded on the Cobra command. MCP bundles do not
   opt into that field and expose daemon response types as their JSON contract.
-- **Correction:** pending structural design. This is the third command family hit by the same generic
+- **Original decision on 2026-07-29:** pending structural design. This is the third command family hit by the same generic
   writer behavior in this workstream, so the two-touch rule requires a TechSpec instead of another
   command-local `writeJSONWithoutWorkspaceResolution` patch.
-- **Fix commit:** pending
+- **Fix commit:** `7f3fb64152`
 - **Regression owner:** `internal/cli`; the structural suite must cover MCP install and auth plus the
   existing overview and Marketplace contract-preservation cases.
 
 ## Verification
 
-- The install, OAuth, scope isolation, timeout, logout, Vault lifecycle, and redaction behaviors are
-  green on the current candidate.
-- **Retested:** parity fix not implemented; structural TechSpec decision pending
+- The July 29 run passed installation, OAuth, scope isolation, timeout, logout, Vault lifecycle and redaction checks.
+- The JSON parity fix and the structural TechSpec decision were pending at that time.
+
+### Code and coverage review on 2026-12-26
+
+Commit `7f3fb64152` selected the shared JSON writer that preserves daemon records for MCP installation and authentication.
+Commit `7285bf3cd8` removed the `mcp authorize` alias. Commit `d56f88967b` removed the catalog installer.
+The supported command is `compozy mcp auth login <name> --scope workspace --workspace <id> -o json`.
+
+The CLI suite in `internal/cli/mcp_auth_test.go` compares the complete login and logout objects and the status array against the daemon records.
+It also checks rejection of the retired commands.
+The original lab evidence remains above. This review did not repeat the CLI, HTTP and UDS journey.
