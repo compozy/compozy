@@ -1253,6 +1253,50 @@ func TestIntegrationGlobalDBSixShardCompleteness(t *testing.T) {
 		},
 	)
 
+	t.Run("Should finish each store replay before the upgrade processes and keep every receipt", func(t *testing.T) {
+		t.Parallel()
+		specs := integrationSubShardSpecs(goTestShard{total: 1}, 2)
+		tests := map[string][]string{
+			goIntegrationStorePackage: {"TestReplayA", "TestReplayB"},
+			goSplitTestPackage:        {"TestUpgradeA", "TestUpgradeB"},
+		}
+		plans, _ := planIntegrationSubShardInvocations("globaldb", specs, tests, nil)
+		dir := t.TempDir()
+		replayErr, upgradeErr := errors.New("replay failed"), errors.New("upgrade failed")
+		var replays atomic.Int32
+		run := func(_ context.Context, sub goTestShard, index int, inv goUnitTestInvocation) error {
+			args := goIntegrationInvocationArgsForStamp(dir, strconv.Itoa(sub.index), index, inv, "1")
+			flag := slices.Index(args, "--jsonfile")
+			if flag < 0 || flag+1 >= len(args) {
+				return errors.New("missing receipt")
+			}
+			if err := os.WriteFile(args[flag+1], []byte(strings.Join(inv.tests, ",")), 0o600); err != nil {
+				return err
+			}
+			if inv.packages[0] == goIntegrationStorePackage {
+				replays.Add(1)
+				return replayErr
+			}
+			if replays.Load() != 2 {
+				t.Error("globaldb ran before the store replays completed")
+			}
+			return upgradeErr
+		}
+		err := runIntegrationPlan(t.Context(), specs, plans, run)
+		if !errors.Is(err, replayErr) || !errors.Is(err, upgradeErr) {
+			t.Fatalf("want errors from both phases, got %v", err)
+		}
+		for i, sub := range specs {
+			for index, inv := range plans[i] {
+				name := "gotest-shard" + strconv.Itoa(sub.index) + "-" + strconv.Itoa(index) + ".json"
+				got, err := os.ReadFile(filepath.Join(dir, name))
+				if err != nil || string(got) != strings.Join(inv.tests, ",") {
+					t.Fatalf("receipt %s = %q, %v, want %v", name, got, err, inv.tests)
+				}
+			}
+		}
+	})
+
 	t.Run(
 		"Should cover globaldb and store tests exactly once across 12 sub-shards with isolated env and receipts",
 		func(t *testing.T) {
