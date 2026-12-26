@@ -183,6 +183,77 @@ describe("ticketed event source", () => {
     }
   );
 
+  it("Should keep a previous-release computer live when its stream declines the upgrade", async () => {
+    vi.useFakeTimers();
+    const path = "/c/cmp_A/api/sessions/s1/stream?profile=work&frames=transcript";
+    const source = defaultEventSourceFactory(path);
+    const delivery = vi.fn();
+    const errors = vi.fn(() => source.close());
+    source.onerror = errors;
+    source.addEventListener("error", errors);
+    source.addEventListener("transcript_snapshot", delivery);
+    await FakeWebSocket.opened.waitForCount(1);
+    const socket = FakeWebSocket.instances[0];
+    socket.onerror?.(new Event("error"));
+    await settled();
+
+    expect(socket.closed).toBe(true);
+    expect(errors).not.toHaveBeenCalled();
+    const fallback = FakeEventSource.instances[0];
+    expect(fallback.url).toBe(path);
+    const snapshot = new MessageEvent("transcript_snapshot", { data: "snapshot" });
+    fallback.emit("transcript_snapshot", snapshot);
+    expect(delivery).toHaveBeenCalledExactlyOnceWith(snapshot);
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    source.close();
+    expect(fallback.closed).toBe(true);
+    fallback.emit("transcript_snapshot", snapshot);
+    expect(delivery).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should mint fresh hosted tickets for the SSE fallback and resume that transport", async () => {
+    setHostedBrowserMode(true);
+    vi.useFakeTimers();
+    let issued = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(ticketResponse(`tkt_${++issued}`)))
+    );
+    const path = "/c/cmp_A/api/workspaces/w1/worktrees/wt1/stream";
+    const source = createStreamEventSource(path, {
+      transport: "websocket",
+      resumeWithLastEventId: true,
+    });
+    source.addEventListener("changed", vi.fn());
+    await FakeWebSocket.opened.waitForCount(1);
+    expect(new URL(FakeWebSocket.instances[0].url).searchParams.get("remote_ticket")).toBe("tkt_1");
+    FakeWebSocket.instances[0].onclose?.(new Event("close"));
+    await settled();
+    const fallback = FakeEventSource.instances[0];
+    expect(fallback.url).toBe(`${path}?remote_ticket=tkt_2`);
+    fallback.emit("changed", new MessageEvent("changed", { lastEventId: "41" }));
+    fallback.onerror?.(new Event("error"));
+    expect(fallback.closed).toBe(true);
+    await vi.advanceTimersByTimeAsync(500);
+    await FakeEventSource.opened.waitForCount(2);
+    expect(FakeEventSource.instances[1].url).toBe(`${path}?after_sequence=41&remote_ticket=tkt_3`);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    source.close();
+  });
+
+  it("Should stop at an access refusal even before the first open", async () => {
+    vi.useFakeTimers();
+    const source = defaultEventSourceFactory("/c/cmp_A/api/sessions/s1/stream");
+    await FakeWebSocket.opened.waitForCount(1);
+    FakeWebSocket.instances[0].onclose?.(new CloseEvent("close", { code: 4401 }));
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(FakeEventSource.instances).toHaveLength(0);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    expect(FakeWebSocket.instances[0].closed).toBe(true);
+    source.close();
+  });
+
   describe("silent WebSocket", () => {
     async function openCatalogStream() {
       vi.useFakeTimers();

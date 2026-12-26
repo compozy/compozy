@@ -80,6 +80,8 @@ Veja o fluxo completo em [Continuar em outro computador](/docs/sessions#continue
 
 O HTTP local e o UDS expõem o mesmo registro `/api/computers`. Assine `GET /api/computers/stream` para receber eventos `computer.changed`. Ao reconectar, informe o ID do último evento. Após um `stream_reset`, consulte o registro novamente.
 
+O app web primeiro solicita uma conexão WebSocket. Se o computador aceitar apenas eventos enviados pelo servidor (SSE), o app usa o mesmo stream por HTTP.
+
 Adicione o prefixo `/c/{computer_id}` ao caminho da API de destino, como em `GET /c/cmp_7f3k2q9x/api/sessions?all_workspaces=true`. Ao reconectar uma sessão por SSE, envie `Last-Event-ID`. O controlador fornece a credencial remota. As concessões de execução de Loops permanecem no computador responsável por elas.
 
 O controlador renova a credencial cinco minutos antes do vencimento. Os fluxos do mesmo túnel continuam durante a renovação enquanto o dispositivo mantiver as permissões.

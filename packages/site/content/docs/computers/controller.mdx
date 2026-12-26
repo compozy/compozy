@@ -97,6 +97,8 @@ See [Continue on another computer](/docs/sessions#continue-on-another-computer) 
 
 Local HTTP and UDS expose the same `/api/computers` registry. Subscribe to `GET /api/computers/stream` for `computer.changed` events. Reconnect with the last event ID. After a `stream_reset`, fetch the registry again.
 
+The web app first requests a WebSocket connection. If a computer only supports server-sent events (SSE), the app uses the same stream over HTTP.
+
 Prefix the target API path with `/c/{computer_id}`, for example `GET /c/cmp_7f3k2q9x/api/sessions?all_workspaces=true`. For a session SSE connection, send `Last-Event-ID` when reconnecting. The controller supplies the remote credential, and Loop execution leases stay on the computer that owns them.
 
 The controller renews the credential five minutes before expiry. Streams on the same tunnel continue across renewal while the device keeps its scopes.

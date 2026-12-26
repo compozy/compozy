@@ -134,3 +134,11 @@ Move the Sidecar session with its uncommitted prefix-search change. Confirm the 
   Switch languages. Confirm the permission names, descriptions and load balancing priorities use the new language.
   Turn off browser control only. Confirm that viewing still works. Verify that mobile devices only show the sessions permission.
 - Open an empty computer list. Confirm there is one **Add computer** action and it opens the dialog.
+
+### Live streams across releases
+
+1. Connect a computer that runs the previous release. Open a session and its panel in a second profile.
+2. Send a message. Confirm the transcript and panel update without a reload after the WebSocket upgrade fails.
+3. Confirm that Loop events, worktree events and extension logs continue over SSE where available.
+4. Repeat with the current release. Confirm that a stream which opened as a WebSocket reconnects as a WebSocket.
+5. Revoke access. Confirm that the controller stops the stream and shows the access request.

@@ -20,7 +20,7 @@ export interface StreamEventSource {
 }
 
 interface StreamEventSourceOptions {
-  /** Keep document-wide streams out of the browser's HTTP/1.1 request pool. */
+  /** Prefer WebSocket framing. A peer can still serve only the original SSE route. */
   transport?: "websocket";
   /** Resume a new connection from the last durable SSE event ID. */
   resumeWithLastEventId?: boolean;
@@ -69,6 +69,7 @@ class TicketedEventSource implements StreamEventSource {
   private controller: AbortController | null = null;
   private readonly lifetime = new AbortController();
   private readonly silence = createStreamSilence(() => this.dropSilentNative());
+  private transport: "upgrade" | "websocket" | "sse";
   private attempt = 0;
   private closed = false;
   private lastEventId = "";
@@ -77,6 +78,8 @@ class TicketedEventSource implements StreamEventSource {
     private readonly url: string,
     private readonly options: StreamEventSourceOptions
   ) {
+    this.transport =
+      options.transport === "websocket" && typeof WebSocket !== "undefined" ? "upgrade" : "sse";
     listenForWake(() => this.wake(), this.lifetime.signal);
     void this.connect();
   }
@@ -112,6 +115,8 @@ class TicketedEventSource implements StreamEventSource {
     const existing = this.forwarders.get(type);
     if (existing) return existing;
     const forwarder: EventListener = event => {
+      // Some consumers close the source on the first error. Keep negotiation internal.
+      if (type === "error" && this.canUseSse()) return;
       this.observeEventId(event);
       this.dispatch(type, event);
     };
@@ -133,12 +138,8 @@ class TicketedEventSource implements StreamEventSource {
 
   private async connect(): Promise<void> {
     if (this.closed) return;
-    if (
-      this.options.transport === "websocket"
-        ? typeof WebSocket === "undefined" || typeof window === "undefined"
-        : typeof EventSource === "undefined"
-    )
-      return;
+    const socket = this.transport !== "sse";
+    if (socket ? typeof window === "undefined" : typeof EventSource === "undefined") return;
     const controller = new AbortController();
     this.controller = controller;
     let authorizedUrl: string;
@@ -148,7 +149,7 @@ class TicketedEventSource implements StreamEventSource {
           ? appendEventCursor(
               this.url,
               this.lastEventId,
-              this.options.transport === "websocket" ? "last_event_id" : "after_sequence"
+              socket ? "last_event_id" : "after_sequence"
             )
           : this.url;
       if (isHostedBrowserMode()) {
@@ -166,10 +167,9 @@ class TicketedEventSource implements StreamEventSource {
     }
     if (this.closed || controller.signal.aborted) return;
 
-    const native =
-      this.options.transport === "websocket"
-        ? new WebSocketEventSource(authorizedUrl)
-        : new EventSource(authorizedUrl);
+    const native = socket
+      ? new WebSocketEventSource(authorizedUrl)
+      : new EventSource(authorizedUrl);
     this.native = native;
     this.attachedTypes = new Set();
     native.onmessage = event => {
@@ -177,19 +177,42 @@ class TicketedEventSource implements StreamEventSource {
       this.onmessage?.(event);
     };
     native.onopen = event => {
+      if (socket) this.transport = "websocket";
       this.scheduleStableReset(native);
       this.onopen?.(event);
     };
     native.onerror = event => {
+      if (this.canUseSse()) {
+        // A previous release can respond with HTTP 200 instead of 101. Reopen
+        // from the original URL so hosted listeners always mint a fresh ticket.
+        this.transport = "sse";
+        this.teardownNative();
+        void this.connect();
+        return;
+      }
       this.onerror?.(event);
       this.handleNativeError(native);
     };
-    if (native instanceof WebSocketEventSource) native.onframe = this.silence.noteFrame;
+    if (native instanceof WebSocketEventSource) {
+      native.onframe = heartbeat => {
+        this.transport = "websocket";
+        this.silence.noteFrame(heartbeat);
+      };
+    }
     native.addEventListener("sign_in_required", this.onSignInRequiredFrame);
     for (const type of this.listeners.keys()) {
       this.attachedTypes.add(type);
       native.addEventListener(type, this.forwarderFor(type));
     }
+  }
+
+  private canUseSse(): boolean {
+    return (
+      this.transport === "upgrade" &&
+      this.native instanceof WebSocketEventSource &&
+      !this.native.closedForAccess &&
+      typeof EventSource !== "undefined"
+    );
   }
 
   /**
@@ -204,7 +227,7 @@ class TicketedEventSource implements StreamEventSource {
       this.close();
       return;
     }
-    if (this.options.transport !== "websocket" && !isTicketedUrl(native.url)) return;
+    if (this.transport === "sse" && !isTicketedUrl(native.url)) return;
     this.teardownNative();
     this.scheduleReconnect();
   }
