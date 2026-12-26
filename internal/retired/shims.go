@@ -27,6 +27,8 @@ func CompatibilityShims() []Shim {
 	return []Shim{
 		public("session-creator", "v0.8.21", "Select the creator with --from-session auto or none.",
 			"internal/cli/session_create.go", "internal/cli/session_prompt_origin.go"),
+		public("extension-sdk-hook", "v0.8.21", "Register a one-shot SDK hook handler.",
+			"internal/cli/extension_authoring.go"),
 		public("extension-event-page", "v0.8.21", "Supply limit and offset to sessions/events.",
 			"internal/extension/host_api_sessions.go"),
 		public("gateway-verbs", "v0.9.0", "Use compozy computer.",
