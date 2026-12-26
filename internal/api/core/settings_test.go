@@ -5707,32 +5707,54 @@ func (s *stubSettingsService) CheckMCPServer(
 
 type declarationServiceStub struct{ t *testing.T }
 
-func (s declarationServiceStub) ListProjectDeclarations(_ context.Context, workspace, profile string) ([]settingspkg.ProjectDeclaration, error) {
+func (s declarationServiceStub) ListProjectDeclarations(
+	_ context.Context,
+	workspace, profile string,
+) ([]settingspkg.ProjectDeclaration, error) {
 	s.t.Helper()
 	if workspace != "ws-project" || profile != "work" {
 		s.t.Fatalf("list scope %q %q", workspace, profile)
 	}
-	return []settingspkg.ProjectDeclaration{{ID: "deploy", State: "waiting", Digest: "observed", Details: []settingspkg.ProjectDeclarationDetail{{Field: "command", Value: "deploy.sh"}}}}, nil
+	return []settingspkg.ProjectDeclaration{
+		{
+			ID:      "deploy",
+			State:   "waiting",
+			Digest:  "observed",
+			Details: []settingspkg.ProjectDeclarationDetail{{Field: "command", Value: "deploy.sh"}},
+		},
+	}, nil
 }
 
-func (s declarationServiceStub) ApproveProjectDeclaration(_ context.Context, workspace, profile, id, digest string) (settingspkg.ProjectDeclaration, error) {
+func (s declarationServiceStub) ApproveProjectDeclaration(
+	_ context.Context,
+	workspace, profile, id, digest string,
+) (settingspkg.ProjectDeclaration, error) {
 	s.t.Helper()
 	if workspace != "ws-project" || profile != "work" || id != "deploy" {
 		s.t.Fatalf("approval scope %q %q %q", workspace, profile, id)
 	}
 	if digest != "observed" {
-		return settingspkg.ProjectDeclaration{}, &settingspkg.ProjectDeclarationError{Code: "project_declaration_changed", Message: "The declaration changed."}
+		return settingspkg.ProjectDeclaration{}, &settingspkg.ProjectDeclarationError{
+			Code:    "project_declaration_changed",
+			Message: "The declaration changed.",
+		}
 	}
 	return settingspkg.ProjectDeclaration{ID: id, State: "approved", Active: true}, nil
 }
 
-func (s declarationServiceStub) RevokeProjectDeclaration(_ context.Context, workspace, profile, id string) (settingspkg.ProjectDeclaration, error) {
+func (s declarationServiceStub) RevokeProjectDeclaration(
+	_ context.Context,
+	workspace, profile, id string,
+) (settingspkg.ProjectDeclaration, error) {
 	s.t.Helper()
 	if workspace != "ws-project" || profile != "work" {
 		s.t.Fatalf("revoke scope %q %q", workspace, profile)
 	}
 	if id != "deploy" {
-		return settingspkg.ProjectDeclaration{}, &settingspkg.ProjectDeclarationError{Code: "project_declaration_not_found", Message: "No such declaration."}
+		return settingspkg.ProjectDeclaration{}, &settingspkg.ProjectDeclarationError{
+			Code:    "project_declaration_not_found",
+			Message: "No such declaration.",
+		}
 	}
 	return settingspkg.ProjectDeclaration{ID: id, State: "waiting"}, nil
 }
@@ -5763,7 +5785,7 @@ func TestSettingsProjectDeclarations(t *testing.T) {
 			t.Parallel()
 			service := &stubSettingsService{ProjectDeclarationService: declarationServiceStub{t: t}}
 			fixture := newSettingsHandlerFixture(t, "api-core-http", service, nil)
-			req := httptest.NewRequest(tc.method, path+tc.suffix, strings.NewReader(tc.body))
+			req := httptest.NewRequestWithContext(t.Context(), tc.method, path+tc.suffix, strings.NewReader(tc.body))
 			req.Header.Set("Content-Type", "application/json")
 			if tc.agent {
 				header := "X-Compozy-Session-ID"
@@ -5787,7 +5809,9 @@ func TestSettingsProjectDeclarations(t *testing.T) {
 				if tc.method == http.MethodGet {
 					var result contract.ProjectDeclarationsResponse
 					decodeJSON(t, res.Body.Bytes(), &result)
-					if len(result.Declarations) != 1 || result.Declarations[0].Digest != "observed" || len(result.Declarations[0].Details) != 1 || result.Declarations[0].Details[0].Value != "deploy.sh" {
+					if len(result.Declarations) != 1 || result.Declarations[0].Digest != "observed" ||
+						len(result.Declarations[0].Details) != 1 ||
+						result.Declarations[0].Details[0].Value != "deploy.sh" {
 						t.Fatalf("list %+v", result)
 					}
 				} else {
