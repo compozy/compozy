@@ -1603,6 +1603,7 @@ test.describe("Streamed browser scale", () => {
 
 // These cases measure and use a real stream. The title also selects them for the density 2 project.
 test.describe("Streamed browser scale and motion", () => {
+  const blue = "#1d4ed8";
   const green = "#15803d";
   let site: BrowserTestSite;
 
@@ -1680,7 +1681,6 @@ test.describe("Streamed browser scale and motion", () => {
   // E2E-002 of Browser Quality (US-003.EC-4).
   test("keeps the last picture while the stream connects again", async ({ appPage, runtime }) => {
     const { show } = await projectBrowsers(appPage, runtime);
-    const blue = "#1d4ed8";
     const paint = `document.body.style.background='${blue}'`;
     site.serve("/lost", browserRowPage(green, `<button onclick="${paint}">Blue</button>`));
     let dropStream: (() => Promise<void>) | undefined;
@@ -1790,17 +1790,18 @@ test.describe("Streamed browser scale and motion", () => {
   }) => {
     const { show } = await projectBrowsers(appPage, runtime);
     await installStreamTrace(appPage);
-    for (const [name, conditions] of [
-      ["local", {}],
-      ["link-120ms-20mbit", { latencyMs: 60, megabitsPerSecond: 20 }],
+    // A frame from the preceding tab must not satisfy the next page's color check.
+    for (const [name, color, conditions] of [
+      ["local", green, {}],
+      ["link-120ms-20mbit", blue, { latencyMs: 60, megabitsPerSecond: 20 }],
     ] as const) {
       await test.step(name, async () => {
         const path = `/${name}`;
-        site.serve(path, browserRowPage(green, '<button style="height:90vh">Review</button>'));
+        site.serve(path, browserRowPage(color, '<button style="height:90vh">Review</button>'));
         await setStreamConditions(appPage, conditions);
         await show(path);
         const browser = appWindow(appPage, "browser");
-        const page = await browserPageOnScreen(browser, green);
+        const page = await browserPageOnScreen(browser, color);
         await page.hover();
         await browser.getByRole("button", { name: "Annotate", exact: true }).click();
         const tools = appPage.getByRole("complementary", { name: "Annotation tools" });
