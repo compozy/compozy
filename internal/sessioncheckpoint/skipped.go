@@ -17,11 +17,11 @@ type skippedObject struct {
 }
 
 func skippedRef(ref string) string {
-	return strings.TrimSuffix(ref, "/baseline") + "/skipped"
+	return strings.TrimSuffix(ref, baselineRefSuffix) + "/skipped"
 }
 
 func (g gitRepo) pinCapture(ctx context.Context, ref string, result *CaptureResult) error {
-	if !strings.HasSuffix(ref, "/baseline") || !checkpointRef.MatchString(ref) {
+	if !strings.HasSuffix(ref, baselineRefSuffix) || !checkpointRef.MatchString(ref) {
 		return g.pinSnapshot(ctx, ref, result.TreeOID)
 	}
 	result.SkippedPathsJSON = "[]"

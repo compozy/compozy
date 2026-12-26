@@ -31,7 +31,12 @@ func checkpointOutcome(reason string) string {
 		return telemetry.OutcomeOK
 	case checkpointCaptureTimeout:
 		return telemetry.CheckpointTimeout
-	case "disabled", "user_scope", "managed_session", "shared_workspace", "not_git_repo", "broad_directory":
+	case checkpointDisabled,
+		"user_scope",
+		"managed_session",
+		checkpointSharedWorkspace,
+		"not_git_repo",
+		"broad_directory":
 		return telemetry.CheckpointSkipped
 	default:
 		return telemetry.OutcomeError
@@ -69,7 +74,7 @@ func (m *Manager) logCapture(
 	)
 	if reason != "" {
 		level := slog.LevelInfo
-		if reason == "projection_unavailable" || reason == "storage_failed" {
+		if reason == "projection_unavailable" || reason == checkpointStorageFailed {
 			level = slog.LevelWarn
 		}
 		logger.Log(
@@ -124,7 +129,7 @@ func (m *Manager) CheckpointCaptureCounts() (attempts, failures int) {
 	cutoff := m.now().Add(-checkpointHealthWindow)
 	c.captureMu.Lock()
 	defer c.captureMu.Unlock()
-	for _, sample := range c.health.recent {
+	for _, sample := range &c.health.recent {
 		if sample.at.After(cutoff) {
 			attempts++
 			if sample.failed {

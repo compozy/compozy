@@ -17,6 +17,9 @@ import (
 )
 
 const (
+	checkpointDisabled         = "disabled"
+	checkpointSharedWorkspace  = "shared_workspace"
+	checkpointStorageFailed    = "storage_failed"
 	statusUnavailable          = "unavailable"
 	checkpointFileReady        = "ready"
 	checkpointFilesFailed      = "failed"
@@ -191,7 +194,7 @@ func (m *Manager) captureTurnCheckpoint(ctx context.Context, turn *promptTurnDis
 			m.queueCheckpointTimeout(ctx, repo, row)
 			return
 		}
-		m.logCapture(ctx, c, row, "baseline", start, "storage_failed", err)
+		m.logCapture(ctx, c, row, "baseline", start, checkpointStorageFailed, err)
 		return
 	}
 	c.row = row
@@ -223,7 +226,7 @@ func (m *Manager) queueCheckpointTimeout(
 				"message_id",
 				failed.MessageID,
 				"reason",
-				"storage_failed",
+				checkpointStorageFailed,
 				"error", checkpointLogError(err),
 				"error_type", telemetry.Classify(err),
 			)
@@ -240,7 +243,7 @@ func (m *Manager) captureBaseline(capture context.Context, c *turnCheckpoint, ro
 	row.CreatedAt = m.now().UTC()
 	switch {
 	case !m.checkpoints.settings.Load().Enabled:
-		row.UnavailableReason = "disabled"
+		row.UnavailableReason = checkpointDisabled
 	case meta.WorkspaceID == "":
 		row.UnavailableReason = "user_scope"
 	case s.Info().Type != SessionTypeUser:
@@ -257,7 +260,7 @@ func (m *Manager) captureBaseline(capture context.Context, c *turnCheckpoint, ro
 			row.FileState, row.UnavailableReason = checkpointFilesFailed, checkpointFailure(capture, err)
 			break
 		} else if blocked {
-			row.CheckoutRoot, row.UnavailableReason = c.root, "shared_workspace"
+			row.CheckoutRoot, row.UnavailableReason = c.root, checkpointSharedWorkspace
 			break
 		}
 		identity := captureCheckoutIdentity(capture, meta.CWDValue())
@@ -283,7 +286,7 @@ func (m *Manager) captureBaseline(capture context.Context, c *turnCheckpoint, ro
 				cause = fmt.Errorf("session: check writers after baseline capture: %w", err)
 				row.FileState, row.UnavailableReason = checkpointFilesFailed, checkpointFailure(capture, err)
 			} else if blocked {
-				row.UnavailableReason = "shared_workspace"
+				row.UnavailableReason = checkpointSharedWorkspace
 			} else {
 				row.FileState = checkpointFileReady
 				row.CheckoutIdentityJSON = identity

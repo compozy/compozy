@@ -10,7 +10,10 @@ import (
 	"sync"
 )
 
-const sessionRefNamespace = "refs/compozy/sessions/"
+const (
+	sessionRefNamespace = "refs/compozy/sessions/"
+	baselineRefSuffix   = "/baseline"
+)
 
 // RefOwners protects durable refs and any session that captures during a sweep.
 type RefOwners struct {
@@ -32,7 +35,7 @@ func (o *RefOwners) Keep(root, ref string) {
 	}
 	key := checksum(root) + ".git/" + ref
 	o.refs[key] = true
-	if strings.HasSuffix(ref, "/baseline") {
+	if strings.HasSuffix(ref, baselineRefSuffix) {
 		o.refs[skippedRef(key)] = true
 	}
 }

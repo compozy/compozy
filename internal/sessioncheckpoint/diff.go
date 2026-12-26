@@ -141,35 +141,9 @@ func (s *Store) DiffWorkingTreeToBaseline(
 	if current.UnavailableReason != "" {
 		return plan, fmt.Errorf("checkpoint unavailable: %s", current.UnavailableReason)
 	}
-	if len(opts.protected) > 0 && baselineHead != "" && baselineHead != current.HeadSHA {
-		if !validOID(baselineHead) || !validOID(current.HeadSHA) {
-			return plan, ErrSkippedPathConflict
-		}
-		// Git status cannot report protected paths that changed in a new commit.
-		paths, err := (gitRepo{dir: root}).run(
-			ctx,
-			"diff-tree",
-			"-r",
-			"--relative",
-			"--no-renames",
-			"--no-ext-diff",
-			"--no-textconv",
-			"--name-only",
-			"--no-commit-id",
-			"-z",
-			baselineHead,
-			current.HeadSHA,
-			"--",
-			".",
-		)
-		if err != nil {
-			return plan, err
-		}
-		for name := range strings.SplitSeq(string(paths), "\x00") {
-			if opts.protected[name] {
-				return RestorePlan{SkippedConflict: name}, nil
-			}
-		}
+	conflict, err := (gitRepo{dir: root}).committedConflict(ctx, baselineHead, current.HeadSHA, opts.protected)
+	if err != nil || conflict != "" {
+		return RestorePlan{SkippedConflict: conflict}, err
 	}
 	diff, err := s.DiffTrees(ctx, root, current.TreeOID, baselineTreeOID)
 	if err != nil {
@@ -181,33 +155,8 @@ func (s *Store) DiffWorkingTreeToBaseline(
 		plan.SkippedConflict = conflict
 		return plan, nil
 	}
-	excluded := opts.protected
-	for _, p := range current.SkippedPaths {
-		excluded[strings.TrimSuffix(p, "/")] = true
-	}
-	parents := excludedParents(excluded)
-	names := make([]string, 0, len(diff.Files))
-	for _, file := range diff.Files {
-		if !collides(file.Path, excluded, parents) {
-			names = append(names, file.Path)
-		}
-	}
-	baselineIgnored, err := s.shadow(root).baselineIgnored(ctx, baselineIgnoreRules, names)
-	if err != nil {
+	if err := s.filterRestoreFiles(ctx, &plan, diff.Files, opts.protected, baselineIgnoreRules); err != nil {
 		return plan, err
-	}
-	liveIgnored, err := (gitRepo{dir: root}).ignored(ctx, names)
-	if err != nil {
-		return plan, err
-	}
-	for _, file := range diff.Files {
-		if collides(file.Path, excluded, parents) || baselineIgnored[file.Path] || liveIgnored[file.Path] {
-			if plan.SkippedConflict == "" {
-				plan.SkippedConflict = file.Path
-			}
-			continue
-		}
-		plan.Diff.add(file)
 	}
 	payload, err := json.Marshal(struct {
 		Plan        RestorePlan
@@ -218,6 +167,77 @@ func (s *Store) DiffWorkingTreeToBaseline(
 	}
 	plan.Digest = "sha256:" + checksum(string(payload))
 	return plan, nil
+}
+
+// Git status cannot report protected paths that changed in a new commit.
+func (g gitRepo) committedConflict(
+	ctx context.Context, baselineHead, currentHead string, protected map[string]bool,
+) (string, error) {
+	if len(protected) == 0 || baselineHead == "" || baselineHead == currentHead {
+		return "", nil
+	}
+	if !validOID(baselineHead) || !validOID(currentHead) {
+		return "", ErrSkippedPathConflict
+	}
+	paths, err := g.run(
+		ctx,
+		"diff-tree",
+		"-r",
+		"--relative",
+		"--no-renames",
+		"--no-ext-diff",
+		"--no-textconv",
+		"--name-only",
+		"--no-commit-id",
+		"-z",
+		baselineHead,
+		currentHead,
+		"--",
+		".",
+	)
+	if err != nil {
+		return "", err
+	}
+	for name := range strings.SplitSeq(string(paths), "\x00") {
+		if protected[name] {
+			return name, nil
+		}
+	}
+	return "", nil
+}
+
+// Only files that pass both snapshots' exclusions and ignore rules can enter the restore plan.
+func (s *Store) filterRestoreFiles(
+	ctx context.Context, plan *RestorePlan, files []FileChange, excluded map[string]bool, baselineIgnoreRules []string,
+) error {
+	for _, p := range plan.SkippedPaths {
+		excluded[strings.TrimSuffix(p, "/")] = true
+	}
+	parents := excludedParents(excluded)
+	names := make([]string, 0, len(files))
+	for _, file := range files {
+		if !collides(file.Path, excluded, parents) {
+			names = append(names, file.Path)
+		}
+	}
+	baselineIgnored, err := s.shadow(plan.CheckoutRoot).baselineIgnored(ctx, baselineIgnoreRules, names)
+	if err != nil {
+		return err
+	}
+	liveIgnored, err := (gitRepo{dir: plan.CheckoutRoot}).ignored(ctx, names)
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		if collides(file.Path, excluded, parents) || baselineIgnored[file.Path] || liveIgnored[file.Path] {
+			if plan.SkippedConflict == "" {
+				plan.SkippedConflict = file.Path
+			}
+			continue
+		}
+		plan.Diff.add(file)
+	}
+	return nil
 }
 
 // A file and its descendants cannot both pass the restore preconditions.

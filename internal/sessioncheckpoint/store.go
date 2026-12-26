@@ -97,7 +97,7 @@ func checksum(value string) string {
 }
 
 func BaselineRef(sid, mid string) string {
-	return messageRef(sid, mid) + "/baseline"
+	return messageRef(sid, mid) + baselineRefSuffix
 }
 
 func AfterRef(sid, mid string) string {
@@ -240,7 +240,7 @@ func (s *Store) UnpinRefs(ctx context.Context, checkoutRoot string, refNames []s
 		}
 		seen[name] = true
 		fmt.Fprintf(&commands, "delete %s\x00\x00", name)
-		if checkpointRef.MatchString(name) && strings.HasSuffix(name, "/baseline") && !seen[skippedRef(name)] {
+		if checkpointRef.MatchString(name) && strings.HasSuffix(name, baselineRefSuffix) && !seen[skippedRef(name)] {
 			seen[skippedRef(name)] = true
 			fmt.Fprintf(&commands, "delete %s\x00\x00", skippedRef(name))
 		}
