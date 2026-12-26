@@ -94,6 +94,7 @@ Use a disposable clone for each case. Read `file_state` and `unavailable_reason`
 2. Increase the unchanged Git LFS set above 256 MiB. Capture a new checkpoint.
 3. Edit an ordinary file. Confirm that the preview permits its restore and that Git LFS files stay unchanged.
 4. Edit a protected file. Expect `skipped_path_conflict` and no restore digest. Verify the edit remains.
+   Check that the turn summary omits the protected file and its line counts.
 5. Force a timeout during private hashing. Check that no ref appears for the expired capture.
 6. After the probe window, repeat the capture. Check `tree_reused` and confirm a later edit prevents reuse.
 7. Compare stage durations for both phases in the daemon log. Check the `total` histogram with metric export enabled.

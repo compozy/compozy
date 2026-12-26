@@ -2,12 +2,28 @@ package session
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"os"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/telemetry"
 )
+
+// Keep the local cause and omit the filenames from filesystem errors.
+func checkpointLogError(err error) string {
+	if err == nil {
+		return ""
+	}
+	if path, ok := errors.AsType[*os.PathError](err); ok {
+		err = path.Err
+	} else if link, ok := errors.AsType[*os.LinkError](err); ok {
+		err = link.Err
+	}
+	return diagnostics.RedactAndBound(err.Error(), 512)
+}
 
 func checkpointOutcome(reason string) string {
 	switch reason {
@@ -56,7 +72,17 @@ func (m *Manager) logCapture(
 		if reason == "projection_unavailable" || reason == "storage_failed" {
 			level = slog.LevelWarn
 		}
-		logger.Log(ctx, level, checkpointCaptureDegraded, "reason", reason, "error_type", telemetry.Classify(cause))
+		logger.Log(
+			ctx,
+			level,
+			checkpointCaptureDegraded,
+			"reason",
+			reason,
+			"error",
+			checkpointLogError(cause),
+			"error_type",
+			telemetry.Classify(cause),
+		)
 		return
 	}
 	logger.InfoContext(

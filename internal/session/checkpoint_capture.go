@@ -224,6 +224,7 @@ func (m *Manager) queueCheckpointTimeout(
 				failed.MessageID,
 				"reason",
 				"storage_failed",
+				"error", checkpointLogError(err),
 				"error_type", telemetry.Classify(err),
 			)
 		}
@@ -289,7 +290,7 @@ func (m *Manager) captureBaseline(capture context.Context, c *turnCheckpoint, ro
 			}
 			row.CheckoutRoot, row.HeadSHA = result.CheckoutRoot, result.HeadSHA
 			row.BaselineTreeOID, row.BaselineRef = result.TreeOID, result.RefName
-			row.SkippedPathsJSON = checkpointStrings(result.SkippedPaths)
+			row.SkippedPathsJSON = result.SkippedPathsJSON
 			row.BaselineIgnoreRulesJSON = checkpointStrings(result.BaselineIgnoreRules)
 		}
 	}
@@ -381,7 +382,7 @@ func (m *Manager) captureAfter(ctx context.Context, c *turnCheckpoint) error {
 	if err := repo.SaveCheckpoint(ctx, *row); err != nil {
 		return err
 	}
-	stats, err := shadow.DiffTrees(ctx, row.CheckoutRoot, row.BaselineTreeOID, row.AfterTreeOID)
+	stats, err := shadow.DiffTurn(ctx, row.BaselineTreeOID, row.SkippedPathsJSON, result)
 	if err != nil {
 		return err
 	}
@@ -392,6 +393,7 @@ func (m *Manager) captureAfter(ctx context.Context, c *turnCheckpoint) error {
 	row.FilesChanged = int64(stats.FilesChanged)
 	row.Insertions = int64(stats.Insertions)
 	row.Deletions = int64(stats.Deletions)
+	row.ChangedFilesJSON = "[]"
 	if len(stats.Files) > 0 {
 		row.ChangedFilesJSON = string(files)
 	}

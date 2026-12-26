@@ -185,13 +185,7 @@ func (s *Store) DiffWorkingTreeToBaseline(
 	for _, p := range current.SkippedPaths {
 		excluded[strings.TrimSuffix(p, "/")] = true
 	}
-	// A large protected set must not require a linear scan for every file in the diff.
-	parents := make(map[string]bool)
-	for name := range excluded {
-		for dir := path.Dir(name); dir != "." && !parents[dir]; dir = path.Dir(dir) {
-			parents[dir] = true
-		}
-	}
+	parents := excludedParents(excluded)
 	names := make([]string, 0, len(diff.Files))
 	for _, file := range diff.Files {
 		if !collides(file.Path, excluded, parents) {
@@ -240,6 +234,51 @@ func directoryConflict(files []FileChange) string {
 		}
 	}
 	return ""
+}
+
+// DiffTurn counts only changes covered by both snapshots. An excluded file
+// that first appears in the after tree is not a new file.
+func (s *Store) DiffTurn(
+	ctx context.Context,
+	baselineTree, skippedJSON string,
+	after CaptureResult,
+) (DiffStats, error) {
+	diff, err := s.DiffTrees(ctx, after.CheckoutRoot, baselineTree, after.TreeOID)
+	if err != nil || len(diff.Files) == 0 {
+		return diff, err
+	}
+	before, err := s.ReadSkippedPaths(ctx, after.CheckoutRoot, skippedJSON)
+	if err != nil {
+		return DiffStats{}, err
+	}
+	if len(before) == 0 && len(after.SkippedPaths) == 0 {
+		return diff, nil
+	}
+	excluded := make(map[string]bool, len(before)+len(after.SkippedPaths))
+	for _, paths := range [][]string{before, after.SkippedPaths} {
+		for _, name := range paths {
+			excluded[strings.TrimSuffix(name, "/")] = true
+		}
+	}
+	parents := excludedParents(excluded)
+	var covered DiffStats
+	for _, file := range diff.Files {
+		if !collides(file.Path, excluded, parents) {
+			covered.add(file)
+		}
+	}
+	return covered, nil
+}
+
+// A large protected set must not require a linear scan for every file in the diff.
+func excludedParents(excluded map[string]bool) map[string]bool {
+	parents := make(map[string]bool)
+	for name := range excluded {
+		for dir := path.Dir(name); dir != "." && !parents[dir]; dir = path.Dir(dir) {
+			parents[dir] = true
+		}
+	}
+	return parents
 }
 
 func collides(name string, excluded, parents map[string]bool) bool {

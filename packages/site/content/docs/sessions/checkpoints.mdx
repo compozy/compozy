@@ -110,6 +110,7 @@ For Git LFS, the daemon adds the sizes of tracked files that Git reports as unch
 If the total exceeds 256 MiB, the checkpoint excludes and protects all those files.
 At or below that limit, the checkpoint preserves the original bytes.
 Modified files and untracked files keep their usual capture rules.
+The turn summary omits changes to files that either snapshot excluded.
 If a protected file changes later, the preview reports `skipped_path_conflict` and refuses file restore.
 You can still rewind the conversation.
 

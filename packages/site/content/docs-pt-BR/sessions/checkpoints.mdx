@@ -78,6 +78,7 @@ Para Git LFS, o daemon soma os tamanhos dos arquivos rastreados que o Git indica
 Se a soma ultrapassar 256 MiB, o checkpoint exclui da captura e protege todos esses arquivos.
 Até esse limite, o checkpoint preserva os bytes originais.
 Arquivos modificados e arquivos não rastreados seguem as regras de captura usuais.
+O resumo do turno omite alterações em arquivos excluídos de uma das duas capturas.
 Se um arquivo protegido mudar depois, a prévia indica `skipped_path_conflict` e recusa a restauração dos arquivos.
 Você ainda pode restaurar a conversa.
 

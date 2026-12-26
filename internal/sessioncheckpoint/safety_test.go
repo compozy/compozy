@@ -99,6 +99,10 @@ func TestRestoreExclusions(t *testing.T) {
 		if base.Stats.SkippedCount != 2 || !slices.Equal(base.SkippedPaths, []string{"a.dat", "b.dat"}) {
 			t.Fatalf("protected LFS set = %q", base.SkippedPaths)
 		}
+		inline, err := f.store.ReadSkippedPaths(t.Context(), f.root, base.SkippedPathsJSON)
+		if err != nil || base.SkippedPathsJSON != `["a.dat","b.dat"]` || !slices.Equal(inline, base.SkippedPaths) {
+			t.Fatalf("inline exclusions = %s, %v", base.SkippedPathsJSON, err)
+		}
 		shadow := f.store.shadow(f.root).dir
 		if got := f.git(
 			shadow,
@@ -119,7 +123,7 @@ func TestRestoreExclusions(t *testing.T) {
 			t.Fatal("restore changed the protected LFS set or lost ordinary files")
 		}
 		f.write("a.dat", "agent edit")
-		plan, err := f.store.DiffWorkingTreeToBaseline(t.Context(), f.root, base.TreeOID, base.HeadSHA,
+		plan, err = f.store.DiffWorkingTreeToBaseline(t.Context(), f.root, base.TreeOID, base.HeadSHA,
 			base.SkippedPaths, base.BaselineIgnoreRules, f.options)
 		if !errors.Is(err, ErrSkippedPathConflict) || plan.Digest != "" || f.read("a.dat") != "agent edit" {
 			t.Fatalf("protected LFS edit = %+v, %v", plan, err)
@@ -127,6 +131,75 @@ func TestRestoreExclusions(t *testing.T) {
 		f.commit()
 		if plan := f.plan(base); plan.SkippedConflict != "a.dat" || plan.Digest != "" {
 			t.Fatalf("committed LFS edit = %+v", plan)
+		}
+	})
+
+	t.Run("Should share large LFS lists and omit edits without a baseline from turn statistics", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.options.cleanLFSBudget = 1
+		f.write(".gitattributes", "*.dat filter=lfs -text\n")
+		f.write("ordinary", "before\n")
+		var name string
+		for i := range 100 {
+			name = fmt.Sprintf("%03d-%s.dat", i, strings.Repeat("x", 80))
+			f.write(name, "unchanged")
+		}
+		f.commit()
+		base := f.capture("")
+		next, err := f.store.CaptureBaseline(t.Context(), f.root, BaselineRef("s", "m"), f.options)
+		if err != nil || base.SkippedPathsJSON != next.SkippedPathsJSON ||
+			len(base.SkippedPathsJSON) > 80 || len(base.SkippedPaths) != 100 {
+			t.Fatalf(
+				"shared exclusions = %d bytes, %d paths, %v",
+				len(base.SkippedPathsJSON),
+				len(base.SkippedPaths),
+				err,
+			)
+		}
+		dir := f.store.shadow(f.root).dir
+		oid := f.git(dir, "rev-parse", "--verify", skippedRef(base.RefName))
+		if f.git(dir, "rev-parse", "--verify", skippedRef(next.RefName)) != oid {
+			t.Fatal("identical exclusions did not share a Git blob")
+		}
+		var owners RefOwners
+		owners.Keep(f.root, base.RefName)
+		if err := f.store.ReconcileRefs(t.Context(), &owners); err != nil {
+			t.Fatal(err)
+		}
+		if refs := f.git(
+			dir,
+			"for-each-ref",
+			"--format=%(refname)",
+			sessionRefNamespace,
+		); !strings.Contains(refs, skippedRef(base.RefName)) ||
+			strings.Contains(refs, skippedRef(next.RefName)) {
+			t.Fatalf("retained refs = %s", refs)
+		}
+		skipped, err := f.store.ReadSkippedPaths(t.Context(), f.root, base.SkippedPathsJSON)
+		if err != nil || !slices.Equal(skipped, base.SkippedPaths) {
+			t.Fatalf("read exclusions = %d paths, %v", len(skipped), err)
+		}
+		f.write(name, "large protected edit\nnew line\n")
+		f.write("ordinary", "after\n")
+		after, err := f.store.CaptureAfter(t.Context(), f.root, AfterRef("s", "m"), f.options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stats, err := f.store.DiffTurn(t.Context(), base.TreeOID, base.SkippedPathsJSON, after)
+		if err != nil || stats.FilesChanged != 1 || stats.Insertions != 1 || stats.Deletions != 1 ||
+			len(stats.Files) != 1 || stats.Files[0].Path != "ordinary" || stats.Files[0].Action != FileActionModified {
+			t.Fatalf("covered turn changes = %+v, %v", stats, err)
+		}
+		if err := f.store.UnpinRefs(t.Context(), f.root, []string{base.RefName}); err != nil {
+			t.Fatal(err)
+		}
+		if refs := f.git(dir, "for-each-ref", "--format=%(refname)", sessionRefNamespace); refs != after.RefName {
+			t.Fatalf("remaining refs = %s", refs)
+		}
+		missing := `{"blob":"` + strings.Repeat("0", len(oid)) + `"}`
+		if _, err := f.store.ReadSkippedPaths(t.Context(), f.root, missing); err == nil {
+			t.Fatal("a missing exclusion blob must block restore")
 		}
 	})
 
