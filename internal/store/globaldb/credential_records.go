@@ -166,6 +166,28 @@ func (t *credentialTx) Settle(id string, d credential.Decision) (credential.Requ
 	return r, t.attention(r.SessionID, -1)
 }
 
+// CancelRequests records each outcome but advances session attention once per batch.
+func (t *credentialTx) CancelRequests(ids []string, reason string) ([]credential.Change, error) {
+	var changes []credential.Change
+	counts := map[string]int64{}
+	for _, id := range ids {
+		r, err := t.settle(id, credential.Decision{
+			Status: credential.RequestCanceled, Actor: credential.ActorSystem, Reason: reason,
+		})
+		if err != nil {
+			return nil, err
+		}
+		counts[r.SessionID]++
+		changes = append(changes, credential.Change{Request: &r})
+	}
+	for id, n := range counts {
+		if err := t.attention(id, -n); err != nil {
+			return nil, err
+		}
+	}
+	return changes, nil
+}
+
 func (t *credentialTx) grant(g sqlcgen.CredentialGrant) (credential.Grant, error) {
 	grant := credential.Grant{
 		GrantID:      g.GrantID,

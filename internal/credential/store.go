@@ -55,6 +55,7 @@ type Transaction interface {
 	Repeat(string, string) (Request, error)
 	Insert(Request) error
 	Settle(string, Decision) (Request, error)
+	CancelRequests(ids []string, reason string) ([]Change, error)
 	Active(string, string) ([]Grant, error)
 	Grant(string) (Grant, error)
 	CreateGrant(Grant) error

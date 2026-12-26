@@ -82,7 +82,7 @@ func (h *BaseHandlers) credentialPayload(c *gin.Context, r credential.Request, f
 	}
 	if full || r.Status == credential.RequestPending {
 		out.Subject = base64.RawURLEncoding.EncodeToString(r.Subject)
-		out.OfferedSeconds = &r.OfferedSeconds
+		out.OfferedSeconds = new(h.Credentials.OfferedSeconds(r))
 	}
 	return out
 }

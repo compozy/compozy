@@ -372,6 +372,80 @@ func TestCredentialDecisions(t *testing.T) {
 			t.Fatal("expiry revisions", err)
 		}
 	})
+	t.Run(
+		"Should expire an unattended request while another session blocks wake delivery (IT-002)",
+		func(t *testing.T) {
+			t.Parallel()
+			f := newApprovalFixture(t)
+			ctx := t.Context()
+			pending := f.request(t)
+			f.caller.SessionID, f.input.SessionID = "other", "other"
+			other := f.request(t)
+			if _, err := f.Deny(ctx, f.phone, other.RequestID); err != nil {
+				t.Fatal(err)
+			}
+
+			var atDeadline atomic.Bool
+			committed := make(chan credential.Request, 1)
+			worker := credential.New(credential.Options{
+				Store: f.db,
+				Clock: func() time.Time {
+					if atDeadline.Load() {
+						return pending.ExpiresAt
+					}
+					return pending.ExpiresAt.Add(-250 * time.Millisecond)
+				},
+				AfterCommit: func(_ context.Context, change credential.Change) {
+					if change.Request != nil {
+						committed <- *change.Request
+					}
+				},
+			})
+			started, exited := make(chan struct{}), make(chan struct{})
+			worker.EnableWakes(func(ctx context.Context) error {
+				close(started)
+				<-ctx.Done()
+				close(exited)
+				return ctx.Err()
+			})
+			runCtx, cancel := context.WithCancel(ctx)
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				worker.Run(runCtx)
+			}()
+			t.Cleanup(func() {
+				cancel()
+				testutil.Receive(t, "credential worker shutdown", 2*time.Second, done)
+				select {
+				case <-exited:
+				default:
+					t.Error("Run returned before the wake worker stopped")
+				}
+			})
+			testutil.Receive(t, "blocked wake delivery", 2*time.Second, started)
+			wakes, err := f.db.DueCredentialWakes(ctx)
+			if err != nil || len(wakes) != 1 || wakes[0].RequestID != other.RequestID {
+				t.Fatal("expected only the denied request before the deadline", err)
+			}
+			// Only the scheduled timer can start another sweep.
+			atDeadline.Store(true)
+			r := testutil.Receive(t, "scheduled expiry", 3*time.Second, committed)
+			if r.RequestID != pending.RequestID || r.Status != credential.RequestExpired ||
+				!r.DecidedAt.Equal(pending.ExpiresAt) {
+				t.Fatal("incorrect expiry decision")
+			}
+			wakes, err = f.db.DueCredentialWakes(ctx)
+			if err != nil || len(wakes) != 2 || wakes[1].RequestID != pending.RequestID ||
+				wakes[1].Status != credential.RequestExpired {
+				t.Fatal("missing durable expiry wake", err)
+			}
+			attention, err := f.db.GetSessionAttention(ctx, pending.SessionID)
+			if err != nil || attention.PendingCredentialCount != 0 || attention.AttentionRevision != 2 {
+				t.Fatal("incorrect expiry attention", err)
+			}
+		},
+	)
 	t.Run("Should expire unattended requests at the deadline and reject late denial (IT-002)", func(t *testing.T) {
 		t.Parallel()
 		f := newApprovalFixture(t)

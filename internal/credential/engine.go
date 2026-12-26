@@ -128,19 +128,26 @@ func (e *Engine) settleDue(ctx context.Context, boot bool, input string) (time.T
 		if err != nil {
 			return err
 		}
+		var closed []string
 		for _, row := range rows {
-			d := Decision{Status: RequestExpired, Actor: ActorSystem}
-			if row.InputRequestID != "" && (boot || input != "") {
-				d.Status = RequestCanceled
-				d.Reason = "prompt_closed"
-			} else if now.Before(row.ExpiresAt) {
+			if now.Before(row.ExpiresAt) {
+				if row.InputRequestID != "" && (boot || input != "") {
+					closed = append(closed, row.RequestID)
+				}
 				continue
 			}
-			r, err := tx.Settle(row.RequestID, d)
+			r, err := tx.Settle(row.RequestID, Decision{Status: RequestExpired, Actor: ActorSystem})
 			if err != nil {
 				return err
 			}
 			changes = append(changes, Change{Request: &r})
+		}
+		if len(closed) > 0 {
+			canceled, err := tx.CancelRequests(closed, "prompt_closed")
+			if err != nil {
+				return err
+			}
+			changes = append(changes, canceled...)
 		}
 		next, err = tx.NextExpiry()
 		return err
@@ -188,19 +195,14 @@ func (e *Engine) signalWorker() {
 	}
 }
 
-// Run is owned and joined by the daemon. Boot recovery must finish before it accepts leases.
-func (e *Engine) Run(ctx context.Context) {
-	var maintenanceAt time.Time
-	timer := time.NewTimer(0)
-	defer timer.Stop()
+// Session recovery can wait for a provider. Keep it off the expiry and receipt retry path.
+func (e *Engine) runWakes(ctx context.Context, ready <-chan struct{}) {
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-timer.C:
-		case <-e.notify:
+		case <-ready:
 		}
-		next, err := e.Sweep(ctx, false, "")
 		e.mu.Lock()
 		deliver := e.deliverWakes
 		e.mu.Unlock()
@@ -209,12 +211,35 @@ func (e *Engine) Run(ctx context.Context) {
 				slog.ErrorContext(ctx, "credential wake delivery failed", "error", wakeErr)
 			}
 		}
+	}
+}
+
+// Run joins its single delivery worker before the daemon's bounded worker group completes.
+func (e *Engine) Run(ctx context.Context) {
+	ready := make(chan struct{}, 1)
+	var delivery sync.WaitGroup
+	delivery.Go(func() { e.runWakes(ctx, ready) })
+	defer delivery.Wait()
+
+	var maintenanceAt time.Time
+	const interval = 30 * time.Second
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
+	e.signalWorker()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		case <-e.notify:
+		}
+		next, err := e.Sweep(ctx, false, "")
 		now := e.opts.Clock()
 		if !now.Before(maintenanceAt) {
 			maintenanceAt = now.Add(time.Hour)
 			err = errors.Join(err, e.maintain(ctx))
 		}
-		delay := 30 * time.Second
+		delay := interval
 		if err != nil {
 			if !errors.Is(err, context.Canceled) {
 				slog.ErrorContext(ctx, "credential worker failed")
@@ -223,6 +248,11 @@ func (e *Engine) Run(ctx context.Context) {
 			delay = min(delay, next.Sub(e.opts.Clock()))
 		}
 		timer.Reset(delay)
+		// Each pass reads all due rows. One queued pass covers any number of commits.
+		select {
+		case ready <- struct{}{}:
+		default:
+		}
 	}
 }
 func (e *Engine) Read(ctx context.Context, id string, caller Caller) (Request, error) {

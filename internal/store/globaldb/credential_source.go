@@ -216,30 +216,19 @@ func (t *credentialTx) endAccess(
 	if err != nil {
 		return nil, err
 	}
-	var changes []credential.Change
-	counts := map[string]int64{}
+	var canceled []string
 	for _, row := range rows {
 		r, err := t.request(row)
 		if err != nil {
 			return nil, err
 		}
-		if retained(r.Fields) {
-			continue
+		if !retained(r.Fields) {
+			canceled = append(canceled, r.RequestID)
 		}
-		r, err = t.settle(
-			r.RequestID,
-			credential.Decision{Status: credential.RequestCanceled, Actor: credential.ActorSystem, Reason: reason},
-		)
-		if err != nil {
-			return nil, err
-		}
-		counts[r.SessionID]++
-		changes = append(changes, credential.Change{Request: &r})
 	}
-	for id, n := range counts {
-		if err := t.attention(id, -n); err != nil {
-			return nil, err
-		}
+	changes, err := t.CancelRequests(canceled, reason)
+	if err != nil {
+		return nil, err
 	}
 	grants, err := t.Active(session, profile)
 	if err != nil {
