@@ -149,13 +149,14 @@ func upgradeBootSessionDatabases(
 	}
 
 	ready := make([]*session.Info, 0, len(infos))
-	counts := make(map[bootSessionUpgradeOutcome]int, 2)
+	counts := make(map[bootSessionUpgradeOutcome]int, 4)
 	for index, outcome := range outcomes {
-		if outcome != bootSessionUpgradeSkipped {
-			counts[outcome]++
+		counts[outcome]++
+		if outcome == bootSessionUpgradeUnchanged || outcome == bootSessionUpgradeOpened {
 			ready = append(ready, infos[index])
 		}
 	}
+	// A refused session counts as ready-but-held: its files stay untouched and the recovery owns it.
 	state.logger.InfoContext(ctx, "daemon: retained session databases ready",
 		"sessions", len(infos),
 		"unchanged_sessions", counts[bootSessionUpgradeUnchanged],

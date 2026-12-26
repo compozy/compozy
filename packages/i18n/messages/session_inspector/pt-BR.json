@@ -177,5 +177,6 @@
     "session_inspector_audit_starting": "iniciando",
     "session_inspector_audit_active": "ativa",
     "session_inspector_audit_stopping": "parando",
-    "session_inspector_audit_stopped": "parada"
+    "session_inspector_audit_stopped": "parada",
+    "session_inspector_session_diagnostics_aria": "Diagnósticos da sessão"
 }

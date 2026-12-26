@@ -1,3 +1,6 @@
+import * as m from "@compozy/i18n/messages/session_inspector";
+import { useLocale } from "@compozy/i18n/react";
+
 import { DiagnosticsList, type DiagnosticListItem } from "@compozy/ui";
 
 import type { SessionPayload } from "../types";
@@ -30,11 +33,12 @@ export interface SessionDiagnosticsNoticeProps {
  * findings draws nothing — the rail that holds it stays empty.
  */
 export function SessionDiagnosticsNotice({ className, session }: SessionDiagnosticsNoticeProps) {
+  const locale = useLocale();
   const items = sessionDiagnosticItems(session);
   if (items.length === 0) return null;
   return (
     <DiagnosticsList
-      aria-label="Session diagnostics"
+      aria-label={m.session_inspector_session_diagnostics_aria({}, { locale })}
       className={className}
       data-testid="session-diagnostics"
       items={items}
