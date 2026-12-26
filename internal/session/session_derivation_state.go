@@ -123,7 +123,9 @@ func (s *Session) markDeriveFirstPromptAdmitted(admissionKey string) bool {
 	return true
 }
 
-func (s *Session) markDeriveFirstPromptFailed(admissionKey string) bool {
+// markDeriveFirstPromptFailed records that the first message will not be sent again. It reports
+// runtimeFailure as the runtime failure unless a more specific one is present.
+func (s *Session) markDeriveFirstPromptFailed(admissionKey string, runtimeFailure string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.derivation == nil || s.derivation.FirstPrompt.AdmissionKey != admissionKey {
@@ -131,7 +133,7 @@ func (s *Session) markDeriveFirstPromptFailed(admissionKey string) bool {
 	}
 	s.derivation.FirstPrompt.Failed = true
 	if s.RuntimeFailure == "" {
-		s.RuntimeFailure = ErrDeriveFirstPromptFailed.Error()
+		s.RuntimeFailure = runtimeFailure
 	}
 	return true
 }

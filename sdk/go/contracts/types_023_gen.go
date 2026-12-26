@@ -4,6 +4,17 @@ package contracts
 
 import "time"
 
+// SessionCreatePatch mutates or denies session lifecycle operations.
+type SessionCreatePatch struct {
+	Deny        bool    `json:"deny,omitempty"`
+	DenyReason  string  `json:"deny_reason,omitempty"`
+	SessionName *string `json:"session_name,omitempty"`
+	SessionType *string `json:"session_type,omitempty"`
+	AgentName   *string `json:"agent_name,omitempty"`
+	WorkspaceID *string `json:"workspace_id,omitempty"`
+	Workspace   *string `json:"workspace,omitempty"`
+}
+
 // SessionCreateResult returns the created session identifier.
 type SessionCreateResult struct {
 	SessionID string `json:"session_id"`
@@ -11,18 +22,19 @@ type SessionCreateResult struct {
 
 // SessionDerivationPayload summarizes how a continued, forked, or moved session was seeded.
 type SessionDerivationPayload struct {
-	ForkedFromMoved       bool        `json:"forked_from_moved,omitzero"`
-	Kind                  LineageKind `json:"kind"`
-	SourceSessionID       string      `json:"source_session_id"`
-	ReplaceSource         bool        `json:"replace_source,omitempty"`
-	Seed                  string      `json:"seed"`
-	NativeState           string      `json:"native_state,omitempty"`
-	NativeForkError       string      `json:"native_fork_error,omitempty"`
-	FirstPrompt           string      `json:"first_prompt"`
-	InheritedMessageCount *int        `json:"inherited_message_count,omitzero"`
-	ReplayMessageCount    *int        `json:"replay_message_count,omitzero"`
-	ReplayOmittedCount    *int        `json:"replay_omitted_count,omitzero"`
-	CopyOmittedCount      *int        `json:"copy_omitted_count,omitzero"`
+	ForkedFromMoved       bool                        `json:"forked_from_moved,omitzero"`
+	Kind                  LineageKind                 `json:"kind"`
+	SourceSessionID       string                      `json:"source_session_id"`
+	ReplaceSource         bool                        `json:"replace_source,omitempty"`
+	Seed                  string                      `json:"seed"`
+	NativeState           string                      `json:"native_state,omitempty"`
+	NativeForkError       string                      `json:"native_fork_error,omitempty"`
+	FirstPrompt           string                      `json:"first_prompt"`
+	FirstMessage          *SessionFirstMessagePayload `json:"first_message,omitzero"`
+	InheritedMessageCount *int                        `json:"inherited_message_count,omitzero"`
+	ReplayMessageCount    *int                        `json:"replay_message_count,omitzero"`
+	ReplayOmittedCount    *int                        `json:"replay_omitted_count,omitzero"`
+	CopyOmittedCount      *int                        `json:"copy_omitted_count,omitzero"`
 }
 
 // SessionEvent is the host-visible session or observe event record.
@@ -71,6 +83,12 @@ type SessionFailurePayload struct {
 	ReasonCode      FailureReasonCode `json:"reason_code,omitempty"`
 	Summary         string            `json:"summary,omitempty"`
 	CrashBundlePath string            `json:"crash_bundle_path,omitempty"`
+}
+
+// SessionFirstMessagePayload is the first message of a side chat before its agent gets it.
+type SessionFirstMessagePayload struct {
+	Text        string                `json:"text,omitempty"`
+	Attachments []PromptAttachmentRef `json:"attachments,omitempty"`
 }
 
 // SessionHealthGetParams identifies an existing session.
@@ -225,42 +243,4 @@ type SessionInspectResponse struct {
 	PolicyDigest string                             `json:"policy_digest,omitempty"`
 	ConfigDigest string                             `json:"config_digest,omitempty"`
 	Diagnostics  []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
-}
-
-// SessionLifecyclePayload is shared by post-create, resume, and stop events.
-type SessionLifecyclePayload struct {
-	Event           HookEvent `json:"event"`
-	Timestamp       time.Time `json:"timestamp"`
-	LineageKind     string    `json:"lineage_kind,omitempty"`
-	ParentSessionID string    `json:"parent_session_id,omitempty"`
-	ProfileID       string    `json:"profile_id,omitempty"`
-	SessionID       string    `json:"session_id,omitempty"`
-	SessionName     string    `json:"session_name,omitempty"`
-	SessionType     string    `json:"session_type,omitempty"`
-	AgentName       string    `json:"agent_name,omitempty"`
-	WorkspaceID     string    `json:"workspace_id,omitempty"`
-	Workspace       string    `json:"workspace,omitempty"`
-	WorktreeID      string    `json:"worktree_id,omitempty"`
-	ACPSessionID    string    `json:"acp_session_id,omitempty"`
-	State           string    `json:"state,omitempty"`
-	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string    `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
-}
-
-// SessionLineagePayload exposes safe parent/child lineage metadata for spawned sessions.
-type SessionLineagePayload struct {
-	ParentSessionID  string                       `json:"parent_session_id,omitempty"`
-	RootSessionID    string                       `json:"root_session_id,omitempty"`
-	SpawnDepth       int                          `json:"spawn_depth"`
-	SpawnRole        string                       `json:"spawn_role,omitempty"`
-	Kind             LineageKind                  `json:"kind,omitempty"`
-	OriginMessageID  string                       `json:"origin_message_id,omitempty"`
-	OriginAgentName  string                       `json:"origin_agent_name,omitempty"`
-	TTLExpiresAt     *time.Time                   `json:"ttl_expires_at,omitempty"`
-	AutoStopOnParent bool                         `json:"auto_stop_on_parent"`
-	NotifyCreator    bool                         `json:"notify_creator"`
-	SpawnBudget      SpawnBudgetPayload           `json:"spawn_budget"`
-	PermissionPolicy SpawnPermissionPolicyPayload `json:"permission_policy"`
 }

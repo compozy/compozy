@@ -110,6 +110,7 @@ type Info struct {
 	Lineage                  *store.SessionLineage
 	// Derivation is present only on continued or forked children.
 	Derivation             *store.SessionDerivation
+	FirstMessagePending    bool // unset on inventory rows
 	State                  State
 	Prompting              bool
 	PendingPermission      bool

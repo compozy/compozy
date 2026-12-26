@@ -4386,6 +4386,7 @@ func (h *deriveHarness) openSide(t *testing.T, source *Session, key string) *Ses
 	if !ok {
 		t.Fatal("side runtime missing")
 	}
+	waitForDeriveConsumption(t, h, child.ID)
 	waitForCondition(t, "side first turn settled", func() bool { return !child.IsPrompting() })
 	return child
 }
@@ -5106,6 +5107,155 @@ func TestOpenSideIdentityAndGuards(t *testing.T) {
 			}
 		},
 	)
+}
+
+// Invariant: opening a side answers when its question is admitted, and the side reports the question
+// until its agent gets it. Owner: daemon side admission.
+func TestOpenSideFirstMessageDelivery(t *testing.T) {
+	t.Parallel()
+
+	// The agent of the side starts and then waits for the test to finish or cancel the start.
+	holdStart := func(h *deriveHarness) (starting chan struct{}, finish func(error)) {
+		starting, outcome := make(chan struct{}, 1), make(chan error, 1)
+		h.driver.startContextHook = func(ctx context.Context, opts acp.StartOpts, sequence int) (*fakeProcess, error) {
+			starting <- struct{}{}
+			select {
+			case err := <-outcome:
+				if err != nil {
+					return nil, err
+				}
+				id := fmt.Sprintf("acp-held-side-%d", sequence)
+				return newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, id), nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		return starting, func(err error) { outcome <- err }
+	}
+	open := func(t *testing.T, h *deriveHarness, opts OpenSideOpts, starting <-chan struct{}) *Info {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		result, err := h.manager.OpenSide(ctx, opts)
+		if err != nil || result.Child == nil {
+			t.Fatalf("OpenSide() = %+v, %v, want an answer while the agent starts", result, err)
+		}
+		awaitSideTestSignal(t, "side agent start", starting)
+		return result.Child
+	}
+	status := func(t *testing.T, h *deriveHarness, id string) *Info {
+		t.Helper()
+		info, err := h.manager.Status(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info
+	}
+	settle := func(t *testing.T, h *deriveHarness) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	requireUndelivered := func(t *testing.T, info *Info, question string) {
+		t.Helper()
+		if message, pending := info.UndeliveredFirstMessage(); !pending || message.Message != question {
+			t.Fatalf("undelivered first message = %+v, %t, want %q", message, pending, question)
+		}
+	}
+
+	t.Run("Should answer while the agent starts and report the question until the agent gets it", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		opts := h.sideOpts(h.newDeriveSource(t), "delivery-held")
+		starting, finish := holdStart(h)
+		child := open(t, h, opts, starting)
+		if !child.Prompting {
+			t.Fatal("opened side does not report its turn")
+		}
+		requireUndelivered(t, child, opts.Message)
+		finish(nil)
+		waitForDeriveConsumption(t, h, child.ID)
+		settle(t, h)
+		if message, pending := status(t, h, child.ID).UndeliveredFirstMessage(); pending {
+			t.Fatalf("delivered question still reported: %+v", message)
+		}
+	})
+
+	t.Run("Should report the question and the cause after the agent failed to start", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		opts := h.sideOpts(h.newDeriveSource(t), "delivery-failed")
+		starting, finish := holdStart(h)
+		child := open(t, h, opts, starting)
+		finish(errors.New("side agent fixture failed"))
+		settle(t, h)
+		failed := status(t, h, child.ID)
+		requireUndelivered(t, failed, opts.Message)
+		if failed.Prompting || failed.RuntimeFailure == "" {
+			t.Fatalf("failed side = prompting %t, failure %q", failed.Prompting, failed.RuntimeFailure)
+		}
+	})
+
+	t.Run("Should not send a question again after a person stopped it", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		opts := h.sideOpts(h.newDeriveSource(t), "delivery-stopped")
+		starting, _ := holdStart(h)
+		child := open(t, h, opts, starting)
+		before := len(h.promptMessages())
+		if _, err := h.manager.CancelPrompt(t.Context(), child.ID); err != nil {
+			t.Fatal(err)
+		}
+		settle(t, h)
+		stopped := status(t, h, child.ID)
+		requireUndelivered(t, stopped, opts.Message)
+		if stopped.RuntimeFailure != "" {
+			t.Fatalf("a stopped question reported the runtime failure %q", stopped.RuntimeFailure)
+		}
+		h.driver.startContextHook = nil
+		if _, err := h.manager.ReconcileDerivedSessionEvents(t.Context(), []*Info{stopped}, time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+		settle(t, h)
+		if after := len(h.promptMessages()); after != before {
+			t.Fatalf("agent prompts = %d, want %d after the stop", after, before)
+		}
+		sendDeriveChildPrompt(t, h, child.ID, opts.Message, "asked-again", "asked-again-key")
+		if message, pending := status(t, h, child.ID).UndeliveredFirstMessage(); pending {
+			t.Fatalf("question still reported after a new send: %+v", message)
+		}
+	})
+
+	t.Run("Should send an admitted question after the daemon stopped during the agent start", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		opts := h.sideOpts(h.newDeriveSource(t), "delivery-restarted")
+		starting, _ := holdStart(h)
+		child := open(t, h, opts, starting)
+		h.manager.markDaemonShutdown(false)
+		if err := h.manager.Stop(ctx, child.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.Shutdown(ctx); err != nil {
+			t.Fatal(err)
+		}
+		h.driver.startContextHook = nil
+		h.restartManager(t)
+		stopped := status(t, h, child.ID)
+		requireUndelivered(t, stopped, opts.Message)
+		if _, err := h.manager.ReconcileDerivedSessionEvents(ctx, []*Info{stopped}, time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+		waitForDeriveConsumption(t, h, child.ID)
+		if events := managerUserPromptEvents(t, h.harness, child.ID); len(events) != 1 ||
+			events[0].Text != opts.Message {
+			t.Fatalf("user turns = %+v, want the question once", events)
+		}
+	})
 }
 
 func TestSideCommitRecoveryAndRaces(t *testing.T) {

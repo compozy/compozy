@@ -56,7 +56,7 @@ func (h *BaseHandlers) GetSessionStatus(c *gin.Context) {
 		response.Lineage = contract.SessionLineagePayloadWithSpawnDefault(
 			info.Lineage, h.Config.Session.Spawn.MaxChildren,
 		)
-		response.Derivation = sessionDerivationPayload(info.Derivation)
+		response.Derivation = sessionDerivationPayload(info)
 	}
 	queue, err := h.Sessions.InputQueueSummary(c.Request.Context(), health.SessionID)
 	if err != nil {
