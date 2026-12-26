@@ -32,30 +32,42 @@ interface RepairState {
   status: RepairFailure | "pending";
 }
 
-/** Only a prompt refused for this binding can follow the explicit folder change. */
-export function useWorktreeRepair(
-  api: SessionsApi,
-  session: SessionRef,
-  store: SessionStore,
-  { summary, outgoing }: OpenSessionView
-): WorktreeNoticeProps | undefined {
-  const [repair, setRepair] = useState<RepairState>();
-  const pending = useRef(false);
-  const id = summary?.worktree_id;
-  const status = repair?.id === id ? repair?.status : undefined;
+/** Derive the notice from the current binding and the prompts that still need it. */
+function worktreeNotice(
+  { summary, outgoing }: OpenSessionView,
+  repair: RepairState | undefined
+): (Omit<WorktreeNoticeProps, "onContinue"> & { expected?: string }) | undefined {
   if (!summary) return undefined;
+  const id = summary.worktree_id;
   // The user can also unbind during a fork. Unsent prompts then keep their normal Retry action.
   if (!id) return repair?.status === "changed" ? { failure: "changed" } : undefined;
   if (!summary.worktree_missing && !outgoing.some(item => item.missingWorktreeId === id)) {
     const refused = outgoing.find(item => item.missingWorktreeId !== undefined);
-    if (!refused && repair && repair.status !== "pending") setRepair(undefined);
     if (!refused) return undefined;
     // An older computer cannot confirm which worktree refused an early send.
     return { failure: refused.missingWorktreeId === null ? "computer" : "changed" };
   }
 
+  const status = repair?.id === id ? repair.status : undefined;
   const otherProfile = summary.profile_name && summary.profile_name !== "default";
   const failure = otherProfile ? "computer" : status;
+  return {
+    name: worktreeName(summary),
+    pending: status === "pending",
+    failure: failure === "pending" ? undefined : failure,
+    expected: id,
+  };
+}
+
+/** Only a prompt refused for this binding can follow the explicit folder change. */
+export function useWorktreeRepair(
+  api: SessionsApi,
+  session: SessionRef,
+  store: SessionStore,
+  view: OpenSessionView
+): WorktreeNoticeProps | undefined {
+  const [repair, setRepair] = useState<RepairState>();
+  const pending = useRef(false);
 
   async function resume(expected: string) {
     if (pending.current) return;
@@ -73,10 +85,11 @@ export function useWorktreeRepair(
     }
   }
 
-  return {
-    name: worktreeName(summary),
-    pending: status === "pending",
-    failure: failure === "pending" ? undefined : failure,
-    onContinue: () => void resume(id),
-  };
+  const notice = worktreeNotice(view, repair);
+  if (!notice) {
+    if (repair && repair.status !== "pending") setRepair(undefined);
+    return undefined;
+  }
+  const { expected, ...props } = notice;
+  return expected ? { ...props, onContinue: () => void resume(expected) } : props;
 }
