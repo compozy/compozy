@@ -1823,7 +1823,8 @@ func TestRemoveWorktreeRefusal(t *testing.T) {
 				refusal: worktree.RemovalRefusal{Code: worktree.ErrSubmodulesRequireConfirmation.Error()},
 				err:     worktree.ErrSubmodulesRequireConfirmation,
 				want: `{"code":"worktree_submodules_require_confirmation","error":"This worktree contains populated submodules. ` +
-					`Confirm removal to delete their local copies.","risk":{"changed_files":0,"insertions":0,` +
+					`Stop all writes before forced removal. You can lose files and submodule commits written after inspection.` +
+					`","risk":{"changed_files":0,"insertions":0,` +
 					`"deletions":0,"unpushed_commits":0,"exists_on_remote":false,"leftover_files":0},"downgrade":false}`,
 			},
 			{

@@ -127,7 +127,8 @@ func worktreeRemovalRefusalMessage(code string) string {
 	case worktree.ErrUnpushedRequiresForce.Error():
 		return "The worktree has commits that exist nowhere else. Force removal discards them."
 	case worktree.ErrSubmodulesRequireConfirmation.Error():
-		return "This worktree contains populated submodules. Confirm removal to delete their local copies."
+		return "This worktree contains populated submodules. Stop all writes before forced removal. " +
+			"You can lose files and submodule commits written after inspection."
 	case worktree.ErrCheckoutOrphaned.Error():
 		return "The checkout's Git metadata (.git) is missing; the directory is left over from an " +
 			"interrupted removal. Force removal deletes the leftover files and clears Git's entry."

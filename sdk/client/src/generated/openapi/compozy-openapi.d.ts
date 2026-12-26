@@ -89720,7 +89720,7 @@ export interface operations {
       query?: {
         /** @description Confirm destructive removal; with delete_branch, also delete an unmerged branch */
         force?: boolean;
-        /** @description Remove populated submodules only on a clean checkout. Excludes force and delete_branch. */
+        /** @description Authorize forced removal of a clean checkout with populated submodules. Files and submodule commits written after inspection can be lost. Omit force and delete_branch. */
         confirm_submodules?: boolean;
         /** @description Also delete the recorded local branch after cleanup. The root checkout HEAD and default branches are kept; an unmerged branch is kept unless force is set. */
         delete_branch?: boolean;

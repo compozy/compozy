@@ -501,6 +501,13 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 		f.git(item.Path, "-c", "protocol.file.allow=always", "submodule", "update", "--init")
 		f.git(item.Path, "config", "submodule.module.ignore", "all")
+		var forced []bool
+		f.service.hooks = removalHookDispatcher{dispatch: func(request HookRequest) (HookVerdict, error) {
+			if payload, ok := request.Payload.(HookPreRemovePayload); ok {
+				forced = append(forced, payload.Force)
+			}
+			return HookVerdict{}, nil
+		}}
 		draft := filepath.Join(item.Path, "module", "draft.txt")
 		if err := os.WriteFile(draft, []byte("draft"), 0o600); err != nil {
 			t.Fatal(err)
@@ -524,6 +531,10 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		if _, err := os.Stat(item.Path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("confirmed removal left the checkout: %v", err)
 		}
+		if !slices.Equal(forced, []bool{true, true}) {
+			t.Fatalf("pre-remove hook force = %v, want both scoped force requests", forced)
+		}
+		f.git(f.workspace.Root, "rev-parse", "--verify", "refs/heads/"+item.Branch)
 		assertFileContent(t, filepath.Join(module.workspace.Root, "README.md"), "initial\n")
 	})
 

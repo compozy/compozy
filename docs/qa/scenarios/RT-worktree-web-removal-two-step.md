@@ -134,18 +134,20 @@ missing-checkout dialog, and its removal text names no branch.
 
 1. Initialize a submodule in a clean registered worktree.
 2. Select **Remove** and verify that CompozyOS requests confirmation before it deletes any files.
-3. Create an untracked file in the submodule. Select **Remove with submodules** and verify that the file remains.
-4. Save the file elsewhere. Remove it from the submodule and repeat the confirmation.
-5. Verify that the checkout disappears. Check that the original repository and your branch remain.
-6. Repeat in Brazilian Portuguese with **Remover com submódulos**.
-7. Initialize a nested submodule. Set its parent to ignore submodule changes. Add a draft in the nested checkout.
-8. Confirm removal. Check that the draft and the registered worktree remain.
-9. In a clean submodule, create a local branch with an unpublished commit. Return to the original commit.
-10. Confirm removal. Verify that the private branch still points to the unpublished commit.
-
-11. Initialize a second clean submodule. Deinitialize the first submodule in the linked worktree.
-12. Repeat confirmation. Verify the first submodule's private branch remains in the linked worktree's Git directory.
-13. Repeat with a private branch only in the main checkout. Confirm removal of the linked worktree.
-14. Verify the main checkout still has its private branch.
+3. Check the late-write warning. Verify that **Force remove** stays disabled until you accept the risk.
+4. Create an untracked file in the submodule and stop all writes to that checkout.
+5. Select **I stopped all writes and accept this risk.** Select **Force remove**. Verify that the file remains.
+6. Save the file elsewhere. Remove it from the submodule and repeat the confirmation.
+7. Inspect the DELETE request. Expect `force=false` and `confirm_submodules=true`. Verify that it omits `delete_branch`.
+8. Verify that the checkout disappears. Check that the original repository and your branch remain.
+9. Repeat in Brazilian Portuguese with **Parei as gravações e aceito esse risco.** and **Forçar remoção**.
+10. Initialize a nested submodule. Set its parent to ignore submodule changes. Add a draft in the nested checkout.
+11. Confirm removal. Check that the draft and the registered worktree remain.
+12. In a clean submodule, create a local branch with an unpublished commit. Return to the original commit.
+13. Confirm removal. Verify that the private branch still points to the unpublished commit.
+14. Initialize a second clean submodule. Deinitialize the first submodule in the linked worktree.
+15. Repeat confirmation. Verify the first submodule's private branch remains in the linked worktree's Git directory.
+16. Repeat with a private branch only in the main checkout. Confirm removal of the linked worktree.
+17. Verify the main checkout still has its private branch.
 
 The nested, retained and private-branch cases await a live walk.

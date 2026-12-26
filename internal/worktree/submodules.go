@@ -84,15 +84,16 @@ func folderHasFiles(root *os.Root, folder string) (hasFiles bool, err error) {
 	return err == nil, err
 }
 
-// RemoveWithSubmodules authorizes Git to remove populated submodules on a clean checkout.
-// It keeps the normal session, branch, hook and uncommitted file checks.
+// RemoveWithSubmodules requests forced Git removal only for populated submodules.
+// The caller accepts loss of writes between inspection and deletion. This does
+// not override the session, hook, file or history checks or a Git lock.
 func (s *Service) RemoveWithSubmodules(ctx context.Context, workspaceID, id string) (*RemovalRefusal, error) {
-	return s.remove(ctx, workspaceID, id, removalMode{confirmSubmodules: true})
+	return s.remove(ctx, workspaceID, id, removalMode{forceSubmodules: true})
 }
 
 // An ignore setting inside a submodule can hide its children from the parent.
 func (s *Service) confirmCleanSubmodules(ctx context.Context, item Worktree, mode removalMode) (bool, error) {
-	if !mode.confirmSubmodules || mode.force {
+	if !mode.forceSubmodules || mode.force {
 		return false, nil
 	}
 	// validateRemovalIdentity has just matched this linked checkout's absolute

@@ -5,6 +5,7 @@
 //     publishing cross-component state during render;
 //   - pinned row location lines truncate project folder, then session folder, then project (#2136);
 //   - OS menubar fits 390 px / 320 px viewports without compressing indicators or clipping controls (#2214);
+//   - worktree removal requires consent to the risk of concurrent writes in each language and theme.
 //   - Settings shows the managed provider adapter and its automatic update switch in each language
 //     and theme, and keeps a capture of each for the review.
 // Boundary IN: Web Storybook dev server, preview iframe, Service Worker/MSW, and real Chromium layout.
@@ -403,6 +404,59 @@ test.describe("Web Storybook", () => {
         expect(metrics.names.stacked).toBe(true);
       }
     });
+  });
+
+  test.describe("Populated submodules", () => {
+    for (const { locale, theme } of ADAPTER_VIEWS) {
+      test(`requires consent before forced removal in ${locale}, ${theme}`, async ({
+        page,
+      }, testInfo) => {
+        const server = requireStorybook(storybook);
+        await page.addInitScript(value => {
+          window.localStorage.setItem("compozy.locale", value);
+        }, locale);
+        await waitForStoryModule(
+          server,
+          "/src/systems/workspace/components/stories/worktree-dialogs.stories.tsx",
+          "RemoveSubmodules"
+        );
+        const id = "systems-workspace-components-worktreelifecycledialogs--remove-submodules";
+        await page.goto(`${storyURL(server.baseURL, id)}&globals=theme:${theme}`, {
+          waitUntil: "domcontentloaded",
+        });
+        const dialog = page.getByTestId("worktree-remove-dialog");
+        const consent = dialog.getByRole("checkbox", {
+          name:
+            locale === "pt-BR"
+              ? "Parei as gravações e aceito esse risco."
+              : "I stopped all writes and accept this risk.",
+        });
+        const submit = dialog.getByRole("button", {
+          name: locale === "pt-BR" ? "Forçar remoção" : "Force remove",
+          exact: true,
+        });
+        await expect(consent).toBeVisible();
+        await expect(consent).not.toBeChecked();
+        await expect(submit).toBeDisabled();
+        await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+        await page.evaluate(() => document.fonts.ready);
+        for (const width of [320, 2560]) {
+          await page.setViewportSize({ width, height: 900 });
+          await expect(consent).toBeInViewport({ ratio: 1 });
+          await expect(submit).toBeInViewport({ ratio: 1 });
+          await page.screenshot({
+            animations: "disabled",
+            path: testInfo.outputPath(
+              `language-worktree-submodules-${width}-${locale}-${theme}.png`
+            ),
+          });
+        }
+        await consent.click();
+        await expect(submit).toBeEnabled();
+        await consent.click();
+        await expect(submit).toBeDisabled();
+      });
+    }
   });
 
   test.describe("Managed provider adapters", () => {

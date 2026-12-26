@@ -153555,7 +153555,7 @@
             }
           },
           {
-            "description": "Remove populated submodules only on a clean checkout. Excludes force and delete_branch.",
+            "description": "Authorize forced removal of a clean checkout with populated submodules. Files and submodule commits written after inspection can be lost. Omit force and delete_branch.",
             "in": "query",
             "name": "confirm_submodules",
             "schema": {

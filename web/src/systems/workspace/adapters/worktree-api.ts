@@ -247,7 +247,10 @@ export async function removeWorktree(
       params: {
         path: { workspace_id: workspaceID, worktree_id: worktreeID },
         query: {
-          ...cleanupQuery(options),
+          // A daemon that predates confirm_submodules can only receive an ordinary removal.
+          ...cleanupQuery(
+            options.confirmSubmodules ? { ...options, force: false, deleteBranch: false } : options
+          ),
           confirm_submodules: options.confirmSubmodules || undefined,
         },
       },

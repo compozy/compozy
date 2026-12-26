@@ -35,7 +35,7 @@ func (m removalMode) matchesExtensionTarget(item *Worktree) bool {
 
 func (s *Service) fenceRemoval(ctx context.Context, item Worktree, mode removalMode) (bool, error) {
 	if !mode.guarded {
-		return s.store.FenceRemoval(ctx, item.WorkspaceID, item.ID, mode.keepBranch, s.now().UTC())
+		return s.store.FenceRemoval(ctx, item.WorkspaceID, item.ID, mode.preservesBranch(), s.now().UTC())
 	}
 	db, ok := s.store.(guardedRemovalStore)
 	if !ok {

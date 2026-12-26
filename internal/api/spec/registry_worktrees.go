@@ -232,7 +232,8 @@ func removeWorktreeOperationSpec() OperationSpec {
 			boolQueryParam("force", "Confirm destructive removal; with delete_branch, also delete an unmerged branch"),
 			boolQueryParam(
 				"confirm_submodules",
-				"Remove populated submodules only on a clean checkout. Excludes force and delete_branch.",
+				"Authorize forced removal of a clean checkout with populated submodules. "+
+					"Files and submodule commits written after inspection can be lost. Omit force and delete_branch.",
 			),
 			worktreeDeleteBranchParam(),
 		)...),

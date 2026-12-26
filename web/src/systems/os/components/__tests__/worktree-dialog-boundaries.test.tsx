@@ -214,7 +214,7 @@ describe("Failed worktree mutations of the desktop shell", () => {
     expect(mutate).toHaveBeenCalledTimes(1);
   });
 
-  it("Should confirm populated submodules without authorizing force or branch deletion", async () => {
+  it("Should require consent to late writes without authorizing unrestricted force or branch deletion", async () => {
     const mutate = vi.fn();
     mocks.remove.mockReturnValue({
       error: new WorktreeApiError("Confirmation required", 409, {
@@ -231,7 +231,21 @@ describe("Failed worktree mutations of the desktop shell", () => {
     const dialog = await screen.findByTestId("worktree-remove-dialog");
     expect(within(dialog).queryByTestId("worktree-remove-delete-branch")).not.toBeInTheDocument();
     expect(mutate).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Remove with submodules" }));
+    expect(dialog).toHaveTextContent(
+      "You can lose files and submodule commits written after the safety check."
+    );
+    const submit = within(dialog).getByRole("button", { name: "Force remove" });
+    const consent = within(dialog).getByRole("checkbox", {
+      name: "I stopped all writes and accept this risk.",
+    });
+    expect(consent).not.toBeChecked();
+    expect(submit).toBeDisabled();
+    fireEvent.click(submit);
+    expect(mutate).not.toHaveBeenCalled();
+    fireEvent.click(consent);
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+    expect(submit).toBeDisabled();
     expect(mutate).toHaveBeenCalledWith(
       { worktreeID: PAYMENTS.id, force: false, deleteBranch: false, confirmSubmodules: true },
       expect.anything()

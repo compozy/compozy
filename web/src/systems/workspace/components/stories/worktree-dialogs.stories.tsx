@@ -123,6 +123,30 @@ export const RemoveClean: Story = {
   ),
 };
 
+/** Git needs explicit permission to discard writes made after the safety check. */
+export const RemoveSubmodules: Story = {
+  render: () => (
+    <StorySurface>
+      <WorktreeRemoveDialog
+        open
+        onOpenChange={fn()}
+        worktree={cleanWorktree}
+        refusal={refusal({
+          code: "worktree_submodules_require_confirmation",
+          message: "This worktree contains populated submodules.",
+          risk: null,
+        })}
+        forceRequested={false}
+        onRequestForce={fn()}
+        isRemoving={false}
+        deleteBranch={false}
+        onDeleteBranchChange={fn()}
+        onConfirm={fn()}
+      />
+    </StorySurface>
+  ),
+};
+
 /** Issue #813 — the explicit opt-in to delete the local branch after removal. */
 export const RemoveWithBranchDeletion: Story = {
   args: {},

@@ -38,14 +38,19 @@ type HookPreRemovePayload struct {
 
 // removalMode is what a removal may discard. force deletes uncommitted files and
 // unpushed commits; keepBranch removes only the checkout, so its branch keeps any
-// unpushed commits and is never reclaimed. Only force deletes uncommitted files.
+// unpushed commits and is never reclaimed. forceSubmodules explicitly accepts
+// writes after the last checks, but cannot override a failed check.
 type removalMode struct {
-	force             bool
-	confirmSubmodules bool
-	keepBranch        bool
-	guarded           bool
-	landedIn          string
-	extensionTarget   *Worktree
+	force           bool
+	forceSubmodules bool
+	keepBranch      bool
+	guarded         bool
+	landedIn        string
+	extensionTarget *Worktree
+}
+
+func (m removalMode) preservesBranch() bool {
+	return m.keepBranch || m.forceSubmodules
 }
 
 func (s *Service) Remove(
@@ -122,7 +127,7 @@ func (s *Service) remove(
 	if !swapped {
 		return nil, ErrNotReady
 	}
-	item.RemovalKeepsBranch = mode.keepBranch
+	item.RemovalKeepsBranch = mode.preservesBranch()
 	return s.removeFenced(ctx, *item, mode)
 }
 
@@ -184,7 +189,7 @@ func (s *Service) removeFenced(ctx context.Context, item Worktree, mode removalM
 		return refusalResult, err
 	}
 	if err := s.dispatchGate(ctx, EventPreRemove, HookPreRemovePayload{
-		Worktree: eventPayloadFromWorktree(item, workspace.Root), Force: mode.force, Risk: risk,
+		Worktree: eventPayloadFromWorktree(item, workspace.Root), Force: mode.force || mode.forceSubmodules, Risk: risk,
 	}); err != nil {
 		return nil, err
 	}
@@ -231,11 +236,11 @@ func (s *Service) runFencedRemoval(
 	if presence == checkoutAbsent {
 		return false, nil, s.removeAbsentCheckout(ctx, workspaceRoot, commonDir, item, force)
 	}
-	allowSubmodules, err := s.confirmCleanSubmodules(ctx, item, mode)
+	forceModules, err := s.confirmCleanSubmodules(ctx, item, mode)
 	if err != nil {
 		return false, nil, err
 	}
-	args := append(liveCheckoutRemovalArgs(commonDir, force || allowSubmodules), item.Path)
+	args := append(liveCheckoutRemovalArgs(commonDir, force || forceModules), item.Path)
 	_, stderr, removeErr := s.runCheckoutRemoval(ctx, workspaceRoot, args...)
 	if removeErr == nil {
 		return false, nil, nil
@@ -341,7 +346,7 @@ func (s *Service) authoritativeRemovalEvaluation(
 	if err == nil && refusalResult == nil {
 		err = s.checkLandedRemoval(ctx, item, mode)
 	}
-	if err == nil && refusalResult == nil && !mode.force && !mode.confirmSubmodules &&
+	if err == nil && refusalResult == nil && !mode.force && !mode.forceSubmodules &&
 		len(s.projectSubmodules(ctx, item.Path)) != 0 {
 		return risk, &RemovalRefusal{Code: ErrSubmodulesRequireConfirmation.Error(), Risk: risk},
 			errors.Join(ErrSubmodulesRequireConfirmation, ErrRemovalFailed)
@@ -402,7 +407,7 @@ func (s *Service) finishRemoval(
 ) error {
 	if mode.guarded && item.CreatedBranch && item.ExtensionOwner != "" && mode.landedIn != "" {
 		s.reclaimLandedExtensionBranch(ctx, workspace, item, mode.landedIn)
-	} else if !mode.keepBranch {
+	} else if !mode.preservesBranch() {
 		s.reclaimRemovedBranch(ctx, workspace, item)
 	}
 	if err := s.store.SetState(ctx, item.WorkspaceID, item.ID, StateRemoved, s.now().UTC()); err != nil {

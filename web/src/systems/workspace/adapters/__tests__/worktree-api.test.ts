@@ -58,14 +58,21 @@ describe("fetchWorktrees", () => {
     });
   });
 
-  it("Should scope submodule confirmation to a clean checkout", async () => {
-    mockEmptyResponse({ status: 204 });
-    await removeWorktree("ws_alpha", "wt_a", { confirmSubmodules: true, force: false });
-    await expectFetchRequest({
-      method: "DELETE",
-      path: "/api/workspaces/ws_alpha/worktrees/wt_a?force=false&confirm_submodules=true",
-    });
-  });
+  it.each([false, true])(
+    "Should isolate submodule consent from a prior force choice of %s",
+    async force => {
+      mockEmptyResponse({ status: 204 });
+      await removeWorktree("ws_alpha", "wt_a", {
+        confirmSubmodules: true,
+        force,
+        deleteBranch: force,
+      });
+      await expectFetchRequest({
+        method: "DELETE",
+        path: "/api/workspaces/ws_alpha/worktrees/wt_a?force=false&confirm_submodules=true",
+      });
+    }
+  );
 
   it("Should retain removed bindings when explicitly requested", async () => {
     const removed = buildWorktreeFixture({ state: "removed" });

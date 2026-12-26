@@ -61708,7 +61708,7 @@ export type RemoveWorktreeData = {
      */
     force?: boolean;
     /**
-     * Remove populated submodules only on a clean checkout. Excludes force and delete_branch.
+     * Authorize forced removal of a clean checkout with populated submodules. Files and submodule commits written after inspection can be lost. Omit force and delete_branch.
      */
     confirm_submodules?: boolean;
     /**
