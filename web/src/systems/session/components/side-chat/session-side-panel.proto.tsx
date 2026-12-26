@@ -3,6 +3,7 @@ import { Eyebrow, PageContent } from "@compozy/ui";
 import { definePrototype, type PrototypeProps } from "@protohq/cli";
 import type { ReactNode } from "react";
 
+import { SessionSentMessageFrame } from "@/components/assistant-ui/session-sent-message-frame";
 import { SessionThreadSkeleton } from "@/components/assistant-ui/session-thread-skeleton";
 import { UserMessageBubble } from "@/components/assistant-ui/user-message-bubble";
 
@@ -72,12 +73,10 @@ const draftHeader = sideChatHeaderModelFixture({
 /** The sent message without the transcript's directives, which reach the daemon. */
 function SentQuestion({ text, notice }: { text: string; notice: ReactNode }) {
   return (
-    <div className="flex w-full min-w-0 justify-end pt-1 pb-transcript-turn-gap">
-      <div className="flex max-w-[80%] min-w-0 flex-col items-end gap-transcript-meta-gap">
-        <UserMessageBubble>{text}</UserMessageBubble>
-        {notice}
-      </div>
-    </div>
+    <SessionSentMessageFrame>
+      <UserMessageBubble>{text}</UserMessageBubble>
+      {notice}
+    </SessionSentMessageFrame>
   );
 }
 

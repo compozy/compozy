@@ -7,6 +7,7 @@ import { userMessageAttachmentItems } from "@/systems/session/lib/session-attach
 
 import { agentMentionDirectives } from "./session-directive-registry";
 import { SessionDirectiveText } from "./session-directive-text";
+import { SessionSentMessageFrame } from "./session-sent-message-frame";
 import { UserMessageBubble } from "./user-message-bubble";
 
 /** A file of a sent message, by the id under which the daemon saved it. */
@@ -54,23 +55,18 @@ export function SessionSentMessage({
     locale
   );
   return (
-    <div
-      className="flex w-full min-w-0 justify-end pt-1 pb-transcript-turn-gap"
-      data-testid="session-sent-message"
-    >
-      <div className="flex max-w-[80%] min-w-0 flex-col items-end gap-transcript-meta-gap">
-        {items.length > 0 ? <SessionAttachmentGallery items={items} /> : null}
-        {text.trim() !== "" ? (
-          <UserMessageBubble>
-            <SessionDirectiveText
-              directives={[]}
-              mentions={agentMentionDirectives(text)}
-              text={text}
-            />
-          </UserMessageBubble>
-        ) : null}
-        {notice}
-      </div>
-    </div>
+    <SessionSentMessageFrame>
+      {items.length > 0 ? <SessionAttachmentGallery items={items} /> : null}
+      {text.trim() !== "" ? (
+        <UserMessageBubble>
+          <SessionDirectiveText
+            directives={[]}
+            mentions={agentMentionDirectives(text)}
+            text={text}
+          />
+        </UserMessageBubble>
+      ) : null}
+      {notice}
+    </SessionSentMessageFrame>
   );
 }
