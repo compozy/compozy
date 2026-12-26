@@ -151,6 +151,11 @@ func (m *Manager) ArchiveWithChildren(
 		Root:        sessionInfoFromCatalog(&archived.Root),
 		Descendants: sessionInfosFromCatalog(archived.Descendants),
 	}
+	m.notifyArchivedTree(ctx, tree)
+	return tree, nil
+}
+
+func (m *Manager) notifyArchivedTree(ctx context.Context, tree *Tree) {
 	// The archive is committed, so a failed watch release does not fail it.
 	for _, member := range slices.Concat([]*Info{tree.Root}, tree.Descendants) {
 		m.recordExpiredMoveRequest(ctx, member)
@@ -160,7 +165,6 @@ func (m *Manager) ArchiveWithChildren(
 		m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, member))
 		m.publishSubagentChildFields(ctx, member)
 	}
-	return tree, nil
 }
 
 // archiveTreeWithResumeGuard holds lifecycleMu, which adoption also holds, so

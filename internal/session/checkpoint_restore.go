@@ -255,7 +255,6 @@ func (m *Manager) applyRewindPlan(
 	var zero store.ConversationRewindResult
 	execCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
-	shadow, journal := m.checkpoints.shadow, m.checkpoints.recovery
 	ref := sessioncheckpoint.RecoveryRef(info.ID, cut.IdempotencyKey)
 	paths := rewindJournalPaths(plan.Diff.Files)
 	identity, err := verifiedCheckpointIdentity(ctx, plan.CheckoutRoot, identityJSON)
@@ -280,23 +279,8 @@ func (m *Manager) applyRewindPlan(
 		AppliedPathsJSON:       "[]",
 		CreatedAt:              m.now().UTC(),
 	}
-	old, found, err := journal.CheckoutRecovery(execCtx, info.ID, cut.IdempotencyKey)
-	if err != nil {
-		m.logRewindFailure(ctx, &row, "read_journal", err)
-		return zero, ErrRewindRecoveryIncomplete
-	}
-	if found &&
-		(old.SessionID != info.ID || old.RequestHash != cut.RequestHash || old.Phase != checkoutRecoveryRolledBack) {
-		return zero, store.ErrConversationRewindIdempotencyConflict
-	}
-	if err := shadow.PinTree(execCtx, row.CheckoutRoot, ref, row.PreRestoreTreeOID); err != nil {
-		m.logRewindFailure(ctx, &row, "pin_tree", err)
-		return zero, restoreFailedError(true)
-	}
-	if err := m.persistRecovery(execCtx, &row); err != nil {
-		// An uncertain journal write must keep its pin.
-		m.logRewindFailure(ctx, &row, "prepare_journal", err)
-		return zero, restoreFailedError(false)
+	if err := m.prepareRewindJournal(execCtx, &row); err != nil {
+		return zero, err
 	}
 	if err := m.applyJournalPaths(execCtx, &row, paths, cut.MessageID); err != nil {
 		return zero, err
@@ -330,6 +314,28 @@ func (m *Manager) applyRewindPlan(
 		m.logger.WarnContext(ctx, "session.rewind.journal_pending", "session_id", row.SessionID, "error", err)
 	}
 	return stored, nil
+}
+
+func (m *Manager) prepareRewindJournal(ctx context.Context, row *store.CheckoutRecovery) error {
+	old, found, err := m.checkpoints.recovery.CheckoutRecovery(ctx, row.SessionID, row.IdempotencyKey)
+	if err != nil {
+		m.logRewindFailure(ctx, row, "read_journal", err)
+		return ErrRewindRecoveryIncomplete
+	}
+	if found &&
+		(old.SessionID != row.SessionID || old.RequestHash != row.RequestHash || old.Phase != checkoutRecoveryRolledBack) {
+		return store.ErrConversationRewindIdempotencyConflict
+	}
+	if err := m.checkpoints.shadow.PinTree(ctx, row.CheckoutRoot, row.SafetyRef, row.PreRestoreTreeOID); err != nil {
+		m.logRewindFailure(ctx, row, "pin_tree", err)
+		return restoreFailedError(true)
+	}
+	if err := m.persistRecovery(ctx, row); err != nil {
+		// An uncertain journal write must keep its pin.
+		m.logRewindFailure(ctx, row, "prepare_journal", err)
+		return restoreFailedError(false)
+	}
+	return nil
 }
 
 func rewindJournalPaths(files []sessioncheckpoint.FileChange) []string {

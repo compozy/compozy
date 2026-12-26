@@ -90,19 +90,25 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 	if preStarter != nil {
 		preStarter.Clear()
 	}
-	a.daemon.providerAuthVerdicts.Forget(changedProviderNames(&previous, &next)...)
-	if a.state.providerUsage != nil {
-		a.state.providerUsage.ApplyConsent(ctx, previous.ProviderUsage, next.ProviderUsage)
-	}
-	if a.state.providerAdapters != nil {
-		a.state.providerAdapters.SetAutoUpdate(next.ProviderAdapters.AutoUpdate)
-	}
+	a.refreshProviderSettings(ctx, &previous, &next)
 	if a.state.toolProjectionEpoch != nil {
 		a.state.toolProjectionEpoch.Advance()
 	}
 	a.state.signalMCPCatalogRefresh()
 	a.recoverHeartbeatConfig(ctx, &previous, &next)
 	return nil
+}
+
+func (a daemonSettingsRuntimeApplier) refreshProviderSettings(
+	ctx context.Context, previous, next *compozyconfig.Config,
+) {
+	a.daemon.providerAuthVerdicts.Forget(changedProviderNames(previous, next)...)
+	if a.state.providerUsage != nil {
+		a.state.providerUsage.ApplyConsent(ctx, previous.ProviderUsage, next.ProviderUsage)
+	}
+	if a.state.providerAdapters != nil {
+		a.state.providerAdapters.SetAutoUpdate(next.ProviderAdapters.AutoUpdate)
+	}
 }
 
 // previousActiveConfig uses the fully projected Settings snapshot, including user sidecars at boot.

@@ -218,7 +218,7 @@ func (m *Manager) selectNextQueuedInputPrompt(ctx context.Context, sessionID str
 func inputDispatchFailureCode(cause error) string {
 	switch {
 	case errors.Is(cause, context.DeadlineExceeded):
-		return "timeout"
+		return runtimeActivityKindTimeout
 	case errors.Is(cause, context.Canceled):
 		return "canceled"
 	case errors.Is(cause, ErrValidation):

@@ -3032,7 +3032,10 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionLabelFields(t, baseline, newComponents)
 		addSessionRewindFields(t, baseline)
 		addTranscriptSearchWords(t, baseline, current)
+		addTranscriptPartPatches(t, baseline, current)
 		addTranscriptToolImages(t, baseline, current)
+		addOptionalQueryFlag(t, baseline, current,
+			"/api/workspaces/{workspace_id}/worktrees/{worktree_id}", "delete", "force", "confirm_submodules")
 		addBrowserAnnotationFields(t, baseline, newComponents)
 		addBrowserUXSchemas(t, baseline, newComponents)
 		addUnifiedToolCallFields(t, baseline, newComponents)
@@ -3041,6 +3044,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		assertTerminalJournalOutputSchema(t, newComponents)
 		addTerminalAppearance(t, baseline)
 		addTerminalOwnershipContext(t, baseline)
+		addTerminalBackgroundCleanup(t, baseline)
 		addMobileAppSchemas(t, baseline)
 		addToolReadAgentNotFoundBody(t, baseline)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
@@ -3056,6 +3060,29 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 			)
 		}
 	})
+}
+
+// compareDocumentSchemas compares parameter schemas. Pin the flag name, location and optional state as well.
+func addOptionalQueryFlag(
+	t *testing.T, baseline, current map[string]any, path, method, after, flag string,
+) {
+	t.Helper()
+	op := nodeAt(t, baseline, "paths", path, method)
+	before := op["parameters"].([]any)
+	index := slices.IndexFunc(before, func(value any) bool {
+		return value.(map[string]any)["name"] == after
+	}) + 1
+	parameters := nodeAt(t, current, "paths", path, method)["parameters"].([]any)
+	if index == 0 || index >= len(parameters) {
+		t.Fatalf("%s %s: missing query flag %s after %s", method, path, flag, after)
+	}
+	got := maps.Clone(parameters[index].(map[string]any))
+	delete(got, "description")
+	want := map[string]any{"name": flag, "in": "query", "schema": map[string]any{"type": "boolean"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("%s %s: expected optional flag %s after %s, got %#v", method, path, flag, after, got)
+	}
+	op["parameters"] = slices.Insert(before, index, any(want))
 }
 
 // A tool read answers 404 with a tool error for an unknown agent. The profile error stays the first body.
