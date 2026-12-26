@@ -13,7 +13,8 @@ func migrateLayoutApps(document LayoutDocument) LayoutDocument {
 	if document.Version == SnapshotVersion {
 		found := false
 		for _, window := range document.Windows {
-			if _, found = RetiredApp(window.App); found {
+			if _, retired := RetiredApp(window.App); retired || window.App == "automations" {
+				found = true
 				break
 			}
 		}
@@ -23,9 +24,7 @@ func migrateLayoutApps(document LayoutDocument) LayoutDocument {
 	}
 	document = cloneLayoutDocument(document)
 	document.Version = SnapshotVersion
-	for id, window := range document.Windows {
-		document.Windows[id] = rewriteRetiredWindow(window)
-	}
+	migrateSavedWindows(document.Windows, nil)
 	return document
 }
 
@@ -43,4 +42,16 @@ func (m *Manager) validateOpenApp(payload Command) error {
 		return fmt.Errorf("unregistered window app %q: %w", command.Window.App, ErrInvalidCommand)
 	}
 	return nil
+}
+
+// Restore every saved route before the command catalog discards unknown applications.
+func migrateSavedWindows(windows map[WindowID]Window, closed []ClosedEntry) {
+	for id, window := range windows {
+		windows[id] = rewriteRetiredWindow(window)
+	}
+	for _, entry := range closed {
+		for i, window := range entry.Windows {
+			entry.Windows[i] = rewriteRetiredWindow(window)
+		}
+	}
 }

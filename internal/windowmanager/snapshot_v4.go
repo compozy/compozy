@@ -29,11 +29,16 @@ func RetiredApp(app string) (string, bool) {
 
 func RewriteRetiredAppRoute(app string, route RouteIntent) RouteIntent {
 	replacement, isRetired := RetiredApp(app)
-	if !isRetired {
+	if !isRetired && app != "automations" {
 		return route
 	}
 	if replacement == "session" {
 		return rewriteRetiredSessionAppRoute(app, route)
+	}
+	// An Automations window can retain both Jobs and Triggers in its navigation history.
+	app, _, _ = strings.Cut(strings.TrimPrefix(route.Pathname, "/"), "/")
+	if app != "jobs" && app != "triggers" {
+		return route
 	}
 	prefix := "/" + app
 	if route.Pathname == prefix || route.Pathname == prefix+"/" {
@@ -84,7 +89,7 @@ func MigrateSnapshotV4(encoded []byte) (SnapshotV5, error) {
 }
 
 func rewriteRetiredWindow(window Window) Window {
-	if replacement, retired := RetiredApp(window.App); retired {
+	if replacement, retired := RetiredApp(window.App); retired || window.App == "automations" {
 		window.Route = RewriteRetiredAppRoute(window.App, window.Route)
 		for i, route := range window.NavStack {
 			window.NavStack[i] = RewriteRetiredAppRoute(window.App, route)

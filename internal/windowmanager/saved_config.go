@@ -53,6 +53,7 @@ func DecodeWorkspaceConfigJSON(data []byte) (WorkspaceConfig, []Deprecation, err
 	if err := decoder.Decode(&decoded); err != nil {
 		return WorkspaceConfig{}, nil, err
 	}
+	decoded.Shortcuts = MigrateSavedAutomationShortcuts(decoded.Shortcuts, nil)
 	return decoded, deprecations, nil
 }
 
@@ -128,4 +129,19 @@ func translateWorkspaceConfigJSON(data []byte, warn func(string, bool)) ([]byte,
 		}
 	}
 	return json.Marshal(fields)
+}
+
+// Undo and redo store typed overrides separately from the top-level snapshot.
+func migrateSavedHistoryState(state *State) {
+	migrateSavedWindows(state.Windows, state.ClosedEntries)
+	overrides := &state.Overrides
+	overrides.RaiseOnFocus = nil
+	overrides.DragAwayPolicy = nil
+	overrides.GroupMoveModifier = nil
+	overrides.Snap = nil
+	overrides.Bindings = nil
+	if overrides.NewWindowPolicy != nil && *overrides.NewWindowPolicy == "floating" {
+		overrides.NewWindowPolicy = new(NewWindowTab)
+	}
+	overrides.Shortcuts = MigrateSavedAutomationShortcuts(overrides.Shortcuts, nil)
 }

@@ -158,6 +158,39 @@ right = 14
 		}
 	})
 
+	t.Run("Should retain saved Jobs and Triggers shortcuts when both commands become Automations", func(t *testing.T) {
+		t.Parallel()
+		const open = "app.open.automations"
+		const view = "palette.view.automations"
+		path := filepath.Join(t.TempDir(), ConfigName)
+		writeFile(t, path, `
+[window_manager.shortcuts]
+"app.open.jobs" = "alt+KeyJ"
+"app.open.triggers" = ["alt+KeyT"]
+"palette.view.jobs" = []
+"palette.view.triggers" = "alt+KeyV"
+
+[window_manager.global_shortcuts]
+"app.open.jobs" = "control+alt+KeyJ"
+"app.open.triggers" = "control+alt+KeyT"
+"palette.view.automations" = "control+alt+KeyA"
+"palette.view.triggers" = "control+alt+KeyV"
+`)
+		got, err := ApplyWindowManagerOverlayFile(path, DefaultWindowManagerConfig())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Shortcuts) != 2 ||
+			!slices.Equal(got.Shortcuts[open], windowmanager.ShortcutBinding{"alt+KeyJ", "alt+KeyT", "control+alt+KeyT"}) ||
+			!slices.Equal(got.Shortcuts[view], windowmanager.ShortcutBinding{"alt+KeyV", "control+alt+KeyV"}) {
+			t.Fatalf("local shortcuts = %#v", got.Shortcuts)
+		}
+		if len(got.GlobalShortcuts) != 2 || got.GlobalShortcuts[open] != "control+alt+KeyJ" ||
+			got.GlobalShortcuts[view] != "control+alt+KeyA" {
+			t.Fatalf("global shortcuts = %#v", got.GlobalShortcuts)
+		}
+	})
+
 	t.Run("Should reject an invalid workspace window manager overlay", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), ConfigName)

@@ -25,6 +25,9 @@ overlaps: TA-web-automations-listing; ET-palette-domain-views
 7. Open `/automations/jobs/<id>` directly. Verify that Back returns to the previous page.
 8. Open `/automations?start=event&q=session.stopped&view=unknown`. Verify that only the invalid view disappears.
 9. Confirm that new commands with app ID `jobs` or `triggers` fail. Use `automations` instead.
+10. Reopen a saved Jobs or Triggers window. Check its previous route with Back, Undo and Redo.
+11. Load saved shortcuts for both commands. Confirm that each shortcut opens Automations.
+12. If both commands had a global shortcut, verify the second shortcut inside the app.
 
 The daemon migrates saved routes during an upgrade or layout import. Its migration fixtures cover old filters and nested paths.
 

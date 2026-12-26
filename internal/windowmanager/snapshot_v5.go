@@ -26,7 +26,7 @@ func decodeSnapshotJSON(encoded []byte, target any) error {
 	return nil
 }
 
-// DecodeSnapshot permanently upgrades stored formats without changing current snapshots.
+// DecodeSnapshot upgrades stored formats and retired routes before validation.
 func DecodeSnapshot(encoded []byte) (Snapshot, MigrationSummary, error) {
 	var header struct {
 		Version uint32 `json:"version"`
@@ -38,6 +38,13 @@ func DecodeSnapshot(encoded []byte) (Snapshot, MigrationSummary, error) {
 		var current Snapshot
 		if err := decodeSnapshotJSON(encoded, &current); err != nil {
 			return Snapshot{}, MigrationSummary{}, err
+		}
+		migrateSavedWindows(current.Windows, current.ClosedEntries)
+		for _, entries := range [][]HistoryEntry{current.History.Undo, current.History.Redo} {
+			for i := range entries {
+				migrateSavedHistoryState(&entries[i].Before)
+				migrateSavedHistoryState(&entries[i].After)
+			}
 		}
 		return current, MigrationSummary{}, ValidateSnapshot(current)
 	}
