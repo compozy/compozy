@@ -179,14 +179,13 @@ func scanSensitive(method HostAPIMethod, value any, path, recordKind string) (st
 	switch typed := value.(type) {
 	case map[string]any:
 		if method == HostAPIMethodResourcesSnapshot && path == "$.records[]" {
-			kind, _ := typed["kind"].(string)
-			recordKind = strings.TrimSpace(kind)
+			recordKind = strings.TrimSpace(snapshotText(typed, "kind"))
 		}
 		for key, entry := range typed {
 			childPath := path + "." + key
 			if recordKind != "" && (key == "secret_env" || key == "SecretEnv") {
 				namespace := snapshotEnvNamespace(recordKind, path, key)
-				owner, _ := typed["owner"].(string)
+				owner := snapshotText(typed, "owner")
 				if !validSnapshotReferences(namespace, owner, entry) {
 					return childPath, true
 				}
@@ -219,6 +218,13 @@ func scanSensitive(method HostAPIMethod, value any, path, recordKind string) (st
 const snapshotMCPNamespace = "mcp"
 
 // Only resource fields that the host decodes as secret references can carry sensitive environment names.
+func snapshotText(record map[string]any, key string) string {
+	if text, ok := record[key].(string); ok {
+		return text
+	}
+	return ""
+}
+
 func snapshotEnvNamespace(kind, path, key string) string {
 	const spec = "$.records[].spec"
 	if key == "SecretEnv" {
