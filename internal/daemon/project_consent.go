@@ -121,6 +121,21 @@ func projectApprovalRecord(item config.ProjectDeclaration) store.ProjectApproval
 	}
 }
 
+type hookRevocationKey struct{}
+
+type hookRevocation struct {
+	profile, key string
+}
+
+func projectHookKey(workspaceID, declarationID string) string {
+	return workspaceID + "/" + declarationID
+}
+
+func (r hookRevocation) matches(decl hooks.HookDecl) bool {
+	return r.key != "" && r.key == decl.PlacementConsentKey() &&
+		(decl.PlacementProfileID() == "" || decl.PlacementProfileID() == r.profile)
+}
+
 func (s *bootState) ChangeProjectConsent(
 	ctx context.Context,
 	profile, id string,
@@ -140,8 +155,35 @@ func (s *bootState) ChangeProjectConsent(
 		return fmt.Errorf("daemon: save approval %q for profile %q workspace %q: %w", item.ID, profile, id, err)
 	}
 	s.workspaceResolver.Invalidate(id)
-	if s.hookBindings != nil {
-		return s.hookBindings.Sync(ctx)
+	if s.hookBindings == nil {
+		if revoke && item.Kind == "hook" {
+			return errors.New("daemon: hook bindings are unavailable. The hook can still run")
+		}
+		return nil
+	}
+	if revoke && item.Kind == "hook" {
+		ctx = context.WithValue(
+			ctx,
+			hookRevocationKey{},
+			hookRevocation{profile: profile, key: projectHookKey(id, item.ID)},
+		)
+		if err := s.hookBindings.Sync(ctx); err != nil {
+			return fmt.Errorf(
+				"daemon: cannot remove hook %q for profile %q workspace %q. The hook can still run: %w",
+				item.ID,
+				profile,
+				id,
+				err,
+			)
+		}
+	} else if err := s.hookBindings.Sync(ctx); err != nil {
+		return fmt.Errorf(
+			"daemon: sync hooks for declaration %q profile %q workspace %q: %w",
+			item.ID,
+			profile,
+			id,
+			err,
+		)
 	}
 	return nil
 }

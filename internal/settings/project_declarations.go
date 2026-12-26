@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -145,6 +146,20 @@ func (s *service) changeProjectDeclaration(
 		item,
 		revoke,
 	); err != nil {
+		if revoke && item.Kind == "hook" {
+			// A masked internal error would hide the risk. Keep the cause in the daemon log.
+			slog.ErrorContext(
+				ctx,
+				"settings: cannot revoke project hook",
+				"workspace_id",
+				ws.ID,
+				"declaration_id",
+				id,
+				"error",
+				err,
+			)
+			return ProjectDeclaration{}, conflictError(errors.New("the hook can still run. Revoke its approval again"))
+		}
 		return ProjectDeclaration{}, err
 	}
 	current, err := s.ListProjectDeclarations(ctx, ws.ID, profileName)

@@ -162,9 +162,10 @@ func (c *Config) ApplyProjectApprovals(root string, agents []AgentDef, approved 
 		if item.hook == nil {
 			continue
 		}
+		h := item.hook.Clone()
+		h.HookPlacement = &hooks.HookPlacement{ProjectConsentKey: d.ID}
 		switch item.hook.Source {
 		case hooks.HookSourceConfig:
-			h := item.hook.Clone()
 			idx := slices.IndexFunc(
 				c.Hooks.Declarations,
 				func(existing hooks.HookDecl) bool { return existing.Name != "" && existing.Name == h.Name },
@@ -177,7 +178,7 @@ func (c *Config) ApplyProjectApprovals(root string, agents []AgentDef, approved 
 		case hooks.HookSourceAgentDefinition:
 			for j := range agents {
 				if agents[j].SourcePath == item.path {
-					agents[j].Hooks = append(agents[j].Hooks, item.hook.Clone())
+					agents[j].Hooks = append(agents[j].Hooks, h)
 				}
 			}
 		}
@@ -197,7 +198,9 @@ func (c *Config) ApprovedProjectHooks(path string, decls []hooks.HookDecl) []hoo
 		for i := len(decls) - 1; i >= 0; i-- {
 			if decls[i].Name == d.Name {
 				if ProjectHookDigest(decls[i]) == d.Digest {
-					allowed = append(allowed, decls[i])
+					h := decls[i]
+					h.HookPlacement = &hooks.HookPlacement{ProjectConsentKey: d.ID}
+					allowed = append(allowed, h)
 				}
 				break
 			}

@@ -179,8 +179,8 @@ func (l *hookProfileLenses) loadProfile(
 	}, nil
 }
 
-// merge publishes a hook one time without an owner when each active profile declares it. Another hook keeps
-// the profile that declares it. The hooks do not run for work of the shadowed projects.
+// merge shares identical hooks across active profiles unless consent belongs to each profile.
+// The hooks do not run for work of the shadowed projects.
 func (l *hookProfileLenses) merge(
 	lenses []profileHookDeclarations,
 	shadowed []string,
@@ -233,7 +233,8 @@ func (l *hookProfileLenses) mergeSource(
 	for idx := range hooks {
 		hook := &hooks[idx]
 		profileID := hook.profileID
-		if owners[hook.key] == len(l.profiles) {
+		// A held project must let one profile revoke consent without removing the other profiles' hooks.
+		if owners[hook.key] == len(l.profiles) && hook.decl.PlacementConsentKey() == "" {
 			if _, done := published[hook.key]; done {
 				continue
 			}
