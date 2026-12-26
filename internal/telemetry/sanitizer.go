@@ -180,6 +180,8 @@ func (s *sanitizer) attribute(kv attribute.KeyValue, provider string) (attribute
 
 func (s *sanitizer) enum(key attribute.Key) valueSet {
 	switch key {
+	case goMemoryType:
+		return goMemoryTypes
 	case AttrOutcome:
 		return outcomes
 	case AttrMCPProjectionLoop:

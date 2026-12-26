@@ -293,3 +293,51 @@ required = true
 		t.Fatalf("WriteFile(provider config) error = %v", err)
 	}
 }
+
+func TestDaemonStorage(t *testing.T) {
+	for _, tc := range []struct{ name, lang, title string }{
+		{"Should report local storage in English", "en", "Database storage"},
+		{"Should report local storage in Portuguese", cliPortuguese, "Armazenamento dos bancos de dados"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", tc.lang)
+			deps := newTestDeps(t, &stubClient{})
+			paths, err := deps.resolveHome()
+			if err != nil {
+				t.Fatal(err)
+			}
+			db, err := store.OpenSQLiteDatabase(t.Context(), paths.DatabaseFile, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := db.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			if _, err := db.ExecContext(t.Context(), `CREATE TABLE workspaces (id TEXT PRIMARY KEY)`); err != nil {
+				t.Fatal(err)
+			}
+			human, _, err := executeRootCommand(t, deps, "daemon", "storage")
+			if err != nil || !strings.Contains(human, tc.title) || !strings.Contains(human, "workspaces") || strings.Contains(human, paths.HomeDir) {
+				t.Fatalf("human = %q, error = %v", human, err)
+			}
+			output, _, err := executeRootCommand(t, deps, "daemon", "storage", "-o", "json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var report struct {
+				Databases []struct {
+					Kind  string
+					Files int
+				}
+			}
+			if err := json.Unmarshal([]byte(output), &report); err != nil {
+				t.Fatal(err)
+			}
+			if len(report.Databases) != 5 || report.Databases[0].Kind != "core" || report.Databases[0].Files != 1 || strings.Contains(output, paths.HomeDir) {
+				t.Fatalf("storage = %s", output)
+			}
+		})
+	}
+}

@@ -146,19 +146,24 @@ Capture profiles from the running local daemon without restarting it:
 compozy daemon profile cpu --seconds 30 --file cpu.pprof -o json
 compozy daemon profile heap --file heap.pprof
 compozy daemon profile goroutine --file goroutine.pprof
+compozy daemon profile goroutineleak --file leaks.pprof
 go tool pprof -top cpu.pprof
 go tool pprof -http :0 cpu.pprof
 go tool pprof -tagfocus session_id=sess-example cpu.pprof
 ```
 
 The experimental `GET /api/daemon/profile/{kind}` route exists only on UDS, never HTTP or
-remote listeners. Kinds are `cpu`, `heap`, `allocs`, `goroutine`, `mutex`, `block`, and
+remote listeners. Kinds are `cpu`, `heap`, `allocs`, `goroutine`, `goroutineleak`, `mutex`, `block`, and
 `threadcreate`. CPU, mutex and block use `seconds` (default 30, range 1–120); snapshots
 reject `seconds`. A concurrent CPU capture returns `409 profile_busy`; mutex/block
 captures share a separate exclusive sampling window. Cancellation stops sampling.
 Mutex/block sampling is off outside capture windows; returned contention counters are
 runtime-cumulative, including earlier sampled windows. Heap/allocs use Go's default
 memory sampling. No background collector or profiling configuration is added.
+
+Background work has fixed `operation` labels during captures. Check them with `go tool pprof -tags cpu.pprof`.
+The OTLP metric `compozy.sqlite.memory.used` sums page cache samples from open wrapped connections.
+Use `go.schedule.duration` and `go.memory.gc.pause.duration` to compare scheduler delays and GC pauses in seconds.
 
 Labels are enabled during captures on session event processing, ACP callbacks, native tool
 dispatch, hosted-MCP projection and HTTP/UDS handlers. Keys include `session_id`, `provider`,

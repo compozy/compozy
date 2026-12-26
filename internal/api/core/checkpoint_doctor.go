@@ -26,8 +26,10 @@ func (h *BaseHandlers) registerCheckpointDoctorProbe(registry *doctor.Registry) 
 				return nil, nil
 			}
 			return []contract.DiagnosticItem{diagnostics.NewItem(diagnostics.ItemSpec{
-				ID: checkpointProbeID, Category: contract.CategoryDaemon,
-				Code: contract.CodeDaemonHealthUnavailable, Severity: contract.SeverityWarn,
+				ID:            checkpointProbeID,
+				Category:      contract.CategoryDaemon,
+				Code:          contract.CodeDaemonHealthUnavailable,
+				Severity:      contract.SeverityWarn,
 				DataFreshness: contract.FreshnessLive,
 				Title:         "Checkpoint capture failures",
 				Message:       "At least half of recent checkpoint captures failed. Check the stage durations in the daemon log.",

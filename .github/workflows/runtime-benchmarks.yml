@@ -5,29 +5,15 @@ on:
     paths:
       - ".github/workflows/runtime-benchmarks.yml"
       - "scripts/check-runtime-benchmarks.py"
-      - "internal/sessionsearch/**"
-      - "internal/store/searchdb/**"
-      - "internal/store/globaldb/global_db_session_searchable.go"
-      - "internal/api/core/session_search*.go"
-      # Shared benchmark bodies are validated on every run. Unrelated tests in
-      # their files should not trigger a comparison against a different API.
-      - "internal/daemon/runtime_perf_bench_test.go"
-      - "internal/mcp/runtime_perf_bench_test.go"
-      - "internal/procutil/runtime_perf_bench_test.go"
-      - "internal/session/runtime_perf_bench_test.go"
-      - "internal/skills/runtime_perf_bench_test.go"
-      - "internal/sse/runtime_perf_bench_test.go"
-      - "internal/store/globaldb/runtime_perf_bench_test.go"
-      - "internal/terminal/runtime_perf_bench_test.go"
-      - "internal/daemon/provider_usage_perf_bench_test.go"
-      - "internal/logger/runtime_log_perf_bench_test.go"
-      - "internal/projectfiles/filequery_perf_bench_test.go"
-      - "internal/store/globaldb/relations_perf_bench_test.go"
-      - "internal/store/sessiondb/stream_perf_bench_test.go"
-      - "internal/transcript/events_perf_bench_test.go"
+      - "scripts/test-runtime-benchmarks.py"
+      - "internal/**"
+      - "web/src/systems/session/**"
+      - "web/src/systems/os/lib/**"
+      - "packages/client-core/src/**"
       - "web/scripts/runtime-measure.ts"
-      - "web/scripts/session-catalog.perf.ts"
-      - "web/scripts/session-transcript.perf.ts"
+      - "web/scripts/session-*.perf.ts"
+  schedule:
+    - cron: "23 4 * * *"
 
 permissions:
   contents: read
@@ -39,10 +25,14 @@ concurrency:
 jobs:
   workloads:
     name: Select runtime workloads
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       search: ${{ steps.paths.outputs.search }}
+      web: ${{ steps.paths.outputs.web }}
+      packages: ${{ steps.paths.outputs.packages }}
+      base: ${{ steps.paths.outputs.base }}
       compare: ${{ steps.paths.outputs.compare }}
     steps:
       # Compare the PR merge tree with its base parent.
@@ -54,24 +44,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git diff --name-only -z --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/runtime-paths"
-          search=false
-          compare=false
-          while IFS= read -r -d '' path; do
-            case "$path" in
-              .github/workflows/runtime-benchmarks.yml | scripts/check-runtime-benchmarks.py)
-                search=true
-                compare=true
-                ;;
-              internal/sessionsearch/* | internal/store/searchdb/* | internal/api/core/session_search*.go | internal/store/globaldb/global_db_session_searchable.go)
-                search=true
-                ;;
-              internal/*_perf_bench_test.go | web/scripts/runtime-measure.ts | web/scripts/session-*.perf.ts)
-                compare=true
-                ;;
-            esac
-          done < "$RUNNER_TEMP/runtime-paths"
-          printf 'search=%s\ncompare=%s\n' "$search" "$compare" >> "$GITHUB_OUTPUT"
+          python3 scripts/test-runtime-benchmarks.py
+          echo "base=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
+          git diff --name-only -z --no-renames HEAD^1 HEAD |
+            python3 scripts/check-runtime-benchmarks.py --select >> "$GITHUB_OUTPUT"
 
   search:
     name: Session search p95
@@ -82,11 +58,11 @@ jobs:
     env:
       CGO_ENABLED: 0
       GOMAXPROCS: 2
-      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup-go
       - name: Measure the six session search workloads
@@ -99,10 +75,10 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: session-search-${{ github.event.pull_request.head.sha }}
+          name: session-search-${{ github.event.pull_request.head.sha || github.sha }}
           path: ${{ runner.temp }}/session-search.txt
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ github.event_name == 'schedule' && 90 || 14 }}
 
   compare:
     name: Runtime base and head comparison
@@ -113,20 +89,24 @@ jobs:
     env:
       CGO_ENABLED: 0
       GOMAXPROCS: 2
+      GO_PACKAGES: ${{ needs.workloads.outputs.packages }}
+      MEASURE_WEB: ${{ needs.workloads.outputs.web }}
       LANG: C.UTF-8
       LC_ALL: C.UTF-8
-      BASE_SHA: ${{ github.event.pull_request.base.sha }}
-      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      BASE_SHA: ${{ needs.workloads.outputs.base }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup-go
+        if: env.GO_PACKAGES != ''
       - uses: ./.github/actions/setup-bun
+        if: env.MEASURE_WEB == 'true'
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ needs.workloads.outputs.base }}
           path: .benchmark-base
           persist-credentials: false
 
@@ -143,10 +123,12 @@ jobs:
           cp --parents internal/{daemon,mcp,procutil,session,skills,sse,store/globaldb,terminal}/runtime_perf_bench_test.go .benchmark-base/
           cp --parents internal/{daemon/provider_usage,logger/runtime_log,projectfiles/filequery}_perf_bench_test.go .benchmark-base/
           cp --parents internal/{store/globaldb/relations,store/sessiondb/stream,transcript/events}_perf_bench_test.go .benchmark-base/
+          if [[ "$MEASURE_WEB" != true ]]; then exit 0; fi
           cp web/scripts/{runtime-measure,session-catalog.perf,session-transcript.perf}.ts .benchmark-base/web/scripts/
           (cd .benchmark-base && bun install --frozen-lockfile)
 
       - name: Measure Web transformations
+        if: env.MEASURE_WEB == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -167,6 +149,7 @@ jobs:
 
       - name: Compare Web checksums across both repetitions
         id: web_checksums
+        if: env.MEASURE_WEB == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -187,10 +170,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [[ -z "$GO_PACKAGES" ]]; then
+            python3 scripts/check-runtime-benchmarks.py --report "$REPORT"
+            exit 0
+          fi
+          read -ra packages <<< "$GO_PACKAGES"
           measure_go() {
             local revision=$1
             local directory=$2
-            (cd "$directory" && go test -p 1 ./internal/{daemon,logger,mcp,procutil,projectfiles,session,skills,sse,store/globaldb,store/sessiondb,terminal,tools,transcript,workspacefiles} -run '^$' \
+            (cd "$directory" && go test -p 1 "${packages[@]}" -run '^$' \
               -bench '^(BenchmarkRuntime.*|BenchmarkManagerCatalog|BenchmarkProviderUsageTargets|BenchmarkRing(Append|Read)Retention|BenchmarkFileFinder100k|BenchmarkSnapshotRankBroadQuery|BenchmarkDecode(SingleLine|MultiLineData)Events)$' \
               -benchmem -benchtime=300ms -count=3 -timeout=15m) |
               tee -a "$REPORT/$revision.txt"
@@ -204,7 +192,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: runtime-benchmarks-${{ github.event.pull_request.head.sha }}
+          name: runtime-benchmarks-${{ github.event.pull_request.head.sha || github.sha }}
           path: ${{ runner.temp }}/runtime-benchmarks
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ github.event_name == 'schedule' && 90 || 14 }}

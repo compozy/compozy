@@ -183,3 +183,18 @@ func (w *writeObservations) named(operation string) []WriteObservation {
 	}
 	return matched
 }
+
+func TestSlowWriteObserver(t *testing.T) {
+	t.Run("Should report slow writes without an export observer", func(t *testing.T) {
+		var kinds []string
+		SetSlowObserver(func(kind string, _ time.Duration) { kinds = append(kinds, kind) })
+		t.Cleanup(func() { SetSlowObserver(nil) })
+		started := time.Now().Add(-2 * time.Second)
+		observeWrite(t.Context(), "operation", started, started, true, nil)
+		SetSlowObserver(nil)
+		observeWrite(t.Context(), "operation", started, started, true, nil)
+		if len(kinds) != 1 || kinds[0] != "write" {
+			t.Fatalf("observed kinds = %v", kinds)
+		}
+	})
+}

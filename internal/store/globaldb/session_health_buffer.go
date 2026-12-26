@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/heartbeat"
+	"github.com/compozy/compozy/internal/profiling"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
@@ -74,7 +75,7 @@ func (b *sessionHealthBuffer) run(interval time.Duration) {
 	for {
 		select {
 		case <-ticker.C:
-			if err := b.flush(b.ctx); err != nil && b.ctx.Err() == nil {
+			if err := profiling.Operation(b.ctx, "session.health", b.flush); err != nil && b.ctx.Err() == nil {
 				slog.WarnContext(b.ctx, "store: flush session health", "error", err)
 			}
 		case ctx := <-b.closing:

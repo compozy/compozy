@@ -65,7 +65,14 @@ func (m *Manager) logCapture(
 		logger.WarnContext(ctx, "session.checkpoint.captured", "files_changed", row.FilesChanged)
 		return
 	}
-	logger.InfoContext(ctx, "session.checkpoint.captured", "files_changed", row.FilesChanged, "skipped_count", len(skipped))
+	logger.InfoContext(
+		ctx,
+		"session.checkpoint.captured",
+		"files_changed",
+		row.FilesChanged,
+		"skipped_count",
+		len(skipped),
+	)
 }
 
 const checkpointHealthWindow = 15 * time.Minute

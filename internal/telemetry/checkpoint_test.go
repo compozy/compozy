@@ -27,7 +27,8 @@ func TestCheckpointCaptureExport(t *testing.T) {
 		for _, p := range h.DataPoints {
 			stage, _ := p.Attributes.Value(telemetry.AttrCheckpointStage)
 			outcome, _ := p.Attributes.Value(telemetry.AttrOutcome)
-			if p.Attributes.Len() != 2 || p.Count != 1 || outcome.AsString() != "timeout" || p.Sum != want[stage.AsString()] {
+			if p.Attributes.Len() != 2 || p.Count != 1 || outcome.AsString() != "timeout" ||
+				p.Sum != want[stage.AsString()] {
 				t.Fatalf("checkpoint point = %+v", p)
 			}
 			delete(want, stage.AsString())
@@ -36,12 +37,16 @@ func TestCheckpointCaptureExport(t *testing.T) {
 	t.Run("Should omit unregistered stages and unrelated outcomes", func(t *testing.T) {
 		t.Parallel()
 		metrics := newMetricHarness(t, testRegistries(nil))
-		h, err := metrics.provider.Meter(telemetry.ScopeSession).Float64Histogram(telemetry.MetricCheckpointCaptureDuration)
+		h, err := metrics.provider.Meter(telemetry.ScopeSession).
+			Float64Histogram(telemetry.MetricCheckpointCaptureDuration)
 		if err != nil {
 			t.Fatal(err)
 		}
 		h.Record(t.Context(), 1, metric.WithAttributes(
-			telemetry.AttrCheckpointStage.String("private/path"), telemetry.AttrOutcome.String(telemetry.OutcomeApproved),
+			telemetry.AttrCheckpointStage.String(
+				"private/path",
+			),
+			telemetry.AttrOutcome.String(telemetry.OutcomeApproved),
 			telemetry.AttrSessionID.String("sess-0123456789abcdef"),
 		))
 		_, exported := metrics.collect(t)

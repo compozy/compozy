@@ -16,7 +16,17 @@ const (
 )
 
 var (
-	checkpointStages   = newValueSet("prepare", "lock", "discovery", "seed", "inventory", "tree", "pin", "finalize", "total")
+	checkpointStages = newValueSet(
+		"prepare",
+		"lock",
+		"discovery",
+		"seed",
+		"inventory",
+		"tree",
+		"pin",
+		"finalize",
+		"total",
+	)
 	checkpointOutcomes = newValueSet(OutcomeOK, OutcomeError, CheckpointTimeout, CheckpointSkipped)
 )
 
@@ -32,7 +42,11 @@ func RecordCheckpointCapture(ctx context.Context, outcome string, d CheckpointDu
 	}
 	record := func(stage string, duration time.Duration) {
 		if duration > 0 {
-			h.Record(ctx, duration.Seconds(), metric.WithAttributes(AttrCheckpointStage.String(stage), AttrOutcome.String(outcome)))
+			h.Record(
+				ctx,
+				duration.Seconds(),
+				metric.WithAttributes(AttrCheckpointStage.String(stage), AttrOutcome.String(outcome)),
+			)
 		}
 	}
 	record("prepare", d.Prepare)

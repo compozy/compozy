@@ -33,7 +33,15 @@ func (c checkout) verificationPaths(
 		return verify, nil
 	}
 	out := attributeWriter{verify: verify}
-	if err := c.source.stream(ctx, strings.NewReader(input.String()), &out, "check-attr", "-z", "--stdin", "--all"); err != nil {
+	if err := c.source.stream(
+		ctx,
+		strings.NewReader(input.String()),
+		&out,
+		"check-attr",
+		"-z",
+		"--stdin",
+		"--all",
+	); err != nil {
 		return nil, err
 	}
 	if out.field != 0 || len(out.partial) != 0 {

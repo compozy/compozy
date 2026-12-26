@@ -11,6 +11,7 @@ import (
 
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/execution"
+	"github.com/compozy/compozy/internal/profiling"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -140,7 +141,9 @@ func (r *spawnReaper) loop() {
 		case <-r.ctx.Done():
 			return
 		case <-ticker.C:
-			report, err := r.Sweep(r.ctx)
+			var report spawnReaperReport
+			var err error
+			profiling.Do(r.ctx, func(ctx context.Context) { report, err = r.Sweep(ctx) }, "operation", "spawn.sweep")
 			failure := ""
 			if err != nil && !errors.Is(err, context.Canceled) {
 				failure = err.Error()

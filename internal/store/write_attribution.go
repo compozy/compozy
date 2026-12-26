@@ -102,6 +102,7 @@ func observeWrite(ctx context.Context, operation string, started, admitted time.
 	if began {
 		attribution.Turn.Add(duration)
 	}
+	observeSlowOperation("write", duration)
 	observer := writeObserver.Load()
 	if observer == nil {
 		return
