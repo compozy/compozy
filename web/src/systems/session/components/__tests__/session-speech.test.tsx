@@ -84,15 +84,38 @@ const TEST_INHERITED_SOURCE = {
   inheritedWorkspaceId: "inherited-workspace",
 };
 
-function CachedInheritedResponse({ available }: { available: boolean }) {
-  const context = useGuardInheritedSpeech("source-session", available, ["inherited"]);
+interface CachedInheritedHistory {
+  messages: readonly { id: string; metadata?: unknown }[];
+  rangeExhausted: boolean;
+}
+
+const COMPLETE_INHERITED_HISTORY: CachedInheritedHistory = {
+  messages: [{ id: "inherited" }],
+  rangeExhausted: true,
+};
+
+function CachedInheritedResponse({
+  available,
+  history,
+}: {
+  available: boolean;
+  history: CachedInheritedHistory;
+}) {
+  const context = useGuardInheritedSpeech(
+    "source-session",
+    available,
+    history.messages,
+    history.rangeExhausted
+  );
   return (
     <SpeechContext value={context}>
       <SessionSpeechSourceContext value={TEST_INHERITED_SOURCE}>
-        <SessionSpeechAction
-          messageId="inherited"
-          prepared={prepareSpeechMarkdown(["Inherited text."])}
-        />
+        {history.messages.some(message => message.id === "inherited") ? (
+          <SessionSpeechAction
+            messageId="inherited"
+            prepared={prepareSpeechMarkdown(["Inherited text."])}
+          />
+        ) : null}
       </SessionSpeechSourceContext>
     </SpeechContext>
   );
@@ -102,14 +125,16 @@ function InheritedPane({
   available,
   showRow = true,
   readOnly = false,
+  history = COMPLETE_INHERITED_HISTORY,
 }: {
   available: boolean;
   showRow?: boolean;
   readOnly?: boolean;
+  history?: CachedInheritedHistory;
 }) {
   return (
     <SessionSpeechScope sessionId="session" workspaceId="workspace" readOnly={readOnly}>
-      {showRow ? <CachedInheritedResponse available={available} /> : null}
+      {showRow ? <CachedInheritedResponse available={available} history={history} /> : null}
       <SessionSpeechControls />
     </SessionSpeechScope>
   );
@@ -153,6 +178,51 @@ describe("session read aloud surface", () => {
     expect(synth.cancel).toHaveBeenCalledOnce();
     expect(screen.queryByTestId("session-speech-controls")).not.toBeInTheDocument();
   });
+
+  it.each(["complete absence", "known failure"] as const)(
+    "retains paused inherited speech when only the newest page reloads, then stops on %s",
+    reason => {
+      const synth = installSpeech(true);
+      const view = render(<InheritedPane available />);
+      fireEvent.click(screen.getByTestId("assistant-message-read-aloud"));
+      fireEvent.click(
+        within(screen.getByTestId("session-speech-controls")).getByRole("button", {
+          name: "Pause reading",
+        })
+      );
+      view.rerender(<InheritedPane available showRow={false} />);
+      // The source remounts after an inactive query was evicted. Its newest page
+      // does not include the older speaking row, but does not prove it was deleted.
+      view.rerender(
+        <InheritedPane
+          available
+          history={{
+            messages: [{ id: "newest" }],
+            rangeExhausted: false,
+          }}
+        />
+      );
+      expect(synth.cancel).not.toHaveBeenCalled();
+      expect(sessionSpeech.store.getSnapshot().context.phase).toBe("paused");
+      expect(screen.getByTestId("session-speech-controls")).toBeInTheDocument();
+      expect(screen.queryByTestId("assistant-message-read-aloud")).not.toBeInTheDocument();
+      view.rerender(
+        <InheritedPane
+          available
+          history={
+            reason === "complete absence"
+              ? { messages: [{ id: "newest" }], rangeExhausted: true }
+              : {
+                  messages: [{ id: "inherited", metadata: { custom: { speechFailedTurn: true } } }],
+                  rangeExhausted: false,
+                }
+          }
+        />
+      );
+      expect(synth.cancel).toHaveBeenCalledOnce();
+      expect(screen.queryByTestId("session-speech-controls")).not.toBeInTheDocument();
+    }
+  );
 
   it("revokes cached inherited speech without removing the displayed history", () => {
     const synth = installSpeech(true);

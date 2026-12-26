@@ -5,6 +5,12 @@ import { SpeechContext } from "../lib/session-speech-context";
 import { sessionSpeech } from "../lib/session-speech-coordinator";
 import { sameSpeechScope } from "../lib/session-speech-types";
 import { createSpeechAccessGuard } from "../lib/session-speech-access";
+import { speechMessageHasFailedTurn } from "../lib/session-speech-failure";
+
+interface InheritedSpeechMessage {
+  id: string;
+  metadata?: unknown;
+}
 
 export function useStopInheritedSpeech() {
   const context = use(SpeechContext);
@@ -19,7 +25,8 @@ export function useStopInheritedSpeech() {
 export function useGuardInheritedSpeech(
   sourceSessionId: string,
   available: boolean,
-  messageIds?: readonly string[]
+  messages?: readonly InheritedSpeechMessage[],
+  rangeExhausted = false
 ) {
   const context = use(SpeechContext);
   const key = useSelector(sessionSpeech.store, snapshot => snapshot.context.key);
@@ -31,8 +38,16 @@ export function useGuardInheritedSpeech(
       !sameSpeechScope(key, context.scope)
     )
       return;
-    if (!available || (messageIds && !messageIds.includes(key.messageId))) sessionSpeech.stop(key);
-  }, [available, context, key, messageIds, sourceSessionId]);
+    const message = messages?.find(item => item.id === key.messageId);
+    // On remount after cache eviction only the newest page may be loaded.
+    // A known failure revokes speech immediately; absence requires the whole range.
+    if (
+      !available ||
+      (message && speechMessageHasFailedTurn(message)) ||
+      (rangeExhausted && messages && !message)
+    )
+      sessionSpeech.stop(key);
+  }, [available, context, key, messages, rangeExhausted, sourceSessionId]);
   return available ? context : null;
 }
 

@@ -1682,7 +1682,7 @@ describe("SessionThread transcript states", () => {
         })
       );
       const queryClient = createQueryClient();
-      const owner = { id: "other-profile-id", name: "other-profile" };
+      const owner = { id: "other-profile-id", name: "other-profile", archived: false };
       const surface = (detail: SessionPayload) => (
         <QueryClientProvider client={queryClient}>
           <SessionProfileOwnerNotice
