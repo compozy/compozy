@@ -17,9 +17,10 @@ const agentMCPRecoveryTimeout = 10 * time.Second
 
 // AgentMCPUpdate retains the authored bytes until the catalog publishes a removal.
 type AgentMCPUpdate struct {
-	path      string
-	directory os.FileInfo
-	files     [2]agentMCPFile
+	RecoveryTimeout time.Duration
+	path            string
+	directory       os.FileInfo
+	files           [2]agentMCPFile
 }
 
 type agentMCPFile struct {
@@ -60,9 +61,10 @@ func (u *AgentMCPUpdate) prepare(ctx context.Context, dir *fileutil.Directory, p
 		return err
 	}
 	*u = AgentMCPUpdate{
-		path:      filepath.Dir(path),
-		directory: info,
-		files:     [2]agentMCPFile{{name: name}, {name: MCPJSONName}},
+		RecoveryTimeout: u.RecoveryTimeout,
+		path:            filepath.Dir(path),
+		directory:       info,
+		files:           [2]agentMCPFile{{name: name}, {name: MCPJSONName}},
 	}
 	labels := [...]string{"agent definition", "agent MCP sidecar"}
 	for i := range u.files {
@@ -90,6 +92,15 @@ func (f *agentMCPFile) publish(
 		return fmt.Errorf("config: publish %q: %w", f.name, err)
 	}
 	return nil
+}
+
+// RecoveryContext gives a failed publication a bounded lifetime after the caller disconnects.
+func (u *AgentMCPUpdate) RecoveryContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	timeout := u.RecoveryTimeout
+	if timeout <= 0 {
+		timeout = agentMCPRecoveryTimeout
+	}
+	return context.WithTimeout(context.WithoutCancel(ctx), timeout)
 }
 
 // Restore checks both targets before moving either one. A later author owns a

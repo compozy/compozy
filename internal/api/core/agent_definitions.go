@@ -106,7 +106,7 @@ func (h *BaseHandlers) updateAgent(c *gin.Context, req contract.UpdateAgentReque
 		return
 	}
 	var warnings []string
-	var update agentDefinitionUpdate
+	update := agentDefinitionUpdate{recoveryTimeout: h.AgentMCPRecoveryTimeout}
 	agent, err := writeAgentDefinitionWithMCP(
 		c.Request.Context(), h.Vault,
 		resolved.Entry.Def.SourcePath,

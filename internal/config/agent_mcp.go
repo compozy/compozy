@@ -181,7 +181,7 @@ func (u *AgentMCPUpdate) commit(
 		return AgentDef{}, err
 	}
 	// Finish local recovery after cancellation, including cancellation between the two writes.
-	recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), agentMCPRecoveryTimeout)
+	recovery, cancel := u.RecoveryContext(ctx)
 	defer cancel()
 	sidecarPublished := sidecar.committed != nil
 	restoreErr := u.restore(recovery, directory, write)

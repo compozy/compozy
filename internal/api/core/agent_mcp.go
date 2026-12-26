@@ -82,8 +82,9 @@ func agentMCPServersFromPayload(payload []contract.AgentMCPServerInput) []compoz
 }
 
 type agentDefinitionUpdate struct {
-	removal *compozyconfig.AgentMCPUpdate
-	minted  []string
+	recoveryTimeout time.Duration
+	removal         *compozyconfig.AgentMCPUpdate
+	minted          []string
 }
 
 // A nil update creates a definition. Only a removal requires recovery after a failed catalog publication.
@@ -94,7 +95,7 @@ func (u *agentDefinitionUpdate) write(
 	if len(removals) == 0 {
 		return compozyconfig.CreateAgentDefWithMCPServers(ctx, path, draft, u != nil, servers, nil)
 	}
-	u.removal = new(compozyconfig.AgentMCPUpdate)
+	u.removal = &compozyconfig.AgentMCPUpdate{RecoveryTimeout: u.recoveryTimeout}
 	u.minted = minted
 	return u.removal.Write(ctx, path, draft, servers, removals)
 }
@@ -202,7 +203,7 @@ func (h *BaseHandlers) syncUpdatedAgent(ctx context.Context, update *agentDefini
 	if err == nil || update.removal == nil {
 		return err
 	}
-	recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	recovery, cancel := update.removal.RecoveryContext(ctx)
 	defer cancel()
 	restoreErr := update.removal.Restore(recovery)
 	err = update.removal.WithRecoveryFiles(err)

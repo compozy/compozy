@@ -85,11 +85,13 @@ type BaseHandlerConfig struct {
 	Onboarding                OnboardingStore
 	AgentCatalog              AgentCatalog
 	AgentDefinitionSync       AgentDefinitionSync
-	ContextWindowResolver     ContextWindowResolver
-	ModelCatalog              ModelCatalogService
-	ProviderUsage             ProviderUsageService
-	ProviderAdapters          ProviderAdapterService
-	MarketplaceCatalog        MarketplaceCatalogService
+	// AgentMCPRecoveryTimeout bounds file restoration and catalog reconciliation. Nonpositive values use ten seconds.
+	AgentMCPRecoveryTimeout time.Duration
+	ContextWindowResolver   ContextWindowResolver
+	ModelCatalog            ModelCatalogService
+	ProviderUsage           ProviderUsageService
+	ProviderAdapters        ProviderAdapterService
+	MarketplaceCatalog      MarketplaceCatalogService
 	// VoiceModels is the one on-device dictation model store; every handler set must share it.
 	VoiceModels                 *localmodel.Store
 	OnProviderAuthSuccess       func()
@@ -193,6 +195,7 @@ type BaseHandlers struct {
 	Onboarding                   OnboardingStore
 	AgentCatalog                 AgentCatalog
 	AgentDefinitionSync          AgentDefinitionSync
+	AgentMCPRecoveryTimeout      time.Duration
 	ContextWindowResolver        ContextWindowResolver
 	ModelCatalog                 ModelCatalogService
 	ProviderUsage                ProviderUsageService
@@ -337,6 +340,7 @@ func baseHandlersFromConfig(cfg *BaseHandlerConfig, defaults baseHandlerDefaults
 		Onboarding:                   cfg.Onboarding,
 		AgentCatalog:                 cfg.AgentCatalog,
 		AgentDefinitionSync:          cfg.AgentDefinitionSync,
+		AgentMCPRecoveryTimeout:      cfg.AgentMCPRecoveryTimeout,
 		ContextWindowResolver:        cfg.ContextWindowResolver,
 		ModelCatalog:                 cfg.ModelCatalog,
 		ProviderUsage:                cfg.ProviderUsage,

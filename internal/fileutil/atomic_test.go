@@ -57,7 +57,14 @@ func TestAtomicWriteFileWritesContentAndPermissions(t *testing.T) {
 		if err != nil || first == nil {
 			t.Fatalf("first write = %v, %v", first, err)
 		}
-		if info, err := dir.AtomicWriteFileWithIdentity(ctx, "target", nil, 0o600, false); err == nil || info != nil {
+		if info, err := dir.AtomicWriteFileWithIdentity(
+			ctx,
+			"target",
+			nil,
+			0o600,
+			false,
+		); !errors.Is(err, os.ErrExist) ||
+			info != nil {
 			t.Fatalf("exclusive write = %v, %v", info, err)
 		}
 		canceled, cancel := context.WithCancel(ctx)

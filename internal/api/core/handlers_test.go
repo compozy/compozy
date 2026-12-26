@@ -5680,6 +5680,15 @@ func TestBaseHandlersAgentDefinitionMutations(t *testing.T) {
 			if scenario == "reconciliation failure" {
 				syncer.errs = append(syncer.errs, errors.New("reconciliation failed"))
 			}
+			budget := 10 * time.Second
+			switch scenario {
+			case "new sidecar":
+				budget = 23 * time.Second
+				fixture.Handlers.AgentMCPRecoveryTimeout = budget
+			case "frontmatter only":
+				fixture.Handlers.AgentMCPRecoveryTimeout = -time.Second
+			}
+			var failedAt time.Time
 			var external, published []byte
 			var catalog compozyconfig.AgentDef
 			syncer.onSync = func(ctx context.Context, call int) {
@@ -5705,7 +5714,12 @@ func TestBaseHandlersAgentDefinitionMutations(t *testing.T) {
 					if scenario == "new sidecar" {
 						cancel()
 					}
+					failedAt = time.Now()
 				case 2:
+					deadline, bounded := ctx.Deadline()
+					if !bounded || deadline.Before(failedAt.Add(budget)) || deadline.After(time.Now().Add(budget)) {
+						t.Fatalf("recovery deadline = %v, want budget %v after failure", deadline, budget)
+					}
 					if ctx.Err() != nil {
 						t.Fatalf("reconciliation inherited cancellation: %v", ctx.Err())
 					}
