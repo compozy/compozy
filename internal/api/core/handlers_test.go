@@ -5680,6 +5680,7 @@ func TestBaseHandlersAgentDefinitionMutations(t *testing.T) {
 				syncer.errs = append(syncer.errs, errors.New("reconciliation failed"))
 			}
 			var external []byte
+			var catalog compozyconfig.AgentDef
 			syncer.onSync = func(ctx context.Context, call int) {
 				t.Helper()
 				switch call {
@@ -5688,6 +5689,8 @@ func TestBaseHandlersAgentDefinitionMutations(t *testing.T) {
 					if err != nil || changed.Prompt != "Updated." || len(changed.MCPServers) != len(additions) {
 						t.Fatalf("committed definition = %#v, %v", changed, err)
 					}
+					// The catalog stores the new spec before a later publication step fails.
+					catalog = changed
 					if scenario == "concurrent edit" {
 						// An external editor changes only whitespace. The semantic digest stays the same.
 						external = append(read(sidecar), '\n')
@@ -5704,6 +5707,17 @@ func TestBaseHandlersAgentDefinitionMutations(t *testing.T) {
 					}
 					if external == nil && !bytes.Equal(read(path), original) {
 						t.Fatal("reconciled the detached definition")
+					}
+					if len(additions) > 0 &&
+						stored[catalog.MCPServers[0].SecretHeaders["Authorization"]] != "new secret" {
+						t.Fatal("catalog referenced a deleted credential during reconciliation")
+					}
+					if scenario != "reconciliation failure" {
+						recovered, err := compozyconfig.LoadAgentDefFile(path)
+						if err != nil {
+							t.Fatal(err)
+						}
+						catalog = recovered
 					}
 				}
 			}
@@ -5729,12 +5743,22 @@ func TestBaseHandlersAgentDefinitionMutations(t *testing.T) {
 				}
 				return
 			}
-			if scenario == "reconciliation failure" &&
-				!strings.Contains(failed.Body.String(), "reconciliation failed") {
-				t.Fatalf("missing reconciliation error: %s", failed.Body)
+			wantRefs := 1
+			if scenario == "reconciliation failure" {
+				wantRefs++
+				if !strings.Contains(failed.Body.String(), "reconciliation failed") {
+					t.Fatalf("missing reconciliation error: %s", failed.Body)
+				}
+				if ref := catalog.MCPServers[0].SecretHeaders["Authorization"]; stored[ref] != "new secret" {
+					t.Fatal("the last published catalog contains a dangling Vault reference")
+				}
 			}
-			if !bytes.Equal(read(path), original) || len(stored) != 1 {
-				t.Fatal("lost original definition or retained new credentials")
+			if !bytes.Equal(read(path), original) || len(stored) != wantRefs {
+				t.Fatalf(
+					"unexpected definition or credential count after recovery: got %d, want %d",
+					len(stored),
+					wantRefs,
+				)
 			}
 			if oldSidecar != nil {
 				if !bytes.Equal(read(sidecar), oldSidecar) {

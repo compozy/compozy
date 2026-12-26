@@ -201,15 +201,18 @@ func (h *BaseHandlers) syncUpdatedAgent(ctx context.Context, update *agentDefini
 	if err == nil || update.removal == nil {
 		return err
 	}
-	if restoreErr := update.removal.Restore(); restoreErr != nil {
+	restoreErr := update.removal.Restore()
+	if restoreErr != nil {
 		err = errors.Join(err, fmt.Errorf("api: restore agent after catalog failure: %w", restoreErr))
-	} else {
-		err = errors.Join(err, rollbackAgentMCPRefs(ctx, h.Vault, update.minted))
 	}
 	recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	if reconcileErr := h.AgentDefinitionSync.Sync(recovery); reconcileErr != nil {
-		err = errors.Join(err, fmt.Errorf("api: reconcile catalog after agent update failure: %w", reconcileErr))
+		return errors.Join(err, fmt.Errorf("api: reconcile catalog after agent update failure: %w", reconcileErr))
+	}
+	// A partial publication can still serve the new references until reconciliation succeeds.
+	if restoreErr == nil {
+		err = errors.Join(err, rollbackAgentMCPRefs(ctx, h.Vault, update.minted))
 	}
 	return err
 }
