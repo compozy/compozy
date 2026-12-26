@@ -9,9 +9,10 @@ appId: ${MAESTRO_APP_ID}
 - extendedWaitUntil:
     notVisible: ".*, loading"
     timeout: 20000
-- tapOn: "Prompt"
-- inputText: ${PROMPT}
 - tapOn: "Start session"
 - extendedWaitUntil:
     visible: "Message"
     timeout: 45000
+- tapOn: "Message"
+- inputText: ${PROMPT}
+- tapOn: "Send"

@@ -13,7 +13,7 @@ import { SessionScreen } from "@/features/sessions/session-screen";
 import { useSessionScreen } from "@/features/sessions/use-session-screen";
 
 /** `title` shows in the header until the session loads. */
-type SessionParams = SessionRouteParams & { title?: string };
+type SessionParams = SessionRouteParams & { title?: string; focus?: string };
 
 /** M5. `computer`, `workspace`, and `session` are the three parts of a `SessionRef`. */
 export default function SessionRoute() {
@@ -21,10 +21,25 @@ export default function SessionRoute() {
   const session = sessionRefOf(params);
   // A new key gives another session its own transcript, draft, and stream.
   const key = `${session.computerId}:${session.sessionId}`;
-  return <Session key={key} session={session} title={params.title} />;
+  return (
+    <Session
+      key={key}
+      session={session}
+      title={params.title}
+      focusComposer={params.focus === "composer"}
+    />
+  );
 }
 
-function Session({ session, title }: { session: SessionRef; title?: string }) {
+function Session({
+  session,
+  title,
+  focusComposer,
+}: {
+  session: SessionRef;
+  title?: string;
+  focusComposer: boolean;
+}) {
   const locale = useLocale();
   const router = useRouter();
   const toSessions = () => router.dismissTo("/sessions");
@@ -47,6 +62,11 @@ function Session({ session, title }: { session: SessionRef; title?: string }) {
   return (
     <SessionScreen
       {...screen}
+      composer={{
+        ...screen.composer,
+        autoFocus: focusComposer,
+        onFocus: focusComposer ? () => router.setParams({ focus: undefined }) : undefined,
+      }}
       header={{
         ...header,
         // A notification can open the session with no screen below it.

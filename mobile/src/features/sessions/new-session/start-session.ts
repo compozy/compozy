@@ -1,8 +1,7 @@
-import { createPromptSend } from "@compozy/client-core";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_new_session";
 
-import { isSuspended, toComputerApiError } from "@/data/api-error";
+import { isSuspended, providerNeedsLogin, toComputerApiError } from "@/data/api-error";
 import type {
   SessionAgentOption,
   SessionProjectOption,
@@ -11,13 +10,12 @@ import type {
 } from "@/data/sessions";
 
 import type { OptionList } from "./new-session-sheet";
-import type { AttemptStorage, StartAttempt } from "./start-attempt";
+import type { AttemptStorage } from "./start-attempt";
 
 export interface StartInput {
   computerId: string;
   projectId: string;
   agentName: string;
-  prompt: string;
 }
 
 function firstKnown<Option>(
@@ -56,70 +54,38 @@ export function chooseAgent(
   );
 }
 
-/**
- * Creates a session and sends its first prompt (US-016.AC-1). An answer can get lost, and the prompt
- * can fail after the session exists. The next attempt then uses the same session, and the same
- * prompt if it did not change.
- */
+/** A retry uses the same creation key even after the user closes the sheet. */
 export class SessionStarter {
-  private attempt: StartAttempt | null = null;
-
   constructor(
-    private readonly api: SessionsApi,
+    private readonly api: Pick<SessionsApi, "create">,
     private readonly createId: () => string,
     private readonly stored: AttemptStorage
   ) {}
 
-  async start(input: StartInput): Promise<SessionRef> {
-    const attempt = this.attemptFor(input);
-    this.keep(attempt);
-    const ref = attempt.ref ?? (await this.create(input, attempt.key));
-    if (!attempt.ref) this.keep({ ...attempt, ref });
-    try {
-      await this.api.sendPrompt(ref, attempt.send);
-    } catch (cause) {
-      // The session of an earlier attempt can be gone from the computer. This start needs a new one.
-      if (!attempt.ref || toComputerApiError(cause).status !== 404) throw cause;
-      this.forget(attempt.key);
-      return this.start(input);
-    }
-    this.forget(attempt.key);
+  async start({ computerId, projectId, agentName }: StartInput): Promise<SessionRef> {
+    const choice = JSON.stringify([computerId, projectId, agentName]);
+    const attempt = this.stored.find(choice) ?? {
+      choice,
+      key: this.createId(),
+      startedAt: Date.now(),
+    };
+    this.stored.save(attempt);
+    const session = await this.api.create(computerId, {
+      workspaceId: projectId,
+      agentName,
+      idempotencyKey: attempt.key,
+    });
+    const ref = { computerId, workspaceId: session.workspace_id, sessionId: session.id };
+    this.stored.finish(attempt.key, ref);
     return ref;
   }
-
-  private attemptFor({ computerId, projectId, agentName, prompt }: StartInput): StartAttempt {
-    const choice = JSON.stringify([computerId, projectId, agentName]);
-    const text = prompt.trim();
-    const open = this.attempt?.choice === choice ? this.attempt : this.stored.find(choice, text);
-    if (open?.send.text === text) return open;
-    const send = createPromptSend({ text }, this.createId);
-    if (open) return { ...open, send };
-    return { choice, key: this.createId(), ref: null, send, startedAt: Date.now() };
-  }
-
-  private async create({ computerId, projectId, agentName }: StartInput, idempotencyKey: string) {
-    const input = { workspaceId: projectId, agentName, idempotencyKey };
-    const session = await this.api.create(computerId, input);
-    return { computerId, workspaceId: session.workspace_id, sessionId: session.id };
-  }
-
-  private keep(attempt: StartAttempt) {
-    this.attempt = attempt;
-    this.stored.save(attempt);
-  }
-
-  private forget(key: string) {
-    this.attempt = null;
-    this.stored.remove(key);
-  }
 }
-
-const SIGNED_OUT_CODES = new Set(["provider_not_authenticated", "provider_auth_required"]);
 
 /** Why a start failed. It has no words, because the hook keeps it. */
 export type NewSessionError =
   /** The computer's own reason stays in its language. Null when it sent none. */
   | { kind: "failed"; computerName: string; reason: string | null }
+  | { kind: "choice_gone"; computerName: string; reason: null }
   /** The provider says that it needs a sign-in on the computer. */
   | { kind: "signed_out"; computerName: string; reason: string | null };
 
@@ -127,7 +93,14 @@ export type NewSessionError =
 export function startSessionError(cause: unknown, computerName: string): NewSessionError | null {
   if (isSuspended(cause)) return null;
   const error = toComputerApiError(cause);
-  if (error.code !== null && SIGNED_OUT_CODES.has(error.code)) {
+  if (
+    error.code === "field_not_allowed_for_device_kind" ||
+    error.code === "workspace_not_found" ||
+    error.code === "agent_not_found"
+  ) {
+    return { kind: "choice_gone", computerName, reason: null };
+  }
+  if (providerNeedsLogin(error.code)) {
     return { kind: "signed_out", computerName, reason: error.reason };
   }
   return { kind: "failed", computerName, reason: error.reason };
@@ -139,6 +112,9 @@ export function newSessionErrorText(
   locale: Locale
 ) {
   const failed = m.mobile_new_session_start_failed({ computer: computerName }, { locale });
+  if (kind === "choice_gone") {
+    return { title: failed, detail: m.mobile_new_session_choice_gone({}, { locale }) };
+  }
   if (kind === "signed_out") {
     return {
       title: reason ?? failed,

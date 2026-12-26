@@ -11,6 +11,7 @@ import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_transcript";
 import * as transcript from "@compozy/i18n/messages/transcript";
 
+import { providerNeedsLogin } from "@/data/api-error";
 import type { TranscriptMessagePart } from "@/data/sessions";
 
 import { countText, type CountMessages, type Message } from "./messages";
@@ -41,7 +42,6 @@ const USER_STOP_REASONS = [
 /** Stops that a person or a limit caused. They are not failures of the session. */
 const CALM_STOP_REASONS = new Set([...USER_STOP_REASONS, "timeout", "owner_released", "shutdown"]);
 const FAILED_STOP_REASONS = new Set(["error", "agent_crashed"]);
-const SIGN_IN_REQUIRED_CODE = "provider_auth_required";
 
 /** The event of a part, or null when the part carries none. */
 export function eventOf(part: TranscriptMessagePart): AgentEventPayload | null {
@@ -164,7 +164,7 @@ function errorText(event: AgentEventPayload, { computerName, locale }: Place): s
     textOf(event.text) ??
     m.mobile_transcript_turn_not_completed({}, { locale });
   // The provider account is on the computer, so the phone cannot sign in to it (US-016.EC-2).
-  return event.provider_error?.code === SIGN_IN_REQUIRED_CODE
+  return providerNeedsLogin(event.provider_error?.code)
     ? `${error}\n${m.mobile_transcript_sign_in_on({ computer: computerName }, { locale })}`
     : error;
 }
