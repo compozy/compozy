@@ -228,7 +228,7 @@ describe("Project hook review", () => {
     expect(docs()).toBeVisible();
 
     server.use(http.get(path, () => HttpResponse.json({ declarations: [projectHookFixture] })));
-    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await user.click(screen.getByRole("button", { name: /^Retry\b/ }));
     expect(await screen.findByText(/bun run typecheck/)).toBeVisible();
     expect(screen.queryByTestId("settings-page-hooks-empty")).toBeNull();
   });

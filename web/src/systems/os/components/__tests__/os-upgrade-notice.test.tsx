@@ -384,7 +384,7 @@ describe("Project approval notice", () => {
     JSON.stringify([projectHookFixture.id, projectHookFixture.digest]),
   ]);
 
-  it("reads existing dismissals and follows changes from another window", async () => {
+  it("reads existing dismissals and preserves a newer dismissal from another window", async () => {
     setActiveWorkspaceId(workspaceId);
     setProfileView({ kind: "profile", profile: "default" });
     const declarations = [projectHookFixture];
@@ -396,21 +396,22 @@ describe("Project approval notice", () => {
     await waitFor(() => expect(client.getQueryData(key)).toEqual({ declarations }));
     expect(result.current).toBeNull();
 
+    const newer = { ...projectHookFixture, digest: "build-v2" };
+    const newValue = JSON.stringify([JSON.stringify([newer.id, newer.digest])]);
+    act(() => {
+      localStorage.setItem(storageKey, newValue);
+      window.dispatchEvent(new StorageEvent("storage", { key: storageKey, newValue }));
+    });
+    await waitFor(() => expect(result.current?.count).toBe(1));
+    expect(localStorage.getItem(storageKey)).toBe(newValue);
+    act(() => {
+      client.setQueryData(key, { declarations: [newer] });
+    });
+    await waitFor(() => expect(result.current).toBeNull());
+    expect(localStorage.getItem(storageKey)).toBe(newValue);
     act(() => {
       localStorage.removeItem(storageKey);
       window.dispatchEvent(new StorageEvent("storage", { key: storageKey, newValue: null }));
-    });
-    await waitFor(() => expect(result.current?.count).toBe(1));
-    act(() => {
-      localStorage.setItem(storageKey, storedSignature);
-      window.dispatchEvent(
-        new StorageEvent("storage", { key: storageKey, newValue: storedSignature })
-      );
-    });
-    expect(result.current).toBeNull();
-    act(() => {
-      localStorage.removeItem(storageKey);
-      window.dispatchEvent(new StorageEvent("storage", { key: null }));
     });
     await waitFor(() => expect(result.current?.count).toBe(1));
   });
