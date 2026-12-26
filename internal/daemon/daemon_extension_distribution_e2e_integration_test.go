@@ -26,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Masterminds/semver/v3"
 	compozycontract "github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
@@ -1730,8 +1731,20 @@ func testDaemonCuratedCatalogLifecycle(t *testing.T, catalogBinary func() (strin
 	t.Cleanup(catalog.Close)
 	contextEntry := distributionCatalogEntry(t, root, "context7")
 	bridgeEntry := distributionCatalogEntry(t, root, "herdr-bridge")
+	manifest, err := extensionpkg.LoadManifest(filepath.Join(root, "catalog", "packages", "herdr-bridge"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := semver.StrictNewVersion(manifest.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed, upgrade := manifest.Version, current.IncPatch().String()
+	if bridgeEntry["version"] != installed {
+		t.Fatalf("catalog bridge version = %v, want package version %s", bridgeEntry["version"], installed)
+	}
 	contextArchive := packageDistributionCatalog(t, ctx, binaryPath, root, "context7", contextEntry["version"].(string))
-	bridgeArchive := packageDistributionCatalog(t, ctx, binaryPath, root, "herdr-bridge", "0.3.3")
+	bridgeArchive := packageDistributionCatalog(t, ctx, binaryPath, root, "herdr-bridge", installed)
 	catalog.setCatalogArtifact(contextEntry, contextArchive)
 	bridgeAsset := catalog.setCatalogArtifact(bridgeEntry, bridgeArchive)
 	binDir := t.TempDir()
@@ -1827,7 +1840,7 @@ func testDaemonCuratedCatalogLifecycle(t *testing.T, catalogBinary func() (strin
 	if _, err := os.Stat(extensionpkg.ManagedInstallPath(runtime.HomePaths, "herdr-bridge")); !os.IsNotExist(err) {
 		t.Fatalf("digest mismatch left a partial installation: %v", err)
 	}
-	assertDistributionCatalogListing(t, ctx, runtime, "herdr-bridge", "0.3.3", "", false)
+	assertDistributionCatalogListing(t, ctx, runtime, "herdr-bridge", installed, "", false)
 	catalog.mu.Lock()
 	corrupt.payload = bridgeArchive
 	catalog.assets[bridgeAsset] = corrupt
@@ -1840,17 +1853,17 @@ func testDaemonCuratedCatalogLifecycle(t *testing.T, catalogBinary func() (strin
 		request,
 		http.StatusCreated,
 	)
-	assertDistributionCatalogListing(t, ctx, runtime, "herdr-bridge", "0.3.3", "0.3.3", false)
-	bridgeEntry["version"] = "0.3.4"
+	assertDistributionCatalogListing(t, ctx, runtime, "herdr-bridge", installed, installed, false)
+	bridgeEntry["version"] = upgrade
 	catalog.setCatalogArtifact(
 		bridgeEntry,
-		packageDistributionCatalog(t, ctx, binaryPath, root, "herdr-bridge", "0.3.4"),
+		packageDistributionCatalog(t, ctx, binaryPath, root, "herdr-bridge", upgrade),
 	)
 	refreshDistributionCatalog(t, ctx, runtime)
-	assertDistributionCatalogListing(t, ctx, runtime, "herdr-bridge", "0.3.4", "0.3.3", true)
+	assertDistributionCatalogListing(t, ctx, runtime, "herdr-bridge", upgrade, installed, true)
 	requestDistributionJSON(t, ctx, runtime.HTTPClient, http.MethodPost, runtime.HTTPURL("/api/extensions/update"),
 		compozycontract.UpdateExtensionsRequest{Names: []string{"herdr-bridge"}}, http.StatusOK)
-	assertDistributionCatalogListing(t, ctx, runtime, "herdr-bridge", "0.3.4", "0.3.4", false)
+	assertDistributionCatalogListing(t, ctx, runtime, "herdr-bridge", upgrade, upgrade, false)
 }
 
 func distributionCatalogEntry(t *testing.T, root, id string) map[string]any {

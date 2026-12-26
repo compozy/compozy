@@ -69,19 +69,7 @@ func CodegenCheck() error {
 	if err := storeschema.CheckSQLC(ctx, "."); err != nil {
 		return err
 	}
-	if err := runCommandInDir(
-		ctx,
-		"extensions/swarm",
-		"go",
-		"run",
-		"scripts/generate-manifest.go",
-		"--check",
-	); err != nil {
-		return err
-	}
-	if err := runCommandInDir(
-		ctx, "extensions/spec-cycle", "go", "run", "scripts/generate-manifest.go", "--check",
-	); err != nil {
+	if err := checkExtensionManifests(ctx); err != nil {
 		return err
 	}
 	if err := OpenDesignCheck(); err != nil {
@@ -141,6 +129,15 @@ func CodegenCheck() error {
 		return err
 	}
 	return markCodegenChecked()
+}
+
+func checkExtensionManifests(ctx context.Context) error {
+	for _, dir := range []string{"extensions/swarm", "extensions/spec-cycle"} {
+		if err := runCommandInDir(ctx, dir, "go", "run", "scripts/generate-manifest.go", "--check"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // OpenDesignGenerate refreshes the bundled extension from its local sources.

@@ -194,8 +194,15 @@ describe("Served motion", () => {
       vi.useFakeTimers();
     });
 
-    afterEach(() => {
-      vi.useRealTimers();
+    afterEach(async () => {
+      try {
+        // Motion retains the original requestAnimationFrame. Let jsdom release its frame interval
+        // on the same clock that created it before the next test hydrates a real frame.
+        cleanup();
+        await vi.runOnlyPendingTimersAsync();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("keeps the Pix decision visible and translates its description when the language changes", async () => {
@@ -271,20 +278,25 @@ describe("Served motion", () => {
         .spyOn(Element.prototype, "getBoundingClientRect")
         .mockReturnValue(DOMRect.fromRect({ y: onScreen ? 100 : 5000, height: 20 }));
       const root = await act(async () => hydrateRoot(container, page));
-      // Motion values reach the DOM on the next animation frame.
-      await act(() => new Promise(resolve => requestAnimationFrame(() => resolve(undefined))));
-      const shown = typedText(container, command);
-      act(() => root.unmount());
-      rect.mockRestore();
-      container.remove();
-      return shown;
+      try {
+        // Motion values reach the DOM on the next animation frame.
+        await act(() => new Promise(resolve => requestAnimationFrame(() => resolve(undefined))));
+        return typedText(container, command);
+      } finally {
+        act(() => root.unmount());
+        rect.mockRestore();
+        container.remove();
+      }
     };
 
     // On screen at hydration: stays as served. Below the fold: clears out of sight to type later.
-    expect(await hydrate(true)).toBe(command);
-    expect(await hydrate(false)).toBe("");
-    expect(errors).not.toHaveBeenCalled();
-    errors.mockRestore();
+    try {
+      expect(await hydrate(true)).toBe(command);
+      expect(await hydrate(false)).toBe("");
+      expect(errors).not.toHaveBeenCalled();
+    } finally {
+      errors.mockRestore();
+    }
   });
 });
 

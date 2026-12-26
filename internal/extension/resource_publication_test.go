@@ -559,9 +559,10 @@ func TestResolveManifestMCPServerInputs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		const tokenRef = "vault:extensions/global/github/env/GITHUB_PERSONAL_ACCESS_TOKEN"
 		for _, endpoint := range []string{"", "unix:///tmp/colima/docker.sock"} {
 			state := InputState{Values: map[string]InputValueRecord{
-				"github_personal_access_token": {Type: "secret", SecretRef: "vault:github", Active: true},
+				"github_personal_access_token": {Type: "secret", SecretRef: tokenRef, Active: true},
 			}}
 			if endpoint != "" {
 				raw, err := json.Marshal(endpoint)
@@ -581,7 +582,7 @@ func TestResolveManifestMCPServerInputs(t *testing.T) {
 			}
 			got, ok := servers[0].Env["DOCKER_HOST"]
 			if got != endpoint || ok != (endpoint != "") ||
-				servers[0].SecretEnv["GITHUB_PERSONAL_ACCESS_TOKEN"] != "vault:github" {
+				servers[0].SecretEnv["GITHUB_PERSONAL_ACCESS_TOKEN"] != tokenRef {
 				t.Fatalf("GitHub launch config = %+v", servers[0])
 			}
 		}
