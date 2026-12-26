@@ -5561,7 +5561,8 @@ func TestSessionProcessHandlers(t *testing.T) {
 			})
 		}
 	})
-	// Invariant: only a timed-out stop schedules deferred cleanup; the original error response is preserved.
+	// Terminate survives the caller. A waited stop preserves the timeout response.
+	// A nonblocking stop reports acceptance and gives its deferred waiter the deadline.
 	// Owner/canonical suite: HTTP session process policies.
 	for _, wait := range []bool{false, true} {
 		t.Run(fmt.Sprintf("Should preserve cleanup after stop deadline with wait=%t", wait), func(t *testing.T) {
@@ -5578,10 +5579,7 @@ func TestSessionProcessHandlers(t *testing.T) {
 			}
 			handlers := newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t))
 			handlers.SessionProcesses = processes
-			body := `{"processes":"terminate"}`
-			if wait {
-				body = `{"wait":true,"processes":"terminate"}`
-			}
+			body := fmt.Sprintf(`{"wait":%t,"processes":"terminate"}`, wait)
 			request := httptest.NewRequestWithContext(
 				t.Context(),
 				http.MethodPost,
@@ -5591,10 +5589,21 @@ func TestSessionProcessHandlers(t *testing.T) {
 			request.Header.Set("Content-Type", "application/json")
 			response := httptest.NewRecorder()
 			newTestRouter(t, handlers).ServeHTTP(response, request)
-			if response.Code < 400 || processes.afterStop == nil || processes.calls != 0 {
+			want := http.StatusAccepted
+			if wait {
+				want = http.StatusGatewayTimeout
+			}
+			if response.Code != want || processes.afterStop == nil || processes.calls != 0 {
 				t.Fatalf("status=%d callback=%t cleanup=%d", response.Code, processes.afterStop != nil, processes.calls)
 			}
-			manager.afterDeadline = true
+			if !wait {
+				if err := processes.afterStop(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("deferred wait returned %v, want the stop deadline", err)
+				}
+			}
+			if !manager.afterDeadline {
+				t.Fatal("the stop deadline was not observed")
+			}
 			if err := processes.afterStop(t.Context()); err != nil {
 				t.Fatal(err)
 			}

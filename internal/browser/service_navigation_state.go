@@ -128,6 +128,10 @@ func (t *liveTab) notifyNavigation() {
 		failure: t.info.LoadError,
 	}
 	committed := next.document != t.nav.published.document
+	// Before the first frame event, a static page can report its URL only through metadata.
+	// A title or history update must not invalidate a committed frame.
+	refreshStill := next.document == 0 && next.url != "" && !next.loading &&
+		(next.url != t.nav.published.url || t.nav.published.loading)
 	changed := next != t.nav.published
 	loadChanged := next.loading != t.nav.published.loading || next.waiting != t.nav.published.waiting
 	t.nav.published = next
@@ -143,6 +147,9 @@ func (t *liveTab) notifyNavigation() {
 			return
 		}
 		for _, v := range t.hub.Viewers() {
+			if refreshStill {
+				v.window.DiscardFrames()
+			}
 			if err := v.window.Control([]byte(`{"type":"page_info"}`)); err != nil {
 				slog.Debug("Cannot send the browser page notice.", fieldTabID, t.id)
 			}

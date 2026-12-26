@@ -3375,6 +3375,7 @@ func TestSettingsCollectionHandlersDelegateValidPayloads(t *testing.T) {
 					t.Fatalf("cached list request = %+v", req)
 				}
 			},
+			assertResponse: assertSettingsMCPList,
 		},
 		{
 			name:   "list mcp servers",
@@ -3390,14 +3391,7 @@ func TestSettingsCollectionHandlersDelegateValidPayloads(t *testing.T) {
 					t.Fatalf("LastListCollectionRequest = %#v", service.LastListCollectionRequest)
 				}
 			},
-			assertResponse: func(t *testing.T, resp *httptest.ResponseRecorder) {
-				t.Helper()
-				var payload contract.SettingsMCPServersResponse
-				testutil.DecodeJSONResponse(t, resp, &payload)
-				if len(payload.MCPServers) != 1 || payload.MCPServers[0].Name != "memory" {
-					t.Fatalf("mcp servers payload = %#v, want memory server", payload)
-				}
-			},
+			assertResponse: assertSettingsMCPList,
 		},
 
 		{
@@ -3670,6 +3664,15 @@ func TestSettingsCollectionHandlersDelegateValidPayloads(t *testing.T) {
 			tc.assertResponse(t, resp)
 			tc.assert(t, service)
 		})
+	}
+}
+
+func assertSettingsMCPList(t *testing.T, resp *httptest.ResponseRecorder) {
+	t.Helper()
+	var payload contract.SettingsMCPServersResponse
+	testutil.DecodeJSONResponse(t, resp, &payload)
+	if len(payload.MCPServers) != 1 || payload.MCPServers[0].Name != "memory" {
+		t.Fatalf("mcp servers payload = %#v, want memory server", payload)
 	}
 }
 
