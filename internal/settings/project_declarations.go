@@ -62,9 +62,6 @@ type ProjectAgentRecorder interface {
 	) error
 }
 
-var _ ProjectDeclarationService = (*service)(nil)
-var _ ProjectAgentRecorder = (*service)(nil)
-
 func projectOperator(ctx context.Context) bool {
 	operator, _ := ctx.Value(projectOperatorKey{}).(bool)
 	return operator
@@ -160,6 +157,11 @@ func (s *service) changeProjectDeclaration(
 		return ProjectDeclaration{}, err
 	}
 	if i := slices.IndexFunc(current, match); i >= 0 {
+		if !revoke && current[i].Digest != digest {
+			return ProjectDeclaration{}, &ProjectDeclarationError{
+				Code: "project_declaration_changed", Message: "The declaration changed. Review it again.",
+			}
+		}
 		return current[i], nil
 	}
 	return ProjectDeclaration{}, &ProjectDeclarationError{

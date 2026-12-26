@@ -86,7 +86,8 @@ func (r *Resolver) resolveAgentConfig(
 	r.mu.RLock()
 	cached := r.agentConfigCache[cacheKey]
 	generation := r.agentConfigGeneration
-	if (!compareConfig || cached == compared) && r.agentConfigFreshLocked(cached, ws, now) {
+	if (!compareConfig || cached == compared) && r.agentConfigFreshLocked(cached, ws, now) &&
+		cached.resolved.ProfileID == profileID {
 		cached.setLastAccess(now)
 		if observed := r.agentConfigObserved[cacheKey]; observed != nil {
 			observed.setLastAccess(now)
@@ -105,8 +106,9 @@ func (r *Resolver) resolveAgentConfig(
 	r.mu.Lock()
 	r.evictExpiredLocked(now)
 	cached = r.agentConfigCache[cacheKey]
-	if cached != nil && sameWorkspaceRuntimeInputs(cached.resolved.Workspace, ws) &&
-		generation == r.agentConfigGeneration && filesnap.Equal(cached.snapshots, scan.snapshots) {
+	if cached != nil && cached.resolved.ProfileID == profileID && sameWorkspaceRuntimeInputs(cached.resolved.Workspace, ws) &&
+		generation == r.agentConfigGeneration &&
+		filesnap.Equal(cached.snapshots, scan.snapshots) {
 		cached.setLastAccess(now)
 		r.touchAgentConfigObservationLocked(cacheKey, nil, now)
 		cached.validatedAt = now
