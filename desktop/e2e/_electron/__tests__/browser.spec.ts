@@ -1267,6 +1267,9 @@ test.describe("A page that the app hosts", () => {
     try {
       const { subagent, tabId } = await openSessionPage(launchDesktop, { site, agents }, "/home");
       const tab = { tab_id: tabId };
+      toolOutput(
+        await subagent.call("wait", { ...tab, control_available: true, timeout_ms: 45_000 })
+      );
       toolOutput(await subagent.call("control", { ...tab, action: "take" }));
       const url = secure.url("/secure");
       const code = "net::ERR_CERT_AUTHORITY_INVALID";
