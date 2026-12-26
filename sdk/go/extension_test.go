@@ -587,7 +587,10 @@ func TestHostAPIRejectsSensitiveParams(t *testing.T) {
 			record("skill", `{"mcp_servers":[{"SecretEnv":{"TOKEN":"env:COMPOZY_CLAIM_HIDDEN"}}]}`),
 			record("skill", `{"metadata":{"secret_env":{"PASSWORD":"env:VALUE"}}}`),
 		} {
-			if err := send(invalid); err == nil || strings.Contains(strings.ToLower(err.Error()), "compozy_claim_hidden") {
+			if err := send(
+				invalid,
+			); err == nil ||
+				strings.Contains(strings.ToLower(err.Error()), "compozy_claim_hidden") {
 				t.Fatalf("invalid %s reference was accepted or exposed", invalid.Kind)
 			}
 		}
