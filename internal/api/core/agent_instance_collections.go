@@ -1,7 +1,6 @@
 package core
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -205,26 +204,18 @@ func (h *BaseHandlers) allowAgentDefinitionDeletion(c *gin.Context, profileID, w
 	}
 }
 
-// ResolveInstanceWorkspace gives the workspace ID of a reference. The global agents and an empty reference
-// have none.
-func (h *BaseHandlers) ResolveInstanceWorkspace(ctx context.Context, ref string) (string, error) {
-	if ref == "" || ref == userScopeWorkspaceRef {
-		return "", nil
-	}
-	// A filter of stored rows needs only the registration. Resolve can write the identity and the root of
-	// the workspace, and it fails without the folder.
-	registered, err := h.Workspaces.Get(ctx, ref)
-	return registered.ID, err
-}
-
 func (h *BaseHandlers) agentInstanceListQuery(
 	c *gin.Context,
 	scope profilepkg.ReadScope,
 	all bool,
 ) (agentinstance.ListQuery, error) {
-	workspaceID, err := h.ResolveInstanceWorkspace(c.Request.Context(), c.Query("workspace"))
-	if err != nil {
-		return agentinstance.ListQuery{}, err
+	workspaceID := ""
+	if ref := c.Query("workspace"); ref != "" && ref != userScopeWorkspaceRef {
+		resolved, err := h.Workspaces.Resolve(c.Request.Context(), ref)
+		if err != nil {
+			return agentinstance.ListQuery{}, err
+		}
+		workspaceID = resolved.ID
 	}
 	limit := 50
 	if value := c.Query("limit"); value != "" {

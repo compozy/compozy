@@ -214,7 +214,7 @@ func (n *daemonNativeTools) quietCheckIns(
 		HeartbeatStatus: n.deps.HeartbeatStatus,
 		AgentCatalog:    n.deps.AgentCatalog,
 	}
-	workspaceID, err := reader.ResolveInstanceWorkspace(ctx, input.Workspace)
+	workspaceID, err := reader.QuietWorkspaceID(ctx, input.Workspace)
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
 	}
