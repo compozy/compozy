@@ -118,7 +118,8 @@ main transcript and pending interactions before each step. The main transcript m
    opens with the file delivered, and the main transcript is unchanged. Repeat with a bare `/btw`
    and a file only. The main composer is empty and usable at once, before the side chat answers. A
    `/btw` that the daemon refuses (for example, in a session without messages) puts its text and files
-   in the side chat draft, ready to edit.
+   in the side chat draft, ready to edit. Close the session window before a slow open fails, and open
+   it again: the side panel shows the failed question with its files, and **Retry** opens one side chat.
 5. Inside a side chat, `/side` and `/btw` show "Side chats can't open side chats." in the command list.
 
 ## E2E-006 — Promote to session (US-010)

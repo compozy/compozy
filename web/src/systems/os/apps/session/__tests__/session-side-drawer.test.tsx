@@ -649,22 +649,68 @@ describe("Side chat opening", () => {
     expect(drafts()).toHaveLength(0);
   });
 
-  it("Should keep a question for the main composer when its open fails after the window closed", async () => {
+  it("Should show a question whose open failed after the window closed, and Retry the original request", async () => {
     let fail: (error: Error) => void = () => {};
+    mocks.openSessionSide
+      .mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          fail = reject;
+        })
+      )
+      .mockResolvedValueOnce(deriveResult("sess-side-reopened"));
+    const { unmount } = renderWindow();
+    await sidesLoaded();
+    await submitFromMain("/btw what now?", [RUN_LOG]);
+    unmount();
+    await act(async () => fail(new Error("network down")));
+
+    renderWindow();
+
+    expect(await screen.findByTestId("side-chat-question-notice")).toHaveTextContent(
+      "Couldn't open the side chat."
+    );
+    expect(screen.getByTestId("session-sent-message")).toHaveTextContent("what now?");
+    expect(screen.getByTestId("session-sent-message")).toHaveTextContent("run.log");
+    listsAfterOpen("sess-side-reopened");
+
+    fireEvent.click(screen.getByTestId("side-chat-retry"));
+
+    expect(await screen.findByTestId("side-thread-stub")).toHaveAttribute(
+      "data-session",
+      "sess-side-reopened"
+    );
+    const [first, second] = mocks.openSessionSide.mock.calls;
+    expect(first?.[2]).toEqual({
+      message: "what now?",
+      attachments: ["att-1"],
+      idempotency_key: expect.stringMatching(/^web-side-/),
+    });
+    expect(second?.[2]).toEqual(first?.[2]);
+    expect(drafts()).toHaveLength(0);
+  });
+
+  it("Should return a question refused after the window closed to the draft of the next window", async () => {
+    let refuse: (error: Error) => void = () => {};
     mocks.openSessionSide.mockReturnValueOnce(
       new Promise((_resolve, reject) => {
-        fail = reject;
+        refuse = reject;
       })
     );
     const { unmount } = renderWindow();
     await sidesLoaded();
-    await submitFromMain("/btw what now?");
+    await submitFromMain("/side what now?", [RUN_LOG]);
     unmount();
-    expect(waitingText(MAIN_ID)).toEqual([]);
+    await act(async () => refuse(refusal("Nothing to copy yet.", "session_empty")));
 
-    await act(async () => fail(new Error("network down")));
+    renderWindow();
 
-    expect(waitingText(MAIN_ID)).toEqual(["/side what now?"]);
+    expect(await screen.findByTestId("side-chat-question-input")).toHaveValue("what now?");
+    expect(drafts()).toEqual([
+      expect.objectContaining({
+        attachments: [expect.objectContaining({ serverId: "att-1", state: "ready" })],
+        opening: null,
+      }),
+    ]);
   });
 
   // The request may still open its side chat: the draft stays until it settles.

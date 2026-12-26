@@ -21,6 +21,7 @@ import {
   releaseSideDraftAttachments,
   replaceSideView,
   requestSideDraftOpen,
+  restoreSideDraft,
   retrySideDraftOpen,
   returnSideDraftQuestion,
   SESSION_SIDE_PANEL_INITIAL,
@@ -115,6 +116,12 @@ export const sessionWindowDrawerLogic = createStoreLogic({
       selected: null,
       side: openSideDraft(context.side, event.draftId, event.text),
     }),
+    /** A draft whose open failed after its window closed: shown unless a drawer is in use. */
+    sideDraftRestored: (context, event: { draft: SessionSideDraft }) =>
+      withSide(
+        context,
+        restoreSideDraft(context.side, event.draft, context.selected === null && !context.side.open)
+      ),
     sideDraftEdited: (
       context,
       event: { draftId: string } & Partial<Pick<SessionSideDraft, "text" | "agentName" | "runtime">>

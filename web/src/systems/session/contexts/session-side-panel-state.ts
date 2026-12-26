@@ -201,6 +201,16 @@ export function openSideDraft(
   );
 }
 
+/** Adds a draft that an earlier window of the session left. It never takes a view in use. */
+export function restoreSideDraft(
+  state: SessionSidePanelState,
+  draft: SessionSideDraft,
+  show: boolean
+): SessionSidePanelState {
+  const restored = { ...state, drafts: [...state.drafts, draft] };
+  return show ? showSideView(restored, { kind: "draft", draftId: draft.id }) : restored;
+}
+
 /** Edits a draft's text, agent or runtime. */
 export function editSideDraft(
   state: SessionSidePanelState,

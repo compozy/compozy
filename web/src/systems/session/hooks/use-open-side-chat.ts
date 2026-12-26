@@ -2,7 +2,6 @@ import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
 
 import { createClientId } from "@/lib/client-id";
 
@@ -23,6 +22,7 @@ import { sessionKeys } from "../lib/query-keys";
 import { attachToSessionComposer } from "../lib/session-composer-append";
 import { newSideDraftId, sideChatCopy } from "../lib/session-side";
 import { isSessionSidesQuery } from "../lib/session-side-query-options";
+import { useKeptSideDrafts } from "./use-kept-side-drafts";
 
 /** What a side chat opens with: the question, staged files, and agent/runtime overrides. */
 export interface SideChatOpenInput {
@@ -112,23 +112,7 @@ export function useOpenSideChat({
     },
   });
 
-  // The drafts live as long as the window.
-  const windowOpen = useRef(true);
-  useEffect(() => {
-    windowOpen.current = true;
-    return () => {
-      windowOpen.current = false;
-    };
-  }, []);
-
-  /**
-   * The window closed before the open failed, and its drafts are gone. The question waits for the
-   * composer of the main session as the command that asks it again.
-   */
-  const keepForMain = (request: OpenSessionSideRequest) => {
-    if (!request.message) return;
-    attachToSessionComposer(sessionId, computerId, { text: `/side ${request.message}` });
-  };
+  const { keepIfClosed } = useKeptSideDrafts(sessionId, store);
 
   /** The draft becomes side chat `sideId`; text typed since the send moves to its composer. */
   const settle = (key: string, sideId: string) => {
@@ -147,13 +131,14 @@ export function useOpenSideChat({
         settle(key, error.childSessionId);
         return;
       }
-      if (!windowOpen.current) keepForMain(request);
+      const draftId = findOpeningDraft(store.getSnapshot().context.side, key)?.id;
       if (isRefusal(error)) {
         store.trigger.sideDraftQuestionReturned({ key });
         onRefused(failureMessage(error, locale));
-        return;
+      } else {
+        store.trigger.sideDraftFailed({ key, error: failureMessage(error, locale) });
       }
-      store.trigger.sideDraftFailed({ key, error: failureMessage(error, locale) });
+      keepIfClosed(draftId);
     }
   };
 
