@@ -8,6 +8,7 @@ Allow or revoke it without a restart. **Settings → Hooks** also shows which co
 
 Existing projects keep working. The first upgrade approves their current declarations once.
 New clones need review. Saving a declaration in CompozyOS approves the change you made.
+CompozyOS records each approval only for the current profile and requests it again in profiles you create later.
 
 Waiting hooks cannot run. Other waiting values for agents, permissions, providers and roles stay active for this release.
 **From v0.9.0, those values also need approval before they take effect.**

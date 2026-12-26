@@ -74,6 +74,7 @@ Read and write scalar keys with `compozy config show|list|get|set|unset|path` or
 ## Project approvals and local HTTP
 
 Use `compozy workspace approvals list --workspace <id> -o json` to inspect project declarations for one profile.
+CompozyOS records each approval only for the current profile and requests it again in profiles you create later.
 Check `source`, `details`, `state`, and `active` for each declaration. Do not approve or revoke a change from an agent session.
 Direct the operator to **Settings → General → Project approvals**. **Settings → Hooks** also shows waiting hooks.
 The operator can use `compozy workspace approvals allow <id>` or `compozy workspace approvals revoke <id>`.
