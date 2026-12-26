@@ -26,6 +26,8 @@ export type ShortcutBinding = readonly string[];
 export type ShortcutMap = Readonly<Record<string, ShortcutBinding>>;
 
 export interface ParsedShortcutChord {
+  /** Saved overrides use the physical code recorded by the shortcut editor. */
+  physical?: boolean;
   modifiers: ReadonlySet<ShortcutModifier>;
   code: string;
   canonical: string;
@@ -138,7 +140,7 @@ const CODE_GLYPHS: Readonly<Record<string, string>> = {
   PageDown: "⇟",
 };
 
-export function parseShortcutChord(value: string): ParsedShortcutChord | null {
+export function parseShortcutChord(value: string, physical = false): ParsedShortcutChord | null {
   const tokens = value.split("+").map(token => token.trim());
   if (tokens.length < 2 || tokens.some(token => token === "")) return null;
   const code = tokens.at(-1) ?? "";
@@ -153,7 +155,12 @@ export function parseShortcutChord(value: string): ParsedShortcutChord | null {
   const modifiers = new Set(rawModifiers as ShortcutModifier[]);
   if (modifiers.size === 0) return null;
   const ordered = MODIFIER_ORDER.filter(modifier => modifiers.has(modifier));
-  return { modifiers, code, canonical: [...ordered, code].join("+") };
+  return {
+    modifiers,
+    code,
+    canonical: [...ordered, code].join("+"),
+    ...(physical ? { physical } : {}),
+  };
 }
 
 export function shortcutKeyGlyphs(
@@ -424,8 +431,9 @@ function compactIndexedBindings(
 
 export function chordFromKeyboardEvent(event: KeyboardEvent): string | null {
   if (MODIFIER_KEYS.has(event.key)) return null;
-  const code = shortcutKeyCode(event.code, event.key, event.altKey);
-  if (!KEY_CODE_PATTERN.test(code)) return null;
+  // The saved format predates layout-aware defaults. Keep its physical key across upgrades.
+  const code = event.code;
+  if (!KEY_CODE_PATTERN.test(code) || !shortcutKeyCode(code, event.key, event.altKey)) return null;
   const held: ShortcutModifier[] = [];
   if (event.metaKey) held.push("meta");
   if (event.ctrlKey) held.push("control");
@@ -453,7 +461,8 @@ export function shortcutMatches(
     ? primaryModifier === "control"
     : chord.modifiers.has("control");
   return (
-    shortcutKeyCode(event.code, event.key, event.altKey) === chord.code &&
+    (chord.physical ? event.code : shortcutKeyCode(event.code, event.key, event.altKey)) ===
+      chord.code &&
     event.metaKey === expectsMeta &&
     event.ctrlKey === expectsControl &&
     event.altKey === chord.modifiers.has("alt") &&

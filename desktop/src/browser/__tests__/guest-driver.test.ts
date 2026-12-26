@@ -1156,6 +1156,21 @@ describe("keys of the web shell (UT-023)", () => {
     expect(guest.shortcuts()).toEqual([]);
   });
 
+  it("keeps custom chords on their saved physical key and leaves native Undo on the page", async () => {
+    const guest = await shellGuest();
+    const native = process.platform === "darwin" ? primary : { ...none, control: true };
+    guest.rebind([
+      palette,
+      { ...primary, code: "KeyJ", physical: true, page: false },
+      { ...native, code: "KeyW", physical: true, page: false },
+    ]);
+    const recorded = { ...press("KeyJ"), key: "k" };
+    expect(guest.type(recorded)).toBe(false);
+    expect(guest.type({ ...press("KeyK"), key: "j" })).toBe(true);
+    expect(guest.type({ ...press("KeyW", native), key: "z" })).toBe(true);
+    expect(guest.shortcuts()).toEqual([recorded]);
+  });
+
   it("uses a changed keymap for the next key", async () => {
     const guest = await shellGuest();
     guest.rebind([{ ...palette, page: false }]);

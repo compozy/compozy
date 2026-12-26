@@ -7,7 +7,11 @@ import type {
   PaletteRegistry,
   ResolvedPaletteCommand,
 } from "./cmd-palette-types";
-import { primaryShortcutModifier, shortcutLabel } from "./window-manager-shortcuts";
+import {
+  primaryShortcutModifier,
+  shortcutLabel,
+  type ShortcutMap,
+} from "./window-manager-shortcuts";
 
 export const EMPTY_PALETTE_REGISTRY: PaletteRegistry = {
   commands: [],
@@ -19,6 +23,7 @@ export const EMPTY_PALETTE_REGISTRY: PaletteRegistry = {
 };
 
 export interface PaletteRegistryInput {
+  readonly shortcutOverrides?: ShortcutMap | undefined;
   readonly locale?: Locale;
   readonly catalog: CmdPaletteStructuralCatalog | null;
   readonly context: CmdPaletteContextSnapshot | null;
@@ -42,6 +47,7 @@ export interface PaletteRegistryInput {
  */
 export function buildPaletteRegistry({
   catalog,
+  shortcutOverrides,
   locale = getLocale(),
   context,
   daemonReachable,
@@ -55,11 +61,19 @@ export function buildPaletteRegistry({
   }
   const primaryModifier = primaryShortcutModifier(platform);
   const commands: ResolvedPaletteCommand[] = [];
+  const physicalBindings = new Set<string>();
   for (const command of catalog.commands) {
     if (command.id === "browser.annotate" && !browserTab) continue;
     if (command.id === "browser.toggle_devtools" && !desktopBrowserTab) continue;
     const availability = resolvePaletteAvailability(command, context, { daemonReachable }, locale);
     if (!availability.visible) continue;
+    // Keep only bindings that belong to this catalog revision and this command.
+    const overrides = shortcutOverrides?.[command.id];
+    if (overrides) {
+      for (const chord of command.bindings) {
+        if (overrides.includes(chord)) physicalBindings.add(chord);
+      }
+    }
     commands.push({
       ...command,
       ...availability,
@@ -77,6 +91,7 @@ export function buildPaletteRegistry({
       ? commands.filter(command => command.id !== "app.open.browser")
       : commands,
     byId,
+    physicalBindings,
     sources: catalog.sources,
     catalogRevision: catalog.catalogRevision,
     stale,

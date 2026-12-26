@@ -386,17 +386,34 @@ describe("shortcutMatches", () => {
     ["BracketRight", "{", "BracketLeft"],
     ["Backslash", "}", "BracketRight"],
     ["KeyW", "ц", "KeyW"],
-  ])("Should record and dispatch %s with character %s as %s", (code, key, logical) => {
-    const event = press({ code, key, metaKey: true });
-    const binding = parseShortcutChord(`meta+${logical}`);
-    if (!binding) throw new Error("The layout binding must parse.");
-    expect(chordFromKeyboardEvent(event)).toBe(binding.canonical);
-    expect(shortcutMatches(event, binding)).toBe(true);
-    if (code !== logical) {
-      const physical = parseShortcutChord(`meta+${code}`);
-      if (!physical) throw new Error("The physical binding must parse.");
-      expect(shortcutMatches(event, physical)).toBe(false);
+  ])(
+    "Should keep a saved %s physical and dispatch default character %s as %s",
+    (code, key, logical) => {
+      const event = press({ code, key, metaKey: true });
+      const binding = parseShortcutChord(`meta+${logical}`);
+      if (!binding) throw new Error("The layout binding must parse.");
+      const recorded = chordFromKeyboardEvent(event);
+      expect(recorded).toBe(`meta+${code}`);
+      if (!recorded) throw new Error("The recorder must return a chord.");
+      const saved = parseShortcutChord(recorded, true);
+      if (!saved) throw new Error("The saved binding must parse.");
+      expect(shortcutMatches(event, saved)).toBe(true);
+      expect(shortcutMatches(event, binding)).toBe(true);
+      if (code !== logical) {
+        const physical = parseShortcutChord(`meta+${code}`);
+        if (!physical) throw new Error("The physical binding must parse.");
+        expect(shortcutMatches(event, physical)).toBe(false);
+        expect(shortcutMatches(press({ code: logical, key, metaKey: true }), saved)).toBe(false);
+      }
     }
+  );
+
+  it("Should keep Option symbols and non-Latin shortcuts on their physical codes", () => {
+    const option = parseShortcutChord("alt+KeyL");
+    const undo = parseShortcutChord("meta+KeyZ");
+    if (!option || !undo) throw new Error("Both shortcut definitions must parse.");
+    expect(shortcutMatches(press({ code: "KeyL", key: "ł", altKey: true }), option)).toBe(true);
+    expect(shortcutMatches(press({ code: "KeyZ", key: "я", metaKey: true }), undo)).toBe(true);
   });
 
   it.each(["@", "Dead"])("Should leave the non-bracket character %s alone", key => {

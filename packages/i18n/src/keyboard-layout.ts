@@ -1,3 +1,12 @@
+const CLIPBOARD_AND_SELECT = new Set(["KeyA", "KeyC", "KeyV", "KeyX"]);
+
+/** Text controls own primary-modifier editing keys, including Undo on the active layout. */
+export function isPrimaryEditingKey(code: string, shift: boolean, apple: boolean): boolean {
+  if (code === "KeyZ") return true;
+  if (shift) return false;
+  return (!apple && code === "KeyY") || CLIPBOARD_AND_SELECT.has(code);
+}
+
 /** The US characters of the punctuation keys, unshifted and shifted. */
 const PUNCTUATION_CHARACTERS: Readonly<Record<string, string>> = {
   Backquote: "`~",

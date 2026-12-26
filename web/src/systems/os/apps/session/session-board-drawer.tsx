@@ -101,10 +101,11 @@ export function SessionBoardDrawer({
   const locale = useLocale();
   const [slotStore] = useState(createTopbarSlotStore);
   const effectiveShortcuts = useDesktop(state => state.windowManagerConfig?.effectiveShortcuts);
+  const overrides = useDesktop(state => state.windowManagerConfig?.shortcuts);
   // The dialog keeps arrow keys from leaving it, so the shell never sees the Previous/Next
   // session chords pressed in the drawer; the drawer answers them itself.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const direction = sessionCycleDirection(event, effectiveShortcuts);
+    const direction = sessionCycleDirection(event, effectiveShortcuts, overrides);
     if (direction === null) return;
     event.preventDefault();
     event.stopPropagation();
@@ -183,13 +184,15 @@ export function SessionBoardDrawer({
 /** The Previous/Next session chord this keystroke is, outside text entry; else `null`. */
 function sessionCycleDirection(
   event: KeyboardEvent,
-  effective: ShortcutMap | undefined
+  effective: ShortcutMap | undefined,
+  overrides: ShortcutMap | undefined
 ): "previous" | "next" | null {
   if (event.defaultPrevented || event.repeat || isEditableTarget(event.target)) return null;
   const primary = primaryShortcutModifier(navigator.platform);
   for (const direction of ["previous", "next"] as const) {
-    const chords = (effective?.[`session.cycle.${direction}`] ?? []).flatMap(
-      raw => parseShortcutChord(raw) ?? []
+    const command = `session.cycle.${direction}`;
+    const chords = (effective?.[command] ?? []).flatMap(
+      raw => parseShortcutChord(raw, overrides?.[command]?.includes(raw)) ?? []
     );
     if (chords.some(chord => shortcutMatches(event.nativeEvent, chord, primary))) return direction;
   }

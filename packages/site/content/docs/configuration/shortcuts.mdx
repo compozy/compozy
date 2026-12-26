@@ -34,7 +34,10 @@ Each action accepts one chord string or an array of chord strings. An empty stri
 the action. A chord uses modifier names followed by a key name from the browser's `KeyboardEvent.code` list.
 Named keys, such as `ArrowLeft`, and keypad keys keep their physical positions.
 
-For A–Z and US punctuation, CompozyOS matches the character that your keyboard layout produces.
+Saved overrides keep the physical key that you pressed in the shortcut editor.
+For example, on French AZERTY, pressing Z records `KeyW`. It stays on that key after an update.
+
+Default bindings for A–Z and US punctuation use the character that your keyboard layout produces.
 On French AZERTY, `meta+KeyZ` uses the key marked Z.
 On Brazilian and Japanese keyboards, `BracketLeft` means `[`. Number shortcuts use the physical number row.
 For letters outside ASCII, shortcuts use the physical key. On a Russian layout, Х and Ъ keep the bracket shortcuts.

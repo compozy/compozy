@@ -54,7 +54,9 @@ export interface DesktopShellEventMap {
 
 /** A key that the web shell uses while a page of the desktop app has the keyboard. */
 export interface DesktopBrowserChord {
-  /** The physical key of a shell command. */
+  /** A saved override retains its original physical position. */
+  physical?: boolean;
+  /** The canonical key of a shell command. */
   code?: string;
   /** The character of a Browser key. */
   key?: string;

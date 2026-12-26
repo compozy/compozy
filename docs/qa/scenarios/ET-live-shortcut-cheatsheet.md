@@ -33,10 +33,14 @@ untested.
 terminal" (⌘⌥T, Ctrl+Alt+T off macOS). Retest: the row shows once with both chords, and the chord shows or hides
 the terminal of the focused session window only. Status stays untested.
 
-Record Command plus Z on French AZERTY and verify that the dialog shows Z.
+On French AZERTY, check that the default Undo shortcut shows Z.
 In the composer and in a Browser field, undo an edit and confirm the tab stays open.
 Outside a field, verify that the same chord undoes the layout change.
 On Brazilian and Japanese keyboards, check that the bracket shortcuts follow the printed bracket.
 On a Russian layout, use the Browser back and forward shortcuts with Х and Ъ.
 Confirm that each shortcut moves one page in the correct direction.
 Confirm that AltGr, dead keys and IME composition still enter text.
+
+Open a profile with a saved custom `meta+KeyW` binding. On AZERTY, press Command plus Z outside a field.
+Verify that the saved action runs on the original physical key. In a text field, verify native Undo.
+Record a new override, reload the profile and verify that the same physical key still runs the action.

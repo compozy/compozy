@@ -52,7 +52,7 @@ export function browserDesktopKeymap(
     shift: event.shiftKey,
   });
   const commands = bindings.flatMap(({ chords }) =>
-    chords.flatMap(({ code, modifiers: names }): DesktopBrowserChord[] => {
+    chords.flatMap(({ code, modifiers: names, physical }): DesktopBrowserChord[] => {
       const portable = names.has("meta") && !names.has("control");
       const event = new KeyboardEvent("keydown", {
         code,
@@ -62,7 +62,16 @@ export function browserDesktopKeymap(
         shiftKey: names.has("shift"),
       });
       const key = browserShellKey(event, bindings, primaryModifier, () => {});
-      return key ? [{ ...modifiers(event), code, page: key.kind === "page-first" }] : [];
+      return key
+        ? [
+            {
+              ...modifiers(event),
+              code,
+              ...(physical ? { physical } : {}),
+              page: key.kind === "page-first",
+            },
+          ]
+        : [];
     })
   );
   const steps = ["ArrowLeft", "ArrowRight"].map(code => {

@@ -164,6 +164,9 @@ describe("shortcut eligibility", () => {
 
   it("Should reserve native editing keys according to the active layout", () => {
     for (const surface of ["text", "page"] as const) {
+      expect(eligible(surface, true, { code: "KeyZ", key: "я", meta: true })).toBe(false);
+      expect(eligible(surface, false, { code: "KeyC", key: "с", ctrl: true })).toBe(false);
+      expect(eligible(surface, false, { code: "KeyK", key: "л", ctrl: true })).toBe(true);
       expect(eligible(surface, true, { code: "KeyW", key: "z", meta: true })).toBe(false);
       expect(eligible(surface, false, { code: "KeyW", key: "z", ctrl: true })).toBe(false);
       expect(eligible(surface, true, { code: "KeyZ", key: "w", meta: true })).toBe(true);

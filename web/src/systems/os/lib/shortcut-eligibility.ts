@@ -1,4 +1,8 @@
-import { isOwnCharacter, shortcutKeyCode } from "@compozy/i18n/keyboard-layout";
+import {
+  isOwnCharacter,
+  isPrimaryEditingKey,
+  shortcutKeyCode,
+} from "@compozy/i18n/keyboard-layout";
 
 /**
  * Which surface owns the focused keystroke.
@@ -33,8 +37,6 @@ const CARET_CODES: ReadonlySet<string> = new Set([
   "Delete",
 ]);
 
-/** Editing chords every text control owns: select all and clipboard. */
-const TEXT_EDITING_CODES: ReadonlySet<string> = new Set(["KeyA", "KeyC", "KeyV", "KeyX"]);
 /** Bold, italic and underline. A page says itself whether it used them. */
 const TEXT_FORMAT_CODES: ReadonlySet<string> = new Set(["KeyB", "KeyI", "KeyU"]);
 
@@ -62,10 +64,7 @@ function isNativeTextChord(event: ShortcutKeyEvent, apple: boolean, formats: boo
   const primary = apple ? event.metaKey : event.ctrlKey;
   const secondary = apple ? event.ctrlKey : event.metaKey;
   if (primary && !secondary && !event.altKey) {
-    if (code === "KeyZ") return true;
-    // Ctrl+Y is redo on Windows and Linux.
-    if (!apple && !event.shiftKey && code === "KeyY") return true;
-    if (!event.shiftKey && TEXT_EDITING_CODES.has(code)) return true;
+    if (isPrimaryEditingKey(code, event.shiftKey, apple)) return true;
     if (formats && !event.shiftKey && TEXT_FORMAT_CODES.has(code)) return true;
   }
   if (!CARET_CODES.has(event.code)) return false;

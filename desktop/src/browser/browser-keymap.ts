@@ -1,10 +1,16 @@
-import { isOwnCharacter, shortcutKeyCode } from "@compozy/i18n/keyboard-layout";
+import {
+  isOwnCharacter,
+  isPrimaryEditingKey,
+  shortcutKeyCode,
+} from "@compozy/i18n/keyboard-layout";
 import type { WebContents } from "electron";
 
 type Modifiers = Record<"alt" | "control" | "meta" | "shift", boolean>;
 
 /** One key that the web shell uses, with the modifiers of this platform. */
 export interface BrowserChord extends Modifiers {
+  /** Operator overrides retain their physical code across layout changes. */
+  physical?: boolean;
   /** The canonical key of a shell command. */
   code?: string;
   /** The character of a Browser key, for example `l` for the address. */
@@ -42,6 +48,8 @@ function validChord(value: unknown): value is BrowserChord {
   const chord = value as Record<string, unknown>;
   return (
     typeof chord.page === "boolean" &&
+    (chord.physical === undefined ||
+      (typeof chord.physical === "boolean" && shortText(chord.code))) &&
     hasModifiers(chord) &&
     // A key alone is text. The page always gets it.
     (chord.alt === true || chord.control === true || chord.meta === true) &&
@@ -74,11 +82,20 @@ export function matchBrowserChord(
   if (input.isComposing || typesCharacter(input)) return undefined;
   const key = input.key.toLowerCase();
   const code = shortcutKeyCode(input.code, input.key, input.alt);
-  return keymap.find(
-    chord =>
-      modifierNames.every(name => chord[name] === input[name]) &&
-      (chord.code === undefined ? chord.key === key : chord.code === code)
-  );
+  const apple = process.platform === "darwin";
+  const primary = apple ? input.meta && !input.control : input.control && !input.meta;
+  // A physical override can coincide with a native editing key on a different layout.
+  if (primary && !input.alt && isPrimaryEditingKey(code, input.shift, apple)) return undefined;
+  let fallback: BrowserChord | undefined;
+  for (const chord of keymap) {
+    if (!modifierNames.every(name => chord[name] === input[name])) continue;
+    if (chord.physical) {
+      if (chord.code === input.code) return chord;
+    } else if (chord.code === undefined ? chord.key === key : chord.code === code) {
+      fallback ??= chord;
+    }
+  }
+  return fallback;
 }
 
 // The keymap belongs to the product page. It stays when the relay connects again.

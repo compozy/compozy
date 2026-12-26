@@ -9,6 +9,8 @@ import { describe, expect, it } from "vitest";
 
 import { SETTINGS_SECTIONS, findSettingsSection } from "@/systems/settings/lib/sections";
 import { commandMatchesQuery } from "../cmd-palette-sections";
+import { eligiblePaletteKeyBinding, paletteKeyBindings } from "../cmd-palette-keymap";
+import { browserDesktopKeymap } from "../browser-shell-key";
 import { buildPaletteRegistry, EMPTY_PALETTE_REGISTRY } from "../cmd-palette-registry";
 import type { CmdPaletteStructuralCatalog } from "../cmd-palette-types";
 
@@ -50,6 +52,38 @@ const context = {
 const base = { context, daemonReachable: true, stale: false, platform: "MacIntel" };
 
 describe("cmd-palette registry projection", () => {
+  it("Should keep a saved physical shortcut ahead of a moved default without taking native Undo", () => {
+    const commands = catalog([
+      { id: "layout.undo", bindings: ["meta+KeyZ"] },
+      { id: "window.close", bindings: ["meta+KeyW"] },
+    ]);
+    const registry = buildPaletteRegistry({
+      ...base,
+      catalog: commands,
+      shortcutOverrides: { "window.close": ["meta+KeyW"] },
+    });
+    const bindings = paletteKeyBindings(registry);
+    const azerty = new KeyboardEvent("keydown", { code: "KeyW", key: "z", metaKey: true });
+    const moved = new KeyboardEvent("keydown", { code: "KeyZ", key: "w", metaKey: true });
+    expect(eligiblePaletteKeyBinding(azerty, bindings, "meta", "none")?.commandId).toBe(
+      "window.close"
+    );
+    expect(eligiblePaletteKeyBinding(azerty, bindings, "meta", "text")).toBeNull();
+    expect(eligiblePaletteKeyBinding(azerty, bindings, "meta", "page")).toBeNull();
+    expect(eligiblePaletteKeyBinding(moved, bindings, "meta", "none")).toBeNull();
+    expect(browserDesktopKeymap(bindings, "meta")).toContainEqual(
+      expect.objectContaining({ code: "KeyW", physical: true })
+    );
+
+    const defaults = paletteKeyBindings(buildPaletteRegistry({ ...base, catalog: commands }));
+    expect(eligiblePaletteKeyBinding(azerty, defaults, "meta", "none")?.commandId).toBe(
+      "layout.undo"
+    );
+    expect(eligiblePaletteKeyBinding(moved, defaults, "meta", "none")?.commandId).toBe(
+      "window.close"
+    );
+  });
+
   it("Should localize core commands and preserve English search, aliases and extension metadata", () => {
     const raw = catalog([
       { alias: "my-close" },

@@ -93,6 +93,8 @@ export interface ResolvedPaletteCommand
  * mode, menubar, cheatsheet and the settings table all read this object.
  */
 export interface PaletteRegistry {
+  /** Effective chords explicitly saved by the operator. They keep their physical key. */
+  readonly physicalBindings?: ReadonlySet<string>;
   readonly commands: readonly ResolvedPaletteCommand[];
   readonly byId: ReadonlyMap<string, ResolvedPaletteCommand>;
   readonly sources: readonly CmdPaletteSourceStatus[];

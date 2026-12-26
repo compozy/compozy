@@ -29,7 +29,7 @@ export function paletteKeyBindings(registry: PaletteRegistry): readonly PaletteK
   const bindings: PaletteKeyBinding[] = [];
   for (const command of registry.commands) {
     const chords = command.bindings.flatMap(binding => {
-      const parsed = parseShortcutChord(binding);
+      const parsed = parseShortcutChord(binding, registry.physicalBindings?.has(binding));
       return parsed === null ? [] : [parsed];
     });
     if (chords.length === 0) continue;
@@ -57,9 +57,15 @@ export function eligiblePaletteKeyBinding(
   primaryModifier: PrimaryShortcutModifier,
   surface: ShortcutSurface = shortcutSurface(event.target)
 ): PaletteKeyBinding | null {
-  const binding = bindings.find(candidate =>
-    candidate.chords.some(chord => shortcutMatches(event, chord, primaryModifier))
-  );
-  if (!binding) return null;
-  return isShortcutEligible(event, surface, primaryModifier === "meta") ? binding : null;
+  if (!isShortcutEligible(event, surface, primaryModifier === "meta")) return null;
+  let fallback: PaletteKeyBinding | null = null;
+  for (const candidate of bindings) {
+    for (const chord of candidate.chords) {
+      if (!shortcutMatches(event, chord, primaryModifier)) continue;
+      // A saved physical override wins if a different default moves onto its key.
+      if (chord.physical) return candidate;
+      fallback ??= candidate;
+    }
+  }
+  return fallback;
 }
