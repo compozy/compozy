@@ -15,7 +15,7 @@ export function DesktopNotices() {
   const notice = useProjectApprovalNotice();
   const values = notice && {
     project: notice.project,
-    count: new Intl.NumberFormat(locale).format(notice.count),
+    count: notice.count.toLocaleString(locale),
   };
   return (
     <>
