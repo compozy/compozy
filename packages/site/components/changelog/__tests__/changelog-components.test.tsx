@@ -1,3 +1,5 @@
+import { statSync } from "node:fs";
+import { join } from "node:path";
 import { LocaleProvider } from "@compozy/i18n/react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { resetReleaseSearchTexts } from "@/components/changelog/hooks/use-release-search-texts";
@@ -6,6 +8,7 @@ import ChangelogReleaseError from "@/app/[locale]/changelog/[version]/error";
 import ChangelogReleaseNotFound from "@/app/[locale]/changelog/[version]/not-found";
 import ChangelogReleasePage, { generateMetadata } from "@/app/[locale]/changelog/[version]/page";
 import type { ChangelogRelease } from "@/lib/changelog/types";
+import { siteRoot } from "@/lib/content-test-utils";
 import type { AnchorHTMLAttributes, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -140,7 +143,7 @@ describe("changelog release page", () => {
       assets: [
         {
           name: "compozy_darwin_arm64.tar.gz",
-          url: "https://example.com/compozy_darwin_arm64.tar.gz",
+          url: "https://github.com/compozy/compozy/releases/download/v0.5.0/compozy_darwin_arm64.tar.gz",
           size: 2048,
           contentType: "application/gzip",
           downloadCount: 7,
@@ -217,10 +220,18 @@ describe("changelog release page", () => {
       ).toBe(`https://github.com/compozy/compozy/pull/${pr}`);
     }
     expect(within(changes).getByText("Mentioned only in the notes")).toBeDefined();
-    expect(
-      within(changes).getByRole("link", { name: "compozy_darwin_arm64.tar.gz" })
-    ).toBeDefined();
-    expect(within(changes).getByRole("link", { name: "Source code (zip)" })).toBeDefined();
+    fireEvent.click(within(changes).getByText(/^Release files/));
+    const download = within(changes).getByRole("link", { name: "compozy_darwin_arm64.tar.gz" });
+    expect(download.getAttribute("href")).toBe(current.assets[0]!.url);
+    const files = download.closest("details")!;
+    expect(files.querySelector("summary")?.textContent).toMatch(/\b3$/);
+    expect(within(files).getAllByRole("link")).toHaveLength(3);
+    for (const [name, url] of [
+      ["Source code (zip)", current.sourceZipUrl],
+      ["Source code (tar.gz)", current.sourceArchiveUrl],
+    ] as const) {
+      expect(within(files).getByRole("link", { name }).getAttribute("href")).toBe(url);
+    }
   });
 
   it("renders an exact release lookup when the cached collection is behind", async () => {
@@ -373,6 +384,38 @@ describe("changelog fallbacks", () => {
 });
 
 describe("changelog index", () => {
+  it("uses the same archived image on the timeline and the linked release page", async () => {
+    const versions = ["v0.5.5", "v0.5.1", "v0.5.0", "v0.4.0", "v0.3.0-beta.38"];
+    const releases = versions.map(version =>
+      release(version, version.includes("-beta") ? {} : { channel: "stable", prerelease: false })
+    );
+    const published = { status: "ready", releases };
+    changelogClient.loadChangelogReleases.mockResolvedValueOnce(published);
+    window.history.replaceState(null, "", "/changelog?betas=1");
+    const list = render(await ChangelogPage({ params: Promise.resolve({ locale: "en" }) }));
+    const sources = new Map<string, string>();
+    for (const version of versions) {
+      const row = document.getElementById(version)!;
+      const href = row.querySelector("h2 a")?.getAttribute("href");
+      expect(href).toBe(`/changelog/${version}`);
+      const image = within(row).getByRole("img");
+      const src = image.getAttribute("src")!;
+      expect(src).toMatch(/^\/images\/changelog\//);
+      expect(statSync(join(siteRoot, "public", src)).size).toBeGreaterThan(0);
+      sources.set(version, src);
+    }
+    list.unmount();
+    window.history.replaceState(null, "", "/");
+    expect(new Set(sources.values()).size).toBe(versions.length);
+    for (const [version, src] of sources) {
+      changelogClient.loadChangelogReleases.mockResolvedValueOnce(published);
+      changelogClient.loadReleasePullRequests.mockResolvedValueOnce(NO_EVIDENCE);
+      const detail = render(await ChangelogReleasePage({ params: Promise.resolve({ version }) }));
+      expect(within(detail.container).getByRole("img").getAttribute("src")).toBe(src);
+      detail.unmount();
+    }
+  });
+
   it("keeps the GitHub destination when release data is unavailable in Portuguese", async () => {
     changelogClient.loadChangelogReleases.mockResolvedValueOnce({
       status: "unavailable",
@@ -484,6 +527,9 @@ describe("changelog index", () => {
 
       text.resolve({ "v0.4.0": "terminal keeps the scrollback" });
       await waitFor(() => expect(shown()).toEqual(["v0.4.0"]));
+      expect(document.getElementById("v0.4.0")?.querySelector("h2 a")?.getAttribute("href")).toBe(
+        "/changelog/v0.4.0"
+      );
       expect(screen.queryByRole("status")).toBeNull();
     });
 

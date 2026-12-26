@@ -190,10 +190,16 @@ export function searchText(release: ReleaseView) {
     release.version,
     release.headline ?? "",
     ...release.intro,
-    ...release.notes.flatMap(note => [note.title ?? "", note.body]),
+    ...release.notes.flatMap(note => [
+      note.group,
+      note.title ?? "",
+      note.body,
+      note.migration ?? "",
+    ]),
+    ...release.extras.flatMap(extra => [extra.heading, extra.body]),
     ...Object.values(release.commits)
       .flat()
-      .map(line => line.text),
+      .flatMap(line => [line.text, ...line.prs.map(pr => `#${pr}`)]),
   ]
     .join(" ")
     .toLowerCase();

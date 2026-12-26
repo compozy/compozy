@@ -145,10 +145,16 @@ function buildRelease(payload: GitHubReleasePayload): ChangelogRelease | null {
 }
 
 function buildReleases(payloads: readonly GitHubReleasePayload[]): ChangelogRelease[] {
-  return payloads
-    .map(buildRelease)
-    .filter((release): release is ChangelogRelease => release !== null)
-    .toSorted((left, right) => right.publishedAt.localeCompare(left.publishedAt));
+  // A publication can move the last release of one page onto the next page during pagination.
+  const byTag = new Map<string, ChangelogRelease>();
+  for (const payload of payloads) {
+    if (byTag.has(payload.tag_name)) continue;
+    const release = buildRelease(payload);
+    if (release) byTag.set(release.version, release);
+  }
+  return [...byTag.values()].sort((left, right) =>
+    right.publishedAt.localeCompare(left.publishedAt)
+  );
 }
 
 async function fetchReleasePage(page: number): Promise<GitHubReleasePayload[]> {
