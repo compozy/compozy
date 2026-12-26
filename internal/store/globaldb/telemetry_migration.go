@@ -172,7 +172,9 @@ func applyTelemetryRelocationExport(
 			return err
 		}
 	}
-	target, err := openTelemetryWithProgress(ctx, targetPath, progress)
+	// The enclosing upgrade owns database_upgrade until the swap completes.
+	// Only the relocation progress belongs to this nested open.
+	target, err := telemetrydb.Open(ctx, targetPath)
 	if err != nil {
 		return err
 	}

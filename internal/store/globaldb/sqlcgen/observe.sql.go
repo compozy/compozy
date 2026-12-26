@@ -180,11 +180,18 @@ func (q *Queries) HasWorkspaceTelemetryTombstone(ctx context.Context, scopeID st
 }
 
 const listPendingSessionTelemetry = `-- name: ListPendingSessionTelemetry :many
-SELECT session_id FROM telemetry_deleted_sessions WHERE pending = 1 ORDER BY session_id LIMIT ?1
+SELECT session_id FROM telemetry_deleted_sessions
+WHERE pending = 1 AND session_id > ?1
+ORDER BY session_id LIMIT ?2
 `
 
-func (q *Queries) ListPendingSessionTelemetry(ctx context.Context, batchSize int64) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listPendingSessionTelemetry, batchSize)
+type ListPendingSessionTelemetryParams struct {
+	AfterID   string `json:"after_id"`
+	BatchSize int64  `json:"batch_size"`
+}
+
+func (q *Queries) ListPendingSessionTelemetry(ctx context.Context, arg ListPendingSessionTelemetryParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingSessionTelemetry, arg.AfterID, arg.BatchSize)
 	if err != nil {
 		return nil, err
 	}
@@ -241,6 +248,17 @@ ON CONFLICT(session_id) DO UPDATE SET pending = 1
 func (q *Queries) MarkSessionTelemetryDeleted(ctx context.Context, sessionID string) error {
 	_, err := q.db.ExecContext(ctx, markSessionTelemetryDeleted, sessionID)
 	return err
+}
+
+const sessionTelemetryPurgePending = `-- name: SessionTelemetryPurgePending :one
+SELECT CAST(EXISTS(SELECT 1 FROM telemetry_deleted_sessions WHERE session_id = ? AND pending = 1) AS INTEGER)
+`
+
+func (q *Queries) SessionTelemetryPurgePending(ctx context.Context, sessionID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, sessionTelemetryPurgePending, sessionID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const upsertTokenStats = `-- name: UpsertTokenStats :exec

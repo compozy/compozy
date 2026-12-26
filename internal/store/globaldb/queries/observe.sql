@@ -123,8 +123,13 @@ DELETE FROM event_summary_outbox WHERE session_id = ?;
 -- name: HasDeletedSessionTelemetry :one
 SELECT CAST(EXISTS(SELECT 1 FROM telemetry_deleted_sessions WHERE session_id = ?) AS INTEGER);
 
+-- name: SessionTelemetryPurgePending :one
+SELECT CAST(EXISTS(SELECT 1 FROM telemetry_deleted_sessions WHERE session_id = ? AND pending = 1) AS INTEGER);
+
 -- name: ListPendingSessionTelemetry :many
-SELECT session_id FROM telemetry_deleted_sessions WHERE pending = 1 ORDER BY session_id LIMIT sqlc.arg(batch_size);
+SELECT session_id FROM telemetry_deleted_sessions
+WHERE pending = 1 AND session_id > sqlc.arg(after_id)
+ORDER BY session_id LIMIT sqlc.arg(batch_size);
 
 -- name: CompleteSessionTelemetryDeletion :exec
 UPDATE telemetry_deleted_sessions SET pending = 0 WHERE session_id = ?;

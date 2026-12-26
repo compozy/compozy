@@ -6059,7 +6059,7 @@ func TestSessionNavigationCommands(t *testing.T) {
 				},
 			})
 			tc.want.Text = "flaky playwright"
-			if tc.name == "defaults" {
+			if tc.name == "defaults" || tc.name == "multiple badges" {
 				current, err := deps.getwd()
 				if err != nil {
 					t.Fatal(err)

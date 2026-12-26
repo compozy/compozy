@@ -3170,10 +3170,9 @@ func TestConfigRenderingAndMutationHelpers(t *testing.T) {
 				wantAllowed: true,
 			},
 			{
-				name:        "Should allow window manager integer behavior",
+				name:        "Should reject the retired window manager edge band",
 				path:        "window_manager.snap.edge_band",
-				wantKind:    configSetInt,
-				wantAllowed: true,
+				wantAllowed: false,
 			},
 			{
 				name:        "Should allow the window manager navigation stack limit",

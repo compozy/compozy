@@ -396,7 +396,15 @@ func newHarnessTestServer(t testing.TB) *harnessTestServer {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
+		var body compozycontract.StopSessionRequest
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Wait == nil || !*body.Wait {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		writeJSON(
+			w,
+			compozycontract.SessionStopPayload{SessionID: "sess-1", Verified: true, State: sessionpkg.StateStopped},
+		)
 	})
 	mux.HandleFunc("/api/workspaces/ws-1/sessions/sess-1/attach", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {

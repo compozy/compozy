@@ -182,8 +182,10 @@ func (s *Service) writeRedactedRetainedFile(
 
 // SweepExpired removes expired rows and their retained files.
 func (s *Service) SweepExpired(ctx context.Context, workspaceID string, at time.Time) error {
-	s.artifactMu.Lock()
-	defer s.artifactMu.Unlock()
+	home, err := filepath.EvalSymlinks(s.homeDir)
+	if err != nil {
+		return fmt.Errorf("terminal journal: resolve home: %w", err)
+	}
 	db, err := s.databases.Open(ctx, workspaceID)
 	if err != nil {
 		return fmt.Errorf("terminal journal: open workspace store: %w", err)
@@ -197,8 +199,27 @@ func (s *Service) SweepExpired(ctx context.Context, workspaceID string, at time.
 		}
 		return err
 	}
-	if err := db.SweepExpiredTerminalFiles(ctx, at.UnixMilli(), remove); err != nil {
-		return fmt.Errorf("terminal journal: sweep expired files: %w", err)
+	sweep := &workspacedb.TerminalFileSweep{
+		ExpiresAt: at.UnixMilli(), Remove: remove,
+		AliasPath: func(path string) string { return retainedPathAlias(path, s.homeDir, home) },
+	}
+	for {
+		started := time.Now()
+		s.artifactMu.Lock()
+		more, err := db.SweepExpiredTerminalFiles(ctx, sweep)
+		s.artifactMu.Unlock()
+		if err != nil {
+			return fmt.Errorf("terminal journal: sweep expired files: %w", err)
+		}
+		if !more {
+			break
+		}
+		// Give foreground journal writes as much time as this page used.
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Since(started)):
+		}
 	}
 	if files > 0 {
 		s.logger.InfoContext(
@@ -215,17 +236,43 @@ func (s *Service) SweepExpired(ctx context.Context, workspaceID string, at time.
 	return nil
 }
 
-// removeExpiredFile accepts only the content-addressed files this journal wrote.
+// Old imports keep the configured home. New writes use its resolved path.
+// Count both forms before deleting the last reference to a shared file.
+func retainedPathAlias(path, home, resolved string) string {
+	if home == resolved {
+		return path
+	}
+	suffix := string(filepath.Separator)
+	if rel, ok := strings.CutPrefix(path, filepath.Clean(home)+suffix); ok {
+		return filepath.Join(resolved, rel)
+	}
+	if rel, ok := strings.CutPrefix(path, resolved+suffix); ok {
+		return filepath.Join(home, rel)
+	}
+	return path
+}
+
+// removeExpiredFile accepts only journal files and the names from copyLegacyBlob.
 // A stale reference to an absent file can be removed from the database.
 func (s *Service) removeExpiredFile(workspaceID, path string) (int64, error) {
-	kind, extension := artifactRetentionKind, filepath.Ext(path)
-	if extension == ".cast" {
-		kind = recordingRetentionKind
-	} else if extension != ".bin" {
-		return -1, errors.New("terminal journal: invalid retained file type")
+	kind := filepath.Base(filepath.Dir(path))
+	if kind != artifactRetentionKind && kind != recordingRetentionKind {
+		return -1, errors.New("terminal journal: invalid retained file directory")
 	}
 	name := filepath.Base(path)
-	digest, err := hex.DecodeString(strings.TrimSuffix(name, extension))
+	encoded, imported := strings.CutPrefix(name, "legacy-")
+	if !imported {
+		suffix := ".bin"
+		if kind == recordingRetentionKind {
+			suffix = ".cast"
+		}
+		var valid bool
+		encoded, valid = strings.CutSuffix(name, suffix)
+		if !valid {
+			return -1, errors.New("terminal journal: invalid retained file type")
+		}
+	}
+	digest, err := hex.DecodeString(encoded)
 	if err != nil || len(digest) != sha256.Size {
 		return -1, errors.New("terminal journal: invalid retained file name")
 	}
@@ -234,7 +281,7 @@ func (s *Service) removeExpiredFile(workspaceID, path string) (int64, error) {
 		return -1, err
 	}
 	root := filepath.Join(home, "workspaces", workspaceID, kind)
-	if path != filepath.Join(root, name) {
+	if path != filepath.Join(root, name) && path != filepath.Join(s.homeDir, "workspaces", workspaceID, kind, name) {
 		return -1, errors.New("terminal journal: retained file is outside its owner directory")
 	}
 	resolved, err := filepath.EvalSymlinks(root)

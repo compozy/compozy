@@ -70,7 +70,7 @@ func markSessionDeleted(ctx context.Context, q *sqlcgen.Queries, id string, at t
 
 func (g *SessionRepo) withSessionDeleteTransaction(
 	ctx context.Context,
-	action string,
+	action, sessionID string,
 	run func(globalSQLExecutor) error,
 ) error {
 	if err := g.withImmediateTransaction(ctx, action, run); err != nil {
@@ -78,33 +78,67 @@ func (g *SessionRepo) withSessionDeleteTransaction(
 	}
 	// A cleanup failure cannot undo a committed catalog deletion. The retry worker
 	// and the next open resume pending rows independently of age retention.
-	if err := g.sweepDeletedSessionTelemetry(ctx); err != nil {
+	if err := g.purgeSessionTelemetry(ctx, sessionID); err != nil {
 		slog.WarnContext(ctx, "store: session telemetry cleanup deferred", "error", err)
 	}
 	return nil
 }
 
 func (g *repoBase) sweepDeletedSessionTelemetry(ctx context.Context) error {
-	// Serialize selection and completion so a repeated cleanup cannot reach a reused ID.
-	g.sessionPurgeMu.Lock()
-	defer g.sessionPurgeMu.Unlock()
-	ids, err := g.readQueries.ListPendingSessionTelemetry(ctx, 64)
+	ids, err := g.nextSessionTelemetryBatch(ctx)
 	if err != nil {
 		return fmt.Errorf("store: list pending session telemetry: %w", err)
 	}
+	var failures error
 	for _, id := range ids {
-		if _, err := g.telemetry.DeleteScope(ctx, "session", id); err != nil {
-			return fmt.Errorf("store: purge session telemetry: %w", err)
+		if err := ctx.Err(); err != nil {
+			return errors.Join(failures, err)
 		}
-		if err := g.writeBackground(
-			ctx,
-			"complete session telemetry cleanup",
-			func(ctx context.Context, tx *store.WriteTx) error {
-				return sqlcgen.New(tx).CompleteSessionTelemetryDeletion(ctx, id)
-			},
-		); err != nil {
-			return err
+		if err := g.purgeSessionTelemetry(ctx, id); err != nil {
+			failures = errors.Join(failures, err)
 		}
 	}
-	return nil
+	return failures
+}
+
+// Move past failed rows until the worker reaches the end of the pending list.
+func (g *repoBase) nextSessionTelemetryBatch(ctx context.Context) ([]string, error) {
+	const batchSize = 64
+	g.sessionPurgeMu.Lock()
+	defer g.sessionPurgeMu.Unlock()
+	ids, err := g.readQueries.ListPendingSessionTelemetry(ctx, sqlcgen.ListPendingSessionTelemetryParams{
+		AfterID: g.sessionPurgeAfter, BatchSize: batchSize,
+	})
+	if err != nil {
+		return nil, err
+	}
+	g.sessionPurgeAfter = ""
+	if len(ids) == batchSize {
+		g.sessionPurgeAfter = ids[len(ids)-1]
+	}
+	return ids, nil
+}
+
+// The worker can select an ID just before its previous deletion completes.
+// Recheck the pending marker under the lock so a new owner keeps all its rows.
+func (g *repoBase) purgeSessionTelemetry(ctx context.Context, id string) error {
+	g.sessionPurgeMu.Lock()
+	defer g.sessionPurgeMu.Unlock()
+	pending, err := g.readQueries.SessionTelemetryPurgePending(ctx, id)
+	if err != nil {
+		return fmt.Errorf("store: read pending session telemetry: %w", err)
+	}
+	if pending == 0 {
+		return nil
+	}
+	if _, err := g.telemetry.DeleteScope(ctx, "session", id); err != nil {
+		return fmt.Errorf("store: purge session telemetry: %w", err)
+	}
+	return g.writeBackground(
+		ctx,
+		"complete session telemetry cleanup",
+		func(ctx context.Context, tx *store.WriteTx) error {
+			return sqlcgen.New(tx).CompleteSessionTelemetryDeletion(ctx, id)
+		},
+	)
 }

@@ -842,7 +842,7 @@ func TestGlobalDBTelemetryDelivery(t *testing.T) {
 		ctx := t.Context()
 		db := openTestGlobalDB(t)
 		var late store.EventSummary
-		for _, id := range []string{"removed", "survivor"} {
+		for _, id := range []string{"removed", "sibling", "target", "survivor"} {
 			ws := registerSessionForGlobalTests(t, db, id)
 			summary := store.EventSummary{
 				SessionID:   id,
@@ -864,12 +864,37 @@ func TestGlobalDBTelemetryDelivery(t *testing.T) {
 		}
 		if _, err := db.telemetry.DB().
 			ExecContext(ctx, `CREATE TRIGGER fail_session_purge BEFORE DELETE ON event_summaries
-			WHEN OLD.session_id = 'removed' BEGIN SELECT RAISE(ABORT, 'cleanup interrupted'); END`); err != nil {
+			WHEN OLD.session_id IN ('removed','sibling') BEGIN SELECT RAISE(ABORT, 'cleanup interrupted'); END`); err != nil {
 			t.Fatal(err)
 		}
-		if err := db.DeleteSession(ctx, "removed"); err != nil {
+		for _, id := range []string{"removed", "sibling"} {
+			if err := db.DeleteSession(ctx, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.telemetry.DB().ExecContext(ctx, `DROP TRIGGER fail_session_purge;
+            CREATE TRIGGER fail_session_purge BEFORE DELETE ON event_summaries
+            WHEN OLD.session_id = 'removed' BEGIN SELECT RAISE(ABORT, 'cleanup interrupted'); END`); err != nil {
 			t.Fatal(err)
 		}
+		if err := db.DeleteSession(ctx, "target"); err != nil {
+			t.Fatal(err)
+		}
+		requirePhysicalRows := func(id string, want int) {
+			t.Helper()
+			var rows int
+			err := db.telemetry.DB().QueryRowContext(ctx,
+				`SELECT COUNT(*) FROM event_summaries WHERE session_id=? AND type='agent_message'`, id).Scan(&rows)
+			if err != nil || rows != want {
+				t.Fatalf("physical rows for %q = %d, want %d, error = %v", id, rows, want, err)
+			}
+		}
+		requirePhysicalRows("target", 0)
+		requirePhysicalRows("sibling", 1)
+		if err := db.PurgeDeletedTelemetry(ctx); err == nil {
+			t.Fatal("retry did not report the blocked deletion")
+		}
+		requirePhysicalRows("sibling", 0)
 		rows, err := db.ListEventSummaries(
 			ctx,
 			store.EventSummaryQuery{ReadScope: store.ReadScope{AllProfiles: true}, SessionID: "removed"},

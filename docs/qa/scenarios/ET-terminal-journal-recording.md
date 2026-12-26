@@ -82,4 +82,5 @@ In a narrow terminal tile, open the journal in all-profiles mode. Check the load
 
 Test a recording and saved command output before and at expiry in a project and a User journal.
 Verify reads fail at expiry and an hourly pass removes only expired files. Command facts remain.
-Check a shared file until the last reference expires. Confirm an unused project gains no journal database.
+Expire more than 250 files, with an invalid path first. Confirm that the same pass removes all eligible files.
+Check an imported file through a linked home. Keep the file until its last reference expires. Confirm an unused project gains no journal database.
