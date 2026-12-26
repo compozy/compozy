@@ -98,8 +98,12 @@ func TestStorageReport(t *testing.T) {
 				}
 				t.Fatal(err)
 			}
-			_, err = db.ExecContext(t.Context(), `WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i<=?)
-    INSERT INTO events SELECT 'tool_result','x' FROM n`, eventLimit)
+			_, err = db.ExecContext(
+				t.Context(),
+				`WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i<=?)
+    INSERT INTO events SELECT 'tool_result','x' FROM n`,
+				eventLimit,
+			)
 			if closeErr := db.Close(); closeErr != nil {
 				t.Error(closeErr)
 			}

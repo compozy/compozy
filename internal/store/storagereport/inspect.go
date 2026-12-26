@@ -101,7 +101,10 @@ func (s *Sample) readObjects(ctx context.Context, tx *sql.Tx) error {
 		remaining -= pages
 		object.Bytes = int64(pages) * s.PageSize
 	}
-	slices.SortFunc(s.Objects, func(a, b Object) int { return cmp.Or(cmp.Compare(b.Bytes, a.Bytes), cmp.Compare(a.Name, b.Name)) })
+	slices.SortFunc(
+		s.Objects,
+		func(a, b Object) int { return cmp.Or(cmp.Compare(b.Bytes, a.Bytes), cmp.Compare(a.Name, b.Name)) },
+	)
 	return nil
 }
 
@@ -146,14 +149,19 @@ func (s *Sample) readContent(ctx context.Context, tx *sql.Tx) error {
 	for _, entry := range totals {
 		s.Content = append(s.Content, entry)
 	}
-	slices.SortFunc(s.Content, func(a, b Content) int { return cmp.Or(cmp.Compare(b.Bytes, a.Bytes), cmp.Compare(a.Type, b.Type)) })
+	slices.SortFunc(
+		s.Content,
+		func(a, b Content) int { return cmp.Or(cmp.Compare(b.Bytes, a.Bytes), cmp.Compare(a.Type, b.Type)) },
+	)
 	return nil
 }
 
 // Only identifiers from the shipped schemas can reach the output.
 var schemaNames = sync.OnceValue(func() map[string]bool {
 	names := map[string]bool{"sqlite_sequence": true, "sqlite_stat1": true, "sqlite_stat4": true}
-	create := regexp.MustCompile(`(?im)^\s*CREATE\s+(?:UNIQUE\s+|VIRTUAL\s+)?(?:TABLE|INDEX)\s+(?:IF NOT EXISTS\s+)?([a-z0-9_]+)`)
+	create := regexp.MustCompile(
+		`(?im)^\s*CREATE\s+(?:UNIQUE\s+|VIRTUAL\s+)?(?:TABLE|INDEX)\s+(?:IF NOT EXISTS\s+)?([a-z0-9_]+)`,
+	)
 	for _, source := range []fs.FS{core.Files, search.Files, session.Files, telemetry.Files, workspace.Files} {
 		for _, pattern := range []string{"schema.sql", "definitions/*.sql"} {
 			files, err := fs.Glob(source, pattern)

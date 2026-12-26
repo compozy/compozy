@@ -319,7 +319,8 @@ func TestDaemonStorage(t *testing.T) {
 				t.Fatal(err)
 			}
 			human, _, err := executeRootCommand(t, deps, "daemon", "storage")
-			if err != nil || !strings.Contains(human, tc.title) || !strings.Contains(human, "workspaces") || strings.Contains(human, paths.HomeDir) {
+			if err != nil || !strings.Contains(human, tc.title) || !strings.Contains(human, "workspaces") ||
+				strings.Contains(human, paths.HomeDir) {
 				t.Fatalf("human = %q, error = %v", human, err)
 			}
 			output, _, err := executeRootCommand(t, deps, "daemon", "storage", "-o", "json")
@@ -335,7 +336,8 @@ func TestDaemonStorage(t *testing.T) {
 			if err := json.Unmarshal([]byte(output), &report); err != nil {
 				t.Fatal(err)
 			}
-			if len(report.Databases) != 5 || report.Databases[0].Kind != "core" || report.Databases[0].Files != 1 || strings.Contains(output, paths.HomeDir) {
+			if len(report.Databases) != 5 || report.Databases[0].Kind != "core" || report.Databases[0].Files != 1 ||
+				strings.Contains(output, paths.HomeDir) {
 				t.Fatalf("storage = %s", output)
 			}
 		})

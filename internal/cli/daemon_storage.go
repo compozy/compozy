@@ -65,7 +65,13 @@ func formatStorageReport(report storagereport.Report) string {
 				out.WriteString("    " + humanLabel("Recent events only.") + "\n")
 			}
 			for _, entry := range sample.Content {
-				fmt.Fprintf(&out, "    "+humanLabel("Event %s · rows %s · content %s")+"\n", entry.Type, humanNumber(entry.Rows), humanBytes(entry.Bytes))
+				fmt.Fprintf(
+					&out,
+					"    "+humanLabel("Event %s · rows %s · content %s")+"\n",
+					entry.Type,
+					humanNumber(entry.Rows),
+					humanBytes(entry.Bytes),
+				)
 			}
 		}
 	}

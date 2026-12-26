@@ -128,7 +128,8 @@ func (g *inventory) scan(ctx context.Context, dir, filename string) {
 	}
 	entries, readErr := f.ReadDir(directoryLimit + 1)
 	closeErr := f.Close()
-	g.InventoryPartial = closeErr != nil || (readErr != nil && !errors.Is(readErr, io.EOF)) || len(entries) > directoryLimit
+	g.InventoryPartial = closeErr != nil || (readErr != nil && !errors.Is(readErr, io.EOF)) ||
+		len(entries) > directoryLimit
 	for _, entry := range entries[:min(len(entries), directoryLimit)] {
 		if ctx.Err() != nil {
 			g.InventoryPartial = true
