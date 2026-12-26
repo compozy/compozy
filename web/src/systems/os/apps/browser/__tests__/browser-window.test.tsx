@@ -28,6 +28,7 @@ import { createDeferred } from "@/test/event-recorder";
 
 import {
   BrowserApiError,
+  BrowserPagePrompts,
   browserApi,
   browserKeys,
   browserQueries,
@@ -35,7 +36,6 @@ import {
   type BrowserTab,
   type BrowserWindowOptions,
 } from "@/systems/browser";
-import { BrowserPagePrompts } from "@/systems/browser/components/browser-page-prompts";
 import { useBrowserCloseFailure } from "@/systems/browser/hooks/use-browser-close-failure";
 import {
   browserTabFixture,
@@ -1109,6 +1109,51 @@ describe("Closing Browser pages (UT-026)", () => {
     expect(harness.open).not.toHaveBeenCalled();
     expect(pages()).toEqual(["brw_1"]);
   });
+
+  it("leaves a later window in the desktop history while Reopen waits for Browser", async () => {
+    const { closeTab, reopenClosed } = await openPages([first, { ...second, pinned: true }]);
+    const answer = createDeferred<undefined>();
+    closeTab.mockReturnValueOnce(answer.promise);
+    const settle = await closeView();
+    await settle(true);
+    await act(async () => reopenClosed(null));
+    browserWindowsStore.trigger.windowsClosed({
+      windowIds: ["settings"],
+      browsers: [],
+      at: Date.now(),
+    });
+    await act(async () => answer.resolve(undefined));
+    await waitFor(() =>
+      expect(harness.open).toHaveBeenCalledExactlyOnceWith({
+        app: "browser",
+        route: { pathname: "/browser", search: home },
+      })
+    );
+    expect(harness.reopenWindow).not.toHaveBeenCalled();
+    await act(async () => reopenClosed(null));
+    expect(harness.reopenWindow).toHaveBeenCalledOnce();
+  });
+
+  it.each(["window", "page"])(
+    "leaves older public history alone after a private %s close",
+    async target => {
+      const { current, reopenClosed, closeTab } = await openPages([
+        { ...first, browser_profile: "incognito" },
+      ]);
+      const reopenLast = vi.spyOn(browserApi, "reopenLast").mockResolvedValue(second);
+      if (target === "window") {
+        const settle = await closeView();
+        await settle(true);
+      } else {
+        await act(async () => current().onClose?.());
+      }
+      expect(closeTab).toHaveBeenCalledOnce();
+      await act(async () => reopenClosed(null));
+      await waitFor(() => expect(harness.reopenWindow).toHaveBeenCalledOnce());
+      expect(reopenLast).not.toHaveBeenCalled();
+      expect(harness.open).not.toHaveBeenCalled();
+    }
+  );
 
   it("restores only the window when the daemon rejected the last page close", async () => {
     const { closeTab, reopenClosed } = await openPages([first]);

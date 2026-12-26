@@ -26,7 +26,7 @@ export function useReopenClosed() {
       browser.reopenPage();
       return;
     }
-    const { lastClose } = browserWindowsStore.getSnapshot().context;
+    const { lastClose, closeSequence } = browserWindowsStore.getSnapshot().context;
     const partition = manager.getState().client?.workspaceId ?? null;
     if (!lastClose || lastClose.partition !== partition || lastClose.profile !== profile) {
       void manager.reopenWindow().completion;
@@ -34,15 +34,19 @@ export function useReopenClosed() {
     }
     const { home } = lastClose;
     browserWindowsStore.trigger.closeRestored();
-    void lastClose.empty
-      .then(empty =>
-        empty ? reopenLastBrowserTab(client, browserHomeScope(home, profile), home.sessionId) : null
+    void lastClose.canReopenPage
+      .then(canReopenPage =>
+        canReopenPage
+          ? reopenLastBrowserTab(client, browserHomeScope(home, profile), home.sessionId)
+          : null
       )
       .then(async tab => {
-        if (tab) {
+        // A new close now owns the top of the desktop history. Keep this request
+        // on the original Browser and leave the newer window for the next shortcut.
+        if (tab || browserWindowsStore.getSnapshot().context.closeSequence !== closeSequence) {
           await coordinator.userOpen({
             app: "browser",
-            route: browserHomeRoute(home, tab.tab_id),
+            route: browserHomeRoute(home, tab?.tab_id),
           });
           return;
         }

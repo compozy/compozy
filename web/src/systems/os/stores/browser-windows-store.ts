@@ -18,7 +18,7 @@ interface BrowserClose {
   home: BrowserHome;
   partition: string | null;
   profile: string | undefined;
-  empty: Promise<boolean>;
+  canReopenPage: Promise<boolean>;
 }
 
 interface BrowserWindowsContext {
@@ -29,6 +29,8 @@ interface BrowserWindowsContext {
   closedAt: Readonly<Record<string, number>>;
   /** The most recent Browser close, until another window closes. */
   lastClose: BrowserClose | null;
+  /** A later close changes the window that the desktop would restore. */
+  closeSequence: number;
 }
 
 function without<T>(record: Readonly<Record<string, T>>, key: string) {
@@ -44,6 +46,7 @@ export const browserWindowsStore = createStore({
     lastSeen: {},
     closedAt: {},
     lastClose: null,
+    closeSequence: 0,
   } as BrowserWindowsContext,
   on: {
     pageRevealed: (
@@ -72,10 +75,11 @@ export const browserWindowsStore = createStore({
         ...Object.fromEntries(event.browsers.map(browser => [browser, event.at])),
       },
       lastClose: null,
+      closeSequence: context.closeSequence + 1,
     }),
-    browserClosed: (context, { home, partition, profile, empty }: BrowserClose) => ({
+    browserClosed: (context, { home, partition, profile, canReopenPage }: BrowserClose) => ({
       ...context,
-      lastClose: { home, partition, profile, empty },
+      lastClose: { home, partition, profile, canReopenPage },
     }),
     closeRestored: context => ({ ...context, lastClose: null }),
   },

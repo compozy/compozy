@@ -294,6 +294,7 @@ type closingGuest struct {
 	closed           chan<- struct{}
 	requests         int
 	devToolsRequests int
+	left             bool
 	noDebugger       bool
 	replyFirst       bool
 	failReply        bool
@@ -361,6 +362,7 @@ func (p *closingGuest) Call(ctx context.Context, sid string, epoch uint64, metho
 		return errors.Join(errors.New("dialog reply failed"), p.finishDialog(ctx, false))
 	}
 	if args["accept"] == true {
+		p.left = true
 		reply.Leave = "continued"
 		if p.replyFirst {
 			return nil
@@ -791,14 +793,12 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal(list)
 		}
 		raw := fmt.Appendf(nil, `{"life":%d,"window_close":true}`, tab.Life)
-		if _, err := m.executeCloseSelection(ctx, a, tab.TabID, []byte(`{"window_close":true}`)); err == nil {
-			t.Fatal("The window closed a page without a lifetime.")
-		}
+		_, err = m.executeCloseSelection(ctx, a, tab.TabID, []byte(`{"window_close":true}`))
+		requireCode(t, err, ErrorCodeInvalidRequest)
 		other := a
 		other.IsOperator = false
-		if _, err := m.executeCloseSelection(ctx, other, tab.TabID, raw); err == nil {
-			t.Fatal("A non-operator sent a window close.")
-		}
+		_, err = m.executeCloseSelection(ctx, other, tab.TabID, raw)
+		requireCode(t, err, ErrorCodeInvalidRequest)
 		_, err = m.UpdateTab(ctx, a, tab.TabID, UpdateTabRequest{Pinned: new(true)})
 		requireOK(t, err)
 		got, err := m.executeCloseSelection(ctx, a, tab.TabID, raw)
@@ -839,8 +839,31 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, err)
 		list, err := m.List(ctx, a, ListRequest{})
 		requireOK(t, err)
-		if reply.Leave != "" || len(list.Tabs) != 1 || !list.Tabs[0].Pinned || list.Tabs[0].Life != tab.Life {
+		if page.left || page.closed != nil || reply.Leave != "" || len(list.Tabs) != 1 || !list.Tabs[0].Pinned ||
+			list.Tabs[0].Life != tab.Life {
 			t.Fatal(reply, list)
+		}
+		current, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if current != page.tab {
+			t.Fatal("The pin did not preserve the original document.")
+		}
+		_, err = m.UpdateTab(ctx, a, tab.TabID, UpdateTabRequest{Pinned: new(false)})
+		requireOK(t, err)
+		next, err := m.closeLife(ctx, a, tab.TabID, tab.Life, nil, closeWindow)
+		requireOK(t, err)
+		if next.Tab == nil || next.Tab.PendingDialog == nil {
+			t.Fatal(next)
+		}
+		dialog = next.Tab.PendingDialog
+		reply, err = page.answer(
+			t,
+			a,
+			&DialogResponse{DialogID: dialog.DialogID, DocumentGen: dialog.DocumentGen, Accept: true},
+		)
+		requireOK(t, err)
+		if !page.left || reply.Leave != leaveContinued {
+			t.Fatal(reply)
 		}
 	})
 	t.Run("Should preserve the native tab on Stay and close it once on Leave", func(t *testing.T) {

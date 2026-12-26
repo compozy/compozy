@@ -302,7 +302,12 @@ async function closePersonalPages(
     personal: true,
     onAsk,
   });
-  return closedAll && personal.length === open.length;
+  // A private page leaves no closed record. Older history must stay in history.
+  return (
+    closedAll &&
+    personal.length === open.length &&
+    personal.some(tab => tab.browser_profile !== "incognito")
+  );
 }
 
 /** Restore a page that the daemon kept. Only a leave prompt needs focus. */
@@ -374,7 +379,10 @@ export function useBrowserTabCommands({ workspaceId, computerId, profile }: Brow
     /** Keep control of the pages until the window closes or the daemon refuses the close. */
     closeWithWindow: (tabs: readonly BrowserTab[], window: Promise<boolean>, onAsk?: ShowTab) => {
       const pending = window.then(
-        closed => closed && closeBrowserTabs(client, scope, tabs, { leaving: true, onAsk })
+        async closed =>
+          closed &&
+          (await closeBrowserTabs(client, scope, tabs, { leaving: true, onAsk })) &&
+          tabs.some(tab => tab.browser_profile !== "incognito")
       );
       for (const tab of tabs) pageCloses(browserTabKey(scope, tab.tab_id), pending);
       return pending;

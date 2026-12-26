@@ -137,6 +137,19 @@ func (m *Manager) requestCloseLocked(
 	return t.commitPageClose(ctx, intent)
 }
 
+// Native Leave destroys the document. A new pin must act as Stay before the
+// desktop receives the answer, even though the saved tab also has a commit guard.
+func (t *liveTab) allowWindowLeave(ctx context.Context, intent *pageClose) bool {
+	m := t.manager
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.tabs[t.id] != t || !t.ready || m.closed {
+		return false
+	}
+	view := t.viewLocked(ctx, intent.actor)
+	return canCloseWithWindow(&view)
+}
+
 func (t *liveTab) beginCloseAnswerLocked(dialog *Dialog, accept bool) *pageClose {
 	if intent := t.media.closeRequest; intent != nil && intent.dialog == dialog {
 		intent.accepted = accept

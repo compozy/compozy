@@ -207,19 +207,19 @@ export function useBrowserWindowTabs({
     // layout refuses the close of the window.
     leaving.current = true;
     const windowClose = coordinator.userClose(windowId);
-    const empty = page && commands.closeWithWindow([page], windowClose, returnWindow);
+    const canReopenPage = page && commands.closeWithWindow([page], windowClose, returnWindow);
     void windowClose.then(closed => {
       if (!closed) {
         leaving.current = false;
         latest.current.dropPage(activeTabId, page);
         return;
       }
-      if (empty)
+      if (canReopenPage)
         browserWindowsStore.trigger.browserClosed({
           home,
           partition,
           profile: scope.profile,
-          empty,
+          canReopenPage,
         });
     });
     return true;
@@ -272,14 +272,14 @@ export function useBrowserWindowTabs({
     // window can close at once and check its original pages in the background.
     const snapshot = visible && list.ready ? undefined : await commands.windowPages();
     if (snapshot === null) return;
-    const empty = commands.closePersonalPages(pages, closed, returnWindow, snapshot);
+    const canReopenPage = commands.closePersonalPages(pages, closed, returnWindow, snapshot);
     void closed.then(last => {
       if (last)
         browserWindowsStore.trigger.browserClosed({
           home,
           partition,
           profile: scope.profile,
-          empty,
+          canReopenPage,
         });
     });
   });

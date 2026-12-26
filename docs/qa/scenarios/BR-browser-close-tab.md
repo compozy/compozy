@@ -51,6 +51,7 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
     Verify that the pinned page stays open. Repeat with a hidden window and pin the page from another client.
     Close a window before the last part of the list loads. Verify that all eligible pages close.
     Interrupt the list request. Verify that all pages remain open and that Browser shows one error.
+    Pin the page with the prompt. Select **Leave**. Verify that the original page and its unsaved form text remain.
     Pin a page after the list response. Verify that the daemon keeps that page and closes the other personal pages.
     Reopen before the request finishes. Verify that the window shows the pinned page and no older page returns.
     Open Browser again while the close is pending. Open a new page. Verify that the previous close keeps the new page.
@@ -87,8 +88,9 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
 27. Verify that the newest page returns first. Compare the tab ID, address, zoom, viewport, group and position of each page.
 28. Verify that the form text does not return.
 29. Close the last page and its window. Press the shortcut. Verify that the window and the page return.
-    - In a new session, open only a private page. Close it and its window.
+    - Close an ordinary page. Then open only a private page. Close it and its window.
       Press the shortcut once. Verify that the Browser window returns on Start without the private page.
+    - Press Reopen while Browser still closes. Close Settings. Verify that Browser returns first and the next shortcut restores Settings.
     - Close the last page and its window in one project. Switch to another project.
       Press the shortcut once. Verify that the Browser from the first project stays closed.
 30. Close a page and reopen it at once. Wait 10 seconds. Verify that the page stays open.
