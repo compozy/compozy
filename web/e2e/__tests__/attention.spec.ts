@@ -375,9 +375,14 @@ test.describe("Sessions Kanban E2E-004 waiting is not done", () => {
     // The last child stops: the coordinator becomes done silently in the bell without a toast.
     const stopped = await fetch(
       runtime.url(sessionAPIPath(workspace.id, created.session.id, "/stop")),
-      { method: "POST" }
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ wait: true }),
+      }
     );
-    expect(stopped.ok).toBe(true);
+    expect(stopped.status).toBe(200);
+    expect(await stopped.json()).toMatchObject({ session_id: created.session.id, verified: true });
     await waitForBadge(runtime, coordinator.id, "done");
     await page.waitForTimeout(1_500);
     await expect(page.getByTestId("os-attention-toast-finished")).toHaveCount(0);

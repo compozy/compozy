@@ -74,6 +74,18 @@ export function createSDKConfigs(input: string, output: string): UserConfig[] {
       filters: { operations: { include: select(stream) } },
       patch: {
         operations: (_method, _path, operation) => {
+          // Hey API selects the first JSON representation. The generated method accepts
+          // either view, so its response must include both documented schemas.
+          if (operation.operationId === "listTools") {
+            const ok = operation.responses?.["200"];
+            const content = ok && "content" in ok ? ok.content : undefined;
+            const full = content?.["application/json"];
+            const summary = content?.["application/vnd.compozy.tool-summary+json"];
+            if (!full?.schema || !summary?.schema) {
+              throw new Error("listTools requires both full and summary response schemas.");
+            }
+            Object.assign(full, { schema: { anyOf: [full.schema, summary.schema] } });
+          }
           const stability = (operation as { "x-stability"?: string })["x-stability"];
           if (stability) {
             operation.description = [operation.description, `@stability ${stability}`]

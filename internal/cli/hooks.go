@@ -76,14 +76,6 @@ shows such a hook once, at its lowest order; JSON, JSONL and TOON keep every sco
 			if err != nil {
 				return err
 			}
-			seen := map[string]bool{}
-			for _, hook := range hooks {
-				warning := hookspkg.RetiredWindowManagerEventWarning(hookspkg.HookEvent(hook.Event))
-				if warning != "" && !seen[hook.Event] {
-					cmd.PrintErrln(commandLabel(cmd, "warning: "+warning))
-					seen[hook.Event] = true
-				}
-			}
 			bundle := hookListBundle(hooks)
 			if workspaceID == "" {
 				// The daemon declares a user-config hook once per registered workspace; the table

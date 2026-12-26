@@ -226,30 +226,48 @@ func (m *Manager) PrepareDelete(ctx context.Context, name string) (DeletePlan, e
 	if err := requireContext(ctx, "prepare delete"); err != nil {
 		return DeletePlan{}, err
 	}
-	profile, err := getProfileByName(ctx, m.store.ReadDB(), strings.TrimSpace(name))
+	profile, inventory, err := m.readDeleteInventory(ctx, strings.TrimSpace(name))
 	if err != nil {
 		return DeletePlan{}, err
 	}
-	if err := rejectPermanent(profile, "delete"); err != nil {
-		return DeletePlan{}, err
-	}
-	if err := ensureAvailable(ctx, m.store.ReadDB(), profile, false); err != nil {
-		return DeletePlan{}, err
-	}
-	return m.deletePlan(ctx, m.store.ReadDB(), profile)
+	return deletePlan(ctx, m.store.ReadDB(), profile, inventory)
 }
 
-func (m *Manager) deletePlan(ctx context.Context, q queryer, profile Profile) (DeletePlan, error) {
-	plan := DeletePlan{ApprovalBlockers: make([]string, 0)}
+// Sample the other stores before reserving the catalog writer. The transaction
+// checks the profile identity and reads the complete catalog inventory again.
+func (m *Manager) readDeleteInventory(ctx context.Context, name string) (Profile, RemovalSummary, error) {
+	profile, err := getProfileByName(ctx, m.store.ReadDB(), name)
+	if err != nil {
+		return Profile{}, RemovalSummary{}, err
+	}
+	if err := rejectPermanent(profile, "delete"); err != nil {
+		return Profile{}, RemovalSummary{}, err
+	}
+	if err := ensureAvailable(ctx, m.store.ReadDB(), profile, false); err != nil {
+		return Profile{}, RemovalSummary{}, err
+	}
+	removed, err := profileFileRemovalSummary(m.profileDir(profile.Name))
+	if err != nil {
+		return Profile{}, RemovalSummary{}, err
+	}
+	removed.AgentMemoryFiles, err = countFiles(filepath.Join(m.home.HomeDir, "agent-memory", profile.ID))
+	if err != nil {
+		return Profile{}, RemovalSummary{}, err
+	}
+	removed.DesktopPartitions, err = m.countDesktopPartitions(ctx, profile.ID)
+	if err != nil {
+		return Profile{}, RemovalSummary{}, err
+	}
+	removed.EventSummaries, err = m.store.CountProfileEventSummaries(ctx, profile.ID)
+	if err != nil {
+		return Profile{}, RemovalSummary{}, fmt.Errorf("profile: count event summaries for removal: %w", err)
+	}
+	return profile, removed, nil
+}
+
+func deletePlan(ctx context.Context, q queryer, profile Profile, inventory RemovalSummary) (DeletePlan, error) {
+	plan := DeletePlan{Removed: inventory, ApprovalBlockers: make([]string, 0)}
 	var err error
-	plan.Removed, err = profileFileRemovalSummary(m.profileDir(profile.Name))
-	if err != nil {
-		return DeletePlan{}, err
-	}
-	plan.Removed.AgentMemoryFiles, err = countFiles(filepath.Join(m.home.HomeDir, "agent-memory", profile.ID))
-	if err != nil {
-		return DeletePlan{}, err
-	}
 	if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM agent_instances WHERE profile_id = ? AND archived_at IS NOT NULL`, profile.ID).
 		Scan(&plan.Removed.AgentInstances); err != nil {
 		return DeletePlan{}, err
@@ -275,10 +293,6 @@ func (m *Manager) deletePlan(ctx context.Context, q queryer, profile Profile) (D
 		Scan(&plan.Removed.PalettePins); err != nil {
 		return DeletePlan{}, fmt.Errorf("profile: count command palette pins for removal: %w", err)
 	}
-	plan.Removed.EventSummaries, err = m.store.CountProfileEventSummaries(ctx, profile.ID)
-	if err != nil {
-		return DeletePlan{}, fmt.Errorf("profile: count event summaries for removal: %w", err)
-	}
 	plan.Removed.ArchivedTaskRecords, err = globaldb.CountProfileArchivedTaskRecordsWithQueryer(
 		ctx, q, profile.ID,
 	)
@@ -293,10 +307,6 @@ func (m *Manager) deletePlan(ctx context.Context, q queryer, profile Profile) (D
 		return DeletePlan{}, fmt.Errorf("profile: count terminal approvals for removal: %w", err)
 	}
 	plan.Removed.CredentialOverrides, err = countProfileCredentialRows(ctx, q, profile)
-	if err != nil {
-		return DeletePlan{}, err
-	}
-	plan.Removed.DesktopPartitions, err = m.countDesktopPartitions(ctx, profile.ID)
 	if err != nil {
 		return DeletePlan{}, err
 	}
@@ -317,11 +327,14 @@ func finalizeDeletePlan(ctx context.Context, q queryer, profile Profile, plan De
 			&catalogRevision, &assignmentVersion); err != nil {
 		return DeletePlan{}, fmt.Errorf("profile: count session labels for removal: %w", err)
 	}
+	// Live telemetry can change between preview and confirmation without a catalog change.
+	revisionPlan := plan
+	revisionPlan.Removed.EventSummaries = 0
 	plan.Revision, err = fingerprint(struct {
 		Profile                            Profile
 		Plan                               DeletePlan
 		CatalogRevision, AssignmentVersion int64
-	}{profile, plan, catalogRevision, assignmentVersion})
+	}{profile, revisionPlan, catalogRevision, assignmentVersion})
 	if err != nil {
 		return DeletePlan{}, err
 	}

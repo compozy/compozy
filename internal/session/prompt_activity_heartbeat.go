@@ -2,9 +2,9 @@ package session
 
 import (
 	"strings"
-
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -77,6 +77,7 @@ func (s *promptActivitySupervisor) touchWithTool(
 	s.activity.TurnID = s.turnID
 	s.activity.TurnSource = string(s.turnSource)
 	s.activity.TurnStartedAt = timePtr(s.startedAt)
+	previousKind := s.activity.LastActivityKind
 	lastActivityAt := now.UTC()
 	s.activity.LastActivityAt = &lastActivityAt
 	s.activity.LastActivityKind = strings.TrimSpace(kind)
@@ -92,6 +93,10 @@ func (s *promptActivitySupervisor) touchWithTool(
 		s.activity.ToolCallID = strings.TrimSpace(toolCallID)
 	}
 	s.activity.IdleSeconds = 0
+	save := s.shouldSaveActivityLocked(now, previousKind, kind, currentTool, toolCallID, clearTool)
+	if save {
+		s.lastStreamSave = now
+	}
 	activity := *store.CloneSessionActivityMeta(&s.activity)
 	s.mu.Unlock()
 
@@ -99,9 +104,14 @@ func (s *promptActivitySupervisor) touchWithTool(
 		s.manager.recordWorkProgress(s.session, now)
 	}
 	stallState, stallReason := s.session.observeRuntimeActivity(activity, now)
-	if err := s.manager.persistSessionMetadataOnly(s.session); err != nil {
-		s.manager.sessionLogger(s.session).
-			Warn("session: persist runtime activity failed", "turn_id", s.turnID, "error", err)
+	if save || stallState == store.SessionStallStateDetected {
+		if err := s.manager.persistSessionMetadataOnly(s.session); err != nil {
+			s.mu.Lock()
+			s.lastStreamSave = time.Time{}
+			s.mu.Unlock()
+			s.manager.sessionLogger(s.session).
+				Warn("session: persist runtime activity failed", "turn_id", s.turnID, "error", err)
+		}
 	}
 	if _, err := s.manager.persistSessionPromptActivity(s.ctx, s.session, lastActivityAt); err != nil {
 		s.manager.sessionLogger(s.session).
@@ -110,4 +120,14 @@ func (s *promptActivitySupervisor) touchWithTool(
 	if stallState == store.SessionStallStateDetected {
 		s.emitRecoveredMarkerIfNeeded(stallReason)
 	}
+}
+
+// Every fragment reaches the event database and live watchdog. Only repeated prose snapshots
+// may wait for the next one-second boundary. Tool transitions and terminal states stay durable.
+func (s *promptActivitySupervisor) shouldSaveActivityLocked(
+	now time.Time, previousKind, kind, currentTool, toolCallID string, clearTool bool,
+) bool {
+	streaming := kind == acp.EventTypeAgentMessage || kind == acp.EventTypeThought
+	return !streaming || previousKind != kind || clearTool || currentTool != "" || toolCallID != "" ||
+		s.lastStreamSave.IsZero() || now.Before(s.lastStreamSave) || now.Sub(s.lastStreamSave) >= time.Second
 }

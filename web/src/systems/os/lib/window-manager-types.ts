@@ -116,15 +116,6 @@ export interface WindowManagerMigrationStatus {
   failureRevision: LayoutRevision | null;
 }
 
-/** A retired surface a command used; reported once per surface. */
-export interface WindowManagerDeprecation {
-  code: string;
-  surface: string;
-  replacement: string | null;
-  removalRelease: string;
-  message: string;
-}
-
 export interface WindowManagerGapsConfig {
   inner: number;
   top: number;
@@ -282,20 +273,6 @@ export type WindowManagerCommandId =
   | "layout.redo"
   | "layout.replace";
 
-/**
- * Command IDs an event can carry. Other actors may still use the retired IDs the daemon accepts
- * through v0.7.0 (`window.stack.group` commits as tab placement).
- */
-export type WindowManagerEventCommandId =
-  | WindowManagerCommandId
-  | "window.resize"
-  | "window.toggle_floating"
-  | "window.zoom"
-  | "window.stack.group"
-  | "window.stack.reorder"
-  | "window.stack.set_active"
-  | "layout.frame_resize";
-
 export interface WindowManagerRebaseGuard {
   windowId?: WindowId;
   tabId?: TabId;
@@ -335,7 +312,6 @@ export interface WindowManagerCommandResult {
   applied: boolean;
   changes: WindowManagerChangeSet;
   diagnostics: readonly WindowManagerDiagnosticPayload[];
-  deprecations: readonly WindowManagerDeprecation[];
   client: WindowManagerClientView | null;
   rebasedFrom: LayoutRevision | null;
 }
@@ -343,7 +319,7 @@ export interface WindowManagerCommandResult {
 export interface WindowManagerEvent {
   workspaceId: string;
   revision: LayoutRevision;
-  commandId: WindowManagerEventCommandId;
+  commandId: WindowManagerCommandId;
   changes: WindowManagerChangeSet;
   actor: WindowManagerActor;
   origin: string;

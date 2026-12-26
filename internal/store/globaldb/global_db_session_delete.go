@@ -40,7 +40,7 @@ func (g *SessionRepo) deleteSession(ctx context.Context, sessionID, workspace, s
 	); err != nil {
 		slog.WarnContext(ctx, "case repair before deletion failed", "session_id", target, "error", err)
 	}
-	return g.withImmediateTransaction(ctx, "delete session", func(exec globalSQLExecutor) error {
+	return g.withSessionDeleteTransaction(ctx, "delete session", []string{target}, func(exec globalSQLExecutor) error {
 		queries := sqlcgen.New(exec)
 		if err := guardSessionReplacement(ctx, queries, target, true); err != nil {
 			return err
@@ -73,7 +73,7 @@ func (g *SessionRepo) deleteSession(ctx context.Context, sessionID, workspace, s
 		if err := queries.DeleteFinishedToolProcessesBySession(ctx, target); err != nil {
 			return fmt.Errorf("store: delete process records of session %q: %w", target, err)
 		}
-		return markDerivationChildDeleted(ctx, queries, target, deletedAt)
+		return markSessionDeleted(ctx, queries, target, deletedAt)
 	})
 }
 

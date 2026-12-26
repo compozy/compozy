@@ -119,7 +119,14 @@ func initializeSessionSQLite(
 	vacuumFn sessionVacuumFunc,
 	path string,
 ) error {
-	if err := applySessionMigrations(ctx, db, stream, path); err != nil {
+	// Goose plans before each migration starts. Serialize that plan and all derived repairs
+	// across both manager and external readers, including callers that use a home symlink.
+	release, err := acquireSessionMigrationLock(ctx, path)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if err := applySessionMigrationsWith(ctx, db, stream, path, store.Apply); err != nil {
 		return err
 	}
 	if err := initializeTranscriptProjectionState(ctx, db); err != nil {

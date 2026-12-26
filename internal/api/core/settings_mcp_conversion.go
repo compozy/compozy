@@ -88,6 +88,8 @@ func settingsMCPServerRuntimeStatusPayload(
 		return nil
 	}
 	return &contract.SettingsMCPServerRuntimeStatusPayload{
+		ObservedAt:      value.ObservedAt,
+		Checking:        value.Checking,
 		FailureClass:    value.FailureClass,
 		Configured:      value.Configured,
 		Initialized:     value.Initialized,

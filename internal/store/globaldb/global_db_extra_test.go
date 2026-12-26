@@ -837,6 +837,163 @@ func TestUserEventSummarySelection(t *testing.T) {
 // Invariant: core contention cannot stall telemetry; committed lifecycle events
 // survive failed delivery and replay once. Owner: global observation store.
 func TestGlobalDBTelemetryDelivery(t *testing.T) {
+	t.Run("Should purge the entire deleted side chain even when the owner needs a retry", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		ws := registerSessionForGlobalTests(t, db, "parent")
+		now := time.Now().UTC()
+		register := func(id, role string) {
+			t.Helper()
+			lineage := store.SessionLineage{
+				ParentSessionID: "parent", RootSessionID: "parent", SpawnDepth: 1,
+				Kind: store.LineageKindSide, OriginAgentName: "coder",
+			}
+			kind := userSessionType
+			if role != "" {
+				kind = "spawned"
+				lineage.OriginAgentName = ""
+				lineage.ParentSessionID, lineage.SpawnDepth = "owner", 2
+				lineage.Kind, lineage.SpawnRole = store.LineageKindSpawn, role
+			}
+			if err := db.RegisterSession(ctx, new(SessionInfo{
+				ID: id, ProfileID: store.DefaultProfileID, WorkspaceID: ws, AgentName: "coder",
+				Provider: "claude", RuntimeStatus: store.SessionRuntimeUnbound, SessionType: kind,
+				State: globalDBSessionStateStopped, Lineage: &lineage, CreatedAt: now, UpdatedAt: now,
+			})); err != nil {
+				t.Fatal(err)
+			}
+		}
+		register("previous", "")
+		register("owner", "")
+		register("delegate", store.SubagentSpawnRole)
+		register("helper", "auto-title")
+		if _, err := db.DB().ExecContext(ctx,
+			"INSERT INTO session_replacements VALUES ('previous','owner')"); err != nil {
+			t.Fatal(err)
+		}
+		chain, err := db.OwnedSideChain(ctx, ws, "owner")
+		if err != nil || len(chain.MemberIDs()) != 4 {
+			t.Fatalf("side chain = %+v, %v", chain, err)
+		}
+		for _, id := range append(chain.MemberIDs(), "parent") {
+			if err := db.WriteEventSummary(ctx, store.EventSummary{
+				ID: "event-" + id, SessionID: id, ProfileID: store.DefaultProfileID, WorkspaceID: ws,
+				AgentName: "coder", Type: "agent_message", Summary: "chain text", Timestamp: now,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.telemetry.DB().ExecContext(ctx, `CREATE TRIGGER block_owner BEFORE DELETE ON event_summaries
+			WHEN OLD.session_id='owner' BEGIN SELECT RAISE(ABORT, 'owner cleanup interrupted'); END`); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.DeleteOwnedSideChainTx(ctx, chain, false); err != nil {
+			t.Fatal(err)
+		}
+		for id, want := range map[string]int{"owner": 1, "parent": 1, "previous": 0, "delegate": 0, "helper": 0} {
+			var got int
+			err := db.telemetry.DB().QueryRowContext(ctx,
+				`SELECT COUNT(*) FROM event_summaries WHERE id=?`, "event-"+id).Scan(&got)
+			if err != nil || got != want {
+				t.Fatalf("physical summaries for %q = %d, %v, want %d", id, got, err, want)
+			}
+		}
+	})
+
+	t.Run("Should hide a deleted session before physical purge and reject late publications", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		var late store.EventSummary
+		for _, id := range []string{"removed", "sibling", "target", "survivor"} {
+			ws := registerSessionForGlobalTests(t, db, id)
+			summary := store.EventSummary{
+				SessionID:   id,
+				ID:          "event-" + id,
+				WorkspaceID: ws,
+				ProfileID:   store.DefaultProfileID,
+				AgentName:   "coder",
+				Type:        "agent_message",
+				Summary:     "session text",
+				Timestamp:   time.Now().UTC(),
+			}
+			if err := db.WriteEventSummary(ctx, summary); err != nil {
+				t.Fatal(err)
+			}
+			if id == "removed" {
+				late = summary
+				late.ID = "late"
+			}
+		}
+		if _, err := db.telemetry.DB().
+			ExecContext(ctx, `CREATE TRIGGER fail_session_purge BEFORE DELETE ON event_summaries
+			WHEN OLD.session_id IN ('removed','sibling') BEGIN SELECT RAISE(ABORT, 'cleanup interrupted'); END`); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{"removed", "sibling"} {
+			if err := db.DeleteSession(ctx, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.telemetry.DB().ExecContext(ctx, `DROP TRIGGER fail_session_purge;
+            CREATE TRIGGER fail_session_purge BEFORE DELETE ON event_summaries
+            WHEN OLD.session_id = 'removed' BEGIN SELECT RAISE(ABORT, 'cleanup interrupted'); END`); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.DeleteSession(ctx, "target"); err != nil {
+			t.Fatal(err)
+		}
+		requirePhysicalRows := func(id string, want int) {
+			t.Helper()
+			var rows int
+			err := db.telemetry.DB().QueryRowContext(ctx,
+				`SELECT COUNT(*) FROM event_summaries WHERE session_id=? AND type='agent_message'`, id).Scan(&rows)
+			if err != nil || rows != want {
+				t.Fatalf("physical rows for %q = %d, want %d, error = %v", id, rows, want, err)
+			}
+		}
+		requirePhysicalRows("target", 0)
+		requirePhysicalRows("sibling", 1)
+		if err := db.PurgeDeletedTelemetry(ctx); err == nil {
+			t.Fatal("retry did not report the blocked deletion")
+		}
+		requirePhysicalRows("sibling", 0)
+		rows, err := db.ListEventSummaries(
+			ctx,
+			store.EventSummaryQuery{ReadScope: store.ReadScope{AllProfiles: true}, SessionID: "removed"},
+		)
+		if err != nil || len(rows) != 0 {
+			t.Fatalf("visible rows = %d, err = %v", len(rows), err)
+		}
+		var physical int
+		if err := db.telemetry.DB().
+			QueryRowContext(ctx, `SELECT COUNT(*) FROM event_summaries WHERE session_id='removed'`).
+			Scan(&physical); err != nil ||
+			physical != 1 {
+			t.Fatalf("pending rows = %d, err = %v", physical, err)
+		}
+		if _, err := db.telemetry.DB().ExecContext(ctx, `DROP TRIGGER fail_session_purge`); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.PurgeDeletedTelemetry(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.WriteEventSummary(ctx, late); err == nil {
+			t.Fatal("accepted a late event for a deleted session")
+		}
+		if err := db.ObserveRepo.deliverEventSummaryBatch(ctx, []store.EventSummary{late}); err != nil {
+			t.Fatal(err)
+		}
+		for id, want := range map[string]int{"removed": 0, "survivor": 1} {
+			if err := db.telemetry.DB().
+				QueryRowContext(ctx, `SELECT COUNT(*) FROM event_summaries WHERE session_id=? AND type='agent_message'`, id).
+				Scan(&physical); err != nil ||
+				physical != want {
+				t.Fatalf("physical summaries for %q = %d, want %d, err = %v", id, physical, want, err)
+			}
+		}
+	})
 	// Invariant: durable ingestion reclaims burst WAL allocation after an observer releases its snapshot.
 	// Owner: telemetry store lifecycle. Canonical suite: TestGlobalDBTelemetryDelivery.
 	t.Run("Should reclaim telemetry WAL bursts and preserve acknowledged events on reopen", func(t *testing.T) {
@@ -1148,7 +1305,7 @@ func TestGlobalDBTelemetryDelivery(t *testing.T) {
 			t.Fatal(err)
 		}
 		// Simulate target commit followed by interruption before source acknowledgement.
-		if err := errors.Join(db.telemetry.WriteOutbox(ctx, []store.EventSummary{summary})...); err != nil {
+		if err := errors.Join(db.telemetry.WriteOutbox(ctx, []store.EventSummary{summary}, nil)...); err != nil {
 			t.Fatal(err)
 		}
 		path := db.Path()

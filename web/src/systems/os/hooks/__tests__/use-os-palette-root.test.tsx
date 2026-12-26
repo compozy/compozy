@@ -311,14 +311,16 @@ vi.mock("@/systems/session", async importOriginal => ({
   },
   useSessionSearch: ({
     text,
+    badge,
     local,
     remote,
   }: {
     text: string;
+    badge?: string;
     local: Record<string, unknown> | null;
     remote: LinkedScopeOf | null;
   }) => {
-    paletteMocks.searches({ text, local });
+    paletteMocks.searches({ text, local, ...(badge ? { badge } : {}) });
     paletteMocks.linkedSearches({ text, linked: remote?.({ id: LINKED_COMPUTER_ID }) ?? null });
     // Filters are not words of a title or a message.
     const words = text.replace(/\b[a-z]+:\S+\s*/gi, "").toLowerCase();
@@ -2773,6 +2775,35 @@ describe("palette nested views", () => {
     expect(ownerTag).toHaveAttribute("aria-label", "marketing");
     expect(ownerTag).toHaveAttribute("title", "marketing");
     expect(ownerTag).not.toHaveAttribute("data-archived");
+  });
+
+  it("Should request a state beyond the first 50 text matches", async () => {
+    const user = userEvent.setup();
+    paletteMocks.searchTruncated = true;
+    paletteMocks.sessions = Array.from({ length: 50 }, (_, index) =>
+      paletteSession({ id: `s-${index}`, name: `Deployment ${index}`, badge: "idle" })
+    );
+    renderPalette();
+    const field = await pushSessionsView(user);
+    await user.type(field, "deployment");
+    await waitFor(() =>
+      expect(screen.getByTestId("os-palette-session-filter-all")).toHaveTextContent(/50\+/)
+    );
+    await user.click(screen.getByTestId("os-palette-session-filter-working"));
+    expect(paletteMocks.searches).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "deployment", badge: "running" })
+    );
+    expect(screen.getByTestId("os-palette-session-filter-working")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    await user.click(screen.getByTestId("os-palette-session-filter-needs-you"));
+    expect(paletteMocks.searches).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: "deployment",
+        badge: expect.stringContaining("waiting-for-input"),
+      })
+    );
   });
 
   it("Should narrow by chip, name a zero match, and clear it in one keystroke [UT-061]", async () => {

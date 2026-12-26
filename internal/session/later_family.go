@@ -246,7 +246,7 @@ func (m *Manager) laterMemberInfo(ctx context.Context, row *store.SessionInfo) *
 	if session, ok := m.Get(row.ID); ok {
 		return m.sessionInfoForRead(session)
 	}
-	info := sessionInfoFromCatalog(row)
+	info := InfoFromCatalog(row)
 	if status, err := m.Status(ctx, row.ID); err == nil {
 		info = status
 	}

@@ -416,6 +416,11 @@ compozy mcp auth status -o json
 compozy mcp auth status linear --scope workspace --workspace <workspace-id> -o json
 ```
 
+Use `compozy mcp list --compozy-only -o json` to wait for live tool discovery.
+Without a server name, `compozy mcp auth status` reads authentication details without waiting for tool discovery.
+The same applies when `compozy mcp allow` reads a definition digest.
+A check that started before an approval or enablement change cannot restore the previous cached status.
+
 Inside a CompozyOS session, `compozy__mcp_status` and `compozy__mcp_auth_status` expose the corresponding
 redacted status. Both accept `server_name` and an optional `owner`, such as
 `{"server_name":"github","owner":"extension:github"}`. Without an owner, diagnostics select manual servers. Include the extension owner when

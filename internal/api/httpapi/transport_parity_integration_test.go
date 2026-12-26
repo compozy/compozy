@@ -202,8 +202,8 @@ func TestHTTPTransportSessionProviderLifecycle(t *testing.T) {
 			runtimeHarness.HTTPClient,
 			http.MethodPost,
 			runtimeHarness.HTTPURL(transportHarnessSessionPath(t, runtimeHarness, created.Session.ID, "/stop")),
-			nil,
-			nil,
+			[]byte(`{"wait":true}`),
+			map[string]string{"Content-Type": "application/json"},
 		)
 		body, readErr := io.ReadAll(stopResp.Body)
 		closeErr := stopResp.Body.Close()
@@ -213,13 +213,21 @@ func TestHTTPTransportSessionProviderLifecycle(t *testing.T) {
 		if closeErr != nil {
 			t.Fatalf("close HTTP stop response body error = %v", closeErr)
 		}
-		if stopResp.StatusCode != http.StatusNoContent {
+		if stopResp.StatusCode != http.StatusOK {
 			t.Fatalf(
 				"HTTP stop session status = %d, want %d; body=%s",
 				stopResp.StatusCode,
-				http.StatusNoContent,
+				http.StatusOK,
 				string(body),
 			)
+		}
+		var verifiedStop compozycontract.SessionStopPayload
+		if err := json.Unmarshal(
+			body,
+			&verifiedStop,
+		); err != nil || !verifiedStop.Verified ||
+			verifiedStop.SessionID != created.Session.ID {
+			t.Fatalf("verified stop = %+v, error = %v", verifiedStop, err)
 		}
 
 		writeTransportProviderOverrideConfig(

@@ -148,7 +148,11 @@ func (s *service) SetMCPApproval(
 		}
 		consent := consentRequestForTarget(resolved.target, resolved.server)
 		consent.ProfileName = req.ProfileName
-		return s.mcpConsent.ApproveMCP(ctx, consent, digest, false)
+		approval, err := s.mcpConsent.ApproveMCP(ctx, consent, digest, false)
+		if err == nil {
+			s.invalidateMCPRuntimeStatus(resolved.target)
+		}
+		return approval, err
 	}
 	var approval store.MCPApproval
 	for i := range definitions {
@@ -162,6 +166,7 @@ func (s *service) SetMCPApproval(
 		if err != nil {
 			return store.MCPApproval{}, err
 		}
+		s.invalidateMCPRuntimeStatus(resolved.target)
 	}
 	if approval.ServerName == "" {
 		consent := consentRequestForTarget(definitions[0].target, definitions[0].server)

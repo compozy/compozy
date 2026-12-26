@@ -1,3 +1,4 @@
+import type { ToolSummariesResponse } from "@compozy/client";
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import type { ComputerId } from "@/lib/computer-scope";
@@ -447,6 +448,7 @@ export async function fetchAgentTools(
   const { data, error, response } = await apiClient.GET("/api/tools", {
     params: {
       query: {
+        view: "summary",
         agent_name: name,
         ...workspaceIdQuery(workspaceId),
         ...(profile ? { profile } : {}),
@@ -461,7 +463,8 @@ export async function fetchAgentTools(
   if (apiRequestFailed(response, error)) {
     throw new AgentApiError(defaultApiErrorMessage(fallback, response, error), response.status);
   }
-  return requireResponseData(data, response, fallback).tools.map(({ descriptor }) => ({
+  const summary: ToolSummariesResponse = requireResponseData(data, response, fallback);
+  return summary.tools.map(({ descriptor }) => ({
     tool_id: descriptor.tool_id,
     title: descriptor.display_title || descriptor.tool_id,
     access: descriptor.access,

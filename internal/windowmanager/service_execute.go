@@ -18,7 +18,7 @@ func (m *Manager) executeDurable(
 		return Result{}, err
 	}
 	if !reduced.changed {
-		projection, err := m.projectClientViews(request.WorkspaceID, snapshot, canonicalProjectionSurfaces(request))
+		projection, err := m.projectClientViews(request.WorkspaceID, snapshot, request)
 		if err != nil {
 			return Result{}, err
 		}
@@ -86,7 +86,6 @@ func isObservableCommand(commandID CommandID) bool {
 		CommandWindowOpen,
 		CommandWindowClose,
 		CommandWindowMove,
-		CommandWindowStackGroup,
 		CommandWindowTabActivate,
 		CommandWindowReopen,
 		CommandLayoutArrange,
@@ -142,10 +141,10 @@ func (m *Manager) reduceDurable(
 		focused = clonePointer(client.FocusedWindowID)
 		activeDesktop = new(client.ActiveDesktopID)
 	}
-	reduced, err := reduceCommandSurfaces(&working, payload, &reducer{
+	reduced, err := (&reducer{
 		generate: m.generate, config: config, focusedWindow: focused,
 		activeDesktop: activeDesktop, activeTabs: clientActiveTabs(client), now: m.now,
-	})
+	}).reduce(&working, payload)
 	if err != nil {
 		return Snapshot{}, reduction{}, Config{}, err
 	}

@@ -15,6 +15,50 @@ import (
 )
 
 func TestTelemetryCleanupOptions(t *testing.T) {
+	t.Run("Should roll back only an optional row that would exceed live storage", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, err := Open(ctx, filepath.Join(t.TempDir(), "telemetry.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		var before int64
+		if err := store.ExecuteWrite(ctx, db.db, func(ctx context.Context, tx *store.WriteTx) error {
+			var err error
+			before, err = occupiedTelemetryBytes(ctx, tx)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		optional := store.EventSummary{
+			ID:        "too-large",
+			Type:      "agent_message",
+			ProfileID: "a",
+			Timestamp: time.Now(),
+		}
+		optional.SetActivityContent(nil, before+1)
+		optional.SetContent([]byte(`"` + strings.Repeat("x", 1<<20) + `"`))
+		required := store.EventSummary{ID: "keep", Type: "permission", ProfileID: "a", Timestamp: time.Now()}
+		if err := db.Write(
+			ctx,
+			[]store.EventSummary{optional, required},
+			func(context.Context) error { return nil },
+		); err != nil {
+			t.Fatal(err)
+		}
+		var count int
+		var id string
+		if err := db.readDB.QueryRowContext(ctx, "SELECT COUNT(*),MIN(id) FROM event_summaries").
+			Scan(&count, &id); err != nil || count != 1 ||
+			id != "keep" {
+			t.Fatalf("retained count = %d, ID = %q, err = %v", count, id, err)
+		}
+	})
 	for _, testCase := range []struct {
 		name          string
 		options       []OpenOption
@@ -270,15 +314,15 @@ func TestTelemetryIncrementalAutoVacuumAndOutbox(t *testing.T) {
 			Type: "session.created", Summary: "created", Outcome: "info",
 			Timestamp: time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC),
 		}
-		if errs := db.WriteOutbox(ctx, []store.EventSummary{base}); len(errs) != 1 || errs[0] != nil {
+		if errs := db.WriteOutbox(ctx, []store.EventSummary{base}, nil); len(errs) != 1 || errs[0] != nil {
 			t.Fatalf("WriteOutbox(fresh) = %v, want [nil]", errs)
 		}
-		if errs := db.WriteOutbox(ctx, []store.EventSummary{base}); len(errs) != 1 || errs[0] != nil {
+		if errs := db.WriteOutbox(ctx, []store.EventSummary{base}, nil); len(errs) != 1 || errs[0] != nil {
 			t.Fatalf("WriteOutbox(identical replay) = %v, want [nil]", errs)
 		}
 		collision := base
 		collision.Summary = "mutated"
-		if errs := db.WriteOutbox(ctx, []store.EventSummary{collision}); len(errs) != 1 || errs[0] == nil {
+		if errs := db.WriteOutbox(ctx, []store.EventSummary{collision}, nil); len(errs) != 1 || errs[0] == nil {
 			t.Fatalf("WriteOutbox(collision) = %v, want collision error", errs)
 		}
 	})
@@ -411,7 +455,7 @@ func BenchmarkTelemetryWriteOutbox(b *testing.B) {
 				Timestamp:   ts.Add(time.Duration(seq) * time.Millisecond),
 			}
 		}
-		for _, writeErr := range db.WriteOutbox(ctx, batch) {
+		for _, writeErr := range db.WriteOutbox(ctx, batch, nil) {
 			if writeErr != nil {
 				b.Fatal(writeErr)
 			}

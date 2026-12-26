@@ -18,7 +18,6 @@ import { Route as AppAgentsRouteImport } from './routes/_app/agents'
 import { Route as AppAutomationsRouteImport } from './routes/_app/automations'
 import { Route as AppBrowserRouteImport } from './routes/_app/browser'
 import { Route as AppFilesRouteImport } from './routes/_app/files'
-import { Route as AppJobsRouteImport } from './routes/_app/jobs'
 import { Route as AppLoopRunsRouteImport } from './routes/_app/loop-runs'
 import { Route as AppLoopsRouteImport } from './routes/_app/loops'
 import { Route as AppMarketplaceRouteImport } from './routes/_app/marketplace'
@@ -28,7 +27,6 @@ import { Route as AppSessionsRouteImport } from './routes/_app/sessions'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppTasksRouteImport } from './routes/_app/tasks'
 import { Route as AppTerminalRouteImport } from './routes/_app/terminal'
-import { Route as AppTriggersRouteImport } from './routes/_app/triggers'
 import { Route as AppUsageRouteImport } from './routes/_app/usage'
 import { Route as AppVaultRouteImport } from './routes/_app/vault'
 import { Route as AppAgentsIndexRouteImport } from './routes/_app/agents.index'
@@ -40,7 +38,6 @@ import { Route as AppCasesIndexRouteImport } from './routes/_app/cases.index'
 import { Route as AppCasesIdRouteImport } from './routes/_app/cases.$id'
 import { Route as AppFilesIndexRouteImport } from './routes/_app/files/index'
 import { Route as AppFilesWorkspaceIdRouteImport } from './routes/_app/files/$workspaceId'
-import { Route as AppJobsJobIdRouteImport } from './routes/_app/jobs.$jobId'
 import { Route as AppLoopRunsRunIdRouteImport } from './routes/_app/loop-runs.$runId'
 import { Route as AppLoopsNameRouteImport } from './routes/_app/loops.$name'
 import { Route as AppMarketplaceIndexRouteImport } from './routes/_app/marketplace.index'
@@ -75,7 +72,6 @@ import { Route as AppSettingsTerminalRouteImport } from './routes/_app/settings/
 import { Route as AppTasksSplatRouteImport } from './routes/_app/tasks.$'
 import { Route as AppTerminalIndexRouteImport } from './routes/_app/terminal/index'
 import { Route as AppTerminalTerminalIdRouteImport } from './routes/_app/terminal/$terminalId'
-import { Route as AppTriggersTriggerIdRouteImport } from './routes/_app/triggers.$triggerId'
 import { Route as AppAgentsNameIndexRouteImport } from './routes/_app/agents.$name.index'
 import { Route as AppAgentsNamePageRouteImport } from './routes/_app/agents.$name.$page'
 import { Route as AppAgentsNameSettingsRouteImport } from './routes/_app/agents.$name.settings'
@@ -132,11 +128,6 @@ const AppFilesRoute = AppFilesRouteImport.update({
   path: '/files',
   getParentRoute: () => AppRoute,
 } as any)
-const AppJobsRoute = AppJobsRouteImport.update({
-  id: '/jobs',
-  path: '/jobs',
-  getParentRoute: () => AppRoute,
-} as any)
 const AppLoopRunsRoute = AppLoopRunsRouteImport.update({
   id: '/loop-runs',
   path: '/loop-runs',
@@ -180,11 +171,6 @@ const AppTasksRoute = AppTasksRouteImport.update({
 const AppTerminalRoute = AppTerminalRouteImport.update({
   id: '/terminal',
   path: '/terminal',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppTriggersRoute = AppTriggersRouteImport.update({
-  id: '/triggers',
-  path: '/triggers',
   getParentRoute: () => AppRoute,
 } as any)
 const AppUsageRoute = AppUsageRouteImport.update({
@@ -241,11 +227,6 @@ const AppFilesWorkspaceIdRoute = AppFilesWorkspaceIdRouteImport.update({
   id: '/$workspaceId',
   path: '/$workspaceId',
   getParentRoute: () => AppFilesRoute,
-} as any)
-const AppJobsJobIdRoute = AppJobsJobIdRouteImport.update({
-  id: '/$jobId',
-  path: '/$jobId',
-  getParentRoute: () => AppJobsRoute,
 } as any)
 const AppLoopRunsRunIdRoute = AppLoopRunsRunIdRouteImport.update({
   id: '/$runId',
@@ -419,11 +400,6 @@ const AppTerminalTerminalIdRoute = AppTerminalTerminalIdRouteImport.update({
   path: '/$terminalId',
   getParentRoute: () => AppTerminalRoute,
 } as any)
-const AppTriggersTriggerIdRoute = AppTriggersTriggerIdRouteImport.update({
-  id: '/$triggerId',
-  path: '/$triggerId',
-  getParentRoute: () => AppTriggersRoute,
-} as any)
 const AppAgentsNameIndexRoute = AppAgentsNameIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -491,7 +467,6 @@ export interface FileRoutesByFullPath {
   '/automations': typeof AppAutomationsRouteWithChildren
   '/browser': typeof AppBrowserRouteWithChildren
   '/files': typeof AppFilesRouteWithChildren
-  '/jobs': typeof AppJobsRouteWithChildren
   '/loop-runs': typeof AppLoopRunsRouteWithChildren
   '/loops': typeof AppLoopsRouteWithChildren
   '/marketplace': typeof AppMarketplaceRouteWithChildren
@@ -501,7 +476,6 @@ export interface FileRoutesByFullPath {
   '/settings': typeof AppSettingsRouteWithChildren
   '/tasks': typeof AppTasksRouteWithChildren
   '/terminal': typeof AppTerminalRouteWithChildren
-  '/triggers': typeof AppTriggersRouteWithChildren
   '/usage': typeof AppUsageRoute
   '/vault': typeof AppVaultRoute
   '/agents/$name': typeof AppAgentsNameRouteWithChildren
@@ -509,7 +483,6 @@ export interface FileRoutesByFullPath {
   '/browser/journal': typeof AppBrowserJournalRoute
   '/cases/$id': typeof AppCasesIdRoute
   '/files/$workspaceId': typeof AppFilesWorkspaceIdRoute
-  '/jobs/$jobId': typeof AppJobsJobIdRoute
   '/loop-runs/$runId': typeof AppLoopRunsRunIdRouteWithChildren
   '/loops/$name': typeof AppLoopsNameRouteWithChildren
   '/marketplace/$entryId': typeof AppMarketplaceEntryIdRoute
@@ -541,7 +514,6 @@ export interface FileRoutesByFullPath {
   '/settings/terminal': typeof AppSettingsTerminalRoute
   '/tasks/$': typeof AppTasksSplatRoute
   '/terminal/$terminalId': typeof AppTerminalTerminalIdRoute
-  '/triggers/$triggerId': typeof AppTriggersTriggerIdRoute
   '/agents/': typeof AppAgentsIndexRoute
   '/browser/': typeof AppBrowserIndexRoute
   '/cases/': typeof AppCasesIndexRoute
@@ -566,14 +538,12 @@ export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
   '/activity': typeof AppActivityRoute
   '/automations': typeof AppAutomationsRouteWithChildren
-  '/jobs': typeof AppJobsRouteWithChildren
   '/loop-runs': typeof AppLoopRunsRouteWithChildren
   '/loops': typeof AppLoopsRouteWithChildren
   '/new-tab': typeof AppNewTabRoute
   '/quiet-heartbeats': typeof AppQuietHeartbeatsRoute
   '/sessions': typeof AppSessionsRoute
   '/tasks': typeof AppTasksRouteWithChildren
-  '/triggers': typeof AppTriggersRouteWithChildren
   '/usage': typeof AppUsageRoute
   '/vault': typeof AppVaultRoute
   '/': typeof AppIndexRoute
@@ -581,7 +551,6 @@ export interface FileRoutesByTo {
   '/browser/journal': typeof AppBrowserJournalRoute
   '/cases/$id': typeof AppCasesIdRoute
   '/files/$workspaceId': typeof AppFilesWorkspaceIdRoute
-  '/jobs/$jobId': typeof AppJobsJobIdRoute
   '/loop-runs/$runId': typeof AppLoopRunsRunIdRouteWithChildren
   '/loops/$name': typeof AppLoopsNameRouteWithChildren
   '/marketplace/$entryId': typeof AppMarketplaceEntryIdRoute
@@ -613,7 +582,6 @@ export interface FileRoutesByTo {
   '/settings/terminal': typeof AppSettingsTerminalRoute
   '/tasks/$': typeof AppTasksSplatRoute
   '/terminal/$terminalId': typeof AppTerminalTerminalIdRoute
-  '/triggers/$triggerId': typeof AppTriggersTriggerIdRoute
   '/agents': typeof AppAgentsIndexRoute
   '/browser': typeof AppBrowserIndexRoute
   '/cases': typeof AppCasesIndexRoute
@@ -643,7 +611,6 @@ export interface FileRoutesById {
   '/_app/automations': typeof AppAutomationsRouteWithChildren
   '/_app/browser': typeof AppBrowserRouteWithChildren
   '/_app/files': typeof AppFilesRouteWithChildren
-  '/_app/jobs': typeof AppJobsRouteWithChildren
   '/_app/loop-runs': typeof AppLoopRunsRouteWithChildren
   '/_app/loops': typeof AppLoopsRouteWithChildren
   '/_app/marketplace': typeof AppMarketplaceRouteWithChildren
@@ -653,7 +620,6 @@ export interface FileRoutesById {
   '/_app/settings': typeof AppSettingsRouteWithChildren
   '/_app/tasks': typeof AppTasksRouteWithChildren
   '/_app/terminal': typeof AppTerminalRouteWithChildren
-  '/_app/triggers': typeof AppTriggersRouteWithChildren
   '/_app/usage': typeof AppUsageRoute
   '/_app/vault': typeof AppVaultRoute
   '/_app/': typeof AppIndexRoute
@@ -662,7 +628,6 @@ export interface FileRoutesById {
   '/_app/browser/journal': typeof AppBrowserJournalRoute
   '/_app/cases/$id': typeof AppCasesIdRoute
   '/_app/files/$workspaceId': typeof AppFilesWorkspaceIdRoute
-  '/_app/jobs/$jobId': typeof AppJobsJobIdRoute
   '/_app/loop-runs/$runId': typeof AppLoopRunsRunIdRouteWithChildren
   '/_app/loops/$name': typeof AppLoopsNameRouteWithChildren
   '/_app/marketplace/$entryId': typeof AppMarketplaceEntryIdRoute
@@ -694,7 +659,6 @@ export interface FileRoutesById {
   '/_app/settings/terminal': typeof AppSettingsTerminalRoute
   '/_app/tasks/$': typeof AppTasksSplatRoute
   '/_app/terminal/$terminalId': typeof AppTerminalTerminalIdRoute
-  '/_app/triggers/$triggerId': typeof AppTriggersTriggerIdRoute
   '/_app/agents/': typeof AppAgentsIndexRoute
   '/_app/browser/': typeof AppBrowserIndexRoute
   '/_app/cases/': typeof AppCasesIndexRoute
@@ -725,7 +689,6 @@ export interface FileRouteTypes {
     | '/automations'
     | '/browser'
     | '/files'
-    | '/jobs'
     | '/loop-runs'
     | '/loops'
     | '/marketplace'
@@ -735,7 +698,6 @@ export interface FileRouteTypes {
     | '/settings'
     | '/tasks'
     | '/terminal'
-    | '/triggers'
     | '/usage'
     | '/vault'
     | '/agents/$name'
@@ -743,7 +705,6 @@ export interface FileRouteTypes {
     | '/browser/journal'
     | '/cases/$id'
     | '/files/$workspaceId'
-    | '/jobs/$jobId'
     | '/loop-runs/$runId'
     | '/loops/$name'
     | '/marketplace/$entryId'
@@ -775,7 +736,6 @@ export interface FileRouteTypes {
     | '/settings/terminal'
     | '/tasks/$'
     | '/terminal/$terminalId'
-    | '/triggers/$triggerId'
     | '/agents/'
     | '/browser/'
     | '/cases/'
@@ -800,14 +760,12 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/activity'
     | '/automations'
-    | '/jobs'
     | '/loop-runs'
     | '/loops'
     | '/new-tab'
     | '/quiet-heartbeats'
     | '/sessions'
     | '/tasks'
-    | '/triggers'
     | '/usage'
     | '/vault'
     | '/'
@@ -815,7 +773,6 @@ export interface FileRouteTypes {
     | '/browser/journal'
     | '/cases/$id'
     | '/files/$workspaceId'
-    | '/jobs/$jobId'
     | '/loop-runs/$runId'
     | '/loops/$name'
     | '/marketplace/$entryId'
@@ -847,7 +804,6 @@ export interface FileRouteTypes {
     | '/settings/terminal'
     | '/tasks/$'
     | '/terminal/$terminalId'
-    | '/triggers/$triggerId'
     | '/agents'
     | '/browser'
     | '/cases'
@@ -876,7 +832,6 @@ export interface FileRouteTypes {
     | '/_app/automations'
     | '/_app/browser'
     | '/_app/files'
-    | '/_app/jobs'
     | '/_app/loop-runs'
     | '/_app/loops'
     | '/_app/marketplace'
@@ -886,7 +841,6 @@ export interface FileRouteTypes {
     | '/_app/settings'
     | '/_app/tasks'
     | '/_app/terminal'
-    | '/_app/triggers'
     | '/_app/usage'
     | '/_app/vault'
     | '/_app/'
@@ -895,7 +849,6 @@ export interface FileRouteTypes {
     | '/_app/browser/journal'
     | '/_app/cases/$id'
     | '/_app/files/$workspaceId'
-    | '/_app/jobs/$jobId'
     | '/_app/loop-runs/$runId'
     | '/_app/loops/$name'
     | '/_app/marketplace/$entryId'
@@ -927,7 +880,6 @@ export interface FileRouteTypes {
     | '/_app/settings/terminal'
     | '/_app/tasks/$'
     | '/_app/terminal/$terminalId'
-    | '/_app/triggers/$triggerId'
     | '/_app/agents/'
     | '/_app/browser/'
     | '/_app/cases/'
@@ -1019,13 +971,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppFilesRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/jobs': {
-      id: '/_app/jobs'
-      path: '/jobs'
-      fullPath: '/jobs'
-      preLoaderRoute: typeof AppJobsRouteImport
-      parentRoute: typeof AppRoute
-    }
     '/_app/loop-runs': {
       id: '/_app/loop-runs'
       path: '/loop-runs'
@@ -1087,13 +1032,6 @@ declare module '@tanstack/react-router' {
       path: '/terminal'
       fullPath: '/terminal'
       preLoaderRoute: typeof AppTerminalRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/triggers': {
-      id: '/_app/triggers'
-      path: '/triggers'
-      fullPath: '/triggers'
-      preLoaderRoute: typeof AppTriggersRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/usage': {
@@ -1172,13 +1110,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/files/$workspaceId'
       preLoaderRoute: typeof AppFilesWorkspaceIdRouteImport
       parentRoute: typeof AppFilesRoute
-    }
-    '/_app/jobs/$jobId': {
-      id: '/_app/jobs/$jobId'
-      path: '/$jobId'
-      fullPath: '/jobs/$jobId'
-      preLoaderRoute: typeof AppJobsJobIdRouteImport
-      parentRoute: typeof AppJobsRoute
     }
     '/_app/loop-runs/$runId': {
       id: '/_app/loop-runs/$runId'
@@ -1418,13 +1349,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppTerminalTerminalIdRouteImport
       parentRoute: typeof AppTerminalRoute
     }
-    '/_app/triggers/$triggerId': {
-      id: '/_app/triggers/$triggerId'
-      path: '/$triggerId'
-      fullPath: '/triggers/$triggerId'
-      preLoaderRoute: typeof AppTriggersTriggerIdRouteImport
-      parentRoute: typeof AppTriggersRoute
-    }
     '/_app/agents/$name/': {
       id: '/_app/agents/$name/'
       path: '/'
@@ -1581,17 +1505,6 @@ const AppFilesRouteWithChildren = AppFilesRoute._addFileChildren(
   AppFilesRouteChildren,
 )
 
-interface AppJobsRouteChildren {
-  AppJobsJobIdRoute: typeof AppJobsJobIdRoute
-}
-
-const AppJobsRouteChildren: AppJobsRouteChildren = {
-  AppJobsJobIdRoute: AppJobsJobIdRoute,
-}
-
-const AppJobsRouteWithChildren =
-  AppJobsRoute._addFileChildren(AppJobsRouteChildren)
-
 interface AppLoopRunsRunIdRouteChildren {
   AppLoopRunsRunIdDiffRoute: typeof AppLoopRunsRunIdDiffRoute
 }
@@ -1747,25 +1660,12 @@ const AppTerminalRouteWithChildren = AppTerminalRoute._addFileChildren(
   AppTerminalRouteChildren,
 )
 
-interface AppTriggersRouteChildren {
-  AppTriggersTriggerIdRoute: typeof AppTriggersTriggerIdRoute
-}
-
-const AppTriggersRouteChildren: AppTriggersRouteChildren = {
-  AppTriggersTriggerIdRoute: AppTriggersTriggerIdRoute,
-}
-
-const AppTriggersRouteWithChildren = AppTriggersRoute._addFileChildren(
-  AppTriggersRouteChildren,
-)
-
 interface AppRouteChildren {
   AppActivityRoute: typeof AppActivityRoute
   AppAgentsRoute: typeof AppAgentsRouteWithChildren
   AppAutomationsRoute: typeof AppAutomationsRouteWithChildren
   AppBrowserRoute: typeof AppBrowserRouteWithChildren
   AppFilesRoute: typeof AppFilesRouteWithChildren
-  AppJobsRoute: typeof AppJobsRouteWithChildren
   AppLoopRunsRoute: typeof AppLoopRunsRouteWithChildren
   AppLoopsRoute: typeof AppLoopsRouteWithChildren
   AppMarketplaceRoute: typeof AppMarketplaceRouteWithChildren
@@ -1775,7 +1675,6 @@ interface AppRouteChildren {
   AppSettingsRoute: typeof AppSettingsRouteWithChildren
   AppTasksRoute: typeof AppTasksRouteWithChildren
   AppTerminalRoute: typeof AppTerminalRouteWithChildren
-  AppTriggersRoute: typeof AppTriggersRouteWithChildren
   AppUsageRoute: typeof AppUsageRoute
   AppVaultRoute: typeof AppVaultRoute
   AppIndexRoute: typeof AppIndexRoute
@@ -1790,7 +1689,6 @@ const AppRouteChildren: AppRouteChildren = {
   AppAutomationsRoute: AppAutomationsRouteWithChildren,
   AppBrowserRoute: AppBrowserRouteWithChildren,
   AppFilesRoute: AppFilesRouteWithChildren,
-  AppJobsRoute: AppJobsRouteWithChildren,
   AppLoopRunsRoute: AppLoopRunsRouteWithChildren,
   AppLoopsRoute: AppLoopsRouteWithChildren,
   AppMarketplaceRoute: AppMarketplaceRouteWithChildren,
@@ -1800,7 +1698,6 @@ const AppRouteChildren: AppRouteChildren = {
   AppSettingsRoute: AppSettingsRouteWithChildren,
   AppTasksRoute: AppTasksRouteWithChildren,
   AppTerminalRoute: AppTerminalRouteWithChildren,
-  AppTriggersRoute: AppTriggersRouteWithChildren,
   AppUsageRoute: AppUsageRoute,
   AppVaultRoute: AppVaultRoute,
   AppIndexRoute: AppIndexRoute,

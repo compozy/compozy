@@ -50,6 +50,9 @@ func (d *Daemon) bootTerminal(ctx context.Context, state *bootState, cleanup *bo
 	if state.notifier != nil {
 		state.notifier.setTerminalRuntime(manager)
 	}
+	if err := d.startTerminalRetention(ctx, state, cleanup, databasePool, journal); err != nil {
+		return err
+	}
 	return d.bootBrowser(ctx, state, cleanup, databasePool)
 }
 

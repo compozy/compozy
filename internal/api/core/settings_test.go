@@ -1946,9 +1946,6 @@ func TestSettingsSectionAndCollectionConversions(t *testing.T) {
 				FocusPolicy:         contract.SettingsWindowFocusPolicyDirectional,
 				FocusWrap:           true,
 				FocusFollowsPointer: true,
-				RaiseOnFocus:        false,
-				DragAwayPolicy:      contract.SettingsWindowDragAwayPolicyWindow,
-				GroupMoveModifier:   contract.SettingsWindowDragModifierNone,
 				SwapModifier:        contract.SettingsWindowDragModifierMeta,
 				HistoryLimit:        77,
 				NavStackLimit:       66,
@@ -1956,11 +1953,6 @@ func TestSettingsSectionAndCollectionConversions(t *testing.T) {
 				DesktopTransition:   contract.SettingsWindowDesktopTransitionCrossfade,
 				Gaps: contract.SettingsWindowManagerGapsPayload{
 					Inner: 12, Top: 18, Right: 14, Bottom: 16, Left: 20,
-				},
-				Snap: contract.SettingsWindowManagerSnapPayload{RepeatRatios: []float64{}},
-				Bindings: contract.SettingsWindowManagerBindingPayload{
-					TopCenter:    contract.SettingsWindowBindingActionNone,
-					BottomCenter: contract.SettingsWindowBindingActionNone,
 				},
 				Shortcuts: map[string]windowmanager.ShortcutBinding{"desktop.switch.next": {"Meta+ArrowRight"}},
 				GlobalShortcuts: map[string]string{
@@ -2935,48 +2927,6 @@ func TestUpdateSettingsSectionHandlersDelegateValidPayloads(t *testing.T) {
 		}
 	})
 
-	t.Run("Should ignore retired zero values in a v0.6 window-manager request", func(t *testing.T) {
-		t.Parallel()
-		service := &stubSettingsService{
-			ApplySectionFn: func(_ context.Context, req settingspkg.SectionUpdateRequest) (settingspkg.ApplyResult, error) {
-				if req.WindowManager == nil || req.WindowManager.NewWindowPolicy != compozyconfig.WindowNewPolicyTab ||
-					req.WindowManager.HistoryLimit != 77 {
-					t.Fatalf("legacy request reached runtime: %#v", req.WindowManager)
-				}
-				return settingspkg.ApplyResult{Section: req.Section, Scope: req.Scope, Applied: true}, nil
-			},
-			GetSectionFn: func(_ context.Context, req settingspkg.SectionRequest) (settingspkg.SectionEnvelope, error) {
-				return settingspkg.SectionEnvelope{
-					Section: req.Section,
-					Scope:   settingspkg.ScopeUser,
-					WindowManager: &settingspkg.WindowManagerSection{
-						Config: compozyconfig.DefaultWindowManagerConfig(),
-					},
-				}, nil
-			},
-		}
-		fixture := newSettingsHandlerFixture(t, "api-core-http", service, nil)
-		config := validSettingsWindowManagerConfigPayload()
-		config.NewWindowPolicy = contract.SettingsWindowNewPolicyFloating
-		config.DragAwayPolicy, config.GroupMoveModifier = "", ""
-		config.Snap = contract.SettingsWindowManagerSnapPayload{}
-		config.Bindings = contract.SettingsWindowManagerBindingPayload{TopCenter: "stack"}
-		response := performRequest(t, fixture.Engine, http.MethodPatch, "/api/settings/window-manager",
-			mustJSON(t, contract.UpdateSettingsWindowManagerRequest{Config: &config}))
-		var result contract.SettingsWindowManagerMutationResponse
-		decodeJSON(t, response.Body.Bytes(), &result)
-		if response.Code != http.StatusOK || service.ApplySectionCalls != 1 || service.UpdateSectionCalls != 0 ||
-			result.Config.NewWindowPolicy != contract.SettingsWindowNewPolicyTab {
-			t.Fatalf(
-				"legacy request response=%d %+v; applies=%d updates=%d",
-				response.Code,
-				result,
-				service.ApplySectionCalls,
-				service.UpdateSectionCalls,
-			)
-		}
-	})
-
 	t.Run("Should echo the window-manager section with its failed apply receipt", func(t *testing.T) {
 		t.Parallel()
 		service := &stubSettingsService{
@@ -3319,9 +3269,6 @@ func validSettingsWindowManagerConfigPayload() contract.SettingsWindowManagerCon
 		FocusPolicy:         contract.SettingsWindowFocusPolicyDirectional,
 		FocusWrap:           true,
 		FocusFollowsPointer: true,
-		RaiseOnFocus:        false,
-		DragAwayPolicy:      contract.SettingsWindowDragAwayPolicyGroup,
-		GroupMoveModifier:   contract.SettingsWindowDragModifierControl,
 		SwapModifier:        contract.SettingsWindowDragModifierMeta,
 		HistoryLimit:        77,
 		NavStackLimit:       66,
@@ -3333,16 +3280,6 @@ func validSettingsWindowManagerConfigPayload() contract.SettingsWindowManagerCon
 			Right:  14,
 			Bottom: 16,
 			Left:   20,
-		},
-		Snap: contract.SettingsWindowManagerSnapPayload{
-			EdgeBand:     40,
-			CornerReach:  180,
-			ExitSlack:    20,
-			RepeatRatios: []float64{0.4, 0.7, 0.3},
-		},
-		Bindings: contract.SettingsWindowManagerBindingPayload{
-			TopCenter:    contract.SettingsWindowBindingActionNone,
-			BottomCenter: contract.SettingsWindowBindingActionZoom,
 		},
 		Shortcuts: map[string]windowmanager.ShortcutBinding{
 			"desktop.switch.next": {"Meta+ArrowRight"},
@@ -3432,25 +3369,33 @@ func TestSettingsCollectionHandlersDelegateValidPayloads(t *testing.T) {
 			},
 		},
 		{
+			name:   "list cached mcp servers",
+			method: http.MethodGet,
+			path:   "/api/settings/mcp-servers?scope=user&status=cached",
+			assert: func(t *testing.T, service *stubSettingsService) {
+				t.Helper()
+				req := service.LastListCollectionRequest
+				if !req.CachedRuntimeStatus || !req.RefreshRuntimeStatus {
+					t.Fatalf("cached list request = %+v", req)
+				}
+			},
+			assertResponse: assertSettingsMCPList,
+		},
+		{
 			name:   "list mcp servers",
 			method: http.MethodGet,
 			path:   "/api/settings/mcp-servers?scope=workspace&workspace_id=ws-1",
 			assert: func(t *testing.T, service *stubSettingsService) {
 				t.Helper()
-				if service.LastListCollectionRequest.Collection != settingspkg.CollectionMCPServers ||
+				if service.LastListCollectionRequest.CachedRuntimeStatus ||
+					service.LastListCollectionRequest.RefreshRuntimeStatus ||
+					service.LastListCollectionRequest.Collection != settingspkg.CollectionMCPServers ||
 					service.LastListCollectionRequest.Scope != settingspkg.ScopeWorkspace ||
 					service.LastListCollectionRequest.WorkspaceID != "ws-1" {
 					t.Fatalf("LastListCollectionRequest = %#v", service.LastListCollectionRequest)
 				}
 			},
-			assertResponse: func(t *testing.T, resp *httptest.ResponseRecorder) {
-				t.Helper()
-				var payload contract.SettingsMCPServersResponse
-				testutil.DecodeJSONResponse(t, resp, &payload)
-				if len(payload.MCPServers) != 1 || payload.MCPServers[0].Name != "memory" {
-					t.Fatalf("mcp servers payload = %#v, want memory server", payload)
-				}
-			},
+			assertResponse: assertSettingsMCPList,
 		},
 
 		{
@@ -3726,6 +3671,15 @@ func TestSettingsCollectionHandlersDelegateValidPayloads(t *testing.T) {
 	}
 }
 
+func assertSettingsMCPList(t *testing.T, resp *httptest.ResponseRecorder) {
+	t.Helper()
+	var payload contract.SettingsMCPServersResponse
+	testutil.DecodeJSONResponse(t, resp, &payload)
+	if len(payload.MCPServers) != 1 || payload.MCPServers[0].Name != "memory" {
+		t.Fatalf("mcp servers payload = %#v, want memory server", payload)
+	}
+}
+
 func assertAppliedSettingsMutation(t *testing.T, resp *httptest.ResponseRecorder) {
 	t.Helper()
 
@@ -3969,7 +3923,6 @@ func TestSettingsRemainingReadAndDeleteHandlers(t *testing.T) {
 			)
 		}
 
-		// Invariant: the v0.6 public response retains retired fields until v0.8.0.
 		var wire struct {
 			Config      map[string]json.RawMessage `json:"config"`
 			Defaults    map[string]json.RawMessage `json:"defaults"`
@@ -3978,8 +3931,8 @@ func TestSettingsRemainingReadAndDeleteHandlers(t *testing.T) {
 		}
 		decodeJSON(t, resp.Body.Bytes(), &wire)
 		for _, key := range []string{"raise_on_focus", "drag_away_policy", "group_move_modifier", "snap", "bindings"} {
-			if _, exists := wire.Config[key]; !exists {
-				t.Errorf("config.%s is missing from the v0.6 compatibility response", key)
+			if _, exists := wire.Config[key]; exists {
+				t.Errorf("config.%s still appears in the response", key)
 			}
 		}
 

@@ -32,7 +32,7 @@ func tolerantEffectiveKeymap(
 				diagnostics,
 				ShortcutDiagnostic{
 					CommandID: commandID,
-					Message:   "retired shortcut does nothing; remove it before v0.8.0",
+					Message:   "Remove the inactive shortcut from your settings.",
 				},
 			)
 			continue

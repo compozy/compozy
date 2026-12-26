@@ -156,11 +156,10 @@ func openTestWindow(
 		clientID,
 		OpenWindowCommand{
 			Window: WindowSpec{
-				ID:           windowID,
-				App:          "Test",
-				Route:        testRoute("/test"),
-				DesktopID:    desktopID,
-				FloatingRect: NormalizedRect{X: 0.2, Y: 0.2, Width: 0.5, Height: 0.5},
+				ID:        windowID,
+				App:       "Test",
+				Route:     testRoute("/test"),
+				DesktopID: desktopID,
 			},
 		},
 	)

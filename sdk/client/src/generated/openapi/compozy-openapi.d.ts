@@ -6863,23 +6863,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/api/workspaces/{workspace_id}/browser-journal/recent-visits": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** List up to 32 recent visits (deprecated, remove in v0.8.15) */
-    get: operations["browserRecentVisits"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/api/workspaces/{workspace_id}/browser-login-requests": {
     parameters: {
       query?: never;
@@ -6889,75 +6872,6 @@ export interface paths {
     };
     /** List pending sign-in requests */
     get: operations["browserLoginList"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/workspaces/{workspace_id}/browser-profiles": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Browser profiles (deprecated, remove in v0.8.15) */
-    get: operations["browserProfiles"];
-    put?: never;
-    /** Browser profile create (deprecated, remove in v0.8.15) */
-    post: operations["browserProfileCreate"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/workspaces/{workspace_id}/browser-profiles/{id}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    post?: never;
-    /** Browser profile delete (deprecated, remove in v0.8.15) */
-    delete: operations["browserProfileDelete"];
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/workspaces/{workspace_id}/browser-profiles/{id}/clear": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Browser profile clear (deprecated, remove in v0.8.15) */
-    post: operations["browserProfileClear"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/workspaces/{workspace_id}/browser-profiles/{id}/clear-preview": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Preview a browser profile clear (deprecated, remove in v0.8.15) */
-    get: operations["browserProfileClearPreview"];
     put?: never;
     post?: never;
     delete?: never;
@@ -7029,25 +6943,6 @@ export interface paths {
     put?: never;
     post?: never;
     delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/workspaces/{workspace_id}/browser-vault-policies": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Browser vault policies (deprecated, remove in v0.8.15) */
-    get: operations["browserVaultPolicies"];
-    /** Browser vault put (deprecated, remove in v0.8.15) */
-    put: operations["browserVaultPut"];
-    post?: never;
-    /** Browser vault delete (deprecated, remove in v0.8.15) */
-    delete: operations["browserVaultDelete"];
     options?: never;
     head?: never;
     patch?: never;
@@ -12524,14 +12419,6 @@ export interface components {
       expected_worktree_id?: string | null;
       worktree: string;
     };
-    /**
-     * @deprecated
-     * @description Deprecated: accepted and ignored; remove before v0.8.0.
-     */
-    BindingsConfig: {
-      bottom_center: string;
-      top_center: string;
-    };
     Block: {
       block: string;
       footer?: string;
@@ -13162,22 +13049,7 @@ export interface components {
     ChangeSet: {
       client_ids?: string[];
       desktop_ids?: string[];
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      group_ids?: string[];
       node_ids?: string[];
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      stack_grouped?: string[];
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      stack_ungrouped?: string[];
       tab_ids?: string[];
       tab_split?: string[];
       tab_unsplit?: string[];
@@ -14048,13 +13920,6 @@ export interface components {
       kind: string;
       palette_context: components["schemas"]["WindowManagerPaletteContext"];
       presentation_revision: number;
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      stack_active: {
-        [key: string]: string;
-      };
       workspace_id: string;
     };
     ContractWindowManagerClientsResponse: {
@@ -14076,20 +13941,13 @@ export interface components {
         | "window.close"
         | "window.focus"
         | "window.move"
-        | "window.resize"
         | "window.swap"
-        | "window.toggle_floating"
-        | "window.zoom"
-        | "window.stack.group"
-        | "window.stack.reorder"
-        | "window.stack.set_active"
         | "window.pin"
         | "window.reopen"
         | "window.tab.reorder"
         | "window.tab.activate"
         | "layout.arrange"
         | "layout.resize"
-        | "layout.frame_resize"
         | "layout.balance"
         | "layout.undo"
         | "layout.redo"
@@ -14181,6 +14039,7 @@ export interface components {
       changed: boolean;
       changes: components["schemas"]["ChangeSet"];
       client?: components["schemas"]["ContractWindowManagerClientView"] | null;
+      /** @deprecated */
       deprecations: components["schemas"]["Deprecation"][];
       diagnostics?: components["schemas"]["Diagnostic"][];
       snapshot: components["schemas"]["ContractWindowManagerSnapshot"];
@@ -14189,6 +14048,7 @@ export interface components {
       applied: boolean;
       changes: components["schemas"]["ChangeSet"];
       client?: components["schemas"]["ContractWindowManagerClientView"] | null;
+      /** @deprecated */
       deprecations: components["schemas"]["Deprecation"][];
       diagnostics?: components["schemas"]["Diagnostic"][];
       rebased_from?: number;
@@ -19015,20 +18875,6 @@ export interface components {
     NodeUsage: {
       /** Format: int64 */
       tokens: number;
-    };
-    /**
-     * @deprecated
-     * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-     */
-    NormalizedRect: {
-      /** Format: double */
-      height: number;
-      /** Format: double */
-      width: number;
-      /** Format: double */
-      x: number;
-      /** Format: double */
-      y: number;
     };
     OTelSignalStatusPayload: {
       enabled: boolean;
@@ -24186,9 +24032,6 @@ export interface components {
         | "window_manager.window.moved"
         | "window_manager.window.opened"
         | "window_manager.window.closed"
-        | "window_manager.stack.grouped"
-        | "window_manager.stack.ungrouped"
-        | "window_manager.stack.activated"
         | "worktree.pre_create"
         | "worktree.pre_remove"
         | "worktree.created"
@@ -24494,10 +24337,13 @@ export interface components {
       server: components["schemas"]["SettingsMCPServerItemPayload"];
     };
     SettingsMCPServerRuntimeStatusPayload: {
+      checking?: boolean;
       configured: boolean;
       diagnostic?: string;
       failure_class?: string;
       initialized: boolean;
+      /** Format: date-time */
+      observed_at?: string | null;
       probe: string;
       protocol_version?: string;
       reason?: string;
@@ -25401,16 +25247,6 @@ export interface components {
       model: string;
       timeout: string;
     };
-    /**
-     * @deprecated
-     * @description Deprecated: accepted and ignored; remove before v0.8.0.
-     */
-    SettingsWindowManagerBindingPayload: {
-      /** @enum {string} */
-      bottom_center: "none" | "reserved" | "zoom";
-      /** @enum {string} */
-      top_center: "none" | "reserved" | "zoom";
-    };
     SettingsWindowManagerCommandPayload: {
       id: string;
       section: string;
@@ -25418,20 +25254,9 @@ export interface components {
       title: string;
     };
     SettingsWindowManagerConfigPayload: {
-      /**
-       * @deprecated
-       * @description Deprecated: accepted and ignored; remove before v0.8.0.
-       */
-      bindings: components["schemas"]["SettingsWindowManagerBindingPayload"];
       closed_entry_limit: number;
       /** @enum {string} */
       desktop_transition: "slide" | "crossfade" | "instant";
-      /**
-       * @deprecated
-       * @description Deprecated: accepted and ignored; remove before v0.8.0.
-       * @enum {string}
-       */
-      drag_away_policy: "window" | "group";
       focus_follows_pointer: boolean;
       /** @enum {string} */
       focus_policy: "click_directional" | "directional";
@@ -25440,34 +25265,15 @@ export interface components {
       global_shortcuts: {
         [key: string]: string;
       };
-      /**
-       * @deprecated
-       * @description Deprecated: accepted and ignored; remove before v0.8.0.
-       * @enum {string}
-       */
-      group_move_modifier: "alt" | "control" | "meta" | "shift" | "none";
       history_limit: number;
       nav_stack_limit: number;
-      /**
-       * @description Deprecated value "floating": translated to "tab"; removed in v0.8.0.
-       * @enum {string}
-       */
-      new_window_policy: "floating" | "beside_focus" | "tab";
-      /**
-       * @deprecated
-       * @description Deprecated: accepted and ignored; remove before v0.8.0.
-       */
-      raise_on_focus: boolean;
+      /** @enum {string} */
+      new_window_policy: "beside_focus" | "tab";
       shortcuts: {
         [key: string]: string | string[];
       };
       /** @enum {string} */
       small_viewport_policy: "stack" | "reject";
-      /**
-       * @deprecated
-       * @description Deprecated: accepted and ignored; remove before v0.8.0.
-       */
-      snap: components["schemas"]["SettingsWindowManagerSnapPayload"];
       /** @enum {string} */
       swap_modifier: "alt" | "control" | "meta" | "shift" | "none";
     };
@@ -25571,16 +25377,6 @@ export interface components {
         | "hooks-extensions"
         | "marketplace";
       workspace_id?: string;
-    };
-    /**
-     * @deprecated
-     * @description Deprecated: accepted and ignored; remove before v0.8.0.
-     */
-    SettingsWindowManagerSnapPayload: {
-      corner_reach: number;
-      edge_band: number;
-      exit_slack: number;
-      repeat_ratios: number[];
     };
     SideRuntimeOverrideInput: {
       acp_options?: components["schemas"]["AgentACPOptionSelection"][];
@@ -25755,19 +25551,6 @@ export interface components {
     SkillsResponse: {
       skills: components["schemas"]["SkillPayload"][];
     };
-    /**
-     * @deprecated
-     * @description Deprecated: accepted and ignored; remove before v0.8.0.
-     */
-    SnapConfig: {
-      /** Format: double */
-      corner_reach: number;
-      /** Format: double */
-      edge_band: number;
-      /** Format: double */
-      exit_slack: number;
-      repeat_ratios: number[];
-    };
     Snapshot: {
       config_files: string[];
       display_name: string;
@@ -25934,7 +25717,7 @@ export interface components {
     StopSessionRequest: {
       /** @enum {string} */
       processes?: "keep" | "terminate";
-      wait?: boolean | null;
+      wait: boolean;
     };
     StopWhenSpec:
       | string
@@ -27488,6 +27271,116 @@ export interface components {
       scope?: string;
       workspace_id?: string;
     };
+    ToolSummariesResponse: {
+      count: number;
+      has_more: boolean;
+      tools: components["schemas"]["ToolSummary"][];
+      total: number;
+    };
+    ToolSummary: {
+      availability: components["schemas"]["ToolAvailabilityPayload"];
+      decision: components["schemas"]["ToolSummaryDecision"];
+      descriptor: components["schemas"]["ToolSummaryDescriptor"];
+    };
+    ToolSummaryDecision: {
+      callable: boolean;
+      reason_codes?: (
+        | "approval_canceled"
+        | "approval_rejected"
+        | "approval_required"
+        | "approval_timed_out"
+        | "approval_token_expired"
+        | "approval_token_mismatch"
+        | "approval_token_missing"
+        | "approval_token_replayed"
+        | "approval_unreachable"
+        | "backend_not_executable"
+        | "backend_unhealthy"
+        | "call_canceled"
+        | "call_timed_out"
+        | "config_path_not_found"
+        | "conflicted_id"
+        | "conflicted_sanitized_name"
+        | "dependency_missing"
+        | "extension_capability_missing"
+        | "extension_inactive"
+        | "extension_runtime_mismatch"
+        | "generation_fenced"
+        | "handler_missing"
+        | "hook_denied"
+        | "id_empty"
+        | "id_empty_segment"
+        | "id_invalid_format"
+        | "id_too_long"
+        | "input_request_already_answered"
+        | "input_request_limit_reached"
+        | "input_request_not_found"
+        | "input_request_requires_hidden_input"
+        | "input_request_superseded"
+        | "invalid_cwd"
+        | "journal_unavailable"
+        | "loop_source_immutable"
+        | "loop_version_conflict"
+        | "mcp_auth_expired"
+        | "mcp_auth_invalid"
+        | "mcp_auth_refresh_failed"
+        | "mcp_auth_required"
+        | "mcp_auth_unconfigured"
+        | "mcp_unreachable"
+        | "policy_denied"
+        | "profile_archived"
+        | "profile_selection_conflict"
+        | "profile_session_conflict"
+        | "profile_unavailable"
+        | "recording_already_started"
+        | "recording_not_active"
+        | "recording_unavailable"
+        | "reserved_conflict"
+        | "reserved_namespace"
+        | "result_budget_exceeded"
+        | "result_persistence_failed"
+        | "runtime_descriptor_mismatch"
+        | "runtime_descriptor_missing"
+        | "schema_invalid"
+        | "secret_metadata"
+        | "session_denied"
+        | "session_required"
+        | "skill_definition_invalid"
+        | "skill_resource_not_found"
+        | "slow_consumer"
+        | "source_disabled"
+        | "spawn_budget_exhausted"
+        | "subscriber_limit_reached"
+        | "terminal_activity_changed"
+        | "terminal_exited"
+        | "terminal_expired"
+        | "terminal_interactive_unavailable"
+        | "terminal_limit_reached"
+        | "terminal_not_found"
+        | "terminal_not_interactive"
+        | "terminal_requires_workspace"
+        | "ticket_expired"
+        | "ticket_invalid"
+        | "timeout_out_of_range"
+        | "tool_artifact_corrupt"
+        | "tool_artifact_not_found"
+        | "tool_unknown"
+        | "toolset_cycle"
+        | "toolset_unknown"
+        | "visibility_denied"
+        | "worktree_missing"
+        | "worktree_not_found"
+        | "worktree_not_ready"
+      )[];
+    };
+    ToolSummaryDescriptor: {
+      access: string;
+      backend: components["schemas"]["ToolBackendRefPayload"];
+      check_in_writable: boolean;
+      display_title?: string;
+      source: components["schemas"]["ToolSourceRefPayload"];
+      tool_id: string;
+    };
     ToolsResponse: {
       count: number;
       has_more: boolean;
@@ -28184,32 +28077,13 @@ export interface components {
       kind?: string;
     };
     WindowManagerArrangeLayoutPayload: {
-      /**
-       * @description Deprecated value "stack": translated to adjacent tabs; removed in v0.8.0.
-       * @enum {string}
-       */
-      arrangement: "horizontal" | "vertical" | "grid" | "stack" | "main_stack";
+      /** @enum {string} */
+      arrangement: "horizontal" | "vertical" | "grid" | "main_stack";
       desktop_id: string;
-      frame?: components["schemas"]["NormalizedRect"];
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      group_id?: string;
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      keep_frames?: boolean;
       resource_id?: string;
       window_ids: string[];
     };
     WindowManagerBalanceLayoutPayload: {
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      group_id?: string | null;
       split_id?: string | null;
       tab_id?: string | null;
     };
@@ -28250,13 +28124,6 @@ export interface components {
       kind: string;
       palette_context: components["schemas"]["WindowManagerPaletteContext"];
       presentation_revision: number;
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      stack_active: {
-        [key: string]: string;
-      };
       workspace_id: string;
     };
     WindowManagerClientsResponse: {
@@ -28264,11 +28131,6 @@ export interface components {
       workspace_id: string;
     };
     WindowManagerCloseWindowPayload: {
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      minimize?: boolean;
       /** @enum {string} */
       scope?: "tab" | "group" | "others" | "right" | "left" | "all";
       window_id: string;
@@ -28367,43 +28229,10 @@ export interface components {
           actor: components["schemas"]["WindowManagerActor"];
           client_id?: string | null;
           /** @enum {string} */
-          command_id: "window.stack.group";
-          expected_revision: number;
-          origin: string;
-          payload: components["schemas"]["WindowManagerGroupWindowsPayload"];
-          rebase?: components["schemas"]["WindowManagerRebaseGuard"] | null;
-          workspace_id: string;
-        }
-      | {
-          actor: components["schemas"]["WindowManagerActor"];
-          client_id?: string | null;
-          /** @enum {string} */
-          command_id: "window.stack.reorder";
-          expected_revision: number;
-          origin: string;
-          payload: components["schemas"]["WindowManagerReorderStackPayload"];
-          rebase?: components["schemas"]["WindowManagerRebaseGuard"] | null;
-          workspace_id: string;
-        }
-      | {
-          actor: components["schemas"]["WindowManagerActor"];
-          client_id?: string | null;
-          /** @enum {string} */
-          command_id: "window.stack.set_active";
-          expected_revision: number;
-          origin: string;
-          payload: components["schemas"]["WindowManagerSetStackActivePayload"];
-          rebase?: components["schemas"]["WindowManagerRebaseGuard"] | null;
-          workspace_id: string;
-        }
-      | {
-          actor: components["schemas"]["WindowManagerActor"];
-          client_id?: string | null;
-          /** @enum {string} */
           command_id: "window.tab.reorder";
           expected_revision: number;
           origin: string;
-          payload: components["schemas"]["WindowManagerReorderStackPayload"];
+          payload: components["schemas"]["WindowManagerReorderTabPayload"];
           rebase?: components["schemas"]["WindowManagerRebaseGuard"] | null;
           workspace_id: string;
         }
@@ -28414,29 +28243,7 @@ export interface components {
           command_id: "window.tab.activate";
           expected_revision: number;
           origin: string;
-          payload: components["schemas"]["WindowManagerSetStackActivePayload"];
-          rebase?: components["schemas"]["WindowManagerRebaseGuard"] | null;
-          workspace_id: string;
-        }
-      | {
-          actor: components["schemas"]["WindowManagerActor"];
-          client_id?: string | null;
-          /** @enum {string} */
-          command_id: "window.resize";
-          expected_revision: number;
-          origin: string;
-          payload: components["schemas"]["WindowManagerResizeWindowPayload"];
-          rebase?: components["schemas"]["WindowManagerRebaseGuard"] | null;
-          workspace_id: string;
-        }
-      | {
-          actor: components["schemas"]["WindowManagerActor"];
-          client_id?: string | null;
-          /** @enum {string} */
-          command_id: "layout.frame_resize";
-          expected_revision: number;
-          origin: string;
-          payload: components["schemas"]["WindowManagerFrameResizeLayoutPayload"];
+          payload: components["schemas"]["WindowManagerActivateTabPayload"];
           rebase?: components["schemas"]["WindowManagerRebaseGuard"] | null;
           workspace_id: string;
         }
@@ -28492,28 +28299,6 @@ export interface components {
           expected_revision: number;
           origin: string;
           payload: components["schemas"]["WindowManagerSwapWindowsPayload"];
-          rebase?: components["schemas"]["WindowManagerRebaseGuard"] | null;
-          workspace_id: string;
-        }
-      | {
-          actor: components["schemas"]["WindowManagerActor"];
-          client_id?: string | null;
-          /** @enum {string} */
-          command_id: "window.toggle_floating";
-          expected_revision: number;
-          origin: string;
-          payload: components["schemas"]["WindowManagerToggleFloatingPayload"];
-          rebase?: components["schemas"]["WindowManagerRebaseGuard"] | null;
-          workspace_id: string;
-        }
-      | {
-          actor: components["schemas"]["WindowManagerActor"];
-          client_id?: string | null;
-          /** @enum {string} */
-          command_id: "window.zoom";
-          expected_revision: number;
-          origin: string;
-          payload: components["schemas"]["WindowManagerZoomWindowPayload"];
           rebase?: components["schemas"]["WindowManagerRebaseGuard"] | null;
           workspace_id: string;
         }
@@ -28644,20 +28429,13 @@ export interface components {
         | "window.close"
         | "window.focus"
         | "window.move"
-        | "window.resize"
         | "window.swap"
-        | "window.toggle_floating"
-        | "window.zoom"
-        | "window.stack.group"
-        | "window.stack.reorder"
-        | "window.stack.set_active"
         | "window.pin"
         | "window.reopen"
         | "window.tab.reorder"
         | "window.tab.activate"
         | "layout.arrange"
         | "layout.resize"
-        | "layout.frame_resize"
         | "layout.balance"
         | "layout.undo"
         | "layout.redo"
@@ -28679,27 +28457,6 @@ export interface components {
       /** @enum {string} */
       direction?: "left" | "right" | "up" | "down";
       window_id?: string | null;
-    };
-    WindowManagerFrameResizeLayoutPayload: {
-      desktop_id: string;
-      edits: components["schemas"]["WindowManagerGroupFrameEditPayload"][];
-    };
-    WindowManagerGroupFrameEditPayload: {
-      frame?: components["schemas"]["NormalizedRect"];
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      group_id?: string;
-    };
-    WindowManagerGroupWindowsPayload: {
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      insert_index?: number | null;
-      target_window_id: string;
-      window_ids: string[];
     };
     WindowManagerHeartbeatFrame: {
       revision: number;
@@ -28752,22 +28509,9 @@ export interface components {
     };
     WindowManagerMoveWindowPayload: {
       destination_desktop_id: string;
-      floating_rect?: components["schemas"]["NormalizedRect"] | null;
       move_group: boolean;
-      /**
-       * @description Deprecated value "floating": translated to "tab"; removed in v0.8.0.
-       * @enum {string}
-       */
-      placement:
-        | "tab"
-        | "floating"
-        | "before"
-        | "after"
-        | "left"
-        | "right"
-        | "top"
-        | "bottom"
-        | "center";
+      /** @enum {string} */
+      placement: "tab" | "before" | "after" | "left" | "right" | "top" | "bottom" | "center";
       target_tab_id?: string | null;
       target_window_id?: string | null;
       window_id: string;
@@ -28790,11 +28534,6 @@ export interface components {
     );
     WindowManagerOpenWindowPayload: {
       activate?: boolean | null;
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      restore_window_id?: string | null;
       window: components["schemas"]["WindowManagerWindowSpecPayload"];
     };
     WindowManagerPaletteContext: {
@@ -28803,18 +28542,8 @@ export interface components {
       focused_session_state?: string;
       scope_global: boolean;
       shell_desktop: boolean;
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      window_floating: boolean;
       window_focused: boolean;
       window_in_split: boolean;
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      window_stacked: boolean;
       workspace_trusted: boolean;
     };
     WindowManagerPinWindowPayload: {
@@ -28825,6 +28554,7 @@ export interface components {
       changed: boolean;
       changes: components["schemas"]["ChangeSet"];
       client?: components["schemas"]["ContractWindowManagerClientView"] | null;
+      /** @deprecated */
       deprecations: components["schemas"]["Deprecation"][];
       diagnostics?: components["schemas"]["Diagnostic"][];
       snapshot: components["schemas"]["ContractWindowManagerSnapshot"];
@@ -28843,10 +28573,6 @@ export interface components {
       desktop_id: string;
       order: number;
     };
-    WindowManagerReorderStackPayload: {
-      index: number;
-      window_id: string;
-    };
     WindowManagerReorderTabPayload: {
       index: number;
       window_id: string;
@@ -28860,21 +28586,15 @@ export interface components {
       delta: number;
       split_id: string;
     };
-    WindowManagerResizeWindowPayload: {
-      frame?: components["schemas"]["NormalizedRect"];
-      window_id: string;
-    };
     WindowManagerResult: {
       applied: boolean;
       changes: components["schemas"]["ChangeSet"];
       client?: components["schemas"]["ContractWindowManagerClientView"] | null;
+      /** @deprecated */
       deprecations: components["schemas"]["Deprecation"][];
       diagnostics?: components["schemas"]["Diagnostic"][];
       rebased_from?: number;
       snapshot: components["schemas"]["ContractWindowManagerSnapshot"];
-    };
-    WindowManagerSetStackActivePayload: {
-      window_id: string;
     };
     WindowManagerSnapshot: {
       closed_entry_count: number;
@@ -28910,10 +28630,6 @@ export interface components {
       pinned: boolean;
       root: components["schemas"]["WindowManagerLayoutNode"];
     };
-    WindowManagerToggleFloatingPayload: {
-      floating_rect?: components["schemas"]["NormalizedRect"] | null;
-      window_id: string;
-    };
     WindowManagerUndoLayoutPayload: unknown;
     WindowManagerUpdateDesktopPayload: {
       desktop_id: string;
@@ -28932,12 +28648,6 @@ export interface components {
       app: string;
       beside_window_id?: string | null;
       desktop_id: string;
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      floating?: boolean;
-      floating_rect?: components["schemas"]["NormalizedRect"];
       id?: string;
       /** @enum {string} */
       insert_edge?: "left" | "right" | "top" | "bottom";
@@ -28945,9 +28655,6 @@ export interface components {
       instance_key?: string | null;
       route: components["schemas"]["RouteIntent"];
       stack_target_window_id?: string | null;
-    };
-    WindowManagerZoomWindowPayload: {
-      window_id: string;
     };
     WindowmanagerRouteIntent: {
       pathname: string;
@@ -29000,45 +28707,19 @@ export interface components {
       workspace_id: string;
     };
     WorkspaceConfig: {
-      /**
-       * @deprecated
-       * @description Deprecated: accepted and ignored; remove before v0.8.0.
-       */
-      bindings?: components["schemas"]["BindingsConfig"] | null;
       closed_entry_limit?: number | null;
       desktop_transition?: string | null;
-      /**
-       * @deprecated
-       * @description Deprecated: accepted and ignored; remove before v0.8.0.
-       */
-      drag_away_policy?: string | null;
       focus_follows_pointer?: boolean | null;
       focus_policy?: string | null;
       focus_wrap?: boolean | null;
       gaps?: components["schemas"]["GapsConfig"] | null;
-      /**
-       * @deprecated
-       * @description Deprecated: accepted and ignored; remove before v0.8.0.
-       */
-      group_move_modifier?: string | null;
       history_limit?: number | null;
       nav_stack_limit?: number | null;
-      /** @description Deprecated value "floating": translated to "tab"; removed in v0.8.0. */
       new_window_policy?: string | null;
-      /**
-       * @deprecated
-       * @description Deprecated: accepted and ignored; remove before v0.8.0.
-       */
-      raise_on_focus?: boolean | null;
       shortcuts?: {
         [key: string]: string | string[];
       };
       small_viewport_policy?: string | null;
-      /**
-       * @deprecated
-       * @description Deprecated: accepted and ignored; remove before v0.8.0.
-       */
-      snap?: components["schemas"]["SnapConfig"] | null;
       swap_modifier?: string | null;
     };
     WorkspaceDetailPayload: {
@@ -47051,9 +46732,6 @@ export interface operations {
           | "window_manager.window.moved"
           | "window_manager.window.opened"
           | "window_manager.window.closed"
-          | "window_manager.stack.grouped"
-          | "window_manager.stack.ungrouped"
-          | "window_manager.stack.activated"
           | "worktree.pre_create"
           | "worktree.pre_remove"
           | "worktree.created"
@@ -57360,6 +57038,8 @@ export interface operations {
         archive?: "include" | "only" | "exclude";
         /** @description Later sessions */
         later?: "include" | "only" | "exclude";
+        /** @description Filter by comma-separated exact session badges before each group limit */
+        badge?: string;
         /** @description Workspace id or path */
         workspace_id?: string;
         /** @description Use the explicit all-workspaces aggregate */
@@ -60207,6 +59887,8 @@ export interface operations {
         workspace_id?: string;
         /** @description Select the profile layer */
         profile?: string;
+        /** @description Read cached status with background refresh or wait for a live probe (default) */
+        status?: "cached" | "live";
       };
       header?: never;
       path?: never;
@@ -63841,6 +63523,8 @@ export interface operations {
   listTools: {
     parameters: {
       query?: {
+        /** @description Use summary for pickers and tables. The default is full. */
+        view?: "summary" | "full";
         /** @description Effective workspace id */
         workspace_id?: string;
         /** @description Effective workspace reference */
@@ -63858,22 +63542,32 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description OK */
+      /** @description The default projection includes schemas. Use view=summary to get the compact JSON representation. */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
           "application/json": components["schemas"]["ToolsResponse"];
+          "application/vnd.compozy.tool-summary+json": components["schemas"]["ToolSummariesResponse"];
         };
       };
-      /** @description Invalid profile selection */
+      /** @description The visible registry projection has not changed */
+      304: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Invalid view or profile selection */
       400: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ProfileErrorPayload"];
+          "application/json":
+            | components["schemas"]["ProfileErrorPayload"]
+            | components["schemas"]["ToolErrorResponse"];
         };
       };
       /** @description Agent or profile not found */
@@ -67180,113 +66874,6 @@ export interface operations {
       };
     };
   };
-  browserRecentVisits: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Browser resource identifier */
-        workspace_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["RecentVisits"];
-        };
-      };
-      /** @description Browser operation failed */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      504: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-    };
-  };
   browserLoginList: {
     parameters: {
       query: {
@@ -67311,552 +66898,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["LoginPage"];
-        };
-      };
-      /** @description Browser operation failed */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      504: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-    };
-  };
-  browserProfiles: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Browser resource identifier */
-        workspace_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserProfilesResult"];
-        };
-      };
-      /** @description Browser operation failed */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      504: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-    };
-  };
-  browserProfileCreate: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Browser resource identifier */
-        workspace_id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["BrowserCreateProfileRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserProfileSummary"];
-        };
-      };
-      /** @description Browser operation failed */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      504: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-    };
-  };
-  browserProfileDelete: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Browser resource identifier */
-        workspace_id: string;
-        /** @description Browser resource identifier */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserClearedProfile"];
-        };
-      };
-      /** @description Browser operation failed */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      504: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-    };
-  };
-  browserProfileClear: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Browser resource identifier */
-        workspace_id: string;
-        /** @description Browser resource identifier */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserClearedProfile"];
-        };
-      };
-      /** @description Browser operation failed */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      504: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-    };
-  };
-  browserProfileClearPreview: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Browser resource identifier */
-        workspace_id: string;
-        /** @description Browser resource identifier */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ProfileClearResult"];
         };
       };
       /** @description Browser operation failed */
@@ -68304,334 +67345,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["BrowserServersResult"];
-        };
-      };
-      /** @description Browser operation failed */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      504: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-    };
-  };
-  browserVaultPolicies: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Browser resource identifier */
-        workspace_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserVaultPolicies"];
-        };
-      };
-      /** @description Browser operation failed */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      504: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-    };
-  };
-  browserVaultPut: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Browser resource identifier */
-        workspace_id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["SetVaultPolicyRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["VaultBrowserPolicy"];
-        };
-      };
-      /** @description Browser operation failed */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description Browser operation failed */
-      504: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-    };
-  };
-  browserVaultDelete: {
-    parameters: {
-      query: {
-        /** @description Vault reference */
-        ref: string;
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Browser resource identifier */
-        workspace_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserVaultDeleted"];
         };
       };
       /** @description Browser operation failed */
@@ -73247,9 +71960,6 @@ export interface operations {
           | "window_manager.window.moved"
           | "window_manager.window.opened"
           | "window_manager.window.closed"
-          | "window_manager.stack.grouped"
-          | "window_manager.stack.ungrouped"
-          | "window_manager.stack.activated"
           | "worktree.pre_create"
           | "worktree.pre_remove"
           | "worktree.created"
@@ -84098,7 +82808,7 @@ export interface operations {
       cookie?: never;
     };
     /** @description JSON request body */
-    requestBody?: {
+    requestBody: {
       content: {
         "application/json": components["schemas"]["StopSessionRequest"];
       };
@@ -84121,13 +82831,6 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["SessionStopPayload"];
         };
-      };
-      /** @description No Content */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
       };
       /** @description Invalid stop request */
       400: {

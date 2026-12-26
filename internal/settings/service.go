@@ -160,6 +160,14 @@ type MCPCachedRuntimeProvider interface {
 	) (MCPServerRuntimeStatus, error)
 }
 
+// MCPRefreshingRuntimeProvider coalesces stale observations by definition and caller scope.
+type MCPRefreshingRuntimeProvider interface {
+	InvalidateMCPServerRuntimeStatus(mcpauth.Target)
+	MCPServerRefreshingRuntimeStatus(
+		context.Context, mcpauth.Target, compozyconfig.MCPServer, func(context.Context),
+	) (MCPServerRuntimeStatus, error)
+}
+
 // ConfigRuntimeApplier reconciles a validated config snapshot with daemon-owned runtime state.
 type ConfigRuntimeApplier interface {
 	// ApplyActiveConfig installs a fully projected next-active snapshot, not the persisted desired config.

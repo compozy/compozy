@@ -223,6 +223,9 @@ func (s *settingsRuntimeSurface) recordMCPProbeFailure(
 	class deadentity.FailureClass,
 	status settingspkg.MCPServerRuntimeStatus,
 ) (settingspkg.MCPServerRuntimeStatus, error) {
+	if err := ctx.Err(); err != nil {
+		return settingspkg.MCPServerRuntimeStatus{}, err
+	}
 	if !tracked || s.deadEntities == nil {
 		return status, nil
 	}

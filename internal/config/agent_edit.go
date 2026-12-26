@@ -209,7 +209,7 @@ func normalizeAgentDefinitionHookEdits(
 
 	normalized := make([]hookspkg.HookDecl, 0, len(hooks))
 	for idx, hook := range hooks {
-		decl := cloneHookDecl(hook)
+		decl := hook.Clone()
 		decl.Source = hookspkg.HookSourceAgentDefinition
 		matcherAgent := strings.TrimSpace(decl.Matcher.AgentName)
 		switch matcherAgent {

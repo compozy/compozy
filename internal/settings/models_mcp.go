@@ -1,6 +1,10 @@
 package settings
 
-import mcpauth "github.com/compozy/compozy/internal/mcp/auth"
+import (
+	"time"
+
+	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
+)
 
 // MCPSecretValues is the write-only secret material submitted with an MCP server mutation.
 type MCPSecretValues struct {
@@ -75,6 +79,8 @@ const (
 
 // MCPServerRuntimeStatus is one daemon-backed MCP server probe result.
 type MCPServerRuntimeStatus struct {
+	ObservedAt      *time.Time
+	Checking        bool
 	FailureClass    string
 	Configured      bool
 	Initialized     bool

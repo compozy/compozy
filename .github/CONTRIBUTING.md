@@ -49,7 +49,10 @@ documented at [compozy.com/download](https://compozy.com/download).
 
 CI compares a PR merge commit with its first parent.
 Adding `ci:full` requests a repeat of the latest CI run after it finishes.
-The repeat reads current labels. Remove `ci:full` before the run ends to withdraw the request.
+The label workflow has no write permissions, including on forks.
+The default branch checks the open PR, source repository, branch, commit and label before and after the wait.
+It uses GitHub metadata only. It never executes PR code.
+Remove `ci:full` before the run ends to withdraw the request.
 Other labels neither restart CI nor cancel the request.
 Production module changes run the complete prototype check.
 A separate Browser stream report runs nightly, on request, and for Browser backend changes.

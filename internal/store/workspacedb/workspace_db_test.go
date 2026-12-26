@@ -292,7 +292,7 @@ func TestOpen(t *testing.T) {
 		})
 	}
 
-	t.Run("Should reuse and close per-workspace pool handles", func(t *testing.T) {
+	t.Run("Should reuse a workspace handle until the pool closes", func(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t)
@@ -326,16 +326,6 @@ func TestOpen(t *testing.T) {
 		}
 		if first != second {
 			t.Fatal("Pool.Open() did not reuse the workspace handle")
-		}
-		if err := pool.CloseWorkspace(ctx, registrationID); err != nil {
-			t.Fatalf("Pool.CloseWorkspace() error = %v", err)
-		}
-		reopened, err := pool.Open(ctx, registrationID)
-		if err != nil {
-			t.Fatalf("Pool.Open(reopen) error = %v", err)
-		}
-		if reopened == first {
-			t.Fatal("Pool.Open(reopen) reused a closed handle")
 		}
 	})
 
@@ -684,6 +674,107 @@ func assertTerminalRowCounts(ctx context.Context, t *testing.T, db *sql.DB, want
 }
 
 func TestSweepExpiredTerminalFiles(t *testing.T) {
+	t.Run("Should drain later pages and retain only the failed row for retry", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openWorkspaceTestDB(
+			ctx,
+			t,
+			Options{HomeDir: t.TempDir(), WorkspaceID: "workspace-a", WorkspaceRoot: t.TempDir()},
+		)
+		if _, err := db.DB().ExecContext(ctx, `WITH RECURSIVE seq(n) AS (
+            SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 502
+        ) INSERT INTO terminal_recordings (id, terminal_id, profile_id, digest, path, started_at, bytes, expires_at)
+        SELECT 'rec-' || n, 'terminal','profile','digest','/path-' || n,1,10,n FROM seq`); err != nil {
+			t.Fatal(err)
+		}
+		blocked := errors.New("unsafe file")
+		removed := 0
+		sweep := &TerminalFileSweep{ExpiresAt: 501, Remove: func(path string) error {
+			if path == "/path-1" {
+				return blocked
+			}
+			if path == "/path-502" {
+				t.Fatal("removed an active file")
+			}
+			removed++
+			return nil
+		}}
+		for page := range 3 {
+			more, err := db.SweepExpiredTerminalFiles(ctx, sweep)
+			if more != (page < 2) || (page == 2 && !errors.Is(err, blocked)) || (page < 2 && err != nil) {
+				t.Fatalf("page %d: more=%t, error=%v", page, more, err)
+			}
+		}
+		if removed != 500 {
+			t.Fatalf("removed = %d, want 500", removed)
+		}
+		for _, id := range []string{"rec-1", "rec-502"} {
+			if _, err := db.TerminalRecording(ctx, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+
+	t.Run("Should drain equal expiries when an earlier failed row disappears between pages", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openWorkspaceTestDB(
+			ctx, t, Options{HomeDir: t.TempDir(), WorkspaceID: "workspace-a", WorkspaceRoot: t.TempDir()},
+		)
+		exec := func(query string) {
+			t.Helper()
+			if _, err := db.DB().ExecContext(ctx, query); err != nil {
+				t.Fatal(err)
+			}
+		}
+		exec(`WITH RECURSIVE seq(n) AS (
+			SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 251
+		) INSERT INTO terminal_recordings (id, terminal_id, profile_id, digest, path, started_at, bytes, expires_at)
+		SELECT printf('%03d', n), 'term', 'profile', 'digest', '/recording-' || n, 1, 10, 100 FROM seq`)
+		exec(`INSERT INTO terminal_commands (
+			id, profile_id, actor_kind, actor_id, command, cwd, started_at,
+			exit_cause, detected_by, approval, output_bytes, truncated, recording_id
+		) VALUES ('cmd', 'profile', 'human', 'operator', 'pwd', '/tmp', 1,
+			'exited', 'exact', 'human', 1, 0, '251')`)
+		exec(`INSERT INTO terminal_artifacts (id, command_id, profile_id, digest, path, bytes, expires_at)
+			SELECT id, 'cmd', profile_id, digest, '/artifact-' || id, bytes, expires_at FROM terminal_recordings`)
+
+		blocked := errors.New("file unavailable")
+		removed := make(map[string]int)
+		sweep := &TerminalFileSweep{ExpiresAt: 100, Remove: func(path string) error {
+			if path == "/recording-1" || path == "/artifact-001" {
+				return blocked
+			}
+			removed[path]++
+			return nil
+		}}
+		if more, err := db.SweepExpiredTerminalFiles(ctx, sweep); err != nil || !more || len(removed) != 498 {
+			t.Fatalf("first page removed %d, more=%t, error=%v", len(removed), more, err)
+		}
+		readLink := func() sql.NullString {
+			t.Helper()
+			var link sql.NullString
+			if err := db.DB().
+				QueryRowContext(ctx, "SELECT recording_id FROM terminal_commands").
+				Scan(&link); err != nil {
+				t.Fatal(err)
+			}
+			return link
+		}
+		if link := readLink(); !link.Valid || link.String != "251" {
+			t.Fatalf("first page cleared a later recording link: %v", link)
+		}
+		exec("DELETE FROM terminal_artifacts WHERE id = '001'")
+		exec("DELETE FROM terminal_recordings WHERE id = '001'")
+		if more, err := db.SweepExpiredTerminalFiles(ctx, sweep); more || !errors.Is(err, blocked) {
+			t.Fatalf("last page more=%t, error=%v", more, err)
+		}
+		if removed["/recording-251"] != 1 || removed["/artifact-251"] != 1 || readLink().Valid {
+			t.Fatal("the last page must remove both files once and clear the command's recording link")
+		}
+	})
+
 	t.Run("Should remove expired recordings while retaining commands and shared artifacts", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -712,11 +803,15 @@ func TestSweepExpiredTerminalFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		var removed []string
-		if err := db.SweepExpiredTerminalFiles(ctx, 100, func(path string) error {
-			removed = append(removed, path)
-			return nil
-		}); err != nil {
-			t.Fatal(err)
+		if more, err := db.SweepExpiredTerminalFiles(
+			ctx,
+			&TerminalFileSweep{ExpiresAt: 100, Remove: func(path string) error {
+				removed = append(removed, path)
+				return nil
+			}},
+		); err != nil ||
+			more {
+			t.Fatalf("sweep more=%t, error=%v", more, err)
 		}
 		if len(removed) != 1 || removed[0] != "/expired" {
 			t.Fatalf("removed files = %v, want only /expired", removed)
@@ -755,10 +850,13 @@ func TestSweepExpiredTerminalFiles(t *testing.T) {
 		}
 		sweepCtx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 		defer cancel()
-		sweepErr := db.SweepExpiredTerminalFiles(sweepCtx, 100, func(path string) error {
-			t.Errorf("unexpected removal: %s", path)
-			return nil
-		})
+		_, sweepErr := db.SweepExpiredTerminalFiles(
+			sweepCtx,
+			&TerminalFileSweep{ExpiresAt: 100, Remove: func(path string) error {
+				t.Errorf("unexpected removal: %s", path)
+				return nil
+			}},
+		)
 		if _, err := writer.ExecContext(ctx, "ROLLBACK"); err != nil {
 			t.Fatal(err)
 		}

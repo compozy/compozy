@@ -1,11 +1,9 @@
 package hooks
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"log/slog"
-	"strings"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -24,7 +22,6 @@ func TestDispatchWindowManagerHooksUseAsyncDurablePayloads(t *testing.T) {
 		HookWindowManagerTabSplit,
 		HookWindowManagerTabUnsplit,
 		HookWindowManagerTabActivated,
-		HookWindowManagerStackActivated,
 	}
 	seen := make(chan WindowManagerPayload, len(events))
 	decls := make([]HookDecl, 0, len(events))
@@ -98,7 +95,7 @@ func windowManagerDispatchTestPayload(event HookEvent) WindowManagerPayload {
 		Changes: WindowManagerChanges{
 			DesktopIDs: []string{"desktop-a"},
 			WindowIDs:  []string{"window-a"},
-			GroupIDs:   []string{"group-a"},
+			TabIDs:     []string{"tab-a"},
 			NodeIDs:    []string{"node-a"},
 			ClientIDs:  []string{"client-a"},
 		},
@@ -120,21 +117,17 @@ func assertWindowManagerEventChanges(t *testing.T, event HookEvent, changes Wind
 	case HookWindowManagerTabSplit:
 		if len(changes.TabSplit) != 1 || changes.TabSplit[0] != "tab-a" ||
 			len(changes.TabUnsplit) != 0 {
-			t.Fatalf("grouped stack changes = %#v", changes)
+			t.Fatalf("split changes = %#v", changes)
 		}
 	case HookWindowManagerTabUnsplit:
 		if len(changes.TabUnsplit) != 1 || changes.TabUnsplit[0] != "tab-a" ||
 			len(changes.TabSplit) != 0 {
-			t.Fatalf("ungrouped stack changes = %#v", changes)
-		}
-	case HookWindowManagerStackActivated:
-		if len(changes.NodeIDs) != 1 || changes.NodeIDs[0] != "node-a" ||
-			len(changes.StackGrouped) != 0 || len(changes.StackUngrouped) != 0 {
-			t.Fatalf("activated stack changes = %#v", changes)
+			t.Fatalf("unsplit changes = %#v", changes)
 		}
 	default:
-		if len(changes.StackGrouped) != 0 || len(changes.StackUngrouped) != 0 {
-			t.Fatalf("non-stack changes = %#v", changes)
+		if len(changes.NodeIDs) != 1 || changes.NodeIDs[0] != "node-a" ||
+			len(changes.TabSplit) != 0 || len(changes.TabUnsplit) != 0 {
+			t.Fatalf("unexpected tab changes = %#v", changes)
 		}
 	}
 }
@@ -173,29 +166,26 @@ func dispatchWindowManagerTestPayload(
 	case HookWindowManagerWindowClosed:
 		_, err := hooks.DispatchWindowManagerWindowClosed(ctx, payload)
 		return err
-	case HookWindowManagerStackGrouped:
-		_, err := hooks.DispatchWindowManagerStackGrouped(ctx, payload)
-		return err
-	case HookWindowManagerStackUngrouped:
-		_, err := hooks.DispatchWindowManagerStackUngrouped(ctx, payload)
-		return err
-	case HookWindowManagerStackActivated:
-		_, err := hooks.DispatchWindowManagerStackActivated(ctx, payload)
-		return err
 	default:
 		return fmt.Errorf("unexpected window-manager event %q", event)
 	}
 }
 
-// IT-015: hook loading owns one warning per retired event and load-only dispatch.
 func TestRetiredWindowManagerHooksLoadWithoutDispatch(t *testing.T) {
-	t.Run("Should warn once for load-only hooks without dispatching them", func(t *testing.T) {
+	t.Run("Should retain saved hooks in the catalog without dispatching them", func(t *testing.T) {
 		t.Parallel()
-		var logs bytes.Buffer
 		var calls atomic.Int64
-		events := []HookEvent{HookWindowManagerStackGrouped, HookWindowManagerStackUngrouped}
+		events := []HookEvent{
+			"window_manager.stack.grouped",
+			"window_manager.stack.ungrouped",
+			"window_manager.stack.activated",
+		}
 		declarations := []HookDecl{}
+		active := AllHookEvents()
 		for _, event := range events {
+			if slices.Contains(active, event) {
+				t.Fatalf("AllHookEvents() still advertises retired hook %q", event)
+			}
 			declarations = append(
 				declarations,
 				HookDecl{Name: event.String(), Event: event, Mode: HookModeAsync, ExecutorKind: HookExecutorNative},
@@ -203,7 +193,6 @@ func TestRetiredWindowManagerHooksLoadWithoutDispatch(t *testing.T) {
 		}
 		h := newTestHooks(
 			t,
-			WithLogger(slog.New(slog.NewJSONHandler(&logs, nil))),
 			WithNativeDeclarations(declarations),
 			WithExecutorResolver(func(HookDecl) (Executor, error) {
 				return NewTypedNativeExecutor(
@@ -220,16 +209,9 @@ func TestRetiredWindowManagerHooksLoadWithoutDispatch(t *testing.T) {
 			}
 		}
 		for _, event := range events {
-			if strings.Count(logs.String(), `"surface":"`+event.String()+`"`) != 1 {
-				t.Fatalf("warnings: %s", logs.String())
-			}
-			if err := dispatchWindowManagerTestPayload(
-				t.Context(),
-				h,
-				event,
-				windowManagerDispatchTestPayload(event),
-			); err != nil {
-				t.Fatal(err)
+			catalog, err := h.Catalog(CatalogFilter{Event: event})
+			if err != nil || len(catalog) != 1 || !catalog[0].Retired || catalog[0].RetirementReplacement == "" {
+				t.Fatalf("saved hook %s: %+v, %v", event, catalog, err)
 			}
 		}
 		for _, event := range []HookEvent{HookWindowManagerTabSplit, HookWindowManagerTabUnsplit} {

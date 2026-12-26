@@ -147,7 +147,7 @@ compozy config set subagents.result_max_chars 20000
 result_max_chars = 20000 # 1,000–1,000,000; default 60000
 ```
 
-Quando há um corte, `compozy session subagents show --json` informa `"result_truncated": true`. O agente principal pode recuperar o texto completo do assistente com `compozy__session_history`. Passe `session_id` com o valor de `child_session_id`, `type: "agent_message"` e `limit: 1`. Isso filtra os dados de ferramentas antes da leitura. Inclua `turn_id` para obter uma resposta específica e mantenha o filtro ao paginar. Se a própria resposta for grande demais, siga a continuação do artefato retornado até o fim. Consulte [`[subagents]`](/docs/configuration/config-toml#subagents) na referência de configuração.
+Quando há um corte, `compozy session subagents show --json` informa `"result_truncated": true`. O agente principal pode recuperar o texto completo do assistente com `compozy__session_history`. Passe `session_id` com o valor de `child_session_id`, `type: "agent_message"` e `limit: 1`. Isso filtra os dados de ferramentas antes da leitura. Inclua `turn_id` para obter uma resposta específica e mantenha o filtro ao paginar. O limite de bytes pode reduzir o número de turnos. Se a resposta incluir `page.partial_turn`, passe os campos `turn_id` e `after_sequence` desse objeto a `compozy__session_events`. Mantenha os filtros de sessão e tipo. Use `after_sequence` mesmo quando o valor for zero. Se um evento exceder o limite, leia os bytes restantes no artefato retornado. Consulte [`[subagents]`](/docs/configuration/config-toml#subagents) na referência de configuração.
 
 ## Como reagir à conclusão de um subagente
 

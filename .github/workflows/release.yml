@@ -374,6 +374,11 @@ jobs:
             go -C "$target" build -mod=mod .
           done
 
+      - name: Check compatibility deadlines for the release candidate
+        env:
+          RELEASE_VERSION: ${{ needs.dry-run-identity.outputs.release_version }}
+        run: go run github.com/magefile/mage@v1.17.2 releaseShims "${RELEASE_VERSION}"
+
       - name: Validate prospective release body
         id: prospective
         env:

@@ -37,7 +37,7 @@ func (h *BaseHandlers) OpenCmdPaletteViewSession(c *gin.Context) {
 	result, err := service.OpenSession(c.Request.Context(), cmdpalette.ViewSessionOpenRequest{
 		ProfileLens:     profileLens,
 		Workspace:       workspaceID,
-		View:            h.canonicalPaletteViewID(c.Request.Context(), c.Param("id")),
+		View:            strings.TrimSpace(c.Param("id")),
 		Args:            body.Args,
 		Capabilities:    body.Capabilities,
 		AttachmentToken: strings.TrimSpace(c.GetHeader(cmdPaletteClientAttachmentHeader)),

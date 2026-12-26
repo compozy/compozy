@@ -39,7 +39,11 @@ func reinstallExtensionInfo(
 	installDir string,
 	opts ...InstallOption,
 ) error {
-	manifest, err := loadManifest(installDir, "", info.Name)
+	manifestPath, err := resolveManifestPath(installDir)
+	if err != nil {
+		return fmt.Errorf("extension: locate manifest in %q after rollback: %w", installDir, err)
+	}
+	manifest, err := loadInstalledManifestAtPath(manifestPath, info.Name)
 	if err != nil {
 		return fmt.Errorf("extension: reload manifest from %q after rollback: %w", installDir, err)
 	}

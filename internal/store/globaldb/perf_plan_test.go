@@ -244,8 +244,15 @@ func TestHotQueryPlansStayIndexedWithAndWithoutAnalyze(t *testing.T) {
 				name:      "AdvanceEventSummaryTallies",
 				query:     eventSummaryTallyAdvance,
 				args:      []any{int64(40), nowStr},
-				wantIndex: "event_summaries USING INTEGER PRIMARY KEY (rowid>?)",
-				forbid:    "SCAN event_summaries",
+				wantIndex: "SEARCH e USING INTEGER PRIMARY KEY (rowid>?)",
+				forbid:    "SCAN e",
+			},
+			{
+				name:      "ExcludeDeletedSessionsFromEventSummaryTallies",
+				query:     eventSummaryTallyAdvance,
+				args:      []any{int64(40), nowStr},
+				wantIndex: "SEARCH ds USING COVERING INDEX sqlite_autoindex_telemetry_deleted_sessions_1 (session_id=?)",
+				forbid:    "SCAN ds",
 			},
 			{
 				name:      "CountLiveWorktreesByPath",

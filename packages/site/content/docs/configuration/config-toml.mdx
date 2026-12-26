@@ -80,7 +80,7 @@ release, read [Update and roll back](/docs/operations/upgrade-and-rollback).
 | `[provider_usage]`                                           | Experimental provider usage cadence, per-provider opt-out, and Keychain consent.          | enabled, `5m` refresh, all supported providers, no Keychain access                                    |
 | `[marketplace.catalog]`                                      | Curated marketplace feed location and fetch timing.                                       | CompozyOS `main` catalog, 1 h TTL, 10 s timeout                                                       |
 | `[[marketplace.plugin_sources]]`                             | Plugin marketplace registrations and preset choices.                                      | Preset defaults; custom registrations enabled by default                                              |
-| `[observability]`                                            | Record of agent activity, its retention, and the storage warning level.                   | enabled, 7 days, 1 GiB                                                                                |
+| `[observability]`                                            | Agent activity, retention, and telemetry storage limit.                                   | enabled, 7 days, 1 GiB                                                                                |
 | `[observability.transcripts]`                                | Deprecated. These keys have no effect and are removed in v0.10.0.                         | no effect                                                                                             |
 | `[observability.otel]`                                       | OTLP trace and metric export to an OpenTelemetry collector. Global-only.                  | disabled, `http/protobuf`, local collector, sample `1.0`, metrics every `60s`                         |
 | `[observability.otel.headers]`                               | Export request headers resolved from `env:` or `vault:observability/` refs.               | none                                                                                                  |
@@ -2598,7 +2598,7 @@ projections while refreshes run; disabling a source excludes its entries and can
 | ------------------ | ------- | ------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `enabled`          | boolean | `true`       | `true` or `false` | Records the activity of agents in the event log.                                                                                     |
 | `retention_days`   | integer | `7`          | Zero or positive. | Retention window for global event summaries, token stats, and permission logs. `0` keeps history. Applies while `enabled` is `true`. |
-| `max_global_bytes` | integer | `1073741824` | Positive integer. | Warning level for the size of the saved data. CompozyOS does not enforce it.                                                         |
+| `max_global_bytes` | integer | `1073741824` | Positive integer. | Maximum occupied telemetry bytes for new activity summaries.                                                                         |
 
 `enabled = false` stops the record of prompts, agent messages, thoughts, plans, tool calls, and token
 use in the event log. The outcome of each turn, permission and clarification requests, and lifecycle
@@ -2607,9 +2607,13 @@ events stay in the log. Token totals and budgets do not change. The setting also
 the activity that it recorded before. Conversations do not depend on this setting: CompozyOS always
 saves the complete conversation of a session.
 
-`max_global_bytes` is a warning level, not a limit. **Settings > Diagnostics** compares it with the
-size of the global, telemetry, search, and session databases and shows a warning from 80%. CompozyOS
-deletes nothing when the databases reach this size. To keep less history, use a lower `retention_days`.
+`max_global_bytes` limits the telemetry pages that new activity summaries can occupy.
+The daemon pauses these writes at the limit. It resumes when space becomes available.
+The limit preserves saved rows. Permission records, turn outcomes, lifecycle events and token totals continue.
+The telemetry file can exceed the limit because it also stores required events and reusable pages.
+
+**Settings > Diagnostics** shows a separate disk usage warning at 80% of this value.
+The gauge includes the global, telemetry, search and session databases with their SQLite sidecars.
 
 ## `[observability.transcripts]`
 

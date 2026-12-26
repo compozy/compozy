@@ -34,7 +34,7 @@ import { SettingsApiError } from "./settings-api-error";
 import { normalizeSettingsLayerFilter } from "./settings-layer-filter";
 
 function normalizeMCPListFilter(filter: SettingsMCPServerListFilter = {}) {
-  return normalizeSettingsLayerFilter(filter);
+  return { ...normalizeSettingsLayerFilter(filter), status: filter.status ?? ("cached" as const) };
 }
 
 function normalizeMCPMutationFilter(

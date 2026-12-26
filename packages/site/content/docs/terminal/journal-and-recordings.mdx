@@ -11,6 +11,11 @@ CompozyOS separates terminal history into three data classes.
 | Live output, scrollback, and bounded output tail | Ephemeral and bounded                       | Until terminal or daemon runtime ends                       |
 | Full recording                                   | Off; per terminal or `[terminal].recording` | Until its configured retention expiry or workspace deletion |
 
+Saved command output and recordings use `terminal.recording_retention_days`. Reads stop at expiry.
+The daemon removes expired files in hourly batches after startup. Shared files remain until their last reference expires.
+If a file path is invalid, the daemon keeps its record and continues with the other files.
+It logs a warning and retries failed removals on the next pass.
+
 The journal writes one row for each command boundary detected in a CompozyOS terminal. It records the
 actor, command, working directory, timing, exit cause, approval, output size, truncation, and detection
 method. The journal list contains command facts. Read recent output separately while the daemon still has it.

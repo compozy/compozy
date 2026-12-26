@@ -2239,7 +2239,7 @@ func TestCanonicalAgentKind(t *testing.T) {
 }
 
 // Invariant: new input rejects kind: stays_on, while persisted AGENT.md files in every discovery
-// layer load as always_on and are rewritten in place (#1618; shim removal: v0.7.0).
+// layer load as always_on and are rewritten in place (#1618; permanent migration).
 // Owner: AGENT.md file loader.
 func TestAgentKindAliasLoad(t *testing.T) {
 	t.Parallel()

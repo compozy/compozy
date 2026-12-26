@@ -35,6 +35,7 @@ type daemonRuntimeWorkers struct {
 	autoTitle             *autoTitleRuntime
 	runtimeMemory         *runtimeMemoryMonitor
 	hostLoad              *admission.LoadMonitor
+	terminalFiles         *retention.PeriodicWorker
 	toolArtifacts         *toolspkg.ToolArtifactSweeper
 	sessionAttachments    *attachmentspkg.Sweeper
 	crashBundles          *retention.PeriodicWorker
@@ -45,6 +46,7 @@ type daemonRuntimeWorkers struct {
 	providerAuthStartup   *ownedWorkerGroup
 	mcpDeclarations       *ownedWorkerGroup
 	mcpAuthRenewal        *ownedWorkerGroup
+	mcpStatusRefresh      *ownedWorkerGroup
 	terminalWindows       *ownedWorkerGroup
 	archivedTerminals     *ownedWorkerGroup
 	sessionMoves          *ownedWorkerGroup
@@ -53,6 +55,8 @@ type daemonRuntimeWorkers struct {
 
 func (w daemonRuntimeWorkers) shutdown(ctx context.Context, errs *[]error) {
 	appendWrappedError(errs, "daemon: release idle sleep assertion", stopOwnedWorker(ctx, "keep awake", w.keepAwake))
+	appendWrappedError(errs, "daemon: stop MCP status refresh",
+		stopOwnedWorker(ctx, mcpStatusRefreshLabel, w.mcpStatusRefresh))
 	appendWrappedError(errs, "daemon: stop session storage conversion",
 		stopOwnedWorker(ctx, sessionStorageWorkerLabel, w.sessionStorage))
 	appendWrappedError(
@@ -129,6 +133,9 @@ func (w daemonRuntimeWorkers) shutdownObservability(ctx context.Context, errs *[
 	}
 	if w.hostLoad != nil {
 		appendWrappedError(errs, "daemon: shutdown host load monitor", w.hostLoad.Shutdown(ctx))
+	}
+	if w.terminalFiles != nil {
+		appendWrappedError(errs, "daemon: shutdown terminal file retention", w.terminalFiles.Shutdown(ctx))
 	}
 	if w.toolArtifacts != nil {
 		appendWrappedError(

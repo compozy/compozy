@@ -158,6 +158,170 @@ right = 14
 		}
 	})
 
+	t.Run("Should retain saved Jobs and Triggers shortcuts when both commands become Automations", func(t *testing.T) {
+		t.Parallel()
+		const open = "app.open.automations"
+		const view = "palette.view.automations"
+		path := filepath.Join(t.TempDir(), ConfigName)
+		writeFile(t, path, `
+[window_manager.shortcuts]
+"app.open.jobs" = "alt+KeyJ"
+"app.open.triggers" = ["alt+KeyT"]
+"palette.view.jobs" = []
+"palette.view.triggers" = "alt+KeyV"
+
+[window_manager.global_shortcuts]
+"app.open.jobs" = "control+alt+KeyJ"
+"app.open.triggers" = "control+alt+KeyT"
+"palette.view.automations" = "control+alt+KeyA"
+"palette.view.triggers" = "control+alt+KeyV"
+`)
+		got, err := ApplyWindowManagerOverlayFile(path, DefaultWindowManagerConfig())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Shortcuts) != 2 ||
+			!slices.Equal(
+				got.Shortcuts[open],
+				windowmanager.ShortcutBinding{"alt+KeyJ", "alt+KeyT", "control+alt+KeyT"},
+			) ||
+			!slices.Equal(got.Shortcuts[view], windowmanager.ShortcutBinding{"alt+KeyV", "control+alt+KeyV"}) {
+			t.Fatalf("local shortcuts = %#v", got.Shortcuts)
+		}
+		if len(got.GlobalShortcuts) != 2 || got.GlobalShortcuts[open] != "control+alt+KeyJ" ||
+			got.GlobalShortcuts[view] != "control+alt+KeyA" {
+			t.Fatalf("global shortcuts = %#v", got.GlobalShortcuts)
+		}
+	})
+
+	t.Run("Should preserve local owners when saved global shortcuts become Automations", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), ConfigName)
+		writeFile(t, path, `
+[window_manager.shortcuts]
+"session.new" = "alt+control+KeyT"
+"desktop.switch" = "control+Digit1..9"
+
+[window_manager.global_shortcuts]
+"app.open.jobs" = "control+alt+KeyJ"
+"app.open.triggers" = "control+alt+KeyT"
+"palette.view.automations" = "control+alt+KeyA"
+"palette.view.jobs" = "control+Digit2"
+"palette.view.triggers" = "control+alt+KeyV"
+`)
+		got, err := ApplyWindowManagerOverlayFile(path, DefaultWindowManagerConfig())
+		if err != nil {
+			t.Fatal(err)
+		}
+		const open = "app.open.automations"
+		const view = "palette.view.automations"
+		if len(got.GlobalShortcuts) != 2 || got.GlobalShortcuts[open] != "control+alt+KeyT" ||
+			got.GlobalShortcuts[view] != "control+alt+KeyA" {
+			t.Fatalf("global shortcuts = %#v", got.GlobalShortcuts)
+		}
+		if len(got.Shortcuts) != 4 ||
+			!slices.Equal(got.Shortcuts["session.new"], windowmanager.ShortcutBinding{"alt+control+KeyT"}) ||
+			!slices.Equal(got.Shortcuts["desktop.switch"], windowmanager.ShortcutBinding{"control+Digit1..9"}) ||
+			!slices.Equal(got.Shortcuts[open], windowmanager.ShortcutBinding{"control+alt+KeyJ"}) ||
+			!slices.Equal(got.Shortcuts[view], windowmanager.ShortcutBinding{"control+alt+KeyV"}) {
+			t.Fatalf("local shortcuts = %#v", got.Shortcuts)
+		}
+	})
+
+	t.Run(
+		"Should keep explicit Automations unbinds when loading retired local and global shortcuts",
+		func(t *testing.T) {
+			t.Parallel()
+			for _, unbound := range []string{`""`, `[""]`, `[]`} {
+				path := filepath.Join(t.TempDir(), ConfigName)
+				writeFile(t, path, `
+[window_manager.shortcuts]
+"app.open.automations" = `+unbound+`
+"app.open.jobs" = "alt+KeyY"
+"app.open.triggers" = "alt+KeyT"
+
+[window_manager.global_shortcuts]
+"app.open.automations" = "control+alt+KeyA"
+"app.open.jobs" = "control+alt+KeyJ"
+`)
+				got, err := ApplyWindowManagerOverlayFile(path, DefaultWindowManagerConfig())
+				if err != nil {
+					t.Fatal(err)
+				}
+				const open = "app.open.automations"
+				effective, inactive, err := windowmanager.TolerantEffectiveKeymap(
+					got.Shortcuts, windowmanager.NewBindableIDs([]string{open}),
+				)
+				if err != nil || len(inactive) != 2 || got.GlobalShortcuts[open] != "control+alt+KeyA" {
+					t.Fatalf("%s: config = %+v, inactive = %+v, error = %v", unbound, got, inactive, err)
+				}
+				if binding, exists := effective[open]; !exists || len(binding) != 0 {
+					t.Fatalf("%s: effective shortcut = %+v, want explicitly unbound", unbound, effective)
+				}
+			}
+		},
+	)
+
+	t.Run("Should reserve the saved palette view keys before assigning extra global app keys", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), ConfigName)
+		writeFile(t, path, `
+[window_manager.shortcuts]
+"app.open.automations" = "alt+KeyA"
+"app.open.jobs" = "alt+KeyY"
+"palette.view.jobs" = "alt+control+KeyT"
+
+[window_manager.global_shortcuts]
+"app.open.jobs" = "control+alt+KeyJ"
+"app.open.triggers" = "control+alt+KeyT"
+`)
+		got, err := ApplyWindowManagerOverlayFile(path, DefaultWindowManagerConfig())
+		if err != nil {
+			t.Fatal(err)
+		}
+		const open = "app.open.automations"
+		const view = "palette.view.automations"
+		if got.GlobalShortcuts[open] != "control+alt+KeyT" ||
+			!slices.Equal(got.Shortcuts[open], windowmanager.ShortcutBinding{"alt+KeyA", "control+alt+KeyJ"}) ||
+			!slices.Equal(got.Shortcuts[view], windowmanager.ShortcutBinding{"alt+control+KeyT"}) {
+			t.Fatalf("merged shortcuts = %#v", got)
+		}
+	})
+
+	t.Run("Should report only the global shortcut that cannot move to a local slot", func(t *testing.T) {
+		t.Parallel()
+		home, err := ResolveHomePathsFrom(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, home.ConfigFile, `
+[window_manager.shortcuts]
+"session.new" = "alt+control+KeyJ"
+"desktop.switch" = "control+Digit1..9"
+
+[window_manager.global_shortcuts]
+"app.open.jobs" = "control+alt+KeyJ"
+"app.open.triggers" = "control+Digit2"
+`)
+		var warnings []string
+		cfg, err := LoadForHome(home, WithWindowManagerWarning(func(key string, _ bool) {
+			warnings = append(warnings, key)
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(warnings, []string{`global_shortcuts."app.open.triggers"`}) {
+			t.Fatalf("inactive shortcut warnings = %q", warnings)
+		}
+		got := cfg.WindowManager
+		if len(got.GlobalShortcuts) != 1 || got.GlobalShortcuts["app.open.automations"] != "control+alt+KeyJ" ||
+			len(got.Shortcuts) != 2 ||
+			!slices.Equal(got.Shortcuts["session.new"], windowmanager.ShortcutBinding{"alt+control+KeyJ"}) ||
+			!slices.Equal(got.Shortcuts["desktop.switch"], windowmanager.ShortcutBinding{"control+Digit1..9"}) {
+			t.Fatalf("merged shortcuts = %#v", got)
+		}
+	})
+
 	t.Run("Should reject an invalid workspace window manager overlay", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), ConfigName)

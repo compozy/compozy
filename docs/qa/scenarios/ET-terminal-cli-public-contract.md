@@ -116,6 +116,9 @@ Use an older daemon with the current CLI. Check that one exec request starts one
 2. Check the JSON result for `background_processes_stopped: true`. Check that the job ended.
 3. Run a plain foreground command. Confirm that both cleanup flags are absent and stdout stays unchanged.
 4. Let a hidden command return a terminal ID before it exits. Check its wait result and catalog exit.
-5. Check the same cleanup flag in the close result and in `compozy terminal kill <id> -o json`.
-6. Use the process fixture to simulate failed cleanup after a successful command. Check for `background_cleanup_failed: true`.
-7. Repeat wait and close. Check that the command code remains 0 and the failure flag remains true.
+5. Call `compozy__terminal_list` with `state: "exited"`. Confirm that the compact exit contains only the code.
+6. Repeat with `result_view: "full"`. Check the cleanup flag and the same omission counts.
+7. Check that the HTTP terminal list returns the flag without the native `omitted` counters.
+8. Check the same cleanup flag in the close result and in `compozy terminal kill <id> -o json`.
+9. Use the process fixture to simulate failed cleanup after a successful command. Check for `background_cleanup_failed: true`.
+10. Repeat wait and close. Check that the command code remains 0 and the failure flag remains true.

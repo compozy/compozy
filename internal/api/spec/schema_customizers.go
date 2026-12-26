@@ -20,6 +20,15 @@ const (
 )
 
 var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
+	reflect.TypeFor[contract.StopSessionRequest](): func(schema *openapi3.Schema) {
+		schema.Properties["wait"].Value.Nullable = false
+	},
+	reflect.TypeFor[contract.WindowManagerPreview](): func(schema *openapi3.Schema) {
+		schema.Properties["deprecations"].Value.Deprecated = true
+	},
+	reflect.TypeFor[contract.WindowManagerResult](): func(schema *openapi3.Schema) {
+		schema.Properties["deprecations"].Value.Deprecated = true
+	},
 	reflect.TypeFor[browser.OpenRequest](): func(schema *openapi3.Schema) {
 		schema.Properties["background"].Value.Description = "For an operator in the desktop app, " +
 			"save the tab as dormant until the operator selects it. Other runtimes and callers ignore this field."
@@ -163,8 +172,6 @@ var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 	reflect.TypeFor[contract.SettingsWindowManagerResponse]():          customizeClosedObjectSchema,
 	reflect.TypeFor[contract.SettingsWindowManagerConfigPayload]():     customizeSettingsWindowManagerConfigSchema,
 	reflect.TypeFor[contract.SettingsWindowManagerGapsPayload]():       customizeClosedObjectSchema,
-	reflect.TypeFor[contract.SettingsWindowManagerSnapPayload]():       customizeClosedObjectSchema,
-	reflect.TypeFor[contract.SettingsWindowManagerBindingPayload]():    customizeClosedObjectSchema,
 	reflect.TypeFor[contract.SettingsWindowManagerCommandPayload]():    customizeClosedObjectSchema,
 	reflect.TypeFor[contract.SettingsWindowManagerDefaultPayload]():    customizeClosedObjectSchema,
 	reflect.TypeFor[contract.SettingsWindowManagerDiagnosticPayload](): customizeClosedObjectSchema,

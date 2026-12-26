@@ -115,21 +115,6 @@ func (m HookMatcher) MatchesCoordinator(payload CoordinatorContext) bool {
 		matchStringField(autonomy.CoordinatorSessionID, payload.CoordinatorSessionID)
 }
 
-// MatchesTask matches task-family hooks.
-func (m HookMatcher) MatchesTask(payload TaskContext) bool {
-	return m.matchTaskAutonomyFields(
-		payload.AgentName,
-		payload.WorkspaceID,
-		payload.TaskID,
-		payload.RunID,
-		"",
-		"",
-		"",
-		payload.WorkflowID,
-		payload.ReleaseReason,
-	)
-}
-
 // MatchesLoop matches loop-family hooks.
 func (m HookMatcher) MatchesLoop(payload LoopContext) bool {
 	return m.matchTaskAutonomyFields(

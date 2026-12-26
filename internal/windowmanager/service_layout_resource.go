@@ -16,8 +16,7 @@ func (m *Manager) resolveLayoutResourceCommand(
 	if !ok || strings.TrimSpace(command.ResourceID) == "" {
 		return payload, nil
 	}
-	if command.DesktopID != "" || len(command.WindowIDs) != 0 || command.Arrangement != "" ||
-		command.Frame != (NormalizedRect{}) || command.GroupID != "" || command.KeepFrames {
+	if command.DesktopID != "" || len(command.WindowIDs) != 0 || command.Arrangement != "" {
 		return nil, fmt.Errorf(
 			"layout resource cannot be combined with inline arrangement fields: %w",
 			ErrInvalidCommand,

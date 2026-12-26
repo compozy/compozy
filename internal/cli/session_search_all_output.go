@@ -79,7 +79,7 @@ func sessionSearchAllBundle(
 		[]string{sessionSessionValue, cliTitleValue, "Project", sessionStateValue, "Match"},
 		"results",
 		[]string{
-			windowGroupKey, sessionSessionIDKey, cliOutputTitleKey, cliWorkspaceIDKey, sessionStateKey, "match_count",
+			"group", sessionSessionIDKey, cliOutputTitleKey, cliWorkspaceIDKey, sessionStateKey, "match_count",
 			"match_session_id", sessionSequenceKey, "author", "at", sessionSearchSnippetKey,
 		},
 		func(row sessionSearchAllRow) []string {

@@ -82,10 +82,10 @@ var sessionTools = sync.OnceValue(func() []toolspkg.Descriptor {
 			toolspkg.ToolIDSessionHistory,
 			"session_history",
 			"Session History",
-			"Read one bounded page of grouped turn history for one runtime session: the newest 10 turns by default; "+
-				"continue to older turns with page.next_before_sequence, or page forward from after_sequence. "+
-				"To read an agent's answer without tool payloads, pass type=agent_message and limit=1. "+
-				"Keep the same type filter while paging; limit counts matching turns, not bytes.",
+			"Read the newest 10 turns by default. A byte limit can reduce the page size. "+
+				"Read older turns with page.next_before_sequence or newer turns with after_sequence. "+
+				"Use type=agent_message and limit=1 for the latest answer. Keep the same filters between pages. "+
+				"Pass page.partial_turn fields to session_events to read the rest of a large turn.",
 			sessionEventQueryInputSchema,
 			toolspkg.RiskRead,
 			true,

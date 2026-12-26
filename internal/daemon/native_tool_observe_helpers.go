@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"context"
 	"fmt"
 
 	"slices"
@@ -12,7 +11,6 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 
-	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -120,25 +118,6 @@ func redactObserveHealthPayload(payload contract.ObserveHealthPayload) contract.
 		payload.Activities[i].StallReason = actorpkg.RedactClaimTokens(
 			strings.TrimSpace(payload.Activities[i].StallReason),
 		)
-	}
-	return payload
-}
-
-func (n *daemonNativeTools) sessionHistoryPayload(
-	ctx context.Context,
-	history []store.TurnHistory,
-	info *session.Info,
-) []any {
-	payload := make([]any, 0, len(history))
-	for _, turn := range history {
-		events := make([]any, 0, len(turn.Events))
-		for _, event := range core.EnrichDisplayEventPage(ctx, n.deps.Sessions, info.ID, turn.Events) {
-			events = append(events, core.SessionEventPayloadFromEvent(event, info))
-		}
-		payload = append(payload, map[string]any{
-			"turn_id":            turn.TurnID,
-			nativeToolsEventsKey: events,
-		})
 	}
 	return payload
 }

@@ -460,7 +460,7 @@ func warnRetiredWindowManagerConfig(cmd *cobra.Command, key string, translated b
 		if translated {
 			warning = humanLabel(warning)
 		} else {
-			const message = "warning: window_manager.%s is retired and ignored; remove it before v0.8.0."
+			const message = "warning: window_manager.%s is retired. Remove it from your settings."
 			warning = fmt.Sprintf(humanLabel(message), key)
 		}
 	}

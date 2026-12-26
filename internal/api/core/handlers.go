@@ -1,7 +1,6 @@
 package core
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -277,7 +276,7 @@ func (h *BaseHandlers) DeleteSession(c *gin.Context) {
 
 // StopSession stops a running session without deleting persisted history.
 func (h *BaseHandlers) StopSession(c *gin.Context) {
-	_, sessionID, info, ok := h.routeScopedSessionInWorkspace(c)
+	_, _, info, ok := h.routeScopedSessionInWorkspace(c)
 	if !ok || !h.authorizeSubagentChildMutation(c, info, "subagent.stop") {
 		return
 	}
@@ -286,33 +285,13 @@ func (h *BaseHandlers) StopSession(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
-	if !h.prepareProcessPolicy(c, req.Processes) {
+	if req.Wait == nil {
+		h.respondError(c, http.StatusBadRequest, errors.New("set wait to true or false"))
 		return
 	}
-	if req.Wait != nil {
+	if h.prepareProcessPolicy(c, req.Processes) {
 		h.stopSessionWithResult(c, info, *req.Wait, req.Processes)
-		return
 	}
-	c.Header(
-		"Warning",
-		`299 compozy "Bodyless stop is deprecated; send {wait:false} or {wait:true}; removed in v0.5.0"`,
-	)
-	ctx := c.Request.Context()
-	if req.Processes == contract.SessionProcessesTerminate {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
-		defer cancel()
-	}
-	if err := h.Sessions.Stop(ctx, sessionID); err != nil {
-		h.continueProcessCleanup(sessionID, req.Processes, err)
-		h.respondError(c, StatusForSessionError(err), err)
-		return
-	}
-
-	if !h.finishProcessPolicy(c, info, req.Processes) {
-		return
-	}
-	c.Status(http.StatusNoContent)
 }
 
 // ResumeSession attaches a caller to an eligible live session.

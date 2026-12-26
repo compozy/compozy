@@ -384,24 +384,24 @@ func TestLoadManifestResourcePathCompatibility(t *testing.T) {
 		content  string
 	}{
 		{
-			name:     "Should normalize TOML string paths while preserving explicit placements",
+			name:     "Should normalize TOML resource paths while preserving explicit placements",
 			fileName: manifestTOMLFileName,
 			content: `[extension]
 name = "passive-kit"
 version = "0.1.0"
 min_compozy_version = "0.3.0-beta.13"
 [resources]
-skills = [" skills/shared ", {path = "skills/studio", profile = "studio"}]
-agents = ["agents"]
-loops = ["loops"]
-automation = ["automation"]
-layouts = ["layouts"]
+skills = [{path = " skills/shared "}, {path = "skills/studio", profile = "studio"}]
+agents = [{path = "agents"}]
+loops = [{path = "loops"}]
+automation = [{path = "automation"}]
+layouts = [{path = "layouts"}]
 `,
 		},
 		{
-			name:     "Should normalize JSON string paths while preserving explicit placements",
+			name:     "Should normalize JSON resource paths while preserving explicit placements",
 			fileName: manifestJSONFileName,
-			content:  `{"extension":{"name":"passive-kit","version":"0.1.0","min_compozy_version":"0.3.0-beta.13"},"resources":{"skills":[" skills/shared ",{"path":"skills/studio","profile":"studio"}],"agents":["agents"],"loops":["loops"],"automation":["automation"],"layouts":["layouts"]}}`,
+			content:  `{"extension":{"name":"passive-kit","version":"0.1.0","min_compozy_version":"0.3.0-beta.13"},"resources":{"skills":[{"path":" skills/shared "},{"path":"skills/studio","profile":"studio"}],"agents":[{"path":"agents"}],"loops":[{"path":"loops"}],"automation":[{"path":"automation"}],"layouts":[{"path":"layouts"}]}}`,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -432,6 +432,44 @@ layouts = ["layouts"]
 			}
 			if !reflect.DeepEqual(roundTrip.Resources, want) {
 				t.Fatalf("round-trip resources = %#v, want %#v", roundTrip.Resources, want)
+			}
+
+			// An installed package can have a mixture of explicit placements
+			// and string paths. A fresh installation must use typed paths.
+			legacy := strings.NewReplacer(
+				`{path = " skills/shared "}`, `" skills/shared "`,
+				`{"path":" skills/shared "}`, `" skills/shared "`,
+				`{path = "agents"}`, `"agents"`,
+				`{"path":"agents"}`, `"agents"`,
+			).Replace(test.content)
+			savedDir := t.TempDir()
+			savedPath := filepath.Join(savedDir, test.fileName)
+			writeFile(t, savedPath, legacy)
+			if _, err := LoadManifest(savedDir); err == nil {
+				t.Fatal("LoadManifest accepted a retired resource string")
+			}
+			checksum, err := ComputeDirectoryChecksum(savedDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			saved, err := LoadInstalledManifest(&ExtensionInfo{Name: manifest.Name, ManifestPath: savedPath})
+			if err != nil || !reflect.DeepEqual(saved.Resources, want) {
+				t.Fatalf("LoadInstalledManifest = %#v, error = %v", saved, err)
+			}
+			if _, _, _, err := loadVerifiedInstallManifest(manifest, savedDir, checksum, false); err == nil {
+				t.Fatal("registry accepted a new package with retired strings")
+			}
+			restored, _, _, err := loadVerifiedInstallManifest(manifest, savedDir, checksum, true)
+			if err != nil || !reflect.DeepEqual(restored.Resources, want) {
+				t.Fatalf("restore installed manifest = %#v, error = %v", restored, err)
+			}
+			onDisk, err := os.ReadFile(savedPath)
+			if err != nil || string(onDisk) != legacy {
+				t.Fatalf("saved manifest changed on reload: %v", err)
+			}
+			invalid := strings.Replace(legacy, "profile", "profiel", 1)
+			if _, err := loadInstalledManifestContent(savedPath, []byte(invalid)); err == nil {
+				t.Fatal("migration accepted an unknown placement field")
 			}
 		})
 	}
@@ -887,7 +925,7 @@ func TestCloneHookDeclDeepCopiesMatcherPointers(t *testing.T) {
 			},
 		}
 
-		cloned := cloneHookDecl(decl)
+		cloned := decl.Clone()
 		cloned.Matcher.Trigger = "requested"
 		cloned.Matcher.Autonomy.TaskID = "task-2"
 		*cloned.Matcher.ToolReadOnly = false

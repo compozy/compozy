@@ -82,7 +82,6 @@ type WindowManagerClientView struct {
 	FocusedWindowID      *WindowID                    `json:"focused_window_id,omitzero"`
 	FocusOrder           []WindowID                   `json:"focus_order"`
 	ActiveTab            map[string]string            `json:"active_tab"`
-	StackActive          map[string]string            `json:"stack_active"`
 	PaletteContext       WindowManagerPaletteContext  `json:"palette_context"`
 	GlobalShortcuts      []GlobalShortcutRegistration `json:"global_shortcuts"`
 	ConnectedAt          time.Time                    `json:"connected_at"`
@@ -166,9 +165,7 @@ type WindowManagerMigrationRequest struct {
 // WindowManagerPaletteContext is a daemon API value.
 type WindowManagerPaletteContext struct {
 	WindowFocused       bool         `json:"window_focused"`
-	WindowFloating      bool         `json:"window_floating"`
 	WindowInSplit       bool         `json:"window_in_split"`
-	WindowStacked       bool         `json:"window_stacked"`
 	DesktopWindowCount  int          `json:"desktop_window_count"`
 	ScopeGlobal         bool         `json:"scope_global"`
 	ShellDesktop        bool         `json:"shell_desktop"`

@@ -11,7 +11,7 @@ export function settingsSectionPath(slug: SettingsSectionSlug): string {
  * Retired section slugs and the section that absorbed each one. Bookmarks,
  * window routes and persisted layouts that still name a retired slug resolve
  * through this table instead of falling through to an unknown section.
- * Remove in v0.5.0.
+ * Keep this table for saved windows that skip an intermediate release.
  */
 const RETIRED_SETTINGS_SECTION_SLUGS: Readonly<Record<string, SettingsSectionSlug>> = {
   defaults: "general",
@@ -34,7 +34,7 @@ interface SettingsRouteLike {
  * The shortcut table moved from Layouts to Shortcuts. A route that still asks Layouts to land on a
  * command (`/settings/layouts?command=<id>` from an old link, a persisted window or an agent) now
  * belongs to Shortcuts; plain `/settings/layouts` stays Layouts. Returns the Shortcuts route, or
- * null when the route needs no change. Remove in v0.9.0.
+ * null when the route needs no change. Keep this translation for saved windows.
  */
 export function settingsRouteWithMovedShortcutCommand<Route extends SettingsRouteLike>(
   route: Route

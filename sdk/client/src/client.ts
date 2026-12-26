@@ -14,8 +14,14 @@ import {
   type SseOptions,
   type StreamEvent,
 } from "./events.js";
-import { createClient } from "./generated/sdk/client/index.js";
-import { Compozy as GeneratedCompozy } from "./generated/sdk/sdk.gen.js";
+import { createClient, type RequestResult } from "./generated/sdk/client/index.js";
+import { Compozy as GeneratedCompozy, type Options } from "./generated/sdk/sdk.gen.js";
+import type {
+  ListToolsData,
+  ListToolsErrors,
+  ToolSummariesResponse,
+  ToolsResponse,
+} from "./generated/sdk/types.gen.js";
 import {
   createPromptId,
   prompt,
@@ -25,6 +31,18 @@ import {
 } from "./prompt.js";
 
 export type { ConnectOptions, DaemonIdentity } from "./connect.js";
+
+// The generated signature covers dynamic views. Literal views select one of its two media types.
+declare module "./generated/sdk/sdk.gen.js" {
+  interface tools {
+    listTools<ThrowOnError extends boolean = true>(
+      options: Options<ListToolsData & { query: { view: "summary" } }, ThrowOnError>
+    ): RequestResult<{ 200: ToolSummariesResponse }, ListToolsErrors, ThrowOnError, "data">;
+    listTools<ThrowOnError extends boolean = true>(
+      options?: Options<ListToolsData & { query?: { view?: "full" } }, ThrowOnError>
+    ): RequestResult<{ 200: ToolsResponse }, ListToolsErrors, ThrowOnError, "data">;
+  }
+}
 
 /** Public application client. Construct a connected instance with Compozy.connect(). */
 export class Compozy extends GeneratedCompozy {

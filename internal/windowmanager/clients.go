@@ -107,7 +107,6 @@ func (m *Manager) storeRegisteredClient(
 			ContextRevision:      1,
 			ConnectedAt:          m.now().UTC(),
 			FocusOrder:           []WindowID{},
-			StackActive:          map[NodeID]WindowID{},
 		}
 	} else {
 		before = cloneClientView(view)

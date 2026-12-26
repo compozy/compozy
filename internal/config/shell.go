@@ -152,9 +152,9 @@ const (
 	ShellSessionGroupByProfile ShellSessionGroupBy = "profile"
 )
 
-// Scope remains functional through v0.4.0; remove this translation in v0.5.0.
+// Keep this translation for existing session layouts.
 const ShellScopeDeprecationWarning = "shell.sessions.scope is deprecated; use shell.sessions.group_by for grouping " +
-	"and the topbar globe for All projects (removed in v0.5.0)"
+	"and the topbar globe for All projects"
 
 // ResolveGroupBy applies the default grouping while group_by is unset; an
 // explicit value, including "none", always wins. Neither legacy scope value

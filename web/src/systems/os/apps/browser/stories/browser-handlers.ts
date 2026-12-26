@@ -28,14 +28,12 @@ export const browserHandlers: HttpHandler[] = [
   compozyApiMock.get("/api/browser/logins", () =>
     HttpResponse.json(loginStatusFixture({ offer: false }))
   ),
-  compozyApiMock.get("/api/workspaces/{workspace_id}/browser-profiles", () =>
+  compozyApiMock.get("/api/browser-profiles", () =>
     HttpResponse.json({
       profiles: [{ id: "default", kind: "persistent", name: "Default", cookie_count: 0 }],
     })
   ),
-  compozyApiMock.get("/api/workspaces/{workspace_id}/browser-vault-policies", () =>
-    HttpResponse.json({ policies: [] })
-  ),
+  compozyApiMock.get("/api/browser-vault-policies", () => HttpResponse.json({ policies: [] })),
   compozyApiMock.get("/api/workspaces/{workspace_id}/browser-servers", () =>
     HttpResponse.json({ servers: [] })
   ),

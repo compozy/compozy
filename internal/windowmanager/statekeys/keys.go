@@ -24,7 +24,7 @@ func Legacy(profile string) string { return "legacy:" + profile }
 func Migration(profile string) string { return "migration:" + profile }
 
 // EmptyDesktops marks a profile's aggregate as already cleared of the New Tabs that releases up to
-// v0.7.4 seeded into empty desktops (#1799). Remove it with that retirement in v0.9.0.
+// v0.7.4 seeded into empty desktops (#1799). Keep it across upgrades.
 func EmptyDesktops(profile string) string { return "empty-desktops:" + profile }
 
 // BrowserLayout marks the one-time Browser migration for this profile and layout.

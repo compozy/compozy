@@ -119,6 +119,26 @@ func (q *Queries) DeleteProfileEventSummaries(ctx context.Context, arg DeletePro
 	return result.RowsAffected()
 }
 
+const deleteSessionEventSummaries = `-- name: DeleteSessionEventSummaries :execrows
+DELETE FROM event_summaries WHERE seq IN (
+  SELECT e.seq FROM event_summaries AS e WHERE e.session_id <> '' AND e.session_id = ?1
+  LIMIT ?2
+)
+`
+
+type DeleteSessionEventSummariesParams struct {
+	SessionID string
+	BatchSize int64
+}
+
+func (q *Queries) DeleteSessionEventSummaries(ctx context.Context, arg DeleteSessionEventSummariesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteSessionEventSummaries, arg.SessionID, arg.BatchSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteWorkspaceEventSummaries = `-- name: DeleteWorkspaceEventSummaries :execrows
 DELETE FROM event_summaries WHERE seq IN (
   SELECT e.seq FROM event_summaries AS e WHERE e.workspace_id <> '' AND e.workspace_id = ?1

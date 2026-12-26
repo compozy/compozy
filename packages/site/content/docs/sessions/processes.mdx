@@ -74,7 +74,9 @@ workspace ownership are retained with the observation. Raw process environments 
 A result reports `terminated`, `already_exited`, `identity_mismatch`, `failed`, or `unproven` for
 each target. Treat only the first two as verified completion. Verified group members receive
 individual PID signals, so a process joining the group after inspection is not included. A successful request can contain an
-unverified result; inspect every row. The durable audit event is `session.processes.terminated`.
+unverified result. Inspect every row. The durable audit event is `session.processes.terminated`.
+If deletion finishes before process cleanup, the audit uses the original workspace and profile scope.
+It records the process identity, attribution and outcome without the deleted session ID or error text.
 An audit-write failure is reported after attempting the remaining selected targets. A transient
 initial inspection failure is logged and retried; it does not prevent daemon startup or expose
 unverified saved observations.

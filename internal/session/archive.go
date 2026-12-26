@@ -278,7 +278,7 @@ func (m *Manager) setArchived(
 			return nil, err
 		}
 	}
-	info := sessionInfoFromCatalog(&stored)
+	info := InfoFromCatalog(&stored)
 	if archived {
 		m.recordExpiredMoveRequest(ctx, info)
 	}

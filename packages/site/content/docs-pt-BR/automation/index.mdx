@@ -190,7 +190,7 @@ A v0.4.0 reuniu as janelas **Jobs** e **Triggers** em uma única janela **Automa
 
 - **Desktops salvos** reabrem com uma janela de Automações no lugar de cada janela de Jobs ou Triggers, no caminho correspondente e na mesma posição. Nada que estava aberto é fechado. A migração é permanente.
 - Na **paleta de comandos**, os itens fixados, os recentes e os dados de uso de “Abrir Jobs” e “Abrir Triggers” passam para “Abrir Automações”.
-- **Links antigos da web** redirecionam para o novo local.
+- **Links antigos da web** precisam dos endereços atuais da tabela.
 
 | Link antigo                         | Destino                                               |
 | ----------------------------------- | ----------------------------------------------------- |
@@ -201,14 +201,8 @@ A v0.4.0 reuniu as janelas **Jobs** e **Triggers** em uma única janela **Automa
 | `/jobs?create=loop&loop=<name>`     | `/automations?create=loop&start=schedule&loop=<name>` |
 | `/triggers?create=loop&loop=<name>` | `/automations?create=loop&start=event&loop=<name>`    |
 
-Os IDs de app `jobs` e `triggers` passaram a ser `automations`. Os IDs antigos ainda funcionam e geram um aviso. Uma versão futura remove esses IDs. A partir daí, eles falham como qualquer ID desconhecido.
-
-| Entrada antiga                                                                 | Substituição               | Aviso                                                                                  |
-| ------------------------------------------------------------------------------ | -------------------------- | -------------------------------------------------------------------------------------- |
-| `compozy window open --app jobs` ou `--app triggers`                           | `--app automations`        | Em stderr, `app "jobs" is deprecated and will be removed in v0.5.0; use "automations"` |
-| `app: "jobs"` ou `"triggers"` em comandos de janela e recursos `window_layout` | `app: "automations"`       | Registro `windowmanager.app_id_deprecated` no log                                      |
-| IDs da paleta `app.open.jobs` e `app.open.triggers`                            | `app.open.automations`     | Registro `cmdpalette.command_id_deprecated` no log                                     |
-| IDs da paleta `palette.view.jobs` e `palette.view.triggers`                    | `palette.view.automations` | Registro `cmdpalette.command_id_deprecated` no log                                     |
+Use `compozy window open --app automations`. Em comandos e recursos novos, troque `jobs` e `triggers` por `automations`.
+Na paleta, use `app.open.automations` e `palette.view.automations`. O sistema migra os IDs antigos quando carrega layouts salvos.
 
 Na unificação das janelas, os comandos da CLI, as rotas `/api/automation/*` e os IDs de ferramenta `compozy__automation_*` permanecem iguais. Os catálogos incluem `last_run` e um filtro `target` opcional. Quem consulta o histórico de execução também deve adotar a paginação a seguir.
 

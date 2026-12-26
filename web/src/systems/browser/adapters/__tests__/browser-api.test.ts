@@ -242,23 +242,18 @@ describe("browserApi", () => {
     await expect(browserApi.open(scope, page)).resolves.toEqual(installing);
   });
   it.each([
-    { computer: "a remote computer", computerId: "runner", code: "invalid_request", sent: 2 },
-    { computer: "this computer", computerId: "local", code: "invalid_request", sent: 1 },
-    { computer: "a remote computer", computerId: "runner", code: "browser_timeout", sent: 1 },
-  ])(
-    "asks $computer $sent time(s) for a tab that does not wait, after $code",
-    async ({ computerId, code, sent }) => {
-      const tab = browserTabFixture();
-      const request = respond(tab);
-      request.mockResolvedValueOnce(Response.json({ code, message: "Refused." }, { status: 400 }));
-      const opened = browserApi.open({ ...scope, computerId }, page);
-      if (sent === 2) await expect(opened).resolves.toEqual(tab);
-      else await expect(opened).rejects.toMatchObject({ code });
-      const bodies = request.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
-      // A computer on an older release does not know the field.
-      expect(bodies).toEqual([{ ...page, readiness: "none" }, page].slice(0, sent));
-    }
-  );
+    { computerId: "runner", code: "invalid_request" },
+    { computerId: "local", code: "invalid_request" },
+    { computerId: "runner", code: "browser_timeout" },
+  ])("submits a tab opening once on $computerId after $code", async ({ computerId, code }) => {
+    const request = respond({ code, message: "Refused." }, 400);
+    await expect(browserApi.open({ ...scope, computerId }, page)).rejects.toMatchObject({ code });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body))).toEqual({
+      ...page,
+      readiness: "none",
+    });
+  });
   it("does not turn an invalid or auto placement into a local request", () => {
     const request = respond({});
     expect(() => browserApi.get(scope, "..")).toThrow(BrowserApiError);

@@ -2578,27 +2578,27 @@ func TestBrowserService(t *testing.T) {
 		tab.manager = &Manager{}
 		tab.hub.viewers[stream.viewer] = struct{}{}
 		stream.window.Pause(true)
-		notice := func() {
+		notice := func(want string) {
 			t.Helper()
 			messages, err := stream.window.Flush(time.Now())
 			requireOK(t, err)
-			if len(messages) != 1 || string(messages[0].Data) != `{"type":"navigation"}` {
-				t.Fatalf("Navigation notice = %+v", messages)
+			if len(messages) != 1 || string(messages[0].Data) != `{"type":"`+want+`"}` {
+				t.Fatalf("Navigation notice = %+v, want %s", messages, want)
 			}
 		}
 		requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameLoading}, pageEvent{}))
-		notice()
+		notice("page_info")
 		if !tab.snapshot().Loading {
 			t.Fatal("The navigation notice preceded the loading state.")
 		}
 		event := pageEvent{}
 		event.Frame.ID, event.Frame.URL = "root", "https://example.test/order"
 		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, event))
-		notice()
+		notice("navigation")
 		requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameStopped}, pageEvent{}))
-		notice()
+		notice("page_info")
 		tab.refreshCommittedPage(ctx)
-		notice()
+		notice("page_info")
 		got := tab.snapshot()
 		if got.Loading || got.URL != event.Frame.URL || got.Title != "Order" || !got.CanGoBack || !got.CanGoForward {
 			t.Fatalf("Committed page = %+v", got)

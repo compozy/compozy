@@ -81,7 +81,7 @@ func setBrowserAccessHeaders(headers http.Header) {
 	headers.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 	headers.Set(
 		"Access-Control-Expose-Headers",
-		"Content-Type, Last-Event-ID, x-vercel-ai-ui-message-stream",
+		"Content-Type, Last-Event-ID, x-vercel-ai-ui-message-stream, "+core.SessionSearchFiltersHeader,
 	)
 	headers.Set("Vary", "Origin")
 }

@@ -40,6 +40,7 @@ type promptActivitySupervisor struct {
 
 	mu                    sync.Mutex
 	activity              store.SessionActivityMeta
+	lastStreamSave        time.Time
 	unhealthy             bool
 	unhealthyWarned       bool
 	deadlineWarnAck       chan struct{}
@@ -152,7 +153,7 @@ func (s *promptActivitySupervisor) observeEvent(event acp.AgentEvent) {
 	s.touchWithTool(event.Timestamp, kind, detail, currentTool, toolCallID, clearTool)
 }
 
-// observeEventBatch commits the latest activity snapshot once per persisted batch.
+// observeEventBatch updates live activity once per persisted batch.
 // Every event still enters the ledger; intermediate metadata snapshots need no fsync.
 func (s *promptActivitySupervisor) observeEventBatch(events []acp.AgentEvent) {
 	var timestamp time.Time

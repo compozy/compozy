@@ -5,7 +5,6 @@ import "github.com/compozy/compozy/internal/windowmanager"
 type SettingsWindowNewPolicy string
 
 const (
-	SettingsWindowNewPolicyFloating    SettingsWindowNewPolicy = "floating"
 	SettingsWindowNewPolicyBesideFocus SettingsWindowNewPolicy = "beside_focus"
 	SettingsWindowNewPolicyTab         SettingsWindowNewPolicy = "tab"
 )
@@ -22,13 +21,6 @@ type SettingsWindowFocusPolicy string
 const (
 	SettingsWindowFocusPolicyClickDirectional SettingsWindowFocusPolicy = "click_directional"
 	SettingsWindowFocusPolicyDirectional      SettingsWindowFocusPolicy = "directional"
-)
-
-type SettingsWindowDragAwayPolicy string
-
-const (
-	SettingsWindowDragAwayPolicyWindow SettingsWindowDragAwayPolicy = "window"
-	SettingsWindowDragAwayPolicyGroup  SettingsWindowDragAwayPolicy = "group"
 )
 
 type SettingsWindowDragModifier string
@@ -49,31 +41,18 @@ const (
 	SettingsWindowDesktopTransitionInstant   SettingsWindowDesktopTransition = "instant"
 )
 
-type SettingsWindowBindingAction string
-
-const (
-	SettingsWindowBindingActionNone     SettingsWindowBindingAction = "none"
-	SettingsWindowBindingActionReserved SettingsWindowBindingAction = "reserved"
-	SettingsWindowBindingActionZoom     SettingsWindowBindingAction = "zoom"
-)
-
 type SettingsWindowManagerConfigPayload struct {
 	NewWindowPolicy     SettingsWindowNewPolicy                  `json:"new_window_policy"`
 	SmallViewportPolicy SettingsWindowSmallViewportPolicy        `json:"small_viewport_policy"`
 	FocusPolicy         SettingsWindowFocusPolicy                `json:"focus_policy"`
 	FocusWrap           bool                                     `json:"focus_wrap"`
 	FocusFollowsPointer bool                                     `json:"focus_follows_pointer"`
-	RaiseOnFocus        bool                                     `json:"raise_on_focus"`
-	DragAwayPolicy      SettingsWindowDragAwayPolicy             `json:"drag_away_policy"`
-	GroupMoveModifier   SettingsWindowDragModifier               `json:"group_move_modifier"`
 	SwapModifier        SettingsWindowDragModifier               `json:"swap_modifier"`
 	HistoryLimit        int                                      `json:"history_limit"`
 	NavStackLimit       int                                      `json:"nav_stack_limit"`
 	ClosedEntryLimit    int                                      `json:"closed_entry_limit"`
 	DesktopTransition   SettingsWindowDesktopTransition          `json:"desktop_transition"`
 	Gaps                SettingsWindowManagerGapsPayload         `json:"gaps"`
-	Snap                SettingsWindowManagerSnapPayload         `json:"snap"`
-	Bindings            SettingsWindowManagerBindingPayload      `json:"bindings"`
 	Shortcuts           map[string]windowmanager.ShortcutBinding `json:"shortcuts"`
 	GlobalShortcuts     map[string]string                        `json:"global_shortcuts"`
 }
@@ -84,18 +63,6 @@ type SettingsWindowManagerGapsPayload struct {
 	Right  int `json:"right"`
 	Bottom int `json:"bottom"`
 	Left   int `json:"left"`
-}
-
-type SettingsWindowManagerSnapPayload struct {
-	EdgeBand     int       `json:"edge_band"`
-	CornerReach  int       `json:"corner_reach"`
-	ExitSlack    int       `json:"exit_slack"`
-	RepeatRatios []float64 `json:"repeat_ratios"`
-}
-
-type SettingsWindowManagerBindingPayload struct {
-	TopCenter    SettingsWindowBindingAction `json:"top_center"`
-	BottomCenter SettingsWindowBindingAction `json:"bottom_center"`
 }
 
 type UpdateSettingsWindowManagerRequest struct {

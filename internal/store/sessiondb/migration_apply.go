@@ -25,15 +25,7 @@ var sessionMigrationLocks = struct {
 	entries map[string]*sessionMigrationLockEntry
 }{entries: make(map[string]*sessionMigrationLockEntry)}
 
-// applySessionMigrations is the single owner of schema upgrades for one events.db.
-// Goose lists applied versions before it opens each migration's transaction, so two
-// owners of the same database could both plan a migration and the second would replay
-// its statements. The per-path lock covers list and apply for every opener in this
-// process; the family lease cannot, because each pool connection takes it to open.
-func applySessionMigrations(ctx context.Context, db *sql.DB, stream store.MigrationStream, path string) error {
-	return applySessionMigrationsWith(ctx, db, stream, path, store.Apply)
-}
-
+// The caller holds the path lock until the schema, transcript and vacuum steps finish.
 func applySessionMigrationsWith(
 	ctx context.Context,
 	db *sql.DB,
@@ -41,11 +33,6 @@ func applySessionMigrationsWith(
 	path string,
 	apply sessionMigrationApplier,
 ) error {
-	release, err := acquireSessionMigrationLock(ctx, path)
-	if err != nil {
-		return err
-	}
-	defer release()
 	applyErr := apply(ctx, db, stream)
 	if applyErr == nil {
 		return nil

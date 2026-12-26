@@ -43,12 +43,13 @@ type sessionStorageSource interface {
 // one at a time and largest first. The catalog records each finished session, so a restart
 // continues with the others. Without unconverted sessions a pass is one catalog query.
 type sessionStorageWorker struct {
-	catalog     sessionStorageCatalog
-	sessions    sessionStorageSource
-	sessionsDir string
-	watermarks  *bootSessionWatermarks
-	draining    func() bool
-	logger      *slog.Logger
+	idleUpgrades []idleSessionUpgrade
+	catalog      sessionStorageCatalog
+	sessions     sessionStorageSource
+	sessionsDir  string
+	watermarks   *bootSessionWatermarks
+	draining     func() bool
+	logger       *slog.Logger
 
 	startDelay, interval, settleDelay time.Duration
 
@@ -66,12 +67,14 @@ func (d *Daemon) bootSessionStorage(ctx context.Context, state *bootState, clean
 		return
 	}
 	converter := &sessionStorageWorker{
-		catalog: catalog, sessions: sessions, sessionsDir: d.homePaths.SessionsDir,
+		idleUpgrades: state.idleUpgrades,
+		catalog:      catalog, sessions: sessions, sessionsDir: d.homePaths.SessionsDir,
 		watermarks: state.sessionWatermarks, logger: state.logger,
 		draining:   func() bool { return d.admission.State() != admission.StateActive },
 		startDelay: sessionStorageStartDelay, interval: sessionStorageInterval,
 		settleDelay: sessionStorageSettleDelay,
 	}
+	state.idleUpgrades = nil
 	workerCtx, cancel := context.WithCancel(ctx)
 	worker := newOwnedWorkerGroup(cancel)
 	state.runtimeWorkers.sessionStorage = worker
@@ -116,6 +119,9 @@ func pauseFor(ctx context.Context, delay time.Duration) bool {
 }
 
 func (w *sessionStorageWorker) pass(ctx context.Context) {
+	if !w.upgradeIdleSessions(ctx) {
+		return
+	}
 	ids, err := w.catalog.ListUnconvertedSessions(ctx, sessiondb.ContentStorageFormat)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -126,8 +132,8 @@ func (w *sessionStorageWorker) pass(ctx context.Context) {
 	pending := w.largestFirst(ids)
 	if len(pending) == 0 {
 		w.saveWatermarks()
-		if len(w.rewrites) == 0 {
-			// Only a boot makes proofs, so a session that stops later has none to carry.
+		if len(w.rewrites) == 0 && len(w.watermarks.recentSessions()) == 0 {
+			// All sessions from the boot inventory now have their final proofs.
 			w.watermarks = nil
 		}
 		return

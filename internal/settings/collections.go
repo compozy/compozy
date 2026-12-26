@@ -73,6 +73,7 @@ func (s *service) ListCollection(ctx context.Context, req CollectionRequest) (Co
 			resolved,
 			req.SkipRuntimeStatus,
 			req.CachedRuntimeStatus,
+			req.RefreshRuntimeStatus,
 		)
 		if buildErr != nil {
 			return CollectionEnvelope{}, buildErr

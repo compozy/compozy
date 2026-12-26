@@ -347,7 +347,7 @@ func (o *Observer) reconcileDailyBudgetSession(
 	}
 	ledgerPath := store.SessionDBFile(filepath.Join(o.homePaths.SessionsDir, sess.ID))
 	owner := store.SessionDBOwner{SessionID: sess.ID, WorkspaceID: sess.WorkspaceID}
-	ledger, err := sessiondb.OpenSessionDBReadOnly(ctx, owner, ledgerPath)
+	ledger, err := sessiondb.OpenExistingSessionReader(ctx, owner, ledgerPath)
 	if err != nil {
 		return fmt.Errorf("%w: open budget recovery ledger %q: %w", errDailyBudgetLedgerUnreadable, sess.ID, err)
 	}

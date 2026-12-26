@@ -791,7 +791,7 @@ func TestRetiredShortcutResolution(t *testing.T) {
 		bindable := DefaultBindableIDs()
 		bindable[string(CommandWindowTabReorder)] = struct{}{}
 		alias, err := EffectiveKeymap(
-			map[string]ShortcutBinding{string(CommandWindowStackReorder): {"alt+KeyR"}},
+			map[string]ShortcutBinding{"window.stack.reorder": {"alt+KeyR"}},
 			bindable,
 		)
 		if err != nil || !slices.Equal(alias[string(CommandWindowTabReorder)], ShortcutBinding{"alt+KeyR"}) {

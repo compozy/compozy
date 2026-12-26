@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"image"
 	"image/jpeg"
-	"log/slog"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -100,34 +99,19 @@ func TestFrameWindow(t *testing.T) {
 		}
 	})
 	t.Parallel()
-	t.Run("Should send page changes per viewer and warn once for an older client", func(t *testing.T) {
+	t.Run("Should notify page changes without invalidating pending frames", func(t *testing.T) {
 		t.Parallel()
-		var logs bytes.Buffer
-		logger := slog.New(slog.NewTextHandler(&logs, nil))
-		for _, enabled := range []bool{false, true} {
-			w := NewFrameWindow(nil)
-			w.SetPageInfo(enabled)
-			version := w.CaptureVersion()
-			want := `{"type":"navigation"}`
-			if enabled {
-				want = `{"type":"page_info"}`
+		w := NewFrameWindow(nil)
+		version := w.CaptureVersion()
+		for range 2 {
+			notice := []byte(`{"type":"page_info"}`)
+			if err := w.Control(notice); err != nil {
+				t.Fatal(err)
 			}
-			for range 2 {
-				if err := w.PageNotice("tab", logger); err != nil {
-					t.Fatal(err)
-				}
-				out, err := w.Next(time.Now())
-				if err != nil || len(out) != 1 || string(out[0].Data) != want {
-					t.Fatalf("Page change = %+v, %v", out, err)
-				}
+			out, err := w.Next(time.Now())
+			if err != nil || len(out) != 1 || !bytes.Equal(out[0].Data, notice) || version != w.CaptureVersion() {
+				t.Fatalf("page change: %+v, %v", out, err)
 			}
-			if (version == w.CaptureVersion()) != enabled {
-				t.Fatal("Unexpected page invalidation.")
-			}
-		}
-		if bytes.Count(logs.Bytes(), []byte("browser.stream.legacy_client")) != 1 ||
-			!bytes.Contains(logs.Bytes(), []byte("display.features: page_info")) {
-			t.Fatal(logs.String())
 		}
 	})
 	t.Run("Should pair metadata with the latest raster and discard stale or hidden frames", func(t *testing.T) {

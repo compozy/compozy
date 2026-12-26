@@ -75,6 +75,11 @@ func newToolListCommand(deps commandDeps) *cobra.Command {
 				if err != nil {
 					return err
 				}
+				mode, err := resolveOutputFormat(cmd)
+				if err != nil {
+					return err
+				}
+				query.Summary = mode == OutputHuman
 				response, err := client.ListTools(cmd.Context(), query)
 				if err != nil {
 					return err

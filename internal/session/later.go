@@ -217,7 +217,7 @@ func (m *Manager) parkLaterMember(
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s: %w", ErrSessionLaterStopFailed, park.SessionID, err)
 	}
-	info := sessionInfoFromCatalog(&stored)
+	info := InfoFromCatalog(&stored)
 	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, info))
 	return info, nil
 }

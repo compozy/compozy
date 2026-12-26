@@ -852,9 +852,8 @@ The governed native tool `compozy__session_stop` accepts the same `wait` choice 
 Its approval and non-self target rules still apply. The target's workspace and profile are checked
 through the [workspace access policy](/docs/sessions/permissions#cross-workspace-access).
 
-For compatibility, HTTP/UDS requests that omit `wait` retain synchronous 204 responses
-with a migration warning. Native calls that omit `wait` retain the previous synchronous result and
-include `deprecation`. Send an explicit boolean. A later release removes implicit synchronous requests.
+Send an explicit boolean for `wait`. If you omit it or send `null`, HTTP and UDS return 400.
+The native tool reports an input error. The session keeps its current state.
 
 The stop path moves `active -> stopping`, requests cooperative cancellation, then escalates to
 process stop and group kill when necessary. `session.stop.cooperative_grace` configures the first
@@ -1043,6 +1042,9 @@ reads return session not found. If deletion fails before the directory is remove
 CompozyOS preserves or restores catalog truth instead of reporting a partially deleted session.
 A desktop layout that CompozyOS cannot update does not hold the session: its content is removed, and
 the daemon finishes the cleanup in the background, also after a restart.
+
+Removal also hides the session's activity summaries immediately. The daemon deletes those rows from the telemetry database in batches.
+If a batch fails, the daemon retries it, including after a restart. Other sessions keep their activity.
 
 Removing a session leaves its child sessions in place as top-level sessions. Add `--with-children`
 (`with_children=true` over HTTP and UDS) to remove them too, deepest first. Removal is not atomic: on

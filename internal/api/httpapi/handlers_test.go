@@ -120,8 +120,6 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"POST /api/browser/logins/import",
 		"GET /api/browser/logins/operations/:operation_id",
 		"POST /api/browser/engine/install",
-		"DELETE /api/workspaces/:workspace_id/browser-profiles/:id",
-		"DELETE /api/workspaces/:workspace_id/browser-vault-policies",
 		"GET /api/browsers/catalog-stream",
 		"GET /api/workspaces/:workspace_id/browser-login-requests",
 		"PATCH /api/workspaces/:workspace_id/browsers/:tab_id",
@@ -134,11 +132,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/workspaces/:workspace_id/browser-journal",
 		"GET /api/workspaces/:workspace_id/browser-journal/export",
 		"GET /api/workspaces/:workspace_id/browser-journal/facets",
-		"GET /api/workspaces/:workspace_id/browser-journal/recent-visits",
-		"GET /api/workspaces/:workspace_id/browser-profiles",
-		"GET /api/workspaces/:workspace_id/browser-profiles/:id/clear-preview",
 		"GET /api/workspaces/:workspace_id/browser-servers",
-		"GET /api/workspaces/:workspace_id/browser-vault-policies",
 		"GET /api/workspaces/:workspace_id/browsers",
 		"GET /api/workspaces/:workspace_id/browsers/:tab_id",
 		"GET /api/workspaces/:workspace_id/browsers/:tab_id/downloads",
@@ -147,8 +141,6 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/workspaces/:workspace_id/browsers/:tab_id/logs",
 		"GET /api/workspaces/:workspace_id/browsers/:tab_id/pdf",
 		"GET /api/workspaces/:workspace_id/browsers/:tab_id/stream",
-		"POST /api/workspaces/:workspace_id/browser-profiles",
-		"POST /api/workspaces/:workspace_id/browser-profiles/:id/clear",
 		"POST /api/workspaces/:workspace_id/browser-profiles/:id/cookies/import-batch",
 		"POST /api/workspaces/:workspace_id/browser-profiles/:id/import",
 		"POST /api/workspaces/:workspace_id/browsers",
@@ -172,7 +164,6 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"POST /api/workspaces/:workspace_id/browsers/:tab_id/snapshot",
 		"POST /api/workspaces/:workspace_id/browsers/:tab_id/uploads",
 		"POST /api/workspaces/:workspace_id/browsers/:tab_id/wait",
-		"PUT /api/workspaces/:workspace_id/browser-vault-policies",
 		"DELETE /api/computers/:id",
 		"DELETE /api/computers/:id/routes/:route_id",
 		"DELETE /api/computers/setups/:setup_id",
@@ -2307,7 +2298,7 @@ func TestDeleteSessionHandlerReturnsNoContent(t *testing.T) {
 	})
 }
 
-func TestStopSessionHandlerReturnsStopped(t *testing.T) {
+func TestStopSessionHandlerRequiresWait(t *testing.T) {
 	t.Parallel()
 
 	homePaths := newTestHomePaths(t)
@@ -2323,11 +2314,9 @@ func TestStopSessionHandlerReturnsStopped(t *testing.T) {
 	engine := newTestRouter(t, handlers)
 
 	recorder := performRequest(t, engine, http.MethodPost, "/api/workspaces/ws-workspace/sessions/sess-123/stop", nil)
-	if recorder.Code != http.StatusNoContent {
-		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusNoContent)
-	}
-	if got := recorder.Body.String(); got != "" {
-		t.Fatalf("body = %q, want empty", got)
+	if recorder.Code != http.StatusBadRequest ||
+		!strings.Contains(recorder.Body.String(), "set wait to true or false") {
+		t.Fatalf("bodyless stop: %d, %s", recorder.Code, recorder.Body)
 	}
 }
 
@@ -4672,6 +4661,12 @@ func TestCORSHeadersPresentOnResponses(t *testing.T) {
 	if got := recorder.Header().Get("Access-Control-Allow-Origin"); got != "http://127.0.0.1" {
 		t.Fatalf("Access-Control-Allow-Origin = %q, want %q", got, "http://127.0.0.1")
 	}
+	exposed := recorder.Header().Get("Access-Control-Expose-Headers")
+	if !slices.ContainsFunc(strings.Split(exposed, ","), func(header string) bool {
+		return strings.EqualFold(strings.TrimSpace(header), "X-Compozy-Session-Search-Filters")
+	}) {
+		t.Fatalf("browser cannot read the remote search filters from %q", exposed)
+	}
 }
 
 func TestExtensionKitAndSecretsRoutesReachHTTPService(t *testing.T) {
@@ -5531,7 +5526,6 @@ func TestSessionProcessHandlers(t *testing.T) {
 			status     int
 		}{
 			{"Should finish a waited stop", `{"wait":true,"processes":"terminate"}`, http.StatusOK},
-			{"Should finish a legacy stop", `{"processes":"terminate"}`, http.StatusNoContent},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
@@ -5573,7 +5567,8 @@ func TestSessionProcessHandlers(t *testing.T) {
 			})
 		}
 	})
-	// Invariant: only a timed-out stop schedules deferred cleanup; the original error response is preserved.
+	// Terminate survives the caller. A waited stop preserves the timeout response.
+	// A nonblocking stop reports acceptance and gives its deferred waiter the deadline.
 	// Owner/canonical suite: HTTP session process policies.
 	for _, wait := range []bool{false, true} {
 		t.Run(fmt.Sprintf("Should preserve cleanup after stop deadline with wait=%t", wait), func(t *testing.T) {
@@ -5590,10 +5585,7 @@ func TestSessionProcessHandlers(t *testing.T) {
 			}
 			handlers := newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t))
 			handlers.SessionProcesses = processes
-			body := `{"processes":"terminate"}`
-			if wait {
-				body = `{"wait":true,"processes":"terminate"}`
-			}
+			body := fmt.Sprintf(`{"wait":%t,"processes":"terminate"}`, wait)
 			request := httptest.NewRequestWithContext(
 				t.Context(),
 				http.MethodPost,
@@ -5603,10 +5595,21 @@ func TestSessionProcessHandlers(t *testing.T) {
 			request.Header.Set("Content-Type", "application/json")
 			response := httptest.NewRecorder()
 			newTestRouter(t, handlers).ServeHTTP(response, request)
-			if response.Code < 400 || processes.afterStop == nil || processes.calls != 0 {
+			want := http.StatusAccepted
+			if wait {
+				want = http.StatusGatewayTimeout
+			}
+			if response.Code != want || processes.afterStop == nil || processes.calls != 0 {
 				t.Fatalf("status=%d callback=%t cleanup=%d", response.Code, processes.afterStop != nil, processes.calls)
 			}
-			manager.afterDeadline = true
+			if !wait {
+				if err := processes.afterStop(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("deferred wait returned %v, want the stop deadline", err)
+				}
+			}
+			if !manager.afterDeadline {
+				t.Fatal("the stop deadline was not observed")
+			}
 			if err := processes.afterStop(t.Context()); err != nil {
 				t.Fatal(err)
 			}

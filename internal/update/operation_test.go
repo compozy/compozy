@@ -807,58 +807,6 @@ func TestOperationPhaseMatrix(t *testing.T) {
 	})
 }
 
-func TestRequestAppApply(t *testing.T) {
-	t.Run("Should persist the verified asset identity before returning accepted", func(t *testing.T) {
-		t.Parallel()
-
-		store, _, _ := newOperationTestStore(t)
-		request := operationTestRequest(testOperationNow)
-		result, err := store.RequestAppApply(t.Context(), AppApplyRequest{
-			RequestedBy: ActorWeb,
-			App:         *request.App,
-			Holder:      request.Holder,
-			Deadline:    request.Deadline,
-		})
-		if err != nil {
-			t.Fatalf("RequestAppApply() error = %v", err)
-		}
-		if result.Status != ApplyStatusAccepted || result.OperationID == "" {
-			t.Fatalf("RequestAppApply() = %#v, want accepted operation id", result)
-		}
-		operation, err := store.Read(t.Context())
-		if err != nil {
-			t.Fatalf("Read() error = %v", err)
-		}
-		if operation == nil || operation.App == nil || operation.App.AttemptID != "attempt-1" ||
-			operation.App.Asset != "CompozyOS-1.1.0-arm64.dmg" || operation.App.Digest != "sha256:app" {
-			t.Fatalf("persisted app request = %#v, want verified identity and attempt", operation)
-		}
-	})
-
-	t.Run("Should return the current holder when another operation blocks app acquisition", func(t *testing.T) {
-		t.Parallel()
-
-		store, _, _ := newOperationTestStore(t)
-		request := operationTestRequest(testOperationNow)
-		operation, err := store.Acquire(t.Context(), request)
-		if err != nil {
-			t.Fatalf("Acquire() error = %v", err)
-		}
-		result, err := store.RequestAppApply(t.Context(), AppApplyRequest{
-			RequestedBy: ActorWeb,
-			App:         *request.App,
-			Holder:      request.Holder,
-			Deadline:    request.Deadline,
-		})
-		if err != nil {
-			t.Fatalf("RequestAppApply(blocked) error = %v", err)
-		}
-		if result.Status != ApplyStatusBlocked || result.OperationID != operation.ID || result.Holder == nil {
-			t.Fatalf("RequestAppApply(blocked) = %#v, want operation and holder", result)
-		}
-	})
-}
-
 func TestAppAttemptDigestBinding(t *testing.T) {
 	t.Run("Should journal failure before a mismatched app artifact can install", func(t *testing.T) {
 		t.Parallel()

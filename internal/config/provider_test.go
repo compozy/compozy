@@ -3865,8 +3865,8 @@ func retiredWarningRecords(t *testing.T, output string) map[string]map[string]an
 		if err := json.Unmarshal([]byte(line), &record); err != nil {
 			t.Fatalf("decode warning %q: %v", line, err)
 		}
-		if record["msg"] != "provider.retired_builtin" || record["removed_in"] != "v0.5.0" {
-			t.Fatalf("warning = %#v, want provider.retired_builtin removed_in v0.5.0", record)
+		if record["msg"] != "provider.retired_builtin" || record["removed_in"] != nil {
+			t.Fatalf("warning = %#v, want provider.retired_builtin without a removal deadline", record)
 		}
 		provider, _ := record["provider"].(string)
 		if _, dup := records[provider]; dup {

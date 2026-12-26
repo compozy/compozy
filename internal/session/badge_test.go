@@ -185,6 +185,16 @@ func TestClassForBadgeUsesCanonicalAttentionClasses(t *testing.T) {
 func TestParseBadgeFiltersUsesThePublicVocabulary(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should leave omitted CLI and native search filters unrestricted", func(t *testing.T) {
+		t.Parallel()
+		for _, values := range [][]string{nil, {""}, {" ", ","}} {
+			badges, err := ParseBadgeFilters(values)
+			if err != nil || len(badges) != 0 {
+				t.Fatalf("ParseBadgeFilters(%q) = %v, %v", values, badges, err)
+			}
+		}
+	})
+
 	t.Run("Should deduplicate and canonically order comma-separated badges", func(t *testing.T) {
 		t.Parallel()
 		got, err := ParseBadgeFilters([]string{"done,waiting-for-input", "done"})

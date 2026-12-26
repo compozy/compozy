@@ -22,6 +22,9 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 2. Use a read ticket. Confirm frames arrive and input cannot change the page.
 3. With `browsers:operate`, open an interactive stream and type into a test field.
 4. Reduce the remote stream limits. Check that the local viewer retains its quality.
+   - Set the remote frame rate to 1 fps. Change the fixture text once, then leave the page still.
+   - Confirm that both viewers show the final text without another input.
+   - Resize the page. Check that no frame from the previous viewport replaces the new image.
 5. Interrupt the connection while holding a modifier. Reconnect with fresh tickets and verify normal typing.
 6. Disconnect the network. Restore it during retry. Confirm that the viewer requests one new ticket immediately.
 7. Repeat after sleep and after a focus change. Check that the last image stays visible during reconnection.
@@ -95,3 +98,9 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 ## Previous evidence
 
 2026-12-19 · Local scope. Local stream and reconnect tests ran. No paired Remote Computer was available for device revocation or bandwidth comparison.
+
+### Remote tab requests
+
+1. Refuse a remote tab request with `invalid_request`.
+2. Verify that Browser reports the error and sends one request with `readiness: "none"`.
+3. Confirm that no second tab opens after recovery.

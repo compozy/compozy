@@ -40,6 +40,9 @@ Walk:
    desktops, that the count matches what the CLI and the DELETE response report, and that after the
    delete no arrangement of that profile survives while every other profile's desks are unchanged.
 
+9. Record more activity after a profile deletion preview. Confirm that deletion accepts the preview and reports the latest activity count.
+10. Change a profile file count after another preview. Confirm that the daemon rejects the stale plan.
+
 Review follow-up #1221: during step 5, leave the project while session-owner reads are pending,
 then return and confirm the unfinished cleanup resumes. Repeat with a failed profile-selection
 request: after rollback, no pending or retried close may run, and the restored profile's desks

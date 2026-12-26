@@ -151,6 +151,42 @@ def write_summary(report: Path, base, head):
         summary.write("\n".join(lines) + "\n")
 
 
+def check_search(path: Path):
+    cases = ("common", "common-in-newest-project", "common-in-oldest-project", "frequent", "rare", "two-words")
+    measurements = {}
+    for line in path.read_text().splitlines():
+        if not line.startswith("BenchmarkSearch/"):
+            continue
+        fields = line.split()
+        name = re.sub(r"-\d+$", "", fields[0].removeprefix("BenchmarkSearch/"))
+        if name not in cases or name in measurements or fields.count("p95-ms") != 1:
+            raise SystemExit(f"Unexpected or incomplete search result for {name}")
+        if fields[1] != "100":
+            raise SystemExit(f"Expected 100 search samples for {name}")
+        value = float(fields[fields.index("p95-ms") - 1])
+        if not math.isfinite(value) or value < 0:
+            raise SystemExit(f"Invalid p95 for {name}")
+        measurements[name] = value
+    missing = set(cases) - measurements.keys()
+    if missing:
+        raise SystemExit(f"Missing search results for {sorted(missing)}")
+    lines = [
+        "## Session search latency",
+        "",
+        f"Head `{os.environ['HEAD_SHA']}` · 20,000 sessions · 250,000 messages · 100 searches per case",
+        "",
+        "| Case | p95 (ms) | Below 100 ms |",
+        "| --- | ---: | --- |",
+    ]
+    for name, value in measurements.items():
+        lines.append(f"| {label(name)} | {value:g} | {'Yes' if value < 100 else 'No'} |")
+    with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
+        summary.write("\n".join(lines) + "\n")
+    slow = [name for name, value in measurements.items() if value >= 100]
+    if slow:
+        raise SystemExit(f"Search p95 reached or exceeded 100 ms for {slow}")
+
+
 def check_samples(report: Path):
     base = go_medians(report / "base.txt")
     head = go_medians(report / "head.txt")
@@ -171,8 +207,11 @@ if __name__ == "__main__":
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("--base", type=Path)
     target.add_argument("--report", type=Path)
+    target.add_argument("--search", type=Path)
     args = parser.parse_args()
     if args.base:
         check_workloads(args.base)
+    elif args.search:
+        check_search(args.search)
     else:
         check_samples(args.report)

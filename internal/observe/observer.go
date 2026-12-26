@@ -141,7 +141,8 @@ type Observer struct {
 	recentUseMu           sync.Mutex
 	recentUseCache        recentUseCacheEntry
 	// activityOff stops the record of the agent's own stream. Its zero value is the default of [observability].
-	activityOff bool
+	activityOff      bool
+	activityMaxBytes int64
 }
 
 var _ session.Notifier = (*Observer)(nil)
@@ -247,6 +248,7 @@ func WithOverviewFreshnessStaleAfter(staleAfter time.Duration) Option {
 func WithObservabilityConfig(cfg compozyconfig.ObservabilityConfig) Option {
 	return func(observer *Observer) {
 		observer.activityOff = !cfg.Enabled
+		observer.activityMaxBytes = cfg.MaxGlobalBytes
 		observer.retention = RetentionConfigFromObservability(cfg)
 	}
 }

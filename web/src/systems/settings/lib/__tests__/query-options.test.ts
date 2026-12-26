@@ -142,6 +142,18 @@ describe("settings collection options", () => {
     expect(disabled.enabled).toBe(false);
   });
 
+  it("polls every two seconds only while a server check runs", () => {
+    const interval = settingsMCPServersListOptions().refetchInterval as (query: {
+      state: { data: { mcp_servers: { runtime_status: { checking: boolean } }[] } };
+    }) => number;
+    const pending = { runtime_status: { checking: true } };
+    const ready = { runtime_status: { checking: false } };
+    expect(interval({ state: { data: { mcp_servers: [ready, pending] } } })).toBe(2_000);
+    expect(interval({ state: { data: { mcp_servers: [ready] } } })).toBe(
+      SETTINGS_QUERY_INTERVALS.collectionRefetchInterval
+    );
+  });
+
   it("uses an auth-flow polling interval when the caller requests one", () => {
     const authorizing = settingsMCPServersListOptions({ scope: "user" }, true, 1_000);
 

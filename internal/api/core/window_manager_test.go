@@ -51,8 +51,8 @@ func TestWindowManagerHandlers(t *testing.T) {
 			opened := performWindowManagerTestRequest(t, fixture.router, http.MethodPost,
 				windowManagerTestPath("workspace-a")+"/commands",
 				windowManagerTestCommandBody("workspace-a", 0, "window.open",
-					`{"window":{"id":"window-a","app":"tasks","desktop_id":"desktop-default",`+
-						`"route":{"pathname":"/tasks","search":{}}}}`))
+					`{"window":{"id":"window-a","app":"settings","desktop_id":"desktop-default",`+
+						`"route":{"pathname":"/settings","search":{}}}}`))
 			requireWindowManagerStatus(t, opened, http.StatusOK)
 			body := windowManagerTestCommandBody(test.workspace, 1, "window.pin",
 				`{"window_id":"window-a","pinned":true}`)
@@ -279,6 +279,14 @@ func TestWindowManagerHandlers(t *testing.T) {
 		requireWindowManagerStatus(t, committed, http.StatusOK)
 		var result contract.WindowManagerResult
 		decodeWindowManagerTestBody(t, committed, &result)
+		if proposal.Deprecations == nil || result.Deprecations == nil ||
+			len(proposal.Deprecations) != 0 || len(result.Deprecations) != 0 {
+			t.Fatalf(
+				"expected empty deprecation arrays, got preview %#v and result %#v",
+				proposal.Deprecations,
+				result.Deprecations,
+			)
+		}
 		if !result.Applied || result.Snapshot.Revision != 1 || len(result.Snapshot.Desktops) != 2 {
 			t.Fatalf("command result = %+v", result)
 		}
@@ -294,9 +302,9 @@ func TestWindowManagerHandlers(t *testing.T) {
 		}
 	})
 
-	t.Run("Should reject unknown apps while translating retired app IDs on open", func(t *testing.T) {
+	t.Run("Should reject unknown and retired app IDs on open", func(t *testing.T) {
 		t.Parallel()
-		for _, app := range []string{"unknown-window-app", "jobs"} {
+		for _, app := range []string{"unknown-window-app", "jobs", "triggers"} {
 			f := newWindowManagerHandlerFixture(t)
 			payload := fmt.Sprintf(
 				`{"window":{"id":"app-window","app":%q,"route":{"pathname":"/jobs","search":{}},"desktop_id":"desktop-default"}}`,
@@ -305,20 +313,11 @@ func TestWindowManagerHandlers(t *testing.T) {
 			response := performWindowManagerTestRequest(t, f.router, http.MethodPost,
 				windowManagerTestPath("workspace-a")+"/commands",
 				windowManagerTestCommandBody("workspace-a", 0, "window.open", payload))
-			if app == "unknown-window-app" {
-				requireWindowManagerError(t, response, http.StatusUnprocessableEntity,
-					contract.WindowManagerErrorInvalidCommand)
-				snapshot, err := f.manager.Snapshot(t.Context(), "workspace-a")
-				if err != nil || snapshot.Revision != 0 || snapshot.Windows["app-window"].ID != "" {
-					t.Fatalf("rejected app changed topology: %+v error=%v", snapshot, err)
-				}
-				continue
-			}
-			requireWindowManagerStatus(t, response, http.StatusOK)
-			var result contract.WindowManagerResult
-			decodeWindowManagerTestBody(t, response, &result)
-			if result.Snapshot.Windows["app-window"].App != "automations" {
-				t.Fatalf("retired app was not translated: %+v", result.Snapshot.Windows["app-window"])
+			requireWindowManagerError(t, response, http.StatusUnprocessableEntity,
+				contract.WindowManagerErrorInvalidCommand)
+			snapshot, err := f.manager.Snapshot(t.Context(), "workspace-a")
+			if err != nil || snapshot.Revision != 0 || snapshot.Windows["app-window"].ID != "" {
+				t.Fatalf("rejected app changed topology: %+v error=%v", snapshot, err)
 			}
 		}
 	})
@@ -331,7 +330,20 @@ func TestWindowManagerHandlers(t *testing.T) {
 			"unknown top-level field": strings.TrimSuffix(valid, "}") + `,"surprise":true}`,
 			"mismatched payload": `{"workspace_id":"workspace-a","command_id":"layout.undo","expected_revision":0,` +
 				`"actor":{"kind":"test","id":"actor"},"origin":"core-test","payload":{"desktop_id":"desktop-default"}}`,
-			"unknown command":     strings.Replace(valid, `"desktop.create"`, `"desktop.unknown"`, 1),
+			"unknown command": strings.Replace(valid, `"desktop.create"`, `"desktop.unknown"`, 1),
+			"retired balance group": windowManagerTestCommandBody(
+				"workspace-a", 0, "layout.balance", `{"group_id":"group-a"}`,
+			),
+			"retired arrangement frame": windowManagerTestCommandBody(
+				"workspace-a", 0, "layout.arrange",
+				`{"desktop_id":"desktop-default","window_ids":["a","b"],"arrangement":"grid","frame":{}}`,
+			),
+			"retired stack order": windowManagerTestCommandBody(
+				"workspace-a", 0, "window.stack.reorder", `{"window_id":"window-a","index":0}`,
+			),
+			"retired stack activation": windowManagerTestCommandBody(
+				"workspace-a", 0, "window.stack.set_active", `{"window_id":"window-a"}`,
+			),
 			"trailing JSON value": valid + `{}`,
 			"unsafe revision": strings.Replace(
 				valid,
@@ -365,7 +377,7 @@ func TestWindowManagerHandlers(t *testing.T) {
 			`{"workspace_id":"workspace-a","command_id":"window.open","expected_revision":0,`+
 				`"actor":{"kind":"test","id":"actor"},"origin":"core-test","payload":{"window":{`+
 				`"id":"window-a","app":"loops","route":{"pathname":"/loops","search":{"status":"active"}},`+
-				`"desktop_id":"desktop-default","floating_rect":{"x":0.1,"y":0.1,"width":0.5,"height":0.5},`+
+				`"desktop_id":"desktop-default",`+
 				`"insert_tiled":false}}}`,
 		)
 		requireWindowManagerStatus(t, opened, http.StatusOK)
@@ -422,7 +434,7 @@ func TestWindowManagerHandlers(t *testing.T) {
 		}
 	})
 
-	t.Run("Should execute the strict v3 tab command contract", func(t *testing.T) {
+	t.Run("Should execute the strict tab command contract", func(t *testing.T) {
 		t.Parallel()
 		fixture := newWindowManagerHandlerFixture(t)
 
@@ -437,11 +449,11 @@ func TestWindowManagerHandlers(t *testing.T) {
 					uint64(index),
 					"window.open",
 					fmt.Sprintf(
-						`{"window":{"id":%q,"app":"tasks","route":{"pathname":%q,"search":{}},`+
-							`"desktop_id":"desktop-default","floating_rect":{"x":0.1,"y":0.1,"width":0.5,"height":0.5},`+
+						`{"window":{"id":%q,"app":"settings","route":{"pathname":%q,"search":{}},`+
+							`"desktop_id":"desktop-default",`+
 							`"insert_tiled":false}}`,
 						windowID,
-						"/tasks/"+windowID,
+						"/settings/"+windowID,
 					),
 				),
 			)
@@ -452,21 +464,24 @@ func TestWindowManagerHandlers(t *testing.T) {
 			id      string
 			payload string
 		}{
-			{id: "window.stack.group", payload: `{"target_window_id":"window-a","window_ids":["window-b"]}`},
-			{id: "window.stack.set_active", payload: `{"window_id":"window-a"}`},
-			{id: "window.stack.reorder", payload: `{"window_id":"window-b","index":0}`},
+			{
+				id:      "window.move",
+				payload: `{"window_id":"window-b","destination_desktop_id":"desktop-default","target_window_id":"window-a","placement":"tab"}`,
+			},
+			{id: "window.tab.activate", payload: `{"window_id":"window-a"}`},
+			{id: "window.tab.reorder", payload: `{"window_id":"window-b","index":0}`},
 			{id: "window.pin", payload: `{"window_id":"window-a","pinned":true}`},
 			{
 				id: "window.navigate",
 				payload: `{"window_id":"window-b","mode":"push",` +
-					`"route":{"pathname":"/tasks/detail","search":{"id":"123"}}}`,
+					`"route":{"pathname":"/settings/detail","search":{"id":"123"}}}`,
 			},
 			{
 				id: "window.navigate",
 				payload: `{"window_id":"window-b","mode":"replace",` +
-					`"route":{"pathname":"/tasks/replaced","search":{}}}`,
+					`"route":{"pathname":"/settings/replaced","search":{}}}`,
 			},
-			{id: "window.close", payload: `{"window_id":"window-b","minimize":false,"scope":"tab"}`},
+			{id: "window.close", payload: `{"window_id":"window-b","scope":"tab"}`},
 			{id: "window.reopen", payload: `{}`},
 		}
 		revision := uint64(2)
@@ -484,8 +499,8 @@ func TestWindowManagerHandlers(t *testing.T) {
 			if !result.Applied || result.Snapshot.Version != windowmanager.SnapshotVersion {
 				t.Fatalf("%s result = %+v", command.id, result)
 			}
-			if command.id == "window.stack.group" && len(result.Snapshot.Desktops[0].Tabs) != 2 {
-				t.Fatalf("group result = %+v, want one floating stack", result.Snapshot.Desktops[0])
+			if command.id == "window.move" && len(result.Snapshot.Desktops[0].Tabs) != 2 {
+				t.Fatalf("group result = %+v, want two adjacent tabs", result.Snapshot.Desktops[0])
 			}
 			revision = uint64(result.Snapshot.Revision)
 		}
@@ -501,11 +516,11 @@ func TestWindowManagerHandlers(t *testing.T) {
 		requireWindowManagerStatus(t, response, http.StatusOK)
 		decodeWindowManagerTestBody(t, response, &snapshot)
 		if snapshot.ClosedEntryCount != 0 || len(snapshot.Windows) != 2 {
-			t.Fatalf("final v3 snapshot = %+v", snapshot)
+			t.Fatalf("final snapshot = %+v", snapshot)
 		}
 	})
 
-	t.Run("Should reject unknown fields and incompatible v3 tab command modes", func(t *testing.T) {
+	t.Run("Should reject unknown fields and incompatible tab command modes", func(t *testing.T) {
 		t.Parallel()
 		fixture := newWindowManagerHandlerFixture(t)
 
@@ -514,12 +529,12 @@ func TestWindowManagerHandlers(t *testing.T) {
 			payload string
 		}{
 			{
-				id: "window.stack.group",
-				payload: `{"target_window_id":"window-a","window_ids":["window-b"],` +
+				id: "window.move",
+				payload: `{"window_id":"window-b","destination_desktop_id":"desktop-default","target_window_id":"window-a","placement":"tab",` +
 					`"surprise":true}`,
 			},
-			{id: "window.stack.reorder", payload: `{"window_id":"window-a","index":0,"surprise":true}`},
-			{id: "window.stack.set_active", payload: `{"window_id":"window-a","surprise":true}`},
+			{id: "window.tab.reorder", payload: `{"window_id":"window-a","index":0,"surprise":true}`},
+			{id: "window.tab.activate", payload: `{"window_id":"window-a","surprise":true}`},
 			{id: "window.pin", payload: `{"window_id":"window-a","pinned":true,"surprise":true}`},
 			{id: "window.reopen", payload: `{"surprise":true}`},
 		}
@@ -550,8 +565,8 @@ func TestWindowManagerHandlers(t *testing.T) {
 				"workspace-a",
 				0,
 				"window.open",
-				`{"window":{"id":"window-a","app":"tasks","route":{"pathname":"/tasks","search":{}},`+
-					`"desktop_id":"desktop-default","floating_rect":{"x":0.1,"y":0.1,"width":0.5,"height":0.5},`+
+				`{"window":{"id":"window-a","app":"settings","route":{"pathname":"/settings","search":{}},`+
+					`"desktop_id":"desktop-default",`+
 					`"insert_tiled":false}}`,
 			),
 		)
@@ -597,8 +612,8 @@ func TestWindowManagerHandlers(t *testing.T) {
 			windowManagerTestCommandBody(
 				"workspace-a",
 				unsafeRevision,
-				"window.stack.group",
-				`{"target_window_id":"window-a","window_ids":["window-b"]}`,
+				"window.move",
+				`{"window_id":"window-b","destination_desktop_id":"desktop-default","target_window_id":"window-a","placement":"tab"}`,
 			),
 		)
 		requireWindowManagerError(
@@ -612,7 +627,7 @@ func TestWindowManagerHandlers(t *testing.T) {
 	t.Run("Should map tab topology failures to exact public codes", func(t *testing.T) {
 		t.Parallel()
 
-		for _, commandID := range []string{"window.stack.set_active", "window.stack.reorder"} {
+		for _, commandID := range []string{"window.tab.activate", "window.tab.reorder"} {
 			fixture := newWindowManagerHandlerFixture(t)
 			opened := performWindowManagerTestRequest(
 				t,
@@ -623,29 +638,29 @@ func TestWindowManagerHandlers(t *testing.T) {
 					"workspace-a",
 					0,
 					"window.open",
-					`{"window":{"id":"window-a","app":"tasks","route":{"pathname":"/tasks","search":{}},`+
-						`"desktop_id":"desktop-default","floating_rect":{"x":0.1,"y":0.1,"width":0.5,"height":0.5},`+
+					`{"window":{"id":"window-a","app":"settings","route":{"pathname":"/settings","search":{}},`+
+						`"desktop_id":"desktop-default",`+
 						`"insert_tiled":false}}`,
 				),
 			)
 			requireWindowManagerStatus(t, opened, http.StatusOK)
 
 			payload := `{"window_id":"window-a"}`
-			if commandID == "window.stack.reorder" {
+			if commandID == "window.tab.reorder" {
 				payload = `{"window_id":"window-a","index":0}`
 			}
-			aliased := performWindowManagerTestRequest(
+			previewResponse := performWindowManagerTestRequest(
 				t,
 				fixture.router,
 				http.MethodPost,
 				windowManagerTestPath("workspace-a")+"/preview",
 				windowManagerTestCommandBody("workspace-a", 1, commandID, payload),
 			)
-			requireWindowManagerStatus(t, aliased, http.StatusOK)
+			requireWindowManagerStatus(t, previewResponse, http.StatusOK)
 			var preview contract.WindowManagerPreview
-			decodeWindowManagerTestBody(t, aliased, &preview)
-			if len(preview.Deprecations) != 1 {
-				t.Fatalf("alias deprecations = %+v", preview.Deprecations)
+			decodeWindowManagerTestBody(t, previewResponse, &preview)
+			if preview.Snapshot.Revision != 1 {
+				t.Fatalf("preview changed the durable revision: %+v", preview)
 			}
 
 			missingPayload := strings.Replace(payload, "window-a", "window-missing", 1)
@@ -674,8 +689,8 @@ func TestWindowManagerHandlers(t *testing.T) {
 				"workspace-a",
 				0,
 				"window.open",
-				`{"window":{"id":"window-a","app":"tasks","route":{"pathname":"/tasks","search":{}},`+
-					`"desktop_id":"desktop-default","floating_rect":{"x":0.1,"y":0.1,"width":0.5,"height":0.5},`+
+				`{"window":{"id":"window-a","app":"settings","route":{"pathname":"/settings","search":{}},`+
+					`"desktop_id":"desktop-default",`+
 					`"insert_tiled":false}}`,
 			),
 		)
@@ -696,7 +711,7 @@ func TestWindowManagerHandlers(t *testing.T) {
 			http.MethodPost,
 			windowManagerTestPath("workspace-a")+"/commands",
 			windowManagerTestCommandBody(
-				"workspace-a", 2, "window.close", `{"window_id":"window-a","minimize":false}`,
+				"workspace-a", 2, "window.close", `{"window_id":"window-a"}`,
 			),
 		)
 		requireWindowManagerError(
@@ -721,11 +736,11 @@ func TestWindowManagerHandlers(t *testing.T) {
 					uint64(index),
 					"window.open",
 					fmt.Sprintf(
-						`{"window":{"id":%q,"app":"tasks","route":{"pathname":%q,"search":{}},`+
-							`"desktop_id":"desktop-default","floating_rect":{"x":0.1,"y":0.1,"width":0.5,"height":0.5},`+
+						`{"window":{"id":%q,"app":"settings","route":{"pathname":%q,"search":{}},`+
+							`"desktop_id":"desktop-default",`+
 							`"insert_tiled":false}}`,
 						windowID,
-						"/tasks/"+windowID,
+						"/settings/"+windowID,
 					),
 				),
 			)
@@ -735,14 +750,14 @@ func TestWindowManagerHandlers(t *testing.T) {
 		groupBody := windowManagerTestCommandBody(
 			"workspace-a",
 			3,
-			"window.stack.group",
-			`{"target_window_id":"window-a","window_ids":["window-b"]}`,
+			"window.move",
+			`{"window_id":"window-b","destination_desktop_id":"desktop-default","target_window_id":"window-a","placement":"tab"}`,
 		)
 		closeBody := windowManagerTestCommandBody(
 			"workspace-a",
 			3,
 			"window.close",
-			`{"window_id":"window-c","minimize":false}`,
+			`{"window_id":"window-c"}`,
 		)
 		type raceResult struct {
 			body     string
@@ -1081,7 +1096,7 @@ func TestWindowManagerHandlers(t *testing.T) {
 				path := windowManagerTestPath("workspace-a")
 				opened := performWindowManagerTestRequest(t, fixture.router, http.MethodPost, path+"/commands",
 					windowManagerTestCommandBody("workspace-a", 0, "window.open",
-						`{"window":{"id":"window-a","app":"tasks","desktop_id":"desktop-default",`+
+						`{"window":{"id":"window-a","app":"settings","desktop_id":"desktop-default",`+
 							`"route":{"pathname":"/live","search":{}}}}`))
 				requireWindowManagerStatus(t, opened, http.StatusOK)
 				desktop := `{"id":"saved","name":"Saved","order":0,"groups":[],"floating":["window-a"],"floating_stacks":[]}`
@@ -1656,7 +1671,7 @@ func (windowManagerProfileServiceStub) Resolve(
 	}, nil
 }
 
-func TestWindowManagerTabsCompatibility(t *testing.T) {
+func TestWindowManagerTabs(t *testing.T) {
 	for _, network := range []string{"tcp", "unix"} {
 		t.Run("Should stream migration acknowledgements and retry failures over "+network, func(t *testing.T) {
 			t.Parallel()
@@ -1911,11 +1926,11 @@ func TestWindowManagerTabsCompatibility(t *testing.T) {
 			contract.WindowManagerErrorInvalidCommand,
 		)
 	})
-	t.Run("Should decode actual v06 default and nonzero retired fields (IT-009)", func(t *testing.T) {
+	t.Run("Should split below the anchor after moving a window into its own tab (IT-009)", func(t *testing.T) {
 		t.Parallel()
 		f := newWindowManagerHandlerFixture(t)
 		revision := uint64(0)
-		execute := func(id, payload string, want ...string) contract.WindowManagerResult {
+		execute := func(id, payload string) contract.WindowManagerResult {
 			t.Helper()
 			response := performWindowManagerTestRequest(
 				t,
@@ -1928,43 +1943,28 @@ func TestWindowManagerTabsCompatibility(t *testing.T) {
 			var r contract.WindowManagerResult
 			decodeWindowManagerTestBody(t, response, &r)
 			revision = uint64(r.Snapshot.Revision)
-			if r.Deprecations == nil || len(r.Deprecations) != len(want) {
-				t.Fatalf("deprecations=%+v want=%v", r.Deprecations, want)
-			}
-			for i, surface := range want {
-				if r.Deprecations[i].Surface != surface {
-					t.Fatalf("deprecations=%+v want=%v", r.Deprecations, want)
-				}
-			}
 			return r
 		}
 		execute(
 			"window.open",
-			`{"window":{"id":"a","app":"settings","route":{"pathname":"/settings","search":{}},"desktop_id":"desktop-default","floating_rect":{"x":0,"y":0,"width":0,"height":0},"insert_tiled":false}}`,
+			`{"window":{"id":"a","app":"settings","route":{"pathname":"/settings","search":{}},"desktop_id":"desktop-default","insert_tiled":false}}`,
 		)
 		execute(
 			"window.open",
-			`{"window":{"id":"b","app":"settings","route":{"pathname":"/settings","search":{}},"desktop_id":"desktop-default","floating_rect":{"x":0,"y":0,"width":0,"height":0},"insert_tiled":false}}`,
+			`{"window":{"id":"b","app":"settings","route":{"pathname":"/settings","search":{}},"desktop_id":"desktop-default","insert_tiled":false}}`,
 		)
 		execute(
 			"layout.arrange",
-			`{"desktop_id":"desktop-default","window_ids":["a","b"],"arrangement":"horizontal","frame":{"x":0,"y":0,"width":0,"height":0},"group_id":"","keep_frames":false}`,
+			`{"desktop_id":"desktop-default","window_ids":["a","b"],"arrangement":"horizontal"}`,
 		)
 		r := execute(
 			"window.move",
-			`{"window_id":"b","destination_desktop_id":"desktop-default","placement":"floating","move_group":false}`,
-			"window.move.placement=floating",
+			`{"window_id":"b","destination_desktop_id":"desktop-default","placement":"tab","move_group":false}`,
 		)
 		if r.Snapshot.Windows["a"].TabID == r.Snapshot.Windows["b"].TabID {
-			t.Fatal("legacy move did not unsplit")
+			t.Fatal("move did not unsplit")
 		}
-		execute("window.move", `{"window_id":"b","destination_desktop_id":"desktop-default"}`,
-			"window.move.placement=empty")
-		r = execute("window.close", `{"window_id":"a","minimize":true,"scope":"tab"}`, "window.close.minimize")
-		if r.Applied || r.Snapshot.Windows["a"].ID != "a" {
-			t.Fatal("minimize closed window")
-		}
-		execute("window.close", `{"window_id":"b","minimize":false,"scope":"tab"}`)
+		execute("window.close", `{"window_id":"b","scope":"tab"}`)
 		r = execute(
 			"window.open",
 			`{"window":{"id":"d","app":"settings","route":{"pathname":"/settings","search":{}},"desktop_id":"desktop-default","insert_tiled":true,"insert_edge":"bottom"}}`,
@@ -1977,12 +1977,6 @@ func TestWindowManagerTabsCompatibility(t *testing.T) {
 			t.Fatalf("insert_edge bottom did not split below the anchor: %+v", r.Snapshot.Desktops[0].Tabs)
 		}
 		execute("window.close", `{"window_id":"d","scope":"tab"}`)
-		execute(
-			"window.open",
-			`{"window":{"id":"c","app":"settings","route":{"pathname":"/settings","search":{}},"desktop_id":"desktop-default","floating":true,"floating_rect":{"x":0,"y":0,"width":0.5,"height":0.5},"insert_tiled":false}}`,
-			"window.open.window.floating",
-			"window.open.window.floating_rect",
-		)
 	})
 }
 

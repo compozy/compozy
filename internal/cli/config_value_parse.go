@@ -38,8 +38,6 @@ func parseConfigSetValue(kind configSetValueKind, raw string) (any, error) {
 		return trimmed, nil
 	case configSetStringSlice:
 		return parseStringSliceValue(trimmed)
-	case configSetFloatSlice:
-		return parseFloatSliceValue(trimmed)
 	case configSetTable:
 		return parseConfigSetTableValue(raw, trimmed)
 	case configSetScalar, configSetLoopInput:
@@ -212,14 +210,6 @@ func parseStringSliceValue(raw string) ([]string, error) {
 		if trimmed := strings.TrimSpace(part); trimmed != "" {
 			values = append(values, trimmed)
 		}
-	}
-	return values, nil
-}
-
-func parseFloatSliceValue(raw string) ([]float64, error) {
-	var values []float64
-	if err := json.Unmarshal([]byte(raw), &values); err != nil {
-		return nil, wrapCLIError("cli: parse float array %q", err, raw)
 	}
 	return values, nil
 }

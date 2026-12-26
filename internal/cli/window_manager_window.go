@@ -18,14 +18,11 @@ type windowOpenFlagValues struct {
 	app         string
 	instanceKey string
 	desktopID   string
-	restoreID   string
 	stackTarget string
-	rectRaw     string
 	pathname    string
 	searchJSON  string
 	insertTiled bool
 	insertEdge  string
-	floating    bool
 }
 
 func newWindowCommand(deps commandDeps) *cobra.Command {
@@ -34,7 +31,6 @@ func newWindowCommand(deps commandDeps) *cobra.Command {
 	cmd.AddCommand(newWindowOpenCommand(deps))
 	cmd.AddCommand(newWindowNavigateCommand(deps))
 	cmd.AddCommand(newWindowCloseCommand(deps))
-	cmd.AddCommand(newWindowGroupCommand(deps))
 	cmd.AddCommand(newWindowActivateCommand(deps))
 	cmd.AddCommand(newWindowReorderCommand(deps))
 	cmd.AddCommand(newWindowPinCommand(deps, true))
@@ -42,10 +38,7 @@ func newWindowCommand(deps commandDeps) *cobra.Command {
 	cmd.AddCommand(newWindowReopenCommand(deps))
 	cmd.AddCommand(newWindowFocusCommand(deps))
 	cmd.AddCommand(newWindowMoveCommand(deps))
-	cmd.AddCommand(newWindowResizeCommand(deps))
 	cmd.AddCommand(newWindowSwapCommand(deps))
-	cmd.AddCommand(newWindowFloatCommand(deps))
-	cmd.AddCommand(newWindowZoomCommand(deps))
 	return cmd
 }
 
@@ -93,16 +86,7 @@ func runWindowOpenCommand(
 	flags windowManagerMutationFlags,
 	values windowOpenFlagValues,
 ) error {
-	restoreWindowID, err := optionalWindowManagerID[windowmanager.WindowID](cmd, "restore", values.restoreID)
-	if err != nil {
-		return err
-	}
-	if restoreWindowID != nil {
-		if err := validateWindowRestoreFlags(cmd); err != nil {
-			return err
-		}
-	}
-	spec, err := windowOpenSpec(cmd, values, restoreWindowID)
+	spec, err := windowOpenSpec(cmd, values)
 	if err != nil {
 		return err
 	}
@@ -110,7 +94,7 @@ func runWindowOpenCommand(
 		cmd,
 		deps,
 		contract.WindowManagerCommandWindowOpen,
-		contract.WindowManagerOpenWindowPayload{Window: spec, RestoreWindowID: restoreWindowID},
+		contract.WindowManagerOpenWindowPayload{Window: spec},
 	)
 	if err != nil {
 		return err
@@ -120,28 +104,6 @@ func runWindowOpenCommand(
 		return err
 	}
 	return writeCommandOutput(cmd, windowManagerResultBundle(&result))
-}
-
-func validateWindowRestoreFlags(cmd *cobra.Command) error {
-	newWindowFlagsChanged := cmd.Flags().Changed(windowManagerAppFlag) ||
-		cmd.Flags().Changed("id") ||
-		cmd.Flags().Changed("instance-key") ||
-		cmd.Flags().Changed("desktop") ||
-		cmd.Flags().Changed(windowManagerRectFlag) ||
-		cmd.Flags().Changed(windowManagerPathnameFlag) ||
-		cmd.Flags().Changed(windowManagerSearchJSONFlag) ||
-		cmd.Flags().Changed("tiled") ||
-		cmd.Flags().Changed("edge") ||
-		cmd.Flags().Changed("floating") ||
-		cmd.Flags().Changed("stack-target")
-	if newWindowFlagsChanged {
-		return newWindowManagerCLIValidationError(
-			windowManagerCLIValidationConflicting,
-			"restore",
-			cliErrorf("cli: --restore cannot be combined with new-window flags"),
-		)
-	}
-	return nil
 }
 
 // windowOpenEdge reads --edge, which only places a --tiled open.
@@ -179,11 +141,7 @@ func windowOpenEdge(cmd *cobra.Command, values windowOpenFlagValues) (windowmana
 func windowOpenSpec(
 	cmd *cobra.Command,
 	values windowOpenFlagValues,
-	restoreWindowID *windowmanager.WindowID,
 ) (contract.WindowManagerWindowSpecPayload, error) {
-	if restoreWindowID != nil {
-		return contract.WindowManagerWindowSpecPayload{}, nil
-	}
 	app, err := requiredWindowManagerFlag(values.app, windowManagerAppFlag)
 	if err != nil {
 		return contract.WindowManagerWindowSpecPayload{}, err
@@ -196,14 +154,6 @@ func windowOpenSpec(
 	if err != nil {
 		return contract.WindowManagerWindowSpecPayload{}, err
 	}
-	rect, err := optionalWindowManagerRect(cmd, values.rectRaw)
-	if err != nil {
-		return contract.WindowManagerWindowSpecPayload{}, err
-	}
-	var floatingRect windowmanager.NormalizedRect
-	if rect != nil {
-		floatingRect = *rect
-	}
 	route, err := requiredWindowManagerRoute(cmd, values.pathname, values.searchJSON)
 	if err != nil {
 		return contract.WindowManagerWindowSpecPayload{}, err
@@ -212,24 +162,14 @@ func windowOpenSpec(
 	if err != nil {
 		return contract.WindowManagerWindowSpecPayload{}, err
 	}
-	// Public --app aliases are removed in v0.5.0; the daemon rewrites the command.
-	if replacement, retired := windowmanager.RetiredApp(app); retired {
-		cmd.PrintErrf(
-			commandLabel(cmd, "warning: app %q is deprecated and will be removed in v0.5.0; use %q\n"),
-			app,
-			replacement,
-		)
-	}
 	return contract.WindowManagerWindowSpecPayload{
 		ID:                  windowmanager.WindowID(strings.TrimSpace(values.windowID)),
 		App:                 app,
 		InstanceKey:         instance,
 		Route:               route,
 		DesktopID:           windowmanager.DesktopID(strings.TrimSpace(values.desktopID)),
-		FloatingRect:        floatingRect,
 		InsertTiled:         values.insertTiled,
 		InsertEdge:          contract.WindowManagerInsertEdge(edge),
-		Floating:            values.floating,
 		StackTargetWindowID: stackTarget,
 	}, nil
 }
@@ -244,30 +184,12 @@ func (values *windowOpenFlagValues) addFlags(cmd *cobra.Command) {
 		"",
 		"Destination desktop; resolved from client focus when omitted",
 	)
-	cmd.Flags().StringVar(
-		&values.restoreID,
-		"restore",
-		"",
-		"Deprecated: activate this existing window; removed in v0.8.0",
-	)
-	cmd.Flags().StringVar(
-		&values.rectRaw,
-		windowManagerRectFlag,
-		"",
-		"Deprecated: ignored floating rect; removed in v0.8.0",
-	)
 	cmd.Flags().BoolVar(&values.insertTiled, "tiled", false, "Insert beside client focus when possible")
 	cmd.Flags().StringVar(
 		&values.insertEdge,
 		"edge",
 		"",
 		"Side of the anchor a --tiled open lands on: left, right, top or bottom (default right)",
-	)
-	cmd.Flags().BoolVar(
-		&values.floating,
-		"floating",
-		false,
-		"Deprecated: open a tab; removed in v0.8.0",
 	)
 	cmd.Flags().StringVar(&values.stackTarget, "stack-target", "", "Open a tab after this window's tab")
 	addWindowManagerRouteFlags(cmd, &values.pathname, &values.searchJSON)
@@ -276,7 +198,6 @@ func (values *windowOpenFlagValues) addFlags(cmd *cobra.Command) {
 func newWindowCloseCommand(deps commandDeps) *cobra.Command {
 	var flags windowManagerMutationFlags
 	var windowID string
-	var minimize bool
 	var scope string
 	cmd := &cobra.Command{
 		Use: windowCloseKey, Short: "Close a window or tabs by scope", Args: cobra.NoArgs,
@@ -289,19 +210,12 @@ func newWindowCloseCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if minimize && closeScope != windowmanager.CloseScopeTab {
-				return newWindowManagerCLIValidationError(
-					windowManagerCLIValidationConflicting,
-					"scope",
-					cliErrorf("cli: --minimize cannot be combined with a non-tab --scope"),
-				)
-			}
 			request, err := flags.request(
 				cmd,
 				deps,
 				contract.WindowManagerCommandWindowClose,
 				contract.WindowManagerCloseWindowPayload{
-					WindowID: windowmanager.WindowID(windowID), Minimize: minimize, Scope: closeScope,
+					WindowID: windowmanager.WindowID(windowID), Scope: closeScope,
 				},
 			)
 			if err != nil {
@@ -316,7 +230,6 @@ func newWindowCloseCommand(deps commandDeps) *cobra.Command {
 	}
 	flags.add(cmd)
 	cmd.Flags().StringVar(&windowID, "id", "", "Window ID")
-	cmd.Flags().BoolVar(&minimize, "minimize", false, "Deprecated no-op: keep the window open; removed in v0.8.0")
 	cmd.Flags().StringVar(&scope, "scope", "tab", "Close scope: tab, group, others, right, left, or all")
 	return cmd
 }

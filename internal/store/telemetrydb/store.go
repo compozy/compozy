@@ -52,7 +52,9 @@ func Open(ctx context.Context, path string, options ...OpenOption) (*Store, erro
 		ctx,
 		path,
 		[]string{"synchronous(FULL)", "wal_autocheckpoint(0)"},
-		initializeTelemetryDB,
+		func(ctx context.Context, db *sql.DB) error {
+			return initializeTelemetryDB(ctx, db, config.upgradeProgress)
+		},
 	)
 	if err != nil {
 		return nil, err
@@ -106,7 +108,7 @@ func (s *Store) Write(ctx context.Context, summaries []store.EventSummary, valid
 		}
 		queries := sqlcgen.New(tx)
 		for _, summary := range summaries {
-			if err := insertEventSummary(ctx, queries, summary); err != nil {
+			if err := insertWithinActivityLimit(ctx, tx, queries, summary); err != nil {
 				return err
 			}
 		}
@@ -129,6 +131,10 @@ func (s *Store) DeleteScope(ctx context.Context, kind, id string) (int64, error)
 		"delete scoped event summaries",
 		func(ctx context.Context, q *sqlcgen.Queries) (int64, error) {
 			switch kind {
+			case "session":
+				return q.DeleteSessionEventSummaries(ctx, sqlcgen.DeleteSessionEventSummariesParams{
+					SessionID: id, BatchSize: s.cleanupBatchSize,
+				})
 			case "workspace":
 				return q.DeleteWorkspaceEventSummaries(ctx, sqlcgen.DeleteWorkspaceEventSummariesParams{
 					WorkspaceID: id, BatchSize: s.cleanupBatchSize,
@@ -187,13 +193,27 @@ func (s *Store) deleteBatches(
 	}
 }
 
-func initializeTelemetryDB(ctx context.Context, db *sql.DB) error {
+func initializeTelemetryDB(ctx context.Context, db *sql.DB, report func(done bool)) error {
 	var prevAutoVacuum, pageCount int
 	if err := db.QueryRowContext(ctx, "PRAGMA auto_vacuum").Scan(&prevAutoVacuum); err != nil {
 		return fmt.Errorf("store: read telemetry auto_vacuum: %w", err)
 	}
 	if err := db.QueryRowContext(ctx, "PRAGMA page_count").Scan(&pageCount); err != nil {
 		return fmt.Errorf("store: read telemetry page_count: %w", err)
+	}
+	upgrading := false
+	if report != nil && pageCount > 0 {
+		stream := MigrationStream()
+		status, err := store.Status(ctx, db, stream)
+		if err != nil {
+			return err
+		}
+		upgrading = status.Version > 0 &&
+			(prevAutoVacuum != sqliteAutoVacuumIncremental ||
+				errors.Is(store.RequireCurrent(ctx, db, stream), store.ErrSchemaBehind))
+		if upgrading {
+			report(false)
+		}
 	}
 	if prevAutoVacuum != sqliteAutoVacuumIncremental {
 		if _, err := db.ExecContext(ctx, "PRAGMA auto_vacuum = INCREMENTAL"); err != nil {
@@ -213,6 +233,9 @@ func initializeTelemetryDB(ctx context.Context, db *sql.DB) error {
 		if _, err := db.ExecContext(ctx, "VACUUM"); err != nil {
 			slog.Warn("store: telemetry one-time vacuum failed; incremental vacuum deferred", "error", err)
 		}
+	}
+	if upgrading {
+		report(true)
 	}
 	return nil
 }

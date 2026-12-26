@@ -24,6 +24,11 @@ Ramificações, sessões retomadas e sessões filhas também usam o conjunto atu
 
 ## A descoberta de servidores ocorre em segundo plano
 
+As configurações mostram o último status conhecido de cada servidor durante a verificação em segundo plano.
+Quando você altera a aprovação ou reativa um servidor, as configurações descartam o status anterior.
+Você pode desativar um servidor durante uma verificação em segundo plano. O daemon cancela a verificação.
+Use `compozy mcp list --compozy-only -o json` para aguardar o status atual.
+
 Uma nova sessão pode iniciar enquanto um servidor se conecta ou lista suas ferramentas. O CompozyOS anuncia as ferramentas que já conhece e atualiza o catálogo à medida que cada servidor termina a descoberta. O controle MCP da sessão indica se a descoberta de um servidor está pendente ou falhou.
 
 Quando um servidor mantém uma assinatura ativa de `tools/list_changed`, cada alteração atualiza o catálogo desse servidor e notifica o agente em execução. Para os demais, o daemon compartilha uma atualização periódica por servidor e vínculo de credenciais enquanto houver uma sessão autorizada vinculada. O intervalo mínimo é de 60 segundos. Se o valor de `ttlMs` sugerido pelo servidor for maior, prevalece esse valor. Sem sugestão, o intervalo padrão é de dois minutos. Se a lista não mudar, o daemon reutiliza o catálogo. As mudanças ficam visíveis após a próxima atualização bem-sucedida. Runtimes que precisam recarregar recebem a alteração na próxima mensagem.

@@ -3,6 +3,7 @@
 package globaldb
 
 import (
+	"context"
 	"database/sql"
 	"path/filepath"
 	"slices"
@@ -15,7 +16,7 @@ func TestSessionLabelUpgrade(t *testing.T) {
 	t.Parallel()
 	t.Run("Should preserve prior session organization across migration and reopen", func(t *testing.T) {
 		t.Parallel()
-		ctx := globalMigrationTestContext(t)
+		seedCtx := globalMigrationTestContext(t)
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00255_schema.sql"))
 		if err != nil {
@@ -36,11 +37,11 @@ func TestSessionLabelUpgrade(t *testing.T) {
 			`INSERT INTO session_folders VALUES('f',?1,'','Work',0,'2026-01-01','2026-01-01')`,
 			`INSERT INTO session_placements VALUES('root',?1,'','f',0,'2026-01-01')`,
 		} {
-			if _, err := prior.ExecContext(ctx, stmt, store.DefaultProfileID); err != nil {
+			if _, err := prior.ExecContext(seedCtx, stmt, store.DefaultProfileID); err != nil {
 				t.Fatal(err)
 			}
 		}
-		snapshot := func(db *sql.DB) string {
+		snapshot := func(ctx context.Context, db *sql.DB) string {
 			t.Helper()
 			var v string
 			if err := db.QueryRowContext(ctx, `SELECT json_group_array(json_array(s.id,p.name,s.created_at,s.updated_at,s.archived_at,s.pin_position,s.pinned_at,s.parent_session_id,s.spawn_role,s.lineage_kind,r.child_session_id,f.name,l.position) ORDER BY s.id) FROM sessions s JOIN profiles p ON p.id=s.profile_id LEFT JOIN session_replacements r ON r.source_session_id=s.id LEFT JOIN session_placements l ON s.id=l.session_id LEFT JOIN session_folders f ON f.id=l.folder_id`).
@@ -49,8 +50,8 @@ func TestSessionLabelUpgrade(t *testing.T) {
 			}
 			return v
 		}
-		before := snapshot(prior)
-		if err := bindGlobalMigrationFixtureTelemetry(ctx, prior, path); err != nil {
+		before := snapshot(seedCtx, prior)
+		if err := bindGlobalMigrationFixtureTelemetry(seedCtx, prior, path); err != nil {
 			t.Fatal(err)
 		}
 		if err := prior.Close(); err != nil {
@@ -58,9 +59,14 @@ func TestSessionLabelUpgrade(t *testing.T) {
 		}
 		owner := store.LabelOwner{ProfileID: store.DefaultProfileID, SessionID: "root"}
 		id := ""
+		db := openGlobalDBForTest(t, path)
+		// One verification deadline covers all snapshots and both reopens after slot admission and upgrade.
+		ctx := globalMigrationTestContext(t)
 		for i := range 3 {
-			db := openGlobalDBForTest(t, path)
-			if got := snapshot(db.DB()); got != before {
+			if i > 0 {
+				db = openGlobalDBForTest(t, path)
+			}
+			if got := snapshot(ctx, db.DB()); got != before {
 				t.Fatalf("migration changed prior data %s -> %s", before, got)
 			}
 			result, err := db.RootLabels(ctx, owner)

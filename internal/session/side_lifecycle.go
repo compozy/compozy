@@ -132,7 +132,7 @@ func (m *Manager) publishSideFamily(ctx context.Context, workspaceID, sourceID s
 	}
 	for i := range rows {
 		m.publishSessionCatalogEvent(
-			sessionCatalogEventFromInfo(CatalogEventUpserted, sessionInfoFromCatalog(&rows[i])),
+			sessionCatalogEventFromInfo(CatalogEventUpserted, InfoFromCatalog(&rows[i])),
 		)
 	}
 }

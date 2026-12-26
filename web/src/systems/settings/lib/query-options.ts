@@ -48,6 +48,7 @@ const SECTION_REFETCH_INTERVAL = 60_000;
 const COLLECTION_STALE_TIME = 15_000;
 const COLLECTION_REFETCH_INTERVAL = 45_000;
 const MCP_AUTH_STATUS_POLL_INTERVAL = 1_000;
+const MCP_RUNTIME_POLL_INTERVAL = 2_000;
 const APPLY_RECORDS_STALE_TIME = 5_000;
 const APPLY_RECORDS_REFETCH_INTERVAL = 30_000;
 const RESTART_POLL_INTERVAL = 2_000;
@@ -306,7 +307,13 @@ export function settingsMCPServersListOptions(
         ? listSettingsMCPServers(filter, signal, computerId)
         : listSettingsMCPServers(filter, signal),
     staleTime: COLLECTION_STALE_TIME,
-    refetchInterval,
+    refetchInterval:
+      refetchInterval <= MCP_RUNTIME_POLL_INTERVAL
+        ? refetchInterval
+        : query =>
+            query.state.data?.mcp_servers.some(server => server.runtime_status?.checking)
+              ? MCP_RUNTIME_POLL_INTERVAL
+              : refetchInterval,
     enabled,
     retry: shouldRetrySettingsQuery,
   });

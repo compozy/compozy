@@ -107,6 +107,37 @@ type ToolsResponse struct {
 	HasMore    bool          `json:"has_more"`
 }
 
+// ToolSummaryMediaType identifies the compact JSON projection of the registry.
+const ToolSummaryMediaType = "application/vnd.compozy.tool-summary+json"
+
+// ToolSummaryDescriptor has the fields that a picker or a CLI table displays.
+type ToolSummaryDescriptor struct {
+	ToolID          tools.ToolID          `json:"tool_id"`
+	DisplayTitle    string                `json:"display_title,omitempty"`
+	Access          string                `json:"access"`
+	CheckInWritable bool                  `json:"check_in_writable"`
+	Backend         ToolBackendRefPayload `json:"backend"`
+	Source          ToolSourceRefPayload  `json:"source"`
+}
+
+type ToolSummaryDecision struct {
+	Callable    bool               `json:"callable"`
+	ReasonCodes []tools.ReasonCode `json:"reason_codes,omitempty"`
+}
+
+type ToolSummary struct {
+	Descriptor   ToolSummaryDescriptor   `json:"descriptor"`
+	Availability ToolAvailabilityPayload `json:"availability"`
+	Decision     ToolSummaryDecision     `json:"decision"`
+}
+
+type ToolSummariesResponse struct {
+	Tools   []ToolSummary `json:"tools"`
+	Count   int           `json:"count"`
+	Total   int           `json:"total"`
+	HasMore bool          `json:"has_more"`
+}
+
 // ToolResponse returns one registry tool projection.
 type ToolResponse struct {
 	Tool ToolPayload `json:"tool"`

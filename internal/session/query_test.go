@@ -3146,7 +3146,7 @@ func (c *multiPagedRecordingSessionCatalog) SessionCatalogFacets(
 			(query.SessionType != "" && info.SessionType != query.SessionType) {
 			continue
 		}
-		badge := BadgeForInfo(sessionInfoFromCatalog(info))
+		badge := BadgeForInfo(InfoFromCatalog(info))
 		addSessionFacet(&result.Facets, badge)
 		counts := workspaces[info.WorkspaceID]
 		addSessionFacet(&counts, badge)
@@ -3186,7 +3186,7 @@ func (c *multiPagedRecordingSessionCatalog) PageSessions(
 			(query.SessionType != "" && info.SessionType != query.SessionType) {
 			continue
 		}
-		badge := BadgeForInfo(sessionInfoFromCatalog(info))
+		badge := BadgeForInfo(InfoFromCatalog(info))
 		if query.AttentionOnly && ClassForBadge(badge) != AttentionNeedsYou {
 			continue
 		}
@@ -4878,10 +4878,104 @@ func TestManagerOpenQueryRecorderValidationAndCleanup(t *testing.T) {
 		})
 	}
 
+	// Invariant: unrelated readers can cancel or finish the migration after the first reader disconnects.
+	t.Run("Should isolate cancellation between callers of one session database upgrade", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var upgrades sessionDatabaseUpgrades
+			var attempts atomic.Int32
+			apply := func(ctx context.Context, _ string) error {
+				if attempts.Add(1) == 1 {
+					<-ctx.Done()
+					return ctx.Err()
+				}
+				return nil
+			}
+			start := func(ctx context.Context) <-chan error {
+				result := make(chan error, 1)
+				go func() { result <- upgrades.run(ctx, "session", apply) }()
+				synctest.Wait()
+				return result
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			leader := start(ctx)
+			live := start(t.Context())
+			waiterCtx, quit := context.WithCancel(t.Context())
+			waiter := start(waiterCtx)
+			quit()
+			synctest.Wait()
+			select {
+			case err := <-waiter:
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("canceled waiter = %v", err)
+				}
+			default:
+				t.Fatal("waiter blocked after cancellation")
+			}
+			if got := attempts.Load(); got != 1 {
+				t.Fatalf("concurrent writers = %d, want 1", got)
+			}
+			cancel()
+			if err := <-leader; !errors.Is(err, context.Canceled) {
+				t.Fatalf("canceled leader = %v", err)
+			}
+			if err := <-live; err != nil || attempts.Load() != 2 {
+				t.Fatalf("live reader = %v, attempts = %d", err, attempts.Load())
+			}
+		})
+	})
+
+	// Invariant: concurrent first reads and background maintenance share one migration of a stopped history.
+	t.Run("Should upgrade an older schema once across concurrent history reads", func(t *testing.T) {
+		h := newHarness(t)
+		sess := createSession(t, h)
+		ctx := testutil.Context(t)
+		if err := h.manager.Stop(ctx, sess.ID); err != nil {
+			t.Fatal(err)
+		}
+		var writers atomic.Int32
+		var current atomic.Bool
+		query, writer := h.manager.openQueryStore, h.manager.openStore
+		h.manager.openQueryStore = func(ctx context.Context, owner store.SessionDBOwner, path string) (EventReadCloser, error) {
+			if !current.Load() {
+				return nil, store.ErrSchemaBehind
+			}
+			return query(ctx, owner, path)
+		}
+		h.manager.openStore = func(ctx context.Context, owner store.SessionDBOwner, path string) (EventRecorder, error) {
+			writers.Add(1)
+			recorder, err := writer(ctx, owner, path)
+			current.Store(err == nil)
+			return recorder, err
+		}
+		results := make(chan error, 8)
+		for range cap(results) {
+			go func() {
+				_, err := h.manager.Events(ctx, sess.ID, store.EventQuery{})
+				results <- err
+			}()
+		}
+		for range cap(results) {
+			if err := <-results; err != nil {
+				t.Errorf("Events() = %v", err)
+			}
+		}
+		if writers.Load() != 1 {
+			t.Fatalf("writer opens = %d, want 1", writers.Load())
+		}
+		h.manager.openQueryStore = func(context.Context, store.SessionDBOwner, string) (EventReadCloser, error) {
+			return nil, store.ErrSchemaAhead
+		}
+		if _, err := h.manager.Events(ctx, sess.ID, store.EventQuery{}); !errors.Is(err, store.ErrSchemaAhead) ||
+			writers.Load() != 1 {
+			t.Fatalf("ahead schema error = %v, writers = %d", err, writers.Load())
+		}
+	})
+
 	// Invariant: startup upgrades only older owned databases through the writer,
 	// including a projection repair that outlasts the reader's open bound while the
 	// caller is still live, allows an owned pre-bind session without history, and refuses missing bound
-	// histories while query callers and incompatible databases remain read-only.
+	// histories while incompatible databases remain read-only.
 	// Owner: Manager recorder boundary; canonical suite: query_test.go.
 	acpID := "acp-1"
 	readerBoundExpired := fmt.Errorf("store: open legacy transcript for upgrade: %w", context.DeadlineExceeded)
@@ -5770,7 +5864,7 @@ func TestSessionInfoFromCatalogKeepsEffectiveWorkspaceAccess(t *testing.T) {
 	t.Parallel()
 	t.Run("Should project the persisted grant for a session that is not loaded", func(t *testing.T) {
 		t.Parallel()
-		info := sessionInfoFromCatalog(&store.SessionInfo{ID: "sess-granted", EffectiveWorkspaceAccess: "unrestricted"})
+		info := InfoFromCatalog(&store.SessionInfo{ID: "sess-granted", EffectiveWorkspaceAccess: "unrestricted"})
 		if info.EffectiveWorkspaceAccess != "unrestricted" {
 			t.Fatalf(
 				"EffectiveWorkspaceAccess = %q, want the persisted unrestricted grant (USW BR-13)",
@@ -8642,7 +8736,7 @@ func TestCatalogSortProjection(t *testing.T) {
 			&store.SessionRuntimeRecovery{Reason: store.SessionRuntimeRecoveryProviderAuth},
 		)
 		for i := range rows {
-			want := BadgeForInfo(sessionInfoFromCatalog(&rows[i]))
+			want := BadgeForInfo(InfoFromCatalog(&rows[i]))
 			if got := sessionCatalogBadge(&rows[i]); got != want {
 				t.Fatalf("row %d: badge=%s, want %s", i, got, want)
 			}

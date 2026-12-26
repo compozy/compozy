@@ -35,11 +35,6 @@ func registerBrowserRoutes(api gin.IRouter, handlers *Handlers) {
 	api.POST("/browser/desktop-relay/ticket", handlers.BrowserOperation("relay-ticket"))
 	api.GET("/browser/desktop-relay", handlers.DesktopRelay)
 	api.POST("/workspaces/:workspace_id/browsers/:tab_id/runtime", handlers.BrowserOperation("runtime"))
-	api.GET("/workspaces/:workspace_id/browser-profiles", handlers.BrowserOperation("profiles"))
-	api.POST("/workspaces/:workspace_id/browser-profiles", handlers.BrowserOperation("profile-create"))
-	api.GET("/workspaces/:workspace_id/browser-profiles/:id/clear-preview", handlers.BrowserOperation("profile-clear"))
-	api.POST("/workspaces/:workspace_id/browser-profiles/:id/clear", handlers.BrowserOperation("profile-clear"))
-	api.DELETE("/workspaces/:workspace_id/browser-profiles/:id", handlers.BrowserOperation("profile-delete"))
 	registerBrowserAnnotationRoutes(api, handlers)
 	api.GET("/workspaces/:workspace_id/browser-servers", handlers.BrowserOperation("servers"))
 	api.POST("/workspaces/:workspace_id/browsers/:tab_id/uploads", handlers.BrowserMedia("uploads"))
@@ -55,13 +50,9 @@ func registerBrowserRoutes(api gin.IRouter, handlers *Handlers) {
 		"/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id/ack",
 		handlers.BrowserOperation("login-ack"),
 	)
-	api.GET("/workspaces/:workspace_id/browser-vault-policies", handlers.BrowserOperation("vault-policies"))
-	api.PUT("/workspaces/:workspace_id/browser-vault-policies", handlers.BrowserOperation("vault-put"))
-	api.DELETE("/workspaces/:workspace_id/browser-vault-policies", handlers.BrowserOperation("vault-delete"))
 	api.GET("/workspaces/:workspace_id/browser-journal", handlers.BrowserOperation("journal-list"))
 	api.GET("/workspaces/:workspace_id/browser-journal/export", handlers.BrowserOperation("journal-export"))
 	api.GET("/workspaces/:workspace_id/browser-journal/facets", handlers.BrowserOperation("journal-facets"))
-	api.GET("/workspaces/:workspace_id/browser-journal/recent-visits", handlers.BrowserOperation("recent-visits"))
 	api.GET("/workspaces/:workspace_id/browsers/:tab_id/downloads", handlers.BrowserOperation("downloads"))
 	api.POST(
 		"/workspaces/:workspace_id/browsers/:tab_id/downloads/:download_id/dismiss",

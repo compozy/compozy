@@ -146,7 +146,7 @@ func newMCPAuthStatusCommand(deps commandDeps) *cobra.Command {
 			scope := contract.SettingsLayeredScopeKind(strings.TrimSpace(resolvedOpts.scope))
 			workspaceID := strings.TrimSpace(resolvedOpts.workspaceID)
 			response, err := client.ListSettingsMCPServers(
-				cmd.Context(), scope, workspaceID, resolvedOpts.profile,
+				cmd.Context(), scope, workspaceID, resolvedOpts.profile, MCPServerStatusCached,
 			)
 			if err != nil {
 				return err

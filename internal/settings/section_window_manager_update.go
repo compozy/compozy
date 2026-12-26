@@ -101,6 +101,13 @@ func (s *service) normalizeWindowManagerRequest(
 		loaded.config.CmdPalette.Aliases,
 		req,
 	)
+	// A behavior-only edit does not require the live catalog for saved app bindings.
+	current := loaded.config.WindowManager
+	if sameWindowManagerMap(current.Shortcuts, desired.Shortcuts) &&
+		sameWindowManagerMap(current.GlobalShortcuts, desired.GlobalShortcuts) &&
+		sameWindowManagerMap(loaded.config.CmdPalette.Aliases, desiredAliases) {
+		return desired, desiredAliases, nil
+	}
 	bindableIDs, err := s.windowManagerBindableIDs(ctx, loaded.workspaceID, req.ClientProfile)
 	if err != nil {
 		return compozyconfig.WindowManagerConfig{}, nil, err

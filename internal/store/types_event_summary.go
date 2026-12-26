@@ -10,6 +10,9 @@ import (
 	eventspkg "github.com/compozy/compozy/internal/events"
 )
 
+// ErrSessionTelemetryDeleted rejects late writes to the history of a deleted session.
+var ErrSessionTelemetryDeleted = errors.New("store: telemetry session was deleted")
+
 type EventSummary struct {
 	ID              string
 	ProfileID       string
@@ -37,7 +40,8 @@ type EventSummary struct {
 // EventSummaryContentState keeps the optional payload compact while preserving
 // EventSummary's value-oriented Content field for readers.
 type EventSummaryContentState struct {
-	Content json.RawMessage
+	Content          json.RawMessage
+	activityMaxBytes int64
 }
 
 // Validate ensures the summary contains the required identifying fields.

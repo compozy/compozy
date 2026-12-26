@@ -23,6 +23,7 @@ import (
 	core "github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/apptoken"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
@@ -303,6 +304,40 @@ func TestToolHandlersProjectSelectedProfileCatalog(t *testing.T) {
 		scope := registry.lastList()
 		if scope.ProfileID != "profile-marketing" || scope.WorkspaceID != "ws-owner" || !scope.Operator {
 			t.Fatalf("owning scope = %#v, want selected profile and workspace operator scope", scope)
+		}
+	})
+
+	t.Run("Should revalidate only the same visible projection and omit schemas from summaries", func(t *testing.T) {
+		t.Parallel()
+		_, engine := newProfileScopedToolCoreEngine(t)
+		path := "/tools?profile=marketing&workspace_id=ws-owner"
+		summary := performRequest(t, engine, http.MethodGet, path+"&view=summary", nil)
+		tag := summary.Header().Get("ETag")
+		if summary.Code != http.StatusOK || tag == "" {
+			t.Fatalf("summary = %d %s", summary.Code, summary.Body)
+		}
+		var body contract.ToolSummariesResponse
+		decodeToolJSON(t, summary.Body.Bytes(), &body)
+		if len(body.Tools) != 2 || body.Count != 2 || body.Total != 2 || body.Tools[0].Descriptor.ToolID == "" {
+			t.Fatalf("summary = %+v", body)
+		}
+		for _, key := range []string{"input_schema", "output_schema", "output_views", "schema_digest"} {
+			if strings.Contains(summary.Body.String(), key) {
+				t.Fatalf("summary contains %q", key)
+			}
+		}
+		for url, status := range map[string]int{
+			path + "&view=summary": http.StatusNotModified, path: http.StatusOK,
+			"/tools?workspace_id=ws-owner&view=summary": http.StatusOK,
+			path + "&view=other":                        http.StatusBadRequest,
+		} {
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, url, http.NoBody)
+			request.Header.Set("If-None-Match", "W/"+tag)
+			response := httptest.NewRecorder()
+			engine.ServeHTTP(response, request)
+			if response.Code != status || status == http.StatusNotModified && response.Body.Len() != 0 {
+				t.Fatalf("%s with validator returned %d %s, want %d", url, response.Code, response.Body, status)
+			}
 		}
 	})
 
@@ -715,9 +750,9 @@ func TestToolErrorResponses(t *testing.T) {
 		)
 		status := core.StatusForToolError(err)
 		payload := core.ToolErrorResponseForError(err, status, true).Error
-		if status != http.StatusBadRequest || payload.Code != toolspkg.ErrorCodeInvalidInput ||
-			payload.Message != "invalid tool request" || payload.Layer != "" ||
-			!slices.Equal(payload.ReasonCodes, []toolspkg.ReasonCode{toolspkg.ReasonSchemaInvalid}) {
+		if status != http.StatusForbidden || payload.Code != toolspkg.ErrorCodeDenied ||
+			payload.Message != "tool requires a session" || payload.Layer != "session_scope" ||
+			!slices.Equal(payload.ReasonCodes, []toolspkg.ReasonCode{toolspkg.ReasonSessionRequired}) {
 			t.Fatalf("status=%d payload=%#v", status, payload)
 		}
 		var cause, recovery string
@@ -728,7 +763,7 @@ func TestToolErrorResponses(t *testing.T) {
 		}
 		if unmarshalErr := json.Unmarshal(
 			payload.Details[contract.ToolOperatorRecoveryDetailKey], &recovery,
-		); unmarshalErr != nil || !strings.Contains(recovery, "tool_denied / session_required") {
+		); unmarshalErr != nil || recovery != toolspkg.SessionRequiredRecovery {
 			t.Fatalf("operator recovery = %q error=%v", recovery, unmarshalErr)
 		}
 	})
@@ -805,13 +840,15 @@ func TestToolErrorResponses(t *testing.T) {
 	t.Run("Should report an unknown agent of a tool scope as missing", func(t *testing.T) {
 		t.Parallel()
 
-		err := fmt.Errorf("resolve tool policy: %w: ghost", workspacepkg.ErrAgentNotAvailable)
-		status := core.StatusForToolError(err)
-		payload := core.ToolErrorResponseForError(err, status, true)
+		for _, cause := range []error{workspacepkg.ErrAgentNotAvailable, compozyconfig.ErrAgentDefinitionNotFound} {
+			err := fmt.Errorf("resolve tool policy: %w: ghost", cause)
+			status := core.StatusForToolError(err)
+			payload := core.ToolErrorResponseForError(err, status, true)
 
-		if status != http.StatusNotFound || payload.Error.Code != toolspkg.ErrorCodeAgentNotFound ||
-			!strings.Contains(payload.Error.Message, "compozy agent list") {
-			t.Fatalf("unknown agent payload = %#v status=%d, want an actionable 404", payload.Error, status)
+			if status != http.StatusNotFound || payload.Error.Code != toolspkg.ErrorCodeAgentNotFound ||
+				!strings.Contains(payload.Error.Message, "compozy agent list") {
+				t.Fatalf("unknown agent payload = %#v status=%d, want an actionable 404", payload.Error, status)
+			}
 		}
 	})
 

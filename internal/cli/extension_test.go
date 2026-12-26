@@ -908,6 +908,29 @@ func TestExtensionInstallAndRemoveOfflinePreservesSourceDirectory(t *testing.T) 
 func TestExtensionListFormatsOffline(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should retain details and skill counts from installed string declarations", func(t *testing.T) {
+		const name = "saved-ext"
+		dir := t.TempDir()
+		manifest := filepath.Join(dir, "extension.toml")
+		body := extensionFixtureManifest(name, extensionFixtureOptions{requiresEnv: []string{"SAVED_TOKEN"}})
+		writeExtensionManifest(t, manifest, body+`skills = ["skills"]`)
+		skill := filepath.Join(dir, "skills", "saved")
+		if err := os.MkdirAll(skill, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		content := []byte("---\nname: saved\ndescription: A saved skill\n---\nUse the saved skill.\n")
+		if err := os.WriteFile(filepath.Join(skill, "SKILL.md"), content, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		installed := &extensionpkg.ExtensionInfo{Name: name, Version: "0.1.0", ManifestPath: manifest}
+		item, err := localExtensionRecord(t.Context(), installed, time.Now, func(string) string { return "" })
+		if err != nil || item.Description != "CLI extension test fixture" ||
+			item.Contents.Skills != 1 || !slices.Equal(item.MissingEnv, []string{"SAVED_TOKEN"}) ||
+			!slices.Equal(item.RequiresEnv, []string{"SAVED_TOKEN"}) {
+			t.Fatalf("saved extension = %+v, error = %v", item, err)
+		}
+	})
+
 	deps, homePaths := newExtensionLocalDeps(t, &stubClient{})
 	dir := writeExtensionFixture(t, "list-ext", extensionFixtureOptions{
 		capabilities: []string{"tool.provider"},

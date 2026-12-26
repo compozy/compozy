@@ -53,6 +53,12 @@ func TestLookup(t *testing.T) {
 			{HookEvent, "task.run.lease_expired", true, "loop.execution.lease_expired"},
 			{HookEvent, "task.run.lease_recovered", true, "loop.execution.lease_recovered"},
 			{HookEvent, "coordinator.spawned", true, ""},
+			{HookEvent, "window_manager.stack.grouped", true, "window_manager.tab.split"},
+			{HookEvent, "window_manager.stack.ungrouped", true, "window_manager.tab.unsplit"},
+			{HookEvent, "window_manager.stack.activated", true, "window_manager.tab.activated"},
+			{HookEvent, "window_manager.tab.split", false, ""},
+			{HookEvent, "window_manager.tab.unsplit", false, ""},
+			{HookEvent, "window_manager.tab.activated", false, ""},
 			{HookEvent, "loop.execution.completed", false, ""},
 			{WatchEvent, "task.run.failed", true, "loop.execution.failed"},
 			{WatchEvent, "loop.node.terminal", false, ""},
@@ -169,8 +175,8 @@ func TestLookup(t *testing.T) {
 		if len(Names(Tool)) != 26 {
 			t.Fatalf("len(Names(Tool)) = %d, want 26", len(Names(Tool)))
 		}
-		if len(Names(HookEvent)) != 19 {
-			t.Fatalf("len(Names(HookEvent)) = %d, want 19", len(Names(HookEvent)))
+		if len(Names(HookEvent)) != 22 {
+			t.Fatalf("len(Names(HookEvent)) = %d, want 22", len(Names(HookEvent)))
 		}
 		if len(Names(HostMethod)) != 18 {
 			t.Fatalf("len(Names(HostMethod)) = %d, want 18", len(Names(HostMethod)))

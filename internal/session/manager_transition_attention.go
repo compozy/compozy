@@ -23,7 +23,7 @@ func (m *Manager) durableSessionInfoForLifecycleTransition(
 	}
 	for index := range rows {
 		if strings.TrimSpace(rows[index].ID) == strings.TrimSpace(sessionID) {
-			return sessionInfoFromCatalog(&rows[index]), nil
+			return InfoFromCatalog(&rows[index]), nil
 		}
 	}
 	return nil, fmt.Errorf("%w: lifecycle attention snapshot not found for %q", ErrSessionNotFound, sessionID)

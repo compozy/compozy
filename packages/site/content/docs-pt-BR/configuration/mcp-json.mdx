@@ -293,6 +293,11 @@ compozy mcp auth status -o json
 compozy mcp auth status linear --scope workspace --workspace <workspace-id> -o json
 ```
 
+Use `compozy mcp list --compozy-only -o json` para aguardar a descoberta de ferramentas em tempo real.
+Sem o nome de um servidor, `compozy mcp auth status` lê os dados de autenticação sem esperar pela descoberta de ferramentas.
+O mesmo vale quando `compozy mcp allow` lê o digest da definição.
+Uma consulta iniciada antes de uma mudança de aprovação ou ativação não restaura o status anterior no cache.
+
 Em uma sessão do CompozyOS, `compozy__mcp_status` e `compozy__mcp_auth_status` mostram os respectivos estados com os dados sensíveis ocultos. Ambas aceitam `server_name` e, opcionalmente, `owner`, como `{"server_name":"github","owner":"extension:github"}`. Sem um proprietário, o diagnóstico seleciona servidores manuais. Para consultar um servidor de extensão, inclua a extensão proprietária. O perfil e o workspace do solicitante determinam o registro em vigor. Os diagnósticos de autenticação indicam o escopo responsável e o proprietário. Os comandos de reparo da CLI preservam esses seletores. As respostas excluem códigos OAuth, tokens, verificadores PKCE e valores de segredos.
 
 A interface web oferece a ação de reparo para servidores HTTP compatíveis com OAuth que exigem login ou informam token inválido ou falha de renovação. Um token expirado com `refreshable=true` pode ser renovado durante a descoberta ou uma chamada de ferramenta. A autorização exige `authenticated` e `token_present=true` para confirmar o sucesso. O status do runtime e das verificações também indica se o CompozyOS consegue acessar o servidor e descobrir suas ferramentas.

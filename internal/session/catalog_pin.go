@@ -245,7 +245,7 @@ func (m *Manager) setPinned(ctx context.Context, workspaceID string, sessionID s
 	// The change is committed: other windows hear of it even when this response's read fails.
 	published := info
 	if statusErr != nil {
-		published = sessionInfoFromCatalog(&stored)
+		published = InfoFromCatalog(&stored)
 	}
 	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, published))
 	if statusErr != nil {

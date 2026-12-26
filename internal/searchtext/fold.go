@@ -26,33 +26,36 @@ func Fold(text string) string {
 // An ASCII character has no accent and never joins the text before it, so each ASCII run folds alone.
 // A search folds thousands of messages, and most of their text is ASCII.
 func MatchKey(text string) string {
-	plain := asciiRun(text)
-	if plain == len(text) {
-		return strings.ToLower(text)
-	}
 	var key strings.Builder
-	key.Grow(len(text))
-	for text != "" {
-		key.WriteString(strings.ToLower(text[:plain]))
-		text = text[plain:]
-		other := strings.IndexFunc(text, func(char rune) bool { return char < utf8.RuneSelf })
-		if other < 0 {
-			other = len(text)
+	start := 0
+	for pos := 0; pos < len(text); {
+		c := text[pos]
+		if c < utf8.RuneSelf && (c < 'A' || c > 'Z') {
+			pos++
+			continue
 		}
-		key.WriteString(strings.Map(foldRune, norm.NFD.String(text[:other])))
-		text = text[other:]
-		plain = asciiRun(text)
+		if key.Cap() == 0 {
+			key.Grow(len(text))
+		}
+		key.WriteString(text[start:pos])
+		if c < utf8.RuneSelf {
+			key.WriteByte(c + ('a' - 'A'))
+			pos++
+		} else {
+			end := pos + 1
+			for end < len(text) && text[end] >= utf8.RuneSelf {
+				end++
+			}
+			key.WriteString(strings.Map(foldRune, norm.NFD.String(text[pos:end])))
+			pos = end
+		}
+		start = pos
 	}
+	if key.Cap() == 0 {
+		return text
+	}
+	key.WriteString(text[start:])
 	return key.String()
-}
-
-func asciiRun(text string) int {
-	for index := range len(text) {
-		if text[index] >= utf8.RuneSelf {
-			return index
-		}
-	}
-	return len(text)
 }
 
 func foldRune(char rune) rune {

@@ -258,31 +258,3 @@ export const RowOverflow: Story = {
     ).resolves.toBeDefined();
   },
 };
-
-/** Shim (removed in v0.5.0): `/jobs?…` replace-redirects to the Scheduled view. */
-export const LegacyJobsRedirect: Story = {
-  args: {},
-  parameters: appRouteParameters("/jobs?enabled=true"),
-  render: () => <StorybookWorkspaceSetup />,
-};
-
-/** Shim (removed in v0.5.0): `/jobs/:id` replace-redirects to the automation detail. */
-export const LegacyJobDetailRedirect: Story = {
-  args: {},
-  parameters: appRouteParameters("/jobs/morning-digest"),
-  render: () => <StorybookWorkspaceSetup />,
-};
-
-/** Shim (removed in v0.5.0): `/triggers?event=` becomes the On events view searched by event. */
-export const LegacyTriggersRedirect: Story = {
-  args: {},
-  parameters: appRouteParameters("/triggers?event=session.stopped"),
-  render: () => <StorybookWorkspaceSetup />,
-};
-
-/** Shim (removed in v0.5.0): `/triggers/:id` replace-redirects to the automation detail. */
-export const LegacyTriggerDetailRedirect: Story = {
-  args: {},
-  parameters: appRouteParameters("/triggers/rerun-delivery"),
-  render: () => <StorybookWorkspaceSetup />,
-};

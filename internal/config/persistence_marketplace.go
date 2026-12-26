@@ -97,7 +97,7 @@ func loadPersistedConfigOverlayTracked(
 
 // retiredConfigMigration reports what the one-generation retired-key shims changed in one
 // persisted config document. Restored by #1618 because v0.6.1 removed them while v0.6.0 homes
-// still carried the values; remove this type, its helpers and their tests in v0.7.0.
+// still carried the values. Keep the migration permanently.
 type retiredConfigMigration struct {
 	// archived names the retired tables and keys kept as inactive comments in the same file.
 	archived []string

@@ -19,31 +19,6 @@ func sortedKeys[T any](items map[string]T) []string {
 	return keys
 }
 
-func cloneHookDecl(src hookspkg.HookDecl) hookspkg.HookDecl {
-	cloned := src
-	cloned.HookPlacement = src.ClonePlacement()
-	cloned.Args = slices.Clone(src.Args)
-	cloned.Env = cloneStringMap(src.Env)
-	cloned.SecretEnv = cloneStringMap(src.SecretEnv)
-	cloned.Metadata = cloneStringMap(src.Metadata)
-	cloned.Matcher = cloneHookMatcher(src.Matcher)
-	return cloned
-}
-
-func cloneHookMatcher(src hookspkg.HookMatcher) hookspkg.HookMatcher {
-	cloned := src
-	if src.CompactionMatcher != nil {
-		cloned.CompactionMatcher = new(*src.CompactionMatcher)
-	}
-	if src.Autonomy != nil {
-		cloned.Autonomy = new(*src.Autonomy)
-	}
-	if src.ToolReadOnly != nil {
-		cloned.ToolReadOnly = new(*src.ToolReadOnly)
-	}
-	return cloned
-}
-
 func cloneStringMap(src map[string]string) map[string]string {
 	if len(src) == 0 {
 		return nil
@@ -99,7 +74,7 @@ func cloneSkillSnapshot(skill *skillspkg.Skill) *skillspkg.Skill {
 	if len(skill.Hooks) > 0 {
 		clone.Hooks = make([]hookspkg.HookDecl, 0, len(skill.Hooks))
 		for _, decl := range skill.Hooks {
-			clone.Hooks = append(clone.Hooks, cloneHookDecl(decl))
+			clone.Hooks = append(clone.Hooks, decl.Clone())
 		}
 	}
 	clone.Provenance = cloneSkillProvenance(skill.Provenance)

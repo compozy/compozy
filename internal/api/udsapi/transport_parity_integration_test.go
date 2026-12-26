@@ -914,7 +914,7 @@ func TestUDSTransportWindowManagerMatchesHTTP(t *testing.T) {
 				)
 			}
 
-			// The retired grouping boundary places solo tabs after the target.
+			// Moving a tab places it immediately after its target.
 			openRequest := func(
 				revision compozycontract.WindowManagerRevision,
 				windowID string,
@@ -924,11 +924,10 @@ func TestUDSTransportWindowManagerMatchesHTTP(t *testing.T) {
 					revision,
 					compozycontract.WindowManagerCommandWindowOpen,
 					json.RawMessage(fmt.Sprintf(
-						`{"window":{"id":%q,"app":"tasks","route":{"pathname":%q,"search":{}},`+
-							`"desktop_id":"desktop-default","floating_rect":{"x":0.1,"y":0.1,`+
-							`"width":0.5,"height":0.5},"insert_tiled":false}}`,
+						`{"window":{"id":%q,"app":"settings","route":{"pathname":%q,"search":{}},`+
+							`"desktop_id":"desktop-default","insert_tiled":false}}`,
 						windowID,
-						"/tasks/"+windowID,
+						"/settings/"+windowID,
 					)),
 				)
 			}
@@ -955,8 +954,10 @@ func TestUDSTransportWindowManagerMatchesHTTP(t *testing.T) {
 			groupRequest := windowManagerTransportCommandRequest(
 				runtimeHarness.WorkspaceID,
 				secondOpen.Snapshot.Revision,
-				compozycontract.WindowManagerCommandWindowStackGroup,
-				json.RawMessage(`{"target_window_id":"window-a","window_ids":["window-b"]}`),
+				compozycontract.WindowManagerCommandWindowMove,
+				json.RawMessage(
+					`{"window_id":"window-b","destination_desktop_id":"desktop-default","target_window_id":"window-a","placement":"tab"}`,
+				),
 			)
 			var httpGroupPreview compozycontract.WindowManagerPreview
 			if err := runtimeHarness.HTTPJSON(
@@ -966,7 +967,7 @@ func TestUDSTransportWindowManagerMatchesHTTP(t *testing.T) {
 				groupRequest,
 				&httpGroupPreview,
 			); err != nil {
-				t.Fatalf("HTTP window.stack.group preview error = %v", err)
+				t.Fatalf("HTTP window.move preview error = %v", err)
 			}
 			var udsGroupPreview compozycontract.WindowManagerPreview
 			if err := runtimeHarness.UDSJSON(
@@ -976,11 +977,11 @@ func TestUDSTransportWindowManagerMatchesHTTP(t *testing.T) {
 				groupRequest,
 				&udsGroupPreview,
 			); err != nil {
-				t.Fatalf("UDS window.stack.group preview error = %v", err)
+				t.Fatalf("UDS window.move preview error = %v", err)
 			}
 			if !reflect.DeepEqual(httpGroupPreview, udsGroupPreview) {
 				t.Fatalf(
-					"window.stack.group preview parity mismatch: HTTP=%#v UDS=%#v",
+					"window.move preview parity mismatch: HTTP=%#v UDS=%#v",
 					httpGroupPreview,
 					udsGroupPreview,
 				)
@@ -993,13 +994,13 @@ func TestUDSTransportWindowManagerMatchesHTTP(t *testing.T) {
 				groupRequest,
 				&grouped,
 			); err != nil {
-				t.Fatalf("HTTP window.stack.group error = %v", err)
+				t.Fatalf("HTTP window.move error = %v", err)
 			}
 			groupedDesktop := requireWindowManagerDesktop(t, grouped.Snapshot, "desktop-default")
 			if !grouped.Applied || grouped.Snapshot.Version != windowmanager.SnapshotVersion ||
 				grouped.Snapshot.Windows["window-a"].TabID == grouped.Snapshot.Windows["window-b"].TabID ||
-				len(groupedDesktop.Tabs) != 2 || len(grouped.Deprecations) != 1 {
-				t.Fatalf("window.stack.group result = %#v", grouped)
+				len(groupedDesktop.Tabs) != 2 {
+				t.Fatalf("window.move result = %#v", grouped)
 			}
 
 			var thirdOpen compozycontract.WindowManagerResult
@@ -1057,14 +1058,26 @@ func TestUDSTransportWindowManagerMatchesHTTP(t *testing.T) {
 			if err := runtimeHarness.CLI.RunJSON(
 				ctx,
 				&cliGrouped,
-				"window", "group", "--target", "window-a", "--windows", "window-c",
-				"--workspace", runtimeHarness.WorkspaceID,
-				"--revision", fmt.Sprint(thirdOpen.Snapshot.Revision),
-				"-o", "json",
+				"window",
+				"move",
+				"--id",
+				"window-c",
+				"--desktop",
+				"desktop-default",
+				"--target",
+				"window-a",
+				"--placement",
+				"tab",
+				"--workspace",
+				runtimeHarness.WorkspaceID,
+				"--revision",
+				fmt.Sprint(thirdOpen.Snapshot.Revision),
+				"-o",
+				"json",
 			); err != nil {
-				t.Fatalf("CLI window group error = %v", err)
+				t.Fatalf("CLI window move error = %v", err)
 			}
-			assertCLIHTTPParity("group", cliGrouped.Snapshot)
+			assertCLIHTTPParity("move", cliGrouped.Snapshot)
 
 			cliDesktop := requireWindowManagerDesktop(t, cliGrouped.Snapshot, "desktop-default")
 			indices := make(map[windowmanager.TabID]int, len(cliDesktop.Tabs))
@@ -1143,13 +1156,25 @@ func TestUDSTransportWindowManagerMatchesHTTP(t *testing.T) {
 
 			_, malformedStderr, malformedErr := runtimeHarness.CLI.Run(
 				ctx,
-				"window", "group", "--target", "window-a", "--windows", "window-b,,window-c",
-				"--workspace", runtimeHarness.WorkspaceID,
-				"--revision", fmt.Sprint(cliReopened.Snapshot.Revision),
-				"-o", "json",
+				"window",
+				"move",
+				"--id",
+				"window-b",
+				"--target",
+				"window-a",
+				"--tab",
+				"tab-a",
+				"--desktop",
+				"desktop-default",
+				"--workspace",
+				runtimeHarness.WorkspaceID,
+				"--revision",
+				fmt.Sprint(cliReopened.Snapshot.Revision),
+				"-o",
+				"json",
 			)
-			if malformedErr == nil || !strings.Contains(malformedStderr, "--windows must contain non-empty") {
-				t.Fatalf("malformed CLI group error = %v, stderr=%q", malformedErr, malformedStderr)
+			if malformedErr == nil || !strings.Contains(malformedStderr, "--tab and --target are mutually exclusive") {
+				t.Fatalf("malformed CLI move error = %v, stderr=%q", malformedErr, malformedStderr)
 			}
 
 			var exported compozycontract.WindowManagerLayoutDocument
@@ -1513,8 +1538,7 @@ func assertWindowManagerSessionReopenAcrossClients(
 					Pathname: "/sessions/" + sessionPayload.ID,
 					Search:   windowmanager.RouteSearch{},
 				},
-				DesktopID:    "desktop-default",
-				FloatingRect: windowmanager.NormalizedRect{X: 0.2, Y: 0.2, Width: 0.6, Height: 0.6},
+				DesktopID: "desktop-default",
 			},
 		}),
 	)
@@ -2201,8 +2225,8 @@ func TestUDSTransportStoppedSessionRemainsUnattachable(t *testing.T) {
 		runtimeHarness.UDSClient,
 		http.MethodPost,
 		runtimeHarness.UDSURL(transportHarnessSessionPath(t, runtimeHarness, created.Session.ID, "/stop")),
-		nil,
-		nil,
+		[]byte(`{"wait":true}`),
+		map[string]string{"Content-Type": "application/json"},
 	)
 	body, readErr := io.ReadAll(stopResp.Body)
 	closeErr := stopResp.Body.Close()
@@ -2212,13 +2236,21 @@ func TestUDSTransportStoppedSessionRemainsUnattachable(t *testing.T) {
 	if closeErr != nil {
 		t.Fatalf("close UDS stop body error = %v", closeErr)
 	}
-	if stopResp.StatusCode != http.StatusNoContent {
+	if stopResp.StatusCode != http.StatusOK {
 		t.Fatalf(
 			"UDS stop session status = %d, want %d; body=%s",
 			stopResp.StatusCode,
-			http.StatusNoContent,
+			http.StatusOK,
 			string(body),
 		)
+	}
+	var verifiedStop compozycontract.SessionStopPayload
+	if err := json.Unmarshal(
+		body,
+		&verifiedStop,
+	); err != nil || !verifiedStop.Verified ||
+		verifiedStop.SessionID != created.Session.ID {
+		t.Fatalf("verified stop = %+v, error = %v", verifiedStop, err)
 	}
 
 	// The same durable stop cause is available to the Web resource and native readers.

@@ -230,9 +230,8 @@ Saved pre-v0.8.5 window snapshots referencing the retired `tasks` or `scheduler`
 
 Open jobs and triggers with `--app automations` (`--pathname /automations/jobs/<job-id>` or
 `/automations/triggers/<trigger-id>`). Never emit the retired app ids `jobs` or `triggers` in commands
-or `window_layout` resources; they are still translated to `automations` with a warning. After that
-translation, `window open` (and its preview) with an app id that is not registered is refused with
-`window_manager_invalid_command` ("unregistered window app") on every surface.
+or `window_layout` resources. Saved layouts migrate these app IDs to `automations`.
+Window open and preview reject unregistered apps with `window_manager_invalid_command`.
 
 Splitting, unsplitting, and moving:
 
@@ -325,7 +324,7 @@ workspace, revision, client, diagnostic, and risk contracts as the CLI/API. Reso
 | Documents               | `compozy__layout_export`, `compozy__layout_validate`, `compozy__layout_apply`, `compozy__layout_preview`, `compozy__layout_undo`, `compozy__layout_redo` | documents version 4, 5, or 6 accepted; export writes 6                                                                                                                                                                                                 |
 
 A tool result is `{workspace_id, command_id, revision, applied, changes, diagnostics, client?,
-rebased_from?}` plus `deprecations` when a retired surface was used. `changes` carries
+rebased_from?}`. `changes` carries
 `desktop_ids`, `window_ids`, `tab_ids`, `node_ids`, `client_ids`, `tab_split` (tabs that went from
 one member to several), and `tab_unsplit` (tabs that went from several members to one, or
 dissolved).
@@ -586,56 +585,32 @@ structured diagnostics and entity conflicts when reporting failures.
 
 ## Retired Surfaces
 
-Floating windows, minimize, zoom, island frames, and per-pane stacks were removed in v0.7.0. Their
-surfaces still decode so older callers do not break, and a later release deletes them. Never
-emit them. When a retired command, command ID, or command field is used, the result's
-`deprecations[]` names it:
+| Removed input                                                                                      | Replacement                                                                                                              |
+| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `window float`, `window zoom`, `window group`                                                      | Use `window move --placement tab`. Add `--target` to place a tab after another tab.                                      |
+| `compozy__window_float`, `compozy__window_zoom`, `compozy__window_group`                           | Use `compozy__window_move` with `placement: "tab"`.                                                                      |
+| `window resize`, `layout frame-resize`                                                             | Use `layout resize` with the split ID and boundary.                                                                      |
+| `compozy__window_resize`, `compozy__layout_frame_resize`                                           | Use `compozy__layout_resize`.                                                                                            |
+| `window.stack.reorder`, `window.stack.set_active`, `window.stack.group`                            | Use `window.tab.reorder`, `window.tab.activate`, and `window.move`, respectively.                                        |
+| `--floating`, `--rect`, `--restore`                                                                | Open a tab with `window open`. Use `window activate` for an existing window.                                             |
+| `--minimize`                                                                                       | Minimize has no replacement. Use `window close` only to close a window.                                                  |
+| `layout arrange` with `stack`, `--frame`, `--group`, or `--keep-frames`                            | Select `horizontal`, `vertical`, `grid`, or `main_stack`. Move windows to separate tabs for a tab row.                   |
+| `layout balance --group`                                                                           | Use `--tab` for a tab or `--split` for a split.                                                                          |
+| `window_manager.stack.grouped`, `window_manager.stack.ungrouped`, `window_manager.stack.activated` | Subscribe to `window_manager.tab.split`, `window_manager.tab.unsplit`, and `window_manager.tab.activated`, respectively. |
 
-```json
-{
-  "code": "window_manager_surface_deprecated",
-  "surface": "compozy__window_zoom",
-  "replacement": "compozy__window_move with placement \"tab\"",
-  "removal_release": "v0.8.0",
-  "message": "Zoom was removed. Move the window to its own tab instead."
-}
-```
+Use `tab_ids`, `tab_split`, and `tab_unsplit` in `changes`. Use `active_tab` in the client and `window_in_split` in the palette.
+Remove `include_minimized` from window lists. Native tool results omit `deprecations`.
+HTTP and UDS command results and previews retain an empty `deprecations` array until v0.8.21.
 
-A retired field reports only when it carries a non-zero value. CLI verbs print one `warning:` line
-per surface to stderr and exit 0. Retired `config.toml` keys warn once when the configuration loads,
-retired shortcut bindings are logged as deprecated, and `compozy hooks list` warns about hooks on
-retired events. Settings API fields and always-empty result fields carry no warning in the response;
-the OpenAPI document marks them deprecated.
+Send `placement: "tab"` for a separate tab. HTTP and UDS reject an empty or missing `window.move` placement with HTTP 422 (`window_manager_invalid_command`).
+The CLI and `compozy__window_move` default to `tab` when you omit the placement. Both reject an empty value.
 
-| Retired                                                                                                                                                                                                                  | Behavior now                                                                                     | Use instead                                                                                                |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `compozy__window_float`, `window float`, command `window.toggle_floating`                                                                                                                                                | no-op, `applied: false`                                                                          | `window move --placement tab`                                                                              |
-| `compozy__window_zoom`, `window zoom`, `window.zoom`                                                                                                                                                                     | no-op, `applied: false`                                                                          | `window move --placement tab`                                                                              |
-| `compozy__window_resize`, `window resize`, `window.resize`                                                                                                                                                               | no-op, `applied: false`                                                                          | `layout resize`                                                                                            |
-| `compozy__layout_frame_resize`, `layout frame-resize`, `layout.frame_resize`                                                                                                                                             | no-op, `applied: false`                                                                          | `layout resize`                                                                                            |
-| `compozy__window_group`, `window group`, `window.stack.group`                                                                                                                                                            | each listed window becomes its own tab right after the target's tab; `insert_index` ignored      | `window move --placement tab`                                                                              |
-| `window.stack.reorder`, `window.stack.set_active`                                                                                                                                                                        | aliases                                                                                          | `window.tab.reorder`, `window.tab.activate`                                                                |
-| `window open --floating` (`floating`)                                                                                                                                                                                    | opens a tab                                                                                      | `window open`                                                                                              |
-| `window open --rect` (`floating_rect`), `window move --rect`                                                                                                                                                             | ignored                                                                                          | —                                                                                                          |
-| `window open --restore` (`restore_window_id`)                                                                                                                                                                            | activates that window's tab; nothing opens                                                       | `window activate`                                                                                          |
-| `window close --minimize` (`minimize`)                                                                                                                                                                                   | the window is **not** closed; `applied: false`                                                   | `window close`                                                                                             |
-| `window move --placement floating`; an empty or missing `placement` over HTTP/UDS or `compozy__window_move`                                                                                                              | treated as `tab`; the empty one reports `window.move.placement=empty`                            | `--placement tab`                                                                                          |
-| `layout arrange --arrangement stack`                                                                                                                                                                                     | listed windows become adjacent tabs                                                              | `window move --placement tab`                                                                              |
-| `layout arrange --frame`, `--group`, `--keep-frames`                                                                                                                                                                     | ignored                                                                                          | `layout arrange`                                                                                           |
-| `layout balance --group` (`group_id`)                                                                                                                                                                                    | alias of `--tab`                                                                                 | `layout balance --tab`                                                                                     |
-| `window group --insert-index` (`insert_index`)                                                                                                                                                                           | ignored, with no deprecation of its own: the command reports only its `window.stack.group` entry | `window move --placement tab` (the entry's replacement), then `window reorder --index` to position the tab |
-| Palette command IDs `window.minimize`, `window.zoom`, `window.toggle_floating`, `window.merge_all`, `window.tab.detach`, `window.resize`, `layout.frame_resize`, `window.stack.group`                                    | invocable as no-ops (`applied: false`, `deprecations`); not listed                               | the live command, or none                                                                                  |
-| Settings API `GET`/`PATCH /api/settings/window-manager` fields `raise_on_focus`, `drag_away_policy`, `group_move_modifier`, `snap`, `bindings`, `new_window_policy: "floating"`                                          | returned with fixed values; ignored on save                                                      | omit them                                                                                                  |
-| `compozy__window_list` `include_minimized`                                                                                                                                                                               | ignored; every window is listed                                                                  | —                                                                                                          |
-| `changes.group_ids`, `stack_grouped`, `stack_ungrouped`; client `stack_active`; `palette_context.window_floating`, `window_stacked`                                                                                      | always empty / `{}` / `false`; `window_stacked` mirrors `window_in_split`                        | `tab_ids`, `tab_split`, `tab_unsplit`, `active_tab`, `window_in_split`                                     |
-| Hook `window_manager.stack.activated`                                                                                                                                                                                    | fires together with `tab.activated`                                                              | `window_manager.tab.activated`                                                                             |
-| Hooks `window_manager.stack.grouped`, `stack.ungrouped`                                                                                                                                                                  | load, never fire; `compozy hooks list` warns                                                     | `window_manager.tab.split`, `tab.unsplit`                                                                  |
-| Config `raise_on_focus`, `drag_away_policy`, `group_move_modifier`, `snap.*`, `bindings.top_center`, `bindings.bottom_center`                                                                                            | accepted, ignored, one warning                                                                   | remove the key                                                                                             |
-| Config `new_window_policy = "floating"`                                                                                                                                                                                  | loaded as `"tab"` with a warning                                                                 | `"tab"`                                                                                                    |
-| Shortcut IDs `window.minimize`, `window.zoom`, `window.toggle_floating`, `window.tile.top-left`, `window.tile.top-right`, `window.tile.bottom-left`, `window.tile.bottom-right`, `window.merge_all`, `window.tab.detach` | bindings load and do nothing; Settings marks them retired                                        | remove the binding (`window.unsplit` replaces `window.tab.detach`)                                         |
+The palette no longer accepts `window.minimize`, `window.zoom`, `window.toggle_floating`, `window.merge_all`, `window.tab.detach`, `window.resize`, `layout.frame_resize`, or `window.stack.group`.
+Invoking a removed palette ID returns `command_not_found` (HTTP 404).
 
-Results that embed topology (`Snapshot`, `Desktop`, `Window`, layout documents, closed entries) have
-the version 6 shape with no version 5 projection.
+Saved layouts in versions 4 and 5 migrate to version 6. Saved shortcuts and hooks for removed commands and events remain inactive.
+The loader ignores `raise_on_focus`, `drag_away_policy`, `group_move_modifier`, `snap`, and the retired `bindings` in `config.toml`.
+It reads `new_window_policy = "floating"` as `"tab"`. Remove the retired keys from settings requests.
 
 ## Reserved Partitions
 

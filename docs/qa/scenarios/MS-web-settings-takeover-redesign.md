@@ -153,7 +153,7 @@ At 890px in a right-to-left window, open Hooks with two enabled hooks and three 
 
 ### Diagnostics and support consent
 
-In Diagnostics, open Advanced and read without help that the storage limit is a warning level and that nothing is deleted at the limit. Open Create bundle in a narrow window and confirm that consent, the disabled download action and Cancel remain visible. Cancel without creating a bundle.
+In Diagnostics, open Advanced and read without help that the limit pauses new activity summaries and keeps saved records. Open help and compare the disk usage warning with the telemetry limit. Open Create bundle in a narrow window and confirm that consent, the disabled download action and Cancel remain visible. Cancel without creating a bundle.
 
 ### Appearance loading
 

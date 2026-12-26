@@ -42,3 +42,9 @@ src: .compozy/tasks/hermes-comparison/_techspec.md#35-reliability-adr-010-fixes-
 2026-10-05: Deferred from this QA cycle by the user's explicit scope reduction.
 Coverage remains outstanding; this skip is not a passing result. Resume from the dated
 report's session matrix in a future QA cycle.
+
+Under sustained load, compare idle and released Go heap bytes after a burst of session reads.
+The monitor can request a release after one minute with at least 256 MiB idle and unreleased.
+That amount must also reach half of the in-use heap. Check for a five-minute cooldown between requests.
+Confirm four concurrent session reads still work and a later read can reopen an idle connection.
+Stream text and verify live activity advances between the one-second metadata checkpoints. A tool change must persist immediately.

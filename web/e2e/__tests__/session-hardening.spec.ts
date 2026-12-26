@@ -513,9 +513,11 @@ test("operator cancels a running prompt, clears the transcript, and deletes the 
 
   const deletableSession = session;
   const stopResponse = await appPage.request.post(
-    runtime.url(sessionAPIPath(workspace.id, session.id, "/stop"))
+    runtime.url(sessionAPIPath(workspace.id, session.id, "/stop")),
+    { data: { wait: true } }
   );
-  expect(stopResponse.status(), await stopResponse.text()).toBe(204);
+  expect(stopResponse.status(), await stopResponse.text()).toBe(200);
+  expect(await stopResponse.json()).toMatchObject({ session_id: session.id, verified: true });
   const queue = await runtime.requestJSON<{ inputs: unknown[] }>(
     sessionAPIPath(workspace.id, session.id, "/prompt/queue")
   );
@@ -1063,9 +1065,11 @@ test("E2E-012 / E2E-025: composer honors default steering, explicit queue action
 
     // End this session before changing the daemon-wide follow-up setting.
     const stopResponse = await appPage.request.post(
-      runtime.url(sessionAPIPath(workspace.id, session.id, "/stop"))
+      runtime.url(sessionAPIPath(workspace.id, session.id, "/stop")),
+      { data: { wait: true } }
     );
-    expect(stopResponse.status(), await stopResponse.text()).toBe(204);
+    expect(stopResponse.status(), await stopResponse.text()).toBe(200);
+    expect(await stopResponse.json()).toMatchObject({ session_id: session.id, verified: true });
   });
 
   await test.step("E2E-025: flipping Follow-up behavior in Settings changes what Enter does, and the daemon holds the value", async () => {
@@ -1710,9 +1714,11 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
 
       // End the held turn's session so the daemon teardown has nothing left to cancel.
       const stopResponse = await appPage.request.post(
-        runtime.url(sessionAPIPath(workspace.id, session.id, "/stop"))
+        runtime.url(sessionAPIPath(workspace.id, session.id, "/stop")),
+        { data: { wait: true } }
       );
-      expect(stopResponse.status(), await stopResponse.text()).toBe(204);
+      expect(stopResponse.status(), await stopResponse.text()).toBe(200);
+      expect(await stopResponse.json()).toMatchObject({ session_id: session.id, verified: true });
     });
   });
 

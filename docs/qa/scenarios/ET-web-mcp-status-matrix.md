@@ -160,3 +160,17 @@ server, and it does not repeat the name, the source or a state that its label al
 server is one card with the status and its actions on the same line. A long reason wraps beside the
 actions, and the status takes a line of its own only when the two do not fit, for example with
 **Autorizar de novo** in Portuguese. The loading state keeps the group heading of the loaded list.
+
+### Background status after a change
+
+Use a local MCP fixture that can pause discovery. Start with a server that reports one tool.
+
+1. Wait for the cached observation to expire. Pause discovery and reopen Settings.
+2. Disable the server while its status shows **Checking**. Verify that the switch completes before discovery resumes.
+3. Change the fixture to return two tools. Enable the server again.
+4. Verify that the row shows **Checking** or the new tool count. It must not display the old count.
+5. Revoke approval during another refresh. Verify that Settings requests approval and stops discovery.
+6. Approve the server. Verify that the next status reflects the current tool count.
+7. Repeat the status check after an OAuth change. Verify that the previous authentication state does not return.
+8. Pause a live **Check**. Disable and enable the server, then release the old response.
+9. Verify that the previous count stays absent until a new probe completes. Other servers keep their observations.

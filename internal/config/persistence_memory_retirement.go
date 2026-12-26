@@ -18,8 +18,7 @@ const (
 )
 
 // Restored by #1618: v0.6.1 removed this shim while v0.6.0 homes still carried the values it
-// handles, which stopped the daemon from starting. One shim generation; remove it, its call
-// sites and their tests in v0.7.0.
+// handles, which stopped the daemon from starting. Keep this loader permanently.
 //
 // archiveRetiredMemorySettings moves retired memory and compaction settings into an inactive
 // comment archive at the end of the same document. A document that does not parse is returned

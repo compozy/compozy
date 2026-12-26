@@ -117,7 +117,7 @@ type stubClient struct {
 	searchMarketplaceFn        func(context.Context, string, int, string, MarketplaceReadScope) (MarketplaceListRecord, error)
 	marketplaceInfoFn          func(context.Context, string, string, string, MarketplaceReadScope) (MarketplaceEntryRecord, error)
 	refreshMarketplaceFn       func(context.Context) (MarketplaceRefreshRecord, error)
-	listSettingsMCPServersFn   func(context.Context, contract.SettingsLayeredScopeKind, string, string) (contract.SettingsMCPServersResponse, error)
+	listSettingsMCPServersFn   func(context.Context, contract.SettingsLayeredScopeKind, string, string, MCPServerStatusMode) (contract.SettingsMCPServersResponse, error)
 	getSettingsMCPAuthStatusFn func(context.Context, SettingsMCPAuthTarget) (SettingsMCPAuthStatusRecord, error)
 	beginSettingsMCPAuthFn     func(
 		context.Context,
@@ -954,9 +954,10 @@ func (s *stubClient) ListSettingsMCPServers(
 	scope contract.SettingsLayeredScopeKind,
 	workspaceID string,
 	profile string,
+	status MCPServerStatusMode,
 ) (contract.SettingsMCPServersResponse, error) {
 	if s.listSettingsMCPServersFn != nil {
-		return s.listSettingsMCPServersFn(ctx, scope, workspaceID, profile)
+		return s.listSettingsMCPServersFn(ctx, scope, workspaceID, profile, status)
 	}
 	return contract.SettingsMCPServersResponse{}, errors.New("unexpected ListSettingsMCPServers call")
 }

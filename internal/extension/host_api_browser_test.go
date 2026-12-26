@@ -64,7 +64,7 @@ func TestBrowserHostAPI(t *testing.T) {
 			t.Fatalf("Reopen permission = %+v, %v", areas, err)
 		}
 	})
-	t.Run("Should list browser profiles with or without the retired workspace selector", func(t *testing.T) {
+	t.Run("Should list browser profiles only without a workspace selector", func(t *testing.T) {
 		t.Parallel()
 		checker := &CapabilityChecker{}
 		checker.Register(
@@ -82,6 +82,12 @@ func TestBrowserHostAPI(t *testing.T) {
 				WithHostAPIBrowser(func() HostAPIBrowser { return service }),
 			)
 			_, err := h.Handle(t.Context(), "fixture", "browser/profiles/list", json.RawMessage(raw))
+			if raw != "{}" {
+				if err == nil || service.operation != "" {
+					t.Fatalf("unexpected profile request: %+v, %v", service, err)
+				}
+				continue
+			}
 			if err != nil || service.actor.WorkspaceID != "" || service.operation != "profiles" {
 				t.Fatalf("profiles = %+v, %v", service, err)
 			}

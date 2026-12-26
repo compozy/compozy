@@ -57,6 +57,33 @@ func testSessionDBOwner(sessionID string) store.SessionDBOwner {
 }
 
 func TestOpenSessionDBCreatesSchemaAndEnablesWAL(t *testing.T) {
+	t.Run("Should allow a read burst and release its extra SQLite connections", func(t *testing.T) {
+		t.Parallel()
+		db := openTestSessionDB(t, "sess-burst")
+		var readers []*sql.Conn
+		for range 4 {
+			reader, err := db.readDB.Conn(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			readers = append(readers, reader)
+		}
+		if used := db.readDB.Stats().InUse; used != 4 {
+			t.Fatalf("active readers = %d, want 4", used)
+		}
+		for _, reader := range readers {
+			if err := reader.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if idle := db.readDB.Stats().Idle; idle > 1 {
+			t.Fatalf("retained %d SQLite readers after a burst", idle)
+		}
+		if err := db.readDB.PingContext(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("Should classify snapshot creation failure as unavailable storage", func(t *testing.T) {
 		source := openTestSessionDB(t, "sess-snapshot-storage-failure")
 		if _, err := source.db.ExecContext(t.Context(), "CREATE TABLE snapshot_fixture (value TEXT)"); err != nil {
@@ -6206,17 +6233,23 @@ func TestOpenSessionDBReadOnly(t *testing.T) {
 			t.Fatalf("sql.Open(previous session stream) error = %v", err)
 		}
 		closeDB := registerTestSQLDBCleanup(t, "previous session stream", db)
-		if err := store.Apply(ctx, db, previousSessionMigrationStream(t)); err != nil {
+		// The recorded prefix must include the owner table and its guards before a reader can migrate it.
+		if err := store.Apply(ctx, db, sessionMigrationPrefixBefore(t, "00005_schema.sql")); err != nil {
 			t.Fatalf("Apply(previous session stream) error = %v", err)
-		}
-		if _, err := db.ExecContext(ctx, testSessionDBOwnerTableDDL); err != nil {
-			t.Fatalf("create behind session owner table error = %v", err)
 		}
 		if _, err := db.ExecContext(
 			ctx,
 			`INSERT INTO session_db_owner VALUES (1, 'sess-read-only-behind', 'ws-sessiondb-test')`,
 		); err != nil {
 			t.Fatalf("seed behind session owner error = %v", err)
+		}
+		if _, err := db.ExecContext(ctx, `INSERT INTO events (
+			id, sequence, turn_id, type, agent_name, content, timestamp
+		) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			"event-before-reader", 1, "turn-before-reader", acp.EventTypeDone, "coder",
+			`{"type":"done"}`, store.FormatTimestamp(time.Date(2026, 8, 3, 12, 0, 0, 0, time.UTC)),
+		); err != nil {
+			t.Fatalf("seed behind session event error = %v", err)
 		}
 		if err := closeDB(); err != nil {
 			t.Fatalf("Close(previous session stream) error = %v", err)
@@ -6228,6 +6261,26 @@ func TestOpenSessionDBReadOnly(t *testing.T) {
 			t.Fatalf("OpenSessionDBReadOnly(behind) error = %v, want ErrSchemaBehind", err)
 		}
 		assertReadOnlySessionDatabaseUnchanged(t, path, before)
+
+		// Background consumers can migrate only the database of the verified owner.
+		if _, err := OpenExistingSessionReader(ctx, testSessionDBOwner("foreign"), path); !errors.Is(
+			err, ErrSessionDBOwnerMismatch,
+		) {
+			t.Fatalf("foreign upgrade error = %v", err)
+		}
+		assertReadOnlySessionDatabaseUnchanged(t, path, before)
+		reader, err := OpenExistingSessionReader(ctx, testSessionDBOwner("sess-read-only-behind"), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		events, queryErr := reader.Query(ctx, EventQuery{})
+		if err := reader.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if queryErr != nil || len(events) != 1 || events[0].ID != "event-before-reader" ||
+			events[0].TurnID != "turn-before-reader" || events[0].Content != `{"type":"done"}` {
+			t.Fatalf("events after reader upgrade = %#v, error = %v", events, queryErr)
+		}
 	})
 
 	t.Run("Should query an existing database through the read-only contract", func(t *testing.T) {

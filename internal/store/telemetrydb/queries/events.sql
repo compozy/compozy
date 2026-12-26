@@ -25,6 +25,12 @@ DELETE FROM event_summaries WHERE seq IN (
   ORDER BY e.timestamp LIMIT sqlc.arg(batch_size)
 );
 
+-- name: DeleteSessionEventSummaries :execrows
+DELETE FROM event_summaries WHERE seq IN (
+  SELECT e.seq FROM event_summaries AS e WHERE e.session_id <> '' AND e.session_id = sqlc.arg(session_id)
+  LIMIT sqlc.arg(batch_size)
+);
+
 -- name: DeleteWorkspaceEventSummaries :execrows
 DELETE FROM event_summaries WHERE seq IN (
   SELECT e.seq FROM event_summaries AS e WHERE e.workspace_id <> '' AND e.workspace_id = sqlc.arg(workspace_id)

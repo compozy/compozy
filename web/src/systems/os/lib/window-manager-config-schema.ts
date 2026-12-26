@@ -13,21 +13,6 @@ const gapsSchema = z.strictObject({
   left: z.number().finite().nonnegative(),
 });
 
-/**
- * Config keys retired with tabs and splits (`_spec.md` §Config Lifecycle). The
- * daemon ignores them and may send them as zero values, leave them out, or pass
- * an old `config.toml` value through, so they are accepted with any value and
- * dropped: no parse fails on them and no domain type carries them. Remove in
- * v0.8.0, when the daemon stops serving them.
- */
-const retiredConfigKeys = {
-  raise_on_focus: z.unknown().optional(),
-  drag_away_policy: z.unknown().optional(),
-  group_move_modifier: z.unknown().optional(),
-  snap: z.unknown().optional(),
-  bindings: z.unknown().optional(),
-};
-
 const shortcutBindingSchema = z
   .union([z.string(), z.array(z.string())])
   .transform((binding): ShortcutBinding => {
@@ -45,13 +30,8 @@ export const shortcutsSchema = z
   })
   .transform((shortcuts): WindowManagerShortcutMap => shortcuts);
 
-/**
- * The daemon canonicalizes the retired `floating` policy to `tab`, but an override stored before
- * tabs may still carry it until v0.8.0: read it as `tab`, never type it as current.
- */
-const newWindowPolicySchema = z
-  .enum(["floating", "beside_focus", "tab"])
-  .transform(policy => (policy === "floating" ? "tab" : policy));
+// The daemon migrates stored overrides before it publishes a snapshot.
+const newWindowPolicySchema = z.enum(["beside_focus", "tab"]);
 
 export const windowManagerWorkspaceConfigSchema = z
   .strictObject({
@@ -68,7 +48,6 @@ export const windowManagerWorkspaceConfigSchema = z
     gaps: gapsSchema.optional(),
     shortcuts: shortcutsSchema.optional(),
     global_shortcuts: z.record(z.string(), z.string()).optional(),
-    ...retiredConfigKeys,
   })
   .transform((config): WindowManagerWorkspaceConfig => ({
     newWindowPolicy: config.new_window_policy,
@@ -100,7 +79,6 @@ export const windowManagerWireConfigSchema = z.strictObject({
   gaps: gapsSchema,
   shortcuts: shortcutsSchema,
   global_shortcuts: z.record(z.string(), z.string()),
-  ...retiredConfigKeys,
 });
 
 export function toWindowManagerConfig(

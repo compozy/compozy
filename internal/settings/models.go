@@ -247,11 +247,13 @@ type SkillSourcesOverride struct {
 type CollectionRequest struct {
 	SkipRuntimeStatus   bool
 	CachedRuntimeStatus bool
-	Owner               string
-	Collection          CollectionName
-	Scope               ScopeKind
-	WorkspaceID         string
-	ProfileName         string
+	// RefreshRuntimeStatus lets the settings page request a refresh. Passive status reads never set it.
+	RefreshRuntimeStatus bool
+	Owner                string
+	Collection           CollectionName
+	Scope                ScopeKind
+	WorkspaceID          string
+	ProfileName          string
 }
 
 // CollectionItemPutRequest identifies one collection upsert.

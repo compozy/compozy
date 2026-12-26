@@ -110,40 +110,9 @@ func subagentCursorVersion(order string) int {
 	return 1
 }
 
-// decodeSubagentCursor reads a cursor minted for the query's order.
-//
-// Compatibility shim (#1732, remove in v0.8.0): an urgency cursor minted
-// before the upgrade carries version 1 and the older rank (waiting, failed,
-// working, queued, settled). It still pages, through legacyUrgencyPosition.
+// decodeSubagentCursor rejects a different urgency order before it can skip any rows.
 func decodeSubagentCursor(cursor, order, fingerprint string) (subagentPosition, error) {
-	version := subagentCursorVersion(order)
-	pos, err := listcursor.Decode[subagentPosition](cursor, version, "subagents", fingerprint, 0)
-	if err == nil || version == 1 || !errors.Is(err, listcursor.ErrInvalid) {
-		return pos, err
-	}
-	legacy, legacyErr := listcursor.Decode[subagentPosition](cursor, 1, "subagents", fingerprint, 0)
-	if legacyErr != nil {
-		return pos, err
-	}
-	return legacyUrgencyPosition(legacy), nil
-}
-
-// legacyUrgencyPosition maps a version 1 urgency position onto the current
-// rank so the rest of the list still pages and no unseen row is skipped.
-// Waiting (0), queued (3) and settled (4) keep their rank and the rows before
-// them, so their position carries over. The old rank swapped failed (1) and
-// working (2): a failed position has shown no working row yet, so it resumes
-// right after the waiting rows; a working position resumes in the working
-// rank. Either may repeat failed rows the client already holds, never hide one.
-func legacyUrgencyPosition(pos subagentPosition) subagentPosition {
-	switch pos.Rank {
-	case 1:
-		// No row has an empty creation instant, so ("", id) sorts after every waiting row.
-		return subagentPosition{CreatedAt: "", ID: pos.ID, Rank: 0}
-	case 2:
-		pos.Rank = 1
-	}
-	return pos
+	return listcursor.Decode[subagentPosition](cursor, subagentCursorVersion(order), "subagents", fingerprint, 0)
 }
 
 // normalizeSubagentListQuery bounds the page size and canonicalizes the

@@ -15,9 +15,8 @@ type windowManagerArrangeResourcePayload struct {
 
 func newLayoutArrangeCommand(deps commandDeps) *cobra.Command {
 	var flags windowManagerMutationFlags
-	var desktopID, arrangement, frameRaw, groupID, resourceID string
+	var desktopID, arrangement, resourceID string
 	var windowIDs []string
-	var keepFrames bool
 	cmd := &cobra.Command{
 		Use:   windowManagerArrangeKey,
 		Short: "Arrange explicit windows or apply a declarative layout resource",
@@ -28,10 +27,7 @@ func newLayoutArrangeCommand(deps commandDeps) *cobra.Command {
 				desktopID,
 				windowIDs,
 				arrangement,
-				frameRaw,
-				groupID,
 				resourceID,
-				keepFrames,
 			)
 			if err != nil {
 				return err
@@ -59,22 +55,9 @@ func newLayoutArrangeCommand(deps commandDeps) *cobra.Command {
 		&arrangement,
 		windowManagerArrangementFlag,
 		"",
-		"Arrangement: horizontal, vertical, grid, main_stack, or stack (deprecated)",
+		"Arrangement: horizontal, vertical, grid, or main_stack",
 	)
-	cmd.Flags().StringVar(
-		&frameRaw,
-		windowManagerFrameFlag,
-		"",
-		"Deprecated: ignored frame; removed in v0.8.0",
-	)
-	cmd.Flags().StringVar(&groupID, windowManagerGroupFlag, "", "Deprecated: ignored group ID; removed in v0.8.0")
 	cmd.Flags().StringVar(&resourceID, windowManagerResourceFlag, "", "Declarative layout resource ID")
-	cmd.Flags().BoolVar(
-		&keepFrames,
-		windowManagerKeepFramesFlag,
-		false,
-		"Deprecated: ignored; removed in v0.8.0",
-	)
 	return cmd
 }
 
@@ -83,10 +66,7 @@ func resolveWindowManagerArrangePayload(
 	desktopID string,
 	windowIDs []string,
 	arrangement string,
-	frameRaw string,
-	groupID string,
 	resourceID string,
-	keepFrames bool,
 ) (any, error) {
 	if cmd.Flags().Changed(windowManagerResourceFlag) {
 		resourceID, err := requiredWindowManagerFlag(resourceID, windowManagerResourceFlag)
@@ -97,9 +77,6 @@ func resolveWindowManagerArrangePayload(
 			desktopCommandKey,
 			windowCommandKey,
 			windowManagerArrangementFlag,
-			windowManagerFrameFlag,
-			windowManagerGroupFlag,
-			windowManagerKeepFramesFlag,
 		}
 		for _, flagName := range inlineFlags {
 			if cmd.Flags().Changed(flagName) {
@@ -129,19 +106,9 @@ func resolveWindowManagerArrangePayload(
 	if !isWindowManagerArrangement(arrangementKind) {
 		return nil, cliErrorf("cli: unsupported --arrangement %q", arrangement)
 	}
-	frame, err := optionalWindowManagerNormalizedRect(cmd, windowManagerFrameFlag, frameRaw)
-	if err != nil {
-		return nil, err
-	}
-	var normalizedFrame windowmanager.NormalizedRect
-	if frame != nil {
-		normalizedFrame = *frame
-	}
 	return contract.WindowManagerArrangeLayoutPayload{
 		DesktopID: windowmanager.DesktopID(desktopID), WindowIDs: participants,
-		Arrangement: arrangementKind, Frame: normalizedFrame,
-		GroupID:    windowmanager.GroupID(strings.TrimSpace(groupID)),
-		KeepFrames: keepFrames,
+		Arrangement: arrangementKind,
 	}, nil
 }
 
@@ -194,96 +161,16 @@ func newLayoutResizeCommand(deps commandDeps) *cobra.Command {
 	return cmd
 }
 
-func newLayoutFrameResizeCommand(deps commandDeps) *cobra.Command {
-	var flags windowManagerMutationFlags
-	var desktopID string
-	var edits []string
-	cmd := &cobra.Command{
-		Use:   "frame-resize",
-		Short: "Deprecated no-op: use layout resize; removed in v0.8.0",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			desktopID, err := requiredWindowManagerFlag(desktopID, "desktop")
-			if err != nil {
-				return err
-			}
-			payloadEdits, err := parseWindowManagerFrameEdits(edits)
-			if err != nil {
-				return err
-			}
-			request, err := flags.request(
-				cmd,
-				deps,
-				contract.WindowManagerCommandLayoutFrameResize,
-				contract.WindowManagerFrameResizeLayoutPayload{
-					DesktopID: windowmanager.DesktopID(desktopID),
-					Edits:     payloadEdits,
-				},
-			)
-			if err != nil {
-				return err
-			}
-			result, err := executeWindowManagerCommand(cmd, deps, request)
-			if err != nil {
-				return err
-			}
-			return writeCommandOutput(cmd, windowManagerResultBundle(&result))
-		},
-	}
-	flags.add(cmd)
-	cmd.Flags().StringVar(&desktopID, "desktop", "", "Desktop ID")
-	cmd.Flags().StringArrayVar(
-		&edits,
-		"edit",
-		nil,
-		"Deprecated until v0.8.0: ignored group frame edit as <group-id>=<x>,<y>,<width>,<height> (repeatable)",
-	)
-	return cmd
-}
-
-func parseWindowManagerFrameEdits(values []string) ([]contract.WindowManagerGroupFrameEditPayload, error) {
-	if len(values) == 0 {
-		return nil, cliErrorf("cli: at least one --edit is required")
-	}
-	edits := make([]contract.WindowManagerGroupFrameEditPayload, 0, len(values))
-	seen := make(map[string]struct{}, len(values))
-	for _, value := range values {
-		groupID, rectRaw, found := strings.Cut(value, "=")
-		groupID = strings.TrimSpace(groupID)
-		if !found || groupID == "" {
-			return nil, cliErrorf("cli: --edit %q must be <group-id>=<x>,<y>,<width>,<height>", value)
-		}
-		if _, duplicate := seen[groupID]; duplicate {
-			return nil, cliErrorf("cli: --edit contains duplicate group %q", groupID)
-		}
-		seen[groupID] = struct{}{}
-		rect, err := parseWindowManagerRectValue("edit", rectRaw)
-		if err != nil {
-			return nil, err
-		}
-		edits = append(edits, contract.WindowManagerGroupFrameEditPayload{
-			GroupID: windowmanager.GroupID(groupID),
-			Frame:   rect,
-		})
-	}
-	return edits, nil
-}
-
 func newLayoutBalanceCommand(deps commandDeps) *cobra.Command {
 	var flags windowManagerMutationFlags
-	var groupID, splitID, tabID string
+	var splitID, tabID string
 	cmd := &cobra.Command{
 		Use: "balance", Short: "Equalize one split or every split in a tab", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			groupSet := strings.TrimSpace(groupID) != ""
 			splitSet := strings.TrimSpace(splitID) != ""
 			tabSet := strings.TrimSpace(tabID) != ""
-			if (groupSet && (splitSet || tabSet)) || (splitSet == tabSet && !groupSet) {
-				return cliErrorf("cli: exactly one of --tab, --group, or --split is required")
-			}
-			var group *windowmanager.GroupID
-			if groupSet {
-				group = new(windowmanager.GroupID(strings.TrimSpace(groupID)))
+			if splitSet == tabSet {
+				return cliErrorf("cli: exactly one of --tab or --split is required")
 			}
 			var split *windowmanager.NodeID
 			if splitSet {
@@ -294,7 +181,7 @@ func newLayoutBalanceCommand(deps commandDeps) *cobra.Command {
 				deps,
 				contract.WindowManagerCommandLayoutBalance,
 				contract.WindowManagerBalanceLayoutPayload{
-					GroupID: group, SplitID: split, TabID: windowManagerBalanceTabID(tabID),
+					SplitID: split, TabID: windowManagerBalanceTabID(tabID),
 				},
 			)
 			if err != nil {
@@ -309,7 +196,6 @@ func newLayoutBalanceCommand(deps commandDeps) *cobra.Command {
 	}
 	flags.add(cmd)
 	cmd.Flags().StringVar(&tabID, "tab", "", "Tab ID")
-	cmd.Flags().StringVar(&groupID, windowManagerGroupFlag, "", "Deprecated alias of --tab; removed in v0.8.0")
 	cmd.Flags().StringVar(&splitID, "split", "", "Split node ID")
 	return cmd
 }
@@ -363,7 +249,7 @@ func newLayoutHistoryCommand(
 func isWindowManagerArrangement(arrangement windowmanager.Arrangement) bool {
 	switch arrangement {
 	case windowmanager.ArrangementHorizontal, windowmanager.ArrangementVertical,
-		windowmanager.ArrangementGrid, windowmanager.ArrangementStack, windowmanager.ArrangementMainStack:
+		windowmanager.ArrangementGrid, windowmanager.ArrangementMainStack:
 		return true
 	default:
 		return false

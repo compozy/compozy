@@ -2,38 +2,43 @@ package windowmanager
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
+	"sync"
 )
 
-// WarnRetiredConfigKey reports a boundary translation once per process until v0.8.0.
+var retiredConfigWarnings sync.Map
+
+// WarnRetiredConfigKey reports the required settings migration once per key.
 func WarnRetiredConfigKey(key string, translated bool) {
-	WarnSurfaceDeprecation(context.Background(), nil, RetiredConfigDeprecation(key, translated), "config", nil)
+	if _, reported := retiredConfigWarnings.LoadOrStore(key, struct{}{}); !reported {
+		slog.Warn(RetiredConfigWarning(key, translated), "key", key)
+	}
 }
 
-// RetiredConfigDeprecation describes a config translation until v0.8.0.
 func RetiredConfigDeprecation(key string, translated bool) Deprecation {
 	replacement := "remove window_manager." + key
 	if translated {
-		replacement = `window_manager.new_window_policy = "tab"`
+		replacement = "window_manager.new_window_policy = \"tab\""
 	}
-	entry := SurfaceDeprecation("window_manager." + key)
-	entry.Replacement = replacement
-	entry.Message = RetiredConfigWarning(key, translated)
-	return entry
+	return Deprecation{
+		Code:        "window_manager_surface_deprecated",
+		Surface:     "window_manager." + key,
+		Replacement: replacement,
+		Message:     RetiredConfigWarning(key, translated),
+	}
 }
 
-// RetiredConfigWarning is the operator-facing warning for a v0.7 config shim.
 func RetiredConfigWarning(key string, translated bool) string {
 	if translated {
-		return `warning: window_manager.new_window_policy = "floating" is deprecated; use "tab" before v0.8.0.`
+		return "warning: window_manager.new_window_policy = \"floating\" is deprecated. Use \"tab\"."
 	}
-	return "warning: window_manager." + key + " is retired and ignored; remove it before v0.8.0."
+	return "warning: window_manager." + key + " is retired. Remove it from your settings."
 }
 
-// DecodeWorkspaceConfigJSON returns effective overrides and separate input deprecations until v0.8.0.
+// DecodeWorkspaceConfigJSON loads saved overrides and reports retired keys.
 func DecodeWorkspaceConfigJSON(data []byte) (WorkspaceConfig, []Deprecation, error) {
 	var deprecations []Deprecation
 	translated, err := translateWorkspaceConfigJSON(data, func(key string, translated bool) {
@@ -48,6 +53,7 @@ func DecodeWorkspaceConfigJSON(data []byte) (WorkspaceConfig, []Deprecation, err
 	if err := decoder.Decode(&decoded); err != nil {
 		return WorkspaceConfig{}, nil, err
 	}
+	decoded.Shortcuts, _ = MigrateSavedAutomationShortcuts(decoded.Shortcuts, nil)
 	return decoded, deprecations, nil
 }
 
@@ -123,4 +129,19 @@ func translateWorkspaceConfigJSON(data []byte, warn func(string, bool)) ([]byte,
 		}
 	}
 	return json.Marshal(fields)
+}
+
+// Undo and redo store typed overrides separately from the top-level snapshot.
+func migrateSavedHistoryState(state *State) {
+	migrateSavedWindows(state.Windows, state.ClosedEntries)
+	overrides := &state.Overrides
+	overrides.RaiseOnFocus = nil
+	overrides.DragAwayPolicy = nil
+	overrides.GroupMoveModifier = nil
+	overrides.Snap = nil
+	overrides.Bindings = nil
+	if overrides.NewWindowPolicy != nil && *overrides.NewWindowPolicy == "floating" {
+		overrides.NewWindowPolicy = new(NewWindowTab)
+	}
+	overrides.Shortcuts, _ = MigrateSavedAutomationShortcuts(overrides.Shortcuts, nil)
 }

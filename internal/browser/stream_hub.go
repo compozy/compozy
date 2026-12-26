@@ -3,7 +3,6 @@ package browser
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
 	"sync"
 	"time"
 
@@ -15,7 +14,6 @@ import (
 type ViewerWindow interface {
 	Offer(jpeg []byte, motion bool, now time.Time) error
 	Control(data []byte) error
-	PageNotice(tabID string, logger *slog.Logger) error
 	DiscardFrames()
 	Pause(paused bool)
 	Ack(now time.Time)

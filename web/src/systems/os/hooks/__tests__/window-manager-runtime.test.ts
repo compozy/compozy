@@ -430,7 +430,6 @@ describe("WindowManagerRuntime", () => {
       changes: EMPTY_CHANGES,
       diagnostics: [],
       client: null,
-      deprecations: [],
       rebasedFrom: null,
     });
     const runtime = new WindowManagerRuntime(queryClient);
@@ -544,7 +543,6 @@ describe("WindowManagerRuntime", () => {
       changes: { ...EMPTY_CHANGES, clientIds: client ? ["client:web"] : [] },
       diagnostics: [],
       client,
-      deprecations: [],
       rebasedFrom: null,
     });
     // A tab-bar or dock click: nothing acts on its result but the window it shows.
@@ -859,7 +857,6 @@ describe("WindowManagerRuntime", () => {
       changes: { ...EMPTY_CHANGES, clientIds: ["client:web"] },
       diagnostics: [],
       client,
-      deprecations: [],
       rebasedFrom: null,
     });
 
@@ -1076,7 +1073,6 @@ describe("WindowManagerRuntime", () => {
               changes: EMPTY_CHANGES,
               diagnostics: [],
               client: null,
-              deprecations: [],
               rebasedFrom: null,
             });
         })
@@ -1223,7 +1219,6 @@ describe("WindowManagerRuntime", () => {
         changes: EMPTY_CHANGES,
         diagnostics: [],
         client: null,
-        deprecations: [],
         rebasedFrom: null,
       });
     const runtime = new WindowManagerRuntime(queryClient);
@@ -1254,7 +1249,6 @@ describe("WindowManagerRuntime", () => {
       changes: EMPTY_CHANGES,
       diagnostics: [],
       client: null,
-      deprecations: [],
       rebasedFrom: null,
     });
     await expect(Promise.all([adoption.completion, fresh.completion])).resolves.toEqual([
@@ -1301,7 +1295,6 @@ describe("WindowManagerRuntime", () => {
       changes: EMPTY_CHANGES,
       diagnostics: [],
       client: null,
-      deprecations: [],
       rebasedFrom: null,
     });
     const runtime = new WindowManagerRuntime(queryClient);
@@ -1355,7 +1348,6 @@ describe("WindowManagerRuntime", () => {
       changes: EMPTY_CHANGES,
       diagnostics: [],
       client: null,
-      deprecations: [],
       rebasedFrom: null,
     };
     vi.mocked(executeWindowManagerCommand)
@@ -1460,7 +1452,6 @@ describe("WindowManagerRuntime", () => {
       changes: EMPTY_CHANGES,
       diagnostics: [],
       client: null,
-      deprecations: [],
       rebasedFrom: null,
     });
 
@@ -1512,7 +1503,6 @@ describe("WindowManagerRuntime", () => {
       },
       diagnostics: [],
       client: null,
-      deprecations: [],
       rebasedFrom: null,
     });
     await expect(first.completion).resolves.toBe(true);
@@ -1529,7 +1519,6 @@ describe("WindowManagerRuntime", () => {
       },
       diagnostics: [],
       client: null,
-      deprecations: [],
       rebasedFrom: null,
     });
 
@@ -1654,7 +1643,6 @@ describe("WindowManagerRuntime", () => {
       changes: { ...EMPTY_CHANGES, windowIds: [id] },
       diagnostics: [],
       client: null,
-      deprecations: [],
       rebasedFrom: null,
     });
 
@@ -2353,7 +2341,6 @@ describe("WindowManagerRuntime", () => {
             focusOrder: [landing],
           },
           diagnostics: [],
-          deprecations: [],
           rebasedFrom: null,
         });
         if (switched) reply.resolve(answer(8, "b"));
@@ -2522,7 +2509,6 @@ describe("WindowManagerRuntime", () => {
               focusOrder: [landing, id],
             },
             diagnostics: [],
-            deprecations: [],
             rebasedFrom: null,
           });
         const switching = runtime.retargetWindow(id, "b", card("b"));
@@ -2807,7 +2793,6 @@ describe("WindowManagerRuntime", () => {
       changes: WindowManagerChangeSet;
       diagnostics: [];
       client: null;
-      deprecations: [];
       rebasedFrom: null;
     }) => void;
     vi.mocked(executeWindowManagerCommand).mockReturnValueOnce(
@@ -2858,7 +2843,6 @@ describe("WindowManagerRuntime", () => {
       changes: EMPTY_CHANGES,
       diagnostics: [],
       client: null,
-      deprecations: [],
       rebasedFrom: null,
     });
 
@@ -3082,7 +3066,6 @@ describe("WindowManagerRuntime", () => {
       changes: EMPTY_CHANGES,
       diagnostics: [],
       client: null,
-      deprecations: [],
       rebasedFrom: null,
     });
     const runtime = new WindowManagerRuntime(queryClient);
@@ -3143,7 +3126,6 @@ describe("WindowManagerRuntime", () => {
       applied: true,
       changes: EMPTY_CHANGES,
       diagnostics: [],
-      deprecations: [],
       client: null,
       rebasedFrom: null,
     });
@@ -3229,7 +3211,6 @@ describe("WindowManagerRuntime", () => {
       changes: { ...EMPTY_CHANGES, windowIds: [firstId] },
       diagnostics: [],
       client: null,
-      deprecations: [],
       rebasedFrom: null,
     });
     const runtime = new WindowManagerRuntime(queryClient);
@@ -3302,7 +3283,6 @@ describe("WindowManagerRuntime", () => {
         focusOrder: ["app:loops", "app:vault"],
         activeTab: { "desktop:one": tabIdFor("app:loops") },
       },
-      deprecations: [],
       rebasedFrom: null,
     });
     const runtime = new WindowManagerRuntime(queryClient);
@@ -3406,7 +3386,6 @@ describe("WindowManagerRuntime", () => {
         focusedWindowId,
         focusOrder: [focusedWindowId],
       },
-      deprecations: [],
       rebasedFrom: null,
     });
 
@@ -3552,7 +3531,6 @@ describe("WindowManagerRuntime", () => {
       changes: { ...EMPTY_CHANGES, windowIds: [sessionId], clientIds: ["client:web"] },
       diagnostics: [],
       client: focusedClient,
-      deprecations: [],
       rebasedFrom: null,
     });
     const runtime = new WindowManagerRuntime(queryClient);
@@ -3643,7 +3621,6 @@ describe("WindowManagerRuntime", () => {
         },
         diagnostics: [],
         client: focusedClient,
-        deprecations: [],
         rebasedFrom: null,
       });
     vi.mocked(fetchWindowManagerSnapshot).mockResolvedValue(refreshed);
@@ -3873,7 +3850,6 @@ describe("WindowManagerRuntime", () => {
       applied: false,
       changes: EMPTY_CHANGES,
       diagnostics: [],
-      deprecations: [],
       client: null,
       rebasedFrom: null,
     });
@@ -3935,7 +3911,6 @@ describe("WindowManagerRuntime", () => {
       applied: true,
       changes: EMPTY_CHANGES,
       diagnostics: [],
-      deprecations: [],
       client: null,
       rebasedFrom: null,
     });
@@ -3980,7 +3955,6 @@ describe("WindowManagerRuntime", () => {
       applied: true,
       changes: EMPTY_CHANGES,
       diagnostics: [],
-      deprecations: [],
       client: null,
       rebasedFrom: null,
     });
@@ -4042,7 +4016,6 @@ describe("WindowManagerRuntime", () => {
           applied: true,
           changes: EMPTY_CHANGES,
           diagnostics: [],
-          deprecations: [],
           client: null,
           rebasedFrom: null,
         };
@@ -4090,7 +4063,6 @@ describe("WindowManagerRuntime", () => {
       applied: true,
       changes: EMPTY_CHANGES,
       diagnostics: [],
-      deprecations: [],
       client: null,
       rebasedFrom: null,
     });
@@ -4167,7 +4139,6 @@ describe("WindowManagerRuntime", () => {
         applied: true,
         changes: EMPTY_CHANGES,
         diagnostics: [],
-        deprecations: [],
         client: null,
         rebasedFrom: null,
       });
@@ -4480,7 +4451,6 @@ describe("WindowManagerRuntime guarded close", () => {
       changes: EMPTY_CHANGES,
       diagnostics: [],
       client: null,
-      deprecations: [],
       rebasedFrom: null,
     });
     await expect(runtime.closeWindowScoped("app:loops", "group")).resolves.toBe(true);
@@ -4542,7 +4512,6 @@ describe("WindowManagerRuntime guarded close", () => {
           changes: EMPTY_CHANGES,
           diagnostics: [],
           client: null,
-          deprecations: [],
           rebasedFrom: null,
         });
 
@@ -4566,7 +4535,6 @@ describe("WindowManagerRuntime guarded close", () => {
       changes: EMPTY_CHANGES,
       diagnostics: [],
       client: null,
-      deprecations: [],
       rebasedFrom: null,
     });
     await expect(runtime.closeWindow("app:loops", true)).resolves.toBe(true);
@@ -4617,7 +4585,6 @@ describe("WindowManagerRuntime guarded close", () => {
         changes: EMPTY_CHANGES,
         diagnostics: [],
         client: null,
-        deprecations: [],
         rebasedFrom: null,
       });
       const unsaved = new UnsavedWindowClose();
@@ -4812,7 +4779,6 @@ describe("WindowManagerRuntime in-window view transitions", () => {
         changes: { ...EMPTY_CHANGES, windowIds: [id] },
         diagnostics: [],
         client: null,
-        deprecations: [],
         rebasedFrom: null,
       });
     } else {

@@ -17,11 +17,10 @@ import {
   OsPaletteSessionSearchEmpty,
   OsPaletteSessionSearchNeedsWord,
 } from "../components/os-palette-session-search-empty";
-import { OsPaletteChipsSkeleton } from "../components/os-palette-skeletons";
 import { paletteSearchRows, type PaletteSessionsRows } from "./palette-search-rows";
 import {
   paletteSessionFilter,
-  paletteSessionFilterChoices,
+  PALETTE_SESSION_FILTER_LIST,
   paletteSessionFilterCounts,
 } from "./palette-session-filters";
 import {
@@ -75,9 +74,7 @@ export function paletteSessionsSearchContent({
     [...titles, ...targets, ...messages].map(result => result.view),
     locale
   );
-  // A state that these results do not have cannot hide them.
-  const offered = paletteSessionFilterChoices(counts, "all");
-  const filter = offered.find(choice => choice.id === filterId) ?? paletteSessionFilter("all");
+  const filter = paletteSessionFilter(filterId);
   const group = (heading: string, results: readonly PaletteSearchResult[]) =>
     paletteSearchRows(
       results.filter(result => filter.matches(result.view, locale)),
@@ -91,19 +88,21 @@ export function paletteSessionsSearchContent({
   const awaiting = !search.settled && !search.failed;
   return {
     rows,
-    header:
-      offered.length === 0 ? (
-        awaiting ? (
-          <OsPaletteChipsSkeleton />
-        ) : null
-      ) : (
-        <OsPaletteSessionChips
-          counts={counts}
-          filterId={filter.id}
-          filters={offered}
-          onFilterChange={setFilterId}
-        />
-      ),
+    header: (
+      <OsPaletteSessionChips
+        counts={
+          search.settled && !waiting
+            ? filterId === "all"
+              ? counts
+              : { [filterId]: counts[filterId] }
+            : undefined
+        }
+        lowerBound={search.truncated}
+        filterId={filter.id}
+        filters={PALETTE_SESSION_FILTER_LIST}
+        onFilterChange={setFilterId}
+      />
+    ),
     awaitingRows: awaiting,
     empty: (
       <OsPaletteSessionSearchEmpty

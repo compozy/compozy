@@ -241,7 +241,7 @@ func TestCmdPaletteLanguage(t *testing.T) {
 }
 
 func TestCmdPaletteInvocationLanguage(t *testing.T) {
-	t.Run("Should translate alias validation and retain retired command IDs in warnings", func(t *testing.T) {
+	t.Run("Should translate alias validation", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		client := &cmdPaletteTestClient{DaemonClient: withWorkspaceResolution(&stubClient{})}
 		client.commands.Commands = []contract.CmdPaletteCommand{{ID: "app.open.automations", Source: "core"}}
@@ -251,21 +251,6 @@ func TestCmdPaletteInvocationLanguage(t *testing.T) {
 		)
 		if exit != 2 || !strings.Contains(stderr, "de 1 a 32 caracteres sem espaços em branco") {
 			t.Fatalf("alias exit = %d, error = %q", exit, stderr)
-		}
-		for _, tc := range []struct{ format, warning string }{
-			{
-				"human",
-				"aviso: o comando \"app.open.jobs\" está obsoleto", //nolint:misspell // pt-BR catalog text
-			},
-			{"json", "warning: command \"app.open.jobs\" is deprecated"},
-		} {
-			_, stderr, err := executeRootCommand(
-				t, deps, "cmd-palette", "inspect", "app.open.jobs", "--workspace", "workspace-1", "-o", tc.format,
-			)
-			if err != nil || !strings.Contains(stderr, tc.warning) ||
-				!strings.Contains(stderr, "app.open.automations") {
-				t.Fatalf("inspect %s stderr = %q, error = %v", tc.format, stderr, err)
-			}
 		}
 	})
 	t.Run("Should keep field IDs, unknown details and the structured invocation error intact", func(t *testing.T) {
@@ -406,59 +391,6 @@ func TestCmdPaletteCommands(t *testing.T) {
 		}
 		if output.Status != cmdpalette.InvokeStatusApprovalPending || output.ApprovalID != "approval-1" {
 			t.Fatalf("invoke output = %#v", output)
-		}
-	})
-
-	t.Run("Should invoke retired window palette IDs with one-release warnings", func(t *testing.T) {
-		t.Parallel()
-		for _, id := range windowmanager.RetiredPaletteCommandIDs() {
-			client := newClient()
-			client.invokeResult = contract.CmdPaletteInvokeResult{Status: cmdpalette.InvokeStatusOK}
-			stdout, stderr, err := executeRootCommand(t, newTestDeps(t, client),
-				"cmd-palette", "invoke", id, "--workspace", "workspace-1", "-o", "json")
-			if err != nil || client.invokeCommand != id ||
-				!strings.Contains(stderr, id) || !strings.Contains(stderr, "v0.8.0") {
-				t.Fatalf("id=%s command=%s stderr=%s error=%v", id, client.invokeCommand, stderr, err)
-			}
-			var output cmdPaletteInvokeOutputRecord
-			if err := json.Unmarshal([]byte(stdout), &output); err != nil || output.Command != id {
-				t.Fatalf("invoke output=%s error=%v, want command %s", stdout, err, id)
-			}
-		}
-	})
-
-	t.Run("Should resolve retired automation palette IDs with a deprecation warning", func(t *testing.T) {
-		t.Parallel()
-		client := newClient()
-		client.commands.Commands = []contract.CmdPaletteCommand{
-			{ID: "app.open.automations", Source: "core", Available: true},
-		}
-		client.invokeResult = contract.CmdPaletteInvokeResult{Status: cmdpalette.InvokeStatusOK}
-		_, stderr, err := executeRootCommand(
-			t,
-			newTestDeps(t, client),
-			"cmd-palette", "invoke", "app.open.jobs", "--workspace", "workspace-1", "-o", "json",
-		)
-		if err != nil {
-			t.Fatalf("cmd-palette invoke error = %v", err)
-		}
-		if client.invokeCommand != "app.open.automations" {
-			t.Fatalf("invoke command = %q, want app.open.automations", client.invokeCommand)
-		}
-		want := `warning: command "app.open.jobs" is deprecated and will be removed in v0.5.0; use "app.open.automations"`
-		if !strings.Contains(stderr, want) {
-			t.Fatalf("stderr = %q, want %q", stderr, want)
-		}
-		stdout, _, err := executeRootCommand(
-			t,
-			newTestDeps(t, client),
-			"cmd-palette", "inspect", "app.open.triggers", "--workspace", "workspace-1", "-o", "json",
-		)
-		if err != nil {
-			t.Fatalf("cmd-palette inspect error = %v", err)
-		}
-		if !strings.Contains(stdout, `"app.open.automations"`) {
-			t.Fatalf("inspect output = %q, want the automations command", stdout)
 		}
 	})
 

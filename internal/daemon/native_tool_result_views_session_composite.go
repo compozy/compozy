@@ -67,7 +67,7 @@ type sessionDescribeResult struct {
 	Session     contract.SessionPayload  `json:"session"`
 	Events      []any                    `json:"events"`
 	EventsPage  nativeSessionPage        `json:"events_page"`
-	History     []any                    `json:"history"`
+	History     []nativeHistoryTurn      `json:"history"`
 	HistoryPage nativeSessionPage        `json:"history_page"`
 }
 

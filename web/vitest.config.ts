@@ -24,7 +24,7 @@ const webDomTsTests = [
   "src/lib/__tests__/scroll-owner.test.ts",
   "src/lib/__tests__/ticketed-event-source.test.ts",
   "src/lib/__tests__/ticketed-web-socket.test.ts",
-  "src/routes/_app/__tests__/-legacy-automation-redirect.test.ts",
+  "src/routes/_app/__tests__/-automations.test.ts",
   "src/routes/_app/__tests__/-session-workspace-switch-action.test.ts",
   "src/storybook/__tests__/msw.test.ts",
   "src/storybook/__tests__/route-story-registry.test.ts",

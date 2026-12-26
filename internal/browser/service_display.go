@@ -291,7 +291,6 @@ func (s *Stream) handleDisplay(ctx context.Context, raw []byte) error {
 		return s.sendViewerError(ErrorCodeInvalidRequest, "The browser display settings are invalid.")
 	}
 	s.window.SetWideWindow(slices.Contains(next.Features, "wide_window"))
-	s.window.SetPageInfo(slices.Contains(next.Features, "page_info"))
 	if s.remote {
 		next.DPR = min(next.DPR, 2)
 	} else {

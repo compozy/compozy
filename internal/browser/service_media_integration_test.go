@@ -2097,7 +2097,6 @@ func TestStreamFirstPaint(t *testing.T) {
 	s, err := m.Attach(ctx, human, v.TabID, ticket.Token, wire.NewFrameWindow(nil))
 	requireOK(t, err)
 	defer func() { requireOK(t, s.Close(ctx)) }()
-	s.window.SetPageInfo(true)
 	requireOK(t, s.Handle(ctx, []byte(`{"type":"take_control"}`)))
 	stopTrace := traceHistoryEvents(t, ctx, s.tab)
 	defer stopTrace()

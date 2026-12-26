@@ -284,45 +284,6 @@ func decideMCPSource(
 	return decision, err
 }
 
-func requireMCPSourceConsent(ctx context.Context, state *bootState, source toolspkg.SourceRef) error {
-	decision, err := mcpSourceConsent(
-		ctx,
-		state,
-		toolspkg.Scope{ProfileID: source.ProfileID, WorkspaceID: source.WorkspaceID},
-		source,
-	)
-	if err != nil {
-		return err
-	}
-	if decision.Disabled || !decision.Admitted {
-		name := firstNonEmpty(source.RawServerName, source.Owner)
-		message := fmt.Sprintf("%s was removed from CompozyOS", name)
-		if decision.Disabled {
-			message = fmt.Sprintf("MCP server %q is off", name)
-		} else if decision.DefinitionDigest != "" {
-			workspace := source.WorkspaceID
-			if state.workspaceResolver != nil {
-				if resolved, resolveErr := state.workspaceResolver.Resolve(ctx, workspace); resolveErr == nil {
-					workspace = resolved.Name
-				}
-			}
-			message = fmt.Sprintf(
-				"%s is waiting for approval in %s. Allow it in Settings → MCP servers.",
-				name,
-				workspace,
-			)
-		}
-		return toolspkg.NewToolError(
-			"source_disabled",
-			"",
-			message,
-			toolspkg.ErrToolDenied,
-			toolspkg.ReasonSourceDisabled,
-		)
-	}
-	return nil
-}
-
 func (s settingsMCPConsent) RecordWorkspaceMCPWrite(
 	ctx context.Context,
 	w settingspkg.WorkspaceMCPWrite,

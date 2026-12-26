@@ -65,16 +65,13 @@ func windowManagerHookPayloads(profileID string, event windowmanager.Event) []wi
 				Revision:    uint64(event.Revision),
 				CommandID:   string(event.CommandID),
 				Changes: hookspkg.WindowManagerChanges{
-					DesktopIDs:     windowManagerHookIDs(event.Changes.DesktopIDs),
-					TabIDs:         windowManagerHookIDs(event.Changes.TabIDs),
-					TabSplit:       windowManagerHookIDs(event.Changes.TabSplit),
-					TabUnsplit:     windowManagerHookIDs(event.Changes.TabUnsplit),
-					WindowIDs:      windowManagerHookIDs(event.Changes.WindowIDs),
-					GroupIDs:       windowManagerHookIDs(event.Changes.GroupIDs),
-					NodeIDs:        windowManagerHookIDs(event.Changes.NodeIDs),
-					ClientIDs:      windowManagerHookIDs(event.Changes.ClientIDs),
-					StackGrouped:   windowManagerHookIDs(event.Changes.StackGrouped),
-					StackUngrouped: windowManagerHookIDs(event.Changes.StackUngrouped),
+					DesktopIDs: windowManagerHookIDs(event.Changes.DesktopIDs),
+					TabIDs:     windowManagerHookIDs(event.Changes.TabIDs),
+					TabSplit:   windowManagerHookIDs(event.Changes.TabSplit),
+					TabUnsplit: windowManagerHookIDs(event.Changes.TabUnsplit),
+					WindowIDs:  windowManagerHookIDs(event.Changes.WindowIDs),
+					NodeIDs:    windowManagerHookIDs(event.Changes.NodeIDs),
+					ClientIDs:  windowManagerHookIDs(event.Changes.ClientIDs),
 				},
 				Actor: hookspkg.WindowManagerActor{
 					Kind: event.Actor.Kind,
@@ -106,7 +103,6 @@ func windowManagerHookEventsForCommit(event windowmanager.Event) []hookspkg.Hook
 		hookEvents = append(
 			hookEvents,
 			hookspkg.HookWindowManagerTabActivated,
-			hookspkg.HookWindowManagerStackActivated,
 		)
 	}
 	if len(event.Changes.TabSplit) > 0 {
@@ -151,9 +147,6 @@ func dispatchWindowManagerHook(
 		return err
 	case hookspkg.HookWindowManagerTabActivated:
 		_, err := dispatcher.DispatchWindowManagerTabActivated(ctx, payload)
-		return err
-	case hookspkg.HookWindowManagerStackActivated:
-		_, err := dispatcher.DispatchWindowManagerStackActivated(ctx, payload)
 		return err
 	default:
 		return nil

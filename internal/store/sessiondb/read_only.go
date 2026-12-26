@@ -139,7 +139,7 @@ func OpenSessionDBReadOnly(
 		ctx,
 		owner,
 		path,
-		openSessionDBReadOnlyOnce,
+		openGuardedSessionDBReadOnly,
 		store.IsSQLiteBusy,
 		newReadOnlyOpenConfig(options),
 	)
@@ -180,7 +180,7 @@ func openSessionDBReadOnlyWithRetry(
 	return nil, lastErr
 }
 
-func openSessionDBReadOnlyOnce(
+func openReadOnlyForInspection(
 	ctx context.Context,
 	owner store.SessionDBOwner,
 	path string,
@@ -196,7 +196,11 @@ func openSessionDBReadOnlyOnce(
 	if cleanPath == "" {
 		return nil, errors.New("store: read-only session database path is required")
 	}
-	return openGuardedSessionDBReadOnly(ctx, normalizedOwner, cleanPath)
+	db, err := openGuardedSessionSQLite(ctx, normalizedOwner, cleanPath, true)
+	if err != nil {
+		return nil, fmt.Errorf("store: open read-only session database %q: %w", cleanPath, err)
+	}
+	return &ReadOnlySessionDB{db: db, owner: normalizedOwner}, nil
 }
 
 func openGuardedSessionDBReadOnly(
@@ -204,18 +208,18 @@ func openGuardedSessionDBReadOnly(
 	owner store.SessionDBOwner,
 	path string,
 ) (*ReadOnlySessionDB, error) {
-	db, err := openGuardedSessionSQLite(ctx, owner, path, true)
+	reader, err := openReadOnlyForInspection(ctx, owner, path)
 	if err != nil {
-		return nil, fmt.Errorf("store: open read-only session database %q: %w", path, err)
+		return nil, err
 	}
-	if err := store.RequireCurrent(ctx, db, MigrationStream()); err != nil {
+	if err := store.RequireCurrent(ctx, reader.db, MigrationStream()); err != nil {
 		return nil, closeReadOnlySessionDBAfterOpenError(
-			db,
+			reader.db,
 			fmt.Errorf("store: validate read-only session database %q: %w", path, err),
 		)
 	}
 
-	return &ReadOnlySessionDB{db: db, owner: owner}, nil
+	return reader, nil
 }
 
 func readOnlyOpenRetryDelay(config readOnlyOpenConfig, attempt int) time.Duration {

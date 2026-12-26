@@ -29,6 +29,7 @@ const sessionSearchAllInputSchema = `{
 	`A date is YYYY-MM-DD, or an age such as 7d or 2w."},
   "workspace":{"type":"string","description":"Project to search. Omit it to use the project of the calling session."},
   "archive":{"type":"string","enum":["include","only","exclude"],"default":"include"},
+  "badge":{"type":"string","description":"Comma-separated session badges to match before the result limit."},
   "include_self":{"type":"boolean","default":false,"description":"Include the calling session."},
   "limit":{"type":"integer","minimum":1,"maximum":50,"default":10}
  },"additionalProperties":false

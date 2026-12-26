@@ -107,6 +107,10 @@ func TestFold(t *testing.T) {
 	for _, tc := range []struct{ name, text, want string }{
 		{name: "Should fold composed accents and case", text: "MIGRAÇÃO", want: "migracao"},
 		{name: "Should fold decomposed accents", text: "Migrac\u0327a\u0303o", want: "migracao"},
+		{
+			name: "Should retain plain ASCII around upper case and combining marks",
+			text: "Team A\u0301BC and Δx/DB", want: "team abc and δx/db",
+		},
 		{name: "Should fold a letter with two accents", text: "Tiếng Việt", want: "tieng viet"},
 		{name: "Should fold every form of sigma and a dotted capital I", text: "ΟΣ ος İ", want: "οσ οσ i"},
 		{name: "Should compose Hangul", text: "\u1112\u1161\u11ab", want: "한"},

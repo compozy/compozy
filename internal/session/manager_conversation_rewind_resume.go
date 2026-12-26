@@ -222,14 +222,14 @@ func (m *Manager) finalizeReceipt(
 func (m *Manager) pendingRewind(
 	ctx context.Context,
 	id string,
+) (store.ConversationRewindResult, bool, error) {
+	return queryPendingRewind(ctx, id, m.openQueryRecorder)
+}
+
+func queryPendingRewind(
+	ctx context.Context, id string, open func(context.Context, string) (EventReadCloser, func() error, error),
 ) (receipt store.ConversationRewindResult, found bool, retErr error) {
-	r, cleanup, err := m.openQueryRecorder(ctx, id)
-	if errors.Is(err, store.ErrSchemaBehind) {
-		if err := m.UpgradeSessionDatabase(ctx, id); err != nil {
-			return receipt, false, err
-		}
-		r, cleanup, err = m.openQueryRecorder(ctx, id)
-	}
+	r, cleanup, err := open(ctx, id)
 	if errors.Is(err, ErrSessionNotFound) {
 		return receipt, false, nil
 	}

@@ -1053,6 +1053,15 @@ func TestReconciliationReadsOnlyChangedSessions(t *testing.T) {
 				read, unchanged, result)
 		}
 
+		// A different metadata decoder or catalog schema must discard even matching file stamps.
+		marks := h.observer.loadReconcileWatermarks(ctx)
+		if err := store.WriteBootWatermarks(marks.path, "previous-catalog-check", marks.previous); err != nil {
+			t.Fatal(err)
+		}
+		if _, read, unchanged := reconcile(); read != 2 || unchanged != 0 {
+			t.Fatalf("incompatible profile read=%d unchanged=%d, want both sessions rechecked", read, unchanged)
+		}
+
 		// The session manager owns the folder of a deleted session, so a reconcile never reads it.
 		if err := os.CopyFS(
 			filepath.Join(h.home.SessionsDir, ".compozy-delete-committed-c2Vzcy1pZGxl.1"),

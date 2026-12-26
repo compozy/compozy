@@ -9,7 +9,9 @@ O código de saída descreve o comando. Confira separadamente o resultado da lim
 - `background_processes_stopped: true` indica que o CompozyOS forçou o encerramento dos processos restantes.
 - `background_cleanup_failed: true` indica que processos podem continuar ativos, mesmo com código de saída 0.
 
-Os campos aparecem nos resultados de exec e wait e no registro de saída de list e close.
+Os campos aparecem nos resultados de exec e wait e nos registros de saída de close e da lista de terminais por HTTP.
+Em `compozy__terminal_list`, use `state: "exited"` e `result_view: "full"` para ler os campos.
+A resposta compacta inclui apenas o código de saída quando disponível.
 Use `compozy terminal kill <id> -o json` para ler o registro de saída na CLI.
 Ao repetir wait ou close, você recebe o resultado registrado. A limpeza não se repete.
 Daemons anteriores podem omitir os dois campos. Execute tarefas longas em primeiro plano. Use `terminal_open` para um shell interativo.

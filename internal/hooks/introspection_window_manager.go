@@ -40,18 +40,6 @@ func windowManagerHookEventDescriptors() map[HookEvent]EventDescriptor {
 			HookWindowManagerWindowClosed,
 			"WindowManagerWindowClosedPayload",
 		),
-		HookWindowManagerStackGrouped: windowManagerDescriptor(
-			HookWindowManagerStackGrouped,
-			"WindowManagerStackGroupedPayload",
-		),
-		HookWindowManagerStackUngrouped: windowManagerDescriptor(
-			HookWindowManagerStackUngrouped,
-			"WindowManagerStackUngroupedPayload",
-		),
-		HookWindowManagerStackActivated: windowManagerDescriptor(
-			HookWindowManagerStackActivated,
-			"WindowManagerStackActivatedPayload",
-		),
 	}
 }
 

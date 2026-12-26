@@ -64,24 +64,6 @@ var windowManagerCommandSchemaSpecs = []windowManagerCommandSchemaSpec{
 		false,
 	),
 	newWindowManagerCommandSchemaSpec(
-		contract.WindowManagerCommandWindowStackGroup,
-		"WindowManagerGroupWindowsPayload",
-		contract.WindowManagerGroupWindowsPayload{},
-		false,
-	),
-	newWindowManagerCommandSchemaSpec(
-		contract.WindowManagerCommandWindowStackReorder,
-		"WindowManagerReorderStackPayload",
-		contract.WindowManagerReorderStackPayload{},
-		false,
-	),
-	newWindowManagerCommandSchemaSpec(
-		contract.WindowManagerCommandWindowStackSetActive,
-		"WindowManagerSetStackActivePayload",
-		contract.WindowManagerSetStackActivePayload{},
-		false,
-	),
-	newWindowManagerCommandSchemaSpec(
 		contract.WindowManagerCommandWindowTabReorder,
 		"WindowManagerReorderTabPayload",
 		contract.WindowManagerReorderStackPayload{},
@@ -91,18 +73,6 @@ var windowManagerCommandSchemaSpecs = []windowManagerCommandSchemaSpec{
 		contract.WindowManagerCommandWindowTabActivate,
 		"WindowManagerActivateTabPayload",
 		contract.WindowManagerSetStackActivePayload{},
-		false,
-	),
-	newWindowManagerCommandSchemaSpec(
-		contract.WindowManagerCommandWindowResize,
-		"WindowManagerResizeWindowPayload",
-		contract.WindowManagerResizeWindowPayload{},
-		false,
-	),
-	newWindowManagerCommandSchemaSpec(
-		contract.WindowManagerCommandLayoutFrameResize,
-		"WindowManagerFrameResizeLayoutPayload",
-		contract.WindowManagerFrameResizeLayoutPayload{},
 		false,
 	),
 
@@ -134,18 +104,6 @@ var windowManagerCommandSchemaSpecs = []windowManagerCommandSchemaSpec{
 		contract.WindowManagerCommandWindowSwap,
 		"WindowManagerSwapWindowsPayload",
 		contract.WindowManagerSwapWindowsPayload{},
-		false,
-	),
-	newWindowManagerCommandSchemaSpec(
-		contract.WindowManagerCommandWindowToggleFloating,
-		"WindowManagerToggleFloatingPayload",
-		contract.WindowManagerToggleFloatingPayload{},
-		false,
-	),
-	newWindowManagerCommandSchemaSpec(
-		contract.WindowManagerCommandWindowZoom,
-		"WindowManagerZoomWindowPayload",
-		contract.WindowManagerZoomWindowPayload{},
 		false,
 	),
 	newWindowManagerCommandSchemaSpec(

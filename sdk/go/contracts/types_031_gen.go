@@ -7,45 +7,6 @@ import "time"
 // WindowManagerObservationPatch is the no-op patch surface for durable observations.
 type WindowManagerObservationPatch struct{}
 
-// WindowManagerStackActivatedPayload observes one durable topology mutation.
-type WindowManagerStackActivatedPayload struct {
-	Event       HookEvent            `json:"event"`
-	Timestamp   time.Time            `json:"timestamp"`
-	ProfileID   string               `json:"profile_id,omitempty"`
-	WorkspaceID string               `json:"workspace_id"`
-	Revision    uint64               `json:"revision"`
-	CommandID   string               `json:"command_id"`
-	Changes     WindowManagerChanges `json:"changes"`
-	Actor       WindowManagerActor   `json:"actor"`
-	Origin      string               `json:"origin,omitempty"`
-}
-
-// WindowManagerStackGroupedPayload observes one durable topology mutation.
-type WindowManagerStackGroupedPayload struct {
-	Event       HookEvent            `json:"event"`
-	Timestamp   time.Time            `json:"timestamp"`
-	ProfileID   string               `json:"profile_id,omitempty"`
-	WorkspaceID string               `json:"workspace_id"`
-	Revision    uint64               `json:"revision"`
-	CommandID   string               `json:"command_id"`
-	Changes     WindowManagerChanges `json:"changes"`
-	Actor       WindowManagerActor   `json:"actor"`
-	Origin      string               `json:"origin,omitempty"`
-}
-
-// WindowManagerStackUngroupedPayload observes one durable topology mutation.
-type WindowManagerStackUngroupedPayload struct {
-	Event       HookEvent            `json:"event"`
-	Timestamp   time.Time            `json:"timestamp"`
-	ProfileID   string               `json:"profile_id,omitempty"`
-	WorkspaceID string               `json:"workspace_id"`
-	Revision    uint64               `json:"revision"`
-	CommandID   string               `json:"command_id"`
-	Changes     WindowManagerChanges `json:"changes"`
-	Actor       WindowManagerActor   `json:"actor"`
-	Origin      string               `json:"origin,omitempty"`
-}
-
 // WindowManagerTabActivatedPayload observes one durable topology mutation.
 type WindowManagerTabActivatedPayload struct {
 	Event       HookEvent            `json:"event"`
@@ -229,4 +190,8 @@ type WorktreesRemoveParams struct {
 	WorkspaceID string            `json:"workspace_id"`
 	WorktreeID  string            `json:"worktree_id"`
 	LandedIn    *WorktreeLandedIn `json:"landed_in,omitempty"`
+}
+
+type WorktreesRemoveResult struct {
+	Removed bool `json:"removed"`
 }

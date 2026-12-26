@@ -134,3 +134,5 @@ stopped home for the rollback.
    Tasks commands/views, Home renders Outcomes from `/api/loop-executions/summary` and Finished
    today from `/api/sessions/finished-summary`, saved `tasks`/`scheduler` windows open as `session`,
    and direct navigation to `/tasks` or `/tasks/abc` redirects to `/sessions`.
+4. Import a saved Tasks window with `layout.replace`. Confirm that Sessions opens in the original tab.
+   A new `window.open` request with the retired app ID must fail.

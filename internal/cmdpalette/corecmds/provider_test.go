@@ -26,14 +26,13 @@ func TestProviderAbsorption(t *testing.T) {
 			"window.toggle_floating": true, "window.zoom": true, "window.resize": true, "layout.frame_resize": true,
 			"window.stack.group": true, "window.stack.reorder": true, "window.stack.set_active": true,
 		}
+		for id := range retired {
+			if counts[id] != 0 {
+				t.Errorf("retired command %q remains visible", id)
+			}
+		}
 		for _, windowManagerID := range windowmanager.CommandIDs() {
 			id := cmdpalette.CommandID(windowManagerID)
-			if retired[id] {
-				if counts[id] != 0 {
-					t.Errorf("retired command %q remains visible", id)
-				}
-				continue
-			}
 			if counts[id] != 1 {
 				t.Errorf("command %q count = %d, want 1", id, counts[id])
 			}
@@ -482,7 +481,8 @@ func TestAutomationsCommands(t *testing.T) {
 		t.Parallel()
 		count := 0
 		for _, command := range mustCommands(t) {
-			if _, retired := RetiredCommandID(command.ID); retired {
+			switch command.ID {
+			case "app.open.jobs", "app.open.triggers", "palette.view.jobs", "palette.view.triggers":
 				t.Fatalf("retired command registered: %s", command.ID)
 			}
 			if command.ID != "app.open.automations" && command.ID != "palette.view.automations" {
@@ -521,15 +521,9 @@ func TestAllProjectsCommand(t *testing.T) {
 }
 
 // Canonical suite: core command catalog; invariant: public aliases resolve to the shipped tab actions.
-func TestWindowTabCommandAliases(t *testing.T) {
-	t.Run("Should expose live tab commands and resolve retired aliases", func(t *testing.T) {
+func TestWindowTabCommands(t *testing.T) {
+	t.Run("Should expose live tab commands and exclude retired aliases", func(t *testing.T) {
 		t.Parallel()
-		for old, current := range map[cmdpalette.CommandID]cmdpalette.CommandID{"window.stack.reorder": "window.tab.reorder", "window.stack.set_active": "window.tab.activate"} {
-			replacement, retired := RetiredCommandID(old)
-			if !retired || replacement != current || RetiredCommandRemovalRelease(old) != "v0.8.0" {
-				t.Fatalf("%s alias=%s retired=%v", old, replacement, retired)
-			}
-		}
 		commands := mustCommands(t)
 		for _, id := range []cmdpalette.CommandID{"window.split.right", "window.split.down", "window.unsplit", "window.tab.move_left", "window.tab.move_right", "window.tile.left", "window.tile.right", "window.tile.top", "window.tile.bottom", "window.swap.left", "window.swap.right", "window.swap.up", "window.swap.down"} {
 			index := slices.IndexFunc(commands, func(command cmdpalette.Descriptor) bool { return command.ID == id })

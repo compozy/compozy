@@ -241,7 +241,7 @@ func hookCloneDeclarations(decls []hookspkg.HookDecl) []hookspkg.HookDecl {
 	}
 	cloned := make([]hookspkg.HookDecl, 0, len(decls))
 	for _, decl := range decls {
-		cloned = append(cloned, cloneDaemonHookDecl(decl))
+		cloned = append(cloned, decl.Clone())
 	}
 	return cloned
 }

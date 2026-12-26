@@ -24,7 +24,14 @@ func (r *Registry) installWithConfig(manifest *Manifest, path string, checksum s
 		return err
 	}
 
-	resolvedManifest, manifestPath, actualChecksum, err := loadVerifiedInstallManifest(manifest, path, checksum)
+	// Only a rollback carries the original installation timestamp.
+	restoring := config.installedAt != nil
+	resolvedManifest, manifestPath, actualChecksum, err := loadVerifiedInstallManifest(
+		manifest,
+		path,
+		checksum,
+		restoring,
+	)
 	if err != nil {
 		return err
 	}
@@ -82,6 +89,7 @@ func loadVerifiedInstallManifest(
 	manifest *Manifest,
 	path string,
 	checksum string,
+	restoring bool,
 ) (*Manifest, string, string, error) {
 	artifactRoot, manifestPath, err := resolveInstallArtifact(path)
 	if err != nil {
@@ -100,7 +108,12 @@ func loadVerifiedInstallManifest(
 		}
 	}
 
-	resolvedManifest, err := loadManifestAtPath(manifestPath, manifest.Name)
+	var resolvedManifest *Manifest
+	if restoring {
+		resolvedManifest, err = loadInstalledManifestAtPath(manifestPath, manifest.Name)
+	} else {
+		resolvedManifest, err = loadManifestAtPath(manifestPath, manifest.Name)
+	}
 	if err != nil {
 		return nil, "", "", err
 	}

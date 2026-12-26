@@ -19,14 +19,10 @@ func (d *Daemon) bootSettings(ctx context.Context, state *bootState, cleanup *bo
 	if err != nil {
 		return fmt.Errorf("daemon: create settings runtime surface: %w", err)
 	}
-	var applyRecords settingspkg.ApplyRecordStore
-	if dbSource, ok := state.registry.(settingspkg.ApplyRecordDBSource); ok {
-		applyRecords = settingspkg.NewConfigApplyRecordRepository(
-			dbSource.DB(),
-			time.Now,
-			settingspkg.WithConfigApplyReadDB(dbSource.ReadDB()),
-		)
-	}
+	refresh := surface.mcpStatusCache.start(ctx)
+	state.runtimeWorkers.mcpStatusRefresh = refresh
+	cleanup.add(func(ctx context.Context) error { return stopOwnedWorker(ctx, mcpStatusRefreshLabel, refresh) })
+	applyRecords := settingsApplyRecords(state.registry)
 	scopeRevisions, ok := state.registry.(settingspkg.ShellScopeRevisionStore)
 	if !ok {
 		return errors.New("daemon: shell scope revision store is required")
@@ -89,4 +85,16 @@ func (d *Daemon) bootSettings(ctx context.Context, state *bootState, cleanup *bo
 	state.updateManager = updateManager
 	surface.startMCPAuthRenewal(ctx, d.readyCh, cleanup)
 	return nil
+}
+
+func settingsApplyRecords(registry Registry) settingspkg.ApplyRecordStore {
+	dbSource, ok := registry.(settingspkg.ApplyRecordDBSource)
+	if !ok {
+		return nil
+	}
+	return settingspkg.NewConfigApplyRecordRepository(
+		dbSource.DB(),
+		time.Now,
+		settingspkg.WithConfigApplyReadDB(dbSource.ReadDB()),
+	)
 }

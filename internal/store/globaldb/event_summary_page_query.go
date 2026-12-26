@@ -17,7 +17,8 @@ const (
 	// visibleEventSummaryPredicate hides the rows of a deleted scope. The table alias is e.
 	visibleEventSummaryPredicate = `NOT EXISTS (SELECT 1 FROM main.telemetry_deleted_scopes AS d
 			  WHERE (d.kind = 'profile' AND d.scope_id = e.profile_id)
-			     OR (d.kind = 'workspace' AND d.scope_id = e.workspace_id))`
+			     OR (d.kind = 'workspace' AND d.scope_id = e.workspace_id))
+			AND NOT EXISTS (SELECT 1 FROM main.telemetry_deleted_sessions ds WHERE ds.session_id = e.session_id)`
 
 	eventSummaryPageColumns = `SELECT e.seq, e.id, e.profile_id, event_profile.name, event_profile.color,
 		COALESCE(event_profile.icon, ''), COALESCE(event_profile.emoji, ''), event_profile.state = 'archived',

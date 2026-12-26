@@ -392,18 +392,18 @@ func TestBrowserLocalTransports(t *testing.T) {
 	})
 	t.Run("Should serve journal facets, recent visits and download operations over HTTP", func(t *testing.T) {
 		t.Parallel()
-		base := browserHTTP(t, journalTransport{}) + "/api/workspaces/ws"
+		base := browserHTTP(t, journalTransport{}) + "/api"
 		client := http.Client{Timeout: 5 * time.Second}
 		for _, tc := range []struct {
 			method, path, want string
 		}{
 			{
-				http.MethodGet, "/browser-journal/facets?actor_kind=agent&q=checkout&outcome=failed",
+				http.MethodGet, "/workspaces/ws/browser-journal/facets?actor_kind=agent&q=checkout&outcome=failed",
 				`"outcomes":[{"value":"failed","label":"Failed","count":2}]`,
 			},
 			{http.MethodGet, "/browser-journal/recent-visits", `"url":"https://shop.test/checkout"`},
-			{http.MethodGet, "/browsers/tab/downloads", `"download_id":"dl_1"`},
-			{http.MethodPost, "/browsers/tab/downloads/dl_1/dismiss", `"ok":true`},
+			{http.MethodGet, "/workspaces/ws/browsers/tab/downloads", `"download_id":"dl_1"`},
+			{http.MethodPost, "/workspaces/ws/browsers/tab/downloads/dl_1/dismiss", `"ok":true`},
 		} {
 			req, err := http.NewRequestWithContext(t.Context(), tc.method, base+tc.path, nil)
 			browserCheck(t, err)

@@ -414,9 +414,6 @@ type GridTile struct {
 	Fallback string            `json:"fallback,omitempty"`
 }
 
-// GroupID is a daemon API value.
-type GroupID string
-
 // GroupedAgentCatalogItemPayload is a daemon API value.
 type GroupedAgentCatalogItemPayload struct {
 	Name             string       `json:"name"`
@@ -440,4 +437,13 @@ type HeartbeatActorKind string
 type HeartbeatActorPayload struct {
 	Kind HeartbeatActorKind `json:"kind"`
 	Ref  string             `json:"ref,omitempty"`
+}
+
+// HeartbeatAuthorityPayload is a daemon API value.
+type HeartbeatAuthorityPayload struct {
+	ReadOnlyTools map[string][]string `json:"read_only_tools,omitempty"`
+	Actions       []ActionDecl        `json:"actions"`
+	Digest        string              `json:"digest"`
+	Status        string              `json:"status"`
+	CheckIns      CheckInsPolicy      `json:"check_ins"`
 }

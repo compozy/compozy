@@ -148,7 +148,7 @@ func (r managerSubagentRuntime) subagentChildInfos(ctx context.Context, ids []st
 		return nil, err
 	}
 	for i := range rows {
-		infos[rows[i].ID] = sessionInfoFromCatalog(&rows[i])
+		infos[rows[i].ID] = InfoFromCatalog(&rows[i])
 	}
 	return infos, nil
 }

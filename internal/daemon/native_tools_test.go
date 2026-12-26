@@ -44,6 +44,7 @@ import (
 	"github.com/compozy/compozy/internal/config/lifecycle"
 	"github.com/compozy/compozy/internal/diagnosticcontract"
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/events"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/heartbeat"
@@ -145,6 +146,73 @@ func TestNativeTerminalProviderShouldUseBootStateDependency(t *testing.T) {
 	})
 }
 
+func TestNativeTerminalListShouldCountExcludedRowsAndBoundTitles(t *testing.T) {
+	t.Parallel()
+	owner := &terminalpkg.Owner{SessionID: "mine", HomeSessionID: "mine", OpenedBy: terminalpkg.ActorKindAgent}
+	items := []terminalpkg.Info{
+		{ID: "other", State: "running", Owner: &terminalpkg.Owner{SessionID: "other", HomeSessionID: "mine"}},
+		{ID: "human", State: "running"},
+		{ID: "exited", State: "exited", Owner: owner},
+		{ID: "first", State: "running", Owner: owner, Title: strings.Repeat("界", 80) + "extra"},
+		{ID: "second", State: "running", Owner: owner},
+	}
+	limit := 1
+	input := terminalListInput{Scope: "session", State: "running", Limit: &limit}
+	rows, omitted := input.selectTerminals(items, "mine")
+	if len(rows) != 1 || rows[0].ID != "first" || omitted != (terminalListOmissions{Scope: 2, State: 1, Limit: 1}) {
+		t.Fatalf("rows = %+v, omissions = %+v", rows, omitted)
+	}
+	adapter := &daemonNativeTools{deps: &daemonNativeToolsDeps{}}
+	payload, err := adapter.terminalToolInfos(t.Context(), rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compact, err := terminalListResult(toolspkg.ResultViewCompact, payload, omitted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(compact.Structured, []byte(strings.Repeat("界", 80))) ||
+		bytes.Contains(compact.Structured, []byte("extra")) {
+		t.Fatalf("compact title = %s", compact.Structured)
+	}
+	all, counts := (terminalListInput{Scope: "project", State: "all"}).selectTerminals(items, "mine")
+	if !reflect.DeepEqual(all, items) || counts != (terminalListOmissions{}) {
+		t.Fatalf("full list = %+v, omissions = %+v", all, counts)
+	}
+}
+
+func nativeTerminalListViewFixtures(t *testing.T) []nativeResultViewFixture {
+	t.Helper()
+	adapter := &daemonNativeTools{deps: &daemonNativeToolsDeps{}}
+	code := 0
+	items, err := adapter.terminalToolInfos(t.Context(), []terminalpkg.Info{{
+		ID: "term-aaaaaaaaaaaa", State: "exited", Title: strings.Repeat("界", 81), Mode: terminalpkg.ModePTY,
+		Owner: &terminalpkg.Owner{SessionID: "mine", HomeSessionID: "mine", OpenedBy: terminalpkg.ActorKindAgent},
+		Exit: &terminalpkg.Exit{
+			Code: &code, Cause: "exit", At: time.Now().UTC(), BackgroundCleanupFailed: true,
+		},
+		CreatedAt: time.Now().UTC(),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return []nativeResultViewFixture{
+		{
+			ToolID: toolspkg.ToolIDTerminalList,
+			Name:   "exited",
+			Result: func(view toolspkg.ResultView) (toolspkg.ToolResult, error) {
+				return terminalListResult(view, items, terminalListOmissions{})
+			},
+			MustKeep: []string{
+				"terminals.0.title_preview",
+				"terminals.0.owner.session_id",
+				"terminals.0.exit.code",
+				"omitted.limit",
+			},
+		},
+	}
+}
+
 func TestNativeTerminalBodiesShouldEnforceScopeAndUntrustedResults(
 	t *testing.T,
 ) { // UT-068, UT-089, UT-090, IT-008, IT-034, IT-036
@@ -154,6 +222,12 @@ func TestNativeTerminalBodiesShouldEnforceScopeAndUntrustedResults(
 			ID:        "term-aaaaaaaaaaaa",
 			WS:        "workspace-a",
 			ProfileID: "profile-a",
+			State:     "running",
+			Owner: &terminalpkg.Owner{
+				SessionID:     "session-a",
+				HomeSessionID: "session-a",
+				OpenedBy:      terminalpkg.ActorKindAgent,
+			},
 		},
 		read: &terminalpkg.ReadResult{Content: "terminal bytes", Seq: 12, Untrusted: true},
 	}
@@ -202,6 +276,17 @@ func TestNativeTerminalBodiesShouldEnforceScopeAndUntrustedResults(
 			}
 		})
 	}
+
+	t.Run("Should deny terminal lists without an active session even for project scope", func(t *testing.T) {
+		operator := toolspkg.Scope{WorkspaceID: scope.WorkspaceID, ProfileID: scope.ProfileID, Operator: true}
+		for _, input := range []string{`{}`, `{"scope":"session"}`, `{"scope":"project","state":"all"}`} {
+			_, err := adapter.terminalList(t.Context(), operator, toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDTerminalList, Input: json.RawMessage(input),
+			})
+			requireToolCode(t, err, toolspkg.ErrorCodeDenied)
+			requireToolReason(t, err, terminalpkg.ErrRunIdentityIncomplete, toolspkg.ReasonSessionDenied)
+		}
+	})
 
 	t.Run("Should keep non-domain native identity failures generic", func(t *testing.T) {
 		t.Parallel()
@@ -452,6 +537,12 @@ func TestNativeTerminalBodiesShouldCoverEveryUnregisteredOperation(t *testing.T)
 			ID:        "term-aaaaaaaaaaaa",
 			WS:        "workspace-a",
 			ProfileID: "profile-a",
+			State:     "running",
+			Owner: &terminalpkg.Owner{
+				SessionID:     "session-a",
+				HomeSessionID: "session-a",
+				OpenedBy:      terminalpkg.ActorKindAgent,
+			},
 		},
 		read:        &terminalpkg.ReadResult{Content: "tail", Seq: 4, Untrusted: true},
 		wait:        &terminalpkg.WaitResult{Reason: "match", Screen: "matched", Untrusted: true},
@@ -496,7 +587,7 @@ func TestNativeTerminalBodiesShouldCoverEveryUnregisteredOperation(t *testing.T)
 	testCases := []struct {
 		name  string
 		call  func() (toolspkg.ToolResult, error)
-		check func(toolspkg.ToolResult)
+		check func(*testing.T, toolspkg.ToolResult)
 	}{
 		{
 			name: "open", call: func() (toolspkg.ToolResult, error) {
@@ -505,7 +596,7 @@ func TestNativeTerminalBodiesShouldCoverEveryUnregisteredOperation(t *testing.T)
 					Input: json.RawMessage(`{}`),
 				}))
 			},
-			check: func(result toolspkg.ToolResult) {
+			check: func(t *testing.T, result toolspkg.ToolResult) {
 				requireNativeStructuredContains(t, result, []byte(`"terminal_id":"term-aaaaaaaaaaaa"`))
 			},
 		},
@@ -516,7 +607,7 @@ func TestNativeTerminalBodiesShouldCoverEveryUnregisteredOperation(t *testing.T)
 					Input:  json.RawMessage(`{"terminal_id":"term-aaaaaaaaaaaa","data":"go\n"}`),
 				}))
 			},
-			check: func(result toolspkg.ToolResult) {
+			check: func(t *testing.T, result toolspkg.ToolResult) {
 				requireNativeStructuredContains(t, result, []byte(`"accepted":true`))
 			},
 		},
@@ -527,7 +618,7 @@ func TestNativeTerminalBodiesShouldCoverEveryUnregisteredOperation(t *testing.T)
 					Input:  json.RawMessage(`{"terminal_id":"term-aaaaaaaaaaaa","until":"match","pattern":"ok"}`),
 				}))
 			},
-			check: func(result toolspkg.ToolResult) {
+			check: func(t *testing.T, result toolspkg.ToolResult) {
 				requireNativeStructuredContains(t, result, []byte(`"untrusted":true`))
 			},
 		},
@@ -538,7 +629,7 @@ func TestNativeTerminalBodiesShouldCoverEveryUnregisteredOperation(t *testing.T)
 					Input:  json.RawMessage(`{"terminal_id":"term-aaaaaaaaaaaa","signal":"TERM"}`),
 				}))
 			},
-			check: func(result toolspkg.ToolResult) {
+			check: func(t *testing.T, result toolspkg.ToolResult) {
 				requireNativeStructuredContains(t, result, []byte(`"delivered":true`))
 			},
 		},
@@ -552,7 +643,7 @@ func TestNativeTerminalBodiesShouldCoverEveryUnregisteredOperation(t *testing.T)
 					),
 				)
 			},
-			check: func(result toolspkg.ToolResult) {
+			check: func(t *testing.T, result toolspkg.ToolResult) {
 				requireNativeStructuredContains(t, result, []byte(`"term-aaaaaaaaaaaa"`))
 			},
 		},
@@ -565,7 +656,7 @@ func TestNativeTerminalBodiesShouldCoverEveryUnregisteredOperation(t *testing.T)
 					),
 				}))
 			},
-			check: func(result toolspkg.ToolResult) {
+			check: func(t *testing.T, result toolspkg.ToolResult) {
 				requireNativeStructuredContains(t, result, []byte(`"outcome":"answered"`))
 			},
 		},
@@ -576,7 +667,7 @@ func TestNativeTerminalBodiesShouldCoverEveryUnregisteredOperation(t *testing.T)
 			if err != nil {
 				t.Fatalf("native terminal %s error = %v", testCase.name, err)
 			}
-			testCase.check(result)
+			testCase.check(t, result)
 		})
 	}
 	handle.wait = &terminalpkg.WaitResult{Reason: "timeout", Screen: "still running", Untrusted: true}
@@ -1946,10 +2037,6 @@ func TestDaemonNativeTools(t *testing.T) {
 				return nil, session.ErrSessionNotFound
 			}
 		}
-		base.StopWithCauseFn = func(_ context.Context, id string, _ session.StopCause, _ string) error {
-			stopTarget = id
-			return nil
-		}
 		base.ApproveFn = func(_ context.Context, id string, req acp.ApproveRequest) (session.ApprovalResult, error) {
 			if id != targetID {
 				t.Fatalf("ApprovePermission() session = %q, want %q", id, targetID)
@@ -1970,6 +2057,7 @@ func TestDaemonNativeTools(t *testing.T) {
 		manager := &nativeOrchestrationSessionManager{
 			StubSessionManager: *base,
 			requestStopFn: func(_ context.Context, id string, cause session.StopCause, detail string) error {
+				stopTarget = id
 				stopRequests++
 				if id != targetID || cause != session.CauseUserRequested || !strings.Contains(detail, callerID) {
 					t.Fatalf("request stop = %s/%v/%s", id, cause, detail)
@@ -2055,7 +2143,6 @@ func TestDaemonNativeTools(t *testing.T) {
 				`{"agent_name":"researcher","provider":"codex","model":"gpt-test","reasoning_effort":"high","speed":"fast","acp_options":[{"id":"context","value_id":"1m"},{"id":"thinking","bool_value":true}],"ttl_seconds":3600,"notify_creator":false}`,
 				`"session_id":"sess-child"`,
 			},
-			{toolspkg.ToolIDSessionStop, `{"session_id":"sess-target"}`, `"state":"stopped"`},
 			{toolspkg.ToolIDSessionStop, `{"session_id":"sess-target","wait":false}`, `"status":"stopping"`},
 			{toolspkg.ToolIDSessionStop, `{"session_id":"sess-target","wait":true}`, `"verified":true`},
 			{
@@ -2095,6 +2182,9 @@ func TestDaemonNativeTools(t *testing.T) {
 		var failedPayload contract.SessionStopPayload
 		if err := json.Unmarshal(failedStop.Structured, &failedPayload); err != nil {
 			t.Fatal(err)
+		}
+		if stopRequests != 3 || stopWaits != 2 {
+			t.Fatalf("stop acceptance/wait calls after failed verification = %d/%d", stopRequests, stopWaits)
 		}
 		if failedPayload.State != session.StateStopping || failedPayload.Verified || !failedPayload.Escalated ||
 			failedPayload.Attention != "stop_verification_failed" {
@@ -2226,11 +2316,11 @@ func TestDaemonNativeTools(t *testing.T) {
 			{"Should protect stop-first archive", toolspkg.ToolIDSessionArchive,
 				json.RawMessage(`{"session_id":"sess-child","stop":true}`)},
 			{"Should protect unarchive", toolspkg.ToolIDSessionUnarchive, json.RawMessage(`{"session_id":"sess-child"}`)},
-			{"Should protect stop", toolspkg.ToolIDSessionStop, json.RawMessage(`{"session_id":"sess-child"}`)},
+			{"Should protect stop", toolspkg.ToolIDSessionStop, json.RawMessage(`{"session_id":"sess-child","wait":true}`)},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
-				manager := nativeTestSessionManager(workspace)
+				manager := &nativeOrchestrationSessionManager{StubSessionManager: *nativeTestSessionManager(workspace)}
 				status := manager.StatusFn
 				manager.StatusFn = func(ctx context.Context, id string) (*session.Info, error) {
 					info, err := status(ctx, id)
@@ -2252,9 +2342,15 @@ func TestDaemonNativeTools(t *testing.T) {
 				}
 				manager.ArchiveWithStopFn = mutate
 				manager.UnarchiveFn = mutate
-				manager.StopWithCauseFn = func(ctx context.Context, id string, _ session.StopCause, _ string) error {
+				manager.requestStopFn = func(ctx context.Context, id string, _ session.StopCause, _ string) error {
 					_, err := mutate(ctx, workspace, id)
 					return err
+				}
+				manager.awaitStoppedFn = func(ctx context.Context, id string) (session.StopOutcome, error) {
+					if id != child {
+						t.Fatalf("stop verification target = %q, want %q", id, child)
+					}
+					return session.StopOutcome{Verified: true, FinalState: session.StateStopped}, ctx.Err()
 				}
 				registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
 					Sessions: manager, Workspaces: nativeTestWorkspaceService(t),
@@ -2571,7 +2667,7 @@ func TestDaemonNativeTools(t *testing.T) {
 			reason toolspkg.ReasonCode
 		}{
 			{toolspkg.ToolIDSessionWait, `{"session_id":"sess-self"}`, toolspkg.ReasonSelfTargetDenied},
-			{toolspkg.ToolIDSessionStop, `{"session_id":"sess-self"}`, toolspkg.ReasonSelfTargetDenied},
+			{toolspkg.ToolIDSessionStop, `{"session_id":"sess-self","wait":true}`, toolspkg.ReasonSelfTargetDenied},
 			{toolspkg.ToolIDSessionStop, `{"session_id":"sess-self","wait":false}`, toolspkg.ReasonSelfTargetDenied},
 			{toolspkg.ToolIDSessionPromptCancel, `{"session_id":"sess-self"}`, toolspkg.ReasonSelfTargetDenied},
 			{
@@ -2631,7 +2727,7 @@ func TestDaemonNativeTools(t *testing.T) {
 			input string
 		}{
 			{toolspkg.ToolIDSessionWait, `{"session_id":"sess-foreign"}`},
-			{toolspkg.ToolIDSessionStop, `{"session_id":"sess-foreign"}`},
+			{toolspkg.ToolIDSessionStop, `{"session_id":"sess-foreign","wait":true}`},
 			{
 				toolspkg.ToolIDSessionApprove,
 				`{"session_id":"sess-foreign","request_id":"perm-1","decision":"allow-once"}`,
@@ -3039,208 +3135,6 @@ func TestDaemonNativeTools(t *testing.T) {
 	})
 
 	// IT-010: the real native gateway preserves deprecated tools with structured guidance.
-	t.Run("Should accept every retired window tool with actionable deprecations [IT-010]", func(t *testing.T) {
-		t.Parallel()
-		manager, err := windowmanager.NewService(
-			windowmanager.NewMemoryRepository(),
-			windowmanager.NewMemoryWorkspaceResolver("workspace-a"),
-			nil,
-			windowmanager.DefaultConfig(),
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := manager.Close(); err != nil {
-				t.Error(err)
-			}
-		})
-		registry := newDaemonNativeRegistry(
-			t,
-			&daemonNativeToolsDeps{
-				Sessions:       nativeTestSessionManager("workspace-a"),
-				WindowManagers: staticWindowManagers{manager: manager},
-				Workspaces:     nativeTestWorkspaceService(t),
-			},
-			nativeApproveAllPolicyInputs(),
-		)
-		scope := toolspkg.Scope{WorkspaceID: "workspace-a", SessionID: "session-a", AgentName: "agent-a"}
-		call := func(id toolspkg.ToolID, input string) windowManagerCommandResult {
-			t.Helper()
-			result, err := registry.Call(
-				t.Context(),
-				scope,
-				toolspkg.CallRequest{ToolID: id, Input: json.RawMessage(input)},
-			)
-			if err != nil {
-				t.Fatalf("%s: %v", id, err)
-			}
-			var payload windowManagerCommandResult
-			if err := json.Unmarshal(result.Structured, &payload); err != nil {
-				t.Fatal(err)
-			}
-			return payload
-		}
-		for _, id := range []string{"window-a", "window-b"} {
-			snapshot, err := manager.Snapshot(t.Context(), "workspace-a")
-			if err != nil {
-				t.Fatal(err)
-			}
-			call(
-				toolspkg.ToolIDWindowOpen,
-				fmt.Sprintf(
-					`{"expected_revision":%d,"window_id":%q,"app":"terminal","route":{"pathname":"/terminal/test","search":{}}}`,
-					snapshot.Revision,
-					id,
-				),
-			)
-		}
-		for _, item := range []struct {
-			id         toolspkg.ToolID
-			fields     string
-			translated bool
-		}{
-			{toolspkg.ToolIDWindowFloat, `"window_id":"window-a"`, false},
-			{toolspkg.ToolIDWindowZoom, `"window_id":"window-a"`, false},
-			{toolspkg.ToolIDWindowResize, `"window_id":"window-a","frame":{"x":0,"y":0,"width":1,"height":1}`, false},
-			{toolspkg.ToolIDLayoutFrameResize, `"desktop_id":"desktop-default","edits":[{"group_id":"unused","frame":{"x":0,"y":0,"width":1,"height":1}}]`, false},
-			{toolspkg.ToolIDWindowGroup, `"target_window_id":"window-a","window_ids":["window-b"]`, true},
-		} {
-			snapshot, err := manager.Snapshot(t.Context(), "workspace-a")
-			if err != nil {
-				t.Fatal(err)
-			}
-			result := call(item.id, fmt.Sprintf(`{"expected_revision":%d,%s}`, snapshot.Revision, item.fields))
-			if result.Applied != item.translated || len(result.Deprecations) != 1 {
-				t.Fatalf("%s result=%+v", item.id, result)
-			}
-			warning := result.Deprecations[0]
-			if warning.Surface != item.id.String() || warning.Replacement == "" || warning.Message == "" ||
-				warning.RemovalRelease != "v0.8.0" {
-				t.Fatalf("%s deprecation=%+v", item.id, warning)
-			}
-			if !item.translated && result.Revision != snapshot.Revision {
-				t.Fatalf("retired %s changed revision", item.id)
-			}
-		}
-		for _, placement := range []string{"", `,"placement":""`} {
-			before, err := manager.Snapshot(t.Context(), "workspace-a")
-			if err != nil {
-				t.Fatal(err)
-			}
-			split := call(toolspkg.ToolIDWindowMove, fmt.Sprintf(
-				`{"expected_revision":%d,"window_id":"window-a","destination_desktop_id":"desktop-default",`+
-					`"target_window_id":"window-b","placement":"right"}`, before.Revision,
-			))
-			if !split.Applied || split.Revision != before.Revision+1 {
-				t.Fatalf("split before empty placement %q result = %+v", placement, split)
-			}
-			result := call(toolspkg.ToolIDWindowMove, fmt.Sprintf(
-				`{"expected_revision":%d,"window_id":"window-a","destination_desktop_id":"desktop-default"%s}`,
-				split.Revision, placement,
-			))
-			after, err := manager.Snapshot(t.Context(), "workspace-a")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !result.Applied || result.Revision != split.Revision+1 || len(result.Deprecations) != 1 ||
-				after.Windows["window-a"].TabID == after.Windows["window-b"].TabID {
-				t.Fatalf("empty placement %q result = %+v", placement, result)
-			}
-			entry := result.Deprecations[0]
-			if entry.Code != "window_manager_surface_deprecated" ||
-				entry.Surface != "compozy__window_move.placement=empty" || entry.Replacement == "" ||
-				entry.RemovalRelease != "v0.8.0" || entry.Message == "" {
-				t.Fatalf("empty placement %q deprecation = %+v", placement, entry)
-			}
-		}
-		snapshot, err := manager.Snapshot(t.Context(), "workspace-a")
-		if err != nil {
-			t.Fatal(err)
-		}
-		wantWindowIDs := make([]windowmanager.WindowID, 0, len(snapshot.Windows))
-		for id := range snapshot.Windows {
-			wantWindowIDs = append(wantWindowIDs, id)
-		}
-		slices.Sort(wantWindowIDs)
-		for _, include := range []bool{false, true} {
-			listed, err := registry.Call(
-				t.Context(),
-				scope,
-				toolspkg.CallRequest{
-					ToolID: toolspkg.ToolIDWindowList,
-					Input:  json.RawMessage(fmt.Sprintf(`{"include_minimized":%v}`, include)),
-				},
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var payload windowManagerWindowsResult
-			if err := json.Unmarshal(listed.Structured, &payload); err != nil {
-				t.Fatal(err)
-			}
-			want := 0
-			if include {
-				want = 1
-			}
-			if len(payload.Windows) != len(snapshot.Windows) || len(payload.Deprecations) != want {
-				t.Fatalf("listed=%+v", payload)
-			}
-			windowIDs := make([]windowmanager.WindowID, 0, len(payload.Windows))
-			for _, window := range payload.Windows {
-				windowIDs = append(windowIDs, window.ID)
-			}
-			slices.Sort(windowIDs)
-			if !slices.Equal(windowIDs, wantWindowIDs) {
-				t.Fatalf("listed windows = %v, want every open window %v", windowIDs, wantWindowIDs)
-			}
-			if include &&
-				(payload.Deprecations[0].Surface != "compozy__window_list.include_minimized" || payload.Deprecations[0].Replacement == "") {
-				t.Fatalf("deprecation=%+v", payload.Deprecations)
-			}
-		}
-		for _, id := range []string{"window.stack.reorder", "window.stack.set_active"} {
-			snapshot, err := manager.Snapshot(t.Context(), "workspace-a")
-			if err != nil {
-				t.Fatal(err)
-			}
-			fields := `"window_id":"window-a"`
-			if id == "window.stack.reorder" {
-				fields += `,"index":0`
-			}
-			preview, err := registry.Call(
-				t.Context(),
-				scope,
-				toolspkg.CallRequest{
-					ToolID: toolspkg.ToolIDLayoutPreview,
-					Input: json.RawMessage(
-						fmt.Sprintf(
-							`{"expected_revision":%d,"command_id":%q,"payload":{%s}}`,
-							snapshot.Revision,
-							id,
-							fields,
-						),
-					),
-				},
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var payload compactPreviewResult
-			if err := json.Unmarshal(preview.Structured, &payload); err != nil {
-				t.Fatal(err)
-			}
-			if len(payload.Deprecations) != 1 || payload.Deprecations[0].Surface != id ||
-				payload.Deprecations[0].Replacement == "" {
-				t.Fatalf("preview=%+v", payload)
-			}
-			after, err := manager.Snapshot(t.Context(), "workspace-a")
-			if err != nil || after.Revision != snapshot.Revision {
-				t.Fatalf("preview mutated revision: %+v err=%v", after, err)
-			}
-		}
-	})
-
 	t.Run("Should execute window manager tools through scoped revisioned state", func(t *testing.T) {
 		t.Parallel()
 
@@ -3362,9 +3256,8 @@ func TestDaemonNativeTools(t *testing.T) {
 		openResult, err := registry.Call(t.Context(), scope, toolspkg.CallRequest{
 			ToolID: toolspkg.ToolIDWindowOpen,
 			Input: json.RawMessage(
-				`{"expected_revision":1,"window_id":"window-tasks","app":"tasks",` +
-					`"desktop_id":"desktop-build","route":{"pathname":"/tasks","search":{}},` +
-					`"floating_rect":{"x":0.1,"y":0.1,"width":0.5,"height":0.5}}`,
+				`{"expected_revision":1,"window_id":"window-tasks","app":"settings",` +
+					`"desktop_id":"desktop-build","route":{"pathname":"/settings","search":{}}}`,
 			),
 		})
 		if err != nil {
@@ -3407,9 +3300,8 @@ func TestDaemonNativeTools(t *testing.T) {
 		secondOpen, err := registry.Call(t.Context(), scope, toolspkg.CallRequest{
 			ToolID: toolspkg.ToolIDWindowOpen,
 			Input: json.RawMessage(
-				`{"expected_revision":3,"window_id":"window-second","app":"tasks",` +
-					`"desktop_id":"desktop-build","route":{"pathname":"/tasks/second","search":{}},` +
-					`"floating_rect":{"x":0.2,"y":0.2,"width":0.4,"height":0.4}}`,
+				`{"expected_revision":3,"window_id":"window-second","app":"settings",` +
+					`"desktop_id":"desktop-build","route":{"pathname":"/settings/second","search":{}}}`,
 			),
 		})
 		if err != nil {
@@ -3424,22 +3316,21 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 
 		groupedResult, err := registry.Call(t.Context(), scope, toolspkg.CallRequest{
-			ToolID: toolspkg.ToolIDWindowGroup,
+			ToolID: toolspkg.ToolIDWindowMove,
 			Input: json.RawMessage(
 				`{"expected_revision":4,"target_window_id":"window-tasks",` +
-					`"window_ids":["window-second"],"insert_index":1}`,
+					`"window_id":"window-second","destination_desktop_id":"desktop-build","placement":"tab"}`,
 			),
 		})
 		if err != nil {
-			t.Fatalf("Registry.Call(window_group) error = %v", err)
+			t.Fatalf("Registry.Call(window_move) error = %v", err)
 		}
 		var grouped windowManagerCommandResult
 		if err := json.Unmarshal(groupedResult.Structured, &grouped); err != nil {
-			t.Fatalf("json.Unmarshal(window_group) error = %v", err)
+			t.Fatalf("json.Unmarshal(window_move) error = %v", err)
 		}
-		if !grouped.Applied || grouped.Revision != 5 || len(grouped.Changes.TabIDs) != 2 ||
-			len(grouped.Changes.StackGrouped) != 0 {
-			t.Fatalf("window_group result = %#v", grouped)
+		if !grouped.Applied || grouped.Revision != 5 || len(grouped.Changes.TabIDs) != 1 {
+			t.Fatalf("window_move result = %#v", grouped)
 		}
 
 		mutations := []struct {
@@ -3557,7 +3448,6 @@ func TestDaemonNativeTools(t *testing.T) {
 			byID[view.Descriptor.ID] = append(byID[view.Descriptor.ID], view)
 		}
 		newIDs := []toolspkg.ToolID{
-			toolspkg.ToolIDWindowGroup,
 			toolspkg.ToolIDWindowReorder,
 			toolspkg.ToolIDWindowActivate,
 			toolspkg.ToolIDWindowPin,
@@ -3651,10 +3541,6 @@ func TestDaemonNativeTools(t *testing.T) {
 			{
 				name: "Should decode structural moves for reducer target validation",
 				raw:  `{"expected_revision":0,"window_id":"window-a","destination_desktop_id":"desktop-b","move_group":true,"placement":"right"}`,
-			},
-			{
-				name: "Should accept retired rectangles",
-				raw:  `{"expected_revision":0,"window_id":"window-a","destination_desktop_id":"desktop-b","move_group":true,"target_window_id":"window-b","floating_rect":{"x":0,"y":0,"width":0.5,"height":0.5}}`,
 			},
 			{
 				name:    "Should reject two target selectors",
@@ -8048,6 +7934,76 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 	})
 
+	t.Run("Should preserve separate turn and event cursors at the history byte limit", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		info := &session.Info{ID: "sess-large"}
+		db, err := sessiondb.OpenSessionDB(
+			ctx,
+			store.SessionDBOwner{SessionID: info.ID, WorkspaceID: "ws-large"},
+			filepath.Join(t.TempDir(), "events.db"),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		for _, id := range []string{"first", "second", "second", "third"} {
+			if err := db.Record(
+				ctx,
+				store.SessionEvent{
+					TurnID:    id,
+					Type:      "agent_message",
+					AgentName: "reader",
+					Content:   `{"text":"` + strings.Repeat("a", 6000) + `"}`,
+				},
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		reader := &nativeSessionPageHealthManager{
+			EventsFn: func(ctx context.Context, _ string, q store.EventQuery) ([]store.SessionEvent, error) {
+				return db.Query(ctx, q)
+			},
+		}
+		for _, forward := range []bool{true, false} {
+			q := store.EventQuery{Forward: forward, Limit: 10}
+			rows, page, err := readNativeSessionHistoryPage(ctx, reader, info, 16384, q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rows) != 1 || len(rows[0].Events) != 1 || page.PartialTurn != nil || !page.HasMore ||
+				(forward && page.NextAfterSequence != 1) || (!forward && page.NextBeforeSequence != 4) {
+				t.Fatalf("first page with forward %v = %+v, %d rows", forward, page, len(rows))
+			}
+			q.AfterSequence, q.BeforeSequence = page.NextAfterSequence, page.NextBeforeSequence
+			rows, page, err = readNativeSessionHistoryPage(ctx, reader, info, 16384, q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rows) != 1 || len(rows[0].Events) != 1 || page.PartialTurn == nil ||
+				page.PartialTurn.TurnID != "second" ||
+				page.PartialTurn.AfterSequence != 2 ||
+				(forward && page.NextAfterSequence != 2) ||
+				(!forward && page.NextBeforeSequence != 2) {
+				t.Fatalf("large turn with forward %v = %+v, %d rows", forward, page, len(rows))
+			}
+			rest, _, err := readNativeSessionEventPage(ctx, reader, info.ID, store.EventQuery{
+				TurnID: page.PartialTurn.TurnID, AfterSequence: page.PartialTurn.AfterSequence, Forward: true, Limit: 1,
+			})
+			if err != nil || len(rest) != 1 || rest[0].Sequence != 3 {
+				t.Fatalf("remaining events = %d, err = %v", len(rest), err)
+			}
+		}
+		rows, page, err := readNativeSessionHistoryPage(ctx, reader, info, 1024, store.EventQuery{Limit: 1})
+		if err != nil || len(rows) != 1 || len(rows[0].Events) != 0 || page.PartialTurn == nil ||
+			page.PartialTurn.AfterSequence != 0 || page.PartialTurn.TurnID != "third" || page.NextBeforeSequence != 4 {
+			t.Fatalf("oversized event page = %+v, err = %v", page, err)
+		}
+	})
 	t.Run("Should page overlapping turns without scanning unrelated history", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -8081,9 +8037,15 @@ func TestDaemonNativeTools(t *testing.T) {
 				return db.Query(ctx, query)
 			},
 		}
-		first, page, err := readNativeSessionHistoryPage(ctx, read, "sess-forward", store.EventQuery{
-			Forward: true, Limit: 1,
-		})
+		first, page, err := readNativeSessionHistoryPage(
+			ctx,
+			read,
+			&session.Info{ID: "sess-forward"},
+			0,
+			store.EventQuery{
+				Forward: true, Limit: 1,
+			},
+		)
 		if err != nil {
 			t.Fatalf("read first page: %v", err)
 		}
@@ -8091,7 +8053,7 @@ func TestDaemonNativeTools(t *testing.T) {
 			first[0].Events[1].Sequence != 300 || !page.HasMore || page.NextAfterSequence != 1 {
 			t.Fatalf("first page = %#v, %#v; want complete interleaved turn and its start cursor", first, page)
 		}
-		next, _, err := readNativeSessionHistoryPage(ctx, read, "sess-forward", store.EventQuery{
+		next, _, err := readNativeSessionHistoryPage(ctx, read, &session.Info{ID: "sess-forward"}, 0, store.EventQuery{
 			Forward: true, AfterSequence: page.NextAfterSequence, Limit: 1,
 		})
 		if err != nil {
@@ -8100,34 +8062,58 @@ func TestDaemonNativeTools(t *testing.T) {
 		if len(next) != 1 || next[0].TurnID != "turn-1" {
 			t.Fatalf("next page = %#v; want the overlapping turn", next)
 		}
-		tail, lastPage, err := readNativeSessionHistoryPage(ctx, read, "sess-forward", store.EventQuery{
-			Forward: true, AfterSequence: 298, Limit: 1,
-		})
+		tail, lastPage, err := readNativeSessionHistoryPage(
+			ctx,
+			read,
+			&session.Info{ID: "sess-forward"},
+			0,
+			store.EventQuery{
+				Forward: true, AfterSequence: 298, Limit: 1,
+			},
+		)
 		if err != nil {
 			t.Fatalf("read tail: %v", err)
 		}
 		if len(tail) != 1 || tail[0].TurnID != "turn-298" || lastPage.HasMore {
 			t.Fatalf("tail = %#v, %#v; want to exclude the old turn's late event", tail, lastPage)
 		}
-		newest, newestPage, err := readNativeSessionHistoryPage(ctx, read, "sess-forward", store.EventQuery{Limit: 1})
+		newest, newestPage, err := readNativeSessionHistoryPage(
+			ctx,
+			read,
+			&session.Info{ID: "sess-forward"},
+			0,
+			store.EventQuery{Limit: 1},
+		)
 		if err != nil {
 			t.Fatalf("read newest: %v", err)
 		}
 		if len(newest) != 1 || newest[0].TurnID != "turn-298" || newestPage.NextBeforeSequence != 299 {
 			t.Fatalf("newest = %#v, %#v; want the newest turn by its true start", newest, newestPage)
 		}
-		backward, backwardPage, err := readNativeSessionHistoryPage(ctx, read, "sess-forward", store.EventQuery{
-			BeforeSequence: 3, Limit: 1,
-		})
+		backward, backwardPage, err := readNativeSessionHistoryPage(
+			ctx,
+			read,
+			&session.Info{ID: "sess-forward"},
+			0,
+			store.EventQuery{
+				BeforeSequence: 3, Limit: 1,
+			},
+		)
 		if err != nil {
 			t.Fatalf("read backward: %v", err)
 		}
 		if len(backward) != 1 || backward[0].TurnID != "turn-1" || backwardPage.NextBeforeSequence != 2 {
 			t.Fatalf("backward = %#v, %#v; want the newer overlapping turn", backward, backwardPage)
 		}
-		oldest, oldestPage, err := readNativeSessionHistoryPage(ctx, read, "sess-forward", store.EventQuery{
-			BeforeSequence: backwardPage.NextBeforeSequence, Limit: 1,
-		})
+		oldest, oldestPage, err := readNativeSessionHistoryPage(
+			ctx,
+			read,
+			&session.Info{ID: "sess-forward"},
+			0,
+			store.EventQuery{
+				BeforeSequence: backwardPage.NextBeforeSequence, Limit: 1,
+			},
+		)
 		if err != nil {
 			t.Fatalf("read oldest: %v", err)
 		}
@@ -16826,6 +16812,72 @@ func TestNativeArchiveRefusals(t *testing.T) {
 // Owning layer and canonical suite: daemon native registry, native_tools_test.go.
 func TestNativeSessionProcessPolicies(t *testing.T) {
 	t.Parallel()
+	t.Run("Should audit cleanup after deletion without restoring session history", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openDaemonTestGlobalDB(t)
+		ws := workspacepkg.Workspace{ID: "ws-termination", Name: "Cleanup", RootDir: t.TempDir()}
+		if err := db.InsertWorkspace(ctx, ws); err != nil {
+			t.Fatal(err)
+		}
+		owner := sessionprocess.Owner{
+			SessionID: "session-deleted-process", ProfileID: store.DefaultProfileID, WorkspaceID: ws.ID,
+		}
+		if err := db.RegisterSession(ctx, &store.SessionInfo{
+			ID: owner.SessionID, ProfileID: owner.ProfileID, WorkspaceID: ws.ID,
+			AgentName: "general", State: "stopped", RuntimeStatus: store.SessionRuntimeUnbound,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		source := sessionProcessSource{state: &bootState{registry: db}}
+		process := sessionprocess.Process{Owner: owner, Attribution: "lineage"}
+		process.PID, process.StartedAt = 4218, time.Now().UTC()
+		query := store.EventSummaryQuery{
+			ReadScope: store.ReadScope{ProfileID: owner.ProfileID}, WorkspaceID: ws.ID,
+			Type: events.SessionProcessesTerminated, Limit: 10,
+		}
+		if err := source.RecordTermination(ctx, process, sessionprocess.Result{Outcome: "already_exited"}); err != nil {
+			t.Fatal(err)
+		}
+		before, err := db.ListEventSummaries(ctx, query)
+		if err != nil || len(before) != 1 || before[0].SessionID != owner.SessionID {
+			t.Fatalf("session audit before deletion = %+v, error = %v", before, err)
+		}
+		if err := db.DeleteSession(ctx, owner.SessionID); err != nil {
+			t.Fatal(err)
+		}
+		process.PID++
+		if err := source.RecordTermination(ctx, process, sessionprocess.Result{
+			Outcome: "terminated", Error: "discard diagnostics for " + owner.SessionID,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.WriteEventSummary(ctx, before[0]); !errors.Is(err, store.ErrSessionTelemetryDeleted) {
+			t.Fatalf("late session audit write = %v, want deleted session", err)
+		}
+		rows, err := db.ListEventSummaries(ctx, query)
+		if err != nil || len(rows) != 1 || rows[0].SessionID != "" || rows[0].WorkspaceID != ws.ID ||
+			rows[0].ProfileID != owner.ProfileID || rows[0].Outcome != "success" {
+			t.Fatalf("workspace audit after deletion = %+v, error = %v", rows, err)
+		}
+		content := rows[0].ContentValue()
+		var audit map[string]any
+		if err := json.Unmarshal(content, &audit); err != nil || audit["pid"] != float64(process.PID) ||
+			audit["attribution"] != process.Attribution || audit["outcome"] != "terminated" ||
+			audit["owner_workspace_id"] != ws.ID || audit["owner_profile_id"] != owner.ProfileID ||
+			audit[watchEventsPayloadErrorKey] != nil || bytes.Contains(content, []byte(owner.SessionID)) {
+			t.Fatalf("invalid process audit = %s, error = %v", content, err)
+		}
+		for _, scope := range []store.EventSummaryQuery{
+			{ReadScope: query.ReadScope, SessionID: owner.SessionID, Limit: 10},
+			{ReadScope: query.ReadScope, WorkspaceID: "another-workspace", Limit: 10},
+			{ReadScope: store.ReadScope{ProfileID: "another-profile"}, WorkspaceID: ws.ID, Limit: 10},
+		} {
+			if other, err := db.ListEventSummaries(ctx, scope); err != nil || len(other) != 0 {
+				t.Fatalf("audit outside the owner scope = %+v, error = %v", other, err)
+			}
+		}
+	})
 	for _, toolID := range []toolspkg.ToolID{toolspkg.ToolIDSessionStop, toolspkg.ToolIDSessionArchive} {
 		t.Run("Should preserve process policy for "+string(toolID), func(t *testing.T) {
 			t.Parallel()
@@ -16848,7 +16900,7 @@ func TestNativeSessionProcessPolicies(t *testing.T) {
 				{name: "Should finish cleanup after lifecycle cancels the caller", policy: "terminate", cancel: true},
 				{name: "Should finish waited stop cleanup after admission cancels the caller", policy: "terminate", cancel: true, wait: true},
 				{name: "Should schedule cleanup after an asynchronous stop", policy: "terminate", async: true},
-				{name: "Should retain cleanup after a legacy stop deadline", policy: "terminate", timeout: true},
+				{name: "Should retain cleanup after a lifecycle deadline", policy: "terminate", timeout: true},
 				{name: "Should retain cleanup after a wrapped archive deadline", policy: "terminate", timeout: true, wrapped: true},
 				{name: "Should retain cleanup after a waited stop deadline", policy: "terminate", timeout: true, wait: true},
 				{name: "Should reject invalid policy before mutation", policy: "invalid", wantCode: toolspkg.ErrorCodeInvalidInput},
@@ -16908,7 +16960,7 @@ func TestNativeSessionProcessPolicies(t *testing.T) {
 								return session.StopOutcome{}, context.DeadlineExceeded
 							}
 							awaited = id == info.ID
-							if _, bounded := waitCtx.Deadline(); !bounded {
+							if _, bounded := waitCtx.Deadline(); tc.policy == "terminate" && !bounded {
 								t.Error("committed terminate wait has no deadline")
 							}
 							return session.StopOutcome{Verified: true, FinalState: session.StateStopped}, waitCtx.Err()
@@ -16922,10 +16974,11 @@ func TestNativeSessionProcessPolicies(t *testing.T) {
 					if tc.policy != "" {
 						input["processes"] = tc.policy
 					}
-					if toolID == toolspkg.ToolIDSessionArchive {
+					switch toolID {
+					case toolspkg.ToolIDSessionArchive:
 						input["stop"] = true
-					} else if tc.wait || tc.async {
-						input["wait"] = tc.wait
+					case toolspkg.ToolIDSessionStop:
+						input["wait"] = !tc.async
 					}
 					encoded, err := json.Marshal(input)
 					if err != nil {
@@ -17475,7 +17528,7 @@ func TestNativeHiddenTriage(t *testing.T) {
 			case toolspkg.ToolIDSessionPrompt:
 				input = `{"workspace":"ws-1","session_id":"hidden","message":"Run work","message_id":"msg-hidden","idempotency_key":"hidden-key"}`
 			case toolspkg.ToolIDSessionStop:
-				input = `{"session_id":"hidden"}`
+				input = `{"session_id":"hidden","wait":true}`
 			}
 			_, err := registry.Call(
 				t.Context(),
@@ -18126,6 +18179,7 @@ func nativeResultSchemaAcceptsPath(schema map[string]any, path []string) bool {
 
 var nativeResultViewFixtureFamilies = []func(*testing.T) []nativeResultViewFixture{
 	nativeCaseViewFixtures,
+	nativeTerminalListViewFixtures,
 	nativeResultViewFixturesSession,
 	nativeResultViewFixturesSubagent,
 	nativeResultViewFixturesAgent,

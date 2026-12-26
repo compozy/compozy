@@ -264,31 +264,6 @@ func (e *Engine) Metrics() MetricsSnapshot {
 	return e.metrics.snapshot()
 }
 
-// ConnectionOpened records one transport connection.
-func (e *Engine) ConnectionOpened() {
-	e.metrics.connectionOpened()
-}
-
-// ConnectionClosed records one transport connection closure.
-func (e *Engine) ConnectionClosed() {
-	e.metrics.connectionClosed()
-}
-
-// RecordReconnect records one transport reconnect.
-func (e *Engine) RecordReconnect() {
-	e.metrics.reconnectRecorded()
-}
-
-// RecordOutboundQueueDepth observes one WebSocket writer-queue sample.
-func (e *Engine) RecordOutboundQueueDepth(depth int) {
-	e.metrics.observeQueueDepth(depth)
-}
-
-// RecordSlowConsumerEviction records a transport-level writer-queue eviction.
-func (e *Engine) RecordSlowConsumerEviction() {
-	e.metrics.slowConsumerEvicted()
-}
-
 // Close stops sequencers and subscriptions before closing bbolt.
 func (e *Engine) Close() error {
 	e.closeOnce.Do(func() {

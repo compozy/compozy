@@ -286,19 +286,29 @@ func (h *RuntimeHarness) StopSession(ctx context.Context, sessionID string) (err
 		h.UDSClient,
 		h.UDSURL(path),
 		http.MethodPost,
-		nil,
+		compozycontract.StopSessionRequest{Wait: new(true)},
 	)
 	if err != nil {
 		return err
 	}
 	defer mergeHTTPResponseCloseError(&err, response, http.MethodPost, h.UDSURL(path))
 
-	if response.StatusCode != http.StatusNoContent {
+	if response.StatusCode != http.StatusOK {
 		payload, readErr := io.ReadAll(response.Body)
 		if readErr != nil {
 			return fmt.Errorf("read stop session failure response: %w", readErr)
 		}
 		return fmt.Errorf("stop session status %d: %s", response.StatusCode, bytes.TrimSpace(payload))
+	}
+	var stopped compozycontract.SessionStopPayload
+	if err := json.NewDecoder(response.Body).Decode(&stopped); err != nil {
+		return fmt.Errorf("read stop session outcome: %w", err)
+	}
+	if stopped.SessionID != sessionID || !stopped.Verified {
+		return fmt.Errorf(
+			"session %q did not report a verified stop (returned session %q, state %q, status %q, verified %t)",
+			sessionID, stopped.SessionID, stopped.State, stopped.Status, stopped.Verified,
+		)
 	}
 	return nil
 }

@@ -117,6 +117,12 @@ Walk — CLI and native tool:
     With `include_self: true` they are present. Call `compozy__session_search` with `match.session_id` and `match: "words"`:
     the same message is present with `segments`.
 
+Search latency — In the Runtime benchmarks workflow, open the Session search p95 job for the PR head.
+Record the six p95 values in milliseconds. Each value must be below 100 ms.
+Use the `session-search-<head SHA>` artifact for the raw samples.
+The workload uses 20,000 sessions, 250,000 messages and 100 searches per case.
+It covers common terms across the library, the newest project and the oldest project, frequent terms, rare terms and two words.
+
 Owning automated coverage: `internal/searchtext`, `internal/sessionsearch` and `internal/api/core` suites for the language, the
 order and the routes; `internal/cli/session_test.go` and `internal/tools/builtin/builtin_test.go` for the CLI and the tool;
 web `use-os-palette-root.test.tsx`, `session-list.test.tsx` and `use-session-search.test.tsx`; and the "session search" block of
@@ -125,3 +131,12 @@ web `use-os-palette-root.test.tsx`, `session-list.test.tsx` and `use-session-sea
 QA impact 2026-12-23 (session search): all steps are new and are not walked.
 
 QA impact 2026-12-25: step 31 is new and is not walked.
+
+
+## Badge filters
+
+1. Create 51 idle sessions with the same word in the title. Give an older working session the same word.
+2. Search for that word in the Sessions view. Check that a plus sign marks counts for incomplete groups.
+3. Select **Working**. Verify that the older session appears even when the first 50 matches were idle.
+4. Repeat with `compozy session search --all --badge running <word>` and `compozy__session_search_all`.
+5. Link an older computer. Verify that its results still filter locally and that no unknown parameter error appears.

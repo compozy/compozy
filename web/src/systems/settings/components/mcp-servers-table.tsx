@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/settings_mcp";
 import { useLocale } from "@compozy/i18n/react";
-import { Button, cn, Pill, Skeleton, SkeletonText, Switch } from "@compozy/ui";
+import { Button, cn, Pill, Skeleton, SkeletonText, Switch, Time } from "@compozy/ui";
 import { ChevronRight, Pencil, Plug } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -295,6 +295,7 @@ function MCPServerRow({
           waiting={waiting}
           approvalNote={approvalNote}
         />
+        <MCPServerObservation runtime={server.runtime_status} />
       </div>
       <MCPServerRowActions
         server={server}
@@ -323,6 +324,23 @@ function MCPServerRow({
         }
       />
     </div>
+  );
+}
+
+function MCPServerObservation({ runtime }: { runtime: SettingsMCPServerEntry["runtime_status"] }) {
+  const locale = useLocale();
+  if (!runtime) return null;
+  return (
+    <>
+      {runtime.checking && (
+        <span className="text-form-hint text-subtle">
+          {m.settings_mcp_checking({}, { locale })}
+        </span>
+      )}
+      {runtime.observed_at && (
+        <Time className="text-form-hint text-subtle" iso={runtime.observed_at} mode="relative" />
+      )}
+    </>
   );
 }
 

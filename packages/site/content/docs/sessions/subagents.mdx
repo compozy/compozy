@@ -213,7 +213,10 @@ When an answer is cut, `compozy session subagents show --json` reports `"result_
 The parent can recover the complete assistant text with `compozy__session_history`, passing
 `session_id` from `child_session_id`, `type: "agent_message"`, and `limit: 1`. This filters out tool
 payloads before reading them. Include `turn_id` for a specific reply and keep the filter when
-paging. If the answer itself is too large, follow the returned artifact continuation to the end.
+paging. The byte limit can reduce the number of matching turns.
+If `page.partial_turn` is present, pass its `turn_id` and `after_sequence` to `compozy__session_events`.
+Keep the session and type filters. Use `after_sequence` even when it is zero.
+If an individual event exceeds the result limit, read the remaining bytes from the returned artifact.
 See [`[subagents]`](/docs/configuration/config-toml#subagents) in the config reference.
 
 ## React when a subagent finishes

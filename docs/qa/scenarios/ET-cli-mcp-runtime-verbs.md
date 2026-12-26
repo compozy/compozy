@@ -28,6 +28,9 @@ Steps (record stdout, stderr and exit code of each):
 
 1. `compozy mcp list --workspace <ws>`; `--runtime claude`; `--compozy-only`; `--runtime-only`;
    `-o json`; `--compozy-only --runtime-only` (error).
+   Restart the daemon. Run `compozy mcp list --compozy-only -o json` once.
+   Verify the live status and tool count for the available echo server.
+   Open **Settings → MCP servers**. Verify that a cached read returns before the background check finishes.
 2. `compozy mcp allow sentry --workspace <ws>`; `--digest <stale>` (nonzero exit,
    `mcp_approval_definition_changed`); `--revoke`; a personal server (`mcp_approval_not_required`).
 3. `compozy mcp import claude/advos`; `claude/plugin:figma:figma` (`mcp_import_unsupported_source`,

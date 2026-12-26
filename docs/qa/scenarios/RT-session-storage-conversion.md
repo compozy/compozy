@@ -16,12 +16,12 @@ last_report: docs/qa/reports/2026-12-24-session-storage-conversion.md
 overlaps: RT-session-event-owner-isolation; RT-session-delete-owned-history
 ---
 
-Use an isolated home that an earlier release wrote. It needs one session database of 500 MB or more and
-several small ones, all with long tool output. The worker starts two minutes after readiness.
-
 ## Lab
 
 Run the lab only with the permission of the operator of the computer.
+
+Use an isolated home that an earlier release wrote. It needs one session database of 500 MB or more and
+several small ones, all with long tool output. The worker starts two minutes after readiness.
 
 - **Isolation.** Make the lab with `eng-qa-bootstrap`, profile `targeted`, surface `runtime`. It gives the lab
   its own `COMPOZY_HOME`, HTTP port and socket. Do not start the new build before step 1 is complete.
@@ -42,6 +42,17 @@ Run the lab only with the permission of the operator of the computer.
   conversion refuses to run without the size of the database plus 256 MB. The Go build cache is not included.
 - **Duration.** The data takes about 10 minutes, and the walk about 25 minutes. The worker waits two minutes after each
   start.
+
+## Before conversion
+
+Complete step 1 first. Start the new build on a separate copy of the stopped home.
+Before the worker starts, inspect a stopped history without a pending rewind. Confirm that it retains its original schema.
+For an older history with an interrupted rewind, verify that startup completes the rewind and records one audit event.
+Open one stopped session immediately after startup. Read events and history concurrently.
+Confirm that both calls preserve the original events, including pending rewind receipts.
+Check a separate older database with a different owner. Confirm that the daemon refuses access and leaves the files unchanged.
+Stop the daemon during background upgrades. Restart and verify that the remaining sessions still open.
+Confirm that `compozy doctor` reports the ownership failure and that the worker never converts that database.
 
 ## Steps
 

@@ -45,6 +45,7 @@ func TestRespondErrorCancellation(t *testing.T) {
 		{"Should classify canceled read commits", sql.ErrTxDone, true, 500, 499},
 		{"Should preserve live double commit errors", sql.ErrTxDone, false, 500, 500},
 		{"Should answer an expired deadline with a gateway timeout", context.DeadlineExceeded, false, 500, 504},
+		{"Should report an expired dependency deadline", context.DeadlineExceeded, false, 503, 504},
 		{"Should preserve database lock failures", errors.New("database is locked"), false, 500, 500},
 		{"Should retain server failures after the client disconnects", errors.New("database is locked"), true, 500, 499},
 		{"Should avoid server warnings for disconnected client errors", errors.New("unknown session"), true, 404, 499},
@@ -363,6 +364,15 @@ func TestRespondErrorFallbackBranches(t *testing.T) {
 		{
 			name:       "Should report a missing project folder that no domain mapped",
 			status:     http.StatusInternalServerError,
+			err:        fmt.Errorf("accept: %w", workspacepkg.ErrWorkspaceRootMissing),
+			mask:       true,
+			wantErr:    "accept: " + workspacepkg.ErrWorkspaceRootMissing.Error(),
+			wantCode:   "workspace_root_missing",
+			wantStatus: http.StatusGone,
+		},
+		{
+			name:       "Should report a missing project folder that a dependency reported",
+			status:     http.StatusServiceUnavailable,
 			err:        fmt.Errorf("accept: %w", workspacepkg.ErrWorkspaceRootMissing),
 			mask:       true,
 			wantErr:    "accept: " + workspacepkg.ErrWorkspaceRootMissing.Error(),
