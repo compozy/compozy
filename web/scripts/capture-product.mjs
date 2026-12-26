@@ -355,8 +355,11 @@ async function shellReview() {
   }
 }
 
-async function automationNotices() {
+async function automationNotices(theme) {
   await page.setViewportSize({ width: 1280, height: 800 });
+  await visit("/settings/appearance", "settings");
+  await page.getByTestId(`os-appearance-theme-${theme}`).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
   await project("launch-hq");
   const win = await visit("/automations/jobs/job_northstar_launch_briefing", "automations");
   const toggle = win.getByTestId("automation-enable-switch");
@@ -368,8 +371,16 @@ async function automationNotices() {
   // The second click must reach the same switch while the first notice remains visible.
   await toggle.click();
   await expect(toggle).toBeChecked();
-  await expect(front).toBeVisible();
-  await frame("qa", "automation-notices-light-1280", 800, page, true);
+  for (const viewport of [
+    { width: 1280, height: 800 },
+    { width: 320, height: 800 },
+    { width: 2560, height: 1440 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await expect(front).toBeVisible();
+    const name = `automation-notices-${theme}-${viewport.width}`;
+    await frame("qa", name, viewport.height, page, true);
+  }
 }
 
 try {
@@ -379,7 +390,9 @@ try {
   await appWindows();
   await scene("terminal", terminalSplit);
   await scene("shell", shellReview);
-  await scene("automation-notices", automationNotices);
+  for (const theme of ["light", "dark"]) {
+    await scene(`automation-notices-${theme}`, () => automationNotices(theme));
+  }
 } finally {
   await browser.close();
 }
