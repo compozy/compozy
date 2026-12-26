@@ -50,12 +50,27 @@ func (m *Manager) startBoundAgentProcess(
 	if err == nil {
 		return proc, nil
 	}
-	if proc != nil {
-		session.mu.Lock()
-		session.agentStart.survivor = proc
-		session.mu.Unlock()
-	}
+	session.retainStartSurvivor(proc)
 	return nil, err
+}
+
+// discardStartedAgent stops an agent that started but did not become the binding of the session. The
+// session owns the process when it does not stop.
+func (m *Manager) discardStartedAgent(session *Session, proc *AgentProcess) error {
+	err := m.stopReplacedRuntime(session, proc, false)
+	if err != nil {
+		session.retainStartSurvivor(proc)
+	}
+	return err
+}
+
+func (s *Session) retainStartSurvivor(proc *AgentProcess) {
+	if proc == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.agentStart.survivor = proc
 }
 
 // stopStartSurvivor stops the process that a failed start left and verifies its exit.

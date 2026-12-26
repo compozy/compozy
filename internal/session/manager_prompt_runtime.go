@@ -291,7 +291,7 @@ func (m *Manager) replacePromptRuntime(
 		cleanupCtx, cancel := m.lifecycleCleanupContext()
 		defer cancel()
 		restoreErr := m.persistSessionLifecycleState(cleanupCtx, session, false)
-		stopErr := m.stopReplacedRuntime(session, candidate, false)
+		stopErr := m.discardStartedAgent(session, candidate)
 		// ACP already accepted the candidate: report an accepted failure (ADR-005).
 		return nil, acp.WrapAcceptedStart(candidate.SessionID, errors.Join(err, restoreErr, stopErr))
 	}
