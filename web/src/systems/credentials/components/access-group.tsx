@@ -3,11 +3,12 @@ import { useLocale } from "@compozy/i18n/react";
 import { Button, ListGroup, ListingRowSkeleton, SkeletonRegion } from "@compozy/ui";
 import type { ReactNode } from "react";
 
+import type { AccessGroupState } from "../lib/access-group-state";
+
 export interface AccessGroupProps {
   label: string;
   count?: string;
-  /** `failed` has no rows to show. A failed reread keeps the last ones. */
-  state: "loading" | "failed" | "empty" | "ready";
+  state: AccessGroupState;
   failedText: string;
   emptyText: string;
   onRetry: () => void;
@@ -54,13 +55,4 @@ export function AccessGroup({
       {state === "ready" ? children : null}
     </ListGroup>
   );
-}
-
-/** A read that has rows stays on the screen when a later one fails. */
-export function accessGroupState(
-  rows: number | undefined,
-  failed: boolean
-): AccessGroupProps["state"] {
-  if (rows === undefined) return failed ? "failed" : "loading";
-  return rows === 0 ? "empty" : "ready";
 }

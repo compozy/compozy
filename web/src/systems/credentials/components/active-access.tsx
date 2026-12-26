@@ -9,6 +9,7 @@ import type { ComputerId } from "@/lib/computer-scope";
 
 import { useAccessRevoke } from "../hooks/use-credential-removals";
 import { useSessionName } from "../hooks/use-session-name";
+import { accessGroupState } from "../lib/access-group-state";
 import { accessFieldsText, accessItemsText, usesText } from "../lib/credential-access";
 import { failureText } from "../lib/credential-failure";
 import { credentialExpiryText } from "../lib/credential-request-text";
@@ -16,7 +17,7 @@ import { credentialGrantsOptions } from "../lib/query-options";
 import { visibleText } from "../lib/visible-text";
 import type { CredentialGrant } from "../types";
 
-import { AccessGroup, accessGroupState } from "./access-group";
+import { AccessGroup } from "./access-group";
 
 /** Every approval that an agent can still use. */
 export function ActiveAccess({ computerId, profile }: { computerId: ComputerId; profile: string }) {

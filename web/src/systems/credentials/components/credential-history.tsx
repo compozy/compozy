@@ -8,6 +8,7 @@ import { useRef } from "react";
 import type { ComputerId } from "@/lib/computer-scope";
 
 import { useSessionName } from "../hooks/use-session-name";
+import { accessGroupState } from "../lib/access-group-state";
 import {
   accessFieldsText,
   accessItemsText,
@@ -19,7 +20,7 @@ import { credentialUsesOptions } from "../lib/query-options";
 import { visibleText } from "../lib/visible-text";
 import type { CredentialUse } from "../types";
 
-import { AccessGroup, accessGroupState } from "./access-group";
+import { AccessGroup } from "./access-group";
 
 /** Every use of a field in the last 90 days, newest first. The daemon keeps no value. */
 export function CredentialHistory({

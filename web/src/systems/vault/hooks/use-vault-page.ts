@@ -59,6 +59,13 @@ function vaultSearchSetters(updateSearch: VaultSearchUpdater) {
   };
 }
 
+/** Vault is only the secrets on a computer without credential approval. */
+function useVaultTab(requested: VaultTab = "secrets") {
+  const hasOnePassword = useCredentialSupport(LOCAL_COMPUTER_ID);
+  const tab: VaultTab = hasOnePassword ? requested : "secrets";
+  return { hasOnePassword, tab };
+}
+
 export function useVaultPage(search: VaultRouteSearch = {}) {
   const locale = useLocale();
 
@@ -67,8 +74,7 @@ export function useVaultPage(search: VaultRouteSearch = {}) {
   const namespace: VaultNamespaceFilter = search.namespace ?? "all";
   const routeRef = search.ref?.trim() || null;
   const view: ListingViewMode = search.view ?? "rows";
-  const hasOnePassword = useCredentialSupport(LOCAL_COMPUTER_ID);
-  const tab: VaultTab = hasOnePassword ? (search.tab ?? "secrets") : "secrets";
+  const vaultTab = useVaultTab(search.tab);
   const pageFlow = useVaultPageFlow();
   const { flow } = pageFlow;
 
@@ -115,8 +121,6 @@ export function useVaultPage(search: VaultRouteSearch = {}) {
     ...inspect,
     ...vaultSearchSetters(updateSearch),
     filter,
-    /** False on a computer without credential approval: Vault is then only the secrets. */
-    hasOnePassword,
     // Typing a prefix keeps the previous rows on screen; a placeholder with none is no answer.
     isLoading: query.isLoading || (query.isPlaceholderData && secrets.length === 0),
     isRefetching: query.isFetching && !query.isLoading && !query.isPlaceholderData,
@@ -127,7 +131,7 @@ export function useVaultPage(search: VaultRouteSearch = {}) {
     selectionError: vaultSelectionError(routeRef, allSecretsQuery, selectedSecret, locale),
     secrets,
     selectedSecret,
-    tab,
+    ...vaultTab,
     view,
   };
 }
