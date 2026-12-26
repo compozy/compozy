@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/fileutil"
+	"github.com/compozy/compozy/internal/testutil"
 )
 
 func TestRestoreExclusions(t *testing.T) {
@@ -293,6 +294,40 @@ func TestRestoreExclusions(t *testing.T) {
 		f.write("a.b", "sibling")
 		if plan := f.plan(dir); plan.SkippedConflict != "a" || plan.Digest != "" || len(plan.Diff.Files) != 0 {
 			t.Fatalf("file to directory = %+v", plan)
+		}
+	})
+
+	t.Run("Should restore ordinary files after a commit moves a protected gitlink", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("ordinary", "before")
+		f.commit()
+		if err := os.Mkdir(filepath.Join(f.root, "nested"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		moveLink := func() {
+			t.Helper()
+			commit := f.git(f.root, "rev-parse", "HEAD")
+			f.git(f.root, "update-index", "--add", "--cacheinfo", "160000,"+commit+",nested")
+			f.git(f.root, "commit", "--quiet", "-m", "move gitlink")
+		}
+		moveLink()
+		base := f.capture("")
+		if !slices.Equal(base.SkippedPaths, []string{"nested"}) {
+			t.Fatalf("excluded paths = %v", base.SkippedPaths)
+		}
+		moveLink()
+		link := f.git(f.root, "rev-parse", ":nested")
+		f.write("ordinary", "after")
+		defer f.lock(base)()
+		plan := f.plan(base)
+		if plan.Digest == "" || plan.SkippedConflict != "" || len(plan.Diff.Files) != 1 ||
+			plan.Diff.Files[0].Path != "ordinary" {
+			t.Fatalf("restore after gitlink change = %+v", plan)
+		}
+		f.restore(plan)
+		if f.read("ordinary") != "before" || f.git(f.root, "rev-parse", ":nested") != link {
+			t.Fatal("restore lost the original file or changed the gitlink")
 		}
 	})
 
@@ -745,7 +780,7 @@ func TestCheckpointTimeoutReuse(t *testing.T) {
 		name string
 		edit bool
 	}{
-		{"Should reuse a completed private tree after the first capture exceeds its deadline", false},
+		{"Should reuse a completed private tree after cancellation during hashing", false},
 		{"Should reject a stale tree when the provider edits files during private hashing", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -793,13 +828,25 @@ exec '%[2]s' "$@"
 			}
 			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 			ref := BaselineRef("session", "expired")
-			result, err := f.store.CaptureBaseline(t.Context(), f.root, ref, CaptureOptions{Timeout: 2 * time.Second})
-			if !errors.Is(err, context.DeadlineExceeded) || result.TreeOID != "" || result.RefName != "" ||
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var result CaptureResult
+			done := make(chan error, 1)
+			opts := CaptureOptions{Timeout: testutil.Scaled(t, 30*time.Second)}
+			go func() {
+				var captureErr error
+				result, captureErr = f.store.CaptureBaseline(ctx, f.root, ref, opts)
+				done <- captureErr
+			}()
+			testutil.Eventually(t, "private hashing to start", 15*time.Second, func() bool {
+				_, err := os.Stat(filepath.Join(dir, "entered"))
+				return err == nil
+			})
+			cancel()
+			err = testutil.Receive(t, "capture cancellation", 5*time.Second, done)
+			if !errors.Is(err, context.Canceled) || result.TreeOID != "" || result.RefName != "" ||
 				result.Stats.Tree <= 0 {
-				t.Fatalf("timed capture = %+v, %v", result, err)
-			}
-			if _, err := os.Stat(filepath.Join(dir, "entered")); err != nil {
-				t.Fatal(err)
+				t.Fatalf("canceled capture = %+v, %v", result, err)
 			}
 			if tc.edit {
 				f.write("tracked", "changed")

@@ -700,6 +700,50 @@ func TestSeed(t *testing.T) {
 		},
 	)
 
+	t.Run("Should seed both checkouts while a private tree write occupies its own slot", func(t *testing.T) {
+		t.Parallel()
+		first, second := newFixture(t), newFixture(t)
+		first.write("a", "initial")
+		first.commit()
+		first.capture("")
+		first.write("a", "new head")
+		first.commit()
+		second.write("b", "other checkout")
+		second.commit()
+
+		dir := first.store.shadow(first.root).dir
+		done := first.store.seeds.startTree(dir, func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		})
+		if done == nil {
+			t.Fatal("private write did not start")
+		}
+		t.Cleanup(func() {
+			if err := first.store.Shutdown(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+			err := testutil.Receive(t, "private write shutdown", time.Second, done)
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("private write after shutdown = %v", err)
+			}
+		})
+		if first.store.seeds.startTree(first.store.shadow(second.root).dir, func(context.Context) error {
+			return nil
+		}) != nil {
+			t.Fatal("a second background write used the occupied slot")
+		}
+		for _, root := range []string{second.root, first.root} {
+			result, err := capture(first, root)
+			if err != nil || result.TreeOID != first.git(root, "rev-parse", "HEAD:") {
+				t.Fatalf("capture during private write = %+v, %v", result, err)
+			}
+		}
+		if !first.store.seeds.active(dir) {
+			t.Fatal("seed completion removed the private write from GC protection")
+		}
+	})
+
 	t.Run("Should back off after a failure and cancel an import on shutdown", func(t *testing.T) {
 		t.Parallel()
 		store := NewStore(t.TempDir())
