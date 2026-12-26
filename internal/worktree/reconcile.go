@@ -225,9 +225,10 @@ func (s *Service) recoverInterruptedCreate(
 			return err
 		}
 		rollbackErr = s.retryCreationArtifacts(ctx, workspace, commonDir, item)
-		// The initialization lock cannot identify who wrote the files.
-		// Keep the child's path reserved until the owner can inspect them.
-		if errors.Is(rollbackErr, ErrDirtyRequiresForce) {
+		// Keep the reservation if Git finds local work or cannot verify the checkout.
+		// A retry can still register the original checkout after a repair.
+		if errors.Is(rollbackErr, ErrDirtyRequiresForce) || errors.Is(rollbackErr, ErrStatusUnreadable) ||
+			errors.Is(rollbackErr, ErrSafetyCheckFailed) {
 			return rollbackErr
 		}
 	} else {

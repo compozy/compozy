@@ -116,6 +116,8 @@ compozy worktree cancel feature-auth --workspace . -o json
 If Git stops during `worktree add`, the checkout can contain files before Git writes the index.
 Git can report the same file as deleted and untracked. The `initializing` lock cannot identify who wrote the files.
 If Git reports changes, startup and retry keep the child checkout `pending` and reserve its ID and path.
+The reservation also stays `pending` if Git cannot read the index or the host cannot verify the checkout metadata.
+After repair, a retry can register the original checkout if Git completed it and released the lock.
 After a restart, `compozy worktree cancel` also checks the registration, lock, commit and files.
 A refusal keeps the reservation and the files, including ignored files.
 

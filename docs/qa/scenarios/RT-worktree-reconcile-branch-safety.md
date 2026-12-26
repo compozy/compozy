@@ -130,9 +130,10 @@ Use macOS with APFS, an isolated lab and a repository with at least 25,000 track
 6. Repeat with tracked deletions and untracked files in the locked checkout. Expect a ready daemon and a `pending` record.
 7. Run `compozy worktree inspect <id> --workspace . -o json`. Verify the original path, branch, `created_head` and `pending_phase: checkout`.
 8. Verify cancellation, retry and guarded discard keep the files, lock, branch and ID. Expect no child session.
-9. Repeat with unreadable status. Verify recovery retains the checkout, registration and branch.
+9. Repeat with an unreadable index or Git pointer. Verify startup preserves the pending reservation, checkout, registration and branch.
 10. Preserve a separate backup. Have the repository owner reconcile the files and index with the recorded commit.
 11. Verify clean status, including ignored files. Retry the original request. Verify the child uses its original ID and commit.
+12. Repeat with a repaired checkout that Git completed and unlocked. Verify retry registers the same directory without replacing it.
 
 ### Result 2026-12-21
 

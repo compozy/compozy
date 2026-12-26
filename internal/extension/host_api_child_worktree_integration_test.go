@@ -194,6 +194,65 @@ func TestHostAPIIntegrationChildWorktreeProvisioning(t *testing.T) {
 		})
 	}
 
+	for _, tc := range []struct {
+		file string
+		want error
+	}{
+		{"index", worktree.ErrStatusUnreadable},
+		{".git", worktree.ErrSafetyCheckFailed},
+	} {
+		t.Run("Should recover the original child checkout after repair of "+tc.file, func(t *testing.T) {
+			t.Parallel()
+			trees := &childHostTestTrees{}
+			env := newChildHostAPITestEnv(t, trees)
+			ctx := t.Context()
+			params := childHostWorktreeParams(t, env, childHostTestParent(t, env, store.DefaultProfileID))
+			item := trees.interruptedChild(t, env, params.Worktree, worktree.PhaseCheckout)
+			trees.git(t, "worktree", "lock", "--reason", "initializing", item.Path)
+			before, err := os.Stat(item.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			gitDir := trees.git(t, "-C", item.Path, "rev-parse", "--absolute-git-dir")
+			path := filepath.Join(item.Path, tc.file)
+			if tc.file == "index" {
+				path = filepath.Join(gitDir, tc.file)
+			}
+			original, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("incomplete"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := trees.service.RecoverCreations(ctx); err != nil {
+				t.Fatal(err)
+			}
+			stored, err := env.registry.Worktrees.Get(ctx, item.WorkspaceID, item.ID)
+			if err != nil || stored == nil || stored.State != worktree.StatePending ||
+				stored.PendingPhase != worktree.PhaseCheckout || stored.CreateRollbackError != "" {
+				t.Fatalf("unverified checkout after restart = %+v, %v", stored, err)
+			}
+			err = trees.service.CancelCreate(ctx, item.WorkspaceID, item.ID)
+			if !errors.Is(err, tc.want) || !errors.Is(err, worktree.ErrNotReady) {
+				t.Fatalf("cancellation = %v, want %v and not ready", err, tc.want)
+			}
+			if err := os.WriteFile(path, original, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			trees.git(t, "worktree", "unlock", item.Path)
+			assertRecoveredChildSession(t, env, params, item)
+			if after, err := os.Stat(item.Path); err != nil || !os.SameFile(before, after) {
+				t.Fatalf("retry replaced the repaired checkout: %v", err)
+			}
+			ready, err := env.registry.Worktrees.Get(ctx, item.WorkspaceID, item.ID)
+			if err != nil || ready == nil || ready.State != worktree.StateReady || ready.GitDir != gitDir ||
+				ready.SetupState != worktree.SetupFailed {
+				t.Fatalf("repaired checkout = %+v, %v", ready, err)
+			}
+		})
+	}
+
 	t.Run("Should keep a populated partial checkout pending through restart and retry", func(t *testing.T) {
 		t.Parallel()
 		trees := &childHostTestTrees{}

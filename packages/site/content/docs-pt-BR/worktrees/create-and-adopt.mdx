@@ -96,6 +96,8 @@ Se o Git parar durante `worktree add`, o checkout pode conter arquivos antes da 
 O Git pode mostrar o mesmo arquivo como excluído e não rastreado. O bloqueio `initializing` não identifica quem gravou os arquivos.
 Se o Git detectar alterações, o checkout filho continua em `pending` após a inicialização ou uma nova tentativa.
 O ID e o caminho continuam reservados.
+A reserva também continua em `pending` se o Git não puder ler o índice ou o host não puder verificar os metadados.
+Após o reparo, uma nova tentativa pode registrar o checkout original se o Git o concluiu e liberou o bloqueio.
 Após a reinicialização, `compozy worktree cancel` também verifica o registro, o bloqueio, o commit e os arquivos.
 Uma recusa preserva a reserva e os arquivos, inclusive os ignorados.
 

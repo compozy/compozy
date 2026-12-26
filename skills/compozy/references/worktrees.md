@@ -83,7 +83,8 @@ The daemon reuses a clean checkout and sets `setup_state=failed` to indicate int
 Recovery and guarded discard preserve an interrupted checkout with modified, untracked or ignored files.
 They also preserve it when Git cannot verify its identity or status.
 If Git stops with `locked initializing`, even a file that Git wrote can appear as both deleted and untracked.
-Startup and retry keep a dirty child checkout `pending`. Keep its ID, path, branch and lock.
+Startup and retry keep a dirty child checkout `pending`. Unreadable status or checkout metadata also preserves the reservation.
+Keep its ID, path, branch and lock.
 Inspect it with `compozy worktree inspect <id> --workspace . -o json` and `git worktree list --porcelain`.
 In the child checkout, use `git --no-optional-locks status --porcelain=v2 --branch --untracked-files=all --ignored=matching --ignore-submodules=none`.
 Do not unlock or force removal. Preserve the checkout and Git metadata in a separate backup.
