@@ -3,9 +3,14 @@ import { createStore } from "@xstate/store";
 import { normalizeComputerId, onAccountScopeEvicted } from "@/lib/computer-scope";
 import type { BrowserHomeId, BrowserScope, BrowserTab } from "../types";
 
+export interface WindowClose {
+  stillClosed: () => boolean;
+  continued: (page: Promise<Pick<BrowserTab, "tab_id" | "life"> | null>) => void;
+}
+
 interface HeldWindowClose {
   prompt: string;
-  stillClosed: () => boolean;
+  windowClose: WindowClose;
   remaining: readonly Pick<BrowserTab, "tab_id" | "life">[];
 }
 

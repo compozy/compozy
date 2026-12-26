@@ -30,7 +30,8 @@ export function useReopenClosed() {
     const { lastClose } = browserWindowsStore.getSnapshot().context;
     const partition = manager.getState().client?.workspaceId ?? null;
     const inScope = lastClose && lastClose.partition === partition && lastClose.profile === profile;
-    if (browser && !(inScope && lastClose.retry && lastClose.windowId === focusedWindowId)) {
+    const pageOnly = inScope && (lastClose.retry || lastClose.promptShown);
+    if (browser && !(pageOnly && lastClose.windowId === focusedWindowId)) {
       browser.reopenPage();
       return;
     }
@@ -41,7 +42,7 @@ export function useReopenClosed() {
     const { home, windowId, pageToReopen } = lastClose;
     browserWindowsStore.trigger.restoreStarted();
     // Consume the window history entry once. Only the page can need another attempt.
-    const restored = lastClose.retry ? Promise.resolve(true) : manager.reopenWindow().completion;
+    const restored = pageOnly ? Promise.resolve(true) : manager.reopenWindow().completion;
     const restoredBrowser = () => {
       const state = manager.getState();
       const window = state.windows[windowId];
@@ -57,7 +58,7 @@ export function useReopenClosed() {
       return window ? { route: window.route, page: shownPage(window) } : undefined;
     });
     let retry: typeof lastClose.retry;
-    void Promise.all([selection, pageToReopen])
+    void Promise.all([selection, pageToReopen()])
       .then(async ([initial, closed]) => {
         if (!initial || !closed || !restoredBrowser()) return;
         retry = initial;

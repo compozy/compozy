@@ -836,6 +836,58 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal(retry)
 		}
 	})
+	t.Run("Should keep a live desktop page without native dialog support on window close", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		result, err := m.closeLife(ctx, a, tab.TabID, tab.Life, nil, closeWindow)
+		requireOK(t, err)
+		if result.Closed || result.Tab == nil || result.Tab.Life != tab.Life || desktop.pages[0].isClosed() {
+			t.Fatal(result)
+		}
+		explicit, err := m.CloseLife(ctx, a, tab.TabID, tab.Life)
+		requireOK(t, err)
+		if !explicit.Closed {
+			t.Fatal(explicit)
+		}
+	})
+	t.Run("Should preserve confirmed Leave when the journal cannot record the close", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		m.cfg.Journal = &serviceJournal{
+			observed: make(chan observedJournalEntry, 16),
+			err:      errors.New("journal unavailable"),
+		}
+		ctx := t.Context()
+		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}}
+		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		page.tab, err = m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		result, err := m.closeLife(ctx, a, tab.TabID, tab.Life, nil, closeWindow)
+		requireOK(t, err)
+		if result.Tab == nil || result.Tab.PendingDialog == nil {
+			t.Fatal(result)
+		}
+		dialog := result.Tab.PendingDialog
+		raw, err := json.Marshal(ActRequest{Action: actionDialog, Dialog: &DialogResponse{
+			DialogID: dialog.DialogID, DocumentGen: dialog.DocumentGen, Accept: true,
+		}})
+		requireOK(t, err)
+		response, err := m.Execute(ctx, a, opAct, tab.TabID, raw)
+		requireOK(t, err)
+		warning, ok := response.(UnrecordedResult)
+		if !ok || warning.Warning.Retryable {
+			t.Fatal(response)
+		}
+		reply, ok := warning.Result.(ActResult)
+		if !ok || !reply.OK || reply.Leave != leaveContinued || reply.Outcome != journalUnrecorded {
+			t.Fatal(response)
+		}
+	})
 	t.Run("Should keep the document when a window close receives no prompt or acknowledgment", func(t *testing.T) {
 		t.Parallel()
 		m, a, desktop, _ := runtimeService(t)
@@ -850,15 +902,64 @@ func TestServiceRuntime(t *testing.T) {
 		requireCode(t, err, ErrorCodeTimeout)
 		current, err := m.lookup(ctx, a, tab.TabID)
 		requireOK(t, err)
-		if result.Closed || current != page.tab || page.closed != nil || page.isClosed() {
+		if result.Closed || current != page.tab || page.closed == nil || page.isClosed() {
 			t.Fatal(result)
 		}
+		_, err = m.UpdateTab(ctx, a, tab.TabID, UpdateTabRequest{Pinned: new(true)})
+		requireCode(t, err, ErrorCodePermissionDenied)
+		_, err = page.tab.mediaEvent(ctx, CDPEvent{Method: "Page.javascriptDialogOpening",
+			Params: []byte(`{"type":"beforeunload"}`)})
+		requireOK(t, err)
+		dialog := page.tab.snapshot().PendingDialog
+		if dialog == nil {
+			t.Fatal("The late prompt did not reach the tab.")
+		}
+		_, err = m.UpdateTab(ctx, a, tab.TabID, UpdateTabRequest{Pinned: new(true)})
+		requireOK(t, err)
+		reply, err := page.answer(t, a, &DialogResponse{
+			DialogID: dialog.DialogID, DocumentGen: dialog.DocumentGen, Accept: true,
+		})
+		requireOK(t, err)
+		current, err = m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if current != page.tab || page.left || page.closed != nil || reply.Leave != "" {
+			t.Fatal(reply)
+		}
+		_, err = m.UpdateTab(ctx, a, tab.TabID, UpdateTabRequest{Pinned: new(false)})
+		requireOK(t, err)
 		page.unresponsive = false
 		retry, err := m.closeLife(ctx, a, tab.TabID, tab.Life, nil, closeWindow)
 		requireOK(t, err)
 		if retry.Closed || retry.Tab == nil || retry.Tab.PendingDialog == nil {
 			t.Fatal(retry)
 		}
+	})
+	t.Run("Should finish a window close when the desktop acknowledges it after the deadline", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}, unresponsive: true}
+		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		page.tab, err = m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		_, err = m.closeLife(ctx, a, tab.TabID, tab.Life, nil, closeWindow)
+		requireCode(t, err, ErrorCodeTimeout)
+		wait, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		events, err := m.CatalogStream(wait, a, CatalogRequest{WorkspaceID: a.WorkspaceID})
+		requireOK(t, err)
+		if page.closed == nil {
+			t.Fatal("The deadline removed the pending desktop close.")
+		}
+		close(page.closed)
+		for event := range events {
+			if event.Kind == catalogRemoved && event.TabID == tab.TabID && event.Reason == CloseByUser {
+				return
+			}
+		}
+		t.Fatal("The desktop acknowledged the close, but the tab remained in the catalog.")
 	})
 	t.Run("Should reject a pin after native close starts without a prompt", func(t *testing.T) {
 		t.Parallel()

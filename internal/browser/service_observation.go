@@ -379,6 +379,9 @@ func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, r
 	}
 	started := time.Now()
 	out, err := m.dispatchRecorded(ctx, a, op, id, raw, t)
+	if errors.Is(err, errCloseUnrecorded) {
+		return unrecordedResult(out), nil
+	}
 	entry.DurationMS = time.Since(started).Milliseconds()
 	if reused, ok := out.(reusedTab); ok {
 		return reused.TabSnapshot, err
@@ -415,7 +418,7 @@ func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, r
 func (m *Manager) executeClose(ctx context.Context, a Actor, id string, raw []byte) (any, error) {
 	out, err := m.execute(ctx, a, opClose, id, raw)
 	if errors.Is(err, errCloseUnrecorded) {
-		return unrecordedResult(CloseResult{TabID: id, Closed: true}), nil
+		return unrecordedResult(out), nil
 	}
 	return out, err
 }

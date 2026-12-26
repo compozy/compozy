@@ -160,6 +160,12 @@ func (m *Manager) closeLife(
 		if guest := target.interactiveGuest(a); guest != nil {
 			return m.requestCloseLocked(ctx, a, &target, guest, mode == closeWindow)
 		}
+		// Older desktop guests cannot ask about unsaved changes.
+		if mode == closeWindow && target.ready && target.view.Runtime == RuntimeDesktop {
+			m.mu.Unlock()
+			out.Tab = &target.view
+			return out, nil
+		}
 	}
 	reason := CloseByAgent
 	if a.Kind == ActorHuman {

@@ -47,6 +47,9 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
     Repeat with two views in a split. Close one view. Confirm that the other view keeps both pages.
     Reject the window close. Confirm that both pages remain and the client sends no page close request.
     Delay the desktop acknowledgment and the prompt for more than two seconds. Verify that the daemon keeps the document.
+    Pin the page when the delayed prompt appears. Select **Leave**. Verify that the original document remains open.
+    Repeat without a prompt. Verify that the tab leaves the catalog only after the late acknowledgment.
+    Use a desktop guest without dialog support. Verify that closing the window keeps its live page.
     Add a leave handler to the first page. Close the window. Select **Stay**. Confirm that both pages remain.
     Repeat with **Leave**. Verify that both pages close.
     Open another view during the prompt. Select **Leave**. Verify that the second page stays open.
@@ -99,6 +102,9 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
       Press Reopen again. Verify that no duplicate Browser appears.
     - Open two personal pages. Press Reopen while the first page closes.
       Verify that the first page returns and the second page stays open.
+    - Close a window with three pages. Make the second page ask before it closes.
+      Select **Stay** and press the shortcut. Verify that the first page returns in the same window.
+      Repeat with **Leave**. Verify that the third page returns.
     - Interrupt the request to reopen a page. Repeat the shortcut. Verify that it restores the same page and no other window.
     - Let another client close the last page first. Verify that the shortcut restores only the window.
     - Close two pages. Make one close fail. Verify that the shortcut restores the page that closed.

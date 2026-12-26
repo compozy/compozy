@@ -10,6 +10,13 @@ import (
 	"strings"
 )
 
+// BrowserDownloadsParams carries the path, query, and header parameters.
+type BrowserDownloadsParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	Profile     *string `url:"profile"`
+}
+
 // BrowserDownloads List tab downloads
 func (c *Client) BrowserDownloads(ctx context.Context, params BrowserDownloadsParams) (*DownloadList, error) {
 	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads"

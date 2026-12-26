@@ -444,10 +444,3 @@ func (c *Client) BrowserDownloadDismiss(ctx context.Context, params BrowserDownl
 	}
 	return &out, nil
 }
-
-// BrowserDownloadsParams carries the path, query, and header parameters.
-type BrowserDownloadsParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	TabID       string  `url:"tab_id"`
-	Profile     *string `url:"profile"`
-}

@@ -188,7 +188,7 @@ export function useBrowserWindowTabs({
   /** The window closed with its last page, but that page asks the operator before it closes. */
   function returnWindow(tabId: string, opened?: (id: string | null) => void) {
     if (!home) return;
-    browserWindowsStore.trigger.closeRestored();
+    if (!opened) browserWindowsStore.trigger.closeRestored();
     const request = coordinator.userOpen({ app: "browser", route: browserHomeRoute(home, tabId) });
     if (opened) void request.then(opened);
   }
@@ -222,7 +222,7 @@ export function useBrowserWindowTabs({
           home,
           partition,
           profile: scope.profile,
-          pageToReopen,
+          pageToReopen: () => pageToReopen,
         });
     });
     return true;
@@ -284,16 +284,26 @@ export function useBrowserWindowTabs({
         browserHomeWindows(state.windows, partition, home).every(view => view.id === promptWindow)
       );
     };
-    const pageToReopen = commands.closePersonalPages(
+    // A prompt can split this close into several batches. Read the latest batch at Reopen.
+    let pending: ReturnType<typeof commands.closePersonalPages>;
+    const pageToReopen = () => pending;
+    pending = commands.closePersonalPages(
       pages,
       closed,
       tabId => {
         const needsWindow = stillClosed();
         returnWindow(tabId, id => {
           if (needsWindow) promptWindow = id;
+          if (id) browserWindowsStore.trigger.promptShown({ windowId: id, pageToReopen });
         });
       },
-      stillClosed,
+      {
+        stillClosed,
+        continued(next) {
+          const previous = pending;
+          pending = next.then(page => page ?? previous);
+        },
+      },
       snapshot
     );
     void closed.then(last => {

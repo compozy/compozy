@@ -21,7 +21,8 @@ interface BrowserClose {
   home: BrowserHome;
   partition: string | null;
   profile: string | undefined;
-  pageToReopen: Promise<Pick<BrowserTab, "tab_id" | "life"> | null>;
+  pageToReopen: () => Promise<Pick<BrowserTab, "tab_id" | "life"> | null>;
+  promptShown?: boolean;
   /** A retry owns the page only. The window already consumed its history entry. */
   retry?: { route: OsWindowRoute; page: string | undefined };
 }
@@ -89,6 +90,13 @@ export const browserWindowsStore = createStore({
       lastClose: { windowId, home, partition, profile, pageToReopen },
       restoring: null,
     }),
+    promptShown: (context, event: Pick<BrowserClose, "windowId" | "pageToReopen">) =>
+      !context.lastClose || context.lastClose.pageToReopen !== event.pageToReopen
+        ? context
+        : {
+            ...context,
+            lastClose: { ...context.lastClose, windowId: event.windowId, promptShown: true },
+          },
     restoreStarted: context => ({ ...context, restoring: context.lastClose, lastClose: null }),
     restoreFinished: (context, event: { close: BrowserClose; retry?: BrowserClose["retry"] }) =>
       context.restoring !== event.close

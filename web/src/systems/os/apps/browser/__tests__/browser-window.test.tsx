@@ -1456,6 +1456,64 @@ describe("Closing Browser pages (UT-026)", () => {
     }
   );
 
+  it.each([
+    { choice: "Stay", sibling: false, expected: "brw_1" },
+    { choice: "Leave", sibling: false, expected: "brw_2" },
+    { choice: "Leave", sibling: true, expected: "brw_3" },
+  ])(
+    "recovers $expected in the prompt window after $choice",
+    async ({ choice, sibling, expected }) => {
+      const third = { ...second, tab_id: "brw_3", position: 3 };
+      const { client, closeTab, list, reopenClosed, unmountWindow } = await openPages(
+        sibling ? [first, second, third] : [first, second]
+      );
+      const asking = { ...second, runtime: "desktop", pending_dialog: leaveQuestion };
+      closeTab.mockResolvedValueOnce(undefined).mockResolvedValueOnce(asking);
+      harness.open.mockResolvedValueOnce("prompt");
+      const settle = await closeView();
+      unmountWindow();
+      await settle(true);
+      await waitFor(() => expect(harness.open).toHaveBeenCalledOnce());
+      harness.windows.prompt = {
+        id: "prompt",
+        app: "browser",
+        route: { pathname: "/browser/brw_2", search: home },
+      };
+      list.mockResolvedValue(browserTabPageFixture(sibling ? [third] : []));
+      vi.spyOn(browserApi, "answerDialog").mockResolvedValue({
+        action: "dialog",
+        tab_id: second.tab_id,
+        title: second.title,
+        url: second.url,
+        epoch: 2,
+        ok: true,
+        ...(choice === "Leave" ? { leave: "continued" as const } : {}),
+      });
+      const reopen = vi
+        .spyOn(browserApi, "reopenTab")
+        .mockResolvedValue({ ...first, tab_id: expected, life: life + 2 });
+      render(
+        <QueryClientProvider client={client}>
+          <BrowserPagePrompts
+            scope={scope}
+            tab={asking}
+            onRefresh={vi.fn()}
+            onFirstPress={async () => true}
+          />
+        </QueryClientProvider>
+      );
+      await userEvent.click(screen.getByRole("button", { name: choice }));
+      await act(async () => reopenClosed("prompt"));
+      await waitFor(() =>
+        expect(reopen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), {
+          tab_id: expected,
+          life,
+        })
+      );
+      expect(harness.reopenWindow).not.toHaveBeenCalled();
+    }
+  );
+
   it("removes a page at once, returns it when the daemon refuses, and closes it on Retry", async () => {
     const agent = { ...first, control: { ...page.control, owner: "agent:s1" } };
     const { closeTab, list, client, pages, current } = await openPages([agent, second]);

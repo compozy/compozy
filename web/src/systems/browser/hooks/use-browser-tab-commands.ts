@@ -18,6 +18,7 @@ import {
   browserTabKey,
   browserTabViewStore,
   browserViewKey,
+  type WindowClose,
 } from "../stores/browser-tab-view-store";
 import type { BrowserHomeId, BrowserScope, BrowserTab } from "../types";
 
@@ -136,7 +137,7 @@ interface CloseOptions {
   /** The window goes with these tabs, so it cannot show that one stayed open. */
   leaving?: boolean;
   /** Cancel the remaining automatic closes if the operator opened a new view. */
-  stillClosed?: () => boolean;
+  windowClose?: WindowClose;
   /** Shows the tab whose page asks the operator before it closes. */
   onAsk?: ShowTab;
 }
@@ -176,9 +177,10 @@ async function closeBrowserTabs(
   client: QueryClient,
   scope: BrowserScope,
   closing: readonly BrowserTab[],
-  { leaving = false, stillClosed, onAsk }: CloseOptions = {}
+  { leaving = false, windowClose, onAsk }: CloseOptions = {}
 ) {
   if (!closing.length) return null;
+  const stillClosed = windowClose?.stillClosed;
   const ordered = orderBrowserTabs(closing);
   const tabs = stillClosed ? windowCloseOrder(ordered) : ordered;
   browserTabViewStore.trigger.tabsClosed({
@@ -204,17 +206,17 @@ async function closeBrowserTabs(
       keys: held.map(tab => browserTabKey(scope, tab.tab_id)),
       shown: [],
     });
-    const first = asking[0];
-    if (stillClosed && first?.pending_dialog?.type === "beforeunload") {
-      browserTabViewStore.trigger.windowCloseHeld({
-        key: browserTabKey(scope, first.tab_id),
-        close: {
-          prompt: windowClosePrompt(scope, first),
-          stillClosed,
-          remaining: held.map(({ tab_id, life }) => ({ tab_id, life })),
-        },
-      });
-    }
+  }
+  const first = asking[0];
+  if (windowClose && first?.pending_dialog?.type === "beforeunload") {
+    browserTabViewStore.trigger.windowCloseHeld({
+      key: browserTabKey(scope, first.tab_id),
+      close: {
+        prompt: windowClosePrompt(scope, first),
+        windowClose,
+        remaining: held.map(({ tab_id, life }) => ({ tab_id, life })),
+      },
+    });
   }
   const open = new Set(
     [...failures.map(failure => failure.tab), ...asking, ...held, ...kept].map(tab => tab.tab_id)
@@ -230,7 +232,7 @@ async function closeBrowserTabs(
     if (unshown.length) {
       toastFailures(unshown, () => {
         const remaining = unshown.map(failure => failure.tab);
-        if (stillClosed) void closePersonalPages(client, scope, onAsk, remaining, stillClosed);
+        if (windowClose) void closePersonalPages(client, scope, onAsk, remaining, windowClose);
         else void closeBrowserTabs(client, scope, remaining, { onAsk, leaving });
       });
     }
@@ -244,7 +246,6 @@ async function closeBrowserTabs(
     });
   }
   await refreshBrowserCatalog(client, scope);
-  if (asking.length) return null;
   // A failed or protected sibling does not invalidate a confirmed close.
   const elsewhere = new Set(results.flatMap(result => result.alreadyClosed ?? []));
   const last = tabs
@@ -278,8 +279,15 @@ export function answerWindowClose(
   const close = browserTabViewStore.getSnapshot().context.heldCloses[key];
   if (!close || close.prompt !== windowClosePrompt(scope, tab)) return;
   browserTabViewStore.trigger.windowCloseAnswered({ key });
-  if (leave && close.stillClosed())
-    void closePersonalPages(client, scope, onAsk, close.remaining, close.stillClosed);
+  if (!leave) return;
+  const { windowClose, remaining } = close;
+  const confirmed =
+    tab.browser_profile === "incognito" ? null : { tab_id: tab.tab_id, life: tab.life };
+  const next =
+    remaining.length && windowClose.stillClosed()
+      ? closePersonalPages(client, scope, onAsk, remaining, windowClose)
+      : Promise.resolve(null);
+  windowClose.continued(next.then(page => page ?? confirmed));
 }
 
 /** Read every part of the list. A hidden window can have no data or an old pin. */
@@ -313,11 +321,11 @@ async function closePersonalPages(
   scope: BrowserScope,
   onAsk: ShowTab | undefined,
   admitted: readonly Pick<BrowserTab, "tab_id" | "life">[],
-  stillClosed: () => boolean,
+  windowClose: WindowClose,
   snapshot?: readonly BrowserTab[]
 ) {
   const pages = snapshot ?? (await windowPages(scope));
-  if (!pages || !stillClosed()) return null;
+  if (!pages || !windowClose.stillClosed()) return null;
   const { closed } = browserTabViewStore.getSnapshot().context;
   const open = pages.filter(tab => !browserTabHidden(closed, scope, tab));
   const lives = new Map(admitted.map(tab => [tab.tab_id, tab.life]));
@@ -326,7 +334,7 @@ async function closePersonalPages(
   );
   return closeBrowserTabs(client, scope, personal, {
     leaving: true,
-    stillClosed,
+    windowClose,
     onAsk,
   });
 }
@@ -405,13 +413,13 @@ export function useBrowserTabCommands({ workspaceId, computerId, profile }: Brow
       known: readonly BrowserTab[],
       window: Promise<boolean>,
       onAsk: ShowTab,
-      stillClosed: () => boolean,
+      windowClose: WindowClose,
       snapshot?: readonly BrowserTab[]
     ) => {
       const admitted = snapshot ? [...snapshot, ...known] : known;
       const pending: ReturnType<typeof closePersonalPages> = window
         .then(last =>
-          last ? closePersonalPages(client, scope, onAsk, admitted, stillClosed, snapshot) : null
+          last ? closePersonalPages(client, scope, onAsk, admitted, windowClose, snapshot) : null
         )
         .finally(() => unanswered.delete(pending));
       unanswered.set(pending, normalizeComputerId(scope.computerId));

@@ -138,13 +138,52 @@ func (m *Manager) requestCloseLocked(
 		return out, nil
 	case <-intent.closed:
 	case <-time.After(pageCloseTimeout):
-		// Silence cannot authorize an automatic close. A late prompt can still protect the document.
 		if windowClose {
-			t.cancelPageClose(intent)
+			// The timer can win the select even when the acknowledgment is ready.
+			select {
+			case <-intent.closed:
+				return t.commitPageClose(ctx, intent)
+			default:
+			}
+			m.watchLateWindowClose(t, intent)
 			return out, failure(ErrorCodeTimeout, "The browser operation exceeded its deadline.")
 		}
 	}
 	return t.commitPageClose(ctx, intent)
+}
+
+// A request timeout does not cancel the desktop navigation. Keep the original guard
+// until a prompt takes ownership, the guest confirms the close or the tab stops.
+func (m *Manager) watchLateWindowClose(t *liveTab, intent *pageClose) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed || m.tabs[t.id] != t || !t.ready {
+		return
+	}
+	t.workers.Go(func() {
+		select {
+		case <-t.watchDone:
+			return
+		case <-intent.prompt:
+			return
+		case <-intent.closed:
+		}
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		t.mu.Lock()
+		pending := t.media.closeRequest == intent && intent.dialog == nil
+		t.mu.Unlock()
+		if !pending || m.closed || m.tabs[t.id] != t || !t.ready {
+			return
+		}
+		// A close joins the tab workers. Give the commit to the manager before this worker exits.
+		m.cleanup.Go(func() {
+			if _, err := t.commitPageClose(t.media.life, intent); err != nil {
+				slog.WarnContext(t.media.life, "Cannot finish the delayed browser close.",
+					fieldTabID, t.id, "error", err)
+			}
+		})
+	})
 }
 
 // Native Leave destroys the document. A new pin must act as Stay before the
