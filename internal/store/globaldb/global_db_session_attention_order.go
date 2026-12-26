@@ -51,6 +51,7 @@ func sessionCatalogBadgeSQL(prefix string) string {
  WHEN ` + prefix + `stop_verification_failed = 1 AND ` + prefix + `state <> 'stopped' THEN 'needs-attention'
  WHEN ` + prefix + `state = 'stopped' AND trim(COALESCE(` + prefix + `failure_kind, ''))
  NOT IN ('', '` + string(store.FailureCanceled) + `') THEN (CASE WHEN ` + prefix + `failure_seen_at IS NULL THEN 'failed'
+ WHEN ` + prefix + `pending_credential_count > 0 THEN 'waiting-for-auth'
  WHEN ` + prefix + `later_returned_at IS NOT NULL THEN 'needs-attention' ELSE 'stopped' END)
  WHEN ` + prefix + `pending_credential_count > 0 OR ` + prefix + `pending_permission_count > 0
  OR trim(COALESCE(` + prefix + `failure_kind, '')) IN ('` + string(store.FailurePermission) + `', '` +

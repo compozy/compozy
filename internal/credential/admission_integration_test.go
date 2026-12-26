@@ -439,8 +439,11 @@ func TestCredentialReplacement(t *testing.T) {
 
 func otherApprovalFixture(t *testing.T, a *approvalFixture) *approvalFixture {
 	t.Helper()
-	if _, err := a.db.DB().
-		ExecContext(t.Context(), "UPDATE sessions SET profile_id=? WHERE id='other'", otherSourceProfile); err != nil {
+	const id = "other-profile"
+	stamp := store.FormatTimestamp(a.now)
+	if _, err := a.db.DB().ExecContext(t.Context(),
+		`INSERT INTO sessions(id,profile_id,agent_name,workspace_id,session_type,state,created_at,updated_at)
+ VALUES(?,?,'coder','ws','user','active',?,?)`, id, otherSourceProfile, stamp, stamp); err != nil {
 		t.Fatal(err)
 	}
 	other := &approvalFixture{
@@ -453,7 +456,7 @@ func otherApprovalFixture(t *testing.T, a *approvalFixture) *approvalFixture {
 		caller: a.caller,
 	}
 	other.caller.ProfileID = otherSourceProfile
-	other.input.SessionID = "other"
+	other.input.SessionID = id
 	other.caller.SessionID = other.input.SessionID
 	command := *a.input.Use.Command
 	other.input.Use.Command = &command

@@ -297,14 +297,9 @@ func (e *Emitter) attempt(ctx context.Context, item *delivery) {
 	}
 
 	event, result, err := e.send(sendCtx, item.event, preview)
+	e.completeCredentialDelivery(ctx, event, err)
 	if ctx.Err() != nil {
 		return
-	}
-	if event.credentialReminder() && (err == nil || errors.Is(err, errNoRecipients) || !retryable(err)) {
-		completeErr := e.credentials.store.CompleteCredentialReminder(ctx, event.RequestID, e.now())
-		if completeErr != nil && ctx.Err() == nil {
-			e.logger.WarnContext(ctx, "mobilepush: could not record credential reminder", "request_id", event.RequestID)
-		}
 	}
 	switch {
 	case err == nil:

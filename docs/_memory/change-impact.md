@@ -16,8 +16,8 @@
   and cannot hold an approval key.
 - **Native tools.** New: `compozy__credential_list`, `_request`, `_status` and `_cancel`. `compozy__terminal_exec` takes `credentials` and
   `compozy__terminal_write` takes `credential`. No tool approves, connects 1Password or revokes access.
-- **Extensibility, hooks and config.** Hooks `credential.requested`, `credential.decided` and `credential.used` observe only. The end of a session closes
-  its requests without a `credential.decided` event. New table `[credentials]` with `request_ttl` and `max_grant`, user scope only. A change applies
+- **Extensibility, hooks and config.** Hooks `credential.requested`, `credential.decided` and `credential.used` observe only. When a session ends, CompozyOS sends
+  one `credential.decided` event per request it closes, without a wake. New table `[credentials]` with `request_ttl` and `max_grant`, user scope only. A change applies
   live. No extension Host API.
 - **Isolation.** A connection belongs to a profile. A request and its access belong to one session on one computer. Approval devices belong to the
   computer. The token resolves only in the credential service. Session environments, hooks, MCP servers and extensions cannot read the namespace.

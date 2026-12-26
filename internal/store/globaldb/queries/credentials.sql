@@ -198,3 +198,15 @@ SELECT 1 WHERE EXISTS (SELECT 1 FROM credential_uses WHERE result IN ('reading',
 SELECT 1 WHERE EXISTS (SELECT 1 FROM credential_uses WHERE used_at<sqlc.arg(cutoff) AND result NOT IN ('reading','starting'))
  OR EXISTS (SELECT 1 FROM credential_grants g WHERE g.state IN ('active','claimed') AND g.expires_at<=sqlc.arg(now))
  OR EXISTS (SELECT 1 FROM credential_approval_keys k WHERE k.state='pending' AND k.expires_at<=sqlc.arg(now));
+
+-- name: PendingSessionCredentials :many
+SELECT request_id, session_id, profile_id, workspace_id, fields_json, expires_at
+FROM credential_requests
+WHERE status = 'pending' AND session_id IN (SELECT value FROM json_each(sqlc.arg(ids)));
+
+-- name: PendingWorkspaceCredentialSessions :many
+SELECT DISTINCT session_id FROM credential_requests
+WHERE status = 'pending' AND workspace_id = ?;
+
+-- name: SessionCredentialDecision :one
+SELECT status FROM credential_requests WHERE request_id = ?;

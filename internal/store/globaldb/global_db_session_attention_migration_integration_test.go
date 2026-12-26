@@ -435,6 +435,16 @@ func TestCredentialAttentionMigration(t *testing.T) {
 			}
 		}
 		check(2, 2)
+		if _, err := db.DB().
+			ExecContext(ctx, "UPDATE sessions SET state='stopped',stop_reason='agent_crashed',failure_kind='process_exit' WHERE id='running'"); err != nil {
+			t.Fatal(err)
+		}
+		projection("running", "failed", 0, 0)
+		if _, err := db.DB().
+			ExecContext(ctx, "UPDATE sessions SET failure_seen_at=? WHERE id='running'", store.FormatTimestamp(at)); err != nil {
+			t.Fatal(err)
+		}
+		projection("running", "waiting-for-auth", 0, 0)
 		scope := store.ReadScope{ProfileID: store.DefaultProfileID}
 		rows, err := db.SessionStatusRows(ctx, scope)
 		if err != nil || rows["running"] == nil || rows["running"].Attention.PendingCredentialCount != 2 {
@@ -481,5 +491,62 @@ func TestCredentialAttentionMigration(t *testing.T) {
 			t.Fatal("second decision succeeded")
 		}
 		check(0, 3)
+	})
+}
+
+func TestCredentialFamilyArchiveCursor(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve both tied rows after a family archive (IT-012)", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, ws, parent, now := subagentFixture(t)
+		const child = "child"
+		registerSubagentSession(t, db, ws, child, parent, store.SubagentSpawnRole, now)
+		reserveSubagent(t, db, ws, parent, "job", now)
+		if _, err := db.LinkChild(ctx, "job", child, now); err != nil {
+			t.Fatal(err)
+		}
+		finalizeSubagent(t, db, "job", now)
+		if err := db.CredentialTransaction(ctx, time.Now, func(tx credential.Transaction, at time.Time) error {
+			for _, id := range []string{parent, child} {
+				if err := tx.Insert(credentialRow(ws, id, "request-"+id, at)); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.SetSessionArchived(ctx, ws, parent, true); err != nil {
+			t.Fatal(err)
+		}
+		q := store.SessionCatalogPageQuery{
+			ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, WorkspaceID: ws,
+			Archive: store.SessionArchiveOnly, Later: store.SessionLaterExclude, Sort: "navigator", Limit: 1,
+		}
+		first, err := db.PageSessions(ctx, q)
+		if err != nil || len(first.Sessions) == 0 || first.Sessions[0].ID != child {
+			t.Fatalf("first archived session: %+v, %v", first, err)
+		}
+		anchor := first.Sessions[0]
+		at := anchor.AttentionSnapshot().AttentionChangedAt
+		if at == nil {
+			t.Fatal("missing archive attention time")
+		}
+		q.After = &store.SessionCatalogPosition{
+			ID:            child,
+			PrimaryAt:     *at,
+			SecondaryAt:   anchor.UpdatedAt,
+			CreatedAt:     anchor.CreatedAt,
+			NavigatorBand: new(3),
+		}
+		second, err := db.PageSessions(ctx, q)
+		if err != nil || len(second.Sessions) != 1 || second.Sessions[0].ID != parent {
+			t.Fatalf("second archived session: %+v, %v", second, err)
+		}
+		tied := second.Sessions[0].AttentionSnapshot().AttentionChangedAt
+		if tied == nil || !at.Equal(*tied) {
+			t.Fatal("family archive timestamps differ")
+		}
 	})
 }

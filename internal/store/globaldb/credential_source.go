@@ -254,9 +254,12 @@ func (t *credentialTx) endAccess(
 	}
 	return changes, nil
 }
-func endReplacementCredentials(ctx context.Context, q *sqlcgen.Queries, id string) error {
-	t := &credentialTx{ctx, q, time.Now().UTC()}
-	_, err := t.endAccess("", id, "session_ended", nil)
+func endReplacementCredentials(ctx context.Context, exec globalSQLExecutor, id string) error {
+	t := &credentialTx{ctx, sqlcgen.New(exec), time.Now().UTC()}
+	changes, err := t.endAccess("", id, "session_ended", nil)
+	if tx, ok := exec.(*outboxSignalExecutor); ok && err == nil {
+		tx.decisions.changes = append(tx.decisions.changes, changes...)
+	}
 	return err
 }
 func (g *SessionRepo) DueCredentialWakes(ctx context.Context) ([]credential.Request, error) {

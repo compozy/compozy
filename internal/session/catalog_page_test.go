@@ -334,3 +334,63 @@ func TestCatalogInstanceActivity(t *testing.T) {
 		},
 	)
 }
+
+func TestCatalogCredentialAttentionAfterCrash(t *testing.T) {
+	t.Parallel()
+	for _, order := range []string{ListSortAttention, ListSortNavigator} {
+		t.Run("Should keep a pending request after failure dismissal across pages in "+order, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			manager := newWorkspaceSessionReadFixture(t, 2, 1)
+			db := manager.sessionCatalog.(*globaldb.GlobalDB)
+			const crashed = "sess-read-000"
+			execSessionListFixture(
+				ctx,
+				t,
+				db,
+				`UPDATE sessions SET stop_reason='shutdown',pending_credential_count=1,attention_changed_at=? WHERE workspace_id=?`,
+				store.FormatTimestamp(benchmarkSessionTime),
+				"ws-read-00",
+			)
+			execSessionListFixture(
+				ctx,
+				t,
+				db,
+				`UPDATE sessions SET stop_reason='agent_crashed',failure_kind='process_exit',attention_changed_at=? WHERE id=?`,
+				store.FormatTimestamp(benchmarkSessionTime.Add(time.Minute)),
+				crashed,
+			)
+			q := ListQuery{
+				ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
+				WorkspaceID: "ws-read-00",
+				Sort:        order,
+				Limit:       1,
+			}
+			read := func(want string, badge Badge) string {
+				t.Helper()
+				p, err := manager.ListPage(ctx, q)
+				if err != nil || len(p.Sessions) != 1 || p.Sessions[0].ID != want ||
+					BadgeForInfo(p.Sessions[0]) != badge {
+					t.Fatalf("want %s with %s, got %+v, %v", want, badge, p, err)
+				}
+				return p.NextCursor
+			}
+			read(crashed, BadgeFailed)
+			execSessionListFixture(
+				ctx,
+				t,
+				db,
+				"UPDATE sessions SET failure_seen_at=? WHERE id=?",
+				store.FormatTimestamp(benchmarkSessionTime.Add(2*time.Minute)),
+				crashed,
+			)
+			q.Cursor = read(crashed, BadgeWaitingForAuth)
+			if q.Cursor == "" {
+				t.Fatal("missing next cursor")
+			}
+			if read("sess-read-001", BadgeWaitingForAuth) != "" {
+				t.Fatal("extra page")
+			}
+		})
+	}
+}

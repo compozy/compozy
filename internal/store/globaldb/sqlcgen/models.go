@@ -1305,6 +1305,13 @@ type CredentialUse struct {
 	UsedAt      int64  `json:"used_at"`
 }
 
+type CredentialWithdrawal struct {
+	RequestID   string `json:"request_id"`
+	ProfileID   string `json:"profile_id"`
+	WorkspaceID string `json:"workspace_id"`
+	SessionID   string `json:"session_id"`
+}
+
 type DailyBudgetRecoveryCursor struct {
 	SessionID     string `json:"session_id"`
 	AfterSequence int64  `json:"after_sequence"`

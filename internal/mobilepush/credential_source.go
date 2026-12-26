@@ -3,6 +3,7 @@ package mobilepush
 import (
 	"cmp"
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"sync"
@@ -23,6 +24,7 @@ type CredentialStore interface {
 		reminder, resolved bool,
 	) ([]string, error)
 	CompleteCredentialReminder(context.Context, string, time.Time) error
+	CompleteCredentialWithdrawal(context.Context, string) error
 }
 
 type CredentialSource struct {
@@ -138,6 +140,11 @@ func (s *CredentialSource) read(ctx context.Context, from time.Time) ([]Event, t
 			credential: true, Kind: KindNeedsYou, ProfileID: row.ProfileID,
 			WorkspaceID: row.WorkspaceID, SessionID: row.SessionID, RequestID: row.RequestID,
 		}
+		if row.Withdrawal {
+			event.Kind, event.Seq, event.Silent, event.withdrawal = KindResolved, now.UnixMilli(), true, true
+			events = append(events, event)
+			continue
+		}
 		if !row.DecidedAt.IsZero() {
 			if !row.DecidedAt.Before(from) {
 				event.Kind, event.Seq, event.Silent = KindResolved, row.DecidedAt.UnixMilli(), true
@@ -167,8 +174,7 @@ func (s *CredentialSource) read(ctx context.Context, from time.Time) ([]Event, t
 			}
 		}
 	}
-	// ON DELETE CASCADE leaves no decision to replay. Only a full successful read
-	// can establish that a previously pending request disappeared.
+	// A slow reader can miss a decision that has left the replay window.
 	for _, event := range s.pending {
 		event.Kind, event.Seq, event.Silent = KindResolved, now.UnixMilli(), true
 		events = append(events, event)
@@ -176,4 +182,30 @@ func (s *CredentialSource) read(ctx context.Context, from time.Time) ([]Event, t
 	s.pending = pending
 	slices.SortStableFunc(events, func(a, b Event) int { return cmp.Compare(a.Seq, b.Seq) })
 	return events, next, nil
+}
+
+func (e *Emitter) completeCredentialDelivery(ctx context.Context, event Event, err error) {
+	// A cancellation after relay acceptance must not leave a withdrawal pending.
+	if event.withdrawal && err == nil {
+		ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sendTimeout)
+		defer cancel()
+		if ackErr := e.credentials.store.CompleteCredentialWithdrawal(ackCtx, event.RequestID); ackErr != nil {
+			e.logger.WarnContext(
+				ctx,
+				"mobilepush: could not record credential withdrawal",
+				"request_id",
+				event.RequestID,
+			)
+		}
+		return
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	if event.credentialReminder() && (err == nil || errors.Is(err, errNoRecipients) || !retryable(err)) {
+		completeErr := e.credentials.store.CompleteCredentialReminder(ctx, event.RequestID, e.now())
+		if completeErr != nil && ctx.Err() == nil {
+			e.logger.WarnContext(ctx, "mobilepush: could not record credential reminder", "request_id", event.RequestID)
+		}
+	}
 }

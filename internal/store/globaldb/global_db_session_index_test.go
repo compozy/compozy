@@ -6199,13 +6199,37 @@ func TestSessionAttentionReplay(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			var decisions []credential.Change
+			db.SetCredentialDecisionCommitSignal(
+				func(_ context.Context, c credential.Change) { decisions = append(decisions, c) },
+			)
 			switch transition {
 			case "archive":
 				_, err = db.SetSessionArchived(ctx, ws, id, true)
 			case "profile move":
 				const profile = "01J00000000000000000000009"
 				insertAttentionTestProfile(t, db, profile, "second")
-				_, err = db.DB().ExecContext(ctx, "UPDATE sessions SET profile_id=? WHERE id=?", profile, id)
+				move := func() error {
+					return db.SessionRepo.withSessionEndTransaction(
+						ctx,
+						"move fixture session",
+						[]string{id},
+						func(exec globalSQLExecutor) error {
+							_, err := exec.ExecContext(ctx, "UPDATE sessions SET profile_id=? WHERE id=?", profile, id)
+							return err
+						},
+					)
+				}
+				// The production schema rejects an owner change before the credential trigger runs.
+				if blocked := move(); blocked == nil || !strings.Contains(blocked.Error(), "profile_owner_immutable") ||
+					len(decisions) != 0 {
+					t.Fatalf("immutable profile: %v, decisions: %d", blocked, len(decisions))
+				}
+				// Isolate the session-end trigger in this disposable fixture to exercise a committed move.
+				if _, err := db.DB().ExecContext(ctx, "DROP TRIGGER sessions_profile_owner_immutable"); err != nil {
+					t.Fatal(err)
+				}
+				err = move()
 			case "replacement":
 				registerSubagentSession(t, db, ws, "successor", "", "", now)
 				err = db.SessionRepo.withImmediateTransaction(
@@ -6221,6 +6245,10 @@ func TestSessionAttentionReplay(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatal(err)
+			}
+			if len(decisions) != 1 || decisions[0].Request == nil || decisions[0].Request.RequestID != requestID ||
+				decisions[0].Request.Status != credential.RequestCanceled || decisions[0].Request.ProfileID != store.DefaultProfileID {
+				t.Fatalf("session decisions after %s: %+v", transition, decisions)
 			}
 			rows, err := db.CredentialPushes(ctx, store.CredentialPushWindow{Now: time.Now(), Since: now})
 			if err != nil || len(rows) != 1 || rows[0].RequestID != requestID || rows[0].SessionID != id ||

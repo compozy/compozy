@@ -275,7 +275,7 @@ CREATE INDEX idx_sessions_global_catalog_navigator
  ON sessions(archived_at, (CASE
  WHEN stop_verification_failed = 1 AND state <> 'stopped' THEN 0
  WHEN state = 'stopped' AND trim(COALESCE(failure_kind, '')) NOT IN ('', 'cancellation')
- THEN (CASE WHEN failure_seen_at IS NULL OR later_returned_at IS NOT NULL THEN 0 ELSE 3 END)
+ THEN (CASE WHEN failure_seen_at IS NULL OR pending_credential_count > 0 OR later_returned_at IS NOT NULL THEN 0 ELSE 3 END)
  WHEN pending_credential_count > 0 OR pending_permission_count > 0 OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure') THEN 0
  WHEN pending_clarify_count > 0 THEN 0
  WHEN state = 'stopped' AND later_returned_at IS NOT NULL THEN 0
@@ -290,7 +290,7 @@ CREATE INDEX idx_sessions_profile_global_catalog_navigator
  ON sessions(profile_id, archived_at, (CASE
  WHEN stop_verification_failed = 1 AND state <> 'stopped' THEN 0
  WHEN state = 'stopped' AND trim(COALESCE(failure_kind, '')) NOT IN ('', 'cancellation')
- THEN (CASE WHEN failure_seen_at IS NULL OR later_returned_at IS NOT NULL THEN 0 ELSE 3 END)
+ THEN (CASE WHEN failure_seen_at IS NULL OR pending_credential_count > 0 OR later_returned_at IS NOT NULL THEN 0 ELSE 3 END)
  WHEN pending_credential_count > 0 OR pending_permission_count > 0 OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure') THEN 0
  WHEN pending_clarify_count > 0 THEN 0
  WHEN state = 'stopped' AND later_returned_at IS NOT NULL THEN 0
@@ -305,7 +305,7 @@ CREATE INDEX idx_sessions_workspace_catalog_navigator
  ON sessions(workspace_id, archived_at, (CASE
  WHEN stop_verification_failed = 1 AND state <> 'stopped' THEN 0
  WHEN state = 'stopped' AND trim(COALESCE(failure_kind, '')) NOT IN ('', 'cancellation')
- THEN (CASE WHEN failure_seen_at IS NULL OR later_returned_at IS NOT NULL THEN 0 ELSE 3 END)
+ THEN (CASE WHEN failure_seen_at IS NULL OR pending_credential_count > 0 OR later_returned_at IS NOT NULL THEN 0 ELSE 3 END)
  WHEN pending_credential_count > 0 OR pending_permission_count > 0 OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure') THEN 0
  WHEN pending_clarify_count > 0 THEN 0
  WHEN state = 'stopped' AND later_returned_at IS NOT NULL THEN 0
@@ -320,7 +320,7 @@ CREATE INDEX idx_sessions_profile_workspace_catalog_navigator
  ON sessions(profile_id, workspace_id, archived_at, (CASE
  WHEN stop_verification_failed = 1 AND state <> 'stopped' THEN 0
  WHEN state = 'stopped' AND trim(COALESCE(failure_kind, '')) NOT IN ('', 'cancellation')
- THEN (CASE WHEN failure_seen_at IS NULL OR later_returned_at IS NOT NULL THEN 0 ELSE 3 END)
+ THEN (CASE WHEN failure_seen_at IS NULL OR pending_credential_count > 0 OR later_returned_at IS NOT NULL THEN 0 ELSE 3 END)
  WHEN pending_credential_count > 0 OR pending_permission_count > 0 OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure') THEN 0
  WHEN pending_clarify_count > 0 THEN 0
  WHEN state = 'stopped' AND later_returned_at IS NOT NULL THEN 0

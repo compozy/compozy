@@ -1,6 +1,8 @@
 -- +goose Up
 ALTER TABLE sessions ADD COLUMN pending_credential_count INTEGER NOT NULL DEFAULT 0 CHECK (pending_credential_count >= 0);
-DROP INDEX idx_sessions_global_catalog_attention;
+-- drop index "idx_sessions_global_catalog_attention" from table: "sessions"
+DROP INDEX `idx_sessions_global_catalog_attention`;
+-- create index "idx_sessions_global_catalog_attention" to table: "sessions"
 CREATE INDEX idx_sessions_global_catalog_attention
  ON sessions(archived_at, (CASE
  WHEN (stop_verification_failed = 1 AND state <> 'stopped')
@@ -15,12 +17,14 @@ CREATE INDEX idx_sessions_global_catalog_attention
  AND trim(COALESCE(json_extract(CASE WHEN json_valid(activity_json) THEN activity_json ELSE '{}' END, '$.turn_id'), '')) = ''
  AND last_settled_revision > last_seen_revision THEN 1
  ELSE 2 END), COALESCE(attention_changed_at, updated_at) DESC, updated_at DESC, created_at DESC, id DESC);
-DROP INDEX idx_sessions_global_catalog_navigator;
+-- drop index "idx_sessions_global_catalog_navigator" from table: "sessions"
+DROP INDEX `idx_sessions_global_catalog_navigator`;
+-- create index "idx_sessions_global_catalog_navigator" to table: "sessions"
 CREATE INDEX idx_sessions_global_catalog_navigator
  ON sessions(archived_at, (CASE
  WHEN stop_verification_failed = 1 AND state <> 'stopped' THEN 0
  WHEN state = 'stopped' AND trim(COALESCE(failure_kind, '')) NOT IN ('', 'cancellation')
- THEN (CASE WHEN failure_seen_at IS NULL OR later_returned_at IS NOT NULL THEN 0 ELSE 3 END)
+ THEN (CASE WHEN failure_seen_at IS NULL OR pending_credential_count > 0 OR later_returned_at IS NOT NULL THEN 0 ELSE 3 END)
  WHEN pending_credential_count > 0 OR pending_permission_count > 0 OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure') THEN 0
  WHEN pending_clarify_count > 0 THEN 0
  WHEN state = 'stopped' AND later_returned_at IS NOT NULL THEN 0
@@ -30,12 +34,14 @@ CREATE INDEX idx_sessions_global_catalog_navigator
  WHEN state = 'active' AND ended_early_turn_id <> '' THEN 0
  WHEN state = 'active' AND last_settled_revision > last_seen_revision THEN 1
  ELSE 3 END), COALESCE(attention_changed_at, updated_at) DESC, id ASC);
-DROP INDEX idx_sessions_profile_global_catalog_navigator;
+-- drop index "idx_sessions_profile_global_catalog_navigator" from table: "sessions"
+DROP INDEX `idx_sessions_profile_global_catalog_navigator`;
+-- create index "idx_sessions_profile_global_catalog_navigator" to table: "sessions"
 CREATE INDEX idx_sessions_profile_global_catalog_navigator
  ON sessions(profile_id, archived_at, (CASE
  WHEN stop_verification_failed = 1 AND state <> 'stopped' THEN 0
  WHEN state = 'stopped' AND trim(COALESCE(failure_kind, '')) NOT IN ('', 'cancellation')
- THEN (CASE WHEN failure_seen_at IS NULL OR later_returned_at IS NOT NULL THEN 0 ELSE 3 END)
+ THEN (CASE WHEN failure_seen_at IS NULL OR pending_credential_count > 0 OR later_returned_at IS NOT NULL THEN 0 ELSE 3 END)
  WHEN pending_credential_count > 0 OR pending_permission_count > 0 OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure') THEN 0
  WHEN pending_clarify_count > 0 THEN 0
  WHEN state = 'stopped' AND later_returned_at IS NOT NULL THEN 0
@@ -45,12 +51,14 @@ CREATE INDEX idx_sessions_profile_global_catalog_navigator
  WHEN state = 'active' AND ended_early_turn_id <> '' THEN 0
  WHEN state = 'active' AND last_settled_revision > last_seen_revision THEN 1
  ELSE 3 END), COALESCE(attention_changed_at, updated_at) DESC, id ASC);
-DROP INDEX idx_sessions_workspace_catalog_navigator;
+-- drop index "idx_sessions_workspace_catalog_navigator" from table: "sessions"
+DROP INDEX `idx_sessions_workspace_catalog_navigator`;
+-- create index "idx_sessions_workspace_catalog_navigator" to table: "sessions"
 CREATE INDEX idx_sessions_workspace_catalog_navigator
  ON sessions(workspace_id, archived_at, (CASE
  WHEN stop_verification_failed = 1 AND state <> 'stopped' THEN 0
  WHEN state = 'stopped' AND trim(COALESCE(failure_kind, '')) NOT IN ('', 'cancellation')
- THEN (CASE WHEN failure_seen_at IS NULL OR later_returned_at IS NOT NULL THEN 0 ELSE 3 END)
+ THEN (CASE WHEN failure_seen_at IS NULL OR pending_credential_count > 0 OR later_returned_at IS NOT NULL THEN 0 ELSE 3 END)
  WHEN pending_credential_count > 0 OR pending_permission_count > 0 OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure') THEN 0
  WHEN pending_clarify_count > 0 THEN 0
  WHEN state = 'stopped' AND later_returned_at IS NOT NULL THEN 0
@@ -60,12 +68,14 @@ CREATE INDEX idx_sessions_workspace_catalog_navigator
  WHEN state = 'active' AND ended_early_turn_id <> '' THEN 0
  WHEN state = 'active' AND last_settled_revision > last_seen_revision THEN 1
  ELSE 3 END), COALESCE(attention_changed_at, updated_at) DESC, id ASC);
-DROP INDEX idx_sessions_profile_workspace_catalog_navigator;
+-- drop index "idx_sessions_profile_workspace_catalog_navigator" from table: "sessions"
+DROP INDEX `idx_sessions_profile_workspace_catalog_navigator`;
+-- create index "idx_sessions_profile_workspace_catalog_navigator" to table: "sessions"
 CREATE INDEX idx_sessions_profile_workspace_catalog_navigator
  ON sessions(profile_id, workspace_id, archived_at, (CASE
  WHEN stop_verification_failed = 1 AND state <> 'stopped' THEN 0
  WHEN state = 'stopped' AND trim(COALESCE(failure_kind, '')) NOT IN ('', 'cancellation')
- THEN (CASE WHEN failure_seen_at IS NULL OR later_returned_at IS NOT NULL THEN 0 ELSE 3 END)
+ THEN (CASE WHEN failure_seen_at IS NULL OR pending_credential_count > 0 OR later_returned_at IS NOT NULL THEN 0 ELSE 3 END)
  WHEN pending_credential_count > 0 OR pending_permission_count > 0 OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure') THEN 0
  WHEN pending_clarify_count > 0 THEN 0
  WHEN state = 'stopped' AND later_returned_at IS NOT NULL THEN 0
@@ -104,11 +114,24 @@ CREATE TABLE `credential_grants` (`grant_id` text NULL, `request_id` text NOT NU
 -- create index "credential_grants_request_id" to table: "credential_grants"
 CREATE UNIQUE INDEX `credential_grants_request_id` ON `credential_grants` (`request_id`);
 -- create index "idx_credential_grants_active" to table: "credential_grants"
-CREATE INDEX `idx_credential_grants_active` ON `credential_grants` (`session_id`, `expires_at`) WHERE state = 'active';
+CREATE INDEX `idx_credential_grants_active` ON `credential_grants` (`session_id`, `expires_at`) WHERE state IN ('active','claimed');
 -- create "credential_uses" table
 CREATE TABLE `credential_uses` (`use_id` text NULL, `grant_id` text NOT NULL, `session_id` text NOT NULL, `fields_json` text NOT NULL, `destination` text NOT NULL, `terminal_id` text NOT NULL DEFAULT '', `result` text NOT NULL, `error_code` text NOT NULL DEFAULT '', `used_at` integer NOT NULL, PRIMARY KEY (`use_id`), CONSTRAINT `0` FOREIGN KEY (`grant_id`) REFERENCES `credential_grants` (`grant_id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (json_valid(fields_json)), CHECK (result IN ('reading', 'starting', 'delivered', 'failed', 'unknown')));
 -- create index "idx_credential_uses_time" to table: "credential_uses"
 CREATE INDEX `idx_credential_uses_time` ON `credential_uses` (`used_at`);
+-- create "credential_withdrawals" table
+CREATE TABLE `credential_withdrawals` (`request_id` text NULL, `profile_id` text NOT NULL, `workspace_id` text NOT NULL, `session_id` text NOT NULL, PRIMARY KEY (`request_id`));
+-- apply declarative trigger "credential_request_deleted" on table "credential_requests"
+-- +goose StatementBegin
+CREATE TRIGGER credential_request_deleted
+BEFORE DELETE ON credential_requests
+WHEN OLD.status = 'pending' OR OLD.decided_at >= unixepoch() - 600
+BEGIN
+ INSERT INTO credential_withdrawals(request_id,profile_id,workspace_id,session_id)
+ VALUES(OLD.request_id,OLD.profile_id,OLD.workspace_id,OLD.session_id);
+END;
+-- +goose StatementEnd
+-- apply declarative trigger "credential_session_end" on table "sessions"
 -- +goose StatementBegin
 CREATE TRIGGER credential_session_end
 AFTER UPDATE OF state, stop_reason, archived_at, profile_id ON sessions
@@ -124,7 +147,7 @@ BEGIN
  reminder_state=CASE WHEN reminder_state='due' THEN 'dropped' ELSE reminder_state END
  WHERE session_id=NEW.id AND status='pending';
  UPDATE sessions SET pending_credential_count=0,attention_revision=attention_revision+1,
- attention_changed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+ attention_changed_at=strftime('%Y-%m-%dT%H:%M:%f000000Z','now')
  WHERE id=NEW.id AND pending_credential_count>0;
  UPDATE credential_grants SET state='ended',ended_at=unixepoch(),ended_by='session_ended'
  WHERE session_id=NEW.id AND state IN ('active','claimed');
