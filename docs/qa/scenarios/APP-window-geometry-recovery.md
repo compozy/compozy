@@ -36,3 +36,6 @@ window is still open, then open the app again. The window must still open maximi
 - Minimize the desktop window and cause a renderer crash. Keep typing in another application.
 - Verify that the replacement remains minimized and does not take focus. Repeat with a hidden window.
 - Restore the window. Check its route, geometry and keyboard input.
+- Hide the window in the tray. Interrupt the runtime and wait for recovery without focus changes.
+- Select **Open CompozyOS** during recovery. Check that progress or Retry appears and the product returns in front.
+- On macOS, repeat with the Dock icon before the recovery page finishes loading.

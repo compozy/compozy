@@ -37,7 +37,7 @@ describe("native window close", () => {
   it("Should hide only when the desktop can restore the window and the operator agrees", async () => {
     const window = { hide: vi.fn() };
     const quit = vi.fn(async () => {});
-    const ask = vi.fn(() => 2);
+    const ask = vi.fn(async () => 2);
     const close = (mode: "quit" | "ask" | "tray", available = true) =>
       closeToTray(mode, available, window, "CompozyOS", ask, quit);
     await close("quit");
@@ -48,10 +48,10 @@ describe("native window close", () => {
     await close("ask");
     expect(window.hide).not.toHaveBeenCalled();
     expect(quit).toHaveBeenCalledTimes(2);
-    ask.mockReturnValueOnce(0);
+    ask.mockResolvedValueOnce(0);
     await close("ask");
     expect(quit).toHaveBeenCalledTimes(3);
-    ask.mockReturnValueOnce(1);
+    ask.mockResolvedValueOnce(1);
     await close("ask");
     await close("tray");
     expect(window.hide).toHaveBeenCalledTimes(2);

@@ -1,6 +1,6 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/desktop_menu";
-import type { BrowserWindow, Dialog, MessageBoxSyncOptions } from "electron";
+import type { BrowserWindow, Dialog, MessageBoxOptions, MessageBoxSyncOptions } from "electron";
 import type { CloseBehavior } from "../product/product-contract";
 
 /**
@@ -77,13 +77,13 @@ export async function closeToTray(
   available: boolean,
   window: Pick<BrowserWindow, "hide">,
   appName: string,
-  ask: (options: MessageBoxSyncOptions) => number,
+  ask: (options: MessageBoxOptions) => Promise<number | undefined>,
   quit: () => Promise<void>
 ) {
   if (!available || behavior === "quit") return quit();
   if (behavior === "ask") {
     const locale = getLocale();
-    const choice = ask({
+    const choice = await ask({
       message: m.desktop_menu_tray_ask({}, { locale }),
       buttons: [
         m.desktop_menu_quit({ app: appName }, { locale }),

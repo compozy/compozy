@@ -1,6 +1,6 @@
 import { enableShortcutPortal, sandboxWarning } from "../../window/linux-desktop";
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
@@ -107,6 +107,9 @@ describe("Linux URI registration", () => {
         await writeFile(xdgMime, `#!/bin/sh\nexit 0\n`);
         await chmod(xdgMime, 0o755);
         vi.stubEnv("PATH", dir + delimiter + (process.env.PATH ?? ""));
+        const legacy = join(dir, "applications", "compozyos.desktop");
+        await mkdir(join(dir, "applications"));
+        await writeFile(legacy, "[Desktop Entry]\nName=Old launcher\n");
         await registerLinuxDesktop("/tmp/CompozyOS.AppImage", "1.2.3", dir, iconSource);
         const installedIcon = await readFile(linuxDesktopIconTarget(dir), "utf8");
         expect(installedIcon).toBe("png-bytes");
@@ -116,6 +119,11 @@ describe("Linux URI registration", () => {
         );
         expect(desktopEntry).toContain("Icon=compozyos\n");
         expect(desktopEntry).toContain("StartupWMClass=compozyos\n");
+        expect(desktopEntry).not.toContain("NoDisplay=true");
+        const previous = await readFile(legacy, "utf8");
+        const mainGroup = previous.split(/^\[/mu)[1];
+        expect(mainGroup).toMatch(/^Desktop Entry\]/u);
+        expect(mainGroup).toMatch(/^NoDisplay=true$/mu);
       } finally {
         vi.unstubAllEnvs();
         await rm(dir, { recursive: true, force: true });

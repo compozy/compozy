@@ -209,6 +209,7 @@ async function start(): Promise<void> {
   tray = new TrayStatus({
     icon: resources.icon,
     product: () => product,
+    showBoot: () => boot?.show(),
     quit: requestQuit,
     error: error => logger.error("desktop tray", error),
     signal: bootstrapAbort.signal,
@@ -243,7 +244,7 @@ async function start(): Promise<void> {
   /** Shows the boot window, reopening it (it presents itself on load) after the product closed it. */
   let recovering = false;
   function showBootWindow(): void {
-    if (boot && !boot.isDestroyed()) return boot.show();
+    if (boot && !boot.isDestroyed()) return;
     boot = new BootWindow({
       pagePath: resources.page,
       preloadPath: resources.bootPreload,
@@ -372,8 +373,9 @@ async function start(): Promise<void> {
         windowStatePath: paths.windowState,
         preloadPath: resources.productPreload,
         iconPath: resources.icon,
-        presentation: recovering && boot ? boot.presentation() : windowPresentation,
-        onClose: (window, event) => tray?.onClose(window, event),
+        // A tray activation can change the boot window while the replacement page loads.
+        presentation: () => (recovering && boot ? boot.presentation() : windowPresentation),
+        onClose: (window, event) => void tray?.onClose(window, event),
         links,
         theme: windowTheme,
         onReady: async () => {

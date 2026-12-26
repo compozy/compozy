@@ -63,6 +63,7 @@ async function canRestore() {
 interface TrayOptions {
   icon: string;
   product: () => ProductWindow | null;
+  showBoot: () => void;
   quit: () => Promise<void>;
   error: (error: unknown) => void;
   signal: AbortSignal;
@@ -75,7 +76,7 @@ export class TrayStatus {
   #count = 0;
   #working = false;
   #behavior: CloseBehavior = "quit";
-  #closing = false;
+  #closing: BrowserWindow | undefined;
   constructor(options: TrayOptions) {
     this.#options = options;
     this.#folder = join(dirname(options.icon), "tray");
@@ -100,7 +101,11 @@ export class TrayStatus {
     }
   }
 
-  readonly #open = () => this.#options.product()?.focus();
+  readonly #open = () => {
+    const product = this.#options.product();
+    if (product?.isLoaded() || product?.isFailed()) product.focus();
+    else this.#options.showBoot();
+  };
   readonly update = (count: number, working: boolean, behavior: CloseBehavior) => {
     this.#behavior = behavior;
     if (count === this.#count && working === this.#working) return;
@@ -147,32 +152,41 @@ export class TrayStatus {
   }
 
   /** Only a native window close uses the preference. Explicit quits still ask about unsaved edits. */
-  readonly onClose = (window: BrowserWindow, event: Electron.Event) => {
+  readonly onClose = async (window: BrowserWindow, event: Electron.Event) => {
     if (this.#behavior === "quit" || !this.#tray || this.#tray.isDestroyed()) return;
     event.preventDefault();
-    if (this.#closing) return;
-    this.#closing = true;
-    void this.#decide(window)
-      .catch(this.#options.error)
-      .finally(() => {
-        this.#closing = false;
-      });
+    if (this.#closing === window) return;
+    this.#closing = window;
+    try {
+      await this.#decide(window);
+    } catch (error) {
+      this.#options.error(error);
+    } finally {
+      if (this.#closing === window) this.#closing = undefined;
+    }
   };
+
+  #current(window: BrowserWindow) {
+    return (
+      !window.isDestroyed() &&
+      this.#options.product()?.current()?.window === window &&
+      !this.#options.signal.aborted
+    );
+  }
 
   async #decide(window: BrowserWindow) {
     const available = await canRestore();
-    if (
-      window.isDestroyed() ||
-      this.#options.product()?.current()?.window !== window ||
-      this.#options.signal.aborted
-    )
-      return;
+    if (!this.#current(window)) return;
     return closeToTray(
       this.#behavior,
       available && !!this.#tray && !this.#tray.isDestroyed(),
       window,
       app.name,
-      options => dialog.showMessageBoxSync(window, options),
+      async options => {
+        const { response } = await dialog.showMessageBox(window, options);
+        // Runtime recovery can replace the window while the operator answers.
+        return this.#current(window) ? response : undefined;
+      },
       this.#options.quit
     );
   }

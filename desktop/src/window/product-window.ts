@@ -39,7 +39,7 @@ export class ProductWindow {
   readonly #windowStatePath: string;
   readonly #preloadPath: string;
   readonly #iconPath: string | undefined;
-  readonly #presentation: WindowPresentation;
+  readonly #presentation: () => WindowPresentation;
   readonly #links: DeepLinkQueue;
   readonly #theme: Pick<WindowTheme, "backgroundColor" | "dark" | "track">;
   readonly #onReady: () => Promise<void>;
@@ -69,7 +69,7 @@ export class ProductWindow {
     windowStatePath: string;
     preloadPath: string;
     iconPath?: string | undefined;
-    presentation: WindowPresentation;
+    presentation: () => WindowPresentation;
     links: DeepLinkQueue;
     theme: Pick<WindowTheme, "backgroundColor" | "dark" | "track">;
     /** Runs each time a new window shows the product: once per `create()` and per recovery. */
@@ -314,7 +314,7 @@ export class ProductWindow {
       this.#scheduleSave();
       if (!view.ready) {
         view.ready = true;
-        presentProduct(view, this.#replaced, this.#presentation);
+        presentProduct(view, this.#replaced, this.#presentation());
         void this.#onReady().catch(this.#onError);
       }
       this.#navigatePending();

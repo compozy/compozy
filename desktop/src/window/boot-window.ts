@@ -4,6 +4,7 @@ import { BrowserWindow, type WebContents } from "electron";
 import type { ShellSnapshot } from "../state/app-state";
 import { linuxWindowIcon } from "./product-window-chrome";
 import {
+  focusProduct,
   presentWindow,
   recoveryPresentation,
   type WindowPresentation,
@@ -24,7 +25,7 @@ function bootWindowChrome(platform: NodeJS.Platform) {
 
 export class BootWindow {
   readonly #window: BrowserWindow;
-  readonly #presentation: WindowPresentation;
+  #presentation: WindowPresentation;
   #lastSnapshot: ShellSnapshot;
   #ready = false;
 
@@ -85,9 +86,9 @@ export class BootWindow {
   }
 
   show(): void {
-    if (!this.#window.isDestroyed()) {
-      presentWindow(this.#window, "foreground");
-    }
+    if (this.#window.isDestroyed()) return;
+    this.#presentation = "foreground";
+    if (this.#ready) focusProduct(this.#window);
   }
 
   /** The boot page, or `null` after the window closed. */
