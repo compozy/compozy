@@ -186,6 +186,20 @@ func TestRegistryCompletionPersistsBeforeRetiringActiveHandle(t *testing.T) {
 			done := make(chan error, 2)
 			go func() { done <- held.Complete(t.Context(), ProcessCompletion{}) }()
 			<-store.waiting
+			waitCtx, cancel := context.WithCancel(t.Context())
+			waiter := make(chan error, 1)
+			go func() { waiter <- held.Checkpoint(waitCtx, ProcessCheckpoint{}) }()
+			synctest.Wait()
+			cancel()
+			synctest.Wait()
+			select {
+			case err := <-waiter:
+				if !errors.Is(err, context.Canceled) {
+					t.Errorf("blocked checkpoint = %v, want cancellation", err)
+				}
+			default:
+				t.Error("canceled checkpoint still holds a gate reference")
+			}
 			go func() { done <- other.Complete(t.Context(), ProcessCompletion{}) }()
 			synctest.Wait()
 			if len(done) != 1 {

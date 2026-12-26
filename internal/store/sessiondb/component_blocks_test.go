@@ -22,7 +22,7 @@ import (
 func testComponentMigration(t *testing.T) {
 	t.Parallel()
 	for _, tail := range []string{"00013_schema.sql", "00019_schema.sql"} {
-		t.Run(tail, func(t *testing.T) { testProjectedRowsMigration(t, tail) })
+		t.Run("Should preserve projected rows before "+tail, func(t *testing.T) { testProjectedRowsMigration(t, tail) })
 	}
 }
 

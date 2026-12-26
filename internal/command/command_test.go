@@ -294,7 +294,10 @@ func TestParseSkillInvocations(t *testing.T) {
 
 	t.Run("Should allow references to unavailable commands without granting them", func(t *testing.T) {
 		t.Parallel()
-		for _, text := range []string{"Explain /run before /review", "What is /run? Use /review.", "/run, then /review"} {
+		for _, text := range []string{
+			"Explain /run before /review", "What is /run? Use /review.", "/run, then /review",
+			strings.Repeat("\u2003", 256) + "x " + strings.Repeat("/run ", 256) + "/review",
+		} {
 			refs, err := commandpkg.ParseSkillInvocations(text, catalog)
 			if err != nil || len(refs) != 1 || refs[0].Token != "/review" {
 				t.Fatalf("parse %q = %#v, %v", text, refs, err)

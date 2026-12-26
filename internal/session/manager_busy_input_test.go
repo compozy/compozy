@@ -362,7 +362,8 @@ func TestManagerBusyInputQueue(t *testing.T) {
 	t.Run("Should persist the unsent message and a safe cause on a rejected queue head", func(t *testing.T) {
 		t.Parallel()
 		db := openManagerInputQueueStore(t)
-		h := newHarness(t, WithSessionInputQueueStore(db))
+		const budget = 36
+		h := newHarness(t, WithSessionInputQueueStore(db), WithQueueFailureSummaryBytes(budget))
 		registerManagerInputQueueWorkspace(t, db, h)
 		sess := createSession(t, h)
 		registerManagerInputQueueSession(t, db, h, sess)
@@ -382,11 +383,18 @@ func TestManagerBusyInputQueue(t *testing.T) {
 			sess.ID,
 			queuedInputFromEntry(&claimed),
 			promptRequest{},
-			fmt.Errorf("private provider output: %w", context.DeadlineExceeded),
+			fmt.Errorf("token=super-secret private provider output: %w", context.DeadlineExceeded),
 		)
 		stored, err := db.GetSessionInputQueueEntry(ctx, sess.ID, claimed.ID)
 		if err != nil || stored.Status != store.SessionInputQueueStatusFailed {
 			t.Fatalf("status=%s err=%v", stored.Status, err)
+		}
+		if len(stored.FailureSummary) > budget || !strings.Contains(stored.FailureSummary, "token=[REDACTED]") {
+			t.Fatalf(
+				"persisted failure = %q, want a redacted summary of at most %d bytes",
+				stored.FailureSummary,
+				budget,
+			)
 		}
 		marker := requireTranscriptMarker(t, h.manager, sess.ID, transcript.MarkerPromptDropped)
 		if marker.Evidence["queue_status"] != "failed" || marker.Evidence["authored_text"] != claimed.Text ||

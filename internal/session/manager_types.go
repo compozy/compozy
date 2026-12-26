@@ -283,42 +283,43 @@ type Manager struct {
 	spawnWakeEventIDs       map[string]struct{}
 	spawnWakeEventOrder     []string
 
-	logger                  *slog.Logger
-	driver                  AgentDriver
-	notifier                Notifier
-	sessionWindowReconciler WindowReconciler
-	deletedSessions         *deletedSessionWorker
-	turnEndNotifier         TurnEndNotifier
-	spawnWakeNotifier       SpawnWakeNotifier
-	spawnWakeCoverage       func(string, *Info, Badge) bool
-	inputAugmenter          PromptInputAugmenter
-	commandService          CommandService
-	inputQueue              *inputqueue.Service
-	queuedTurnLinks         queuedTurnLinks
-	inputQueueStore         store.SessionInputQueueStore
-	promptAdmissionStore    store.SessionPromptAdmissionStore
-	attachmentOpener        AttachmentOpener
-	attachmentScopeLease    attachmentScopeLease
-	managedInputLifecycle   ManagedInputLifecycle
-	workAdmission           admission.Checker
-	agentLimit              *agentLimit
-	localExecution          func() error
-	transportsListening     chan struct{}
-	transportsListeningOnce sync.Once
-	moveService             *MoveService
-	moveDecisionSigner      MoveDecisionSigner
-	moveDecisionVerifier    MoveDecisionVerifier
-	pendingMoveStop         func(context.Context, store.SessionMove) error
-	goalCommandHandler      GoalCommandHandler
-	startupOverlay          StartupPromptOverlay
-	hooks                   HookSet
-	agentResolver           AgentResolver
-	providerSecrets         ProviderSecretResolver
-	providerTelemetryEnv    func() []string
-	profileNames            ProfileNameResolver
-	modelCatalog            modelcatalog.Service
-	skillRegistry           SkillRegistry
-	mentionRenderer         MentionReferenceRenderer
+	logger                   *slog.Logger
+	driver                   AgentDriver
+	notifier                 Notifier
+	sessionWindowReconciler  WindowReconciler
+	deletedSessions          *deletedSessionWorker
+	turnEndNotifier          TurnEndNotifier
+	spawnWakeNotifier        SpawnWakeNotifier
+	spawnWakeCoverage        func(string, *Info, Badge) bool
+	inputAugmenter           PromptInputAugmenter
+	commandService           CommandService
+	inputQueue               *inputqueue.Service
+	queueFailureSummaryBytes int
+	queuedTurnLinks          queuedTurnLinks
+	inputQueueStore          store.SessionInputQueueStore
+	promptAdmissionStore     store.SessionPromptAdmissionStore
+	attachmentOpener         AttachmentOpener
+	attachmentScopeLease     attachmentScopeLease
+	managedInputLifecycle    ManagedInputLifecycle
+	workAdmission            admission.Checker
+	agentLimit               *agentLimit
+	localExecution           func() error
+	transportsListening      chan struct{}
+	transportsListeningOnce  sync.Once
+	moveService              *MoveService
+	moveDecisionSigner       MoveDecisionSigner
+	moveDecisionVerifier     MoveDecisionVerifier
+	pendingMoveStop          func(context.Context, store.SessionMove) error
+	goalCommandHandler       GoalCommandHandler
+	startupOverlay           StartupPromptOverlay
+	hooks                    HookSet
+	agentResolver            AgentResolver
+	providerSecrets          ProviderSecretResolver
+	providerTelemetryEnv     func() []string
+	profileNames             ProfileNameResolver
+	modelCatalog             modelcatalog.Service
+	skillRegistry            SkillRegistry
+	mentionRenderer          MentionReferenceRenderer
 	// mentionPathProbe replaces probeMentionPath at admission when set; tests count filesystem probes with it.
 	mentionPathProbe             func(workingDir string, relative string) (mention.Kind, bool)
 	toolsetCatalog               toolspkg.ToolsetCatalog

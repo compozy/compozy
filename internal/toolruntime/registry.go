@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/compozy/compozy/internal/ctxlock"
 	"github.com/compozy/compozy/internal/procutil"
 )
 
@@ -50,11 +51,11 @@ type Registry struct {
 // Waiters retain the same gate through durable writes and map publication.
 // The registry lock only protects the map, so unrelated owners can progress.
 type processMutation struct {
-	mu    sync.Mutex
+	mu    ctxlock.Mutex
 	users int
 }
 
-func (r *Registry) lockMutation(id string) func() {
+func (r *Registry) lockMutation(ctx context.Context, id string) (func(), error) {
 	r.mu.Lock()
 	gate := r.mutations[id]
 	if gate == nil {
@@ -63,9 +64,7 @@ func (r *Registry) lockMutation(id string) func() {
 	}
 	gate.users++
 	r.mu.Unlock()
-	gate.mu.Lock()
-	return func() {
-		gate.mu.Unlock()
+	release := func() {
 		r.mu.Lock()
 		gate.users--
 		if gate.users == 0 {
@@ -73,6 +72,14 @@ func (r *Registry) lockMutation(id string) func() {
 		}
 		r.mu.Unlock()
 	}
+	if err := gate.mu.LockContext(ctx); err != nil {
+		release()
+		return nil, err
+	}
+	return func() {
+		gate.mu.Unlock()
+		release()
+	}, nil
 }
 
 type activeProcess struct {
@@ -246,7 +253,10 @@ func (r *Registry) Register(ctx context.Context, cfg RegisterConfig) (*Handle, e
 	if err := validateRecord(record); err != nil {
 		return nil, err
 	}
-	unlock := r.lockMutation(record.ID)
+	unlock, err := r.lockMutation(ctx, record.ID)
+	if err != nil {
+		return nil, err
+	}
 	defer unlock()
 	if err := r.upsert(ctx, record); err != nil {
 		return nil, err

@@ -9,11 +9,14 @@ import (
 )
 
 func (r *Registry) checkpoint(ctx context.Context, id string, checkpoint ProcessCheckpoint) error {
-	unlock := r.lockMutation(id)
-	defer unlock()
 	if ctx == nil {
 		return errors.New("toolruntime: checkpoint context is required")
 	}
+	unlock, err := r.lockMutation(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	r.mu.RLock()
 	active, ok := r.active[id]
 	if !ok {
@@ -67,11 +70,14 @@ func (r *Registry) checkpoint(ctx context.Context, id string, checkpoint Process
 }
 
 func (r *Registry) complete(ctx context.Context, id string, completion ProcessCompletion) error {
-	unlock := r.lockMutation(id)
-	defer unlock()
 	if ctx == nil {
 		return errors.New("toolruntime: complete context is required")
 	}
+	unlock, err := r.lockMutation(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	r.mu.RLock()
 	_, ok := r.active[id]
 	r.mu.RUnlock()
@@ -104,7 +110,7 @@ func (r *Registry) complete(ctx context.Context, id string, completion ProcessCo
 		r.mu.Unlock()
 		return nil
 	}
-	err := r.updateStateLocked(ctx, id, state, completion.ExitCode, errText, new(r.now().UTC()))
+	err = r.updateStateLocked(ctx, id, state, completion.ExitCode, errText, new(r.now().UTC()))
 	// A deleted session takes its finished records with it, so a late completion can find no record.
 	if err != nil && !errors.Is(err, ErrProcessNotFound) {
 		return err

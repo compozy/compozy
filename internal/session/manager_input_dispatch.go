@@ -371,7 +371,7 @@ func (m *Manager) handleQueuedInputDispatchError(
 		m.holdQueuedInputForProvider(session, target, &entry, cause)
 		return
 	}
-	summary := diagnostics.RedactAndBound(cause.Error(), 2048)
+	summary := diagnostics.RedactAndBound(cause.Error(), m.queueFailureSummaryBytes)
 	if err := m.inputQueue.MarkFailed(m.fallbackLifecycleContext(), target, entry.id, summary); err != nil {
 		m.sessionLogger(session).Warn("session: mark queued input failed", "entry_id", entry.id, "error", err)
 	}
