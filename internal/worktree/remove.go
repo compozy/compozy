@@ -339,7 +339,7 @@ func (s *Service) authoritativeRemovalEvaluation(
 	if err := s.requireNoActiveSession(ctx, item); err != nil {
 		return RemovalRisk{}, nil, err
 	}
-	if mode.keepBranch || mode.guarded {
+	if mode.preservesBranch() || mode.guarded {
 		if err := s.requireNoBoundSession(ctx, item); err != nil {
 			return RemovalRisk{}, nil, err
 		}

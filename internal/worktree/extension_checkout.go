@@ -48,7 +48,7 @@ func (s *Service) fenceRemoval(ctx context.Context, item Worktree, mode removalM
 }
 
 func (s *Service) checkGuardedRemoval(ctx context.Context, item Worktree, mode removalMode) error {
-	if !mode.guarded {
+	if !mode.guarded && !mode.preservesBranch() {
 		return nil
 	}
 	if err := s.requireNoActiveSession(ctx, item); err != nil {

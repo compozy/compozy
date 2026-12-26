@@ -79,6 +79,7 @@ var worktreeErrorCodes = []struct {
 	{worktree.ErrDiscoveredChanged, "worktree_discovered_changed"},
 	{worktree.ErrOperationInProgress, "worktree_operation_in_progress"},
 	{worktree.ErrSessionActive, "worktree_session_active"},
+	{worktree.ErrSessionBound, "worktree_session_bound"},
 	{worktree.ErrStatusUnreadable, "worktree_status_unreadable"},
 	{worktree.ErrDirtyRequiresForce, "worktree_dirty_requires_force"},
 	{worktree.ErrUnpushedRequiresForce, "worktree_unpushed_requires_force"},

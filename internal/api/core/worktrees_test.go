@@ -1094,6 +1094,16 @@ func TestWorktreeErrorCodes(t *testing.T) {
 		}
 	})
 
+	t.Run("Should report a stopped session binding as a worktree conflict", func(t *testing.T) {
+		t.Parallel()
+		cause := fmt.Errorf("confirm submodule removal: %w", worktree.ErrSessionBound)
+		status := StatusForWorktreeError(cause)
+		payload := ErrorPayloadForStatus(status, cause, false)
+		if status != http.StatusConflict || payload.Code != "worktree_session_bound" {
+			t.Fatalf("response = %d %+v, want 409 worktree_session_bound", status, payload)
+		}
+	})
+
 	t.Run("Should map every sentinel to one unique wire code", func(t *testing.T) {
 		t.Parallel()
 
@@ -1122,6 +1132,7 @@ func TestWorktreeErrorCodes(t *testing.T) {
 			{worktree.ErrDiscoveredChanged, "worktree_discovered_changed"},
 			{worktree.ErrOperationInProgress, "worktree_operation_in_progress"},
 			{worktree.ErrSessionActive, "worktree_session_active"},
+			{worktree.ErrSessionBound, "worktree_session_bound"},
 			{worktree.ErrStatusUnreadable, "worktree_status_unreadable"},
 			{worktree.ErrDirtyRequiresForce, "worktree_dirty_requires_force"},
 			{worktree.ErrUnpushedRequiresForce, "worktree_unpushed_requires_force"},

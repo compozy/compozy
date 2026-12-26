@@ -157,5 +157,8 @@ missing-checkout dialog, and its removal text names no branch.
 22. Restart the daemon with no populated submodules. Verify that the checkout returns to `ready` with the same commit.
 23. Submit the submodule request again. Expect `worktree_unpushed_requires_force` and one unpublished commit.
 24. Repeat with an attached branch. Verify that the branch and checkout still contain your private commit.
+25. Stop a session that uses a clean checkout with a populated submodule. Leave the session unarchived.
+26. Confirm submodule removal. Expect HTTP 409 with `worktree_session_bound`. Verify that the checkout remains ready.
+27. Archive the session. Repeat the confirmation. Verify that Git removes the checkout and keeps its branch.
 
 The nested, retained, private-branch and restart cases await a live walk.

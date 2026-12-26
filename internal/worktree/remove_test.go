@@ -704,6 +704,25 @@ func TestServiceRemoveAndRecover(t *testing.T) {
 		}
 	})
 
+	t.Run("Should recheck stopped session bindings after the submodule removal hook", func(t *testing.T) {
+		t.Parallel()
+		f := newRemovalTestFixture(t)
+		WithSessionGuard(fixedSessionGuard{})(f.service)
+		WithHooks(removalHookDispatcher{dispatch: func(request HookRequest) (HookVerdict, error) {
+			if request.Event == EventPreRemove {
+				WithSessionGuard(fixedSessionGuard{bound: true})(f.service)
+			}
+			return HookVerdict{}, nil
+		}})(f.service)
+		refused, err := f.service.RemoveWithSubmodules(t.Context(), f.workspace.ID, f.item.ID)
+		if !errors.Is(err, ErrSessionBound) || refused != nil {
+			t.Fatalf("submodule removal after a binding = %#v, %v, want ErrSessionBound", refused, err)
+		}
+		if f.removeCalls.Load() != 0 || f.mustItem(t).State != StateReady {
+			t.Fatal("removal changed a checkout that a stopped session still uses")
+		}
+	})
+
 	t.Run("Should skip teardown when the removal hook denies", func(t *testing.T) {
 		t.Parallel()
 		f := newRemovalTestFixture(t)

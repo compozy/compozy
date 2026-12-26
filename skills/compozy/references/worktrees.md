@@ -54,6 +54,7 @@ files in the project folder and none in the worktree. When a build needs them, r
 `git submodule update --init --recursive` in the worktree. Git then refuses a removal without force, also
 when the submodules have no changes. Push the work in each submodule before a forced removal deletes it.
 For a clean registered checkout, `worktree_submodules_require_confirmation` asks for separate approval.
+A stopped session that still uses the checkout blocks confirmation with `worktree_session_bound` until you archive or move it.
 Stop all writes to the checkout and its submodules. Git can delete files and submodule commits written after inspection.
 Get explicit approval for that risk before you select **Force remove** or send `confirm_submodules=true` on the DELETE request.
 Omit `force` and `delete_branch`. The pre-removal hook receives `force: true` and can deny removal.

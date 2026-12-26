@@ -611,6 +611,13 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 			t.Fatalf("unlisted module removal = %#v, %v, want confirmation", refused, err)
 		}
 		assertFileContent(t, filepath.Join(item.Path, "module", "README.md"), "initial\n")
+		WithSessionGuard(fixedSessionGuard{bound: true})(f.service)
+		refused, err = f.service.RemoveWithSubmodules(t.Context(), f.workspace.ID, item.ID)
+		if !errors.Is(err, ErrSessionBound) || refused != nil || f.item(item.ID).State != StateReady {
+			t.Fatalf("confirmed removal with a stopped session = %#v, %v, want a bound checkout", refused, err)
+		}
+		assertFileContent(t, filepath.Join(item.Path, "module", "README.md"), "initial\n")
+		WithSessionGuard(fixedSessionGuard{})(f.service)
 		if refused, err = f.service.RemoveWithSubmodules(t.Context(), f.workspace.ID, item.ID); err != nil ||
 			refused != nil || f.item(item.ID).State != StateRemoved {
 			t.Fatalf("confirmed unlisted module removal = %#v, %v", refused, err)

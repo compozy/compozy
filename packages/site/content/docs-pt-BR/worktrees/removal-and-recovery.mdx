@@ -119,6 +119,8 @@ Em uma worktree registrada sem alterações e com submódulos preenchidos, pare 
 O Git pode excluir arquivos e commits de submódulos criados entre a verificação e a remoção.
 Marque **Parei as gravações e aceito esse risco.** Depois selecione **Forçar remoção**.
 O CompozyOS mantém sua branch e verifica cada submódulo preenchido, inclusive os aninhados.
+Uma sessão parada que ainda usa essa worktree bloqueia a confirmação com `worktree_session_bound`.
+Mova ou arquive a sessão antes de tentar novamente.
 O índice do Git identifica os submódulos mesmo sem `.gitmodules`. Uma declaração obsoleta sozinha não exige remoção forçada.
 O Git pode manter o repositório de um submódulo depois que `git submodule deinit` esvazia a pasta.
 O CompozyOS verifica o histórico desses repositórios no diretório Git da worktree vinculada.
