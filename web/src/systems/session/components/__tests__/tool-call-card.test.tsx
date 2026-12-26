@@ -1661,8 +1661,29 @@ it("keeps the failed command on the rail and displays the full script in the ins
   fireEvent.click(document.querySelector('[data-slot="tool-call-row-trigger"]')!);
   expect(screen.getByTestId("bash-command")).toHaveTextContent("print(42)");
   expect(screen.getByTestId("bash-stderr")).toHaveTextContent("bad script");
+  expect(screen.getAllByText("bad script")).toHaveLength(1);
   fireEvent.click(screen.getByTestId("tool-call-raw-toggle"));
   expect(screen.getByTestId("tool-call-inspector")).toHaveTextContent("exit_code");
+});
+
+it("shows a repeated command diagnostic once and retains the fallback when there is none", () => {
+  const showCommand = (result: NonNullable<UIMessage["toolResult"]>) => (
+    <SessionToolCallRow
+      defaultExpanded
+      message={makeToolMessage({
+        toolName: "Bash",
+        toolInput: { command: "deploy" },
+        toolOutcome: "failed",
+        toolResult: result,
+      })}
+    />
+  );
+  const { rerender } = render(showCommand({ stderr: "denied", error: "denied" }));
+  expect(screen.getAllByText("denied")).toHaveLength(1);
+  rerender(showCommand({}));
+  expect(document.querySelector('[data-slot="tool-call-row-error"]')).toHaveTextContent(
+    "Tool call failed"
+  );
 });
 
 it("keeps an explicitly completed call green even when stderr mentions an error phrase", () => {

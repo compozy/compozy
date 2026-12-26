@@ -61,7 +61,9 @@ export function DesktopOverviewTabRow({
       onPointerDown={onPointerDown}
       type="button"
     >
-      <OsTabTiles members={members} sessionOf={sessionOf} />
+      <span className="flex w-8 shrink-0">
+        <OsTabTiles members={members} sessionOf={sessionOf} />
+      </span>
       <span className="min-w-0 flex-1 truncate">{title}</span>
       {members.length > 1 ? (
         <span className="text-meta text-subtle tabular-nums">{members.length}</span>

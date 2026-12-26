@@ -26,7 +26,11 @@ function duration(ms: number, locale: Locale = getLocale()) {
   return ms < 1000 ? ms.toLocaleString(locale) + " ms" : formatDuration(ms, { locale });
 }
 function timestamp(value: string, locale: Locale = getLocale()) {
-  return new Date(value).toLocaleString(locale, { dateStyle: "medium", timeStyle: "medium" });
+  return new Date(value).toLocaleString(locale, {
+    dateStyle: "medium",
+    timeStyle: "medium",
+    hourCycle: "h23",
+  });
 }
 function EventTime({ item }: { item: JournalItem }) {
   const locale = useLocale();
@@ -37,7 +41,11 @@ function EventTime({ item }: { item: JournalItem }) {
       <TooltipTrigger
         render={
           <time className="tabular-nums" dateTime={item.entry.created_at}>
-            {date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}
+            {date.toLocaleTimeString(locale, {
+              hour: "2-digit",
+              hourCycle: "h23",
+              minute: "2-digit",
+            })}
           </time>
         }
       />

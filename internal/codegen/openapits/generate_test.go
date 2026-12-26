@@ -480,6 +480,7 @@ func TestSDKGeneration(t *testing.T) {
 			{"sdk/sdk.gen.ts", "@stability experimental"},
 			{"sdk/sdk.gen.ts", "public createSession<"},
 			{"sdk/sdk.gen.ts", "public getMCPStatus<"},
+			{"sdk/sdk.gen.ts", "public getExtensionLogs<"},
 			{"sdk/types.gen.ts", "export type CreateSessionData ="},
 			{"sdk/types.gen.ts", "export type CreateSessionResponse ="},
 			{"sdk/types.gen.ts", "export type SessionPayload ="},
@@ -629,6 +630,7 @@ func writeSDKTestSpec(t *testing.T, path string) {
     "/mcp":{"get":{"operationId":"getMCPStatus","tags":["settings"],"responses":{"200":{"description":"OK","content":{"application/json":{"schema":{"type":"object"}}}}}}},
     "/prompt":{"post":{"operationId":"sendSessionPrompt","tags":["sessions"],"responses":{"200":{"description":"Stream","content":{"text/event-stream":{"schema":{"type":"object"}}}}}}},
     "/stream":{"get":{"operationId":"streamSession","tags":["sessions"],"responses":{"101":{"description":"Optional upgrade"},"200":{"description":"Stream","content":{"text/event-stream":{"schema":{"$ref":"#/components/schemas/SessionPayload"}}}}}}},
+    "/logs":{"get":{"operationId":"getExtensionLogs","tags":["extensions"],"responses":{"101":{"description":"Optional upgrade"},"200":{"description":"Log entries","content":{"application/json":{"schema":{"type":"object"}}}}}}},
     "/extension":{"get":{"operationId":"streamExtension","tags":["extensions"],"x-compozy-stream":"events","responses":{"200":{"description":"Stream","content":{"text/event-stream":{"schema":{"type":"object"}}}}}}},
     "/socket":{"get":{"operationId":"streamTerminal","tags":["workspaces"],"responses":{"101":{"description":"Upgrade"}}}}
   }

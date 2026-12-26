@@ -19,6 +19,7 @@ import {
 } from "@/systems/session/components/session-list/session-list-row-parts";
 import { useKeyboardFocusToken } from "@/systems/session/hooks/use-keyboard-focus-token";
 import { useSessionDisplayTitle } from "@/systems/session/hooks/use-session-display-title";
+import { useSessionLaterDetails } from "@/systems/session/hooks/use-session-later-details";
 import { sessionBadgeSignal } from "@/systems/session/lib/session-badge";
 import { sessionWaitingOn } from "@/systems/session/lib/session-pull-request";
 import { rowMeta } from "@/systems/session/lib/session-row-meta";
@@ -63,7 +64,9 @@ export function SpecConductorRow({
     workspace: session.workspace_id,
     profile: session.profile_name,
   });
+  const details = useSessionLaterDetails(session);
   const meta = rowMeta({
+    details,
     session,
     agentLabel: session.agent_name ? agent.label : "",
     runtime,

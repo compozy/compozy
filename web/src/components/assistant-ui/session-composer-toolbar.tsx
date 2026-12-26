@@ -26,7 +26,7 @@ export function SessionComposerToolbar({
         className="flex min-h-(--size-button-icon-default) min-w-0 items-end justify-between gap-2"
         data-testid={testId}
       >
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 empty:hidden">
+        <div className="-ms-1.5 flex min-w-0 flex-1 flex-wrap items-center gap-1 empty:hidden">
           <div
             className={cn(
               "contents",

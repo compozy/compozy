@@ -36,7 +36,7 @@ import { WorkspaceMenu } from "../workspace-menu";
 const WORKSPACE_REGISTRY = paletteRegistryFixture([
   resolvedPaletteCommand({
     id: "workspace.picker",
-    title: "Workspace picker",
+    title: "Project picker",
     availability_exempt: true,
   }),
 ]);

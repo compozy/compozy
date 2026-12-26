@@ -233,7 +233,7 @@ function TerminalLauncherProjectRows({
             aria-expanded={expanded}
             aria-controls={expanded ? branchId : undefined}
             aria-label={worktreeToggleLabel(expanded, count, destination.label, locale)}
-            className="pointer-events-auto ms-auto inline-flex min-h-6 pointer-coarse:min-h-9 shrink-0 items-center gap-1 rounded-pill px-1.5 font-mono text-micro text-subtle tabular-nums transition-colors duration-fast ease-out outline-none hover:bg-line-strong hover:text-fg focus-visible:shadow-focus-ring motion-reduce:transition-none"
+            className="pointer-events-auto -my-1 ms-auto -me-1.5 inline-flex min-h-6 pointer-coarse:min-h-9 shrink-0 items-center gap-1 rounded-pill px-1.5 font-mono text-micro text-subtle tabular-nums transition-colors duration-fast ease-out outline-none hover:bg-line-strong hover:text-fg focus-visible:shadow-focus-ring motion-reduce:transition-none"
             data-testid={`terminal-launcher-fold-${destination.value}`}
             onClick={event => {
               event.stopPropagation();

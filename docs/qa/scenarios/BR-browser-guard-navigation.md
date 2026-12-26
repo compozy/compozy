@@ -90,6 +90,7 @@ Integrated Browser · S10 · US-017 · IT-017
 
 51. Submit a POST form in a streamed tab. Select **Reload** on the result page.
     Check the server log for one POST followed by one GET without a body.
+    Verify that the address stays the same and the page displays the GET response.
     Repeat from a fresh submission with the keyboard shortcut, `compozy browser navigate <tab_id> --reload` and `compozy__browser_navigate` with `reload: true`.
     Repeat after **Back** restores the form result from the browser cache.
 52. Submit a form that redirects to a GET page. Scroll the page and select **Reload**.
@@ -130,3 +131,9 @@ On a streamed page, use the same document with 500 resources and an optional hoo
 4. Use **Go back** to return to the second page.
 5. Enter an unknown host. Reload CompozyOS and verify the same error card, address and tool result.
 6. Select **Retry**. Verify that the browser requests the failed address with its original query.
+
+## Redirects on This computer
+
+- Apply a guard that denies only redirected requests. Open a URL that redirects to a different site.
+- Verify that the guard receives `is_redirect: true` for the second hop and blocks it.
+- Open the destination directly. Verify that the guard permits this request with `is_redirect: false`.

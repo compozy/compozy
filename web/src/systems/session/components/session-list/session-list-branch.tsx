@@ -1,13 +1,12 @@
 import type { ReactNode } from "react";
 import { AnimatePresence, m, useReducedMotionConfig, type Variants } from "motion/react";
 
-import { SEGMENT_PILL_DURATION, cn } from "@compozy/ui";
+import { MOTION_DURATION_SLOW, cn } from "@compozy/ui";
 
 import { useSessionListBranchPanel } from "../../hooks/use-session-list-branch-panel";
 import type { SessionThreadSegment } from "../../lib/session-thread-branch";
 
-// The token ease-out; the slide shares the segment pill's duration so both land together.
-const SLIDE_TRANSITION = { duration: SEGMENT_PILL_DURATION, ease: [0.22, 1, 0.36, 1] as const };
+const SLIDE_TRANSITION = { duration: MOTION_DURATION_SLOW, ease: [0.22, 1, 0.36, 1] as const };
 const INSTANT = { duration: 0 };
 
 /** `direction` 1 reveals the list to the right (subagents), -1 the one to the left. */

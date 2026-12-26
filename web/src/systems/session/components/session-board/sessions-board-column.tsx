@@ -1,7 +1,7 @@
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_board";
 import { useLocale } from "@compozy/i18n/react";
-import { ChevronLeft, CircleSlash } from "@compozy/ui/icons";
+import { ChevronLeft, CircleSlash, TriangleAlert } from "@compozy/ui/icons";
 import { use, useId, useRef } from "react";
 
 import { Alert, AlertActions, AlertDescription, Button, Spinner } from "@compozy/ui";
@@ -17,12 +17,14 @@ import { usePublishSessionListGroupRows } from "../../hooks/use-session-list-gro
 import type { SessionBoardColumnId, SessionBoardPayload } from "../../lib/session-board-contract";
 import { sessionComputerOf, sessionOwnerKeyFor, sessionRowKeyFor } from "../../lib/session-row-ref";
 import { SessionBoardCardSlot, slottedCard } from "./session-board-card-slot";
+import { SessionsBoardCards } from "./sessions-board-cards";
 import { SessionsBoardColumnGlyph } from "./sessions-board-column-glyph";
 import { SessionsBoardSelectAll } from "./sessions-board-select-all";
 import {
   SESSIONS_BOARD_COLUMN_BODY,
   SESSIONS_BOARD_COLUMN_COUNT,
   SESSIONS_BOARD_COLUMN_FRAME,
+  SESSIONS_BOARD_FILL_COLUMN,
   SESSIONS_BOARD_COLUMN_HEADER,
   SESSIONS_BOARD_COLUMN_RAIL,
   SESSIONS_BOARD_COLUMN_TITLE,
@@ -79,6 +81,18 @@ export interface SessionsBoardSelectionRows {
 
 function sessionCountLabel(count: number, locale: Locale): string {
   return `${count} ${count === 1 ? m.session_board_unit_one({}, { locale }) : m.session_board_unit_many({}, { locale })}`;
+}
+
+// The drawer returns focus to this fold after the cards unmount.
+function foldedPosition(sessions: SessionsBoardColumnView["sessions"], current?: string | null) {
+  if (!current) return;
+  const card = sessions.find(session => sessionOwnerKeyFor(session) === current);
+  if (!card) return;
+  return {
+    "data-folded-session": card.id,
+    "data-computer-id": card.computerId,
+    "data-session-row-key": sessionRowKeyFor(card),
+  };
 }
 
 /** The facet count after the title; a bar of its size until the counts load, nothing if they never do. */
@@ -146,7 +160,10 @@ export function SessionsBoardColumn({
   return (
     <section
       aria-label={regionLabel}
-      className={cn(SESSIONS_BOARD_COLUMN_FRAME, collapsed && "w-11")}
+      className={cn(
+        SESSIONS_BOARD_COLUMN_FRAME,
+        collapsed ? "w-11 flex-none" : layout === "fill" && SESSIONS_BOARD_FILL_COLUMN
+      )}
       data-collapsed={collapsed ? "true" : undefined}
       data-testid={`${testIdPrefix}-column-${column.id}`}
     >
@@ -164,18 +181,21 @@ export function SessionsBoardColumn({
           layout === "lane" && "max-h-96",
           collapsed && "hidden"
         )}
+        {...foldedPosition(column.sessions, collapsed ? currentSessionId : undefined)}
         data-testid={`${testIdPrefix}-column-body-${column.id}`}
         id={bodyId}
       >
-        <SessionsBoardColumnBody
-          actions={actions}
-          column={column}
-          currentSessionId={currentSessionId}
-          onOpen={onOpen}
-          regionPrefix={regionPrefix}
-          testIdPrefix={testIdPrefix}
-          workspaceNameOf={workspaceNameOf}
-        />
+        {!collapsed && (
+          <SessionsBoardColumnBody
+            actions={actions}
+            column={column}
+            currentSessionId={currentSessionId}
+            onOpen={onOpen}
+            regionPrefix={regionPrefix}
+            testIdPrefix={testIdPrefix}
+            workspaceNameOf={workspaceNameOf}
+          />
+        )}
       </div>
     </section>
   );
@@ -319,12 +339,9 @@ function SessionsBoardColumnBody({
         data-testid={`${testIdPrefix}-column-error-${column.id}`}
         role="alert"
       >
-        <CircleSlash aria-hidden="true" className="size-4 text-subtle" />
+        <TriangleAlert aria-hidden="true" className="size-4 text-warning" />
         <span>
-          {m.session_board_couldnt_load_value_sessions(
-            { value: column.label.toLowerCase() },
-            { locale }
-          )}
+          {m.session_board_couldnt_load_value_sessions({ value: column.label }, { locale })}
         </span>
         {column.canRetry !== false ? (
           <Button onClick={column.retry} size="sm" type="button" variant="secondary">
@@ -354,20 +371,21 @@ function SessionsBoardColumnBody({
           {EMPTY_COPY(locale)[column.id]}
         </div>
       ) : (
-        column.sessions.map(session => {
-          const computerId = sessionComputerOf(session);
-          return (
-            <BoardCard
-              actions={actions}
-              computerId={computerId}
-              current={sessionOwnerKeyFor(session) === currentSessionId}
-              key={sessionRowKeyFor(session, computerId)}
-              onOpen={onOpen}
-              session={session}
-              workspaceName={workspaceNameOf(session)}
-            />
-          );
-        })
+        <SessionsBoardCards sessions={column.sessions} currentSessionId={currentSessionId}>
+          {session => {
+            const computerId = sessionComputerOf(session);
+            return (
+              <BoardCard
+                actions={actions}
+                computerId={computerId}
+                current={sessionOwnerKeyFor(session) === currentSessionId}
+                onOpen={onOpen}
+                session={session}
+                workspaceName={workspaceNameOf(session)}
+              />
+            );
+          }}
+        </SessionsBoardCards>
       )}
       {readError("more")}
       {column.hasMore && column.failure !== "more" ? (
@@ -420,7 +438,7 @@ export function SessionsBoardReadError({
       role={failure === "more" ? "alert" : "status"}
       variant="neutral"
     >
-      <CircleSlash aria-hidden="true" />
+      <TriangleAlert aria-hidden="true" className="text-warning" />
       <AlertDescription className="text-small-body">
         {READ_ERROR_COPY(locale)[failure]}
       </AlertDescription>

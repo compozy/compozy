@@ -188,3 +188,8 @@ Reduce the tree to its minimum width. Read the project and branch on separate li
 tree actions. In the root picker check a long worktree branch. Use Go to file in a short pane with
 two identically named recent files from different folders. Read the parent paths and navigate to
 the last result with the keyboard. Check narrow Markdown and Mermaid previews use the available width.
+
+### Literal percent names
+
+1. Create three files named `100%.txt`, `new%20file` and `new file`. Give them different text.
+2. Find each file in the tree and search. Open each preview and verify the exact text.

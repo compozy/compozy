@@ -34,7 +34,10 @@ The computer saves the new name on your account with its own key, keeps it acros
 
 ## Listeners
 
-The SSH forward targets the loopback listener at `127.0.0.1:47823` by default. To also accept connections on your local network or tailnet, set `remote.direct.enabled = true`. You can restrict it to individual addresses in `remote.direct.addresses`. The computer verifies device grants and proof of possession inside the encrypted tunnel on both routes.
+The SSH forward targets the loopback listener at `127.0.0.1:47823` by default. To also accept connections on your local network or tailnet, set `remote.direct.enabled = true`. You can restrict it to individual addresses in `remote.direct.addresses`. Automatic discovery skips inactive interfaces and known container and virtual machine networks. Specify a private address to include such a network. The computer verifies device grants and proof of possession inside the encrypted tunnel on both routes.
+
+On Windows, discovery skips the Hyper-V switches named `nat`, `DockerNAT`, `Default Switch`, `WSL` and `WSL (Hyper-V firewall)`.
+Other Hyper-V switches can connect the host to your LAN. For a custom internal switch, use `remote.direct.addresses` to select the reachable addresses.
 
 When the network of the computer changes, the daemon opens the new addresses and sends the current list to Compozy Cloud within about one minute. An address that is not available does not stop the other addresses.
 
@@ -332,3 +335,7 @@ With `--json`, each result has a `stage` and a `preview`:
 Hooks can observe `remote.push.sent` and `remote.push.failed` on this computer. Both payloads hold
 `event_id`, `kind`, `profile_id`, `session_id`, `device_count`, `state`, and an optional `reason`. They
 never hold notification text. See [Remote push events](/docs/hooks/event-catalog#remote-push-events).
+
+### Browser permissions
+
+In **Settings → Computers**, open the device permissions. **View browser pages** grants `browsers:read`. **Control the browser** grants `browsers:operate`. Changing a different permission preserves both grants. Mobile devices can only operate sessions.

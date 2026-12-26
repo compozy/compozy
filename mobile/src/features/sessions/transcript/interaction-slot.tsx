@@ -102,6 +102,7 @@ export function InteractionSlot({
       permission:
         permissions.find(({ requestId }) => requestId === interaction.provider_request_id) ?? null,
       ...answerStateOf(snapshot, key),
+      canAnswerSet: snapshot.canAnswerSet?.(session.computerId),
     };
   });
   const listed = new Set(pending.map(({ item }) => item.key));

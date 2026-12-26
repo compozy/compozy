@@ -104,7 +104,8 @@ func windowBelongsToSession(window Window, sessionIDs map[string]bool) bool {
 }
 
 func windowShowsSession(window Window, sessionIDs map[string]bool) bool {
-	return sessionIDs[valueOrZero(window.InstanceKey)] || routeShowsSession(window.Route, sessionIDs)
+	return !window.Route.Remote() &&
+		(sessionIDs[valueOrZero(window.InstanceKey)] || routeShowsSession(window.Route, sessionIDs))
 }
 
 // routeShowsSession reads the session of "/agents/<agent>/sessions/<id>" and of "/sessions/<id>". A route
@@ -124,8 +125,7 @@ func routeShowsSession(route RouteIntent, sessionIDs map[string]bool) bool {
 	if err != nil || !sessionIDs[sessionID] {
 		return false
 	}
-	computer, err := remoteRouteComputer(route)
-	return err != nil || computer == ""
+	return !route.Remote()
 }
 
 func removeDeletedSessionClosedEntries(snapshot *Snapshot, sessionIDs map[string]bool) bool {

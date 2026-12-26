@@ -103,7 +103,7 @@ export const cmdPaletteStoryCommands: CmdPaletteCommand[] = [
   }),
   baseCommand({
     id: "workspace.picker",
-    title: "Workspace picker",
+    title: "Project picker",
     icon: "folders",
     availability_exempt: true,
   }),

@@ -60,6 +60,7 @@ export function useCmdPaletteRegistry({
     focusedSessionState: daemonContext?.focusedSessionState ?? "",
     attached: client !== null,
   });
+  const shortcutOverrides = useDesktop(state => state.windowManagerConfig?.shortcuts);
   const browserTabId = useDesktop(state => focusedBrowserTab(state));
   const localBrowserTab = useDesktop(state => focusedBrowserTab(state, true));
   const boundWorkspace = useDesktop(state => {
@@ -76,6 +77,7 @@ export function useCmdPaletteRegistry({
   });
   return buildPaletteRegistry({
     locale,
+    shortcutOverrides,
     browserTab: browserTabId !== null,
     desktopBrowserTab:
       localBrowserTab !== null &&

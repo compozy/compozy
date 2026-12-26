@@ -121,8 +121,8 @@ func (m *Manager) access(ctx context.Context, owner Actor) error {
 	return nil
 }
 
-func (m *Manager) desktopGuard(t *liveTab) func(context.Context, string, string, bool) error {
-	return func(ctx context.Context, url, resource string, top bool) error {
+func (m *Manager) desktopGuard(t *liveTab) func(context.Context, string, string, bool, bool) error {
+	return func(ctx context.Context, url, resource string, top, redirect bool) error {
 		if !m.currentPage(t) {
 			return missingTab()
 		}
@@ -132,7 +132,7 @@ func (m *Manager) desktopGuard(t *liveTab) func(context.Context, string, string,
 		if err := m.access(ctx, t.owner); err != nil {
 			return err
 		}
-		req := NavigationRequest{URL: url, ResourceType: resource, TopLevel: top}
+		req := NavigationRequest{URL: url, ResourceType: resource, TopLevel: top, IsRedirect: redirect}
 		err := t.checkNavigation(ctx, &m.cfg, req)
 		if !top {
 			return err

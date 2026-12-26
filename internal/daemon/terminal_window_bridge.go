@@ -110,7 +110,7 @@ func retireTerminalWindows(
 	return errors.Join(failures...)
 }
 
-// Terminal processes never survive daemon startup, so every stored terminal binding is stale at boot.
+// Only local terminal processes end when this daemon stops.
 func (r *windowManagerRegistry) reconcileBootTerminals(ctx context.Context) error {
 	return r.reconcilePartitions(ctx, true, func(
 		ctx context.Context,

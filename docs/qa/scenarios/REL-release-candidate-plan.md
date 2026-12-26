@@ -75,3 +75,15 @@ For the packaged signed-out runtime smoke, verify that `/api/workspaces` returns
 `/api/account` must report a signed-out installation and the corresponding gate.
 If grace expires between the two reads, the smoke retries within its startup deadline and confirms
 the enforced `401 sign_in_required` response.
+
+## Release checklist for product images
+
+When the shell changes or an app moves or disappears, compare the release candidate with these images.
+
+- [ ] Landing captures in `packages/site/public/images/landing/` show the current Dock, tabs, controls and search.
+- [ ] `packages/site/components/marketplace/assets/app-marketplace.jpg` shows the current catalog after refresh.
+- [ ] All seven images in `imgs/readme/` match the same shell and demo data.
+- [ ] Each alt text describes the visible state. Check both site languages and the README.
+- [ ] Release pages retain the historical captures in `packages/site/public/images/changelog/`.
+
+Use [the Northstar Pay workflow](../../../scripts/demo-seed/README.md#refresh-product-images) for new captures.

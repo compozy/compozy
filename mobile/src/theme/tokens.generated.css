@@ -131,9 +131,7 @@
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
   --distance-item-enter: 4px;
-  --z-menu: 40;
-  --z-scrim: 60;
-  --z-sheet: 61;
+  --z-sheet: 60;
   --height-button-xs: 22px;
   --height-button-sm: 26px;
   --height-button-default: 30px;
@@ -146,9 +144,9 @@
   --size-button-icon-lg: 32px;
   --height-transcript-row: 22px;
   --height-transcript-line: 24px;
-  --size-transcript-icon-well: 18px;
+  --size-transcript-icon-well: 20px;
   --spacing-transcript-inline-gap: 7px;
-  --spacing-transcript-detail-indent: 25px;
+  --spacing-transcript-detail-indent: 32px;
   --spacing-transcript-detail-gutter: 11px;
   --spacing-transcript-message-y: 7px;
   --spacing-transcript-turn-gap: 18px;
@@ -196,9 +194,6 @@
   --spacing-workspaces-tile-gap: 7px;
   --spacing-workspaces-caption-gap: 3px;
   --spacing-workspaces-menu-gap: 5px;
-  --size-qr-code-sm: 128px;
-  --size-qr-code-default: 176px;
-  --size-qr-code-lg: 224px;
   --size-icon-well-row: 34px;
   --size-topbar-glyph: 22px;
   --size-profile-glyph-sm: 18px;
@@ -352,7 +347,7 @@
       --color-destructive: #c81e1e;
       --color-destructive-tint: #c81e1e12;
       --color-destructive-ink: #ffffff;
-      --color-info: #5f5f94;
+      --color-info: #5c5c91;
       --color-info-tint: #5f5f941a;
       --color-well: #def2ea;
       --color-well-ink: #139362;
@@ -409,7 +404,7 @@
       --color-ring: #808080;
       --color-chart-1: #2448e6;
       --color-chart-2: #0a7650;
-      --color-chart-3: #5f5f94;
+      --color-chart-3: #5c5c91;
       --color-chart-4: #9a5b00;
       --color-chart-5: #c81e1e;
       --color-sidebar-foreground: #1a1a1a;
@@ -498,7 +493,7 @@
       --color-destructive: #f87171;
       --color-destructive-tint: #f871711a;
       --color-destructive-ink: #17110f;
-      --color-info: #8e8eb5;
+      --color-info: #a3a3c5;
       --color-info-tint: #8e8eb51f;
       --color-well: #1e342c;
       --color-well-ink: #34d399;
@@ -555,7 +550,7 @@
       --color-ring: #777777;
       --color-chart-1: #1f87fc;
       --color-chart-2: #34d399;
-      --color-chart-3: #8e8eb5;
+      --color-chart-3: #a3a3c5;
       --color-chart-4: #f5b14c;
       --color-chart-5: #f87171;
       --color-sidebar-foreground: #ececec;

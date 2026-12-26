@@ -3,6 +3,12 @@ import { createStore } from "@xstate/store";
 import { z } from "zod";
 
 import type { SessionGoalCommandResult } from "../types";
+import {
+  DRAFT_KEY_PREFIX,
+  SESSION_DRAFTS_STORAGE_KEY,
+  readPersistedDrafts,
+  writePersistedDraft,
+} from "./session-draft-storage";
 
 export interface SessionGoalFeedback {
   command?: string;
@@ -28,76 +34,6 @@ export interface SessionStoreContext {
   firstPrompts: Record<string, SessionFirstPrompt>;
   goalFeedback: Record<string, SessionGoalFeedback>;
   liveTailSuppressions: Record<string, number>;
-}
-
-export const SESSION_DRAFTS_STORAGE_KEY = "compozy:session:drafts:v1";
-
-interface SessionDraftStorageEnvelope {
-  drafts: Record<string, string>;
-  version: 1;
-}
-
-/**
- * Draft slots no surface reads any more. The empty-desktop prompt once shared
- * one slot across projects; it is now kept per project, so the shared slot is
- * dropped on load rather than guessed onto whichever project happens to open.
- */
-const RETIRED_DRAFT_SLOTS: ReadonlySet<string> = new Set(["desktop:new-session"]);
-
-function normalizedDrafts(value: object): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(value).filter(
-      (entry): entry is [string, string] =>
-        entry[0].length > 0 &&
-        !RETIRED_DRAFT_SLOTS.has(entry[0]) &&
-        typeof entry[1] === "string" &&
-        entry[1].length > 0
-    )
-  );
-}
-
-/** The drafts of one stored value, or null when the value cannot be read as this version. */
-function draftsFromStorageValue(value: string | null): Record<string, string> | null {
-  if (!value) return {};
-
-  try {
-    const parsed: unknown = JSON.parse(value);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
-    const envelope = parsed as Partial<SessionDraftStorageEnvelope>;
-    const { drafts } = envelope;
-    if (typeof drafts !== "object" || drafts === null || Array.isArray(drafts)) return null;
-    return envelope.version === 1 ? normalizedDrafts(drafts) : null;
-  } catch (error) {
-    console.error("Failed to read persisted session drafts", error);
-    return null;
-  }
-}
-
-function readPersistedDrafts(): Record<string, string> | null {
-  if (typeof window === "undefined") return {};
-  try {
-    return draftsFromStorageValue(window.localStorage.getItem(SESSION_DRAFTS_STORAGE_KEY));
-  } catch (error) {
-    console.error("Failed to access persisted session drafts", error);
-    return null;
-  }
-}
-
-/** Returns whether storage now holds `drafts`. */
-function writePersistedDrafts(drafts: Record<string, string>): boolean {
-  if (typeof window === "undefined") return true;
-  try {
-    if (Object.keys(drafts).length === 0) {
-      window.localStorage.removeItem(SESSION_DRAFTS_STORAGE_KEY);
-      return true;
-    }
-    const envelope: SessionDraftStorageEnvelope = { drafts, version: 1 };
-    window.localStorage.setItem(SESSION_DRAFTS_STORAGE_KEY, JSON.stringify(envelope));
-    return true;
-  } catch (error) {
-    console.error("Failed to persist session drafts", error);
-    return false;
-  }
 }
 
 const initialSessionContext: SessionStoreContext = {
@@ -309,7 +245,7 @@ export const sessionStore = createStore({
   },
 });
 
-/** A write serializes every stored draft, so typing waits for this pause before it pays for one. */
+/** Combine consecutive keystrokes in one storage write for each changed draft. */
 const DRAFT_WRITE_DELAY_MS = 300;
 /** Typing without a pause still writes this often, which bounds what a crash can lose. */
 const DRAFT_WRITE_MAX_WAIT_MS = 2_000;
@@ -327,13 +263,18 @@ function flushDraftWrite(): void {
   clearTimeout(draftMaxWaitTimer);
   draftMaxWaitTimer = undefined;
   if (unwrittenDrafts.size === 0) return;
-  // Another window may have written since the last `storage` event. Unreadable storage has nothing
-  // to keep, so all drafts of this window replace it.
+  // Write only the sessions changed here. A stale view of other keys
+  // cannot replace a draft that another window just created.
   const drafts = mergeUnwrittenDrafts() ?? observedDrafts;
-  // A refused write stays pending, so another window's drafts never replace its text.
-  if (!writePersistedDrafts(drafts)) return;
-  storedDrafts = drafts;
-  unwrittenDrafts.clear();
+  const next = { ...storedDrafts };
+  for (const id of unwrittenDrafts) {
+    const text = drafts[id];
+    if (!writePersistedDraft(id, text)) continue;
+    if (text === undefined) delete next[id];
+    else next[id] = text;
+    unwrittenDrafts.delete(id);
+  }
+  storedDrafts = next;
 }
 
 /**
@@ -399,7 +340,12 @@ if (typeof window !== "undefined") {
   window.addEventListener("storage", event => {
     // A cleared storage has no key. The event can be older than a write of this window, so storage
     // itself is the source.
-    if (event.key === null || event.key === SESSION_DRAFTS_STORAGE_KEY) hydrateStoredDrafts();
+    if (
+      event.key === null ||
+      event.key === SESSION_DRAFTS_STORAGE_KEY ||
+      event.key.startsWith(DRAFT_KEY_PREFIX)
+    )
+      hydrateStoredDrafts();
   });
   // A page that the browser kept for Back or Forward received no storage event while it was away.
   window.addEventListener("pageshow", event => {

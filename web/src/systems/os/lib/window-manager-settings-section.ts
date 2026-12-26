@@ -49,7 +49,12 @@ export interface WindowManagerShortcutDiagnostic {
 
 export type WindowManagerAliasMap = Readonly<Record<string, string>>;
 
+// v0.8.19 accepts plain physical codes only. Negotiate markers on both reads and writes.
+// Remove the v0.8.19 response fallback in v0.9.0.
+export const LAYOUT_SHORTCUT_MEDIA_TYPE = "application/json; shortcuts=layout-v1";
+
 export interface WindowManagerSettingsSection {
+  layoutShortcuts?: boolean;
   scope: WindowManagerSettingsScope;
   availableScopes: readonly WindowManagerSettingsScope[];
   workspaceId: string | null;
@@ -115,9 +120,13 @@ function toBinding(binding: string | string[]): ShortcutBinding {
   return binding;
 }
 
-export function parseSettingsWindowManagerSection(payload: unknown): WindowManagerSettingsSection {
+export function parseSettingsWindowManagerSection(
+  payload: unknown,
+  mediaType?: string | null
+): WindowManagerSettingsSection {
   const response = settingsWindowManagerSectionSchema.parse(payload);
   return {
+    ...(mediaType === LAYOUT_SHORTCUT_MEDIA_TYPE ? { layoutShortcuts: true } : {}),
     scope: response.scope,
     availableScopes: response.available_scopes,
     workspaceId: response.workspace_id ?? null,

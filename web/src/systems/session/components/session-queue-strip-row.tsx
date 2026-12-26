@@ -106,10 +106,12 @@ function SessionQueuedDelivery({ prompt }: { prompt: QueuedPrompt }) {
 }
 
 function SessionQueueRowFrame({
+  hasActions,
   children,
   className,
   ...props
 }: {
+  hasActions: boolean;
   children: ReactNode;
   className?: string;
 } & Record<`data-${string}`, string | undefined>) {
@@ -117,7 +119,8 @@ function SessionQueueRowFrame({
     <div
       data-testid="composer-queued-prompt-row"
       className={cn(
-        "flex min-h-8 min-w-0 items-center gap-2 py-transcript-meta-gap pr-transcript-inline-gap pl-3.5",
+        "flex min-h-8 min-w-0 items-center gap-2 py-transcript-meta-gap pl-3.5",
+        hasActions ? "pr-transcript-inline-gap" : "pr-3.5",
         className
       )}
       {...props}
@@ -270,6 +273,7 @@ function SessionQueuedSessionMessageRow({
   const actionable = isQueuedPromptMutable(prompt) && !prompt.owner && !actionsHidden;
   return (
     <SessionQueueRowFrame
+      hasActions={actionable}
       data-status={prompt.status}
       data-origin="session"
       data-held={held ? "true" : undefined}
@@ -316,16 +320,12 @@ export interface SessionQueueEntryRowProps {
 function SessionQueuedOperatorActions({
   prompt,
   disabled,
-  actionsHidden,
   onSteer,
   onEdit,
   onRemove,
 }: SessionQueueEntryRowProps) {
   const locale = useLocale();
 
-  if (actionsHidden || !isQueuedPromptMutable(prompt) || !isOperatorQueuedPrompt(prompt)) {
-    return null;
-  }
   const label = m.composer_actions_for_queued_message_position(
     { position: prompt.position },
     { locale }
@@ -381,8 +381,11 @@ export function SessionQueueEntryRow(props: SessionQueueEntryRowProps) {
     );
   }
   const dispatching = prompt.status === "dispatching";
+  const actionable =
+    !actionsHidden && isQueuedPromptMutable(prompt) && isOperatorQueuedPrompt(prompt);
   return (
     <SessionQueueRowFrame
+      hasActions={actionable}
       data-status={prompt.status}
       data-owner-kind={prompt.owner?.kind}
       data-held={held ? "true" : undefined}
@@ -418,7 +421,7 @@ export function SessionQueueEntryRow(props: SessionQueueEntryRowProps) {
           {m.composer_sending({}, { locale })}
         </SessionQueuedState>
       ) : null}
-      <SessionQueuedOperatorActions {...props} />
+      {actionable ? <SessionQueuedOperatorActions {...props} /> : null}
     </SessionQueueRowFrame>
   );
 }
@@ -443,7 +446,7 @@ export function SessionUnconfirmedRow({
 
   const retrying = send.phase === "retrying";
   return (
-    <SessionQueueRowFrame data-local="unconfirmed" data-phase={send.phase}>
+    <SessionQueueRowFrame hasActions={!retrying} data-local="unconfirmed" data-phase={send.phase}>
       <SessionQueuePosition>—</SessionQueuePosition>
       <ListPlus aria-hidden="true" className="size-3 shrink-0 text-faint" />
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">

@@ -3,7 +3,6 @@ import { useLocale } from "@compozy/i18n/react";
 import { ListPlus } from "@compozy/ui/icons";
 import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 
-import { cn } from "@/lib/utils";
 import { Button, isImeKey, Spinner, Textarea } from "@compozy/ui";
 
 import { canEditQueuedPrompt, type QueuedPrompt } from "../lib/queued-prompt";
@@ -61,7 +60,7 @@ export function SessionQueueEditingRow({
       data-testid="composer-queued-prompt-row"
       data-status={prompt.status}
       data-editing="true"
-      className={cn("flex min-w-0 flex-col gap-1.5 py-2 pr-2 pl-3.5")}
+      className="flex min-w-0 flex-col gap-1.5 px-3.5 py-2"
     >
       <div className="flex items-center gap-2">
         <span

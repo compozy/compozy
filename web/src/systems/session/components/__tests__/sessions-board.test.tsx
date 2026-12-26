@@ -425,7 +425,7 @@ describe("SessionsBoard", () => {
     const retry = vi.fn();
     renderBoard(board({ in_review: { failure: "initial", retry } }));
     const error = screen.getByTestId("sessions-board-column-error-in_review");
-    expect(error).toHaveTextContent("Couldn't load in review sessions.");
+    expect(error).toHaveTextContent("Couldn't load the “In review” column.");
     await user.click(within(error).getByRole("button", { name: "Retry" }));
     expect(retry).toHaveBeenCalledOnce();
   });
@@ -465,6 +465,15 @@ describe("SessionsBoard", () => {
     expect(within(failure).getByRole("button", { name: "Retry" })).toBeDisabled();
   });
 
+  it("Should mount only an initial window of a large board column", () => {
+    const sessions = Array.from({ length: 80 }, (_, i) =>
+      card("working-" + i, { board_column: "working" })
+    );
+    renderBoard(board({ working: { sessions, count: sessions.length } }));
+    expect(screen.getByTestId("session-board-card-working-0")).toBeInTheDocument();
+    expect(screen.queryByTestId("session-board-card-working-79")).not.toBeInTheDocument();
+  });
+
   it("Should fold any column into a rail that names it and counts its sessions", async () => {
     const user = userEvent.setup();
     renderBoard(
@@ -490,12 +499,15 @@ describe("SessionsBoard", () => {
       "data-collapsed",
       "true"
     );
+    expect(screen.queryByTestId("session-board-card-wt")).not.toBeInTheDocument();
+    expect(screen.getByTestId("session-board-card-d")).toBeVisible();
     // Done keeps its own state: one fold never folds a neighbour.
     expect(screen.getByTestId("sessions-board-column-done")).not.toHaveAttribute("data-collapsed");
 
     rail.focus();
     await user.keyboard("{Enter}");
     expect(screen.getByRole("button", { name: "Collapse Waiting" })).toHaveFocus();
+    expect(screen.getByTestId("session-board-card-wt")).toBeVisible();
     expect(screen.getByTestId("sessions-board-column-waiting")).not.toHaveAttribute(
       "data-collapsed"
     );

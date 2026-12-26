@@ -1,3 +1,4 @@
+import { Separator } from "../separator";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -8,7 +9,6 @@ import {
   ItemDescription,
   ItemGroup,
   ItemMedia,
-  ItemSeparator,
   ItemTitle,
 } from "../item";
 
@@ -94,7 +94,7 @@ describe("Item", () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
-  it("Should render ItemSeparator as a horizontal separator between rows", () => {
+  it("Should render a horizontal separator between rows", () => {
     const { container } = render(
       <ItemGroup>
         <Item>
@@ -102,7 +102,7 @@ describe("Item", () => {
             <ItemTitle>A</ItemTitle>
           </ItemContent>
         </Item>
-        <ItemSeparator />
+        <Separator />
         <Item>
           <ItemContent>
             <ItemTitle>B</ItemTitle>
@@ -110,7 +110,7 @@ describe("Item", () => {
         </Item>
       </ItemGroup>
     );
-    const separator = container.querySelector('[data-slot="item-separator"]');
+    const separator = container.querySelector('[data-slot="separator"]');
     expect(separator).not.toBeNull();
     expect(separator?.getAttribute("data-orientation")).toBe("horizontal");
   });

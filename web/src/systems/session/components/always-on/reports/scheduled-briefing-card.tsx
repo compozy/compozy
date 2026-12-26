@@ -11,7 +11,7 @@ import { CalendarClock } from "@compozy/ui/icons";
 import { AgentAvatar, Pill } from "@compozy/ui";
 
 import { JobReadStatusPill, ReportToolCalls, type AgentInstancePayload } from "@/systems/agent";
-import { PROFILE_SPRITE_URL } from "@/systems/profiles/lib/profile-identity";
+import { profileSpriteUrl } from "@/systems/profiles/lib/profile-identity";
 
 import { reportClock } from "../../../lib/session-away";
 import { reportPayload } from "../../../lib/session-report";
@@ -56,7 +56,7 @@ export function ScheduledBriefingCard({
         provider={agent.provider}
         quietIdle
         size={36}
-        spriteUrl={PROFILE_SPRITE_URL}
+        spriteUrl={profileSpriteUrl}
         state={hasIncomplete ? "failed" : "idle"}
       />
       <div className="flex min-w-0 flex-1 flex-col gap-3">

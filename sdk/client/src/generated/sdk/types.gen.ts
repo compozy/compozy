@@ -1417,8 +1417,10 @@ export type AttentionNotificationPayload = {
   agent_name?: string;
   badge?: string;
   detail: string;
+  detail_source?: string;
   failure_streak?: number;
   finished: boolean;
+  floating_to_tabs?: number;
   generation: number;
   id: string;
   instance_id?: string;
@@ -1426,12 +1428,15 @@ export type AttentionNotificationPayload = {
   kind: string;
   loop_name?: string;
   mcp_auth?: MCPAuthNoticePayload | null;
+  minimized_to_tabs?: number;
   node_id?: string;
   occurred_at: string;
   paused_job?: boolean;
+  pins_dropped?: number;
   redacted: boolean;
   request_kind?: string;
   resource?: string;
+  retired_hook_count?: number;
   run_id?: string;
   session_type?: string;
   source_id: string;
@@ -1599,8 +1604,10 @@ export type Briefing = {
 };
 
 export type BrowserAnnotationElementDetail = {
+  component_name?: string;
   outer_html?: string;
   selector: string;
+  source?: string;
   tag_name: string;
   text?: string;
 };
@@ -7548,8 +7555,10 @@ export type MediaCommit = {
 };
 
 export type MediaDetail = {
+  component_name?: string;
   outer_html?: string;
   selector: string;
+  source?: string;
   tag_name: string;
   text?: string;
 };

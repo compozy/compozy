@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { definePrototype, type PrototypeProps } from "@protohq/cli";
 
-import { toast } from "@compozy/ui";
+import { toast, Button, StatusCard, CodeBlock, CopyIconButton } from "@compozy/ui";
+import { buildLiveUpdateSteps } from "@/systems/computers/lib/ssh-setup-view";
+import type { UpdateRunState } from "@/systems/computers/lib/computer-setup-types";
+import { providerLoginCommand } from "@/systems/computers/lib/provider-view";
 
 import {
   ComputerDetailsPanel,
@@ -78,7 +81,13 @@ export const meta = definePrototype({
   ],
 });
 
-type PanelConfig = Omit<ComputerDetailsPanelProps, "open" | "onOpenChange">;
+type PanelConfig = Omit<
+  ComputerDetailsPanelProps,
+  "open" | "onOpenChange" | "onSignInProvider" | "liveUpdateSteps"
+> & {
+  initialUpdateState?: UpdateRunState;
+  initialSignInProviderId?: string;
+};
 
 function configFor(state: string): PanelConfig {
   switch (state) {
@@ -144,6 +153,85 @@ function configFor(state: string): PanelConfig {
   }
 }
 
+function DraftPanel({
+  config,
+  open,
+  onOpenChange,
+}: {
+  config: PanelConfig;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const [signInId, setSignInId] = useState(config.initialSignInProviderId);
+  const [updateState, setUpdateState] = useState(config.initialUpdateState ?? "idle");
+  const provider = config.computer.providers.find(item => item.id === signInId);
+  const link = "https://auth.openai.com/device?code=K7M2-9QP4";
+  return (
+    <ComputerDetailsPanel
+      {...config}
+      onOpenChange={onOpenChange}
+      open={open}
+      liveUpdateState={updateState}
+      liveUpdateSteps={buildLiveUpdateSteps(
+        updateState === "idle"
+          ? null
+          : {
+              setup_id: "preview",
+              computer_id: config.computer.id,
+              state: updateState,
+              step: "install",
+              prompt: null,
+              error: null,
+            },
+        config.computer.name
+      )}
+      onStartUpdate={() => setUpdateState("running")}
+      onSignInProvider={item => setSignInId(item.id)}
+      providerContent={
+        provider ? (
+          <StatusCard
+            className="border border-line bg-sunken/70 p-3.5 shadow-none"
+            data-slot="remote-provider-signin-terminal"
+            tone="neutral"
+          >
+            <StatusCard.Header label={"Remote terminal on " + config.computer.name}>
+              <Button
+                className="ml-auto"
+                onClick={() => setSignInId(undefined)}
+                size="xs"
+                variant="ghost"
+              >
+                Close
+              </Button>
+            </StatusCard.Header>
+            <StatusCard.Body className="flex flex-col gap-2.5">
+              <CodeBlock
+                code={providerLoginCommand(provider) + "\n" + link}
+                copyable={false}
+                density="compact"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  onClick={() => toast.message("Sign-in link preview.")}
+                  size="xs"
+                  variant="secondary"
+                >
+                  Open browser
+                </Button>
+                <CopyIconButton
+                  copiedLabel="Link copied"
+                  copyLabel="Copy sign-in link"
+                  value={link}
+                />
+              </div>
+            </StatusCard.Body>
+          </StatusCard>
+        ) : null
+      }
+    />
+  );
+}
+
 export default function ComputerDetailsDraft({ state }: PrototypeProps) {
   const [open, setOpen] = useState(true);
   const config = configFor(state);
@@ -160,9 +248,9 @@ export default function ComputerDetailsDraft({ state }: PrototypeProps) {
         selectedComputerId={open ? config.computer.id : null}
         unadded={ACCOUNT_UNADDED_COMPUTERS}
       />
-      <ComputerDetailsPanel
+      <DraftPanel
         key={`panel-${state}`}
-        {...config}
+        config={config}
         onOpenChange={next => {
           setOpen(next);
           if (!next) toast.message("Details panel closed — switch state to reopen.");

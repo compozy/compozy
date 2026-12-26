@@ -1,4 +1,4 @@
-import { createServer, type RequestListener } from "node:http";
+import { createServer, type IncomingMessage, type RequestListener } from "node:http";
 import { createServer as createSecureServer } from "node:https";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,11 +48,11 @@ export function browserAgentRuntimeOptions(...agentNames: string[]) {
 /** The body of a page, or a file that the site offers as a download. */
 export type BrowserTestResponse = string | { file: string };
 
-/** The site holds the request until a promise settles. A function reads the cookies of the request. */
+/** A promise holds the response. A function can inspect the cookies and the request. */
 type BrowserTestContent =
   | BrowserTestResponse
   | Promise<BrowserTestResponse>
-  | ((cookies: string) => BrowserTestResponse);
+  | ((cookies: string, request: IncomingMessage) => BrowserTestResponse);
 
 export interface BrowserTestSite {
   url(pathname: string): string;
@@ -79,7 +79,7 @@ export async function startBrowserTestSite(tls?: {
     const title = pathname.replace(/[^a-z]/g, "");
     const served = contents.get(pathname) ?? `<h1>${title}</h1>`;
     Promise.resolve(
-      typeof served === "function" ? served(request.headers.cookie ?? "") : served
+      typeof served === "function" ? served(request.headers.cookie ?? "", request) : served
     ).then(
       content => {
         if (typeof content !== "string") {
@@ -235,6 +235,7 @@ export async function browserPageOnScreen(
           if (!(element instanceof HTMLCanvasElement)) return false;
           if (element.tabIndex !== (expected.agentControl ? -1 : 0)) return false;
           const page = element.getBoundingClientRect();
+          // The immediate wrapper follows the picture. The outer pane sets the requested size.
           const area = element
             .closest('[data-slot="headless-browser-surface"]')
             ?.getBoundingClientRect();
@@ -263,10 +264,12 @@ export async function browserPageOnScreen(
 
 /** Clicks one row of a `browserRowPage` in its picture. The first row is 0. */
 export async function clickBrowserRow(
-  page: Locator,
+  canvas: Locator,
   row: number,
   options: Omit<NonNullable<Parameters<Locator["click"]>[0]>, "position"> = {}
 ): Promise<void> {
+  // A resize can suspend input between the first visible picture and this click.
+  const page = canvas.and(canvas.page().locator('canvas[tabindex="0"]'));
   const box = await page.boundingBox();
   if (!box) throw new Error("The Browser page has no bounds.");
   const y = (box.height * (row + 0.5) * pageRowHeight) / 100;

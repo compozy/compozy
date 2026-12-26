@@ -316,9 +316,11 @@ func loopRunEventsOperation() OperationSpec {
 			workspaceIDParam(),
 			loopRunIDParam(),
 			queryParam("after_sequence", "Resume after this sequence", false),
+			lastEventIDQueryParam(),
 			optionalLastEventIDHeaderParam("Last received event sequence"),
 		),
 		[]ResponseSpec{
+			{Status: 101, Description: specEventStreamUpgrade},
 			{
 				Status:      200,
 				Description: "SSE stream",

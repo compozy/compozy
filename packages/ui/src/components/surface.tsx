@@ -29,7 +29,7 @@ const SIZE_CLASS: Record<SurfaceSize, string | undefined> = {
 
 /**
  * The canonical tile at `rounded-lg`, one of the two surface levels. Card-like
- * surfaces (Panel, StatusCard, RunCard, DescriptionCard, Metric) compose this
+ * surfaces (Panel, StatusCard, Metric) compose this
  * instead of re-copying the surface tuple; `render` swaps the element (Panel is
  * a `section`). Content layout (flex, gap) stays with the composing consumer.
  */

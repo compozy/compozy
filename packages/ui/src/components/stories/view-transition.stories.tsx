@@ -1,13 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { startTransition, Suspense, use, useState, ViewTransition } from "react";
+import { addTransitionType, startTransition, Suspense, use, useState, ViewTransition } from "react";
 
 import { BoxesIcon } from "../../icons";
-import {
-  startTypedTransition,
-  VIEW_TRANSITION_CLASS,
-  VIEW_TRANSITION_DRILL,
-  VIEW_TRANSITION_TYPE,
-} from "../../lib/view-transition";
+import { VIEW_TRANSITION_CLASS, VIEW_TRANSITION_TYPE } from "../../lib/view-transition";
 import { Button } from "../button";
 import { ListingRowSkeleton } from "../custom/content-skeleton";
 import { ListingRow } from "../custom/listing-row";
@@ -20,7 +15,7 @@ const meta: Meta = {
     docs: {
       description: {
         component:
-          'React\'s `<ViewTransition>` with the in-window vocabulary from `tokens-runtime.css`: `VIEW_TRANSITION_CLASS` names the classes, `startTypedTransition` tags a change with a cause, and `VIEW_TRANSITION_DRILL` picks the drill class by that cause. A boundary animates only for updates React treats as transitions (`startTransition`, a Suspense reveal, `useDeferredValue`), so every story below changes state inside one. Start every boundary from `default="none"` and opt in to the triggers it needs, so unrelated transitions (a router navigation, any other `startTransition`) never snapshot its subtree; never wrap high-frequency surfaces (streaming transcript, terminal, drag and resize, window geometry). Motion is opacity and transform from the motion tokens, and reduced motion cuts it.',
+          'React\'s `<ViewTransition>` with the in-window vocabulary from `tokens-runtime.css`: `VIEW_TRANSITION_CLASS` names the classes, `addTransitionType` tags a change with a cause, and `drill` picks the drill class by that cause. A boundary animates only for updates React treats as transitions (`startTransition`, a Suspense reveal, `useDeferredValue`), so every story below changes state inside one. Start every boundary from `default="none"` and opt in to the triggers it needs, so unrelated transitions (a router navigation, any other `startTransition`) never snapshot its subtree; never wrap high-frequency surfaces (streaming transcript, terminal, drag and resize, window geometry). Motion is opacity and transform from the motion tokens, and reduced motion cuts it.',
       },
     },
   },
@@ -74,16 +69,16 @@ export const Fade: Story = {
 };
 
 function DrillDemo() {
+  const drill = {
+    [VIEW_TRANSITION_TYPE.drillIn]: VIEW_TRANSITION_CLASS.drillIn,
+    [VIEW_TRANSITION_TYPE.drillOut]: VIEW_TRANSITION_CLASS.drillOut,
+    default: "none",
+  };
   const [view, setView] = useState<"list" | "detail">("list");
 
   return (
     <div className={PANEL}>
-      <ViewTransition
-        key={view}
-        default="none"
-        enter={VIEW_TRANSITION_DRILL}
-        exit={VIEW_TRANSITION_DRILL}
-      >
+      <ViewTransition key={view} default="none" enter={drill} exit={drill}>
         {view === "list" ? (
           <div className="flex flex-col items-start gap-3 p-4">
             <p className="text-small-body text-muted-foreground">
@@ -93,7 +88,10 @@ function DrillDemo() {
               size="sm"
               type="button"
               onClick={() =>
-                startTypedTransition(VIEW_TRANSITION_TYPE.drillIn, () => setView("detail"))
+                startTransition(() => {
+                  addTransitionType(VIEW_TRANSITION_TYPE.drillIn);
+                  setView("detail");
+                })
               }
             >
               Open detail
@@ -109,7 +107,10 @@ function DrillDemo() {
               type="button"
               variant="outline"
               onClick={() =>
-                startTypedTransition(VIEW_TRANSITION_TYPE.drillOut, () => setView("list"))
+                startTransition(() => {
+                  addTransitionType(VIEW_TRANSITION_TYPE.drillOut);
+                  setView("list");
+                })
               }
             >
               Back to list
@@ -122,8 +123,8 @@ function DrillDemo() {
 }
 
 /**
- * A keyed boundary swaps a list and its detail. `startTypedTransition` tags the change with
- * `drill-in` or `drill-out`, and `VIEW_TRANSITION_DRILL` turns that into the matching class.
+ * A keyed boundary swaps a list and its detail. `addTransitionType` tags the change with
+ * `drill-in` or `drill-out`, and `drill` turns that into the matching class.
  */
 export const Drill: Story = {
   render: () => <DrillDemo />,

@@ -1,7 +1,7 @@
+import { useWindowQuery } from "@/hooks/use-window-query";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 import { useDebouncedValue } from "@/hooks/use-debounced-input";
 import { browserFeatureUnavailable, browserQueries } from "../lib/query-options";
@@ -30,7 +30,7 @@ export function useJournalFilters(
   };
   const applied = { ...exportFilters, q: q ? query || undefined : undefined };
   const journal = useBrowserJournal(scope, applied, true, exportFilters);
-  const facets = useQuery(browserQueries.facets(scope, applied));
+  const facets = useWindowQuery(browserQueries.facets(scope, applied));
   const noFacets = browserFeatureUnavailable(facets.error);
   const unsupported = browserFeatureUnavailable(journal.error);
 

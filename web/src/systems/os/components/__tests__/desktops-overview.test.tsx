@@ -503,6 +503,7 @@ describe("DesktopsOverview", () => {
     renderOverview({ state: { status: "loading" } });
 
     expect(screen.getByRole("status")).toHaveTextContent("Loading desktops");
+    expect(screen.getByRole("button", { name: "New desktop" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: /Switch to/ })).not.toBeInTheDocument();
   });
 

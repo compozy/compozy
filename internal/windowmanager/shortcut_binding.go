@@ -5,10 +5,53 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // ShortcutBinding is one action's ordered shortcut list. An empty binding disables the action.
 type ShortcutBinding []string
+
+// A copied default follows the printed character. Existing overrides retain their physical key.
+const layoutShortcutPrefix = "layout:"
+
+// ShortcutCode removes storage metadata for keymap comparison and legacy clients.
+func ShortcutCode(raw string) string {
+	return strings.TrimPrefix(raw, layoutShortcutPrefix)
+}
+
+// Codes returns the plain chords used by the command catalog and conflict resolver.
+func (b ShortcutBinding) Codes() ShortcutBinding {
+	codes := slices.Clone(b)
+	for i, chord := range codes {
+		codes[i] = ShortcutCode(chord)
+	}
+	return codes
+}
+
+// PreserveLayout restores metadata when a physical-only client echoes the binding or adds
+// an alternate. A replacement, including a CLI bind to a single key, is explicitly physical.
+func (b ShortcutBinding) PreserveLayout(previous ShortcutBinding) {
+	if len(b) < len(previous) {
+		return
+	}
+	prefix := b[:len(previous)]
+	if slices.Equal(prefix, previous.Codes()) {
+		copy(prefix, previous)
+		return
+	}
+	if len(b) == len(previous) {
+		return
+	}
+	// The v0.8.19 editor appends to the sorted command catalog, even when the
+	// stored list has a different order. Keep each marker on its original key.
+	ordered := slices.Clone(previous)
+	slices.SortFunc(ordered, func(a, b string) int {
+		return strings.Compare(ShortcutCode(a), ShortcutCode(b))
+	})
+	if slices.Equal(prefix, ordered.Codes()) {
+		copy(prefix, ordered)
+	}
+}
 
 // UnmarshalJSON accepts the public v2 string-or-array shape.
 func (b *ShortcutBinding) UnmarshalJSON(data []byte) error {

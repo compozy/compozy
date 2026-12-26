@@ -136,7 +136,12 @@ Routine PRs scan only changed sources. Full CI, main and changes to the guard al
 For a required literal identifier, place `/* i18n-keep: reason */` immediately before the expression. State the contract that requires it.
 Never exempt translatable copy.
 
-Delete a message when you remove its last caller. An unused message adds translation work.
+Delete a message when you remove its last caller.
+Preflight compares message keys and production references with the first parent of the tested commit.
+It rejects a new unused key and a retained key that lost its last caller.
+The `i18n-copy-inventory` artifact contains `i18n-usage.json`. Review the `unused` list and the separate `computed` candidates for dynamic lookups.
+The scan covers Web, Mobile, Desktop, shared packages, the React SDK, Go and bundled extensions.
+Tests, stories and generated code do not count as callers.
 The web lane validates keys, placeholders, terms, generated exports and interpolated values.
 It expands base messages for pseudo-localization and renders an expanded runtime domain in an isolated directory.
 The `i18n-measurements` artifact records cold generation, a warm repeat, a single-domain edit and the production bundle.
@@ -151,3 +156,12 @@ For performance comparisons, the `ci:full` label selects the existing performanc
 It records five samples per language without retries. Each sample starts with a fresh browser context and then repeats the navigation.
 Compare the medians for first contentful paint, rail visibility, JS transfers, long tasks and the first translated frame.
 The `e2e-perf-census` artifact retains the samples. The desktop switching budget remains separate.
+
+## Shell messages
+
+Use a small `_core` domain for new shell labels and fallback errors.
+The web build also extracts the shared functions from large feature catalogs.
+The compiler keeps one definition for each key and both translations together.
+The routes, adapters, skeletons and shell modules in `scripts/shell-catalogs.ts` select the shared keys.
+Keep the feature import when a label already exists there.
+Inspect `web/.artifacts/i18n-bundle.json` for the entry and application route sizes.

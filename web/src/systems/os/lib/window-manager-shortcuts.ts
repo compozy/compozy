@@ -1,4 +1,5 @@
 import { type Locale, getLocale } from "@compozy/i18n";
+import { shortcutKeyCode } from "@compozy/i18n/keyboard-layout";
 import * as m from "@compozy/i18n/messages/shell_commands";
 /**
  * Chord grammar: parsing, labelling, matching and conflict detection.
@@ -25,6 +26,8 @@ export type ShortcutBinding = readonly string[];
 export type ShortcutMap = Readonly<Record<string, ShortcutBinding>>;
 
 export interface ParsedShortcutChord {
+  /** Saved overrides use the physical code recorded by the shortcut editor. */
+  physical?: boolean;
   modifiers: ReadonlySet<ShortcutModifier>;
   code: string;
   canonical: string;
@@ -137,7 +140,15 @@ const CODE_GLYPHS: Readonly<Record<string, string>> = {
   PageDown: "⇟",
 };
 
-export function parseShortcutChord(value: string): ParsedShortcutChord | null {
+export const LAYOUT_SHORTCUT_PREFIX = "layout:";
+
+export function shortcutCode(value: string): string {
+  return value.startsWith(LAYOUT_SHORTCUT_PREFIX)
+    ? value.slice(LAYOUT_SHORTCUT_PREFIX.length)
+    : value;
+}
+
+export function parseShortcutChord(value: string, physical = false): ParsedShortcutChord | null {
   const tokens = value.split("+").map(token => token.trim());
   if (tokens.length < 2 || tokens.some(token => token === "")) return null;
   const code = tokens.at(-1) ?? "";
@@ -152,7 +163,17 @@ export function parseShortcutChord(value: string): ParsedShortcutChord | null {
   const modifiers = new Set(rawModifiers as ShortcutModifier[]);
   if (modifiers.size === 0) return null;
   const ordered = MODIFIER_ORDER.filter(modifier => modifiers.has(modifier));
-  return { modifiers, code, canonical: [...ordered, code].join("+") };
+  return {
+    modifiers,
+    code,
+    canonical: [...ordered, code].join("+"),
+    ...(physical ? { physical } : {}),
+  };
+}
+
+/** Only a recorded override owns the key position. The default still follows the layout. */
+export function physicalShortcutCodes(binding: ShortcutBinding): ReadonlySet<string> {
+  return new Set(binding.flatMap(raw => parseShortcutChord(raw)?.canonical ?? []));
 }
 
 export function shortcutKeyGlyphs(
@@ -243,7 +264,8 @@ export function isShortcutOverrideActionId(value: string, knownIds: ReadonlySet<
 export function shortcutBindingProblem(
   actionId: string,
   binding: ShortcutBinding,
-  locale: Locale = getLocale()
+  locale: Locale = getLocale(),
+  stored = false
 ): string | null {
   if (binding.length === 0 || (binding.length === 1 && binding[0]?.trim() === "")) return null;
   const family = SHORTCUT_RANGE_FAMILIES.find(candidate => candidate.action === actionId);
@@ -265,7 +287,7 @@ export function shortcutBindingProblem(
     }
     if (range !== null)
       return m.shell_commands_range_bindings_are_valid_only_for_indexed_shortcut({}, { locale });
-    if (parseShortcutChord(member) === null) {
+    if (parseShortcutChord(stored ? shortcutCode(member) : member) === null) {
       return m.shell_commands_shortcut_must_contain_modifiers_plus_one_keyboard_event(
         {},
         { locale }
@@ -423,7 +445,9 @@ function compactIndexedBindings(
 
 export function chordFromKeyboardEvent(event: KeyboardEvent): string | null {
   if (MODIFIER_KEYS.has(event.key)) return null;
-  if (!KEY_CODE_PATTERN.test(event.code)) return null;
+  // The saved format predates layout-aware defaults. Keep its physical key across upgrades.
+  const code = event.code;
+  if (!KEY_CODE_PATTERN.test(code) || !shortcutKeyCode(code, event.key, event.altKey)) return null;
   const held: ShortcutModifier[] = [];
   if (event.metaKey) held.push("meta");
   if (event.ctrlKey) held.push("control");
@@ -431,7 +455,7 @@ export function chordFromKeyboardEvent(event: KeyboardEvent): string | null {
   if (event.shiftKey) held.push("shift");
   if (held.length === 0) return null;
   const ordered = MODIFIER_ORDER.filter(modifier => held.includes(modifier));
-  return [...ordered, event.code].join("+");
+  return [...ordered, code].join("+");
 }
 
 /** `meta` is Command on Apple and the portable primary modifier elsewhere. */
@@ -451,7 +475,8 @@ export function shortcutMatches(
     ? primaryModifier === "control"
     : chord.modifiers.has("control");
   return (
-    event.code === chord.code &&
+    (chord.physical ? event.code : shortcutKeyCode(event.code, event.key, event.altKey)) ===
+      chord.code &&
     event.metaKey === expectsMeta &&
     event.ctrlKey === expectsControl &&
     event.altKey === chord.modifiers.has("alt") &&

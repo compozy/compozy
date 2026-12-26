@@ -1,6 +1,7 @@
+import { useWindowQuery } from "@/hooks/use-window-query";
 import * as m from "@compozy/i18n/messages/settings_providers";
 import { useLocale } from "@compozy/i18n/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { toast } from "@compozy/ui";
 import { providerUsageKeys } from "@/systems/provider-usage";
@@ -16,7 +17,7 @@ import {
 } from "./settings-mutation-helpers";
 
 export function useSettingsProviderUsage() {
-  return useQuery(settingsProviderUsageOptions());
+  return useWindowQuery(settingsProviderUsageOptions());
 }
 
 export interface SettingsProviderUsageSave {

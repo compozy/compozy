@@ -1,8 +1,9 @@
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/computers";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { useCurrentWindowLiveDataEnabled } from "@/hooks/use-window-live-data";
 import { toast } from "@compozy/ui";
 
 import {
@@ -27,11 +28,8 @@ import { toAvailableComputerView, toSSHHostSuggestionView } from "../lib/compute
 import type {
   AccountUnaddedComputerFixture,
   SshHostSuggestionFixture,
-} from "../mocks/remote-computers-types";
-import type {
-  AddComputerMethod,
-  AddComputerSshStage,
-} from "../mocks/remote-computers-fixtures-lane-b";
+} from "../lib/remote-computers-types";
+import type { AddComputerMethod, AddComputerSshStage } from "../lib/computer-setup-types";
 import type { ComputerPayload, ComputerSetupStatusPayload } from "../types";
 
 export interface AddComputerLiveController {
@@ -66,7 +64,8 @@ const EMPTY_DRAFT: SshTargetDraft = {
   name: "",
 };
 
-const SECRET_PROMPT_TIMEOUT_SECONDS = 180;
+// The SSH runner gives each prompt two minutes, separate from the command budget.
+const SECRET_PROMPT_TIMEOUT_SECONDS = 120;
 
 export interface UseLiveAddComputerInput {
   open: boolean;
@@ -86,6 +85,12 @@ export function useLiveAddComputer({
   onPlanRequired,
 }: UseLiveAddComputerInput) {
   const locale = useLocale();
+  const live = useCurrentWindowLiveDataEnabled();
+  const showSecretPrompt = useEffectEvent(() => onOpenModal?.());
+  // An agent can request operator input while Settings is in the background.
+  // These events do not replay. Keep the shared listener, but suspend ordinary reads.
+  const activeDialog = signedIn && live && open;
+  const setupStreamEnabled = activeDialog || (signedIn && onOpenModal !== undefined);
 
   const queryClient = useQueryClient();
 
@@ -108,10 +113,10 @@ export function useLiveAddComputer({
     activeSetupIdRef.current = setupId;
   }, [setupId]);
 
-  const sshHostsQuery = useQuery(computerSSHHostsOptions(open && signedIn));
+  const sshHostsQuery = useQuery(computerSSHHostsOptions(activeDialog));
   const availableQuery = useQuery({
-    ...availableComputersOptions(open && signedIn),
-    refetchInterval: open && method === "command" ? 3000 : false,
+    ...availableComputersOptions(activeDialog),
+    refetchInterval: activeDialog && method === "command" ? 3000 : false,
   });
 
   const sshSuggestions = useMemo<SshHostSuggestionFixture[]>(() => {
@@ -171,7 +176,7 @@ export function useLiveAddComputer({
   // Listen to `/api/computers/stream` for `computer.setup` events — including agent-initiated
   // secret handoffs (`needs_operator_secret`) even when the dialog starts closed.
   useEffect(() => {
-    if (!signedIn) return;
+    if (!setupStreamEnabled) return;
     return openComputersStream({
       onComputerSetup: change => {
         const incomingSetupId = change.setup_id;
@@ -203,7 +208,7 @@ export function useLiveAddComputer({
               name: prev.name || change.prompt?.host || "",
             }));
           }
-          onOpenModal?.();
+          showSecretPrompt();
           return;
         }
 
@@ -233,12 +238,12 @@ export function useLiveAddComputer({
         }
       },
     });
-  }, [signedIn, onOpenModal, queryClient, syncSetupStatus]);
+  }, [setupStreamEnabled, queryClient, syncSetupStatus]);
 
   // Poll setup status gently while actively running in case SSE frames are coalesced/missed.
   const sshStage = toLiveSshStage(setupStatus, { isAgentInitiated });
   useEffect(() => {
-    if (!open || !setupId) return;
+    if (!activeDialog || !setupId) return;
     if (
       sshStage !== "running" &&
       sshStage !== "trust_host" &&
@@ -251,16 +256,17 @@ export function useLiveAddComputer({
       void syncSetupStatus(setupId);
     }, 1500);
     return () => window.clearInterval(timer);
-  }, [open, setupId, sshStage, syncSetupStatus]);
+  }, [activeDialog, setupId, sshStage, syncSetupStatus]);
 
   // Countdown timer for active secret prompts.
   useEffect(() => {
     if (sshStage !== "password" && sshStage !== "agent_secret") return;
+    const deadline = Date.now() + SECRET_PROMPT_TIMEOUT_SECONDS * 1000;
     const timer = window.setInterval(() => {
-      setSecretCountdownSeconds(prev => (prev > 0 ? prev - 1 : 0));
+      setSecretCountdownSeconds(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [sshStage]);
+  }, [setupId, sshStage]);
 
   const resetSetup = useCallback(() => {
     setSetupId(null);

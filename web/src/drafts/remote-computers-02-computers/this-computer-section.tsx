@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { Check, ShieldCheck, Sparkles, TriangleAlert, X } from "@compozy/ui/icons";
 
@@ -13,7 +14,7 @@ import {
 } from "@compozy/ui";
 
 import {
-  DISPLAYED_REMOTE_SCOPES,
+  displayedRemoteScopes,
   type AccountDeviceFixture,
   type AccountStateFixture,
   type LocalComputerFixture,
@@ -160,8 +161,9 @@ function LocalDeviceRow({
   onRequestRevokeDevice: (device: AccountDeviceFixture) => void;
 }) {
   const [scopesOpen, setScopesOpen] = useState(device.id === "dev_5k1p9z");
+  const scopeOptions = displayedRemoteScopes(useLocale());
   const granted = new Set(device.scopesOnLocal);
-  const grantedCount = DISPLAYED_REMOTE_SCOPES.filter(item => granted.has(item.scope)).length;
+  const grantedCount = scopeOptions.filter(item => granted.has(item.scope)).length;
 
   return (
     <div className="border-t border-line-soft py-2.5 first:border-t-0">
@@ -187,9 +189,9 @@ function LocalDeviceRow({
               <span>Last seen {device.lastSeenLabel}</span>
               <span aria-hidden="true" className="size-0.5 rounded-full bg-faint" />
               <span>
-                {grantedCount === DISPLAYED_REMOTE_SCOPES.length
+                {grantedCount === scopeOptions.length
                   ? "All permissions"
-                  : `${grantedCount} of ${DISPLAYED_REMOTE_SCOPES.length} permissions`}
+                  : `${grantedCount} of ${scopeOptions.length} permissions`}
               </span>
             </div>
           </div>
@@ -221,7 +223,7 @@ function LocalDeviceRow({
 
       {scopesOpen && !device.thisDevice ? (
         <div className="mt-2.5 grid grid-cols-2 gap-x-5 gap-y-2 border-t border-line-soft pt-2.5 pl-6.5 sm:grid-cols-3">
-          {DISPLAYED_REMOTE_SCOPES.map(item => {
+          {scopeOptions.map(item => {
             const checked = granted.has(item.scope);
             const id = `local-scope-${device.id}-${item.scope}`;
             return (

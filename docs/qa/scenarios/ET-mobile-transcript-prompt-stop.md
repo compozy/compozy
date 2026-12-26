@@ -88,6 +88,8 @@ Walk (E2E-004, E2E-012, US-013–US-015, Decision D8):
 25. Let a turn with tool calls end. Its work folds behind "Worked for" and the time, and the answer
     stays in view. A tap opens the work. Open an edit call: the diff has colors, and a long one
     offers **Show full diff**.
+    Compare the edited lines with the [file permission preview](ET-mobile-needs-you-answers.md).
+    A single final newline ends the last line. A second newline adds one blank line.
 26. Open a session that has a plan, subagents, a compaction, a move to another computer, and a
     message from another session. Each one shows as its own line or card, and not as raw text.
 27. Touch and hold a message that you sent. Its actions show. An answer of the agent shows its

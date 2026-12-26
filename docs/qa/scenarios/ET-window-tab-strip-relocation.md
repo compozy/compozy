@@ -20,3 +20,7 @@ Derived from J-organize-tabbed-work navigation. Covers discoverability, plain-la
 keyboard reachability, absent-view truthfulness, and the D3 design-system migration.
 
 QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Tasks app and `/tasks` routes were removed (navigating to `/tasks` redirects to `/sessions`); peer-view toolbar strip verification now covers Marketplace and surviving tabbed routes. Reset to `untested`.
+
+Open enough tabs to scroll the strip. Select a hidden tab from All tabs.
+Verify that the selected tab and New tab remain visible.
+Verify that a screen reader announces the active panel and the name of each tab that you can close.

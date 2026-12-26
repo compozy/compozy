@@ -8,7 +8,7 @@ import type {
   ComputerFixture,
   ComputerRouteFixture,
   RemoteScope,
-} from "../mocks/remote-computers-fixtures";
+} from "../lib/remote-computers-types";
 import type { ComputerDetailsTabId } from "../components/computer-details-panel";
 
 interface UseComputerDetailsPanelInput {

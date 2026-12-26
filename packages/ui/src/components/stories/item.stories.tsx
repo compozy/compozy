@@ -1,3 +1,4 @@
+import { Separator } from "../separator";
 import { Fragment } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
@@ -11,7 +12,6 @@ import {
   ItemDescription,
   ItemGroup,
   ItemMedia,
-  ItemSeparator,
   ItemSelectionIndicator,
   ItemTitle,
 } from "../item";
@@ -64,7 +64,7 @@ export const InGroup: Story = {
       <ItemGroup>
         {agents.map((agent, index) => (
           <Fragment key={agent.id}>
-            {index > 0 && <ItemSeparator />}
+            {index > 0 && <Separator />}
             <Item variant="outline">
               <ItemMedia variant="icon">
                 <agent.icon />

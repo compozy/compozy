@@ -20,15 +20,20 @@ const shortcutBindingSchema = z
     return binding;
   });
 
-export const shortcutsSchema = z
-  .record(z.string(), shortcutBindingSchema)
-  .superRefine((shortcuts, context) => {
-    for (const [actionId, binding] of Object.entries(shortcuts)) {
-      const problem = shortcutBindingProblem(actionId, binding, getLocale());
-      if (problem) context.addIssue({ code: "custom", message: problem, path: [actionId] });
-    }
-  })
-  .transform((shortcuts): WindowManagerShortcutMap => shortcuts);
+function shortcutMapSchema(stored: boolean) {
+  return z
+    .record(z.string(), shortcutBindingSchema)
+    .superRefine((shortcuts, context) => {
+      for (const [actionId, binding] of Object.entries(shortcuts)) {
+        const problem = shortcutBindingProblem(actionId, binding, getLocale(), stored);
+        if (problem) context.addIssue({ code: "custom", message: problem, path: [actionId] });
+      }
+    })
+    .transform((shortcuts): WindowManagerShortcutMap => shortcuts);
+}
+
+export const shortcutsSchema = shortcutMapSchema(false);
+const storedShortcutsSchema = shortcutMapSchema(true);
 
 // The daemon migrates stored overrides before it publishes a snapshot.
 const newWindowPolicySchema = z.enum(["beside_focus", "tab"]);
@@ -46,7 +51,7 @@ export const windowManagerWorkspaceConfigSchema = z
     closed_entry_limit: z.number().int().min(1).max(100).optional(),
     desktop_transition: z.enum(["slide", "crossfade", "instant"]).optional(),
     gaps: gapsSchema.optional(),
-    shortcuts: shortcutsSchema.optional(),
+    shortcuts: storedShortcutsSchema.optional(),
     global_shortcuts: z.record(z.string(), z.string()).optional(),
   })
   .transform((config): WindowManagerWorkspaceConfig => ({
@@ -77,7 +82,7 @@ export const windowManagerWireConfigSchema = z.strictObject({
   closed_entry_limit: z.number().int().min(1).max(100),
   desktop_transition: z.enum(["slide", "crossfade", "instant"]),
   gaps: gapsSchema,
-  shortcuts: shortcutsSchema,
+  shortcuts: storedShortcutsSchema,
   global_shortcuts: z.record(z.string(), z.string()),
 });
 

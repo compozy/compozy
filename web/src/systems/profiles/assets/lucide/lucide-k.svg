@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- @license lucide-static v1.89.0 - ISC -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1">
+  <defs>
+    <symbol id="kanban" viewBox="0 0 24 24">
+      <path d="M5 3v14" />
+      <path d="M12 3v8" />
+      <path d="M19 3v18" />
+    </symbol>
+    <symbol id="kayak" viewBox="0 0 24 24">
+      <path d="M18 17a1 1 0 0 0-1 1v1a2 2 0 1 0 2-2z" />
+      <path d="M20.97 3.61a.45.45 0 0 0-.58-.58C10.2 6.6 6.6 10.2 3.03 20.39a.45.45 0 0 0 .58.58C13.8 17.4 17.4 13.8 20.97 3.61" />
+      <path d="m6.707 6.707 10.586 10.586" />
+      <path d="M7 5a2 2 0 1 0-2 2h1a1 1 0 0 0 1-1z" />
+    </symbol>
+    <symbol id="kazakh-tenge" viewBox="0 0 24 24">
+      <path d="M12 8v12" />
+      <path d="M6 4h12" />
+      <path d="M6 8h12" />
+    </symbol>
+    <symbol id="key-round" viewBox="0 0 24 24">
+      <path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" />
+      <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" />
+    </symbol>
+    <symbol id="key-square" viewBox="0 0 24 24">
+      <path d="M12.4 2.7a2.5 2.5 0 0 1 3.4 0l5.5 5.5a2.5 2.5 0 0 1 0 3.4l-3.7 3.7a2.5 2.5 0 0 1-3.4 0L8.7 9.8a2.5 2.5 0 0 1 0-3.4z" />
+      <path d="m14 7 3 3" />
+      <path d="m9.4 10.6-6.814 6.814A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814" />
+    </symbol>
+    <symbol id="key" viewBox="0 0 24 24">
+      <path d="m2 21 9.6-9.6" />
+      <path d="m7.5 15.5 2.3 2.3a1 1 0 0 1 0 1.4l-2.1 2.1a1 1 0 0 1-1.4 0L4 19" />
+      <circle cx="15.5" cy="7.5" r="5.5" />
+    </symbol>
+    <symbol id="keyboard-music" viewBox="0 0 24 24">
+      <rect width="20" height="16" x="2" y="4" rx="2" />
+      <path d="M6 8h4" />
+      <path d="M14 8h.01" />
+      <path d="M18 8h.01" />
+      <path d="M2 12h20" />
+      <path d="M6 12v4" />
+      <path d="M10 12v4" />
+      <path d="M14 12v4" />
+      <path d="M18 12v4" />
+    </symbol>
+    <symbol id="keyboard-off" viewBox="0 0 24 24">
+      <path d="M20 4a2 2 0 0 1 2 2" />
+      <path d="M22 6v10.41" />
+      <path d="M7 16h9" />
+      <path d="M9.69 4H20" />
+      <path d="M14 8h.01" />
+      <path d="M18 8h.01" />
+      <path d="m2 2 20 20" />
+      <path d="M20 20H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2" />
+      <path d="M6 8h.01" />
+      <path d="M8 12h.01" />
+    </symbol>
+    <symbol id="keyboard" viewBox="0 0 24 24">
+      <path d="M10 8h.01" />
+      <path d="M12 12h.01" />
+      <path d="M14 8h.01" />
+      <path d="M16 12h.01" />
+      <path d="M18 8h.01" />
+      <path d="M6 8h.01" />
+      <path d="M7 16h10" />
+      <path d="M8 12h.01" />
+      <rect width="20" height="16" x="2" y="4" rx="2" />
+    </symbol>
+    <symbol id="kanban-square-dashed" viewBox="0 0 24 24">
+      <use href="#square-dashed-kanban" />
+    </symbol>
+    <symbol id="kanban-square" viewBox="0 0 24 24">
+      <use href="#square-kanban" />
+    </symbol>
+    <symbol id="square-dashed-kanban" viewBox="0 0 24 24">
+      <path d="M8 7v7" />
+      <path d="M12 7v4" />
+      <path d="M16 7v9" />
+      <path d="M5 3a2 2 0 0 0-2 2" />
+      <path d="M9 3h1" />
+      <path d="M14 3h1" />
+      <path d="M19 3a2 2 0 0 1 2 2" />
+      <path d="M21 9v1" />
+      <path d="M21 14v1" />
+      <path d="M21 19a2 2 0 0 1-2 2" />
+      <path d="M14 21h1" />
+      <path d="M9 21h1" />
+      <path d="M5 21a2 2 0 0 1-2-2" />
+      <path d="M3 14v1" />
+      <path d="M3 9v1" />
+    </symbol>
+    <symbol id="square-kanban" viewBox="0 0 24 24">
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <path d="M8 7v7" />
+      <path d="M12 7v4" />
+      <path d="M16 7v9" />
+    </symbol>
+  </defs>
+</svg>

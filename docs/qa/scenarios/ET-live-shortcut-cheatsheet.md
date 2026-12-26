@@ -32,3 +32,26 @@ untested.
 2026-12-23 terminal UX impact flag: the Sessions section gains `session.terminal.toggle` "Toggle session
 terminal" (⌘⌥T, Ctrl+Alt+T off macOS). Retest: the row shows once with both chords, and the chord shows or hides
 the terminal of the focused session window only. Status stays untested.
+
+On French AZERTY, check that the default Undo shortcut shows Z.
+In the composer and in a Browser field, undo an edit and confirm the tab stays open.
+Outside a field, verify that the same chord undoes the layout change.
+On Brazilian and Japanese keyboards, check that the bracket shortcuts follow the printed bracket.
+On a Russian layout, use the Browser back and forward shortcuts with Х and Ъ.
+Confirm that each shortcut moves one page in the correct direction.
+Confirm that AltGr, dead keys and IME composition still enter text.
+
+Open a profile with a saved custom `meta+KeyW` binding. On AZERTY, press Command plus Z outside a field.
+Verify that the saved action runs on the original physical key. In a text field, verify native Undo.
+Record a new override, reload the profile and verify that the same physical key still runs the action.
+
+On French AZERTY, add an alternate to Undo layout. Reload and verify that Command plus Z still runs Undo.
+Check the new alternate on the same physical key. Change to QWERTY and repeat both checks.
+In the v0.8.19 app, save a different shortcut with the current daemon.
+Return to the current app. Verify that the original Undo shortcut still follows the printed Z.
+Reset Undo layout and verify that the alternate disappears.
+
+With a clean French AZERTY profile, record Command plus W for Undo layout.
+Confirm that the saved override contains `meta+KeyZ`, the same code as the default.
+Reload and press Command plus W outside a field. Confirm that it undoes a layout change.
+Reset the shortcut. Press Command plus Z and verify that Undo layout follows the printed Z again.

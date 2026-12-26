@@ -13,6 +13,7 @@ export function readMarkdown(editor: Pick<Editor, "getMarkdown" | "isEmpty">): s
 export function markdownEditorAttributes(options: {
   id?: string;
   className: string;
+  readOnly?: boolean;
   ariaInvalid?: boolean;
   ariaDescribedBy?: string;
   ariaLabelledBy?: string;
@@ -24,6 +25,10 @@ export function markdownEditorAttributes(options: {
     "aria-multiline": "true",
     class: options.className,
   };
+  if (options.readOnly) {
+    attributes["aria-readonly"] = "true";
+    attributes.tabindex = "0";
+  }
   if (options.id) attributes.id = options.id;
   if (options.ariaLabel) attributes["aria-label"] = options.ariaLabel;
   if (options.ariaLabelledBy) attributes["aria-labelledby"] = options.ariaLabelledBy;
@@ -56,9 +61,9 @@ export function useMarkdownEditor({
   autoFocus,
   attributes,
 }: UseMarkdownEditorOptions): Editor | null {
-  const latest = React.useRef({ onValueChange, onSubmit });
+  const latest = React.useRef({ onValueChange, onSubmit, disabled });
   React.useEffect(() => {
-    latest.current = { onValueChange, onSubmit };
+    latest.current = { onValueChange, onSubmit, disabled };
   });
 
   const editor = useEditor(
@@ -80,7 +85,7 @@ export function useMarkdownEditor({
           addKeyboardShortcuts: () => ({
             "Mod-Enter": () => {
               const submit = latest.current.onSubmit;
-              if (!submit) return false;
+              if (!submit || latest.current.disabled) return false;
               submit();
               return true;
             },

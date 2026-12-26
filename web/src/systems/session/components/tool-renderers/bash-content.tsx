@@ -93,7 +93,7 @@ function CommandOutput({ message }: { message: UIMessage }) {
 
   const output = result ? formatBashOutput(result) : "";
   const stderr = result?.stderr ?? "";
-  const errorText = result?.error ?? "";
+  const errorText = result?.error?.trim() === stderr.trim() ? "" : (result?.error ?? "");
   // Plain stdout is the payload that grows without bound (a verbose test run):
   // it renders through the bounded payload body with the truncation strip.
   if (output && !stderr && !errorText) {

@@ -66,6 +66,8 @@ import {
   settingsRestartStatusFixture,
 } from "@/systems/settings/mocks/fixtures";
 
+import { WindowLiveDataContext } from "@/hooks/use-window-live-data";
+import { useSettingsGeneral } from "../use-settings-sections";
 import { useSettingsGeneralPage } from "../use-settings-general-page";
 import type { SettingsGeneralSection, SettingsMutationResult } from "@/systems/settings";
 
@@ -157,6 +159,34 @@ afterEach(() => {
 });
 
 describe("useSettingsGeneralPage", () => {
+  it("Should read once while hidden and resume periodic reads only in a live tab", async () => {
+    const { queryClient } = createWrapper();
+    let live = false;
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <WindowLiveDataContext value={live}>{children}</WindowLiveDataContext>
+      </QueryClientProvider>
+    );
+    const { result, rerender, unmount } = renderHook(() => useSettingsGeneral(), { wrapper });
+    await waitFor(() => expect(result.current.data).toEqual(envelope));
+    vi.useFakeTimers();
+    try {
+      live = true;
+      rerender();
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(getSettingsGeneral).toHaveBeenCalledTimes(2);
+      live = false;
+      rerender();
+      await act(() => vi.advanceTimersByTimeAsync(120_000));
+      expect(getSettingsGeneral).toHaveBeenCalledTimes(2);
+      expect(result.current.data).toEqual(envelope);
+    } finally {
+      unmount();
+      queryClient.clear();
+      vi.useRealTimers();
+    }
+  });
+
   it("clears a dirty draft when the active workspace changes", async () => {
     const { wrapper } = createWrapper();
     const { result, rerender } = renderHook(() => useSettingsGeneralPage(), { wrapper });

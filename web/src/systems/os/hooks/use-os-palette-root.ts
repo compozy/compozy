@@ -85,6 +85,7 @@ export interface OsPaletteRootModel {
 }
 
 export interface UseOsPaletteRootOptions {
+  initialQuery?: string;
   readonly open: boolean;
   onOpenChange(open: boolean): void;
   /**
@@ -176,6 +177,7 @@ function paletteRowSources({
  * action-panel intents that reach this client's own coordinators.
  */
 export function useOsPaletteRoot({
+  initialQuery = "",
   open,
   onOpenChange,
   dispatch,
@@ -187,7 +189,7 @@ export function useOsPaletteRoot({
   const jumpToSession = useAttentionJump();
   const workspace = useActiveWorkspace();
   const { activeWorkspaceId, dataScope, registeredWorkspaces, runtimeWorkspaceId } = workspace;
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [searchesAllProjects, setSearchesAllProjects] = useState(false);
   const paletteIntent = useWindowPaletteIntent();
   const destination = open && paletteIntent?.kind === "destination";

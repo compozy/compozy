@@ -339,7 +339,7 @@ func (s *browserRelaySession) binding(id string, generation uint64) *browserRela
 }
 
 func (s *browserRelaySession) preflight(ctx context.Context, e *desktoprelay.Envelope) error {
-	req := browser.NavigationRequest{URL: e.URL, TopLevel: e.TopLevel}
+	req := browser.NavigationRequest{URL: e.URL, TopLevel: e.TopLevel, IsRedirect: e.IsRedirect}
 	if err := s.cfg.Guard.Check(ctx, req, nil); err != nil {
 		// A rejected destination never reaches the tab's navigation guard.
 		if e.TopLevel && errors.Is(err, &browser.Error{Code: browser.ErrorCodeNavigationBlocked}) {
@@ -357,7 +357,7 @@ func (s *browserRelaySession) guard(ctx context.Context, e *desktoprelay.Envelop
 	if b == nil {
 		return relayUnavailable()
 	}
-	return b.tab.Guard(ctx, e.URL, e.ResourceType, e.TopLevel)
+	return b.tab.Guard(ctx, e.URL, e.ResourceType, e.TopLevel, e.IsRedirect)
 }
 
 func (s *browserRelaySession) detach(parent context.Context) {

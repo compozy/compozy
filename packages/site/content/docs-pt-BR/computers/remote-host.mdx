@@ -29,7 +29,10 @@ O computador usa a própria chave para salvar o novo nome na conta. Ele mantém 
 
 ## Portas de escuta
 
-Por padrão, o encaminhamento SSH usa o endereço de loopback `127.0.0.1:47823`. Para aceitar conexões também pela rede local ou tailnet, defina `remote.direct.enabled = true`. Você pode limitar o acesso a endereços específicos em `remote.direct.addresses`. Nas duas rotas, o computador verifica as autorizações do dispositivo e a prova de posse dentro do túnel criptografado.
+Por padrão, o encaminhamento SSH usa o endereço de loopback `127.0.0.1:47823`. Para aceitar conexões também pela rede local ou tailnet, defina `remote.direct.enabled = true`. Você pode limitar o acesso a endereços específicos em `remote.direct.addresses`. A detecção automática ignora interfaces inativas e redes conhecidas de contêineres e máquinas virtuais. Informe um endereço privado para incluir uma dessas redes. Nas duas rotas, o computador verifica as autorizações do dispositivo e a prova de posse dentro do túnel criptografado.
+
+No Windows, a detecção ignora os switches Hyper-V com nomes `nat`, `DockerNAT`, `Default Switch`, `WSL` e `WSL (Hyper-V firewall)`.
+Outros switches Hyper-V podem conectar o host à rede local. Se você usa um switch interno personalizado, selecione os endereços acessíveis em `remote.direct.addresses`.
 
 Quando a rede do computador muda, o daemon abre os novos endereços e envia a lista atual ao Compozy Cloud em cerca de um minuto. Um endereço indisponível não interrompe os outros endereços.
 
@@ -318,3 +321,7 @@ Com `--json`, cada resultado tem um `stage` e um `preview`:
 Hooks podem observar `remote.push.sent` e `remote.push.failed` neste computador. Os dois payloads têm
 `event_id`, `kind`, `profile_id`, `session_id`, `device_count`, `state` e um `reason` opcional. Eles nunca contêm o
 texto da notificação. Consulte [Eventos de push remoto](/docs/hooks/event-catalog#remote-push-events).
+
+### Permissões do navegador
+
+Em **Configurações → Computadores**, abra as permissões do dispositivo. **Ver páginas do navegador** concede `browsers:read`. **Controlar o navegador** concede `browsers:operate`. Alterar outra permissão preserva as duas. Os celulares só podem operar sessões.

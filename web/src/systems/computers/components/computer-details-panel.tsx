@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import { XIcon } from "@compozy/ui/icons";
@@ -17,8 +18,8 @@ import type {
   ComputerFixture,
   ComputerProviderAuthFixture,
   RemoteScope,
-} from "../mocks/remote-computers-fixtures";
-import type { UpdateRunState } from "../mocks/remote-computers-fixtures-lane-b";
+} from "../lib/remote-computers-types";
+import type { UpdateRunState } from "../lib/computer-setup-types";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 import { ComputerStatusChip } from "./computer-status-chip";
 import { ComputerDetailsStatusTab } from "./computer-details-status-tab";
@@ -44,17 +45,15 @@ export interface ComputerDetailsPanelProps {
   /** Enables interactive scope switches in the Permissions tab. */
   editablePermissions?: boolean;
   currentDeviceName?: string;
-  /** Optional provider already expanded with the inline remote sign-in terminal preview. */
-  initialSignInProviderId?: ComputerProviderAuthFixture["id"] | null;
+  providerContent?: ReactNode;
   providersLoading?: boolean;
   providersError?: Error | null;
   onRetryProviders?: () => void;
   signingInProviderId?: string | null;
-  onSignInProvider?: (provider: ComputerProviderAuthFixture, command: string) => void;
-  /** Initial state of the SSH update stepper when `status === "incompatible"`. */
-  initialUpdateState?: UpdateRunState;
+  onSignInProvider: (provider: ComputerProviderAuthFixture, command: string) => void;
+
   liveUpdateState?: UpdateRunState;
-  liveUpdateSteps?: readonly StepProgressItem[];
+  liveUpdateSteps: readonly StepProgressItem[];
   showRouteReorder?: boolean;
   onRemoveRoute?: (routeId: string) => void;
   onRetryConnection?: () => void;
@@ -77,13 +76,13 @@ export function ComputerDetailsPanel({
   placement = "viewport",
   editablePermissions = false,
   currentDeviceName,
-  initialSignInProviderId = null,
+  providerContent,
   providersLoading = false,
   providersError = null,
   onRetryProviders,
   signingInProviderId = null,
   onSignInProvider,
-  initialUpdateState = "idle",
+
   liveUpdateState,
   liveUpdateSteps,
   showRouteReorder = true,
@@ -237,7 +236,7 @@ export function ComputerDetailsPanel({
             <ComputerDetailsProvidersTab
               canOperateTerminal={panel.scopes.includes("terminal:operate")}
               computerName={computer.name}
-              initialSignInProviderId={initialSignInProviderId}
+              providerContent={providerContent}
               onRetryProviders={onRetryProviders}
               onSignInProvider={onSignInProvider}
               providers={computer.providers}
@@ -250,7 +249,7 @@ export function ComputerDetailsPanel({
           {panel.activeTab === "update" && panel.showUpdateTab ? (
             <ComputerDetailsUpdateTab
               computer={liveComputer}
-              initialUpdateState={initialUpdateState}
+
               liveUpdateState={liveUpdateState}
               liveUpdateSteps={liveUpdateSteps}
               onCheckVersion={onCheckVersion}

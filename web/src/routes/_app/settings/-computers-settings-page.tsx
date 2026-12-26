@@ -52,18 +52,19 @@ export function ComputersSettingsPage() {
   });
 
   useSettingsTopbar({
-    actions: view.isGraceMode ? undefined : (
-      <Button
-        data-testid="computers-add-button"
-        onClick={() => view.setAddDialogOpen(true)}
-        size="sm"
-        type="button"
-        variant="secondary"
-      >
-        <Plus aria-hidden="true" />
-        {m.web_routes_add_computer({}, { locale })}
-      </Button>
-    ),
+    actions:
+      view.isGraceMode || view.computers.length === 0 ? undefined : (
+        <Button
+          data-testid="computers-add-button"
+          onClick={() => view.setAddDialogOpen(true)}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          <Plus aria-hidden="true" />
+          {m.web_routes_add_computer({}, { locale })}
+        </Button>
+      ),
   });
 
   if (view.isLoading) {

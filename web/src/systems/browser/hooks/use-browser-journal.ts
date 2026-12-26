@@ -1,4 +1,5 @@
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { useWindowQuery, useWindowQueryRefresh } from "@/hooks/use-window-query";
+import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import { browserQueries } from "../lib/query-options";
 import { browserApi } from "../adapters/browser-api";
 import type { BrowserScope, BrowserJournalFilters, BrowserLogFilters } from "../types";
@@ -11,6 +12,7 @@ export function useBrowserJournal(
   const query = useInfiniteQuery({
     ...browserQueries.journal(scope, { limit: 100, ...filters }),
     enabled: enabled && Boolean(scope.workspaceId),
+    ...useWindowQueryRefresh(),
   });
   const exportJournal = useMutation({
     mutationFn: (format: "markdown-zip" | "json-zip") =>
@@ -28,5 +30,5 @@ export function useBrowserLogs(
   tabId: string,
   filters: BrowserLogFilters = {}
 ) {
-  return useQuery(browserQueries.logs(scope, tabId, filters));
+  return useWindowQuery(browserQueries.logs(scope, tabId, filters));
 }

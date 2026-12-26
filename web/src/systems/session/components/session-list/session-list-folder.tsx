@@ -58,8 +58,8 @@ export interface SessionListFolderProps {
 export function SessionListFolder({
   folder,
   count,
-  running = 0,
-  needsYou = 0,
+  running,
+  needsYou,
   holds = "sessions",
   expanded,
   onToggle,
@@ -89,37 +89,17 @@ export function SessionListFolder({
         dragging && "opacity-50"
       )}
     >
-      {dropEdge === "before" || dropEdge === "after" ? (
-        <span
-          aria-hidden="true"
-          className={cn(
-            "pointer-events-none absolute inset-x-1 z-10 h-0.5 rounded-full bg-brand",
-            dropEdge === "before" ? "-top-px" : "-bottom-px"
-          )}
-        />
-      ) : null}
-      <button
-        type="button"
-        aria-expanded={expanded}
-        data-testid={`${testId}-toggle`}
-        data-sidebar-stop={holds === "projects" ? "project-folder" : "folder"}
-        onClick={onToggle}
-        onKeyDown={event => onDisclosureArrowKey(event, expanded, onToggle)}
-        className="group/disclosure flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1 text-left text-small-body text-muted-foreground transition-colors hover:bg-surface-2 hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none"
-      >
-        <SessionListDisclosureMark
-          open={expanded}
-          signal={{ needsYou, working: running, slot: "session-folder" }}
-        />
-        <Icon as={Folder} size="sm" className="shrink-0 text-faint" />
-        <span className="min-w-0 flex-1 truncate font-medium text-fg">{folder.name}</span>
-        <span
-          className="shrink-0 text-eyebrow text-subtle tabular-nums"
-          data-testid={`${testId}-count`}
-        >
-          {count}
-        </span>
-      </button>
+      <FolderDropLine edge={dropEdge} />
+      <FolderDisclosure
+        testId={testId}
+        folder={folder}
+        holds={holds}
+        expanded={expanded}
+        onToggle={onToggle}
+        count={count}
+        needsYou={needsYou}
+        running={running}
+      />
     </div>
   );
   return (
@@ -155,6 +135,63 @@ export function SessionListFolder({
         </SessionListFolderBody>
       ) : null}
     </div>
+  );
+}
+
+function FolderDropLine({ edge }: { edge: SessionListFolderProps["dropEdge"] }) {
+  if (edge !== "before" && edge !== "after") return null;
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "pointer-events-none absolute inset-x-1 z-10 h-0.5 rounded-full bg-brand",
+        edge === "before" ? "-top-px" : "-bottom-px"
+      )}
+    />
+  );
+}
+
+function FolderDisclosure({
+  testId,
+  folder,
+  holds,
+  expanded,
+  onToggle,
+  count,
+  needsYou = 0,
+  running = 0,
+}: Pick<
+  SessionListFolderProps,
+  "folder" | "holds" | "expanded" | "onToggle" | "count" | "needsYou" | "running"
+> & { testId: string }) {
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={expanded}
+        data-testid={`${testId}-toggle`}
+        data-sidebar-stop={holds === "projects" ? "project-folder" : "folder"}
+        onClick={onToggle}
+        onKeyDown={event => onDisclosureArrowKey(event, expanded, onToggle)}
+        className="group/disclosure flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1 text-left text-small-body text-muted-foreground transition-colors hover:bg-surface-2 hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none"
+      >
+        <SessionListDisclosureMark
+          open={expanded}
+          signal={{ needsYou, working: running, slot: "session-folder" }}
+        />
+        <Icon as={Folder} size="sm" className="shrink-0 text-faint" />
+        <span className="min-w-0 flex-1 truncate font-medium text-fg">{folder.name}</span>
+        <span
+          className="shrink-0 text-eyebrow text-subtle tabular-nums"
+          data-testid={`${testId}-count`}
+        >
+          {count}
+        </span>
+      </button>
+      {holds === "projects" ? (
+        <span aria-hidden="true" className="ms-1 size-button-icon-xs shrink-0" />
+      ) : null}
+    </>
   );
 }
 

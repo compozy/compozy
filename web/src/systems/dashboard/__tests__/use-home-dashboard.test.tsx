@@ -277,10 +277,23 @@ describe("useHomeDashboard", () => {
     async liveEnabled => {
       getHomeOverview.mockResolvedValue(makeHomeOverview());
 
-      const { result } = renderHook(() => useHomeDashboard({ liveEnabled }), {
-        wrapper: wrapper(),
-      });
+      const { result, rerender } = renderHook(
+        (live: boolean) => useHomeDashboard({ liveEnabled: live }),
+        {
+          wrapper: wrapper(),
+          initialProps: liveEnabled,
+        }
+      );
+      if (!liveEnabled) {
+        expect(getHomeOverview).not.toHaveBeenCalled();
+        expect(getHomeActivity).not.toHaveBeenCalled();
+        expect(getHomeLoopExecutionsSummary).not.toHaveBeenCalled();
+        expect(getHomeFinishedSessionsSummary).not.toHaveBeenCalled();
+        rerender(true);
+      }
       await waitFor(() => expect(result.current.overviewStatus).toBe("ready"));
+      rerender(liveEnabled);
+      expect(result.current.overviewStatus).toBe("ready");
 
       // The stream carries the same lens as the reads beside it, so the feed and
       // the list can never disagree about which owners are in view.

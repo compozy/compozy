@@ -104,6 +104,48 @@ func TestProfileLease(t *testing.T) {
 		_, err = l.Acquire(pageKey{"other", 3}, RuntimeDesktop, true)
 		requireOK(t, err)
 	})
+	t.Run("Should adopt a live sibling but wait for a closing desktop driver on restore", func(t *testing.T) {
+		t.Parallel()
+		var registry ProfileLeases
+		lease, err := registry.For(ProcessKey{"p", profileDefault}, 1)
+		requireOK(t, err)
+		old, sibling, saved := pageKey{"old", 1}, pageKey{"sibling", 1}, pageKey{"saved", 1}
+		_, err = lease.Acquire(old, RuntimeDesktop, true)
+		requireOK(t, err)
+		lease.markClosing(old, nil)
+		_, _, wait, err := lease.tryAcquire(saved, RuntimeHeadless, true, true)
+		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
+		if wait == nil {
+			t.Fatal("The restore did not wait for the last driver.")
+		}
+		current, err := lease.Acquire(sibling, RuntimeAuto, true)
+		requireOK(t, err)
+		select {
+		case <-wait:
+		default:
+			t.Fatal("The new sibling did not wake the restore.")
+		}
+		kind, adopted, _, err := lease.tryAcquire(saved, RuntimeHeadless, true, true)
+		requireOK(t, err)
+		if current != RuntimeDesktop || !adopted || kind != RuntimeDesktop {
+			t.Fatalf("Sibling %s and restore %s did not share the active desktop lease.", current, kind)
+		}
+		lease.Release(saved)
+		lease.Release(sibling)
+		exited := make(chan struct{})
+		lease.markClosing(old, exited)
+		_, _, wait, err = lease.tryAcquire(saved, RuntimeHeadless, true, true)
+		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
+		if wait != nil {
+			t.Fatal("A failed close must report a conflict until process exit.")
+		}
+		close(exited)
+		kind, adopted, _, err = lease.tryAcquire(saved, RuntimeHeadless, true, true)
+		requireOK(t, err)
+		if adopted || kind != RuntimeHeadless {
+			t.Fatalf("The restore inherited %s after process exit.", kind)
+		}
+	})
 	t.Run("Should join the active lease and isolate CompozyOS profiles", func(t *testing.T) {
 		t.Parallel()
 		var registry ProfileLeases

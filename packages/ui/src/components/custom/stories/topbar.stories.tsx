@@ -4,7 +4,6 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 import { LayoutDashboard, ListChecks, PanelLeft, Pause, Play, X } from "../../../icons";
 import { Button } from "../../button";
 import { ListingToolbar } from "../listing-toolbar";
-import { RouteNav } from "../route-nav";
 import { Topbar, TopbarOverflowIcon, TopbarSlotProvider } from "../topbar";
 import { TopbarAction } from "../topbar-action";
 import { useTopbarSlot } from "../hooks/use-topbar-slot";
@@ -17,7 +16,7 @@ const meta: Meta<typeof Topbar> = {
     docs: {
       description: {
         component:
-          "Unified window head (48px): identity well + title (or window-local drill-in trail) · optional peer RouteNav after identity · status + ≤2 actions · hairline · window controls. Routes publish identity/nav/tools via `useTopbarSlot`.",
+          "Unified window head (48px): identity well + title (or window-local drill-in trail) · optional peer navigation after identity · status + ≤2 actions · hairline · window controls. Routes publish identity/nav/tools via `useTopbarSlot`.",
       },
     },
   },
@@ -138,27 +137,15 @@ function FullCompositionSetup() {
     glyph: <ListChecks />,
     count: 12,
     actions: <Button size="sm">New task</Button>,
-    // Route views lead the strip (ADR-007/D3): views · filters · spacer · display-mode.
     toolbar: (
-      <>
-        <RouteNav aria-label="Tasks views">
-          <RouteNav.Link aria-current="page" href="#list">
-            List
-          </RouteNav.Link>
-          <RouteNav.Link href="#kanban">Kanban</RouteNav.Link>
-          <RouteNav.Link href="#inbox">
-            Inbox <RouteNav.Count>2</RouteNav.Count>
-          </RouteNav.Link>
-        </RouteNav>
-        <ListingToolbar className="w-full">
-          <ListingToolbar.Leading>
-            <span className="text-xs text-subtle">filters</span>
-          </ListingToolbar.Leading>
-          <ListingToolbar.Trailing>
-            <span className="text-xs text-subtle">Rows | Cards</span>
-          </ListingToolbar.Trailing>
-        </ListingToolbar>
-      </>
+      <ListingToolbar className="w-full">
+        <ListingToolbar.Leading>
+          <span className="text-xs text-subtle">filters</span>
+        </ListingToolbar.Leading>
+        <ListingToolbar.Trailing>
+          <span className="text-xs text-subtle">Rows | Cards</span>
+        </ListingToolbar.Trailing>
+      </ListingToolbar>
     ),
   });
   return null;

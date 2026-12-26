@@ -319,17 +319,16 @@ function RuntimeActivityMarker({
       <b>{title}</b>
       {meta ? (
         <>
-          {" "}
+          {" · "}
           <MarkerMeta data-testid="runtime-activity-meta">{meta}</MarkerMeta>
         </>
-      ) : null}{" "}
+      ) : null}
       {title !== detail ? (
-        <span data-testid="runtime-activity-detail">{detail}</span>
-      ) : (
-        <span className="sr-only" data-testid="runtime-activity-detail">
-          {detail}
-        </span>
-      )}
+        <>
+          {" · "}
+          <span data-testid="runtime-activity-detail">{detail}</span>
+        </>
+      ) : null}
       <ClusterCount count={count} />
     </Marker>
   );

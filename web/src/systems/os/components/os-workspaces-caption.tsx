@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { cn } from "@compozy/ui";
 
 export interface OsWorkspacesCaptionModel {
@@ -13,6 +14,7 @@ export interface OsWorkspacesCaptionModel {
 export interface OsWorkspacesCaptionProps {
   model: OsWorkspacesCaptionModel;
   reducedMotion: boolean;
+  actions?: ReactNode;
 }
 
 /**
@@ -20,7 +22,7 @@ export interface OsWorkspacesCaptionProps {
  * No agent/session counts live here (locked caption contract). The reserved
  * min-height keeps the strip still while captions change length.
  */
-export function OsWorkspacesCaption({ model, reducedMotion }: OsWorkspacesCaptionProps) {
+export function OsWorkspacesCaption({ model, reducedMotion, actions }: OsWorkspacesCaptionProps) {
   return (
     <div
       data-slot="os-workspaces-caption"
@@ -34,7 +36,12 @@ export function OsWorkspacesCaption({ model, reducedMotion }: OsWorkspacesCaptio
           !reducedMotion && "os-wsov-cap-swap"
         )}
       >
-        <b className="text-item-title font-medium tracking-tight text-fg-strong">{model.title}</b>
+        <div className="relative inline-flex max-w-[calc(100%-5rem)] items-center">
+          <b className="min-w-0 text-item-title font-medium tracking-tight text-fg-strong">
+            {model.title}
+          </b>
+          {actions ? <div className="absolute start-full ms-1">{actions}</div> : null}
+        </div>
         {model.meta ? (
           <span className="text-form-label text-muted-foreground">{model.meta}</span>
         ) : null}

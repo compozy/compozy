@@ -91,7 +91,7 @@ func CanonicalShortcutsV2Retaining(
 			continue
 		}
 		for _, chord := range binding {
-			held[chord] = struct{}{}
+			held[ShortcutCode(chord)] = struct{}{}
 		}
 	}
 	displace := func(_, chord string) bool {
@@ -133,9 +133,9 @@ func effectiveKeymap(
 				)
 			}
 		}
-		effective[resolved] = append(ShortcutBinding(nil), binding...)
+		effective[resolved] = binding.Codes()
 		overridden[resolved] = struct{}{}
-		for _, chord := range binding {
+		for _, chord := range effective[resolved] {
 			claims[chord] = resolved
 		}
 	}

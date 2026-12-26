@@ -1,6 +1,5 @@
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
-import { useEffect } from "react";
 
 import {
   Button,
@@ -18,11 +17,8 @@ import type { ComputerId } from "@/lib/computer-scope";
 import { cn } from "@/lib/utils";
 import type { FileReference } from "@/systems/files";
 import {
-  canPromptSession,
   getSessionDisplayTitle,
-  useSessionCatalog,
   useSessionCreateActions,
-  type SessionListFilters,
   type SessionPayload,
 } from "@/systems/session";
 
@@ -35,13 +31,7 @@ import {
   paletteRowClass,
   paletteRowTwoLineClass,
 } from "../../lib/palette-view-inset";
-
-const RECENT_SESSIONS: SessionListFilters = {
-  archive: "exclude",
-  subagents: "exclude",
-  sort: "recent",
-  limit: 100,
-};
+import { useFilesChatCatalog } from "./hooks/use-files-chat-catalog";
 
 export interface FilesChatSessionDialogProps {
   /** What waits for a session; null keeps the dialog closed. */
@@ -79,28 +69,11 @@ function FilesChatSessions({
 }: FilesChatSessionDialogProps & { reference: FileReference }) {
   const locale = useLocale();
   const { root } = reference;
-  const worktreeId = root.kind === "workspace" ? root.worktreeId : undefined;
-  const catalog = useSessionCatalog(
-    { kind: "project", workspaceId: root.workspaceId },
-    worktreeId ? { ...RECENT_SESSIONS, worktree: worktreeId } : RECENT_SESSIONS,
-    true,
-    { computerId, facets: false }
+  const { sessions, worktreeId, empty, failed, loading, retry } = useFilesChatCatalog(
+    root,
+    computerId
   );
   const { openForAgent, openForWorktree } = useSessionCreateActions();
-  // The daemon filters by a worktree, but not by "none": the checkout keeps its own sessions here.
-  const sessions = catalog.sessions.filter(
-    session => canPromptSession(session) && (worktreeId || !session.worktree_id)
-  );
-  const empty = sessions.length === 0;
-  const { hasMore, paging, loadMore } = catalog;
-  const failed = catalog.failed && empty;
-  // A page can hold only sessions that this list leaves out, so an empty list reads on to the end.
-  const readOn = empty && hasMore && !paging && !catalog.failed;
-  useEffect(() => {
-    if (readOn) loadMore();
-  }, [readOn, loadMore]);
-  const loading =
-    catalog.loading || (empty && !failed && (catalog.placeholder || paging || hasMore));
   const startSession = () => {
     const created = (session: SessionPayload, sessionComputer: ComputerId) =>
       onCreated(reference, session, sessionComputer);
@@ -135,14 +108,18 @@ function FilesChatSessions({
             <p className="min-w-0 grow text-small-body text-muted-foreground">
               {m.shell_apps_couldnt_load_sessions({}, { locale })}
             </p>
-            <Button type="button" variant="outline" size="xs" onClick={() => catalog.retry()}>
+            <Button type="button" variant="outline" size="xs" onClick={() => retry()}>
               {m.shell_apps_try_again({}, { locale })}
             </Button>
           </div>
         ) : (
-          <CommandEmpty>{m.shell_apps_no_sessions_here({}, { locale })}</CommandEmpty>
+          <CommandEmpty>
+            {empty
+              ? m.shell_apps_no_sessions_here({}, { locale })
+              : m.shell_apps_no_matching_sessions({}, { locale })}
+          </CommandEmpty>
         )}
-        {sessions.length > 0 ? (
+        {!empty ? (
           <CommandGroup
             className={paletteGroupClass}
             heading={m.shell_apps_recent_sessions({}, { locale })}

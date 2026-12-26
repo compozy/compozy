@@ -7,7 +7,7 @@ import { AgentAvatar, Empty, PillGroup, SearchInput, useTopbarSlot } from "@comp
 
 import { agentAvatarAppearance, humanizeAgentSlug } from "@/systems/agent";
 import { ActivitySwitch } from "@/systems/cases";
-import { PROFILE_SPRITE_URL } from "@/systems/profiles";
+import { profileSpriteUrl } from "@/systems/profiles";
 
 import { useActivityPage } from "../../hooks/use-activity-page";
 import type { ActivityFilter } from "../../lib/activity-view";
@@ -39,7 +39,7 @@ function agentMark(name: string, size: number) {
         label={label}
         quietIdle
         size={size}
-        spriteUrl={PROFILE_SPRITE_URL}
+        spriteUrl={profileSpriteUrl}
         surfaceClassName="ring-card"
       />
     ),

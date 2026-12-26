@@ -103,7 +103,8 @@ export interface GuestPolicy {
     url: string,
     resource: string,
     top: boolean,
-    policy: NavigationPolicy
+    policy: NavigationPolicy,
+    redirect: boolean
   ) => Promise<boolean>;
   /** Opens an independent page. */
   open: (url: string, foreground: boolean) => void;
@@ -222,7 +223,19 @@ export class BrowserSession {
         () => reply(false)
       );
     });
+    // A redirect reuses the request ID. A later request with the same URL is independent.
+    const redirects = new Set<number>();
+    session.webRequest.onBeforeRedirect(({ id }) => {
+      redirects.add(id);
+    });
+    session.webRequest.onCompleted(({ id }) => {
+      redirects.delete(id);
+    });
+    session.webRequest.onErrorOccurred(({ id }) => {
+      redirects.delete(id);
+    });
     session.webRequest.onBeforeRequest((details, reply) => {
+      const redirect = redirects.delete(details.id);
       const id = details.webContentsId ?? this.#pageOfWorker(details);
       if (id === undefined) return reply({ cancel: true });
       const guest = this.#guests.get(id);
@@ -242,7 +255,7 @@ export class BrowserSession {
         .allows(
           details.url,
           top,
-          policy => guest.check(details.url, details.resourceType, top, policy),
+          policy => guest.check(details.url, details.resourceType, top, policy, redirect),
           this.#pages.get(id)
         )
         .then(

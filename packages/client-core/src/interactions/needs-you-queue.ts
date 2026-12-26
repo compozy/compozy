@@ -12,6 +12,7 @@ export interface NeedsYouSession {
   readonly agent_name?: string | null;
   /** Project of the session, when the caller loaded it. */
   readonly workspace_name?: string | null;
+  readonly profile_name?: string | null;
 }
 
 export interface NeedsYouComputerInput {

@@ -6,7 +6,7 @@ import type { MouseEvent, ReactNode } from "react";
 
 import { Button, cn, CommandItem, Spinner, StatusDot } from "@compozy/ui";
 
-import type { ComputerFixture } from "../mocks/remote-computers-fixtures";
+import type { ComputerFixture } from "../lib/remote-computers-types";
 import { ComputerLoadMeter } from "./computer-load-meter";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 

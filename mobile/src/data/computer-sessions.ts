@@ -44,6 +44,8 @@ interface StreamEvent {
  * Tests pass fakes.
  */
 export interface ComputerTransport {
+  reportFailure?(computerId: string, code: string): void;
+  canWatchAllProfiles?(computerId: string): boolean;
   fetchFor(computerId: string): typeof fetch;
   /** As `fetchFor`, but the text of a good answer is its body as a `data:` URI. */
   dataUriFetchFor(computerId: string): typeof fetch;
@@ -203,8 +205,8 @@ export function createComputerSessionsApi(
   // Each sign-out replaces it, so a late answer writes into the memory of the old account.
   let memory = createMemory();
 
-  const { call, read } = createComputerCalls(transport.fetchFor);
-  const images = createComputerCalls(transport.dataUriFetchFor);
+  const { call, read } = createComputerCalls(transport.fetchFor, transport.reportFailure);
+  const images = createComputerCalls(transport.dataUriFetchFor, transport.reportFailure);
 
   async function readProjectNames(
     computerId: string,
@@ -270,7 +272,11 @@ export function createComputerSessionsApi(
         if (decoded) handlers.onEvent(decoded.value);
       },
       {
-        onError: error => handlers.onError(toComputerApiError(error)),
+        onError: cause => {
+          const error = toComputerApiError(cause);
+          if (error.code) transport.reportFailure?.(computerId, error.code);
+          handlers.onError(error);
+        },
         onClose: () => handlers.onClose(),
       }
     );
@@ -300,6 +306,7 @@ export function createComputerSessionsApi(
         computerId,
         withQuery("/api/sessions", {
           all_workspaces: "true",
+          all_profiles: "true",
           ...orderParams(order),
           skip_total: "true",
           include_labels: "true",
@@ -330,7 +337,10 @@ export function createComputerSessionsApi(
     watchList: sharedListStream((computerId, handlers) =>
       openStream(
         computerId,
-        "/api/sessions/catalog-stream?all_workspaces=true",
+        withQuery("/api/sessions/catalog-stream", {
+          all_workspaces: "true",
+          ...(transport.canWatchAllProfiles?.(computerId) ? { all_profiles: "true" } : {}),
+        }),
         handlers,
         listChange
       )
@@ -340,7 +350,10 @@ export function createComputerSessionsApi(
     writeCache: lists => cache.write(lists),
 
     async get(ref) {
-      const { session } = await read<Schemas["SessionResponse"]>(ref.computerId, sessionPath(ref));
+      const { session } = await read<Schemas["SessionResponse"]>(
+        ref.computerId,
+        withQuery(sessionPath(ref), { all_profiles: "true" })
+      );
       return summarize(ref.computerId, session);
     },
 

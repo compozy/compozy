@@ -153,7 +153,7 @@ function SessionRowLocationDetails({
   activity?: ReactNode;
   attention: ReactNode;
 }) {
-  if (!location && !computer && !activity) return null;
+  if (!location && !computer) return null;
   return (
     <span className={cn(DETAIL_LINE, "col-span-full row-start-1")}>
       <span aria-hidden="true" className="flex min-w-0 items-center gap-2">
@@ -205,10 +205,11 @@ export function SessionRowMetaLine({
   trailing?: ReactNode;
   modelAccessory?: ReactNode;
 }) {
+  const hasPlace = Boolean(location || computer);
   const showAttention = meta.shown.length > 0 && !activity && !computer && Boolean(location);
   return (
     <span className={cn(SESSION_ROW_DETAILS_FRAME, DETAIL_LINE)}>
-      <SessionRowControls hasActivity={Boolean(activity)} trailing={trailing}>
+      <SessionRowControls activity={activity} hasPlace={hasPlace} trailing={trailing}>
         <SessionRowLocationDetails
           sessionId={session.id}
           location={location}
@@ -286,16 +287,18 @@ export function SessionRowEndSlot({
 /** Keep the controls together in the DOM. Place the subagent count after the runtime in the grid. */
 function SessionRowControls({
   children,
-  hasActivity,
+  activity,
+  hasPlace,
   trailing,
 }: {
   children: ReactNode;
-  hasActivity: boolean;
+  activity?: ReactNode;
+  hasPlace: boolean;
   trailing?: ReactNode;
 }) {
   const locale = useLocale();
 
-  const both = Boolean(hasActivity && trailing);
+  const both = Boolean(activity && trailing);
   return (
     <span
       className="contents"
@@ -303,7 +306,18 @@ function SessionRowControls({
       aria-label={both ? m.session_sidebar_child_sessions_and_subagents({}, { locale }) : undefined}
     >
       {children}
-      {trailing ? <span className={cn(DETAIL_CONTROL, "order-last")}>{trailing}</span> : null}
+      {trailing || (!hasPlace && activity) ? (
+        <span
+          className={cn(
+            DETAIL_CONTROL,
+            "order-last gap-1.5",
+            !hasPlace && activity && "@max-[224px]/row:col-span-full @max-[224px]/row:row-start-1"
+          )}
+        >
+          {!hasPlace ? activity : null}
+          {trailing}
+        </span>
+      ) : null}
     </span>
   );
 }

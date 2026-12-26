@@ -332,26 +332,37 @@ func TestLoopHandlersExposeCatalogRunConfigAnnotationsAndEvents(t *testing.T) {
 			t.Fatalf("POST deleted /stop body = %q, want unknown-route body", stopResp.Body.String())
 		}
 
-		streamResp := testutil.PerformRequestWithHeaders(
-			t,
-			engine,
-			http.MethodGet,
-			"/workspaces/ws-1/loop-runs/run-1/events?after_sequence=3",
-			nil,
-			map[string]string{"Last-Event-ID": "1"},
-		)
-		assertLoopStatus(t, streamResp.Code, http.StatusOK, streamResp.Body.String())
-		if contentType := streamResp.Header().Get("Content-Type"); !strings.Contains(contentType, "text/event-stream") {
-			t.Fatalf("GET /events content-type = %q, want text/event-stream", contentType)
-		}
-		records := testutil.ParseSSE(t, streamResp.Body.String())
-		if len(records) != 1 || records[0].ID != "4" || records[0].Event != "status_changed" {
-			t.Fatalf("GET /events SSE records = %#v", records)
-		}
-		var eventPayload contract.LoopRunEventPayload
-		testutil.DecodeSSEData(t, records[0], &eventPayload)
-		if eventPayload.Kind != "status_changed" || eventPayload.Seq != 4 || eventPayload.WorkspaceID != "ws-1" {
-			t.Fatalf("GET /events payload = %#v", eventPayload)
+		// Native SSE uses a header. WebSocket reconnects carry the same cursor in the query.
+		for _, cursor := range []struct {
+			query   string
+			headers map[string]string
+		}{
+			{"after_sequence=3", map[string]string{"Last-Event-ID": "1"}},
+			{"after_sequence=1&last_event_id=3", nil},
+			{"after_sequence=1&last_event_id=8", map[string]string{"Last-Event-ID": "3"}},
+		} {
+			streamResp := testutil.PerformRequestWithHeaders(
+				t,
+				engine,
+				http.MethodGet,
+				"/workspaces/ws-1/loop-runs/run-1/events?"+cursor.query,
+				nil,
+				cursor.headers,
+			)
+			assertLoopStatus(t, streamResp.Code, http.StatusOK, streamResp.Body.String())
+			contentType := streamResp.Header().Get("Content-Type")
+			if !strings.Contains(contentType, "text/event-stream") {
+				t.Fatalf("GET /events content-type = %q, want text/event-stream", contentType)
+			}
+			records := testutil.ParseSSE(t, streamResp.Body.String())
+			if len(records) != 1 || records[0].ID != "4" || records[0].Event != "status_changed" {
+				t.Fatalf("GET /events SSE records = %#v", records)
+			}
+			var eventPayload contract.LoopRunEventPayload
+			testutil.DecodeSSEData(t, records[0], &eventPayload)
+			if eventPayload.Kind != "status_changed" || eventPayload.Seq != 4 || eventPayload.WorkspaceID != "ws-1" {
+				t.Fatalf("GET /events payload = %#v", eventPayload)
+			}
 		}
 
 		deleteResp := performRequest(t, engine, http.MethodDelete, "/workspaces/ws-1/loops/alpha", nil)

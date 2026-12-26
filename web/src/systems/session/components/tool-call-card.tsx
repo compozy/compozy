@@ -24,6 +24,7 @@ import { getToolLabel, getToolSettledLabel, toolHeadingName } from "../lib/tool-
 import { ToolCallInspector, type InspectorPermissions } from "./tool-call-inspector";
 import { TranscriptToolIcon } from "./tool-renderers/tool-icon";
 import { toolIdentity, toolArguments, mcpServerName } from "../lib/tool-identity";
+import { resolveRowStatus } from "../lib/tool-row-status";
 import { toolExitCode } from "../lib/tool-exit-code";
 import * as tools from "@compozy/i18n/messages/transcript_tools";
 import type { UIMessage } from "../types";
@@ -63,8 +64,8 @@ export interface SessionToolCallRowProps {
   onRail?: boolean;
 }
 
-/** Tools whose opened body is a diff card that brings its own frame. */
-const DIFF_BODY_TOOLS = new Set(["Edit", "Write"]);
+/** These renderers provide their own frame and scrollable output. */
+const FRAMED_BODY_TOOLS = new Set(["Edit", "Write", "Bash"]);
 
 /** Tools with specialized expanded renderers own input+output — no card-level JSON. */
 const SPECIALIZED_TOOLS = new Set(["Bash", "Read", "Write", "Edit", "Grep", "Glob", "TodoWrite"]);
@@ -125,30 +126,6 @@ function failureText(message: UIMessage, locale: Locale): string {
 
 function diffStatLabel(additions: number, deletions: number, locale: Locale): string {
   return `${additions} ${additions === 1 ? m.transcript_cards_addition({}, { locale }) : m.transcript_cards_additions({}, { locale })}, ${deletions} ${deletions === 1 ? m.transcript_cards_deletion({}, { locale }) : m.transcript_cards_deletions({}, { locale })}`;
-}
-
-function resolveRowStatus({
-  outcome,
-  interrupted,
-  turnFailed,
-  derivedStatus,
-  hasMessagingState,
-}: {
-  outcome: string | undefined;
-  interrupted: boolean;
-  turnFailed: boolean;
-  derivedStatus: ToolCallStatus;
-  hasMessagingState: boolean;
-}): ToolCallStatus {
-  if (outcome === "declined" || outcome === "timed_out") return outcome;
-  if (outcome === "canceled" || interrupted) return "stopped";
-  if (outcome === "failed") return turnFailed ? "failed" : "absorbed";
-  if (outcome === "completed" || outcome === "success") {
-    return derivedStatus === "empty" && !hasMessagingState ? "empty" : "success";
-  }
-  if (derivedStatus === "failed" && !turnFailed) return "absorbed";
-  if (derivedStatus === "empty" && hasMessagingState) return "success";
-  return derivedStatus;
 }
 
 function hasExtraReadInput(args: Record<string, unknown> | undefined): boolean {
@@ -238,8 +215,14 @@ function toolCallPresentation({
   const isSpecialized = SPECIALIZED_TOOLS.has(registryTool);
   const showArtifactResult = message.toolResult?.truncated === true;
   const bodyVariant: "card" | "plain" =
-    DIFF_BODY_TOOLS.has(registryTool) && !showArtifactResult ? "plain" : "card";
-  const errorMessage = failed ? (messaging?.failure ?? failureText(message, locale)) : undefined;
+    FRAMED_BODY_TOOLS.has(registryTool) && !showArtifactResult ? "plain" : "card";
+  const showsCommandError =
+    registryTool === "Bash" &&
+    !showArtifactResult &&
+    !messaging &&
+    (message.toolResult?.error?.trim() || message.toolResult?.stderr?.trim());
+  const errorMessage =
+    failed && !showsCommandError ? (messaging?.failure ?? failureText(message, locale)) : undefined;
   // The word that carries a state the glyph does not: "failed" beside the
   // subtle × of an absorbed failure, "stopped" on the call the operator cut.
   const stateWord =

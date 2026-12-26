@@ -1,4 +1,5 @@
 import http from "node:http";
+import { humanizeAgentSlug } from "@compozy/client-core/identity";
 import { chromium, type BrowserContext, type Locator, type Page } from "@playwright/test";
 
 import { sessionWindowSelectors } from "../fixtures/selectors";
@@ -152,9 +153,9 @@ async function waitForComputerStatus(
 async function readControllerDeviceScopes(
   socketPath: string,
   controllerDeviceId: string
-): Promise<{ deviceId: string; scopes: string[] }> {
+): Promise<{ deviceId: string; scopes: string[]; admin: boolean }> {
   const res = await hostUdsJson<{
-    devices?: Array<{ id?: string; device_id?: string; scopes?: string[] }>;
+    devices?: Array<{ id?: string; device_id?: string; scopes?: string[]; admin: boolean }>;
   }>(socketPath, "GET", "/api/remote/devices");
   expect(res.status).toBe(200);
   const found = (res.data.devices ?? []).find(
@@ -167,6 +168,7 @@ async function readControllerDeviceScopes(
   }
   return {
     deviceId: found.device_id ?? found.id ?? controllerDeviceId,
+    admin: found.admin,
     scopes: [...(found.scopes ?? [])],
   };
 }
@@ -1490,6 +1492,122 @@ test.describe("Device revocation", () => {
 test.describe("Remote session terminal and files", () => {
   test.use({ scenario: "remote-session" });
 
+  test("A sessions-only grant can switch agents and continue a remote session", async ({
+    page,
+    lab,
+  }) => {
+    const host = lab.computers[0];
+    const { session_title: title, session_id: id, workspace_id: workspace } = lab;
+    if (!host?.id || !host.socket || !title || !id || !workspace) {
+      throw new Error(
+        "The remote operator fixture needs a named project session and a linked host."
+      );
+    }
+    const account = await hostUdsJson<{ device: { admin: boolean } }>(
+      host.socket,
+      "GET",
+      "/api/account"
+    );
+    expect(account.status).toBe(200);
+    expect(account.data.device.admin).toBe(true);
+    const original = await readControllerDeviceScopes(host.socket, lab.controller.device_id);
+    expect(original.admin).toBe(false);
+    expect(original.scopes).toContain("settings:write");
+    const remote = `/c/${host.id}/api`;
+    const computerPath = `/api/computers/${host.id}`;
+    const waitForScopes = async (scopes: readonly string[]) => {
+      await expect
+        .poll(
+          async () => {
+            const response = await page.request.get(computerPath);
+            if (!response.ok()) return null;
+            const computer = (await response.json()) as { status: string; scopes: string[] };
+            return computer.status === "connected" ? [...computer.scopes].sort() : null;
+          },
+          { timeout: 20_000 }
+        )
+        .toEqual([...scopes].sort());
+    };
+    const sessionScopes = ["sessions:operate"];
+    await setHostDeviceScopes(host.socket, original.deviceId, sessionScopes);
+    try {
+      await waitForScopes(sessionScopes);
+      expect((await page.request.get(`${remote}/agents`)).status()).toBe(403);
+      expect((await page.request.get(`${remote}/agent-instances`)).status()).toBe(403);
+      await page.goto("/sessions", { waitUntil: "domcontentloaded" });
+      const session = appWindow(page, "session");
+      const sidebar = await sessionSidebar(session);
+      const rows = sidebar.locator(`[data-slot="session-list-row"][data-computer-id="${host.id}"]`);
+      await rows.filter({ hasText: title }).click();
+      const ui = sessionWindowSelectors(session, page);
+      const agent = session.getByTestId("session-composer-agent-select");
+      const continueWith = async (
+        source: string,
+        target: string,
+        submit: () => Promise<void>,
+        message?: string
+      ) => {
+        const path = `${remote}/workspaces/${workspace}/sessions/${source}/continue`;
+        const [response] = await Promise.all([
+          page.waitForResponse(
+            res => res.request().method() === "POST" && new URL(res.url()).pathname === path
+          ),
+          submit(),
+        ]);
+        expect(response.ok()).toBe(true);
+        expect(response.request().postDataJSON()).toMatchObject({
+          agent_name: target,
+          ...(message ? { message } : {}),
+        });
+        const result = (await response.json()) as { session: { id: string } };
+        expect(result).toMatchObject({
+          derived: { source_session_id: source },
+          session: { agent_name: target, workspace_id: workspace },
+        });
+        expect(result.session.id).not.toBe(source);
+        await expect(session).toHaveAttribute(
+          "data-instance-key",
+          `${host.id}:${result.session.id}`
+        );
+        await expect(agent).toContainText(humanizeAgentSlug(target));
+        return result.session.id;
+      };
+
+      await agent.click();
+      await page.getByTestId("agent-command-item-remote-reviewer").click();
+      await expect(session.getByTestId("session-composer-agent-switch-note")).toBeVisible();
+      await ui.composerTextarea.fill("echo");
+      const childId = await continueWith(
+        id,
+        "remote-reviewer",
+        () => ui.composerSendButton.click(),
+        "echo"
+      );
+      await expect(session.getByText("echo from testhost", { exact: true })).toBeVisible();
+
+      await rows.filter({ has: page.getByTestId(`session-row-actions-${childId}`) }).hover();
+      await ui.sessionRowActions(childId).click();
+      await ui.sessionRowMenuItem("derive", childId).click();
+      await ui.sessionRowMenuItem("continue", childId).click();
+      const dialog = page.getByTestId("session-continue-dialog");
+      await dialog.getByTestId("session-continue-agent-select").click();
+      await page.getByTestId("agent-command-item-ssh-fixture-agent").click();
+      await continueWith(childId, "ssh-fixture-agent", () =>
+        dialog.getByTestId("session-continue-submit").click()
+      );
+      await expect(dialog).toBeHidden();
+    } finally {
+      await setHostDeviceScopes(host.socket, original.deviceId, original.scopes);
+      // A wider grant keeps the narrow connection valid. Reconnect to request a new grant.
+      for (const enabled of [false, true]) {
+        const response = await page.request.patch(computerPath, { data: { enabled } });
+        expect(response.status()).toBe(200);
+        expect(await response.json()).toMatchObject({ id: host.id, enabled });
+      }
+      await waitForScopes(original.scopes);
+    }
+  });
+
   test("E2E-004 open Terminal and Files on a remote session", async ({ page, lab }) => {
     const host = lab.computers[0];
     const {
@@ -1732,9 +1850,12 @@ test.describe("Free limit upgrade", () => {
     await expect(dialog.getByText(/Free includes 1 remote computer/i).first()).toBeVisible();
 
     // Open the U9 Upgrade sheet with annual preselected (US-002 AC-1).
+    const dialogLayer = await dialog.evaluate(node => Number(getComputedStyle(node).zIndex));
     await dialog.getByRole("button", { name: /Upgrade/i }).click();
     const sheet = page.getByTestId("account-upgrade-sheet");
     await expect(sheet).toBeVisible();
+    const sheetLayer = await sheet.evaluate(node => Number(getComputedStyle(node).zIndex));
+    expect(sheetLayer).toBeGreaterThan(dialogLayer);
     await expect(sheet.getByRole("radio", { name: /Pro annual/ })).toBeChecked();
     await expect(
       sheet.getByText("Prices in USD. Plus applicable taxes, calculated at checkout.")

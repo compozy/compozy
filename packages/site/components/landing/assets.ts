@@ -35,7 +35,6 @@ export const ASSET = {
   reports: at("s-reports.jpg"),
   session: at("s-session.jpg"),
   subagents: at("s-subagents.jpg"),
-  tasks: at("s-tasks.jpg"),
   terminal: at("s-terminal.jpg"),
   workspaces: at("s-workspaces.jpg"),
   ucBrief: at("uc-brief.jpg"),

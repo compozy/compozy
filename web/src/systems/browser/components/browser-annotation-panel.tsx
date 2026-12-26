@@ -171,7 +171,9 @@ function AnnotationTools({ editor, voice, expanded, onExpandedChange, commentRef
                 <TooltipTrigger render={<span className="truncate" />}>
                   {element.component_name || element.summary || element.selector}
                 </TooltipTrigger>
-                <TooltipContent>{element.selector}</TooltipContent>
+                <TooltipContent>
+                  {[element.selector, element.source].filter(Boolean).join(" · ")}
+                </TooltipContent>
               </Tooltip>
               <Tooltip>
                 <TooltipTrigger

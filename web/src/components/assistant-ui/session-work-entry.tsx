@@ -144,7 +144,7 @@ export function SessionWorkEntryView({
   );
 }
 
-const railStep = "session-rail-step min-w-0 before:left-[13px]! after:left-[13px]!";
+const railStep = "session-rail-step min-w-0";
 
 function WorkDisclosure({
   name,

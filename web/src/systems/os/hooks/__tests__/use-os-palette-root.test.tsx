@@ -993,6 +993,24 @@ describe("useOsPaletteRoot", () => {
     expect(paletteDispatch.run.mock.lastCall?.[0]).toMatchObject({ id: "app.open.loops" });
   });
 
+  it("Should keep the full search scope accessible when the compact palette shortens its prompt", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("max-width"),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    renderPalette();
+
+    expect(screen.getByPlaceholderText("Search…")).toHaveRole("combobox");
+    expect(screen.getByRole("dialog")).toHaveAccessibleDescription(
+      "Search apps, sessions, messages, and actions"
+    );
+  });
+
   it("Should never widen session lookup to every project while resolution is pending [RA0289]", () => {
     paletteMocks.pending = true;
     renderRoot();

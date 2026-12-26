@@ -168,7 +168,7 @@ function desktopCardClassName(active: boolean, dropTarget: boolean, lifted: bool
   return cn(
     "group/card relative flex min-w-0 flex-col gap-3 rounded-xl bg-card p-3 shadow-card transition-shadow duration-fast",
     active && "ring-2 ring-fg",
-    dropTarget && "bg-brand-tint ring-2 ring-brand",
+    dropTarget && "bg-linear-to-b from-brand-tint to-brand-tint ring-2 ring-brand",
     lifted && "z-10 rotate-1 shadow-elevated"
   );
 }

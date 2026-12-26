@@ -5,7 +5,7 @@ import { fixtureRequests } from "@/data/needs-you-fixtures";
 import { TabScreenFrame } from "@/gallery/screen-frames";
 
 import { RequestScroll } from "./needs-you-list";
-import { TEXT_ANSWER_CHOICE, questionChoiceId } from "./needs-you-store";
+import { TEXT_ANSWER_CHOICE, questionChoiceId } from "./question-answer";
 import { RequestCard } from "./request-card";
 import {
   OTHER_DEVICE,
@@ -52,6 +52,23 @@ export const TextWritten: Story = { args: { entry: storyEntry(freeText, undefine
 export const SeveralChoices: Story = { args: { entry: storyEntry(multiple) } };
 
 export const QuestionGroup: Story = { args: { entry: storyEntry(batch) } };
+
+export const SelectedChoices: Story = {
+  args: {
+    entry: {
+      ...storyEntry(multiple, undefined, { step: 0, answers: [{ choiceIndices: [0, 2] }] }),
+      canAnswerSet: true,
+    },
+  },
+};
+export const SecondQuestion: Story = {
+  args: {
+    entry: {
+      ...storyEntry(batch, undefined, { step: 1, answers: [{ text: "main" }] }),
+      canAnswerSet: true,
+    },
+  },
+};
 
 export const SendingChoice: Story = {
   args: { entry: storyEntry(choices, { kind: "sending", choice: questionChoiceId(1) }) },

@@ -25,7 +25,7 @@ import type {
   MarketplaceEnableFailure,
   MarketplaceEnableTarget,
 } from "../types";
-import { marketplaceOriginKey } from "../lib/marketplace-installed-view";
+import { installedDisplayName, marketplaceOriginKey } from "../lib/marketplace-installed-view";
 import { useStoreBinding } from "@/hooks/use-store-binding";
 import {
   marketplaceActionControllerLogic,
@@ -182,7 +182,7 @@ function useMarketplaceActionController(
       toast.error(
         marketplaceErrorMessage(
           error,
-          m.marketplace_failed_to_update_name({ name: item.extension.name }, { locale })
+          m.marketplace_failed_to_update_name({ name: installedDisplayName(item) }, { locale })
         )
       );
     }
@@ -242,10 +242,11 @@ function useMarketplaceActionController(
 
   const runInstalledUpdate = (item: InstalledExtensionView, allowUnverified: boolean) => {
     const name = item.extension.name;
+    const label = installedDisplayName(item);
     const version = item.listing?.version ?? item.extension.remote_version;
     void withPendingItem(item, async () => {
       const done = await runUpdate(
-        name,
+        label,
         {
           body: {
             ...extensionUpdateScope(item.extension),
@@ -259,7 +260,7 @@ function useMarketplaceActionController(
       setInstalledTrust(current => (current === item ? null : current));
       if (done) {
         pending.flashItem(item);
-        updatedToast(name, version);
+        updatedToast(label, version);
       }
     });
   };

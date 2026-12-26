@@ -4,6 +4,7 @@
 // The full chip keeps the worktree name.
 // Boundary IN: SessionWorktreeBindingChip public props and worktree fixtures.
 // Boundary OUT: Topbar placement and worktree state derivation.
+import { LocaleProvider } from "@compozy/i18n/react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -64,27 +65,42 @@ describe("SessionWorktreeBindingChip", () => {
   });
 
   it.each([
-    ["missing", worktreeMissingFixture, "resolve"],
-    ["pending", worktreePendingFixture, "context"],
-    ["failed", worktreeFailedFixture, "context"],
-  ] as const)("Should recover a %s worktree from the compact chip", (state, worktree, action) => {
-    const onResolve = vi.fn();
-    const onOpenContext = vi.fn();
-    render(
-      <SessionWorktreeBindingChip
-        compact
-        onOpenContext={onOpenContext}
-        onResolve={onResolve}
-        worktree={worktree}
-        worktreeId={worktree.id}
-      />
-    );
+    ["missing", worktreeMissingFixture, "resolve", "Worktree missing", "Worktree ausente"],
+    ["pending", worktreePendingFixture, "context", "Creating worktree", "Criando worktree"],
+    [
+      "failed",
+      worktreeFailedFixture,
+      "context",
+      "Worktree creation failed",
+      "Falha ao criar a worktree",
+    ],
+  ] as const)(
+    "Should recover a %s worktree from the compact chip",
+    (state, worktree, action, en, pt) => {
+      const onResolve = vi.fn();
+      const onOpenContext = vi.fn();
+      const view = (locale: "en" | "pt-BR") => (
+        <LocaleProvider locale={locale}>
+          <SessionWorktreeBindingChip
+            compact
+            onOpenContext={onOpenContext}
+            onResolve={onResolve}
+            worktree={worktree}
+            worktreeId={worktree.id}
+          />
+        </LocaleProvider>
+      );
+      const { rerender } = render(view("en"));
 
-    const chip = screen.getByRole("button", { name: new RegExp(`^Worktree ${worktree.name} `) });
-    expect(chip).toHaveAttribute("data-state", state);
-    expect(chip).toHaveTextContent(`Worktree ${state}`);
-    fireEvent.click(chip);
-    expect(action === "resolve" ? onResolve : onOpenContext).toHaveBeenCalledOnce();
-    expect(action === "resolve" ? onOpenContext : onResolve).not.toHaveBeenCalled();
-  });
+      const chip = screen.getByRole("button", { name: new RegExp(`^Worktree ${worktree.name} `) });
+      expect(chip).toHaveAttribute("data-state", state);
+      expect(chip).toHaveTextContent(en);
+      rerender(view("pt-BR"));
+      expect(chip).toHaveTextContent(pt);
+      expect(chip).toHaveAttribute("data-state", state);
+      fireEvent.click(chip);
+      expect(action === "resolve" ? onResolve : onOpenContext).toHaveBeenCalledOnce();
+      expect(action === "resolve" ? onOpenContext : onResolve).not.toHaveBeenCalled();
+    }
+  );
 });

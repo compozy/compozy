@@ -4,6 +4,7 @@
 // than hydrated history or page lengths, and keep their workspace/profile scope.
 // Each bell item kind maps to the row that names what it opens.
 // Owning layer: OS attention query adapter. Canonical suite: this hook test.
+import { LocaleProvider } from "@compozy/i18n/react";
 import { act, renderHook as renderReactHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -703,6 +704,144 @@ describe("useOsAttention", () => {
           ? "Agents can use these accounts. To remove them, open Settings, Browser."
           : "Text of the daemon",
       }),
+    ]);
+  });
+
+  it("Should translate daemon notices and leave identical interaction and agent text intact on a locale switch", () => {
+    const item = {
+      kind: "session",
+      source_id: "issue-test",
+      workspace_id: "ws-other",
+      workspace_label: "other",
+      title: "Plan",
+      occurred_at: "2026-09-10T12:00:00Z",
+      item_index: 0,
+      generation: 0,
+      redacted: false,
+      finished: false,
+    };
+    notificationResponse = {
+      snapshot: "snapshot",
+      total: 11,
+      needs_you: 9,
+      finished: 2,
+      items: [
+        { ...item, id: "needs", detail: "needs-attention", badge: "needs-attention" },
+        {
+          ...item,
+          id: "quoted",
+          detail: "needs-attention",
+          badge: "needs-attention",
+          detail_source: "interaction",
+        },
+        {
+          ...item,
+          id: "later",
+          kind: "operator-notice",
+          title: "Back from Later",
+          detail: "Plan — Review draft",
+          detail_source: "later_return",
+        },
+        {
+          ...item,
+          id: "agent",
+          kind: "operator-notice",
+          title: "Back from Later",
+          detail: "Review draft",
+        },
+        {
+          ...item,
+          id: "hook",
+          kind: "retired-hook",
+          source_id: "retired_task_pre_claim_hook",
+          retired_hook_count: 2,
+          detail: "old hook",
+        },
+        {
+          ...item,
+          id: "legacy-failure",
+          source_id: "old-job",
+          kind: "automation-job-failure",
+          detail: "Run failed",
+        },
+        {
+          ...item,
+          id: "failures",
+          source_id: "new-job",
+          kind: "automation-job-failure",
+          detail: "Run failed",
+          unread_failures: 3,
+        },
+        {
+          ...item,
+          id: "restart",
+          kind: "operator-notice",
+          action: "restart_limit_reached",
+          resource: "weather",
+          detail: "Extension stopped",
+        },
+        {
+          ...item,
+          id: "redacted",
+          kind: "operator-notice",
+          action: "restart_limit_reached",
+          resource: "hidden",
+          redacted: true,
+          detail: "Private notice",
+        },
+        {
+          ...item,
+          id: "done",
+          detail: "done",
+          badge: "done",
+          finished: true,
+          detail_source: "badge",
+        },
+        {
+          ...item,
+          id: "layout",
+          kind: "layout-upgrade",
+          detail: "layout",
+          finished: true,
+          floating_to_tabs: 3,
+          minimized_to_tabs: 2,
+          pins_dropped: 1,
+        },
+      ],
+    };
+    let locale: "en" | "pt-BR" = "en";
+    const client = new QueryClient();
+    const { result, rerender } = renderReactHook(() => useOsAttention(workspace, "live", false), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>
+          <LocaleProvider locale={locale}>{children}</LocaleProvider>
+        </QueryClientProvider>
+      ),
+    });
+    expect(result.current.sections.needsYou[0]).toMatchObject({ reason: "Needs attention" });
+    expect(result.current.sections.finished[0]).toMatchObject({ reason: "Done" });
+    locale = "pt-BR";
+    rerender();
+    expect(result.current.sections.needsYou).toMatchObject([
+      { reason: "Requer atenção" },
+      { reason: "needs-attention" },
+      { title: "De volta de Mais tarde", reason: "Plan — Review draft" },
+      { title: "Back from Later", reason: "Review draft" },
+      { reason: expect.stringContaining("Hooks desativados · 2") },
+      { reason: "Falha na execução" },
+      { reason: "3 falhas não lidas" },
+      {
+        title: "weather parou após várias falhas",
+        reason: "Consulte os logs da extensão e ative-a no Marketplace.",
+      },
+      { title: "Plan", reason: "Private notice" },
+    ]);
+    expect(result.current.sections.finished).toMatchObject([
+      { reason: "Concluído" },
+      {
+        title: "Suas janelas agora são abas",
+        reason: expect.stringContaining("3 flutuantes, 2 minimizadas"),
+      },
     ]);
   });
 

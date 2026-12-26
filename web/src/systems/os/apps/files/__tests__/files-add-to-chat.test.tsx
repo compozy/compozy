@@ -244,6 +244,19 @@ describe("FilesAddToChatProvider", () => {
     await waitFor(() => expect(screen.queryByTestId("files-chat-sessions")).toBeNull());
   });
 
+  it("Should distinguish a search without a match from a project without sessions", async () => {
+    open();
+    harness.catalog.sessions = [session("older")];
+    renderWindow();
+    await screen.findByTestId("files-chat-session-older");
+    fireEvent.change(screen.getByPlaceholderText("Search sessions"), {
+      target: { value: "missing-zzzzz" },
+    });
+    expect(await screen.findByText("No matching sessions")).toBeInTheDocument();
+    expect(screen.queryByText("No sessions here")).toBeNull();
+    expect(screen.getByTestId("files-chat-new-session")).toBeInTheDocument();
+  });
+
   it("Should read the next page while the list has only sessions of worktrees", async () => {
     open();
     harness.catalog.hasMore = true;

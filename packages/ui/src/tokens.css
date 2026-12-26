@@ -66,7 +66,7 @@
   --color-indicator: #777777;
   /* Control knob (switch thumb): the lightest ink in either theme — the
      near-white fg on dark, pure white on light — so an off switch reads as a
-     light knob on its line-strong track, never a heavy dark disc. */
+     light knob on its indicator track, never a heavy dark disc. */
   --color-knob: #ececec;
 
   /* Text. fg-2 = mix(muted-foreground 60%, fg) and fg-3 = mix(fg 70%, muted-foreground), the
@@ -128,7 +128,7 @@
   --color-destructive-tint: rgba(248, 113, 113, 0.1);
   /* Text on the destructive-solid fill (the previous brand ink). */
   --color-destructive-ink: #17110f;
-  --color-info: #8e8eb5;
+  --color-info: #a3a3c5;
   --color-info-tint: rgba(142, 142, 181, 0.12);
   --color-well: #1e342c;
   /* Identity-well glyph ink: mint that clears 3:1 on --color-well. */
@@ -394,7 +394,7 @@
 
   /* Leading. */
   --leading-small-body: var(--text-small-body--line-height);
-  /* Prose-body leading for description-card and chat-tool-card markdown
+  /* Prose-body leading for chat-tool-card markdown
      surfaces. Compact-prose surfaces (chat message body, code-block)
      use Tailwind's `leading-relaxed` (1.625). */
   --leading-prose: 1.7;
@@ -494,13 +494,8 @@
   --shadow-destructive-inset: inset 0 0 0 1px
     color-mix(in oklab, var(--color-destructive) 30%, transparent);
 
-  /* Z-index scale — the only sanctioned stacking values (never bare 999/9999).
-     Window-body tiers: menu 40 · scrim 60 · sheet 61. Shell chrome tiers are
-     higher and fixed: menubar 500 · rail 600 · popover 900 · overlay 1000 ·
-     toasts 1200. */
-  --z-menu: 40;
-  --z-scrim: 60;
-  --z-sheet: 61;
+  /* A dialog above another modal must clear the base overlay (50). */
+  --z-sheet: 60;
 
   /* Component geometry — keyed into the @theme `--height-*` / `--width-*` /
      `--min-width-*` / `--size-*` namespaces so Tailwind generates bare utilities
@@ -531,9 +526,9 @@
   /* Calm transcript geometry. */
   --height-transcript-row: 22px;
   --height-transcript-line: 24px;
-  --size-transcript-icon-well: 18px;
+  --size-transcript-icon-well: 20px;
   --spacing-transcript-inline-gap: 7px;
-  --spacing-transcript-detail-indent: 25px;
+  --spacing-transcript-detail-indent: 32px;
   --spacing-transcript-detail-gutter: 11px;
   --spacing-transcript-message-y: 7px;
   --spacing-transcript-turn-gap: 18px;
@@ -544,7 +539,7 @@
      Select / NativeSelect / CommandSelect / InputGroup = 30 (button
      `default`); compact (Select sm, NativeSelect sm, Command input) = 26
      (button `sm`); toolbar search = 26, level with `sm` toolbar buttons and
-     PillGroup / RouteNav segments; textarea min body = 84. */
+     PillGroup segments; textarea min body = 84. */
   --height-input: 30px;
   --height-control-compact: 26px;
   --height-search: 26px;
@@ -611,11 +606,6 @@
   --spacing-workspaces-tile-gap: 7px;
   --spacing-workspaces-caption-gap: 3px;
   --spacing-workspaces-menu-gap: 5px;
-
-  /* QR geometry — fixed physical sizes preserve a scanable quiet zone. */
-  --size-qr-code-sm: 128px;
-  --size-qr-code-default: 176px;
-  --size-qr-code-lg: 224px;
 
   /* Icon-well ladder + status vocabulary + avatar sizes. */
   --size-icon-well-row: 34px; /* listing-row identity well */

@@ -6,6 +6,7 @@ import type { RefObject } from "react";
 import { Command, CommandEmpty, CommandInput, CommandList } from "@compozy/ui";
 import { FileText, Globe } from "@compozy/ui/icons";
 
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 import { fileSearchText, SessionSearchNote } from "@/systems/session/components/session-search";
 
@@ -156,6 +157,7 @@ export function OsPaletteRootFrame({
 }: OsPaletteRootFrameProps) {
   const locale = useLocale();
 
+  const compact = useMediaQuery("(max-width: 30rem)");
   const view = rootFrameView(model, selected, values, locale);
   const search = model.destination ? undefined : model.entities.sessionSearch;
   return (
@@ -178,7 +180,9 @@ export function OsPaletteRootFrame({
         <CommandInput
           variant="quiet"
           autoFocus
-          placeholder={view.placeholder}
+          placeholder={
+            compact && !model.destination ? m.shell_search({}, { locale }) : view.placeholder
+          }
           value={model.query}
           onKeyDown={event => {
             if (event.key !== "ArrowRight") return;

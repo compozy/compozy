@@ -35,6 +35,11 @@ function accountDevice(name: string): AccountDevicePayload {
 }
 
 describe("toRemoteDeviceView", () => {
+  it("retains both browser grants when the device permissions change", () => {
+    const scopes = ["sessions:operate", "browsers:read", "browsers:operate"];
+    expect(toRemoteDeviceView({ ...REMOTE_DEVICE, scopes }).scopesOnLocal).toEqual(scopes);
+  });
+
   it("prefers the account device name over the host name", () => {
     const byId = new Map([[REMOTE_DEVICE.id, accountDevice("Work laptop")]]);
 

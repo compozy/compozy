@@ -362,6 +362,14 @@ func TestManagerLaterLifecycle(t *testing.T) {
 func TestLaterReasonPlainText(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should preserve the name and the plain reason as the translatable notice context", func(t *testing.T) {
+		t.Parallel()
+		returned := store.SessionLaterReturn{Name: "Release", Reason: "**waiting** for notes"}
+		if got := laterReturnNotificationBody(returned); got != "Release — waiting for notes" {
+			t.Fatalf("later notification body = %q", got)
+		}
+	})
+
 	cases := []struct {
 		name   string
 		reason string

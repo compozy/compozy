@@ -21,13 +21,16 @@ function Harness({
   items,
   initialScroll = "start",
   listElement,
+  pinnedKeys,
 }: {
   items: readonly Row[];
+  pinnedKeys?: ReadonlySet<string>;
   initialScroll?: VirtualListInitialScroll;
   listElement?: "ol" | "ul";
 }) {
   const list = useVirtualList({
     items,
+    pinnedKeys,
     getKey: row => row.id,
     estimateSize: () => ROW_PX,
     initialScroll,
@@ -116,6 +119,19 @@ describe("VirtualList", () => {
   beforeEach(installLayout);
   afterEach(() => {
     for (const restore of restorers.splice(0).reverse()) restore();
+  });
+
+  it("Should retain pinned rows outside the viewport until the owner releases them", () => {
+    const items = rows(0, 500);
+    const { rerender } = render(
+      <Harness items={items} pinnedKeys={new Set(["r0", "r420", "r499"])} />
+    );
+    expect(screen.getAllByText("Row 0")).toHaveLength(1);
+    expect(screen.getByText("Row 420")).toBeInTheDocument();
+    expect(screen.queryByText("Row 419")).not.toBeInTheDocument();
+    rerender(<Harness items={items} pinnedKeys={new Set(["r499"])} />);
+    expect(screen.queryByText("Row 420")).not.toBeInTheDocument();
+    expect(screen.getByText("Row 499")).toBeInTheDocument();
   });
 
   it("Should mount only a window of rows, not the whole list", () => {

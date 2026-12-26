@@ -1,15 +1,22 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/profiles";
-import spriteUrl from "lucide-static/sprite.svg?url";
 
 import type { SymbolIconOption, SymbolSwatch, SymbolValue } from "@compozy/ui";
 
 import type { ProfilePayload } from "../types";
 
-/** Sprite that renders every Lucide icon slug the daemon accepts. */
-export const PROFILE_SPRITE_URL = spriteUrl;
+// Vite imports the asset URLs here. An SVG use element fetches only the selected group.
+const sprites = import.meta.glob<string>("../assets/lucide/*.svg", {
+  eager: true,
+  query: "?url&no-inline",
+  import: "default",
+});
 
-/** Emojibase JSON copied into the build by vite.config.ts (works offline). */
+export function profileSpriteUrl(name: string): string {
+  return sprites[`../assets/lucide/lucide-${name[0]}.svg`] ?? "";
+}
+
+/** Emojibase JSON from the local picker mirror (works offline). */
 export const PROFILE_EMOJIBASE_URL = "/assets/emojibase";
 
 /**

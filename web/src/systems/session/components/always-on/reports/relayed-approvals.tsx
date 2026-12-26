@@ -16,7 +16,7 @@ import { AgentAvatar, Marker, Receipt } from "@compozy/ui";
 import { inlineMessage } from "@/lib/inline-message";
 import { isSingular } from "@/lib/plural";
 import type { AgentInstancePayload } from "@/systems/agent";
-import { PROFILE_SPRITE_URL } from "@/systems/profiles";
+import { profileSpriteUrl } from "@/systems/profiles";
 import { terminalPermissionDetail } from "@/systems/terminal/parts";
 
 import { usePermissionDock } from "../../../hooks/use-permission-dock";
@@ -96,7 +96,7 @@ function RelayedAsk({
           provider={agent.provider}
           quietIdle
           size={32}
-          spriteUrl={PROFILE_SPRITE_URL}
+          spriteUrl={profileSpriteUrl}
           surfaceClassName="ring-card"
         />
       }

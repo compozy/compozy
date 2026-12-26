@@ -6,11 +6,29 @@ import (
 	"maps"
 	"strings"
 
+	"github.com/gin-gonic/gin"
+
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/windowmanager"
 )
+
+// The v0.8.19 client validates every shortcut before it accepts the section.
+// Only clients that request this JSON representation can read layout markers.
+// Remove the physical-only projection in v0.9.0, after the v0.8.19 compatibility window.
+const layoutShortcutMediaType = "application/json; shortcuts=layout-v1"
+
+func projectWindowManagerShortcuts(c *gin.Context, section *contract.SettingsWindowManagerResponse) {
+	c.Writer.Header().Add("Vary", "Accept")
+	if c.GetHeader("Accept") == layoutShortcutMediaType {
+		c.Header("Content-Type", layoutShortcutMediaType)
+		return
+	}
+	for command, binding := range section.Config.Shortcuts {
+		section.Config.Shortcuts[command] = binding.Codes()
+	}
+}
 
 // settingsWindowManagerSectionResponse projects the canonical section without discarding required zero-valued settings.
 func settingsWindowManagerSectionResponse(

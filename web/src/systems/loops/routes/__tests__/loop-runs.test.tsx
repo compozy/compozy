@@ -159,7 +159,7 @@ describe("Loop request attention routes", () => {
       "os-attention-loop-request-ws_launch_hq:looprun_release_train:confirm-rollout:0"
     );
     expect(row).toHaveTextContent("launch-hq");
-    expect(row).toHaveTextContent("release-train — ask");
+    expect(row).toHaveTextContent("release-train — Question");
     await user.click(row);
     await waitFor(() => expect(screen.queryByTestId("os-bell-popover")).not.toBeInTheDocument());
     await waitFor(() =>

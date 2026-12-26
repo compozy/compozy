@@ -1,4 +1,4 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import { NativeSelect, NativeSelectOption, Switch } from "@compozy/ui";
@@ -7,11 +7,11 @@ import { SettingRow } from "@/systems/settings/components/setting-row";
 import { SettingsAdvancedFold } from "@/systems/settings/components/settings-advanced-fold";
 
 import {
-  LOAD_BALANCING_WEIGHT_OPTIONS,
+  loadBalancingWeightOptions,
   type ComputerFixture,
   type LoadBalancingWeight,
   type LocalComputerFixture,
-} from "../mocks/remote-computers-types";
+} from "../lib/remote-computers-types";
 import { ComputerLoadMeter } from "./computer-load-meter";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 
@@ -30,12 +30,13 @@ function foldedSummaryText(
   enabled: boolean,
   local: LocalComputerFixture,
   computers: readonly ComputerFixture[],
-  locale: Locale = getLocale()
+  options: ReturnType<typeof loadBalancingWeightOptions>,
+  locale: Locale
 ): string {
   if (!enabled) return m.computers_off({}, { locale });
   const overrides: string[] = [];
   const labelFor = (weight: LoadBalancingWeight) =>
-    LOAD_BALANCING_WEIGHT_OPTIONS.find(option => option.value === weight)?.shortLabel ??
+    options.find(option => option.value === weight)?.shortLabel ??
     m.computers_priority_short_normal({}, { locale });
 
   if (local.localRunAgents && local.loadBalancingWeight !== 50) {
@@ -77,7 +78,8 @@ export function LoadBalancingSection({
 
   if (connectedTotal < 2 && !enabled) return null;
 
-  const summary = foldedSummaryText(enabled, local, connected, locale);
+  const options = loadBalancingWeightOptions(locale);
+  const summary = foldedSummaryText(enabled, local, connected, options, locale);
 
   return (
     <SettingsAdvancedFold
@@ -127,7 +129,7 @@ export function LoadBalancingSection({
                   size="sm"
                   value={String(local.loadBalancingWeight)}
                 >
-                  {LOAD_BALANCING_WEIGHT_OPTIONS.map(option => (
+                  {options.map(option => (
                     <NativeSelectOption key={option.value} value={String(option.value)}>
                       {option.label}
                     </NativeSelectOption>
@@ -171,7 +173,7 @@ export function LoadBalancingSection({
                   size="sm"
                   value={String(computer.loadBalancingWeight)}
                 >
-                  {LOAD_BALANCING_WEIGHT_OPTIONS.map(option => (
+                  {options.map(option => (
                     <NativeSelectOption key={option.value} value={String(option.value)}>
                       {option.label}
                     </NativeSelectOption>

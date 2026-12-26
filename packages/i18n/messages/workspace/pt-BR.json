@@ -367,5 +367,10 @@
     "workspace_leftover_many": "{count} arquivos restantes",
     "workspace_unpushed_one": "1 commit não enviado",
     "workspace_unpushed_many": "{count} commits não enviados",
-    "workspace_per_run": "por execução"
+    "workspace_per_run": "por execução",
+    "workspace_worktree_state_pending": "Criando",
+    "workspace_worktree_state_discovered": "Detectada",
+    "workspace_worktree_state_missing": "Ausente",
+    "workspace_worktree_state_error": "Ilegível",
+    "workspace_worktree_state_failed": "Falha"
 }

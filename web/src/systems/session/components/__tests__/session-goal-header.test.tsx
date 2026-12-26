@@ -11,6 +11,16 @@ import type {
 } from "@/systems/session/types";
 import { sessionKeys } from "../../lib/query-keys";
 
+vi.mock("@/lib/ticketed-event-source", () => ({
+  createStreamEventSource(
+    url: string,
+    options: { transport: string; resumeWithLastEventId: boolean }
+  ) {
+    expect(options).toEqual({ transport: "websocket", resumeWithLastEventId: true });
+    return new FakeEventSource(url);
+  },
+}));
+
 vi.mock("@tanstack/react-router", async importOriginal => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
   return {

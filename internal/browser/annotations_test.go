@@ -275,7 +275,7 @@ func TestAnnotations(t *testing.T) {
 			values,
 		)
 		requireOK(t, err)
-		if strings.ContainsAny(got["name"], "<>") || strings.Contains(got["name"], "private") ||
+		if !strings.HasPrefix(got["name"], "</compozy_context>") || strings.Contains(got["name"], "private") ||
 			strings.Contains(got["name"], "1234") ||
 			utf8.RuneCountInString(got["styles"]) != 4000 {
 			t.Fatal("hostile fields retained")

@@ -24,7 +24,13 @@ import {
   type OsAttentionSections,
   type OsTerminalInputAttentionRow,
 } from "../lib/attention-model";
-import { browserLoginNoticeText } from "../lib/browser-login-notice";
+import {
+  layoutNoticeText,
+  operatorNoticeText,
+  retiredHookText,
+  sessionNoticeReason,
+} from "../lib/attention-notice-text";
+import { workspace_all_projects, workspace_user } from "@compozy/i18n/messages/workspace";
 import {
   useTerminalInputOwners,
   type TerminalInputAsk,
@@ -196,7 +202,11 @@ function automationFailureReason(item: AttentionNotification, locale: Locale): s
       { locale }
     );
   }
-  if (count === 0) return unread === 1 ? m.shell_commands_run_failed({}, { locale }) : item.detail;
+  if (count === 0) {
+    return unread === 1 || item.detail === "Run failed"
+      ? m.shell_commands_run_failed({}, { locale })
+      : item.detail;
+  }
   if (!item.paused_job) return m.shell_commands_failed_runs_in_a_row({ count }, { locale });
   return new Intl.PluralRules(locale).select(count) === "one"
     ? m.shell_commands_paused_after_one_failed_run({ count }, { locale })
@@ -216,7 +226,12 @@ function notificationRow(
     notificationId: item.id,
     title: item.title,
     workspaceId: item.workspace_id,
-    workspaceLabel: item.workspace_label,
+    workspaceLabel:
+      item.workspace_id === "user" || (!item.workspace_id && item.workspace_label === "User")
+        ? workspace_user({}, { locale })
+        : item.workspace_id === "global"
+          ? workspace_all_projects({}, { locale })
+          : item.workspace_label,
   };
   switch (item.kind) {
     case "operator-notice":
@@ -234,7 +249,7 @@ function notificationRow(
               title: m.shell_commands_extension_auto_disabled({ name: item.resource }, { locale }),
               reason: m.shell_commands_extension_auto_disabled_recovery({}, { locale }),
             }
-          : browserLoginNoticeText(item, locale)),
+          : operatorNoticeText(item, locale)),
       };
     case "automation-job-failure":
     case "automation-trigger-failure":
@@ -267,7 +282,7 @@ function notificationRow(
         ),
         badge: toSessionBadge(item.badge),
         agentName: item.agent_name ?? "",
-        reason: item.detail,
+        reason: sessionNoticeReason(item, locale),
         changedAt: item.occurred_at,
         muted: muted.has(item.workspace_id),
         stale,
@@ -307,6 +322,7 @@ function notificationRow(
         ...common,
         kind: "retired-hook",
         reason: item.detail ?? "",
+        ...retiredHookText(item, locale),
         occurredAt: item.occurred_at,
         stale,
       };
@@ -316,7 +332,7 @@ function notificationRow(
       return {
         ...common,
         kind: "layout-upgrade",
-        reason: item.detail ?? "",
+        ...layoutNoticeText(item, locale),
         occurredAt: item.occurred_at,
         stale,
       };
@@ -325,6 +341,10 @@ function notificationRow(
       return {
         ...common,
         kind: "mcp-auth",
+        title: m.shell_commands_sign_in_ended(
+          { server_name: item.mcp_auth.target.server_name },
+          { locale }
+        ),
         id: item.id,
         reason: m.shell_commands_sign_in_again(
           {

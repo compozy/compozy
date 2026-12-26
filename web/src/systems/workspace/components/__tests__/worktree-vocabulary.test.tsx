@@ -4,6 +4,7 @@
 // remote-derived values are stamped stale. Chip, dot, signals and the removal facts share this one
 // invariant family, so they share one suite instead of duplicating it.
 // Owning layer: workspace domain components. Canonical suite: this component test.
+import { LocaleProvider } from "@compozy/i18n/react";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -45,23 +46,35 @@ describe("WorktreeStateChip", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it.each(["pending", "discovered", "missing", "error", "failed"] as const)(
-    "Should render the %s chip with its own label",
-    state => {
-      render(<WorktreeStateChip state={state} />);
-
-      expect(screen.getByText(state)).toBeVisible();
-    }
-  );
+  it.each([
+    ["pending", "Creating", "Criando"],
+    ["discovered", "Discovered", "Detectada"],
+    ["missing", "Missing", "Ausente"],
+    ["error", "Unreadable", "Ilegível"],
+    ["failed", "Failed", "Falha"],
+  ] as const)("Should keep the %s state and translate its label in place", (state, en, pt) => {
+    const { rerender } = render(
+      <LocaleProvider locale="en">
+        <WorktreeStateChip state={state} />
+      </LocaleProvider>
+    );
+    expect(screen.getByText(en)).toBeVisible();
+    rerender(
+      <LocaleProvider locale="pt-BR">
+        <WorktreeStateChip state={state} />
+      </LocaleProvider>
+    );
+    expect(screen.getByText(pt)).toHaveAttribute("data-state", state);
+  });
 
   it("Should keep error and failed as distinct states", () => {
     const { rerender } = render(<WorktreeStateChip state="error" />);
-    expect(screen.getByText("error")).toBeVisible();
+    expect(screen.getByText("Unreadable")).toBeVisible();
 
     rerender(<WorktreeStateChip state="failed" />);
     // A rolled-back creation is not an unreadable status (TechSpec N-004).
-    expect(screen.queryByText("error")).toBeNull();
-    expect(screen.getByText("failed")).toBeVisible();
+    expect(screen.queryByText("Unreadable")).toBeNull();
+    expect(screen.getByText("Failed")).toBeVisible();
   });
 });
 

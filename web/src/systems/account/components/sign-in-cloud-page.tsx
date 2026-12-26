@@ -4,10 +4,7 @@ import { AlertTriangle, CheckCircle2, CircleAlert, MailIcon } from "@compozy/ui/
 
 import { Button } from "@compozy/ui";
 
-import type {
-  CloudPageKind,
-  SignInProvider,
-} from "@/systems/computers/mocks/remote-computers-fixtures-sign-in";
+import type { CloudPageKind, SignInProvider } from "@/systems/account/lib/sign-in-contract";
 
 import { providerDisplayName } from "../lib/provider-display-name";
 import {

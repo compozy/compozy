@@ -206,3 +206,8 @@ must keep that branch as its base. Choose a base in the selector: that choice mu
 without a commit: Uncommitted must list each file as new, and Branch must not appear. In a folder that is
 not a repository, the panel must still say so. Make `.git` unreadable: the panel must offer Retry and must
 not say that the folder is not a repository.
+
+### Literal percent names
+
+1. Add files named `100%.txt`, `new%20file` and `new file`. Check all three diffs independently.
+2. Add a name that represents an encoded parent component. Confirm that the total counts it and shows partial results.

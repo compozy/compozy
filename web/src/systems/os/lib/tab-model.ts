@@ -1,6 +1,15 @@
 import { descendantWindowIds } from "./layout-minimums";
 import type { DesktopId, LayoutDesktop, LayoutTab, TabId, WindowId } from "./window-manager-types";
 
+/** The tab list separates the IDs it owns with spaces. */
+export function tabControlId(tabId: string) {
+  return `os-tab-${encodeURIComponent(tabId)}`;
+}
+
+export function tabPanelId(tabId: string) {
+  return `os-panel-${encodeURIComponent(tabId)}`;
+}
+
 /** Every window of a tab, in reading order. */
 export function tabWindowIds(tab: LayoutTab): WindowId[] {
   return descendantWindowIds(tab.root);

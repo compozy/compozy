@@ -1,14 +1,19 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { createElement, Fragment, useState, ViewTransition } from "react";
+import {
+  addTransitionType,
+  startTransition,
+  createElement,
+  Fragment,
+  useState,
+  ViewTransition,
+} from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TOKENS_RUNTIME_CSS } from "../../__tests__/token-source";
 import {
   runViewTransition,
-  startTypedTransition,
   viewTransitionName,
   VIEW_TRANSITION_CLASS,
-  VIEW_TRANSITION_DRILL,
   VIEW_TRANSITION_TYPE,
 } from "../view-transition";
 
@@ -74,10 +79,14 @@ describe("viewTransitionName", () => {
   });
 });
 
-describe("startTypedTransition", () => {
+describe("React transitions with the drill-in class", () => {
   // The real renderer drives the stubbed browser API: the boundary activates only when the
   // update is a transition, and React hands the added types to `document.startViewTransition`.
   function Fixture() {
+    const drill = {
+      [VIEW_TRANSITION_TYPE.drillIn]: VIEW_TRANSITION_CLASS.drillIn,
+      default: "none",
+    };
     const [view, setView] = useState("list");
     return createElement(
       Fragment,
@@ -87,13 +96,16 @@ describe("startTypedTransition", () => {
         {
           type: "button",
           onClick: () =>
-            startTypedTransition(VIEW_TRANSITION_TYPE.drillIn, () => setView("detail")),
+            startTransition(() => {
+              addTransitionType(VIEW_TRANSITION_TYPE.drillIn);
+              setView("detail");
+            }),
         },
         "open"
       ),
       createElement(
         ViewTransition,
-        { key: view, default: "none", enter: VIEW_TRANSITION_DRILL, exit: VIEW_TRANSITION_DRILL },
+        { key: view, default: "none", enter: drill, exit: drill },
         createElement("div", null, view)
       )
     );

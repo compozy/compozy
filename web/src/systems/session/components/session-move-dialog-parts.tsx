@@ -416,7 +416,7 @@ export function SessionMoveMessageField({
       <CollapsibleTrigger
         render={
           <Button
-            className="-ml-1 w-fit gap-1.5 px-1.5 text-muted-foreground"
+            className="-ms-1.75 w-fit gap-1.5 px-1.5 text-muted-foreground"
             size="sm"
             type="button"
             variant="ghost"

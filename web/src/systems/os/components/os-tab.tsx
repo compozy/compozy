@@ -30,6 +30,7 @@ import { useOsTabPlate } from "../hooks/use-os-tab-plate";
 import type { TabRovingProps } from "../hooks/use-tab-bar-roving";
 import { getOsAppDescriptor, matchSessionInstance } from "../lib/app-catalog";
 import type { OsWindow } from "../lib/os-types";
+import { tabControlId, tabPanelId } from "../lib/tab-model";
 import type { TabSignal } from "../lib/tab-signal";
 import type { TabPresentation } from "../lib/tab-width";
 
@@ -252,10 +253,12 @@ function OsTabDetails({
 
 /** The plate's close button; outside the bar's one tab stop when the bar roves focus. */
 function OsTabCloseButton({
+  name,
   active,
   roving,
   onClose,
 }: {
+  name: string;
   active: boolean;
   roving: TabRovingProps | undefined;
   onClose: (() => void) | undefined;
@@ -264,11 +267,11 @@ function OsTabCloseButton({
   return (
     <button
       type="button"
-      aria-label={m.shell_close_tab({}, { locale })}
+      aria-label={m.shell_close({ name }, { locale })}
       // The bar keeps one tab stop; the keyboard closes through the menu or shortcut.
       tabIndex={roving ? -1 : undefined}
       className={cn(
-        "ms-1 grid size-4.5 shrink-0 place-items-center rounded-xs text-subtle opacity-0 transition-opacity duration-fast",
+        "relative ms-1 grid size-4.5 after:absolute after:-inset-1 shrink-0 place-items-center rounded-xs text-subtle opacity-0 transition-opacity duration-fast",
         "hover:bg-fg/10 hover:text-fg focus-visible:opacity-100 focus-visible:shadow-focus-ring focus-visible:outline-none",
         "group-hover/tab:opacity-100 group-focus-within/tab:opacity-100 pointer-coarse:opacity-100",
         active && "opacity-100"
@@ -370,6 +373,8 @@ export function OsTab({
             <button
               type="button"
               role="tab"
+              id={tabControlId(tabId)}
+              aria-controls={active && roving ? tabPanelId(tabId) : undefined}
               aria-label={plate.label}
               aria-selected={active}
               data-testid={`os-tab-${tabId}`}
@@ -402,7 +407,12 @@ export function OsTab({
               )}
             </button>
             {pinned || !plate.show.close ? null : (
-              <OsTabCloseButton active={active} roving={roving} onClose={onClose} />
+              <OsTabCloseButton
+                name={plate.label}
+                active={active}
+                roving={roving}
+                onClose={onClose}
+              />
             )}
           </div>
         }

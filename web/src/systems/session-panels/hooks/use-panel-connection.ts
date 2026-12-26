@@ -182,6 +182,7 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
   const sequencedView = useRef<string | null>(null);
   const recoveryRequested = useRef(false);
   const eventRecoveryToken = useRef("");
+  const deferredClose = useRef<{ key: string; viewSession: string } | null>(null);
   const recoverEvent = (error: unknown, identity: ViewSessionIdentity, proof: string) => {
     // A local host recovers once per rejected token. A remote view has no token, so it recovers
     // once per view session.
@@ -212,20 +213,44 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
       });
       return undefined;
     }
+    const key = JSON.stringify([
+      computerId,
+      attachmentWorkspace,
+      workspaceId,
+      profile,
+      sessionId,
+      panelId,
+    ]);
     const controller = new AbortController();
     let opened: ViewSessionIdentity | null = null;
     const close = (viewSession: string) => {
       const latest = readCurrent?.();
       const proof = latest?.workspace === attachmentWorkspace ? latest.token : attachmentToken;
+      // Registration clears the old client before it publishes the new proof. A DELETE with
+      // the rejected proof leaves the old view alive, so the next open would replay it.
+      if (!remote && proof === eventRecoveryToken.current) {
+        deferredClose.current = { key, viewSession };
+        return Promise.resolve();
+      }
       return closePanelViewSession(viewSession, proof, AbortSignal.timeout(5000), computerId).catch(
         () => undefined
       );
     };
-    const key = JSON.stringify([computerId, attachmentWorkspace, workspaceId, sessionId, panelId]);
     const previousClose = pendingCloses.get(key);
     const open = async () => {
       await previousClose;
       controller.signal.throwIfAborted();
+      const retired = deferredClose.current;
+      if (retired?.key === key && attachmentToken !== eventRecoveryToken.current) {
+        await closePanelViewSession(
+          retired.viewSession,
+          attachmentToken,
+          controller.signal,
+          computerId
+        );
+        controller.signal.throwIfAborted();
+        deferredClose.current = null;
+      }
       return openSessionPanel(
         { workspaceId, sessionId, profile, computerId },
         panelId,
@@ -308,9 +333,10 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
 
   useEffect(() => {
     if (!session) return undefined;
-    const source = (eventSourceFactory ?? createStreamEventSource)(
-      panelViewStreamURL(session.viewSession, session.streamToken, computerId)
-    );
+    const url = panelViewStreamURL(session.viewSession, session.streamToken, computerId);
+    const source = eventSourceFactory
+      ? eventSourceFactory(url)
+      : createStreamEventSource(url, { transport: "websocket" });
     const identity = session;
     const live = () =>
       sessionRef.current === identity && identity.epoch === store.getSnapshot().context.openEpoch;

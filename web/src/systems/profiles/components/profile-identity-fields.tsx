@@ -16,7 +16,7 @@ import type { ProfileIconCatalogViewModel } from "../hooks/use-profile-icon-cata
 import {
   PROFILE_EMOJIBASE_URL,
   profileIdentitySwatches,
-  PROFILE_SPRITE_URL,
+  profileSpriteUrl,
 } from "../lib/profile-identity";
 import { ProfileGlyph } from "./profile-glyph";
 
@@ -98,7 +98,7 @@ export function ProfileIdentityFields(props: ProfileIdentityFieldsProps) {
         onSymbolChange={onSymbolChange}
         icons={catalog.icons}
         iconsLoading={catalog.loading}
-        spriteUrl={PROFILE_SPRITE_URL}
+        spriteUrl={profileSpriteUrl}
         emojibaseUrl={PROFILE_EMOJIBASE_URL}
         swatches={profileIdentitySwatches(locale)}
         surface={identitySurfaceFor(resolvedTheme)}

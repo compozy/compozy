@@ -7,7 +7,12 @@ import type {
   PaletteRegistry,
   ResolvedPaletteCommand,
 } from "./cmd-palette-types";
-import { primaryShortcutModifier, shortcutLabel } from "./window-manager-shortcuts";
+import {
+  physicalShortcutCodes,
+  primaryShortcutModifier,
+  shortcutLabel,
+  type ShortcutMap,
+} from "./window-manager-shortcuts";
 
 export const EMPTY_PALETTE_REGISTRY: PaletteRegistry = {
   commands: [],
@@ -19,6 +24,7 @@ export const EMPTY_PALETTE_REGISTRY: PaletteRegistry = {
 };
 
 export interface PaletteRegistryInput {
+  readonly shortcutOverrides?: ShortcutMap | undefined;
   readonly locale?: Locale;
   readonly catalog: CmdPaletteStructuralCatalog | null;
   readonly context: CmdPaletteContextSnapshot | null;
@@ -42,6 +48,7 @@ export interface PaletteRegistryInput {
  */
 export function buildPaletteRegistry({
   catalog,
+  shortcutOverrides,
   locale = getLocale(),
   context,
   daemonReachable,
@@ -60,9 +67,11 @@ export function buildPaletteRegistry({
     if (command.id === "browser.toggle_devtools" && !desktopBrowserTab) continue;
     const availability = resolvePaletteAvailability(command, context, { daemonReachable }, locale);
     if (!availability.visible) continue;
+    const overrides = shortcutOverrides?.[command.id];
     commands.push({
       ...command,
       ...availability,
+      ...(overrides?.length ? { physicalBindings: physicalShortcutCodes(overrides) } : {}),
       ...localizeCoreCommand(command, availability, locale),
       chords: command.bindings.flatMap(binding => {
         const label = shortcutLabel(binding, primaryModifier);

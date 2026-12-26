@@ -20,6 +20,7 @@ Use a computer with a 2× display and a 1× display. Use a different browser pro
 
 1. Open one native page and one streamed page in a split. Select Fill and 100% zoom.
    Drag the line between the panes from its center and from each side, at the height of the native page.
+   Cover the full 12-pixel target. Repeat the center drag at the height of the address bar.
    Verify that the line follows the pointer each time, and that no gap shows beside a page.
    - Put the focus on the line with the keyboard. Have an agent close the native page. Press an arrow key.
      Verify that the line keeps its focus and moves.

@@ -1,4 +1,4 @@
-import type { SignInProvider } from "@/systems/computers/mocks/remote-computers-fixtures-sign-in";
+import type { SignInProvider } from "@/systems/account/lib/sign-in-contract";
 
 const PROVIDER_LABEL: Record<SignInProvider, string> = {
   google: "Google",

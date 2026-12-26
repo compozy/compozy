@@ -21,3 +21,8 @@ single combined action, runtime→app ordering, one-target eligibility, managed/
 invalid target-set refusal, and HTTP/UDS parity. The browser walk is blocked in this worktree because
 the focused Playwright command is not registered in Turbo and the permitted web E2E lane is broader
 than this task; the canonical unit and transport-contract suites remain green.
+
+In Brazilian Portuguese, enter `1,5` MB in terminal scrollback and the storage warning limit.
+Save and reopen each page. Verify that each value represents 1,572,864 bytes.
+Paste `1,5 MB` or a second decimal separator. Confirm an inline error prevents saving a partial number.
+Reset and verify the last saved value.

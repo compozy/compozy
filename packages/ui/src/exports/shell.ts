@@ -15,7 +15,6 @@ export {
   type TopbarSlotStore,
   type TopbarSlotValue,
 } from "../components/custom/hooks/use-topbar-slot";
-export { RouteNav } from "../components/custom/route-nav";
 export { Dock, type DockProps, type DockStatusProps } from "../components/custom/dock";
 export {
   RestartBanner,

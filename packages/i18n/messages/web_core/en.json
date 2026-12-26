@@ -47,6 +47,8 @@
     "web_core_invalid_view_patch_array_index_segment": "Invalid view patch array index: {segment}",
     "web_core_operating_sessions": "Operating sessions",
     "web_core_terminals": "Terminals",
+    "web_core_reading_browser_pages": "Viewing browser pages",
+    "web_core_operating_browser_pages": "Controlling the browser",
     "web_core_reading_files": "Reading files",
     "web_core_writing_files": "Writing files",
     "web_core_operating_tasks": "Operating tasks",

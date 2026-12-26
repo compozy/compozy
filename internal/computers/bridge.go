@@ -114,15 +114,72 @@ const voiceTranscriptionPath = "/api/voice/transcriptions"
 
 // WaitsForWork reports whether a bridged route answers only after slow work on the remote computer.
 func WaitsForWork(method, path string) bool {
-	return method == http.MethodPost && (path == voiceTranscriptionPath || sessionPromptPath(path))
+	if path == voiceTranscriptionPath || path == "/api/sessions/archive-stopped" {
+		return method == http.MethodPost
+	}
+	route, ok := strings.CutPrefix(path, "/api/")
+	if !ok {
+		return false
+	}
+	parts := strings.Split(route, "/")
+	if parts[0] == "tools" {
+		return method == http.MethodPost && len(parts) == 3 && parts[1] != "" && parts[2] == "invoke"
+	}
+	workspace := len(parts) >= 3 && parts[0] == "workspaces" && parts[1] != ""
+	if workspace {
+		parts = parts[2:]
+	}
+	if parts[0] != "sessions" {
+		return false
+	}
+	if len(parts) == 1 {
+		return method == http.MethodGet || (!workspace && method == http.MethodPost)
+	}
+	if parts[1] == "" {
+		return false
+	}
+	if method == http.MethodGet {
+		return slowSessionRead(parts[1:])
+	}
+	return workspace && slowSessionAction(method, parts)
 }
 
-// sessionPromptPath matches /api/workspaces/{workspace_id}/sessions/{session_id}/prompt.
-// The remote daemon can start the agent runtime and reload its MCP tools before it answers a prompt.
-func sessionPromptPath(path string) bool {
-	parts := strings.Split(path, "/")
-	return len(parts) == 7 && parts[0] == "" && parts[1] == "api" && parts[2] == "workspaces" &&
-		parts[3] != "" && parts[4] == "sessions" && parts[5] != "" && parts[6] == "prompt"
+func slowSessionAction(method string, parts []string) bool {
+	if method == http.MethodDelete {
+		return len(parts) == 2
+	}
+	if method != http.MethodPost {
+		return false
+	}
+	if len(parts) == 4 {
+		return parts[2] == "processes" && parts[3] == "terminate"
+	}
+	if len(parts) != 3 {
+		return false
+	}
+	switch parts[2] {
+	case "prompt", "steer", "wait", "continue", "fork", "worktree-fork", "compact", "archive",
+		"stop", "move-to-profile", "repair", "rewind":
+		return true
+	}
+	return false
+}
+
+func slowSessionRead(parts []string) bool {
+	if len(parts) == 1 {
+		switch parts[0] {
+		case "catalog-stream", "attention-summary", "search", "agent-choices", "history-cleanup":
+			return false
+		}
+		return true
+	}
+	if len(parts) == 2 {
+		switch parts[1] {
+		case "history", "events", "transcript", "changes":
+			return true
+		}
+	}
+	return len(parts) == 3 && parts[1] == "transcript" && (parts[2] == "search" || parts[2] == "outline")
 }
 
 func bridgePath(path string) bool {

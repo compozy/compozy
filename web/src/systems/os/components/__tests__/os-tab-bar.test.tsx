@@ -364,6 +364,20 @@ describe("OsTabBar", () => {
     expect(screen.getByTestId("os-tab-tab:split")).toHaveAccessibleName("Agents and 1 more");
   });
 
+  it("Should expose only tabs in the tab list and name each close control", () => {
+    renderBar();
+    const tabs = screen.getAllByRole("tab");
+    const list = screen.getByRole("tablist", { name: "Tabs" });
+    expect(list).toHaveAttribute("aria-owns", tabs.map(tab => tab.id).join(" "));
+    expect(within(list).queryByRole("button")).toBeNull();
+    expect(screen.getByRole("tab", { selected: true })).toHaveAttribute(
+      "aria-controls",
+      "os-panel-tab%3Aautomations"
+    );
+    expect(screen.getByRole("button", { name: "Close Automations" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Close Agents and 1 more" })).toBeInTheDocument();
+  });
+
   it("Should name a split by the member this client focused last", () => {
     renderBar({ focusOrder: ["w-loops", "w-automations"] });
 
@@ -823,6 +837,8 @@ describe("OsTabBar", () => {
     stripWidth = 120;
     const { coordinator } = renderBar();
 
+    const scroller = document.querySelector('[data-slot="os-tab-strip"]');
+    expect(scroller).not.toContainElement(screen.getByRole("button", { name: /^New tab/ }));
     await user.click(screen.getByRole("button", { name: "All 4 tabs" }));
     await user.click(await screen.findByRole("menuitem", { name: "Vault" }));
 

@@ -2,7 +2,7 @@ import { HttpResponse } from "msw";
 
 import { compozyApiMock } from "@/storybook/openapi-msw";
 import { storybookMswParameters } from "@/storybook/msw";
-import { extensionFixtures } from "@/systems/extensions";
+import { extensionFixtures } from "@/systems/extensions/mocks";
 
 export const kitExtensionFixture = {
   ...extensionFixtures[0]!,

@@ -34,7 +34,7 @@ export function storyEntries(computers: readonly NeedsYouComputer[]): NeedsYouEn
 export function storyEntry(
   request: RequestFixture,
   phase?: AnswerPhase,
-  draft = ""
+  draft: NeedsYouEntry["draft"] = ""
 ): NeedsYouEntry {
   const entry = storyEntries([needsYouComputer(fixtureStudio, request)])[0];
   if (!entry) throw new Error("The fixture has no pending request.");

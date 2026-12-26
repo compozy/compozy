@@ -22,6 +22,7 @@ export const policy = {
 };
 
 type Request = {
+  id?: number;
   webContentsId?: number;
   webContents?: Pick<WebContents, "session" | "getType">;
   initiatorOrigin?: string;
@@ -58,7 +59,12 @@ export function electronFixture() {
     setDevicePermissionHandler: vi.fn<(handler: () => boolean) => void>(),
     setPermissionCheckHandler: vi.fn<(handler: Check) => void>(),
     setPermissionRequestHandler: vi.fn<(handler: Ask) => void>(),
-    webRequest: { onBeforeRequest: vi.fn<(handler: Intercept) => void>() },
+    webRequest: {
+      onBeforeRequest: vi.fn<(handler: Intercept) => void>(),
+      onBeforeRedirect: vi.fn<(handler: (request: { id: number }) => void) => void>(),
+      onCompleted: vi.fn<(handler: (request: { id: number }) => void) => void>(),
+      onErrorOccurred: vi.fn<(handler: (request: { id: number }) => void) => void>(),
+    },
     clearStorageData: vi.fn(async () => {}),
     clearCache: vi.fn(async () => {}),
     clearAuthCache: vi.fn(async () => {}),

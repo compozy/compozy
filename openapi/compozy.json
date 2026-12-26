@@ -5249,11 +5249,17 @@
           "detail": {
             "type": "string"
           },
+          "detail_source": {
+            "type": "string"
+          },
           "failure_streak": {
             "type": "integer"
           },
           "finished": {
             "type": "boolean"
+          },
+          "floating_to_tabs": {
+            "type": "integer"
           },
           "generation": {
             "type": "integer"
@@ -5286,6 +5292,9 @@
               }
             ]
           },
+          "minimized_to_tabs": {
+            "type": "integer"
+          },
           "node_id": {
             "type": "string"
           },
@@ -5296,6 +5305,9 @@
           "paused_job": {
             "type": "boolean"
           },
+          "pins_dropped": {
+            "type": "integer"
+          },
           "redacted": {
             "type": "boolean"
           },
@@ -5304,6 +5316,9 @@
           },
           "resource": {
             "type": "string"
+          },
+          "retired_hook_count": {
+            "type": "integer"
           },
           "run_id": {
             "type": "string"
@@ -5900,10 +5915,16 @@
       },
       "BrowserAnnotationElementDetail": {
         "properties": {
+          "component_name": {
+            "type": "string"
+          },
           "outer_html": {
             "type": "string"
           },
           "selector": {
+            "type": "string"
+          },
+          "source": {
             "type": "string"
           },
           "tag_name": {
@@ -27725,10 +27746,16 @@
       },
       "MediaDetail": {
         "properties": {
+          "component_name": {
+            "type": "string"
+          },
           "outer_html": {
             "type": "string"
           },
           "selector": {
+            "type": "string"
+          },
+          "source": {
             "type": "string"
           },
           "tag_name": {
@@ -83760,6 +83787,9 @@
           }
         ],
         "responses": {
+          "101": {
+            "description": "WebSocket upgrade; each text message contains one complete SSE frame"
+          },
           "200": {
             "content": {
               "text/event-stream": {
@@ -84057,6 +84087,9 @@
           }
         ],
         "responses": {
+          "101": {
+            "description": "WebSocket upgrade; each text message contains one complete SSE frame"
+          },
           "200": {
             "content": {
               "text/event-stream": {
@@ -84372,6 +84405,9 @@
           }
         ],
         "responses": {
+          "101": {
+            "description": "WebSocket upgrade; each text message contains one complete SSE frame"
+          },
           "200": {
             "content": {
               "text/event-stream": {
@@ -88179,6 +88215,9 @@
           }
         ],
         "responses": {
+          "101": {
+            "description": "WebSocket upgrade; each text message contains one complete SSE frame"
+          },
           "200": {
             "content": {
               "application/json": {
@@ -105566,6 +105605,9 @@
           }
         ],
         "responses": {
+          "101": {
+            "description": "WebSocket upgrade; each text message contains one complete SSE frame"
+          },
           "200": {
             "content": {
               "text/event-stream": {
@@ -106450,6 +106492,14 @@
             }
           },
           {
+            "description": "Resume cursor when Last-Event-ID cannot be set; the header takes precedence",
+            "in": "query",
+            "name": "last_event_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Resume after the last applied SSE cursor; transcript reconnects also require epoch and generation",
             "in": "header",
             "name": "Last-Event-ID",
@@ -106544,6 +106594,9 @@
           }
         ],
         "responses": {
+          "101": {
+            "description": "WebSocket upgrade; each text message contains one complete SSE frame"
+          },
           "200": {
             "content": {
               "text/event-stream": {
@@ -110381,6 +110434,9 @@
       "get": {
         "operationId": "streamSettingsObservabilityLogTail",
         "responses": {
+          "101": {
+            "description": "WebSocket upgrade; each text message contains one complete SSE frame"
+          },
           "200": {
             "content": {
               "text/event-stream": {
@@ -127143,6 +127199,14 @@
             }
           },
           {
+            "description": "Resume cursor when Last-Event-ID cannot be set; the header takes precedence",
+            "in": "query",
+            "name": "last_event_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Last received event sequence",
             "in": "header",
             "name": "Last-Event-ID",
@@ -127168,6 +127232,9 @@
           }
         ],
         "responses": {
+          "101": {
+            "description": "WebSocket upgrade; each text message contains one complete SSE frame"
+          },
           "200": {
             "content": {
               "text/event-stream": {
@@ -143412,6 +143479,14 @@
             }
           },
           {
+            "description": "Resume cursor when Last-Event-ID cannot be set; the header takes precedence",
+            "in": "query",
+            "name": "last_event_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Resume after the last applied SSE cursor; transcript reconnects also require epoch and generation",
             "in": "header",
             "name": "Last-Event-ID",
@@ -143506,6 +143581,9 @@
           }
         ],
         "responses": {
+          "101": {
+            "description": "WebSocket upgrade; each text message contains one complete SSE frame"
+          },
           "200": {
             "content": {
               "text/event-stream": {
@@ -153024,6 +153102,14 @@
             }
           },
           {
+            "description": "Resume cursor when Last-Event-ID cannot be set; the header takes precedence",
+            "in": "query",
+            "name": "last_event_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Resume after this durable sequence",
             "in": "header",
             "name": "Last-Event-ID",
@@ -153033,6 +153119,9 @@
           }
         ],
         "responses": {
+          "101": {
+            "description": "WebSocket upgrade; each text message contains one complete SSE frame"
+          },
           "200": {
             "content": {
               "text/event-stream": {

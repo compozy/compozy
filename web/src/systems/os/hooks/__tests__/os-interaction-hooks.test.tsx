@@ -1399,13 +1399,21 @@ describe("useOsShortcuts", () => {
       fireEvent.keyDown(target, { key: "?", code: "Slash", shiftKey: true });
       fireEvent.keyDown(target, { key: "A", code: "KeyA", shiftKey: true });
       fireEvent.keyDown(target, { key: "z", code: "KeyZ", metaKey: true });
+      expect(fireEvent.keyDown(target, { key: "z", code: "KeyW", metaKey: true })).toBe(true);
       fireEvent.keyDown(target, { key: "ArrowLeft", code: "ArrowLeft", altKey: true });
     }
     expect(run).not.toHaveBeenCalled();
 
     fireEvent.keyDown(document, { key: "?", code: "Slash", shiftKey: true });
     fireEvent.keyDown(document, { key: "z", code: "KeyZ", metaKey: true });
-    expect(run.mock.calls.map(([id]) => id)).toEqual(["shortcuts.cheatsheet", "layout.undo"]);
+    fireEvent.keyDown(document, { key: "z", code: "KeyW", metaKey: true });
+    fireEvent.keyDown(document, { key: "w", code: "KeyZ", metaKey: true });
+    expect(run.mock.calls.map(([id]) => id)).toEqual([
+      "shortcuts.cheatsheet",
+      "layout.undo",
+      "layout.undo",
+      "window.close",
+    ]);
     textarea.remove();
     editable.remove();
   });

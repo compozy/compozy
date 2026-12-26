@@ -96,7 +96,7 @@ export interface AnswerActions {
   decide(entry: NeedsYouEntry, decision: string): Promise<AnswerPhase>;
   answer(entry: NeedsYouEntry, answer: QuestionAnswer): Promise<AnswerPhase>;
   /** Keeps the text of the answer field. */
-  setDraft(entry: NeedsYouEntry, text: string): void;
+  setDraft(entry: NeedsYouEntry, text: NeedsYouEntry["draft"]): void;
 }
 
 /** Answers a request: the biometric check, the call, and the outcome as speech and haptics. */

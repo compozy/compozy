@@ -1,4 +1,4 @@
-import { alignLines, type AlignedDiffLine } from "@compozy/client-core";
+import { alignLines, splitLines, type AlignedDiffLine } from "@compozy/client-core";
 
 export type DiffLineKind = "context" | "added" | "removed" | "gap";
 
@@ -18,11 +18,6 @@ const KINDS: Record<AlignedDiffLine["kind"], DiffLineKind> = {
 
 export const diffLines = (kind: DiffLineKind, values: readonly string[]): DiffLine[] =>
   values.map(text => ({ kind, text }));
-
-/** A final newline ends the last line, so it adds no empty line. */
-export function splitLines(value: string): string[] {
-  return value === "" ? [] : value.replace(/\n$/, "").split("\n");
-}
 
 /** Keeps the lines near a change. A gap marks the lines that it leaves out between two changes. */
 function nearChanges(lines: readonly DiffLine[]): DiffLine[] {

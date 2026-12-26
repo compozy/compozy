@@ -4,7 +4,7 @@ import { createAtom } from "@xstate/store";
 import { toast } from "@compozy/ui";
 import type { QueryClient } from "@tanstack/react-query";
 import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
-import type { TerminalActivity, TerminalInfo } from "@/systems/terminal";
+import type { TerminalActivity, TerminalInfo } from "@/systems/terminal/window-close";
 import {
   GLOBAL_DESKTOP_WORKSPACE_ID,
   WINDOW_BINDING_SEARCH_KEY,
@@ -13,7 +13,7 @@ import {
 } from "@/systems/workspace";
 import type { WindowCloseGuard } from "./window-close-targets";
 
-type TerminalApi = typeof import("@/systems/terminal");
+type TerminalApi = typeof import("@/systems/terminal/window-close");
 
 interface CloseTarget {
   computerId: ComputerId;
@@ -243,7 +243,7 @@ export class TerminalWindowClose {
         }
         if (scopes.size === 0) return true;
         // Keep the terminal bundle lazy until an operator actually closes one.
-        const api = await import("@/systems/terminal");
+        const api = await import("@/systems/terminal/window-close");
         const readTargets = async () => {
           const groups = await Promise.all(
             [...scopes.values()].map(async ({ computerId, workspaceId: target, ids }) => {

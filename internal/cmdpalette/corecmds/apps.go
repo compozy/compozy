@@ -9,7 +9,12 @@ var appOnlyDefinitions = []domainDefinition{
 	{id: coreAppDashboard, title: "Home", icon: "home"},
 	{id: "session", title: "Session", icon: coreIconTerminal, keywords: []string{"agent"}},
 	{id: windowmanager.BrowserAppID, title: "Browser", icon: "globe", keywords: []string{"browser", "web", "journal"}},
-	{id: "terminal", title: "Terminal", icon: coreIconTerminal, keywords: []string{"terminal", "journal", "pty"}},
+	{
+		id:       coreAppTerminal,
+		title:    "Terminal",
+		icon:     coreIconTerminal,
+		keywords: []string{coreAppTerminal, "journal", "pty"},
+	},
 	{id: coreAppFiles, title: "Files", commandTitle: "Open project files", icon: "folder-tree",
 		keywords: []string{"files", "explorer", "browse", "project"}},
 	{id: "new-tab", title: "New tab", icon: coreIconPlus},

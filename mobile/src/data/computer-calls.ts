@@ -58,16 +58,20 @@ async function refusal(response: Response): Promise<ComputerApiError> {
   });
 }
 
-export function createComputerCalls(fetchFor: (computerId: string) => typeof fetch): ComputerCalls {
+export function createComputerCalls(
+  fetchFor: (computerId: string) => typeof fetch,
+  reportFailure?: (computerId: string, code: string) => void
+): ComputerCalls {
   async function call(computerId: string, path: string, init?: RequestInit): Promise<Response> {
-    let response: Response;
     try {
-      response = await fetchFor(computerId)(path, init);
+      const response = await fetchFor(computerId)(path, init);
+      if (!response.ok) throw await refusal(response);
+      return response;
     } catch (cause) {
-      throw toComputerApiError(cause);
+      const error = toComputerApiError(cause);
+      if (error.code) reportFailure?.(computerId, error.code);
+      throw error;
     }
-    if (!response.ok) throw await refusal(response);
-    return response;
   }
 
   return {

@@ -1,3 +1,5 @@
+import type { Page } from "@playwright/test";
+
 import {
   appWindow,
   openAppWindow as openDockApp,
@@ -10,6 +12,7 @@ import {
   type WindowManagerTab,
   activeDesktop,
   browserClientId,
+  currentRoute,
   desktopTabIds,
   executeWindowManagerCommand,
   nodeWindowIds,
@@ -36,6 +39,7 @@ import {
   openPeerPage,
   openSessionsCatalog,
   prepareShell,
+  sessionHistoryContains,
   startPointerDrag,
 } from "../fixtures/os-shell-helpers";
 import {
@@ -43,7 +47,7 @@ import {
   seedLegacyWindowLayout,
   seedRetiredKnowledgeWindow,
 } from "../fixtures/retired-knowledge-window";
-import { osShellSelectors } from "../fixtures/selectors";
+import { osShellSelectors, sessionWindowSelectors } from "../fixtures/selectors";
 import { expect, test } from "../fixtures/test";
 import { completeOnboardingIfPrompted } from "../fixtures/workspace";
 
@@ -196,6 +200,106 @@ test("a copied tab claims its own window-manager identity without rotating the o
     await expect.poll(() => browserClientId(page)).toBe(initial);
   } finally {
     await duplicate.close();
+  }
+});
+
+// Both tabs must share the browser's connection pool to expose a queued Stop request.
+test("RT-013: a shared session takes focus from Marketplace and Stop reaches both browser tabs", async ({
+  appPage,
+  runtime,
+}) => {
+  const viewport = { width: 1440, height: 900 };
+  await appPage.setViewportSize(viewport);
+  const workspace = await prepareShell(appPage, runtime);
+  const session = await createNamedSession(runtime, workspace.id, "Shared session");
+  const id = encodeURIComponent(session.id);
+  const pathname = `/agents/${encodeURIComponent(session.agent_name)}/sessions/${id}`;
+  const endpoint = `/api/workspaces/${encodeURIComponent(workspace.id)}/sessions/${id}`;
+  const readSession = () => runtime.requestJSON(endpoint);
+  const prompt = "reply in secondary window";
+  const reply = "Secondary stream completed independently.";
+
+  await appPage.goto(runtime.url(pathname), { waitUntil: "domcontentloaded" });
+  const original = sessionWindow(appPage, session.id);
+  await expect(original).toBeVisible();
+  const host = await windowID(original);
+  const expectFocused = async (page: Page) => {
+    const win = sessionWindow(page, session.id);
+    await expect(win).toBeVisible();
+    await expect(win).toHaveAttribute("data-focused", "");
+    expect(await windowID(win)).toBe(host);
+    await expect(osShellSelectors(page).tabOfWindow(host)).toHaveAttribute("aria-selected", "true");
+    await expect.poll(() => currentRoute(page)).toEqual({ pathname, search: {} });
+  };
+  await expectFocused(appPage);
+  const controls = sessionWindowSelectors(original);
+  await controls.composerTextarea.fill(prompt);
+  await controls.composerTextarea.press("Enter");
+  await expect(controls.chatView).toContainText(reply);
+  await expect.poll(readSession).toMatchObject({
+    session: { state: "active", badge: "idle", attachable: true },
+  });
+
+  const peer = await appPage.context().newPage();
+  try {
+    await peer.setViewportSize(viewport);
+    await peer.goto(runtime.url("/"), { waitUntil: "domcontentloaded" });
+    await prepareShell(peer, runtime);
+    const marketplace = await openDockApp(peer, "Marketplace", "marketplace");
+    await peer.goto(runtime.url(pathname), { waitUntil: "domcontentloaded" });
+    await expectFocused(peer);
+    await expect(marketplace).toBeHidden();
+    expect(await browserClientId(peer)).not.toBe(await browserClientId(appPage));
+    const shared = sessionWindow(peer, session.id);
+    const peerControls = sessionWindowSelectors(shared);
+    await expect(peerControls.chatView).toContainText(reply);
+
+    await openDockApp(peer, "Marketplace", "marketplace");
+    await expect(shared).toBeAttached();
+    await expect(shared).toBeHidden();
+    await expectFocused(appPage);
+    await openSessionsCatalog(peer);
+    const catalog = peer.getByTestId("os-sessions-modal");
+    await catalog.getByTestId(`os-sessions-modal-session-${session.id}`).first().click();
+    await expect(catalog).toHaveCount(0);
+    await expectFocused(peer);
+    await expect(marketplace).toBeHidden();
+    await peerControls.expectStopAvailable(true);
+
+    await appPage.bringToFront();
+    await expectFocused(appPage);
+    const stop = appPage.waitForResponse(
+      response =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === `${endpoint}/stop`
+    );
+    await controls.stopSession();
+    expect((await stop).status()).toBe(202);
+    await expect.poll(readSession).toMatchObject({
+      session: { state: "stopped", stop_reason: "user_canceled", attachable: false },
+    });
+    await expect(original.getByTestId("session-status-meta")).toContainText(
+      "Session status: Stopped"
+    );
+    const expectStoppedPeer = async () => {
+      await expectFocused(peer);
+      await expect(shared.getByTestId("session-status-meta")).toContainText(
+        "Session status: Stopped"
+      );
+      await expect(peerControls.chatView).toContainText(prompt);
+      await expect(peerControls.chatView).toContainText(reply);
+      await peerControls.expectStopAvailable(false);
+    };
+    // Hidden documents pause window streams. The peer must catch up on activation, before reload.
+    await peer.bringToFront();
+    await expectStoppedPeer();
+    await peer.reload({ waitUntil: "domcontentloaded" });
+    await expectStoppedPeer();
+    await expect
+      .poll(() => sessionHistoryContains(runtime, workspace.id, session.id, reply))
+      .toBe(true);
+  } finally {
+    await peer.close();
   }
 });
 
@@ -638,7 +742,7 @@ test("Tabs-split E2E-012: a v5 layout opens as tabs and the bell's upgrade item 
     expect(arrangement(id)).toEqual({ members: [id], pinned: false });
   }
 
-  const description = `${floating.length} floating ${floating.length === 1 ? "window" : "windows"} and 1 minimized window are tabs now. 1 pin inside a split was removed.`;
+  const description = `Windows converted to tabs · ${floating.length} floating, 1 minimized. Removed pins in splits · 1.`;
   const bellTrigger = '[data-slot="os-menubar-bell"]';
   const upgradeRow = `os-attention-layout-upgrade-${workspace.id}`;
   const notice = appPage.locator('[data-slot="os-upgrade-notice"]');

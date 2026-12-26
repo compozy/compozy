@@ -24,17 +24,13 @@ export function ReadContent({ message }: { message: UIMessage }) {
   return (
     <>
       <div
-        className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 font-mono text-small-body text-subtle"
+        className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-subtle"
         data-testid="read-content"
       >
-        <span className="min-w-0 wrap-anywhere">{filePath}</span>
+        <span className="min-w-0 wrap-anywhere font-mono text-transcript-caption">{filePath}</span>
         <ToolCallRow.Badge>{tools.transcript_tools_file_only({}, { locale })}</ToolCallRow.Badge>
-        <CopyIconButton
-          value={text ?? filePath}
-          copyLabel={tools.transcript_tools_copy_file({}, { locale })}
-        />
         {typeof text === "string" ? (
-          <span className="shrink-0 text-muted-foreground tabular-nums">
+          <span className="shrink-0 text-transcript-meta text-muted-foreground tabular-nums">
             {(count === 1
               ? tools.transcript_tools_line_count_one
               : tools.transcript_tools_line_count_many)(
@@ -43,6 +39,10 @@ export function ReadContent({ message }: { message: UIMessage }) {
             )}
           </span>
         ) : null}
+        <CopyIconButton
+          value={text ?? filePath}
+          copyLabel={tools.transcript_tools_copy_file({}, { locale })}
+        />
       </div>
       {text ? <DetailPayload text={text} downloadName="file.txt" /> : null}
     </>

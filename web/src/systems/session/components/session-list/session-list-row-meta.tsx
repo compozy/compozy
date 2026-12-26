@@ -41,9 +41,7 @@ export function SessionListRowWho({
   return (
     <>
       {parts.map((part, index) => {
-        const next = parts[index + 1];
-        const leading = index > 0 && part.kind === "note";
-        const trailing = next !== undefined && next.kind !== "note" && next.kind !== "next";
+        const leading = index > 0 && (part.kind === "note" || part.kind === "attention");
         return (
           <span
             key={part.key}
@@ -54,6 +52,7 @@ export function SessionListRowWho({
               part.kind === "next" &&
                 "shrink-[100] text-muted-foreground @max-[110px]/identity:hidden",
               part.kind === "attention" && "shrink text-fg-3",
+              part.kind === "attention" && index > 0 && "shrink-[1000]",
               part.kind === "attention" &&
                 index === 0 &&
                 tone !== "neutral" &&
@@ -64,7 +63,6 @@ export function SessionListRowWho({
             {leading ? <span className="text-faint">· </span> : null}
             {part.kind === "next" ? <span className="text-faint">→ </span> : null}
             {part.text}
-            {trailing ? <span className="text-faint"> ·</span> : null}
           </span>
         );
       })}

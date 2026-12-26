@@ -96,7 +96,9 @@ const sessionBrowserAnnotationSchema = `{
 				"selector":{"type":"string"},
 				"tag_name":{"type":"string"},
 				"text":{"type":"string"},
-				"outer_html":{"type":"string"}
+				"outer_html":{"type":"string"},
+                "component_name":{"type":"string","maxLength":300},
+                "source":{"type":"string","maxLength":1000}
 			},
 			"additionalProperties":false
 		}},

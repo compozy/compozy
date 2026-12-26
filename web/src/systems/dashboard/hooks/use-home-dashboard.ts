@@ -208,7 +208,7 @@ export function useHomeDashboard({
   const overviewQuery = useQuery(
     homeOverviewOptions(
       buildOverviewFilter(scope, usageWindow, destination, profileScope),
-      scopeSettled
+      liveReady
     )
   );
   const activityQuery = useQuery(
@@ -216,7 +216,7 @@ export function useHomeDashboard({
       // Activity is owned work, not machine state: the feed shows one profile's
       // events or the labeled aggregate, never an unscoped mix.
       { workspace_id: scope.workspaceParam || undefined, ...profileScope },
-      scopeSettled
+      liveReady
     )
   );
 
@@ -233,12 +233,13 @@ export function useHomeDashboard({
   const activityPresentation = queryPresentation(activityQuery, scopeSettled);
   const overview = overviewQuery.data;
 
-  const summaries = useHomeSummaries(scope, scopeSettled, overview?.today);
-  const agents = useHomeAgents();
+  const summaries = useHomeSummaries(scope, liveReady, overview?.today);
+  const agents = useHomeAgents(liveReady);
   const systemState = useHomeSystem(
     overview?.system.hook_runs_today,
     overview?.system.hook_failures_today,
-    overview?.system.retention_days
+    overview?.system.retention_days,
+    liveReady
   );
 
   const notificationScope: AttentionNotificationScope = {

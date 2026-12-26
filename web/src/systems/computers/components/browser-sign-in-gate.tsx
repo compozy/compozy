@@ -23,7 +23,7 @@ import type {
   AccountProvider,
   ComputerIconKind,
   ComputerPlatform,
-} from "../mocks/remote-computers-fixtures";
+} from "../lib/remote-computers-types";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 import { KeyFingerprint } from "./key-fingerprint";
 
@@ -119,7 +119,7 @@ export function BrowserSignInGate({
   iconKind = "desktop",
   browserFingerprint,
   deviceName: deviceNameProp,
-  trustedAdminDeviceName = "MacBook Pro",
+  trustedAdminDeviceName,
   signedInEmail,
   graceDaysLeft,
   errorMessage,
@@ -352,7 +352,7 @@ function BrowserGateMessage({
   trustedAdminDeviceName,
 }: Pick<BrowserSignInGateProps, "kind" | "computerName"> & {
   deviceName: string;
-  trustedAdminDeviceName: string;
+  trustedAdminDeviceName?: string;
 }) {
   const locale = useLocale();
 
@@ -382,10 +382,15 @@ function BrowserGateMessage({
           <p className="text-small-body leading-relaxed text-muted-foreground">
             {inlineMessage(
               (device, computer, settings, admin, account) =>
-                m.computers_approve_device_in_settings(
-                  { device, computer, settings, admin, account },
-                  { locale }
-                ),
+                trustedAdminDeviceName
+                  ? m.computers_approve_device_in_settings(
+                      { device, computer, settings, admin, account },
+                      { locale }
+                    )
+                  : m.computers_approve_device_on_trusted_device(
+                      { device, computer, settings, account },
+                      { locale }
+                    ),
               <span className="font-medium text-fg">{deviceName}</span>,
               <span className="font-medium text-fg">{computerName}</span>,
               <span className="font-medium text-fg">

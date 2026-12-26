@@ -25,7 +25,10 @@ import {
   recordSessionDebugEvent,
   SESSION_DEBUG_EVENTS,
 } from "../lib/session-observability";
-import { type SessionTranscriptData } from "../lib/session-transcript-query";
+import {
+  hasLoadedTranscriptHistory,
+  type SessionTranscriptData,
+} from "../lib/session-transcript-query";
 import {
   applySubagentsSnapshot,
   applySubagentRemoved,
@@ -133,16 +136,6 @@ async function normalizeFrames(frames: readonly SessionLiveTailFrame[]): Promise
 
 function reportInvalidationFailure(surface: string, error: unknown): void {
   console.error(`Failed to invalidate ${surface}`, error);
-}
-
-/**
- * The view had history loaded that this reset replaces: another generation
- * (rewind, clear), a sequence reset, or the same generation with the old
- * cursor retired by retention (`cursor_expired`) — all stated to the reader.
- */
-function replacesLoadedHistory(data: SessionTranscriptData | undefined): boolean {
-  const head = transcriptStreamCursor(data);
-  return head.generation !== undefined && (head.afterSequence ?? 0) > 0;
 }
 
 export function createSessionLiveTailRuntime({
@@ -266,7 +259,7 @@ export function createSessionLiveTailRuntime({
         // A reset snapshot over loaded history of another generation is a stated
         // history rewrite (rewind, clear, retention), not a silent replacement.
         const result =
-          frame.kind === "snapshot" && frame.payload.reset && replacesLoadedHistory(data)
+          frame.kind === "snapshot" && frame.payload.reset && hasLoadedTranscriptHistory(data)
             ? "reset"
             : "applied";
         data =
@@ -452,7 +445,14 @@ export function createSessionLiveTailRuntime({
     applyTerminal,
     invalidateClarifications: () =>
       invalidateExact(keys.clarifications(workspaceId, sessionId), "clarifications"),
-    invalidateMCP: () => invalidateExact(keys.mcp(workspaceId, sessionId), "session MCP"),
+    invalidateMCP: () => {
+      void queryClient
+        .invalidateQueries(
+          { queryKey: keys.mcp(workspaceId, sessionId), exact: true },
+          { cancelRefetch: false }
+        )
+        .catch(error => reportInvalidationFailure("session MCP", error));
+    },
     applyMoveEvents: events =>
       applySessionMoveEventsToCache(queryClient, workspaceId, sessionId, events, computerId),
     invalidateCommands: () =>

@@ -22,7 +22,7 @@ import { useForkSession } from "./list/use-fork-session";
 import { openSessionViewReader } from "./open-session-view";
 import type { SessionScreenProps } from "./session-screen";
 import { sessionScreenModel } from "./session-screen-state";
-import { projectName, sessionStatus, sessionTitle, staleStatus } from "./session-status";
+import { sessionPlace, sessionStatus, sessionTitle, staleStatus } from "./session-status";
 import { SessionStore } from "./session-store";
 import { LiveTranscript } from "./transcript/live-transcript";
 
@@ -50,7 +50,7 @@ export function useSessionScreen(
   );
 
   const { summary } = session;
-  const project = summary ? projectName(summary, locale) : null;
+  const project = summary ? sessionPlace(summary, locale) : null;
   const { computerName, live, staleLabel, listed, verbs, onAction } = useOpenSessionActions({
     session: ref,
     store,

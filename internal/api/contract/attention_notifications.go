@@ -13,9 +13,16 @@ type AttentionNotificationPayload struct {
 	Detail         string    `json:"detail"`
 	OccurredAt     time.Time `json:"occurred_at"`
 	Finished       bool      `json:"finished"`
-	Badge          string    `json:"badge,omitempty"`
-	AgentName      string    `json:"agent_name,omitempty"`
-	RunID          string    `json:"run_id,omitempty"`
+	// DetailSource distinguishes daemon copy from operator or agent text.
+	DetailSource string `json:"detail_source,omitempty"`
+	// Migration counts let clients translate the description without parsing Detail.
+	RetiredHookCount int    `json:"retired_hook_count,omitempty"`
+	FloatingToTabs   int    `json:"floating_to_tabs,omitempty"`
+	MinimizedToTabs  int    `json:"minimized_to_tabs,omitempty"`
+	PinsDropped      int    `json:"pins_dropped,omitempty"`
+	Badge            string `json:"badge,omitempty"`
+	AgentName        string `json:"agent_name,omitempty"`
+	RunID            string `json:"run_id,omitempty"`
 	// UnreadFailures counts the failures in a grouped bell row.
 	UnreadFailures int `json:"unread_failures,omitempty"`
 	// FailureStreak is the count of failed automation runs in a row, on the run that reached the limit.

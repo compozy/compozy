@@ -85,3 +85,10 @@ restarting the daemon. Check the daemon log for process group registration error
 lead's checkout. Verify the member is stopped and archived, the active catalog omits it, and its
 checkout is removed. Repeat with dirty or unlanded work and verify the returned path and refusal.
 `TestDaemonSwarmRetire` covers the landed path in CI. The integrated Swarm walk is pending.
+
+## Worktree warnings
+
+1. Inspect a pending, missing and failed worktree in the session header.
+2. Switch to Brazilian Portuguese. Check that labels and accessible names change together.
+3. Select the missing worktree. Confirm that it opens the resolution dialog.
+4. Select a worktree with a status read error. Confirm that its label differs from a failed creation.

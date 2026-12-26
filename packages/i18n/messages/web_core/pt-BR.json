@@ -47,6 +47,8 @@
     "web_core_invalid_view_patch_array_index_segment": "Índice de array inválido no patch da visualização: {segment}",
     "web_core_operating_sessions": "Operar sessões",
     "web_core_terminals": "Terminais",
+    "web_core_reading_browser_pages": "Ver páginas do navegador",
+    "web_core_operating_browser_pages": "Controlar o navegador",
     "web_core_reading_files": "Ler arquivos",
     "web_core_writing_files": "Gravar arquivos",
     "web_core_operating_tasks": "Operar tarefas",

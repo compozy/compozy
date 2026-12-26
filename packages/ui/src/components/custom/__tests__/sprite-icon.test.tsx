@@ -15,6 +15,14 @@ describe("SpriteIcon", () => {
     expect(container.querySelector("use")).toHaveAttribute("href", "/sprite.svg#rocket");
   });
 
+  it("Should resolve only the active symbol group as the icon changes", () => {
+    const sprite = (name: string) => `/assets/icons-${name[0]}.svg`;
+    const { container, rerender } = render(<SpriteIcon spriteUrl={sprite} name="rocket" />);
+    expect(container.querySelector("use")).toHaveAttribute("href", "/assets/icons-r.svg#rocket");
+    rerender(<SpriteIcon spriteUrl={sprite} name="gem" />);
+    expect(container.querySelector("use")).toHaveAttribute("href", "/assets/icons-g.svg#gem");
+  });
+
   it("Should stay decorative and inherit currentColor with lucide stroke geometry", () => {
     const { container } = render(
       <SpriteIcon spriteUrl="/sprite.svg" name="gem" className="size-6" strokeWidth={1.5} />

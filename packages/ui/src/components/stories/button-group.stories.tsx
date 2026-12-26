@@ -1,8 +1,9 @@
+import { Separator } from "../separator";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { AlignCenterIcon, AlignLeftIcon, AlignRightIcon, CopyIcon, TrashIcon } from "../../icons";
 import { Button } from "../button";
-import { ButtonGroup, ButtonGroupSeparator, ButtonGroupText } from "../button-group";
+import { ButtonGroup, ButtonGroupText } from "../button-group";
 import { Field, FieldDescription, FieldError, FieldLabel } from "../field";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../input-group";
 
@@ -90,7 +91,7 @@ export const WithSeparator: Story = {
         <CopyIcon />
         Duplicate
       </Button>
-      <ButtonGroupSeparator />
+      <Separator orientation="vertical" />
       <Button variant="outline" aria-label="Delete">
         <TrashIcon />
       </Button>

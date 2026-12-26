@@ -47,8 +47,9 @@ func sessionTranscriptOperations() []OperationSpec {
 			Summary:     "Stream raw session events or fenced transcript changes",
 			Tags:        []string{specSessionsKey},
 			Transports:  []Transport{TransportHTTP, TransportUDS},
-			Parameters:  sessionStreamParameters(),
+			Parameters:  sessionTranscriptStreamParameters(),
 			Responses: []ResponseSpec{
+				{Status: 101, Description: specEventStreamUpgrade},
 				{
 					Status:      200,
 					Description: "Session event stream",
@@ -71,6 +72,34 @@ func sessionTranscriptOperations() []OperationSpec {
 		sessionTranscriptImageOperation(),
 		globalSessionHistoryOperation(sessionTranscriptImageOperation()),
 	)
+}
+
+func sessionTranscriptStreamParameters() []ParameterSpec {
+	return []ParameterSpec{
+		pathParam("workspace_id", "Workspace id"),
+		pathParam("session_id", "Session id"),
+		lastEventIDQueryParam(),
+		optionalLastEventIDHeaderParam(
+			"Resume after the last applied SSE cursor; transcript reconnects also require epoch and generation",
+		),
+		afterSequenceQueryParam("Initial cursor when Last-Event-ID is not supplied"),
+		enumQueryParam(
+			"frames",
+			"Frame mode; transcript is the default and raw preserves persisted event frames",
+			[]string{contract.SessionStreamFrameRaw, contract.SessionStreamFrameTranscript},
+		),
+		transcriptFenceQueryParam("epoch", "Expected transcript epoch for a fenced reconnect"),
+		transcriptFenceQueryParam(
+			"generation",
+			"Expected materialized projection generation for a fenced reconnect",
+		),
+		intQueryParam("limit", "Maximum entries per transcript snapshot or change batch"),
+		boolQueryParam(
+			"parts_patch",
+			"Send changed parts of an active transcript entry after its first full revision",
+		),
+		toolImagesQueryParam(),
+	}
 }
 
 func toolImagesQueryParam() ParameterSpec {
@@ -182,31 +211,4 @@ func sessionStreamBodies() responseBodies {
 		responseBodyOf[contract.SessionCommandsChangedPayload](),
 		responseBodyOf[contract.ErrorPayload](),
 	)
-}
-
-func sessionStreamParameters() []ParameterSpec {
-	return []ParameterSpec{
-		pathParam("workspace_id", "Workspace id"),
-		pathParam("session_id", "Session id"),
-		optionalLastEventIDHeaderParam(
-			"Resume after the last applied SSE cursor; transcript reconnects also require epoch and generation",
-		),
-		afterSequenceQueryParam("Initial cursor when Last-Event-ID is not supplied"),
-		enumQueryParam(
-			"frames",
-			"Frame mode; transcript is the default and raw preserves persisted event frames",
-			[]string{contract.SessionStreamFrameRaw, contract.SessionStreamFrameTranscript},
-		),
-		transcriptFenceQueryParam("epoch", "Expected transcript epoch for a fenced reconnect"),
-		transcriptFenceQueryParam(
-			"generation",
-			"Expected materialized projection generation for a fenced reconnect",
-		),
-		intQueryParam("limit", "Maximum entries per transcript snapshot or change batch"),
-		boolQueryParam(
-			"parts_patch",
-			"Send changed parts of an active transcript entry after its first full revision",
-		),
-		toolImagesQueryParam(),
-	}
 }

@@ -8,7 +8,6 @@ import {
   SelectGroup,
   SelectItem,
   SelectLabel,
-  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "../select";
@@ -62,7 +61,7 @@ export const Grouped: Story = {
   parameters: {
     docs: {
       description: {
-        story: "Use `SelectGroup` + `SelectLabel` + `SelectSeparator` to organize options.",
+        story: "Use `SelectGroup` + `SelectLabel` to organize options.",
       },
     },
   },
@@ -78,7 +77,7 @@ export const Grouped: Story = {
             <SelectItem value="claude">Claude Code</SelectItem>
             <SelectItem value="codex">Codex CLI</SelectItem>
           </SelectGroup>
-          <SelectSeparator />
+
           <SelectGroup>
             <SelectLabel>Remote</SelectLabel>
             <SelectItem value="gemini">Gemini CLI</SelectItem>

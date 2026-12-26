@@ -68,7 +68,9 @@ export const Invalid: Story = {
 };
 
 export const Disabled: Story = {
-  render: () => <EditorField disabled initial="Parked while the release ships." />,
+  render: () => (
+    <EditorField disabled initial={"Release notes.\n\n".repeat(16) + "End of notes."} />
+  ),
 };
 
 export const BoldSelection: Story = {

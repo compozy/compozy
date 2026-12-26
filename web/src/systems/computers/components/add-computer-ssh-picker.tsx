@@ -25,7 +25,7 @@ import {
 
 import { inlineMessage } from "@/lib/inline-message";
 
-import type { SshHostSuggestionFixture } from "../mocks/remote-computers-fixtures";
+import type { SshHostSuggestionFixture } from "../lib/remote-computers-types";
 
 export interface SshTargetDraft {
   host: string;

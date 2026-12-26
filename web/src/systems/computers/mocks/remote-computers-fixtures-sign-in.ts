@@ -1,3 +1,12 @@
+import {
+  type SignInProvider,
+  type SignInReauthReason,
+  type SignInWaitingAttemptFixture,
+  type SignInScreenPreset,
+  type CloudPagePreset,
+  SIGN_IN_CLI_LOGIN_COMMAND,
+} from "@/systems/account/lib/sign-in-contract";
+export * from "@/systems/account/lib/sign-in-contract";
 /**
  * Sign-in (U0) and `cloud.compozy.com` browser page fixtures for Remote Computers.
  *
@@ -6,77 +15,10 @@
  */
 import { LOCAL_COMPUTER, OWNER_EMAIL } from "./remote-computers-fixtures";
 
-export type SignInProvider = "google" | "github";
-
-export type SignInReauthReason =
-  | "device_revoked"
-  | "account_deleted"
-  | "session_invalid"
-  | "computer_unlinked"
-  | "token_revoked";
-
-export type SignInNoticeKind =
-  | "cancelled"
-  | "timed_out"
-  | "cloud_unreachable"
-  | "reauth"
-  | "account_deleting"
-  | "token_revoked";
-
-export interface SignInNoticeFixture {
-  kind: SignInNoticeKind;
-  message: string;
-  retryable?: boolean;
-}
-
-export interface SignInWaitingAttemptFixture {
-  attemptId: string;
-  provider: SignInProvider;
-  userCode: string;
-  verificationUri: string;
-  verificationUriComplete: string;
-}
-
-export interface SignInScreenPreset {
-  title: string;
-  subtitle?: string;
-  notice?: SignInNoticeFixture;
-  waiting?: SignInWaitingAttemptFixture;
-  buttonsDisabled?: boolean;
-  tokenRevoked?: boolean;
-  cliHintCommand?: string;
-  initialMarketingOptIn?: boolean;
-}
-
-export type CloudPageKind =
-  | "activate"
-  | "signed_in"
-  | "email_unverified"
-  | "code_used"
-  | "unsubscribe";
-
-export interface CloudPagePreset {
-  kind: CloudPageKind;
-  browserAddress: string;
-  installationName: string;
-  provider: SignInProvider;
-  userCode: string;
-  accountEmail: string;
-  initialUnsubscribed?: boolean;
-}
-
 export const SIGN_IN_INSTALLATION_NAME = `${LOCAL_COMPUTER.name} (macOS)`;
 export const SIGN_IN_PRIMARY_CODE = "WDJB-MJHT";
 export const SIGN_IN_SECONDARY_CODE = "QFTX-PLRN";
 export const SIGN_IN_OWNER_EMAIL = OWNER_EMAIL;
-export const SIGN_IN_CLI_LOGIN_COMMAND = "compozy account login";
-export const SIGN_IN_TERMS_URL = "https://compozy.com/legal/terms";
-export const SIGN_IN_PRIVACY_URL = "https://compozy.com/legal/privacy";
-export const SIGN_IN_REFUNDS_URL = "https://compozy.com/legal/refunds";
-export const CLOUD_DOWNLOAD_URL = "https://compozy.com/download";
-export const CLOUD_OPEN_APP_URL = "compozyos://open/";
-export const CLOUD_SUPPORT_EMAIL = "support@compozy.com";
-
 export const SIGN_IN_REAUTH_MESSAGES: Record<SignInReauthReason, string> = {
   device_revoked: "This computer was removed from your account.",
   account_deleted: "Your account was deleted.",

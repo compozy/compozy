@@ -6,7 +6,8 @@ import { formatAbsoluteTime, Pill, Time } from "@compozy/ui";
 
 import { cn } from "@/lib/utils";
 
-import { formatLaterReturn, laterPendingLabel, sessionLaterDetails } from "../lib/session-later";
+import { useSessionLaterDetails } from "../hooks/use-session-later-details";
+import { formatLaterReturn, laterPendingLabel } from "../lib/session-later";
 import type { SessionPayload } from "../types";
 
 /**
@@ -25,7 +26,7 @@ export function SessionLaterDetails({
 }) {
   const locale = useLocale();
 
-  const details = sessionLaterDetails(session);
+  const details = useSessionLaterDetails(session);
   if (details === null) return null;
   return (
     <span

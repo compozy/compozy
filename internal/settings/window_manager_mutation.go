@@ -167,7 +167,7 @@ func removeShortcutChord(
 	}
 	filtered := make(windowmanager.ShortcutBinding, 0, len(binding))
 	for _, candidate := range binding {
-		if !strings.EqualFold(candidate, chord) {
+		if !strings.EqualFold(windowmanager.ShortcutCode(candidate), chord) {
 			filtered = append(filtered, candidate)
 		}
 	}

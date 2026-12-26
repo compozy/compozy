@@ -118,3 +118,16 @@ envelope, leaving desktop hydration pending despite valid topology.
   daemon-served Agents journey failed before the fix and passed afterward.
 - **Retest:** Route and rendered window agreed from a fresh Playwright worker. The broader historical
   cross-document transport finding remains open until its original RT-013/RT-015 contract closes.
+
+## Regression scope after the shell changes
+
+The [October replay](../reports/2026-10-02-untested.md)
+confirmed Stop and retained history with three documents open. It did not repeat the Marketplace selection.
+
+The [RT-013 two-tab case](../scenarios/RT-013.md#two-browser-tabs-with-marketplace) covers direct entry,
+catalog selection, Stop from the other tab, and reload. Each document keeps its own selected tab.
+A hidden document can pause its window streams. Activation must show the stopped session before reload.
+
+The [RT-015 attach lease](../scenarios/RT-015.md#current-attach-contract) has separate HTTP, UDS, and CLI coverage.
+Commit `eb61135955` removed the Web Resume action. A browser focus check cannot verify a lease.
+Keep the July observations as historical evidence. A new manual replay requires a separate record.

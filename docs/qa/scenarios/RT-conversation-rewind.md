@@ -210,3 +210,5 @@ The mounted-guard effect did not need changing for this reproduction. Focused re
 and action suites passed (131 tests); web typecheck passed and React Doctor scored 100/100.
 Browser artifacts include `session-edit-safe-retry` and `session-stop-edit-resend`. Historical
 CLI/provenance and live-provider journeys were not rerun.
+
+Tab through Edit message and Rewind to here. Compare each tooltip with the accessible name. Repeat with an attachment-only message.

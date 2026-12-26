@@ -58,7 +58,7 @@ export function SessionSideActionsMenu({
         </DropdownMenuItem>
         {sideChatStoppable(side) ? (
           <DropdownMenuItem data-testid="side-chat-stop" onClick={() => model.onStop(side.id)}>
-            <Square aria-hidden="true" />
+            <Square aria-hidden="true" className="size-3 fill-current" />
             {sideMessages.composer_states_stop({}, { locale })}
           </DropdownMenuItem>
         ) : null}

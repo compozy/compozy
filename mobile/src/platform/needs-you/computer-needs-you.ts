@@ -56,6 +56,7 @@ const ONLINE_COMPUTER_STATUS = "online";
 const READ_LIMIT_MS = 10_000;
 
 export interface ComputerNeedsYouDeps {
+  canAnswerSet?(computerId: string): boolean;
   computers: Pick<ComputersApi, "list" | "onChange">;
   sessions: Pick<SessionsApi, "list" | "watchList" | "get" | "transcript">;
   calls: ComputerCalls;
@@ -350,6 +351,7 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
   }
 
   return {
+    canAnswerSet: deps.canAnswerSet,
     async list({ readMissing = false } = {}) {
       const snapshots = await readComputers();
       const read = await Promise.all(

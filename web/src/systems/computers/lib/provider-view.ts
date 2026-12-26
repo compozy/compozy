@@ -1,6 +1,6 @@
 import type { ProviderSummary } from "@/systems/providers";
 
-import type { ComputerProviderAuthFixture } from "../mocks/remote-computers-types";
+import type { ComputerProviderAuthFixture } from "../lib/remote-computers-types";
 
 const KNOWN_LOGIN_COMMANDS: Readonly<Record<string, string>> = {
   claude: "claude login",

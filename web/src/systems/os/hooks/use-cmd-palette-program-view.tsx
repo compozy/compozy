@@ -196,9 +196,10 @@ export function useCmdPaletteProgramView({
 
   useEffect(() => {
     if (!session || session.epoch !== state.openEpoch || declarative) return undefined;
-    const source = (eventSourceFactory ?? createStreamEventSource)(
-      cmdPaletteViewSessionStreamURL(session.viewSession, session.streamToken)
-    );
+    const url = cmdPaletteViewSessionStreamURL(session.viewSession, session.streamToken);
+    const source = eventSourceFactory
+      ? eventSourceFactory(url)
+      : createStreamEventSource(url, { transport: "websocket" });
     const identity = session;
     const onFrame = (event: Event) => {
       if (!(event instanceof MessageEvent)) return;

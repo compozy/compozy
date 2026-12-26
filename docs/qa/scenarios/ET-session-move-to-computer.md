@@ -202,3 +202,11 @@ Give the source a Priority value. Create an identically named value on the desti
 After transfer, inspect the destination root with `session labels get`. It starts empty.
 Verify that the archived source retains its label and that editing the destination never
 changes the source. Repeat the read using a device without `sessions:operate` and verify denial.
+
+## Destination and watch details
+
+1. Select a profile on a computer with two profiles. Submit the move.
+2. Confirm that the destination and profile selectors stay disabled during submission.
+3. Move a session with two watched pull requests and a monitor.
+4. Check each watch result and the canceled monitor name in the destination notice.
+5. Disconnect the destination. Confirm that the source banner reports the offline state once.

@@ -206,7 +206,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: ${{ (needs.changes.outputs.web == 'true' || needs.changes.outputs.desktop == 'true') && 2 || 1 }}
+          # Compare message callers with the first parent, including Go and extension sources.
+          fetch-depth: 2
 
       - name: Install ripgrep
         run: |
@@ -243,12 +244,18 @@ jobs:
         if: needs.changes.outputs.web == 'true' || needs.changes.outputs.desktop == 'true'
         run: node lint-plugins/reactive-locale.mjs
 
+      - name: Reject newly unused messages
+        id: message-usage
+        run: node lint-plugins/message-usage.mjs
+
       - name: Upload the UI text inventory
-        if: always() && (needs.changes.outputs.web == 'true' || needs.changes.outputs.desktop == 'true')
+        if: always() && (steps.message-usage.outcome != 'skipped' || needs.changes.outputs.web == 'true' || needs.changes.outputs.desktop == 'true')
         uses: actions/upload-artifact@v7
         with:
           name: i18n-copy-inventory
-          path: .tmp/i18n-copy.json
+          path: |
+            .tmp/i18n-copy.json
+            .tmp/i18n-usage.json
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
@@ -338,6 +345,49 @@ jobs:
       - name: Measure Paraglide generation and verify all rendered messages
         if: matrix.lane == 'web' && (contains(fromJSON(needs.changes.outputs.workspaces), 'compozy-web') || contains(fromJSON(needs.changes.outputs.workspaces), '*'))
         run: bun packages/i18n/scripts/evidence.ts
+
+      - name: Save the main shell measurement
+        if: env.SAVE_CACHE == 'true' && matrix.lane == 'web' && (contains(fromJSON(needs.changes.outputs.workspaces), 'compozy-web') || contains(fromJSON(needs.changes.outputs.workspaces), '*'))
+        run: |
+          mkdir -p .tmp
+          cp web/.artifacts/i18n-bundle.json .tmp/shell-reference.json
+
+      - name: Cache the main shell measurement
+        if: env.SAVE_CACHE == 'true' && matrix.lane == 'web' && (contains(fromJSON(needs.changes.outputs.workspaces), 'compozy-web') || contains(fromJSON(needs.changes.outputs.workspaces), '*'))
+        uses: actions/cache/save@v6
+        with:
+          path: .tmp/shell-reference.json
+          key: web-shell-v1-${{ github.sha }}
+
+      - name: Restore the exact PR base shell measurement
+        id: shell-base
+        if: github.event_name == 'pull_request' && matrix.lane == 'web' && (contains(fromJSON(needs.changes.outputs.workspaces), 'compozy-web') || contains(fromJSON(needs.changes.outputs.workspaces), '*'))
+        uses: actions/cache/restore@v6
+        with:
+          path: .tmp/shell-reference.json
+          key: web-shell-v1-${{ github.event.pull_request.base.sha }}
+
+      - name: Read the PR base for a missing measurement
+        if: steps.shell-base.outcome == 'success' && steps.shell-base.outputs.cache-hit != 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .tmp/shell-base
+          persist-credentials: false
+
+      - name: Measure the unmodified base graph with the same collector
+        if: steps.shell-base.outcome == 'success' && steps.shell-base.outputs.cache-hit != 'true'
+        working-directory: .tmp/shell-base
+        run: |
+          cp ../../packages/i18n/scripts/bundle.ts packages/i18n/scripts/bundle.ts
+          sed -i 's/localeBundleReport()/localeBundleReport(false)/' web/vite.config.ts
+          bun install --frozen-lockfile
+          bunx --no-install turbo run build --filter=compozy-web
+          cp web/.artifacts/i18n-bundle.json ../shell-reference.json
+
+      - name: Limit initial shell gzip growth to three percent
+        if: github.event_name == 'pull_request' && matrix.lane == 'web' && (contains(fromJSON(needs.changes.outputs.workspaces), 'compozy-web') || contains(fromJSON(needs.changes.outputs.workspaces), '*'))
+        run: bun packages/i18n/scripts/shell-budget.ts
 
       - name: Upload language and bundle measurements
         if: always() && matrix.lane == 'web'

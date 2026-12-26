@@ -6,10 +6,7 @@ import { Button, Disclosure, ListingRow, Pill, Spinner, StatusDot } from "@compo
 
 import { ComputerPlatformIcon } from "@/systems/computers/components/computer-platform-icon";
 import { KeyFingerprint } from "@/systems/computers/components/key-fingerprint";
-import type {
-  ApprovalState,
-  PendingApprovalFixture,
-} from "@/systems/computers/mocks/remote-computers-fixtures";
+import type { ApprovalState, PendingApprovalFixture } from "@/systems/computers/types";
 import { SettingsGroup } from "@/systems/settings/components/settings-group";
 
 export interface AccountPendingApprovalsSectionProps {

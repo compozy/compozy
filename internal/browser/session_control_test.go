@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -175,7 +176,7 @@ func TestSessionControl(t *testing.T) {
 					err := c.Take(t.Context(), agent)
 					detail, ok := errors.AsType[*Error](err)
 					if !ok || detail.Code != ErrorCodeControlHuman || detail.HeldBy != hold ||
-						detail.ReleaseAfterSeconds != 0 {
+						detail.ReleaseAfterSeconds != 0 || strings.Contains(err.Error(), "30s") {
 						t.Fatalf("Held conflict = %+v", err)
 					}
 					err = c.Mutate(t.Context(), agent, func(context.Context, uint64) error { return nil })

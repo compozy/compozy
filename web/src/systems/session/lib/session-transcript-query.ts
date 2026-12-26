@@ -1,4 +1,8 @@
-import { flattenTranscriptEntries, isAgentEventPayload } from "@compozy/client-core";
+import {
+  flattenTranscriptEntries,
+  isAgentEventPayload,
+  transcriptStreamCursor,
+} from "@compozy/client-core";
 import type { InfiniteData } from "@tanstack/react-query";
 
 import { isProviderErrorEvent, isProviderFailureMarker } from "./provider-error";
@@ -6,6 +10,12 @@ import { isProviderErrorEvent, isProviderFailureMarker } from "./provider-error"
 import type { SessionMessage, SessionTranscriptPage } from "../types";
 
 export type SessionTranscriptData = InfiniteData<SessionTranscriptPage, unknown>;
+
+/** A reset replaces visible history even if retention expired the cursor in the same generation. */
+export function hasLoadedTranscriptHistory(data: SessionTranscriptData | undefined): boolean {
+  const head = transcriptStreamCursor(data);
+  return head.generation !== undefined && (head.afterSequence ?? 0) > 0;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

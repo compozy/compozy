@@ -3047,6 +3047,8 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionLabelFields(t, baseline, newComponents)
 		addSessionRewindFields(t, baseline)
 		addTranscriptSearchWords(t, baseline, current)
+		// Insert the resume cursor first. It shifts the historical index of limit.
+		addOptionalStreamUpgrades(t, baseline, current)
 		addTranscriptPartPatches(t, baseline, current)
 		addTranscriptToolImages(t, baseline, current)
 		addOptionalQueryFlag(t, baseline, current,
@@ -3176,6 +3178,8 @@ func addBrowserUXSchemas(t *testing.T, baseline, current map[string]any) {
 		schema, fields string
 		required       bool
 	}{
+		{"BrowserAnnotationElementDetail", "component_name source", false},
+		{"MediaDetail", "component_name source", false},
 		{"BrowserError", "awake cause held_by limit own_tab_ids release_after_seconds scope", false},
 		{"OpenRequest", "background session_id", false},
 		{"WaitRequest", "control_available", false},

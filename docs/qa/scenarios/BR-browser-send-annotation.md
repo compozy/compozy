@@ -54,3 +54,9 @@ Browser Quality · S7
 ## Previous evidence
 
 2026-12-19 · Local scope. The operator opened and canceled annotation mode. No prompt or queued steer reached a live provider.
+
+### React source and literal labels
+
+1. Pick a button named `A & B` in a React development build.
+2. Inspect the source path in the tooltip and both chips. Check that it omits the web origin and query.
+3. Send the annotation. Verify the label reaches the agent with one escape at the context boundary.

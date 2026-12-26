@@ -18,7 +18,7 @@ import {
 import { PlanUsageMeter } from "@/systems/account/components/plan-usage-meter";
 import { SettingsGroup } from "@/systems/settings/components/settings-group";
 
-import type { AccountStateFixture, ComputerFixture } from "../mocks/remote-computers-types";
+import type { AccountStateFixture, ComputerFixture } from "../lib/remote-computers-types";
 import { ComputerRow } from "./computer-row";
 
 type ComputerFilter = "all" | "connected" | "offline" | "disabled";
@@ -225,7 +225,12 @@ export function ComputersListSection({
       {computers.length === 0 ? (
         <Empty
           action={
-            <Button onClick={onAddComputer} size="sm" type="button">
+            <Button
+              data-testid="computers-add-button"
+              onClick={onAddComputer}
+              size="sm"
+              type="button"
+            >
               <Plus aria-hidden="true" />
               {m.computers_add_computer({}, { locale })}
             </Button>

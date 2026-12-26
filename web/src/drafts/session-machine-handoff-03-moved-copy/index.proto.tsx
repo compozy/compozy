@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { definePrototype, type PrototypeProps } from "@protohq/cli";
 
-import type { ComputerStatus } from "@/systems/computers/mocks/remote-computers-types";
+import type { ComputerStatus } from "@/systems/computers/lib/remote-computers-types";
 import type { SessionForkCodeSource } from "@/systems/session/components/session-fork-dialog-view";
 import { SessionMoveDivider } from "@/systems/session/components/session-move-divider";
 import {

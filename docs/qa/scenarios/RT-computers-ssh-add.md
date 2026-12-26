@@ -46,6 +46,9 @@ The controller needs the signed release assets for the version under test. Befor
     Check that the setup asks for the password one time and that the computer connects.
     Check that `<COMPOZY_HOME>/ssh/setup` is empty after the setup ends.
     Repeat, and wait 90 seconds before the answer. Check that the setup continues.
+    Keep **Settings → Computers** in a background tab. Start another setup from an agent.
+    Return after 30 seconds. Check that the pending prompt appears and the countdown includes the elapsed time.
+    Close the prompt stream in the lab. Reopen the setup page and confirm that the next prompt arrives once.
 14. Start a turn on the password host. Restart the controller without an SSH key in the agent.
     Check that the computer is offline with the code `ssh_auth_failed` in `compozy computer status <name> --json`.
     Check that Settings names the missing key or agent in English and in Portuguese.
@@ -93,3 +96,13 @@ progress view. Try the first connection and changed-key fixtures. Verify that th
 fingerprints stay separately labeled, retain left-to-right chunk order in both layout directions
 and copy their original values. Keep the blocked connection blocked and the explanation visible.
 Check that a failed step and its action remain readable together.
+
+- Start an SSH connection that requests a password. Check that the countdown starts at two minutes.
+  Hide the tab, then return to it. Confirm the timer reflects elapsed time and the dialog does not name a fixed release.
+
+### Live setup and update data
+
+1. Open **Add computer** and select **Link with a command**. Verify that the list stays empty until the daemon detects a computer.
+2. Inspect the SSH prompt. Compare its host key with the key from the target VM.
+3. Select a provider in **Computer details**. Start sign-in and verify that the target terminal supplies the device code.
+4. Start an update. Compare each step and error with the setup status from the controller.

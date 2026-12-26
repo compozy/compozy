@@ -7,7 +7,11 @@ import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useQuery } from "@tanstack/react-query";
 
 import { SessionNotFoundError } from "@/systems/session/adapters/session-api-errors";
-import { sessionDetailOptions, sessionOwnerOptions } from "@/systems/session/lib/query-options";
+import {
+  SESSION_NAME_STALE_TIME_MS,
+  sessionDetailOptions,
+  sessionOwnerOptions,
+} from "@/systems/session/lib/query-options";
 import { getSessionDisplayTitle } from "@/systems/session/lib/session-display-title";
 import { useSessionAgentLabelOf } from "@/systems/session/hooks/use-session-display-title";
 import { useAgentInstances } from "@/systems/agent";
@@ -59,6 +63,7 @@ export function useSessionLabel({
     workspaceId || ownerWorkspaceSelector(owner.isSuccess ? owner.data : undefined);
   const detail = useQuery({
     ...sessionDetailOptions(resolvedWorkspaceId, sessionId, computerId),
+    staleTime: SESSION_NAME_STALE_TIME_MS,
     enabled: resolvedWorkspaceId !== "" && sessionId !== "",
     refetchInterval: false,
     retry: false,

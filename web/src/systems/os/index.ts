@@ -79,6 +79,7 @@ export {
   type WindowManagerMutationCode,
 } from "./adapters/window-manager-settings-api";
 export {
+  LAYOUT_SHORTCUT_MEDIA_TYPE,
   parseSettingsWindowManagerSection,
   type WindowManagerAliasMap,
   type WindowManagerExtensionDefault,
@@ -189,6 +190,7 @@ export {
   type ShortcutRangeFamily,
 } from "./lib/window-manager-shortcuts";
 export {
+  appendShortcutAlternate,
   effectiveShortcutMap,
   expandShortcutOverrides,
   findShortcutConflicts,

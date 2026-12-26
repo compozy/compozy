@@ -41,3 +41,8 @@ export const TintedRow: Story = {
     </div>
   ),
 };
+
+/** A resolver can select a different asset for each icon name. */
+export const ResolveSprite: Story = {
+  args: { spriteUrl: () => spriteUrl, name: "compass" },
+};

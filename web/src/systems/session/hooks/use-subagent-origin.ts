@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import type { SubagentOriginParent } from "../components/subagents/subagent-origin-divider";
-import { sessionDetailOptions } from "../lib/query-options";
+import { SESSION_NAME_STALE_TIME_MS, sessionDetailOptions } from "../lib/query-options";
 import { useSessionTitleOf } from "./use-session-display-title";
 import { subagentParentSessionId } from "../lib/session-origin";
 import { sessionComputerOf } from "../lib/session-row-ref";
@@ -30,6 +30,7 @@ export function useSubagentOrigin(
   const parentId = subagentParentSessionId(session) ?? "";
   const parentQuery = useQuery({
     ...sessionDetailOptions(workspaceId, parentId, computerId),
+    staleTime: SESSION_NAME_STALE_TIME_MS,
     enabled: workspaceId !== "" && parentId !== "",
     refetchInterval: false,
     retry: false,

@@ -158,6 +158,9 @@ func (r *windowManagerRegistry) ReconcileStaleBindings(ctx context.Context) erro
 		collect := func(window windowmanager.Window) {
 			routes := append([]windowmanager.RouteIntent{window.Route}, window.NavStack...)
 			for _, route := range routes {
+				if route.Remote() {
+					continue
+				}
 				var binding string
 				if json.Unmarshal(route.Search["workspace"], &binding) == nil && binding != "" &&
 					binding != workspaceaccess.UserSelector {

@@ -5,7 +5,7 @@ import type {
   ComputerDiagnosisFixture,
   ComputerDiagnosisStepFixture,
   DiagnosisHop,
-} from "../mocks/remote-computers-types";
+} from "../lib/remote-computers-types";
 import type { ComputerPayload } from "../types";
 
 const DIAGNOSIS_HOPS = (locale: Locale): readonly { hop: DiagnosisHop; label: string }[] => [

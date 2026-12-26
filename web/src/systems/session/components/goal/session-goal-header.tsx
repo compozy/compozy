@@ -45,7 +45,7 @@ export function SessionGoalHeader({
       {error ? (
         <Alert
           aria-live="assertive"
-          className="mx-1 mt-2 mb-1"
+          className="mt-2 mb-1"
           data-testid="session-goal-header-error"
           role="alert"
           variant="destructive"
@@ -75,7 +75,7 @@ export function SessionGoalHeader({
         <Alert
           variant="destructive"
           role="alert"
-          className="mt-2"
+          className="mt-2 mb-1"
           data-testid="session-goal-control-error"
         >
           <TriangleAlert aria-hidden="true" className="size-3.5" />

@@ -2,7 +2,7 @@
 export const inputStyles = [
   "w-full min-w-0 rounded-md border border-line bg-canvas text-fg outline-none selection:bg-brand-tint-strong selection:text-fg placeholder:text-subtle",
   "transition-colors duration-fast ease-out hover:border-line-strong focus-visible:border-line-strong focus-visible:shadow-focus-ring",
-  "disabled:cursor-not-allowed disabled:border-line-soft disabled:bg-sunken disabled:text-disabled disabled:opacity-100 disabled:placeholder:text-disabled",
+  "disabled:cursor-not-allowed disabled:border-line-soft disabled:bg-sunken disabled:text-subtle disabled:opacity-100 disabled:placeholder:text-disabled",
   "aria-invalid:border-destructive aria-invalid:hover:border-destructive aria-invalid:focus-visible:border-destructive",
 ];
 

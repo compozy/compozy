@@ -342,14 +342,16 @@ function OsWorkspacesStage({
             />
           </OsWorkspacesStrip>
         )}
-        {focusedEntry?.kind === "workspace" ? (
-          <WorkspaceProjectActions
-            key={focusedEntry.key}
-            workspace={focusedEntry.node.workspace}
-            onLeave={() => onOpenChange(false)}
-          />
-        ) : null}
         <OsWorkspacesCaption
+          actions={
+            focusedEntry?.kind === "workspace" ? (
+              <WorkspaceProjectActions
+                key={focusedEntry.key}
+                workspace={focusedEntry.node.workspace}
+                onLeave={() => onOpenChange(false)}
+              />
+            ) : null
+          }
           model={empty ? userCaption(locale) : captionFor(focusedEntry, userHomeDir, locale)}
           reducedMotion={reducedMotion}
         />

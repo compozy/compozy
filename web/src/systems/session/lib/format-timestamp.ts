@@ -7,7 +7,11 @@ import { getLocale, type Locale } from "@compozy/i18n";
 /** Compact `HH:MM` label rendered inline next to the copy affordance. */
 export function formatMessageTimestamp(ms: number, locale: Locale = getLocale()): string {
   if (!Number.isFinite(ms) || ms <= 0) return "";
-  return new Date(ms).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+  return new Date(ms).toLocaleTimeString(locale, {
+    hour: "2-digit",
+    hourCycle: "h23",
+    minute: "2-digit",
+  });
 }
 
 /** Fuller `Mon D, YYYY, HH:MM:SS` form surfaced through the hover `title`. */
@@ -18,6 +22,7 @@ export function formatMessageTimestampFull(ms: number, locale: Locale): string {
     month: "short",
     day: "numeric",
     hour: "2-digit",
+    hourCycle: "h23",
     minute: "2-digit",
     second: "2-digit",
   });

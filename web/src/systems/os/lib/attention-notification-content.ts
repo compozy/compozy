@@ -3,6 +3,7 @@ import * as m from "@compozy/i18n/messages/shell_commands";
 import { humanizeAgentSlug } from "@compozy/client-core/identity";
 import { mcpAuthNoticeFailure, mcpOwnerExtensionName } from "@/systems/settings";
 
+import { liveOperatorNoticeText } from "./attention-notice-text";
 import type { AttentionDelivery, MCPAuthDelivery } from "./attention-delivery";
 
 export interface SystemNotificationContent {
@@ -63,9 +64,10 @@ export function systemNotificationContent(
   if (delivery.kind === "terminal-input") {
     return { title: delivery.row.title, body: delivery.row.reason, tag: delivery.key };
   }
+  const notification = liveOperatorNoticeText(delivery.notification, locale);
   return {
-    title: delivery.notification.title,
-    ...(delivery.notification.body ? { body: delivery.notification.body } : {}),
+    title: notification.title,
+    ...(notification.body ? { body: notification.body } : {}),
     tag: delivery.key,
   };
 }

@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useWindowQuery } from "@/hooks/use-window-query";
 import { useSelector } from "@xstate/store-react";
 
 import type { BrowserAgentRef, BrowserHomeId, BrowserScope, BrowserTab } from "../types";
@@ -42,7 +42,7 @@ export function useBrowserRecentlyClosed(
   { enabled = true }: HomeOptions = {}
 ): BrowserTab[] {
   const options = browserQueries.closedTabs(scope, home);
-  const { data } = useQuery({ ...options, enabled: enabled && options.enabled });
+  const { data } = useWindowQuery({ ...options, enabled: enabled && options.enabled });
   // A computer on an older release answers with its open tabs.
   return data?.tabs?.filter(tab => tab.closed_at) ?? [];
 }

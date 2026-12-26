@@ -4,7 +4,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { BootWindow } from "../boot-window";
 import type { ProductWindow } from "../product-window";
 import { TrayStatus } from "../tray-status";
-import { presentProduct, requestProductFocus } from "../window-presentation";
+import { presentLoadedProduct, presentProduct, requestProductFocus } from "../window-presentation";
 import type { ProductView } from "../product-view";
 
 // Isolate Electron menu events and native dialogs from the pure unload decision suite.
@@ -95,11 +95,80 @@ function loadingProduct(): ProductView {
       once: vi.fn(),
     },
     ready: false,
+    routes: { document: "page" },
     placement: { restore: vi.fn() },
   } as unknown as ProductView;
 }
 
 describe("tray recovery and native close", () => {
+  // The first publication belongs to bootstrap. Only a replacement has a working product lifecycle.
+  it("keeps a failed first window hidden and presents a fresh window after an explicit retry", async () => {
+    const { boot, error } = trayFixture();
+    boot.page()!.emit("did-finish-load");
+    boot.show();
+    const write = Promise.withResolvers<void>();
+    const publish = vi
+      .fn<() => Promise<void>>()
+      .mockReturnValueOnce(write.promise)
+      .mockResolvedValue(undefined);
+    const handoff = {
+      current: () => true,
+      presentation: () => boot.presentation(),
+      publish,
+      onError: error,
+    };
+    const failed = loadingProduct();
+    const opening = presentLoadedProduct(failed, null, handoff);
+    expect(failed.window.show).not.toHaveBeenCalled();
+    const denied = Object.assign(new Error("rename app.json"), { code: "EPERM" });
+    write.reject(denied);
+    await expect(opening).rejects.toBe(denied);
+    expect(failed.ready).toBe(false);
+    expect(failed.window.show).not.toHaveBeenCalled();
+    expect(publish).toHaveBeenCalledOnce();
+    expect(error).not.toHaveBeenCalled();
+
+    const fresh = loadingProduct();
+    await presentLoadedProduct(fresh, null, handoff);
+    expect(fresh.ready).toBe(true);
+    expect(fresh.window.show).toHaveBeenCalledOnce();
+    expect(publish).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not present a window that the installer closed during publication", async () => {
+    const { controller, error } = trayFixture();
+    const write = Promise.withResolvers<void>();
+    const view = loadingProduct();
+    const opening = presentLoadedProduct(view, null, {
+      current: () => !controller.signal.aborted,
+      presentation: () => "foreground",
+      publish: () => write.promise,
+      onError: error,
+    });
+    controller.abort();
+    write.resolve();
+    await opening;
+    expect(view.ready).toBe(false);
+    expect(view.window.show).not.toHaveBeenCalled();
+  });
+
+  it("keeps renderer recovery available if the replacement record cannot be written", async () => {
+    const { error } = trayFixture();
+    const replacement = loadingProduct();
+    requestProductFocus(replacement);
+    const failure = new Error("rename app.json");
+    const publish = vi.fn<() => Promise<void>>().mockRejectedValue(failure);
+    await presentLoadedProduct(replacement, loadingProduct(), {
+      current: () => true,
+      presentation: () => "hidden",
+      publish,
+      onError: error,
+    });
+    expect(replacement.window.show).toHaveBeenCalledOnce();
+    expect(replacement.ready).toBe(true);
+    expect(error).toHaveBeenCalledExactlyOnceWith(failure);
+  });
+
   it("shows hidden runtime recovery on Open and focuses the product after it returns", () => {
     const { boot, target, focus } = trayFixture();
     boot.page()!.emit("did-finish-load");

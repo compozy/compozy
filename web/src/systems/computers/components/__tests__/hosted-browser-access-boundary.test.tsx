@@ -461,6 +461,21 @@ describe("HostedBrowserAccessBoundary & phone layout (UT-072, U8)", () => {
     }
   });
 
+  it("explains approval without inventing an administrator device", () => {
+    render(
+      <BrowserSignInGate
+        browserFingerprint="SHA256:observed"
+        computerName="studio"
+        hostname="studio.example.com"
+        kind="waiting_approval"
+      />
+    );
+    expect(screen.getByText(/or on a trusted admin device/)).toHaveTextContent(
+      "or on a trusted admin device in Settings"
+    );
+    expect(screen.queryByText("MacBook Pro")).not.toBeInTheDocument();
+  });
+
   it("tells where to approve this device in one Portuguese sentence", () => {
     render(
       <LocaleProvider locale="pt-BR">

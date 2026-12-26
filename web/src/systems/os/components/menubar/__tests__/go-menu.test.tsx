@@ -49,7 +49,7 @@ function GoMenuFixture({
   const registry = paletteRegistryFixture([
     resolvedPaletteCommand({ id: "palette.open", title: "Command palette" }),
     ...apps,
-    resolvedPaletteCommand({ id: "workspace.picker", title: "Workspace picker" }),
+    resolvedPaletteCommand({ id: "workspace.picker", title: "Project picker" }),
   ]);
   return (
     <UIProvider reducedMotion="never" skipAnimations>
@@ -108,7 +108,7 @@ describe("Go menu", () => {
     expect(rows[1]).toHaveTextContent("⌘T");
     expect(rows[2]).toHaveAccessibleName("Open Agents");
     expect(rows[3]).toHaveAccessibleName("Open Loops");
-    expect(rows[4]).toHaveAccessibleName("Workspace picker");
+    expect(rows[4]).toHaveAccessibleName("Project picker");
     for (const command of [terminal, agents, loops]) {
       expect(item(command)).toHaveAttribute("aria-disabled", "true");
       expect(item(command)).toHaveAccessibleDescription(reason);

@@ -34,3 +34,6 @@ Language preference coverage
 6. At 320 × 800, confirm the same order horizontally. Scroll the launchers to each end.
 7. Verify that the four controls stay visible and the menu fits the viewport.
 8. Repeat in light mode and with Portuguese labels. Check the tray for duplicate controls.
+
+At 390 px, activate an app outside the visible part of the dock.
+Verify that the dock reveals its launcher, keeps keyboard focus in the app and marks each edge with hidden launchers.

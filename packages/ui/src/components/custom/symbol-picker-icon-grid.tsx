@@ -10,12 +10,12 @@ import type { SymbolIconOption } from "../../lib/symbol-palette";
 import { cn } from "../../lib/utils";
 import { Spinner } from "../spinner";
 import { useSymbolPickerIconGrid } from "./hooks/use-symbol-picker-icon-grid";
-import { SpriteIcon } from "./sprite-icon";
+import { SpriteIcon, type SpriteIconProps } from "./sprite-icon";
 
 export interface SymbolPickerIconGridProps extends Omit<React.ComponentProps<"div">, "onSelect"> {
   icons: readonly SymbolIconOption[];
   /** Sprite whose `<symbol>` ids are the icon names in `icons`. */
-  spriteUrl: string;
+  spriteUrl: SpriteIconProps["spriteUrl"];
   /** Currently chosen icon, or "" when an emoji owns the symbol. */
   selected: string;
   onSelect: (value: string) => void;

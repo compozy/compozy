@@ -96,6 +96,18 @@ func summary(t *testing.T, e Engine, root projectfiles.Root, req Request) Summar
 }
 
 func TestEngine(t *testing.T) {
+	t.Run("Should include literal percent names and count refused names as partial", func(t *testing.T) {
+		t.Parallel()
+		root, e := repo(t)
+		write(t, root, "100%.txt", "sale")
+		write(t, root, "new%20file", "literal")
+		write(t, root, "%2egit", "denied")
+		got := summary(t, e, root, Request{Scope: Uncommitted})
+		if !slices.Equal(changedPaths(got), []string{"100%.txt", "new%20file"}) || got.Totals.Files != 3 ||
+			!got.Totals.Partial {
+			t.Fatalf("changes = %v, totals = %+v", changedPaths(got), got.Totals)
+		}
+	})
 	for _, denied := range []error{projectfiles.ErrPathDenied, projectfiles.ErrPathOutsideRoot, projectfiles.ErrInvalidPath} {
 		for _, read := range []int{1, 2, 3} {
 			t.Run(fmt.Sprintf("Should preserve patch safety errors %s read=%d", denied, read), func(t *testing.T) {

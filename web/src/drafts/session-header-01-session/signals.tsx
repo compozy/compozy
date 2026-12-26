@@ -6,7 +6,7 @@ import { SessionUnrestrictedBadge } from "@/systems/session/components/session-u
 import { SessionTransportContext } from "@/systems/session/lib/session-transcript-thread-context-value";
 import { SESSION_TRANSPORT_LIVE } from "@/systems/session/lib/session-transport";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
-import type { WorktreeChipState } from "@/systems/workspace/components/worktree-state-chip";
+import type { WorktreeChipState } from "@/systems/workspace";
 import { studio } from "@/systems/session/mocks/session-header-fixtures";
 import type { HeaderProps } from "./header";
 

@@ -110,6 +110,22 @@ describe("SessionsBoardComputerBandView (T-F13)", () => {
     expect(onToggle).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["failed", "Couldn't load sessions from this computer"],
+    ["denied", "Access to sessions on this computer was denied."],
+  ] as const)("Should explain a local %s response without a device name", (read, text) => {
+    renderBand({
+      source: makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer", read, count: null }),
+      collapsed: false,
+      onToggle: vi.fn(),
+      baseFilters: {},
+      lanes: null,
+      boardCounts: undefined,
+      workspaceNameOf: () => null,
+    });
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
   it("Should render failed computer inline inside its band with Retry and no fabricated count (K6)", () => {
     const retry = vi.fn();
     const source = makeSource({

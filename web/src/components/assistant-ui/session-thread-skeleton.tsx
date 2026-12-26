@@ -104,7 +104,7 @@ export function SessionComposerSkeleton() {
             <div className="min-h-6 w-full text-body leading-relaxed">
               <SkeletonText className="w-56" />
             </div>
-            <div className="flex items-center gap-1">
+            <div className="-ms-1.5 flex items-center gap-1">
               <Skeleton className="size-button-icon-default rounded-md" />
               <Skeleton className="size-button-icon-default rounded-md" />
               <Skeleton className="size-button-icon-default rounded-md" />

@@ -29,7 +29,7 @@ import {
   type SignInNoticeFixture,
   type SignInProvider,
   type SignInWaitingAttemptFixture,
-} from "@/systems/computers/mocks/remote-computers-fixtures-sign-in";
+} from "@/systems/account/lib/sign-in-contract";
 
 import {
   COMPOZY_PRIVACY_URL,

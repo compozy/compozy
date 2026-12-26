@@ -1,4 +1,5 @@
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useWindowQuery } from "@/hooks/use-window-query";
+import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import type { BrowserScope, BrowserTab, BrowserLoginRequest } from "../types";
 import { browserApi } from "../adapters/browser-api";
 import { BROWSER_RECOVERY_INTERVAL_MS, browserQueries } from "../lib/query-options";
@@ -13,7 +14,7 @@ export function useBrowserPendingLogins(
 ) {
   const active = enabled && Boolean(scope.workspaceId && sessionId);
   const live = useBrowserCatalogStream(scope, { enabled: active });
-  const query = useQuery({
+  const query = useWindowQuery({
     ...browserQueries.pendingLogins(scope, sessionId),
     enabled: active,
     refetchInterval: live ? false : BROWSER_RECOVERY_INTERVAL_MS,
@@ -29,7 +30,7 @@ export function useBrowserLoginWaits(
   scope: BrowserScope,
   { tabId, requestId, imported }: { tabId: string; requestId: string; imported: boolean }
 ) {
-  const { data } = useQuery({
+  const { data } = useWindowQuery({
     ...browserQueries.loginAfterImport(scope, tabId, requestId),
     enabled: imported && Boolean(scope.workspaceId && tabId),
   });

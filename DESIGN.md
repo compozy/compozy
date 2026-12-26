@@ -64,7 +64,7 @@ tokens:
       destructive: "#f87171"
       destructive-tint: "rgba(248, 113, 113, 0.1)"
       destructive-ink: "#17110f"
-      info: "#8e8eb5"
+      info: "#a3a3c5"
       info-tint: "rgba(142, 142, 181, 0.12)"
       well: "#1e342c"
       well-ink: "var(--color-success)"
@@ -202,7 +202,7 @@ tokens:
       destructive: "#c81e1e"
       destructive-tint: "rgba(200, 30, 30, 0.07)"
       destructive-ink: "#ffffff"
-      info: "#5f5f94"
+      info: "#5c5c91"
       info-tint: "rgba(95, 95, 148, 0.1)"
       well: "#def2ea"
       well-ink: "#139362"
@@ -372,9 +372,9 @@ tokens:
       size-button-icon-lg: "32px"
       height-transcript-row: "22px"
       height-transcript-line: "24px"
-      size-transcript-icon-well: "18px"
+      size-transcript-icon-well: "20px"
       spacing-transcript-inline-gap: "7px"
-      spacing-transcript-detail-indent: "25px"
+      spacing-transcript-detail-indent: "32px"
       spacing-transcript-detail-gutter: "11px"
       spacing-transcript-message-y: "7px"
       spacing-transcript-turn-gap: "18px"
@@ -417,9 +417,6 @@ tokens:
       spacing-workspaces-tile-gap: "7px"
       spacing-workspaces-caption-gap: "3px"
       spacing-workspaces-menu-gap: "5px"
-      size-qr-code-sm: "128px"
-      size-qr-code-default: "176px"
-      size-qr-code-lg: "224px"
       size-icon-well-row: "34px"
       size-topbar-glyph: "22px"
       size-profile-glyph-sm: "18px"
@@ -710,7 +707,7 @@ amber (`--color-attn`) marks needs-you, never the default action.
 | Success     | `--color-success`     | `#34d399` | `#0a7650` | `rgba(52, 211, 153, 0.1)`   | `rgba(10, 118, 80, 0.08)`   |
 | Warning     | `--color-warning`     | `#f5b14c` | `#9a5b00` | `rgba(245, 177, 76, 0.1)`   | `rgba(154, 91, 0, 0.08)`    |
 | Destructive | `--color-destructive` | `#f87171` | `#c81e1e` | `rgba(248, 113, 113, 0.1)`  | `rgba(200, 30, 30, 0.07)`   |
-| Info        | `--color-info`        | `#8e8eb5` | `#5f5f94` | `rgba(142, 142, 181, 0.12)` | `rgba(95, 95, 148, 0.1)`    |
+| Info        | `--color-info`        | `#a3a3c5` | `#5c5c91` | `rgba(142, 142, 181, 0.12)` | `rgba(95, 95, 148, 0.1)`    |
 | Neutral     | `--color-neutral`     | `#7a7a80` | `#8a8a90` | `rgba(150, 150, 155, 0.06)` | `rgba(110, 110, 120, 0.07)` |
 
 <!-- END:tokens:signal -->
@@ -783,9 +780,8 @@ new tone map at each feature boundary.
 
 ### Terminal emulator ramp
 
-The terminal well sits on the pane surface (`--terminal-bg` matches
-`--color-canvas`) and follows the theme: dark ANSI on dark, deepened ink-on-white
-ANSI on light, where the "white" lanes become greys.
+The terminal uses its own background (`--terminal-bg`) in each theme.
+The light theme uses darker ANSI colors and converts the white lanes to grays.
 
 The ramp keeps one literal behind two names. The canonical
 `--terminal-*` variables below are the identity the `TerminalView` theme bridge
@@ -998,8 +994,7 @@ The runtime shell is a desktop with flat chrome on `--color-rail`:
 
 Each window hosts one app's route subtree. Page identity belongs in the window
 head (`--height-window-head`, 48px), which is the route's `<Topbar>` with the
-window controls injected into its leading zone. Detail surfaces may add `<DetailHeader>` inside the window body, but
-list and route pages should not invent body-side page H1s.
+window controls in its leading zone. Keep the page title in that head.
 
 A head narrower than 448px keeps the page name first. Back stands for the
 parent crumbs, each `<TopbarAction>` folds to its icon and keeps its name for
@@ -1049,7 +1044,7 @@ widths come from `--site-*` tokens.
 | `--height-button-lg`                       | `34px`   | `--height-button-cta`               | `36px`                           | `--height-button-cta-lg`                | `44px`                                                      |
 | `--size-button-icon-xs`                    | `22px`   | `--size-button-icon-sm`             | `26px`                           | `--size-button-icon-default`            | `28px`                                                      |
 | `--size-button-icon-lg`                    | `32px`   | `--height-transcript-row`           | `22px`                           | `--height-transcript-line`              | `24px`                                                      |
-| `--size-transcript-icon-well`              | `18px`   | `--spacing-transcript-inline-gap`   | `7px`                            | `--spacing-transcript-detail-indent`    | `25px`                                                      |
+| `--size-transcript-icon-well`              | `20px`   | `--spacing-transcript-inline-gap`   | `7px`                            | `--spacing-transcript-detail-indent`    | `32px`                                                      |
 | `--spacing-transcript-detail-gutter`       | `11px`   | `--spacing-transcript-message-y`    | `7px`                            | `--spacing-transcript-turn-gap`         | `18px`                                                      |
 | `--spacing-transcript-meta-gap`            | `3px`    | `--height-input`                    | `30px`                           | `--height-control-compact`              | `26px`                                                      |
 | `--height-search`                          | `26px`   | `--width-symbol-picker-color-input` | `7.5rem`                         | `--size-symbol-picker-cell`             | `1.75rem`                                                   |
@@ -1064,7 +1059,6 @@ widths come from `--site-*` tokens.
 | `--width-workspaces-edge-wide`             | `72px`   | `--size-workspaces-well`            | `56px`                           | `--size-workspaces-well-wide`           | `52px`                                                      |
 | `--height-workspaces-caption`              | `48px`   | `--height-workspaces-caption-wide`  | `52px`                           | `--height-workspaces-menu-max`          | `min(420px, calc(50vh + clamp(80px, 15vh, 150px) - 265px))` |
 | `--spacing-workspaces-tile-gap`            | `7px`    | `--spacing-workspaces-caption-gap`  | `3px`                            | `--spacing-workspaces-menu-gap`         | `5px`                                                       |
-| `--size-qr-code-sm`                        | `128px`  | `--size-qr-code-default`            | `176px`                          | `--size-qr-code-lg`                     | `224px`                                                     |
 | `--size-icon-well-row`                     | `34px`   | `--size-topbar-glyph`               | `22px`                           | `--size-profile-glyph-sm`               | `18px`                                                      |
 | `--height-profile-row`                     | `54px`   | `--size-status-dot`                 | `7px`                            | `--size-status-dot-sm`                  | `6px`                                                       |
 | `--size-avatar-sm`                         | `20px`   | `--size-avatar-default`             | `24px`                           | `--size-avatar-lg`                      | `32px`                                                      |
@@ -1255,8 +1249,7 @@ command is not obvious.
 
 Menu glyphs sit a step below their label so the eye reads the words first:
 item and submenu-trigger icons in context menus, dropdowns, and the menubar
-take `subtle` ink (dark `#8e8e8e`, 60% of `fg`; light `#6b6b6b`) while the
-label keeps `fg`: about 40% dimmer than the label, never the same ink.
+use `subtle` ink. The label uses `fg`.
 The primitives own this; call sites pass no icon color. Destructive items keep
 `destructive` on both glyph and label, and an icon that carries its own
 `text-*` class (a status or provider mark) keeps it.
@@ -1312,23 +1305,15 @@ creating: redefining an exported name in `web/` or `packages/site/` fails the
   state, and never use a signal color for a group. Tabs go from 208px down to
   112px (144px for the active tab), then the strip scrolls and fades at each
   edge that hides tabs. A pinned tab shows its icon alone.
-- `<Empty>` and `<RouteState>`: state surfaces, not marketing cards. Use when a
-  list, detail pane, or route has no data, is loading, or has failed.
-- `<Metric>` and `<KpiCard>`: numeric summaries. Labels are sentence-case
-  Geist, not eyebrow labels. Values use semantic color only when the color is
-  the data.
+- Use `<Empty>` when a list, detail pane, or route has no data.
+- Use `<Metric>` for numeric summaries with sentence-case labels.
+  Use semantic color only when it conveys information about the value.
 - `<Dialog>` and sheets: overlay surfaces with the overlay shadow/scrim
   contract. They own modal header/body/footer rhythm.
 - `<RadioCard>` and `<CatalogCard>`: selectable cards use ring/glaze selected
   state. They do not use brand borders.
 - `<Section>`: body grouping inside route content. `<FormSection>` is the form
   and modal variant. Neither is a page-title primitive.
-- `<DetailHeader>`: the only body-side detail title surface. It owns crumbs,
-  pre-title, title, pill stack, metadata, and actions.
-- `<RunCard>`: active run and run-detail summary. It renders live work state
-  without decorative brand rails.
-- `<DescriptionCard>`: markdown rendering with the safe Streamdown config. Do
-  not relax sanitization without a security review.
 - `<Markdown>` and `<StreamMarkdown>`: the prose grammar for every rendered
   Markdown surface. H1–H3 ride the `--text-prose-*` ladder and stay larger
   than the body; H4 matches the body and separates by weight; H5–H6 are a

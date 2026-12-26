@@ -182,6 +182,7 @@ describe("Root sign-in gate and 4401 watcher (UT-120, UT-138)", () => {
 
     expect(await screen.findByTestId("u0-sign-in-page")).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/sign-in");
+    expect(screen.queryByTestId("app-shell")).not.toBeInTheDocument();
     expect(router.state.location.search).toEqual({ redirect: "/sessions/sess-1" });
     expect(mocks.prepareAppProfile).not.toHaveBeenCalled();
 

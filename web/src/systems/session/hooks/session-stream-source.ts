@@ -38,7 +38,7 @@ export interface SessionStreamListeners {
 }
 
 export function defaultEventSourceFactory(url: string): SessionStreamEventSource {
-  return createStreamEventSource(url);
+  return createStreamEventSource(url, { transport: "websocket" });
 }
 
 export function attachSessionStreamSource(

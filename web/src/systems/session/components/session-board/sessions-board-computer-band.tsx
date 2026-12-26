@@ -3,7 +3,7 @@ import * as m from "@compozy/i18n/messages/session_board";
 import { useLocale } from "@compozy/i18n/react";
 import { ChevronRight } from "@compozy/ui/icons";
 
-import { Icon, StatusDot, cn } from "@compozy/ui";
+import { Icon, cn } from "@compozy/ui";
 
 import { useOptionalUpgradeSheetActions } from "@/systems/account";
 import {
@@ -30,31 +30,18 @@ import type { SessionsBoardRow } from "./sessions-board-view";
 /** Each folded column's mark, name and exact facet count stay together as the band wraps. */
 function FoldedBoardBandCounts({
   boardCounts,
-  needsYou,
   testIdPrefix,
 }: {
   boardCounts: Record<SessionBoardColumnId, number> | undefined;
-  needsYou: number;
   testIdPrefix: string;
 }) {
   const locale = useLocale();
   if (!boardCounts) return null;
   return (
     <div
-      className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1 ps-4 text-small-body text-muted-foreground @xs/band:ps-8"
+      className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1 ps-3 text-small-body text-muted-foreground @xs/band:ps-6"
       data-testid={`${testIdPrefix}-folded-counts`}
     >
-      {needsYou > 0 ? (
-        <StatusDot
-          label={
-            needsYou === 1
-              ? m.session_board_attention_one({ count: needsYou }, { locale })
-              : m.session_board_attention_many({ count: needsYou }, { locale })
-          }
-          size="sm"
-          tone="attn"
-        />
-      ) : null}
       {sessionBoardColumns(locale).map(column => (
         <span className="flex items-center gap-1.5 whitespace-nowrap" key={column.id}>
           <SessionsBoardColumnGlyph id={column.id} />
@@ -171,7 +158,7 @@ function BandBody({
 
   if (source.read === "connecting" || source.read === "failed" || source.read === "denied") {
     return (
-      <div className="min-w-0 ps-4 @xs/band:ps-8">
+      <div className="min-w-0 ps-3 @xs/band:ps-6">
         {source.read === "connecting" ? (
           <ScopedComputerSkeleton
             className="max-w-md"
@@ -192,7 +179,7 @@ function BandBody({
   }
   if (source.read !== "ok" && source.read !== "offline") {
     return (
-      <div className="min-w-0 ps-3 @xs/band:ps-6">
+      <div className="min-w-0 @xs/band:ps-3">
         <SessionListComputerStateNotice
           computerId={source.key}
           name={source.name}
@@ -324,11 +311,7 @@ export function SessionsBoardComputerBandView({
       </button>
       {collapsed ? (
         counted ? (
-          <FoldedBoardBandCounts
-            boardCounts={effectiveBand.boardCounts}
-            needsYou={source.needsYou}
-            testIdPrefix={testId}
-          />
+          <FoldedBoardBandCounts boardCounts={effectiveBand.boardCounts} testIdPrefix={testId} />
         ) : null
       ) : (
         <BandBody band={effectiveBand} rank={rank} row={row} />

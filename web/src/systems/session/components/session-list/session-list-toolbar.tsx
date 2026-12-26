@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { SESSION_LIST_BAR_CLASS } from "../../lib/session-list-bar-class";
+import { SESSION_LIST_TOOLBAR_CLASS } from "../../lib/session-list-bar-class";
 import type { SessionListGroupBy, SessionListSort } from "../../lib/session-list-preferences";
 import {
   SessionViewOptionsMenu,
@@ -107,9 +107,7 @@ export function SessionListToolbar({
   // A toggle that turns off because another shelf turned on stays quiet: only the destination speaks.
   const announceOff = shelf === "active";
   return (
-    <div
-      className={`${SESSION_LIST_BAR_CLASS} @max-[285px]/sessions:gap-0 @max-[285px]/sessions:px-0 @max-[225px]/sessions:[&_button]:min-w-6 @max-[225px]/sessions:[&_button]:w-6 @max-[225px]/sessions:[&_button]:px-0`}
-    >
+    <div className={SESSION_LIST_TOOLBAR_CLASS}>
       <SessionArchivedToggle
         announceOff={announceOff}
         archived={shelf === "archive"}

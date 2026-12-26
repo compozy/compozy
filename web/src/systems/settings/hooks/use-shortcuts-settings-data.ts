@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useWindowQuery } from "@/hooks/use-window-query";
 
 import {
   type WindowManagerSettingsSection,
@@ -29,7 +29,7 @@ export function useShortcutsSettingsData(): ShortcutsSettingsData {
   const workspaceId = workspace.activeWorkspaceId ?? "";
   const profileName = useProfileReadScope().destination;
   const clientId = useWindowManagerDocumentClientId();
-  const keyboard = useQuery({
+  const keyboard = useWindowQuery({
     ...windowManagerSettingsOptions(workspaceId === "" ? null : workspaceId, clientId, profileName),
     enabled: clientId !== undefined,
   });

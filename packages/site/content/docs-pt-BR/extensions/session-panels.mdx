@@ -602,6 +602,10 @@ O painel abre à direita da janela, no lugar de Revisão ou da barra lateral de 
 
 Na solicitação de abertura, o host web envia os tipos de bloco que consegue exibir. Para blocos incompatíveis, mostra o `fallback` ou, na ausência dele, um espaço reservado discreto. Se a renderização de um bloco falhar, o erro aparece no lugar dele. Os outros blocos continuam ativos. Quando a extensão para, o painel mantém a última árvore e tenta se reconectar. Se a extensão não voltar, o painel exibe uma faixa de erro com **Tentar novamente** acima da árvore esmaecida. A sessão continua em execução.
 
+Se o registro do desktop expirar, o app se registra novamente.
+O app usa a nova credencial para fechar a visualização anterior do painel antes de abrir outra.
+O painel mantém a aba selecionada.
+
 O host exibe a confirmação das ações com `confirm`. Cada clique executa a ação uma vez. Se a ferramenta não tiver permissão, a ação fica indisponível e o motivo aparece. Após `action_stale`, o painel carrega a árvore atual e a ação exibe “O conteúdo mudou. Tente novamente.”
 
 Em um computador remoto, a sessão mostra os painéis das extensões desse computador. A janela lê e abre os painéis pela conexão entre os computadores. A extensão roda no computador remoto. O daemon remoto vincula o painel ao dispositivo que o abriu. Apenas esse dispositivo pode enviar eventos ou fechar o painel. A conexão exige o escopo `sessions:operate`.

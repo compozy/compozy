@@ -60,3 +60,8 @@ walk pending.
 
 
 QA impact 2026-12-15 (session labels): Kanban multi-selection bar and selection context menu expose `Labels…` through the shared bulk-selection pipeline, targeting explicitly selected eligible roots only and refusing mixed-owner selections. Owning coverage: UT-005, E2E-003 (`session-bulk-actions.spec.ts`).
+
+## Large columns
+
+1. Select a card and scroll past the first screen. Confirm that the selected card stays mounted.
+2. Select a range across several screens. Confirm that the count includes rows outside the viewport.

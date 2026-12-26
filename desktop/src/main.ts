@@ -364,7 +364,7 @@ async function start(): Promise<void> {
         logPath: paths.desktopLog,
       });
       runtimeMonitor = monitor;
-      product = new ProductWindow({
+      const candidate = new ProductWindow({
         origin: runtime.origin,
         windowStatePath: paths.windowState,
         preloadPath: resources.productPreload,
@@ -382,23 +382,27 @@ async function start(): Promise<void> {
             origin: runtime.origin,
             owned: runtime.owned,
           });
-          if (bootstrapAbort.signal.aborted) return;
-          monitor.start();
-          boot?.close();
         },
         openLogs,
         onQuit: () => void requestQuit(),
         onError: error => logger.error("product window", error),
       });
+      product = candidate;
       await waitForE2EProductReady(bootstrapAbort.signal);
       if (bootstrapAbort.signal.aborted) return;
-      await product.create();
+      await candidate.create(bootstrapAbort.signal);
+      if (bootstrapAbort.signal.aborted || product !== candidate || !candidate.current()) return;
+      monitor.start();
+      boot?.close();
       commandLineTool?.firstRun();
     } catch (error) {
       if (bootstrapAbort.signal.aborted) return;
       logger.error("bootstrap runtime", error);
       const terminal = statePublisher.snapshot();
-      if (terminal.state !== "error" && terminal.state !== "skew") {
+      if (terminal.state === "error" || terminal.state === "skew") {
+        // A failed write may have applied a terminal state without rendering it.
+        boot?.render(terminal);
+      } else {
         const failure = bootstrapFailure(error, paths);
         // The boot window shows Try again even when the app record cannot be written.
         boot?.render(failure);

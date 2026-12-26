@@ -110,6 +110,19 @@ function prChip(input: SessionPullRequestFacts) {
 }
 
 describe("pullRequestChipModel", () => {
+  it.each([
+    ["en", "1 check passed"],
+    ["pt-BR", "1 verificação passou"],
+  ] as const)("Should report a single passing check in %s", (locale, expected) => {
+    const model = pullRequestChipModel(
+      facts({ ...READY_PR, checks: { ...READY_PR.checks, passed: 1 } }),
+      locale
+    );
+    expect(
+      model?.kind === "pull-request" && model.lines.find(line => line.id === "checks")?.text
+    ).toBe(expected);
+  });
+
   it("UT-060: maps the _dx.md payloads to number, state word, checks and review", () => {
     const draft = prChip(facts(DX_PR));
     expect(draft).toMatchObject({ number: 932, shape: "draft", word: "Draft", stale: false });

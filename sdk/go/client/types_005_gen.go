@@ -101,10 +101,12 @@ type BriefingTone string
 
 // BrowserAnnotationElementDetail is a daemon API value.
 type BrowserAnnotationElementDetail struct {
-	Selector  string `json:"selector"`
-	TagName   string `json:"tag_name"`
-	Text      string `json:"text,omitempty"`
-	OuterHTML string `json:"outer_html,omitempty"`
+	Selector      string `json:"selector"`
+	TagName       string `json:"tag_name"`
+	Text          string `json:"text,omitempty"`
+	OuterHTML     string `json:"outer_html,omitempty"`
+	ComponentName string `json:"component_name,omitempty"`
+	Source        string `json:"source,omitempty"`
 }
 
 // BrowserAnnotationStyleChange is a daemon API value.

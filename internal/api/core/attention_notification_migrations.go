@@ -39,16 +39,21 @@ func (h *BaseHandlers) safetyHookMigrationNotificationItems(
 		if notice.Key != store.RetiredPreClaimHookNoticeKey {
 			continue
 		}
+		var count int
+		if notice.RetiredPreClaim != nil {
+			count = notice.RetiredPreClaim.Count
+		}
 		items = append(items, contract.AttentionNotificationPayload{
-			ID:             retiredPreClaimNotificationID(notice),
-			Kind:           retiredHookNotificationKind,
-			SourceID:       notice.Key,
-			WorkspaceID:    "",
-			WorkspaceLabel: userScopeLabel,
-			Title:          "Safety hook retired: task.run.pre_claim",
-			Detail:         retiredPreClaimNotificationDetail(notice.RetiredPreClaim),
-			OccurredAt:     notice.CreatedAt,
-			Finished:       false,
+			ID:               retiredPreClaimNotificationID(notice),
+			RetiredHookCount: count,
+			Kind:             retiredHookNotificationKind,
+			SourceID:         notice.Key,
+			WorkspaceID:      "",
+			WorkspaceLabel:   userScopeLabel,
+			Title:            "Safety hook retired: task.run.pre_claim",
+			Detail:           retiredPreClaimNotificationDetail(notice.RetiredPreClaim),
+			OccurredAt:       notice.CreatedAt,
+			Finished:         false,
 		})
 	}
 	return items, nil
@@ -120,11 +125,17 @@ func (h *BaseHandlers) migrationNotificationItems(
 		case windowmanager.GlobalDesktopWorkspaceID:
 			label = "All projects"
 		}
-		items = append(items, contract.AttentionNotificationPayload{
+		item := contract.AttentionNotificationPayload{
 			ID: migrationNotificationID(notice), Kind: "layout-upgrade", SourceID: string(notice.WorkspaceID),
 			WorkspaceID: string(notice.WorkspaceID), WorkspaceLabel: label, Title: "Your windows are now tabs",
 			Detail: migrationNotificationDetail(notice.Status.Summary), OccurredAt: notice.Status.At, Finished: true,
-		})
+		}
+		if summary := notice.Status.Summary; summary != nil {
+			item.FloatingToTabs = summary.FloatingToTabs
+			item.MinimizedToTabs = summary.MinimizedToTabs
+			item.PinsDropped = summary.PinsDropped
+		}
+		items = append(items, item)
 	}
 	return items, nil
 }

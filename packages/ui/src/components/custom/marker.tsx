@@ -33,7 +33,7 @@ function Marker({ tone = "neutral", icon, children, className, ...props }: Marke
       data-slot="marker"
       data-tone={tone}
       className={cn(
-        "flex min-h-transcript-row min-w-0 items-start gap-transcript-inline-gap px-1 py-0.5",
+        "flex min-h-transcript-row min-w-0 items-start gap-2 px-1 py-0.5",
         "text-transcript-body leading-normal text-subtle",
         className
       )}
@@ -43,7 +43,10 @@ function Marker({ tone = "neutral", icon, children, className, ...props }: Marke
         <span
           aria-hidden="true"
           data-slot="marker-icon"
-          className={cn("mt-0.5 shrink-0 *:[svg]:size-3", TONE_ICON[tone])}
+          className={cn(
+            "flex h-lh w-5 shrink-0 items-center justify-center *:[svg]:size-3",
+            TONE_ICON[tone]
+          )}
         >
           {icon}
         </span>

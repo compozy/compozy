@@ -89,7 +89,9 @@ export function openSessionComponentLiveStream(
   viewSession: string,
   streamToken: string
 ): StreamEventSource {
-  return createStreamEventSource(sessionComponentLiveStreamURL(target, viewSession, streamToken));
+  return createStreamEventSource(sessionComponentLiveStreamURL(target, viewSession, streamToken), {
+    transport: "websocket",
+  });
 }
 
 /** Sends one handler event. The reply arrives as a stream frame with `in_reply_to = seq`. */

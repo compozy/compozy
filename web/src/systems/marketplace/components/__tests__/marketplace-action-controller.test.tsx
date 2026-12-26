@@ -967,6 +967,41 @@ describe("useMarketplaceActionController", () => {
       await waitFor(() => expect(io.toggle).toHaveBeenCalledWith("local-kit", profile, true));
     }
   );
+  it("Should use the listing title during update recovery and send the installed ID", async () => {
+    io.update
+      .mockRejectedValueOnce(
+        new ExtensionsApiError("Configure", 422, "daemon", {
+          code: "extension_inputs_required",
+          requiredInputs: ["region"],
+          inputDefinitions: [
+            {
+              id: "region",
+              prompt: "Region",
+              type: "identifier",
+              required: true,
+              binding: { type: "url_query", name: "region" },
+            },
+          ],
+        })
+      )
+      .mockResolvedValueOnce(undefined);
+    setup([], installed({ ...verified, version: "1.2.3" }));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: `Update ${verified.name}` }));
+    expect(await screen.findByRole("heading", { name: `Update ${verified.name}` })).toBeVisible();
+    await user.type(screen.getByLabelText("Region"), "eu");
+    await user.click(screen.getByRole("button", { name: "Update" }));
+    await waitFor(() =>
+      expect(io.success).toHaveBeenCalledWith(`${verified.name} updated to v1.2.3`)
+    );
+    expect(io.update).toHaveBeenLastCalledWith(
+      "local-kit",
+      expect.objectContaining({
+        inputs: { region: { value: "eu" } },
+      })
+    );
+  });
+
   it("Should require fresh consent for an unverified installed-row update", async () => {
     const item = installed(unverified);
     item.extension = { ...extensionFixtures[1]!, name: "local-kit", marketplace: unverified };
@@ -974,7 +1009,9 @@ describe("useMarketplaceActionController", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: `Update ${unverified.name}` }));
     expect(io.update).not.toHaveBeenCalled();
-    expect(await screen.findByRole("heading", { name: "Update local-kit?" })).toBeVisible();
+    expect(
+      await screen.findByRole("heading", { name: `Update ${unverified.name}?` })
+    ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Update anyway" }));
     await waitFor(() =>
       expect(io.update).toHaveBeenCalledWith("local-kit", {

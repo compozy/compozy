@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useWindowQuery } from "@/hooks/use-window-query";
 
 import {
   skillContentOptions,
@@ -8,11 +8,11 @@ import {
 } from "@/systems/skill/lib/query-options";
 
 export function useSkills(workspace: string, enabled = true, profile?: string) {
-  return useQuery(skillsListOptions(workspace, enabled, profile));
+  return useWindowQuery(skillsListOptions(workspace, enabled, profile));
 }
 
 export function useSkill(name: string, workspace: string, profile?: string) {
-  return useQuery(skillDetailOptions(name, workspace, profile));
+  return useWindowQuery(skillDetailOptions(name, workspace, profile));
 }
 
 export function useSkillContent(
@@ -21,9 +21,9 @@ export function useSkillContent(
   enabled = false,
   profile?: string
 ) {
-  return useQuery(skillContentOptions(name, workspace, enabled, profile));
+  return useWindowQuery(skillContentOptions(name, workspace, enabled, profile));
 }
 
 export function useSkillShadows(name: string, workspace: string, profile?: string) {
-  return useQuery(skillShadowsOptions(name, workspace, profile));
+  return useWindowQuery(skillShadowsOptions(name, workspace, profile));
 }
