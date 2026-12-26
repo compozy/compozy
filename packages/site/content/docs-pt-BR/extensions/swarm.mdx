@@ -187,7 +187,7 @@ Use `ext__swarm__set_runtime` com o nome do membro e a seleção de runtime para
 Após uma interrupção do checkout, uma nova tentativa usa o commit original do líder. O Swarm libera a vaga após um rollback seguro.
 Se outro checkout usa a branch ou se a branch tem novos commits, a recuperação a preserva.
 Se o checkout do membro tiver o bloqueio `initializing` e alterações locais, a worktree continuará em `pending`.
-[Preserve os arquivos e inspecione o checkout](/docs/worktrees/create-and-adopt#recupere-um-checkout-filho-parcial).
+[Preserve os arquivos e inspecione o checkout](/docs/worktrees/create-and-adopt#recover-a-partial-child-checkout).
 Mantenha a reserva original do membro. Peça ao responsável pelo repositório para confirmar que o checkout está limpo.
 Depois, reinicie o daemon para retomar a recuperação.
 

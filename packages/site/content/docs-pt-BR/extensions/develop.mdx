@@ -333,7 +333,7 @@ O host reutiliza um checkout limpo e marca a preparação como interrompida.
 Uma nova tentativa ou um descarte protegido preserva o checkout se houver arquivos modificados, não rastreados ou ignorados.
 O host também preserva o checkout se o Git não conseguir verificar a identidade ou o estado dele.
 Se o Git parar com `locked initializing` e alterações locais, a reserva do checkout filho continua em `pending`.
-[Preserve os arquivos e inspecione o checkout](/docs/worktrees/create-and-adopt#recupere-um-checkout-filho-parcial) antes de tentar novamente.
+[Preserve os arquivos e inspecione o checkout](/docs/worktrees/create-and-adopt#recover-a-partial-child-checkout) antes de tentar novamente.
 
 Após a aceitação da sessão, repita a chamada com o mesmo namespace, chave e nome de anotação. Mantenha a sessão pai, o agente, o ID e o nome do worktree. O host retorna o recibo original com `created: false`. Uma intenção diferente para a mesma combinação retorna `annotation_conflict`. O host retorna `invocation_not_found` para uma chamada desconhecida, concluída ou de outra extensão e `parent_required` para uma chamada sem sessão. Retorna `parent_policy_restricted` se a sessão pai tiver uma política obrigatória de sessão, uma cota de criação de sessões ou um limite de instâncias. Uma seleção explícita de runtime inválida retorna `runtime_unavailable`.
 
