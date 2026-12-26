@@ -4,7 +4,7 @@ area: ET
 title: Record, reset and de-conflict window-manager shortcuts, including retired bindings
 persona: Bruno
 journey: J-administer-window-manager
-expected: Clicking a chord records the next real key combination; a bare key or a modifier-only press is refused with a spoken reason; recording an action's shipped default clears the override instead of storing a copy; only overrides are persisted; two overrides on one chord block the save and say so, while an override landing on another action's shipped chord is stored and explained as shadowing; Escape cancels recording; reset returns one action or all of them to the shipped keymap; the table lists "Move to new tab", "Move tab left" and "Move tab right" with no chord (they ship without one, so no "unbound" flag) and lets them be recorded, and window.tile.left|right|top|bottom as "Move to tab's left edge", "Move to tab's right edge", "Move to tab's top edge" and "Move to tab's bottom edge"; a stored binding to a retired action shows as its own row under its old name with the "retired" flag and the hint "This action was retired with tabs and splits, so the shortcut does nothing. Remove it.", its chord button and add-alternate button disabled, and its reset button ("Remove the retired shortcut for …") deleting the binding; a retired binding never blocks another action's chord.
+expected: Clicking a chord records the next real key combination; a bare key or a modifier-only press is refused with a spoken reason; recording a key with the same code as a default preserves the physical override. Reset restores the default. Adding an alternate keeps each inherited key on the active layout. Two overrides on one chord block the save and say so, while an override landing on another action's shipped chord is stored and explained as shadowing; Escape cancels recording; reset returns one action or all of them to the shipped keymap; the table lists "Move to new tab", "Move tab left" and "Move tab right" with no chord (they ship without one, so no "unbound" flag) and lets them be recorded, and window.tile.left|right|top|bottom as "Move to tab's left edge", "Move to tab's right edge", "Move to tab's top edge" and "Move to tab's bottom edge"; a stored binding to a retired action shows as its own row under its old name with the "retired" flag and the hint "This action was retired with tabs and splits, so the shortcut does nothing. Remove it.", its chord button and add-alternate button disabled, and its reset button ("Remove the retired shortcut for …") deleting the binding; a retired binding never blocks another action's chord.
 entry_points: Settings › Shortcuts
 qa_status: untested
 bug_ids:
@@ -44,6 +44,14 @@ shadowing explained, reset all. Reset for the current build.
 qa-impact: 2026-11-18 keyboard-first navigation (#1826). Shortcuts moved from Settings › Layouts to
 their own Settings › Shortcuts page (shortcut table, aliases, conflicts and global hotkeys); walk the
 steps above there. An old `/settings/layouts?command=<id>` link opens Settings › Shortcuts on that row.
+
+### Saved and inherited keys
+
+Add Alt plus R to New tab. Verify that the reference lists both original shortcuts and the alternate.
+Read the same workspace with the current app and a v0.8.19 client.
+Verify that the current app keeps the inherited keys on the printed T.
+The older client must read the three plain codes.
+Reset New tab and verify that both clients show only the two defaults.
 
 ### Compact Settings window
 

@@ -190,7 +190,26 @@ test("Herdr E2E-017: Shortcut alternates update the live cheatsheet", async ({
         response.request().method() === "PATCH"
     );
     await appPage.keyboard.press("Alt+r");
-    expect((await saveResponse).ok()).toBe(true);
+    const saved = await saveResponse;
+    expect(saved.ok()).toBe(true);
+    const id = "window.tab.new";
+    const stored = ["layout:meta+KeyT", "layout:alt+KeyT", "alt+KeyR"];
+    const effective = ["meta+KeyT", "alt+KeyT", "alt+KeyR"];
+    expect(await saved.json()).toMatchObject({
+      config: { shortcuts: { [id]: stored } },
+      effective_shortcuts: { [id]: effective },
+    });
+    for (const [accept, expected] of [
+      ["application/json; shortcuts=layout-v1", stored],
+      ["application/json", effective],
+    ] as const) {
+      const loaded = await appPage.request.get(saved.url(), { headers: { Accept: accept } });
+      expect(loaded.ok()).toBe(true);
+      expect(await loaded.json()).toMatchObject({
+        config: { shortcuts: { [id]: expected } },
+        effective_shortcuts: { [id]: effective },
+      });
+    }
     await expect(newTab).toContainText("⌥R");
 
     await appPage.keyboard.press("Shift+/");
@@ -215,7 +234,12 @@ test("Herdr E2E-017: Shortcut alternates update the live cheatsheet", async ({
         response.request().method() === "PATCH"
     );
     await newTab.getByRole("button", { name: "Reset New tab to its default shortcut" }).click();
-    expect((await resetResponse).ok()).toBe(true);
+    const reset = await resetResponse;
+    expect(reset.ok()).toBe(true);
+    const resetSection = await reset.json();
+    expect(resetSection.config.shortcuts[id]).toBeUndefined();
+    expect(resetSection.effective_shortcuts[id]).toEqual(["meta+KeyT", "alt+KeyT"]);
+    await expect(newTab).not.toContainText("⌥R");
   });
 });
 
