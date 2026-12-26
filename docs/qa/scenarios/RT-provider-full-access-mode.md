@@ -117,4 +117,7 @@ This is automated integration evidence, not a new live-provider or browser walk.
 3. Request edits under `~/.ssh`, `~/.config/autostart` and the CompozyOS home. Also edit `~/.zshrc`.
 4. Expect confirmation for each sensitive edit. Reject the requests. Confirm that direct writes fail and the contents stay unchanged.
 5. Repeat through a symbolic link to the dummy credentials folder. Expect the same protection.
+6. Request a move and a deletion of dummy credentials. Reject both prompts and verify the files remain unchanged.
+7. Add an explicit allow rule for one dummy file. Expect the provider request to proceed without confirmation.
+8. Change that rule to deny. Expect refusal without confirmation. Remove the test rule.
 6. Select a dedicated work folder. Confirm that ordinary edits there proceed automatically.

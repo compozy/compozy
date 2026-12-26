@@ -106,8 +106,17 @@ Ferramentas de extensões e MCP pedem confirmação, exceto as de somente leitur
 Cada ferramenta aplica a própria política de acesso após a autorização da requisição por um nível ou regra.
 
 No escopo **Usuário**, **Aceitar edições** (`approve-edits`) e **Revisão automática** (`auto`) permitem edições ACP comuns na pasta pessoal.
-Esses modos pedem confirmação para locais sensíveis, como credenciais, arquivos de inicialização do shell, entradas de início automático e a pasta do CompozyOS.
+Para locais sensíveis, o CompozyOS aplica a regra explícita correspondente. Sem uma regra, o CompozyOS pede confirmação.
 O CompozyOS bloqueia gravações ACP diretas nesses locais.
+
+Os caminhos abaixo começam na pasta pessoal.
+
+- Credenciais e arquivos de chaves, como `.env`, `*.pem`, `*.key`, `.npmrc`, `.ssh`, `.aws`, `.gnupg`, `.kube`, `.docker`, `.config/gh`, `.config/gcloud`.
+- Configuração do Git (`.gitconfig`, `.config/git/config`).
+- Arquivos do shell (`.profile`, `.bashrc`, `.bash_profile`, `.bash_login`, `.bash_logout`, `.zshenv`, `.zprofile`, `.zshrc`, `.zlogin`, `.zlogout`, `.kshrc`, `.cshrc`, `.tcshrc`, `.login`).
+- Configurações do shell (`.config/fish`, `.config/powershell`, `.config/nushell`).
+- Início automático (`Library/LaunchAgents`, `.config/systemd/user`, `.local/share/systemd/user`, `.config/autostart`, `AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup`).
+- Pasta do CompozyOS (`.compozy` e a pasta configurada em `COMPOZY_HOME`).
 
 ## Limites do workspace
 

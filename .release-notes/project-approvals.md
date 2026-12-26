@@ -13,4 +13,4 @@ Waiting hooks cannot run. Other waiting values for agents, permissions, provider
 **From v0.9.0, those values also need approval before they take effect.**
 
 In User scope, Accept edits and Auto-review allow routine home folder edits.
-Credentials, shell startup files, autostart entries and the CompozyOS home still require approval.
+CompozyOS asks before changes to sensitive locations unless an explicit rule applies. It blocks direct ACP writes there.
