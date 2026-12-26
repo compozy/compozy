@@ -12,12 +12,19 @@ export function observeEdgeFade(rail: HTMLElement | null) {
     const end = right ? "black calc(100% - 20px), transparent" : "black";
     rail.style.maskImage = left || right ? `linear-gradient(to right, ${start}, ${end})` : "";
   };
-  update();
   const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
-  observer?.observe(rail);
-  if (rail.firstElementChild) observer?.observe(rail.firstElementChild);
-  // A row that fills the rail keeps its width when its controls change, so watch the content too.
-  const content = new MutationObserver(update);
+  // Wait for layout before reading scroll geometry during a React commit.
+  const observeRow = () => {
+    if (!observer) return update();
+    observer.observe(rail);
+    if (rail.firstElementChild) observer.observe(rail.firstElementChild);
+  };
+  observeRow();
+  const content = new MutationObserver(() => {
+    // Release a replaced row. A fresh observation also reports overflow changes at a fixed width.
+    observer?.disconnect();
+    observeRow();
+  });
   content.observe(rail, { childList: true, characterData: true, subtree: true });
   rail.addEventListener("scroll", update, { passive: true });
   return () => {
