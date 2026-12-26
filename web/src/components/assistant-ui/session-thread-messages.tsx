@@ -288,6 +288,46 @@ function DerivedChildPlaceholder({
   );
 }
 
+// Older history still unloaded can hold a message of the operator.
+function mayHoldOperatorMessage(
+  messages: ReturnType<typeof useSessionTranscriptThreadState>["messages"],
+  showLoadOlder: boolean
+): boolean {
+  return showLoadOlder || messages.some(message => message.role === "user");
+}
+
+/**
+ * A transcript that says nothing yet. The sent message tells more than a loading, starting or
+ * empty pane, so it replaces them. A failure pane stays below it.
+ */
+function SilentThread({
+  leadingMessage,
+  pane,
+  showLoadOlder,
+  isFetchingOlder,
+  loadOlder,
+}: {
+  leadingMessage: ReactNode;
+  pane: ComponentProps<typeof ThreadStatePane>;
+  showLoadOlder: boolean;
+  isFetchingOlder: boolean;
+  loadOlder: () => void;
+}) {
+  const failed =
+    pane.status === "error" ||
+    Boolean(pane.syncFailure) ||
+    Boolean(pane.startupFailed && pane.failure);
+  return (
+    <>
+      {showLoadOlder ? (
+        <SessionLoadOlderButton isLoading={isFetchingOlder} onClick={loadOlder} />
+      ) : null}
+      {leadingMessage}
+      {leadingMessage && !failed ? null : <ThreadStatePane {...pane} />}
+    </>
+  );
+}
+
 export function ThreadMessages({
   agentName,
   sessionId,
@@ -365,10 +405,9 @@ export function ThreadMessages({
     });
   }, [agentName, emptyWhileActive, messageCount, sessionId, transcriptStatus]);
 
-  const leadingMessage =
-    showLoadOlder || transcriptMessages.some(message => message.role === "user")
-      ? null
-      : undeliveredMessage;
+  const leadingMessage = mayHoldOperatorMessage(transcriptMessages, showLoadOlder)
+    ? null
+    : undeliveredMessage;
   // Nothing said yet: no messages, or only status events that render no row. With
   // older history still unloaded the window cannot claim the session is empty.
   const saidNothing =
@@ -388,34 +427,25 @@ export function ThreadMessages({
   }
 
   if (saidNothing) {
-    // The sent message tells more than a loading, starting or empty pane. A failure pane stays.
-    if (
-      leadingMessage &&
-      transcriptStatus !== "error" &&
-      syncFailure === null &&
-      !(startupFailed && failure)
-    ) {
-      return leadingMessage;
-    }
     return (
-      <>
-        {showLoadOlder ? (
-          <SessionLoadOlderButton isLoading={isFetchingOlder} onClick={loadOlder} />
-        ) : null}
-        {leadingMessage}
-        <ThreadStatePane
-          status={transcriptStatus}
-          agentName={agentName}
-          error={transcriptError}
-          onRetry={retryTranscript}
-          sessionState={sessionState}
-          failure={failure}
-          startupFailed={startupFailed}
-          isSessionRunning={isSessionRunning}
-          syncFailure={syncFailure}
-          emptyState={emptyState}
-        />
-      </>
+      <SilentThread
+        isFetchingOlder={isFetchingOlder}
+        leadingMessage={leadingMessage}
+        loadOlder={loadOlder}
+        pane={{
+          status: transcriptStatus,
+          agentName,
+          error: transcriptError,
+          onRetry: retryTranscript,
+          sessionState,
+          failure,
+          startupFailed,
+          isSessionRunning,
+          syncFailure,
+          emptyState,
+        }}
+        showLoadOlder={showLoadOlder}
+      />
     );
   }
 
