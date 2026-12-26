@@ -287,6 +287,30 @@ func TestGitCommandStop(t *testing.T) {
 		return err
 	}
 
+	t.Run("Should reject oversized Git output without returning a partial result", func(t *testing.T) {
+		t.Parallel()
+		git, err := exec.LookPath("git")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := t.Context()
+		full, err := NewClient().output(ctx, git, "--version")
+		if err != nil || len(full) < 2 {
+			t.Fatalf("Git version = %q, %v", full, err)
+		}
+		for _, limit := range []int{len(full), 0, -1} {
+			client := NewClient(WithMaxOutputBytes(1), WithMaxOutputBytes(limit))
+			if got, err := client.output(ctx, git, "--version"); err != nil || got != full {
+				t.Fatalf("limit %d returned %q, %v, want %q", limit, got, err, full)
+			}
+		}
+		limit := len(full) - 1
+		got, err := NewClient(WithMaxOutputBytes(limit)).output(ctx, git, "--version")
+		if got != "" || err == nil || !strings.Contains(err.Error(), fmt.Sprintf("exceeds %d bytes", limit)) {
+			t.Fatalf("overflow returned %q, %v, want only the output limit error", got, err)
+		}
+	})
+
 	t.Run("Should end the helper of a canceled command", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithCancel(t.Context())

@@ -17,10 +17,11 @@ import (
 )
 
 const (
-	gitProgressFlag  = "--progress"
-	gitStallLimit    = 30 * time.Second
-	gitOutputDelay   = time.Second
-	gitMessagesLimit = 4 << 10
+	gitProgressFlag       = "--progress"
+	gitStallLimit         = 30 * time.Second
+	gitOutputDelay        = time.Second
+	gitMessagesLimit      = 4 << 10
+	defaultGitOutputBytes = 16 << 20
 )
 
 // gitCommand runs one Git process without the configuration, the credentials and the prompts of the user.
@@ -38,18 +39,22 @@ func runGitCommand(ctx context.Context, executable string, args ...string) error
 // Git can print one line per remote tag. Refuse an oversized listing instead of comparing a partial result.
 type gitOutputBuffer struct {
 	strings.Builder
+	limit int
 }
 
 func (b *gitOutputBuffer) Write(data []byte) (int, error) {
-	const limit = 16 << 20
-	if len(data) > limit-b.Len() {
-		return 0, errors.New("gitsrc: Git output exceeds 16 MiB")
+	if len(data) > b.limit-b.Len() {
+		return 0, fmt.Errorf("gitsrc: Git output exceeds %d bytes", b.limit)
 	}
 	return b.Builder.Write(data)
 }
 
 func runGitOutput(ctx context.Context, executable string, args ...string) (string, error) {
-	var output gitOutputBuffer
+	return runGitOutputWithLimit(ctx, executable, defaultGitOutputBytes, args...)
+}
+
+func runGitOutputWithLimit(ctx context.Context, executable string, limit int, args ...string) (string, error) {
+	output := gitOutputBuffer{limit: limit}
 	command := gitCommand{executable: executable, stdout: &output, stall: gitStallLimit}
 	if err := command.run(ctx, args...); err != nil {
 		return "", err

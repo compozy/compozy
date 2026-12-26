@@ -2,6 +2,7 @@ package retired
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -30,13 +31,16 @@ func TestLookup(t *testing.T) {
 			{Toolset, "compozy__loops", false, ""},
 		}
 		for _, tc := range cases {
-			gotReplace, gotFound := Lookup(tc.surface, tc.name)
-			if gotFound != tc.wantFound || gotReplace != tc.wantReplace {
-				t.Errorf(
-					"Lookup(%q, %q) = (%q, %v), want (%q, %v)",
-					tc.surface, tc.name, gotReplace, gotFound, tc.wantReplace, tc.wantFound,
-				)
-			}
+			t.Run("Should classify "+string(tc.surface)+" "+strings.TrimSpace(tc.name), func(t *testing.T) {
+				t.Parallel()
+				gotReplace, gotFound := Lookup(tc.surface, tc.name)
+				if gotFound != tc.wantFound || gotReplace != tc.wantReplace {
+					t.Errorf(
+						"Lookup(%q, %q) = (%q, %v), want (%q, %v)",
+						tc.surface, tc.name, gotReplace, gotFound, tc.wantReplace, tc.wantFound,
+					)
+				}
+			})
 		}
 	})
 

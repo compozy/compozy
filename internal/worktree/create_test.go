@@ -507,8 +507,9 @@ func TestServiceCreate(t *testing.T) {
 			assertPinned(state)
 			WithHooks(nil)(f.service)
 			f.failWorktreeAdd.Store(true)
-			if _, _, err := f.service.CreateOrAdoptChild(ctx, f.workspace.ID, opts); err == nil {
-				t.Fatal("checkout failure was not returned")
+			_, _, checkoutErr := f.service.CreateOrAdoptChild(ctx, f.workspace.ID, opts)
+			if checkoutErr == nil || !strings.Contains(checkoutErr.Error(), "checkout failed") {
+				t.Fatalf("retry error = %v, want the checkout failure", checkoutErr)
 			}
 			assertPinned(StateFailed)
 			f.failWorktreeAdd.Store(false)
@@ -533,8 +534,10 @@ func TestServiceCreate(t *testing.T) {
 			ExtensionOwner: "swarm", BaseRef: "created-head", BaseFromCallerHead: true,
 		}
 		ctx := t.Context()
-		if _, _, err := fixture.service.CreateOrAdoptChild(ctx, fixture.workspace.ID, opts); err == nil {
-			t.Fatal("interrupted creation succeeded")
+		_, _, checkoutErr := fixture.service.CreateOrAdoptChild(ctx, fixture.workspace.ID, opts)
+		if !errors.Is(checkoutErr, context.DeadlineExceeded) ||
+			!strings.Contains(checkoutErr.Error(), "worktrees.checkout_timeout") {
+			t.Fatalf("creation error = %v, want the checkout deadline and setting", checkoutErr)
 		}
 		item := requireFailedCreation(t, fixture, opts.ID, "rollback incomplete")
 		fixture.listOutput = append(

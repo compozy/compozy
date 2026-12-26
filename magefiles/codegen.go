@@ -35,7 +35,7 @@ func Codegen() error {
 		return err
 	}
 	if err := runCommandInDir(ctx, ".", "go", "run", "./cmd/compozy-codegen", "native-tool-docs"); err != nil {
-		return err
+		return fmt.Errorf("generate native tool documentation: %w", err)
 	}
 	if err := CLIDocs(); err != nil {
 		return err
@@ -102,7 +102,7 @@ func CodegenCheck() error {
 		"native-tool-docs",
 		"--check",
 	); err != nil {
-		return err
+		return fmt.Errorf("check native tool documentation: %w", err)
 	}
 	if err := CLIDocsCheck(); err != nil {
 		return err
@@ -134,7 +134,7 @@ func CodegenCheck() error {
 func checkExtensionManifests(ctx context.Context) error {
 	for _, dir := range []string{"extensions/swarm", "extensions/spec-cycle"} {
 		if err := runCommandInDir(ctx, dir, "go", "run", "scripts/generate-manifest.go", "--check"); err != nil {
-			return err
+			return fmt.Errorf("check extension manifest in %s: %w", dir, err)
 		}
 	}
 	return nil

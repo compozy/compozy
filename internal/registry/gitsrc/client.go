@@ -96,6 +96,19 @@ func WithRunner(run commandRunner) Option {
 	}
 }
 
+// WithMaxOutputBytes limits the size of each Git ref lookup. Nonpositive values select 16 MiB.
+func WithMaxOutputBytes(limit int) Option {
+	return func(client *Client) {
+		if limit <= 0 {
+			client.output = runGitOutput
+			return
+		}
+		client.output = func(ctx context.Context, executable string, args ...string) (string, error) {
+			return runGitOutputWithLimit(ctx, executable, limit, args...)
+		}
+	}
+}
+
 func withGitVersionProbe(probe gitVersionProbe) Option {
 	return func(client *Client) {
 		client.version = probe
