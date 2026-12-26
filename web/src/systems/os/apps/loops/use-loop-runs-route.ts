@@ -124,6 +124,7 @@ export function useLoopRunsRoute(search: LoopRunsRouteSearch) {
   };
 
   return {
+    liveDataEnabled,
     profile,
     outcome,
     runsQuery,

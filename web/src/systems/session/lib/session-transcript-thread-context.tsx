@@ -112,15 +112,16 @@ function ThreadLabelReads({ peers }: Pick<SessionMessageReplyIndex, "peers">) {
       sessionId: peer.sessionId,
     });
   }
-  useQueries({
-    queries: Array.from(resolved.values())
-      .filter(peer => peer.workspaceId)
-      .map(peer => ({
-        ...sessionDetailOptions(peer.workspaceId, peer.sessionId, computer),
-        staleTime: SESSION_NAME_STALE_TIME_MS,
-        enabled: false,
-        notifyOnChangeProps: [],
-      })),
-  });
+  const queries = [];
+  for (const peer of resolved.values()) {
+    if (!peer.workspaceId) continue;
+    queries.push({
+      ...sessionDetailOptions(peer.workspaceId, peer.sessionId, computer),
+      staleTime: SESSION_NAME_STALE_TIME_MS,
+      enabled: false,
+      notifyOnChangeProps: [],
+    });
+  }
+  useQueries({ queries });
   return null;
 }

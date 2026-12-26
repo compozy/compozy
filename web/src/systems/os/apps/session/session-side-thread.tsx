@@ -47,8 +47,8 @@ function SessionSideThreadContent({
   workspaceId,
   store,
   readOnly,
-}: Omit<SessionSideThreadProps, "onSendToMain">) {
-  const liveEnabled = useCurrentWindowLiveDataEnabled();
+  liveEnabled,
+}: Omit<SessionSideThreadProps, "onSendToMain"> & { liveEnabled: boolean }) {
   const promptRuntime = useSessionPromptRuntimeContext();
   const controls = useSessionPageControls(side.id, side, {
     getRuntimeSnapshot: () => getSessionPromptRuntimeSnapshot(promptRuntime),
@@ -163,7 +163,7 @@ export function SessionSideThread({ onSendToMain, ...props }: SessionSideThreadP
                 workspaceId={props.workspaceId}
                 liveTailEnabled={liveEnabled}
               >
-                <SessionSideThreadContent {...props} />
+                <SessionSideThreadContent {...props} liveEnabled={liveEnabled} />
               </SessionChatRuntimeProvider>
             </SessionPromptRuntimeProvider>
           </SessionSideSendToMainContext>

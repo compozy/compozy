@@ -63,6 +63,7 @@ describe("LoopRunsLocation", () => {
     inventoryRefetch.mockReset();
     vi.mocked(useTopbarSlot).mockClear();
     useLoopRunsRouteMock.mockReturnValue({
+      liveDataEnabled: true,
       profile: scopedListingScopeFixture,
       outcome: "all",
       runsQuery: { data: { runs: [] }, isLoading: false, error: null },
