@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/url"
@@ -13,13 +14,15 @@ import (
 )
 
 type WorkCandidate struct {
-	Repository     string `json:"repository"`
-	HeadRepository string `json:"head_repository,omitempty"`
-	Branch         string `json:"branch"`
-	PRNumber       int    `json:"pr_number,omitempty"`
-	Title          string `json:"title,omitempty"`
-	URL            string `json:"url,omitempty"`
-	State          string `json:"state,omitempty"`
+	// Only the trusted reader can establish an origin rename. Never accept it from a client.
+	CanonicalOrigin string `json:"-"`
+	Repository      string `json:"repository"`
+	HeadRepository  string `json:"head_repository,omitempty"`
+	Branch          string `json:"branch"`
+	PRNumber        int    `json:"pr_number,omitempty"`
+	Title           string `json:"title,omitempty"`
+	URL             string `json:"url,omitempty"`
+	State           string `json:"state,omitempty"`
 }
 type WorkCandidates struct {
 	Items               []WorkCandidate `json:"items"`
@@ -70,13 +73,14 @@ func (m *Manager) resolveWorkNumber(ctx context.Context, info *Info, link *store
 	if err != nil {
 		return err
 	}
-	if candidate.HeadRepository != "" && candidate.HeadRepository != link.Repository {
+	origin := cmp.Or(candidate.CanonicalOrigin, link.Repository)
+	if candidate.HeadRepository != "" && candidate.HeadRepository != origin {
 		return ErrLinkedWorkForkUnsupported
 	}
 	if candidate.Repository != link.Repository {
 		return ErrLinkedWorkRepository
 	}
-	if err := ValidateWorkPR(link.Repository, link.PRNumber, candidate.URL); err != nil {
+	if err := ValidateWorkPR(origin, link.PRNumber, candidate.URL); err != nil {
 		return err
 	}
 	if candidate.PRNumber != link.PRNumber || link.Branch != "" && link.Branch != candidate.Branch {

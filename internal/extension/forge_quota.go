@@ -74,6 +74,38 @@ func (q *forgeQuota) storeCapabilities(
 	}
 }
 
+// CachedForgeOrigin reads the current provider's answer for the first remote without
+// a provider call. Different candidate sets must agree. A parent is never an alias.
+func (m *Manager) CachedForgeOrigin(
+	ctx context.Context, origin string,
+) (extensioncontract.ForgeCapabilitiesResponse, bool) {
+	var found extensioncontract.ForgeCapabilitiesResponse
+	_, generation, err := m.forgeProviderNames(ctx)
+	if err != nil || origin == "" || strings.ContainsAny(origin, "\r\n") {
+		return found, false
+	}
+	key := forgeCapabilitiesKey(generation, []string{origin})
+	now := m.now()
+	q := &m.forgeQuota
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for k, entry := range q.capabilities {
+		if k != key && !strings.HasPrefix(k, key+"\n") {
+			continue
+		}
+		v := entry.response
+		if !now.Before(entry.until) || !v.Available || !v.Served || v.HeadOwner != "" {
+			continue
+		}
+		if found.Available && (v.Winner != found.Winner || v.Provider != found.Provider ||
+			v.ServedRemote != found.ServedRemote || v.BaseRepository != found.BaseRepository) {
+			return extensioncontract.ForgeCapabilitiesResponse{}, false
+		}
+		found = v
+	}
+	return cloneForgeCapabilities(found), found.Available
+}
+
 // limitedUntil reports the reset time while provider is rate-limited.
 func (q *forgeQuota) limitedUntil(provider string, now time.Time) (time.Time, bool) {
 	q.mu.Lock()

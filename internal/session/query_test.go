@@ -6212,6 +6212,17 @@ func TestManagerBoardCatalog(t *testing.T) {
 		if err != nil || len(got["sess-read-000"]) != 0 {
 			t.Fatalf("rejected number changed links = %+v, error = %v", got, err)
 		}
+		reader.candidate.CanonicalOrigin = "example.com/a/renamed"
+		reader.candidate.HeadRepository = reader.candidate.CanonicalOrigin
+		reader.candidate.URL = "https://example.com/a/renamed/pull/17"
+		if err := manager.LinkSessionWork(t.Context(), "sess-read-000", byNumber, false); err != nil {
+			t.Fatalf("confirmed rename refused: %v", err)
+		}
+		got, err = catalog.SessionWorkLinks(t.Context(), []string{"sess-read-000"})
+		if err != nil || len(got["sess-read-000"]) != 1 || got["sess-read-000"][0].Repository != reader.candidate.Repository {
+			t.Fatalf("rename changed the project key = %+v, error = %v", got, err)
+		}
+		reader.candidate.CanonicalOrigin = ""
 		reader.candidate.HeadRepository = ""
 		reader.candidate.URL = ""
 		if err := manager.LinkSessionWork(t.Context(), "sess-read-000", link, false); err != nil {
@@ -7621,6 +7632,20 @@ func TestSessionLinkedWorkProjection(t *testing.T) {
 		if err != nil || view.DirectOpen || view.Summary.Total != 1 ||
 			view.Items[0].PullRequest != nil || view.Items[0].Lookup.Cause != "pr_identity_changed" {
 			t.Fatalf("wrong base for saved PR = %+v, error = %v", view, err)
+		}
+		reader.views[BranchKey{WorkspaceID: "ws", Branch: "direct"}] = PullRequestView{
+			CanonicalOrigin: "example.com/a/renamed",
+			PullRequest: &PullRequest{
+				Number: 42, State: PullRequestOpen, URL: "https://example.com/a/renamed/pull/42",
+				Checks: PullRequestChecks{State: ChecksPassing, Passed: 3},
+			},
+			Lookup: PullRequestLookup{State: LookupOK},
+		}
+		got, err = manager.SessionLinkedWork(t.Context(), infos)
+		view = got["root"]
+		if err != nil || !view.DirectOpen || view.Summary.Total != 1 || view.Items[0].Repository != "example.com/a/b" ||
+			view.Items[0].PullRequest == nil || view.Items[0].PullRequest.Checks.Passed != 3 {
+			t.Fatalf("confirmed rename lost saved PR details = %+v, error = %v", view, err)
 		}
 		reader.views = nil
 		branches.links["root"][0].Unlinked = true

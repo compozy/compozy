@@ -120,7 +120,7 @@ func (a sessionPullRequestAdapter) PullRequestsWithRefresh(
 		if !ok {
 			entry = worktree.PullRequestEntry{LookupState: hookAgentEventsPendingKey, Stale: true}
 		}
-		out[branch] = sessionPullRequestView(entry)
+		out[branch] = a.projectPullRequest(ctx, entry)
 	}
 	return out
 }
@@ -162,7 +162,7 @@ func (a sessionPullRequestAdapter) pullRequests(
 		if !ok {
 			entry = worktree.PullRequestEntry{LookupState: hookAgentEventsPendingKey, Stale: true}
 		}
-		out[branch] = sessionPullRequestView(entry)
+		out[branch] = a.projectPullRequest(ctx, entry)
 	}
 	return out
 }
@@ -224,7 +224,7 @@ func (a sessionPullRequestAdapter) RefreshBranch(
 		ctx,
 		worktree.PullRequestKey{WorkspaceID: key.WorkspaceID, RepoKey: repo, Branch: key.Branch},
 	)
-	return sessionPullRequestView(entry), err
+	return a.projectPullRequest(ctx, entry), err
 }
 
 func sessionPullRequestView(entry worktree.PullRequestEntry) session.PullRequestView {

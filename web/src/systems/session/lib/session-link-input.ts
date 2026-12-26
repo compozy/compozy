@@ -82,7 +82,21 @@ interface SessionLinkSearchInput {
   refused: boolean;
 }
 
-/** A number names one pull request; a link also names its repository, so only that one counts. */
+/** The daemon keeps the project key when GitHub confirms a repository rename. */
+function matchesCanonicalURL(
+  candidate: SessionWorkCandidate,
+  input: Extract<SessionLinkInput, { kind: "link" }>
+): boolean {
+  if (candidate.pr_number !== input.number || !candidate.url) return false;
+  const link = parseSessionLinkInput(candidate.url);
+  return (
+    link.kind === "link" &&
+    link.number === input.number &&
+    sameRepository(link.repository, input.repository)
+  );
+}
+
+/** A number names one pull request. A link also names its repository. */
 function exactSearch(
   pullRequests: readonly SessionWorkCandidate[],
   input: Exclude<SessionLinkInput, { kind: "text" }>
@@ -90,7 +104,9 @@ function exactSearch(
   return pullRequests.filter(
     candidate =>
       candidate.pr_number === input.number &&
-      (input.kind === "number" || sameRepository(candidate.repository, input.repository))
+      (input.kind === "number" ||
+        sameRepository(candidate.repository, input.repository) ||
+        matchesCanonicalURL(candidate, input))
   );
 }
 
@@ -105,7 +121,13 @@ export function sessionLinkSearch({
 }: SessionLinkSearchInput): SessionLinkSearch {
   const input = parseSessionLinkInput(query);
   if (input.kind === "link") {
-    const foreign = repository !== null && !sameRepository(repository, input.repository);
+    const foreign =
+      repository !== null &&
+      !sameRepository(repository, input.repository) &&
+      !pullRequests.some(
+        candidate =>
+          sameRepository(candidate.repository, repository) && matchesCanonicalURL(candidate, input)
+      );
     if (foreign || refused) {
       return { kind: "other-project", repository: input.repository, number: input.number };
     }

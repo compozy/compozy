@@ -88,6 +88,7 @@ or move the runtime and never delete worktrees, branches or pull requests. Link
 provenance is `agent`; automatic `compozy__worktree_create` links use `created`.
 PR numbers and URLs refer to the project origin. A fork and its parent can have different PRs with the same number.
 To link a PR from the parent repository, use a session in that project.
+After a GitHub rename, refresh the PR to confirm the new URL. The saved project key stays the same.
 Repository mismatch returns `session_link_repository_mismatch`. A PR from another head
 repository returns `session_link_fork_unsupported`; providers that omit head repository keep
 existing behavior. Status follows the branch: selecting another PR on an already linked branch

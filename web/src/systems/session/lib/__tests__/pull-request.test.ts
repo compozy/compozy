@@ -640,6 +640,32 @@ describe("session linked work", () => {
       expect(sessionLinkExactMatch("#963", SESSION_LINK_PULL_REQUESTS)?.pr_number).toBe(963);
     });
 
+    it("Should match a confirmed rename without changing the project key", () => {
+      const url = "https://github.com/compozy/renamed/pull/963";
+      const renamed = { repository: search.repository, branch: "topic", pr_number: 963, url };
+      const result = { ...search, pullRequests: [renamed] };
+      for (const query of [url, "https://github.com/compozy/compozy/pull/963"]) {
+        expect(sessionLinkSearch({ ...result, query })).toEqual({
+          kind: "results",
+          branches: [],
+          pullRequests: [renamed],
+        });
+        expect(sessionLinkExactMatch(query, [renamed])).toBe(renamed);
+      }
+      expect(sessionLinkSearch({ ...result, query: url, refused: true }).kind).toBe(
+        "other-project"
+      );
+      expect(
+        sessionLinkSearch({ ...result, query: url, repository: "github.com/other/project" }).kind
+      ).toBe("other-project");
+      expect(sessionLinkExactMatch(url, [{ ...renamed, pr_number: 962 }])).toBeNull();
+      expect(
+        sessionLinkExactMatch(url, [
+          { ...renamed, url: "https://github.com/compozy/renamed/pull/962" },
+        ])
+      ).toBeNull();
+    });
+
     it("Should treat the daemon's refusal as another project's", () => {
       expect(
         sessionLinkSearch({

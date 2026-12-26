@@ -69,8 +69,10 @@ type PullRequestLookup struct {
 
 type BranchKey struct{ WorkspaceID, Branch string }
 type PullRequestView struct {
-	Lookup      PullRequestLookup
-	PullRequest *PullRequest
+	// CanonicalOrigin is set only for a provider-confirmed rename of the local origin.
+	CanonicalOrigin string `json:"-"`
+	Lookup          PullRequestLookup
+	PullRequest     *PullRequest
 }
 
 type PullRequestReader interface {

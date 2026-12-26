@@ -1638,7 +1638,7 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 			t.Fatalf("fork result = %+v, error = %v", got, err)
 		}
 		saved, err := adapter.WorkPR(ctx, "ws", 42)
-		if err != nil || saved.URL != origin+pull || len(runtime.remotes) != 4 {
+		if err != nil || saved.URL != origin+pull || len(runtime.remotes) != 5 {
 			t.Fatalf("save lookup = %+v, error = %v, requests = %v", saved, err, runtime.remotes)
 		}
 		for _, remotes := range runtime.remotes {
@@ -1648,7 +1648,8 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 		}
 		if _, err := adapter.WorkCandidates(ctx, "ws", upstream+pull, "", 1, 20); !errors.Is(
 			err, session.ErrLinkedWorkRepository,
-		) || len(runtime.remotes) != 4 {
+		) || len(runtime.remotes) != 6 || runtime.reads != 2 || runtime.searches != 1 ||
+			!slices.Equal(runtime.remotes[5], []string{origin + ".git"}) {
 			t.Fatalf("upstream URL error = %v, requests = %v", err, runtime.remotes)
 		}
 		runtime.readURL = upstream + pull
@@ -1670,6 +1671,47 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 		) {
 			t.Fatalf("fallback accepted another base: %v", err)
 		}
+
+		t.Run("Should accept an origin rename only after the provider confirms it", func(t *testing.T) {
+			const canonical = "github.com/alice/renamed"
+			runtime.items, runtime.readErr = nil, nil
+			runtime.readURL = "https://" + canonical + pull
+			runtime.caps = extensioncontract.ForgeCapabilitiesResponse{
+				Provider: "github", Served: true, Available: true, SupportsPRDiscovery: true,
+				ServedRemote: "https://" + canonical, BaseRepository: "alice/renamed",
+			}
+			for _, q := range []string{origin + pull, runtime.readURL, "#42"} {
+				page, err := adapter.WorkCandidates(ctx, "ws", q, "", 1, 20)
+				if err != nil || len(page.Items) != 1 || page.Items[0].URL != runtime.readURL ||
+					page.Items[0].Repository != "github.com/alice/project" || page.Items[0].CanonicalOrigin != canonical {
+					t.Fatalf("discovery for %q = %+v, error = %v", q, page, err)
+				}
+			}
+			candidate, err := adapter.WorkPR(ctx, "ws", 42)
+			if err != nil || candidate.CanonicalOrigin != canonical || candidate.Repository != "github.com/alice/project" {
+				t.Fatalf("rename at save = %+v, error = %v", candidate, err)
+			}
+			entry := worktree.PullRequestEntry{
+				Key:   worktree.PullRequestKey{RepoKey: "github.com/alice/project"},
+				Facts: &worktree.ForgeStatus{Provider: "github", PRNumber: new(42), PRState: new("open"), PRURL: runtime.readURL},
+			}
+			calls := len(runtime.remotes)
+			if view := adapter.projectPullRequest(ctx, entry); view.CanonicalOrigin != canonical || len(runtime.remotes) != calls {
+				t.Fatalf("cached rename = %+v, provider requests = %d", view, len(runtime.remotes)-calls)
+			}
+			runtime.caps.HeadOwner = "alice"
+			if view := adapter.projectPullRequest(ctx, entry); view.CanonicalOrigin != "" {
+				t.Fatalf("a parent became a rename = %+v", view)
+			}
+			if _, err := adapter.WorkPR(ctx, "ws", 42); !errors.Is(err, session.ErrLinkedWorkRepository) {
+				t.Fatalf("saved a PR from a parent: %v", err)
+			}
+			runtime.caps.HeadOwner = ""
+			runtime.caps.BaseRepository = "unrelated/repo"
+			if _, err := adapter.WorkPR(ctx, "ws", 42); !errors.Is(err, session.ErrLinkedWorkRepository) {
+				t.Fatalf("accepted inconsistent rename evidence: %v", err)
+			}
+		})
 	})
 
 	// Invariant: exact PR identities resolve independently of text search in this repository.
@@ -2050,6 +2092,7 @@ type candidateDiscoveryStub struct {
 	searchErr       error
 	reads, searches int
 	readURL         string
+	caps            extensioncontract.ForgeCapabilitiesResponse
 	remotes         [][]string
 }
 
@@ -2058,7 +2101,16 @@ func (s *candidateDiscoveryStub) ForgeCapabilities(
 	remotes []string,
 ) (extensioncontract.ForgeCapabilitiesResponse, error) {
 	s.remotes = append(s.remotes, remotes)
+	if s.caps.Available {
+		return s.caps, nil
+	}
 	return extensioncontract.ForgeCapabilitiesResponse{Available: true, SupportsPRDiscovery: true}, nil
+}
+
+func (s *candidateDiscoveryStub) CachedForgeOrigin(
+	_ context.Context, remote string,
+) (extensioncontract.ForgeCapabilitiesResponse, bool) {
+	return s.caps, remote == "https://github.com/alice/project.git"
 }
 
 func (s *candidateDiscoveryStub) ForgeReadPR(

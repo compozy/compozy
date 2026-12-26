@@ -41,6 +41,11 @@ claim that walk passed.
 
 Review regression checks:
 
+- Link a GitHub PR. Rename the repository on GitHub and retain the old `origin`.
+  Refresh the PR. Confirm the new URL, the original project key and the same PR number and checks.
+  Paste each URL into the picker. Confirm both select the same PR.
+  Repeat with an unrelated project or a confirmed fork parent. Neither can replace the saved PR.
+
 - Load a PR and its checks through GraphQL. Return HTTP 404 for the optional review query.
   Confirm the PR and checks stay visible. Confirm the provider sends no REST request.
   Repeat with HTTP 501. Repeat with a missing workflow endpoint and a canceled check.

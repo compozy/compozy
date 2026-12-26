@@ -363,18 +363,70 @@ func TestManagerForgeQuota(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		if caps, ok := manager.CachedForgeOrigin(t.Context(), remotes[0]); !ok || caps.Provider != "github" {
+			t.Fatalf("missing cached origin: %+v", caps)
+		}
+		if _, ok := manager.CachedForgeOrigin(t.Context(), remotes[0]+"-other"); ok {
+			t.Fatal("a different project received the cached origin")
+		}
 		if capabilityCalls.Load() != 1 {
 			t.Fatalf("five status reads asked capabilities %d times, want 1", capabilityCalls.Load())
 		}
 		now = now.Add(forgeCapabilitiesTTL)
+		if _, ok := manager.CachedForgeOrigin(t.Context(), remotes[0]); ok {
+			t.Fatal("expired provider confirmation survived")
+		}
 		if _, err := manager.ForgeStatus(t.Context(), request); err != nil || capabilityCalls.Load() != 2 {
 			t.Fatalf("expired window: calls=%d err=%v", capabilityCalls.Load(), err)
 		}
 		manager.mu.Lock()
 		manager.extensions["github-provider"].lastStartedAt = time.Unix(2, 0)
 		manager.mu.Unlock()
+		if _, ok := manager.CachedForgeOrigin(t.Context(), remotes[0]); ok {
+			t.Fatal("the previous provider generation confirmed the repository")
+		}
 		if _, err := manager.ForgeStatus(t.Context(), request); err != nil || capabilityCalls.Load() != 3 {
 			t.Fatalf("restarted provider: calls=%d err=%v", capabilityCalls.Load(), err)
+		}
+	})
+
+	t.Run("Should reject fork parents and inconsistent cached origins", func(t *testing.T) {
+		t.Parallel()
+		manager := NewManager(nil)
+		const origin = "https://github.com/alice/old.git"
+		process := newFakeProcess(5205)
+		process.callFn = func(_ context.Context, _ string, params, result any) error {
+			caps := availableForgeCapabilities()
+			caps.BaseRepository = "alice/new"
+			caps.ServedRemote = "https://github.com/alice/new"
+			switch params.(extensioncontract.ForgeCapabilitiesRequest).RemoteURLs[1] {
+			case "https://github.com/parent/repo.git":
+				caps.HeadOwner = "alice"
+				caps.BaseRepository = "parent/repo"
+				caps.ServedRemote = "https://github.com/parent/repo"
+			case "https://github.com/other/repo.git":
+				caps.BaseRepository = "alice/second"
+				caps.ServedRemote = "https://github.com/alice/second"
+			}
+			*result.(*extensioncontract.ForgeCapabilitiesResponse) = caps
+			return nil
+		}
+		installForgeTestProvider(manager, "github-provider", process, time.Unix(1, 0))
+		for _, tc := range []struct {
+			remote string
+			found  bool
+		}{
+			{"https://github.com/parent/repo.git", false},
+			{"https://github.com/candidate/repo.git", true},
+			{"https://github.com/other/repo.git", false},
+		} {
+			if _, err := manager.ForgeCapabilities(t.Context(), []string{origin, tc.remote}); err != nil {
+				t.Fatal(err)
+			}
+			caps, ok := manager.CachedForgeOrigin(t.Context(), origin)
+			if ok != tc.found || ok && caps.BaseRepository != "alice/new" {
+				t.Fatalf("origin for %q = %+v, found = %v", tc.remote, caps, ok)
+			}
 		}
 	})
 
