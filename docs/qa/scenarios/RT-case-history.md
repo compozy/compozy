@@ -22,6 +22,7 @@ Request a password in a picked turn. After the summary refresh, find the case wi
 End the turn before the decision. Check that only the current attempt waits and keeps its result and end time.
 Deny the request without sending a message. After the next refresh, check that the case leaves the filtered list.
 Repeat with a session stop instead of a denial.
+Kill the daemon during a picked turn and restart it. Request a password in a later unrelated turn, and check that the earlier case does not wait.
 Repeat with a second message in the same case before the decision. After that turn ends, only the latest attempt shows the wait.
 
 Create concurrent attempts, an explicit retry, a refusal without a child session, and a stalled

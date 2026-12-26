@@ -71,7 +71,10 @@ func TestCaseQueuedWork(t *testing.T) {
 		ctx := t.Context()
 		db, workspace, parent, at := subagentFixture(t)
 		caseID := seedCaseLifecycleAttempt(t, db, workspace, parent, at, false)
-		if err := db.UpdateSessionState(ctx, store.SessionStateUpdate{ID: parent, State: "active", UpdatedAt: at}); err != nil {
+		if err := db.UpdateSessionState(
+			ctx,
+			store.SessionStateUpdate{ID: parent, State: "active", UpdatedAt: at},
+		); err != nil {
 			t.Fatal(err)
 		}
 		entry := queueCaseMessage(t, db, workspace, parent, "waits", at.Add(time.Minute))
@@ -83,6 +86,45 @@ func TestCaseQueuedWork(t *testing.T) {
 		sendWaitingCaseMessage(t, db, caseID, entry, sentAt)
 		requireEndedMessageWait(t, db, caseID, parent, sentAt.Add(time.Minute), false)
 	})
+	for _, tc := range []struct {
+		name    string
+		minutes int
+		want    string
+	}{
+		{"Should keep the wait of a turn that a crash left without an end", 1, "operator"},
+		{"Should exclude a later password request after a crash left the turn without an end", 3, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db, workspace, parent, at := subagentFixture(t)
+			// The message comes before the case, so its turn is unrelated work.
+			entry := queueCaseMessage(t, db, workspace, parent, "unrelated", at)
+			caseID := seedCaseLifecycleAttempt(t, db, workspace, parent, at, false)
+			if err := db.UpdateSessionState(
+				ctx,
+				store.SessionStateUpdate{ID: parent, State: "active", UpdatedAt: at},
+			); err != nil {
+				t.Fatal(err)
+			}
+			sentAt := at.Add(2 * time.Minute)
+			if _, ok, err := db.ClaimNextSessionInput(ctx, parent, sentAt); err != nil || !ok {
+				t.Fatalf("claimed=%v err=%v", ok, err)
+			}
+			if err := db.MarkSessionInputSentInTurn(ctx, parent, entry.ID, "unrelated-turn", sentAt); err != nil {
+				t.Fatal(err)
+			}
+			insertCasePasswordRequest(t, db, workspace, parent, at.Add(time.Duration(tc.minutes)*time.Minute))
+			snapshot, err := db.Cases().Load(ctx, caseID)
+			if err != nil || len(snapshot.Attempts) != 1 {
+				t.Fatalf("attempts = %d, error = %v", len(snapshot.Attempts), err)
+			}
+			if pick := snapshot.Attempts[0]; pick.EndedAt != "" || pick.Status != "unknown" ||
+				pick.WaitingOn != tc.want {
+				t.Fatalf("pick without an end = %+v, want waiting on %q", pick, tc.want)
+			}
+		})
+	}
 	t.Run("Should keep the running turn current after the waiting message is canceled", func(t *testing.T) {
 		t.Parallel()
 		db, workspace, parent, at := subagentFixture(t)
@@ -195,7 +237,13 @@ func requireWaitingPick(t *testing.T, db *GlobalDB, caseID string) {
 	}
 }
 
-func sendWaitingCaseMessage(t *testing.T, db *GlobalDB, caseID string, entry store.SessionInputQueueEntry, sentAt time.Time) {
+func sendWaitingCaseMessage(
+	t *testing.T,
+	db *GlobalDB,
+	caseID string,
+	entry store.SessionInputQueueEntry,
+	sentAt time.Time,
+) {
 	t.Helper()
 	ctx := t.Context()
 	if _, ok, err := db.ClaimNextSessionInput(ctx, entry.SessionID, sentAt); err != nil || !ok {

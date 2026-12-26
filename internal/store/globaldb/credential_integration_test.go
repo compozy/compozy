@@ -306,7 +306,14 @@ func TestCredentialCaseAttention(t *testing.T) {
 			t.Fatal(err)
 		}
 		insertCasePasswordRequest(t, db, workspace, id, end.Add(time.Millisecond))
-		assertCredentialCaseState(t, db, cases.NewService(db.Cases()), caseID, "needs_operator", store.FormatTimestamp(end))
+		assertCredentialCaseState(
+			t,
+			db,
+			cases.NewService(db.Cases()),
+			caseID,
+			"needs_operator",
+			store.FormatTimestamp(end),
+		)
 	})
 	t.Run("Should keep a completed pick settled when unrelated work requests a password", func(t *testing.T) {
 		t.Parallel()
@@ -333,9 +340,13 @@ func TestCredentialCaseAttention(t *testing.T) {
 		if after := caseRow(t, db, caseID); after.UpdatedAt != before.UpdatedAt {
 			t.Fatalf("unrelated work moved the case from %s to %s", before.UpdatedAt, after.UpdatedAt)
 		}
-		page, err := service.List(ctx, cases.Query{Stage: "all", States: []string{"needs_operator"}}, cases.AccessFilter{
-			AllProfiles: true, AllWorkspaces: true,
-		})
+		page, err := service.List(
+			ctx,
+			cases.Query{Stage: "all", States: []string{"needs_operator"}},
+			cases.AccessFilter{
+				AllProfiles: true, AllWorkspaces: true,
+			},
+		)
 		if err != nil || len(page.Cases) != 0 {
 			t.Fatalf("unrelated request returned %d cases in needs_operator, error = %v", len(page.Cases), err)
 		}
@@ -354,7 +365,10 @@ func TestCredentialCaseAttention(t *testing.T) {
 			db, workspace, id, _ := subagentFixture(t)
 			at := time.Now().UTC().Add(-2 * time.Minute)
 			caseID := seedCaseLifecycleAttempt(t, db, workspace, id, at, tc.whole)
-			if err := db.UpdateSessionState(ctx, store.SessionStateUpdate{ID: id, State: "active", UpdatedAt: at}); err != nil {
+			if err := db.UpdateSessionState(
+				ctx,
+				store.SessionStateUpdate{ID: id, State: "active", UpdatedAt: at},
+			); err != nil {
 				t.Fatal(err)
 			}
 			service := cases.NewService(db.Cases())
@@ -500,7 +514,14 @@ func assertCredentialCaseState(t *testing.T, db *GlobalDB, service *cases.Servic
 	a := snapshot.Attempts[0]
 	waiting := state == "needs_operator"
 	if (a.WaitingOn == "operator") != waiting || a.EndedAt != endedAt || endedAt != "" && a.Status != "completed" {
-		t.Fatalf("status = %s, waiting on = %s, end = %q, want %s at %q", a.Status, a.WaitingOn, a.EndedAt, state, endedAt)
+		t.Fatalf(
+			"status = %s, waiting on = %s, end = %q, want %s at %q",
+			a.Status,
+			a.WaitingOn,
+			a.EndedAt,
+			state,
+			endedAt,
+		)
 	}
 	refreshCases(t, service, 100)
 	assertDirtyCases(t, db, 0)
@@ -508,7 +529,13 @@ func assertCredentialCaseState(t *testing.T, db *GlobalDB, service *cases.Servic
 		AllProfiles: true, AllWorkspaces: true,
 	})
 	if err != nil || len(page.Cases) != 1 || page.Cases[0].ID != id || page.Cases[0].NeedsOperator != waiting {
-		t.Fatalf("case %s missing or incorrect under filter %s, count = %d, error = %v", id, state, len(page.Cases), err)
+		t.Fatalf(
+			"case %s missing or incorrect under filter %s, count = %d, error = %v",
+			id,
+			state,
+			len(page.Cases),
+			err,
+		)
 	}
 }
 

@@ -339,10 +339,7 @@ func (l *caseAttemptLoader) applyCaseSessionStatus(
 
 // After a turn ends, the current attempt carries the wait for requests from any attempt of this case.
 func (l *caseAttemptLoader) waitsForCasePassword(a *cases.AttemptRecord, session *sqlcgen.Session) bool {
-	if a.Superseded || a.NotStarted || session.PendingCredentialCount == 0 {
-		return false
-	}
-	return a.EndedAt == "" || slices.Contains(l.credentialSessions, session.ID)
+	return !a.Superseded && !a.NotStarted && slices.Contains(l.credentialSessions, session.ID)
 }
 
 func caseAttemptActive(
