@@ -267,6 +267,77 @@ func TestPermissionInitiatorMigration(t *testing.T) {
 
 func TestCredentialAttentionMigration(t *testing.T) {
 	t.Parallel()
+	t.Run("Should group boot cancellations per session and count expiry separately (IT-012)", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		const session = "primary"
+		ws := registerSessionForGlobalTests(t, db, session)
+		otherWS := registerSessionForGlobalTests(t, db, "other")
+		ctx := t.Context()
+		now := time.Now().UTC().Truncate(time.Second)
+		clock := func() time.Time { return now }
+		if err := db.CredentialTransaction(ctx, clock, func(tx credential.Transaction, at time.Time) error {
+			for _, id := range []string{"first", "second", "expired", "command", "other"} {
+				r := credentialRow(ws, session, id, at)
+				if id != "command" {
+					r.InputRequestID = id
+				}
+				if id == "other" {
+					r.SessionID, r.WorkspaceID = "other", otherWS
+				}
+				if id == "expired" {
+					r.CreatedAt, r.ExpiresAt = at.Add(-time.Hour), at
+				}
+				if err := tx.Insert(r); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		before, err := db.GetSessionAttention(ctx, session)
+		if err != nil || before.PendingCredentialCount != 4 {
+			t.Fatal("initial session attention", err)
+		}
+		other, err := db.GetSessionAttention(ctx, "other")
+		if err != nil || other.PendingCredentialCount != 1 {
+			t.Fatal("initial attention for the other session", err)
+		}
+		var published []credential.Request
+		engine := credential.New(credential.Options{
+			Store: db, Clock: clock,
+			AfterCommit: func(_ context.Context, change credential.Change) {
+				published = append(published, *change.Request)
+			},
+		})
+		next, err := engine.Sweep(ctx, true, "")
+		if err != nil || !next.Equal(now.Add(time.Hour)) {
+			t.Fatal("expected the command to remain pending", next, err)
+		}
+		after, err := db.GetSessionAttention(ctx, session)
+		if err != nil || after.PendingCredentialCount != 1 || after.AttentionRevision != before.AttentionRevision+2 {
+			t.Fatal("expected one expiry and one cancellation batch", after, err)
+		}
+		after, err = db.GetSessionAttention(ctx, "other")
+		if err != nil || after.PendingCredentialCount != 0 || after.AttentionRevision != other.AttentionRevision+1 {
+			t.Fatal("expected one cancellation in the other session", after, err)
+		}
+		want := map[string]string{
+			"first": credential.RequestCanceled, "second": credential.RequestCanceled,
+			"other": credential.RequestCanceled, "expired": credential.RequestExpired,
+		}
+		for _, r := range published {
+			if r.Status != want[r.RequestID] || r.WakeState != credential.WakeDue ||
+				r.Status == credential.RequestCanceled && r.Reason != "prompt_closed" {
+				t.Fatal("unexpected boot decision", r.RequestID, r.Status, r.Reason)
+			}
+			delete(want, r.RequestID)
+		}
+		if len(want) != 0 {
+			t.Fatal("missing boot decisions", want)
+		}
+	})
 	t.Run("Should preserve catalog order and advance attention once per committed change (IT-012)", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)

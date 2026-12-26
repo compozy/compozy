@@ -23,6 +23,22 @@ func offered(limit time.Duration) []int64 {
 	}
 	return values
 }
+
+// OfferedSeconds preserves the original choices for history and caps pending choices at the live limit.
+func (e *Engine) OfferedSeconds(r Request) []int64 {
+	if r.Status != RequestPending {
+		return r.OfferedSeconds
+	}
+	_, limit := e.opts.Limits()
+	choices := make([]int64, 0, len(r.OfferedSeconds))
+	for _, seconds := range r.OfferedSeconds {
+		if seconds > 0 && seconds <= int64(limit/time.Second) {
+			choices = append(choices, seconds)
+		}
+	}
+	return choices
+}
+
 func destination(u Use, p Prompt) map[string]any {
 	if u.Kind == UsePrompt {
 		return map[string]any{

@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9829,6 +9830,108 @@ func (s *sessionMCPSummaryHandlerStub) SessionMCPSummary(context.Context, string
 
 func TestCredentialCallerBoundaries(t *testing.T) {
 	t.Parallel()
+	t.Run("Should limit pending choices without changing the signed request", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{},
+			testutil.StubObserver{},
+			testutil.StubWorkspaceService{},
+		)
+		db, err := globaldb.OpenGlobalDB(ctx, filepath.Join(t.TempDir(), "compozy.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		if err := db.InsertWorkspace(
+			ctx,
+			workspacepkg.Workspace{ID: "ws", Name: "project", RootDir: t.TempDir()},
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.RegisterSession(ctx, &store.SessionInfo{
+			ID: "s", ProfileID: store.DefaultProfileID, WorkspaceID: "ws", AgentName: "coder",
+			Provider: "claude", State: "active", RuntimeStatus: store.SessionRuntimeUnbound,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		const id = "crq_offer"
+		subject := []byte(`{"type":"request","request_id":"crq_offer","asked_seconds":14400}`)
+		digest := remoteproto.CredentialDigest(subject)
+		original := []int64{3600, 14400}
+		if err := db.CredentialTransaction(ctx, time.Now, func(tx credential.Transaction, at time.Time) error {
+			return tx.Insert(credential.Request{
+				RequestID: id, SessionID: "s", WorkspaceID: "ws", ProfileID: store.DefaultProfileID,
+				Subject: subject, SubjectDigest: digest, UseDigest: "use", OfferedSeconds: original,
+				CreatedAt: at, ExpiresAt: at.Add(time.Hour),
+			})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var limit time.Duration
+		fixture.Handlers.Credentials = credential.New(credential.Options{
+			Store: db, Limits: func() (time.Duration, time.Duration) { return time.Hour, limit },
+		})
+		core.RegisterCredentialRoutes(fixture.Engine.Group("/api"), fixture.Handlers)
+		get := func(ctx context.Context, path string, result any) {
+			t.Helper()
+			reply := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(
+				reply,
+				httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/credentials/requests"+path, nil),
+			)
+			if reply.Code != http.StatusOK {
+				t.Fatalf("GET requests%s returned %d", path, reply.Code)
+			}
+			if err := json.Unmarshal(reply.Body.Bytes(), result); err != nil {
+				t.Fatal(err)
+			}
+		}
+		assertOffer := func(r contract.CredentialRequest, want []int64) {
+			t.Helper()
+			if r.RequestID != id || r.Subject != base64.RawURLEncoding.EncodeToString(subject) {
+				t.Fatal("the request identity or subject changed")
+			}
+			if r.OfferedSeconds == nil || !reflect.DeepEqual(*r.OfferedSeconds, want) {
+				t.Fatalf("expected offered_seconds %v at limit %s", want, limit)
+			}
+		}
+		phone := testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+		for _, tc := range []struct {
+			limit time.Duration
+			want  []int64
+		}{
+			{4 * time.Hour, original},
+			{time.Hour, []int64{3600}},
+			{0, []int64{}},
+			{8 * time.Hour, original},
+		} {
+			limit = tc.limit
+			var detail contract.CredentialRequestResponse
+			get(ctx, "/"+id, &detail)
+			assertOffer(detail.Request, tc.want)
+			var list contract.CredentialRequestsResponse
+			get(phone, "", &list)
+			if len(list.Requests) != 1 {
+				t.Fatal("expected one pending request")
+			}
+			assertOffer(list.Requests[0], tc.want)
+		}
+		limit = 0
+		actor := credential.Actor{LocalOperator: true, DeviceID: credential.LocalDeviceID}
+		resolved, err := fixture.Handlers.Credentials.Deny(ctx, actor, id)
+		if err != nil || resolved.SubjectDigest != digest || !bytes.Equal(resolved.Subject, subject) {
+			t.Fatal("the stored subject or digest changed", err)
+		}
+		var detail contract.CredentialRequestResponse
+		get(ctx, "/"+id, &detail)
+		assertOffer(detail.Request, original)
+	})
 	t.Run(
 		"Should require a current caller and an approval proof on the credential routes (IT-004)",
 		func(t *testing.T) {
