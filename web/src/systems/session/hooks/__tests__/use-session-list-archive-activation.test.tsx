@@ -33,45 +33,42 @@ import { sessionSidebarStore } from "../use-session-sidebar-state";
 let mockComputerScope = "all";
 let mockComputerSources: ComputerSessionsSource[] = [];
 
-vi.mock("@/systems/profiles", async importOriginal => {
-  const actual = await importOriginal<typeof import("@/systems/profiles")>();
-  return {
-    ...actual,
-    useProfileReadScope: () => ({
-      params: { profile: "default" },
-      key: "profile:default",
-      aggregate: false,
-      destination: "default",
-      scopeLabel: "default",
-      ownerOf: () => undefined,
-    }),
-    useProfiles: () => ({
-      data: [{ id: "prof-default", name: "default", archived_at: null }],
-      isLoading: false,
-      isError: false,
-      refetch: vi.fn(),
-    }),
-  };
-});
+// Bind the fixtures at the hook modules. A consumer can reach a barrel through
+// the window and workspace imports before a partial mock of that barrel resolves.
+vi.mock("@/systems/profiles/hooks/use-profile-read-scope", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/profiles/hooks/use-profile-read-scope")>()),
+  useProfileReadScope: () => ({
+    params: { profile: "default" },
+    key: "profile:default",
+    aggregate: false,
+    destination: "default",
+    scopeLabel: "default",
+    ownerOf: () => undefined,
+  }),
+}));
 
-vi.mock("@/systems/workspace", async importOriginal => {
-  const actual = await importOriginal<typeof import("@/systems/workspace")>();
-  return {
-    ...actual,
-    useActiveWorkspace: () => ({
-      dataScope: { kind: "all" as const },
-      registeredWorkspaces: [{ id: "ws-local", name: "Local" }],
-    }),
-  };
-});
+vi.mock("@/systems/profiles/hooks/use-profiles", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/profiles/hooks/use-profiles")>()),
+  useProfiles: () => ({
+    data: [{ id: "prof-default", name: "default", archived_at: null }],
+    isLoading: false,
+    isError: false,
+    refetch: vi.fn(),
+  }),
+}));
 
-vi.mock("@/systems/agent", async importOriginal => {
-  const actual = await importOriginal<typeof import("@/systems/agent")>();
-  return {
-    ...actual,
-    useAgentInstances: () => [],
-  };
-});
+vi.mock("@/systems/workspace/hooks/use-active-workspace", () => ({
+  useActiveWorkspace: () => ({
+    dataScope: { kind: "all" as const },
+    registeredWorkspaces: [{ id: "ws-local", name: "Local" }],
+  }),
+  useDataScope: () => ({ kind: "all" as const }),
+}));
+
+vi.mock("@/systems/agent/hooks/use-agent-instances", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/agent/hooks/use-agent-instances")>()),
+  useAgentInstances: () => [],
+}));
 
 vi.mock("../use-session-window-order", () => ({
   useSessionWindowOrder: () => ({

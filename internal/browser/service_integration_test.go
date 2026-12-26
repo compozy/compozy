@@ -1306,6 +1306,14 @@ func TestBrowserInteractions(t *testing.T) {
 		expect("selected", "")
 		click("editor")
 		expect("editor value", "")
+		// Headless Shell dismisses permission prompts. Permit plain text writes
+		// only for this test page. The real mouse click must still reach the viewer.
+		permission := map[string]any{
+			"origin":     site.URL,
+			"permission": map[string]string{fieldName: "clipboard-write"},
+			"setting":    "granted",
+		}
+		requireOK(t, stream.tab.driver.Call(ctx, "", 0, "Browser.setPermission", permission, nil))
 		click("api")
 		expect(strings.Repeat("é", 10240), "")
 		click("limit")
