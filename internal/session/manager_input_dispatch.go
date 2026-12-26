@@ -395,14 +395,7 @@ func (m *Manager) handleQueuedInputDispatchError(
 		}, "stale", nil)
 		marker = "Stale child wake discarded before dispatch."
 	}
-	m.emitTranscriptMarker(
-		m.fallbackLifecycleContext(),
-		session,
-		req.turnID,
-		transcript.MarkerPromptDropped,
-		marker,
-		failedQueueEvidence(&entry, cause),
-	)
+	m.emitQueuedInputFailure(session, &entry, req.turnID, marker, cause)
 	m.startNextQueuedInputPrompt(target)
 }
 

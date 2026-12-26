@@ -497,6 +497,7 @@ A limpeza explícita da fila salva `transcript_marker.queue_cleared` para cada e
 
 Se uma mensagem do operador falhar antes do envio, `transcript_marker.prompt_dropped` registra `queue_status: failed`.
 As evidências incluem `authored_text` e `failure_code`. A transcrição mostra a mensagem não enviada e a causa.
+Se a preparação falhar antes do início do turno, o marcador usa o ID do turno enfileirado ou um novo ID.
 Se o provedor não iniciar e a mensagem não tiver um provedor fixo, ela permanece na fila.
 Se o turno iniciar e a gravação do comprovante falhar, o daemon tenta gravar o comprovante novamente. Ele não reenvia a mensagem.
 

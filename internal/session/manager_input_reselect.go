@@ -215,6 +215,27 @@ func (m *Manager) selectNextQueuedInputPrompt(ctx context.Context, sessionID str
 	}
 }
 
+// A malformed origin can stop request preparation before it assigns a turn.
+// The recorder still requires a turn ID for the rejection marker.
+func (m *Manager) emitQueuedInputFailure(
+	session *Session, entry *queuedInput, requestTurnID, summary string, cause error,
+) {
+	turnID := firstTrimmedNonEmpty(requestTurnID, entry.turnID)
+	if turnID == "" {
+		var err error
+		turnID, err = m.newPromptTurnID()
+		if err != nil {
+			m.sessionLogger(session).
+				Warn("Cannot identify the rejected queue entry.", "entry_id", entry.id, "error", err)
+			return
+		}
+	}
+	m.emitTranscriptMarker(
+		m.fallbackLifecycleContext(), session, turnID, transcript.MarkerPromptDropped, summary,
+		failedQueueEvidence(entry, cause),
+	)
+}
+
 func inputDispatchFailureCode(cause error) string {
 	switch {
 	case errors.Is(cause, context.DeadlineExceeded):

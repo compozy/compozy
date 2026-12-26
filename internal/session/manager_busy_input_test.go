@@ -367,6 +367,7 @@ func TestManagerBusyInputQueue(t *testing.T) {
 		registerManagerInputQueueWorkspace(t, db, h)
 		sess := createSession(t, h)
 		registerManagerInputQueueSession(t, db, h, sess)
+		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
 		ctx := t.Context()
 		_, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
 			ID: "dropped-head", SessionID: sess.ID, Text: "Check the totals", QueueCap: 3, Now: time.Now().UTC(),
@@ -404,6 +405,43 @@ func TestManagerBusyInputQueue(t *testing.T) {
 		}
 		if strings.Contains(fmt.Sprint(marker), "private provider output") {
 			t.Fatal("marker exposed provider output")
+		}
+	})
+
+	t.Run("Should keep the queued turn when request preparation rejects a private origin", func(t *testing.T) {
+		t.Parallel()
+		db := openManagerInputQueueStore(t)
+		h := newHarness(t, WithSessionInputQueueStore(db))
+		registerManagerInputQueueWorkspace(t, db, h)
+		sess := createSession(t, h)
+		registerManagerInputQueueSession(t, db, h, sess)
+		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+		ctx := t.Context()
+		const turn = "turn-before-origin"
+		if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+			ID: "invalid-origin", SessionID: sess.ID, TurnID: turn, Text: "private instructions", QueueCap: 3,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		claimed, ok, err := h.manager.inputQueue.ClaimNext(ctx, sess.ID)
+		if err != nil || !ok || claimed.TurnID != turn {
+			t.Fatalf("claimed turn = %q, %t, %v", claimed.TurnID, ok, err)
+		}
+		entry := queuedInputFromEntry(&claimed)
+		entry.origin = json.RawMessage("malformed")
+		h.manager.dispatchQueuedInput(ctx, func() {}, sess.ID, sess, entry)
+		stored, err := db.GetSessionInputQueueEntry(ctx, sess.ID, claimed.ID)
+		if err != nil || stored.Status != store.SessionInputQueueStatusFailed || len(managerPromptCalls(h)) != 0 {
+			t.Fatalf("preparation failure = %#v, %v, want failed without dispatch", stored, err)
+		}
+		markers, err := h.manager.Events(ctx, sess.ID, store.EventQuery{Type: eventspkg.TranscriptMarkerCreated})
+		if err != nil || len(markers) != 1 || markers[0].TurnID != turn ||
+			strings.Contains(markers[0].Content, claimed.Text) {
+			t.Fatalf("private origin marker = %#v, %v, want one redacted marker on %s", markers, err, turn)
+		}
+		marker := requireTranscriptMarker(t, h.manager, sess.ID, transcript.MarkerPromptDropped)
+		if marker.Evidence["queue_entry_id"] != claimed.ID || marker.Evidence["authored_text"] != nil {
+			t.Fatalf("private origin evidence = %#v", marker.Evidence)
 		}
 	})
 

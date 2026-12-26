@@ -45,3 +45,5 @@ QA impact 2026-12-24 (prompt intake): skill expansion now runs before the at-mos
 2. Inspect the transcript on web and mobile. Check the unsent text and the localized cause.
 3. Confirm that synthetic wake text stays private. A message without a fixed provider must remain queued after a startup failure.
 4. Allow a turn to start and interrupt the receipt write. Confirm one provider delivery and no false failure notice.
+5. Reject a queued input before the request has a turn ID. Check for one persisted failure marker.
+6. Repeat with a queued turn ID. Verify that the marker keeps it and omits private agent text.
