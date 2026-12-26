@@ -76,6 +76,16 @@ function openRequest(input: SideChatOpenInput, key: string): OpenSessionSideRequ
   };
 }
 
+/** The failed request that the operator returned to the composer and sends again without a change. */
+function repeatedRequest(
+  input: SideChatOpenInput,
+  returned: OpenSessionSideRequest | null
+): OpenSessionSideRequest | null {
+  if (!returned) return null;
+  const request = openRequest(input, returned.idempotency_key);
+  return JSON.stringify(request) === JSON.stringify(returned) ? returned : null;
+}
+
 /**
  * The one open request behind `/side` and `/btw`, a draft's first question, and Retry (`_uiux.md`
  * Component plan). A send moves the question from the composer to the panel's conversation at once.
@@ -146,7 +156,7 @@ export function useOpenSideChat({
   const openDraft = (draftId: string, input: SideChatOpenInput) => {
     const draft = findSideDraft(store.getSnapshot().context.side, draftId);
     if (!draft || draft.opening) return;
-    const request = openRequest(input, newSideChatKey());
+    const request = repeatedRequest(input, draft.returned) ?? openRequest(input, newSideChatKey());
     store.trigger.sideDraftRequested({ draftId, key: request.idempotency_key, request });
     void send(request);
   };

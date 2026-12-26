@@ -45,7 +45,8 @@ func (m *Manager) prepareNativeBootstrapBind(
 	return native
 }
 
-// launchPromptRuntime starts the binding's process and ends the start when the session stops.
+// launchPromptRuntime starts the binding's process and ends the start when the session stops. An ended
+// start returns the process that its cleanup could not stop.
 func (m *Manager) launchPromptRuntime(
 	ctx context.Context,
 	session *Session,
@@ -57,7 +58,7 @@ func (m *Manager) launchPromptRuntime(
 	defer release()
 	candidate, err := m.launchPromptRuntimeCandidate(launchCtx, session, plan, runtime, native)
 	if err != nil && ctx.Err() == nil && launchCtx.Err() != nil {
-		return nil, fmt.Errorf("%w: %s stopped while its agent started: %w",
+		return candidate, fmt.Errorf("%w: %s stopped while its agent started: %w",
 			ErrSessionNotActive, session.ID, errors.Join(launchCtx.Err(), err))
 	}
 	return candidate, err
@@ -92,7 +93,7 @@ func (m *Manager) launchPromptRuntimeCandidate(
 		return candidate, nil
 	}
 	if !nativeCloneLoadFailed(ctx, err) {
-		return nil, err
+		return candidate, err
 	}
 	plan.spec.resumeReplayReason = resumeFallbackReason(err)
 	if native != nil {
@@ -111,7 +112,7 @@ func (m *Manager) launchPromptRuntimeCandidate(
 	if reload && acp.IsLoadSessionTimeout(err) && ctx.Err() == nil {
 		return nil, &RebindTimeoutError{LoadTimeout: err, Fallback: replayErr}
 	}
-	return nil, errors.Join(err, replayErr)
+	return candidate, errors.Join(err, replayErr)
 }
 
 func (m *Manager) launchPromptRuntimeReplay(

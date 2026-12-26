@@ -204,7 +204,8 @@ func (s *Session) prepareStopWithIdleGuard(
 }
 
 // runtimeLaunchContext ends the start of an agent when its session stops. The stop waits for the prompt
-// setup, and the setup waits for the agent. Call release after the start returns.
+// setup, and the setup waits for the agent. A replacement start is not ended, because the stop verifies the
+// bound process and could not verify a second one. Call release after the start returns.
 func (s *Session) runtimeLaunchContext(ctx context.Context) (launch context.Context, release func()) {
 	launch, cancel := context.WithCancel(ctx)
 	s.mu.Lock()
@@ -213,12 +214,30 @@ func (s *Session) runtimeLaunchContext(ctx context.Context) (launch context.Cont
 		cancel()
 		return launch, cancel
 	}
+	if s.process != nil {
+		return launch, cancel
+	}
 	s.cancelRuntimeLaunch = cancel
 	return launch, func() {
 		s.mu.Lock()
 		s.cancelRuntimeLaunch = nil
 		s.mu.Unlock()
 		cancel()
+	}
+}
+
+// retainStoppedStart keeps the process of a start that the session stop ended and the cleanup could not
+// stop. The stop then verifies the exit of this process.
+func (s *Session) retainStoppedStart(process *AgentProcess) {
+	if process == nil {
+		return
+	}
+	release := &runtimeRelease{process: process, done: make(chan struct{})}
+	release.finish(ErrStopVerificationFailed)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.State == StateStopping && s.process == nil {
+		s.runtimeRelease = release
 	}
 }
 

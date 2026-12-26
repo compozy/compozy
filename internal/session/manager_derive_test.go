@@ -5249,6 +5249,42 @@ func TestOpenSideFirstMessageDelivery(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep a stop unverified while the process of the ended start runs", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		opts := h.sideOpts(h.newDeriveSource(t), "delivery-stop-unverified")
+		starting, survivor := make(chan struct{}, 1), make(chan *fakeProcess, 1)
+		h.driver.startContextHook = func(ctx context.Context, opts acp.StartOpts, _ int) (*fakeProcess, error) {
+			starting <- struct{}{}
+			<-ctx.Done()
+			proc := newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, "acp-surviving-start")
+			survivor <- proc
+			return proc, errors.Join(ctx.Err(), fmt.Errorf("%w: fixture process stayed", acp.ErrStartCleanupFailed))
+		}
+		refuse := func(proc *fakeProcess) error {
+			if proc.handle.SessionID == "acp-surviving-start" && !isProcessDone(proc.handle) {
+				return errors.New("fixture process refused to stop")
+			}
+			proc.exit()
+			return nil
+		}
+		h.driver.stopHook, h.driver.killHook = refuse, refuse
+		child := open(t, h, opts, starting)
+		if err := h.manager.Stop(t.Context(), child.ID); !errors.Is(err, ErrStopVerificationFailed) {
+			t.Fatalf("Stop() = %v, want the running process to keep it unverified", err)
+		}
+		if got := status(t, h, child.ID).State; got != StateStopping {
+			t.Fatalf("state = %s, want stopping", got)
+		}
+		(<-survivor).exit()
+		if err := h.manager.Stop(t.Context(), child.ID); err != nil {
+			t.Fatalf("Stop() after the exit = %v", err)
+		}
+		if got := status(t, h, child.ID).State; got != StateStopped {
+			t.Fatalf("state = %s, want stopped", got)
+		}
+	})
+
 	t.Run("Should send an admitted question after the daemon stopped during the agent start", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

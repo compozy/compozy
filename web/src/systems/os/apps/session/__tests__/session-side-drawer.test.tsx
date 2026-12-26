@@ -737,6 +737,23 @@ describe("Side chat opening", () => {
     expect(mocks.openSessionSide).toHaveBeenCalledOnce();
   });
 
+  it("Should repeat the original request when a question returned by Edit is sent without a change", async () => {
+    mocks.openSessionSide
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce(deriveResult("sess-side-unchanged"));
+    renderWindow();
+    await sidesLoaded();
+    await submitFromMain("/side what now?", [RUN_LOG]);
+    fireEvent.click(await screen.findByTestId("side-chat-edit"));
+    listsAfterOpen("sess-side-unchanged");
+
+    fireEvent.click(screen.getByTestId("side-chat-question-send"));
+
+    await waitFor(() => expect(mocks.openSessionSide).toHaveBeenCalledTimes(2));
+    const [first, second] = mocks.openSessionSide.mock.calls;
+    expect(second?.[2]).toEqual(first?.[2]);
+  });
+
   it("Should put a failed question back in the composer on Edit, and send it as a new request", async () => {
     mocks.openSessionSide
       .mockRejectedValueOnce(new Error("network down"))

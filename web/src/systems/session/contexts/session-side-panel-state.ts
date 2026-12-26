@@ -40,6 +40,11 @@ export interface SessionSideDraft {
   runtime: SessionContinueRuntimeOverride | null;
   attachments: SessionSideDraftAttachment[];
   opening: SessionSideDraftOpening | null;
+  /**
+   * The failed request that Edit returned to the composer. The daemon can have its side chat, so a
+   * send with the same content repeats this request and its key.
+   */
+  returned: OpenSessionSideRequest | null;
 }
 
 /** What the side chat panel shows. `pending` waits on the first list to pick a default. */
@@ -105,7 +110,15 @@ export const SESSION_SIDE_PANEL_INITIAL: SessionSidePanelState = {
 };
 
 export function emptySideDraft(id: string, text = ""): SessionSideDraft {
-  return { id, text, agentName: null, runtime: null, attachments: [], opening: null };
+  return {
+    id,
+    text,
+    agentName: null,
+    runtime: null,
+    attachments: [],
+    opening: null,
+    returned: null,
+  };
 }
 
 /**
@@ -364,6 +377,8 @@ export function returnSideDraftQuestion(
     text: [opening.message, item.text].filter(part => part.trim() !== "").join("\n\n"),
     attachments: [...opening.attachments, ...item.attachments],
     opening: null,
+    // A refusal carries no error here: the daemon created nothing, so its key has no use.
+    returned: opening.error === null ? null : opening.request,
   }));
 }
 

@@ -252,6 +252,20 @@ func (d *Driver) cleanupFailedStart(process *AgentProcess, startErr error) error
 	return startErr
 }
 
+// survivingProcess returns the process of a failed start that still runs after its cleanup. The caller
+// keeps it to verify the exit.
+func survivingProcess(process *AgentProcess, startErr error) *AgentProcess {
+	if process == nil || process.done == nil || !errors.Is(startErr, ErrStartCleanupFailed) {
+		return nil
+	}
+	select {
+	case <-process.Done():
+		return nil
+	default:
+		return process
+	}
+}
+
 // IsLoadSessionResourceMissing reports whether a resume failed because the
 // upstream ACP implementation no longer knows the referenced session id.
 func IsLoadSessionResourceMissing(err error) bool {

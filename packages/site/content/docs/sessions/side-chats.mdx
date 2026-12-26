@@ -22,7 +22,9 @@ A new draft creates no session. Sending its first question or file creates the s
 moves to the conversation at once, and you can type the next message while the agent starts.
 
 If the open fails, the question stays in the panel. **Retry** sends the same request once. **Edit** puts
-the question and its files back in the composer. If the side chat opens but its agent does not start,
+the question and its files back in the composer. If you send it without a change, it repeats the same
+request. If the window closes before the open fails, the question waits for the next window of the main
+session. If the side chat opens but its agent does not start,
 or you stop it first, the question shows that the agent did not get it. **Send again** sends it in the
 same side chat.
 
