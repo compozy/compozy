@@ -147,7 +147,8 @@ func TestStore(t *testing.T) {
 		f.write("file", "one")
 		f.commit()
 		result, err := f.store.CaptureBaseline(t.Context(), f.root, "invalid", CaptureOptions{})
-		if err == nil || result.TreeOID != "" || result.RefName != "" ||
+		if err == nil || err.Error() != "checkpoint ref must start with refs/compozy/" ||
+			result.TreeOID != "" || result.RefName != "" ||
 			result.Stats.Discovery <= 0 || result.Stats.Seed <= 0 || result.Stats.Inventory <= 0 || result.Stats.Pin <= 0 {
 			t.Fatalf("failed capture = %+v, %v", result, err)
 		}
@@ -914,6 +915,14 @@ func TestSeed(t *testing.T) {
 		}
 		if err := os.WriteFile(filepath.Join(scratch, "0"), []byte("private copy"), 0o600); err != nil {
 			t.Fatal(err)
+		}
+		canceled, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := removeAbandonedCaptures(canceled, dir); !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled cleanup = %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(scratch, "0")); err != nil {
+			t.Fatalf("canceled cleanup removed a private file: %v", err)
 		}
 		reopened := NewStore(f.store.dir)
 		if err := reopened.Prune(t.Context(), 24*time.Hour); err != nil {

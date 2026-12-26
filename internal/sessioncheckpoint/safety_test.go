@@ -199,8 +199,43 @@ func TestRestoreExclusions(t *testing.T) {
 			t.Fatalf("remaining refs = %s", refs)
 		}
 		missing := `{"blob":"` + strings.Repeat("0", len(oid)) + `"}`
-		if _, err := f.store.ReadSkippedPaths(t.Context(), f.root, missing); err == nil {
-			t.Fatal("a missing exclusion blob must block restore")
+		if _, err := f.store.ReadSkippedPaths(t.Context(), f.root, missing); !exited(err, 128) {
+			t.Fatalf("missing exclusion blob = %v, want Git exit status 128", err)
+		}
+	})
+
+	t.Run("Should compare saved LFS bytes when only the live snapshot exceeds the budget", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write(".gitattributes", "*.dat filter=lfs text eol=crlf\n")
+		f.write("a.dat", "data\r\n")
+		f.write("b.dat", "more\r\n")
+		f.write("ordinary", "before")
+		f.commit()
+		base := f.capture("")
+		if len(base.SkippedPaths) != 0 || base.TreeOID == f.git(f.root, "rev-parse", "HEAD:") {
+			t.Fatal("the baseline must contain the original LFS bytes")
+		}
+		// A checkpoint from before the limit can cover files that the live inventory omits.
+		f.options.cleanLFSBudget = 7
+		f.write("ordinary", "after")
+		defer f.lock(base)()
+		plan := f.plan(base)
+		if !slices.Equal(plan.SkippedPaths, []string{"a.dat", "b.dat"}) || plan.SkippedConflict != "" ||
+			plan.Digest == "" || len(plan.Diff.Files) != 1 || plan.Diff.Files[0].Path != "ordinary" {
+			t.Fatalf("unchanged LFS files blocked restore: %+v", plan)
+		}
+		f.restore(plan)
+		if f.read("ordinary") != "before" || f.read("a.dat") != "data\r\n" || f.read("b.dat") != "more\r\n" {
+			t.Fatal("restore lost ordinary or protected file contents")
+		}
+
+		f.write("a.dat", "updated\r\n")
+		f.commit()
+		plan, err := f.store.DiffWorkingTreeToBaseline(t.Context(), f.root, base.TreeOID, base.HeadSHA,
+			base.SkippedPaths, base.BaselineIgnoreRules, f.options)
+		if !errors.Is(err, ErrSkippedPathConflict) || plan.Digest != "" || f.read("a.dat") != "updated\r\n" {
+			t.Fatalf("changed LFS file lost protection: %+v, %v", plan, err)
 		}
 	})
 
