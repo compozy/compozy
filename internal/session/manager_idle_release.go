@@ -16,11 +16,9 @@ import (
 type runtimeRelease struct {
 	acpSessionID string
 	process      *AgentProcess
-	// failedStart marks the process of a first start that failed: the session has no binding to reload.
-	failedStart bool
-	done        chan struct{}
-	mu          sync.Mutex
-	err         error
+	done         chan struct{}
+	mu           sync.Mutex
+	err          error
 }
 
 func (r *runtimeRelease) finish(err error) {
@@ -43,25 +41,6 @@ func (r *runtimeRelease) unverifiedProcess() *AgentProcess {
 		return nil
 	}
 	return r.process
-}
-
-// retainFailedStart owns the process that the cleanup of a failed start could not stop. A stop verifies
-// its exit, and the next prompt stops it again before another agent starts.
-func (s *Session) retainFailedStart(process *AgentProcess) {
-	if process == nil {
-		return
-	}
-	release := &runtimeRelease{process: process, failedStart: true, done: make(chan struct{})}
-	release.finish(ErrStopVerificationFailed)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.process != nil {
-		return
-	}
-	if previous := s.runtimeRelease; previous != nil {
-		release.acpSessionID, release.failedStart = previous.acpSessionID, previous.failedStart
-	}
-	s.runtimeRelease = release
 }
 
 // idleRuntimeReleaseDueLocked advances the idle episode of a session that has no turn in
@@ -310,6 +289,9 @@ func (m *Manager) rebindReleasedRuntime(
 // releaseBoundRuntime verifies the old writer has exited before a worktree move
 // or MCP refresh loads the same native session in a replacement process.
 func (m *Manager) releaseBoundRuntime(ctx context.Context, target *Session) error {
+	if err := m.stopStartSurvivor(target); err != nil {
+		return err
+	}
 	target.mu.Lock()
 	release := target.runtimeRelease
 	if target.process != nil {

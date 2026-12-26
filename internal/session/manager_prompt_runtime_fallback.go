@@ -46,10 +46,6 @@ func (m *Manager) bindPromptRuntimeWithFallback(
 		func(ctx context.Context, attempt int, route FallbackRoute) (*AgentProcess, error) {
 			attemptPlan := plan
 			if attempt > 0 {
-				survivor := session.runtimeBindingSnapshot().runtimeRelease
-				if err := m.waitRuntimeRelease(ctx, session, survivor); err != nil {
-					return nil, err
-				}
 				routePlan, err := m.preparePromptRuntimePlanForRoute(
 					ctx,
 					session,
@@ -114,12 +110,6 @@ func (m *Manager) bindUnboundPromptRuntime(
 	snapshot *runtimeBindingSnapshot,
 	plan *promptRuntimePlan,
 ) (*AgentProcess, bool, error) {
-	if release := snapshot.runtimeRelease; release != nil && release.failedStart {
-		if err := m.waitRuntimeRelease(ctx, session, release); err != nil {
-			return nil, true, err
-		}
-		snapshot.runtimeRelease = nil
-	}
 	if snapshot.runtimeRelease != nil {
 		proc, err := m.rebindReleasedRuntime(ctx, session, snapshot, plan)
 		return proc, true, err

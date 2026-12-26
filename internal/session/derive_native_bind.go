@@ -45,8 +45,7 @@ func (m *Manager) prepareNativeBootstrapBind(
 	return native
 }
 
-// launchPromptRuntime starts the binding's process and ends the start when the session stops. An ended
-// start returns the process that its cleanup could not stop.
+// launchPromptRuntime starts the binding's process and ends the start when the session stops.
 func (m *Manager) launchPromptRuntime(
 	ctx context.Context,
 	session *Session,
@@ -58,7 +57,7 @@ func (m *Manager) launchPromptRuntime(
 	defer release()
 	candidate, err := m.launchPromptRuntimeCandidate(launchCtx, session, plan, runtime, native)
 	if err != nil && ctx.Err() == nil && launchCtx.Err() != nil {
-		return candidate, fmt.Errorf("%w: %s stopped while its agent started: %w",
+		return nil, fmt.Errorf("%w: %s stopped while its agent started: %w",
 			ErrSessionNotActive, session.ID, errors.Join(launchCtx.Err(), err))
 	}
 	return candidate, err
@@ -81,7 +80,7 @@ func (m *Manager) launchPromptRuntimeCandidate(
 	if err != nil {
 		return nil, err
 	}
-	candidate, err := m.startAgentProcess(ctx, &plan.spec, startOpts)
+	candidate, err := m.startBoundAgentProcess(ctx, session, &plan.spec, startOpts)
 	reload := native == nil && plan.reloadACPSessionID != ""
 	if native == nil && !reload {
 		return candidate, err
@@ -92,9 +91,8 @@ func (m *Manager) launchPromptRuntimeCandidate(
 		}
 		return candidate, nil
 	}
-	if candidate != nil || !nativeCloneLoadFailed(ctx, err) {
-		// A second agent must not start while the process of the failed load runs.
-		return candidate, err
+	if !nativeCloneLoadFailed(ctx, err) {
+		return nil, err
 	}
 	plan.spec.resumeReplayReason = resumeFallbackReason(err)
 	if native != nil {
@@ -113,7 +111,7 @@ func (m *Manager) launchPromptRuntimeCandidate(
 	if reload && acp.IsLoadSessionTimeout(err) && ctx.Err() == nil {
 		return nil, &RebindTimeoutError{LoadTimeout: err, Fallback: replayErr}
 	}
-	return candidate, errors.Join(err, replayErr)
+	return nil, errors.Join(err, replayErr)
 }
 
 func (m *Manager) launchPromptRuntimeReplay(
@@ -137,7 +135,7 @@ func (m *Manager) launchPromptRuntimeReplay(
 	if err != nil {
 		return nil, err
 	}
-	return m.startAgentProcess(ctx, &plan.spec, startOpts)
+	return m.startBoundAgentProcess(ctx, session, &plan.spec, startOpts)
 }
 
 func (m *Manager) remintHostedMCPForReplay(

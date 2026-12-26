@@ -269,7 +269,6 @@ func (m *Manager) replacePromptRuntime(
 	candidate, err := m.launchPromptRuntime(ctx, session, plan, &runtime, native)
 	if err != nil {
 		restoreErr := m.restorePromptRuntimeSnapshot(session, snapshot, err)
-		session.retainFailedStart(candidate)
 		if _, hosted := errors.AsType[*HostedMCPReadinessError](err); snapshot.process == nil && hosted {
 			err = &MCPReloadError{Provider: plan.selection.Provider, Cause: err}
 		}

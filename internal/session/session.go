@@ -332,7 +332,7 @@ type Session struct {
 	process                    *AgentProcess
 	worktreeForkReserved       bool
 	worktreeBindingReserved    bool
-	cancelRuntimeLaunch        context.CancelFunc // Protected by mu. Set while the agent of a turn starts.
+	agentStart                 agentStart // Protected by mu.
 	worktreeBindingAdmissionMu sync.RWMutex
 	worktreeTransition         *store.SessionWorktreeTransition
 	promptSetupCount           int

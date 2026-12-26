@@ -190,8 +190,8 @@ func (s *Session) prepareStopWithIdleGuard(
 		s.applyStopCauseLocked(cause, detail)
 		s.pendingStopActor = actor
 		s.State = StateStopping
-		if s.cancelRuntimeLaunch != nil {
-			s.cancelRuntimeLaunch()
+		if s.agentStart.cancel != nil {
+			s.agentStart.cancel()
 		}
 		s.stopStartedAt = now
 		if !now.IsZero() {
@@ -200,29 +200,6 @@ func (s *Session) prepareStopWithIdleGuard(
 		return true, s.promptSetupDone, nil
 	default:
 		return false, nil, fmt.Errorf("%w: %s -> %s", ErrInvalidStateTransition, s.State, StateStopping)
-	}
-}
-
-// runtimeLaunchContext ends the start of an agent when its session stops. The stop waits for the prompt
-// setup, and the setup waits for the agent. A replacement start is not ended, because the stop verifies the
-// bound process and could not verify a second one. Call release after the start returns.
-func (s *Session) runtimeLaunchContext(ctx context.Context) (launch context.Context, release func()) {
-	launch, cancel := context.WithCancel(ctx)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.State != StateActive {
-		cancel()
-		return launch, cancel
-	}
-	if s.process != nil {
-		return launch, cancel
-	}
-	s.cancelRuntimeLaunch = cancel
-	return launch, func() {
-		s.mu.Lock()
-		s.cancelRuntimeLaunch = nil
-		s.mu.Unlock()
-		cancel()
 	}
 }
 
