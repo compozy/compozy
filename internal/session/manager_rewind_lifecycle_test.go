@@ -228,6 +228,24 @@ func TestRewindTranscriptCheckpoints(t *testing.T) {
 
 func TestRewindTurnFences(t *testing.T) {
 	t.Parallel()
+	t.Run("Should report a pending password request between turns until it settles", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		s := createSession(t, h)
+		stopCheckpointHarness(t, h, s.ID)
+		checkpointPrompts(t, h, s.ID, "target")
+		id := checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0].MessageID
+
+		h.manager.applyAttentionProjection(s.ID, store.SessionAttention{PendingCredentialCount: 1})
+		p := checkpointPreviewFor(t, h.manager, s.ID, id)
+		if !p.HasOpenDecision || p.ActiveTurnRunning || p.ActiveTurnID != "" || p.PendingInputs != 0 {
+			t.Fatalf("idle preview with a pending password request = %+v", p)
+		}
+		h.manager.applyAttentionProjection(s.ID, store.SessionAttention{})
+		if checkpointPreviewFor(t, h.manager, s.ID, id).HasOpenDecision {
+			t.Fatal("preview still reports an open decision after the password request settled")
+		}
+	})
 	t.Run("Should replay a finalized idle receipt without stopping a newer turn", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
