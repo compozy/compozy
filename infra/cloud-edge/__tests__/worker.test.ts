@@ -144,6 +144,18 @@ describe("UT-128 cloud edge Worker", () => {
     expect(await cloud1.counts()).toEqual({ probes: 1, requests: 0 });
   });
 
+  it.each(["GET", "POST"])("preserves a replica 429 for %s without retry", async method => {
+    await Promise.all([cloud0.reset(true, 429), cloud1.reset(true, 429)]);
+
+    const response = await mf.dispatchFetch(`${ORIGIN}/v1/session/refresh`, { method });
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get("Retry-After")).toBe("30");
+    expect(await response.text()).toBe("rate limited");
+    const [first, second] = await Promise.all([cloud0.counts(), cloud1.counts()]);
+    expect(first.requests + second.requests).toBe(1);
+  });
+
   it("passes through an application 503 without replaying the request", async () => {
     await Promise.all([cloud0.reset(true, 503), cloud1.reset(true, 503)]);
 

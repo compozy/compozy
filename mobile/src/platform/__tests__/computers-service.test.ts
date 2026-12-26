@@ -86,16 +86,21 @@ describe("ComputersService", () => {
       connectComputer: jest.fn(),
     });
     const changes = jest.fn();
-    service.onChange(changes);
+    // React calls both useSyncExternalStore callbacks without a receiver.
+    const { onChange, appUpdateRequired } = service;
+    const unsubscribe = onChange(changes);
     await expect(service.list()).rejects.toThrow();
-    expect(service.appUpdateRequired()).toBe(false);
+    expect(appUpdateRequired()).toBe(false);
     response = new Response(JSON.stringify({ code: "app_update_required" }), { status: 426 });
     await expect(service.list()).rejects.toThrow();
-    expect(service.appUpdateRequired()).toBe(true);
+    expect(appUpdateRequired()).toBe(true);
     expect(changes).toHaveBeenCalledWith([]);
+    unsubscribe();
+    changes.mockClear();
     response = new Response(JSON.stringify({ computers: [] }), { status: 200 });
     await service.list();
-    expect(service.appUpdateRequired()).toBe(false);
+    expect(appUpdateRequired()).toBe(false);
+    expect(changes).not.toHaveBeenCalled();
   });
 
   test("connects to the computers that accept phones, through the pinned route", async () => {

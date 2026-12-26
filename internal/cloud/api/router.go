@@ -103,6 +103,9 @@ func (r *Router) Routes() *http.ServeMux {
 }
 
 func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	if r.instance != "" {
+		w.Header().Set("X-Compozy-Cloud-Instance", r.instance)
+	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set(cacheControl, noStore)
 	if r.draining() {

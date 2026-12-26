@@ -122,9 +122,11 @@ async function route(request: Request, env: Env): Promise<Response> {
       const response = await container.fetch(
         forwardedRequest(request, env.COMPOZY_CLOUD_DEPLOYED_AT)
       );
-      const proxyFailure =
-        (response.status === 429 || response.status >= 500) &&
-        response.headers.get("X-Content-Type-Options") !== "nosniff";
+      // Older replicas set nosniff before all handlers during a rolling update.
+      const fromReplica =
+        response.headers.get("X-Compozy-Cloud-Instance") === name ||
+        response.headers.get("X-Content-Type-Options") === "nosniff";
+      const proxyFailure = (response.status === 429 || response.status >= 500) && !fromReplica;
       if (!proxyFailure && (!isRecent || response.status !== 503 || (await check())))
         return response;
       if (proxyFailure)

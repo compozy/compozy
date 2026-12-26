@@ -38,6 +38,23 @@ import (
 )
 
 func TestCloudPublicEndpoints(t *testing.T) {
+	t.Run("Should identify rate limit and drain responses from the selected replica", func(t *testing.T) {
+		t.Parallel()
+		draining := false
+		router := api.NewRouter(nil, nil, func() bool { return true }, func() bool { return draining }, time.Now)
+		router.SetDeployment("release", "cloud-1", "100")
+		router.Routes().HandleFunc("/v1/test", func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusTooManyRequests)
+		})
+		for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+			draining = status == http.StatusServiceUnavailable
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/test", nil))
+			if recorder.Code != status || recorder.Header().Get("X-Compozy-Cloud-Instance") != "cloud-1" {
+				t.Fatalf("response = %d, %v, want %d from cloud-1", recorder.Code, recorder.Header(), status)
+			}
+		}
+	})
 	t.Run("Should require the minimum app version only on mobile enrollment and computer access", func(t *testing.T) {
 		t.Parallel()
 		router := api.NewRouter(nil, nil, func() bool { return true }, func() bool { return false }, time.Now)

@@ -56,6 +56,12 @@ export class StubContainer extends DurableObject {
       });
     }
     const instance = this.ctx.id.name;
+    if (this.#status === 429) {
+      return new Response("rate limited", {
+        status: 429,
+        headers: { "X-Compozy-Cloud-Instance": instance ?? "", "Retry-After": "30" },
+      });
+    }
 
     if (this.#status === 200 && request.headers.get("upgrade")?.toLowerCase() === "websocket") {
       const { 0: client, 1: server } = new WebSocketPair();
