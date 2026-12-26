@@ -77,11 +77,11 @@ func npmEnvironment(env []string, key string) string {
 	return ""
 }
 
-func npmGlobalConfig(env []string, cwd, userPrefix string) string {
-	if file := npmEnvironment(env, "globalconfig"); file != "" {
+func npmGlobalConfig(env []string, cwd string, user map[string]string) string {
+	if file := cmp.Or(npmEnvironment(env, "globalconfig"), user["globalconfig"]); file != "" {
 		return file
 	}
-	prefix := cmp.Or(npmEnvironment(env, "prefix"), userPrefix)
+	prefix := cmp.Or(npmEnvironment(env, "prefix"), user["prefix"])
 	if prefix == "" {
 		if node, err := subprocess.ResolveExecutable("node", env, cwd); err == nil {
 			prefix = filepath.Dir(node)
@@ -108,9 +108,9 @@ func npmFileSettings(env []string, cwd string) map[string]string {
 			user = filepath.Join(home, ".npmrc")
 		}
 	}
-	// Read the user prefix before the global file. The project file cannot change this path.
+	// The user can select a global file or its prefix. Project settings cannot change this path.
 	settings := readNPMSettings(env, user)
-	found := readNPMSettings(env, npmGlobalConfig(env, cwd, settings["prefix"]))
+	found := readNPMSettings(env, npmGlobalConfig(env, cwd, settings))
 	maps.Copy(found, settings)
 	maps.Copy(found, readNPMSettings(env, filepath.Join(cwd, ".npmrc")))
 	return found
@@ -134,7 +134,7 @@ func readNPMSettings(env []string, file string) map[string]string {
 	for lines.Scan() {
 		key, value, ok := strings.Cut(lines.Text(), "=")
 		key = strings.TrimSpace(key)
-		if _, known := npmExports[key]; !ok || (!known && key != "prefix") {
+		if _, known := npmExports[key]; !ok || (!known && key != "prefix" && key != "globalconfig") {
 			continue
 		}
 		value = npmReference.ReplaceAllStringFunc(npmFileValue(value), func(reference string) string {

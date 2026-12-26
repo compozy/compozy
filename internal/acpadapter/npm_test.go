@@ -285,6 +285,37 @@ func TestLaunchEnvironment(t *testing.T) {
 		}
 	})
 
+	t.Run("Should honor the selected user global file before a derived path", func(t *testing.T) {
+		t.Parallel()
+		dir, projectDir := t.TempDir(), t.TempDir()
+		user, override := filepath.Join(dir, "user"), filepath.Join(dir, "override")
+		for file, value := range map[string]string{
+			user:                                "globalconfig=${CONFIG_HOME}/global\n",
+			filepath.Join(dir, "global"):        "proxy=http://user-global.example\n",
+			override:                            "proxy=http://override.example\n",
+			filepath.Join(projectDir, ".npmrc"): "globalconfig=${CONFIG_HOME}/override\n",
+		} {
+			if err := os.WriteFile(file, []byte(value), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		settings := []string{"npm_config_userconfig=" + user, "npm_config_prefix=" + dir, "CONFIG_HOME=" + dir}
+		env := LaunchEnvironment(settings, projectDir)
+		if got, _ := subprocess.LookupEnv(env, "npm_config_proxy"); got != "http://user-global.example" {
+			t.Fatalf("proxy from the selected user global file = %q", got)
+		}
+		if _, ok := subprocess.LookupEnv(env, "npm_config_globalconfig"); ok {
+			t.Error("the global file path reached the adapter")
+		}
+		settings = append(settings, "NPM_CONFIG_GLOBALCONFIG="+override)
+		if got, _ := subprocess.LookupEnv(
+			LaunchEnvironment(settings, projectDir),
+			"npm_config_proxy",
+		); got != "http://override.example" {
+			t.Fatalf("proxy from the environment override = %q", got)
+		}
+	})
+
 	t.Run("Should clear lower priority npm settings with null or an empty value", func(t *testing.T) {
 		t.Parallel()
 		global := filepath.Join(t.TempDir(), "global")
