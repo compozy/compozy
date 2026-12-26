@@ -3265,7 +3265,7 @@ max_grant = "8h"
 ```
 
 Only the user configuration accepts this section. A project or profile that sets it fails to load.
-A change applies without a daemon restart. Open requests keep their time limit.
+A change applies without a daemon restart. Open requests keep their time limit, but they offer no session access above the new `max_grant`.
 
 - `request_ttl` sets how long a request stays open. Use a duration from `10m` to `72h`.
 - `max_grant` limits session access. Use a duration from `0` to `24h`. Set `"0"` to allow one use only.
@@ -3276,7 +3276,8 @@ Session access covers any command or hidden prompt in that session for the appro
 
 Use `compozy credential status <request-id>` to read a decision. Without an ID, the command lists only pending requests and active access. Use `compozy credential history` to review the last 90 days, newest first.
 Only a registered device can approve a request. While the first device slot is open, any program running as your user can register it.
-If you do not recognize a device, select **Start again** in **Vault → 1Password** before you continue. See the [setup guide](/docs/guides/approve-1password-passwords).
+If you do not recognize a device, open **Vault → 1Password** before you continue. Select **Not my device** if the page shows its code. Select **Remove** if the device is in the list, then revoke its access in **Active**.
+**Start again** appears on the computer that runs the agents when no device can approve, for example after you remove the last one. See the [setup guide](/docs/guides/approve-1password-passwords).
 
 ## `[computers]`
 

@@ -64,7 +64,7 @@ Preconditions:
     Turn the network on. The result shows without a tap, and the history on the Mac has one approval.
 11. Turn off the network before you select **Approve**. The card says that the computer is offline and
     that nothing was approved.
-    Then set `credentials.max_grant` to `"0"` on the Mac and restart the daemon while a request waits
+    Then set `credentials.max_grant` to `"0"` on the Mac while a request waits
     and **4 hours** is selected. The card offers only **Once**, and **Once** is selected.
 12. Set the clock of the iPhone 10 minutes ahead and approve. The card asks you to correct the clock.
 13. Add an alternate appearance to Face ID. The card and **Password approvals** ask for a new setup.

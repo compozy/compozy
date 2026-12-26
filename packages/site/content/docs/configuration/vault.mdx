@@ -47,7 +47,8 @@ Use `compozy credential source status -o json` to read the revision. A different
 The CLI reads the status once after a timeout. It never resends the token.
 
 Use `compozy credential source disconnect` to remove the token and end access in the selected profile.
-To start again, run the connect command locally with `--reset-approvers` and a valid service account token.
+To start again, run the connect command on that computer with `--reset-approvers`. Send a valid service account token through a pipe.
+The command does not read a token that you type or paste in a terminal. For SSH, see [If no device can approve](/docs/guides/approve-1password-passwords#if-no-device-can-approve).
 CompozyOS checks the token first. If 1Password rejects it, nothing changes.
 A reset removes all devices and connections and ends access in all profiles. Only the current profile reconnects.
 
@@ -220,8 +221,9 @@ Session pages include a Vault tab in the inspector. It shows only entries below
 
 Select **1Password** at the top of the Vault page to see the 1Password connection of the current profile
 and the devices that can approve [password requests](/docs/sessions/permissions#password-requests).
-The page shows the vaults, the number of items, and the time of the last check. It never shows the
-service account token or a value.
+The page shows the vaults, the number of items, and the time of the last check. If 1Password reaches
+its request limit, the page also shows the time of the last good read. It never shows the service
+account token or a value.
 
 #### Connect and disconnect
 
@@ -242,7 +244,7 @@ computer. Otherwise, change the connection on that computer.
 
 #### Approval devices
 
-Select **Set up this device** to let the current browser or app approve:
+If the page shows **Set up this device**, select it to let the current browser or app approve:
 
 1. Set up the first device on the computer that runs the agents. It can approve immediately.
 2. For each later device, complete the system check. The device shows a code.
@@ -250,24 +252,33 @@ Select **Set up this device** to let the current browser or app approve:
    computer that runs the agents. Select **Codes match** only if both codes are the same. Select
    **Not my device** if you did not start the setup.
 
+If the page does not show **Set up this device**, it tells you what to do. If this app or browser
+cannot keep a key, let the phone be the first device. Compare its code on the computer that runs the
+agents, and select **Codes match**. This first confirmation needs no system check.
+
 Open CompozyOS at `localhost` to set up a browser on that computer. An IP address such as `127.0.0.1`
 cannot hold the key. Each port of `localhost` needs its own setup. The browser must keep the key on
 the device. If it cannot, approve on a different device.
 
 The CompozyOS app on a Mac needs a Secure Enclave: Apple silicon, or an Intel Mac with a T2 chip.
-Without Touch ID, macOS asks for your Mac password or Apple Watch. An app that you build yourself
-cannot hold the key.
+Without Touch ID, macOS asks for your Mac password or Apple Watch. Some builds of the app cannot hold
+the key on any Mac, for example an app that you build yourself.
 
 Set up the first device soon after you connect 1Password. Until then, a program that runs as your user
 can take the first place.
 
 **Approval devices** lists each phone, app, and browser that can approve, and each one that waits for a
 confirmation. Set up a second device, so you can approve if you lose the first one. Select **Remove** to
-stop approvals from a device. Access that the device approved stays active until its time ends or you
-revoke it.
+stop approvals from a device, for example one that you do not know. Access that the device approved
+stays active until its time ends or you revoke it in **Active**.
 
-If no device can approve, select **Start again** on the computer that runs the agents and paste the
-1Password token. This removes all approval devices and the 1Password connections of all profiles.
+**Start again** appears on the computer that runs the agents in one of these cases:
+
+- You removed the last device that can approve, or it can no longer approve.
+- The only device is this app or browser, at an address that it no longer has.
+
+Select **Start again** and paste the 1Password token.
+This removes all approval devices and the 1Password connections of all profiles.
 It also ends all active access and closes open requests. Then set up the first device again.
 
 #### Access and history

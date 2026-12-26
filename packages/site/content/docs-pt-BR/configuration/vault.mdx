@@ -49,7 +49,8 @@ Use `compozy credential source status -o json` para ler a revisão. Se a revisã
 A CLI consulta o status uma vez após um timeout. Ela nunca reenvia o token.
 
 Use `compozy credential source disconnect` para remover o token e encerrar os acessos no perfil selecionado.
-Para recomeçar, execute o comando de conexão localmente com `--reset-approvers` e um token válido da conta de serviço.
+Para recomeçar, execute o comando de conexão nesse computador com `--reset-approvers`. Envie um token válido da conta de serviço por um pipe.
+O comando não lê um token que você digita ou cola em um terminal. Para usar SSH, consulte [Se nenhum dispositivo puder aprovar](/docs/guides/approve-1password-passwords#if-no-device-can-approve).
 O CompozyOS verifica o token primeiro. Se o 1Password rejeitar o token, nada muda.
 Essa opção remove todos os dispositivos e conexões e encerra os acessos em todos os perfis. Só o perfil atual se reconecta.
 
@@ -202,7 +203,7 @@ As páginas de sessão têm uma aba Cofre no inspetor. Ela mostra apenas as entr
 
 ### 1Password na página do cofre
 
-Selecione **1Password** no topo da página do cofre para ver a conexão com o 1Password do perfil atual e os dispositivos que podem aprovar [pedidos de senha](/docs/sessions/permissions#password-requests). A página mostra os cofres, o número de itens e o horário da última verificação. Ela nunca mostra o token da conta de serviço nem um valor.
+Selecione **1Password** no topo da página do cofre para ver a conexão com o 1Password do perfil atual e os dispositivos que podem aprovar [pedidos de senha](/docs/sessions/permissions#password-requests). A página mostra os cofres, o número de itens e o horário da última verificação. Se o 1Password atingir o limite de solicitações, a página também mostra o horário da última leitura correta. Ela nunca mostra o token da conta de serviço nem um valor.
 
 #### Conectar e desconectar
 
@@ -218,21 +219,28 @@ Uma página que abre outro computador só pode mudar a conexão se tiver o direi
 
 #### Dispositivos de aprovação
 
-Selecione **Configurar este dispositivo** para permitir que o navegador ou app atual aprove pedidos.
+Se a página mostrar **Configurar este dispositivo**, selecione essa opção para permitir que o navegador ou app atual aprove pedidos.
 
 1. Configure o primeiro dispositivo no computador que executa os agentes. Ele já pode aprovar em seguida.
 2. Nos outros dispositivos, conclua a verificação do sistema. O dispositivo mostra um código.
 3. Compare o código em um dispositivo que já aprova. Se nenhum dispositivo aprova ainda, compare no computador que executa os agentes. Selecione **Os códigos são iguais** somente se os dois códigos forem iguais. Selecione **Não é meu dispositivo** se você não iniciou a configuração.
 
+Se a página não mostrar **Configurar este dispositivo**, ela informa o que fazer. Se este app ou navegador não puder guardar uma chave, deixe o celular ser o primeiro dispositivo. Compare o código dele no computador que executa os agentes e selecione **Os códigos são iguais**. Essa primeira confirmação não pede verificação do sistema.
+
 Abra o CompozyOS em `localhost` para configurar um navegador naquele computador. Um endereço IP como `127.0.0.1` não pode guardar a chave. Cada porta de `localhost` precisa de uma configuração própria. O navegador precisa manter a chave no dispositivo. Se ele não puder, aprove em outro dispositivo.
 
-O app CompozyOS no Mac precisa do Secure Enclave, presente nos Macs com chip da Apple e nos modelos Intel com chip T2. Sem Touch ID, o macOS pede a senha do Mac ou o Apple Watch. Um app que você mesmo compilou não pode guardar a chave.
+O app CompozyOS no Mac precisa do Secure Enclave, presente nos Macs com chip da Apple e nos modelos Intel com chip T2. Sem Touch ID, o macOS pede a senha do Mac ou o Apple Watch. Algumas versões do app não podem guardar a chave em nenhum Mac, por exemplo um app que você mesmo compilou.
 
 Configure o primeiro dispositivo logo depois de conectar o 1Password. Até lá, um programa executado pelo seu usuário pode ocupar o primeiro lugar.
 
-**Dispositivos de aprovação** lista cada celular, app e navegador que pode aprovar, e também os que aguardam confirmação. Configure um segundo dispositivo para poder aprovar se você perder o primeiro. Selecione **Remover** para um dispositivo deixar de aprovar. O acesso que ele aprovou continua ativo até o tempo acabar ou até você revogar.
+**Dispositivos de aprovação** lista cada celular, app e navegador que pode aprovar, e também os que aguardam confirmação. Configure um segundo dispositivo para poder aprovar se você perder o primeiro. Selecione **Remover** para um dispositivo deixar de aprovar, por exemplo um que você não conhece. O acesso que ele aprovou continua ativo até o tempo acabar ou até você revogar em **Ativo**.
 
-Se nenhum dispositivo puder aprovar, selecione **Começar de novo** no computador que executa os agentes e cole o token do 1Password. Isso remove todos os dispositivos de aprovação e as conexões com o 1Password de todos os perfis. Também termina todo o acesso ativo e fecha os pedidos abertos. Depois, configure o primeiro dispositivo de novo.
+**Começar de novo** aparece no computador que executa os agentes em um destes casos:
+
+- Você removeu o último dispositivo que pode aprovar, ou ele não pode mais aprovar.
+- O único dispositivo é este app ou navegador, em um endereço que ele não tem mais.
+
+Selecione **Começar de novo** e cole o token do 1Password. Isso remove todos os dispositivos de aprovação e as conexões com o 1Password de todos os perfis. Também termina todo o acesso ativo e fecha os pedidos abertos. Depois, configure o primeiro dispositivo de novo.
 
 #### Acesso e histórico
 
