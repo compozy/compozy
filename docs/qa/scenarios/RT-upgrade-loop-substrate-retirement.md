@@ -59,6 +59,11 @@ stopped home for the rollback.
    [Update and roll back](../../../packages/site/content/docs/operations/upgrade-and-rollback.mdx)
    page as written, with the second cold copy and the released `v0.8.4` binary. Confirm that the
    daemon boots, opens retained sessions, and shows the historical Tasks.
+   On a separate disposable upgraded home, interrupt step 3 of the page after the first rename.
+   Keep the app, daemon and service stopped. Recover the migrated home from `.before-rollback` and verify its files before retry.
+   Repeat with a partial copy at the original path. Preserve it separately and verify that the cold backup stays unchanged.
+   Retry until `home_ready` shows the original path. Compare the complete restored home with the cold copy before starting `v0.8.4`.
+   Verify that the newer release can still open the preserved migrated home on a separate, isolated copy.
 5. Confirm the limit that the page states: in an upgraded home, restore only the automatic backup
    from `backups/` and start the `v0.8.4` binary. It must not start, and the error must name the
    newer database with `database schema is ahead of this binary`.

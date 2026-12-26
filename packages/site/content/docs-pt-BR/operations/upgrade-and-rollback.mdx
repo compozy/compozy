@@ -107,24 +107,69 @@ Se você instalou o daemon como serviço de usuário, [pare o serviço](/docs/op
 
 ### 3. Coloque a cópia no lugar
 
-Defina `backup_home` com o caminho que o comando de backup mostrou. Estes comandos guardam o diretório inicial atual com outro nome e copiam o backup para o local original:
+Defina `backup_home` com o caminho do backup completo feito antes da atualização.
+Mantenha o backup fora do diretório inicial ativo. Reserve espaço para outra cópia completa no mesmo volume do diretório ativo.
+Pare se uma tentativa anterior já usa o nome que termina em `.before-rollback`.
+
+Execute este bloco no Bash. Ele copia o backup para um diretório privado e compara cada arquivo regular.
+Só então ele renomeia o diretório inicial ativo e coloca a cópia no lugar.
+Guarde os caminhos que o comando mostra até o fim do procedimento.
 
 ```bash
 backup_home="$HOME/compozy-backup.XXXXXXXX/home"
 
 (
-  set -eu
+  set -euo pipefail
+  umask 077
+  backup_home="$(cd "$backup_home" && pwd -P)"
   test -f "$backup_home/compozy.db"
   home_dir="$(cd "${COMPOZY_HOME:-$HOME/.compozy}" && pwd -P)"
-  test ! -e "$home_dir.before-rollback"
-  mv "$home_dir" "$home_dir.before-rollback"
-  cp -a "$backup_home" "$home_dir"
+  test "$home_dir" != /
+  test "$backup_home" != /
+  case "$home_dir/" in "$backup_home/"*) exit 1 ;; esac
+  case "$backup_home/" in "$home_dir/"*) exit 1 ;; esac
+  saved="$home_dir.before-rollback"
+  test ! -e "$saved"
+  test ! -L "$saved"
+  stage="$(mktemp -d "$home_dir.rollback.XXXXXXXX")"
+  printf 'home=%s\nsaved=%s\nstage=%s\n' "$home_dir" "$saved" "$stage"
+  cp -a "$backup_home" "$stage/home"
+  (
+    cd "$backup_home"
+    find . -type f -print0 | while IFS= read -r -d '' file; do
+      cmp "$file" "$stage/home/$file" || exit 1
+    done
+  )
+  mv "$home_dir" "$saved"
+  test ! -e "$home_dir"
+  test ! -L "$home_dir"
+  mv "$stage/home" "$home_dir"
+  rmdir "$stage"
+  printf 'home_ready=%s\n' "$home_dir"
 )
 ```
 
-Se os comandos pararem sem mensagem, nada mudou. Verifique se `backup_home` está correto e se não existe um diretório com o novo nome, criado em uma volta anterior.
+Só continue na etapa 4 quando `home_ready` mostrar o caminho esperado.
+Antes de iniciar o daemon, confirme que tem a [chave original do Vault](/docs/operations/backup-and-restore#restore-a-backup).
+Mantenha juntos todos os bancos, os arquivos `-wal` e `-shm` e a configuração. Nunca misture arquivos de diretórios iniciais diferentes.
 
-Não misture arquivos dos dois diretórios. Os bancos de um diretório inicial formam um conjunto.
+**Se a volta à versão anterior parar**
+
+Mantenha o app, o serviço e o daemon parados. A ausência de mensagens não garante que o diretório permaneceu no lugar.
+Confira o caminho original (`home`) e o diretório inicial salvo (`saved`).
+
+- Se o diretório original estiver intacto e a primeira renomeação não ocorreu, mantenha o diretório no lugar.
+  Corrija o erro e repita a etapa 3. Cada tentativa usa um novo diretório privado.
+- Se identificar o `.before-rollback` da tentativa interrompida, preserve qualquer diretório no caminho original.
+  Dê a ele um nome livre no mesmo diretório pai.
+  Isso inclui uma cópia incompleta de um procedimento anterior. Nunca copie por cima dela.
+  Quando o caminho original não existir mais, devolva esse nome ao diretório salvo.
+  Repita a etapa 3 com o backup intacto. Só a versão mais recente pode abrir o diretório salvo.
+- Se não conseguir identificar o diretório inicial original, mantenha todas as cópias no lugar. Não inicie nenhuma das versões.
+
+No Windows, copie o backup para um novo diretório ao lado do diretório ativo. Compare os arquivos com o backup.
+Renomeie o diretório ativo com o sufixo `.before-rollback`. Dê à cópia verificada o nome original.
+Se a renomeação falhar, siga as mesmas etapas de recuperação.
 
 ### 4. Instale a versão anterior
 

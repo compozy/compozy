@@ -150,33 +150,72 @@ A restored home has the state of the moment of the backup. If the present home s
 changes in its managed worktrees first.
 
 1. Quit the desktop app, and stop the daemon as you do for a backup.
-2. Set `backup_home` to the path of the backup, and put the copy in place:
+2. Set `backup_home` to the backup path outside the active home. Use Bash on macOS or Linux.
+
+   Reserve space for another copy on the same volume as the home. Keep the printed paths.
+   The commands compare each regular file before they rename either directory.
 
    ```bash
    backup_home="$HOME/compozy-backup.XXXXXXXX/home"
 
    (
-     set -eu
+     set -euo pipefail
+     umask 077
+     backup_home="$(cd "$backup_home" && pwd -P)"
      test -f "$backup_home/compozy.db"
      home_dir="${COMPOZY_HOME:-$HOME/.compozy}"
      if [ -d "$home_dir" ]; then
        home_dir="$(cd "$home_dir" && pwd -P)"
-       test ! -e "$home_dir.before-restore"
-       mv "$home_dir" "$home_dir.before-restore"
+     else
+       test ! -e "$home_dir"
+       test ! -L "$home_dir"
+       parent="$(cd "$(dirname "$home_dir")" && pwd -P)"
+       home_dir="$parent/$(basename "$home_dir")"
      fi
-     cp -a "$backup_home" "$home_dir"
-     chmod -R go-rwx "$home_dir"
-     ls -l "$home_dir/vault.key"
+     test "$home_dir" != /
+     test "$backup_home" != /
+     case "$home_dir/" in "$backup_home/"*) exit 1 ;; esac
+     case "$backup_home/" in "$home_dir/"*) exit 1 ;; esac
+     saved="$home_dir.before-restore"
+     test ! -e "$saved"
+     test ! -L "$saved"
+     stage="$(mktemp -d "$home_dir.restore.XXXXXXXX")"
+     printf 'home=%s\nsaved=%s\nstage=%s\n' "$home_dir" "$saved" "$stage"
+     cp -a "$backup_home" "$stage/home"
+     (
+       cd "$backup_home"
+       find . -type f -print0 | while IFS= read -r -d '' file; do
+         cmp "$file" "$stage/home/$file" || exit 1
+       done
+     )
+     chmod -R go-rwx "$stage/home"
+     if [ -f "$stage/home/vault.key" ]; then
+       ls -l "$stage/home/vault.key"
+     else
+       printf 'vault.key: %s\n' "missing" >&2
+     fi
+     if [ -d "$home_dir" ]; then mv "$home_dir" "$saved"; fi
+     test ! -e "$home_dir"
+     test ! -L "$home_dir"
+     mv "$stage/home" "$home_dir"
+     rmdir "$stage"
+     printf 'home_ready=%s\n' "$home_dir"
    )
    ```
 
-   These commands keep the present home under a new name, copy the backup to the original location, and remove the
-   access of other users. The last line of the output shows the Vault key. Your user must own it, and its mode must
-   be `-rw-------`. CompozyOS refuses a key that other users can read.
+   Continue only when `home_ready` shows the expected path. Check the owner and mode if the output lists `vault.key`.
+   Your user must own the key. Its mode must be `-rw-------`.
 
-   If the commands stop with no message, nothing changed. Make sure that `backup_home` is correct, and that no
-   directory from an earlier restore has the new name. If the copy itself fails, delete the incomplete home and
-   give the directory that ends in `.before-restore` its original name again.
+   **If the restore stops**, keep the app, service and daemon stopped. Inspect `home`, `saved` and `stage`.
+   Never start the daemon with an absent or incomplete home.
+
+   - If the first rename never happened, keep the original home in place. Correct the error and repeat step 2.
+   - If you can identify the interrupted restore's `.before-restore`, preserve any directory now at the original path.
+     Give it an unused name in the same parent directory.
+     When the original path no longer exists, rename the saved home back to that path.
+     Repeat step 2 with the untouched backup. Each attempt uses a new private directory.
+   - If no home existed before the restore, preserve any incomplete home under a new sibling name. Repeat step 2.
+   - If you cannot identify the saved home, stop. Never merge or delete incomplete copies.
 
 3. If `vault.key` is not in the backup, make the key available before you start the daemon. Set the same
    `COMPOZY_VAULT_KEY`. For a key in the system keychain, use the same computer, user and home path. Do not start
@@ -193,8 +232,9 @@ changes in its managed worktrees first.
 6. Start a session with a provider that uses a key from the Vault. This step proves that the Vault key is correct.
    `compozy vault list` does not open the secrets, so it is not a proof.
 
-On Windows, give the present home a different name in File Explorer, copy the backup to the original location, and
-continue at step 3.
+On Windows, copy the backup to a new sibling directory. Compare the files with the backup.
+Rename the current home with the suffix `.before-restore`. Give the verified copy the original name and continue at step 3.
+If a rename fails, follow the recovery instructions in step 2.
 
 Keep the directory that ends in `.before-restore` until you are sure that you do not need it. Do not copy single
 databases from one home to the other. The databases of one home belong together.

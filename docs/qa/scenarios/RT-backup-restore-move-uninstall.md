@@ -5,7 +5,7 @@ title: Back up, restore, move and remove an installation with the documentation 
 persona: Dora
 journey:
 expected: An operator who has only the public documentation can copy a complete home, restore it with readable sessions and working stored secrets, move it to another computer with its projects, and remove CompozyOS with no service, process or key left.
-entry_points: /docs/operations/backup-and-restore; /docs/operations/uninstall; /docs/operations/production; compozy uninstall; compozy service uninstall; compozy account logout --unlink; compozy vault key migrate
+entry_points: /docs/operations/backup-and-restore; /docs/operations/upgrade-and-rollback; /docs/operations/uninstall; /docs/operations/production; compozy uninstall; compozy service uninstall; compozy account logout --unlink; compozy vault key migrate
 qa_status: untested
 bug_ids:
 fix_status:
@@ -47,3 +47,17 @@ is not in the page.
 10. On Windows, do the backup, the restore and the uninstall with File Explorer. Open the paths in
     **Windows launch failures**.
 11. Read both pages in Brazilian Portuguese. The steps, commands and warnings are the same.
+
+## Interrupted restoration
+
+Use a separate disposable home for each case. Stop the app, user service and daemon.
+Keep an independent copy of the original home and the complete backup. Include a hidden file and a filename with spaces.
+
+1. Interrupt the copy into the private directory. Verify that the active home and backup still match their original files.
+2. Change one staged session file before comparison. Verify that comparison fails before either rename.
+3. Interrupt the procedure after the first rename. Confirm the original path is absent and `.before-restore` contains the original home.
+4. Repeat with a partial home at the original path. Include a unique uncommitted worktree file.
+5. In both cases, follow the recovery instructions. Verify the original home before you retry. Confirm the partial file survives separately.
+6. Restore from the untouched backup. Wait for `home_ready` and compare all database files before startup.
+7. Start the daemon and verify sessions and the Vault as in step 3 of the main walk.
+   Repeat recovery in Brazilian Portuguese.
