@@ -86,7 +86,7 @@ func (h *Host) accept(ctx context.Context, request sdk.JSONRPCRequestEnvelope) {
 			return
 		}
 		if err == nil {
-			err = h.write(map[string]any{"jsonrpc": sdk.JSONRPCVersion, "id": request.ID, "result": result})
+			err = h.write(map[string]any{jsonRPCField: sdk.JSONRPCVersion, "id": request.ID, "result": result})
 			if err == nil {
 				return
 			}
@@ -96,9 +96,11 @@ func (h *Host) accept(ctx context.Context, request sdk.JSONRPCRequestEnvelope) {
 			rpc = sdk.NewInternalError(err.Error())
 		}
 		reply := sdk.JSONRPCErrorObject{Code: rpc.Code, Message: rpc.Message, Data: rpc.Data}
-		if err := h.write(map[string]any{"jsonrpc": sdk.JSONRPCVersion, "id": request.ID, "error": reply}); err != nil {
+		if err := h.write(
+			map[string]any{jsonRPCField: sdk.JSONRPCVersion, "id": request.ID, "error": reply},
+		); err != nil {
 			h.writeOrClose(map[string]any{
-				"jsonrpc": sdk.JSONRPCVersion, "id": request.ID,
+				jsonRPCField: sdk.JSONRPCVersion, "id": request.ID,
 				"error": sdk.JSONRPCErrorObject{Code: -32603, Message: "Error exceeds the message limit"},
 			})
 		}

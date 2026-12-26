@@ -17,7 +17,10 @@ import (
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
-const methodField = "method"
+const (
+	methodField  = "method"
+	jsonRPCField = "jsonrpc"
+)
 
 // Runner starts an extension with the given stdin, stdout and stderr.
 type Runner func(context.Context, io.Reader, io.Writer, io.Writer) error
@@ -166,7 +169,7 @@ func (h *Host) Call(ctx context.Context, method string, params, result any) erro
 	pending := &call{method: method, result: result, done: make(chan error, 1)}
 	h.pending[id] = pending
 	h.mu.Unlock()
-	request := map[string]any{"jsonrpc": sdk.JSONRPCVersion, "id": id, methodField: method, "params": params}
+	request := map[string]any{jsonRPCField: sdk.JSONRPCVersion, "id": id, methodField: method, "params": params}
 	if err := h.write(request); err != nil {
 		h.mu.Lock()
 		delete(h.pending, id)
@@ -203,7 +206,7 @@ func (h *Host) cancel(id int, err error) {
 	}
 	pending.done <- err
 	h.writeOrClose(map[string]any{
-		"jsonrpc": sdk.JSONRPCVersion, methodField: "$/cancelRequest", "params": map[string]int{"id": id},
+		jsonRPCField: sdk.JSONRPCVersion, methodField: "$/cancelRequest", "params": map[string]int{"id": id},
 	})
 }
 
