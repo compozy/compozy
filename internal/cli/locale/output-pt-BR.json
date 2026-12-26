@@ -12,7 +12,7 @@
     "declaration.permissions": "Permissões",
     "declaration.agent": "Agente",
     "declaration.provider": "Provedor",
-    "declaration.role": "Papel",
+    "declaration.role": "Função",
     "After the upgrade, run `compozy daemon restart`.": "Após a atualização, execute `compozy daemon restart`.",
     "Restart needed": "Reinício necessário",
     "Reinstall the runtime before you restart the daemon.": "Reinstale o runtime antes de reiniciar o daemon.",

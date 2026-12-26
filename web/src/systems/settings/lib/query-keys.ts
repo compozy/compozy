@@ -42,6 +42,9 @@ export function settingsKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
   return {
     all,
     collections,
+    hooksRoot: () => [...collections(), "hooks"] as const,
+    projectDeclarations: (workspaceId: string | null, profile: string) =>
+      [...collections(), "project-declarations", workspaceId, profile] as const,
     mcpRoot,
     mcpLists,
     sections,
@@ -118,7 +121,7 @@ export const settingsKeys = {
   providersList: () => [...settingsKeys.providersRoot(), "list"] as const,
   providerDetail: (name: string) => [...settingsKeys.providersRoot(), "detail", name] as const,
 
-  hooksRoot: () => [...settingsKeys.collections(), "hooks"] as const,
+  hooksRoot: settingsKeysFor().hooksRoot,
   hooksList: (filter: SettingsHookListFilter = {}) =>
     [
       ...settingsKeys.hooksRoot(),

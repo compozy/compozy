@@ -9,6 +9,7 @@ import { agentPermissionLevels } from "@/systems/agent";
 
 import { useSettingsGeneralPage } from "@/systems/settings/hooks/use-settings-general-page";
 import {
+  useProjectApprovals,
   SettingActionRow,
   SettingRow,
   SettingValue,
@@ -44,6 +45,7 @@ import {
   RedactionSection,
   TimezoneSection,
 } from "./-general-daemon-sections";
+import { renderProjectApprovals } from "./-project-approvals";
 import { SessionDefaultsGroup } from "./-general-session-defaults";
 import { generalUpdateNeedsAttention } from "./-general-update-attention";
 import { GeneralUpdateSection } from "./-general-update-section";
@@ -292,6 +294,7 @@ export function GeneralSettingsPage() {
   const locale = useLocale();
 
   const page = useSettingsGeneralPage();
+  const review = useProjectApprovals();
   const sessionDefaults = useSettingsSessionDefaults();
   useSettingsTopbar();
   const [applyRecordsOpen, setApplyRecordsOpen] = useState(false);
@@ -356,6 +359,7 @@ export function GeneralSettingsPage() {
       }
       slug="general"
     >
+      {renderProjectApprovals(review, locale)}
       <SessionDefaultsGroup
         disabled={save.isSaving}
         persona={sessionDefaults.persona}

@@ -10,7 +10,7 @@
 // snapshot. Boundary OUT: the migration HTTP adapter (mocked at the I/O boundary); the stream's
 // same-revision frame handling is owned by the stream hook suite.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, renderHook } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type * as React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,7 +26,23 @@ import type {
   WindowManagerSnapshot,
 } from "../../lib/window-manager-types";
 import { deriveUpgradeNoticeState } from "../../hooks/use-os-upgrade-notice";
+import { useProjectApprovalNotice } from "../../hooks/use-project-approval-notice";
 import { OsUpgradeNotice } from "../os-upgrade-notice";
+
+const approvalScope = vi.hoisted(() => ({
+  computerId: "local",
+  workspaceId: "ws-notice",
+  project: "Northstar",
+  profile: "work",
+  data: [
+    { id: "hook", digest: "v1", state: "waiting" },
+    { id: "mode", digest: "v2", state: "waiting" },
+  ],
+}));
+vi.mock("@/systems/settings", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/settings")>()),
+  useProjectDeclarations: () => approvalScope,
+}));
 
 const api = vi.hoisted(() => ({ updateWindowManagerMigration: vi.fn() }));
 
@@ -338,5 +354,35 @@ describe("OsUpgradeNotice", () => {
     expect(await screen.findByRole("button", { name: "Replace current layout" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     expect(api.updateWindowManagerMigration).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Project approval notice", () => {
+  it("remembers dismissal across remount and reorder, and resets on a new scope or version", () => {
+    const first = renderHook(useProjectApprovalNotice);
+    expect(first.result.current?.count).toBe(2);
+    act(() => first.result.current?.dismiss());
+    first.unmount();
+    approvalScope.data.reverse();
+    const next = renderHook(useProjectApprovalNotice);
+    expect(next.result.current).toBeNull();
+    approvalScope.profile = "other";
+    next.rerender();
+    expect(next.result.current?.count).toBe(2);
+    approvalScope.profile = "work";
+    next.rerender();
+    expect(next.result.current).toBeNull();
+    approvalScope.data = approvalScope.data.map(item => ({ ...item, digest: "v3" }));
+    next.rerender();
+    expect(next.result.current?.count).toBe(2);
+    act(() => next.result.current?.dismiss());
+    const previous = approvalScope.data;
+    approvalScope.data = [];
+    next.rerender();
+    expect(next.result.current).toBeNull();
+    approvalScope.data = previous;
+    next.rerender();
+    expect(next.result.current?.count).toBe(2);
+    next.unmount();
   });
 });
