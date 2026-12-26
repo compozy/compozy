@@ -21,7 +21,7 @@ overlaps:
 1. Run `cat` in a Terminal window. Record its ID and enter a line of text.
 2. Select **Hide terminal** (−). Expect the window to disappear without a close dialog.
 3. Check `compozy terminal list`. The same terminal must still run `cat`.
-4. Right-click a desktop tab and select **Reopen closed tab**. Check the ID, output and response to a second line.
+4. Press ⌘⇧T on macOS or Ctrl+Shift+T on Windows and Linux. Check the ID, output and response to a second line.
 5. Repeat with an idle shell. Check that the shell keeps its working directory.
 6. Select **Close window** (×) during `cat`. Expect confirmation. Cancel and check that the command continues.
 7. Hide the window again. Select the running terminal from the launcher, then use **Reopen closed tab**.
@@ -29,10 +29,12 @@ overlaps:
 
 ## Recover a missing terminal
 
-1. Restore an unbound window with a missing terminal ID under **All projects**.
+1. Start with an empty desktop under **All projects**. Restore an unbound window with a missing terminal ID.
 2. Select **Open a new terminal**. The launcher must omit **Hide terminal**, including during creation.
 3. Create a terminal. Check that **Hide terminal** appears only when the window shows the new terminal.
-4. Hide the window and reopen it from the tab menu. Check that the new terminal ID returns.
+4. Hide the window. Check that the desktop has no tabs.
+5. Open another app from the dock. Right-click its desktop tab and select **Reopen closed tab**.
+6. Check that the original window ID and the new terminal ID return.
 
 ## Close only the observed idle prompt (PR #2394)
 

@@ -13,13 +13,13 @@ import type { Locator, Page } from "@playwright/test";
 
 import { reloadDaemonServedPage } from "../fixtures/navigation";
 import {
-  ensureAppWindow,
   focusUserScope,
   focusWindowThroughPalette,
   openAppWindow,
   setGlobalScope,
   windowID,
 } from "../fixtures/os-navigation";
+import { executeWindowManagerCommand, windowManagerPath } from "../fixtures/os-shell-wm";
 import { type BrowserRuntime, type RuntimePaths } from "../fixtures/runtime";
 import {
   closeTerminalWatchers,
@@ -639,29 +639,20 @@ async function openMissingTerminal(
   partition: string,
   target?: string
 ) {
-  const wmPath = `/api/workspaces/${partition}/window-manager`;
-  const snapshot = await runtime.requestJSON<{ revision: number }>(wmPath);
-  await runtime.requestJSON(`${wmPath}/commands`, {
-    method: "POST",
-    body: JSON.stringify({
-      workspace_id: partition,
-      command_id: "window.open",
-      expected_revision: snapshot.revision,
-      actor: { kind: "e2e", id: "terminal" },
-      origin: "web-e2e",
-      payload: {
-        window: {
-          id: "e2e-missing-terminal",
-          app: "terminal",
-          instance_key: "term-missing",
-          route: {
-            pathname: "/terminal/term-missing",
-            search: target ? { workspace: target } : {},
-          },
-          desktop_id: "desktop-default",
+  await executeWindowManagerCommand(runtime, partition, {
+    commandId: "window.open",
+    payload: {
+      window: {
+        id: "e2e-missing-terminal",
+        app: "terminal",
+        instance_key: "term-missing",
+        route: {
+          pathname: "/terminal/term-missing",
+          search: target ? { workspace: target } : {},
         },
+        desktop_id: "desktop-default",
       },
-    }),
+    },
   });
   await tabOfWindow(page, "e2e-missing-terminal").click();
   const missing = page.locator('[data-slot="os-window-surface"][data-app="terminal"]');
@@ -671,16 +662,24 @@ async function openMissingTerminal(
   return missing;
 }
 
-test("E2E-020: Hide becomes available after a missing terminal gets a new shell", async ({
+test("E2E-020: restore a replacement terminal after hiding the last tab", async ({
   appPage,
   runtime,
 }) => {
   assertLaunchRuntime(runtime);
   const workspace = await runtimeWorkspace(runtime);
   await ensureProjectWorkspace(appPage, runtime);
-  await setGlobalScope(appPage, true);
-  const other = await ensureAppWindow(appPage, "Loops", "loops");
-  const otherTab = tabOfWindow(appPage, await windowID(other));
+  const [registration] = await Promise.all([
+    appPage.waitForResponse(
+      response =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === `${windowManagerPath("global")}/clients`
+    ),
+    setGlobalScope(appPage, true),
+  ]);
+  expect(registration.ok()).toBe(true);
+  const empty = appPage.getByTestId("os-desk-empty");
+  await expect(empty).toBeVisible();
   const terminal = await openMissingTerminal(appPage, runtime, "global");
   const windowId = await windowID(terminal);
   await terminal.getByRole("button", { name: "Open a new terminal" }).click();
@@ -692,7 +691,9 @@ test("E2E-020: Hide becomes available after a missing terminal gets a new shell"
   const id = await visibleTerminalPaneID(terminal);
   await hide.click();
   await expect(terminal).toHaveCount(0);
-  await otherTab.click({ button: "right" });
+  await expect(empty).toBeVisible();
+  const other = await openAppWindow(appPage, "Loops", "loops");
+  await tabOfWindow(appPage, await windowID(other)).click({ button: "right" });
   await appPage.getByRole("menuitem", { name: /^Reopen closed tab/ }).click();
   await expect(terminal.getByTestId(`terminal-pane-${id}`)).toBeVisible();
   expect(await windowID(terminal)).toBe(windowId);
