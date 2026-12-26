@@ -170,3 +170,11 @@ Statistics-free family traversal regression:
   These are storage/read-model checks; they do not claim a browser or live-provider walk.
 
 Open linked work at 320px with several pull requests and a long worktree name. Verify the full location and linking consequence appear together. On touch check that each PR number and its menu remain visible. Search for a long candidate title and cancel the picker.
+
+## Preserve numbered links across an upgrade
+
+1. Before the upgrade, link a session to an origin PR by number. Refresh the PR to store its status.
+2. Upgrade with the origin provider offline. Refresh the link. Verify the previous URL, state and failed lookup remain visible.
+3. Fetch a parent PR with the same number and branch. Restart the daemon. Verify the original link still shows its previous status.
+4. Repeat with the parent refresh first. Verify the same result.
+5. Repeat with a saved URL from another repository or a different PR number. Verify the session omits those facts.

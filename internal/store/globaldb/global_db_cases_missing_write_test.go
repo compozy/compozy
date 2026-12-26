@@ -8,6 +8,7 @@ import (
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 // Invariant: one missing write is one open row, facts that keep failing do not starve the others, and a
@@ -60,6 +61,70 @@ func TestCaseMissingWrites(t *testing.T) {
 		}
 		return total
 	}
+
+	t.Run("Should repair a numbered origin outcome even after a parent refresh", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, sessionID, at := subagentFixture(t)
+		id := seedCaseLifecycleAttempt(t, db, workspace, sessionID, at, true)
+		const origin = "github.com/alice/project"
+		const branch = "delivery"
+		link := store.SessionWorkLink{
+			WorkspaceID: workspace,
+			SessionID:   sessionID,
+			Repository:  origin,
+			Branch:      branch,
+			PRNumber:    12,
+			Provenance:  "user",
+		}
+		if err := db.SaveSessionWorkLink(ctx, link, false); err != nil {
+			t.Fatal(err)
+		}
+		exec(t, db, `CREATE TRIGGER fail_origin BEFORE INSERT ON case_facts WHEN NEW.outcome_kind='pull_request'
+			BEGIN SELECT RAISE(FAIL,'fixture'); END`)
+		seen := at.Add(time.Hour)
+		const url = "https://github.com/alice/project/pull/12"
+		entry := worktree.PullRequestEntry{
+			Key: worktree.PullRequestKey{
+				WorkspaceID: workspace,
+				RepoKey:     origin,
+				Branch:      branch,
+				OriginOnly:  true,
+			},
+			LookupState: "ok",
+			Facts:       &worktree.ForgeStatus{PRNumber: new(12), PRURL: url, PRState: new("open"), FetchedAt: &seen},
+		}
+		for range 2 {
+			if err := db.Worktrees.SavePullRequest(ctx, entry); err != nil {
+				t.Fatal(err)
+			}
+		}
+		entry.Key.OriginOnly = false
+		entry.Facts.PRURL = "https://github.com/parent/project/pull/12"
+		entry.Facts.PRState = new("merged")
+		if err := db.Worktrees.SavePullRequest(ctx, entry); err != nil {
+			t.Fatal(err)
+		}
+		repair(t, db, 100, seen.Add(time.Minute))
+		if count(t, db, id, caseFactWriteMissing) != 1 || count(t, db, id, caseFactWriteRepaired) != 0 {
+			t.Fatal("repeated write did not leave one pending repair")
+		}
+		exec(t, db, "DROP TRIGGER fail_origin")
+		for range 2 {
+			repair(t, db, 100, seen.Add(2*time.Minute))
+		}
+		snapshot, err := db.Cases().Load(ctx, id)
+		if err != nil || len(snapshot.Outcomes) != 1 || snapshot.Outcomes[0].URL != url ||
+			snapshot.Outcomes[0].Artifact == nil || snapshot.Outcomes[0].Artifact.State != "open" ||
+			snapshot.Outcomes[0].At != store.FormatTimestamp(seen) || count(t, db, id, caseFactWriteRepaired) != 1 {
+			t.Fatalf("repaired outcomes = %+v, error = %v", snapshot.Outcomes, err)
+		}
+		var inapplicable int
+		if err := db.DB().QueryRowContext(ctx, `SELECT COALESCE(json_extract(detail, '$.not_applicable'),0)
+			FROM case_facts WHERE case_id = ? AND kind = 'write_repaired'`, id).Scan(&inapplicable); err != nil || inapplicable != 0 {
+			t.Fatalf("repair marked inapplicable = %d, error = %v", inapplicable, err)
+		}
+	})
 
 	t.Run("Should keep one row for a write that fails again", func(t *testing.T) {
 		t.Parallel()

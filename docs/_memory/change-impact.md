@@ -13,6 +13,8 @@
   A branch lookup can still use a confirmed parent. Its results cannot replace a saved PR from the fork.
   The picker accepts both URLs after a GitHub rename. A successful origin lookup stores its verified rename with the PR facts.
   SQLite keeps the optional origin observation beside the branch status. Historical branch rows keep their original meaning.
+  A numbered link can reuse an older observation only when the project, URL and PR number agree.
+  Cases applies the same identity check to origin updates, backfill and repair. The observation and case write share a transaction.
   Failed refreshes preserve the last origin observation across capability expiry and restarts. They cannot make a PR ready to merge.
   Worktree exit pauses on another branch. The plan reports an unavailable parent comparison until the selected ref resolves to a commit.
 - **Web, skill and documentation.** Align the agent editor, Marketplace, official skill, guides and references in English and Brazilian Portuguese.

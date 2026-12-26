@@ -260,6 +260,127 @@ func TestGlobalDBWorktreeStoreDeliveryMigration(t *testing.T) {
 func TestGlobalDBWorktreeStorePRIdentityMigration(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should retain only exact linked origins through an outage and a parent refresh", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixThrough(t, "00273_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := globalMigrationTestContext(t)
+		const timestamp = "2026-12-01T12:00:00Z"
+		const workspace = "ws-origin"
+		const repo = "github.com/alice/project"
+		const linkedURL = "https://github.com/alice/project/pull/17"
+		const otherURL = "https://github.com/acme/project/pull/17"
+		if _, err := prior.ExecContext(ctx, `INSERT INTO workspaces (id, root_dir, name, created_at, updated_at)
+			VALUES (?, ?, 'Origin', ?, ?)`, workspace, t.TempDir(), timestamp, timestamp); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := prior.ExecContext(ctx, `INSERT INTO sessions
+			(id, profile_id, agent_name, workspace_id, state, created_at, updated_at)
+			VALUES ('session-origin', ?, 'coder', ?, 'stopped', ?, ?)`,
+			store.DefaultProfileID, workspace, timestamp, timestamp); err != nil {
+			t.Fatal(err)
+		}
+		fixtures := []struct {
+			branch, url  string
+			link, number int
+			retain       bool
+		}{
+			{"origin-first", linkedURL, 17, 17, true},
+			{"parent-first", linkedURL, 17, 17, true},
+			{"parent-url", otherURL, 17, 17, false},
+			{"other-link", linkedURL, 18, 17, false},
+			{"wrong-url-number", linkedURL, 18, 18, false},
+		}
+		var keys []worktreepkg.PullRequestKey
+		for _, fixture := range fixtures {
+			if _, err := prior.ExecContext(ctx, `INSERT INTO session_work_links
+				(session_id, workspace_id, repo_key, branch, pr_number, provenance)
+				VALUES ('session-origin', ?, ?, ?, ?, 'user')`, workspace, repo, fixture.branch, fixture.link); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := prior.ExecContext(ctx, `INSERT INTO forge_pull_requests
+				(workspace_id,repo_key,branch,provider,pr_number,pr_url,pr_state,observed_at,lookup_state,title)
+				VALUES (?,?,?,'github',?,?,'open',?,'ok','Original')`,
+				workspace, repo, fixture.branch, fixture.number, fixture.url, timestamp); err != nil {
+				t.Fatal(err)
+			}
+			keys = append(
+				keys,
+				worktreepkg.PullRequestKey{
+					WorkspaceID: workspace,
+					RepoKey:     repo,
+					Branch:      fixture.branch,
+					OriginOnly:  true,
+				},
+			)
+		}
+		if err := prior.Close(); err != nil {
+			t.Fatal(err)
+		}
+		upgraded, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx = globalMigrationTestContext(t)
+		entries, err := upgraded.Worktrees.ReadPullRequests(ctx, keys)
+		if err != nil || len(entries) != 2 {
+			t.Fatalf("upgraded observations = %+v, error = %v", entries, err)
+		}
+		for i, fixture := range fixtures {
+			if _, present := entries[keys[i]]; present != fixture.retain {
+				t.Fatalf("retained %s = %t, want %t", fixture.branch, present, fixture.retain)
+			}
+		}
+		parentRefresh := func(key worktreepkg.PullRequestKey) {
+			t.Helper()
+			key.OriginOnly = false
+			if err := upgraded.Worktrees.SavePullRequest(ctx, worktreepkg.PullRequestEntry{
+				Key: key, LookupState: "ok", Facts: &worktreepkg.ForgeStatus{
+					PRNumber: new(17), PRURL: otherURL, PRState: new("merged"), FetchedAt: new(time.Now().UTC()),
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		parentRefresh(keys[1])
+		service := worktreepkg.NewPullRequestService(ctx, upgraded.Worktrees, nil, nil, nil)
+		for _, key := range keys[:2] {
+			got, err := service.Refresh(ctx, key)
+			if !errors.Is(err, worktreepkg.ErrForgeUnavailable) || got.LookupState != "error" ||
+				got.Facts == nil || got.Facts.PRURL != linkedURL || got.Facts.Title != "Original" {
+				service.Close()
+				t.Fatalf("offline refresh on %s = %+v, error = %v", key.Branch, got, err)
+			}
+		}
+		service.Close()
+		parentRefresh(keys[0])
+		if err := upgraded.Close(testutil.Context(t)); err != nil {
+			t.Fatal(err)
+		}
+		reopened, err := reopenGlobalMigrationDB(t.Context(), t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := reopened.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		})
+		for _, origin := range keys[:2] {
+			parent := origin
+			parent.OriginOnly = false
+			rows, err := reopened.Worktrees.ReadPullRequests(t.Context(), []worktreepkg.PullRequestKey{origin, parent})
+			if err != nil || rows[parent].Facts == nil || rows[parent].Facts.PRURL != otherURL ||
+				rows[origin].Facts == nil || rows[origin].Facts.PRURL != linkedURL || rows[origin].LookupState != "error" ||
+				rows[origin].FailureCount != 1 || rows[origin].RetryAfter == nil || rows[origin].Facts.CanonicalOrigin != "" {
+				t.Fatalf("reopened %s = %+v, error = %v", origin.Branch, rows, err)
+			}
+		}
+	})
+
 	t.Run("Should migrate PR identities losslessly and retain the newest collision", func(t *testing.T) {
 		t.Parallel()
 		ctx := globalMigrationTestContext(t)

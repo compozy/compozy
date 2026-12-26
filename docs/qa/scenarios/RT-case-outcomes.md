@@ -32,3 +32,11 @@ only the last poll makes the case come back.
 2026-12-24 isolated-lab walk (synthetic provider): a stated refusal, "no action", an operator result over live work,
 and withdrawal. Not walked: a batch with two signals, a stuck session, and an item that comes back. See
 `docs/qa/reports/2026-12-24-case-tracking.md`.
+
+## Keep the linked origin as case evidence
+
+1. Link a case session to an open PR on another branch in the same project.
+2. Refresh the numbered link twice. Verify the case records one outcome with the origin URL and PR number.
+3. Refresh a merged parent PR with the same branch and number. Verify the case still shows the open origin PR.
+4. Repeat on the session branch. Verify a link to another repository or number cannot supply the outcome.
+5. Interrupt a ledger write in a disposable database. Resume maintenance and verify one repaired outcome with the original observation time.

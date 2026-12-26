@@ -61,17 +61,17 @@ func recordCasePullRequest(
 // A numbered link selects the origin slot even on the session's own branch.
 // An old observation cannot establish an outcome for a later attempt.
 func casePullRequestMatches(row *sqlcgen.ListCasePullRequestAttemptsRow, entry worktree.PullRequestEntry) bool {
-	if (row.LinkedNumber > 0) != entry.Key.OriginOnly {
-		return false
+	if row.LinkedNumber == 0 {
+		return !entry.Key.OriginOnly
 	}
-	if entry.Key.OriginOnly && !matchesLinkedOrigin(entry, row.LinkedNumber) {
+	if !entry.Key.OriginOnly || !matchesLinkedOrigin(entry, row.LinkedNumber) {
 		return false
 	}
 	if at := entry.Facts.FetchedAt; at != nil && row.StartedAt != "" {
 		started, err := store.ParseTimestamp(row.StartedAt)
 		return err == nil && !at.Before(started)
 	}
-	return !entry.Key.OriginOnly
+	return false
 }
 
 // Replay both slots independently. A branch lookup can name a parent, while
@@ -124,7 +124,7 @@ func casePullRequestSeen(
 	q *sqlcgen.Queries,
 	attemptID, title, state string,
 	prURL string,
-	observed time.Time,
+	observed *time.Time,
 ) (bool, error) {
 	previous, err := q.GetLatestCasePullRequestFact(ctx, sqlcgen.GetLatestCasePullRequestFactParams{
 		AttemptID: sql.NullString{String: attemptID, Valid: true}, Url: prURL,
@@ -135,9 +135,11 @@ func casePullRequestSeen(
 	if err != nil {
 		return false, err
 	}
-	at, err := store.ParseTimestamp(previous.At)
-	if err != nil || observed.Before(at) {
-		return true, err
+	if observed != nil {
+		at, err := store.ParseTimestamp(previous.At)
+		if err != nil || observed.Before(at) {
+			return true, err
+		}
 	}
 	var prior struct {
 		Artifact cases.Artifact `json:"artifact"`
@@ -160,7 +162,7 @@ func writeCasePullRequest(
 	if facts.FetchedAt != nil {
 		at = *facts.FetchedAt
 	}
-	seen, err := casePullRequestSeen(ctx, q, attemptID, facts.Title, state, facts.PRURL, at)
+	seen, err := casePullRequestSeen(ctx, q, attemptID, facts.Title, state, facts.PRURL, facts.FetchedAt)
 	if err != nil || seen {
 		return err
 	}

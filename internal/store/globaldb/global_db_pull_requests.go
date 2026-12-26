@@ -19,18 +19,7 @@ func (g *WorktreeRepo) ReadPullRequests(
 	if err := g.checkReady(ctx, "read pull requests"); err != nil {
 		return nil, err
 	}
-	input := make([]map[string]string, 0, len(keys))
-	requested := make(map[worktree.PullRequestKey]bool, len(keys))
-	for _, key := range keys {
-		other := key
-		other.OriginOnly = !key.OriginOnly
-		seen := requested[key] || requested[other]
-		requested[key] = true
-		if seen {
-			continue
-		}
-		input = append(input, pullRequestKeyInput(key))
-	}
+	input, requested := pullRequestInputs(keys)
 	data, err := json.Marshal(input)
 	if err != nil {
 		return nil, err
@@ -72,6 +61,22 @@ func (g *WorktreeRepo) ReadPullRequests(
 		}
 	}
 	return entries, nil
+}
+
+func pullRequestInputs(keys []worktree.PullRequestKey) ([]map[string]string, map[worktree.PullRequestKey]bool) {
+	input := make([]map[string]string, 0, len(keys))
+	requested := make(map[worktree.PullRequestKey]bool, len(keys))
+	for _, key := range keys {
+		other := key
+		other.OriginOnly = !key.OriginOnly
+		seen := requested[key] || requested[other]
+		requested[key] = true
+		if seen {
+			continue
+		}
+		input = append(input, pullRequestKeyInput(key))
+	}
+	return input, requested
 }
 
 func pullRequestEntry(row sqlcgen.ForgePullRequest) (worktree.PullRequestEntry, error) {
