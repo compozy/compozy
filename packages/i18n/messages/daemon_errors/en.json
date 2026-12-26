@@ -428,6 +428,7 @@
     "daemon_errors_route_not_found": "This way to continue the session no longer exists.",
     "daemon_errors_session_not_derivable": "You can continue or fork only your own sessions.",
     "daemon_errors_derive_source_busy": "This session is busy. Try again when its current work ends.",
+    "daemon_errors_dispatch_failed": "The session could not send the queued message.",
     "daemon_errors_derive_first_prompt_failed": "The new session started, but it did not receive the first message.",
     "daemon_errors_new_work_admission_unavailable": "CompozyOS is not accepting new work now. Try again in a moment.",
     "daemon_errors_inherited_transcript_unavailable": "The earlier part of this conversation is unavailable.",

@@ -41,6 +41,44 @@ func (t *liveTab) handleWindowRequest(e CDPEvent) {
 	t.openModifiedLink(e.Params)
 }
 
+// Chromium emits windowOpen before target attachment. Only a registered child has a usable tab ID.
+func (t *liveTab) expectPopup(raw json.RawMessage) {
+	var event struct{ URL string }
+	if json.Unmarshal(raw, &event) != nil {
+		return
+	}
+	open := &windowOpen{address: event.URL, result: make(chan string, 1), cause: t.control.effect(effectPage, nil)}
+	// Chromium can reject a window without attaching a target. A request
+	// without a gesture already has a final decision if it has an address.
+	open.reported = open.cause == nil && open.address != ""
+	t.mu.Lock()
+	open.document = t.media.document
+	t.popupResult = open.result
+	t.media.windowOpen = open
+	t.mu.Unlock()
+	if open.reported {
+		t.popupNotice(*open, "")
+		open.result <- ""
+	}
+}
+
+func (t *liveTab) pendingPopup() chan string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.popupResult
+}
+
+func actionPopupID(ctx context.Context, result <-chan string) string {
+	wait, cancel := context.WithTimeout(ctx, popupTimeout)
+	defer cancel()
+	select {
+	case id := <-result:
+		return id
+	case <-wait.Done():
+		return ""
+	}
+}
+
 // A modified anchor click navigates from the source frame. Headless Chromium
 // can create a separate target without an opener or a Page.windowOpen event.
 func (t *liveTab) openModifiedLink(raw json.RawMessage) {

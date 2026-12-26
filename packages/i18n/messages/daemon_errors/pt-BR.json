@@ -428,6 +428,7 @@
     "daemon_errors_route_not_found": "Esta forma de continuar a sessão não existe mais.",
     "daemon_errors_session_not_derivable": "Só é possível continuar as suas próprias sessões ou criar um fork delas.",
     "daemon_errors_derive_source_busy": "Esta sessão está ocupada. Tente novamente quando o trabalho atual terminar.",
+    "daemon_errors_dispatch_failed": "A sessão não conseguiu enviar a mensagem da fila.",
     "daemon_errors_derive_first_prompt_failed": "A nova sessão começou, mas não recebeu a primeira mensagem.",
     "daemon_errors_new_work_admission_unavailable": "O CompozyOS não aceita novos trabalhos agora. Tente novamente em instantes.",
     "daemon_errors_inherited_transcript_unavailable": "A parte anterior desta conversa está indisponível.",

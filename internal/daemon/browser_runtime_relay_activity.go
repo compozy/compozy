@@ -34,6 +34,28 @@ func activityCapability(kind string) string {
 	return kind
 }
 
+func (s *browserRelaySession) notify(e *desktoprelay.Envelope) {
+	switch e.Type {
+	case "attached":
+		if b := s.binding(e.TabID, e.DriverGen); b != nil {
+			select {
+			case b.attached <- struct{}{}:
+			default:
+			}
+		}
+	case relayInputActivity, relayDependentWindow, relayAudible, relayGesture, relayPageOpen:
+		if slices.Contains(s.cfg.Capabilities, activityCapability(e.Type)) {
+			s.queueNotice(e)
+		}
+	case desktoprelay.CertificateError:
+		if slices.Contains(s.cfg.Capabilities, desktoprelay.CapabilityCertificateTrust) {
+			s.queueNotice(e)
+		}
+	case "human_input", "devtools", "detached", relayViewerSize, "load_failed", "fence_drained":
+		s.queueNotice(e)
+	}
+}
+
 func (s *browserRelaySession) applyActivity(
 	ctx context.Context,
 	b *browserRelayBinding,

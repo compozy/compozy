@@ -360,28 +360,6 @@ func (s *browserRelaySession) guard(ctx context.Context, e *desktoprelay.Envelop
 	return b.tab.Guard(ctx, e.URL, e.ResourceType, e.TopLevel)
 }
 
-func (s *browserRelaySession) notify(e *desktoprelay.Envelope) {
-	switch e.Type {
-	case "attached":
-		if b := s.binding(e.TabID, e.DriverGen); b != nil {
-			select {
-			case b.attached <- struct{}{}:
-			default:
-			}
-		}
-	case relayInputActivity, relayDependentWindow, relayAudible, relayGesture, relayPageOpen:
-		if slices.Contains(s.cfg.Capabilities, activityCapability(e.Type)) {
-			s.queueNotice(e)
-		}
-	case desktoprelay.CertificateError:
-		if slices.Contains(s.cfg.Capabilities, desktoprelay.CapabilityCertificateTrust) {
-			s.queueNotice(e)
-		}
-	case "human_input", "devtools", "detached", relayViewerSize, "load_failed", "fence_drained":
-		s.queueNotice(e)
-	}
-}
-
 func (s *browserRelaySession) detach(parent context.Context) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 15*time.Second)
 	defer cancel()

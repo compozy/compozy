@@ -335,6 +335,30 @@ func (m *Manager) Download(ctx context.Context, a Actor, tab, id string) (Artifa
 	return m.GetArtifact(ctx, a, id)
 }
 
+func (t *liveTab) sendDialogLocked(viewer *Viewer) error {
+	data, err := json.Marshal(map[string]any{fieldType: actionDialog, actionDialog: t.info.PendingDialog})
+	if err != nil {
+		return err
+	}
+	return viewer.window.Control(data)
+}
+
+func (t *liveTab) broadcastDialog(opening bool) {
+	viewers := t.hub.Viewers()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, viewer := range viewers {
+		// Drop pending stills and invalidate any capture in progress. The
+		// close notice wakes even a viewer of an otherwise static page.
+		if opening {
+			viewer.window.DiscardFrames()
+		}
+		if err := t.sendDialogLocked(viewer); err != nil {
+			slog.Debug("Cannot send the browser dialog.", fieldTabID, t.id)
+		}
+	}
+}
+
 // A viewer can attach after the original navigation completed.
 func (t *liveTab) replayMedia(viewer *Viewer) error {
 	t.media.replayMu.Lock()
