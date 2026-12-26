@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 
@@ -31,7 +30,7 @@ func setBrowserEnvironment(spec *ProcSpec, home string) error {
 		spec.Env = make(map[string]string)
 	}
 	browserKey := func(key string) bool {
-		return key == "BROWSER" || (runtime.GOOS == "windows" && strings.EqualFold(key, "BROWSER"))
+		return key == "BROWSER" || (caseInsensitiveEnvironment && strings.EqualFold(key, "BROWSER"))
 	}
 	for key := range spec.Env {
 		if browserKey(key) {

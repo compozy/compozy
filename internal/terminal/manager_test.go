@@ -6265,7 +6265,9 @@ func TestTerminalWatch(t *testing.T) {
 			t.Parallel()
 			m, target, proc, clock, _ := setup(t)
 			lease := &terminalLeaseStub{manager: m, binding: credential.Binding{Prompt: true}}
-			m.credentials = lease
+			if err := WithCredentialLeaser(lease)(m); err != nil {
+				t.Fatal(err)
+			}
 			req := detectHidden(t, m, target, proc, clock)
 			ref := credential.Ref("op://test/login/password")
 			answer := func() error {
@@ -6674,10 +6676,12 @@ func waitForInput(t *testing.T, proc *fakeProc, want string) {
 }
 
 type terminalLeaseStub struct {
-	manager *Service
-	binding credential.Binding
-	once    string
-	receipt credential.Receipt
+	started  bool
+	finishes int
+	manager  *Service
+	binding  credential.Binding
+	once     string
+	receipt  credential.Receipt
 }
 
 func (l *terminalLeaseStub) ResolveUse(
@@ -6704,10 +6708,22 @@ func (l *terminalLeaseStub) Lease(_ context.Context, use credential.Use) (creden
 	return l, nil
 }
 func (l *terminalLeaseStub) Values() []credential.BoundSecret {
-	return []credential.BoundSecret{{Binding: l.binding, Value: credential.NewSecret("714803")}}
+	code := "714803"
+	if l.started {
+		code = "129406"
+	}
+	return []credential.BoundSecret{{Binding: l.binding, Value: credential.NewSecret(code)}}
 }
-func (*terminalLeaseStub) Start(context.Context) error { return nil }
+func (l *terminalLeaseStub) MarkStdinIncomplete(context.Context, string) error {
+	l.receipt.ErrorCode = "credential_stdin_incomplete"
+	return nil
+}
+func (l *terminalLeaseStub) Start(context.Context) error {
+	l.started = true
+	return nil
+}
 func (l *terminalLeaseStub) Finish(_ context.Context, r credential.Receipt) error {
+	l.finishes++
 	l.receipt = r
 	return nil
 }
@@ -6812,6 +6828,42 @@ func (p *blockedCredentialPipe) CloseInput() error { p.unblock(); return nil }
 
 func TestCredentialProcessDelivery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should wait for a refreshed lease before shutdown and refuse additional deliveries", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			l := &terminalLeaseStub{binding: credential.Binding{Env: "KEY"}}
+			m, _, root := newTestManager(t, DefaultSettings(), WithCredentialLeaser(l))
+			spec := ProcSpec{Argv: []string{"sh"}, Cwd: root, Env: map[string]string{}}
+			req := ExecRequest{
+				Actor:       testAgentActor(),
+				WS:          "workspace-a",
+				Credentials: []credential.FieldBinding{{Ref: "op://test/login/password", Env: "KEY"}},
+			}
+			d, err := m.prepareCredentials(t.Context(), req, "term-1", &spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.filter.close()
+			stopped := make(chan error, 1)
+			go func() { stopped <- m.Shutdown(t.Context()) }()
+			synctest.Wait()
+			if len(stopped) != 0 {
+				t.Error("drain returned before Finish")
+			}
+			if spec.Env["KEY"] != "129406" || d.filter.field(spec.Env["KEY"]) != "[REDACTED]" {
+				t.Error("delivery or filter used a stale value")
+			}
+			if second, err := m.prepareCredentials(t.Context(), req, "term-2", &spec); err == nil {
+				second.finish(t.Context(), m, "")
+				second.filter.close()
+				t.Error("admitted a lease during shutdown")
+			}
+			d.finish(t.Context(), m, "")
+			if err := <-stopped; err != nil || l.finishes != 1 || l.receipt.Outcome != credential.NotStarted {
+				t.Fatalf("shutdown did not join exactly one receipt: %v", err)
+			}
+		})
+	})
 	t.Run("Should close blocked stdin after thirty seconds", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -6830,8 +6882,13 @@ func TestCredentialProcessDelivery(t *testing.T) {
 					receipt: credential.Receipt{Outcome: credential.Delivered},
 				},
 			}
+			m.credentialUses.Add(1)
+			item.stdin.finish(t.Context(), m, "")
 			done := item.startCredentialInput()
 			<-started
+			if l.receipt.Outcome != credential.Delivered || l.receipt.ErrorCode != "" {
+				t.Fatal("blocked stdin deferred the delivery receipt")
+			}
 			time.Sleep(30*time.Second - time.Millisecond)
 			select {
 			case <-done:
@@ -6845,7 +6902,8 @@ func TestCredentialProcessDelivery(t *testing.T) {
 			default:
 				t.Fatal("stdin writer did not stop")
 			}
-			if l.receipt.Outcome != credential.Delivered || l.receipt.ErrorCode == "" {
+			if l.finishes != 1 || l.receipt.Outcome != credential.Delivered ||
+				l.receipt.ErrorCode != "credential_stdin_incomplete" {
 				t.Fatal("missing incomplete stdin receipt")
 			}
 			if err := p.Close(); err != nil {
