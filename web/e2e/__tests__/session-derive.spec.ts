@@ -10,6 +10,7 @@ import type { BrowserRuntime, WorkspacePayload } from "../fixtures/runtime";
 import { expect, test } from "../fixtures/test";
 import { completeOnboardingIfPrompted } from "../fixtures/workspace";
 import { humanizeAgentSlug } from "@compozy/client-core/identity";
+import { createDeferred } from "@/test/event-recorder";
 
 // session-continue-fork: E2E-001 (continue via the web) and E2E-004 (a failed turn offers
 // Continue), written by task_04; E2E-002 (fork from here via the web), written by task_06.
@@ -507,10 +508,8 @@ test.describe("side chat", () => {
   }) => {
     const { workspace, source, mainComposer } = await openSideSource(runtime, appPage);
     // The test holds each open, so the state between Send and the answer is stable.
-    const [firstOpen, retriedOpen] = [
-      Promise.withResolvers<Route>(),
-      Promise.withResolvers<Route>(),
-    ];
+    const firstOpen = createDeferred<Route>();
+    const retriedOpen = createDeferred<Route>();
     const heldOpens = [firstOpen, retriedOpen];
     await appPage.route(/\/sides(?:\?.*)?$/, async route => {
       const held = route.request().method() === "POST" ? heldOpens.shift() : undefined;

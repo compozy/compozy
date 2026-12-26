@@ -1960,13 +1960,8 @@ describe("Side chat drawer store", () => {
       store.trigger.sideDraftEdited({ draftId: "draft-1", text: "a question" });
       store.trigger.sideDraftRequested({
         draftId: "draft-1",
-        opening: {
-          key: "k-1",
-          message: "a question",
-          request: { idempotency_key: "k-1", message: "a question" },
-          error: null,
-          edited: false,
-        },
+        key: "k-1",
+        request: { idempotency_key: "k-1", message: "a question" },
       });
 
       if (kind === "subagent") {
@@ -1976,7 +1971,7 @@ describe("Side chat drawer store", () => {
           trigger: null,
         });
       } else store.trigger.sideHidden();
-      store.trigger.sideDraftFailed({ key: "k-1", error: null });
+      store.trigger.sideDraftQuestionReturned({ key: "k-1" });
 
       const context = store.getSnapshot().context;
       expect(sessionWindowDrawerKind(context)).toBe(kind);

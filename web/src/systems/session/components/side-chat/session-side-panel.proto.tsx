@@ -81,7 +81,7 @@ function draftBody(sent: { message: string; error: string | null } | null) {
       ? {
           ...sent,
           attachments: [],
-          workspaceId: sideChatMainSessionFixture.workspace_id,
+          workspaceId: sideChatMainSessionFixture.workspace_id ?? "",
           sessionId: sideChatMainSessionFixture.id,
         }
       : null,
