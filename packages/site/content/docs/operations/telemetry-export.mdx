@@ -332,6 +332,55 @@ Prometheus renames dots to underscores and adds the unit, so `compozy.session.tu
 | `compozy.cases.assembly_duration`     | histogram | s               | none; time to assemble one case                                                                                                                                                                                                                                                                                   |
 | `compozy.cases.retention_removed`     | counter   | `{case}`        | none; cases that retention removed                                                                                                                                                                                                                                                                                |
 
+#### Web and desktop performance
+
+The production Web app records changes in Interaction to Next Paint (INP) of 200 ms or more.
+It also records Long Animation Frames of 100 ms or more in browsers that support them.
+Each window sends up to eight samples every 30 seconds.
+These samples describe slow events. They cannot give a percentile for all interactions.
+
+In the local daemon log, find `client timing` entries at the info level.
+Compare `duration_ms`, `script_ms`, and `layout_ms` for the same route template.
+The source identifies the input type, the longest script's invocation type, or dominant layout work.
+Samples exclude page text, prompts, titles, file paths, and URL values.
+
+Electron reads CPU usage and working set size for each process every minute.
+Find `desktop process` entries at the info level. Processes of the same type share a label.
+If more than 64 processes run, the desktop rotates the sample each minute.
+
+Both clients send JSON to the authenticated local `POST /api/client-performance` endpoint.
+The daemon accepts up to six batches per minute per client family. Each batch must fit in 16 KiB.
+Clients stop sending samples if the daemon lacks this endpoint.
+When you enable OTel metric export, the daemon exports these histograms.
+
+| Metric                                | Unit | Attributes                                      |
+| ------------------------------------- | ---- | ----------------------------------------------- |
+| `compozy.client.interaction.duration` | s    | `compozy.client.route`, `compozy.client.source` |
+| `compozy.client.long_frame.duration`  | s    | `compozy.client.route`, `compozy.client.source` |
+| `compozy.desktop.process.cpu`         | %    | `compozy.desktop.process.type`                  |
+| `compozy.desktop.process.memory`      | By   | `compozy.desktop.process.type`                  |
+
+##### Profile a local build
+
+From the repository root, build the Web app for the React DevTools Profiler.
+
+```sh
+bun run --cwd web build:profiling
+```
+
+Set `COMPOZY_WEB_DIST_DIR` to the absolute path of `web/.tmp/dist-profiling` before you start an isolated daemon.
+Only this build uses `react-dom/profiling`. Release builds keep the standard React renderer.
+
+To capture desktop frame timings, run the isolated Settings navigation scenario from the repository root.
+
+```sh
+make web-build
+bun run --cwd desktop trace:content
+```
+
+The scenario uses Electron `contentTracing` and removes event arguments and metadata.
+Open `.tmp/playwright/desktop-results/**/content-trace.json` locally in the Performance panel of Chromium DevTools.
+
 #### MCP projection observations
 
 `compozy.mcp.projection.observations` is a counter with unit `{observation}`. It records one cache decision each time a refresh evaluates an observation. The `compozy.mcp.projection.loop` attribute identifies `hosted_stream` or `session_summary`.

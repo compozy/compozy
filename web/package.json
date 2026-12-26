@@ -12,7 +12,7 @@
         "dev:raw": "vite --port 3000",
         "build": "bun run build:raw",
         "build:raw": "vite build",
-        "build:profiling": "vite build --mode profiling --outDir .tmp/dist-profiling",
+        "build:profiling": "bun run --cwd .. build --filter=@compozy/client --filter=@compozy/i18n && vite build --mode profiling --outDir .tmp/dist-profiling",
         "storybook": "storybook dev -p 6006",
         "build-storybook": "storybook build",
         "preview": "vite preview",
