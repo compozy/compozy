@@ -36,9 +36,6 @@ func (m *Manager) executeCatalog(ctx context.Context, a Actor, op, id string, ra
 		if err := decodeInput(raw, &selected); err != nil {
 			return nil, err
 		}
-		if id == "" || selected.Life != nil && *selected.Life < 1 {
-			return nil, invalidAction()
-		}
 		return m.reopen(ctx, a, id, ReopenRequest{}, selected.Life)
 	case opReopenLatest:
 		var r ReopenRequest

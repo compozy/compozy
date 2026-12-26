@@ -2439,10 +2439,10 @@ func TestBrowserService(t *testing.T) {
 			catalog.rows = append(catalog.rows, row)
 		}
 		catalog.rankByHome()
-		_, err := catalog.selectTab(agent, "tab-0", nil)
+		_, err := catalog.selectTab(agent, "tab-0", nil, nil)
 		requireCode(t, err, ErrorCodeTabNotReopenable)
 		for _, id := range []string{"tab-1", "tab-2"} {
-			_, err = catalog.selectTab(agent, id, nil)
+			_, err = catalog.selectTab(agent, id, nil, nil)
 			requireOK(t, err)
 		}
 	})

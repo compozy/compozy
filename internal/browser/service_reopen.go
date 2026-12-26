@@ -155,7 +155,7 @@ func (m *Manager) reopen(
 	if err := m.authorize(ctx, a); err != nil {
 		return TabSnapshot{}, err
 	}
-	if (id == "") != (r.SessionID != nil) {
+	if (id == "") != (r.SessionID != nil) || beforeClose != nil && (id == "" || *beforeClose < 1) {
 		return TabSnapshot{}, invalidAction()
 	}
 	if m.cfg.Database == nil {
@@ -209,16 +209,12 @@ func (m *Manager) reopenSelected(
 		if err != nil {
 			return TabSnapshot{}, err
 		}
-		row, err := catalog.selectTab(a, id, r.SessionID)
+		row, err := catalog.selectTab(a, id, r.SessionID, beforeClose)
 		if err != nil {
 			if id != "" && a.Kind != ActorApp && errors.Is(err, missingTab()) && m.wasClosed(a, id) {
 				return TabSnapshot{}, cannotReopen("private tab")
 			}
 			return TabSnapshot{}, err
-		}
-		// Each close advances the lifetime once. A later close of the same ID belongs to another window.
-		if beforeClose != nil && row.Life-1 != *beforeClose {
-			return TabSnapshot{}, cannotReopen("the tab has changed since the window closed")
 		}
 		m.mu.Lock()
 		m.historyLocked(actorScope(a)).load([]workspacedb.BrowserTabGroup{row.Group})
@@ -263,7 +259,9 @@ func (m *Manager) reopenSelected(
 	}
 }
 
-func (c closedCatalog) selectTab(a Actor, id string, home *string) (workspacedb.BrowserTab, error) {
+func (c closedCatalog) selectTab(
+	a Actor, id string, home *string, beforeClose *int64,
+) (workspacedb.BrowserTab, error) {
 	for _, row := range c.rows {
 		if id != "" && row.ID != id || home != nil && row.HomeSessionID.String != *home {
 			continue
@@ -273,6 +271,10 @@ func (c closedCatalog) selectTab(a Actor, id string, home *string) (workspacedb.
 				return workspacedb.BrowserTab{}, err
 			}
 			continue
+		}
+		// Each close advances the lifetime once. A later close of the same ID belongs to another window.
+		if beforeClose != nil && row.Life-1 != *beforeClose {
+			return workspacedb.BrowserTab{}, cannotReopen("the tab has changed since the window closed")
 		}
 		if !row.HomeSessionID.Valid {
 			row.HomeSessionID = sql.NullString{Valid: true}
