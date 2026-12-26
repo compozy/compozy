@@ -26,7 +26,11 @@ const (
 	pullRequestAbsentMax   = time.Hour
 )
 
-type PullRequestKey struct{ WorkspaceID, RepoKey, Branch string }
+type PullRequestKey struct {
+	WorkspaceID, RepoKey, Branch string
+	// A numbered session link always belongs to the workspace origin.
+	OriginOnly bool
+}
 
 type PullRequestEntry struct {
 	Key                      PullRequestKey
@@ -346,11 +350,16 @@ func (s *PullRequestService) refresh(key PullRequestKey, flight *pullRequestFlig
 	if s.forge == nil {
 		err = NewForgeFailure(ErrForgeUnavailable, "provider_disabled", nil)
 	} else {
+		remotes := []string{"https://" + key.RepoKey + ".git"}
+		if !key.OriginOnly {
+			remotes = s.ForgeRemotes(ctx, key.WorkspaceID, key.RepoKey)
+		}
 		facts, err = s.forge.Status(
 			ctx,
 			ForgeStatusRequest{
 				WorkspaceID: key.WorkspaceID,
-				RemoteURLs:  s.ForgeRemotes(ctx, key.WorkspaceID, key.RepoKey),
+				RemoteURLs:  remotes,
+				OriginOnly:  key.OriginOnly,
 				Branch:      key.Branch,
 			},
 		)

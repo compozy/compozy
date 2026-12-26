@@ -845,6 +845,63 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 		}
 	})
 
+	t.Run("Should retain a verified origin observation independently of the parent branch", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openTestGlobalDB(t)
+		ws := registerWorkspaceForGlobalTests(t, db, "pr-origin", t.TempDir())
+		key := worktreepkg.PullRequestKey{WorkspaceID: ws, RepoKey: "github.com/alice/old", Branch: "topic"}
+		origin := key
+		origin.OriginOnly = true
+		now := time.Now().UTC()
+		const canonical = "github.com/alice/new"
+		entry := worktreepkg.PullRequestEntry{
+			Key: origin, LookupState: "ok", AttemptAt: &now,
+			Facts: &worktreepkg.ForgeStatus{
+				CanonicalOrigin: canonical, PRURL: "https://" + canonical + "/pull/42",
+				PRNumber: new(42), PRState: new("open"), FetchedAt: &now, Provider: "github",
+				Checks: &worktreepkg.ForgeChecks{
+					State: "failing", Failed: 6, FailedNames: []string{"a", "b", "c", "d", "e", "f"},
+				},
+				Reviews: &worktreepkg.ForgeReviews{UnresolvedThreads: 3},
+			},
+		}
+		if err := db.Worktrees.SavePullRequest(ctx, entry); err != nil {
+			t.Fatal(err)
+		}
+		keys := []worktreepkg.PullRequestKey{key, origin}
+		rows, err := db.Worktrees.ReadPullRequests(ctx, keys)
+		if err != nil || len(rows) != 1 || rows[origin].Facts == nil {
+			t.Fatalf("origin created a parent observation: %#v, %v", rows, err)
+		}
+		const parentURL = "https://github.com/acme/project/pull/42"
+		if err := db.Worktrees.SavePullRequest(ctx, worktreepkg.PullRequestEntry{
+			Key: key, LookupState: "ok",
+			Facts: &worktreepkg.ForgeStatus{PRURL: parentURL, PRNumber: new(42), PRState: new("open"), FetchedAt: &now},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		rows, err = db.Worktrees.ReadPullRequests(ctx, keys)
+		got := rows[origin]
+		if err != nil || len(rows) != 2 || got.Facts == nil || got.Facts.CanonicalOrigin != canonical ||
+			got.Facts.PRURL != entry.Facts.PRURL || got.Facts.Reviews != nil || got.Facts.Checks == nil ||
+			!slices.Equal(got.Facts.Checks.FailedNames, []string{"a", "b", "c", "d", "e"}) {
+			t.Fatalf("retained origin = %#v, %v", got, err)
+		}
+		got.LookupState, got.LookupCause, got.FailureCount = "error", "provider_failed", 1
+		got.RetryAfter = new(now.Add(time.Minute))
+		if err := db.Worktrees.SavePullRequest(ctx, got); err != nil {
+			t.Fatal(err)
+		}
+		rows, err = db.Worktrees.ReadPullRequests(ctx, keys)
+		retry := rows[origin]
+		if err != nil || rows[key].Facts == nil || rows[key].Facts.PRURL != parentURL || retry.Facts == nil ||
+			retry.Facts.CanonicalOrigin != canonical || retry.LookupCause != got.LookupCause ||
+			retry.RetryAfter == nil || !retry.RetryAfter.Equal(*got.RetryAfter) {
+			t.Fatalf("failed origin refresh = %#v, %v", rows, err)
+		}
+	})
+
 	t.Run("Should persist lifecycle events with workspace and worktree correlation", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)

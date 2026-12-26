@@ -24,6 +24,7 @@ type ForgeCapabilities struct {
 }
 
 type ForgeStatusRequest struct {
+	OriginOnly  bool
 	WorkspaceID string
 	WorktreeID  string
 	RemoteURLs  []string

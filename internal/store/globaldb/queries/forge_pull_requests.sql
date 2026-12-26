@@ -33,3 +33,9 @@ SELECT f.* FROM forge_pull_requests f JOIN json_each(sqlc.arg(keys)) k
  ON f.workspace_id = json_extract(k.value, '$.workspace_id')
  AND f.repo_key = json_extract(k.value, '$.repo_key')
  AND f.branch = json_extract(k.value, '$.branch');
+
+-- name: UpsertForgeOriginObservation :exec
+INSERT INTO forge_pull_requests (workspace_id, repo_key, branch, origin_observation)
+VALUES (sqlc.arg(workspace_id), sqlc.arg(repo_key), sqlc.arg(branch), sqlc.narg(origin_observation))
+ON CONFLICT(workspace_id, repo_key, branch) DO UPDATE SET
+ origin_observation = excluded.origin_observation;

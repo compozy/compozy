@@ -144,9 +144,11 @@ type ForgeReviews struct {
 }
 
 type ForgeStatus struct {
-	Title   string
-	Checks  *ForgeChecks
-	Reviews *ForgeReviews
+	// The origin-only lookup verified this rename when it accepted the PR facts.
+	CanonicalOrigin string `json:"-"`
+	Title           string
+	Checks          *ForgeChecks
+	Reviews         *ForgeReviews
 	// ReviewsUnavailable reports a failed review read, as opposed to a provider without reviews.
 	ReviewsUnavailable bool
 	ReviewDecision     string

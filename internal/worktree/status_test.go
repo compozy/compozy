@@ -277,7 +277,7 @@ func TestServiceStatus(t *testing.T) {
 			resolver.failures = []error{fmt.Errorf("resolve: %w", resolver.missing)}
 			service.resolver = resolver
 			if err := cache.SavePullRequest(t.Context(), PullRequestEntry{
-				Key:         PullRequestKey{item.WorkspaceID, "github.com/acme/repo", item.Branch},
+				Key:         PullRequestKey{WorkspaceID: item.WorkspaceID, RepoKey: "github.com/acme/repo", Branch: item.Branch},
 				LookupState: "ok", Facts: &ForgeStatus{PRNumber: new(17)},
 			}); err != nil {
 				t.Fatal(err)
@@ -348,12 +348,12 @@ func TestServiceStatus(t *testing.T) {
 			other.WorkspaceID: {ID: other.WorkspaceID, Root: other.Path},
 		}}
 		if err := cache.SavePullRequest(t.Context(), PullRequestEntry{
-			Key: PullRequestKey{other.WorkspaceID, "github.com/acme/other", other.Branch}, LookupState: "ok",
+			Key: PullRequestKey{WorkspaceID: other.WorkspaceID, RepoKey: "github.com/acme/other", Branch: other.Branch}, LookupState: "ok",
 			Facts: &ForgeStatus{PRNumber: new(99), PRState: new("merged")},
 		}); err != nil {
 			t.Fatal(err)
 		}
-		merged := PullRequestKey{base.WorkspaceID, "github.com/acme/repo", "old/0"}
+		merged := PullRequestKey{WorkspaceID: base.WorkspaceID, RepoKey: "github.com/acme/repo", Branch: "old/0"}
 		if err := cache.SavePullRequest(t.Context(), PullRequestEntry{
 			Key: merged, LookupState: "ok", Facts: &ForgeStatus{PRNumber: new(9), PRState: new("merged")},
 		}); err != nil {
@@ -484,7 +484,7 @@ func TestServiceStatus(t *testing.T) {
 		details, err := service.StatusDetails(
 			t.Context(), item.WorkspaceID, item.Name, false, true,
 		)
-		key := PullRequestKey{item.WorkspaceID, "github.com/acme/repo", item.Branch}
+		key := PullRequestKey{WorkspaceID: item.WorkspaceID, RepoKey: "github.com/acme/repo", Branch: item.Branch}
 		entries, cacheErr := cache.ReadPullRequests(t.Context(), []PullRequestKey{key})
 		cachedForge := entries[key].Facts
 		if err != nil || details == nil || details.WorktreeID != item.ID ||

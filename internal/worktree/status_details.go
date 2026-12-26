@@ -107,7 +107,7 @@ func (s *Service) hydrateDisplayPullRequests(ctx context.Context, inspections []
 			repositories[item.WorkspaceID] = repo
 		}
 		if repo != "" {
-			key := PullRequestKey{item.WorkspaceID, repo, item.Branch}
+			key := PullRequestKey{WorkspaceID: item.WorkspaceID, RepoKey: repo, Branch: item.Branch}
 			keys = append(keys, key)
 			if displayRefreshes(item.State) {
 				active[key] = true
@@ -120,7 +120,7 @@ func (s *Service) hydrateDisplayPullRequests(ctx context.Context, inspections []
 	entries := s.readDisplayPullRequests(ctx, keys, active)
 	for index := range inspections {
 		item := &inspections[index].Worktree
-		key := PullRequestKey{item.WorkspaceID, repositories[item.WorkspaceID], item.Branch}
+		key := PullRequestKey{WorkspaceID: item.WorkspaceID, RepoKey: repositories[item.WorkspaceID], Branch: item.Branch}
 		inspections[index].ForgeStatus = entries[key].Facts
 	}
 }

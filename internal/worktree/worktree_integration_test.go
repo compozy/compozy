@@ -565,7 +565,7 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		WithForge(provider)(f.service)
 		cache := newPullRequestMemoryStore()
 		now := statusTestClock()
-		key := PullRequestKey{f.workspace.ID, "github.com/acme/repo", item.Branch}
+		key := PullRequestKey{WorkspaceID: f.workspace.ID, RepoKey: "github.com/acme/repo", Branch: item.Branch}
 		if err := cache.SavePullRequest(
 			t.Context(),
 			PullRequestEntry{

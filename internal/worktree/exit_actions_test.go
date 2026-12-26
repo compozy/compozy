@@ -440,7 +440,9 @@ func TestExitActions(t *testing.T) {
 		}
 
 		service.pullRequests.mu.Lock()
-		flight := service.pullRequests.flights[PullRequestKey{item.WorkspaceID, "github.com/acme/repo", item.Branch}]
+		flight := service.pullRequests.flights[PullRequestKey{
+			WorkspaceID: item.WorkspaceID, RepoKey: "github.com/acme/repo", Branch: item.Branch,
+		}]
 		service.pullRequests.mu.Unlock()
 		if flight != nil {
 			<-flight.done
@@ -450,7 +452,7 @@ func TestExitActions(t *testing.T) {
 			provider.lastStatus.Branch != item.Branch {
 			t.Fatalf("forge refresh calls/request = %d/%#v", provider.statusCalls, provider.lastStatus)
 		}
-		key := PullRequestKey{item.WorkspaceID, "github.com/acme/repo", item.Branch}
+		key := PullRequestKey{WorkspaceID: item.WorkspaceID, RepoKey: "github.com/acme/repo", Branch: item.Branch}
 		entries, err := cache.ReadPullRequests(t.Context(), []PullRequestKey{key})
 		cached := entries[key].Facts
 		if err != nil || cached == nil || cached.Provider != "github" {
