@@ -126,6 +126,10 @@ Accepted and terminal step events record the selected paths. A changed scope req
 An empty message becomes `Update N files`. Push publishes `origin/<branch>` and sets it as upstream when
 needed, also when the current upstream is the base branch. The plan's `base` is a branch name on the
 remote, not a start point such as `origin/main`, a tag or a commit.
+For a fork with a confirmed parent, Git resolves remote URL aliases before the provider selects the parent.
+The plan uses the recorded merge base, then a differently named branch tracked on the parent, then the parent default.
+Fetch the parent branch before you inspect the PR changes and template. Push still targets `origin` and preserves parent tracking.
+
 PR creation uses the serving `forge.provider` extension and returns an existing open PR instead of
 duplicating it. Without a serving credentialed provider, the plan can still expose a browser compare
 URL but does not claim that CompozyOS can create the PR.

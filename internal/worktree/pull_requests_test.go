@@ -20,9 +20,12 @@ func TestPullRequestService(t *testing.T) {
 	t.Run("Should keep fork discovery scoped to the workspace that has the upstream remote", func(t *testing.T) {
 		t.Parallel()
 		runner := gitRunnerFunc(func(_ context.Context, dir string, args ...string) ([]byte, []byte, error) {
+			if dir == "/fork" && slices.Equal(args, []string{"remote", "get-url", "upstream"}) {
+				return []byte("https://github.com/acme/repo.git\n"), nil, nil
+			}
 			if args[0] == "config" {
 				if dir == "/fork" {
-					return []byte("remote.upstream.url https://github.com/acme/repo.git\n"), nil, nil
+					return []byte("remote.upstream.url gh:acme/repo.git\n"), nil, nil
 				}
 				return nil, nil, nil
 			}

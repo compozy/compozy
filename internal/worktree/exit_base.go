@@ -13,21 +13,26 @@ import (
 const originRefPrefix = "refs/remotes/origin/"
 
 // resolveExitBase names the branch that a pull request targets.
-func (s *Service) resolveExitBase(ctx context.Context, item Worktree, status *Status, forge *ForgeCapabilities) string {
+func (s *Service) resolveExitBase(
+	ctx context.Context, item Worktree, status *Status, forge *ForgeCapabilities, parent string,
+) string {
 	stdout, _, err := s.runner.Run(ctx, item.Path, "config", "--get", "branch."+item.Branch+".gh-merge-base")
 	if err == nil {
 		if base := s.recordedBaseBranch(ctx, item.Path, string(stdout)); base != "" {
 			return base
 		}
-	}
-	if forge != nil && forge.HeadOwner != "" && strings.TrimSpace(forge.DefaultBranch) != "" {
-		return strings.TrimSpace(forge.DefaultBranch)
+		if name := strings.TrimSpace(string(stdout)); parent != "" && name != "" {
+			ref := parentBranchRef(parent, name)
+			if _, _, err := s.runner.Run(ctx, item.Path, "show-ref", "--verify", "--quiet", ref); err == nil {
+				return name
+			}
+		}
 	}
 	if status.HasUpstream != nil && *status.HasUpstream {
 		stdout, _, err = s.runner.Run(ctx, item.Path, "rev-parse", "--abbrev-ref", "@{upstream}")
 		if err == nil {
 			upstream := strings.TrimSpace(string(stdout))
-			if _, branch, found := strings.Cut(upstream, "/"); found && branch != item.Branch {
+			if branch := trackedBaseBranch(upstream, item.Branch, parent); branch != "" {
 				return branch
 			}
 		}
@@ -45,6 +50,21 @@ func (s *Service) resolveExitBase(ctx context.Context, item Worktree, status *St
 		}
 	}
 	return defaultBaseBranch
+}
+
+func trackedBaseBranch(upstream, head, parent string) string {
+	_, branch, found := strings.Cut(upstream, "/")
+	if parent != "" {
+		branch, found = strings.CutPrefix(upstream, parent+"/")
+	}
+	if !found || branch == head {
+		return ""
+	}
+	return branch
+}
+
+func parentBranchRef(remote, branch string) string {
+	return "refs/remotes/" + remote + "/" + branch
 }
 
 // recordedBaseBranch keeps the recorded name when Git cannot read the refs.
@@ -113,7 +133,11 @@ func (s *Service) baseBranchName(ctx context.Context, path, recorded string) (st
 
 // baseRevision names the commit to compare a pull request with. The forge uses the branch of the remote, and the
 // local branch with the same name can be old. The start point stands in for a base that this repository never read.
-func (s *Service) baseRevision(ctx context.Context, item Worktree, base string) string {
+func (s *Service) baseRevision(ctx context.Context, item Worktree, base, parent string) string {
+	if parent != "" {
+		// A local or origin branch with the same name can point at a different commit.
+		return parentBranchRef(parent, base)
+	}
 	for _, revision := range []string{originRefPrefix + base, base, item.BaseRef} {
 		if revision == "" {
 			continue

@@ -18,11 +18,10 @@ func TestExitPlan(t *testing.T) {
 		t.Parallel()
 		runner := &recordingGitRunner{responses: []gitResponse{
 			{stdout: []byte("git@github.com:alice/repo.git\n")},
-			{
-				stdout: []byte(
-					"remote.other.url https://github.com/other/repo.git\nremote.upstream.url https://private@github.com/acme/repo.git\nremote.upstream.gh-resolved base\n",
-				),
-			},
+			{stdout: []byte("remote.other.url gh:other/repo.git\nremote.upstream.url gh:acme/repo.git\n" +
+				"remote.upstream.gh-resolved base\n")},
+			{stdout: []byte("https://github.com/other/repo.git\n")},
+			{stdout: []byte("https://private@github.com/acme/repo.git?access_token=secret#fragment\n")},
 		}}
 		service := NewService(newMemoryWorktreeStore(), runner, WithCapabilityGate(readyCapabilityGate()))
 		urls, err := service.readOriginRemoteURLs(t.Context(), "/repo")
@@ -31,6 +30,51 @@ func TestExitPlan(t *testing.T) {
 			t.Fatalf("remotes = %v, %v", urls, err)
 		}
 	})
+	t.Run("Should honor origin as the explicit GitHub CLI base", func(t *testing.T) {
+		t.Parallel()
+		runner := &recordingGitRunner{responses: []gitResponse{
+			{stdout: []byte("https://github.com/alice/repo.git\n")},
+			{stdout: []byte("remote.source.url gh:acme/repo.git\nremote.origin.gh-resolved base\n")},
+		}}
+		service := NewService(newMemoryWorktreeStore(), runner)
+		remotes, err := service.readExitRemotes(t.Context(), "/repo")
+		if err != nil || !slices.Equal(remotes.urls, []string{"https://github.com/alice/repo.git"}) ||
+			len(remotes.parents) != 0 || len(runner.invocations()) != 2 {
+			t.Fatalf("pinned origin = %#v, %v, commands %#v", remotes, err, runner.invocations())
+		}
+	})
+
+	t.Run("Should ignore rewritten parent URLs outside GitHub and duplicate or unreadable remotes", func(t *testing.T) {
+		t.Parallel()
+		runner := &recordingGitRunner{responses: []gitResponse{
+			{stdout: []byte("https://github.com/alice/repo.git\n")},
+			{stdout: []byte("remote.other.url gh:other/repo.git\nremote.same.url gh:alice/repo.git\n" +
+				"remote.unreadable.url gh:secret/repo.git\nremote.-bad.url gh:bad/repo.git\n" +
+				"remote.local.url gh:local/repo.git\nremote.primary.url gh:acme/repo.git\n" +
+				"remote.duplicate.url gh:acme/repo.git\n")},
+			{stdout: []byte("https://other.example/other/repo.git\n")},
+			{stdout: []byte("https://github.com/alice/repo.git\n")},
+			{err: context.Canceled},
+			{stdout: []byte("/private/repo\n")},
+			{stdout: []byte("https://github.com/acme/repo.git\n")},
+			{stdout: []byte("https://github.com/acme/repo.git\n")},
+		}}
+		service := NewService(newMemoryWorktreeStore(), runner)
+		remotes, err := service.readExitRemotes(t.Context(), "/repo")
+		want := []string{"https://github.com/alice/repo.git", "https://github.com/acme/repo.git"}
+		if err != nil || !slices.Equal(remotes.urls, want) {
+			t.Fatalf("remotes = %#v, %v", remotes, err)
+		}
+		forge := &ForgeCapabilities{BaseRepository: "Acme/Repo", HeadOwner: "alice"}
+		if got := remotes.parentName(forge); got != "primary" {
+			t.Fatalf("selected parent = %q", got)
+		}
+		forge.HeadOwner = ""
+		if got := remotes.parentName(forge); got != "" {
+			t.Fatalf("selected an unconfirmed parent %q", got)
+		}
+	})
+
 	t.Run("Should return a blocked plan when Git status is unreadable", func(t *testing.T) {
 		t.Parallel()
 		store := newMemoryWorktreeStore()
@@ -405,6 +449,7 @@ func TestExitPlan(t *testing.T) {
 			status    *Status
 			forge     *ForgeCapabilities
 			baseRef   string
+			parent    string
 			responses []gitResponse
 			want      string
 		}{
@@ -448,6 +493,21 @@ func TestExitPlan(t *testing.T) {
 				want:      "trunk",
 			},
 			{
+				name: "different branch tracked on the selected parent", status: &statusWithUpstream,
+				forge: &ForgeCapabilities{DefaultBranch: "main", HeadOwner: "alice"}, parent: "source",
+				responses: []gitResponse{{err: context.Canceled}, {stdout: []byte("source/release\n")}}, want: "release",
+			},
+			{
+				name: "parent default when another remote is tracked", status: &statusWithUpstream,
+				forge: &ForgeCapabilities{DefaultBranch: "main", HeadOwner: "alice"}, parent: "source",
+				responses: []gitResponse{{err: context.Canceled}, {stdout: []byte("origin/release\n")}}, want: "main",
+			},
+			{
+				name: "recorded base on the parent before the tracked upstream", status: &statusWithUpstream,
+				forge: &ForgeCapabilities{DefaultBranch: "main", HeadOwner: "alice"}, parent: "source",
+				responses: []gitResponse{{stdout: []byte("stable\n")}, {}, {}}, want: "stable",
+			},
+			{
 				name: "different upstream branch", status: &statusWithUpstream,
 				responses: []gitResponse{{err: context.Canceled}, {stdout: []byte("origin/trunk\n")}}, want: "trunk",
 			},
@@ -465,7 +525,7 @@ func TestExitPlan(t *testing.T) {
 				service := NewService(newMemoryWorktreeStore(), &recordingGitRunner{responses: testCase.responses})
 				got := service.resolveExitBase(
 					t.Context(), Worktree{Path: "/repo", Branch: "feature", BaseRef: baseRef},
-					testCase.status, testCase.forge,
+					testCase.status, testCase.forge, testCase.parent,
 				)
 				if got != testCase.want {
 					t.Fatalf("resolveExitBase() = %q, want %q", got, testCase.want)

@@ -23,3 +23,15 @@ Verify that `base` is always a branch name of the remote, without `origin/`. A t
 default branch. With an old local `main`, verify that the commit count and the template come from
 `origin/main`. Then request a base that does not exist on GitHub. Verify that the error includes the
 reason of GitHub and no credential.
+
+## Compare a fork with its parent
+
+1. Use a fork as `origin`. Configure the parent as `source` with a Git `insteadOf` alias.
+2. Fetch both remotes. Publish the feature branch to the fork. Set `origin/main` to the same feature commit.
+3. Keep `source/main` one commit behind. Give the fork and the parent different PR templates.
+4. Prepare the exit plan. Verify that Open PR is available and uses the template from `source/main`.
+5. Track `source/release` without a recorded merge base. Verify the plan targets `release` and reads its template.
+6. Make a commit and push. Verify only the fork receives it and the tracked base remains `source/release`.
+7. Override the base. Verify the PR uses the specified parent branch and its template.
+8. Select `origin` as the GitHub CLI base. Verify the plan compares against the fork.
+9. Inspect the provider requests. Verify remote URLs contain no credentials, query values or fragments.

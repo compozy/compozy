@@ -450,6 +450,79 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("Should compare the fork against the selected Git parent and read its PR templates", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		root, ctx := f.workspace.Root, t.Context()
+		f.git(root, "remote", "add", "origin", "https://github.com/alice/repo.git")
+		f.git(root, "remote", "add", "source", "gh:acme/repo.git")
+		f.git(root, "config", "url.https://github.com/.insteadOf", "gh:")
+		f.git(root, "config", "remote.source.gh-resolved", "base")
+		writeTemplate := func(dir, body string) {
+			t.Helper()
+			const name = "pull_request_template.md"
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f.git(dir, "add", name)
+			f.git(dir, "commit", "-m", body)
+		}
+		writeTemplate(root, "Parent main")
+		f.git(root, "update-ref", "refs/remotes/source/main", "HEAD")
+		writeTemplate(root, "Parent release")
+		f.git(root, "update-ref", "refs/remotes/source/release", "HEAD")
+		item, err := f.service.Create(ctx, f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "Feature", Branch: "feature", BaseRef: "HEAD",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeTemplate(item.Path, "Fork template")
+		for _, branch := range []string{"feature", "main", "release"} {
+			f.git(item.Path, "update-ref", "refs/remotes/origin/"+branch, "HEAD")
+		}
+		f.git(item.Path, "branch", "--set-upstream-to=origin/feature")
+		provider := &recordingExitForge{
+			capabilities: &ForgeCapabilities{
+				Provider: "github", DefaultBranch: "main", HeadOwner: "alice", BaseRepository: "acme/repo",
+			},
+			create: &ForgePRResult{URL: "https://github.com/acme/repo/pull/1", Number: 1},
+		}
+		WithForge(provider)(f.service)
+		plan, err := f.service.PrepareExitPlan(ctx, f.workspace.ID, item.ID)
+		if err != nil || plan.Base != "main" || plan.PRPrefill == nil || plan.PRPrefill.Body != "Parent main" {
+			t.Fatalf("parent plan = %#v, %v", plan, err)
+		}
+		if action := exitActionRow(t, plan.Actions, ExitActionOpenPR); !action.Enabled {
+			t.Fatalf("origin/main matches HEAD but source/main does not: %#v", action)
+		}
+		if _, err := f.service.runExitPR(ctx, *item, plan, ExitActionRequest{Base: "release"}); err != nil {
+			t.Fatal(err)
+		}
+		wantURLs := []string{"https://github.com/alice/repo.git", "https://github.com/acme/repo.git"}
+		if got := provider.lastCreate; got.Base != "release" || got.Body != "Parent release" ||
+			!slices.Equal(got.RemoteURLs, wantURLs) {
+			t.Fatalf("explicit PR target = %#v", got)
+		}
+		f.git(item.Path, "branch", "--set-upstream-to=source/release")
+		tracked, err := f.service.ExitPlan(ctx, f.workspace.ID, item.ID)
+		if err != nil || tracked.Base != "release" || tracked.PRPrefill == nil || tracked.PRPrefill.Body != "Parent release" {
+			t.Fatalf("tracked parent = %#v, %v", tracked, err)
+		}
+		if action := exitActionRow(t, tracked.Actions, ExitActionOpenPR); !action.Enabled {
+			t.Fatalf("origin already has the feature branch: %#v", action)
+		}
+		f.git(item.Path, "branch", "--set-upstream-to=origin/feature")
+		provider.capabilities = &ForgeCapabilities{Provider: "github", DefaultBranch: "main"}
+		origin, err := f.service.PrepareExitPlan(ctx, f.workspace.ID, item.ID)
+		if err != nil || origin.PRPrefill == nil || origin.PRPrefill.Body != "Fork template" {
+			t.Fatalf("origin plan = %#v, %v", origin, err)
+		}
+		if action := exitActionRow(t, origin.Actions, ExitActionOpenPR); action.BlockedReason != reasonNoPRChanges {
+			t.Fatalf("origin plan should have no changes: %#v", action)
+		}
+	})
+
 	t.Run("Should read exit plans locally while display refresh is in backoff", func(t *testing.T) {
 		t.Parallel()
 		f := newRealGitFixture(t)
@@ -1590,7 +1663,7 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 			}
 			f.git(item.Path, "add", "work.txt")
 			f.git(item.Path, "commit", "-m", testCase.name)
-			step, err := f.service.runExitPush(t.Context(), ExitOperation{}, ExitActionPush, *item)
+			step, err := f.service.runExitPush(t.Context(), ExitOperation{}, ExitActionPush, *item, false)
 			if err != nil || step.Upstream != "origin/"+item.Branch {
 				t.Fatalf("%s push = %#v, %v, want the published branch", testCase.name, step, err)
 			}

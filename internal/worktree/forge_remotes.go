@@ -6,27 +6,62 @@ import (
 	"strings"
 )
 
+// The provider selects a repository. Its local remote name belongs to the
+// checkout and must not enter the provider's cross-workspace capability cache.
+type forgeRemoteSet struct {
+	urls    []string
+	parents map[string]string
+}
+
+func (r forgeRemoteSet) parentName(forge *ForgeCapabilities) string {
+	if forge == nil || forge.HeadOwner == "" {
+		return ""
+	}
+	return r.parents[strings.ToLower(strings.TrimSpace(forge.BaseRepository))]
+}
+
 // Keep origin first, even for a fork. Only the provider can confirm that another
 // remote is its parent. Never send credentials, local paths, or a different host.
-func forgeRemotes(ctx context.Context, runner GitRunner, hosts *sshHosts, root string, origin []string) []string {
+func forgeRemotes(ctx context.Context, runner GitRunner, hosts *sshHosts, root string, origin []string) forgeRemoteSet {
+	result := forgeRemoteSet{urls: origin}
 	if len(origin) == 0 || runner == nil || root == "" {
-		return origin
+		return result
 	}
 	key, err := NormalizeRepoKey(hosts.remote(ctx, origin[0]))
 	if err != nil || !strings.HasPrefix(key, gitHubHost+"/") {
-		return origin
+		return result
 	}
 	raw, _, err := runner.Run(ctx, root, "config", "--get-regexp", `^remote\..*\.(url|gh-resolved)$`)
 	if err != nil {
-		return origin
+		return result
 	}
-	return appendForgeRemotes(ctx, hosts, origin, key, string(raw))
+	names, preferred := forgeRemoteNames(string(raw))
+	if preferred == originRemote {
+		return result
+	}
+	result.parents = make(map[string]string, len(names))
+	for _, name := range names {
+		repo := forgeParentRepo(ctx, runner, hosts, root, name)
+		if repo == "" || gitHubHost+"/"+repo == key {
+			continue
+		}
+		url := "https://" + gitHubHost + "/" + repo + ".git"
+		if name == preferred {
+			return forgeRemoteSet{urls: append(origin, url), parents: map[string]string{repo: name}}
+		}
+		if _, exists := result.parents[repo]; !exists {
+			result.parents[repo] = name
+			if !slices.Contains(result.urls, url) {
+				result.urls = append(result.urls, url)
+			}
+		}
+	}
+	return result
 }
 
-func appendForgeRemotes(ctx context.Context, hosts *sshHosts, origin []string, key, config string) []string {
-	urls := make(map[string]string)
+func forgeRemoteNames(config string) ([]string, string) {
 	var names []string
-	base := ""
+	var preferred string
 	for line := range strings.SplitSeq(config, "\n") {
 		field, value, ok := strings.Cut(line, " ")
 		if !ok || !strings.HasPrefix(field, "remote.") {
@@ -34,32 +69,30 @@ func appendForgeRemotes(ctx context.Context, hosts *sshHosts, origin []string, k
 		}
 		remote := strings.TrimPrefix(field, "remote.")
 		if name, marked := strings.CutSuffix(remote, ".gh-resolved"); marked && strings.TrimSpace(value) == "base" {
-			base = name
+			preferred = name
 			continue
 		}
 		name, ok := strings.CutSuffix(remote, ".url")
-		if !ok || name == originRemote || urls[name] != "" {
+		if !ok || name == "" || name == originRemote || strings.HasPrefix(name, "-") || slices.Contains(names, name) {
 			continue
 		}
-		candidate, err := NormalizeRepoKey(hosts.remote(ctx, sanitizeGitRemote(value)))
-		if err != nil || candidate == key || !strings.HasPrefix(candidate, gitHubHost+"/") {
-			continue
-		}
-		urls[name] = "https://" + candidate + ".git"
 		names = append(names, name)
 	}
-	if base == originRemote {
-		return origin
+	return names, preferred
+}
+
+func forgeParentRepo(ctx context.Context, runner GitRunner, hosts *sshHosts, root, name string) string {
+	// Git expands url.*.insteadOf here. Raw config values are never provider inputs.
+	raw, _, err := runner.Run(ctx, root, "remote", "get-url", name)
+	value := strings.TrimSpace(string(raw))
+	if err != nil || value == "" || strings.ContainsAny(value, "\r\n\x00") {
+		return ""
 	}
-	if preferred := urls[base]; preferred != "" {
-		return append(origin, preferred)
+	key, err := NormalizeRepoKey(hosts.remote(ctx, sanitizeGitRemote(value)))
+	if err != nil || !strings.HasPrefix(key, gitHubHost+"/") {
+		return ""
 	}
-	for _, name := range names {
-		if !slices.Contains(origin, urls[name]) {
-			origin = append(origin, urls[name])
-		}
-	}
-	return origin
+	return strings.TrimPrefix(key, gitHubHost+"/")
 }
 
 // WorkspaceRepoKey retains the local root for forge lookups without changing
@@ -91,5 +124,5 @@ func (s *PullRequestService) ForgeRemotes(ctx context.Context, workspaceID, key 
 	if fact.value != key || root == "" {
 		return origin
 	}
-	return forgeRemotes(ctx, s.runner, s.hosts, root, origin)
+	return forgeRemotes(ctx, s.runner, s.hosts, root, origin).urls
 }

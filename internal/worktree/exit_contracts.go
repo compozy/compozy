@@ -49,6 +49,8 @@ type ExitPRPrefill struct {
 }
 
 type ExitPlan struct {
+	// baseRemote is the local name of the selected fork parent, never the push destination.
+	baseRemote       string
 	WorktreeID       string              `json:"worktree_id"`
 	Primary          ExitAction          `json:"primary,omitempty"`
 	Actions          []ExitActionPlan    `json:"actions"`

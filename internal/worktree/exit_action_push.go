@@ -3,6 +3,7 @@ package worktree
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -11,6 +12,7 @@ func (s *Service) runExitPush(
 	operation ExitOperation,
 	action ExitAction,
 	item Worktree,
+	fork bool,
 ) (ExitStepResult, error) {
 	step := ExitStepResult{Phase: ExitPhasePush, State: exitStepCompleted}
 	status, err := s.readCurrentGitStatus(ctx, item.Path)
@@ -18,18 +20,30 @@ func (s *Service) runExitPush(
 		step.State, step.Output = exitStepFailed, err.Error()
 		return step, err
 	}
-	afterCommit := action == ExitActionCommitPush
-	if !afterCommit && status.HasUpstream && valueOrZero(status.Ahead) == 0 {
+	current := status.HasUpstream && valueOrZero(status.Ahead) == 0
+	if fork {
+		origin, err := s.forkPushStatus(ctx, item)
+		if err != nil {
+			step.State, step.Output = exitStepFailed, err.Error()
+			return step, err
+		}
+		current = origin.HasUpstream && valueOrZero(origin.Ahead) == 0
+	}
+	if action != ExitActionCommitPush && current {
 		step.State, step.Reason = exitStepSkipped, "already up to date"
 		return step, nil
 	}
 	// Older branches can track the base that they started from. Such an upstream is not a place to push to, unless it
 	// is the remote branch with the same name.
 	publish := !status.HasUpstream ||
-		(status.Upstream == item.BaseRef && !remoteBranchNamed(status.Upstream, item.Branch))
+		(!fork && status.Upstream == item.BaseRef && !remoteBranchNamed(status.Upstream, item.Branch))
 	args := []string{string(ExitPhasePush)}
 	if publish {
-		args = append(args, "-u", "origin", item.Branch)
+		args = append(args, "-u")
+	}
+	if publish || fork {
+		// Keep an explicitly tracked parent branch as the PR base.
+		args = append(args, originRemote, item.Branch)
 	}
 	stdout, stderr, err := s.runDeliveryGit(
 		ctx, item.Path, s.exitHookOutput(ctx, operation, action, ExitPhasePush), args...,
@@ -50,4 +64,31 @@ func (s *Service) runExitPush(
 	}
 	step.SHA = strings.TrimSpace(string(sha))
 	return step, nil
+}
+
+// A fork can track a parent branch for comparison. Publication always uses
+// the fork branch on origin, independently of that tracking configuration.
+func (s *Service) forkPushStatus(ctx context.Context, item Worktree) (GitStatus, error) {
+	ref := originRefPrefix + item.Branch
+	_, _, err := s.runner.Run(ctx, item.Path, "show-ref", "--verify", "--quiet", ref)
+	if gitExitedWithCode(err, 1) {
+		return GitStatus{}, nil
+	}
+	if err != nil {
+		return GitStatus{}, fmt.Errorf("%w: read fork branch: %w", ErrStatusUnreadable, err)
+	}
+	raw, _, err := s.runner.Run(ctx, item.Path, "rev-list", "--left-right", "--count", "HEAD..."+ref)
+	if err != nil {
+		return GitStatus{}, fmt.Errorf("%w: compare fork branch: %w", ErrStatusUnreadable, err)
+	}
+	counts := strings.Fields(string(raw))
+	if len(counts) != 2 {
+		return GitStatus{}, ErrStatusUnreadable
+	}
+	ahead, aheadErr := strconv.Atoi(counts[0])
+	behind, behindErr := strconv.Atoi(counts[1])
+	if aheadErr != nil || behindErr != nil || ahead < 0 || behind < 0 {
+		return GitStatus{}, ErrStatusUnreadable
+	}
+	return GitStatus{HasUpstream: true, Ahead: &ahead, Behind: &behind}, nil
 }

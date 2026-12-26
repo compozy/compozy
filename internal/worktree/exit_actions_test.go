@@ -466,7 +466,7 @@ func TestExitActions(t *testing.T) {
 		)}}}
 		service := NewService(newMemoryWorktreeStore(), runner)
 		step, err := service.runExitPush(
-			t.Context(), ExitOperation{}, ExitActionPush, Worktree{Path: "/repo", Branch: "feature/exit"},
+			t.Context(), ExitOperation{}, ExitActionPush, Worktree{Path: "/repo", Branch: "feature/exit"}, false,
 		)
 		if err != nil || step.State != "skipped" || step.Reason != "already up to date" ||
 			containsCommandPrefix(invocationCommands(runner.invocations()), "push") {
@@ -484,7 +484,7 @@ func TestExitActions(t *testing.T) {
 		}}
 		service := NewService(newMemoryWorktreeStore(), runner)
 		step, err := service.runExitPush(
-			t.Context(), ExitOperation{}, ExitActionPush, Worktree{Path: "/repo", Branch: "feature/exit"},
+			t.Context(), ExitOperation{}, ExitActionPush, Worktree{Path: "/repo", Branch: "feature/exit"}, false,
 		)
 		if err != nil || step.Upstream != "fork/review" {
 			t.Fatalf("runExitPush() = %#v, %v, want configured upstream", step, err)
@@ -492,6 +492,28 @@ func TestExitActions(t *testing.T) {
 		if got := invocationCommands(runner.invocations()); countCommand(got, "push") != 1 ||
 			containsCommandPrefix(got, "push -u") {
 			t.Fatalf("push commands = %#v, want existing upstream without publish flags", got)
+		}
+	})
+
+	t.Run("Should publish a fork to origin without replacing the tracked parent branch", func(t *testing.T) {
+		t.Parallel()
+		runner := &recordingGitRunner{responses: []gitResponse{
+			{stdout: []byte("# branch.oid abc123\x00# branch.head feature\x00" +
+				"# branch.upstream source/release\x00# branch.ab +0 -0\x00")},
+			{err: gitExitCodeError(1)},
+			{},
+			{stdout: []byte("abc123\n")},
+		}}
+		service := NewService(newMemoryWorktreeStore(), runner)
+		step, err := service.runExitPush(
+			t.Context(), ExitOperation{}, ExitActionPush,
+			Worktree{Path: "/repo", Branch: "feature", BaseRef: "source/release"}, true,
+		)
+		if err != nil || step.Upstream != "source/release" || step.State != exitStepCompleted {
+			t.Fatalf("push = %#v, %v", step, err)
+		}
+		if got := invocationCommands(runner.invocations()); countCommand(got, "push origin feature") != 1 {
+			t.Fatalf("expected a push to origin without a tracking change, got %#v", got)
 		}
 	})
 
@@ -506,7 +528,7 @@ func TestExitActions(t *testing.T) {
 		service := NewService(newMemoryWorktreeStore(), runner)
 		step, err := service.runExitPush(
 			t.Context(), ExitOperation{}, ExitActionPush,
-			Worktree{Path: "/repo", Branch: "feature/exit", BaseRef: "origin/main"},
+			Worktree{Path: "/repo", Branch: "feature/exit", BaseRef: "origin/main"}, false,
 		)
 		if err != nil || step.Upstream != "origin/feature/exit" {
 			t.Fatalf("runExitPush() = %#v, %v, want the published branch as upstream", step, err)
@@ -527,7 +549,7 @@ func TestExitActions(t *testing.T) {
 		service := NewService(newMemoryWorktreeStore(), runner)
 		step, err := service.runExitPush(
 			t.Context(), ExitOperation{}, ExitActionPush,
-			Worktree{Path: "/repo", Branch: "topic", BaseRef: "fork/topic"},
+			Worktree{Path: "/repo", Branch: "topic", BaseRef: "fork/topic"}, false,
 		)
 		if err != nil || step.Upstream != "fork/topic" {
 			t.Fatalf("runExitPush() = %#v, %v, want the configured upstream", step, err)
@@ -597,7 +619,7 @@ func TestExitActions(t *testing.T) {
 				}}
 				service := NewService(newMemoryWorktreeStore(), runner)
 				step, err := service.runExitPush(
-					testCase.ctx, ExitOperation{}, ExitActionPush, Worktree{Path: "/repo", Branch: "feature/exit"},
+					testCase.ctx, ExitOperation{}, ExitActionPush, Worktree{Path: "/repo", Branch: "feature/exit"}, false,
 				)
 				if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(step.Output, "hook output") {
 					t.Fatalf("runExitPush() = %#v, %v, want the deadline and the hook output", step, err)
@@ -623,7 +645,7 @@ func TestExitActions(t *testing.T) {
 		service := NewService(newMemoryWorktreeStore(), runner, WithEvents(events))
 		if _, err := service.runExitPush(
 			t.Context(), ExitOperation{ID: "op-push-output"}, ExitActionPush,
-			Worktree{Path: "/repo", Branch: "feature/exit"},
+			Worktree{Path: "/repo", Branch: "feature/exit"}, false,
 		); err != nil {
 			t.Fatalf("runExitPush() error = %v", err)
 		}
