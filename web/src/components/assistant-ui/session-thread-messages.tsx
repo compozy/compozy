@@ -27,7 +27,7 @@ import { DisclosureOwner } from "@/systems/session/contexts/disclosure-owner";
 import { useDisclosureChoice } from "@/systems/session/hooks/use-disclosure-choice";
 import { SubagentOriginDivider } from "@/systems/session/components/subagents/subagent-origin-divider";
 import { AssistantMessage } from "./session-assistant-message";
-import { useStopInheritedSpeech } from "@/systems/session/components/session-speech";
+import { useStopInheritedSpeech } from "@/systems/session/hooks/use-inherited-speech";
 import { deriveSessionRows } from "./session-timeline.logic";
 import { ThreadStatePane } from "./session-thread-states";
 import { UserMessage } from "./session-user-message";

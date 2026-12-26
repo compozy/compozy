@@ -23,6 +23,22 @@ describe("assistant speech text", () => {
     expect(extractSpeechText({ type: "tool-call", text: "private" })).toBe("");
   });
 
+  it("does not offer failed durable responses for speech", () => {
+    expect(
+      extractSpeechText([
+        { type: "text", text: "Partial answer" },
+        {
+          type: "data-compozy-event",
+          data: {
+            type: "error",
+            error: "Provider failure",
+            failure: { kind: "prompt_failure", summary: "Provider failure" },
+          },
+        },
+      ])
+    ).toBe("");
+  });
+
   it("keeps prose in list and table order", () => {
     const text = extractSpeechText(
       "- First\n- Second\n\n| Name | Value |\n| --- | --- |\n| Alpha | Beta |"

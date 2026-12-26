@@ -13,7 +13,8 @@ import {
 import { SessionFilePathLinksProvider } from "@/systems/session/components/session-file-path-links-provider";
 import { SessionRuntimeRenderProvider } from "@/systems/session/lib/session-runtime-render-context";
 import { SessionThreadReadOnlyProvider } from "./session-thread-read-only-provider";
-import { SessionSpeechSourceContext } from "@/systems/session/components/session-speech";
+import { SessionSpeechSourceContext } from "@/systems/session/lib/session-speech-context";
+import { useGuardInheritedSpeech } from "@/systems/session/hooks/use-inherited-speech";
 
 type MessageComponents = ComponentProps<typeof ThreadPrimitive.Unstable_MessageById>["components"];
 
@@ -211,6 +212,12 @@ function InheritedBody({
   messageComponents: MessageComponents;
 }) {
   const locale = useLocale();
+
+  useGuardInheritedSpeech(
+    sourceSessionId,
+    transcript.status !== "error" && transcript.status !== "unavailable",
+    transcript.status === "ready" ? transcript.messages.map(message => message.id) : undefined
+  );
 
   if (transcript.status === "error") {
     return <InheritedRetry retry={transcript.retry} />;

@@ -1,6 +1,7 @@
 import * as m from "@compozy/i18n/messages/web_chat";
 import { useLocale } from "@compozy/i18n/react";
 import { NativeSelect, NativeSelectOption } from "@compozy/ui";
+import { useMemo } from "react";
 
 import { SettingRow, SettingsGroup } from "@/systems/settings";
 import { useSessionSpeechDevice } from "../hooks/use-session-speech-device";
@@ -9,6 +10,7 @@ import { saveSpeechPreferences, SPEECH_RATES } from "../lib/session-speech-prefe
 
 export function SessionSpeechSettings() {
   const locale = useLocale();
+  const numberFormat = useMemo(() => new Intl.NumberFormat(locale), [locale]);
   const { voices, preferences } = useSessionSpeechDevice();
   const language = preferences.language || locale;
   const languages = [...new Set(voices.map(voice => voice.lang))].sort();
@@ -81,7 +83,7 @@ export function SessionSpeechSettings() {
           >
             {SPEECH_RATES.map(rate => (
               <NativeSelectOption key={rate} value={String(rate)}>
-                {new Intl.NumberFormat(locale).format(rate)}×
+                {numberFormat.format(rate)}×
               </NativeSelectOption>
             ))}
           </NativeSelect>

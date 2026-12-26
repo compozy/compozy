@@ -71,11 +71,13 @@ export function createNativeSpeechEngine(
       utterance.onend = () => {
         if (!active) return;
         clean();
+        if (paused) synth.resume();
         events.onEnded();
       };
       utterance.onerror = () => {
         if (!active) return;
         clean();
+        if (paused) synth.resume();
         events.onError("failed");
       };
       signal.addEventListener("abort", stop, { once: true });

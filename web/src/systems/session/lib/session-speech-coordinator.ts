@@ -72,10 +72,13 @@ export class SpeechCoordinator {
     const fail = (reason: SpeechFailure) => {
       if (!current()) return;
       attempt.ended = true;
-      this.update(run, "error", reason);
+      run.abort.abort();
       attempt.handle?.stop();
+      attempt.handle = undefined;
+      this.update(run, "error", reason);
     };
     this.update(run, "loading");
+    if (!current()) return;
     try {
       const handle = run.engine.startSegment(segment, run.job.preferences, run.abort.signal, {
         onStarted: () => {
@@ -86,6 +89,7 @@ export class SpeechCoordinator {
         onEnded: () => {
           if (!current()) return;
           attempt.ended = true;
+          attempt.handle = undefined;
           queueMicrotask(() => {
             if (
               this.run === run &&

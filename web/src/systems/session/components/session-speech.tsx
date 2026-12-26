@@ -3,35 +3,26 @@ import { useLocale } from "@compozy/i18n/react";
 import { Button, toast } from "@compozy/ui";
 import { Volume2, VolumeOff } from "@compozy/ui/icons";
 import { useSelector } from "@xstate/store-react";
-import { createContext, use, useId, useLayoutEffect, useMemo, type ReactNode } from "react";
+import { use, useId, useLayoutEffect, useMemo, type ReactNode } from "react";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { onAccountScopeEvicted } from "@/lib/computer-scope";
 import { useSessionSpeechDevice } from "../hooks/use-session-speech-device";
 import { sessionSpeech } from "../lib/session-speech-coordinator";
+import { SpeechContext, SessionSpeechSourceContext } from "../lib/session-speech-context";
 import {
   createNativeSpeechEngine,
   nativeSpeechSynthesis,
   selectLocalSpeechVoice,
 } from "../lib/session-speech-native";
 import { extractSpeechText, segmentSpeechText } from "../lib/session-speech-text";
-import {
-  sameSpeechKey,
-  sameSpeechScope,
-  type SpeechKey,
-  type SpeechScope,
-} from "../lib/session-speech-types";
+import { sameSpeechKey, sameSpeechScope, type SpeechKey } from "../lib/session-speech-types";
 import {
   SessionTranscriptMessagesContext,
   SessionTranscriptStatusContext,
+  SessionTransportContext,
 } from "../lib/session-transcript-thread-context-value";
 import { SessionSpeechControlsView } from "./session-speech-controls-view";
-
-const SpeechContext = createContext<{
-  scope: SpeechScope;
-  device: ReturnType<typeof useSessionSpeechDevice>;
-} | null>(null);
-export const SessionSpeechSourceContext = createContext<string | null>(null);
 
 /** Owner lifetime is the pane, not the virtualized message row. */
 export function SessionSpeechScope({
@@ -50,6 +41,11 @@ export function SessionSpeechScope({
     [ownerId, computerId, workspaceId, sessionId]
   );
   const device = useSessionSpeechDevice();
+  const value = useMemo(() => ({ scope, device }), [scope, device]);
+  const resetAt = use(SessionTransportContext)?.historyReset?.at;
+  useLayoutEffect(() => {
+    if (resetAt !== undefined) sessionSpeech.stopScope(scope);
+  }, [resetAt, scope]);
   useLayoutEffect(() => {
     const stop = () => sessionSpeech.stopScope(scope);
     const unregister = onAccountScopeEvicted(stop);
@@ -61,7 +57,7 @@ export function SessionSpeechScope({
     };
   }, [scope]);
   return (
-    <SpeechContext value={{ scope, device }}>
+    <SpeechContext value={value}>
       <SpeechHistoryGuard />
       {children}
     </SpeechContext>
@@ -91,7 +87,8 @@ export function SessionSpeechAction({
   const locale = useLocale();
   const context = use(SpeechContext);
   const sourceSessionId = use(SessionSpeechSourceContext);
-  const text = useMemo(() => extractSpeechText(content), [content]);
+  const hasScope = context !== null;
+  const text = useMemo(() => (hasScope ? extractSpeechText(content) : ""), [content, hasScope]);
   const own = useSelector(sessionSpeech.store, snapshot =>
     context !== null &&
     sameSpeechKey(snapshot.context.key, { ...context.scope, messageId, sourceSessionId })
@@ -161,13 +158,4 @@ export function SessionSpeechControls() {
       onReplay={() => sessionSpeech.replay(key)}
     />
   );
-}
-
-export function useStopInheritedSpeech() {
-  const context = use(SpeechContext);
-  return () => {
-    const key = sessionSpeech.store.getSnapshot().context.key;
-    if (context && key?.sourceSessionId && sameSpeechScope(key, context.scope))
-      sessionSpeech.stop(key);
-  };
 }

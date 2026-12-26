@@ -1,7 +1,9 @@
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
+import { isAgentEventPayload } from "@compozy/client-core";
 
+import { isSessionErrorEvent } from "./runtime-activity-notice";
 import type { SpeechSegment } from "./session-speech-types";
 import { isRecord } from "./timeline-message-parts";
 
@@ -37,16 +39,34 @@ function prose(node: SpeechNode): string {
   }
   if (node.type === "break") return " ";
   if (inline.has(node.type)) return (node.children ?? []).map(prose).join("");
-  if (blocks.has(node.type))
-    return (node.children ?? [])
-      .map(prose)
-      .filter(Boolean)
-      .join(node.type === "root" ? "\n\n" : " ");
+  if (blocks.has(node.type)) {
+    const chunks: string[] = [];
+    for (const child of node.children ?? []) {
+      const text = prose(child);
+      if (text) chunks.push(text);
+    }
+    return chunks.join(node.type === "root" ? "\n\n" : " ");
+  }
   return "";
+}
+
+/** A persisted failure can be a data event even when the read-only runtime has no incomplete status. */
+export function speechMessageHasFailure(content: unknown): boolean {
+  return (
+    Array.isArray(content) &&
+    content.some((part: unknown) => {
+      if (!isRecord(part)) return false;
+      const event =
+        part.type === "data-compozy-event" ||
+        (part.type === "data" && part.name === "compozy-event");
+      return event && isAgentEventPayload(part.data) && isSessionErrorEvent(part.data);
+    })
+  );
 }
 
 /** Only typed, visible assistant text is passed to this extractor by the message action. */
 export function extractSpeechText(content: unknown): string {
+  if (speechMessageHasFailure(content)) return "";
   const parts =
     typeof content === "string"
       ? [content]
@@ -61,10 +81,12 @@ export function extractSpeechText(content: unknown): string {
             return [part.text];
           })
         : [];
-  return parts
-    .map(part => prose(parser.parse(part)).trim())
-    .filter(Boolean)
-    .join("\n\n");
+  const chunks: string[] = [];
+  for (const part of parts) {
+    const text = prose(parser.parse(part)).trim();
+    if (text) chunks.push(text);
+  }
+  return chunks.join("\n\n");
 }
 
 /** Preserve Unicode codepoints and original order, preferring sentence boundaries. */
