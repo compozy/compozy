@@ -1044,6 +1044,9 @@ func TestDesktopReleaseWorkflowFailsClosedAndPublishesDraftLast(t *testing.T) {
 		for name, raw := range mapAt(t, cfg, "jobs") {
 			job := asMap(t, raw, name)
 			scopes, _ := job["permissions"].(map[string]any)
+			if name == "release-preflight" && (len(scopes) != 1 || scopes["contents"] != "read") {
+				t.Errorf("preflight permissions = %v, want only contents: read", scopes)
+			}
 			for scope, level := range scopes {
 				if level == "write" && !slices.Contains(writes[name], scope) {
 					t.Errorf("%s grants %s: write", name, scope)

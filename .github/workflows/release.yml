@@ -1052,6 +1052,8 @@ jobs:
   # with desktop builds and smokes so Stage Production Release never pays cold
   # preflight or cross-compile latency on the critical path.
   release-preflight:
+    permissions:
+      contents: read
     name: Release Preflight & Cross-Compile Cache
     needs: release-plan
     if: |
