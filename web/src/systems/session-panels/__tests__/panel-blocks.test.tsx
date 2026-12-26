@@ -1529,6 +1529,40 @@ describe("panel presentation hints [UT-044]", () => {
     );
   });
 
+  it("Should retire a refused view after registration restores its desktop attachment", async () => {
+    const close = vi.mocked(closePanelViewSession);
+    const open = vi.mocked(openSessionPanel);
+    close.mockClear();
+    open.mockClear();
+    const recover = vi.fn();
+    let current: PanelAttachmentSource["current"] = { token: "old-proof", workspace: "global" };
+    const readCurrent = () => current;
+    const host = renderHost(hintedTree(false), "people", { current, readCurrent, recover });
+    await screen.findByTestId("panel-list-row-alpha");
+    vi.mocked(sendPanelViewEvent).mockRejectedValueOnce(
+      new SessionPanelApiError("Expired", 403, "session_forbidden")
+    );
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => expect(recover).toHaveBeenCalledExactlyOnceWith("old-proof"));
+
+    current = null;
+    host.replaceAttachment({ current, readCurrent, recover });
+    expect(close).not.toHaveBeenCalled();
+    current = { token: "renewed-proof", workspace: "global" };
+    host.replaceAttachment({ current, readCurrent, recover });
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+    expect(close).toHaveBeenCalledExactlyOnceWith(
+      FIXTURE_VIEW_SESSION,
+      "renewed-proof",
+      expect.any(AbortSignal),
+      undefined
+    );
+    expect(close.mock.invocationCallOrder[0]).toBeLessThan(open.mock.invocationCallOrder[1]!);
+    expect(await screen.findByTestId("panel-list-row-alpha")).toBeVisible();
+  });
+
   it("Should wait for the unmounted view to close before mounting another", async () => {
     const close = vi.mocked(closePanelViewSession);
     const open = vi.mocked(openSessionPanel);
