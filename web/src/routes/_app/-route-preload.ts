@@ -87,7 +87,7 @@ function loadWorkspaceSelection(queryClient: QueryClient) {
 }
 
 export async function preloadBrowserRoute(queryClient: QueryClient, workspaceId: string) {
-  const { browserQueries } = await import("@/systems/browser/lib/query-options");
+  const { browserQueries } = await import("@/systems/browser/queries");
   const scope = { workspaceId, profile: readActingProfile(queryClient) };
   return settleRouteQueries([
     queryClient.prefetchQuery(browserQueries.engine(scope)),
