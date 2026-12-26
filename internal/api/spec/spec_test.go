@@ -3035,6 +3035,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSwarmViewTransportSchemas(t, baseline, oldComponents, newComponents)
 		assertExtensionAssetDocument(t, doc)
 		addBrowserAndLoopHookEvents(t, baseline)
+		addCredentialHookEvents(t, baseline)
 		applyLoopSubstrateSpecCutover(t, baseline, current)
 		addSessionComputerMoveSchemas(t, baseline, newComponents)
 		assertAlwaysOnHardeningFields(t, current)
@@ -8475,6 +8476,39 @@ func addAutomationJobUpdateLoopInputCommandSchema(value any) int {
 }
 
 // The credential form replaces input and delivered_bytes only for a field reference.
+// Each hook event enum gains the three credential events after permission.denied.
+func addCredentialHookEvents(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	events := []any{
+		string(hooks.HookCredentialRequested),
+		string(hooks.HookCredentialDecided),
+		string(hooks.HookCredentialUsed),
+	}
+	changes := 0
+	var walk func(any)
+	walk = func(value any) {
+		switch node := value.(type) {
+		case map[string]any:
+			values, _ := node["enum"].([]any)
+			if index := slices.Index(values, any(string(hooks.HookPermissionDenied))); index >= 0 {
+				node["enum"] = slices.Insert(values, index+1, events...)
+				changes++
+			}
+			for _, child := range node {
+				walk(child)
+			}
+		case []any:
+			for _, child := range node {
+				walk(child)
+			}
+		}
+	}
+	walk(baseline)
+	if changes != 5 {
+		t.Fatalf("approved credential hook events: updated %d historical enums, want 5", changes)
+	}
+}
+
 func addCredentialSchemas(t *testing.T, baseline map[string]any) int {
 	t.Helper()
 	field := map[string]any{"pending_credential_count": map[string]any{"type": "integer"}}
