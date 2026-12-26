@@ -22,7 +22,7 @@ import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { resetProfileViews, setProfileView } from "@/systems/profiles";
 import { handlers as profileHandlers } from "@/systems/profiles/mocks";
 import { settingsKeys } from "@/systems/settings";
-import { projectHookFixture } from "@/systems/settings/mocks/project-declarations";
+import { projectHookFixture } from "@/systems/settings/mocks/project-declaration-fixtures";
 import { setActiveWorkspaceId } from "@/systems/workspace";
 import { handlers as workspaceHandlers, primaryWorkspaceFixture } from "@/systems/workspace/mocks";
 

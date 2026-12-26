@@ -242,6 +242,7 @@ export {
   SettingsEditorDialog,
   ModalSettingsFieldRow,
   SettingsFieldRow,
+  ProjectApprovalsView,
   SettingsGroup,
   SettingsNumberInput,
   SettingsPageFrame,

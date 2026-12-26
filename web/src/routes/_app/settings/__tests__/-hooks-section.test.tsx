@@ -15,7 +15,7 @@ import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { resetProfileViews, setProfileView } from "@/systems/profiles";
 import { defaultProfileFixture, marketingProfileFixture } from "@/systems/profiles/mocks";
 import type { HookCatalogEntry, SettingsHookEntry } from "@/systems/settings";
-import { projectHookFixture } from "@/systems/settings/mocks/project-declarations";
+import { projectHookFixture } from "@/systems/settings/mocks/project-declaration-fixtures";
 import { setActiveWorkspaceId } from "@/systems/workspace";
 import { primaryWorkspaceFixture } from "@/systems/workspace/mocks";
 
