@@ -19,6 +19,12 @@ A transição não é automática para bancos de dados do runtime, nomes de coma
 Este guia usa a v0.2.15 (`8f8908afd70c731b815e20282bacad05aa026827`) como referência da versão anterior.
 Antes de mudar a instalação, faça backup do diretório `.compozy/` global e do diretório `.compozy/` de cada workspace.
 
+## Escopo da lista de terminais
+
+Por padrão, `compozy__terminal_list` agora retorna os terminais em execução da sessão ativa.
+Para manter a lista anterior do projeto, solicite `scope: "project"`, `state: "all"` e `result_view: "full"`.
+A lista respeita o perfil atual. Fora de uma sessão, use `compozy terminal list`.
+
 ## Atualizações do histórico de sessões
 
 Você pode abrir uma sessão encerrada antes que a manutenção em segundo plano termine.

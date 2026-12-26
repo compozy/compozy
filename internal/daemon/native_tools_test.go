@@ -273,6 +273,17 @@ func TestNativeTerminalBodiesShouldEnforceScopeAndUntrustedResults(
 		})
 	}
 
+	t.Run("Should deny terminal lists without an active session even for project scope", func(t *testing.T) {
+		operator := toolspkg.Scope{WorkspaceID: scope.WorkspaceID, ProfileID: scope.ProfileID, Operator: true}
+		for _, input := range []string{`{}`, `{"scope":"session"}`, `{"scope":"project","state":"all"}`} {
+			_, err := adapter.terminalList(t.Context(), operator, toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDTerminalList, Input: json.RawMessage(input),
+			})
+			requireToolCode(t, err, toolspkg.ErrorCodeDenied)
+			requireToolReason(t, err, terminalpkg.ErrRunIdentityIncomplete, toolspkg.ReasonSessionDenied)
+		}
+	})
+
 	t.Run("Should keep non-domain native identity failures generic", func(t *testing.T) {
 		t.Parallel()
 

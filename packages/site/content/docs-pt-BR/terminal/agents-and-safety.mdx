@@ -59,6 +59,7 @@ O conjunto de ferramentas `compozy__terminal` contém os seguintes itens.
 Antes da primeira chamada, localize `compozy__tool_info` para obter o descritor e o esquema exatos. As operações de leitura e espera apenas observam o terminal. As operações de abertura, execução, digitação, envio de sinais e fechamento seguem as políticas declaradas de alteração e aprovação.
 
 Por padrão, `compozy__terminal_list` lista os terminais em execução na sua sessão.
+A ferramenta exige um prompt em execução mesmo no escopo do projeto. Fora de uma sessão, use `compozy terminal list`.
 Use `scope: "project"` e `state: "all"` para incluir todos os terminais do perfil atual.
 Use `limit` para restringir as linhas. Consulte `omitted` para ver a contagem por filtro.
 A versão compacta retorna `title_preview` para títulos com mais de 80 caracteres.

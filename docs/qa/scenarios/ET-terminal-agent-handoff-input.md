@@ -28,6 +28,8 @@ Flagged by integrated-terminal task 06. Task 10 owns the real-user walk, evidenc
 Walk:
 
 1. List terminals from two sessions. The default list must include only running terminals from the caller's session.
+   Without a session, verify that the native tool denies both the default and project scopes.
+   Verify that the operator can still run `compozy terminal list`.
 1. Request project scope, all states and the full view. Compare complete titles, owners and omission counts with the terminal window.
 1. Exercise `compozy__terminal_exec` and `compozy__terminal_open`, then use `compozy__terminal_list`, `compozy__terminal_read`, and `compozy__terminal_wait` to watch live output without taking control.
 2. Use `compozy__terminal_claim`, take control from a second client, verify presence and control announcements, then use `compozy__terminal_yield` to release it.

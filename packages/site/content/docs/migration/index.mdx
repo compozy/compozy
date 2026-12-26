@@ -19,6 +19,12 @@ extension contracts, and review behavior do not carry forward automatically.
 This guide uses v0.2.15 (`8f8908afd70c731b815e20282bacad05aa026827`) as the legacy baseline.
 Back up your global and workspace `.compozy/` directories before changing installations.
 
+## Terminal list scope
+
+`compozy__terminal_list` now returns running terminals from the active session by default.
+To retain the previous project list, request `scope: "project"`, `state: "all"`, and `result_view: "full"`.
+The list stays within the current profile. Use `compozy terminal list` outside a session.
+
 ## Session history upgrades
 
 You can open a stopped session before background maintenance finishes.
