@@ -399,7 +399,7 @@ func (g *SessionRepo) DeleteOwnedSideChainTx(
 	return g.withSessionDeleteTransaction(
 		ctx,
 		"delete side chain",
-		expected.OwnerID,
+		expected.MemberIDs(),
 		func(exec globalSQLExecutor) error {
 			chain, err := readOwnedSideChain(ctx, exec, expected.WorkspaceID, expected.OwnerID)
 			if err != nil {

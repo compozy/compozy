@@ -40,7 +40,7 @@ func (g *SessionRepo) deleteSession(ctx context.Context, sessionID, workspace, s
 	); err != nil {
 		slog.WarnContext(ctx, "case repair before deletion failed", "session_id", target, "error", err)
 	}
-	return g.withSessionDeleteTransaction(ctx, "delete session", target, func(exec globalSQLExecutor) error {
+	return g.withSessionDeleteTransaction(ctx, "delete session", []string{target}, func(exec globalSQLExecutor) error {
 		queries := sqlcgen.New(exec)
 		if err := guardSessionReplacement(ctx, queries, target, true); err != nil {
 			return err

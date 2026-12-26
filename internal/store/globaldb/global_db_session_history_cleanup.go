@@ -130,7 +130,7 @@ func (g *SessionRepo) DeleteArchivedSession(ctx context.Context, target store.Ar
 	return g.withSessionDeleteTransaction(
 		ctx,
 		"delete archived session",
-		sessionID,
+		[]string{sessionID},
 		func(exec globalSQLExecutor) error {
 			queries := sqlcgen.New(exec)
 			if err := guardSessionReplacement(ctx, queries, sessionID, true); err != nil {

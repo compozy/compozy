@@ -70,7 +70,8 @@ func markSessionDeleted(ctx context.Context, q *sqlcgen.Queries, id string, at t
 
 func (g *SessionRepo) withSessionDeleteTransaction(
 	ctx context.Context,
-	action, sessionID string,
+	action string,
+	sessionIDs []string,
 	run func(globalSQLExecutor) error,
 ) error {
 	if err := g.withImmediateTransaction(ctx, action, run); err != nil {
@@ -78,8 +79,13 @@ func (g *SessionRepo) withSessionDeleteTransaction(
 	}
 	// A cleanup failure cannot undo a committed catalog deletion. The retry worker
 	// and the next open resume pending rows independently of age retention.
-	if err := g.purgeSessionTelemetry(ctx, sessionID); err != nil {
-		slog.WarnContext(ctx, "store: session telemetry cleanup deferred", "error", err)
+	for _, sessionID := range sessionIDs {
+		if err := g.purgeSessionTelemetry(ctx, sessionID); err != nil {
+			slog.WarnContext(ctx, "store: session telemetry cleanup deferred", "error", err)
+			if ctx.Err() != nil {
+				break
+			}
+		}
 	}
 	return nil
 }
