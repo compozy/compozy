@@ -2,8 +2,10 @@ package profiling
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
+	"runtime/pprof"
 	"runtime/trace"
 	"testing"
 
@@ -13,20 +15,20 @@ import (
 
 // The Go runtime owns one trace writer and one flight recorder per process.
 func TestExecutionTrace(t *testing.T) {
-	t.Run("Should preserve readable flight and manual traces without annotation text", func(t *testing.T) {
+	t.Run("Should preserve readable flight and manual traces with source data", func(t *testing.T) {
 		fr := trace.NewFlightRecorder(trace.FlightRecorderConfig{})
 		if err := fr.Start(); err != nil {
 			t.Fatal(err)
 		}
 		defer fr.Stop()
-		const canary = "private-prompt-and-path"
+		const canary = "local-trace-annotation"
 		trace.Log(t.Context(), "message", canary)
 		var snapshot, manual bytes.Buffer
 		if err := Snapshot(fr, &snapshot); err != nil {
 			t.Fatal(err)
 		}
-		if bytes.Contains(snapshot.Bytes(), []byte(canary)) {
-			t.Fatal("annotation escaped")
+		if !bytes.Contains(snapshot.Bytes(), []byte(canary)) {
+			t.Fatal("local trace lost its annotation")
 		}
 		if !Windowed("trace") {
 			t.Fatal("trace must accept a duration")
@@ -55,23 +57,53 @@ func TestExecutionTrace(t *testing.T) {
 			}
 		}
 	})
-	t.Run("Should refuse unknown trace versions", func(t *testing.T) {
+	t.Run("Should limit trace bytes without interpreting the runtime format", func(t *testing.T) {
 		t.Parallel()
-		var buf traceBuffer
-		if _, err := buf.Write([]byte("unknown format")); !errors.Is(err, errTrace) {
-			t.Fatalf("error = %v", err)
+		var dst bytes.Buffer
+		w := traceWriter{dst: &dst, remaining: 4}
+		if _, err := w.Write([]byte("data")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte("more")); !errors.Is(err, errLimit) || dst.String() != "data" {
+			t.Fatalf("bytes = %q, error = %v", dst.String(), err)
 		}
 	})
 }
 
 func TestProfilePrivacy(t *testing.T) {
-	t.Parallel()
+	t.Run("Should retain source names and session labels for local captures", func(t *testing.T) {
+		var dst bytes.Buffer
+		pprof.Do(t.Context(), pprof.Labels("session_id", "sess-local"), func(ctx context.Context) {
+			if err := Capture(ctx, &dst, "goroutine", 1); err != nil {
+				t.Fatal(err)
+			}
+		})
+		got, err := profile.Parse(&dst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, sample := range got.Sample {
+			if labels := sample.Label["session_id"]; len(labels) == 1 && labels[0] == "sess-local" {
+				for _, loc := range sample.Location {
+					for _, line := range loc.Line {
+						if line.Function != nil && line.Function.Filename != "" {
+							return
+						}
+					}
+				}
+			}
+		}
+		t.Fatal("missing local source names or session label")
+	})
 	t.Run("Should discard paths and unregistered labels before export", func(t *testing.T) {
 		t.Parallel()
 		p := profile.Profile{
 			SampleType: []*profile.ValueType{{Type: "samples", Unit: "count"}},
 			Mapping:    []*profile.Mapping{{ID: 1, File: "/private/executable", BuildID: "id"}},
-			Function:   []*profile.Function{{ID: 1, Name: "worker", Filename: "/private/source.go"}},
+			Function: []*profile.Function{
+				{ID: 1, Name: "worker", Filename: "/private/source.go"},
+				{ID: 2, Name: "read", Filename: "example.org/pkg/read.go"},
+			},
 			Sample: []*profile.Sample{
 				{
 					Value: []int64{1},
@@ -89,7 +121,7 @@ func TestProfilePrivacy(t *testing.T) {
 		if err := p.Write(&src); err != nil {
 			t.Fatal(err)
 		}
-		if err := sanitizeProfile(&dst, src.Bytes(), true); err != nil {
+		if err := sanitizeProfile(&dst, src.Bytes()); err != nil {
 			t.Fatal(err)
 		}
 		got, err := profile.Parse(&dst)
@@ -99,6 +131,9 @@ func TestProfilePrivacy(t *testing.T) {
 		if len(got.Comments) != 0 || got.Mapping[0].File != "" || got.Mapping[0].BuildID != "" ||
 			got.Function[0].Filename != "" {
 			t.Fatal("private profile metadata escaped")
+		}
+		if got.Function[1].Filename != "example.org/pkg/read.go" || got.Function[1].Name != "read" {
+			t.Fatal("module source metadata lost")
 		}
 		if labels := got.Sample[0].Label; len(labels) != 1 || len(labels["operation"]) != 1 ||
 			labels["operation"][0] != "search.index" ||

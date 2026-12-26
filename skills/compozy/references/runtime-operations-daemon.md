@@ -180,6 +180,7 @@ artifact atomically; `-o json` reports its kind and path, not the binary payload
 Use `compozy daemon profile list -o json` to read local archive metadata without a running daemon.
 Each item has `name`, `trigger`, `created_at` and `bytes`. Items appear in time order.
 Read the ZIP files in `$COMPOZY_HOME/captures` locally. They can contain session IDs.
+Local captures retain source positions. Builds without `-trimpath` can include local source paths.
 Each mode-0600 archive has `cpu.pprof`, `execution.trace` and optionally `heap.pprof`.
 
 The global `[observability.capture]` table requires a daemon restart. It has these defaults.

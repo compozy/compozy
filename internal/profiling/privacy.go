@@ -1,24 +1,16 @@
 package profiling
 
 import (
-	"bytes"
 	"errors"
 	"io"
+	"path/filepath"
 
 	"github.com/google/pprof/profile"
 )
 
-// pprof includes executable mappings and source paths even without custom labels.
-// Rebuild its string table before the profile reaches disk or an exporter.
-func writeProfile(dst io.Writer, export bool, collect func(io.Writer) error) error {
-	var raw bytes.Buffer
-	if err := collect(&raw); err != nil {
-		return err
-	}
-	return sanitizeProfile(dst, raw.Bytes(), export)
-}
-
-func sanitizeProfile(dst io.Writer, data []byte, export bool) error {
+// Only background CPU samples leave the machine. Preserve module source names
+// from -trimpath builds for symbolization and drop absolute development paths.
+func sanitizeProfile(dst io.Writer, data []byte) error {
 	p, err := profile.ParseData(data)
 	if err != nil {
 		return errors.New("profiling: cannot decode runtime profile")
@@ -26,10 +18,11 @@ func sanitizeProfile(dst io.Writer, data []byte, export bool) error {
 	for _, m := range p.Mapping {
 		m.File = ""
 		m.BuildID = ""
-		m.HasFilenames = false
 	}
 	for _, f := range p.Function {
-		f.Filename = ""
+		if !filepath.IsLocal(f.Filename) {
+			f.Filename = ""
+		}
 	}
 	for _, sample := range p.Sample {
 		sample.NumLabel = nil
@@ -37,12 +30,6 @@ func sanitizeProfile(dst io.Writer, data []byte, export bool) error {
 		for key, values := range sample.Label {
 			if key == "operation" && len(values) == 1 && fixedOperation(values[0]) {
 				continue
-			}
-			if !export {
-				switch key {
-				case "route", "session_id", "tool", "provider":
-					continue
-				}
 			}
 			delete(sample.Label, key)
 		}
