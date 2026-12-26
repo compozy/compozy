@@ -523,11 +523,11 @@ describe("useSessionCatalogStreams", () => {
       });
       expect(detailReads()).toBe(1);
 
-      act(() => vi.advanceTimersByTime(SIDE_CHAT_REREAD_MS));
+      void act(() => vi.advanceTimersByTime(SIDE_CHAT_REREAD_MS));
       expect(detailReads()).toBe(2);
 
       // Nothing changed since: the interval ends without another read, and the next change is fresh.
-      act(() => vi.advanceTimersByTime(SIDE_CHAT_REREAD_MS * 3));
+      void act(() => vi.advanceTimersByTime(SIDE_CHAT_REREAD_MS * 3));
       expect(detailReads()).toBe(2);
       act(() => {
         change();
