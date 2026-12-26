@@ -13,7 +13,7 @@ export function offerStartedSession(api: SessionsApi, ref: SessionRef, onOpen: (
   sessionNoticeStoreFor(api).show({ kind: "started", onOpen });
 }
 
-/** A start that failed after its sheet closed. The next sheet has the text. */
+/** A start that failed after its sheet closed. */
 export function reportFailedStart(error: NewSessionError): void {
   const { title, detail } = newSessionErrorText(error, getLocale());
   Alert.alert(title, detail ?? undefined);

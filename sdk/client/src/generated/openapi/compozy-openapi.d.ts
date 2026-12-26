@@ -22209,6 +22209,7 @@ export interface components {
     };
     SessionDerivationPayload: {
       copy_omitted_count?: number | null;
+      first_message?: components["schemas"]["SessionFirstMessagePayload"] | null;
       first_prompt: string;
       forked_from_moved?: boolean;
       inherited_message_count?: number | null;
@@ -22377,6 +22378,10 @@ export interface components {
     SessionFilesResponse: {
       entries: components["schemas"]["SessionFileEntryPayload"][];
       truncated: boolean;
+    };
+    SessionFirstMessagePayload: {
+      attachments?: components["schemas"]["PromptAttachmentRef"][];
+      text?: string;
     };
     SessionFolderPayload: {
       /** Format: date-time */

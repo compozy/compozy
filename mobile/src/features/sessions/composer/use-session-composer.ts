@@ -10,7 +10,7 @@ import { useDataSource } from "@/data/data-source-context";
 import { sessionRuntimeProjection } from "@/data/session-runtime";
 import type { SessionRef } from "@/data/sessions";
 
-import type { OpenSessionView } from "../open-session-view";
+import { composerAccess, type OpenSessionView } from "../open-session-view";
 import type { SessionStore } from "../session-store";
 import type { ComposerProps, ImageSource } from "./composer";
 import { MAX_IMAGES } from "./composer-notice";
@@ -65,9 +65,7 @@ export function useSessionComposer({
   const worktree = useWorktreeRepair(sessions, session, store, view);
   const turnRunning = summary?.turn_running ?? false;
   const runtime = sessionRuntimeProjection(summary?.runtime);
-
-  // A stopped session has no stream, and that is not a lost connection.
-  const reachable = summary?.state === "stopped" || view.stream.connection === "live";
+  const { reachable, canOpenRuntime } = composerAccess(summary, view.stream.connection);
 
   useEffect(() => {
     store.outbox.takeRefused().forEach(composer.rejoin);
@@ -174,6 +172,7 @@ export function useSessionComposer({
   return {
     onQuote: composer.setQuote,
     props: {
+      computerName,
       text: draft.text,
       quote: draft.quote,
       images: draft.images,
@@ -198,7 +197,7 @@ export function useSessionComposer({
         store.clearFeedback();
       },
       onPickCommand: command => composer.setText(`${commandToken(command)} `),
-      onOpenRuntime: summary && reachable ? openRuntime : undefined,
+      onOpenRuntime: canOpenRuntime ? openRuntime : undefined,
       onQueueAction: queueAction,
       onCancelEdit: composer.endEdit,
       onRemoveQuote: () => composer.setQuote(null),

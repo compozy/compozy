@@ -53,6 +53,7 @@ export function ThreadViewport({
   startupFailed,
   messageTrail = true,
   emptyState,
+  undeliveredMessage,
   className,
   ...props
 }: ThreadViewportProps & {
@@ -67,6 +68,8 @@ export function ThreadViewport({
   messageTrail?: boolean;
   /** Optional empty-state content for zero-message sessions (e.g. always-on kickoff). */
   emptyState?: ReactNode;
+  /** The sent first message, until the transcript holds a message of the operator. */
+  undeliveredMessage?: ReactNode;
 }) {
   const locale = useLocale();
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -152,6 +155,7 @@ export function ThreadViewport({
                   failure={failure}
                   startupFailed={startupFailed}
                   emptyState={emptyState}
+                  undeliveredMessage={undeliveredMessage}
                   onJumpToMessage={navigation.jumpToMessage}
                 />
               </TranscriptDisclosuresProvider>

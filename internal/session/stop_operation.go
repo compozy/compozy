@@ -269,6 +269,10 @@ func (m *Manager) startSessionStopTermination(
 			target := m.sessionStopTerminationTarget(session, promptDone, cause)
 			result, ladderErr = m.runTerminationLadder(ctx, stopProc, target)
 		}
+		if err := m.stopStartSurvivor(session); err != nil {
+			result.Verified = false
+			ladderErr = errors.Join(ladderErr, err)
+		}
 		outcome := result.StopOutcome
 		outcome.Cause = cause
 		run.outcome, run.err = outcome, errors.Join(ladderErr, result.observationErr)

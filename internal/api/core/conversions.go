@@ -93,7 +93,7 @@ func sessionPayloadFromInfoAt(info *session.Info, spawnMaxChildren int, now time
 	if activity := RuntimeActivityPayloadFromSessionMeta(info.Liveness, now); activity != nil {
 		payload.Activity = activity
 	}
-	payload.Derivation = sessionDerivationPayload(info.Derivation)
+	payload.Derivation = sessionDerivationPayload(info)
 	payload.ParentTitle = info.ParentTitle
 	payload.TreeParentSessionID = info.TreeParentSessionID
 	if info.BoardColumn != "" {

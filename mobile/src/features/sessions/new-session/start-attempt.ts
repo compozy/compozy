@@ -1,50 +1,64 @@
-import type { PromptSend } from "@compozy/client-core";
-
 import type { KeyValueStore } from "@/data/key-value-store";
 import type { SessionRef } from "@/data/sessions";
 
-/** A start that did not end yet. It has all that a repeat needs to stay the same start. */
-export interface StartAttempt {
+import { createDraftStorage } from "../composer/draft-storage";
+
+interface StartAttempt {
   /** The computer, the project, and the agent. */
   choice: string;
-  /** The computer creates one session for one key. */
   key: string;
-  /** Null until the computer answers. */
-  ref: SessionRef | null;
-  send: PromptSend;
   startedAt: number;
 }
 
 type AttemptStore = Pick<KeyValueStore, "getString" | "set" | "remove">;
 
-const KEY = "new-session.attempt";
-/** A computer forgets the key of a new session after this time. */
+const KEY = "new-session.attempts";
+/** The computer remembers a creation key for ten minutes. */
 const LIFETIME_MS = 10 * 60_000;
 
-/**
- * The last start in the encrypted store. A sheet that opens again, or an app that starts again,
- * then repeats it and does not make a second session. Sign-out deletes it with that store.
- */
+function isRecent(value: unknown): value is StartAttempt {
+  if (!value || typeof value !== "object") return false;
+  const { choice, key, startedAt } = value as Partial<StartAttempt>;
+  return (
+    typeof choice === "string" &&
+    typeof key === "string" &&
+    key.length > 0 &&
+    typeof startedAt === "number" &&
+    Date.now() - startedAt < LIFETIME_MS
+  );
+}
+
+/** Keep unresolved starts separate when the user changes projects between retries. */
 export function createAttemptStorage(store: AttemptStore) {
-  const read = (): StartAttempt | null => {
+  const attempts = (): StartAttempt[] => {
     try {
-      const saved = JSON.parse(store.getString(KEY) ?? "null") as StartAttempt | null;
-      return saved && Date.now() - saved.startedAt < LIFETIME_MS ? saved : null;
+      const saved: unknown = JSON.parse(store.getString(KEY) ?? "null");
+      return Array.isArray(saved) ? saved.filter(isRecent) : [];
     } catch {
-      // An unreadable start is the same as no start. The next one replaces it.
-      return null;
+      return [];
     }
   };
   return {
-    /** The start with the same choice and the same text. */
-    find(choice: string, text: string): StartAttempt | null {
-      const saved = read();
-      return saved?.choice === choice && saved.send?.text === text ? saved : null;
+    find: (choice: string) => attempts().find(item => item.choice === choice),
+    save(attempt: StartAttempt) {
+      const others = attempts().filter(item => item.choice !== attempt.choice);
+      store.set(KEY, JSON.stringify([...others, attempt]));
     },
-    save: (attempt: StartAttempt) => store.set(KEY, JSON.stringify(attempt)),
-    /** Removes this start. A newer one stays. */
-    remove(key: string) {
-      if (read()?.key === key) store.remove(KEY);
+    finish(key: string, ref: SessionRef) {
+      // Test builds kept one draft on the sheet. Move only its text and never replay a send.
+      const text = store.getString("new-session.draft");
+      if (text) {
+        // After a lost reply, the user may have opened the session from the list and typed there.
+        const draft = createDraftStorage(store, ref);
+        const existing = draft.read();
+        if (existing !== text) draft.write(existing ? `${existing}\n\n${text}` : text);
+      }
+      store.remove("new-session.draft");
+      store.remove("new-session.attempt");
+
+      const remaining = attempts().filter(item => item.key !== key);
+      if (remaining.length) store.set(KEY, JSON.stringify(remaining));
+      else store.remove(KEY);
     },
   };
 }

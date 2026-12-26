@@ -319,8 +319,28 @@ export const NewSession: Story = {
   args: {
     title: "New session",
     state: ready([]),
-    // The agent reports its context after its first turn.
-    composer: { ...composer, contextPercent: null },
+    composer: { ...composer, commands: [], contextPercent: null, autoFocus: true },
+  },
+};
+
+export const ProviderSignedOut: Story = {
+  args: {
+    title: "New session",
+    state: ready([], {
+      outgoing: [{ id: "out_1", text: "Review the report.", images: [], status: "failed" }],
+    }),
+    composer: {
+      ...composer,
+      commands: [],
+      contextPercent: null,
+      computerName: COMPUTER,
+      feedback: {
+        kind: "refused",
+        lead: "not_sent",
+        rest: { text: "Claude is signed out." },
+        needsLogin: true,
+      },
+    },
   },
 };
 

@@ -110,6 +110,7 @@ type Info struct {
 	Lineage                  *store.SessionLineage
 	// Derivation is present only on continued or forked children.
 	Derivation             *store.SessionDerivation
+	FirstMessagePending    bool // unset on inventory rows
 	State                  State
 	Prompting              bool
 	PendingPermission      bool
@@ -325,13 +326,13 @@ type Session struct {
 	nativeToolsUnavailable bool
 
 	sessionDir                 string
-	metaPath                   string
-	dbPath                     string
+	metaPath, dbPath           string
 	recorder                   EventRecorder
 	contextHistory             *contextHistory // belongs to recorder
 	process                    *AgentProcess
 	worktreeForkReserved       bool
 	worktreeBindingReserved    bool
+	agentStart                 agentStart // Protected by mu.
 	worktreeBindingAdmissionMu sync.RWMutex
 	worktreeTransition         *store.SessionWorktreeTransition
 	promptSetupCount           int

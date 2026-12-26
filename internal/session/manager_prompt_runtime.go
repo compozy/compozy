@@ -266,7 +266,7 @@ func (m *Manager) replacePromptRuntime(
 	if err := session.beginRuntimeTransition(status, strategy, m.now()); err != nil {
 		return nil, err
 	}
-	candidate, err := m.launchPromptRuntimeCandidate(ctx, session, plan, &runtime, native)
+	candidate, err := m.launchPromptRuntime(ctx, session, plan, &runtime, native)
 	if err != nil {
 		restoreErr := m.restorePromptRuntimeSnapshot(session, snapshot, err)
 		if _, hosted := errors.AsType[*HostedMCPReadinessError](err); snapshot.process == nil && hosted {
@@ -291,7 +291,7 @@ func (m *Manager) replacePromptRuntime(
 		cleanupCtx, cancel := m.lifecycleCleanupContext()
 		defer cancel()
 		restoreErr := m.persistSessionLifecycleState(cleanupCtx, session, false)
-		stopErr := m.stopReplacedRuntime(session, candidate, false)
+		stopErr := m.discardStartedAgent(session, candidate)
 		// ACP already accepted the candidate: report an accepted failure (ADR-005).
 		return nil, acp.WrapAcceptedStart(candidate.SessionID, errors.Join(err, restoreErr, stopErr))
 	}
@@ -325,7 +325,11 @@ func (m *Manager) restorePromptRuntimeSnapshot(
 	snapshot *runtimeBindingSnapshot,
 	cause error,
 ) error {
-	session.restoreRuntimeBinding(snapshot, cause.Error(), m.now())
+	failure := cause.Error()
+	if errors.Is(cause, context.Canceled) && !errors.Is(cause, acp.ErrStartCleanupFailed) {
+		failure = "" // A canceled start says nothing about the runtime, unless its process stays.
+	}
+	session.restoreRuntimeBinding(snapshot, failure, m.now())
 	cleanupCtx, cancel := m.lifecycleCleanupContext()
 	defer cancel()
 	return m.persistSessionLifecycleState(cleanupCtx, session, false)

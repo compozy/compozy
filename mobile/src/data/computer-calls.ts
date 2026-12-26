@@ -45,6 +45,8 @@ export function jsonPost(body: unknown, headers?: Record<string, string>): Reque
 async function refusal(response: Response): Promise<ComputerApiError> {
   const body = parseStreamPayload<{
     code?: string;
+    field?: string;
+    details?: { field?: string };
     error?: string;
     message?: string;
     provider_error?: string;
@@ -52,6 +54,7 @@ async function refusal(response: Response): Promise<ComputerApiError> {
   }>(await response.text().catch(() => ""));
   return new ComputerApiError({
     status: response.status,
+    field: body?.field ?? body?.details?.field,
     code: body?.code ?? body?.diagnostic?.code ?? null,
     message: body?.message ?? body?.error,
     providerError: body?.provider_error ?? null,

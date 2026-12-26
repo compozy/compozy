@@ -1583,6 +1583,7 @@ func TestSideLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		side, _ := h.manager.Get(opened.ChildSessionID)
+		waitForDeriveConsumption(t, h, side.ID)
 		waitForCondition(t, "side turn running", side.IsPrompting)
 		if _, err := h.manager.Archive(
 			t.Context(),
@@ -1761,6 +1762,7 @@ func TestSideLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		waitForDeriveConsumption(t, h, result.ChildSessionID)
 		// UT-025
 		if err := h.manager.Stop(t.Context(), source.ID); err != nil {
 			t.Fatal(err)

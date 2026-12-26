@@ -120,7 +120,7 @@
     "mobile_composer_runtime_load_failed": "Não foi possível carregar os modelos deste computador.",
     "mobile_composer_runtime_try_again": "Tentar de novo",
     "mobile_composer_runtime_conflict": "O runtime mudou no computador. Esta é a seleção atual.",
-    "mobile_composer_runtime_unreachable": "Não foi possível conectar ao computador. O runtime não mudou.",
+    "mobile_composer_runtime_unreachable": "O computador não respondeu. Confira o runtime antes de enviar uma mensagem.",
     "mobile_composer_runtime_widens_permissions": "Esta alteração removeria um limite de permissão da sessão. Faça a alteração no computador.",
     "mobile_composer_worktree_missing": "A pasta da worktree não existe mais. Sua conversa está salva.",
     "mobile_composer_worktree_named": "A pasta da worktree “{name}” não existe mais. Sua conversa está salva.",

@@ -12,6 +12,8 @@ export class ComputerApiError extends Error {
   readonly status: number;
   /** Error code of the computer (`session_not_found`) or of the transport (`suspended`). */
   readonly code: string | null;
+  /** The request field that the computer refused. */
+  readonly field: string | null;
   /** `provider_error` of the answer: the text of the agent's provider, when it sent one. */
   readonly providerError: string | null;
   /**
@@ -22,6 +24,7 @@ export class ComputerApiError extends Error {
 
   constructor(input: {
     status: number;
+    field?: string | null;
     code?: string | null;
     message?: string;
     providerError?: string | null;
@@ -29,6 +32,7 @@ export class ComputerApiError extends Error {
     super(input.message || "The computer did not answer.");
     this.name = "ComputerApiError";
     this.status = input.status;
+    this.field = input.field ?? null;
     this.code =
       input.status > 0 && !input.providerError && missingWorktreeError(input.message)
         ? "worktree_missing"
@@ -60,4 +64,8 @@ export function toComputerApiError(cause: unknown): ComputerApiError {
 
 export function isSuspended(cause: unknown): boolean {
   return toComputerApiError(cause).code === SUSPENDED_CODE;
+}
+
+export function providerNeedsLogin(code: string | null | undefined): boolean {
+  return code === "provider_not_authenticated" || code === "provider_auth_required";
 }
