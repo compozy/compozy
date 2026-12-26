@@ -63,6 +63,7 @@ const webDomTsTests = [
   "src/systems/os/lib/__tests__/attention-model.test.ts",
   "src/systems/os/lib/__tests__/cmd-palette-client-ops.test.ts",
   "src/systems/os/lib/__tests__/cmd-palette-dispatch.test.ts",
+  "src/systems/os/lib/__tests__/cmd-palette-registry.test.ts",
   "src/systems/os/lib/__tests__/layout-gesture-cancellation.test.ts",
   "src/systems/os/lib/__tests__/os-palette-domain-search.test.ts",
   "src/systems/os/lib/__tests__/palette-session-filters.test.ts",

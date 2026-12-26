@@ -4048,7 +4048,7 @@ func TestPhoneAnswersInSessionOwnerProfile(t *testing.T) {
 			broker := &phoneAnswerBroker{}
 			handlers.Clarify = broker
 			engine := newTestRouter(t, handlers)
-			base := "/api/workspaces/" + tc.ref + "/sessions/sess-work"
+			base := "http://127.0.0.1/api/workspaces/" + tc.ref + "/sessions/sess-work"
 			for _, call := range []struct {
 				method, path, body string
 				want               int
