@@ -2048,6 +2048,7 @@ body
 
 		sess := &session.Session{
 			ID:          "sess-1",
+			ProfileID:   store.DefaultProfileID,
 			Name:        "demo",
 			AgentName:   "coder",
 			WorkspaceID: resolvedWorkspace.ID,
