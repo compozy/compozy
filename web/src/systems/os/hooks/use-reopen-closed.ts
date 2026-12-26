@@ -27,7 +27,7 @@ export function useReopenClosed() {
   const { destination: profile } = useProfileReadScope();
   return (focusedWindowId: string | null) => {
     const browser = browserWindowCommands(focusedWindowId);
-    const { lastClose } = browserWindowsStore.getSnapshot().context;
+    const { lastClose, restoring } = browserWindowsStore.getSnapshot().context;
     const partition = manager.getState().client?.workspaceId ?? null;
     const inScope = lastClose && lastClose.partition === partition && lastClose.profile === profile;
     const pageOnly = inScope && (lastClose.retry || lastClose.promptShown);
@@ -40,6 +40,7 @@ export function useReopenClosed() {
       return;
     }
     const { home, windowId, pageToReopen } = lastClose;
+    if (restoring?.pageToReopen === pageToReopen) return;
     browserWindowsStore.trigger.restoreStarted();
     // Consume the window history entry once. Only the page can need another attempt.
     const restored = pageOnly ? Promise.resolve(true) : manager.reopenWindow().completion;
@@ -58,12 +59,16 @@ export function useReopenClosed() {
       return window ? { route: window.route, page: shownPage(window) } : undefined;
     });
     let retry: typeof lastClose.retry;
+    let consumed: typeof lastClose.consumed;
     void Promise.all([selection, pageToReopen()])
       .then(async ([initial, closed]) => {
         if (!initial || !closed || !restoredBrowser()) return;
+        if (lastClose.consumed?.tab_id === closed.tab_id && lastClose.consumed.life === closed.life)
+          return;
         retry = initial;
         const tab = await reopenBrowserWindowPage(client, browserHomeScope(home, profile), closed);
         retry = undefined;
+        consumed = closed;
         // Keep the recovered tab in the strip when the operator has already selected another page.
         const current = restoredBrowser();
         if (
@@ -82,6 +87,8 @@ export function useReopenClosed() {
           tone: "error",
         });
       })
-      .finally(() => browserWindowsStore.trigger.restoreFinished({ close: lastClose, retry }));
+      .finally(() =>
+        browserWindowsStore.trigger.restoreFinished({ close: lastClose, retry, consumed })
+      );
   };
 }

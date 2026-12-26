@@ -1473,10 +1473,12 @@ describe("Closing Browser pages (UT-026)", () => {
   });
 
   it.each([
-    { choice: "Stay", sibling: false, expected: "brw_1", early: false },
-    { choice: "Leave", sibling: false, expected: "brw_2", early: false },
-    { choice: "Leave", sibling: true, expected: "brw_3", early: false },
-    { choice: "Leave", sibling: false, expected: "brw_2", early: true },
+    { choice: "Stay", sibling: false, expected: "brw_1", early: "none" },
+    { choice: "Leave", sibling: false, expected: "brw_2", early: "none" },
+    { choice: "Leave", sibling: true, expected: "brw_3", early: "none" },
+    { choice: "Leave", sibling: false, expected: "brw_2", early: "succeeded" },
+    { choice: "Stay", sibling: false, expected: "brw_1", early: "failed" },
+    { choice: "Stay", sibling: false, expected: null, early: "succeeded" },
   ])(
     "recovers $expected in the prompt window after $choice (early Reopen: $early)",
     async ({ choice, sibling, expected, early }) => {
@@ -1490,14 +1492,19 @@ describe("Closing Browser pages (UT-026)", () => {
       harness.open.mockReturnValueOnce(opening.promise);
       const reopen = vi
         .spyOn(browserApi, "reopenTab")
-        .mockResolvedValue({ ...first, tab_id: expected, life: life + 2 });
+        .mockResolvedValue({ ...first, tab_id: expected ?? first.tab_id, life: life + 2 });
       const settle = await closeView();
       unmountWindow();
       await settle(true);
       await waitFor(() => expect(harness.open).toHaveBeenCalledOnce());
       const id = harness.open.mock.calls[0]![0].newWindowId as string;
-      if (early) {
-        reopen.mockResolvedValueOnce({ ...first, life: life + 2 });
+      if (early !== "none") {
+        if (early === "failed") {
+          vi.spyOn(toast, "error").mockReturnValue("failure");
+          reopen.mockRejectedValueOnce(new BrowserApiError("Offline", 500, "browser_failed"));
+        } else {
+          reopen.mockResolvedValueOnce({ ...first, life: life + 2 });
+        }
         await act(async () => reopenClosed(null));
         expect(harness.reopenWindow).toHaveBeenCalledOnce();
       }
@@ -1507,13 +1514,14 @@ describe("Closing Browser pages (UT-026)", () => {
         route: { pathname: "/browser/brw_2", search: home },
       };
       await act(async () => opening.resolve(id));
-      if (early) {
+      if (early !== "none") {
         await waitFor(() =>
           expect(reopen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), {
             tab_id: first.tab_id,
             life,
           })
         );
+        await waitFor(() => expect(browserWindowsStore.getSnapshot().context.restoring).toBeNull());
         reopen.mockClear();
       }
       list.mockResolvedValue(browserTabPageFixture(sibling ? [third] : []));
@@ -1538,13 +1546,17 @@ describe("Closing Browser pages (UT-026)", () => {
       );
       await userEvent.click(screen.getByRole("button", { name: choice }));
       await act(async () => reopenClosed(id));
-      await waitFor(() =>
-        expect(reopen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), {
-          tab_id: expected,
-          life,
-        })
-      );
-      expect(harness.reopenWindow).toHaveBeenCalledTimes(early ? 1 : 0);
+      if (expected === null) {
+        expect(reopen).not.toHaveBeenCalled();
+      } else {
+        await waitFor(() =>
+          expect(reopen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), {
+            tab_id: expected,
+            life,
+          })
+        );
+      }
+      expect(harness.reopenWindow).toHaveBeenCalledTimes(early === "none" ? 0 : 1);
     }
   );
 

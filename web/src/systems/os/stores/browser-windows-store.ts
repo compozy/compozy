@@ -15,13 +15,17 @@ interface LocalSelection {
   openerId?: string;
 }
 
+type ClosedPage = Pick<BrowserTab, "tab_id" | "life">;
+
 /** Reopen waits for the daemon to confirm that the last page closed. */
 interface BrowserClose {
   windowId: string;
   home: BrowserHome;
   partition: string | null;
   profile: string | undefined;
-  pageToReopen: () => Promise<Pick<BrowserTab, "tab_id" | "life"> | null>;
+  pageToReopen: () => Promise<ClosedPage | null>;
+  /** The prompt can still report another close after the first page returns. */
+  consumed?: ClosedPage;
   promptShown?: boolean;
   /** A retry owns the page only. The window already consumed its history entry. */
   retry?: { route: OsWindowRoute; page: string | undefined };
@@ -100,15 +104,25 @@ export const browserWindowsStore = createStore({
       };
     },
     restoreStarted: context => ({ ...context, restoring: context.lastClose, lastClose: null }),
-    restoreFinished: (context, event: { close: BrowserClose; retry?: BrowserClose["retry"] }) =>
-      context.restoring !== event.close
-        ? context
-        : {
-            ...context,
-            restoring: null,
-            lastClose:
-              context.lastClose ?? (event.retry ? { ...event.close, retry: event.retry } : null),
-          },
+    restoreFinished: (
+      context,
+      event: { close: BrowserClose; retry?: BrowserClose["retry"]; consumed?: ClosedPage }
+    ) => {
+      if (context.restoring !== event.close) return context;
+      const prompt = context.lastClose;
+      // A prompt has its own selection. Keep its exact page available if the request failed.
+      let lastClose: BrowserClose | null = event.retry
+        ? { ...event.close, retry: event.retry }
+        : null;
+      if (prompt) {
+        lastClose = {
+          ...prompt,
+          consumed: event.consumed ?? prompt.consumed,
+          retry: prompt.windowId === event.close.windowId ? event.retry : undefined,
+        };
+      }
+      return { ...context, restoring: null, lastClose };
+    },
     closeRestored: context => ({ ...context, lastClose: null, restoring: null }),
   },
 });

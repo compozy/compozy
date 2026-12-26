@@ -112,6 +112,8 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
       Repeat with **Leave**. Verify that the third page returns.
       Press Reopen while the prompt window opens. Verify that the first page returns.
       Select **Leave** and press Reopen again. Verify that the prompting page returns without another window restore.
+      Repeat with a failed first Reopen request. Select **Stay** and press Reopen again.
+      Verify that the first page returns in the prompt window. No other window opens.
     - Interrupt the request to reopen a page. Repeat the shortcut. Verify that it restores the same page and no other window.
     - Let another client close the last page first. Verify that the shortcut restores only the window.
     - Close two pages. Make one close fail. Verify that the shortcut restores the page that closed.

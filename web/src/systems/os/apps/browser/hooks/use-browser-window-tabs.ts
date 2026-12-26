@@ -298,18 +298,12 @@ export function useBrowserWindowTabs({
       closed,
       tabId => {
         const newWindowId = randomOsWindowId();
-        const batch = pending;
         opening = coordinator
           .userOpen({ app: "browser", route: browserHomeRoute(home, tabId), newWindowId })
           .then(id => {
             if (!id) return;
             // A conflict can put the prompt in a view that another client just opened.
             if (id === newWindowId) promptWindow = id;
-            const { restoring } = browserWindowsStore.getSnapshot().context;
-            if (restoring?.pageToReopen === pageToReopen && pending === batch) {
-              // The current restore already owns the previous page. Leave can supply the next one.
-              pending = Promise.resolve(null);
-            }
             browserWindowsStore.trigger.promptShown({ windowId: id, pageToReopen });
           });
       },
