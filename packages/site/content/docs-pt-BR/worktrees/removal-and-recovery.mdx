@@ -117,6 +117,8 @@ Após as verificações de segurança, os hooks de remoção e a limpeza configu
 
 Em uma worktree registrada sem alterações, selecione **Remover com submódulos** para confirmar a exclusão dos arquivos locais dos submódulos.
 O CompozyOS mantém sua branch e verifica cada submódulo preenchido, inclusive os aninhados.
+O Git pode manter o repositório de um submódulo depois que `git submodule deinit` esvazia a pasta.
+O CompozyOS verifica o histórico desses repositórios no diretório Git da worktree vinculada.
 Alterações locais ou commits que as branches de rastreamento remoto não contêm impedem a confirmação.
 Faça push em cada submódulo antes da remoção.
 Os clientes HTTP e UDS recebem `409` com `worktree_submodules_require_confirmation`. Repita a solicitação DELETE com

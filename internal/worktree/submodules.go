@@ -5,13 +5,15 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 )
 
 const (
-	submoduleFile = ".gitmodules"
+	submoduleFile     = ".gitmodules"
+	submoduleStoreDir = "modules"
 	// submodulePathKeys matches the folder key of each submodule in .gitmodules.
 	submodulePathKeys = `^submodule\..*\.path$`
 )
@@ -89,14 +91,27 @@ func (s *Service) RemoveWithSubmodules(ctx context.Context, workspaceID, id stri
 }
 
 // An ignore setting inside a submodule can hide its children from the parent.
-func (s *Service) confirmCleanSubmodules(ctx context.Context, root string, mode removalMode) (bool, error) {
-	if !mode.confirmSubmodules || mode.force || len(s.projectSubmodules(ctx, root)) == 0 {
+func (s *Service) confirmCleanSubmodules(ctx context.Context, item Worktree, mode removalMode) (bool, error) {
+	if !mode.confirmSubmodules || mode.force {
 		return false, nil
 	}
-	checkouts := []string{root}
+	// validateRemovalIdentity has just matched this linked checkout's absolute
+	// Git directory to its backlink. The shared common directory is unrelated.
+	repositories, err := retainedModuleRepositories(item.GitDir)
+	if err != nil {
+		return false, errors.Join(ErrSafetyCheckFailed, err)
+	}
+	checkouts := []string{item.Path}
 	for i := 0; i < len(checkouts); i++ {
-		if err := s.checkSubmoduleRemoval(ctx, checkouts[i], i != 0); err != nil {
+		if err := s.checkSubmoduleFiles(ctx, checkouts[i]); err != nil {
 			return false, err
+		}
+		if i != 0 {
+			gitDir, err := s.resolveGitDir(ctx, checkouts[i])
+			if err != nil {
+				return false, errors.Join(ErrSafetyCheckFailed, err)
+			}
+			repositories[gitDir] = struct{}{}
 		}
 		children, err := s.populatedGitlinks(ctx, checkouts[i])
 		if err != nil {
@@ -104,10 +119,15 @@ func (s *Service) confirmCleanSubmodules(ctx context.Context, root string, mode 
 		}
 		checkouts = append(checkouts, children...)
 	}
-	return len(checkouts) > 1, nil
+	for gitDir := range repositories {
+		if err := s.checkSubmoduleHistory(ctx, item.Path, gitDir); err != nil {
+			return false, err
+		}
+	}
+	return len(checkouts) > 1 && len(s.projectSubmodules(ctx, item.Path)) > 0, nil
 }
 
-func (s *Service) checkSubmoduleRemoval(ctx context.Context, root string, submodule bool) error {
+func (s *Service) checkSubmoduleFiles(ctx context.Context, root string) error {
 	stdout, _, err := s.runner.Run(
 		ctx, root, "-c", "status.showUntrackedFiles=all", "status",
 		"--porcelain=v2", "--untracked-files=all", "--ignore-submodules=none", "-z",
@@ -118,13 +138,15 @@ func (s *Service) checkSubmoduleRemoval(ctx context.Context, root string, submod
 	if len(stdout) != 0 {
 		return refusal(ErrSafetyCheckFailed, "the checkout or a submodule has changes")
 	}
-	if !submodule {
-		return nil
-	}
-	// Git can delete a linked checkout's private module repository. Check all
-	// refs and reflogs, including local branches other than the current HEAD.
+	return nil
+}
+
+func (s *Service) checkSubmoduleHistory(ctx context.Context, root, gitDir string) error {
+	// A deinitialized module can retain a core.worktree path that no longer
+	// exists. Supply an existing directory for this history-only command.
 	unpublished, _, err := s.runner.Run(
-		ctx, root, "rev-list", "--max-count=1", "--all", "--reflog", "--not", "--remotes",
+		ctx, root, gitDirFlag, gitDir, "--work-tree", root,
+		removalRevListCommand, "--max-count=1", "--all", "--reflog", "--not", "--remotes",
 	)
 	if err != nil {
 		return errors.Join(ErrSafetyCheckFailed, err)
@@ -133,6 +155,60 @@ func (s *Service) checkSubmoduleRemoval(ctx context.Context, root string, submod
 		return refusal(ErrSafetyCheckFailed, "a submodule has commits outside its remote-tracking branches")
 	}
 	return nil
+}
+
+// Git retains repositories under modules/<name> after deinitialization.
+// Names can contain path separators and need not match the checkout paths.
+// Descend into nested module stores, never into object or reference trees.
+func retainedModuleRepositories(gitDir string) (map[string]struct{}, error) {
+	admin, err := os.OpenRoot(gitDir)
+	if err != nil {
+		return nil, err
+	}
+	defer admin.Close()
+	repositories := make(map[string]struct{})
+	directories := []string{submoduleStoreDir}
+	for index := 0; index < len(directories); index++ {
+		dir := directories[index]
+		entries, err := moduleStoreEntries(admin, dir)
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				return nil, errors.New("worktree: unexpected entry in the submodule store")
+			}
+			path := filepath.Join(dir, entry.Name())
+			head, err := admin.Lstat(filepath.Join(path, removalHeadRef))
+			if errors.Is(err, os.ErrNotExist) {
+				directories = append(directories, path)
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			if !head.Mode().IsRegular() {
+				return nil, errors.New("worktree: invalid submodule repository HEAD")
+			}
+			repositories[filepath.Join(gitDir, path)] = struct{}{}
+			directories = append(directories, filepath.Join(path, submoduleStoreDir))
+		}
+	}
+	return repositories, nil
+}
+
+func moduleStoreEntries(admin *os.Root, dir string) ([]fs.DirEntry, error) {
+	info, err := admin.Lstat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errors.New("worktree: invalid submodule store")
+	}
+	return fs.ReadDir(admin.FS(), filepath.ToSlash(dir))
 }
 
 // The index identifies Git links independently of submodule names, ignore

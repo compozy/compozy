@@ -143,4 +143,9 @@ missing-checkout dialog, and its removal text names no branch.
 9. In a clean submodule, create a local branch with an unpublished commit. Return to the original commit.
 10. Confirm removal. Verify that the private branch still points to the unpublished commit.
 
-The nested and private-branch cases await a live walk.
+11. Initialize a second clean submodule. Deinitialize the first submodule in the linked worktree.
+12. Repeat confirmation. Verify the first submodule's private branch remains in the linked worktree's Git directory.
+13. Repeat with a private branch only in the main checkout. Confirm removal of the linked worktree.
+14. Verify the main checkout still has its private branch.
+
+The nested, retained and private-branch cases await a live walk.

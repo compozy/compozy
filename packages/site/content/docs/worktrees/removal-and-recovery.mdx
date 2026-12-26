@@ -160,6 +160,8 @@ also when the submodules have no changes. Safety checks and teardown still contr
 
 For a clean registered worktree, select **Remove with submodules** to confirm deletion of the local submodule files.
 CompozyOS keeps your branch and checks each populated submodule, including nested submodules.
+Git can retain a submodule repository after `git submodule deinit` empties its directory.
+CompozyOS checks the history of those repositories in the linked worktree's Git directory.
 Local changes or commits outside the remote-tracking branches block confirmation.
 Push your work in each submodule before removal.
 HTTP and UDS clients receive `409` with `worktree_submodules_require_confirmation`. Repeat the DELETE request with

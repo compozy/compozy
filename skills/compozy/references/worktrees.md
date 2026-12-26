@@ -56,7 +56,8 @@ when the submodules have no changes. Push the work in each submodule before a fo
 For a clean registered checkout, `worktree_submodules_require_confirmation` asks for separate approval.
 The Web dialog offers **Remove with submodules**. HTTP and UDS clients can send `confirm_submodules=true`
 on the same DELETE request. Omit `force` and `delete_branch`.
-CompozyOS checks populated submodules recursively. Changes or commits outside remote-tracking branches block confirmation.
+CompozyOS checks populated submodules recursively. It also checks repositories the linked worktree retains after submodule deinitialization.
+Changes or commits outside remote-tracking branches block confirmation.
 Preserve that work before you retry.
 
 Creation is asynchronous. Follow the catalog/per-worktree streams or inspect the record while it is

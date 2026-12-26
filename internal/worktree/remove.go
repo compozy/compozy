@@ -231,7 +231,7 @@ func (s *Service) runFencedRemoval(
 	if presence == checkoutAbsent {
 		return false, nil, s.removeAbsentCheckout(ctx, workspaceRoot, commonDir, item, force)
 	}
-	allowSubmodules, err := s.confirmCleanSubmodules(ctx, item.Path, mode)
+	allowSubmodules, err := s.confirmCleanSubmodules(ctx, item, mode)
 	if err != nil {
 		return false, nil, err
 	}

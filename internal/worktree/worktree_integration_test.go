@@ -527,6 +527,61 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		assertFileContent(t, filepath.Join(module.workspace.Root, "README.md"), "initial\n")
 	})
 
+	for _, privateInLink := range []bool{true, false} {
+		location := "project"
+		if privateInLink {
+			location = "linked worktree"
+		}
+		t.Run("Should scope deinitialized submodule history to the "+location, func(t *testing.T) {
+			t.Parallel()
+			f := newRealGitFixture(t)
+			module := newRealGitFixture(t)
+			const allowLocal = "protocol.file.allow=always"
+			root := f.workspace.Root
+			f.git(root, "-c", allowLocal, "submodule", "add", "--name", "libs/retained",
+				module.workspace.Root, "inactive")
+			f.git(root, "-c", allowLocal, "submodule", "add", module.workspace.Root, "active")
+			f.git(root, "commit", "-am", "add both modules")
+			item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+				ProfileID: testWorktreeProfileID, Name: "Retained modules",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.git(item.Path, "-c", allowLocal, "submodule", "update", "--init")
+			if got := f.git(item.Path, "rev-parse", "--absolute-git-dir"); got != item.GitDir {
+				t.Fatalf("linked Git directory = %q, recorded %q", got, item.GitDir)
+			}
+			privateRoot := root
+			if privateInLink {
+				privateRoot = item.Path
+			}
+			privateCheckout := filepath.Join(privateRoot, "inactive")
+			privateRepo := f.git(privateCheckout, "rev-parse", "--absolute-git-dir")
+			private := f.git(privateCheckout, "-c", "user.name=Compozy Integration",
+				"-c", "user.email=integration@compozy.test", "commit-tree", "HEAD^{tree}",
+				"-p", "HEAD", "-m", "private work")
+			f.git(privateCheckout, "branch", "private", private)
+			f.git(item.Path, "submodule", "deinit", "--", "inactive")
+			if _, err := os.Lstat(filepath.Join(item.Path, "inactive", ".git")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("inactive checkout still has Git metadata: %v", err)
+			}
+			assertFileContent(t, filepath.Join(item.Path, "active", "README.md"), "initial\n")
+			refused, err := f.service.RemoveWithSubmodules(t.Context(), f.workspace.ID, item.ID)
+			if privateInLink {
+				if !errors.Is(err, ErrSafetyCheckFailed) || f.item(item.ID).State != StateReady {
+					t.Fatalf("retained private branch removal = %#v, %v", refused, err)
+				}
+				assertFileContent(t, filepath.Join(item.Path, "active", "README.md"), "initial\n")
+			} else if err != nil || refused != nil || f.item(item.ID).State != StateRemoved {
+				t.Fatalf("unrelated project branch blocked clean checkout removal = %#v, %v", refused, err)
+			}
+			if got := f.git(root, "--git-dir", privateRepo, "--work-tree", root, "rev-parse", "refs/heads/private"); got != private {
+				t.Fatalf("private branch = %s, want %s", got, private)
+			}
+		})
+	}
+
 	t.Run("Should protect hidden changes and private history in nested submodules", func(t *testing.T) {
 		t.Parallel()
 		f := newRealGitFixture(t)
@@ -575,6 +630,12 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		refuse()
 		if got := f.git(child, "rev-parse", "refs/heads/private"); got != private {
 			t.Fatalf("private commit = %s, want %s", got, private)
+		}
+		privateRepo := f.git(child, "rev-parse", "--absolute-git-dir")
+		f.git(parent, "submodule", "deinit", "--", "nested")
+		refuse()
+		if got := f.git(parent, "--git-dir", privateRepo, "--work-tree", parent, "rev-parse", "refs/heads/private"); got != private {
+			t.Fatalf("retained nested commit = %s, want %s", got, private)
 		}
 	})
 
