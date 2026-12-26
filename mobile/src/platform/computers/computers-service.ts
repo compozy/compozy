@@ -217,9 +217,12 @@ export class ComputersService implements ComputersApi {
       ].includes(code)
     )
       return;
+    // The native tunnel can outlive this service. A refusal can precede its first connection result.
+    const computer = this.find(computerId);
+    if (!computer || !accepts(computer)) return;
     const connection = this.connections.get(computerId);
-    if (connection?.code !== null) return;
-    this.record(computerId, { ...connection, code });
+    if (connection && connection.code !== null) return;
+    this.record(computerId, { target: connection?.target ?? connectTarget(computer), code });
   };
 
   /** Forgets every computer and connection result (sign-out). The bridge drops its own tunnels. */

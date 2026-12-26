@@ -130,6 +130,27 @@ describe("ComputersService", () => {
     expect(statuses()).toEqual(["access_unconfirmed"]);
   });
 
+  test("records a refusal before the first connection result only for an eligible computer", async () => {
+    const { service, poll, statuses } = setup(
+      [base, { ...base, id: "cmp_02", online: false }],
+      async () => undefined
+    );
+    const changed = jest.fn();
+    service.onChange(changed);
+    await service.list();
+    service.reportFailure("cmp_unknown", "access_unconfirmed");
+    service.reportFailure("cmp_02", "access_unconfirmed");
+    expect(changed).not.toHaveBeenCalled();
+
+    service.reportFailure("cmp_01", "access_unconfirmed");
+    service.reportFailure("cmp_01", "plan_required");
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(statuses()).toEqual(["access_unconfirmed", "offline"]);
+
+    await poll();
+    expect(statuses()).toEqual(["online", "offline"]);
+  });
+
   test("a computer that goes offline, or gets a new address or pin, connects again", async () => {
     const { connectComputer, cloud, poll } = setup([base], async () => undefined);
     await poll();

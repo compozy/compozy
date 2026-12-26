@@ -65,3 +65,9 @@ app build numbers, the CompozyOS version on each computer, and the `cloud-v*` ta
 2. Revoke session access on the computer. Refresh the session before the next cloud poll.
 3. Confirm that the computer immediately reports the refusal and no longer shows **Online**.
 4. Restore access and reconnect. Open a deleted session. Its error must not change the computer status.
+
+### Refusal during the first connection
+
+1. Reopen the app while the native connection remains active. Delay the first connection result.
+2. Refuse a session read with `access_unconfirmed`. Confirm that the computer shows the access warning immediately.
+3. Allow the connection to succeed. Confirm that the computer returns to **Online**.
