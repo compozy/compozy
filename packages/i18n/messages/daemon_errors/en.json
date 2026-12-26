@@ -1118,5 +1118,7 @@
     "daemon_errors_credential_operator_only": "Only you can do this. An agent cannot.",
     "daemon_errors_credential_session_required": "Run this command in a session.",
     "daemon_errors_credential_remote_unsupported": "Run the session on the computer that needs the credential.",
+    "daemon_errors_credential_stdin_incomplete": "The command did not read all of the value. The approval was used.",
+    "daemon_errors_terminal_input_failed": "The terminal did not accept the value. Look at the terminal before you try again.",
     "daemon_errors_credential_unsupported": "This computer has an older CompozyOS. Update it. CompozyOS did not send the command."
 }
