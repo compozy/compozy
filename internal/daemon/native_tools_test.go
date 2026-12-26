@@ -44,6 +44,7 @@ import (
 	"github.com/compozy/compozy/internal/config/lifecycle"
 	"github.com/compozy/compozy/internal/diagnosticcontract"
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/events"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/heartbeat"
@@ -16767,6 +16768,72 @@ func TestNativeArchiveRefusals(t *testing.T) {
 // Owning layer and canonical suite: daemon native registry, native_tools_test.go.
 func TestNativeSessionProcessPolicies(t *testing.T) {
 	t.Parallel()
+	t.Run("Should audit cleanup after deletion without restoring session history", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openDaemonTestGlobalDB(t)
+		ws := workspacepkg.Workspace{ID: "ws-termination", Name: "Cleanup", RootDir: t.TempDir()}
+		if err := db.InsertWorkspace(ctx, ws); err != nil {
+			t.Fatal(err)
+		}
+		owner := sessionprocess.Owner{
+			SessionID: "session-deleted-process", ProfileID: store.DefaultProfileID, WorkspaceID: ws.ID,
+		}
+		if err := db.RegisterSession(ctx, &store.SessionInfo{
+			ID: owner.SessionID, ProfileID: owner.ProfileID, WorkspaceID: ws.ID,
+			AgentName: "general", State: "stopped", RuntimeStatus: store.SessionRuntimeUnbound,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		source := sessionProcessSource{state: &bootState{registry: db}}
+		process := sessionprocess.Process{Owner: owner, Attribution: "lineage"}
+		process.PID, process.StartedAt = 4218, time.Now().UTC()
+		query := store.EventSummaryQuery{
+			ReadScope: store.ReadScope{ProfileID: owner.ProfileID}, WorkspaceID: ws.ID,
+			Type: events.SessionProcessesTerminated, Limit: 10,
+		}
+		if err := source.RecordTermination(ctx, process, sessionprocess.Result{Outcome: "already_exited"}); err != nil {
+			t.Fatal(err)
+		}
+		before, err := db.ListEventSummaries(ctx, query)
+		if err != nil || len(before) != 1 || before[0].SessionID != owner.SessionID {
+			t.Fatalf("session audit before deletion = %+v, error = %v", before, err)
+		}
+		if err := db.DeleteSession(ctx, owner.SessionID); err != nil {
+			t.Fatal(err)
+		}
+		process.PID++
+		if err := source.RecordTermination(ctx, process, sessionprocess.Result{
+			Outcome: "terminated", Error: "discard diagnostics for " + owner.SessionID,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.WriteEventSummary(ctx, before[0]); !errors.Is(err, store.ErrSessionTelemetryDeleted) {
+			t.Fatalf("late session audit write = %v, want deleted session", err)
+		}
+		rows, err := db.ListEventSummaries(ctx, query)
+		if err != nil || len(rows) != 1 || rows[0].SessionID != "" || rows[0].WorkspaceID != ws.ID ||
+			rows[0].ProfileID != owner.ProfileID || rows[0].Outcome != "success" {
+			t.Fatalf("workspace audit after deletion = %+v, error = %v", rows, err)
+		}
+		content := rows[0].ContentValue()
+		var audit map[string]any
+		if err := json.Unmarshal(content, &audit); err != nil || audit["pid"] != float64(process.PID) ||
+			audit["attribution"] != process.Attribution || audit["outcome"] != "terminated" ||
+			audit["owner_workspace_id"] != ws.ID || audit["owner_profile_id"] != owner.ProfileID ||
+			audit[watchEventsPayloadErrorKey] != nil || bytes.Contains(content, []byte(owner.SessionID)) {
+			t.Fatalf("invalid process audit = %s, error = %v", content, err)
+		}
+		for _, scope := range []store.EventSummaryQuery{
+			{ReadScope: query.ReadScope, SessionID: owner.SessionID, Limit: 10},
+			{ReadScope: query.ReadScope, WorkspaceID: "another-workspace", Limit: 10},
+			{ReadScope: store.ReadScope{ProfileID: "another-profile"}, WorkspaceID: ws.ID, Limit: 10},
+		} {
+			if other, err := db.ListEventSummaries(ctx, scope); err != nil || len(other) != 0 {
+				t.Fatalf("audit outside the owner scope = %+v, error = %v", other, err)
+			}
+		}
+	})
 	for _, toolID := range []toolspkg.ToolID{toolspkg.ToolIDSessionStop, toolspkg.ToolIDSessionArchive} {
 		t.Run("Should preserve process policy for "+string(toolID), func(t *testing.T) {
 			t.Parallel()

@@ -35,7 +35,7 @@ func (g *ObserveRepo) validateEventSummaryOwner(ctx context.Context, summary sto
 		return errors.New("store: profile_unavailable")
 	}
 	if owner.SessionDeleted != 0 {
-		return errors.New("store: telemetry session was deleted")
+		return store.ErrSessionTelemetryDeleted
 	}
 	if owner.WorkspaceDeleted != 0 {
 		return errors.New("store: telemetry workspace was deleted")

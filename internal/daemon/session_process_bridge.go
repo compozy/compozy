@@ -211,20 +211,6 @@ func (b sessionProcessSource) RecordTermination(
 	p sessionprocess.Process,
 	result sessionprocess.Result,
 ) error {
-	content, err := json.Marshal(
-		map[string]any{
-			"owner_profile_id":         p.Owner.ProfileID,
-			"owner_workspace_id":       p.Owner.WorkspaceID,
-			"pid":                      p.PID,
-			"started_at":               p.StartedAt,
-			"attribution":              p.Attribution,
-			"outcome":                  result.Outcome,
-			watchEventsPayloadErrorKey: result.Error,
-		},
-	)
-	if err != nil {
-		return err
-	}
 	outcome := "success"
 	if !sessionProcessTerminationSettled(result.Outcome) {
 		outcome = "failure"
@@ -247,21 +233,42 @@ func (b sessionProcessSource) RecordTermination(
 			auditProfile = store.DefaultProfileID
 		}
 	}
-	summary := daemonEventSummary(
-		store.EventSummary{
-			ProfileID:   auditProfile,
-			WorkspaceID: p.Owner.WorkspaceID,
-			SessionID:   p.Owner.SessionID,
-			AgentName:   "session-processes",
-			Type:        events.SessionProcessesTerminated,
-			Outcome:     outcome,
-			Summary:     "Session process termination: " + result.Outcome,
-			Timestamp:   time.Now().UTC(),
-		},
-		content,
-	)
-	return b.state.registry.WriteEventSummaries(ctx, []store.EventSummary{summary})
+	summary := store.EventSummary{
+		ProfileID:   auditProfile,
+		WorkspaceID: p.Owner.WorkspaceID,
+		SessionID:   p.Owner.SessionID,
+		AgentName:   "session-processes",
+		Type:        events.SessionProcessesTerminated,
+		Outcome:     outcome,
+		Summary:     "Session process termination: " + result.Outcome,
+		Timestamp:   time.Now().UTC(),
+	}
+	fields := map[string]any{
+		"owner_profile_id":         p.Owner.ProfileID,
+		"owner_workspace_id":       p.Owner.WorkspaceID,
+		"pid":                      p.PID,
+		"started_at":               p.StartedAt,
+		"attribution":              p.Attribution,
+		"outcome":                  result.Outcome,
+		watchEventsPayloadErrorKey: result.Error,
+	}
+	write := func() error {
+		content, err := json.Marshal(fields)
+		if err != nil {
+			return err
+		}
+		return b.state.registry.WriteEventSummaries(ctx, []store.EventSummary{daemonEventSummary(summary, content)})
+	}
+	if err := write(); !errors.Is(err, store.ErrSessionTelemetryDeleted) {
+		return err
+	}
+	// Deletion can commit before the operator's process cleanup. Audit that action at
+	// the original workspace without restoring the session ID or any free-form error.
+	summary.SessionID = ""
+	delete(fields, watchEventsPayloadErrorKey)
+	return write()
 }
+
 func newSessionProcessService(ctx context.Context, state *bootState, home string) (*sessionprocess.Service, error) {
 	persistence, ok := state.registry.(sessionprocess.Store)
 	if !ok {

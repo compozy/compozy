@@ -50,7 +50,8 @@ leaders and the daemon remain protected. Verified group members are signaled ind
 exclude later group joiners. Native terminals close through the terminal manager.
 Inspect every result: only `terminated` and `already_exited` confirm completion;
 `identity_mismatch`, `failed`, and `unproven` require inspection. Audit event:
-`session.processes.terminated`.
+`session.processes.terminated`. After session deletion, read this event in the original workspace and profile.
+The event omits the deleted session ID and error text.
 
 Stop and archive native tools accept `processes: keep|terminate`; omission means keep. HTTP/UDS stop
 places it in the JSON body with `wait`; archive and DELETE place it in the query. CLI stop, archive,

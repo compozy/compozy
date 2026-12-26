@@ -10,6 +10,9 @@ import (
 	eventspkg "github.com/compozy/compozy/internal/events"
 )
 
+// ErrSessionTelemetryDeleted rejects late writes to the history of a deleted session.
+var ErrSessionTelemetryDeleted = errors.New("store: telemetry session was deleted")
+
 type EventSummary struct {
 	ID              string
 	ProfileID       string
