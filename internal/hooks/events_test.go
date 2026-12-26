@@ -372,7 +372,7 @@ func TestPublishedHookEventCatalog(t *testing.T) {
 
 	row := regexp.MustCompile("(?m)^\\|\\s*`([a-z0-9_.]+)`\\s*\\|\\s*(yes|no|async only|Sim|Não|Só assíncrono)\\s*\\|")
 	for _, lang := range []string{"docs", "docs-pt-BR"} {
-		t.Run(lang, func(t *testing.T) {
+		t.Run("Should publish the complete hook catalog in "+lang, func(t *testing.T) {
 			t.Parallel()
 
 			name := filepath.Join("..", "..", "packages", "site", "content", lang, "hooks", "event-catalog.mdx")

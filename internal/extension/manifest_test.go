@@ -579,6 +579,17 @@ requires = ["sessions/list"]
 }
 
 func TestLoadManifestEnforcesMinimumCompozyVersionBoundary(t *testing.T) {
+	t.Run("Should enable the bundled GitHub provider without an instance token", func(t *testing.T) {
+		withDaemonVersion(t, subprocessInputsFloor)
+		manifest, err := LoadManifest(filepath.Join("..", "..", "extensions", "forge", "github"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ready := InputReadiness(manifest, InputState{}, func(string) string { return "" })
+		if len(manifest.SubprocessInputs()) != 1 || len(ready.MissingEnv) != 0 || ready.RequiredError(manifest) != nil {
+			t.Fatalf("GitHub login readiness = %#v", ready)
+		}
+	})
 	tests := []struct {
 		name    string
 		minimum string
@@ -2457,17 +2468,6 @@ func TestManifestInputReadiness(t *testing.T) {
 			record: &InputValueRecord{Type: "string", Value: json.RawMessage(`"readonly"`), Active: true},
 		},
 	}
-	t.Run("Should enable the bundled GitHub provider without an instance token", func(t *testing.T) {
-		t.Parallel()
-		manifest, err := LoadManifest(filepath.Join("..", "..", "extensions", "forge", "github"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		ready := InputReadiness(manifest, InputState{}, func(string) string { return "" })
-		if len(manifest.SubprocessInputs()) != 1 || len(ready.MissingEnv) != 0 || ready.RequiredError(manifest) != nil {
-			t.Fatalf("GitHub login readiness = %#v", ready)
-		}
-	})
 	t.Run("Should separate bound bare names from daemon-only and missing names", func(t *testing.T) {
 		t.Parallel()
 		manifest := &Manifest{RequiresEnv: []string{"BOUND", "DAEMON", "MISSING"}}

@@ -5807,30 +5807,37 @@ func TestBaseHandlersAgentDefinitionMutations(t *testing.T) {
 			t.Fatal("editable definition does not advertise MCP removal")
 		}
 		for _, tc := range []struct {
-			add    []contract.AgentMCPServerInput
-			remove []string
-			status int
+			name      string
+			add       []contract.AgentMCPServerInput
+			remove    []string
+			rejection string
 		}{
-			{nil, []string{"unknown"}, http.StatusUnprocessableEntity},
-			{[]contract.AgentMCPServerInput{{Name: "missing", Reference: true}}, []string{"missing"}, http.StatusUnprocessableEntity},
-			{nil, []string{"legacy", "missing", "private"}, http.StatusOK},
+			{name: "Should reject an unknown server", remove: []string{"unknown"}, rejection: `server "unknown" is not attached to this agent`},
+			{name: "Should reject conflicting operations on one server", add: []contract.AgentMCPServerInput{{Name: "missing", Reference: true}}, remove: []string{"missing"}, rejection: `cannot attach and remove "missing" in one update`},
+			{name: "Should detach saved servers without deleting credentials", remove: []string{"legacy", "missing", "private"}},
 		} {
-			next := performRequest(
-				t,
-				fixture.Engine,
-				http.MethodPut,
-				"/agents/coder",
-				mustJSON(t, contract.UpdateAgentRequest{
-					ExpectedDigest: response.Agent.DefinitionDigest,
-					Agent: contract.CreateAgentPayload{
-						Name: "coder", Provider: "codex", Prompt: "Work.", Tools: response.Agent.Tools,
-						MCPServers: tc.add, RemoveMCPServers: tc.remove,
-					},
-				}),
-			)
-			if next.Code != tc.status {
-				t.Fatalf("remove %q status = %d body = %s", tc.remove, next.Code, next.Body.String())
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				next := performRequest(
+					t,
+					fixture.Engine,
+					http.MethodPut,
+					"/agents/coder",
+					mustJSON(t, contract.UpdateAgentRequest{
+						ExpectedDigest: response.Agent.DefinitionDigest,
+						Agent: contract.CreateAgentPayload{
+							Name: "coder", Provider: "codex", Prompt: "Work.", Tools: response.Agent.Tools,
+							MCPServers: tc.add, RemoveMCPServers: tc.remove,
+						},
+					}),
+				)
+				if tc.rejection != "" {
+					assertAPIErrorResponse(t, next, http.StatusUnprocessableEntity, tc.rejection)
+					return
+				}
+				if next.Code != http.StatusOK {
+					t.Fatalf("remove %q status = %d body = %s", tc.remove, next.Code, next.Body.String())
+				}
+			})
 		}
 		detached, err := compozyconfig.LoadAgentDefFile(path)
 		if err != nil || len(detached.MCPServers) != 0 || stored[ref] != "Bearer test-secret-value" {

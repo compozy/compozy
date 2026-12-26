@@ -227,7 +227,7 @@ func TestParseRejectsForbiddenOwnerCategories(t *testing.T) {
 		owner string
 	}{
 		{name: "Should reject capability authority", field: "capabilities", owner: "capabilities"},
-		{name: "Should reject claim token authority", field: "claim_token", owner: "task runtime"},
+		{name: "Should reject claim token authority", field: "claim_token", owner: "Loop execution service"},
 		{name: "Should reject session liveness authority", field: "session_liveness", owner: "runtime state"},
 		{name: "Should reject network presence authority", field: "presence", owner: "runtime state"},
 		{name: "Should reject spawn overlay authority", field: "spawn", owner: "session spawn overlays"},
