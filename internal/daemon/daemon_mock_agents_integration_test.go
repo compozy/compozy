@@ -5244,7 +5244,7 @@ func newCredentialMockDaemon(t *testing.T, binary string, disconnected bool) *cr
 		},
 		root: filepath.Join(t.TempDir(), "workspace"),
 	}}
-	h.boot(t)
+	h.boot(t, nil)
 	h.clock.Store(time.Now().Unix())
 	h.registerPhone(t)
 	ws := resolveDaemonWorkspace(t, h.daemon.workspaceResolver, h.root)
@@ -5259,7 +5259,7 @@ func newCredentialMockDaemon(t *testing.T, binary string, disconnected bool) *cr
 	return h
 }
 
-func (h *credentialMockDaemon) boot(t *testing.T) {
+func (h *credentialMockDaemon) boot(t *testing.T, beforeWakes func(RuntimeDeps) error) {
 	t.Helper()
 	cfg := e2etest.SeedConfig(t, h.home, e2etest.ConfigSeedOptions{
 		SocketPath: h.home.DaemonSocket,
@@ -5281,6 +5281,12 @@ func (h *credentialMockDaemon) boot(t *testing.T) {
 	server := d.udsFactory
 	d.udsFactory = func(ctx context.Context, deps RuntimeDeps) (Server, error) {
 		h.deps = deps
+		// Boot repairs session metadata before it creates the server. Wake delivery starts later.
+		if beforeWakes != nil {
+			if err := beforeWakes(deps); err != nil {
+				return nil, err
+			}
+		}
 		return server(ctx, deps)
 	}
 	if err := d.boot(t.Context()); err != nil {
@@ -5316,14 +5322,20 @@ func (h *credentialMockDaemon) pauseWakes(t *testing.T) {
 	}
 }
 
-func (h *credentialMockDaemon) restart(t *testing.T) {
+func (h *credentialMockDaemon) stopForRestart(t *testing.T) {
 	t.Helper()
+	// An operator stop ends credential access before the next boot can recover the session.
 	h.daemon.restartRequested = true
 	if err := h.daemon.Shutdown(testutil.Context(t)); err != nil {
 		t.Fatal(err)
 	}
 	h.daemon = nil
-	h.boot(t)
+}
+
+func (h *credentialMockDaemon) restart(t *testing.T) {
+	t.Helper()
+	h.stopForRestart(t)
+	h.boot(t, nil)
 }
 
 func (h *credentialMockDaemon) prompt(t *testing.T, msg string) {
@@ -5494,7 +5506,9 @@ func TestDaemonCredentialLifetime(t *testing.T) {
 	t.Setenv("COMPOZY_TEST_CREDENTIAL_SOURCE", "1")
 	t.Setenv("COMPOZY_VAULT_KEY", "")
 	binary := e2etest.BuildCompozyBinary(t)
-	for _, action := range []string{"shutdown", "crash", "idle release", "operator stop", "archive", "delete", "profile move"} {
+	for _, action := range []string{
+		"shutdown", "crash", "agent crash", "idle release", "operator stop", "archive", "delete", "profile move",
+	} {
 		t.Run("Should enforce credential lifetime on "+action, func(t *testing.T) {
 			ctx := t.Context()
 			h := newCredentialMockDaemon(t, binary, false)
@@ -5521,21 +5535,36 @@ func TestDaemonCredentialLifetime(t *testing.T) {
 				[]credential.FieldBinding{{Ref: probePasswordRef, Env: "DEMO_PASSWORD"}})
 			h.clock.Store(time.Now().Unix())
 			h.approve(t, r, credential.ScopeOnce)
-			requirePreserved := func() {
-				t.Helper()
-				decided := h.read(t, r.RequestID)
-				if h.read(t, open.RequestID).Status != credential.RequestPending ||
+			preserved := func(engine *credential.Engine) error {
+				decided, err := engine.Read(ctx, r.RequestID, h.caller)
+				if err != nil {
+					return err
+				}
+				pending, err := engine.Read(ctx, open.RequestID, h.caller)
+				if err != nil {
+					return err
+				}
+				if pending.Status != credential.RequestPending ||
 					decided.WakeState != credential.WakeDue ||
 					decided.Grant == nil ||
 					decided.Grant.State != credential.GrantActive {
-					t.Fatal("lost request, due wake or grant")
+					return errors.New("lost request, due wake or grant")
+				}
+				return nil
+			}
+			requirePreserved := func() {
+				t.Helper()
+				if err := preserved(h.engine); err != nil {
+					t.Fatal(err)
 				}
 			}
 			requirePreserved()
 			switch action {
 			case "idle release":
-				now := time.Now()
-				for _, at := range []time.Time{now, now.Add(2 * time.Minute)} {
+				// The first idle observation must follow the last progress signal's validity window.
+				policy := h.daemon.config.Session.Supervision
+				idle := time.Now().Add(2*policy.ActivityHeartbeatInterval + time.Second)
+				for _, at := range []time.Time{idle, idle.Add(policy.IdleReleaseAfter)} {
 					if err := h.sessions.Supervise(ctx, at); err != nil {
 						t.Fatal(err)
 					}
@@ -5546,26 +5575,38 @@ func TestDaemonCredentialLifetime(t *testing.T) {
 				}
 				requirePreserved()
 				return
-			case "crash":
-				// Give the next daemon the active metadata left by a crash. Stop the actual fixture process first.
+			case "crash", "agent crash":
+				// Restore the active metadata only after the fixture process exits.
 				active, ok := h.sessions.Get(id)
 				if !ok {
 					t.Fatal("missing active session")
 				}
 				meta := active.Meta()
-				if err := h.daemon.Shutdown(testutil.Context(t)); err != nil {
-					t.Fatal(err)
+				h.stopForRestart(t)
+				want := store.StopShutdown
+				if action == "agent crash" {
+					// The daemon recorded the process failure before it could settle the session.
+					meta.Failure = &store.SessionFailure{
+						Kind: store.FailureProcess, Summary: "agent exited unexpectedly",
+					}
+					want = store.StopAgentCrashed
 				}
-				h.daemon = nil
 				if err := store.WriteSessionMeta(active.MetaPath(), &meta); err != nil {
 					t.Fatal(err)
 				}
-				h.boot(t)
-				info, err := h.sessions.Status(ctx, id)
-				if err != nil || info.StopReason != store.StopAgentCrashed {
-					t.Fatalf("crash recovery did not classify the orphan: %v", err)
+				h.boot(t, func(deps RuntimeDeps) error {
+					info, err := deps.Sessions.Status(ctx, id)
+					if err != nil {
+						return err
+					}
+					if info.State != session.StateStopped || info.StopReason != want {
+						return fmt.Errorf("recovered %s/%s, want stopped/%s", info.State, info.StopReason, want)
+					}
+					return preserved(deps.Credentials)
+				})
+				if action == "agent crash" {
+					requirePreserved()
 				}
-				requirePreserved()
 				return
 			case "operator stop":
 				if err := h.sessions.Stop(ctx, id); err != nil {
@@ -5598,7 +5639,7 @@ func TestDaemonCredentialLifetime(t *testing.T) {
 					}
 					return
 				case "profile move":
-					target, err := h.deps.Profiles.Create(ctx, profile.CreateInput{Name: "Target"})
+					target, err := h.deps.Profiles.Create(ctx, profile.CreateInput{Name: "target"})
 					if err != nil {
 						t.Fatal(err)
 					}
