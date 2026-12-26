@@ -63,12 +63,8 @@ func (p permissionPolicy) providerMode(
 				}
 			}
 		}
-		for _, callback := range permissionGatewayModeCandidates() {
-			for _, candidate := range modes {
-				if strings.EqualFold(strings.TrimSpace(candidate), callback) {
-					return strings.TrimSpace(candidate)
-				}
-			}
+		if callback := homeCallbackMode(modes, provider); callback != "" {
+			return callback
 		}
 		// Providers without a callback mode can handle edits internally. The daemon can
 		// guard only edits that reach ACP. Plan and read-only modes would prevent edits.
@@ -84,4 +80,21 @@ func planningMode(mode string) bool {
 	default:
 		return false
 	}
+}
+
+// Codex read-only uses on-request approval. Its edit callbacks include the changed paths.
+// Other providers can use read-only or plan to prevent edits altogether.
+func homeCallbackMode(modes []string, provider string) string {
+	candidates := permissionGatewayModeCandidates()
+	if compozyconfig.CanonicalProviderName(provider) == "codex" {
+		candidates = append([]string{"read-only"}, candidates...)
+	}
+	for _, callback := range candidates {
+		for _, candidate := range modes {
+			if strings.EqualFold(strings.TrimSpace(candidate), callback) {
+				return strings.TrimSpace(candidate)
+			}
+		}
+	}
+	return ""
 }

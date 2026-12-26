@@ -874,6 +874,10 @@ func TestHomeRootEditPermissions(t *testing.T) {
 					t.Fatalf("%s: %v", path, err)
 				}
 			}
+			req.ToolCall.Locations = nil
+			if decision, ask := policy.permissionDecision(req); decision != decisionPending || !ask {
+				t.Fatalf("edit without locations = %s, ask %v", decision, ask)
+			}
 			req.ToolCall.Locations = []acpsdk.ToolCallLocation{{Path: ".ssh/config"}}
 			for _, kind := range []acpsdk.ToolKind{acpsdk.ToolKindDelete, "move"} {
 				req.ToolCall.Kind = &kind
@@ -929,8 +933,9 @@ func TestHomeRootEditPermissions(t *testing.T) {
 				{"gemini", "", "default", []string{"plan", "default", "auto_edit"}},
 				{"opencode", "plan", "ask", []string{"plan", "ask"}},
 				{"claude", "", "acceptEdits", []string{"plan", "acceptEdits"}},
-				{"codex", "", "workspace-write", []string{"read-only", "workspace-write"}},
-				{"codex", "agent", "", []string{"read-only", "agent", "full-access"}},
+				{"codex", "", "read-only", []string{"read-only", "workspace-write"}},
+				{"other", "", "workspace-write", []string{"read-only", "workspace-write"}},
+				{"codex", "agent", "read-only", []string{"read-only", "workspace-write", "agent", "agent-full-access"}},
 				{"cursor", "", "", []string{"plan"}},
 			} {
 				want := tc.want
