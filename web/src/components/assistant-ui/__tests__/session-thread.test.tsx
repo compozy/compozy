@@ -1599,6 +1599,107 @@ describe("SessionThread transcript states", () => {
       ).toBe(false);
     });
 
+    function stubInheritedSpeech() {
+      class Utterance {
+        onstart: (() => void) | null = null;
+        onend: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        constructor(readonly text: string) {}
+      }
+      const synth = Object.assign(new EventTarget(), {
+        getVoices: () => [
+          { voiceURI: "test-local", name: "Test voice", lang: "en-US", localService: true },
+        ],
+        speak: vi.fn((utterance: Utterance) => utterance.onstart?.()),
+        pause: vi.fn(),
+        resume: vi.fn(),
+        cancel: vi.fn(),
+      });
+      vi.stubGlobal("SpeechSynthesisUtterance", Utterance);
+      vi.stubGlobal("speechSynthesis", synth);
+      return synth;
+    }
+
+    it("Should retain cached predecessor ranges without speech or paging when an outer refresh is denied", async () => {
+      const user = userEvent.setup();
+      const { child, origin } = inheritedChild({ replace_source: true });
+      const parentId = origin.origin.parentSessionId;
+      const firstId = "first-agent-session";
+      const parent = {
+        ...inheritedChild({
+          kind: "continue",
+          replace_source: true,
+          source_session_id: firstId,
+        }).child,
+        id: parentId,
+        lineage: { ...child.lineage!, kind: "continue", parent_session_id: firstId },
+      };
+      const synth = stubInheritedSpeech();
+      const base = createFetchMock();
+      let denied = false;
+      let detailReads = 0;
+      let predecessorReads = 0;
+      const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const pathname = getPathname(input);
+        if (pathname.endsWith(`/sessions/${child.id}/transcript/inherited`)) {
+          return denied
+            ? jsonResponse(
+                {
+                  code: "inherited_transcript_unavailable",
+                  error: "source transcript unavailable",
+                },
+                { status: 404 }
+              )
+            : jsonResponse(
+                inheritedPage([inheritedEntry(12, "assistant", "Latest response.")], null)
+              );
+        }
+        if (pathname.endsWith(`/sessions/${parentId}/transcript/inherited`)) {
+          predecessorReads++;
+          return jsonResponse(
+            inheritedPage([inheritedEntry(8, "assistant", "Earlier response.")], 8)
+          );
+        }
+        if (pathname.endsWith(`/sessions/${parentId}`)) {
+          detailReads++;
+          return jsonResponse({ session: parent });
+        }
+        return base(input, init);
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      const queryClient = createQueryClient();
+      renderThreadState({ status: "success", origin }, queryClient);
+      await user.click(await screen.findByTestId("session-inherited-toggle"));
+      const panel = await screen.findByTestId("session-inherited-panel");
+      const predecessor = await within(panel).findByTestId(`session-inherited-messages-${firstId}`);
+      const readAloud = await within(predecessor).findByTestId("assistant-message-read-aloud");
+      await waitFor(() => expect(readAloud).toBeEnabled());
+      await user.click(readAloud);
+      expect(synth.speak).toHaveBeenCalledOnce();
+      expect(screen.getByTestId("session-speech-controls")).toBeInTheDocument();
+      expect(within(panel).getByTestId(`session-inherited-load-older-${firstId}`)).toBeEnabled();
+
+      denied = true;
+      await act(async () => {
+        await queryClient.invalidateQueries({
+          queryKey: sessionKeys.inheritedTranscript(fixtureWorkspaceId(), child.id),
+          exact: true,
+        });
+      });
+      expect(await within(panel).findByTestId("session-inherited-unavailable")).toBeInTheDocument();
+      expect(within(panel).getByText("Latest response.")).toBeInTheDocument();
+      expect(within(predecessor).getByText("Earlier response.")).toBeInTheDocument();
+      expect(predecessor).toBeInTheDocument();
+      expect(
+        within(panel).queryByTestId(`session-inherited-load-older-${firstId}`)
+      ).not.toBeInTheDocument();
+      expect(within(panel).queryByTestId("assistant-message-read-aloud")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("session-speech-controls")).not.toBeInTheDocument();
+      expect(synth.cancel).toHaveBeenCalledOnce();
+      expect(detailReads).toBe(1);
+      expect(predecessorReads).toBe(1);
+    });
+
     it.each([
       { scenario: "older page", status: 404, older: 10 },
       { scenario: "first-page refetch", status: 404, older: 10 },
@@ -1608,32 +1709,16 @@ describe("SessionThread transcript states", () => {
       async ({ scenario, status, older }) => {
         const user = userEvent.setup();
         const { child, origin } = inheritedChild();
-        class Utterance {
-          onstart: (() => void) | null = null;
-          onend: (() => void) | null = null;
-          onerror: (() => void) | null = null;
-          constructor(readonly text: string) {}
-        }
-        const synth = Object.assign(new EventTarget(), {
-          getVoices: () => [
-            { voiceURI: "test-local", name: "Test voice", lang: "en-US", localService: true },
-          ],
-          speak: vi.fn((utterance: Utterance) => utterance.onstart?.()),
-          pause: vi.fn(),
-          resume: vi.fn(),
-          cancel: vi.fn(),
-        });
-        vi.stubGlobal("SpeechSynthesisUtterance", Utterance);
-        vi.stubGlobal("speechSynthesis", synth);
-        let sourceUnavailable = false;
+        const synth = stubInheritedSpeech();
+        let sourceFailure: number | undefined;
         const fetchMock = stubInheritedFetch(child.id, () =>
-          sourceUnavailable
+          sourceFailure !== undefined
             ? jsonResponse(
                 {
-                  code: status === 404 ? "inherited_transcript_unavailable" : "forbidden",
+                  code: sourceFailure === 404 ? "inherited_transcript_unavailable" : "read_failed",
                   error: "source transcript unavailable",
                 },
-                { status }
+                { status: sourceFailure }
               )
             : jsonResponse(
                 inheritedPage(
@@ -1670,7 +1755,7 @@ describe("SessionThread transcript states", () => {
         expect(synth.speak).toHaveBeenCalledOnce();
         expect(screen.getByTestId("session-speech-controls")).toBeInTheDocument();
 
-        sourceUnavailable = true;
+        sourceFailure = status;
         if (scenario === "older page") {
           await user.click(await within(panel).findByTestId("session-inherited-load-older"));
         } else {
@@ -1693,6 +1778,32 @@ describe("SessionThread transcript states", () => {
         expect(within(panel).queryByTestId("session-inherited-load-older")).not.toBeInTheDocument();
         expect(within(panel).queryByTestId("assistant-message-read-aloud")).not.toBeInTheDocument();
         expect(screen.queryByTestId("session-speech-controls")).not.toBeInTheDocument();
+        expect(synth.cancel).toHaveBeenCalledOnce();
+
+        const refetch = () =>
+          queryClient.invalidateQueries({
+            queryKey: sessionKeys.inheritedTranscript(fixtureWorkspaceId(), child.id),
+            exact: true,
+          });
+        sourceFailure = 503;
+        await act(refetch);
+        expect(inheritedCalls(fetchMock)).toHaveLength(3);
+        expect(within(panel).getByTestId("session-inherited-unavailable")).toBeInTheDocument();
+        expect(within(panel).getByText("The manager suite passes now.")).toBeInTheDocument();
+        expect(within(panel).queryByTestId("assistant-message-read-aloud")).not.toBeInTheDocument();
+        expect(within(panel).queryByTestId("session-inherited-load-older")).not.toBeInTheDocument();
+        expect(screen.queryByTestId("session-speech-controls")).not.toBeInTheDocument();
+
+        sourceFailure = undefined;
+        await act(refetch);
+        expect(inheritedCalls(fetchMock)).toHaveLength(4);
+        await waitFor(() =>
+          expect(within(panel).getByTestId("assistant-message-read-aloud")).toBeEnabled()
+        );
+        expect(
+          within(panel).queryByTestId("session-inherited-unavailable")
+        ).not.toBeInTheDocument();
+        expect(synth.speak).toHaveBeenCalledOnce();
         expect(synth.cancel).toHaveBeenCalledOnce();
       }
     );
