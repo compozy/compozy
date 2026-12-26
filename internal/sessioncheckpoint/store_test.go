@@ -140,6 +140,23 @@ func (f fixture) restore(plan RestorePlan) {
 
 func TestStore(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep stage durations when the pin fails and publish only the next capture", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("file", "one")
+		f.commit()
+		result, err := f.store.CaptureBaseline(t.Context(), f.root, "invalid", CaptureOptions{})
+		if err == nil || result.TreeOID != "" || result.RefName != "" ||
+			result.Stats.Discovery <= 0 || result.Stats.Seed <= 0 || result.Stats.Inventory <= 0 || result.Stats.Pin <= 0 {
+			t.Fatalf("failed capture = %+v, %v", result, err)
+		}
+		f.write("file", "two")
+		next := f.capture("")
+		if got := f.git(f.store.shadow(f.root).dir, "show", next.RefName+":file"); got != "two" {
+			t.Fatalf("published stale contents: %q", got)
+		}
+	})
+
 	t.Run("Should preserve attribute triples across arbitrary pipe boundaries", func(t *testing.T) {
 		t.Parallel()
 		out := attributeWriter{verify: make(map[string]bool)}

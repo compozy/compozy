@@ -301,6 +301,9 @@ type instrument struct {
 
 // instruments is the metric catalog; metrics outside it, or of another type, are not exported.
 var instruments = map[string]instrument{
+	MetricCheckpointCaptureDuration: {
+		kind: kindHistogram, unit: "s", keys: newKeySet(AttrCheckpointStage, AttrOutcome),
+	},
 	MetricSessionTurnDuration: {
 		kind: kindHistogram, unit: "s", keys: newKeySet(AttrGenAISystem, AttrGenAIModel, AttrAgent, AttrOutcome),
 	},

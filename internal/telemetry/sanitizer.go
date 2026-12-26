@@ -130,6 +130,16 @@ func (s *sanitizer) attributes(attrs []attribute.KeyValue, allowed keySet) []att
 		if !allowed.has(kv.Key) {
 			continue
 		}
+		if allowed.has(AttrCheckpointStage) {
+			valid := checkpointStages
+			if kv.Key == AttrOutcome {
+				valid = checkpointOutcomes
+			}
+			if value, ok := s.matching(kv, valid.has); ok {
+				clean = append(clean, value)
+			}
+			continue
+		}
 		if value, ok := s.attribute(kv, provider); ok {
 			clean = append(clean, value)
 		}
