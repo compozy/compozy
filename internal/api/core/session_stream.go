@@ -23,6 +23,7 @@ var errRawStreamStopped = errors.New("raw stream stopped")
 var errRawGapRead = errors.New("raw stream gap read failed")
 
 type sessionStreamOptions struct {
+	partsPatch         bool
 	frameMode          string
 	expectedEpoch      *int64
 	expectedGeneration *int64
@@ -53,6 +54,7 @@ func parseSessionStreamOptions(c *gin.Context) (sessionStreamOptions, error) {
 
 	return sessionStreamOptions{
 		frameMode:          frameMode,
+		partsPatch:         frameMode == contract.SessionStreamFrameTranscript && c.Query("parts_patch") == "true",
 		expectedEpoch:      expectedEpoch,
 		expectedGeneration: expectedGeneration,
 	}, nil

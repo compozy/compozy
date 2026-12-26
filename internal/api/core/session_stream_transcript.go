@@ -16,6 +16,7 @@ import (
 const transcriptCommandFullRefreshInterval = 15 * time.Second
 
 type transcriptStreamState struct {
+	patches               *transcriptRevisions
 	subagentUpdates       <-chan session.SubagentUpdate
 	cursor                int64
 	usageCursor           int64
@@ -33,9 +34,6 @@ func (h *BaseHandlers) streamTranscriptSessionEvents(
 	subscription sessionEventStreamSubscription,
 ) {
 	defer subscription.cancelIfActive()
-	if c.Query("parts_patch") == "true" {
-		writer = &transcriptPatchWriter{FlushWriter: writer}
-	}
 	updates, cancel, err := h.subscribeSubagents(c.Request.Context(), sessionID)
 	if err != nil {
 		h.writeTranscriptStreamError(writer, err)
@@ -86,17 +84,15 @@ func (h *BaseHandlers) initializeTranscriptStream(
 	if err := h.writeGoalSnapshotChangedEvents(ctx, writer, sessionID, cursor, namedEvents); err != nil {
 		return transcriptStreamState{}, err
 	}
+	var patches *transcriptRevisions
+	if options.partsPatch {
+		patches = &transcriptRevisions{}
+	}
 	if cursor == 0 {
-		snapshot, err := h.writeTranscriptSnapshot(ctx, writer, sessionID, info, limit, false, "")
-		return transcriptStreamState{
-			cursor:      snapshot.cursor,
-			usageCursor: snapshot.cursor,
-			generation:  snapshot.generation,
-			epoch:       transcriptEpoch(info),
-		}, err
+		return h.snapshotTranscriptStream(ctx, writer, sessionID, info, limit, "", patches)
 	}
 
-	first, err := h.queryTranscriptChangesPage(ctx, writer, sessionID, info, cursor, limit)
+	first, err := h.queryTranscriptChangesPage(ctx, patches, sessionID, info, cursor, limit)
 	if err != nil {
 		return transcriptStreamState{}, err
 	}
@@ -112,13 +108,7 @@ func (h *BaseHandlers) initializeTranscriptStream(
 		reason = contract.TranscriptSnapshotReasonCursorExpired
 	}
 	if reason != "" {
-		snapshot, snapshotErr := h.writeTranscriptSnapshot(ctx, writer, sessionID, info, limit, true, reason)
-		return transcriptStreamState{
-			cursor:      snapshot.cursor,
-			usageCursor: snapshot.cursor,
-			generation:  snapshot.generation,
-			epoch:       transcriptEpoch(info),
-		}, snapshotErr
+		return h.snapshotTranscriptStream(ctx, writer, sessionID, info, limit, reason, patches)
 	}
 
 	nextCursor, generation, err := h.writeTranscriptChangePages(
@@ -129,11 +119,13 @@ func (h *BaseHandlers) initializeTranscriptStream(
 		cursor,
 		limit,
 		&first,
+		patches,
 	)
 	if err == nil && nextCursor == cursor && len(first.Entries) == 0 {
-		err = h.writeTranscriptDeltaPage(ctx, writer, sessionID, info, first, nextCursor)
+		err = h.writeTranscriptDeltaPage(ctx, writer, sessionID, info, first, nextCursor, patches)
 	}
 	return transcriptStreamState{
+		patches:     patches,
 		cursor:      nextCursor,
 		usageCursor: usageCursor,
 		generation:  generation,
@@ -157,8 +149,8 @@ func (h *BaseHandlers) refreshTranscriptStream(
 		return state, info, fmt.Errorf("query transcript stream status: %w", err)
 	}
 	if latest != nil && transcriptEpoch(latest) != state.epoch {
-		resetState, resetErr := h.resetTranscriptStream(
-			ctx, writer, sessionID, latest, limit, contract.TranscriptSnapshotReasonEpochMismatch,
+		resetState, resetErr := h.snapshotTranscriptStream(
+			ctx, writer, sessionID, latest, limit, contract.TranscriptSnapshotReasonEpochMismatch, state.patches,
 		)
 		resetState = preserveTranscriptStreamCommandState(resetState, state)
 		return resetState, latest, resetErr
@@ -167,7 +159,7 @@ func (h *BaseHandlers) refreshTranscriptStream(
 		info = latest
 	}
 
-	first, err := h.queryTranscriptChangesPage(ctx, writer, sessionID, info, state.cursor, limit)
+	first, err := h.queryTranscriptChangesPage(ctx, state.patches, sessionID, info, state.cursor, limit)
 	if err != nil {
 		return state, info, err
 	}
@@ -181,7 +173,15 @@ func (h *BaseHandlers) refreshTranscriptStream(
 		resetReason = contract.TranscriptSnapshotReasonCursorExpired
 	}
 	if resetReason != "" {
-		resetState, resetErr := h.resetTranscriptStream(ctx, writer, sessionID, info, limit, resetReason)
+		resetState, resetErr := h.snapshotTranscriptStream(
+			ctx,
+			writer,
+			sessionID,
+			info,
+			limit,
+			resetReason,
+			state.patches,
+		)
 		resetState = preserveTranscriptStreamCommandState(resetState, state)
 		return resetState, info, resetErr
 	}
@@ -194,6 +194,7 @@ func (h *BaseHandlers) refreshTranscriptStream(
 		state.cursor,
 		limit,
 		&first,
+		state.patches,
 	)
 	if err != nil {
 		return state, info, err
@@ -274,11 +275,13 @@ func (h *BaseHandlers) updateTranscriptCommands(
 	return state, nil
 }
 
-func (h *BaseHandlers) resetTranscriptStream(
+func (h *BaseHandlers) snapshotTranscriptStream(
 	ctx context.Context, writer FlushWriter, sessionID string, info *session.Info, limit int, reason string,
+	patches *transcriptRevisions,
 ) (transcriptStreamState, error) {
-	snapshot, err := h.writeTranscriptSnapshot(ctx, writer, sessionID, info, limit, true, reason)
+	snapshot, err := h.writeTranscriptSnapshot(ctx, writer, sessionID, info, limit, reason, patches)
 	return transcriptStreamState{
+		patches:     patches,
 		cursor:      snapshot.cursor,
 		usageCursor: snapshot.cursor,
 		generation:  snapshot.generation,

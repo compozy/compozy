@@ -35,6 +35,12 @@ type streamTestFlushWriter struct {
 
 func (streamTestFlushWriter) Flush() {}
 
+type streamTestFlushFailure struct {
+	streamTestFlushWriter
+}
+
+func (*streamTestFlushFailure) FlushError() error { return io.ErrClosedPipe }
+
 type streamTestFailWriter struct {
 	err error
 }
@@ -771,6 +777,127 @@ func TestTranscriptPushCoalescesWakeWatermarks(t *testing.T) {
 	})
 }
 
+func TestTranscriptPushUsesLastDeliveredRevision(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain the previous revision after a failed flush", func(t *testing.T) {
+		t.Parallel()
+		before := transcript.PatchBase{Generation: 4, StartSequence: 1, Sequence: 2, PartCount: 1}
+		patches := &transcriptRevisions{base: new(before)}
+		info := streamTestSessionInfo("sess-flush-error")
+		page := transcript.ChangePage{Generation: 4, MaxSequence: 3, Entries: []transcript.Entry{{
+			StartSequence: 1, Sequence: 3,
+			Message: transcript.UIMessage{Role: transcript.UIRoleAssistant, ID: "turn",
+				Parts: []transcript.UIMessagePart{{Type: "text", Text: "update"}}},
+		}}}
+		pace := newTranscriptFlushPace()
+		defer pace.timer.Stop()
+		pace.flush(&streamTestFlushFailure{}, func(writer FlushWriter) {
+			err := (&BaseHandlers{}).writeTranscriptDeltaPage(t.Context(), writer, info.ID, info, page, 3, patches)
+			if !errors.Is(err, io.ErrClosedPipe) || patches.base == nil || *patches.base != before {
+				t.Fatalf("failed frame advanced revision or lost flush error: %+v, %v", patches.base, err)
+			}
+		})
+	})
+	for _, tc := range []struct {
+		name, path string
+		patches    int
+	}{
+		{"Should use the delivered revision across two metered frames", "/stream?parts_patch=true", 2},
+		{"Should preserve full turns when the client did not opt in", "/stream", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+				ctx.Request = httptest.NewRequestWithContext(t.Context(), "GET", tc.path, http.NoBody)
+				opts, err := parseSessionStreamOptions(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				info := streamTestSessionInfo("sess-live-patch")
+				wakes := make(chan store.SessionEvent, 1)
+				done := make(chan struct{})
+				entry := func(seq int64) transcript.Entry {
+					return transcript.Entry{StartSequence: 1, Sequence: seq, Message: transcript.UIMessage{
+						ID: "turn", Role: transcript.UIRoleAssistant,
+						Parts: []transcript.UIMessagePart{
+							{Type: "reasoning", Text: "prior work"},
+							{Type: "text", Text: strings.Repeat("a", int(seq))},
+						},
+					}}
+				}
+				handlers := &BaseHandlers{Sessions: sessionManagerStub{
+					events: func(context.Context, string, store.EventQuery) ([]store.SessionEvent, error) { return nil, nil },
+					status: func(context.Context, string) (*session.Info, error) { return info, nil },
+					transcriptPage: func(context.Context, string, transcript.PageQuery) (transcript.Page, error) {
+						return transcript.Page{
+							Generation:  4,
+							MaxSequence: 1,
+							Entries:     []transcript.Entry{entry(1)},
+						}, nil
+					},
+					transcriptChanges: func(_ context.Context, _ string, query transcript.ChangeQuery) (transcript.ChangePage, error) {
+						seq := query.AfterSequence + 1
+						next := entry(seq)
+						if tc.patches == 0 {
+							if query.PatchBase != nil {
+								t.Fatalf("unexpected patch query: %+v", query.PatchBase)
+							}
+						} else {
+							want := transcript.PatchBase{
+								StartSequence: 1,
+								Sequence:      seq - 1,
+								Generation:    4,
+								PartCount:     2,
+							}
+							if query.PatchBase == nil || *query.PatchBase != want {
+								t.Fatalf("revision before frame %d = %+v, want %+v", seq, query.PatchBase, want)
+							}
+							next.PartsPatch = &transcript.PartsPatch{
+								BaseSequence: seq - 1,
+								BaseCount:    2,
+								PartCount:    2,
+								Indexes:      []int{1},
+							}
+							next.Message.Parts = []transcript.UIMessagePart{{Type: "text", Text: "a"}}
+						}
+						switch seq {
+						case 2:
+							wakes <- store.SessionEvent{Sequence: 3, Type: acp.EventTypeAgentMessage}
+						case 3:
+							close(done)
+						default:
+							t.Fatalf("unexpected frame %d", seq)
+						}
+						return transcript.ChangePage{
+							Generation:  4,
+							MaxSequence: seq,
+							NextAfter:   seq,
+							Entries:     []transcript.Entry{next},
+						}, nil
+					},
+				}}
+				handlers.SetStreamDone(done)
+				writer := &streamTestFlushWriter{}
+				state, err := handlers.initializeTranscriptStream(t.Context(), writer, info.ID, info, 0, 50, opts, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				state.commandCheckedAt = time.Now()
+				wakes <- store.SessionEvent{Sequence: 2, Type: acp.EventTypeAgentMessage}
+				handlers.pushAndStreamSessionTranscript(ctx, writer, info.ID, info, state, 50,
+					sessionEventStreamSubscription{events: wakes, cancel: func() {}})
+				body := writer.String()
+				if strings.Count(body, "event: transcript_delta") != 2 ||
+					strings.Count(body, `"parts_patch":`) != tc.patches ||
+					strings.Count(body, "prior work") != 3-tc.patches {
+					t.Fatalf("unexpected streamed entries: %s", body)
+				}
+			})
+		})
+	}
+}
+
 // pacedStreamWriter reports the end of each transcript delta. A delta holds the connection for
 // delay on the clock of the test bubble.
 type pacedStreamWriter struct {
@@ -788,7 +915,7 @@ func (w *pacedStreamWriter) Write(data []byte) (int, error) {
 
 func (*pacedStreamWriter) Flush() {}
 
-// Invariant: each delta carries the complete running turn, so the pause before the next delta
+// Invariant: without patch opt-in a delta carries the complete running turn. The pause before the next delta
 // grows with the size and the duration of the last one up to a bound. The end of a turn, a stop,
 // a permission request, and a question do not wait for this pause.
 // Owner: the core streaming suite.
@@ -996,23 +1123,22 @@ func TestInitializeTranscriptStream(t *testing.T) {
 				},
 			}}
 			output := &streamTestFlushWriter{}
-			writer := &transcriptPatchWriter{FlushWriter: output}
 			state, err := handlers.initializeTranscriptStream(
 				t.Context(),
-				writer,
+				output,
 				"sess-a",
 				streamTestSessionInfo("sess-a"),
 				0,
 				10,
-				sessionStreamOptions{},
+				sessionStreamOptions{partsPatch: true},
 				[]store.SessionEvent{{Type: acp.EventTypeDone, Sequence: 10}},
 			)
 			if err != nil || state.usageCursor != 12 || strings.Contains(output.String(), "session_usage_changed") {
 				t.Fatalf("initial state=%#v frames=%s err=%v", state, output.String(), err)
 			}
-			if writer.base == nil ||
-				*writer.base != (transcript.PatchBase{Generation: 4, StartSequence: 5, Sequence: 10, PartCount: 1}) {
-				t.Fatalf("patch base=%+v", writer.base)
+			if state.patches == nil || state.patches.base == nil ||
+				*state.patches.base != (transcript.PatchBase{Generation: 4, StartSequence: 5, Sequence: 10, PartCount: 1}) {
+				t.Fatalf("patch state=%+v", state.patches)
 			}
 		},
 	)
@@ -1343,6 +1469,7 @@ func TestWriteTranscriptChangePages(t *testing.T) {
 			7,
 			2,
 			nil,
+			nil,
 		)
 		if err != nil {
 			t.Fatalf("writeTranscriptChangePages() error = %v", err)
@@ -1405,6 +1532,7 @@ func TestWriteTranscriptChangePages(t *testing.T) {
 			streamTestSessionInfo("sess-a"),
 			7,
 			2,
+			nil,
 			nil,
 		)
 		if !errors.Is(err, transcript.ErrProjectionIncompatible) {

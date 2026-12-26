@@ -19,6 +19,7 @@ func (h *BaseHandlers) writeTranscriptChangePages(
 	afterSequence int64,
 	limit int,
 	first *transcript.ChangePage,
+	patches *transcriptRevisions,
 ) (int64, int64, error) {
 	cursor := afterSequence
 	var generation int64
@@ -26,7 +27,7 @@ func (h *BaseHandlers) writeTranscriptChangePages(
 	page := first
 	for {
 		if page == nil {
-			next, err := h.queryTranscriptChangesPage(ctx, writer, sessionID, info, cursor, limit)
+			next, err := h.queryTranscriptChangesPage(ctx, patches, sessionID, info, cursor, limit)
 			if err != nil {
 				return cursor, generation, err
 			}
@@ -63,7 +64,7 @@ func (h *BaseHandlers) writeTranscriptChangePages(
 			)
 		}
 		if nextCursor > cursor || len(page.Entries) > 0 {
-			if err := h.writeTranscriptDeltaPage(ctx, writer, sessionID, info, *page, nextCursor); err != nil {
+			if err := h.writeTranscriptDeltaPage(ctx, writer, sessionID, info, *page, nextCursor, patches); err != nil {
 				return cursor, generation, err
 			}
 			cursor = nextCursor
@@ -75,15 +76,13 @@ func (h *BaseHandlers) writeTranscriptChangePages(
 	}
 }
 
-// Keep a single revision fence per connection. The stream never retains the turn contents.
-type transcriptPatchWriter struct {
-	FlushWriter
+// Each opted-in connection retains one delivered revision, independent of the writer for each frame.
+type transcriptRevisions struct {
 	base *transcript.PatchBase
 }
 
-func rememberTranscriptRevision(writer FlushWriter, entries []transcript.Entry, generation int64, reset bool) {
-	patches, ok := writer.(*transcriptPatchWriter)
-	if !ok {
+func (patches *transcriptRevisions) remember(entries []transcript.Entry, generation int64, reset bool) {
+	if patches == nil {
 		return
 	}
 	if reset {
@@ -106,7 +105,7 @@ func rememberTranscriptRevision(writer FlushWriter, entries []transcript.Entry, 
 
 func (h *BaseHandlers) queryTranscriptChangesPage(
 	ctx context.Context,
-	writer FlushWriter,
+	patches *transcriptRevisions,
 	sessionID string,
 	info *session.Info,
 	afterSequence int64,
@@ -114,7 +113,7 @@ func (h *BaseHandlers) queryTranscriptChangesPage(
 ) (transcript.ChangePage, error) {
 	startedAt := time.Now()
 	var base *transcript.PatchBase
-	if patches, ok := writer.(*transcriptPatchWriter); ok {
+	if patches != nil {
 		base = patches.base
 	}
 	page, err := h.Sessions.TranscriptChanges(ctx, sessionID, transcript.ChangeQuery{
@@ -146,6 +145,7 @@ func (h *BaseHandlers) writeTranscriptDeltaPage(
 	info *session.Info,
 	page transcript.ChangePage,
 	cursor int64,
+	patches *transcriptRevisions,
 ) error {
 	workspaceID, workspacePath := h.streamWorkspaceFields(info)
 	entries := transcriptEntriesFor(ctx, page.Entries)
@@ -165,7 +165,7 @@ func (h *BaseHandlers) writeTranscriptDeltaPage(
 		},
 	})
 	if err == nil {
-		rememberTranscriptRevision(writer, entries, page.Generation, false)
+		patches.remember(entries, page.Generation, false)
 	}
 	return err
 }
