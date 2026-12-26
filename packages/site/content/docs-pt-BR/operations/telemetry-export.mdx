@@ -295,6 +295,21 @@ O Prometheus troca pontos por sublinhados e acrescenta a unidade. Assim, `compoz
 | `compozy.cases.assembly_duration`     | histograma | s               | nenhum. Tempo para montar um caso                                                                                                                                                                                                                                                                                                   |
 | `compozy.cases.retention_removed`     | contador   | `{case}`        | nenhum. Casos removidos pela retenção                                                                                                                                                                                                                                                                                               |
 
+#### Métricas do runtime
+
+O daemon exporta as métricas do Go junto com as demais métricas OTLP.
+Compare o uso e as alocações com `go.memory.used` por `go.memory.type` (`stack` ou `other`), `go.memory.allocated` e `go.memory.allocations`.
+O runtime informa `go.memory.limit` somente quando há um limite.
+Compare `go.memory.gc.goal` e `go.config.gogc` com o histograma `go.memory.gc.pause.duration`.
+Use `go.goroutine.count`, `go.processor.limit` e o histograma `go.schedule.duration` para avaliar a carga do scheduler.
+Os dois histogramas usam segundos. As somas usam os limites inferiores dos intervalos.
+
+`compozy.sqlite.memory.used` soma a última amostra do cache de páginas de cada conexão aberta pelo wrapper.
+O SQLite informa esses bytes quando a conexão volta ao uso. A medição exclui as demais alocações do SQLite.
+
+Use `compozy daemon profile goroutineleak --file leaks.pprof` para salvar um snapshot local.
+Use `go tool pprof -tags cpu.pprof` para consultar as labels fixas de `operation` das tarefas em segundo plano.
+
 #### Observações da projeção MCP
 
 `compozy.mcp.projection.observations` é um contador com unidade `{observation}`. Ele registra uma decisão do cache sempre que uma atualização avalia uma observação. O atributo `compozy.mcp.projection.loop` identifica `hosted_stream` ou `session_summary`.

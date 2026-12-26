@@ -12,6 +12,7 @@ import (
 
 	looppkg "github.com/compozy/compozy/internal/loop"
 	goalpkg "github.com/compozy/compozy/internal/loop/goal"
+	"github.com/compozy/compozy/internal/profiling"
 	"github.com/compozy/compozy/internal/session"
 	"golang.org/x/sync/errgroup"
 )
@@ -75,7 +76,7 @@ func (r *goalSessionOutboxRelay) Run(ctx context.Context) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
-		if err := r.DeliverPending(ctx); err != nil && !errors.Is(err, context.Canceled) {
+		if err := profiling.Operation(ctx, "goal.outbox", r.DeliverPending); err != nil && !errors.Is(err, context.Canceled) {
 			r.runtimeLogger().WarnContext(ctx, "daemon: relay Goal session outbox", "error", err)
 		}
 		select {

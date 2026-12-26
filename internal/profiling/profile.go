@@ -24,7 +24,6 @@ const (
 var ErrBusy = errors.New("profiling: capture already active")
 var ErrInvalid = errors.New("profiling: invalid capture")
 
-var cpuCapture sync.Mutex
 var contentionCapture sync.Mutex
 var active atomic.Int64
 
@@ -34,7 +33,7 @@ func Windowed(kind string) bool {
 
 func Validate(kind string, seconds int) error {
 	switch kind {
-	case cpuKind, "heap", "allocs", "goroutine", mutexKind, blockKind, "threadcreate":
+	case cpuKind, "heap", "allocs", "goroutine", "goroutineleak", mutexKind, blockKind, "threadcreate":
 	default:
 		return fmt.Errorf("%w: unknown profile kind %q", ErrInvalid, kind)
 	}
@@ -79,10 +78,14 @@ func Capture(ctx context.Context, dst io.Writer, kind string, seconds int) error
 }
 
 func captureCPU(ctx context.Context, dst io.Writer, seconds int) error {
-	if !cpuCapture.TryLock() {
-		return ErrBusy
+	if err := cpuCapture.acquire(ctx); err != nil {
+		return err
 	}
-	defer cpuCapture.Unlock()
+	defer cpuCapture.release()
+	return sampleCPU(ctx, dst, seconds)
+}
+
+func sampleCPU(ctx context.Context, dst io.Writer, seconds int) error {
 	if err := pprof.StartCPUProfile(dst); err != nil {
 		return fmt.Errorf("%w: %s", ErrBusy, err)
 	}
@@ -110,4 +113,15 @@ func Do(ctx context.Context, fn func(context.Context), labels ...string) {
 		return
 	}
 	pprof.Do(ctx, pprof.Labels(labels...), fn)
+}
+
+// Operation labels a unit of work even when the worker predates the capture.
+// Callers supply a fixed operation name.
+func Operation[T any](ctx context.Context, name string, fn func(context.Context) T) T {
+	if !Enabled() {
+		return fn(ctx)
+	}
+	var result T
+	pprof.Do(ctx, pprof.Labels("operation", name), func(ctx context.Context) { result = fn(ctx) })
+	return result
 }
