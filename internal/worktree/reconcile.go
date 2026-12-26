@@ -225,6 +225,11 @@ func (s *Service) recoverInterruptedCreate(
 			return err
 		}
 		rollbackErr = s.retryCreationArtifacts(ctx, workspace, commonDir, item)
+		// The initialization lock cannot identify who wrote the files.
+		// Keep the child's path reserved until the owner can inspect them.
+		if errors.Is(rollbackErr, ErrDirtyRequiresForce) {
+			return rollbackErr
+		}
 	} else {
 		rollbackErr = s.rollbackCreate(ctx, workspace, commonDir, item)
 	}

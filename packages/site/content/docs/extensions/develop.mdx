@@ -481,9 +481,11 @@ If Git finished the checkout before a restart, the host verifies its identity, b
 The host reuses a clean checkout and marks setup as interrupted.
 Retry and guarded discard preserve a failed checkout with modified, untracked or ignored files.
 They also preserve it when Git cannot verify its identity or status.
+If Git stops with `locked initializing` and local changes, the child reservation stays `pending`.
+[Preserve the files and inspect the checkout](/docs/worktrees/create-and-adopt#recover-a-partial-child-checkout) before you retry.
 
-Retry with the same annotation namespace, key, and name and the same parent, agent, worktree ID,
-and worktree name. The host returns the original receipt with `created: false`. A different
+After session acceptance, retry with the same annotation namespace, key and name.
+Keep the same parent, agent, worktree ID and worktree name. The host returns the original receipt with `created: false`. A different
 intent for the same tuple returns `annotation_conflict`. The host returns `invocation_not_found`
 for an unknown, finished, or foreign invocation, `parent_required` for a sessionless invocation,
 and `parent_policy_restricted` if the parent has an enforced session policy, spawn budget, or

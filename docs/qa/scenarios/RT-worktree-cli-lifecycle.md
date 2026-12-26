@@ -57,6 +57,9 @@ the folder and clears only that Git entry; the record becomes removed and the pa
 `git worktree list`. Text output names the reason after the code. A record left `removing` by a
 daemon stop returns to `ready` on boot without failing startup.
 
+For an interrupted extension child, use the pending reservation checks in `RT-worktree-reconcile-branch-safety`.
+The following case covers a CLI creation that returns a failure while the daemon runs.
+
 2026-10-31 #1078 impact: a creation whose branch or checkout phase fails must stay listed as
 `failed` with `pending_phase` and a redacted `create_error`, never vanish as `worktree_not_found`.
 Rollback removes the linked checkout and its Git admin entry first — including the locked,

@@ -332,8 +332,10 @@ Se o Git concluiu o checkout antes de uma reinicialização, o host verifica a i
 O host reutiliza um checkout limpo e marca a preparação como interrompida.
 Uma nova tentativa ou um descarte protegido preserva o checkout se houver arquivos modificados, não rastreados ou ignorados.
 O host também preserva o checkout se o Git não conseguir verificar a identidade ou o estado dele.
+Se o Git parar com `locked initializing` e alterações locais, a reserva do checkout filho continua em `pending`.
+[Preserve os arquivos e inspecione o checkout](/docs/worktrees/create-and-adopt#recupere-um-checkout-filho-parcial) antes de tentar novamente.
 
-Repita a chamada com o mesmo namespace, chave e nome de anotação. Mantenha a sessão pai, o agente, o ID e o nome do worktree. O host retorna o recibo original com `created: false`. Uma intenção diferente para a mesma combinação retorna `annotation_conflict`. O host retorna `invocation_not_found` para uma chamada desconhecida, concluída ou de outra extensão e `parent_required` para uma chamada sem sessão. Retorna `parent_policy_restricted` se a sessão pai tiver uma política obrigatória de sessão, uma cota de criação de sessões ou um limite de instâncias. Uma seleção explícita de runtime inválida retorna `runtime_unavailable`.
+Após a aceitação da sessão, repita a chamada com o mesmo namespace, chave e nome de anotação. Mantenha a sessão pai, o agente, o ID e o nome do worktree. O host retorna o recibo original com `created: false`. Uma intenção diferente para a mesma combinação retorna `annotation_conflict`. O host retorna `invocation_not_found` para uma chamada desconhecida, concluída ou de outra extensão e `parent_required` para uma chamada sem sessão. Retorna `parent_policy_restricted` se a sessão pai tiver uma política obrigatória de sessão, uma cota de criação de sessões ou um limite de instâncias. Uma seleção explícita de runtime inválida retorna `runtime_unavailable`.
 
 Declare `sessions/annotate` para atualizar a própria sessão da chamada. Informe `expect_key: null` para uma sessão sem anotação ou passe a chave atual do seu namespace. Envie `annotation` para definir o valor ou `clear: true` para removê-lo. Se a chave ou o responsável não corresponder, o host retornará `annotation_conflict`.
 

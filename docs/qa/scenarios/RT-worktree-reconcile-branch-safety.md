@@ -117,19 +117,22 @@ Use an isolated lab with two managed worktrees and a user that is not root.
 
 ## Interrupted shared child checkout
 
-QA impact 2026-12-21 (`swarm-cow-checkouts`, QA-001): steps 1 to 4 passed on 2026-12-21.
-The front matter stays `untested`, because this walk did not repeat the other legs. Earlier evidence stays valid for
-those legs.
+The 2026-12-21 result describes the earlier rollback policy. The current recovery steps require a new walk.
 
 Use macOS with APFS, an isolated lab and a repository with at least 25,000 tracked files.
 
 1. Record `git worktree list --porcelain`, the branches and the lead's `git status --porcelain`.
 2. Add an `own` Swarm member. While the new checkout shows `locked initializing`, kill the lab daemon process.
    Verify that a partial checkout exists on disk. If the add completed first, repeat with a new name.
-3. Restart the lab daemon. Expect a `failed` record. Verify the lead's checkout and other worktrees are unchanged.
-4. For a clean checkout with the initialization lock, verify recovery removes the checkout, its registration and its branch.
-5. Repeat with local changes or unreadable status. Verify recovery retains the checkout, registration and branch.
-6. Retry the original request after a complete rollback. Verify the child starts at the first recorded commit.
+3. Record the checkout path, branch, commit and Git status. Include untracked and ignored files.
+4. Restart the lab daemon. Verify the lead's checkout and other worktrees are unchanged.
+5. For a clean locked checkout, verify recovery removes the checkout, registration and new branch. Expect a `failed` record.
+6. Repeat with tracked deletions and untracked files in the locked checkout. Expect a ready daemon and a `pending` record.
+7. Run `compozy worktree inspect <id> --workspace . -o json`. Verify the original path, branch, `created_head` and `pending_phase: checkout`.
+8. Verify retry and guarded discard keep the files, lock, branch and ID. Expect no child session.
+9. Repeat with unreadable status. Verify recovery retains the checkout, registration and branch.
+10. Preserve a separate backup. Have the repository owner reconcile the files and index with the recorded commit.
+11. Verify clean status, including ignored files. Retry the original request. Verify the child uses its original ID and commit.
 
 ### Result 2026-12-21
 

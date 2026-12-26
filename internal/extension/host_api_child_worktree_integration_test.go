@@ -194,6 +194,64 @@ func TestHostAPIIntegrationChildWorktreeProvisioning(t *testing.T) {
 		})
 	}
 
+	t.Run("Should keep a populated partial checkout pending through restart and retry", func(t *testing.T) {
+		t.Parallel()
+		trees := &childHostTestTrees{}
+		env := newChildHostAPITestEnv(t, trees)
+		ctx := t.Context()
+		params := childHostWorktreeParams(t, env, childHostTestParent(t, env, store.DefaultProfileID))
+		item := trees.interruptedChild(t, env, params.Worktree, worktree.PhaseCheckout)
+
+		// Git wrote the files before it published the index. The lock cannot identify later user edits.
+		trees.git(t, "worktree", "lock", "--reason", "initializing", item.Path)
+		trees.git(t, "-C", item.Path, "read-tree", "--empty")
+		status := trees.git(t, "-C", item.Path, "status", "--porcelain", "--untracked-files=all")
+		if !strings.Contains(status, "D  tracked.txt") || !strings.Contains(status, "?? tracked.txt") {
+			t.Fatalf("partial checkout status = %q", status)
+		}
+		notes := filepath.Join(item.Path, "notes.txt")
+		if err := os.WriteFile(notes, []byte("local work"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := trees.service.RecoverCreations(ctx); err != nil {
+			t.Fatal(err)
+		}
+		_, err := callChildHost(t, env, ctx, childTestExtension, "sessions/children/create", params)
+		if !errors.Is(err, worktree.ErrNotReady) || !errors.Is(err, worktree.ErrDirtyRequiresForce) {
+			t.Fatalf("dirty checkout retry = %v", err)
+		}
+		if err := trees.service.RemoveForExtension(ctx, &item, ""); !errors.Is(err, worktree.ErrNotReady) {
+			t.Fatalf("guarded discard = %v", err)
+		}
+		stored, err := env.registry.Worktrees.Get(ctx, item.WorkspaceID, item.ID)
+		if err != nil || stored == nil || stored.ID != item.ID || stored.Path != item.Path ||
+			stored.State != worktree.StatePending || stored.PendingPhase != worktree.PhaseCheckout ||
+			stored.CreatedHead != item.CreatedHead || stored.Branch != item.Branch || stored.CreateRollbackError != "" {
+			t.Fatalf("pending reservation = %+v, %v", stored, err)
+		}
+		if rows := childHostTestRows(t, env); len(rows) != 0 {
+			t.Fatalf("accepted a child before recovery: %+v", rows)
+		}
+		listing := trees.git(t, "worktree", "list", "--porcelain")
+		if !strings.Contains(listing, "locked initializing") {
+			t.Fatalf("lost the initialization lock: %s", listing)
+		}
+		if data, err := os.ReadFile(filepath.Join(item.Path, "tracked.txt")); err != nil || string(data) != "initial" {
+			t.Fatalf("partial file = %q, %v", data, err)
+		}
+
+		// Preserve the local file outside the checkout. Only this fixture's index was empty.
+		saved := filepath.Join(t.TempDir(), "notes.txt")
+		if err := os.Rename(notes, saved); err != nil {
+			t.Fatal(err)
+		}
+		trees.git(t, "-C", item.Path, "read-tree", item.CreatedHead)
+		assertRecoveredChildSession(t, env, params, item)
+		if data, err := os.ReadFile(saved); err != nil || string(data) != "local work" {
+			t.Fatalf("saved local file = %q, %v", data, err)
+		}
+	})
+
 	for _, change := range []string{"untracked files", "detached HEAD"} {
 		t.Run("Should preserve "+change+" in an unlocked checkout during recovery and retry", func(t *testing.T) {
 			t.Parallel()

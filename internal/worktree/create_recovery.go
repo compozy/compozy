@@ -32,11 +32,11 @@ func creationRollbackRefusal(cause error) error {
 // retryFailedCreateRollback finishes a rollback a failed row records as
 // incomplete. The failed row no longer reserves its path or branch, so it
 // touches only what Git still attributes to it and never discards work:
-//   - a checkout at the recorded path on the recorded branch is removed only
-//     while it still holds the add lock of the interrupted creation, which a
-//     half-written checkout keeps and a replacement does not;
-//   - the branch this creation minted is deleted only while it still points
-//     at the recorded head (no unique commits) and no checkout holds it.
+//   - Git must still hold the initialization lock on the recorded path and branch.
+//     A partial checkout can contain user files. Rollback requires a clean status,
+//     including untracked and ignored files.
+//   - Rollback deletes a new branch only if it still points at the recorded
+//     commit and no checkout holds it.
 //
 // Anything it cannot attribute is reported, and the row stays marked.
 func (s *Service) retryFailedCreateRollback(ctx context.Context, workspace Workspace, item Worktree) error {

@@ -56,7 +56,7 @@ when the submodules have no changes. Push the work in each submodule before a fo
 
 Creation is asynchronous. Follow the catalog/per-worktree streams or inspect the record while it is
 `pending`; success reaches `ready`. A failed accepted creation rolls back in order — the linked
-checkout and its Git admin entry first (a locked, half-written checkout included), then the branch,
+checkout and its Git admin entry first, then the branch,
 only when that creation minted it and the checkout is gone — and the record stays `failed` with
 `pending_phase` naming the failed phase and `create_error` its redacted cause (`inspect`/`list`).
 It emits `worktree.creation_failed` plus a WARN log, or an ERROR log when rollback is incomplete
@@ -82,6 +82,13 @@ If Git finished before the daemon recorded the checkout, recovery verifies its i
 The daemon reuses a clean checkout and sets `setup_state=failed` to indicate interrupted setup.
 Recovery and guarded discard preserve an interrupted checkout with modified, untracked or ignored files.
 They also preserve it when Git cannot verify its identity or status.
+If Git stops with `locked initializing`, even a file that Git wrote can appear as both deleted and untracked.
+Startup and retry keep a dirty child checkout `pending`. Keep its ID, path, branch and lock.
+Inspect it with `compozy worktree inspect <id> --workspace . -o json` and `git worktree list --porcelain`.
+In the child checkout, use `git --no-optional-locks status --porcelain=v2 --branch --untracked-files=all --ignored=matching --ignore-submodules=none`.
+Do not cancel, unlock or force removal. Preserve the checkout and Git metadata in a separate backup.
+Ask the owner to preserve all local work and reconcile the index and files with `created_head`.
+Retry only after Git confirms the original branch, commit and lock and reports no changes or warnings.
 
 A child checkout with base `caller_head`, such as an `own` Swarm member, can share the disk blocks of
 unchanged files with the caller's checkout. This works on macOS with APFS, and on Linux with btrfs or
