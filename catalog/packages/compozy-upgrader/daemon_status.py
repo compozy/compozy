@@ -128,7 +128,10 @@ def _execution_counts(payload):
     stuck = loops.get("stuck_executions", [])
     if None in (queued, active, orphans) or not isinstance(stuck, list):
         return None, None
-    return queued, active + orphans + len(stuck)
+    # Both diagnostics can describe the same active execution.
+    if orphans > active or len(stuck) > active:
+        return None, None
+    return queued, active
 
 
 def check_daemon_idle(
