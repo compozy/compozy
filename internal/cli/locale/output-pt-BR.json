@@ -1,4 +1,8 @@
 {
+    "Partial totals for inspected files.": "Totais parciais dos arquivos inspecionados.",
+    "Total free space in database pages · %s": "Espaço livre total nas páginas do banco · %s",
+    "%s · largest files · omitted %s": "%s · maiores arquivos · omitidos %s",
+    "observability.pyroscope settings are global-only": "As configurações de observability.pyroscope são exclusivas do escopo global",
     "Inspecting %s · file %s of %s": "Inspeção de %s · arquivo %s de %s",
     "Inspected files cover %s (%s of recorded database and WAL bytes).": "Os arquivos inspecionados cobrem %s (%s dos bytes registrados de banco e WAL).",
     "cli: --kind requires --full": "cli: --kind exige --full",

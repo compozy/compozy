@@ -46,6 +46,7 @@ type Database struct {
 	Unreadable       int      `json:"unreadable"`
 	SampleBytes      int64    `json:"sample_bytes"`
 	SampleFraction   float64  `json:"sample_fraction"`
+	Totals           Totals   `json:"totals"`
 	Samples          []Sample `json:"samples"`
 }
 
@@ -146,7 +147,12 @@ func (g *inventory) measure(ctx context.Context, options Options) bool {
 	if total := g.FileBytes + g.WALBytes; total > 0 {
 		g.SampleFraction = float64(g.SampleBytes) / float64(total)
 	}
-	return partial || g.Files != len(g.Samples)
+	g.Totals = combine(g.Samples, partial || g.Files != len(g.Samples))
+	slices.SortStableFunc(
+		g.Samples,
+		func(a, b Sample) int { return cmp.Compare(b.FileBytes+b.WALBytes, a.FileBytes+a.WALBytes) },
+	)
+	return g.Totals.Partial
 }
 
 func (g *inventory) scan(ctx context.Context, dir, filename string) {

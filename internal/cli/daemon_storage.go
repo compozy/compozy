@@ -87,7 +87,31 @@ func formatStorageReport(report storagereport.Report) string {
 		if db.InventoryPartial {
 			out.WriteString("  " + humanLabel("Incomplete file inventory.") + "\n")
 		}
-		for i, sample := range db.Samples {
+		if db.Totals.Partial {
+			out.WriteString("  " + humanLabel("Partial totals for inspected files.") + "\n")
+		}
+		if len(db.Samples) == 0 {
+			continue
+		}
+		fmt.Fprintf(
+			&out,
+			"  "+humanLabel("Total free space in database pages · %s")+"\n",
+			humanBytes(db.Totals.FreeBytes),
+		)
+		writeStorageRows(&out, db.Totals.Objects, db.Totals.Content)
+	}
+	for _, db := range report.Databases {
+		shown := min(len(db.Samples), 8)
+		if shown == 0 {
+			continue
+		}
+		fmt.Fprintf(
+			&out,
+			"\n"+humanLabel("%s · largest files · omitted %s")+"\n",
+			db.Kind,
+			humanNumber(int64(db.Files-shown)),
+		)
+		for i, sample := range db.Samples[:shown] {
 			fmt.Fprintf(&out, "  "+humanLabel("File %s · database %s · WAL %s · free pages %s × %s")+"\n",
 				humanNumber(int64(i+1)), humanBytes(sample.FileBytes), humanBytes(sample.WALBytes),
 				humanNumber(sample.FreePages), humanBytes(sample.PageSize))
@@ -98,30 +122,34 @@ func formatStorageReport(report storagereport.Report) string {
 					) + "\n",
 				)
 			}
-			for _, object := range sample.Objects {
-				label := humanLabel("Table")
-				if object.Kind == "index" {
-					label = humanLabel("Index")
-				}
-				size := humanBytes(object.Bytes)
-				if object.LowerBound {
-					size = "≥ " + size
-				}
-				fmt.Fprintf(&out, "    %s %s  %s\n", label, object.Name, size)
-			}
 			if sample.ContentSampled {
 				out.WriteString("    " + humanLabel("Recent events only.") + "\n")
 			}
-			for _, entry := range sample.Content {
-				fmt.Fprintf(
-					&out,
-					"    "+humanLabel("Event %s · rows %s · content %s")+"\n",
-					entry.Type,
-					humanNumber(entry.Rows),
-					humanBytes(entry.Bytes),
-				)
-			}
+			writeStorageRows(&out, sample.Objects, sample.Content)
 		}
 	}
 	return out.String()
+}
+
+func writeStorageRows(out *strings.Builder, objects []storagereport.Object, content []storagereport.Content) {
+	for _, object := range objects {
+		label := humanLabel("Table")
+		if object.Kind == "index" {
+			label = humanLabel("Index")
+		}
+		size := humanBytes(object.Bytes)
+		if object.LowerBound {
+			size = "≥ " + size
+		}
+		fmt.Fprintf(out, "    %s %s  %s\n", label, object.Name, size)
+	}
+	for _, entry := range content {
+		fmt.Fprintf(
+			out,
+			"    "+humanLabel("Event %s · rows %s · content %s")+"\n",
+			entry.Type,
+			humanNumber(entry.Rows),
+			humanBytes(entry.Bytes),
+		)
+	}
 }

@@ -69,6 +69,9 @@ func TestStorageReport(t *testing.T) {
 			t.Fatalf("session files = %+v", dbReport)
 		}
 		sample := dbReport.Samples[0]
+		if dbReport.Totals.Partial || dbReport.Totals.FreeBytes != sample.FreePages*sample.PageSize {
+			t.Fatalf("free bytes = %v", dbReport.Totals)
+		}
 		if sample.FreePages == 0 || sample.PageSize == 0 || len(sample.Content) != 2 ||
 			sample.Content[0] != (Content{Type: "other", Rows: 1, Bytes: 6}) ||
 			sample.Content[1] != (Content{Type: "agent_message", Rows: 1, Bytes: 2}) {
@@ -122,6 +125,20 @@ func TestStorageReport(t *testing.T) {
 		if group.SampleFraction <= 0 || group.SampleFraction >= 1 || !report.Sampled || group.Files != sampleLimit+1 ||
 			len(group.Samples) != sampleLimit {
 			t.Fatalf("session files = %+v", group)
+		}
+		if !group.Totals.Partial || len(group.Totals.Content) != 1 ||
+			group.Totals.Content[0].Bytes != sampleLimit*eventLimit {
+			t.Fatalf("sample totals = %v", group.Totals)
+		}
+		full, err := Read(t.Context(), home, Options{Full: true, Kind: sessionKind})
+		if err != nil {
+			t.Fatal(err)
+		}
+		totals := full.Databases[0].Totals
+		if totals.Partial || len(totals.Content) != 1 || totals.Content[0].Rows != (sampleLimit+1)*(eventLimit+1) ||
+			len(totals.Objects) != 1 ||
+			totals.Objects[0].Bytes != full.Databases[0].Samples[0].Objects[0].Bytes*(sampleLimit+1) {
+			t.Fatalf("full totals = %+v", totals)
 		}
 		for _, sample := range group.Samples {
 			if !sample.ContentSampled || len(sample.Content) != 1 || sample.Content[0].Rows != eventLimit {
@@ -187,7 +204,7 @@ func TestStorageReport(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !report.Sampled || report.Databases[0].Unreadable != 1 {
+		if !report.Sampled || !report.Databases[0].Totals.Partial || report.Databases[0].Unreadable != 1 {
 			t.Fatalf("report = %+v", report)
 		}
 		entries, err := os.ReadDir(home)

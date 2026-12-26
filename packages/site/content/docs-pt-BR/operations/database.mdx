@@ -22,6 +22,8 @@ Escolha `core`, `telemetry`, `search`, `session` ou `workspace`. Omita `--kind` 
 A leitura completa inclui todos os eventos e pode levar minutos. Cada objeto usa uma transação de leitura separada.
 Gravações simultâneas podem alterar os totais. O modo texto mostra o progresso em stderr. Pressione Ctrl+C para cancelar.
 Os campos `sample_bytes` e `sample_fraction` indicam a parcela de bytes de banco e WAL dos arquivos inspecionados.
+Cada grupo inclui `totals` para bytes livres, objetos e eventos. Consulte `totals.partial` antes de comparar grupos.
+O texto mostra os totais e até oito arquivos por grupo. O JSON inclui todos os arquivos inspecionados.
 
 Por padrão, o inventário examina até 8.192 entradas em cada diretório de sessões e workspaces.
 Ele detalha os oito maiores bancos por grupo, pelo tamanho combinado. Cada arquivo tem 750 ms para consultas.

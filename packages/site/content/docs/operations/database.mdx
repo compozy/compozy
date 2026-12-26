@@ -23,6 +23,8 @@ Choose `core`, `telemetry`, `search`, `session` or `workspace`. Omit `--kind` to
 A full scan reads all events and can take minutes. Each object has its own read transaction.
 Concurrent writes can change the totals. Text mode reports progress on stderr. Press Ctrl+C to cancel.
 The fields `sample_bytes` and `sample_fraction` describe the share of recorded database and WAL bytes in inspected files.
+Each group includes `totals` for free bytes, objects and events. Check `totals.partial` before you compare groups.
+Text shows totals first and up to eight file details per group. JSON includes all inspected files.
 
 By default, the inventory examines up to 8,192 entries in each of the session and workspace directories.
 It inspects the eight largest databases per group by combined size. Each file has a 750 ms query budget.

@@ -1,13 +1,11 @@
 package storagereport
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"io/fs"
 	"regexp"
-	"slices"
 	"sync"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -110,15 +108,7 @@ func (s *Sample) readObjects(ctx context.Context, db *sql.DB, full bool) error {
 		remaining -= pages
 		object.Bytes = int64(pages) * s.PageSize
 	}
-	slices.SortFunc(
-		s.Objects,
-		func(a, b Object) int {
-			if s.ObjectsSampled {
-				return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name))
-			}
-			return cmp.Or(cmp.Compare(b.Bytes, a.Bytes), cmp.Compare(a.Name, b.Name))
-		},
-	)
+	sortObjects(s.Objects, s.ObjectsSampled)
 	return nil
 }
 
@@ -163,10 +153,7 @@ func (s *Sample) readContent(ctx context.Context, db *sql.DB, full bool) error {
 	for _, entry := range totals {
 		s.Content = append(s.Content, entry)
 	}
-	slices.SortFunc(
-		s.Content,
-		func(a, b Content) int { return cmp.Or(cmp.Compare(b.Bytes, a.Bytes), cmp.Compare(a.Type, b.Type)) },
-	)
+	sortContent(s.Content, s.ContentSampled)
 	return nil
 }
 

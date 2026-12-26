@@ -15,6 +15,7 @@ import (
 	diagnosticcontract "github.com/compozy/compozy/internal/diagnosticcontract"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/store/storagereport"
 	"github.com/compozy/compozy/internal/testutil"
 )
 
@@ -295,6 +296,18 @@ required = true
 }
 
 func TestDaemonStorage(t *testing.T) {
+	t.Run("Should show totals before the eight largest file details", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", "en")
+		db := storagereport.Database{Kind: "session", Files: 10, Samples: make([]storagereport.Sample, 10)}
+		db.Totals.Content = []storagereport.Content{{Type: "agent_message", Rows: 12, Bytes: 20}}
+		text := formatStorageReport(storagereport.Report{Databases: []storagereport.Database{db}})
+		if !strings.Contains(text, "omitted 2") || strings.Count(text, "free pages") != 8 ||
+			!strings.Contains(text, "agent_message") ||
+			strings.Index(text, "agent_message") > strings.Index(text, "File 1") {
+			t.Fatalf("unexpected details: %s", text)
+		}
+	})
+
 	for _, tc := range []struct{ name, lang, title string }{
 		{"Should report local storage in English", "en", "Database storage"},
 		{"Should report local storage in Portuguese", cliPortuguese, "Armazenamento dos bancos de dados"},
