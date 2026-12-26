@@ -54,6 +54,11 @@ describe("cn", () => {
     expect(kept).toEqual([]);
   });
 
+  it("Should apply the last stacking level to dialogs and sheets", () => {
+    expect(cn("z-50", "z-sheet")).toBe("z-sheet");
+    expect(cn("z-sheet", "z-50")).toBe("z-50");
+  });
+
   it("Should let a caller's duration replace any named motion tier", () => {
     const tiers = Array.from(
       TOKENS_CSS.matchAll(/--transition-duration-([a-z-]+)\s*:/g),

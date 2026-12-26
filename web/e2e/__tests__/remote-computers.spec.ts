@@ -1831,9 +1831,12 @@ test.describe("Free limit upgrade", () => {
     await expect(dialog.getByText(/Free includes 1 remote computer/i).first()).toBeVisible();
 
     // Open the U9 Upgrade sheet with annual preselected (US-002 AC-1).
+    const dialogLayer = await dialog.evaluate(node => Number(getComputedStyle(node).zIndex));
     await dialog.getByRole("button", { name: /Upgrade/i }).click();
     const sheet = page.getByTestId("account-upgrade-sheet");
     await expect(sheet).toBeVisible();
+    const sheetLayer = await sheet.evaluate(node => Number(getComputedStyle(node).zIndex));
+    expect(sheetLayer).toBeGreaterThan(dialogLayer);
     await expect(sheet.getByRole("radio", { name: /Pro annual/ })).toBeChecked();
     await expect(
       sheet.getByText("Prices in USD. Plus applicable taxes, calculated at checkout.")
