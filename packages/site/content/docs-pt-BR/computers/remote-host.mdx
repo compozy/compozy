@@ -31,6 +31,9 @@ O computador usa a própria chave para salvar o novo nome na conta. Ele mantém 
 
 Por padrão, o encaminhamento SSH usa o endereço de loopback `127.0.0.1:47823`. Para aceitar conexões também pela rede local ou tailnet, defina `remote.direct.enabled = true`. Você pode limitar o acesso a endereços específicos em `remote.direct.addresses`. A detecção automática ignora interfaces inativas e redes conhecidas de contêineres e máquinas virtuais. Informe um endereço privado para incluir uma dessas redes. Nas duas rotas, o computador verifica as autorizações do dispositivo e a prova de posse dentro do túnel criptografado.
 
+No Windows, a detecção ignora os switches Hyper-V com nomes `nat`, `DockerNAT`, `Default Switch`, `WSL` e `WSL (Hyper-V firewall)`.
+Outros switches Hyper-V podem conectar o host à rede local. Se você usa um switch interno personalizado, selecione os endereços acessíveis em `remote.direct.addresses`.
+
 Quando a rede do computador muda, o daemon abre os novos endereços e envia a lista atual ao Compozy Cloud em cerca de um minuto. Um endereço indisponível não interrompe os outros endereços.
 
 Cada porta de escuta limita as conexões que aguardam o login e as tentativas de login com credenciais inválidas. Ao atingir um limite, uma nova conexão recebe `429 remote_tunnel_limit`. Um computador ou celular que já fez login mantém a conexão.

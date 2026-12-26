@@ -310,6 +310,7 @@ func TestHostPublishesDirectAddresses(t *testing.T) {
 		for _, name := range []string{
 			"docker0", "veth024", "br-968c3", "virbr0", "bridge100", "vmnet8",
 			"vEthernet (WSL)", "vEthernet (WSL (Hyper-V firewall))", "vEthernet (Default Switch)",
+			"vEthernet (nat)", "vEthernet (NAT)", "vEthernet (DockerNAT)",
 		} {
 			if directInterface(net.Interface{Name: name, Flags: net.FlagUp}) {
 				t.Errorf("direct discovery included %q", name)

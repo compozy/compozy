@@ -259,8 +259,13 @@ func directInterface(network net.Interface) bool {
 	name := strings.ToLower(network.Name)
 	// A Hyper-V external switch can carry the host LAN. Its name also starts with the Linux veth prefix.
 	if strings.HasPrefix(name, "vethernet (") {
-		return name != "vethernet (default switch)" && name != "vethernet (wsl)" &&
-			name != "vethernet (wsl (hyper-v firewall))"
+		switch name {
+		case "vethernet (default switch)", "vethernet (wsl)", "vethernet (wsl (hyper-v firewall))",
+			"vethernet (nat)", "vethernet (dockernat)":
+			return false
+		default:
+			return true
+		}
 	}
 	for _, prefix := range []string{
 		"docker", "veth", "virbr", "vmnet", "vboxnet", "vbox host-only", "vmware network adapter",

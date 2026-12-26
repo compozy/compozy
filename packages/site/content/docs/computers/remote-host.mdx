@@ -36,6 +36,9 @@ The computer saves the new name on your account with its own key, keeps it acros
 
 The SSH forward targets the loopback listener at `127.0.0.1:47823` by default. To also accept connections on your local network or tailnet, set `remote.direct.enabled = true`. You can restrict it to individual addresses in `remote.direct.addresses`. Automatic discovery skips inactive interfaces and known container and virtual machine networks. Specify a private address to include such a network. The computer verifies device grants and proof of possession inside the encrypted tunnel on both routes.
 
+On Windows, discovery skips the Hyper-V switches named `nat`, `DockerNAT`, `Default Switch`, `WSL` and `WSL (Hyper-V firewall)`.
+Other Hyper-V switches can connect the host to your LAN. For a custom internal switch, use `remote.direct.addresses` to select the reachable addresses.
+
 When the network of the computer changes, the daemon opens the new addresses and sends the current list to Compozy Cloud within about one minute. An address that is not available does not stop the other addresses.
 
 Each listener limits the connections that wait for a sign-in and the sign-in attempts with invalid credentials. At a limit, a new connection receives `429 remote_tunnel_limit`. A computer or a phone that is already signed in keeps its connection.

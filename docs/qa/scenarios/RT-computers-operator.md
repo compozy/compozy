@@ -126,7 +126,7 @@ Move the Sidecar session with its uncommitted prefix-search change. Confirm the 
 - Repeat with a slow tool and a transcript read. Cancel an active request and verify that the caller stops waiting.
 - Enable automatic direct access with Docker and a VPN active. Verify that the VPN appears and the container bridge does not.
 - On Windows, connect through an external Hyper-V switch. Confirm that direct discovery lists the LAN address.
-  Check that it omits the WSL and Default Switch addresses.
+  Check that it omits the WSL, Default Switch, `nat` and `DockerNAT` addresses.
 
 - Give the controller only `sessions:operate`. Choose another agent in the composer, cancel, then use **Continue** with that agent.
   Confirm that the target creates the new session and still refuses the agent management APIs.
