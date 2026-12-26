@@ -141,20 +141,32 @@ func TestSearchDatabaseText(t *testing.T) {
 		}
 		apply(t, database, "visible", entries...)
 		apply(t, database, "hidden", message("hidden", 4, "release private"))
-		for _, limit := range []int{2, 3, 4, 5} {
-			query := TextQuery{
-				SessionIDs: []string{"visible"}, Authors: []Author{AuthorOperator},
-				Phrases: []string{"release"}, Limit: limit,
-			}
+		check := func(sessions []string, authors []Author, limit int) {
+			t.Helper()
+			query := TextQuery{SessionIDs: sessions, Authors: authors, Phrases: []string{"release"}, Limit: limit}
 			var got []int64
 			more, err := database.SearchMessages(t.Context(), query, func(found *Candidate) {
 				got = append(got, found.ID)
 			})
 			want, wantMore := indexCandidates(t, database, &query)
 			if err != nil || more != wantMore || !slices.Equal(got, want) {
-				t.Fatalf("limit %d: candidates = %v, more = %t, %v, want %v, %t", limit, got, more, err, want, wantMore)
+				t.Fatalf(
+					"query %+v: candidates = %v, more = %t, %v, want %v, %t",
+					query,
+					got,
+					more,
+					err,
+					want,
+					wantMore,
+				)
 			}
 		}
+		for _, limit := range []int{2, 3, 4, 5} {
+			check([]string{"visible"}, []Author{AuthorOperator}, limit)
+		}
+		// Both tied rows after the sample now qualify. The extra match must
+		// set the truncation flag without reaching the visitor.
+		check([]string{"visible", "hidden"}, everyAuthor, 3)
 	})
 
 	t.Run("Should give the candidates of the full-text index for a word of any frequency", func(t *testing.T) {

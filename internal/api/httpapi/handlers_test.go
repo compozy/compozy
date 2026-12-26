@@ -4661,6 +4661,12 @@ func TestCORSHeadersPresentOnResponses(t *testing.T) {
 	if got := recorder.Header().Get("Access-Control-Allow-Origin"); got != "http://127.0.0.1" {
 		t.Fatalf("Access-Control-Allow-Origin = %q, want %q", got, "http://127.0.0.1")
 	}
+	exposed := recorder.Header().Get("Access-Control-Expose-Headers")
+	if !slices.ContainsFunc(strings.Split(exposed, ","), func(header string) bool {
+		return strings.EqualFold(strings.TrimSpace(header), "X-Compozy-Session-Search-Filters")
+	}) {
+		t.Fatalf("browser cannot read the remote search filters from %q", exposed)
+	}
 }
 
 func TestExtensionKitAndSecretsRoutesReachHTTPService(t *testing.T) {
