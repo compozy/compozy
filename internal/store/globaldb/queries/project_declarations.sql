@@ -16,3 +16,9 @@ DELETE FROM project_declaration_backfills WHERE profile_id = ? AND workspace_id 
 
 -- name: PendingProjectBackfill :one
 SELECT count(*) FROM project_declaration_backfills WHERE profile_id = ? AND workspace_id = ?;
+
+-- name: DeleteWorkspaceProjectApprovals :exec
+DELETE FROM project_declaration_approvals WHERE workspace_id = ?;
+
+-- name: DeleteWorkspaceProjectBackfills :exec
+DELETE FROM project_declaration_backfills WHERE workspace_id = ?;
