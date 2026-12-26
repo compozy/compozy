@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import { computersListOptions } from "@/systems/computers/lib/query-options";
 import { LOCAL_COMPUTER } from "@/systems/computers/mocks/remote-computers-fixtures";
-import type { ComputerFixture } from "@/systems/computers/lib/remote-computers-types";
+import type { ComputerFixture } from "@/systems/computers/types";
 import { computerWorkspacesOptions, workspacesListOptions } from "@/systems/workspace";
 
 import {

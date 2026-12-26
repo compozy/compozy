@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 
 import { Alert, Button, cn } from "@compozy/ui";
 
-import type { ComputerFixture } from "@/systems/computers/lib/remote-computers-types";
+import type { ComputerFixture } from "@/systems/computers/types";
 
 function RailNotice({
   icon,

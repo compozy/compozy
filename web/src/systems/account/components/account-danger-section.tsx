@@ -4,7 +4,7 @@ import { ExternalLink, ShieldAlert, Trash2, TriangleAlert, Unplug } from "@compo
 
 import { Alert, AlertDescription, AlertTitle, Button, ConfirmDialog } from "@compozy/ui";
 
-import type { AccountStateFixture } from "@/systems/computers/lib/remote-computers-types";
+import type { AccountStateFixture } from "@/systems/computers/types";
 import { SettingsGroup } from "@/systems/settings/components/settings-group";
 
 import {

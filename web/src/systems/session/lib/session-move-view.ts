@@ -5,11 +5,7 @@ import * as m from "@compozy/i18n/messages/session_management";
  * card, the moved banner and the release dialog render. Containers build them from the preflight,
  * move and release-preview reads; prototypes and stories build them from fixtures.
  */
-import type {
-  ComputerIconKind,
-  ComputerPlatform,
-  ComputerStatus,
-} from "@/systems/computers/lib/remote-computers-types";
+import type { ComputerIconKind, ComputerPlatform, ComputerStatus } from "@/systems/computers/types";
 
 /** A computer as the move surfaces name it: mark plus name, never a bare id. */
 export interface SessionMoveComputer {

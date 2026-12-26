@@ -10,10 +10,7 @@ import type {
   AutoResolutionSummary,
   RunOnTarget,
 } from "@/systems/computers";
-import type {
-  ComputerFixture,
-  LocalComputerFixture,
-} from "@/systems/computers/lib/remote-computers-types";
+import type { ComputerFixture, LocalComputerFixture } from "@/systems/computers/types";
 
 import type { SessionCreateDialogDraft } from "../lib/session-create-draft";
 import { ROOT_ENVIRONMENT_TARGET } from "../lib/session-environment-target";

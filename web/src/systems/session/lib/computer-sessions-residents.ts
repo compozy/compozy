@@ -1,5 +1,5 @@
 import { agentInstancesOptions, type AgentInstancePayload } from "@/systems/agent";
-import type { ComputerFixture } from "@/systems/computers/lib/remote-computers-types";
+import type { ComputerFixture } from "@/systems/computers/types";
 import type { ProfilePayload, useProfilePerProfileScope } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 

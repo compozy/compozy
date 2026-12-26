@@ -15,7 +15,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ACCOUNT_DEVICES } from "@/systems/computers/mocks/remote-computers-fixtures";
 import { ACCOUNT_NON_ADMIN_DEVICES } from "@/systems/computers/mocks/remote-computers-fixtures-lane-a";
-import type { AccountDeviceFixture } from "@/systems/computers/lib/remote-computers-types";
+import type { AccountDeviceFixture } from "@/systems/computers/types";
 
 import { AccountApiError } from "../../adapters/account-api";
 import { accountDevicesState } from "../../lib/account-view";

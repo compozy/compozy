@@ -6,11 +6,7 @@ import * as m from "@compozy/i18n/messages/session_management";
  * the computer's mark without this module reading the registry.
  */
 import { apiErrorMessage } from "@/lib/api-client";
-import type {
-  ComputerIconKind,
-  ComputerPlatform,
-  ComputerStatus,
-} from "@/systems/computers/lib/remote-computers-types";
+import type { ComputerIconKind, ComputerPlatform, ComputerStatus } from "@/systems/computers/types";
 
 import type {
   SessionMovePreflightResponse,

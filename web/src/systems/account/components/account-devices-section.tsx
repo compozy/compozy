@@ -17,7 +17,7 @@ import {
 
 import { ComputerPlatformIcon } from "@/systems/computers/components/computer-platform-icon";
 import { KeyFingerprint } from "@/systems/computers/components/key-fingerprint";
-import type { AccountDeviceFixture } from "@/systems/computers/lib/remote-computers-types";
+import type { AccountDeviceFixture } from "@/systems/computers/types";
 import { SettingsGroup } from "@/systems/settings/components/settings-group";
 
 import type { AccountDevicesState } from "../lib/account-view";

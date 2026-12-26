@@ -13,7 +13,7 @@ import {
   useComputers,
 } from "@/systems/computers";
 
-import type { ComputerStatus } from "@/systems/computers/lib/remote-computers-types";
+import type { ComputerStatus } from "@/systems/computers/types";
 
 import type { SessionMoveComputerMark } from "../lib/session-move-preflight-view";
 import { sessionMoveEntry, type SessionMoveEntry } from "../lib/session-move-state";

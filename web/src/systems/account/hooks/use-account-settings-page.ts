@@ -19,7 +19,7 @@ import type {
   AccountStateFixture,
   AccountTokenFixture,
   PendingApprovalFixture,
-} from "@/systems/computers/lib/remote-computers-types";
+} from "@/systems/computers/types";
 
 import {
   AccountApiError,

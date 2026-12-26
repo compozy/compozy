@@ -4,7 +4,7 @@ import { ClockAlert, RefreshCw, ShieldOff, WifiOff } from "@compozy/ui/icons";
 
 import { Button } from "@compozy/ui";
 
-import type { AccountProvider } from "@/systems/computers/lib/remote-computers-types";
+import type { AccountProvider } from "@/systems/computers/types";
 import { CLOUD_SUPPORT_EMAIL } from "@/systems/account/lib/sign-in-contract";
 
 import { CloudUpgradeAccountStrip } from "./cloud-upgrade-states";

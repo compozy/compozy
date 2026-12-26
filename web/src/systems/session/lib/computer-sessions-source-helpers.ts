@@ -11,10 +11,7 @@ import {
   useComputers,
   type ComputerRead,
 } from "@/systems/computers";
-import type {
-  ComputerFixture,
-  LocalComputerFixture,
-} from "@/systems/computers/lib/remote-computers-types";
+import type { ComputerFixture, LocalComputerFixture } from "@/systems/computers/types";
 import type { ProfileOwner, ProfilePayload } from "@/systems/profiles";
 import { workspacesListOptions, type DataScope, type WorkspacePayload } from "@/systems/workspace";
 

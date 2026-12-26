@@ -1,10 +1,7 @@
 import { createContext } from "react";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
-import type {
-  ComputerIconKind,
-  ComputerPlatform,
-} from "@/systems/computers/lib/remote-computers-types";
+import type { ComputerIconKind, ComputerPlatform } from "@/systems/computers/types";
 
 import { sessionComputerOf, sessionRowKey } from "./session-row-ref";
 
