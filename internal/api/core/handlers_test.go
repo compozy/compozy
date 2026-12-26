@@ -5742,6 +5742,21 @@ func TestBaseHandlersAgentDefinitionMutations(t *testing.T) {
 			if failed.Code != wantStatus || !strings.Contains(failed.Body.String(), wantErr) || syncer.calls != 2 {
 				t.Fatalf("failed update = %d, %s, syncs=%d", failed.Code, failed.Body, syncer.calls)
 			}
+			recoveryPattern := filepath.Join(dir, ".compozy-agent-recovery-*")
+			retained, err := filepath.Glob(recoveryPattern)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if scenario == "existing sidecar" {
+				if len(retained) != 2 {
+					t.Fatalf("recovery files = %v", retained)
+				}
+				for _, file := range retained {
+					if !strings.Contains(failed.Body.String(), filepath.Base(file)) {
+						t.Fatalf("missing recovery location in %s", failed.Body)
+					}
+				}
+			}
 			if stored[oldRef] != "old secret" || strings.Contains(failed.Body.String(), "new secret") {
 				t.Fatal("credential changed or leaked")
 			}
@@ -5791,6 +5806,9 @@ func TestBaseHandlersAgentDefinitionMutations(t *testing.T) {
 			retried := performRequest(t, fixture.Engine, http.MethodPut, "/agents/coder", body)
 			if retried.Code != http.StatusOK || syncer.calls != 3 {
 				t.Fatalf("retry with original digest = %d %s, syncs=%d", retried.Code, retried.Body, syncer.calls)
+			}
+			if after, err := filepath.Glob(recoveryPattern); err != nil || !slices.Equal(after, retained) {
+				t.Fatalf("successful retry changed recovery files: %v, %v", after, err)
 			}
 		})
 	}

@@ -23,7 +23,7 @@ type AgentMCPUpdate struct {
 }
 
 type agentMCPFile struct {
-	name             string
+	name, retained   string
 	before, after    []byte
 	prior, committed os.FileInfo
 }
@@ -98,6 +98,16 @@ func (u *AgentMCPUpdate) Restore(ctx context.Context) error {
 	return u.withDirectory(ctx, func(dir *fileutil.Directory) error {
 		return u.restore(ctx, dir, writeAgentMCPFile)
 	})
+}
+
+// WithRecoveryFiles identifies displaced files without changing the original failure.
+func (u *AgentMCPUpdate) WithRecoveryFiles(cause error) error {
+	for _, file := range u.files {
+		if file.retained != "" {
+			cause = fmt.Errorf("%w\nconfig: inspect %q for later edits to %q", cause, file.retained, file.name)
+		}
+	}
+	return cause
 }
 
 // Verify checks the files again after catalog reconciliation and before Vault cleanup.
@@ -184,11 +194,10 @@ func (f *agentMCPFile) revert(ctx context.Context, dir *fileutil.Directory, writ
 	if !moved {
 		return err
 	}
-	discarded := false
 	// Return the displaced file on failure. A competing save keeps its name.
 	// In that case report where the second version remains available.
 	defer func() {
-		if discarded || err == nil {
+		if err == nil {
 			return
 		}
 		recovered, moveErr := dir.MoveRegularFileNoReplace(source, backup, f.name)
@@ -216,10 +225,9 @@ func (f *agentMCPFile) revert(ctx context.Context, dir *fileutil.Directory, writ
 	if err := f.verify(ctx, dir, backup); err != nil {
 		return err
 	}
-	err = dir.RemoveBoundRegularFile(source, backup)
-	discarded = err == nil || errors.Is(err, fileutil.ErrPublishedNotDurable)
-	if discarded {
-		*f = restored
-	}
-	return err
+	// An editor can still write through a descriptor opened before the move.
+	// Keep that inode reachable even after the final check and a successful recovery.
+	restored.retained = backup
+	*f = restored
+	return nil
 }

@@ -185,6 +185,7 @@ func (u *AgentMCPUpdate) commit(
 	defer cancel()
 	sidecarPublished := sidecar.committed != nil
 	restoreErr := u.restore(recovery, directory, write)
+	err = u.WithRecoveryFiles(err)
 	if restoreErr != nil && sidecarPublished {
 		agent.MCPServers = OverrideMCPServers(agent.MCPServers, servers)
 		return agent, errors.Join(err, restoreErr)

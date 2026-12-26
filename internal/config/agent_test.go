@@ -2723,6 +2723,88 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 	}
 
 	for _, name := range []string{AgentDefinitionFileName, MCPJSONName} {
+		t.Run("Should retain writes through an open descriptor after recovery of "+name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			root := t.TempDir()
+			dir, err := fileutil.OpenDirectoryForMutation(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := dir.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			const original = "before"
+			if err := dir.AtomicWriteFile(AgentDefinitionFileName, []byte(original), 0o600, false); err != nil {
+				t.Fatal(err)
+			}
+			var update AgentMCPUpdate
+			if err := update.prepare(
+				ctx,
+				dir,
+				filepath.Join(root, AgentDefinitionFileName),
+				AgentDefinitionFileName,
+			); err != nil {
+				t.Fatal(err)
+			}
+			target := &update.files[1]
+			if name == AgentDefinitionFileName {
+				target = &update.files[0]
+				if err := dir.RemoveRegularFile(name); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Keep a real writable descriptor while the handler restores the original name.
+			editor, err := dir.CreateRegularFile(name, 0o600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := editor.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			target.after = []byte("published")
+			if _, err := editor.Write(target.after); err != nil {
+				t.Fatal(err)
+			}
+			published, err := editor.Stat()
+			if err != nil {
+				t.Fatal(err)
+			}
+			target.committed = published
+			if err := update.Restore(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := update.Verify(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := editor.WriteString(" and edited later"); err != nil {
+				t.Fatal(err)
+			}
+			if err := editor.Sync(); err != nil {
+				t.Fatal(err)
+			}
+			failure := errors.New("catalog unavailable")
+			reported := update.WithRecoveryFiles(failure)
+			if !errors.Is(reported, failure) || target.retained == "" ||
+				!strings.Contains(reported.Error(), target.retained) {
+				t.Fatalf("missing recovery file or original error: %v", reported)
+			}
+			data, info, err := dir.ReadRegularFile(target.retained)
+			if err != nil || !os.SameFile(info, published) || string(data) != "published and edited later" {
+				t.Fatalf("late write = %q, %v", data, err)
+			}
+			data, _, err = dir.ReadRegularFile(AgentDefinitionFileName)
+			if err != nil || string(data) != original {
+				t.Fatalf("restored agent = %q, %v", data, err)
+			}
+			if _, _, err := dir.ReadRegularFile(MCPJSONName); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("unexpected live sidecar: %v", err)
+			}
+		})
 		t.Run("Should return the edited file displaced after recovery preflight for "+name, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()

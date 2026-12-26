@@ -205,6 +205,7 @@ func (h *BaseHandlers) syncUpdatedAgent(ctx context.Context, update *agentDefini
 	recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	restoreErr := update.removal.Restore(recovery)
+	err = update.removal.WithRecoveryFiles(err)
 	if restoreErr != nil {
 		err = errors.Join(err, fmt.Errorf("api: restore agent after catalog failure: %w", restoreErr))
 	}

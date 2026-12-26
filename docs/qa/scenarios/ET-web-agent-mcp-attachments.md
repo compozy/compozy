@@ -36,6 +36,9 @@ overlaps: MS-web-agent-permissions, MS-web-mcp-editor-simple-advanced
 17. Fail catalog reconciliation after the file recovery. Check that each credential in the last published catalog remains available.
 18. Save an external edit before the sidecar write fails. Verify recovery preserves the edit and reports the conflict.
 19. If the recovery target changes again, check the reported recovery file. Keep both versions until you compare them.
+20. Keep a writable descriptor open on the published file during recovery. Write through it after recovery finishes.
+21. Confirm the reported `.compozy-agent-recovery-*` file contains the late write. Verify the active configuration remains unchanged.
+22. Close the descriptor. Compare both versions. Repeat a successful update and confirm it creates no additional recovery files.
 
 Adjacent canary: change an allowed-tool entry and confirm it still saves independently of MCP attachments.
 
