@@ -178,7 +178,7 @@ export const RemoveWithBranchDeletion: Story = {
   ),
 };
 
-/** VC-29 — a bound idle session will be stopped, and its history survives. */
+/** VC-29 — the session keeps its history and needs another folder to continue. */
 export const RemoveBoundIdle: Story = {
   args: {},
   render: () => (

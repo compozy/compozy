@@ -2,11 +2,13 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/worktree"
 	"github.com/gin-gonic/gin"
 )
 
@@ -76,6 +78,17 @@ func (h *BaseHandlers) withSessionWorkingDir(ctx context.Context, payload *contr
 	}
 	dir, err := h.Sessions.WorkingDir(ctx, payload.ID)
 	if err != nil {
+		if payload.WorktreeID != "" && errors.Is(err, worktree.ErrMissing) {
+			payload.WorktreeMissing = true
+			if h.Worktrees != nil {
+				item, lookupErr := h.Worktrees.Resolve(ctx, payload.WorkspaceID, payload.WorktreeID)
+				if lookupErr == nil && item != nil && item.ID == payload.WorktreeID &&
+					item.ProfileID == payload.ProfileID {
+					payload.WorktreeName = item.Name
+				}
+			}
+			return
+		}
 		h.Logger.Debug("api: session working directory unavailable", "session_id", payload.ID, "error", err)
 		return
 	}

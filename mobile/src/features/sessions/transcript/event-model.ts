@@ -8,10 +8,11 @@ import {
   type AgentEventPayload,
 } from "@compozy/client-core";
 import type { Locale } from "@compozy/i18n";
+import { mobile_composer_worktree_missing } from "@compozy/i18n/messages/mobile_composer";
 import * as m from "@compozy/i18n/messages/mobile_transcript";
 import * as transcript from "@compozy/i18n/messages/transcript";
 
-import { providerNeedsLogin } from "@/data/api-error";
+import { missingWorktreeError, providerNeedsLogin } from "@/data/api-error";
 import type { TranscriptMessagePart } from "@/data/sessions";
 
 import { countText, type CountMessages, type Message } from "./messages";
@@ -163,6 +164,7 @@ function errorText(event: AgentEventPayload, { computerName, locale }: Place): s
     parseProviderFailure(event.error).detail ??
     textOf(event.text) ??
     m.mobile_transcript_turn_not_completed({}, { locale });
+  if (missingWorktreeError(error)) return mobile_composer_worktree_missing({}, { locale });
   // The provider account is on the computer, so the phone cannot sign in to it (US-016.EC-2).
   return providerNeedsLogin(event.provider_error?.code)
     ? `${error}\n${m.mobile_transcript_sign_in_on({ computer: computerName }, { locale })}`
@@ -302,7 +304,10 @@ export function compactionRow(data: unknown, key: string, locale: Locale): Trans
       return { ...line, tone: "default", text, detail: null, busy: true };
     }
     case "failed": {
-      const error = textOf(data.error);
+      const detail = textOf(data.error);
+      const error = missingWorktreeError(detail)
+        ? mobile_composer_worktree_missing({}, { locale })
+        : detail;
       const text = error
         ? m.mobile_transcript_compaction_failed_reason({ error }, { locale })
         : m.mobile_transcript_compaction_failed({}, { locale });

@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from "@storybook/react-native";
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 
+import { Button } from "@/components/ui";
 import { fixtureLabelCatalog } from "@/data/fixture-session-details";
 import { fixtureHomeSessions, fixtureLabels, fixtureStudioSessions } from "@/data/fixture-sessions";
 import { FIXTURE_NOW, fixtureComputersByStatus, minutesAgo } from "@/data/fixtures";
@@ -17,6 +18,7 @@ import { SessionLabelsSheet, type SessionLabelsSheetProps } from "./session-labe
 import { SessionLaterSheet } from "./session-later-sheet";
 import { SessionNoticeBar } from "./session-notice-bar";
 import { SessionRenameSheet } from "./session-rename-sheet";
+import { confirmForkRepair } from "./use-fork-session";
 import { listedSessions } from "./session-threads";
 
 const noop = () => undefined;
@@ -184,9 +186,15 @@ export const Notices: Story = {
   render: () => (
     <View className="flex-1 items-center justify-end gap-4 bg-background px-4 pb-24">
       <SessionNoticeBar notice={{ kind: "forking", busy: true }} />
+      <SessionNoticeBar notice={{ kind: "changingFolder", busy: true }} />
       <SessionNoticeBar notice={{ kind: "archived", count: 1, onUndo: noop }} />
       <SessionNoticeBar notice={{ kind: "archived", count: 2, onUndo: noop }} />
       <SessionNoticeBar notice={{ kind: "started", onOpen: noop }} />
     </View>
   ),
 };
+
+/** Opens the same native confirmation as the fork action. */
+export const ForkMissingWorktree = sheet(
+  <Button label="Fork" onPress={() => void confirmForkRepair("partner-replay")} />
+);

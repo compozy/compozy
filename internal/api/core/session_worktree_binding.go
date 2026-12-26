@@ -60,5 +60,6 @@ func (h *BaseHandlers) changeSessionWorktree(c *gin.Context, ref string, expecte
 		h.respondError(c, StatusForSessionError(err), err)
 		return
 	}
+	slimMobileSessionDetail(c.Request.Context(), &payload)
 	c.JSON(http.StatusOK, contract.SessionResponse{Session: payload})
 }
