@@ -1448,7 +1448,7 @@
     "Optional session label": "Rótulo opcional da sessão",
     "Create a worktree before starting; optionally provide its name": "Criar uma worktree antes de iniciar. O nome é opcional",
     "Record a same-workspace parent session as creation provenance": "Registrar uma sessão pai do mesmo workspace como origem da criação",
-    "Record who creates the session: a session id, \"auto\" for the managed session this runs in (COMPOZY_SESSION_ID), or \"none\" for the operator. The default is \"none\" this release": "Registrar quem cria a sessão: um ID de sessão, \"auto\" para a sessão gerenciada atual (COMPOZY_SESSION_ID) ou \"none\" para o operador. O padrão nesta versão é \"none\"",
+    "Use a session ID, \"auto\" for the current managed session, or \"none\" for the operator. The default is \"auto\" inside a managed session and \"none\" elsewhere": "Use um ID de sessão, \"auto\" para a sessão gerenciada atual ou \"none\" para o operador. O padrão é \"auto\" em uma sessão gerenciada e \"none\" nos demais casos",
     "Create a session in User scope": "Criar uma sessão no escopo do usuário",
     "Start in an existing ready worktree": "Iniciar em uma worktree existente e pronta",
     "Read after this collection sequence": "Ler após esta sequência da coleção",

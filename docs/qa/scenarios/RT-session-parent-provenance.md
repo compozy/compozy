@@ -28,12 +28,17 @@ the session's inherited native tools into an empty delegated ceiling. The existi
 release-mode validation runs in CI.
 
 Creator identity of `compozy session new` (issue #2336): ask an agent to run `compozy session new`
-from its shell, with no flag. The session shows below the session of the agent, and
+from its shell, with no flag. The command must omit the old operator hint.
+Repeat with `--from-session auto`. Both sessions appear below the calling session, and
 `compozy session status <id> -o json` gives the parent and `lineage.kind: provenance`. Repeat with
 `--from-session none` and see a top-level session of the operator. Repeat with `--cwd` of another
 workspace and see a session with no parent. Its entries in `GET /api/permissions` have
 `initiator_kind: agent_session` and the id of the creator. Then name the first session with
 `--parent` for the other workspace and see the refusal. Last, let the new session of an always-on
 agent finish and see the wake in the session that created it.
+
+Run `compozy session new` outside a managed session. Verify that the operator creates the session.
+Repeat with `--from-session auto` and expect a refusal. Check the creation help in English and Brazilian Portuguese.
+Send a plain `compozy session prompt` inside a managed session. Verify that this prompt still uses operator input.
 
 2026-08-06 walked in lab compozy-session-sidebar-parent-20260806-212647: CLI explicit --parent (parent/root/depth-1, user type, no governance fields), chained depth 2 under the original root, list --parent/--root filters (JSON + human Parent column), missing-parent and distinct-workspace rejections, HTTP explicit parent_session_id, and HTTP identity-header inference all passed live. Native-tool auto-link and reaper exclusion are covered by race-enabled suites (TestDaemonNativeTools, TestSpawnReaperSweep) since the lab carries no provider credentials. Verdict: pass.

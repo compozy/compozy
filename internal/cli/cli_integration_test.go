@@ -3578,14 +3578,14 @@ func TestSessionCompactIntegration(t *testing.T) {
 	}
 }
 
-// Invariant: session origin stamping from the CLI is opt-in this release: only --from-session auto (or an id)
+// Invariant: prompt origin is opt-in. Only --from-session auto (or an id)
 // stamps the daemon-validated sender origin; inside a managed session without the flag the prompt stays
 // operator input and stderr hints at --from-session auto; --from-session auto outside a session and
-// --in-reply-to without a calling session are refused. session new uses the same opt-in for the creator.
+// --in-reply-to without a calling session are refused. Creation defaults to the managed caller.
 // Owner: CLI integration (#760, #2336).
 func TestSessionPromptOriginIntegration(t *testing.T) {
 	t.Parallel()
-	t.Run("Should stamp the calling session origin only when --from-session opts in", func(t *testing.T) {
+	t.Run("Should infer the creator and require an explicit sender for prompts", func(t *testing.T) {
 		t.Parallel()
 
 		h := newIntegrationHarness(t)
@@ -3612,14 +3612,16 @@ func TestSessionPromptOriginIntegration(t *testing.T) {
 				return ""
 			}
 		}
-		// "auto" names the sender as the parent. The operator stays the creator without the flag and with "none".
+		// Creation infers the managed caller. Explicit "none" keeps operator behavior.
 		for _, creation := range []struct {
 			args       []string
 			wantParent string
 		}{
-			{},
+			{wantParent: sender.ID},
 			{args: []string{"--from-session", "none"}},
 			{args: []string{"--from-session", "auto"}, wantParent: sender.ID},
+			{args: []string{"--from-session", target.ID}, wantParent: target.ID},
+			{args: []string{"--parent", target.ID}, wantParent: target.ID},
 		} {
 			args := append(
 				[]string{"session", "new", "--agent", "coder", "--cwd", h.workspace, "-o", "json"},

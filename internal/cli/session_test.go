@@ -1274,7 +1274,14 @@ func TestSessionNewCreator(t *testing.T) {
 			want: agentidentity.Credentials{SessionID: "sess-agent", AgentName: "coder"},
 		},
 		{name: "Should record the operator outside a managed session"},
-		{name: "Should record the operator by default in a managed session", env: managed},
+		{
+			name: "Should record the calling session by default", env: managed,
+			want: agentidentity.Credentials{SessionID: "sess-agent", AgentName: "coder"},
+		},
+		{
+			name: "Should keep the operator when only an agent name is present",
+			env:  map[string]string{agentidentity.EnvAgent: "coder"},
+		},
 		{name: "Should record the operator for none", env: managed, args: []string{"--from-session", "none"}},
 		{
 			name: "Should record a named session", env: managed, args: []string{"--from-session", "sess-other"},
@@ -1307,8 +1314,11 @@ func TestSessionNewCreator(t *testing.T) {
 			Code: contract.CodeIdentityStale, Title: "Agent identity error",
 			Message: "agent session identity is not active",
 		}, nil)
-		if _, err := run(t, managed, refusal); err == nil ||
-			!strings.Contains(err.Error(), "compozy session new --from-session none") {
+		creator, err := run(t, managed, refusal)
+		if creator.SessionID != managed[agentidentity.EnvSessionID] {
+			t.Fatalf("refused creator = %+v, want the calling session", creator)
+		}
+		if err == nil || !strings.Contains(err.Error(), "compozy session new --from-session none") {
 			t.Fatalf("refused creator error = %v, want the operator alternative", err)
 		}
 	})
