@@ -1022,6 +1022,14 @@ func TestProjectConsentUpgrade(t *testing.T) {
 		if resolved, err := state.workspaceResolver.Resolve(ctx, ws.ID); err != nil || len(resolved.Config.Hooks.Declarations) != 1 {
 			t.Fatalf("default resolution = %v, %v", resolved.Config.Hooks.Declarations, err)
 		}
+		defaultView, err := state.workspaceResolver.Resolve(ctx, ws.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fallback := defaultView.Config.WithoutProjectConsent(defaultView.Agents)
+		if len(fallback.Hooks.Declarations) != 0 || len(defaultView.Config.Hooks.Declarations) != 1 {
+			t.Fatal("fallback reused a different profile grant or changed its snapshot")
+		}
 		if pending, err := db.PendingProjectBackfill(ctx, team.ID, ws.ID); err != nil || !pending {
 			t.Fatalf("default consumed team marker = %v, %v", pending, err)
 		}

@@ -37,11 +37,13 @@ type skillCandidate struct {
 	dir       string
 	source    string
 	rootOrder int
+	layer     compozyconfig.WorkspaceDiscoverySource
 }
 
 type workspaceSkillRoot struct {
 	spec   compozyconfig.SkillRootSpec
 	source string
+	layer  compozyconfig.WorkspaceDiscoverySource
 }
 
 // scanWorkspace captures agent and skill dependencies while preserving configured root precedence and trust.
@@ -88,7 +90,11 @@ func (r *Resolver) scanWorkspace(
 			if skillRoot.Kind == compozyconfig.RootKindBuiltin {
 				source = string(root.Source)
 			}
-			skillRoots = append(skillRoots, workspaceSkillRoot{spec: skillRoot, source: source})
+			owned := workspaceSkillRoot{spec: skillRoot, source: source}
+			if source != string(root.Source) {
+				owned.layer = root.Source
+			}
+			skillRoots = append(skillRoots, owned)
 		}
 	}
 	trustedSkillRoots := make([]string, 0, len(skillRoots))
@@ -444,6 +450,7 @@ func mergeSkillPaths(candidates []skillCandidate) []SkillPath {
 			Name:   candidate.name,
 			Dir:    candidate.dir,
 			Source: candidate.source,
+			layer:  candidate.layer,
 		}
 		if exists {
 			skills[current.index] = resolved

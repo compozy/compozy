@@ -81,7 +81,8 @@ func (s *service) putHook(
 	result := mutationResultForCollection(CollectionHooks, scope, workspaceID, target.Kind())
 	result.ProfileName = profileName
 	result.writePath = target.Path()
-	s.recordProjectConfigWrite(ctx, &result, root, &committed, "hook", name)
+	result.projectWrite = projectConfigWrite(root, result.writePath, &committed, "hook", name)
+	s.recordProjectConfigWrite(ctx, &result)
 	return result, nil
 }
 
