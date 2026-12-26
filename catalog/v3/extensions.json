@@ -32,7 +32,7 @@
       "published_at": "2026-12-04T03:55:10Z",
       "install_slug": "filipemb/compozy-upgrader",
       "artifact_url": "https://raw.githubusercontent.com/compozy/compozy/main/catalog/artifacts/compozy-upgrader-v0.1.4.tar.gz",
-      "digest_sha256": "86e55869ec499b4c47f54ed522ba15066c3c2f9ea7e7126518414eef0ffc9df3",
+      "digest_sha256": "13e406f936896ecc96a8147250daba023bf259e0d88cc3968dc48a89fc5b9416",
       "tier": "community",
       "format": "compozy",
       "author": "Filipe Marinho Brito",

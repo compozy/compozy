@@ -269,6 +269,16 @@ class TestPollReleases(unittest.TestCase):
                 self.assertEqual(res["items"][0]["attributes"]["daemon_idle"],
                                  want_idle)
 
+    def test_active_execution_diagnostics_do_not_inflate_the_count(self):
+        loops = {"queue_depth_total": 0, "active_executions": 1,
+                 "active_orphan_executions": 1, "stuck_executions": [{"execution_id": "one"}]}
+        for counters, count in ((loops, 1), (dict(loops, active_executions=0), -1)):
+            with self.subTest(counters=counters):
+                result = self._poll(_upd(), dict(_st(), loop_executions=counters))
+                attrs = result["items"][0]["attributes"]
+                self.assertFalse(attrs["daemon_idle"])
+                self.assertEqual(attrs["active_task_runs"], count)
+
     def test_check_update_failure_paths_and_status_failure(self):
         with self.assertRaises(RuntimeError):
             check_update(runner=_runner(update_code=1, update_err="network down"))
