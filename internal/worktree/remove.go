@@ -49,6 +49,11 @@ type removalMode struct {
 	extensionTarget *Worktree
 }
 
+// Hooks can veto either request. Only unrestricted force can skip safety checks.
+func (m removalMode) requestsForce() bool {
+	return m.force || m.forceSubmodules
+}
+
 func (m removalMode) preservesBranch() bool {
 	return m.keepBranch || m.forceSubmodules
 }
@@ -189,7 +194,7 @@ func (s *Service) removeFenced(ctx context.Context, item Worktree, mode removalM
 		return refusalResult, err
 	}
 	if err := s.dispatchGate(ctx, EventPreRemove, HookPreRemovePayload{
-		Worktree: eventPayloadFromWorktree(item, workspace.Root), Force: mode.force || mode.forceSubmodules, Risk: risk,
+		Worktree: eventPayloadFromWorktree(item, workspace.Root), Force: mode.requestsForce(), Risk: risk,
 	}); err != nil {
 		return nil, err
 	}
@@ -346,7 +351,7 @@ func (s *Service) authoritativeRemovalEvaluation(
 	if err == nil && refusalResult == nil {
 		err = s.checkLandedRemoval(ctx, item, mode)
 	}
-	if err == nil && refusalResult == nil && !mode.force && !mode.forceSubmodules &&
+	if err == nil && refusalResult == nil && !mode.requestsForce() &&
 		len(s.projectSubmodules(ctx, item.Path)) != 0 {
 		return risk, &RemovalRefusal{Code: ErrSubmodulesRequireConfirmation.Error(), Risk: risk},
 			errors.Join(ErrSubmodulesRequireConfirmation, ErrRemovalFailed)
