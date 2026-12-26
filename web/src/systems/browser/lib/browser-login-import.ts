@@ -37,7 +37,7 @@ interface LoginBrowser {
   name: string;
   /** The name of its application, which macOS shows. */
   app: string;
-  /** Its profile list can have other names than its interface. The order is the same. */
+  /** Its profile list can have other names than its interface. The order is usually the same. */
   otherProfileNames?: boolean;
 }
 

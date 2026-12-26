@@ -599,7 +599,7 @@ describe("Browser login import", () => {
     expect(
       await within(region).findByRole("combobox", { name: "Dia profile" })
     ).toHaveAccessibleDescription(
-      "Dia can show a different name for a profile. The order is the same as in Dia."
+      "Dia can show a different name for a profile. The order is usually the same as in Dia."
     );
     expect(vi.mocked(browserLoginsApi.sources).mock.calls.map(([, id]) => id)).toEqual(["dia"]);
     await user.click(within(region).getByRole("button", { name: "Import from Dia" }));
