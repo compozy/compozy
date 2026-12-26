@@ -32,7 +32,10 @@ func validateProjectApprovals(approvals []ProjectApproval) error {
 		file := filepath.Clean(a.File)
 		projectFile := strings.HasPrefix(filepath.ToSlash(file), DirName+"/")
 		if !filepath.IsAbs(a.Root) || !filepath.IsLocal(a.File) || (!projectFile && filepath.Base(file) != "SKILL.md") {
-			return fmt.Errorf("project_approvals[%d] requires an absolute root and a relative .compozy file or SKILL.md", i)
+			return fmt.Errorf(
+				"project_approvals[%d] requires an absolute root and a relative .compozy file or SKILL.md",
+				i,
+			)
 		}
 		if digest, err := hex.DecodeString(a.SHA256); err != nil || len(digest) != sha256.Size {
 			return fmt.Errorf("project_approvals[%d].sha256 requires the full file digest", i)
