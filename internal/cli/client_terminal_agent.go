@@ -177,12 +177,15 @@ func (c *daemonClient) AnswerTerminalInputRequest(
 		http.MethodPost,
 		path,
 		nil,
-		contract.TerminalAnswerInputRequest{Input: string(input)},
+		contract.TerminalAnswerInputRequest{Input: new(string(input))},
 		&response,
 	); err != nil {
 		return 0, false, err
 	}
-	return response.DeliveredBytes, response.Redacted, nil
+	if response.DeliveredBytes == nil {
+		return 0, response.Redacted, nil
+	}
+	return *response.DeliveredBytes, response.Redacted, nil
 }
 
 func (c *daemonClient) RejectTerminalInputRequest(

@@ -56337,6 +56337,7 @@
             ]
           },
           "input": {
+            "nullable": true,
             "type": "string"
           }
         },
@@ -57017,6 +57018,7 @@
             "type": "boolean"
           },
           "delivered_bytes": {
+            "nullable": true,
             "type": "integer"
           },
           "redacted": {

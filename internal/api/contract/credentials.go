@@ -1,8 +1,9 @@
 package contract
 
 import (
-	"github.com/compozy/compozy/internal/remoteproto"
 	"time"
+
+	"github.com/compozy/compozy/internal/remoteproto"
 )
 
 const CapabilityCredentials = "credentials.v1"

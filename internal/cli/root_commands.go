@@ -50,7 +50,7 @@ func registerRootCommands(cmd *cobra.Command, deps commandDeps) {
 		newTasksArchiveCommand(deps),
 		newSkillCommand(deps),
 		newResourceCommand(deps),
-		newVaultCommand(deps),
+		newVaultCommand(deps), newCredentialCommand(deps),
 		newToolCommand(deps),
 		newSecretCommand(deps),
 		newToolsetsCommand(deps),

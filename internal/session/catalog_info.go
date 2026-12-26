@@ -64,6 +64,7 @@ func InfoFromCatalog(info *store.SessionInfo) *Info {
 		AttachedTo:               strings.TrimSpace(info.AttachedToValue()),
 		AttachExpiresAt:          cloneTimePointer(info.AttachExpiresAtValue()),
 		TranscriptEpoch:          info.TranscriptEpoch,
+		PendingCredentialCount:   attention.PendingCredentialCount,
 		PendingPermissionCount:   attention.PendingPermissionCount,
 		PendingClarifyCount:      attention.PendingClarifyCount,
 		AttentionRevision:        attention.AttentionRevision,

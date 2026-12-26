@@ -53,7 +53,7 @@ type MobileOperation struct {
 
 // MobileOperations is the server-owned mobile operation set (Business Rule 18, Decisions D1 and D9).
 // Every other route returns operation_not_allowed_for_device_kind for a mobile remote session.
-var MobileOperations = slices.Concat(mobileSessionOperations, mobileManagementOperations)
+var MobileOperations = slices.Concat(mobileSessionOperations, mobileManagementOperations, mobileCredentialOperations)
 
 var mobileSessionOperations = []MobileOperation{
 	// SDK startup: @compozy/client reads the daemon identity before the first call.
@@ -197,7 +197,7 @@ func AdmitMobile(p Principal, method, route string, query url.Values, body []byt
 	if !ok {
 		return ErrOperationNotAllowedForDeviceKind
 	}
-	if op.Managed || op.Method != http.MethodGet {
+	if op.Managed || op.Query != nil || op.Method != http.MethodGet {
 		if err := admitMobileNames(slices.Collect(maps.Keys(query)), op.Query, ""); err != nil {
 			return err
 		}
@@ -224,6 +224,9 @@ func admitMobileFields(op MobileOperation, body []byte) error {
 		if _, err := admitMobileObject(raw, op.Nested[name], name+"."); err != nil {
 			return err
 		}
+	}
+	if op.Route == "/api/credentials/approvers/challenges" && string(fields["kind"]) != `"mobile"` {
+		return FieldNotAllowedForDeviceKind("kind")
 	}
 	if raw, ok := fields["answers"]; ok {
 		var answers []jsontext.Value

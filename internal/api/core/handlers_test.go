@@ -8398,6 +8398,10 @@ func TestDaemonDrainProjectsStatusAndDoctor(t *testing.T) {
 				!reflect.DeepEqual(payload.Daemon.Readiness, controller.DaemonReadiness()) {
 				t.Fatalf("identity readiness=%+v", payload.Daemon.Readiness)
 			}
+			// IT-014. Both transports advertise the credential contract.
+			if !slices.Contains(payload.Capabilities, contract.CapabilityCredentials) {
+				t.Fatal("missing credentials capability")
+			}
 			if payload.Daemon.OS != runtime.GOOS {
 				t.Fatalf("identity daemon.os=%q, want %q", payload.Daemon.OS, runtime.GOOS)
 			}

@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -242,11 +243,15 @@ func (h *BaseHandlers) AnswerTerminalInputRequest(c *gin.Context) {
 		h.respondTerminalError(c, err)
 		return
 	}
+	if request.Input == nil || request.Credential != nil {
+		h.respondTerminalError(c, terminalRequestError(fmt.Errorf("specify one input")))
+		return
+	}
 	outcome, err := handle.AnswerInput(
 		c.Request.Context(),
 		actor,
 		requestID,
-		terminalpkg.InputAnswer{Input: []byte(request.Input)},
+		terminalpkg.InputAnswer{Input: []byte(*request.Input)},
 	)
 	if err != nil {
 		h.respondTerminalError(c, err)

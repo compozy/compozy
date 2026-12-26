@@ -398,7 +398,7 @@ func controlCapabilities() []string {
 	return []string{
 		remoteproto.CapabilityMobileGate,
 		remoteproto.CapabilityMobileCatalog,
-		remoteproto.CapabilityMobileAnswers,
+		remoteproto.CapabilityMobileAnswers, remoteproto.CapabilityMobileCredentials,
 	}
 }
 

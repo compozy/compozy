@@ -100,6 +100,7 @@ func (s *Session) infoLocked() *Info {
 		AttachedTo:               strings.TrimSpace(s.AttachedTo),
 		AttachExpiresAt:          cloneSessionTimePtr(s.AttachExpiresAt),
 		TranscriptEpoch:          s.TranscriptEpoch,
+		PendingCredentialCount:   s.PendingCredentialCount,
 		PendingPermissionCount:   s.PendingPermissionCount,
 		PendingClarifyCount:      s.PendingClarifyCount,
 		AttentionRevision:        s.AttentionRevision,
@@ -289,6 +290,7 @@ func (s *Session) infoSummaryLocked() *Info {
 		AttachedTo:               strings.TrimSpace(s.AttachedTo),
 		AttachExpiresAt:          cloneSessionTimePtr(s.AttachExpiresAt),
 		TranscriptEpoch:          s.TranscriptEpoch,
+		PendingCredentialCount:   s.PendingCredentialCount,
 		PendingPermissionCount:   s.PendingPermissionCount,
 		PendingClarifyCount:      s.PendingClarifyCount,
 		AttentionRevision:        s.AttentionRevision,
@@ -384,4 +386,14 @@ func (s *Session) runtimeSignalsLocked() (string, bool) {
 		return "", false
 	}
 	return s.process.KernelToken, s.process.HasPendingPermission()
+}
+
+func (s *Session) recorderHandle() EventRecorder {
+	if s == nil {
+		return nil
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.recorder
 }

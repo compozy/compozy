@@ -66,6 +66,7 @@ func sessionPayloadFromInfoAt(info *session.Info, spawnMaxChildren int, now time
 		AttachExpiresAt:           cloneTimePtr(info.AttachExpiresAt),
 		TranscriptEpoch:           info.TranscriptEpoch,
 		AttentionChangedAt:        cloneTimePtr(info.AttentionChangedAt),
+		PendingCredentialCount:    info.PendingCredentialCount,
 		PendingInteractions:       PendingInteractionPayloadsFromStore(info.PendingInteractions),
 		ArchivedAt:                cloneTimePtr(info.ArchivedAt),
 		PinnedAt:                  cloneTimePtr(info.PinnedAt),

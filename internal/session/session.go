@@ -133,6 +133,7 @@ type Info struct {
 	AttachedTo             string
 	AttachExpiresAt        *time.Time
 	TranscriptEpoch        int64
+	PendingCredentialCount int
 	PendingPermissionCount int
 	PendingClarifyCount    int
 	AttentionRevision      int64
@@ -287,6 +288,7 @@ type Session struct {
 	AttachedTo             string
 	AttachExpiresAt        *time.Time
 	TranscriptEpoch        int64
+	PendingCredentialCount int
 	PendingPermissionCount int
 	PendingClarifyCount    int
 	AttentionRevision      int64
@@ -450,16 +452,6 @@ func (s *Session) RequestPermission(
 		return acp.RequestPermissionResponse{}, errors.New("session: agent process is not available")
 	}
 	return process.RequestPermission(ctx, req)
-}
-
-func (s *Session) recorderHandle() EventRecorder {
-	if s == nil {
-		return nil
-	}
-
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.recorder
 }
 
 func (s *Session) clearProcess(now time.Time) {

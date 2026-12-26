@@ -114,6 +114,14 @@ const voiceTranscriptionPath = "/api/voice/transcriptions"
 
 // WaitsForWork reports whether a bridged route answers only after slow work on the remote computer.
 func WaitsForWork(method, path string) bool {
+	switch path {
+	case "/api/credentials/source":
+		return method == http.MethodPut
+	case "/api/credentials/source/check":
+		return method == http.MethodPost
+	case "/api/credentials/items", "/api/credentials/items/fields":
+		return method == http.MethodGet
+	}
 	if path == voiceTranscriptionPath || path == "/api/sessions/archive-stopped" {
 		return method == http.MethodPost
 	}
@@ -159,7 +167,7 @@ func slowSessionAction(method string, parts []string) bool {
 	}
 	switch parts[2] {
 	case "prompt", "steer", "wait", "continue", "fork", "worktree-fork", "compact", "archive",
-		"stop", "move-to-profile", "repair", "rewind":
+		"stop", "credential-requests", "move-to-profile", "repair", "rewind":
 		return true
 	}
 	return false

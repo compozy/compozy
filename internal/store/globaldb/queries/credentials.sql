@@ -26,8 +26,8 @@ ON CONFLICT(profile_id) DO UPDATE SET source_id=excluded.source_id,token_ref=exc
 DELETE FROM credential_sources WHERE profile_id=?;
 
 -- name: CredentialSession :one
-SELECT s.id,s.profile_id,s.workspace_id,s.agent_name,s.name,s.state,s.archived_at,s.parent_session_id,p.name AS profile_name,
- s.pending_credential_count FROM sessions s JOIN profiles p ON s.profile_id=p.id WHERE s.id=?;
+SELECT s.id,s.profile_id,s.workspace_id,s.agent_name,s.name,s.state,s.stop_reason,s.archived_at,s.parent_session_id,p.name AS profile_name, CAST(COALESCE((SELECT w.name FROM workspaces w WHERE w.id=s.workspace_id),s.workspace_id) AS TEXT) AS workspace_name,
+ s.pending_credential_count FROM sessions s JOIN profiles p ON s.profile_id=p.id WHERE s.id=? AND NOT EXISTS (SELECT 1 FROM session_replacements WHERE source_session_id=s.id);
 
 -- name: CredentialAttention :execrows
 UPDATE sessions SET pending_credential_count=pending_credential_count+CAST(sqlc.arg(delta) AS INTEGER),
@@ -45,8 +45,8 @@ INSERT INTO credential_approval_keys(key_id,device_id,generation,device_kind,dev
 credential_id,rp_id,origin,subject,state,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?);
 
 -- name: ActivateCredentialKey :execrows
-UPDATE credential_approval_keys SET state='active',confirmed_by=?,confirm_jti=?,confirmed_at=?,expires_at=NULL
- WHERE key_id=? AND state='pending' AND expires_at>sqlc.arg(now) AND generation=?;
+UPDATE credential_approval_keys SET state='active',confirmed_by=sqlc.arg(confirmed_by),confirm_jti=sqlc.arg(confirm_jti),confirmed_at=sqlc.arg(confirmed_at),expires_at=NULL
+ WHERE key_id=sqlc.arg(key_id) AND state='pending' AND expires_at>sqlc.arg(now) AND generation=sqlc.arg(generation);
 
 -- name: RevokeCredentialKey :execrows
 UPDATE credential_approval_keys SET state='revoked',revoked_at=? WHERE key_id=? AND state IN ('pending','active');
@@ -65,7 +65,7 @@ INSERT INTO credential_requests(request_id,profile_id,workspace_id,session_id,st
 SELECT * FROM credential_requests WHERE request_id=?;
 
 -- name: CredentialRepeat :one
-SELECT * FROM credential_requests WHERE session_id=? AND use_digest=?
+SELECT * FROM credential_requests WHERE session_id=sqlc.arg(session_id) AND use_digest=sqlc.arg(use_digest)
  AND (status='pending' OR (status='denied' AND decided_at>sqlc.arg(since)))
 ORDER BY status DESC, decided_at DESC LIMIT 1;
 
@@ -131,7 +131,7 @@ UPDATE credential_grants SET state='claimed',claimed_use_id=? WHERE grant_id=? A
 -- name: FinishCredentialGrant :exec
 UPDATE credential_grants SET state=CASE WHEN sqlc.arg(result)<>'failed' THEN 'used'
  WHEN expires_at<=sqlc.arg(now) THEN 'expired' ELSE 'active' END, claimed_use_id=''
- WHERE state='claimed' AND grant_id=? AND claimed_use_id=?;
+ WHERE state='claimed' AND grant_id=sqlc.arg(grant_id) AND claimed_use_id=sqlc.arg(claimed_use_id);
 
 -- name: AddCredentialUse :exec
 INSERT INTO credential_uses(use_id,grant_id,session_id,fields_json,destination,result,used_at) VALUES(?,?,?,?,?,'reading',?);
@@ -140,8 +140,8 @@ INSERT INTO credential_uses(use_id,grant_id,session_id,fields_json,destination,r
 UPDATE credential_uses SET result='starting' WHERE use_id=? AND result='reading';
 
 -- name: FinishCredentialUse :one
-UPDATE credential_uses SET result=sqlc.arg(outcome),terminal_id=?,error_code=?
- WHERE use_id=? AND result=sqlc.arg(previous) RETURNING *;
+UPDATE credential_uses SET result=sqlc.arg(outcome),terminal_id=sqlc.arg(terminal_id),error_code=sqlc.arg(error_code)
+ WHERE use_id=sqlc.arg(use_id) AND result=sqlc.arg(previous) RETURNING *;
 
 -- name: InterruptedCredentialUses :many
 SELECT * FROM credential_uses WHERE result IN ('reading','starting');
@@ -182,5 +182,5 @@ SELECT u.* FROM credential_uses u JOIN credential_grants g ON g.grant_id=u.grant
 JOIN credential_requests r ON r.request_id=g.request_id
 WHERE (sqlc.arg(profile)='' OR r.profile_id=sqlc.arg(profile))
 AND (sqlc.arg(session)='' OR u.session_id=sqlc.arg(session))
-AND u.used_at>=sqlc.arg(since) AND (u.used_at,u.use_id)>(sqlc.arg(stamp),CAST(sqlc.arg(cursor) AS TEXT))
-ORDER BY u.used_at,u.use_id LIMIT sqlc.arg(page_size);
+AND u.used_at>=sqlc.arg(since) AND (u.used_at,u.use_id)<(sqlc.arg(stamp),CAST(sqlc.arg(cursor) AS TEXT))
+ORDER BY u.used_at DESC,u.use_id DESC LIMIT sqlc.arg(page_size);

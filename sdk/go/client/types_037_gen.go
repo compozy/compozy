@@ -198,7 +198,7 @@ type TerminalActorKind string
 // TerminalAnswerInputRequest is a daemon API value.
 type TerminalAnswerInputRequest struct {
 	Credential *CredentialRef `json:"credential,omitzero"`
-	Input      string         `json:"input,omitempty"`
+	Input      *string        `json:"input,omitzero"`
 }
 
 // TerminalApprovalCountPayload is a daemon API value.
@@ -378,7 +378,7 @@ type TerminalInputActorPayload struct {
 // TerminalInputAnswerResponse is a daemon API value.
 type TerminalInputAnswerResponse struct {
 	Delivered      bool `json:"delivered,omitzero"`
-	DeliveredBytes int  `json:"delivered_bytes,omitzero"`
+	DeliveredBytes *int `json:"delivered_bytes,omitzero"`
 	Redacted       bool `json:"redacted"`
 }
 
