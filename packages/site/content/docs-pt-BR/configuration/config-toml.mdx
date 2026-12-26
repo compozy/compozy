@@ -75,6 +75,7 @@ Uma versão anterior do CompozyOS recusa um `config.toml` com uma chave que ela 
 | `[observability]`                                          | Atividade dos agentes, retenção e limite de armazenamento da telemetria.                                                           | ativada, 7 dias e 1 GiB                                                                                                                                               |
 | `[observability.transcripts]`                              | Obsoletas. Essas chaves não têm efeito e a v0.10.0 as remove.                                                                      | sem efeito                                                                                                                                                            |
 | `[observability.slow]`                                     | Limites globais para comandos SQL e requisições lentas.                                                                            | `1s` para cada limite                                                                                                                                                 |
+| `[observability.capture]` | Capturas locais de CPU e operações lentas. Apenas no escopo global. | desativadas |
 | `[observability.otel]`                                     | Exportação de traces e métricas via OTLP para um coletor OpenTelemetry. Apenas no escopo global.                                   | desativada, `http/protobuf`, coletor local, amostragem `1.0` e métricas a cada `60s`                                                                                  |
 | `[observability.otel.headers]`                             | Cabeçalhos das requisições de exportação obtidos de referências `env:` ou `vault:observability/`.                                  | nenhum                                                                                                                                                                |
 | `[log]`                                                    | Nível do log estruturado e rotação gerenciada pelo daemon.                                                                         | `level = "info"`, 10 MiB, 5 backups, 30 dias e compactação ativada                                                                                                    |
@@ -573,6 +574,16 @@ max_global_bytes = 1073741824
 [observability.slow]
 statement_threshold = "1s"
 request_threshold = "1s"
+
+[observability.capture]
+enabled = false
+cpu_percent = 80
+sustained = "10s"
+seconds = 10
+heap = false
+cooldown = "5m"
+max_count = 5
+max_bytes = 268435456
 
 [observability.otel]
 enabled = false
@@ -2038,6 +2049,25 @@ Os logs locais funcionam mesmo com a exportação do OpenTelemetry desativada.
 Use uma duração como `"500ms"` ou `"2s"`. O valor `"0s"` restaura o padrão.
 O daemon rejeita valores negativos. Apenas o operador pode alterar os limites.
 Consulte [Métricas de leitura e espera](/docs/operations/telemetry-export#sqlite).
+
+## `[observability.capture]`
+
+Defina estes valores no arquivo global `config.toml`. Reinicie o daemon após cada mudança.
+O daemon requer `observability.enabled = true` para iniciar o flight recorder. A exportação via OTLP é opcional.
+Somente o operador pode alterar estas chaves.
+
+| Campo | Padrão | Valores e efeito |
+| --- | --- | --- |
+| `enabled` | `false` | Use `true` para capturar uso alto de CPU, requisições lentas e gravações lentas. |
+| `cpu_percent` | `80` | De 1 a 100000. Um núcleo em uso pleno equivale a 100%. |
+| `sustained` | `"10s"` | De 1s a 1h de uso contínuo de CPU no limite ou acima dele. |
+| `seconds` | `10` | De 1 a 120 segundos de amostragem da CPU após o gatilho. |
+| `heap` | `false` | Use `true` para incluir o perfil de heap. |
+| `cooldown` | `"5m"` | De 1s a 24h de espera após cada tentativa. |
+| `max_count` | `5` | De 1 a 100 arquivos ZIP. |
+| `max_bytes` | `268435456` | De 1048576 a 1073741824 bytes para o total dos arquivos ZIP. |
+
+Consulte [Capturas automáticas](/docs/operations/telemetry-export#capturas-automáticas) para listar os arquivos e analisar os traces.
 
 ## `[observability.otel]`
 
