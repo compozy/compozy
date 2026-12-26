@@ -73,16 +73,7 @@ func (s *Service) loadPRTemplate(
 	ctx context.Context, worktreePath, base string, templatePaths []string,
 ) (string, error) {
 	groups := prTemplatePathGroups(templatePaths)
-	dirs := map[string]bool{".github": true, "docs": true}
-	entries := make(map[string]string)
-	for _, group := range groups {
-		for _, name := range group {
-			entries[name] = ""
-			for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
-				dirs[dir] = true
-			}
-		}
-	}
+	dirs, entries := prTemplateTargets(groups)
 	var directoryCandidates []string
 	visited := make(map[string]bool)
 	args := []string{"ls-tree", "-z", base}
@@ -123,6 +114,20 @@ func (s *Service) loadPRTemplate(
 		return "", nil
 	}
 	return s.readPRTemplateBlob(ctx, worktreePath, base, name)
+}
+
+func prTemplateTargets(groups [][]string) (map[string]bool, map[string]string) {
+	dirs := map[string]bool{".github": true, "docs": true}
+	entries := make(map[string]string)
+	for _, group := range groups {
+		for _, name := range group {
+			entries[name] = ""
+			for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
+				dirs[dir] = true
+			}
+		}
+	}
+	return dirs, entries
 }
 
 func selectPRTemplate(groups [][]string, entries map[string]string, directoryCandidates []string) string {
