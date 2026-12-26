@@ -56,6 +56,7 @@ import (
 	looppkg "github.com/compozy/compozy/internal/loop"
 	loopdsl "github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/loop/execution"
+	mcppkg "github.com/compozy/compozy/internal/mcp"
 	"github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/procutil"
 	profilepkg "github.com/compozy/compozy/internal/profile"
@@ -7228,6 +7229,86 @@ func TestBootCreatesWorkspaceResolverAndInjectsSessionManager(t *testing.T) {
 // TestWorkspaceRegistrationRefreshesHookBindings verifies workspace registration refreshes the hook bindings used by later events.
 func TestWorkspaceRegistrationRefreshesHookBindings(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should see external declaration edits without invalidating tool projections", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		home := testHomePaths(t)
+		db := openDaemonTestGlobalDB(t)
+		profiles, err := profilepkg.NewManager(profilepkg.WithStore(db), profilepkg.WithHomePaths(home))
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := &bootState{
+			registry: db, profiles: profiles, logger: discardLogger(), toolProjectionEpoch: mcppkg.NewProjectionEpoch(),
+		}
+		d := &Daemon{homePaths: home}
+		state.workspaceResolver, err = d.newBootWorkspaceResolver(state, db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		service, err := settingspkg.NewService(home, settingspkg.Dependencies{
+			WorkspaceResolver: state.workspaceResolver, ProfileResolver: profiles, AttentionWorkspaceMutes: db,
+			ProjectConsent: state,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ws := workspacepkg.Workspace{ID: "ws_0000000000000001", Name: "review", RootDir: t.TempDir()}
+		if err := db.InsertWorkspace(ctx, ws); err != nil {
+			t.Fatal(err)
+		}
+		files := map[string]string{
+			".compozy/config.toml":              "[[hooks.declarations]]\nname = 'review'\nevent = 'session.post_create'\ncommand = %q\n",
+			".compozy/agents/reviewer/AGENT.md": "---\nname: reviewer\nprovider: claude\ncommand: %q\n---\nReview.\n",
+			".compozy/skills/review/SKILL.md": `---
+name: review
+description: Review changes
+metadata:
+  compozy:
+    hooks:
+      - event: session.post_create
+        mode: sync
+        command: %q
+---
+Review.
+`,
+		}
+		for source, template := range files {
+			writeDaemonFile(t, filepath.Join(ws.RootDir, source), fmt.Sprintf(template, "before"))
+		}
+		list := func() map[string]string {
+			t.Helper()
+			items, err := service.ListProjectDeclarations(ctx, ws.ID, "default")
+			if err != nil {
+				t.Fatal(err)
+			}
+			digests := make(map[string]string)
+			for _, item := range items {
+				digests[item.Source] = item.Digest
+			}
+			return digests
+		}
+		before := list()
+		generation := state.toolProjectionEpoch.Current()
+		if again := list(); !maps.Equal(again, before) || state.toolProjectionEpoch.Current() != generation {
+			t.Fatalf(
+				"repeated read changed declarations or tool generation: %v, %d",
+				again,
+				state.toolProjectionEpoch.Current(),
+			)
+		}
+		for source, template := range files {
+			writeDaemonFile(t, filepath.Join(ws.RootDir, source), fmt.Sprintf(template, "external-edit"))
+			after := list()
+			if before[source] == "" || after[source] == "" || after[source] == before[source] {
+				t.Fatalf("external edit to %s: digest %q became %q", source, before[source], after[source])
+			}
+			if got := state.toolProjectionEpoch.Current(); got != generation {
+				t.Fatalf("reading %s advanced tool generation from %d to %d", source, generation, got)
+			}
+		}
+	})
 
 	t.Run("Should refresh config hooks after a workspace is registered", func(t *testing.T) {
 		t.Parallel()

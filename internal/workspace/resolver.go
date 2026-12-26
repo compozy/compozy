@@ -135,12 +135,33 @@ func (r *Resolver) ResolveForProfile(
 	return r.resolve(ctx, idOrNameOrPath, trimmedProfile, profileID)
 }
 
-// resolve revalidates identity and resource dependencies before returning an isolated workspace snapshot.
+// RevalidateForProfile checks all discovery inputs even during the snapshot TTL.
+// Reviewers must see external edits to agents and skills on the next read.
+func (r *Resolver) RevalidateForProfile(
+	ctx context.Context,
+	idOrNameOrPath, profileName string,
+) (ResolvedWorkspace, error) {
+	name, profileID, err := r.resolveProfileIdentity(ctx, profileName)
+	if err != nil {
+		return ResolvedWorkspace{}, err
+	}
+	return r.resolveSnapshot(ctx, idOrNameOrPath, name, profileID, true)
+}
+
 func (r *Resolver) resolve(
+	ctx context.Context,
+	idOrNameOrPath, profileName, profileID string,
+) (ResolvedWorkspace, error) {
+	return r.resolveSnapshot(ctx, idOrNameOrPath, profileName, profileID, false)
+}
+
+// resolveSnapshot revalidates identity and resource dependencies before returning an isolated workspace snapshot.
+func (r *Resolver) resolveSnapshot(
 	ctx context.Context,
 	idOrNameOrPath string,
 	profileName string,
 	profileID string,
+	revalidate bool,
 ) (resolved ResolvedWorkspace, err error) {
 	start := r.now()
 	cacheHit := false
@@ -159,9 +180,11 @@ func (r *Resolver) resolve(
 	workspaceID = identity.WorkspaceID
 
 	cacheKey := workspaceProfileCacheKey(ws.ID, profileName)
-	if cached, ok := r.freshSnapshot(cacheKey, ws, identity.WorkspaceID, profileName, profileID); ok {
-		cacheHit = true
-		return cached, nil
+	if !revalidate {
+		if cached, ok := r.freshSnapshot(cacheKey, ws, identity.WorkspaceID, profileName, profileID); ok {
+			cacheHit = true
+			return cached, nil
+		}
 	}
 	r.mu.RLock()
 	generation := r.agentConfigGeneration
