@@ -52,7 +52,10 @@ export function RequestFields({ subject, scope }: { subject: RequestSubject; sco
   );
 }
 
-/** The complete command, or the prompt that gets the value. Nothing is cut. */
+/**
+ * The complete command, or the prompt that gets the value. Nothing is cut, and long lines wrap: a
+ * person must not approve text that continues past the edge of the screen.
+ */
 export function RequestUse({ subject }: { subject: RequestSubject }) {
   return subject.use.kind === "command" ? (
     <Command use={subject.use} computer={subject.computer} />
@@ -82,11 +85,11 @@ function Command({
   return (
     <View className="gap-1.5">
       <Label>{m.mobile_credentials_runs({}, { locale })}</Label>
-      <CodeBlock code={visibleCommand(command, args)} />
+      <CodeBlock wrap code={visibleCommand(command, args)} />
       {variables.length > 0 && (
         <>
           <Label>{m.mobile_credentials_with({}, { locale })}</Label>
-          <CodeBlock code={variables.join("\n")} />
+          <CodeBlock wrap code={variables.join("\n")} />
         </>
       )}
       <Text variant="meta" tone="muted">
@@ -110,7 +113,7 @@ function Prompt({
       <Label>
         {m.mobile_credentials_answers_prompt({ program: visibleText(program) }, { locale })}
       </Label>
-      {excerpt !== "" && <CodeBlock code={visibleText(excerpt)} />}
+      {excerpt !== "" && <CodeBlock wrap code={visibleText(excerpt)} />}
       <Text variant="meta" tone="muted">
         {m.mobile_credentials_in_terminal(place, { locale })}
       </Text>

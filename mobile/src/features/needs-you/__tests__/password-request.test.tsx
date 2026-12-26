@@ -99,6 +99,13 @@ const passwordOf = (item: string, variable: string) => ({
   bind: { env: variable },
 });
 
+/** The text continues past the edge of the screen, and nothing shows that. */
+function scrollsSideways(text: string): boolean {
+  let element = screen.getByText(text).parent;
+  while (element && !element.props.horizontal) element = element.parent;
+  return element !== null;
+}
+
 describe("UT-010: the password request card", () => {
   it("Should show every part of the signed command, and no part that a character can hide", async () => {
     const request = credentialRequest(
@@ -138,6 +145,8 @@ describe("UT-010: the password request card", () => {
     ]) {
       expect(screen.getByText(text)).toBeOnTheScreen();
     }
+    expect(scrollsSideways("./migrate.sh --note 'two words' 'safe<U+202E>fdp.exe␇'")).toBe(false);
+    expect(scrollsSideways("PGHOST=db.internal\nMODE=a␊\nb")).toBe(false);
     // Two items with the same label stay apart, also for a screen reader.
     expect(screen.getAllByText("password")).toHaveLength(2);
     expect(
@@ -160,6 +169,7 @@ describe("UT-010: the password request card", () => {
       expect(screen.getByText(text)).toBeOnTheScreen();
     }
     expect(screen.queryByText("Runs")).toBeNull();
+    expect(scrollsSideways("[sudo] password for maya:")).toBe(false);
   });
 
   it("Should sign the bytes that it shows, for one use, and only after the first moment", async () => {
