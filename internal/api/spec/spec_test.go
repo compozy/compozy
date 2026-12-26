@@ -2674,7 +2674,9 @@ func TestDocumentSchemaComponents(t *testing.T) {
 			}
 		}
 		baseline := readSchemaBaseline(t)
-		for name := range baseline["components"].(map[string]any)["schemas"].(map[string]any) {
+		components := baseline["components"].(map[string]any)["schemas"].(map[string]any)
+		removeRetiredWindowManagerComponents(t, components)
+		for name := range components {
 			if doc.Components.Schemas[name] == nil {
 				t.Errorf("removed existing component %s", name)
 			}

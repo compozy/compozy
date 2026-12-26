@@ -16,6 +16,17 @@ extension contracts, and review behavior do not carry forward automatically.
 This guide uses v0.2.15 (`8f8908afd70c731b815e20282bacad05aa026827`) as the legacy baseline.
 Back up your global and workspace `.compozy/` directories before changing installations.
 
+## Session history upgrades
+
+You can open a stopped session before background maintenance finishes.
+The first read can take longer when CompozyOS upgrades an older history.
+If a session cannot open, run `compozy doctor`. Keep the complete session folder and its database files.
+
+## Telemetry database upgrades
+
+During an update, the desktop shows the data upgrade stage while SQLite rebuilds telemetry indexes.
+This step has no row count. The daemon continues startup after SQLite finishes.
+
 <a id="loop-substrate-0-9-0"></a>
 
 <a id="loop-substrate-0-8-5"></a>

@@ -80,6 +80,8 @@ func CompatibilityShims() []Shim {
 			"internal/config/merge.go", "internal/config/merge_session.go", "internal/config/shell.go",
 			"internal/config/supervision_compatibility.go", "internal/config/persistence_marketplace.go",
 			"internal/config/persistence_memory_retirement.go", "internal/config/retired_window_manager.go"),
+		saved("installed-manifests", "Translate paths in installed extension manifests.",
+			"internal/extension/manifest_installed.go"),
 		saved("agent-documents", "Translate saved agent definitions and retired hook matchers.",
 			"internal/config/agent_hook_retirement.go", "internal/config/agent_persisted_kind.go",
 			"internal/config/agent_persisted_config.go"),

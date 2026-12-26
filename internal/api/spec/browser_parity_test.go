@@ -125,16 +125,16 @@ func TestCrossSurfaceParityAudit(t *testing.T) {
 	t.Run("Should restrict desktop relay to the local socket and match app permissions", func(t *testing.T) {
 		t.Parallel()
 		allowed := strings.Fields(
-			"Status Open List Get Close Update BulkClose Reopen ReopenLatest Navigate AttachTicket Stream Snapshot SaveScreenshot Artifact Act Wait Logs Profiles ProfilesForProfile Servers Uploads Download Pdf JournalList JournalExport",
+			"Status Open List Get Close Update BulkClose Reopen ReopenLatest Navigate AttachTicket Stream Snapshot SaveScreenshot Artifact Act Wait Logs ProfilesForProfile Servers Uploads Download Pdf JournalList JournalExport",
 		)
 		denied := strings.Fields(
-			"TrustCertificate CatalogStream LoginList Find JournalFacets RecentVisits Downloads DownloadDismiss " +
+			"TrustCertificate CatalogStream LoginList Find JournalFacets Downloads DownloadDismiss " +
 				"ListAll ServersAll JournalListAll JournalFacetsAll RecentVisitsForProfile " +
 				"ProfileCreateForProfile ProfileDeleteForProfile ProfileClearForProfile ProfileClearPreviewForProfile " +
 				"LoginImportStatus LoginImportSourceProfiles LoginImportSites LoginImportStart " +
 				"LoginImportOperation LoginImportUpdate LoginImportRemove " +
 				"CookieBatchForProfile ProfileImportForProfile VaultPoliciesForProfile VaultPutForProfile VaultDeleteForProfile " +
-				"Install Evaluate Control RelayTicket DesktopRelay Runtime ProfileCreate ProfileClear ProfileClearPreview ProfileDelete ImportSources ProfileImport CookieBatch AnnotationStart Pick StylePreview AnnotationCommit AnnotationCancel RequestLogin LoginGet LoginResolve LoginAck VaultPolicies VaultPut VaultDelete",
+				"Install Evaluate Control RelayTicket DesktopRelay Runtime ImportSources ProfileImport CookieBatch AnnotationStart Pick StylePreview AnnotationCommit AnnotationCancel RequestLogin LoginGet LoginResolve LoginAck",
 		)
 		seen := map[string]bool{}
 		for _, op := range browserOperations() {

@@ -26,7 +26,12 @@ func (r *Registry) installWithConfig(manifest *Manifest, path string, checksum s
 
 	// Only a rollback carries the original installation timestamp.
 	restoring := config.installedAt != nil
-	resolvedManifest, manifestPath, actualChecksum, err := loadVerifiedInstallManifest(manifest, path, checksum, restoring)
+	resolvedManifest, manifestPath, actualChecksum, err := loadVerifiedInstallManifest(
+		manifest,
+		path,
+		checksum,
+		restoring,
+	)
 	if err != nil {
 		return err
 	}

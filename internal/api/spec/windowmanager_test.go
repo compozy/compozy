@@ -140,8 +140,8 @@ func TestWindowManagerOpenAPIContract(t *testing.T) {
 			{contract.WindowManagerCommandWindowNavigate, "WindowManagerNavigateWindowPayload", false},
 			{contract.WindowManagerCommandWindowClose, "WindowManagerCloseWindowPayload", false},
 			{contract.WindowManagerCommandWindowPin, "WindowManagerPinWindowPayload", false},
-			{contract.WindowManagerCommandWindowTabActivate, "WindowManagerSetStackActivePayload", false},
-			{contract.WindowManagerCommandWindowTabReorder, "WindowManagerReorderStackPayload", false},
+			{contract.WindowManagerCommandWindowTabActivate, "WindowManagerActivateTabPayload", false},
+			{contract.WindowManagerCommandWindowTabReorder, "WindowManagerReorderTabPayload", false},
 			{contract.WindowManagerCommandWindowReopen, "WindowManagerReopenWindowPayload", false},
 			{contract.WindowManagerCommandWindowFocus, "WindowManagerFocusWindowPayload", true},
 			{contract.WindowManagerCommandWindowMove, "WindowManagerMoveWindowPayload", false},
@@ -539,6 +539,13 @@ func removeRetiredWindowManagerWireFields(t *testing.T, baseline map[string]any)
 			for _, child := range node {
 				visit(child)
 			}
+			// The two tab commands shared their payload references with the retired stack commands.
+			switch node["$ref"] {
+			case "#/components/schemas/WindowManagerSetStackActivePayload":
+				node["$ref"] = "#/components/schemas/WindowManagerActivateTabPayload"
+			case "#/components/schemas/WindowManagerReorderStackPayload":
+				node["$ref"] = "#/components/schemas/WindowManagerReorderTabPayload"
+			}
 			properties, _ := node["properties"].(map[string]any)
 			removeRetiredWindowManagerProperties(node, properties)
 			if discriminator, ok := node["discriminator"].(map[string]any); ok &&
@@ -587,16 +594,24 @@ func removeRetiredWindowManagerWireFields(t *testing.T, baseline map[string]any)
 			visit(value)
 		}
 	}
-	for _, name := range []string{"GroupWindows", "GroupFrameEdit", "ResizeWindow", "ZoomWindow", "ToggleFloating", "FrameResizeLayout"} {
+	removeRetiredWindowManagerComponents(t, components)
+	want := map[string]int{"migration_request": 1, "migration_status": 11}
+	if !maps.Equal(counts, want) {
+		t.Fatalf("window-manager migration annotations = %v, want %v", counts, want)
+	}
+}
+
+func removeRetiredWindowManagerComponents(t *testing.T, components map[string]any) {
+	t.Helper()
+	for _, name := range []string{
+		"GroupWindows", "GroupFrameEdit", "ResizeWindow", "ZoomWindow", "ToggleFloating",
+		"FrameResizeLayout", "ReorderStack", "SetStackActive",
+	} {
 		key := "WindowManager" + name + "Payload"
 		if components[key] == nil {
 			t.Fatalf("missing frozen schema %s", key)
 		}
 		delete(components, key)
-	}
-	want := map[string]int{"migration_request": 1, "migration_status": 11}
-	if !maps.Equal(counts, want) {
-		t.Fatalf("window-manager migration annotations = %v, want %v", counts, want)
 	}
 }
 
