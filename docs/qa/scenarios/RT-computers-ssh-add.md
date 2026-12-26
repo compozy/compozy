@@ -46,6 +46,9 @@ The controller needs the signed release assets for the version under test. Befor
     Check that the setup asks for the password one time and that the computer connects.
     Check that `<COMPOZY_HOME>/ssh/setup` is empty after the setup ends.
     Repeat, and wait 90 seconds before the answer. Check that the setup continues.
+    Keep **Settings → Computers** in a background tab. Start another setup from an agent.
+    Return after 30 seconds. Check that the pending prompt appears and the countdown includes the elapsed time.
+    Close the prompt stream in the lab. Reopen the setup page and confirm that the next prompt arrives once.
 14. Start a turn on the password host. Restart the controller without an SSH key in the agent.
     Check that the computer is offline with the code `ssh_auth_failed` in `compozy computer status <name> --json`.
     Check that Settings names the missing key or agent in English and in Portuguese.

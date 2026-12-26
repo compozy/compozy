@@ -87,7 +87,10 @@ export function useLiveAddComputer({
   const locale = useLocale();
   const live = useCurrentWindowLiveDataEnabled();
   const showSecretPrompt = useEffectEvent(() => onOpenModal?.());
-  const setupStreamEnabled = signedIn && live && (open || onOpenModal !== undefined);
+  // An agent can request operator input while Settings is in the background.
+  // These events do not replay. Keep the shared listener, but suspend ordinary reads.
+  const activeDialog = signedIn && live && open;
+  const setupStreamEnabled = activeDialog || (signedIn && onOpenModal !== undefined);
 
   const queryClient = useQueryClient();
 
@@ -110,10 +113,10 @@ export function useLiveAddComputer({
     activeSetupIdRef.current = setupId;
   }, [setupId]);
 
-  const sshHostsQuery = useQuery(computerSSHHostsOptions(open && signedIn));
+  const sshHostsQuery = useQuery(computerSSHHostsOptions(activeDialog));
   const availableQuery = useQuery({
-    ...availableComputersOptions(open && signedIn),
-    refetchInterval: live && open && method === "command" ? 3000 : false,
+    ...availableComputersOptions(activeDialog),
+    refetchInterval: activeDialog && method === "command" ? 3000 : false,
   });
 
   const sshSuggestions = useMemo<SshHostSuggestionFixture[]>(() => {
@@ -240,7 +243,7 @@ export function useLiveAddComputer({
   // Poll setup status gently while actively running in case SSE frames are coalesced/missed.
   const sshStage = toLiveSshStage(setupStatus, { isAgentInitiated });
   useEffect(() => {
-    if (!live || !open || !setupId) return;
+    if (!activeDialog || !setupId) return;
     if (
       sshStage !== "running" &&
       sshStage !== "trust_host" &&
@@ -253,7 +256,7 @@ export function useLiveAddComputer({
       void syncSetupStatus(setupId);
     }, 1500);
     return () => window.clearInterval(timer);
-  }, [live, open, setupId, sshStage, syncSetupStatus]);
+  }, [activeDialog, setupId, sshStage, syncSetupStatus]);
 
   // Countdown timer for active secret prompts.
   useEffect(() => {

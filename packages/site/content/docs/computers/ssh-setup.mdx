@@ -16,6 +16,9 @@ Use a workspace ID or an absolute path registered on the target computer, and re
 
 CompozyOS uses your SSH aliases, keys, agent, and jump hosts. The controller reserves an account slot and verifies the release before contacting the target. Confirm its host-key fingerprint when prompted, or provide a fingerprint you verified separately with `--trust-host-fingerprint`. For password or one-time code prompts, use the app or run `compozy computer setup answer <setup_id>` from a terminal.
 
+Keep **Settings → Computers** open when an agent starts SSH setup.
+The tab can stay in the background. Return to answer a password or code request within two minutes.
+
 A controller on macOS or Linux asks for the password one time in each setup. A controller on Windows can ask again for each command. CompozyOS does not store the password.
 
 The setup starts a user service through systemd or launchd. The remote prompt command returns when the host accepts the prompt. Sessions continue on the host after the controller disconnects. Use `compozy session history <session_id> --computer devbox` to read the reply. On Linux, when the status reports `linger_off`, run the `sudo loginctl enable-linger <user>` command shown in the diagnosis to keep the service running after logout.

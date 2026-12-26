@@ -32,7 +32,11 @@ export function openComputersStream(
     return () => undefined;
   }
   const url = options.url ?? "/api/computers/stream";
-  const lease = setupStreams.get(url) ?? { source: new EventSource(url), users: 0 };
+  const current = setupStreams.get(url);
+  const lease =
+    current && current.source.readyState !== EventSource.CLOSED
+      ? current
+      : { source: new EventSource(url), users: 0 };
   lease.users++;
   setupStreams.set(url, lease);
   const source = lease.source;
@@ -62,7 +66,8 @@ export function openComputersStream(
     source.removeEventListener("error", onError);
     if (--lease.users === 0) {
       source.close();
-      setupStreams.delete(url);
+      // A new subscriber can replace a closed source before its last owner leaves.
+      if (setupStreams.get(url) === lease) setupStreams.delete(url);
     }
   };
 }

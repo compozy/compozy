@@ -175,11 +175,15 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
       const peer = DEFAULT_COMPUTERS_LIST.computers[0]!;
       client.setQueryData(computerRegistryKeys.list(), DEFAULT_COMPUTERS_LIST);
       class SetupStream extends EventTarget {
+        static readonly CLOSED = 2;
+        readyState = 1;
         constructor(readonly url: string) {
           super();
           setups.push(this);
         }
-        close = vi.fn();
+        close = vi.fn(() => {
+          this.readyState = SetupStream.CLOSED;
+        });
       }
       class RegistrySocket {
         onopen: ((event: Event) => void) | null = null;
@@ -291,6 +295,27 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
             sockets[1]!.frame("computer.setup", "7", data);
           });
           expect(onSetup).toHaveBeenCalledTimes(1);
+
+          setup.close();
+          const stopNew = openComputersStream({ onComputerSetup: second });
+          stopSetup();
+          const stopShared = openComputersStream({ onComputerSetup: onSetup });
+          try {
+            expect(setups).toHaveLength(2);
+            const replacement = setups[1]!;
+            replacement.dispatchEvent(
+              new MessageEvent("computer.setup", { data: JSON.stringify({ setup_id: "setup-2" }) })
+            );
+            expect(second).toHaveBeenCalledWith({ setup_id: "setup-2" });
+            expect(onSetup).toHaveBeenCalledTimes(2);
+            stopNew();
+            expect(replacement.close).not.toHaveBeenCalled();
+            stopShared();
+            expect(replacement.close).toHaveBeenCalledTimes(1);
+          } finally {
+            stopNew();
+            stopShared();
+          }
         } finally {
           stopSetup();
         }

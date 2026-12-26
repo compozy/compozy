@@ -4,11 +4,16 @@
 // and command watcher detection.
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { LocaleProvider } from "@compozy/i18n/react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { WindowLiveDataContext } from "@/hooks/use-window-live-data";
 import { AddComputerDialog } from "../add-computer-dialog";
-import type { AddComputerLiveController } from "../../hooks/use-live-add-computer";
+import {
+  useLiveAddComputer,
+  type AddComputerLiveController,
+} from "../../hooks/use-live-add-computer";
 
 function makeLiveController(
   overrides: Partial<AddComputerLiveController> = {}
@@ -198,6 +203,69 @@ describe("AddComputerDialog (live mode)", () => {
       screen.getByText(/ssh-keygen -R '\[10\.0\.0\.42\]:2222' -f ~\/\.compozy\/ssh\/known_hosts/)
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /replace/i })).not.toBeInTheDocument();
+  });
+
+  it("keeps a background agent prompt and its countdown while ordinary reads are paused", () => {
+    const client = new QueryClient();
+    const onOpenModal = vi.fn();
+    const sources: SetupSource[] = [];
+    class SetupSource extends EventTarget {
+      static readonly CLOSED = 2;
+      readonly readyState = 1;
+      close = vi.fn();
+      constructor() {
+        super();
+        sources.push(this);
+      }
+    }
+    vi.useFakeTimers();
+    vi.stubGlobal("EventSource", SetupSource);
+    const hook = renderHook(
+      ({ signedIn, open }) =>
+        useLiveAddComputer({ open, signedIn, addedComputers: [], onOpenModal }),
+      {
+        initialProps: { signedIn: false, open: false },
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>
+            <WindowLiveDataContext value={false}>{children}</WindowLiveDataContext>
+          </QueryClientProvider>
+        ),
+      }
+    );
+    try {
+      expect(sources).toHaveLength(0);
+      hook.rerender({ signedIn: true, open: false });
+      expect(sources).toHaveLength(1);
+      const source = sources[0]!;
+      act(() => {
+        source.dispatchEvent(
+          new MessageEvent("computer.setup", {
+            data: JSON.stringify({
+              setup_id: "stp_background",
+              state: "needs_operator_secret",
+              prompt: { kind: "secret", host: "fixture" },
+            }),
+          })
+        );
+      });
+      expect(onOpenModal).toHaveBeenCalledTimes(1);
+      expect(hook.result.current.controller.sshStage).toBe("agent_secret");
+      expect(hook.result.current.controller.setupStatus?.setup_id).toBe("stp_background");
+      hook.rerender({ signedIn: true, open: true });
+      act(() => {
+        vi.advanceTimersByTime(30_000);
+      });
+      expect(hook.result.current.controller.secretCountdownSeconds).toBe(90);
+      expect(sources).toHaveLength(1);
+      expect(client.isFetching()).toBe(0);
+      hook.rerender({ signedIn: false, open: false });
+      expect(source.close).toHaveBeenCalledTimes(1);
+    } finally {
+      hook.unmount();
+      client.clear();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 
   it("submits operator secret, clears the input immediately, and shows agent handoff context", () => {
