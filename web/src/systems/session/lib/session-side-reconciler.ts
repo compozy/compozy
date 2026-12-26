@@ -11,16 +11,22 @@ interface SideChatRef {
   sideId: string;
 }
 
+interface RereadInterval {
+  timer: ReturnType<typeof setTimeout>;
+  side: SideChatRef;
+  /** A change arrived inside the interval and is not read yet. */
+  waiting: boolean;
+}
+
 /**
  * Rereads a side chat and its parent's side lists after a change. A side chat reports each tool
- * call of its turn, so a burst rereads at once and then one time per interval, with the last
- * change always read.
+ * call of its turn, so a burst rereads at once and then one time per interval. The last change is
+ * always read, also when the stream closes: a reconnect rereads the lists only.
  */
 export function createSideChatReconciler(queryClient: QueryClient) {
-  /** The running intervals, by side chat. `waiting` marks a change that arrived inside one. */
-  const intervals = new Map<string, { timer: ReturnType<typeof setTimeout>; waiting: boolean }>();
+  const intervals = new Map<string, RereadInterval>();
 
-  const reread = (key: string, side: SideChatRef) => {
+  const reread = (side: SideChatRef) => {
     void queryClient.invalidateQueries({
       predicate: query => isSessionSidesQuery(query.queryKey, side.parentId),
     });
@@ -28,12 +34,16 @@ export function createSideChatReconciler(queryClient: QueryClient) {
       queryKey: sessionKeys.detail(side.workspaceId, side.sideId),
       exact: true,
     });
+  };
+
+  const startInterval = (key: string, side: SideChatRef) => {
+    reread(side);
     const timer = setTimeout(() => {
       const waiting = intervals.get(key)?.waiting === true;
       intervals.delete(key);
-      if (waiting) reread(key, side);
+      if (waiting) startInterval(key, side);
     }, SIDE_CHAT_REREAD_MS);
-    intervals.set(key, { timer, waiting: false });
+    intervals.set(key, { timer, side, waiting: false });
   };
 
   return {
@@ -41,10 +51,13 @@ export function createSideChatReconciler(queryClient: QueryClient) {
       const key = JSON.stringify([side.workspaceId, side.parentId, side.sideId]);
       const interval = intervals.get(key);
       if (interval) interval.waiting = true;
-      else reread(key, side);
+      else startInterval(key, side);
     },
     close() {
-      for (const { timer } of intervals.values()) clearTimeout(timer);
+      for (const { timer, side, waiting } of intervals.values()) {
+        clearTimeout(timer);
+        if (waiting) reread(side);
+      }
       intervals.clear();
     },
   };

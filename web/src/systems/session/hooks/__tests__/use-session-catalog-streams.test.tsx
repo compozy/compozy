@@ -495,15 +495,13 @@ describe("useSessionCatalogStreams", () => {
         ([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(sideDetail)
       ).length;
     const sources: FakeCatalogEventSource[] = [];
+    const factory = (url: string) => {
+      const source = new FakeCatalogEventSource(url);
+      sources.push(source);
+      return source;
+    };
     const { unmount } = renderHook(
-      () =>
-        useSessionCatalogStreams({
-          eventSourceFactory: url => {
-            const source = new FakeCatalogEventSource(url);
-            sources.push(source);
-            return source;
-          },
-        }),
+      () => useSessionCatalogStreams({ eventSourceFactory: factory }),
       { wrapper: wrapper(queryClient) }
     );
     const change = () =>
@@ -535,9 +533,11 @@ describe("useSessionCatalogStreams", () => {
       });
       expect(detailReads()).toBe(3);
 
+      // The stream closes inside the interval: the waiting change is read, and no timer survives.
       unmount();
+      expect(detailReads()).toBe(4);
       vi.advanceTimersByTime(SIDE_CHAT_REREAD_MS * 3);
-      expect(detailReads()).toBe(3);
+      expect(detailReads()).toBe(4);
     } finally {
       vi.useRealTimers();
     }
