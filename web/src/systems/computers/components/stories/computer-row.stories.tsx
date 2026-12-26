@@ -51,7 +51,7 @@ const meta = {
           lastError: null,
         },
       ],
-      scopes: ALL_REMOTE_SCOPES.slice(0, 3).map(item => item.scope),
+      scopes: ALL_REMOTE_SCOPES.slice(0, 3),
     }),
     onRename: fn(),
     onRemoveRoute: fn(),
