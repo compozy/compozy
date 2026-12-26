@@ -68,6 +68,8 @@ func (r *agentFrameReader) Read(p []byte) (int, error) {
 	<-r.ready
 	for len(r.frame) == 0 {
 		if r.err != nil {
+			// ReadSlice can return an empty view into its buffer at EOF.
+			r.frame = nil
 			return 0, r.err
 		}
 		r.frame, r.err = r.next()
