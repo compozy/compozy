@@ -86,12 +86,7 @@ func (s *Scheduler) runJobLoop(ctx context.Context, cancel context.CancelFunc, j
 			due = *deadline
 		}
 		delay := max(due.Sub(s.now()), 0)
-		var capacityAvailable <-chan struct{}
-		if registration.state.DeferredUntil != nil && registration.capacityWaiting {
-			if notifier, ok := s.dispatcher.(interface{ CapacityAvailable() <-chan struct{} }); ok {
-				capacityAvailable = notifier.CapacityAvailable()
-			}
-		}
+		capacityAvailable := s.scheduleCapacity(&registration)
 		// A monotonic timer can stop during sleep. Recompute the wall deadline after each interval.
 		timer := s.clock.NewTimer(min(delay, schedulerCatchUpJitterGrace))
 		select {
@@ -141,6 +136,16 @@ func (s *Scheduler) runJobLoop(ctx context.Context, cancel context.CancelFunc, j
 			retryDelay = 0
 		}
 	}
+}
+
+func (s *Scheduler) scheduleCapacity(registration *scheduledRegistration) <-chan struct{} {
+	if registration.state.DeferredUntil == nil || !registration.capacityWaiting {
+		return nil
+	}
+	if notifier, ok := s.dispatcher.(interface{ CapacityAvailable() <-chan struct{} }); ok {
+		return notifier.CapacityAvailable()
+	}
+	return nil
 }
 
 func (s *Scheduler) registrationSnapshot(jobID string) (scheduledRegistration, bool) {

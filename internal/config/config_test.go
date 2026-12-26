@@ -946,7 +946,7 @@ session_env = { PROJECT_LABEL = "env:PROJECT_LABEL" }
 	digest := ProjectFileDigest([]byte("review"))
 	if !cfg.ProjectFileApproved(filepath.Join(alias, skill), digest) ||
 		cfg.ProjectFileApproved(filepath.Join(second, skill), digest) ||
-		cfg.ProjectFileApproved(filepath.Join(first, ".other/skills/review/SKILL.md"), digest) ||
+		cfg.ProjectFileApproved(filepath.Join(first, ".other", "skills", "review", "SKILL.md"), digest) ||
 		cfg.ProjectFileApproved(filepath.Join(first, skill), ProjectFileDigest([]byte("changed"))) {
 		t.Fatal("the approval must match the project, relative skill file and revision")
 	}

@@ -449,7 +449,9 @@ Review this work.`
 		routes := cfg.EffectiveAgentFallbackChain(agent)
 		if len(routes) != 2 || routes[0].Provider != "claude" || routes[0].Model != "first" ||
 			routes[1].Provider != "codex" || routes[1].Model != "second" || routes[0].Command != "" ||
-			len(routes[1].SessionEnv) != 0 || len(routes[0].ACPOptions) != 1 || routes[0].ACPOptions[0].ID != "thinking" {
+			len(
+				routes[1].SessionEnv,
+			) != 0 || len(routes[0].ACPOptions) != 1 || routes[0].ACPOptions[0].ID != "thinking" {
 			t.Fatal("unreviewed fallback routes must preserve only routing and non-permission options")
 		}
 	}
