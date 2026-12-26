@@ -2020,11 +2020,16 @@ func TestRuntimeIdentityHandlerStaysIndependentFromRuntimeAggregation(t *testing
 
 		var response map[string]json.RawMessage
 		decodeJSONResponse(t, recorder, &response)
-		if len(response) != 2 || response["schema_version"] == nil || response["daemon"] == nil {
+		if len(response) != 3 || response["schema_version"] == nil || response["daemon"] == nil {
 			t.Fatalf(
-				"identity response keys = %v, want schema_version and daemon only",
+				"identity response keys = %v, want schema_version, capabilities and daemon only",
 				slices.Sorted(maps.Keys(response)),
 			)
+		}
+		var capabilities []string
+		if err := json.Unmarshal(response["capabilities"], &capabilities); err != nil ||
+			!slices.Equal(capabilities, []string{contract.CapabilityCredentials}) {
+			t.Fatalf("identity capabilities = %v, error = %v", capabilities, err)
 		}
 		var daemon contract.DaemonIdentityPayload
 		if err := json.Unmarshal(response["daemon"], &daemon); err != nil {
