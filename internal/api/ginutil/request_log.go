@@ -181,6 +181,8 @@ func requestFailureAttrs(c *gin.Context, notes *requestNotes, status int) []slog
 	return attrs
 }
 
+const clientPerformancePath = "/api/client-performance"
+
 // level receives the route that serves the request, which is the target route for a request to another computer.
 func (l *RequestLog) level(method, route string, status int, notes *requestNotes, clientGone bool) slog.Level {
 	routine := method == http.MethodGet || method == http.MethodHead || method == http.MethodOptions ||
@@ -192,6 +194,8 @@ func (l *RequestLog) level(method, route string, status int, notes *requestNotes
 	case status >= http.StatusInternalServerError && !notes.expected:
 		return slog.LevelError
 	case l.Surface == SurfaceWebhook && strangerRefusal(route, status):
+		return slog.LevelDebug
+	case route == clientPerformancePath && status == http.StatusTooManyRequests:
 		return slog.LevelDebug
 	case status >= http.StatusBadRequest && status != statusClientClosedRequest:
 		return slog.LevelWarn
@@ -211,10 +215,10 @@ func strangerRefusal(route string, status int) bool {
 		status == http.StatusTooManyRequests
 }
 
-// routineMutation reports the mutations that repeat while the user changes nothing: the presence renewal of an open
-// session and the calls of the internal MCP transport.
+// routineMutation reports requests that repeat while the user changes nothing.
 func routineMutation(route string) bool {
-	return strings.HasSuffix(route, "/sessions/:session_id/presence") || strings.HasPrefix(route, "/api/internal/")
+	return route == clientPerformancePath || strings.HasSuffix(route, "/sessions/:session_id/presence") ||
+		strings.HasPrefix(route, "/api/internal/")
 }
 
 // bridgedRoute returns the template of the local route that matches path. A remote computer can have other routes.

@@ -4449,8 +4449,9 @@ func TestRequestLoggingLevels(t *testing.T) {
 		}
 	})
 	const (
-		sessionsRoute = "/api/sessions"
-		presenceRoute = "/api/workspaces/:workspace_id/sessions/:session_id/presence"
+		sessionsRoute    = "/api/sessions"
+		performanceRoute = "/api" + clientPerformanceRoute
+		presenceRoute    = "/api/workspaces/:workspace_id/sessions/:session_id/presence"
 	)
 	for _, tc := range []struct {
 		name, method, route, wantLevel string
@@ -4476,6 +4477,22 @@ func TestRequestLoggingLevels(t *testing.T) {
 		{
 			name: "Should omit a presence renewal at info", method: http.MethodPost, route: presenceRoute,
 			status: http.StatusOK, configured: slog.LevelInfo,
+		},
+		{
+			name: "Should omit client reports at info", method: http.MethodPost, route: performanceRoute,
+			status: http.StatusOK, configured: slog.LevelInfo,
+		},
+		{
+			name: "Should log throttled client reports at debug", method: http.MethodPost, route: performanceRoute,
+			status: http.StatusTooManyRequests, configured: slog.LevelDebug, wantLevel: "DEBUG",
+		},
+		{
+			name: "Should retain invalid client reports at warn", method: http.MethodPost, route: performanceRoute,
+			status: http.StatusBadRequest, configured: slog.LevelInfo, wantLevel: "WARN",
+		},
+		{
+			name: "Should retain other rate limits at warn", method: http.MethodPost, route: sessionsRoute,
+			status: http.StatusTooManyRequests, configured: slog.LevelInfo, wantLevel: "WARN",
 		},
 		{
 			name: "Should retain a refused presence renewal at warn", method: http.MethodPost, route: presenceRoute,

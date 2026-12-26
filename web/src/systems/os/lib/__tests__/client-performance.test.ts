@@ -153,6 +153,38 @@ describe("client performance", () => {
     expect(api.daemonFetch).toHaveBeenCalledOnce();
   });
 
+  it("Should send the next batch on schedule after a late timer tick", async () => {
+    let now = 0;
+    vi.stubGlobal("performance", { now: () => now });
+    start();
+    report(250);
+    now = 30_015;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(api.daemonFetch).toHaveBeenCalledOnce();
+    report(300);
+    now = 60_000;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(api.daemonFetch).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(String(api.daemonFetch.mock.calls[1][1].body)).timings).toMatchObject([
+      { duration_ms: 300 },
+    ]);
+  });
+
+  it("Should limit visibility flushes and cancel the old timer after an early send", async () => {
+    start();
+    Object.defineProperty(document, "visibilityState", { value: "hidden" });
+    report(250);
+    await vi.advanceTimersByTimeAsync(20_000);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(api.daemonFetch).toHaveBeenCalledOnce();
+    report(300);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(api.daemonFetch).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(api.daemonFetch).toHaveBeenCalledTimes(2);
+  });
+
   it("Should skip remote origins", () => {
     api.apiBaseUrl = "https://127.0.0.1.example.org";
     start();
