@@ -122,3 +122,9 @@ still denied. Verify an agent can replace its own profile or all-profile W packa
 can replace across attachments. Selecting a workspace/profile with no reachable installation fails
 before staging and never reloads candidate code. The existing daemon replacement suites own these
 checks; local QA is prohibited in release mode and main CI verification is pending.
+
+## Public acquisition on a DNS64 network
+
+1. Install the public fixture through a resolver that returns a public IPv4 address in `64:ff9b::/96`.
+2. Verify that the client uses the original IPv6 endpoint for the connection.
+3. Include a private or special address in the DNS answer. Verify that the entire request fails before the connection.

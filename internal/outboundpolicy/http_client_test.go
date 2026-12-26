@@ -59,8 +59,39 @@ func TestNewHTTPClientRoutesHTTPSThroughPolicyDialer(t *testing.T) {
 	}
 }
 
+type translatedAddresses []netip.Addr
+
+func (addresses translatedAddresses) LookupNetIP(context.Context, string, string) ([]netip.Addr, error) {
+	return addresses, nil
+}
+
 func TestPolicyOriginCapabilities(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should keep the DNS64 endpoint only when every destination is public", func(t *testing.T) {
+		t.Parallel()
+		public := netip.MustParseAddr("64:ff9b::8.8.8.8")
+		policy := New(false)
+		dialer := NewDialer(policy, translatedAddresses{public}, nil)
+		got, err := dialer.resolveAddresses(t.Context(), "catalog.example.com", "443")
+		if err != nil || len(got) != 1 || got[0] != public {
+			t.Fatalf("DNS64 endpoint = %v, %v", got, err)
+		}
+		for _, raw := range []string{
+			"64:ff9b::10.0.0.1", "64:ff9b::127.0.0.1", "64:ff9b::169.254.169.254",
+			"64:ff9b::100.64.0.8", "64:ff9b::192.0.2.1", "64:ff9b::224.0.0.1",
+			"64:ff9b::0.0.0.0", "64:ff9b:1::8.8.8.8",
+		} {
+			denied := netip.MustParseAddr(raw)
+			mixed := NewDialer(policy, translatedAddresses{public, denied}, nil)
+			if _, err := mixed.resolveAddresses(t.Context(), "catalog.example.com", "443"); !errors.Is(err, ErrBlockedDestination) {
+				t.Fatalf("mixed DNS64 answer with %s = %v", raw, err)
+			}
+			if err := policy.ValidateURL(&url.URL{Scheme: "https", Host: "[" + raw + "]"}); !errors.Is(err, ErrBlockedDestination) {
+				t.Fatalf("literal %s = %v", raw, err)
+			}
+		}
+	})
 
 	t.Run("Should keep credential trust separate from private network trust", func(t *testing.T) {
 		t.Parallel()
