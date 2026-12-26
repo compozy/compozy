@@ -130,6 +130,14 @@ For an optional binding, pass a quoted JSON object such as
 also accepts a JSON object. The matching native config tool accepts structured objects directly.
 Read the same path back and inspect the apply lifecycle before starting a new session.
 
+### 1Password references
+
+Use `op://<vault>/<item>/<field>` only in credential requests and approved uses.
+For a field in a section, use `op://<vault>/<item>/<section>/<field>`.
+Use IDs if names are ambiguous. A one-time password field supplies the current code.
+Never request the service account token. Vault hides the `credentials` namespace.
+Session environments, hooks, MCP servers, and extensions cannot resolve that namespace or `op://` references.
+
 ### Vault Key Provider
 
 `vault.key_provider` is a machine-only key: `file` is the default and `os-keyring` is opt-in.

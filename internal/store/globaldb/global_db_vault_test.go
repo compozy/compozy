@@ -11,12 +11,74 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/vault"
 )
 
 func TestGlobalDBVaultSecretsCRUD(t *testing.T) {
 	t.Parallel()
+
+	t.Run(
+		"Should commit and remove a credential token with its source and roll back a failed rotation",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db := openTestGlobalDB(t)
+			service, err := db.vaultService()
+			if err != nil {
+				t.Fatal(err)
+			}
+			source := CredentialConnection{
+				ProfileID:   store.DefaultProfileID,
+				SourceID:    "csr_first",
+				VaultsJSON:  "[]",
+				ConnectedAt: 1,
+			}
+			save := func(token string) error {
+				return store.ExecuteWrite(ctx, db.DB(), func(ctx context.Context, tx *store.WriteTx) error {
+					return db.SaveCredentialConnection(ctx, tx, source, token)
+				})
+			}
+			if err := save("synthetic-first"); err != nil {
+				t.Fatal(err)
+			}
+			source.SourceID = "csr_second"
+			source.VaultsJSON = "invalid"
+			if err := save("synthetic-second"); err == nil {
+				t.Fatal("invalid source committed")
+			}
+			row, err := sqlcgen.New(db.DB()).CredentialSourceByProfile(ctx, source.ProfileID)
+			if err != nil || row.SourceID != "csr_first" ||
+				row.TokenRef != "vault:credentials/"+source.ProfileID+"/onepassword" {
+				t.Fatal("failed rotation changed the source")
+			}
+			if token, err := service.ResolveCredentialToken(
+				ctx,
+				source.ProfileID,
+			); err != nil ||
+				token != "synthetic-first" {
+				t.Fatal("failed rotation changed the token")
+			}
+			if err := store.ExecuteWrite(ctx, db.DB(), func(ctx context.Context, tx *store.WriteTx) error {
+				return db.RemoveCredentialConnection(ctx, tx, source.ProfileID)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := service.ResolveCredentialToken(
+				ctx,
+				source.ProfileID,
+			); !errors.Is(
+				err,
+				vault.ErrSecretNotFound,
+			) {
+				t.Fatal("disconnect retained the token")
+			}
+			if sources, err := sqlcgen.New(db.DB()).CredentialSources(ctx); err != nil || len(sources) != 0 {
+				t.Fatal("disconnect retained the connection")
+			}
+		},
+	)
 
 	// Invariant: CLI vault observations neither acquire a writer nor upgrade its
 	// database. Owner: global vault persistence; canonical suite: vault CRUD.

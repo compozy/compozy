@@ -86,6 +86,10 @@ func (s *Service) PutSecret(ctx context.Context, ref string, kind string, plaint
 			return Metadata{}, err
 		}
 	}
+	return s.putSecret(ctx, normalized, normalizedKind, plaintext)
+}
+
+func (s *Service) putSecret(ctx context.Context, normalized, normalizedKind, plaintext string) (Metadata, error) {
 	key, err := s.keys.Key()
 	if err != nil {
 		return Metadata{}, err
@@ -137,29 +141,33 @@ func (s *Service) ResolveRef(ctx context.Context, ref string) (string, error) {
 		if err := ValidateSecretRef(normalized); err != nil {
 			return "", err
 		}
-		record, err := s.store.GetVaultSecret(ctx, normalized)
-		if err != nil {
-			return "", err
-		}
-		identity, err := newCiphertextIdentity(normalized, record.Kind)
-		if err != nil {
-			return "", err
-		}
-		key, err := s.keys.Key()
-		if err != nil {
-			return "", err
-		}
-		value, err := decryptValue(key, record.EncryptedValue, identity)
-		if err != nil {
-			return "", err
-		}
-		if strings.TrimSpace(value) == "" && !identity.allowsEmptyLiteral() {
-			return "", fmt.Errorf("%w: %s", ErrMissingSecret, normalized)
-		}
-		return value, nil
+		return s.resolveStored(ctx, normalized)
 	default:
 		return "", fmt.Errorf("%w: %s", ErrUnsupportedSecretRef, normalized)
 	}
+}
+
+func (s *Service) resolveStored(ctx context.Context, normalized string) (string, error) {
+	record, err := s.store.GetVaultSecret(ctx, normalized)
+	if err != nil {
+		return "", err
+	}
+	identity, err := newCiphertextIdentity(normalized, record.Kind)
+	if err != nil {
+		return "", err
+	}
+	key, err := s.keys.Key()
+	if err != nil {
+		return "", err
+	}
+	value, err := decryptValue(key, record.EncryptedValue, identity)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(value) == "" && !identity.allowsEmptyLiteral() {
+		return "", fmt.Errorf("%w: %s", ErrMissingSecret, normalized)
+	}
+	return value, nil
 }
 
 // GetMetadata returns redacted metadata for one vault-backed ref.
@@ -192,6 +200,9 @@ func (s *Service) ListMetadata(ctx context.Context, prefix string) ([]Metadata, 
 	}
 	values := make([]Metadata, 0, len(records))
 	for _, record := range records {
+		if strings.HasPrefix(NormalizeRef(record.Ref), credentialPrefix) {
+			continue
+		}
 		values = append(values, metadataForRecord(record))
 	}
 	return values, nil

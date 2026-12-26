@@ -11,6 +11,21 @@ the value lifecycle instead of reading a value from the daemon process environme
   delete refs, but they never resolve plaintext secret values back to callers.
 </OperatorNote>
 
+## 1Password connections
+
+Each profile has its own 1Password connection. Vault encrypts its service account token.
+Only the credential service can read that token. The Vault API hides the `credentials` namespace,
+including its metadata. Session environments, hooks, extensions, and MCP servers cannot use it.
+When you delete the profile, CompozyOS deletes its token.
+
+Use a service account with read access to one vault for agents. Use `op://<vault>/<item>/<field>`
+in credential requests. For a field in a section, include the section before the field.
+Use IDs if names match several items. Vault configuration does not accept `op://` references.
+
+Before approval, 1Password sends the complete item to the adapter so it can identify the field.
+The adapter returns only names, IDs, and field types. For a one-time password, an approved read
+returns the current code. The setup key stays private.
+
 ## Ref Model
 
 CompozyOS accepts two secret ref families:
