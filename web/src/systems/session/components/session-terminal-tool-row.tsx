@@ -39,8 +39,7 @@ import { DetailPre } from "./tool-renderers/detail-pre";
  * it lands.
  */
 const SessionTerminalBlock = lazy(async () => {
-  const { SessionTerminalBlock: Block } =
-    await import("@/systems/terminal/components/session-terminal-block");
+  const { SessionTerminalBlock: Block } = await import("@/systems/terminal/session-block");
   return { default: Block };
 });
 
