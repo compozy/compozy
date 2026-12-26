@@ -51,9 +51,9 @@ export function createAttemptStorage(store: AttemptStore) {
         // After a lost reply, the user may have opened the session from the list and typed there.
         const draft = createDraftStorage(store, ref);
         const existing = draft.read();
-        if (!existing) draft.write(text);
-        if (!existing || existing === text) store.remove("new-session.draft");
+        if (existing !== text) draft.write(existing ? `${existing}\n\n${text}` : text);
       }
+      store.remove("new-session.draft");
       store.remove("new-session.attempt");
 
       const remaining = attempts().filter(item => item.key !== key);
