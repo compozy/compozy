@@ -138,6 +138,20 @@ automation resources, or subsystem policy into `[roles]`.
 
 Marketplace catalog configuration is global-only because its projection and refresh service are global. `compozy__config_set` and `compozy__config_unset` may change `marketplace.catalog.ttl` and `marketplace.catalog.timeout` at global scope; each mutation runs the daemon settings apply lifecycle and returns the real `applied`, `apply_record_id`, `active_generation`, `next_action`, and reconciliation diagnostics. `marketplace.catalog.base_url` is a trust root and remains operator-only through global `compozy config set`. Workspace overlays and workspace-scoped writes are rejected.
 
+## Web and desktop performance
+
+Inspect local daemon logs at the info level. Use `client timing` for slow INP changes and long animation frames.
+Compare `duration_ms`, `script_ms`, and `layout_ms` by route template and source.
+The Web app samples INP from 200 ms and frames from 100 ms. Each window sends at most eight samples every 30 seconds.
+Use `desktop process` for per-process CPU percentages and working set bytes. Electron samples up to 64 processes per minute in rotation.
+The authenticated local endpoint `POST /api/client-performance` accepts only bounded batches. Older daemons can lack this route.
+OTel metric export adds `compozy.client.interaction.duration`, `compozy.client.long_frame.duration`, `compozy.desktop.process.cpu`, and `compozy.desktop.process.memory`.
+
+For a development investigation, run `bun run --cwd web build:profiling` from the repository root.
+Use the absolute path of `web/.tmp/dist-profiling` for `COMPOZY_WEB_DIST_DIR` on an isolated daemon.
+For Electron `contentTracing`, run `make web-build`, then `bun run --cwd desktop trace:content` from the repository root.
+Inspect the filtered Settings trace at `.tmp/playwright/desktop-results/**/content-trace.json` locally in Chromium DevTools.
+
 ## Daemon profiles (experimental)
 
 Capture profiles from the running local daemon without restarting it:
@@ -147,19 +161,22 @@ compozy daemon profile cpu --seconds 30 --file cpu.pprof -o json
 compozy daemon profile heap --file heap.pprof
 compozy daemon profile goroutine --file goroutine.pprof
 compozy daemon profile goroutineleak --file leaks.pprof
+compozy daemon profile trace --seconds 5 --file execution.trace
+compozy daemon profile list -o json
+go tool trace execution.trace
 go tool pprof -top cpu.pprof
 go tool pprof -http :0 cpu.pprof
 go tool pprof -tagfocus session_id=sess-example cpu.pprof
 ```
 
 The experimental `GET /api/daemon/profile/{kind}` route exists only on UDS, never HTTP or
-remote listeners. Kinds are `cpu`, `heap`, `allocs`, `goroutine`, `goroutineleak`, `mutex`, `block`, and
-`threadcreate`. CPU, mutex and block use `seconds` (default 30, range 1–120); snapshots
-reject `seconds`. A concurrent CPU capture returns `409 profile_busy`; mutex/block
+remote listeners. Kinds are `cpu`, `heap`, `allocs`, `goroutine`, `goroutineleak`, `mutex`, `block`,
+`threadcreate` and `trace`. CPU, mutex, block and trace use `seconds` (default 30, range 1–120).
+Snapshots reject `seconds`. A concurrent CPU capture returns `409 profile_busy`; mutex/block
 captures share a separate exclusive sampling window. Cancellation stops sampling.
 Mutex/block sampling is off outside capture windows; returned contention counters are
 runtime-cumulative, including earlier sampled windows. Heap/allocs use Go's default
-memory sampling. No background collector or profiling configuration is added.
+memory sampling. A trace larger than 64 MiB fails. Request a shorter trace.
 
 Background work has fixed `operation` labels during captures. Check them with `go tool pprof -tags cpu.pprof`.
 The OTLP metric `compozy.sqlite.memory.used` sums page cache samples from open wrapped connections.
@@ -171,3 +188,31 @@ dispatch, hosted-MCP projection and HTTP/UDS handlers. Keys include `session_id`
 file contents, tool arguments, query strings or message text. Profiles contain runtime stack,
 allocation and binary metadata, so review them before sharing. `--file` writes a mode-0600
 artifact atomically; `-o json` reports its kind and path, not the binary payload.
+
+### Automatic capture
+
+Use `compozy daemon profile list -o json` to read local archive metadata without a running daemon.
+Each item has `name`, `trigger`, `created_at` and `bytes`. Items appear in time order.
+Read the ZIP files in `$COMPOZY_HOME/captures` locally. They can contain session IDs.
+Local captures retain source positions. Builds without `-trimpath` can include local source paths.
+Each mode-0600 archive has `cpu.pprof`, `execution.trace` and optionally `heap.pprof`.
+
+The global `[observability.capture]` table requires a daemon restart. It has these defaults.
+
+```toml
+[observability.capture]
+enabled = false
+cpu_percent = 80
+sustained = "10s"
+seconds = 10
+heap = false
+cooldown = "5m"
+max_count = 5
+max_bytes = 268435456
+```
+
+The flight recorder runs only with observability and capture on. OTLP is optional.
+One core equals 100%. CPU must reach the threshold each second for the full window.
+Requests and writes use `[observability.slow]`. The trace precedes the trigger. CPU sampling follows it.
+The daemon ignores triggers during capture and cooldown. It removes the oldest archives first.
+Use `compozy.profile.captures` by `compozy.outcome` to check attempts.

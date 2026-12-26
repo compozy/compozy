@@ -15,6 +15,7 @@ import (
 	diagnosticcontract "github.com/compozy/compozy/internal/diagnosticcontract"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/store/storagereport"
 	"github.com/compozy/compozy/internal/testutil"
 )
 
@@ -295,6 +296,18 @@ required = true
 }
 
 func TestDaemonStorage(t *testing.T) {
+	t.Run("Should show totals before the eight largest file details", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", "en")
+		db := storagereport.Database{Kind: "session", Files: 10, Samples: make([]storagereport.Sample, 10)}
+		db.Totals.Content = []storagereport.Content{{Type: "agent_message", Rows: 12, Bytes: 20}}
+		text := formatStorageReport(storagereport.Report{Databases: []storagereport.Database{db}})
+		if !strings.Contains(text, "omitted 2") || strings.Count(text, "free pages") != 8 ||
+			!strings.Contains(text, "agent_message") ||
+			strings.Index(text, "agent_message") > strings.Index(text, "File 1") {
+			t.Fatalf("unexpected details: %s", text)
+		}
+	})
+
 	for _, tc := range []struct{ name, lang, title string }{
 		{"Should report local storage in English", "en", "Database storage"},
 		{"Should report local storage in Portuguese", cliPortuguese, "Armazenamento dos bancos de dados"},
@@ -319,8 +332,21 @@ func TestDaemonStorage(t *testing.T) {
 				t.Fatal(err)
 			}
 			human, _, err := executeRootCommand(t, deps, "daemon", "storage")
-			if err != nil || !strings.Contains(human, tc.title) || !strings.Contains(human, "workspaces") || strings.Contains(human, paths.HomeDir) {
+			if err != nil || !strings.Contains(human, tc.title) || !strings.Contains(human, "workspaces") ||
+				strings.Contains(human, paths.HomeDir) {
 				t.Fatalf("human = %q, error = %v", human, err)
+			}
+			detailed, progress, err := executeRootCommand(t, deps, "daemon", "storage", "--full", "--kind", "core")
+			if err != nil || !strings.Contains(progress, "core") || !strings.Contains(detailed, "workspaces") ||
+				strings.Contains(detailed, "telemetry") {
+				t.Fatalf("full output = %q, progress = %q, error = %v", detailed, progress, err)
+			}
+			if _, _, err := executeRootCommand(t, deps, "daemon", "storage", "--kind", "core"); err == nil {
+				t.Fatal("expected --kind to require --full")
+			}
+			_, jsonProgress, err := executeRootCommand(t, deps, "daemon", "storage", "--full", "-o", "json")
+			if err != nil || jsonProgress != "" {
+				t.Fatalf("json progress = %q, error = %v", jsonProgress, err)
 			}
 			output, _, err := executeRootCommand(t, deps, "daemon", "storage", "-o", "json")
 			if err != nil {
@@ -335,7 +361,8 @@ func TestDaemonStorage(t *testing.T) {
 			if err := json.Unmarshal([]byte(output), &report); err != nil {
 				t.Fatal(err)
 			}
-			if len(report.Databases) != 5 || report.Databases[0].Kind != "core" || report.Databases[0].Files != 1 || strings.Contains(output, paths.HomeDir) {
+			if len(report.Databases) != 5 || report.Databases[0].Kind != "core" || report.Databases[0].Files != 1 ||
+				strings.Contains(output, paths.HomeDir) {
 				t.Fatalf("storage = %s", output)
 			}
 		})

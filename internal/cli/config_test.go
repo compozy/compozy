@@ -841,6 +841,34 @@ func TestConfigSetReportsMutationLifecycle(t *testing.T) {
 		}
 	})
 
+	t.Run("Should require a daemon restart for local CPU export", func(t *testing.T) {
+		t.Parallel()
+		deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
+		for key, value := range map[string]string{"observability.pyroscope.enabled": "true", "observability.pyroscope.port": "4041"} {
+			out, _, err := executeRootCommand(t, deps, "config", "set", key, value, "-o", "json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var record configSetRecord
+			if err := json.Unmarshal([]byte(out), &record); err != nil {
+				t.Fatal(err)
+			}
+			if !record.RestartRequired || record.Applied || record.NextAction != "restart-daemon" {
+				t.Fatalf("config set %s = %+v", key, record)
+			}
+		}
+		if _, _, err := executeRootCommand(
+			t,
+			deps,
+			"config",
+			"set",
+			"observability.pyroscope.port",
+			"65536",
+		); err == nil {
+			t.Fatal("invalid port accepted")
+		}
+	})
+
 	t.Run("Should report a daemon restart for the OTel export switch [UT-008]", func(t *testing.T) {
 		t.Parallel()
 
@@ -3260,6 +3288,18 @@ func TestConfigRenderingAndMutationHelpers(t *testing.T) {
 				name:        "Should allow the OTel sample ratio [UT-008]",
 				path:        "observability.otel.sample_ratio",
 				wantKind:    configSetFloat,
+				wantAllowed: true,
+			},
+			{
+				name:        "Should allow the slow statement duration",
+				path:        "observability.slow.statement_threshold",
+				wantKind:    configSetDuration,
+				wantAllowed: true,
+			},
+			{
+				name:        "Should allow the slow request duration",
+				path:        "observability.slow.request_threshold",
+				wantKind:    configSetDuration,
 				wantAllowed: true,
 			},
 			{

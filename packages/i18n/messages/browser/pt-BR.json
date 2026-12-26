@@ -563,6 +563,7 @@
     "browser_login_import_keep_in_sync": "Manter sincronizado",
     "browser_login_import_source_browser": "Navegador de origem",
     "browser_login_import_chrome_profile": "Perfil do {browser}",
+    "browser_login_import_profile_names_differ": "O {browser} pode mostrar outro nome para um perfil. A ordem costuma ser a mesma do {browser}.",
     "browser_login_import_choose_sites": "Escolher sites",
     "browser_login_import_not_now": "Agora não",
     "browser_login_import_import_from_chrome": "Importar do {browser}",

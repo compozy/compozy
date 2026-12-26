@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/uilocale"
@@ -173,6 +174,13 @@ func humanCLIErrorText(err error) string {
 	}
 	contextErr, ok := errors.AsType[*cliContextError](err)
 	if !ok {
+		for _, problem := range []error{compozyconfig.ErrPyroscopeGlobal, compozyconfig.ErrPyroscopePort} {
+			if errors.Is(err, problem) {
+				if prefix, ok := strings.CutSuffix(err.Error(), problem.Error()); ok {
+					return prefix + humanLabel(problem.Error())
+				}
+			}
+		}
 		for _, stop := range []error{context.DeadlineExceeded, context.Canceled} {
 			if errors.Is(err, stop) && err.Error() == stop.Error() {
 				return humanLabel(stop.Error())

@@ -82,6 +82,9 @@ release, read [Update and roll back](/docs/operations/upgrade-and-rollback).
 | `[[marketplace.plugin_sources]]`                             | Plugin marketplace registrations and preset choices.                                      | Preset defaults; custom registrations enabled by default                                              |
 | `[observability]`                                            | Agent activity, retention, and telemetry storage limit.                                   | enabled, 7 days, 1 GiB                                                                                |
 | `[observability.transcripts]`                                | Deprecated. These keys have no effect and are removed in v0.10.0.                         | no effect                                                                                             |
+| `[observability.pyroscope]`                                  | Continuous daemon CPU profiles for local Pyroscope. Global only.                          | disabled, port 4040                                                                                   |
+| `[observability.slow]`                                       | Global thresholds for slow SQL statements and requests.                                   | `1s` each                                                                                             |
+| `[observability.capture]`                                    | Local captures for high CPU and slow operations. Global only.                             | disabled                                                                                              |
 | `[observability.otel]`                                       | OTLP trace and metric export to an OpenTelemetry collector. Global-only.                  | disabled, `http/protobuf`, local collector, sample `1.0`, metrics every `60s`                         |
 | `[observability.otel.headers]`                               | Export request headers resolved from `env:` or `vault:observability/` refs.               | none                                                                                                  |
 | `[log]`                                                      | Structured log level and daemon-owned rotation.                                           | `level = "info"`, 10 MiB, 5 backups, 30 days, compression on                                          |
@@ -606,6 +609,24 @@ secret_env = { GITHUB_TOKEN = "env:GITHUB_TOKEN" }
 enabled = true
 retention_days = 7
 max_global_bytes = 1073741824
+
+[observability.pyroscope]
+enabled = false
+port = 4040
+
+[observability.slow]
+statement_threshold = "1s"
+request_threshold = "1s"
+
+[observability.capture]
+enabled = false
+cpu_percent = 80
+sustained = "10s"
+seconds = 10
+heap = false
+cooldown = "5m"
+max_count = 5
+max_bytes = 268435456
 
 [observability.otel]
 enabled = false
@@ -2616,6 +2637,47 @@ The gauge includes the global, telemetry, search and session databases with thei
 | `enabled`               | boolean | `true`      | `true` or `false` | Deprecated, no effect. |
 | `segment_bytes`         | integer | `1048576`   | Positive integer. | Deprecated, no effect. |
 | `max_bytes_per_session` | integer | `268435456` | Positive integer. | Deprecated, no effect. |
+
+## `[observability.pyroscope]`
+
+The daemon sends CPU profiles only when both `observability.enabled` and `observability.pyroscope.enabled` are true.
+The default for `observability.pyroscope.enabled` is `false`. The default for `observability.pyroscope.port` is `4040`.
+Set the port to an integer from 1 through 65535. The destination always uses `127.0.0.1`.
+Only the operator can change this global block. Restart the daemon after a change.
+See [Local CPU profiles](/docs/operations/telemetry-export#local-cpu-profiles).
+
+## `[observability.slow]`
+
+Set the thresholds in the global `config.toml` file. Restart the daemon after a change.
+Local logs also work when OpenTelemetry export is off.
+
+| Field                 | Type     | Default | Effect at or above the threshold                                                                        |
+| --------------------- | -------- | ------- | ------------------------------------------------------------------------------------------------------- |
+| `statement_threshold` | duration | `"1s"`  | The daemon logs a warning for the SQL statement. The same threshold identifies slow writes for capture. |
+| `request_threshold`   | duration | `"1s"`  | The daemon logs successful GET requests at `info`. The threshold excludes event streams.                |
+
+Use a duration such as `"500ms"` or `"2s"`. The value `"0s"` restores the default.
+The daemon rejects negative values. Only the operator can change these thresholds.
+See [Read and wait metrics](/docs/operations/telemetry-export#sqlite).
+
+## `[observability.capture]`
+
+Set these values in the global `config.toml` file. Restart the daemon after each change.
+The flight recorder requires `observability.enabled = true`. OTLP export is optional.
+Only the operator can change these keys.
+
+| Field         | Default     | Values and effect                                                 |
+| ------------- | ----------- | ----------------------------------------------------------------- |
+| `enabled`     | `false`     | Set to `true` to capture high CPU, slow requests and slow writes. |
+| `cpu_percent` | `80`        | 1 to 100000. One fully occupied core equals 100%.                 |
+| `sustained`   | `"10s"`     | 1s to 1h of continuous CPU use at or above the threshold.         |
+| `seconds`     | `10`        | 1 to 120 seconds of CPU sampling after the trigger.               |
+| `heap`        | `false`     | Set to `true` to include a heap profile.                          |
+| `cooldown`    | `"5m"`      | 1s to 24h of delay after each attempt.                            |
+| `max_count`   | `5`         | 1 to 100 ZIP files.                                               |
+| `max_bytes`   | `268435456` | 1048576 to 1073741824 bytes for all ZIP files combined.           |
+
+See [Automatic captures](/docs/operations/telemetry-export#automatic-captures) to list archives and inspect traces.
 
 ## `[observability.otel]`
 

@@ -86358,6 +86358,7 @@
                 "heap",
                 "allocs",
                 "goroutine",
+                "goroutineleak",
                 "mutex",
                 "block",
                 "threadcreate"

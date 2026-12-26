@@ -25,7 +25,14 @@ const (
 	sessionKind    = "session"
 )
 
+type Options struct {
+	Full     bool
+	Kind     string
+	Progress func(kind string, current, total int)
+}
+
 type Report struct {
+	Full      bool       `json:"full"`
 	Sampled   bool       `json:"sampled"`
 	Databases []Database `json:"databases"`
 }
@@ -37,6 +44,9 @@ type Database struct {
 	WALBytes         int64    `json:"wal_bytes"`
 	InventoryPartial bool     `json:"inventory_partial"`
 	Unreadable       int      `json:"unreadable"`
+	SampleBytes      int64    `json:"sample_bytes"`
+	SampleFraction   float64  `json:"sample_fraction"`
+	Totals           Totals   `json:"totals"`
 	Samples          []Sample `json:"samples"`
 }
 
@@ -71,45 +81,78 @@ type candidate struct {
 
 type inventory struct {
 	Database
-	largest []candidate
+	selected []candidate
+	full     bool
 }
 
-func Read(ctx context.Context, home string) (Report, error) {
+func Read(ctx context.Context, home string, options Options) (Report, error) {
 	if !filepath.IsAbs(home) {
 		return Report{}, errors.New("storage: an absolute home directory is required")
 	}
-	budget, cancel := context.WithTimeout(ctx, reportTimeout)
-	defer cancel()
+	budget := ctx
+	if !options.Full {
+		var cancel context.CancelFunc
+		budget, cancel = context.WithTimeout(ctx, reportTimeout)
+		defer cancel()
+	}
 	core := filepath.Join(home, store.GlobalDatabaseName)
-	groups := []inventory{
-		{Database: Database{Kind: "core"}}, {Database: Database{Kind: "telemetry"}},
-		{Database: Database{Kind: "search"}}, {Database: Database{Kind: sessionKind}},
-		{Database: Database{Kind: "workspace"}},
-	}
-	groups[0].add(core)
-	groups[1].add(telemetrydb.Path(core))
-	groups[2].add(searchdb.Path(core))
-	groups[3].scan(budget, filepath.Join(home, "sessions"), store.SessionDatabaseName)
-	groups[4].scan(budget, filepath.Join(home, "workspaces"), store.GlobalDatabaseName)
-	var report Report
-	for i := range groups {
-		g := &groups[i]
-		for _, file := range g.largest {
-			if budget.Err() != nil {
-				break
-			}
-			sample, err := inspect(budget, file, g.Kind)
-			if err != nil {
-				g.Unreadable++
-				continue
-			}
-			report.Sampled = report.Sampled || sample.ContentSampled || sample.ObjectsSampled
-			g.Samples = append(g.Samples, sample)
+	report := Report{Full: options.Full}
+	for _, kind := range []string{"core", "telemetry", "search", sessionKind, "workspace"} {
+		if options.Kind != "" && kind != options.Kind {
+			continue
 		}
-		report.Sampled = report.Sampled || g.InventoryPartial || g.Files != len(g.Samples)
-		report.Databases = append(report.Databases, g.Database)
+		group := inventory{Kind: kind, Samples: []Sample{}, full: options.Full}
+		switch kind {
+		case "core":
+			group.add(core)
+		case "telemetry":
+			group.add(telemetrydb.Path(core))
+		case "search":
+			group.add(searchdb.Path(core))
+		case sessionKind:
+			group.scan(budget, filepath.Join(home, "sessions"), store.SessionDatabaseName)
+		case "workspace":
+			group.scan(budget, filepath.Join(home, "workspaces"), store.GlobalDatabaseName)
+		}
+		report.Sampled = group.measure(budget, options) || report.Sampled
+		if err := ctx.Err(); err != nil {
+			return Report{}, err
+		}
+		report.Databases = append(report.Databases, group.Database)
 	}
-	return report, ctx.Err()
+	if len(report.Databases) == 0 {
+		return Report{}, errors.New("storage: invalid database kind")
+	}
+	return report, nil
+}
+
+func (g *inventory) measure(ctx context.Context, options Options) bool {
+	partial := g.InventoryPartial
+	for i, file := range g.selected {
+		if ctx.Err() != nil {
+			break
+		}
+		if options.Progress != nil {
+			options.Progress(g.Kind, i+1, len(g.selected))
+		}
+		sample, err := inspect(ctx, file, g.Kind, options.Full)
+		if err != nil {
+			g.Unreadable++
+			continue
+		}
+		partial = partial || sample.ContentSampled || sample.ObjectsSampled
+		g.Samples = append(g.Samples, sample)
+		g.SampleBytes += file.size + file.wal
+	}
+	if total := g.FileBytes + g.WALBytes; total > 0 {
+		g.SampleFraction = float64(g.SampleBytes) / float64(total)
+	}
+	g.Totals = combine(g.Samples, partial || g.Files != len(g.Samples))
+	slices.SortStableFunc(
+		g.Samples,
+		func(a, b Sample) int { return cmp.Compare(b.FileBytes+b.WALBytes, a.FileBytes+a.WALBytes) },
+	)
+	return g.Totals.Partial
 }
 
 func (g *inventory) scan(ctx context.Context, dir, filename string) {
@@ -126,18 +169,33 @@ func (g *inventory) scan(ctx context.Context, dir, filename string) {
 		g.InventoryPartial = true
 		return
 	}
-	entries, readErr := f.ReadDir(directoryLimit + 1)
-	closeErr := f.Close()
-	g.InventoryPartial = closeErr != nil || (readErr != nil && !errors.Is(readErr, io.EOF)) || len(entries) > directoryLimit
-	for _, entry := range entries[:min(len(entries), directoryLimit)] {
-		if ctx.Err() != nil {
+	defer func() {
+		if err := f.Close(); err != nil {
+			g.InventoryPartial = true
+		}
+	}()
+	count := 0
+	for ctx.Err() == nil {
+		entries, err := f.ReadDir(256)
+		for _, entry := range entries {
+			if (!g.full && count == directoryLimit) || ctx.Err() != nil {
+				g.InventoryPartial = true
+				return
+			}
+			count++
+			if entry.IsDir() {
+				g.add(filepath.Join(dir, entry.Name(), filename))
+			}
+		}
+		if errors.Is(err, io.EOF) {
+			return
+		}
+		if err != nil {
 			g.InventoryPartial = true
 			return
 		}
-		if entry.IsDir() {
-			g.add(filepath.Join(dir, entry.Name(), filename))
-		}
 	}
+	g.InventoryPartial = true
 }
 
 func (g *inventory) add(path string) {
@@ -166,12 +224,16 @@ func (g *inventory) add(path string) {
 	g.Files++
 	g.FileBytes += file.size
 	g.WALBytes += file.wal
+	if g.full {
+		g.selected = append(g.selected, file)
+		return
+	}
 	// Keep only the largest files, with deterministic tie breaks, without retaining all paths.
-	index, _ := slices.BinarySearchFunc(g.largest, file, func(a, b candidate) int {
+	index, _ := slices.BinarySearchFunc(g.selected, file, func(a, b candidate) int {
 		return cmp.Or(cmp.Compare(b.size+b.wal, a.size+a.wal), cmp.Compare(a.path, b.path))
 	})
 	if index < sampleLimit {
-		g.largest = slices.Insert(g.largest, index, file)
-		g.largest = g.largest[:min(len(g.largest), sampleLimit)]
+		g.selected = slices.Insert(g.selected, index, file)
+		g.selected = g.selected[:min(len(g.selected), sampleLimit)]
 	}
 }

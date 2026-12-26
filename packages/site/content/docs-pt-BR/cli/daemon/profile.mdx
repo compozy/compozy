@@ -9,7 +9,7 @@ Capturar um perfil do runtime pelo socket local do daemon (experimental)
 
 ### Sinopse
 
-Capture cpu, heap, allocs, goroutine, mutex, block ou threadcreate em um arquivo .pprof bruto.
+Capture cpu, heap, allocs, goroutine, goroutineleak, mutex, block ou threadcreate em um arquivo .pprof bruto.
 Experimental. Somente UDS local. As capturas de CPU, mutex e block coletam amostras por 1 a 120 segundos.
 A amostragem de mutex/block só fica ativa durante a captura. Os perfis contêm pilhas do runtime,
 contagens e rótulos de ID, sem conteúdo de prompts ou arquivos. Capturas simultâneas de CPU retornam

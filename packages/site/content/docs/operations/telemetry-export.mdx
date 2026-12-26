@@ -130,6 +130,24 @@ Prometheus and Grafana, with a provisioned CompozyOS daemon dashboard and cross-
 with `docker compose up -d` in that directory and point `observability.otel.endpoint` at
 `http://localhost:4318`.
 
+## Local CPU profiles
+
+The repository stack in `infra/observability` includes Grafana and Pyroscope. Run `docker compose up -d` in that directory.
+The example with Jaeger on this page has no Pyroscope service.
+
+To enable CPU export, set `observability.pyroscope.enabled` to `true` in the global configuration.
+Keep `observability.enabled` on. Restart the daemon. OTLP export can stay off.
+In Grafana, open **Explore → Pyroscope** and select the CPU profile for `compozy-daemon`.
+
+The daemon sends complete 15-second CPU windows to `127.0.0.1:4040` by default.
+The client omits file paths, build IDs and dynamic labels. It refuses redirects.
+Manual and automatic captures take priority. The client discards interrupted windows.
+Set `observability.pyroscope.enabled` to `false` and restart the daemon to stop export.
+
+For metrics, enable OTLP. Open the **CompozyOS — daemon** dashboard.
+Compare SQL reads and pool waits with Go allocation rates, GC pauses and scheduling delays.
+Use the Web, desktop and checkpoint panels to isolate the route, process type or stage.
+
 ## Configure export
 
 ```toml
@@ -315,6 +333,9 @@ Prometheus renames dots to underscores and adds the unit, so `compozy.session.tu
 | `compozy.acp.rpc.duration`            | histogram | s               | `gen_ai.system`, `rpc.method`, `compozy.outcome`                                                                                                                                                                                                                                                                  |
 | `compozy.tool.call.duration`          | histogram | s               | `compozy.tool`, `compozy.outcome`                                                                                                                                                                                                                                                                                 |
 | `http.server.request.duration`        | histogram | s               | `http.route`, `http.request.method`, `http.response.status_code`                                                                                                                                                                                                                                                  |
+| `compozy.db.read.duration`            | histogram | s               | `compozy.db.kind`                                                                                                                                                                                                                                                                                                 |
+| `compozy.db.pool.wait.count`          | counter   | `{wait}`        | `compozy.db.kind`                                                                                                                                                                                                                                                                                                 |
+| `compozy.db.pool.wait.duration`       | counter   | s               | `compozy.db.kind`                                                                                                                                                                                                                                                                                                 |
 | `compozy.db.write.duration`           | histogram | s               | `compozy.db.operation`, `compozy.db.coalesced`, `compozy.outcome`                                                                                                                                                                                                                                                 |
 | `compozy.db.write.admission_wait`     | histogram | s               | `compozy.db.operation`                                                                                                                                                                                                                                                                                            |
 | `compozy.tokens`                      | counter   | `{token}`       | `gen_ai.system`, `gen_ai.request.model`, `compozy.agent`, `compozy.token.type` (`input`/`output`/`cache_read`/`cache_write`)                                                                                                                                                                                      |
@@ -332,6 +353,20 @@ Prometheus renames dots to underscores and adds the unit, so `compozy.session.tu
 | `compozy.cases.assembly_duration`     | histogram | s               | none; time to assemble one case                                                                                                                                                                                                                                                                                   |
 | `compozy.cases.retention_removed`     | counter   | `{case}`        | none; cases that retention removed                                                                                                                                                                                                                                                                                |
 
+#### SQLite
+
+Read duration ends when the result closes. It includes the time that the caller spends between rows.
+The read metric excludes the maintenance commands `PRAGMA wal_checkpoint`, `PRAGMA optimize` and `PRAGMA incremental_vacuum`.
+Pool counters total the waits for a connection and the seconds spent waiting since process start.
+Compare the increase in both counters with read duration over the same interval.
+These three metrics use only `compozy.db.kind` with values `core`, `telemetry`, `search`, `session` or `other`.
+
+The local log uses the [slow thresholds](/docs/configuration/config-toml#observabilityslow) even when export is off.
+Find `slow SQLite statement` and group the lines by `database` and `statement_id`.
+The identifier covers the full normalized statement. Use `statement_shape` to find the query in the code.
+This field shows up to 400 bytes. The daemon removes comments and replaces literals, quoted identifiers, parameters and `IN` lists with placeholders.
+The daemon logs at most one warning per group per minute, with a limit of 256 groups per minute.
+
 #### Runtime metrics
 
 The daemon exports Go metrics with the other OTLP metrics.
@@ -346,6 +381,96 @@ SQLite reports these bytes when a connection returns to use. Other SQLite alloca
 
 Use `compozy daemon profile goroutineleak --file leaks.pprof` to save a local snapshot.
 Use `go tool pprof -tags cpu.pprof` to inspect fixed `operation` labels on background work.
+
+#### Automatic captures
+
+Automatic capture is off by default. The flight recorder runs only when observability and automatic capture are both on.
+Edit the global `config.toml` and restart the daemon. This example enables capture and shows the other defaults.
+
+```toml
+[observability.capture]
+enabled = true
+cpu_percent = 80
+sustained = "10s"
+seconds = 10
+heap = false
+cooldown = "5m"
+max_count = 5
+max_bytes = 268435456
+```
+
+The daemon checks process CPU every second. One fully occupied core equals 100%.
+Each interval must reach `cpu_percent` for the entire `sustained` window.
+Slow requests and slow writes use the thresholds in `[observability.slow]`.
+Capture works without OTLP. With metrics on, `compozy.profile.captures` counts attempts by `compozy.outcome`.
+
+The daemon saves a ZIP file with mode 0600 under `$COMPOZY_HOME/captures`.
+It includes the recent execution trace and a CPU profile for the next `seconds` (1–120).
+Set `heap = true` to include a heap snapshot.
+The recorder targets the `sustained` window with a 32 MiB memory target. High activity can shorten the window.
+The daemon ignores new triggers during capture and for `cooldown` after each attempt.
+It removes the oldest archives to meet both limits and rejects a single archive larger than `max_bytes`.
+
+List the local archives or request a separate trace over the local socket.
+
+```bash
+compozy daemon profile list -o json
+compozy daemon profile trace --seconds 5 --file execution.trace
+go tool trace execution.trace
+```
+
+Manual traces work with automatic capture off. A trace larger than 64 MiB fails. Use a shorter duration.
+Local profiles and traces retain source positions. Builds without `-trimpath` can include local source paths.
+Local profiles can contain session IDs. Review the files before you share them.
+
+#### Web and desktop performance
+
+The production Web app records changes in Interaction to Next Paint (INP) of 200 ms or more.
+It also records Long Animation Frames of 100 ms or more in browsers that support them.
+Each window sends up to eight samples every 30 seconds.
+These samples describe slow events. They cannot give a percentile for all interactions.
+
+In the local daemon log, find `client timing` entries at the info level.
+Compare `duration_ms`, `script_ms`, and `layout_ms` for the same route template.
+The source identifies the input type, the longest script's invocation type, or dominant layout work.
+Samples exclude page text, prompts, titles, file paths, and URL values.
+
+Electron reads CPU usage and working set size for each process every minute.
+Find `desktop process` entries at the info level. Processes of the same type share a label.
+If more than 64 processes run, the desktop rotates the sample each minute.
+
+Both clients send JSON to the authenticated local `POST /api/client-performance` endpoint.
+The daemon accepts up to six batches per minute per client family. Each batch must fit in 16 KiB.
+Clients stop sending samples if the daemon lacks this endpoint.
+When you enable OTel metric export, the daemon exports these histograms.
+
+| Metric                                | Unit | Attributes                                      |
+| ------------------------------------- | ---- | ----------------------------------------------- |
+| `compozy.client.interaction.duration` | s    | `compozy.client.route`, `compozy.client.source` |
+| `compozy.client.long_frame.duration`  | s    | `compozy.client.route`, `compozy.client.source` |
+| `compozy.desktop.process.cpu`         | %    | `compozy.desktop.process.type`                  |
+| `compozy.desktop.process.memory`      | By   | `compozy.desktop.process.type`                  |
+
+##### Profile a local build
+
+From the repository root, build the Web app for the React DevTools Profiler.
+
+```sh
+bun run --cwd web build:profiling
+```
+
+Set `COMPOZY_WEB_DIST_DIR` to the absolute path of `web/.tmp/dist-profiling` before you start an isolated daemon.
+Only this build uses `react-dom/profiling`. Release builds keep the standard React renderer.
+
+To capture desktop frame timings, run the isolated Settings navigation scenario from the repository root.
+
+```sh
+make web-build
+bun run --cwd desktop trace:content
+```
+
+The scenario uses Electron `contentTracing` and removes event arguments and metadata.
+Open `.tmp/playwright/desktop-results/**/content-trace.json` locally in the Performance panel of Chromium DevTools.
 
 #### MCP projection observations
 
@@ -490,6 +615,8 @@ messages:
 | Workspace file sets the block | `workspace config "<path>": observability.otel settings are global-only`                             | Move the block to the global `config.toml`.                     |
 | Sample ratio                  | `observability.otel.sample_ratio must be between 0 and 1`                                            | Fix the value.                                                  |
 | Interval                      | `observability.otel.metric_interval must be at least 5s`                                             | Raise it.                                                       |
+| Slow statement threshold      | `observability.slow.statement_threshold must be zero or positive`                                    | Use a duration such as `"500ms"`.                               |
+| Slow request threshold        | `observability.slow.request_threshold must be zero or positive`                                      | Use a duration such as `"500ms"`.                               |
 | Slow-write threshold          | `observability.otel.slow_db_write_ms must be >= 0`                                                   | Fix the value.                                                  |
 | Service name                  | `observability.otel.service_name must match ^[A-Za-z0-9._-]{1,64}$`                                  | Use a simple name.                                              |
 

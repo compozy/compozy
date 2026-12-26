@@ -115,6 +115,24 @@ Mantenha `[observability] enabled` em `true`. Se você desativar essa opção, o
 
 Para uma instalação mais completa, o repositório inclui os serviços do Grafana OSS em [`infra/observability`](https://github.com/compozy/compozy/tree/main/infra/observability). O conjunto reúne Tempo, Loki, Prometheus e Grafana, com um painel do daemon do CompozyOS já configurado e fontes de dados interligadas. Execute `docker compose up -d` nesse diretório e aponte `observability.otel.endpoint` para `http://localhost:4318`.
 
+## Perfis locais de CPU
+
+A stack em `infra/observability` inclui Grafana e Pyroscope. Execute `docker compose up -d` nesse diretório.
+O exemplo com Jaeger desta página não inclui o Pyroscope.
+
+Para exportar perfis de CPU, defina `observability.pyroscope.enabled` como `true` na configuração global.
+Mantenha `observability.enabled` ativo. Reinicie o daemon. A exportação via OTLP pode permanecer desativada.
+No Grafana, abra **Explore → Pyroscope** e selecione o perfil de CPU de `compozy-daemon`.
+
+Por padrão, o daemon envia janelas completas de 15 segundos para `127.0.0.1:4040`.
+O cliente omite caminhos de arquivos, IDs de build e labels dinâmicas. Ele recusa redirecionamentos.
+Capturas manuais e automáticas têm prioridade. O cliente descarta janelas interrompidas.
+Defina `observability.pyroscope.enabled` como `false` e reinicie o daemon para interromper a exportação.
+
+Para consultar métricas, ative o OTLP. Abra o dashboard **CompozyOS — daemon**.
+Compare leituras SQL e esperas do pool com alocações do Go, pausas de GC e atrasos de agendamento.
+Use os painéis da Web, do desktop e dos checkpoints para identificar a rota, o tipo de processo ou a etapa.
+
 ## Como configurar a exportação
 
 ```toml
@@ -278,6 +296,9 @@ O Prometheus troca pontos por sublinhados e acrescenta a unidade. Assim, `compoz
 | `compozy.acp.rpc.duration`            | histograma | s               | `gen_ai.system`, `rpc.method`, `compozy.outcome`                                                                                                                                                                                                                                                                                    |
 | `compozy.tool.call.duration`          | histograma | s               | `compozy.tool`, `compozy.outcome`                                                                                                                                                                                                                                                                                                   |
 | `http.server.request.duration`        | histograma | s               | `http.route`, `http.request.method`, `http.response.status_code`                                                                                                                                                                                                                                                                    |
+| `compozy.db.read.duration`            | histograma | s               | `compozy.db.kind`                                                                                                                                                                                                                                                                                                                   |
+| `compozy.db.pool.wait.count`          | contador   | `{wait}`        | `compozy.db.kind`                                                                                                                                                                                                                                                                                                                   |
+| `compozy.db.pool.wait.duration`       | contador   | s               | `compozy.db.kind`                                                                                                                                                                                                                                                                                                                   |
 | `compozy.db.write.duration`           | histograma | s               | `compozy.db.operation`, `compozy.db.coalesced`, `compozy.outcome`                                                                                                                                                                                                                                                                   |
 | `compozy.db.write.admission_wait`     | histograma | s               | `compozy.db.operation`                                                                                                                                                                                                                                                                                                              |
 | `compozy.tokens`                      | contador   | `{token}`       | `gen_ai.system`, `gen_ai.request.model`, `compozy.agent`, `compozy.token.type` (`input`/`output`/`cache_read`/`cache_write`)                                                                                                                                                                                                        |
@@ -295,6 +316,20 @@ O Prometheus troca pontos por sublinhados e acrescenta a unidade. Assim, `compoz
 | `compozy.cases.assembly_duration`     | histograma | s               | nenhum. Tempo para montar um caso                                                                                                                                                                                                                                                                                                   |
 | `compozy.cases.retention_removed`     | contador   | `{case}`        | nenhum. Casos removidos pela retenção                                                                                                                                                                                                                                                                                               |
 
+#### SQLite
+
+A medição termina quando o resultado fecha. Ela inclui o tempo que o código que fez a consulta gasta entre as linhas.
+A métrica de leitura exclui os comandos de manutenção `PRAGMA wal_checkpoint`, `PRAGMA optimize` e `PRAGMA incremental_vacuum`.
+Os contadores do pool somam as esperas por uma conexão e os segundos de espera desde o início do processo.
+Compare o aumento desses contadores com a duração das leituras no mesmo intervalo.
+As três métricas usam apenas `compozy.db.kind` com os valores `core`, `telemetry`, `search`, `session` ou `other`.
+
+O log local usa [os limites de lentidão](/docs/configuration/config-toml#observabilityslow) mesmo sem exportação.
+Procure `slow SQLite statement` e agrupe as linhas por `database` e `statement_id`.
+O identificador cobre todo o comando normalizado. Use `statement_shape` para localizar a consulta no código.
+O campo mostra até 400 bytes. O daemon remove comentários e substitui literais, identificadores entre aspas, parâmetros e listas `IN` por `?`.
+O daemon registra até um aviso por grupo a cada minuto, com limite de 256 grupos por minuto.
+
 #### Métricas do runtime
 
 O daemon exporta as métricas do Go junto com as demais métricas OTLP.
@@ -309,6 +344,96 @@ O SQLite informa esses bytes quando a conexão volta ao uso. A medição exclui 
 
 Use `compozy daemon profile goroutineleak --file leaks.pprof` para salvar um snapshot local.
 Use `go tool pprof -tags cpu.pprof` para consultar as labels fixas de `operation` das tarefas em segundo plano.
+
+#### Capturas automáticas
+
+A captura automática vem desativada. O flight recorder só funciona com a observabilidade e a captura automática ativas.
+Edite o `config.toml` global e reinicie o daemon. O exemplo ativa a captura e mostra os outros valores padrão.
+
+```toml
+[observability.capture]
+enabled = true
+cpu_percent = 80
+sustained = "10s"
+seconds = 10
+heap = false
+cooldown = "5m"
+max_count = 5
+max_bytes = 268435456
+```
+
+O daemon mede a CPU do processo a cada segundo. Um núcleo totalmente ocupado equivale a 100%.
+Cada intervalo deve atingir `cpu_percent` durante toda a janela de `sustained`.
+Requisições e escritas lentas usam os limites de `[observability.slow]`.
+A captura funciona sem OTLP. Com as métricas ativas, `compozy.profile.captures` conta as tentativas por `compozy.outcome`.
+
+O daemon salva um ZIP com modo 0600 em `$COMPOZY_HOME/captures`.
+Ele inclui o trace recente de execução e um perfil de CPU dos próximos `seconds` segundos (1 a 120).
+Use `heap = true` para incluir um snapshot do heap.
+O recorder tenta manter a janela de `sustained` com 32 MiB de memória. Atividade intensa pode reduzir a janela.
+O daemon ignora novos gatilhos durante a captura e por `cooldown` após cada tentativa.
+Ele remove os arquivos mais antigos para respeitar ambos os limites e rejeita um ZIP maior que `max_bytes`.
+
+Liste as capturas locais ou solicite um trace separado pelo socket local.
+
+```bash
+compozy daemon profile list -o json
+compozy daemon profile trace --seconds 5 --file execution.trace
+go tool trace execution.trace
+```
+
+O trace manual funciona com a captura automática desativada. Se o trace ultrapassar 64 MiB, reduza a duração.
+Os perfis e traces locais preservam as posições no código. Builds sem `-trimpath` podem incluir caminhos locais dos arquivos de código.
+Os perfis locais podem conter IDs de sessão. Revise os arquivos antes de compartilhar.
+
+#### Desempenho da Web e do desktop
+
+Em produção, o app Web registra mudanças no valor de Interaction to Next Paint (INP) a partir de 200 ms.
+Também registra Long Animation Frames a partir de 100 ms nos browsers compatíveis.
+Cada janela envia até oito amostras a cada 30 segundos.
+Essas amostras descrevem eventos lentos. Elas não permitem calcular percentis de todas as interações.
+
+No log do daemon local, procure entradas `client timing` no nível info.
+Compare `duration_ms`, `script_ms` e `layout_ms` para o mesmo padrão de rota.
+A origem identifica o tipo de entrada, a forma de chamada do script mais longo ou o predomínio do trabalho de layout.
+As amostras excluem textos de páginas, prompts, títulos, caminhos de arquivos e valores de URLs.
+
+O Electron lê o uso de CPU e a memória residente de cada processo a cada minuto.
+Procure entradas `desktop process` no nível info. Processos do mesmo tipo compartilham um rótulo.
+Se houver mais de 64 processos, o desktop alterna os processos da amostra a cada minuto.
+
+Os dois clientes enviam JSON ao endpoint local autenticado `POST /api/client-performance`.
+O daemon aceita até seis lotes por minuto por família de cliente. Cada lote pode ter até 16 KiB.
+Os clientes param de enviar amostras se o daemon não tiver esse endpoint.
+Quando você ativa a exportação de métricas OTel, o daemon exporta estes histogramas.
+
+| Métrica                               | Unidade | Atributos                                       |
+| ------------------------------------- | ------- | ----------------------------------------------- |
+| `compozy.client.interaction.duration` | s       | `compozy.client.route`, `compozy.client.source` |
+| `compozy.client.long_frame.duration`  | s       | `compozy.client.route`, `compozy.client.source` |
+| `compozy.desktop.process.cpu`         | %       | `compozy.desktop.process.type`                  |
+| `compozy.desktop.process.memory`      | By      | `compozy.desktop.process.type`                  |
+
+##### Profiling de um build local
+
+Na raiz do repositório, gere o build Web para o Profiler do React DevTools.
+
+```sh
+bun run --cwd web build:profiling
+```
+
+Defina `COMPOZY_WEB_DIST_DIR` com o caminho absoluto de `web/.tmp/dist-profiling` antes de iniciar um daemon isolado.
+Só esse build usa `react-dom/profiling`. Os builds de release mantêm o renderer padrão do React.
+
+Para capturar tempos de frames do desktop, execute o cenário isolado de navegação em Settings na raiz do repositório.
+
+```sh
+make web-build
+bun run --cwd desktop trace:content
+```
+
+O cenário usa `contentTracing` do Electron e remove os argumentos e metadados dos eventos.
+Abra `.tmp/playwright/desktop-results/**/content-trace.json` localmente no painel Performance do Chromium DevTools.
 
 #### Observações da projeção MCP
 
@@ -423,6 +548,8 @@ Erros de configuração interrompem `compozy config set` e o carregamento da con
 | O arquivo do workspace define o bloco | `workspace config "<path>": observability.otel settings are global-only`                             | Mova o bloco para o arquivo global `config.toml`.                                                   |
 | Taxa de amostragem                    | `observability.otel.sample_ratio must be between 0 and 1`                                            | Corrija o valor.                                                                                    |
 | Intervalo                             | `observability.otel.metric_interval must be at least 5s`                                             | Aumente o valor.                                                                                    |
+| Limite para comando SQL lento         | `observability.slow.statement_threshold must be zero or positive`                                    | Use uma duração como `"500ms"`.                                                                     |
+| Limite para requisição lenta          | `observability.slow.request_threshold must be zero or positive`                                      | Use uma duração como `"500ms"`.                                                                     |
 | Limite para gravação lenta            | `observability.otel.slow_db_write_ms must be >= 0`                                                   | Corrija o valor.                                                                                    |
 | Nome do serviço                       | `observability.otel.service_name must match ^[A-Za-z0-9._-]{1,64}$`                                  | Use um nome simples.                                                                                |
 

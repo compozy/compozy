@@ -386,12 +386,34 @@ func TestReaderProfiles(t *testing.T) {
 	t.Run("Should list profile names with the last used profile first", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
-		f.folder.WriteProfiles(t, "Profile 1", map[string]string{"Default": "Home", "Profile 1": "Work"})
+		names := map[string]string{"Default": "Home", "Profile 1": "Work"}
+		f.folder.WriteProfiles(t, "Profile 1", names, "Default", "Profile 1")
 		got, err := f.Profiles(t.Context())
 		if err != nil {
 			t.Fatalf("Profiles() error = %v", err)
 		}
 		want := []Profile{{ID: "Profile 1", Name: "Work", LastUsed: true}, {ID: "Default", Name: "Home"}}
+		if !slices.Equal(got, want) {
+			t.Fatalf("Profiles() = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("Should list the profiles of Dia in the order that Dia shows", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.ownOrder = Dia().ownOrder
+		names := map[string]string{"Default": "Work", "Profile 1": "Added", "Profile 2": "Home", "Profile 10": "Client"}
+		f.folder.WriteProfiles(t, "Profile 10", names, "Default", "Profile 2", "Profile 10")
+		got, err := f.Profiles(t.Context())
+		if err != nil {
+			t.Fatalf("Profiles() error = %v", err)
+		}
+		want := []Profile{
+			{ID: "Default", Name: "Work"},
+			{ID: "Profile 2", Name: "Home"},
+			{ID: "Profile 10", Name: "Client", LastUsed: true},
+			{ID: "Profile 1", Name: "Added"},
+		}
 		if !slices.Equal(got, want) {
 			t.Fatalf("Profiles() = %+v, want %+v", got, want)
 		}

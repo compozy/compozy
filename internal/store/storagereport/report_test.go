@@ -1,7 +1,10 @@
 package storagereport
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,7 +53,7 @@ func TestStorageReport(t *testing.T) {
 		if _, err := tx.ExecContext(t.Context(), `INSERT INTO events VALUES ('agent_message','pending')`); err != nil {
 			t.Fatal(err)
 		}
-		report, err := Read(t.Context(), home)
+		report, err := Read(t.Context(), home, Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -66,6 +69,9 @@ func TestStorageReport(t *testing.T) {
 			t.Fatalf("session files = %+v", dbReport)
 		}
 		sample := dbReport.Samples[0]
+		if dbReport.Totals.Partial || dbReport.Totals.FreeBytes != sample.FreePages*sample.PageSize {
+			t.Fatalf("free bytes = %v", dbReport.Totals)
+		}
 		if sample.FreePages == 0 || sample.PageSize == 0 || len(sample.Content) != 2 ||
 			sample.Content[0] != (Content{Type: "other", Rows: 1, Bytes: 6}) ||
 			sample.Content[1] != (Content{Type: "agent_message", Rows: 1, Bytes: 2}) {
@@ -98,8 +104,12 @@ func TestStorageReport(t *testing.T) {
 				}
 				t.Fatal(err)
 			}
-			_, err = db.ExecContext(t.Context(), `WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i<=?)
-    INSERT INTO events SELECT 'tool_result','x' FROM n`, eventLimit)
+			_, err = db.ExecContext(
+				t.Context(),
+				`WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i<=?)
+    INSERT INTO events SELECT 'tool_result','x' FROM n`,
+				eventLimit,
+			)
 			if closeErr := db.Close(); closeErr != nil {
 				t.Error(closeErr)
 			}
@@ -107,18 +117,80 @@ func TestStorageReport(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		report, err := Read(t.Context(), home)
+		report, err := Read(t.Context(), home, Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		group := report.Databases[3]
-		if !report.Sampled || group.Files != sampleLimit+1 || len(group.Samples) != sampleLimit {
+		if group.SampleFraction <= 0 || group.SampleFraction >= 1 || !report.Sampled || group.Files != sampleLimit+1 ||
+			len(group.Samples) != sampleLimit {
 			t.Fatalf("session files = %+v", group)
+		}
+		if !group.Totals.Partial || len(group.Totals.Content) != 1 ||
+			group.Totals.Content[0].Bytes != sampleLimit*eventLimit {
+			t.Fatalf("sample totals = %v", group.Totals)
+		}
+		full, err := Read(t.Context(), home, Options{Full: true, Kind: sessionKind})
+		if err != nil {
+			t.Fatal(err)
+		}
+		totals := full.Databases[0].Totals
+		if totals.Partial || len(totals.Content) != 1 || totals.Content[0].Rows != (sampleLimit+1)*(eventLimit+1) ||
+			len(totals.Objects) != 1 ||
+			totals.Objects[0].Bytes != full.Databases[0].Samples[0].Objects[0].Bytes*(sampleLimit+1) {
+			t.Fatalf("full totals = %+v", totals)
 		}
 		for _, sample := range group.Samples {
 			if !sample.ContentSampled || len(sample.Content) != 1 || sample.Content[0].Rows != eventLimit {
 				t.Fatalf("events = %+v", sample)
 			}
+		}
+	})
+
+	t.Run("Should replace a lower bound with the exact object size in full mode", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		db, err := sql.Open("sqlite", filepath.Join(home, store.GlobalDatabaseName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		if _, err := db.ExecContext(t.Context(), `PRAGMA page_size=512;
+   CREATE TABLE workspaces(content BLOB);
+   INSERT INTO workspaces VALUES (zeroblob(9000000));`); err != nil {
+			t.Fatal(err)
+		}
+		var exact int64
+		if err := db.QueryRowContext(t.Context(), `SELECT sum(pgsize) FROM dbstat WHERE name='workspaces'`).
+			Scan(&exact); err != nil {
+			t.Fatal(err)
+		}
+		for _, full := range []bool{false, true} {
+			report, err := Read(t.Context(), home, Options{Kind: "core", Full: full})
+			if err != nil || len(report.Databases) != 1 || len(report.Databases[0].Samples) != 1 {
+				t.Fatalf("report = %+v, error = %v", report, err)
+			}
+			sample := report.Databases[0].Samples[0]
+			if len(sample.Objects) != 1 {
+				t.Fatalf("objects = %v", sample.Objects)
+			}
+			obj := sample.Objects[0]
+			if report.Sampled == full || obj.LowerBound == full || (full && obj.Bytes != exact) ||
+				(!full && obj.Bytes >= exact) {
+				t.Fatalf("full = %v, object = %+v, exact = %d", full, obj, exact)
+			}
+		}
+	})
+	t.Run("Should honor cancellation before a full scan", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := Read(ctx, t.TempDir(), Options{Full: true}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("error = %v", err)
 		}
 	})
 
@@ -128,11 +200,11 @@ func TestStorageReport(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(home, store.GlobalDatabaseName), []byte("invalid"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		report, err := Read(t.Context(), home)
+		report, err := Read(t.Context(), home, Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !report.Sampled || report.Databases[0].Unreadable != 1 {
+		if !report.Sampled || !report.Databases[0].Totals.Partial || report.Databases[0].Unreadable != 1 {
 			t.Fatalf("report = %+v", report)
 		}
 		entries, err := os.ReadDir(home)

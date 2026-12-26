@@ -85,15 +85,15 @@ func (f Folder) Seed(ctx context.Context, cookies ...Cookie) (err error) {
 	return nil
 }
 
-// WriteProfiles writes the profile list, and creates each profile folder.
-func (f Folder) WriteProfiles(tb testing.TB, lastUsed string, names map[string]string) {
+// WriteProfiles writes the profile list with the order of the profiles, and creates each profile folder.
+func (f Folder) WriteProfiles(tb testing.TB, lastUsed string, names map[string]string, order ...string) {
 	tb.Helper()
-	if err := f.writeProfiles(lastUsed, names); err != nil {
+	if err := f.writeProfiles(lastUsed, names, order...); err != nil {
 		tb.Fatal(err)
 	}
 }
 
-func (f Folder) writeProfiles(lastUsed string, names map[string]string) error {
+func (f Folder) writeProfiles(lastUsed string, names map[string]string, order ...string) error {
 	cache := make(map[string]any, len(names))
 	for id, name := range names {
 		cache[id] = map[string]any{"name": name}
@@ -101,7 +101,9 @@ func (f Folder) writeProfiles(lastUsed string, names map[string]string) error {
 			return fmt.Errorf("create the profile folder: %w", err)
 		}
 	}
-	data, err := json.Marshal(map[string]any{"profile": map[string]any{"last_used": lastUsed, "info_cache": cache}})
+	data, err := json.Marshal(map[string]any{"profile": map[string]any{
+		"last_used": lastUsed, "info_cache": cache, "profiles_order": order,
+	}})
 	if err != nil {
 		return fmt.Errorf("encode the profile list: %w", err)
 	}

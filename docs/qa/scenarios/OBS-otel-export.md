@@ -302,3 +302,48 @@ Pass when both loops serve every bind and the collector reports one outcome per
 bind per refresh. In the CI convergence test, six refreshes for 22 binds produce
 132 observations per loop. The test uses real SQLite writes and an OTLP collector.
 Calculate the declined share from the exported counts. The share can vary with load.
+
+## Grafana and local CPU export
+
+This walk needs an isolated instance of the stack in `infra/observability`. The implementation session did not run it.
+
+1. Start the lab daemon with OTLP export and the default Pyroscope settings.
+2. Generate SQL reads, session turns, checkpoints, slow Web interactions, long frames and desktop activity.
+3. Open the daemon dashboard after two metric exports. Check database, runtime, client and checkpoint units and legends.
+4. Confirm that Pyroscope has no CPU profiles from the lab daemon.
+5. Enable `observability.pyroscope.enabled` in the global lab config. Restart the lab daemon.
+6. Generate CPU activity for two complete 15-second windows. Inspect the daemon CPU profile in Grafana Explore.
+7. Trigger a manual CPU capture during a push window. Confirm that the manual capture succeeds.
+8. Trigger an automatic capture. Confirm that the next complete window reaches Pyroscope.
+9. Check for dynamic labels, private filenames and paths in the exported profile. Expect none.
+10. Stop Pyroscope. Confirm that the daemon continues and logs no response payload.
+
+## Slow requests, SQL reads and pool waits
+
+Status: not run. Use an isolated lab.
+
+1. Disable OTLP export. Set both thresholds in `[observability.slow]` to `"1ns"` in the global lab configuration.
+2. Restart the lab daemon. Request the session list twice within one minute.
+3. Check for successful GET lines at `info` with route templates. Check that event streams stay at `debug`.
+4. Find `slow SQLite statement` warnings. Check for at most one line per database kind and statement ID.
+5. Check that `statement_shape` shows at most 400 bytes. Check for placeholders instead of literals, quoted identifiers and `IN` lists.
+   Confirm that warnings omit comments, arguments, paths and session content.
+6. Enable metric export as in walk 1. Restart the lab daemon and request the session list again.
+7. Inspect `compozy.db.read.duration`, `compozy.db.pool.wait.count` and `compozy.db.pool.wait.duration` at the collector.
+8. Confirm that only `compozy.db.kind` identifies the database. Both wait counters can stay at zero without contention.
+9. Remove the two lab thresholds and restart the lab daemon.
+
+## Runtime metrics and automatic captures
+
+Walk status is pending. Use an isolated daemon and local collector.
+
+1. Leave automatic capture off. Confirm that the daemon creates no capture directory.
+2. Run `compozy daemon profile trace --seconds 5 --file execution.trace`. Open the file with `go tool trace execution.trace`.
+3. Collect `goroutineleak` and CPU profiles. Check both with `go tool pprof`.
+4. Run a busy session. Count non-runtime CPU samples that have an owner. Record the fraction and compare it with 80%.
+5. Enable automatic capture and heap snapshots. Set `max_count = 2` and `cooldown = "10s"`. Restart the lab daemon.
+6. Trigger a slow write, a slow request and sustained CPU use in separate windows. Repeat one trigger during cooldown.
+7. Run `compozy daemon profile list -o json`. Verify the two newest archives and the total byte limit.
+8. Check mode 0600. Confirm that local profiles retain source positions and labels. Check for prompt canaries.
+9. Confirm Go memory, GC, goroutine and scheduling metrics, SQLite page cache bytes and capture outcomes in the collector.
+10. Disable automatic capture. Restart the lab daemon and confirm that slow operations create no new archives.

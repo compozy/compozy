@@ -231,6 +231,9 @@
   both browsers. The page keeps its address.
 - **QA.** `BR-browser-import-chrome-logins` gains **Choose the source browser** and steps for macOS. They are not walked. The prompt and the
   folder access of Dia need the operator and a signed build.
+- **Profile list (issue #2582).** The Dia profiles have the order of `profile.profiles_order` in `Local State`, and a text says that Dia can
+  show a different name. Dia keeps the names that it shows in an encrypted store, which CompozyOS does not read. Chrome does not change.
+  No route, field, stored value, native tool, hook or config key changes.
 
 ## Import of Chrome logins in the Browser (`browser-login-import`, PR #2508) — 2026-12-23
 

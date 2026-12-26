@@ -3,6 +3,7 @@
 
 import argparse
 from collections import defaultdict
+from datetime import datetime, timezone
 import json
 import math
 import os
@@ -32,32 +33,55 @@ PACKAGES = {
     "daemon", "logger", "mcp", "procutil", "projectfiles", "session", "skills", "sse",
     "store/globaldb", "store/sessiondb", "terminal", "tools", "transcript", "workspacefiles",
 }
+# The daemon links most of the application. Select the production entry points
+# exercised by runtime_perf_bench_test.go and provider_usage_perf_bench_test.go.
+DAEMON_FILES = {
+    "internal/daemon/runtime_perf_bench_test.go",
+    "internal/daemon/provider_usage_perf_bench_test.go",
+    "internal/daemon/hooks_bridge.go",
+    "internal/daemon/hooks_bridge_extended_dispatch.go",
+    "internal/daemon/boot_hooks.go",
+    "internal/daemon/boot_worktrees.go",
+    "internal/daemon/session_pull_requests.go",
+    "internal/daemon/skill_injection_policy.go",
+    "internal/daemon/runtime_mcp_inventory.go",
+    "internal/daemon/session_mcp_read_model.go",
+    "internal/daemon/session_mcp_summary_refresh.go",
+    "internal/daemon/mcp_authorized_source_grants.go",
+    "internal/daemon/browser_bridge.go",
+    "internal/daemon/provider_usage_resolver.go",
+    "internal/worktree/aggregate.go",
+    "internal/api/core/conversions_session_events.go",
+    "internal/config/config_load.go",
+    "internal/workspace/resolver.go",
+    "internal/workspace/resolver_skill_sources.go",
+    "internal/session/catalog_facets.go",
+    "internal/session/mcp_read_model.go",
+    "sdk/go/transport.go",
+}
+
 # Include workloads that exercise a different package across a production boundary.
 CONSUMERS = {
-    "acp": {"daemon", "session", "store/sessiondb"},
-    "api/core": {"daemon"},
-    "browser": {"daemon"},
-    "config": {"daemon"},
+    "acp": {"session", "store/sessiondb"},
     "events": {"session"},
-    "hooks": {"daemon"},
-    "modelcatalog": {"daemon"},
-    "providerusage": {"daemon"},
-    "runtimemcp": {"daemon", "mcp"},
+    "runtimemcp": {"mcp"},
     "store": {"store/globaldb", "store/sessiondb", "session"},
     "tools": {"mcp"},
     "transcript": {"store/sessiondb", "session"},
     "workspacefiles": {"projectfiles"},
-    "worktree": {"daemon"},
 }
 
 
 def select_workloads(paths, scheduled):
     all_jobs = scheduled or bool(paths & {
         ".github/workflows/runtime-benchmarks.yml", "scripts/check-runtime-benchmarks.py",
+        "scripts/test-runtime-benchmarks.py",
     })
     packages = set(PACKAGES) if all_jobs else set()
     search = web = all_jobs
     for path in paths:
+        if path in DAEMON_FILES or (path.startswith("internal/daemon/") and path.endswith("_bench_test.go")):
+            packages.add("daemon")
         if path.startswith(("web/scripts/session-", "web/scripts/runtime-measure.ts",
                             "web/src/systems/session/", "web/src/systems/os/lib/",
                             "packages/client-core/src/")) and "/__tests__/" not in path:
@@ -69,7 +93,7 @@ def select_workloads(paths, scheduled):
                 not path.endswith("_perf_bench_test.go") and path not in SHARED):
             continue
         directory = path.removeprefix("internal/").rsplit("/", 1)[0]
-        for package in PACKAGES:
+        for package in PACKAGES - {"daemon"}:
             if directory == package or directory.startswith(package + "/"):
                 packages.add(package)
         packages.update(CONSUMERS.get(directory, ()))
@@ -166,10 +190,11 @@ def write_summary(report: Path, base, head):
     base_sha, head_sha = os.environ["BASE_SHA"], os.environ["HEAD_SHA"]
     if not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (base_sha, head_sha)):
         raise SystemExit("Expected full base and head commit SHAs")
+    head_date = datetime.fromtimestamp(int(os.environ["HEAD_TIME"]), tz=timezone.utc)
     lines = [
         "## Runtime benchmark medians",
         "",
-        f"Base `{base_sha}` → head `{head_sha}`",
+        f"Base `{base_sha}` → head `{head_sha}` · committed {head_date:%Y-%m-%d %H:%M:%S} UTC",
         "",
         "Lower is better. Deltas are relative to base and do not gate the build. "
         "A rise from zero has no percentage (n/a).",
@@ -241,7 +266,7 @@ def check_search(path: Path):
         summary.write("\n".join(lines) + "\n")
     slow = [name for name, value in measurements.items() if value >= 100]
     if slow:
-        print(f"::warning::Search p95 reached or exceeded 100 ms for {slow}")
+        raise SystemExit(f"Search p95 reached or exceeded 100 ms for {slow}")
 
 
 def check_samples(report: Path):
