@@ -31,6 +31,10 @@ Both cases must stop the plan before publication. Repeat the check before the fo
 Skip the tap check for beta releases and signing checks.
 Use published Go SDK tags for standalone examples. The dry run must reject a missing tag before the build.
 
+For npm recovery, use the original draft or public release and a rebuilt package with different archive digests.
+Confirm that the launcher references the original URLs and signed digests on every platform.
+An invalid signature, a missing or duplicate checksum, or an incorrect release URL must stop recovery before upload.
+
 Task 12 QA plan: pre-publish only. Live publication and registry acceptance remain Task 10's
 authorized human runbook.
 

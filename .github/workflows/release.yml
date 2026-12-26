@@ -1435,6 +1435,35 @@ jobs:
         if: steps.publication.outputs.cli_state == 'missing'
         run: node "$RUNNER_TEMP/fix-npm-cli-wrapper.mjs" .release-dist/npm/@compozy/cli
 
+      # A new macOS signature changes archive bytes. The npm launcher must
+      # authenticate the files already attached to this draft or public release.
+      - name: Restore signed archive checksums for npm recovery
+        if: steps.publication.outputs.stage_release != 'true' && steps.publication.outputs.cli_state == 'missing'
+        env:
+          CHECKSUMS: ${{ steps.publication.outputs.recovery_checksums }}
+          RELEASE_TAG: ${{ needs.release-plan.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          : "${CHECKSUMS:?Missing release checksums}"
+          cosign verify-blob "$CHECKSUMS" \
+            --bundle "$CHECKSUMS.sigstore.json" \
+            --certificate-identity "https://github.com/compozy/compozy/.github/workflows/release.yml@refs/heads/main" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+          package=".release-dist/npm/@compozy/cli/package.json"
+          prefix="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/"
+          jq -e --arg prefix "$prefix" --rawfile checksums "$CHECKSUMS" '
+            ($checksums | split("\n") | map([scan("\\S+")])) as $entries |
+            .archives[] |= (
+              .name as $name |
+              [$entries[] | select(.[1] == $name) | .[0]] as $matches |
+              if .url != ($prefix + $name) or ($matches | length) != 1
+                 or ($matches[0] | test("^[0-9a-f]{64}$") | not)
+              then error("Expected one signed release checksum for \($name)")
+              else .checksum.digest = $matches[0] end
+            )
+          ' "$package" >"$package.tmp"
+          mv "$package.tmp" "$package"
+
       - name: Publish prepared tags after signing
         if: steps.publication.outputs.stage_release == 'true'
         env:

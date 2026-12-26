@@ -1544,6 +1544,91 @@ printf 'compozy %s\n' "${FAKE_COMPOZY_VERSION:?}"
 		assertNotContainsText(t, "stable operation identity", publisher, "GITHUB_RUN_ATTEMPT")
 	})
 
+	t.Run("Should bind the recovered npm launcher to the original signed archives", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := parseYAMLMap(t, []byte(workflow), "release workflow")
+		steps := sliceAt(t, mapAt(t, mapAt(t, cfg, "jobs"), "release"), "steps")
+		var script string
+		for _, raw := range steps {
+			step := asMap(t, raw, "release step")
+			if step["name"] == "Restore signed archive checksums for npm recovery" {
+				assertEqualString(t, "recovery condition", stringAt(t, step, "if"),
+					"steps.publication.outputs.stage_release != 'true' && steps.publication.outputs.cli_state == 'missing'")
+				script = stringAt(t, step, "run")
+			}
+		}
+		if script == "" {
+			t.Fatal("npm recovery step is missing")
+		}
+
+		const cosign = `#!/usr/bin/env bash
+set -eu
+[[ "$1" == verify-blob && "$2" == "$CHECKSUMS" ]]
+[[ "$3" == --bundle && "$4" == "$CHECKSUMS.sigstore.json" ]]
+[[ "$5" == --certificate-identity && "$6" == "https://github.com/compozy/compozy/.github/workflows/release.yml@refs/heads/main" ]]
+[[ "$7" == --certificate-oidc-issuer && "$8" == "https://token.actions.githubusercontent.com" ]]
+[[ "$(cat "$4")" == valid ]]
+`
+		const archive = "compozy_darwin_arm64.tar.gz"
+		const prefix = "https://github.com/compozy/compozy/releases/download/v1.2.3/"
+		original := strings.Repeat("a", 64)
+		rebuilt := strings.Repeat("b", 64)
+		entry := original + "  " + archive + "\n"
+
+		for _, tc := range []struct {
+			name, signed, signature, url string
+			wantErr                      bool
+		}{
+			{"Should use the original digest", entry, "valid", prefix + archive, false},
+			{"Should reject a different release", entry, "valid", prefix + "wrong.tar.gz", true},
+			{"Should reject missing archive digests", original + "  other.tar.gz\n", "valid", prefix + archive, true},
+			{"Should reject duplicate archive digests", entry + entry, "valid", prefix + archive, true},
+			{"Should reject unsigned checksums", entry, "invalid", prefix + archive, true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				dir := t.TempDir()
+				pkg := filepath.Join(dir, ".release-dist", "npm", "@compozy", "cli", "package.json")
+				if err := os.MkdirAll(filepath.Dir(pkg), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				manifest := fmt.Sprintf(`{"archives":{"darwin-arm64":{"name":%q,"url":%q,"checksum":{"digest":%q}}}}`,
+					archive, tc.url, rebuilt)
+				checksums := filepath.Join(dir, "checksums.txt")
+				for path, contents := range map[string]string{
+					filepath.Join(dir, "cosign"): cosign, pkg: manifest, checksums: tc.signed,
+					checksums + ".sigstore.json": tc.signature,
+				} {
+					if err := os.WriteFile(path, []byte(contents), 0o700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				cmd := exec.CommandContext(t.Context(), "bash", "-c", script)
+				cmd.Dir = dir
+				cmd.Env = append(os.Environ(),
+					"CHECKSUMS="+checksums, "GITHUB_REPOSITORY=compozy/compozy", "RELEASE_TAG=v1.2.3",
+					"PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+				output, err := cmd.CombinedOutput()
+				if (err != nil) != tc.wantErr {
+					t.Fatalf("recovery error = %v, want failure = %t: %s", err, tc.wantErr, output)
+				}
+				data, err := os.ReadFile(pkg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tc.wantErr {
+					assertEqualString(t, "unchanged npm manifest", string(data), manifest)
+					return
+				}
+				archives := mapAt(t, parseYAMLMap(t, data, "package.json"), "archives")
+				mac := mapAt(t, archives, "darwin-arm64")
+				assertEqualString(t, "release URL", stringAt(t, mac, "url"), tc.url)
+				assertEqualString(t, "signed digest", stringAt(t, mapAt(t, mac, "checksum"), "digest"), original)
+			})
+		}
+	})
+
 	t.Run("Should isolate the prepared npm CLI package from the GitHub draft", func(t *testing.T) {
 		t.Parallel()
 
@@ -2050,7 +2135,11 @@ exit 1
 `
 			ghStub := `#!/usr/bin/env bash
 set -euo pipefail
-if [[ "$*" == *"releases/assets/"* ]]; then
+if [[ "$*" == *"releases/assets/2" ]]; then
+  printf 'bundle'
+  exit 0
+fi
+if [[ "$*" == *"releases/assets/1" ]]; then
   printf '%064d  compozy_darwin_arm64.tar.gz\n' 0
   exit 0
 fi
@@ -2118,6 +2207,19 @@ printf 200
 			assertContainsText(t, "app SDK publication state", string(decision), "client_sdk_state="+tt.clientSDKState)
 			assertContainsText(t, "stage decision", string(decision), "stage_release="+tt.wantStage)
 			assertContainsText(t, "desktop decision", string(decision), "desktop_required="+tt.wantDesktop)
+			if tt.wantStage == "false" && tt.cliState == "missing" {
+				_, rest, ok := strings.Cut(string(decision), "recovery_checksums=")
+				if !ok {
+					t.Fatal("CLI recovery requires the release checksums")
+				}
+				path, _, _ := strings.Cut(rest, "\n")
+				bundle, err := os.ReadFile(path + ".sigstore.json")
+				if err != nil || string(bundle) != "bundle" {
+					t.Fatalf("unexpected checksum signature bundle: %s, error = %v", bundle, err)
+				}
+			} else {
+				assertNotContainsText(t, "non-recovery path", string(decision), "recovery_checksums=")
+			}
 		})
 	}
 }

@@ -11,7 +11,8 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: ci-full-${{ github.event.pull_request.number }}
+  # An ignored label must not cancel or replace a pending full run.
+  group: ci-full-${{ github.event.label.name == 'ci:full' && github.event.pull_request.number || format('ignored-{0}', github.run_id) }}
   cancel-in-progress: true
 
 jobs:

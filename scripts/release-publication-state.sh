@@ -74,9 +74,9 @@ published_asset_name() {
 
 verify_release_assets() {
   local release_json="$1"
-  local checksums_asset
+  local checksums_asset bundle_asset
   checksums_asset="$(asset_by_name "$release_json" "checksums.txt")"
-  asset_by_name "$release_json" "checksums.txt.sigstore.json" >/dev/null
+  bundle_asset="$(asset_by_name "$release_json" "checksums.txt.sigstore.json")"
   asset_by_name "$release_json" "install.sh" >/dev/null
   local checksums_file="${work_dir}/checksums.txt"
   local checksums_asset_id
@@ -85,16 +85,29 @@ verify_release_assets() {
     "repos/${GITHUB_REPOSITORY}/releases/assets/${checksums_asset_id}" >"$checksums_file" ||
     fail "Could not download checksums.txt from GitHub Release"
   [[ -s "$checksums_file" ]] || fail "Release checksums.txt is empty"
-  local checksum_count=0 digest artifact extra published_artifact
+  local checksum_count=0 digest artifact extra published_artifact asset asset_digest
   while read -r digest artifact extra; do
     [[ -n "$digest" && -n "$artifact" && -z "${extra:-}" ]] ||
       fail "Release checksums.txt contains a malformed line"
     [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || fail "Checksum for ${artifact} is not SHA-256"
     published_artifact="$(published_asset_name "$artifact")"
-    asset_by_name "$release_json" "$published_artifact" >/dev/null
+    asset="$(asset_by_name "$release_json" "$published_artifact")"
+    asset_digest="$(jq -r '.digest // empty' <<<"$asset")"
+    if [[ -n "$asset_digest" && "$asset_digest" != "sha256:$digest" ]]; then
+      fail "Release asset $published_artifact does not match checksums.txt"
+    fi
     ((checksum_count += 1))
   done <"$checksums_file"
   ((checksum_count > 0)) || fail "Release checksums.txt contains no artifacts"
+  if [[ "$cli_state" == missing ]]; then
+    local bundle_id
+    bundle_id="$(jq -er '.id' <<<"$bundle_asset")"
+    gh api -H "Accept: application/octet-stream" \
+      "repos/${GITHUB_REPOSITORY}/releases/assets/${bundle_id}" >"$checksums_file.sigstore.json" ||
+      fail "Could not download the release checksum signature"
+    [[ -s "$checksums_file.sigstore.json" ]] || fail "Release signature bundle is empty"
+    printf 'recovery_checksums=%s\n' "$checksums_file" >>"$GITHUB_OUTPUT"
+  fi
 }
 
 for command in gh jq npm curl; do
