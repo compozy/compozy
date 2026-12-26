@@ -79,7 +79,7 @@ const PHASES = new Set<string>(BOOTSTRAP_PHASE_VALUES);
 const STATUSES = new Set<string>(BOOTSTRAP_STATUS_VALUES);
 const RESOLUTIONS = new Set<string>(BOOTSTRAP_RESOLUTION_VALUES);
 
-function validDaemonOrigin(value: unknown): value is string {
+export function validDaemonOrigin(value: unknown): value is string {
   if (typeof value !== "string") return false;
   try {
     const origin = new URL(value);

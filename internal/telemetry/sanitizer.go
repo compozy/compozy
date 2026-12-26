@@ -157,6 +157,15 @@ func (s *sanitizer) attribute(kv attribute.KeyValue, provider string) (attribute
 		return s.member(kv, s.agents.has), true
 	case AttrGenAISystem:
 		return s.member(kv, s.reg.Providers), true
+	case AttrClientRoute:
+		return s.matching(kv, clientRoutes.has)
+	case AttrDesktopProcessType:
+		return s.matching(kv, desktopProcessTypes.has)
+	case AttrClientSource:
+		return s.matching(
+			kv,
+			func(value string) bool { return interactionSources.has(value) || frameSources.has(value) },
+		)
 	case AttrCaseTransition:
 		return s.member(kv, caseTransitions.has), true
 	case AttrTool:

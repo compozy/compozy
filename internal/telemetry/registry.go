@@ -176,6 +176,16 @@ const (
 
 var databaseKinds = newValueSet("core", "telemetry", "search", "session", ValueOther)
 
+const (
+	MetricClientInteractionDuration               = "compozy.client.interaction.duration"
+	MetricClientLongFrameDuration                 = "compozy.client.long_frame.duration"
+	MetricDesktopProcessCPU                       = "compozy.desktop.process.cpu"
+	MetricDesktopProcessMemory                    = "compozy.desktop.process.memory"
+	AttrClientRoute                 attribute.Key = "compozy.client.route"
+	AttrClientSource                attribute.Key = "compozy.client.source"
+	AttrDesktopProcessType          attribute.Key = "compozy.desktop.process.type"
+)
+
 const MetricMCPProjectionObservations = "compozy.mcp.projection.observations"
 
 const (
@@ -344,6 +354,20 @@ var instruments = map[string]instrument{
 	MetricDBPoolWaitCount:      {kind: kindCounter, unit: "{wait}", keys: newKeySet(AttrDBKind)},
 	MetricDBPoolWaitDuration:   {kind: kindCounter, unit: "s", keys: newKeySet(AttrDBKind)},
 	MetricDBWriteAdmissionWait: {kind: kindHistogram, unit: "s", keys: newKeySet(AttrDBOperation)},
+
+	MetricClientInteractionDuration: {
+		kind: kindHistogram,
+		unit: "s",
+		keys: newKeySet(AttrClientRoute, AttrClientSource),
+	},
+	MetricClientLongFrameDuration: {
+		kind: kindHistogram,
+		unit: "s",
+		keys: newKeySet(AttrClientRoute, AttrClientSource),
+	},
+	MetricDesktopProcessCPU:    {kind: kindHistogram, unit: "%", keys: newKeySet(AttrDesktopProcessType)},
+	MetricDesktopProcessMemory: {kind: kindHistogram, unit: "By", keys: newKeySet(AttrDesktopProcessType)},
+
 	MetricTokens: {
 		kind: kindCounter, unit: "{token}",
 		keys: newKeySet(AttrGenAISystem, AttrGenAIModel, AttrAgent, AttrTokenType),

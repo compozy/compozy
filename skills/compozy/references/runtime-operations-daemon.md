@@ -138,6 +138,20 @@ automation resources, or subsystem policy into `[roles]`.
 
 Marketplace catalog configuration is global-only because its projection and refresh service are global. `compozy__config_set` and `compozy__config_unset` may change `marketplace.catalog.ttl` and `marketplace.catalog.timeout` at global scope; each mutation runs the daemon settings apply lifecycle and returns the real `applied`, `apply_record_id`, `active_generation`, `next_action`, and reconciliation diagnostics. `marketplace.catalog.base_url` is a trust root and remains operator-only through global `compozy config set`. Workspace overlays and workspace-scoped writes are rejected.
 
+## Web and desktop performance
+
+Inspect local daemon logs at the info level. Use `client timing` for slow INP changes and long animation frames.
+Compare `duration_ms`, `script_ms`, and `layout_ms` by route template and source.
+The Web app samples INP from 200 ms and frames from 100 ms. Each window sends at most eight samples every 30 seconds.
+Use `desktop process` for per-process CPU percentages and working set bytes. Electron samples up to 64 processes per minute in rotation.
+The authenticated local endpoint `POST /api/client-performance` accepts only bounded batches. Older daemons can lack this route.
+OTel metric export adds `compozy.client.interaction.duration`, `compozy.client.long_frame.duration`, `compozy.desktop.process.cpu`, and `compozy.desktop.process.memory`.
+
+For a development investigation, run `bun run --cwd web build:profiling` from the repository root.
+Use the absolute path of `web/.tmp/dist-profiling` for `COMPOZY_WEB_DIST_DIR` on an isolated daemon.
+For Electron `contentTracing`, run `make web-build`, then `bun run --cwd desktop trace:content` from the repository root.
+Inspect the filtered Settings trace at `.tmp/playwright/desktop-results/**/content-trace.json` locally in Chromium DevTools.
+
 ## Daemon profiles (experimental)
 
 Capture profiles from the running local daemon without restarting it:
