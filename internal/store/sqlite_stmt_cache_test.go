@@ -540,7 +540,8 @@ func TestSQLiteStatementObservation(t *testing.T) {
 			}
 		}
 		line := logs.String()
-		if calls != 2 || strings.Count(line, "slow SQLite statement") != 1 || !strings.Contains(line, "statement_id=") ||
+		if calls != 2 || strings.Count(line, "slow SQLite statement") != 1 ||
+			!strings.Contains(line, "statement_id=") ||
 			strings.Contains(line, "private") ||
 			strings.Contains(line, "SELECT") ||
 			len(line) > 256 {
