@@ -294,14 +294,19 @@ func TestParseSkillInvocations(t *testing.T) {
 
 	t.Run("Should allow references to unavailable commands without granting them", func(t *testing.T) {
 		t.Parallel()
-		for _, text := range []string{
-			"Explain /run before /review", "What is /run? Use /review.", "/run, then /review",
-			strings.Repeat("\u2003", 256) + "x " + strings.Repeat("/run ", 256) + "/review",
+		for _, tc := range []struct{ name, text string }{
+			{"Should permit a mention before an available command", "Explain /run before /review"},
+			{"Should permit a mention in a question", "What is /run? Use /review."},
+			{"Should permit a quoted token with punctuation", "/run, then /review"},
+			{"Should scan a long space prefix once", strings.Repeat("\u2003", 256) + "x " + strings.Repeat("/run ", 256) + "/review"},
 		} {
-			refs, err := commandpkg.ParseSkillInvocations(text, catalog)
-			if err != nil || len(refs) != 1 || refs[0].Token != "/review" {
-				t.Fatalf("parse %q = %#v, %v", text, refs, err)
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				refs, err := commandpkg.ParseSkillInvocations(tc.text, catalog)
+				if err != nil || len(refs) != 1 || refs[0].Token != "/review" {
+					t.Fatalf("parse %q = %#v, %v", tc.text, refs, err)
+				}
+			})
 		}
 		if _, err := commandpkg.ParseSkillInvocations(
 			" \t/run now",

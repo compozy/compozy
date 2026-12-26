@@ -4,8 +4,20 @@ import "github.com/compozy/compozy/internal/api/contract"
 
 func (d *Daemon) publishBootState(state *bootState) {
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	owned, closePrevious := d.loggerOwned, d.closeLogger
+	d.publishBootStateLocked(state)
+	d.mu.Unlock()
 
+	// A final shutdown message can reopen the rotating log. Close it once all
+	// daemon references use the new sink, without holding the daemon lock.
+	if owned && closePrevious != nil {
+		if err := closePrevious(); err != nil {
+			state.logger.Warn("daemon: close previous log after restart", "error", err)
+		}
+	}
+}
+
+func (d *Daemon) publishBootStateLocked(state *bootState) {
 	d.config = *state.currentConfig()
 	d.logger = state.logger
 	d.loggerOwned = state.logLevel != nil

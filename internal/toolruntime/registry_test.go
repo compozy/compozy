@@ -194,8 +194,8 @@ func TestRegistryCompletionPersistsBeforeRetiringActiveHandle(t *testing.T) {
 			synctest.Wait()
 			select {
 			case err := <-waiter:
-				if !errors.Is(err, context.Canceled) {
-					t.Errorf("blocked checkpoint = %v, want cancellation", err)
+				if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "held") {
+					t.Errorf("blocked checkpoint = %v, want cancellation for held", err)
 				}
 			default:
 				t.Error("canceled checkpoint still holds a gate reference")

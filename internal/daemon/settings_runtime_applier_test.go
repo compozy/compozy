@@ -136,10 +136,17 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 		if err := d.bootConfig(first, &bootCleanup{}); err != nil {
 			t.Fatal(err)
 		}
+		closeFirst := first.closeLogger
+		closed := 0
+		first.closeLogger = func() error {
+			closed++
+			return closeFirst()
+		}
 		d.publishBootState(first)
 		if err := first.closeLogger(); err != nil {
 			t.Fatal(err)
 		}
+		first.logger.Info("late shutdown event")
 		d.mu.Lock()
 		d.resetRuntimeStateLocked()
 		d.mu.Unlock()
@@ -152,6 +159,17 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 				t.Error(err)
 			}
 		})
+		d.publishBootState(second)
+		if closed != 2 {
+			t.Fatalf("close calls on the old logger = %d, want shutdown and replacement", closed)
+		}
+		if record := findLogRecord(
+			t,
+			readLogRecords(t, home.LogFile),
+			"late shutdown event",
+		); record["level"] != "INFO" {
+			t.Fatalf("late shutdown event = %+v", record)
+		}
 		next := cfg
 		next.Log.Level = "debug"
 		applier := daemonSettingsRuntimeApplier{daemon: d, state: second}

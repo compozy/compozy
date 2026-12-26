@@ -74,7 +74,7 @@ func (r *Registry) lockMutation(ctx context.Context, id string) (func(), error) 
 	}
 	if err := gate.mu.LockContext(ctx); err != nil {
 		release()
-		return nil, err
+		return nil, fmt.Errorf("toolruntime: lock process %q mutation: %w", id, err)
 	}
 	return func() {
 		gate.mu.Unlock()
