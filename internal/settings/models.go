@@ -337,6 +337,7 @@ type MutationResult struct {
 	Revision        string           `json:"revision,omitempty"`
 	Envelope        *SectionEnvelope `json:"-"`
 	writePath       string
+	projectWrite    *ProjectDeclaration
 	projectionErr   error
 }
 

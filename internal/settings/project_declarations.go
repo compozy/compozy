@@ -17,7 +17,7 @@ type ProjectDeclaration = config.ProjectDeclaration
 type ProjectDeclarationDetail = config.ProjectDeclarationDetail
 
 type ProjectConsentWriter interface {
-	ChangeProjectConsent(ctx context.Context, profileID, workspaceID string, items []ProjectDeclaration, revoke bool) error
+	ChangeProjectConsent(ctx context.Context, profileID, workspaceID string, item ProjectDeclaration, revoke bool) error
 }
 
 type projectResolver interface {
@@ -116,7 +116,7 @@ func (s *service) changeProjectDeclaration(ctx context.Context, workspaceID, pro
 	if !revoke && item.Digest != digest {
 		return ProjectDeclaration{}, &ProjectDeclarationError{Code: "project_declaration_changed", Message: "The declaration changed. Review it again."}
 	}
-	if err := s.projectConsent.ChangeProjectConsent(ctx, cmp.Or(ws.ProfileID, store.DefaultProfileID), ws.ID, []ProjectDeclaration{item}, revoke); err != nil {
+	if err := s.projectConsent.ChangeProjectConsent(ctx, cmp.Or(ws.ProfileID, store.DefaultProfileID), ws.ID, item, revoke); err != nil {
 		return ProjectDeclaration{}, err
 	}
 	current, err := s.ListProjectDeclarations(ctx, ws.ID, profileName)
@@ -153,35 +153,38 @@ func (s *service) RecordProjectAgentWrite(ctx context.Context, workspaceID, prof
 	}
 	for _, item := range ws.Config.ProjectDeclarations(ws.RootDir) {
 		if item.Source == source && item.Name == d.Name && item.Kind == d.Kind && item.Digest == d.Digest {
-			return s.projectConsent.ChangeProjectConsent(ctx, cmp.Or(ws.ProfileID, store.DefaultProfileID), ws.ID, []ProjectDeclaration{item}, false)
+			return s.projectConsent.ChangeProjectConsent(ctx, cmp.Or(ws.ProfileID, store.DefaultProfileID), ws.ID, item, false)
 		}
 	}
 	return nil
 }
 
-func (s *service) recordProjectConfigWrite(ctx context.Context, result *MutationResult, root string, cfg *config.Config, kind, name string) {
-	if !projectOperator(ctx) || s.projectConsent == nil || result.WorkspaceID == "" || root == "" {
+func projectConfigWrite(root, path string, cfg *config.Config, kind, name string) *ProjectDeclaration {
+	if root == "" {
+		return nil
+	}
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return nil
+	}
+	for _, d := range cfg.ProjectDeclarations(root) {
+		if d.Kind == kind && d.Name == name && d.Source == filepath.ToSlash(rel) {
+			return &d
+		}
+	}
+	return nil
+}
+
+// Run after the overlay lock is released. Hook publication reads the committed config again.
+func (s *service) recordProjectConfigWrite(ctx context.Context, result *MutationResult) {
+	item := result.projectWrite
+	result.projectWrite = nil
+	if item == nil || !projectOperator(ctx) || s.projectConsent == nil || result.WorkspaceID == "" {
 		return
 	}
-	rel, err := filepath.Rel(root, result.writePath)
+	ws, err := s.currentProject(ctx, result.WorkspaceID, result.ProfileName)
 	if err == nil {
-		for _, d := range cfg.ProjectDeclarations(root) {
-			if d.Kind != kind || d.Name != name || d.Source != filepath.ToSlash(rel) {
-				continue
-			}
-			profile := store.DefaultProfileID
-			if result.ProfileName != "" && result.ProfileName != config.DefaultProfileDirName {
-				if s.profileResolver == nil {
-					err = ErrNotFound
-				} else {
-					profile, err = s.profileResolver.AvailableProfileID(ctx, result.ProfileName)
-				}
-			}
-			if err == nil {
-				err = s.projectConsent.ChangeProjectConsent(ctx, profile, result.WorkspaceID, []ProjectDeclaration{d}, false)
-			}
-			break
-		}
+		err = s.projectConsent.ChangeProjectConsent(ctx, cmp.Or(ws.ProfileID, store.DefaultProfileID), ws.ID, *item, false)
 	}
 	if err != nil {
 		result.Warnings = append(result.Warnings, "CompozyOS saved the declaration but could not apply consent. Review it again.")

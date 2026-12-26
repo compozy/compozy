@@ -104,6 +104,7 @@ type AgentDiagnostic struct {
 
 // SkillPath identifies a discovered skill directory and its origin.
 type SkillPath struct {
+	layer  compozyconfig.WorkspaceDiscoverySource
 	Name   string
 	Dir    string
 	Source string
@@ -126,4 +127,12 @@ type ProfileRuntimeResolver interface {
 type ProfileRegistrationResolver interface {
 	ProfileRuntimeResolver
 	ResolveOrRegisterForProfile(ctx context.Context, path string, profileName string) (ResolvedWorkspace, error)
+}
+
+// DiscoveryLayer distinguishes project roots from personal roots with the same source slug.
+func (s SkillPath) DiscoveryLayer() compozyconfig.WorkspaceDiscoverySource {
+	if s.layer != "" {
+		return s.layer
+	}
+	return compozyconfig.WorkspaceDiscoverySource(s.Source)
 }

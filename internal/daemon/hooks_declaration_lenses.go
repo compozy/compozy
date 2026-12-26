@@ -131,6 +131,8 @@ func (l *hookProfileLenses) inProject(
 			lens, err = l.loadProfile(profile, func() (workspacepkg.ResolvedWorkspace, error) {
 				// The skills of a profile are selected by its ID.
 				fallback := *project
+				fallback.Agents = slices.Clone(project.Agents)
+				fallback.Config = project.Config.WithoutProjectConsent(fallback.Agents)
 				fallback.ProfileID, fallback.ProfileName = profile.ID, profile.Name
 				return fallback, nil
 			})

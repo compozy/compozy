@@ -69,6 +69,10 @@ func (o *configOverlay) restrictProjectSettings(cfg *Config) error {
 			details = append(details, detail("env_policy", string(*provider.EnvPolicy)))
 		}
 		if len(provider.CredentialSlots) > 0 {
+			provider.CredentialSlots = slices.Clone(provider.CredentialSlots)
+			slices.SortFunc(provider.CredentialSlots, func(a, b providerCredentialOverlay) int {
+				return strings.Compare(projectDigest(a), projectDigest(b))
+			})
 			details = append(details, detail("credential_slots", "configured"))
 		}
 		cfg.addProjectValue(o.projectSource, "provider", CanonicalProviderName(name), provider, details...)
