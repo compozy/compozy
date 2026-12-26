@@ -12,8 +12,10 @@ import (
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/resources"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/vault"
@@ -611,6 +613,87 @@ func TestAutomationJobResourceApplyFailurePreservesPreviousRuntime(t *testing.T)
 			}
 		}
 	})
+}
+
+func TestAutomationTriggerResourceEventDelivery(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		event  string
+		source ActivationSource
+	}{
+		{"Should keep session creation events in order across trigger updates", sessionEventCreated, ActivationSourceObserver},
+		{"Should keep session stop events in order across trigger updates", sessionEventStopped, ActivationSourceObserver},
+		{"Should keep hook completions in order across trigger updates", hookCompletionEvent("audit"), ActivationSourceHook},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newManagerResourceHarness(t)
+			trigger := testEventTrigger(AutomationScopeWorkspace, "event", h.workspace.ID, tc.event)
+			_, err := h.triggerStore.Put(h.ctx, h.actor, resources.Draft[Trigger]{
+				ID: trigger.ID, Scope: ResourceScopeForAutomation(trigger.Scope, trigger.WorkspaceID), Spec: trigger,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			manager := h.newResourceManager(t, WithDispatcherOptions(WithDispatcherMaxConcurrent(1)))
+			if err := manager.Start(h.ctx); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := manager.Shutdown(testutil.Context(t)); err != nil {
+					t.Errorf("manager.Shutdown() error = %v", err)
+				}
+			})
+
+			// Keep the first reservation pending until the new definition and both callbacks arrive.
+			if !manager.dispatcher.tryAcquire() {
+				t.Fatal("could not occupy the dispatch slot")
+			}
+			first, err := manager.triggerEngineSnapshot().Fire(h.ctx, ActivationEnvelope{
+				Kind: tc.event, Scope: trigger.Scope, WorkspaceID: trigger.WorkspaceID, Source: tc.source,
+				Data: map[string]any{"session_id": "before"},
+			})
+			if err != nil || len(first.Runs) != 1 || !isPendingEvent(first.Runs[0]) {
+				t.Fatalf("queued event = %+v, error = %v", first, err)
+			}
+			trigger.Prompt = "Updated {{ .Data.session_id }}"
+			if _, err := manager.UpdateTrigger(h.ctx, trigger, nil); err != nil {
+				t.Fatal(err)
+			}
+			for _, id := range []string{"second", "third"} {
+				sess := &session.Session{
+					ID:          id,
+					WorkspaceID: h.workspace.ID,
+					Workspace:   h.workspace.RootDir,
+					AgentName:   "reviewer",
+				}
+				switch tc.event {
+				case sessionEventCreated:
+					manager.SessionObserver().OnSessionCreated(h.ctx, sess)
+				case sessionEventStopped:
+					manager.SessionObserver().OnSessionStopped(h.ctx, sess)
+				default:
+					h.sessions.setStatus(sess.Info())
+					record := hookspkg.HookRunRecord{HookName: "audit", Outcome: hookspkg.HookRunOutcomeApplied}
+					if err := manager.HookTelemetrySink().WriteHookRecord(h.ctx, id, record); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			manager.dispatcher.release()
+			joinOwnedRuns(t, manager)
+			calls := h.sessions.creator.promptCalls()
+			if len(calls) != 3 || !strings.HasSuffix(calls[0].message, " before") ||
+				calls[1].message != "Updated second" || calls[2].message != "Updated third" {
+				t.Fatalf("prompt order = %+v", calls)
+			}
+			run, err := manager.GetRun(h.ctx, first.Runs[0].ID)
+			if err != nil || run.Status != RunCompleted || len(listManagerRuns(t, h.managerHarness, manager)) != 3 {
+				t.Fatalf("original reservation = %+v, error = %v", run, err)
+			}
+		})
+	}
 }
 
 func TestAutomationTriggerResourceApplyFailurePreservesPreviousRuntime(t *testing.T) {

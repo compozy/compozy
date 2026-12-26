@@ -53,6 +53,19 @@ func (e *TriggerEngine) Shutdown(ctx context.Context) error {
 	return nil
 }
 
+// replaceRegistrations installs the validated indexes from an unpublished projection.
+// The manager serializes publication. The staged engine takes the old indexes for disposal.
+func (e *TriggerEngine) replaceRegistrations(staged *TriggerEngine) {
+	staged.mu.Lock()
+	defer staged.mu.Unlock()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	e.registrations, staged.registrations = staged.registrations, e.registrations
+	e.webhookIndex, staged.webhookIndex = staged.webhookIndex, e.webhookIndex
+	clear(e.fireLimitHolds)
+}
+
 // Register adds a new trigger definition to the runtime.
 func (e *TriggerEngine) Register(registration TriggerRegistration) error {
 	normalized, err := normalizeTriggerRegistration(registration)
