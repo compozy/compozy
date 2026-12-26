@@ -232,6 +232,31 @@ describe("StdioTransport", () => {
     });
   });
 
+  it("aborts inbound work once when stdin closes", async () => {
+    const { input, transport } = createTransport();
+    const aborted = vi.fn();
+    transport.handle(
+      "wait",
+      (_params, _request, signal) =>
+        new Promise<void>(resolve => {
+          signal.addEventListener(
+            "abort",
+            () => {
+              aborted();
+              resolve();
+            },
+            { once: true }
+          );
+        })
+    );
+    transport.start();
+    const ended = once(input, "end");
+    input.end(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "wait", params: {} }) + "\n");
+    await ended;
+    await transport.close();
+    expect(aborted).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects pending requests when the transport closes", async () => {
     const { input, transport } = createTransport();
     const pending = transport.call("sessions/list", {});

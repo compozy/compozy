@@ -23,6 +23,8 @@ type AttentionNotificationPayload struct {
 	Badge            string `json:"badge,omitempty"`
 	AgentName        string `json:"agent_name,omitempty"`
 	RunID            string `json:"run_id,omitempty"`
+	// UnreadFailures counts the failures in a grouped bell row.
+	UnreadFailures int `json:"unread_failures,omitempty"`
 	// FailureStreak is the count of failed automation runs in a row, on the run that reached the limit.
 	FailureStreak int `json:"failure_streak,omitempty"`
 	// PausedJob reports that this run paused its automation job.

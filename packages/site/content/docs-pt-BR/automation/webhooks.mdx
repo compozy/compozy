@@ -123,12 +123,20 @@ Toda solicitação de webhook deve incluir os cabeçalhos a seguir.
 | Cabeçalho                       | Obrigatório | Significado                                                                                  |
 | ------------------------------- | ----------- | -------------------------------------------------------------------------------------------- |
 | `X-Compozy-Webhook-Timestamp`   | Sim         | Horário em segundos Unix ou no formato RFC3339. Precisa estar dentro do período de validade. |
-| `X-Compozy-Webhook-Signature`   | Sim         | `sha256=` seguido do digest HMAC-SHA256.                                                     |
+| `X-Compozy-Webhook-Signature`   | Sim         | `v2=` ou `sha256=` seguido do digest HMAC-SHA256 em hexadecimal.                             |
 | `X-Compozy-Webhook-Delivery-ID` | Sim         | Chave de idempotência. O CompozyOS recusa um segundo uso enquanto o ID estiver ativo.        |
 
 O período de validade é de `5m`. O sistema recusa solicitações antigas demais, com horário muito à frente ou assinadas com o segredo incorreto.
 
-A assinatura usa a mensagem a seguir.
+Use `v2=` para assinar o ID de entrega com o horário e o corpo. Use esta mensagem sem quebra de linha no final.
+
+```text
+v2.<unix_timestamp>.<delivery_id_byte_count>.<delivery_id>.<raw_request_body>
+```
+
+Use um ID sem espaços nas extremidades. Escreva a quantidade de bytes UTF-8 do ID em decimal.
+
+Os remetentes atuais podem manter `sha256=` com esta mensagem.
 
 ```text
 <unix_timestamp>.<raw_request_body>
@@ -141,9 +149,10 @@ Use segundos Unix no cabeçalho de horário, salvo se a integração exigir RFC3
 O CompozyOS aceita cada entrega uma única vez. Ele recusa dois tipos de repetição com `409`:
 
 - **O mesmo ID de entrega.** Um ID continua ativo enquanto sua execução está em `scheduled` ou `running` e durante o período de validade após o primeiro uso. Depois disso, o remetente pode usar o ID de novo. Isso inicia uma nova execução, e a anterior continua no histórico.
-- **A mesma mensagem assinada.** A assinatura não cobre o ID de entrega. Por isso, o CompozyOS também recusa uma mensagem com o mesmo horário e o mesmo corpo sob outro ID.
+- **A mesma mensagem assinada.** A assinatura `sha256=` cobre apenas o horário e o corpo. O CompozyOS recusa outra cópia mesmo com um ID diferente.
 
-Dois eventos diferentes podem ter o mesmo corpo no mesmo segundo. Inclua no corpo um valor único para cada evento, como o número do build ou o ID do evento.
+Para eventos distintos com corpos iguais no mesmo segundo, assine cada ID de entrega com `v2=`.
+Se usar `sha256=`, inclua um ID único de evento no corpo.
 
 Para repetir uma entrega após um erro de rede, envie o mesmo ID de entrega com um novo horário e uma nova assinatura. Se a primeira tentativa chegou, a resposta é `409` e nenhuma segunda execução começa.
 
@@ -172,13 +181,15 @@ Este exemplo envia um payload de deploy a um webhook de workspace. Ele usa `open
 ```bash
 body='{"action":"deploy","branch":"main","repository":"checkout-api","sha":"abc123"}'
 timestamp="$(date -u +%s)"
-signature="sha256=$(printf '%s.%s' "$timestamp" "$body" | openssl dgst -sha256 -hmac "$COMPOZY_DEPLOY_WEBHOOK_SECRET" -hex | awk '{print $2}')"
+delivery_id="deploy-$(openssl rand -hex 16)"
+delivery_bytes="$(printf '%s' "$delivery_id" | wc -c | tr -d '[:space:]')"
+signature="v2=$(printf 'v2.%s.%s.%s.%s' "$timestamp" "$delivery_bytes" "$delivery_id" "$body" | openssl dgst -sha256 -hmac "$COMPOZY_DEPLOY_WEBHOOK_SECRET" -hex | awk '{print $2}')"
 
 curl -sS -X POST "http://localhost:2123/api/webhooks/workspaces/ws_123/deploy--wbh_abc123" \
   -H "Content-Type: application/json" \
   -H "X-Compozy-Webhook-Timestamp: $timestamp" \
   -H "X-Compozy-Webhook-Signature: $signature" \
-  -H "X-Compozy-Webhook-Delivery-ID: deploy-$timestamp" \
+  -H "X-Compozy-Webhook-Delivery-ID: $delivery_id" \
   --data "$body"
 ```
 
@@ -217,13 +228,15 @@ jobs:
             '{action:$action, branch:$branch, repository:$repository, sha:$sha}')
 
           timestamp=$(date -u +%s)
-          signature="sha256=$(printf '%s.%s' "$timestamp" "$body" | openssl dgst -sha256 -hmac "$COMPOZY_WEBHOOK_SECRET" -hex | awk '{print $2}')"
+          delivery_id="deploy-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          delivery_bytes="$(printf '%s' "$delivery_id" | wc -c | tr -d '[:space:]')"
+          signature="v2=$(printf 'v2.%s.%s.%s.%s' "$timestamp" "$delivery_bytes" "$delivery_id" "$body" | openssl dgst -sha256 -hmac "$COMPOZY_WEBHOOK_SECRET" -hex | awk '{print $2}')"
 
           curl -sS -X POST "$COMPOZY_WEBHOOK_URL" \
             -H "Content-Type: application/json" \
             -H "X-Compozy-Webhook-Timestamp: $timestamp" \
             -H "X-Compozy-Webhook-Signature: $signature" \
-            -H "X-Compozy-Webhook-Delivery-ID: deploy-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            -H "X-Compozy-Webhook-Delivery-ID: $delivery_id" \
             --data "$body"
 ```
 

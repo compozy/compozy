@@ -59,6 +59,7 @@ export function ScheduleCronPanel({
   disabled,
 }: ScheduleCronPanelProps) {
   const locale = useLocale();
+  const custom = value.cronExpr.trim() !== "" && parseCronExpression(value.cronExpr) === null;
   const cronError = value.cronExpr.trim() ? validateCronExpression(value.cronExpr, locale) : null;
 
   const updateDays = (days: Weekday[]) => {
@@ -76,54 +77,70 @@ export function ScheduleCronPanel({
 
   return (
     <div className="flex flex-col gap-3 rounded-lg bg-sunken p-3.5" data-slot="schedule-cron-panel">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div
-          aria-label={m.ui_controls_repeat_presets({}, { locale })}
-          className="flex flex-wrap items-center gap-1.5"
-          role="group"
-        >
-          {CRON_DAY_PRESETS.map(preset => {
-            const active = sameWeekdays(value.days, preset.days);
-            return (
-              <Button
-                aria-pressed={active}
-                className={presetPillStyles}
-                data-slot="schedule-cron-preset"
-                disabled={disabled}
-                key={preset.days.join("-")}
-                onClick={() => updateDays([...preset.days])}
-                size="xs"
-                type="button"
-                variant="outline"
-              >
-                {preset.label({}, { locale })}
-              </Button>
-            );
-          })}
+      {custom ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <code className="break-all font-mono text-small-body">{value.cronExpr}</code>
+          <Button
+            variant="outline"
+            size="xs"
+            type="button"
+            disabled={disabled}
+            onClick={() => handleCronChange(buildCronExpression([...WORK_WEEKDAYS], "08:00"))}
+          >
+            {m.ui_controls_replace_with_weekdays({}, { locale })}
+          </Button>
         </div>
-        <TimePicker
-          aria-label={m.ui_controls_run_time({}, { locale })}
-          disabled={disabled}
-          minuteStep={minuteStep}
-          onChange={time =>
-            onChange({ ...value, time, cronExpr: buildCronExpression(value.days, time) })
-          }
-          value={value.time}
-        />
-      </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div
+              aria-label={m.ui_controls_repeat_presets({}, { locale })}
+              className="flex flex-wrap items-center gap-1.5"
+              role="group"
+            >
+              {CRON_DAY_PRESETS.map(preset => {
+                const active = sameWeekdays(value.days, preset.days);
+                return (
+                  <Button
+                    aria-pressed={active}
+                    className={presetPillStyles}
+                    data-slot="schedule-cron-preset"
+                    disabled={disabled}
+                    key={preset.days.join("-")}
+                    onClick={() => updateDays([...preset.days])}
+                    size="xs"
+                    type="button"
+                    variant="outline"
+                  >
+                    {preset.label({}, { locale })}
+                  </Button>
+                );
+              })}
+            </div>
+            <TimePicker
+              aria-label={m.ui_controls_run_time({}, { locale })}
+              disabled={disabled}
+              minuteStep={minuteStep}
+              onChange={time =>
+                onChange({ ...value, time, cronExpr: buildCronExpression(value.days, time) })
+              }
+              value={value.time}
+            />
+          </div>
 
-      <ActiveDaysPicker
-        disabled={disabled}
-        formatSummary={null}
-        groupLabel={m.ui_controls_repeat_weekdays({}, { locale })}
-        lastDayHint={null}
-        onChange={updateDays}
-        presets={[]}
-        size="sm"
-        value={value.days}
-      />
-
-      <Disclosure label={m.ui_controls_edit_cron_expression({}, { locale })}>
+          <ActiveDaysPicker
+            disabled={disabled}
+            formatSummary={null}
+            groupLabel={m.ui_controls_repeat_weekdays({}, { locale })}
+            lastDayHint={null}
+            onChange={updateDays}
+            presets={[]}
+            size="sm"
+            value={value.days}
+          />
+        </>
+      )}
+      <Disclosure defaultOpen={custom} label={m.ui_controls_edit_cron_expression({}, { locale })}>
         <div className="flex flex-col gap-1.5 pt-1">
           <Input
             aria-invalid={cronError !== null || undefined}

@@ -28,7 +28,8 @@ type loopCoordinatorDrain struct {
 	workers  *ownedWorkerGroup
 
 	mu      sync.Mutex
-	running bool
+	running int
+	limit   int
 	again   bool
 	started int
 	err     error
@@ -55,7 +56,7 @@ func (d *loopCoordinatorDrain) RunLoopCoordinatorBackstop(
 	defer d.mu.Unlock()
 	started, err := d.started, d.err
 	d.started, d.err = 0, nil
-	if d.running {
+	if d.running >= max(d.limit, 1) {
 		d.again = true
 		d.wait.report(ctx, now)
 		return started, err
@@ -64,7 +65,7 @@ func (d *loopCoordinatorDrain) RunLoopCoordinatorBackstop(
 	if !ok {
 		return started, err
 	}
-	d.running = true
+	d.running++
 	go func() {
 		defer finish()
 		for again := true; again; {
@@ -81,9 +82,12 @@ func (d *loopCoordinatorDrain) runOnce(ctx context.Context, principal actorpkg.C
 	defer d.mu.Unlock()
 	d.started += started
 	d.err = errors.Join(d.err, err)
-	d.running = d.again && ctx.Err() == nil
+	again := d.again && ctx.Err() == nil
 	d.again = false
-	return d.running
+	if !again {
+		d.running--
+	}
+	return again
 }
 
 // loopMaintenanceWorker owns the periodic maintenance and the coordinators that it started.
@@ -100,8 +104,7 @@ func (w *loopMaintenanceWorker) Shutdown(ctx context.Context) error {
 	)
 }
 
-// loopCoordinatorWait reports one time that a queued coordinator waits for the one that runs. The
-// daemon runs one coordinator at a time, and without the report a waiting Loop run only looks slow.
+// loopCoordinatorWait reports a queued coordinator that waits for a free lease.
 type loopCoordinatorWait struct {
 	logger *slog.Logger
 

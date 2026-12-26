@@ -15,6 +15,7 @@ import (
 const (
 	defaultLoopMaintenanceInterval      = 15 * time.Second
 	defaultLoopCoordinatorBackstopLimit = 16
+	loopCoordinatorConcurrency          = 4
 	loopMaintenanceLeaseExpiredReason   = "lease_expired"
 )
 
@@ -47,6 +48,7 @@ type loopMaintenanceSource struct {
 	sweepAdmissionClaims   bool
 	coordinatorBackstop    loopCoordinatorBackstopRunner
 	coordinatorWait        *loopCoordinatorWait
+	coordinatorConcurrency int
 }
 
 type loopCoordinatorExecutionClaimer interface {

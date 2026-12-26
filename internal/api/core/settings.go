@@ -413,8 +413,14 @@ func (h *BaseHandlers) StreamSettingsObservabilityLogTail(c *gin.Context) {
 	ticker := time.NewTicker(settingsLogTailPollInterval(h.PollInterval))
 	defer ticker.Stop()
 
+	keepAlive := newSSEKeepAlive()
+	defer keepAlive.Stop()
 	for {
 		select {
+		case <-keepAlive.C:
+			if err := WriteSSEComment(writer, sessionStreamKeepAliveComment); err != nil {
+				return
+			}
 		case <-c.Request.Context().Done():
 			return
 		case <-h.StreamDoneChannel():

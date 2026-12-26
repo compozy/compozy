@@ -20,6 +20,17 @@ const (
 	extensionToolIDKey  = "tool_id"
 )
 
+type logWriter struct {
+	mu     sync.Mutex
+	output io.Writer
+}
+
+func (w *logWriter) Write(value []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.output.Write(value)
+}
+
 // ExtensionContext is passed to custom service handlers.
 type ExtensionContext struct {
 	Request   JSONRPCRequestEnvelope
@@ -48,6 +59,7 @@ type Extension struct {
 
 	mu                   sync.RWMutex
 	handlers             map[string]ExtensionHandler
+	hookHandlers         map[contracts.HookEvent]HookHandler
 	toolHandlers         map[string]registeredTool
 	componentHandlers    map[string]ComponentHandler
 	commandGroups        []contracts.ExtensionCommandGroupSpec
@@ -58,6 +70,7 @@ type Extension struct {
 	panelSessions        map[string]*panelSessionState
 	readyCallbacks       []func(context.Context, *HostAPI, ExtensionSession) error
 	readyLifecycle       *readyCallbackLifecycle
+	readySent            bool
 	readyCallbacksClosed bool
 	initialized          bool
 	shutdownStarted      bool
@@ -111,16 +124,24 @@ func NewExtension(definition ExtensionDefinition, options ...Option) *Extension 
 		stderr:            os.Stderr,
 		sdkVersion:        SDKVersion,
 		handlers:          make(map[string]ExtensionHandler),
+		hookHandlers:      make(map[contracts.HookEvent]HookHandler),
 		toolHandlers:      make(map[string]registeredTool),
 		heartbeatHandlers: make(map[string]registeredHeartbeatSource),
 		watchHandlers:     make(map[string]registeredWatchSource),
 		readyLifecycle:    newReadyCallbackLifecycle(),
 	}
+	extension.stderr = &logWriter{output: extension.stderr}
 	extension.host = newHostAPI(extension.transport, extension.ready)
 	for _, option := range options {
 		option(extension)
 	}
+	extension.stderr = &logWriter{output: extension.stderr}
 	extension.host = newHostAPI(extension.transport, extension.ready)
+	extension.host.readiness = extension.ensureReady
+	if transport, ok := extension.transport.(*StdioTransport); ok {
+		transport.initialized = extension.acknowledgeInitialize
+		transport.stderr = extension.stderr
+	}
 	extension.bindBuiltins()
 	return extension
 }
@@ -240,7 +261,7 @@ func (e *Extension) OnReady(callback func(context.Context, *HostAPI, ExtensionSe
 	}
 	e.readyCallbacks = append(e.readyCallbacks, callback)
 	session := e.session
-	initialized := e.initialized && session != nil
+	initialized := e.readySent && session != nil
 	host := e.host
 	e.mu.Unlock()
 	if initialized {
@@ -258,6 +279,9 @@ func (e *Extension) Run(ctx context.Context) error {
 	}
 	if describeModeRequested(os.Args) {
 		return e.writeDescribe(os.Stdout)
+	}
+	if n := len(os.Args); n >= 3 && os.Args[n-2] == "--hook" {
+		return e.runHook(ctx, os.Args[n-1], os.Stdin, os.Stdout)
 	}
 	runErr := e.transport.Run(ctx)
 	return errors.Join(runErr, e.stopReadyCallbacks())

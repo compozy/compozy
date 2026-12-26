@@ -68,6 +68,7 @@ function BellSection({
 export interface AttentionBellProps extends Omit<ComponentProps<"div">, "onSelect"> {
   sections: OsAttentionSections;
   total?: number;
+  page?: { number: number; canAdvance: boolean; onChange: (page: number) => void };
   pending?: boolean;
   error?: string | null;
   onAcknowledge?: (row?: OsAttentionRow) => void;
@@ -88,6 +89,7 @@ export interface AttentionBellProps extends Omit<ComponentProps<"div">, "onSelec
 export function AttentionBell({
   sections,
   total,
+  page,
   pending = false,
   error,
   onAcknowledge,
@@ -106,7 +108,7 @@ export function AttentionBell({
   const disconnected = sessionsDisconnected || loopRequestsDisconnected;
   const shown = sections.needsYou.length + sections.finished.length;
   const empty = shown === 0;
-  const quiet = empty && scriptCount === 0 && !scriptsUnavailable;
+  const quiet = empty && (page?.number ?? 1) === 1 && scriptCount === 0 && !scriptsUnavailable;
   const showClearAll = !empty && !loading && (clearable ?? hasBulkClearableNotifications(sections));
 
   return (
@@ -171,6 +173,29 @@ export function AttentionBell({
           </SkeletonRegion>
         ) : null}
       </div>
+      {page && (page.number > 1 || page.canAdvance) ? (
+        <div className="flex items-center justify-between gap-2 border-t border-line pt-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={pending || page.number <= 1}
+            onClick={() => page.onChange(page.number - 1)}
+          >
+            {m.shell_bell_newer({}, { locale })}
+          </Button>
+          <span className="text-small-body text-subtle">
+            {m.shell_bell_page({ number: page.number.toLocaleString(locale) }, { locale })}
+          </span>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={pending || !page.canAdvance}
+            onClick={() => page.onChange(page.number + 1)}
+          >
+            {m.shell_bell_older({}, { locale })}
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -19,7 +19,7 @@ export interface ActionProps {
   shortcut?: string;
   style?: "default" | "destructive";
   confirmation?: Confirmation;
-  onAction?: () => void | Promise<void>;
+  onAction?: (context: { signal: AbortSignal }) => void | Promise<void>;
 }
 
 export interface ActionPushProps extends Omit<ActionProps, "onAction"> {

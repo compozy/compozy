@@ -109,8 +109,14 @@ func (h *BaseHandlers) StreamCmdPaletteView(c *gin.Context) {
 }
 
 func (s *cmdPaletteViewStream) run(ctx context.Context, events <-chan cmdpalette.ViewPatchEvent) {
+	keepAlive := newSSEKeepAlive()
+	defer keepAlive.Stop()
 	for {
 		select {
+		case <-keepAlive.C:
+			if err := WriteSSEComment(s.writer, sessionStreamKeepAliveComment); err != nil {
+				return
+			}
 		case <-ctx.Done():
 			return
 		case <-s.h.StreamDoneChannel():

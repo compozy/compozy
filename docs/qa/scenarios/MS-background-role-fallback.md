@@ -97,3 +97,12 @@ QA impact 2026-11-07 (issue #1326, provider enable toggle): Agent fallback chain
 `untested`; `RT-provider-enable-toggle` and the spec task_07 own the walk.
 
 QA 2026-11-07 (issue #1326): walked in an isolated lab — see `docs/qa/reports/2026-11-07-provider-enable-toggle.md`.
+
+## Project agent and role fallback chains
+
+1. Create a project agent with a working command for the parent session and its fallback route.
+2. Review the project `AGENT.md` and both commands.
+3. Record the root, relative file path and SHA-256 digest in `[[project_approvals]]` in `$COMPOZY_HOME/config.toml`.
+4. Restart the daemon. Use `compozy agent info <name> -o json` to confirm the command and fallback fingerprint.
+5. Make the auto-title primary route and first role fallback refuse the request before acceptance.
+6. Confirm the second role fallback creates the title. Expect two `role.fallback.used` events and no `session.fallback.used` events.

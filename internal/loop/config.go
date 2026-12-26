@@ -3,6 +3,7 @@ package loop
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -59,6 +60,7 @@ func ClampLoopConfig(cfg LoopConfig) LoopConfig {
 // Clone returns a deep copy of a raw config layer.
 func (cfg LoopConfig) Clone() LoopConfig {
 	cloned := LoopConfig{
+		Cleared:       maps.Clone(cfg.Cleared),
 		EnabledChecks: cloneRawMessage(cfg.EnabledChecks),
 	}
 	if cfg.HumanGateEnabled != nil {

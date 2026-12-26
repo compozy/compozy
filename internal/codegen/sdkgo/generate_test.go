@@ -85,6 +85,7 @@ func TestGenerate(t *testing.T) {
 		}
 		normalizedGenerated := bytes.Join(bytes.Fields(generated), []byte(" "))
 		for _, symbol := range [][]byte{
+			[]byte("// AgentSoulGetParams identifies one workspace-visible Soul read model.\ntype AgentSoulGetParams struct"),
 			[]byte("type DescribePayload struct"),
 			[]byte("IssueSeverityError"),
 			[]byte("IssueSeverityWarning"),

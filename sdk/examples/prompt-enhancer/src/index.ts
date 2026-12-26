@@ -57,33 +57,6 @@ async function appendLine(target: string, line: string): Promise<void> {
   }
 }
 
-async function readStdin(): Promise<string> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of process.stdin) {
-    chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
-  }
-  return Buffer.concat(chunks).toString("utf8");
-}
-
-async function sessionsListWithRetry(fn: () => Promise<unknown>, attempts = 5): Promise<unknown> {
-  let lastError: unknown;
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    try {
-      return await fn();
-    } catch (error) {
-      lastError = error;
-      const message = error instanceof Error ? error.message : String(error);
-      if (!message.includes("Not initialized")) {
-        throw error;
-      }
-      await new Promise(resolve => {
-        setTimeout(resolve, (attempt + 1) * 10);
-      });
-    }
-  }
-  throw lastError instanceof Error ? lastError : new Error(String(lastError));
-}
-
 export function createExtension(options: ExtensionOptions = {}): Extension {
   const extension = new Extension(
     {
@@ -91,9 +64,24 @@ export function createExtension(options: ExtensionOptions = {}): Extension {
       version: "0.1.0",
       capabilities: { provides: [] },
       permissions: { requires: ["sessions/list"] },
-      supported_hook_events: [{ event: "prompt.post_assemble" }],
+      description: "Adds workspace context to the assembled prompt",
+      subprocess: {
+        command: "node",
+        args: ["index.js"],
+        env: {
+          COMPOZY_PROMPT_ENHANCER_HANDSHAKE_PATH: "{{env:COMPOZY_PROMPT_ENHANCER_HANDSHAKE_PATH}}",
+          COMPOZY_PROMPT_ENHANCER_HOST_CALL_PATH: "{{env:COMPOZY_PROMPT_ENHANCER_HOST_CALL_PATH}}",
+          COMPOZY_PROMPT_ENHANCER_CAPABILITY_PATH:
+            "{{env:COMPOZY_PROMPT_ENHANCER_CAPABILITY_PATH}}",
+          COMPOZY_PROMPT_ENHANCER_SHUTDOWN_PATH: "{{env:COMPOZY_PROMPT_ENHANCER_SHUTDOWN_PATH}}",
+        },
+      },
     },
     options
+  );
+
+  extension.hook("prompt.post_assemble", {}, payload =>
+    applyPromptEnhancement(payload.prompt ?? "", payload.workspace, payload.workspace_id)
   );
 
   extension.handle("shutdown", async (_ctx, params: ShutdownRequest) => {
@@ -109,9 +97,7 @@ export function createExtension(options: ExtensionOptions = {}): Extension {
     });
 
     try {
-      const sessions = (await sessionsListWithRetry(async () => {
-        return await host.sessions.list({});
-      })) as unknown[];
+      const sessions = await host.sessions.list({});
       await writeJSON(hostCallPath, {
         session_count: sessions.length,
         sessions,
@@ -145,42 +131,12 @@ export function createExtension(options: ExtensionOptions = {}): Extension {
   return extension;
 }
 
-async function runHook(name: string): Promise<void> {
-  switch (name.trim()) {
-    case "prompt_post_assemble": {
-      const raw = await readStdin();
-      const payload = JSON.parse(raw) as {
-        prompt?: string;
-        workspace?: string;
-        workspace_id?: string;
-      };
-      const patch = applyPromptEnhancement(
-        payload.prompt ?? "",
-        payload.workspace,
-        payload.workspace_id
-      );
-      process.stdout.write(`${JSON.stringify(patch)}\n`);
-      return;
-    }
-    default:
-      throw new Error(`unsupported hook ${name}`);
-  }
-}
-
-async function main(): Promise<void> {
-  const [mode = "serve", hookName = ""] = process.argv.slice(2);
-  if (mode === "hook" || mode === "--hook") {
-    await runHook(hookName);
-    return;
-  }
-
-  await createExtension().start();
-}
-
 const entryPoint = process.argv[1];
 if (entryPoint && import.meta.url === pathToFileURL(entryPoint).href) {
-  void main().catch(error => {
-    console.error(error);
-    process.exitCode = 1;
-  });
+  void createExtension()
+    .start()
+    .catch(error => {
+      console.error(error);
+      process.exitCode = 1;
+    });
 }

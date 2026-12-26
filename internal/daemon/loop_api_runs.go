@@ -53,6 +53,7 @@ func (s *daemonLoopAPIService) PutLoopConfig(
 	if err != nil {
 		return contract.LoopConfigResponse{}, err
 	}
+	cfg.Cleared = req.Cleared
 	if err := s.aggregate.Configure(ctx, ws, profileID, name, cfg); err != nil {
 		return contract.LoopConfigResponse{}, err
 	}

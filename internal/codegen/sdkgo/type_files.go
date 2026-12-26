@@ -18,11 +18,19 @@ func (g *typeGenerator) renderFiles() (map[string][]byte, error) {
 	names := slices.AppendSeq(make([]string, 0, len(g.rendered)), maps.Keys(g.rendered))
 	slices.Sort(names)
 
+	comments := make(typeComments)
 	files := make(map[string][]byte, (len(names)+generatedTypesPerFile-1)/generatedTypesPerFile)
 	for start := 0; start < len(names); start += generatedTypesPerFile {
 		end := min(start+generatedTypesPerFile, len(names))
 		file := newGeneratedFile()
 		for _, name := range names[start:end] {
+			comment, err := comments.lookup(name, g.declarations[name])
+			if err != nil {
+				return nil, err
+			}
+			if comment != "" {
+				file.Comment(comment)
+			}
 			file.Add(g.rendered[name])
 			file.Line()
 		}

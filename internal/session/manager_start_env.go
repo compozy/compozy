@@ -8,6 +8,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/providerenv"
 	"github.com/compozy/compozy/internal/providerexec"
@@ -104,6 +105,11 @@ func (m *Manager) startPermissionPolicy(
 			resolved.Name,
 			s.sessionType,
 		),
+	}
+	if hooks, ok := m.hooks.Tools.(interface {
+		RequiresToolGateway(hookspkg.SessionContext) bool
+	}); ok {
+		policy.RequireToolGateway = hooks.RequiresToolGateway(hookSessionContext(session))
 	}
 	// Attach the resumed Codex turn's run/sink before the async clarify accept
 	// response is returned (#2170). Only Codex launches register the callback:

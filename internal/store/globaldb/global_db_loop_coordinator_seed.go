@@ -60,6 +60,9 @@ func reserveLoopCoordinatorExecution(
 	if err != nil {
 		return execution.Execution{}, false, err
 	}
+	if !reserved.Existing {
+		trackLoopReservation(exec, &created)
+	}
 	return created, !reserved.Existing, nil
 }
 

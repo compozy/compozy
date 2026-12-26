@@ -27,7 +27,7 @@ func CATrustEnvKeys() []string {
 // FilteredDaemonEnv returns process environment entries safe to pass to child processes.
 // It drops credential-shaped variables and internal handoff variables.
 func FilteredDaemonEnv(base []string) []string {
-	return filterDaemonEnv(base, false)
+	return filterDaemonEnv(base, ordinaryChild)
 }
 
 // WithoutInternalHandoffEnv returns a copy of env without internal handoff variables.
@@ -48,9 +48,30 @@ func InternalHandoffEnvName(name string) bool {
 	return strings.HasPrefix(strings.ToUpper(strings.TrimSpace(name)), InternalHandoffEnvPrefix)
 }
 
-// filterDaemonEnv keeps internal handoff variables only for detached launches, whose callers set
-// them explicitly for the process they target.
-func filterDaemonEnv(base []string, keepInternalHandoff bool) []string {
+type envTarget uint8
+
+const (
+	ordinaryChild envTarget = iota
+	detachedChild
+	daemonChild
+)
+
+func (target envTarget) allows(name string) bool {
+	if target == daemonChild {
+		// Only the internal handoff carries the account token. The daemon has no session identity.
+		switch strings.ToUpper(name) {
+		case "COMPOZY_ACCOUNT_TOKEN", "COMPOZY_SESSION_ID", "COMPOZY_AGENT":
+			return false
+		}
+		return true
+	}
+	if target == detachedChild && name == InternalAccountTokenEnv {
+		return true
+	}
+	return !SensitiveEnvName(name) && (target == detachedChild || !InternalHandoffEnvName(name))
+}
+
+func filterDaemonEnv(base []string, target envTarget) []string {
 	env := base
 	if env == nil {
 		env = os.Environ()
@@ -72,9 +93,7 @@ func filterDaemonEnv(base []string, keepInternalHandoff bool) []string {
 		if len(parts) != 2 {
 			continue
 		}
-		explicitAccountHandoff := keepInternalHandoff && parts[0] == InternalAccountTokenEnv
-		if !explicitAccountHandoff && (SensitiveEnvName(parts[0]) ||
-			(!keepInternalHandoff && InternalHandoffEnvName(parts[0]))) {
+		if !target.allows(parts[0]) {
 			continue
 		}
 		if appImage != "" {

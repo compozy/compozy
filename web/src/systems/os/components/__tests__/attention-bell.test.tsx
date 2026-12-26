@@ -130,6 +130,46 @@ function renderBell(sections: Partial<OsAttentionSections> = {}, onSelect = vi.f
 }
 
 describe("AttentionBell sections", () => {
+  it("Should let the operator reach earlier requests without clearing the current page", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const onAcknowledge = vi.fn();
+    render(
+      <Popover open>
+        <AttentionBell
+          loading={false}
+          page={{ number: 1, canAdvance: true, onChange }}
+          onSelect={vi.fn()}
+          onAcknowledge={onAcknowledge}
+          sections={{ needsYou: [sessionRow()], finished: [] }}
+          sessionsDisconnected={false}
+        />
+      </Popover>
+    );
+    expect(screen.getByRole("button", { name: "Newer" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Older" }));
+    expect(onChange).toHaveBeenCalledWith(2);
+    expect(onAcknowledge).not.toHaveBeenCalled();
+  });
+
+  it("Should keep Newer available when the last notification on an older page disappears", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <AttentionBell
+        loading={false}
+        page={{ number: 2, canAdvance: false, onChange }}
+        onSelect={vi.fn()}
+        sections={{ needsYou: [], finished: [] }}
+        sessionsDisconnected={false}
+      />
+    );
+    expect(screen.queryByTestId("os-bell-empty")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear all" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Newer" }));
+    expect(onChange).toHaveBeenCalledWith(1);
+  });
+
   it("Should render only populated sections — no empty headers", () => {
     renderBell({ needsYou: [sessionRow()] });
 

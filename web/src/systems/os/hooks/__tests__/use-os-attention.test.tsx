@@ -571,6 +571,14 @@ describe("useOsAttention", () => {
   });
 
   it.each([
+    { unread_failures: 3, reason: "3 unread failures" },
+    { unread_failures: 1, reason: "Run failed" },
+    {
+      unread_failures: 8,
+      failure_streak: 5,
+      paused_job: true,
+      reason: "Paused after 5 failed runs",
+    },
     { failure_streak: 5, paused_job: true, reason: "Paused after 5 failed runs" },
     { failure_streak: 1, paused_job: true, reason: "Paused after 1 failed run" },
     { failure_streak: 5, reason: "5 runs failed in a row" },
@@ -714,8 +722,8 @@ describe("useOsAttention", () => {
     };
     notificationResponse = {
       snapshot: "snapshot",
-      total: 7,
-      needs_you: 5,
+      total: 11,
+      needs_you: 9,
       finished: 2,
       items: [
         { ...item, id: "needs", detail: "needs-attention", badge: "needs-attention" },
@@ -748,6 +756,38 @@ describe("useOsAttention", () => {
           source_id: "retired_task_pre_claim_hook",
           retired_hook_count: 2,
           detail: "old hook",
+        },
+        {
+          ...item,
+          id: "legacy-failure",
+          source_id: "old-job",
+          kind: "automation-job-failure",
+          detail: "Run failed",
+        },
+        {
+          ...item,
+          id: "failures",
+          source_id: "new-job",
+          kind: "automation-job-failure",
+          detail: "Run failed",
+          unread_failures: 3,
+        },
+        {
+          ...item,
+          id: "restart",
+          kind: "operator-notice",
+          action: "restart_limit_reached",
+          resource: "weather",
+          detail: "Extension stopped",
+        },
+        {
+          ...item,
+          id: "redacted",
+          kind: "operator-notice",
+          action: "restart_limit_reached",
+          resource: "hidden",
+          redacted: true,
+          detail: "Private notice",
         },
         {
           ...item,
@@ -788,6 +828,13 @@ describe("useOsAttention", () => {
       { title: "De volta de Mais tarde", reason: "Plan — Review draft" },
       { title: "Back from Later", reason: "Review draft" },
       { reason: expect.stringContaining("Hooks desativados · 2") },
+      { reason: "Falha na execução" },
+      { reason: "3 falhas não lidas" },
+      {
+        title: "weather parou após várias falhas",
+        reason: "Consulte os logs da extensão e ative-a no Marketplace.",
+      },
+      { title: "Plan", reason: "Private notice" },
     ]);
     expect(result.current.sections.finished).toMatchObject([
       { reason: "Concluído" },

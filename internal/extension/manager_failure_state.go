@@ -221,6 +221,7 @@ func (m *Manager) disableOwnedInstance(identity managedInstanceIdentity, reason 
 		m.mu.Unlock()
 		return
 	}
+	failures, ring := ext.consecutiveFailures, ext.logRing
 	ext.info.Enabled = false
 	ext.phase = ExtensionPhaseRecover
 	ext.lastError = safeReason
@@ -236,12 +237,14 @@ func (m *Manager) disableOwnedInstance(identity managedInstanceIdentity, reason 
 	runExtensionRedactionCleanups(cleanups)
 
 	if identity.key.IsGlobal() && m.registry != nil {
-		_, err := m.registry.DisableProfileIfLifecycleToken(
-			m.lifecycleContext(),
-			identity.key.Name,
-			identity.key.ProfileID,
-			lifecycleToken,
-		)
+		ctx := m.lifecycleContext()
+		failure := supervisorFailure{
+			Reason:   safeReason,
+			Failures: failures,
+			At:       m.now().UTC(),
+			Logs:     supervisorLogs(ring),
+		}
+		err := m.recordSupervisorDisable(ctx, identity.key, lifecycleToken, failure)
 		if err != nil {
 			reason = errors.Join(reason, err)
 			safeReason = safeExtensionFailure(reason)
@@ -253,6 +256,28 @@ func (m *Manager) disableOwnedInstance(identity managedInstanceIdentity, reason 
 			m.mu.Unlock()
 		}
 	}
+}
+
+func (m *Manager) recordSupervisorDisable(
+	ctx context.Context,
+	key InstanceKey,
+	token string,
+	failure supervisorFailure,
+) error {
+	data, err := failure.encode()
+	if err != nil {
+		return err
+	}
+	disabled, err := m.registry.disableProfileIfLifecycleToken(ctx, key.Name, key.ProfileID, token, data)
+	if !disabled || err != nil {
+		return err
+	}
+	event := LifecycleEvent{Type: eventspkg.ExtensionDisabled, ExtensionName: key.Name,
+		ProfileID: key.ProfileID, ConsecutiveFailures: failure.Failures, Reason: supervisorFailureCode}
+	if eventErr := recordExtensionLifecycleEvent(ctx, m.lifecycleEventSink, event); eventErr != nil {
+		m.logger.Error("extension: record automatic disable", managerExtensionKey, key.Name, "error", eventErr)
+	}
+	return nil
 }
 
 func (m *Manager) matchesInstanceIdentityLocked(identity managedInstanceIdentity) bool {

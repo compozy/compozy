@@ -19,6 +19,11 @@ const promptOperationID = "sendSessionPrompt"
 // PromptInput sends input to a session, optionally selecting a busy-input mode.
 type PromptInput struct {
 	WorkspaceID, SessionID, Message, Mode, IdempotencyKey, ExpectedTurnID string
+	Profile, InReplyTo                                                    string
+	Attachments                                                           []PromptAttachmentRef
+	BrowserAnnotations                                                    []PromptBrowserAnnotation
+	Runtime                                                               *PromptRuntimeSelectionPayload
+	Supersede                                                             bool
 }
 
 // PromptChunk retains a complete AI SDK UI message stream chunk.
@@ -62,17 +67,30 @@ func (c *Client) Prompt(ctx context.Context, in PromptInput) (result *PromptStre
 	// Derive the same message identity when an app retries an idempotency key.
 	digest := sha256.Sum256([]byte(key))
 	body := struct {
-		Message        string `json:"message"`
-		MessageID      string `json:"message_id"`
-		Mode           string `json:"mode,omitempty"`
-		IdempotencyKey string `json:"idempotency_key"`
-		ExpectedTurnID string `json:"expected_turn_id,omitempty"`
-	}{in.Message, "msg_" + hex.EncodeToString(digest[:16]), in.Mode, key, in.ExpectedTurnID}
+		Message            string                         `json:"message"`
+		MessageID          string                         `json:"message_id"`
+		Mode               string                         `json:"mode,omitempty"`
+		IdempotencyKey     string                         `json:"idempotency_key"`
+		ExpectedTurnID     string                         `json:"expected_turn_id,omitempty"`
+		InReplyTo          string                         `json:"in_reply_to,omitempty"`
+		Attachments        []PromptAttachmentRef          `json:"attachments,omitempty"`
+		BrowserAnnotations []PromptBrowserAnnotation      `json:"browser_annotations,omitempty"`
+		Runtime            *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
+		Supersede          bool                           `json:"supersede,omitempty"`
+	}{
+		Message: in.Message, MessageID: "msg_" + hex.EncodeToString(digest[:16]),
+		Mode: in.Mode, IdempotencyKey: key, ExpectedTurnID: in.ExpectedTurnID,
+		InReplyTo: in.InReplyTo, Attachments: in.Attachments, BrowserAnnotations: in.BrowserAnnotations,
+		Runtime: in.Runtime, Supersede: in.Supersede,
+	}
 	path := "/api/workspaces/" + url.PathEscape(
 		in.WorkspaceID,
 	) + "/sessions/" + url.PathEscape(
 		in.SessionID,
 	) + "/prompt"
+	if in.Profile != "" {
+		path += "?profile=" + url.QueryEscape(in.Profile)
+	}
 	response, err := c.request(
 		ctx,
 		http.MethodPost,

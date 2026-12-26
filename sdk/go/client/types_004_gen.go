@@ -310,6 +310,7 @@ type AttentionNotificationPayload struct {
 	Badge            string                `json:"badge,omitempty"`
 	AgentName        string                `json:"agent_name,omitempty"`
 	RunID            string                `json:"run_id,omitempty"`
+	UnreadFailures   int                   `json:"unread_failures,omitempty"`
 	FailureStreak    int                   `json:"failure_streak,omitempty"`
 	PausedJob        bool                  `json:"paused_job,omitempty"`
 	NodeID           string                `json:"node_id,omitempty"`

@@ -37,6 +37,7 @@ type HeartbeatSourceWorkspaceRef struct {
 	RootDir string `json:"root_dir"`
 }
 
+// HeartbeatStatusRequest composes policy, wake state, and optional session health.
 type HeartbeatStatusRequest struct {
 	WorkspaceID             string `json:"workspace_id,omitempty"`
 	AgentName               string `json:"agent_name"`
@@ -45,6 +46,7 @@ type HeartbeatStatusRequest struct {
 	IncludeRecentWakeEvents bool   `json:"include_recent_wake_events,omitempty"`
 }
 
+// HeartbeatStatusResponse composes policy status, wake state, recent wake audit, and optional health.
 type HeartbeatStatusResponse struct {
 	AgentName        string                             `json:"agent_name"`
 	SourcePath       string                             `json:"source_path,omitempty"`
@@ -65,6 +67,7 @@ type HeartbeatStatusResponse struct {
 	RevisionCursor   string                             `json:"revision_cursor,omitempty"`
 }
 
+// HeartbeatTimeWindowPayload is one authored local wall-clock active or quiet window.
 type HeartbeatTimeWindowPayload struct {
 	Days     []Weekday `json:"days,omitempty"`
 	Timezone string    `json:"timezone"`
@@ -72,12 +75,14 @@ type HeartbeatTimeWindowPayload struct {
 	End      string    `json:"end"`
 }
 
+// HeartbeatValidateRequest validates a proposed HEARTBEAT.md body.
 type HeartbeatValidateRequest struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	AgentName   string `json:"agent_name,omitempty"`
 	Body        string `json:"body"`
 }
 
+// HeartbeatWakeDecisionPayload reports the auditable result of one wake decision.
 type HeartbeatWakeDecisionPayload struct {
 	WakeEventID       string                             `json:"wake_event_id,omitempty"`
 	Result            HeartbeatWakeResult                `json:"result"`
@@ -89,6 +94,7 @@ type HeartbeatWakeDecisionPayload struct {
 	Diagnostics       []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
 }
 
+// HeartbeatWakeEventPayload is one retained Heartbeat wake audit row.
 type HeartbeatWakeEventPayload struct {
 	ID                string              `json:"id"`
 	WorkspaceID       string              `json:"workspace_id,omitempty"`
@@ -104,8 +110,10 @@ type HeartbeatWakeEventPayload struct {
 	ExpiresAt         time.Time           `json:"expires_at"`
 }
 
+// HeartbeatWakeReason is the closed deterministic reason for Heartbeat wake audit.
 type HeartbeatWakeReason string
 
+// HeartbeatWakeRequest asks for one manual advisory Heartbeat wake decision.
 type HeartbeatWakeRequest struct {
 	WorkspaceID    string              `json:"workspace_id,omitempty"`
 	AgentName      string              `json:"agent_name"`
@@ -115,14 +123,18 @@ type HeartbeatWakeRequest struct {
 	IdempotencyKey string              `json:"idempotency_key,omitempty"`
 }
 
+// HeartbeatWakeResponse wraps one advisory wake decision.
 type HeartbeatWakeResponse struct {
 	Decision HeartbeatWakeDecisionPayload `json:"decision"`
 }
 
+// HeartbeatWakeResult classifies the outcome of an advisory Heartbeat wake attempt.
 type HeartbeatWakeResult string
 
+// HeartbeatWakeSource classifies who requested an advisory Heartbeat wake.
 type HeartbeatWakeSource string
 
+// HeartbeatWakeStatePayload is the per-session cooldown/coalescing summary.
 type HeartbeatWakeStatePayload struct {
 	WorkspaceID      string              `json:"workspace_id,omitempty"`
 	AgentName        string              `json:"agent_name,omitempty"`
@@ -136,6 +148,7 @@ type HeartbeatWakeStatePayload struct {
 	UpdatedAt        time.Time           `json:"updated_at"`
 }
 
+// HookDecl is the declarative record supplied by config, agent definitions, or skills.
 type HookDecl struct {
 	Name         string            `json:"name"`
 	ProfileID    string            `json:"profile_id,omitempty"`
@@ -155,10 +168,13 @@ type HookDecl struct {
 	Required     bool              `json:"required,omitempty"`
 }
 
+// HookEventFamily groups hook events into the documented taxonomy families.
 type HookEventFamily string
 
+// HookExecutorKind identifies the execution boundary for a hook.
 type HookExecutorKind string
 
+// HookMatcher narrows when a hook is eligible to run.
 type HookMatcher struct {
 	AgentName        string           `json:"agent_name,omitempty"`
 	AgentType        string           `json:"agent_type,omitempty"`
@@ -179,10 +195,17 @@ type HookMatcher struct {
 	Autonomy         *AutonomyMatcher `json:"autonomy,omitempty"`
 }
 
+// HookMode controls whether a hook runs inline or in the background.
 type HookMode string
 
+// HookRunOutcome classifies the result of one hook execution.
 type HookRunOutcome string
 
+/*
+HookSkillSource captures the existing skill-registry precedence without
+importing internal/skills into the hooks base package.
+*/
 type HookSkillSource uint8
 
+// HookSource identifies where a hook was declared.
 type HookSource uint8

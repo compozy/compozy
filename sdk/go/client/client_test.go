@@ -679,6 +679,51 @@ func TestClientGeneratedOperations(t *testing.T) {
 
 func TestClientPrompt(t *testing.T) {
 	t.Parallel()
+	t.Run("Should send scoped prompt options and attachment references", func(t *testing.T) {
+		t.Parallel()
+		c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				Attachments []PromptAttachmentRef         `json:"attachments"`
+				Annotations []PromptBrowserAnnotation     `json:"browser_annotations"`
+				Runtime     PromptRuntimeSelectionPayload `json:"runtime"`
+				Supersede   bool                          `json:"supersede"`
+				InReplyTo   string                        `json:"in_reply_to"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decode prompt: %v", err)
+			}
+			if r.URL.Query().Get("profile") != "team+one" || len(body.Attachments) != 1 ||
+				body.Attachments[0].ID != "file" ||
+				len(body.Annotations) != 1 ||
+				body.Annotations[0].ID != "mark" ||
+				!body.Supersede ||
+				body.InReplyTo != "request" ||
+				body.Runtime.Provider != "codex" {
+				t.Errorf("prompt options = %#v, query = %s", body, r.URL.RawQuery)
+			}
+			w.WriteHeader(http.StatusAccepted)
+			writeResponse(t, w, `{"prompt":{"status":"queued"}}`)
+		})
+		result, err := c.Prompt(t.Context(), PromptInput{
+			WorkspaceID: "ws",
+			SessionID:   "session",
+			Message:     "hello",
+			Profile:     "team+one",
+			Attachments: []PromptAttachmentRef{
+				{ID: "file"},
+			},
+			BrowserAnnotations: []PromptBrowserAnnotation{{ID: "mark"}},
+			Runtime:            &PromptRuntimeSelectionPayload{Provider: "codex"},
+			Supersede:          true,
+			InReplyTo:          "request",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := result.Accepted(); !ok {
+			t.Fatal("expected an accepted prompt")
+		}
+	})
 	t.Run("Should expose accepted input and retain retry identity and unknown modes", func(t *testing.T) {
 		t.Parallel()
 		messageIDs := make(chan string, 2)

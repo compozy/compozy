@@ -28,7 +28,7 @@ func (s *Scheduler) setScheduledDeferral(
 		defer cancel()
 		saved, err := s.store.SetScheduledDeferral(persistCtx, claimed.claim, retryAt)
 		if errors.Is(err, ErrScheduledFireAlreadyClaimed) || errors.Is(err, ErrSchedulerStateNotFound) {
-			return nil
+			return s.refreshClaimedSchedule(persistCtx, claimed.state)
 		}
 		if err != nil {
 			return err
@@ -58,4 +58,35 @@ func (s *Scheduler) setCapacityWaiting(jobID, hash string, waiting bool) {
 	}
 	registration.capacityWaiting = waiting
 	s.registrations[jobID] = registration
+}
+
+// A duplicate claim must advance the in-memory cursor or enter the scheduler's error backoff.
+func (s *Scheduler) refreshClaimedSchedule(ctx context.Context, previous SchedulerState) error {
+	current, err := s.store.GetSchedulerState(ctx, previous.JobID)
+	if err != nil {
+		return err
+	}
+	if current.ScheduleHash != previous.ScheduleHash {
+		return ErrScheduledFireAlreadyClaimed
+	}
+	s.updateRegistrationState(previous.JobID, current)
+	if next, prior := schedulerDueAt(
+		current,
+	), schedulerDueAt(
+		previous,
+	); next != nil && prior != nil &&
+		next.Equal(*prior) {
+		return ErrScheduledFireAlreadyClaimed
+	}
+	return nil
+}
+
+// The durable cursor was removed while this loop was dispatching. Updates
+// cancel the old loop under the same lock, so it cannot erase a replacement.
+func (s *Scheduler) forgetMissingSchedule(ctx context.Context, jobID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if registration, ok := s.registrations[jobID]; ok && ctx.Err() == nil {
+		s.unregisterLocked(jobID, &registration)
+	}
 }

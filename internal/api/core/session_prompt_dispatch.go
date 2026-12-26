@@ -182,8 +182,14 @@ func (h *BaseHandlers) RespondPromptRaw(c *gin.Context, dispatch *PromptDispatch
 		h.respondError(c, http.StatusInternalServerError, err)
 		return
 	}
+	keepAlive := newSSEKeepAlive()
+	defer keepAlive.Stop()
 	for {
 		select {
+		case <-keepAlive.C:
+			if err := WriteSSEComment(writer, sessionStreamKeepAliveComment); err != nil {
+				return
+			}
 		case <-c.Request.Context().Done():
 			return
 		case <-h.StreamDoneChannel():

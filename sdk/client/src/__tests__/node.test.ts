@@ -163,6 +163,16 @@ describe("Node binary lookup", () => {
     }
   });
 
+  it("rejects invalid explicit binaries before a fallback and accepts cancellation", async () => {
+    vi.stubEnv("COMPOZY_BIN", await binary(join(root, "fallback")));
+    await expect(resolveBinary(join(root, "missing"))).rejects.toThrow("binaryPath");
+    vi.stubEnv("COMPOZY_BIN", join(root, "missing"));
+    await expect(resolveBinary()).rejects.toThrow("COMPOZY_BIN");
+    const signal = AbortSignal.abort(new Error("canceled"));
+    await expect(Compozy.start({ home: root, signal })).rejects.toThrow("canceled");
+    await expect(Compozy.connect({ home: root, signal })).rejects.toThrow("canceled");
+  });
+
   it("uses the explicit binary, environment, installed CLI, then PATH", async () => {
     const explicit = await binary(join(root, "explicit"));
     const environment = await binary(join(root, "environment"));

@@ -1178,6 +1178,56 @@ func readBellMigrationNotifications(
 
 func TestAttentionNotificationAutomationFailures(t *testing.T) {
 	t.Parallel()
+	t.Run("Should group failures before paging and acknowledge only frozen members", func(t *testing.T) {
+		t.Parallel()
+		f, db := newBellNotificationFixture(t, &bellMigrationSource{})
+		at := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
+		seedBellAutomationFailures(t, db, at)
+		f.Handlers.Automation = testutil.StubAutomationManager{
+			GetJobFn: func(context.Context, string) (automationpkg.Job, error) {
+				return automationpkg.Job{Name: "Morning briefing"}, nil
+			},
+			GetTriggerFn: func(context.Context, string) (automationpkg.Trigger, error) {
+				return automationpkg.Trigger{Name: "Event briefing"}, nil
+			},
+		}
+		if _, err := db.DB().ExecContext(t.Context(), `WITH RECURSIVE seq(n) AS
+			(VALUES(0) UNION ALL SELECT n+1 FROM seq WHERE n < 99)
+			INSERT INTO automation_runs (id, profile_id, job_id, status, workspace_id, ended_at)
+			SELECT printf('older-%03d', n), ?, printf('other-%03d', n), 'failed', 'ws-1', ? FROM seq`,
+			store.DefaultProfileID, store.FormatTimestamp(at.Add(-time.Hour))); err != nil {
+			t.Fatal(err)
+		}
+		before := readBellMigrationNotifications(t, f, "profile=default&bell_page=1")
+		older := readBellMigrationNotifications(t, f, "profile=default&bell_page=2")
+		if before.Total != 103 || before.NeedsYou != before.Total || len(before.Items) != 100 ||
+			before.Snapshot != older.Snapshot || len(older.Items) != 3 || older.Items[2].RunID != "older-099" {
+			t.Fatalf("first page = %+v, second page = %+v", before, older)
+		}
+		group := before.Items[2]
+		if group.UnreadFailures != 204 || group.RunID != "run-000" || before.Items[1].UnreadFailures != 1 {
+			t.Fatalf("failure groups = %+v", before.Items[:3])
+		}
+		if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO automation_runs
+			(id, profile_id, job_id, status, workspace_id, ended_at)
+			VALUES ('later', ?, 'briefing', 'failed', 'ws-1', ?)`,
+			store.DefaultProfileID, store.FormatTimestamp(at.Add(time.Hour))); err != nil {
+			t.Fatal(err)
+		}
+		body, err := json.Marshal(contract.AcknowledgeAttentionRequest{Snapshot: before.Snapshot, ID: group.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		response := performRequest(t, f.Engine, http.MethodPost,
+			"/notifications/attention/acknowledge?profile=default&surface=bell", body)
+		if response.Code != http.StatusNoContent {
+			t.Fatalf("ack status=%d body=%s", response.Code, response.Body.String())
+		}
+		after := readBellMigrationNotifications(t, f, "profile=default")
+		if after.Total != 103 || after.Items[0].RunID != "later" || after.Items[2].RunID != "run-marketing" {
+			t.Fatalf("individual occurrences after group receipt = %+v", after)
+		}
+	})
 	t.Run(
 		"Should keep failures from all profiles while isolating acknowledgement receipts",
 		func(t *testing.T) {

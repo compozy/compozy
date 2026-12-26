@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"sync"
+
+	"github.com/compozy/compozy/internal/diagnostics"
 )
 
 const maxPendingStderrBytes = 1024 * 1024
@@ -102,4 +104,14 @@ func (w *stderrPipeline) emitLocked(raw []byte) error {
 		}
 	}
 	return resultErr
+}
+
+// Keep each stdout line separate from incomplete stderr records.
+func (w *stderrPipeline) logStdout(line []byte) error {
+	if w == nil {
+		return nil
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.emitLocked([]byte("stdout: " + diagnostics.RedactAndBound(string(line), 4096) + "\n"))
 }

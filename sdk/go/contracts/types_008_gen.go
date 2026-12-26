@@ -7,6 +7,7 @@ import (
 	"time"
 )
 
+// ContextPreCompactPayload is shared by context compaction hooks.
 type ContextPreCompactPayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -34,6 +35,7 @@ type ContextPreCompactPayload struct {
 	Error           string    `json:"error,omitempty"`
 }
 
+// ControlPatch carries the common deny surface shared by mutable hook families.
 type ControlPatch struct {
 	Deny       bool   `json:"deny,omitempty"`
 	DenyReason string `json:"deny_reason,omitempty"`
@@ -48,6 +50,7 @@ type ControlState struct {
 	LoginReqID string `json:"login_req_id,omitempty"`
 }
 
+// CoordinatorContext carries the coordinator identifiers shared across coordinator hooks.
 type CoordinatorContext struct {
 	ProfileID            string `json:"profile_id,omitempty"`
 	WorkspaceID          string `json:"workspace_id,omitempty"`
@@ -61,6 +64,7 @@ type CoordinatorContext struct {
 	Model                string `json:"model,omitempty"`
 }
 
+// CoordinatorLifecyclePayload is shared by committed coordinator lifecycle hooks.
 type CoordinatorLifecyclePayload struct {
 	Event                HookEvent `json:"event"`
 	Timestamp            time.Time `json:"timestamp"`
@@ -80,6 +84,7 @@ type CoordinatorLifecyclePayload struct {
 	Error                string    `json:"error,omitempty"`
 }
 
+// CoordinatorPreSpawnPayload is delivered before the daemon creates a coordinator session.
 type CoordinatorPreSpawnPayload struct {
 	Event                HookEvent `json:"event"`
 	Timestamp            time.Time `json:"timestamp"`
@@ -98,6 +103,7 @@ type CoordinatorPreSpawnPayload struct {
 	DenyReason           string    `json:"deny_reason,omitempty"`
 }
 
+// CoordinatorSpawnPatch mutates or denies coordinator spawn requests.
 type CoordinatorSpawnPatch struct {
 	Deny       bool    `json:"deny,omitempty"`
 	DenyReason string  `json:"deny_reason,omitempty"`
@@ -110,6 +116,11 @@ type CopyEffect struct {
 	Content string `json:"content"`
 }
 
+/*
+CountedCursorPagePayload describes a bounded catalog page. Total is the
+number of rows matching the workspace-scoped filters before the cursor is
+applied, including zero for an empty catalog.
+*/
 type CountedCursorPagePayload struct {
 	NextCursor string `json:"next_cursor,omitempty"`
 	HasMore    bool   `json:"has_more"`
@@ -117,11 +128,14 @@ type CountedCursorPagePayload struct {
 	Limit      int    `json:"limit"`
 }
 
+// DescribeHookEvent binds one supported hook event to every profile or one named profile.
 type DescribeHookEvent struct {
 	Event   HookEvent `json:"event"`
+	Handler bool      `json:"handler,omitempty"`
 	Profile string    `json:"profile,omitempty"`
 }
 
+// DescribeInput declares one typed install input with the manifest [[inputs]] grammar.
 type DescribeInput struct {
 	ID       string               `json:"id"`
 	Prompt   string               `json:"prompt"`
@@ -131,11 +145,13 @@ type DescribeInput struct {
 	Default  json.RawMessage      `json:"default,omitempty"`
 }
 
+// DescribeInputBinding names the environment variable receiving an input value.
 type DescribeInputBinding struct {
 	Type string `json:"type"`
 	Name string `json:"name"`
 }
 
+// DescribePayload is the build-time contract emitted by an SDK describe process.
 type DescribePayload struct {
 	Name                 string                           `json:"name"`
 	Version              string                           `json:"version"`
@@ -156,6 +172,7 @@ type DescribePayload struct {
 	SDK                  DescribeSDKInfo                  `json:"sdk"`
 }
 
+// DescribeProfile declares one profile seeded when an SDK-built extension is installed.
 type DescribeProfile struct {
 	Name        string                      `json:"name"`
 	Color       string                      `json:"color,omitempty"`
@@ -165,21 +182,25 @@ type DescribeProfile struct {
 	Credentials []DescribeProfileCredential `json:"credentials,omitempty"`
 }
 
+// DescribeProfileCredential declares one vault-backed setup requirement.
 type DescribeProfileCredential struct {
 	Provider string `json:"provider"`
 	Slot     string `json:"slot"`
 }
 
+// DescribeProfileDefaults declares profile defaults seeded at creation time.
 type DescribeProfileDefaults struct {
 	Agent    string `json:"agent,omitempty"`
 	Provider string `json:"provider,omitempty"`
 }
 
+// DescribeResourcePath binds one static resource path to every profile or one named profile.
 type DescribeResourcePath struct {
 	Path    string `json:"path"`
 	Profile string `json:"profile,omitempty"`
 }
 
+// DescribeResources declares source-relative static resource paths copied into a generation.
 type DescribeResources struct {
 	Skills        []DescribeResourcePath `json:"skills,omitempty"`
 	Loops         []DescribeResourcePath `json:"loops,omitempty"`
@@ -191,6 +212,7 @@ type DescribeResources struct {
 	Transcript    *TranscriptConfig      `json:"transcript,omitempty"`
 }
 
+// DescribeSDKInfo identifies the SDK and compatibility floor that authored the payload.
 type DescribeSDKInfo struct {
 	Name              string `json:"name"`
 	Version           string `json:"version"`
@@ -198,6 +220,7 @@ type DescribeSDKInfo struct {
 	MinCompozyVersion string `json:"min_compozy_version"`
 }
 
+// DescribeSubprocess declares the generated manifest's extension process entrypoint.
 type DescribeSubprocess struct {
 	Command string            `json:"command"`
 	Args    []string          `json:"args,omitempty"`
@@ -211,6 +234,7 @@ type DetailBody struct {
 	Actions   []RowAction `json:"actions,omitempty"`
 }
 
+// DiagnosticItem is the canonical actionable-diagnostic wire shape.
 type DiagnosticItem struct {
 	ID               string         `json:"id"`
 	Code             string         `json:"code"`
@@ -232,6 +256,7 @@ type Dialog struct {
 	DefaultPrompt string `json:"default_prompt"`
 }
 
+// DialogResponse excludes operator credentials from the Host API.
 type DialogResponse struct {
 	DialogID    string `json:"dialog_id,omitempty"`
 	DocumentGen uint64 `json:"document_gen,omitempty"`

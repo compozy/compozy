@@ -214,6 +214,8 @@ describe("usageNote", () => {
     expect(usageNote(run({ status: "running", budget_on_exceeded: "halt" }))).toContain(
       "stops as exhausted"
     );
+    expect(usageNote(run({ status: "running" }))).toContain("between steps");
+    expect(usageNote(run({ status: "running" }), "pt-BR")).toContain("entre etapas");
     expect(usageNote(run({ status: "failed" }))).toBeNull();
     expect(usageNote(run({ status: "running", historical: true }))).toBeNull();
   });

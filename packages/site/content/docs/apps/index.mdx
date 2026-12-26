@@ -112,8 +112,7 @@ for await (const frame of compozy.events("streamSession", {
 Expected result: a `transcript_snapshot` followed by `transcript_delta` events as the session changes.
 Persist the sequence you have consumed and supply `query: { after_sequence }` on a new subscription.
 The SDK reconnects dropped event streams and 5xx responses with `Last-Event-ID`, starting at 500 ms
-and doubling to 8 seconds. It stops after 20 consecutive failed reconnects; a received frame resets
-that count. A 4xx stops immediately with `CompozyApiError`; malformed event data raises
+and doubling to 8 seconds. It stops after 20 consecutive failed reconnects; a frame or a connection of at least 30 seconds resets that count. A 4xx stops immediately with `CompozyApiError`; malformed event data raises
 `CompozyStreamError`. Abort the signal to end the subscription.
 
 `events()` also reconnects after a clean server close. End the subscription with `controller.abort()`
@@ -156,6 +155,7 @@ Install `@compozy/cli` alongside the client, then use the Node-only entry point:
 ```ts
 import { Compozy } from "@compozy/client/node";
 
+// Omit the optional limit to wait for migrations.
 const compozy = await Compozy.start({
   home: "/tmp/my-app-home",
   timeoutMs: 30000,

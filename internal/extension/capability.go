@@ -129,6 +129,8 @@ var (
 		capabilitySessionReadPath,
 		capabilitySkillsReadPath,
 		capabilityToolReadPath,
+		// The view service restricts each patch to the extension that owns the session.
+		"view.write",
 	}
 )
 

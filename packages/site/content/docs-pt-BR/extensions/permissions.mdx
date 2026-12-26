@@ -113,14 +113,14 @@ Leitura e escrita sempre têm áreas distintas. Assim, uma extensão de revisão
 
 A origem da instalação determina quais permissões da lista declarada a extensão pode receber.
 
-| Origem da instalação                                 | Nível armazenado | Permissões concedidas                                                                                                                                |
-| ---------------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Vínculo de desenvolvimento (`compozy extension dev`) | `workspace`      | Todos os métodos declarados.                                                                                                                         |
-| Caminho local (`compozy extension install ./dir`)    | `user`           | Todos os métodos declarados.                                                                                                                         |
-| Incluída no daemon                                   | `bundled`        | Todos os métodos declarados.                                                                                                                         |
-| Publicada (`curated`, `github`, `git`)               | `marketplace`    | Apenas os métodos dentro do limite de leitura descrito abaixo. Ao conceder acesso, o CompozyOS descarta os demais pedidos e registra um diagnóstico. |
+| Origem da instalação                                 | Nível armazenado | Permissões concedidas                                                                                                                     |
+| ---------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Vínculo de desenvolvimento (`compozy extension dev`) | `workspace`      | Todos os métodos declarados.                                                                                                              |
+| Caminho local (`compozy extension install ./dir`)    | `user`           | Todos os métodos declarados.                                                                                                              |
+| Incluída no daemon                                   | `bundled`        | Todos os métodos declarados.                                                                                                              |
+| Publicada (`curated`, `github`, `git`)               | `marketplace`    | Apenas os métodos dentro do limite descrito abaixo. Ao conceder acesso, o CompozyOS descarta os demais pedidos e registra um diagnóstico. |
 
-Para extensões publicadas, o limite inclui `logs.read`, `observe.read`, `session.read`, `skills.read` e `tool.read`. Uma extensão publicada que declare `sessions/prompt`, `models/refresh` ou `automation/jobs/create` ainda pode ser instalada. O CompozyOS nega esses métodos e identifica cada pedido descartado no relatório de confiança. Como `session.verdict` excede esse limite, a concessão padrão do marketplace não inclui essa permissão. Para concedê-la, o operador pode instalar a extensão de um caminho local ou vinculá-la a um workspace. Consulte o resultado com o comando a seguir.
+Para extensões publicadas, o limite inclui `logs.read`, `observe.read`, `session.read`, `skills.read`, `tool.read` e `view.write`. Extensões do Marketplace podem solicitar `view/patch` para as próprias sessões de visualização. Uma extensão publicada que declare `sessions/prompt`, `models/refresh` ou `automation/jobs/create` ainda pode ser instalada. O CompozyOS nega esses métodos e identifica cada pedido descartado no relatório de confiança. Como `session.verdict` excede esse limite, a concessão padrão do marketplace não inclui essa permissão. Para concedê-la, o operador pode instalar a extensão de um caminho local ou vinculá-la a um workspace. Consulte o resultado com o comando a seguir.
 
 ```bash
 compozy extension provenance <name> -o json
@@ -129,6 +129,11 @@ compozy extension provenance <name> -o json
 Planeje a versão publicada para operações de leitura. Distribua os recursos que alteram o estado do runtime como uma extensão local ou vinculada ao workspace.
 
 ## Aplicação das permissões
+
+A Host API permite 10 chamadas por segundo por extensão, com pico de 20.
+`view/patch` tem limite separado de 60 chamadas por segundo, com pico de 120 no profile e workspace.
+Para `-32002` ou `429`, aguarde `data.retry_after_ms` antes de repetir uma chamada segura.
+Apenas `automation/triggers/create` e `automation/triggers/update` aceitam `webhook_secret_value` na raiz. Nunca registre esse valor nos logs.
 
 A cada chamada da Host API, o CompozyOS verifica as permissões efetivas da extensão. Se negar a chamada, o protocolo retorna o erro `capability_denied` com o nome do método, sem resultados parciais. O CompozyOS calcula as permissões uma vez por escopo da sessão. Considera a lista declarada, o limite da origem e a política de recursos do operador em `[extensions.resources]`. As permissões nunca aumentam durante a execução.
 

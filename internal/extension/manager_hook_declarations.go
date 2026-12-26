@@ -68,5 +68,10 @@ func hookConfigMatcher(cfg HookMatcherConfig) hookspkg.HookMatcher {
 	if cfg.ToolReadOnly != nil {
 		matcher.ToolReadOnly = new(*cfg.ToolReadOnly)
 	}
-	return matcher
+	return (hookspkg.HookMatcherInput{
+		HookMatcher: matcher,
+		LoopName:    cfg.LoopName,
+		LoopRunID:   cfg.LoopRunID,
+		NodeID:      cfg.NodeID,
+	}).Matcher()
 }

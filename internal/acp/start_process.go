@@ -23,13 +23,10 @@ func (d *Driver) launchAgentProcess(ctx context.Context, normalized StartOpts) (
 		return nil, err
 	}
 
-	policy, err := newPermissionPolicy(normalized.Permissions, normalized.Cwd, normalized.AdditionalDirs...)
+	policy, err := launchPermissionPolicy(normalized)
 	if err != nil {
 		return nil, err
 	}
-
-	policy.rules = append([]compozyconfig.PermissionRule(nil), normalized.PermissionRulesValue()...)
-	policy.nativeAgy = !normalized.Inspection && compozyconfig.IsNativeAgyACPCommand(startCommand(normalized))
 	launcher := d.launcherForStart(normalized)
 	identity := startOptsPreparedLaunchIdentity(normalized)
 
@@ -96,6 +93,24 @@ func (d *Driver) launchAgentProcess(ctx context.Context, normalized StartOpts) (
 	go process.waitForExit(ctx, d.processRecordTimeout)
 
 	return process, nil
+}
+
+func launchPermissionPolicy(normalized StartOpts) (permissionPolicy, error) {
+	policy, err := newPermissionPolicy(normalized.Permissions, normalized.Cwd, normalized.AdditionalDirs...)
+	if err != nil {
+		return permissionPolicy{}, err
+	}
+
+	policy.rules = append([]compozyconfig.PermissionRule(nil), normalized.PermissionRulesValue()...)
+	policy.nativeAgy = !normalized.Inspection && compozyconfig.IsNativeAgyACPCommand(startCommand(normalized))
+	policy.requireToolGateway = normalized.PermissionPolicy != nil && normalized.PermissionPolicy.RequireToolGateway
+	if policy.requireToolGateway && (normalized.ToolGateway == nil || policy.nativeAgy) {
+		return permissionPolicy{}, fmt.Errorf(
+			"%w: a required tool hook needs provider approval callbacks",
+			ErrPermissionDenied,
+		)
+	}
+	return policy, nil
 }
 
 func (d *Driver) registerLaunchedAgent(ctx context.Context, process *AgentProcess, handle Handle) error {

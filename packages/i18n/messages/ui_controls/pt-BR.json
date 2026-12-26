@@ -190,6 +190,7 @@
     "ui_controls_repeat_presets": "Predefinições de repetição",
     "ui_controls_run_time": "Horário de execução",
     "ui_controls_repeat_weekdays": "Dias da semana para repetir",
+    "ui_controls_replace_with_weekdays": "Substituir por dias úteis às 08:00",
     "ui_controls_edit_cron_expression": "Editar expressão cron",
     "ui_controls_cron_expression": "Expressão cron",
     "ui_controls_interval_presets": "Intervalos predefinidos",

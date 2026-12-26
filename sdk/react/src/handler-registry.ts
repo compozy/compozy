@@ -104,12 +104,15 @@ export class HandlerRegistry {
       return;
     }
     const startedAt = this.now();
-    await runWithViewRuntime(runtime, () => entry.handler(...args));
+    const completion = runWithViewRuntime(runtime, () =>
+      entry.handler(...args, { signal: runtime.signal })
+    );
     const elapsed = this.now() - startedAt;
     if (elapsed > this.starvationBudgetMS) {
       this.diagnostics.warn(
         `view handler ${id} blocked the event loop for ${Math.round(elapsed)}ms`
       );
     }
+    await completion;
   }
 }

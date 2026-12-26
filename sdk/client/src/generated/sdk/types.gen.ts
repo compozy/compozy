@@ -1442,6 +1442,7 @@ export type AttentionNotificationPayload = {
   source_id: string;
   terminal_id?: string;
   title: string;
+  unread_failures?: number;
   workspace_id: string;
   workspace_label: string;
 };
@@ -13022,6 +13023,7 @@ export type SettingsGlobalShortcutPayload = {
 };
 
 export type SettingsHTTPPayload = {
+  enabled?: boolean | null;
   host: string;
   port: number;
 };
@@ -31871,6 +31873,10 @@ export type ListAttentionNotificationsData = {
      * Read the owner-labeled all-profiles aggregate
      */
     all_profiles?: boolean;
+    /**
+     * One-based page of 100 rows. Group failures by automation, profile and workspace. Omit for individual occurrences.
+     */
+    bell_page?: number;
   };
   url: "/api/notifications/attention";
 };
@@ -31899,7 +31905,7 @@ export type ListAttentionNotificationsError =
 
 export type ListAttentionNotificationsResponses = {
   /**
-   * Exact counts and first 100 rows; snapshot includes every occurrence
+   * Exact counts and up to 100 rows. The snapshot includes every occurrence.
    */
   200: AttentionNotificationsResponse;
 };

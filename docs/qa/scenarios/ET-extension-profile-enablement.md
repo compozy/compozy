@@ -36,3 +36,12 @@ The prior skipped live scenario remains skipped; focused backend checks do not e
 For a workspace installation with a required input, enable must use that workspace's stored
 value for the selected profile. An unconfigured installation in another profile does not prevent
 re-enabling the configured profile. See [ET-extension-setup-inputs](ET-extension-setup-inputs.md).
+
+## Automatic disable
+
+1. Stop a test provider five consecutive times in one profile before it reaches stability.
+2. Confirm one supervisor disable event and one operator notice. Other profiles must retain their enablement.
+3. Restart the daemon. Confirm that Marketplace and the CLI still show the failure count and reason.
+4. Inspect the last 20 redacted records. Verify that no private value appears.
+5. Correct the provider and enable it again. Confirm the old failure disappears and the tool responds.
+6. Disable the extension manually. Confirm the supervisor warning stays absent in English and Brazilian Portuguese.

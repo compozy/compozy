@@ -199,6 +199,13 @@ func (m *Manager) Unarchive(ctx context.Context, name string) (UnarchiveResult, 
 		}
 		m.recordEvent(eventspkg.ProfileUnarchived, result.Profile, opID)
 	}
+	if err := m.store.ResumeProfileLoops(context.WithoutCancel(ctx), result.Profile.ID); err != nil {
+		// Activation already committed. Repeating Unarchive retries recovery without a second lifecycle operation.
+		m.logger.WarnContext(ctx, "profile is active but Loop recovery failed",
+			"profile_id", result.Profile.ID, "error", err,
+			"action", "repeat profile unarchive to retry Loop recovery",
+		)
+	}
 	return result, nil
 }
 

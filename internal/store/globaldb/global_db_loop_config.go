@@ -26,19 +26,19 @@ type loopConfigPatchFlags struct {
 
 func loopConfigPatchFlagsForStore(original looppkg.LoopConfig, normalized looppkg.LoopConfig) loopConfigPatchFlags {
 	return loopConfigPatchFlags{
-		HumanGate:        normalized.HumanGateEnabled != nil,
-		Reattempt:        normalized.ReattemptStrategy != nil,
-		EnabledChecks:    len(original.EnabledChecks) > 0,
-		IterationCap:     normalized.IterationCap != nil,
-		BudgetTokens:     normalized.BudgetTokens != nil,
-		BudgetWallSec:    normalized.BudgetWallSec != nil,
-		BudgetOnExceeded: normalized.BudgetOnExceeded != nil,
-		NoProgressWindow: normalized.NoProgressWindow != nil,
-		FanOutWidth:      normalized.FanOutWidth != nil,
-		GateMaxRevisions: normalized.GateMaxRevisions != nil,
-		RuntimeDefaults:  normalized.RuntimeDefaults != nil,
-		RuntimeRules:     original.RuntimeRules != nil,
-		Environment:      normalized.Environment != nil,
+		HumanGate:        normalized.HumanGateEnabled != nil || original.Cleared["human_gate_enabled"],
+		Reattempt:        normalized.ReattemptStrategy != nil || original.Cleared["reattempt_strategy"],
+		EnabledChecks:    len(original.EnabledChecks) > 0 || original.Cleared["enabled_checks_json"],
+		IterationCap:     normalized.IterationCap != nil || original.Cleared["iteration_cap"],
+		BudgetTokens:     normalized.BudgetTokens != nil || original.Cleared["budget_tokens"],
+		BudgetWallSec:    normalized.BudgetWallSec != nil || original.Cleared["budget_wall_sec"],
+		BudgetOnExceeded: normalized.BudgetOnExceeded != nil || original.Cleared["budget_on_exceeded"],
+		NoProgressWindow: normalized.NoProgressWindow != nil || original.Cleared["no_progress_window"],
+		FanOutWidth:      normalized.FanOutWidth != nil || original.Cleared["fan_out_width"],
+		GateMaxRevisions: normalized.GateMaxRevisions != nil || original.Cleared["gate_max_revisions"],
+		RuntimeDefaults:  normalized.RuntimeDefaults != nil || original.Cleared["runtime_defaults"],
+		RuntimeRules:     original.RuntimeRules != nil || original.Cleared["runtime_rules"],
+		Environment:      normalized.Environment != nil || original.Cleared["environment"],
 	}
 }
 

@@ -7824,6 +7824,41 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 	})
 
+	t.Run("Should store Loop matchers from the native hook tool", func(t *testing.T) {
+		t.Parallel()
+		home := testHomePaths(t)
+		registry := newDaemonNativeRegistry(
+			t,
+			&daemonNativeToolsDeps{
+				HomePaths:    home,
+				Observer:     &nativeObserverStub{},
+				HookBindings: &nativeHookBindingsStub{},
+			},
+			nativeApproveAllPolicyInputs(),
+		)
+		_, err := registry.Call(t.Context(), toolspkg.Scope{Operator: true}, toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDHooksCreate,
+			Input: json.RawMessage(
+				`{"name":"release-loop","event":"loop.execution.enqueued","command":"/bin/echo","matcher":{"loop_name":"release-*","loop_run_id":"run","node_id":"verify"}}`,
+			),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := compozyconfig.LoadForHome(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decls, err := compozyconfig.HookDeclarations(cfg.Hooks, nil)
+		if err != nil || len(decls) != 1 {
+			t.Fatalf("hook declarations=%v, %v", decls, err)
+		}
+		m := decls[0].Matcher.Autonomy
+		if m == nil || m.LoopName != "release-*" || m.LoopRunID != "run" || m.NodeID != "verify" {
+			t.Fatalf("loop filters = %+v", m)
+		}
+	})
+
 	t.Run("Should reject immutable hook sources and secret hook executor inputs", func(t *testing.T) {
 		t.Parallel()
 
@@ -18324,6 +18359,69 @@ func TestNativeSessionResultViews(t *testing.T) {
 				}
 			},
 		)
+	}
+}
+
+func TestToolHookDeniesExternalBackends(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should enforce palette hooks without treating an approval ID as an agent session", func(t *testing.T) {
+		t.Parallel()
+		scope := cmdPaletteToolScope(cmdPaletteToolExecutionRequest())
+		call := toolspkg.CallRequest{
+			ToolID: "ext__notes__capture", ToolCallID: "invocation-a", SessionID: scope.SessionID,
+			ProfileID: scope.ProfileID, WorkspaceID: scope.WorkspaceID, ActorKind: scope.ActorKind,
+			Input: json.RawMessage(`{}`),
+		}
+		denied := errors.New("palette hook denied the call")
+		runner := &nativeToolHookRunner{
+			binder: &nativeWorkspaceInputBinder{},
+			hooks: &fakeHookRuntime{
+				onToolPreCall: func(_ context.Context, payload hookspkg.ToolPreCallPayload) error {
+					if payload.SessionID != "" || payload.ProfileID != scope.ProfileID ||
+						payload.WorkspaceID != scope.WorkspaceID || payload.ToolCallID != call.ToolCallID {
+						t.Errorf("palette hook context = %#v", payload)
+					}
+					return denied
+				},
+			},
+		}
+		descriptor := toolspkg.Descriptor{
+			ID: call.ToolID, Backend: toolspkg.BackendRef{Kind: toolspkg.BackendExtensionHost},
+		}
+		patched, _, err := runner.PreCall(t.Context(), scope, descriptor, call)
+		if !errors.Is(err, denied) || patched.SessionID != scope.SessionID {
+			t.Fatalf("palette PreCall() session = %q, error = %v", patched.SessionID, err)
+		}
+		scope.ActorKind = ""
+		if _, _, err := runner.PreCall(t.Context(), scope, descriptor, call); err == nil || errors.Is(err, denied) {
+			t.Fatalf("PreCall() accepted a palette ID without palette scope, error = %v", err)
+		}
+	})
+
+	for _, backend := range []toolspkg.BackendKind{toolspkg.BackendMCP, toolspkg.BackendExtensionHost} {
+		t.Run(string(backend), func(t *testing.T) {
+			t.Parallel()
+			denied := errors.New("policy rejected the call")
+			call := toolspkg.CallRequest{ToolID: "sample__write", ProfileID: "profile-a", WorkspaceID: "project-a",
+				Input: json.RawMessage(`{"key":"value"}`)}
+			runner := &nativeToolHookRunner{
+				binder: &nativeWorkspaceInputBinder{},
+				hooks: &fakeHookRuntime{
+					onToolPreCall: func(_ context.Context, payload hookspkg.ToolPreCallPayload) error {
+						if payload.ToolID != call.ToolID.String() || payload.ProfileID != call.ProfileID ||
+							payload.WorkspaceID != call.WorkspaceID || !bytes.Equal(payload.ToolInput, call.Input) {
+							t.Errorf("unexpected hook input: %#v", payload)
+						}
+						return denied
+					},
+				},
+			}
+			descriptor := toolspkg.Descriptor{ID: call.ToolID, Backend: toolspkg.BackendRef{Kind: backend}}
+			if _, _, err := runner.PreCall(t.Context(), toolspkg.Scope{}, descriptor, call); !errors.Is(err, denied) {
+				t.Fatalf("PreCall() error = %v, want hook denial", err)
+			}
+		})
 	}
 }
 

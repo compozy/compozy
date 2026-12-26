@@ -4,7 +4,7 @@ area: RT
 title: Open the correct session from the attention bell
 persona: Cora
 journey: J-respond-to-agent-attention
-expected: The bell separates Needs you from Finished, counts exact unread needs-you occurrences across all workspaces and source profiles (sessions, Loop requests/quarantined nodes, automation failures, and retired `task.run.pre_claim` safety notices which Clear all skips until individually dismissed), preserves honest quiet or disconnected states, and activation opens the named Loop/automation or focuses the named session after any required workspace switch.
+expected: The bell separates Needs you from Finished, counts unread rows after grouping automation failures across all workspaces and source profiles (sessions, Loop requests/quarantined nodes, automation failures, and retired `task.run.pre_claim` safety notices which Clear all skips until individually dismissed), preserves honest quiet or disconnected states, and activation opens the named Loop/automation or focuses the named session after any required workspace switch.
 entry_points: web OS shell attention bell; Loop request / quarantined node row; session needs-you or finished row; retired hook safety notice row
 qa_status: untested
 bug_ids: BUG-20260729-session-window-cross-tab-focus
@@ -67,3 +67,13 @@ Switch an open bell between English and Brazilian Portuguese. Check finished ses
 Keep agent questions and user text unchanged. Confirm the session state uses its translated label.
 Inspect a month-old row. Its compact age has an absolute timestamp on hover.
 Confirm that loading and empty states omit Clear all.
+
+## Repeated automation failures
+
+1. Create 101 distinct notifications. Include an older Loop request.
+2. Fail one automation 105 times in one project. Fail it once in another project.
+3. Open the bell. Verify one row per project, the latest run, and the unread failure count.
+4. Select Older. Verify the Loop request remains accessible. Select Newer.
+5. Trigger another failure after the bell read. Dismiss the original group before the next refresh.
+6. Verify that the new failure and the other project remain unread.
+7. Verify that all runs remain available in the automation history.

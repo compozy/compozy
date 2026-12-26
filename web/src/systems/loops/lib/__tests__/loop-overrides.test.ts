@@ -54,9 +54,9 @@ describe("loop-overrides model", () => {
     expect(byKey.fan_out_width).toBe(4);
   });
 
-  it("Should clamp a value to [0, ceiling]", () => {
+  it("Should keep nonnegative iteration caps above 100", () => {
     const [iteration] = buildOverrideFields(effectiveConfig);
-    expect(clampOverrideValue(iteration, 150)).toBe(100);
+    expect(clampOverrideValue(iteration, 150)).toBe(150);
     expect(clampOverrideValue(iteration, -5)).toBe(0);
     expect(clampOverrideValue(iteration, 42)).toBe(42);
   });

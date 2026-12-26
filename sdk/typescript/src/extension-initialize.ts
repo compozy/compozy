@@ -64,14 +64,11 @@ export function parseInitializeRequest(params: unknown): InitializeRequest {
 }
 
 export function validateProtocolVersion(request: InitializeRequest): void {
-  if (!SUPPORTED_PROTOCOL_VERSIONS.includes(request.protocol_version)) {
+  if (!request.supported_protocol_versions.includes("1")) {
     throw new InvalidParamsError("unsupported protocol version", {
       reason: "unsupported_protocol_version",
       protocol_version: request.protocol_version,
       supported_protocol_versions: SUPPORTED_PROTOCOL_VERSIONS,
     });
-  }
-  if (!request.supported_protocol_versions.includes("1")) {
-    throw new InvalidParamsError("supported protocol versions must include 1");
   }
 }

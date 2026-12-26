@@ -31,10 +31,11 @@ type terminalProbe struct {
 	openErr error
 	read    func(uintptr)
 
-	mu    sync.Mutex
-	group int
-	flags uint64
-	err   error
+	mu        sync.Mutex
+	group     int
+	canonical bool
+	echo      bool
+	err       error
 }
 
 func newTerminalProbe(master *os.File) *terminalProbe {
@@ -53,7 +54,8 @@ func (t *terminalProbe) sample(fd uintptr) {
 		t.err = err
 		return
 	}
-	t.flags = uint64(mode.Lflag)
+	t.canonical = mode.Lflag&unix.ICANON != 0
+	t.echo = mode.Lflag&unix.ECHO != 0
 }
 
 // TerminalState reads the foreground group and the line mode with two calls on one descriptor.
@@ -76,7 +78,7 @@ func (p *unixProc) TerminalState() (TerminalState, error) {
 	}
 	state := TerminalState{
 		Foreground: p.probe.group != p.ProcessGroupID(), LineModeKnown: true,
-		Canonical: p.probe.flags&unix.ICANON != 0, Echo: p.probe.flags&unix.ECHO != 0,
+		Canonical: p.probe.canonical, Echo: p.probe.echo,
 	}
 	if state.Foreground {
 		state.ForegroundGroup = p.probe.group

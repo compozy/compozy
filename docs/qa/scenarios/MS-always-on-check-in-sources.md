@@ -384,6 +384,9 @@ preserves both independent choices. The agent created through
 `agent create` must receive the registered fixture command explicitly; registering
 a separate mock agent does not configure that new agent. A driver launched without
 `--fixture` produces a startup failure report instead of exercising proposal picks.
+Review the command in the project `AGENT.md` after `agent create`.
+Record the project root, relative file path and SHA-256 digest in `[[project_approvals]]` in `$COMPOZY_HOME/config.toml`.
+Restart the daemon with the same home. Approve the heartbeat authority and the source separately.
 This focused runtime check does not replace the live-provider and Web journeys above.
 
 ## Rejected runtime configuration recovery

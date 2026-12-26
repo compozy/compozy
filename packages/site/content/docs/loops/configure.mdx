@@ -9,6 +9,8 @@ overlay — the Loop's structure is untouched.
 
 ## What you can tune
 
+To remove a stored limit, clear its field and save. In `PUT /config`, `null` clears an override. Omitted fields keep their values.
+
 The sheet has four groups, all scoped to the checks and limits the Loop already declares:
 
 - **Verification checks** — enable or disable each declared check, and for a generic `command`
@@ -110,6 +112,8 @@ override. JSON files use the same field names.
 
 `max_active_executions_per_workspace` and `reconcile_interval` sit in the top-level `[loops]` table,
 above the `[loops.defaults.*]` tables described below:
+
+The daemon can run four Loop coordinators at once. Each run has at most one active coordinator. A slow gate occupies one slot.
 
 ```toml
 [loops]

@@ -89,6 +89,10 @@ func WriteSSE(writer FlushWriter, msg SSEMessage) error {
 	return writeSSERaw(writer, msg.ID, payload, msg.Name)
 }
 
+func newSSEKeepAlive() *time.Ticker {
+	return time.NewTicker(sessionStreamKeepAliveInterval)
+}
+
 // WriteSSEComment writes one SSE comment frame. EventSource clients ignore
 // comment frames, so stream keep-alives must use this helper instead of data events.
 func WriteSSEComment(writer FlushWriter, comment string) error {

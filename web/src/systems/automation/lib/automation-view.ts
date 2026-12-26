@@ -22,6 +22,8 @@ import {
 import { isAutomationTrigger, type AutomationEntity } from "./automation-entity";
 import {
   automationLastRunAt,
+  parseAutomationSkipReason,
+  type AutomationSkipReason,
   automationScopeLabel,
   formatRelativeTime,
 } from "./automation-formatters";
@@ -35,7 +37,7 @@ export type {
   AutomationStart,
 } from "./automation-sentence";
 
-export type AutomationSkipReasonCode = "self_overlap" | "misfire_grace_exceeded" | "no inputs";
+export type AutomationSkipReasonCode = AutomationSkipReason;
 
 export interface AutomationLastRun {
   id: string;
@@ -109,11 +111,7 @@ function nonEmpty(value: string | null | undefined): string | undefined {
 function toLastRun(entity: AutomationEntity): AutomationLastRun | undefined {
   const run = entity.last_run;
   if (!run) return undefined;
-  const reason = run.skip_reason;
-  const skipReason =
-    reason === "self_overlap" || reason === "misfire_grace_exceeded" || reason === "no inputs"
-      ? reason
-      : undefined;
+  const skipReason = parseAutomationSkipReason(run.skip_reason);
   return {
     id: run.id,
     status: run.status,

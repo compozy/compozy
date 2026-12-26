@@ -1,6 +1,8 @@
 package automation
 
 import (
+	"github.com/compozy/compozy/internal/retry"
+
 	"context"
 	"errors"
 	"fmt"
@@ -229,13 +231,5 @@ func sleepWithContext(ctx context.Context, delay time.Duration) error {
 		return nil
 	}
 
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
+	return retry.WaitWallClock(ctx, delay)
 }

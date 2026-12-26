@@ -4,16 +4,19 @@ package contracts
 
 import "time"
 
+// AgentSoulValidateRequest validates a proposed SOUL.md body or the current file.
 type AgentSoulValidateRequest struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	AgentName   string `json:"agent_name,omitempty"`
 	Body        string `json:"body,omitempty"`
 }
 
+// AgentSpawnedPatch captures optional labels for observation events.
 type AgentSpawnedPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
 
+// AgentSpawnedPayload is shared by spawned, crashed, and stopped hooks.
 type AgentSpawnedPayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -42,6 +45,7 @@ type AgentSpawnedPayload struct {
 	Error           string    `json:"error,omitempty"`
 }
 
+// AgentStartPatch mutates or denies a pre-start operation.
 type AgentStartPatch struct {
 	Deny       bool     `json:"deny,omitempty"`
 	DenyReason string   `json:"deny_reason,omitempty"`
@@ -50,10 +54,12 @@ type AgentStartPatch struct {
 	Cwd        *string  `json:"cwd,omitempty"`
 }
 
+// AgentStoppedPatch captures optional labels for observation events.
 type AgentStoppedPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
 
+// AgentStoppedPayload is shared by spawned, crashed, and stopped hooks.
 type AgentStoppedPayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -82,6 +88,7 @@ type AgentStoppedPayload struct {
 	Error           string    `json:"error,omitempty"`
 }
 
+// AgentUse tells who works on a tab now. It is independent of the control owner.
 type AgentUse struct {
 	Acting  []AgentRef `json:"acting,omitempty"`
 	Waiting []AgentRef `json:"waiting,omitempty"`
@@ -111,6 +118,7 @@ type AnnotatedSessionSummary struct {
 	LastProviderError  string                   `json:"last_provider_error,omitempty"`
 }
 
+// ArtifactRef points to a durable tool output artifact.
 type ArtifactRef struct {
 	URI      string `json:"uri"`
 	Name     string `json:"name,omitempty"`
@@ -130,11 +138,13 @@ type AssetsRegisterResult struct {
 	ThumbAsset string `json:"thumb_asset,omitempty"`
 }
 
+// AuthoredContextActorPayload records redacted actor or origin identity.
 type AuthoredContextActorPayload struct {
 	Kind string `json:"kind"`
 	Ref  string `json:"ref,omitempty"`
 }
 
+// AuthoredContextDiagnosticPayload is a redacted, deterministic authored-context diagnostic.
 type AuthoredContextDiagnosticPayload struct {
 	Code         string                     `json:"code"`
 	Severity     AuthoredDiagnosticSeverity `json:"severity"`
@@ -147,16 +157,19 @@ type AuthoredContextDiagnosticPayload struct {
 	OwnerSurface string                     `json:"owner_surface,omitempty"`
 }
 
+// AuthoredContextLimitsPayload reports stable parser/projection limits.
 type AuthoredContextLimitsPayload struct {
 	MaxBodyBytes           int64 `json:"max_body_bytes"`
 	ContextProjectionBytes int64 `json:"context_projection_bytes,omitempty"`
 	MaxBytes               int64 `json:"max_bytes,omitempty"`
 }
 
+// AuthoredContextObservationPatch captures optional labels for committed autonomy lifecycle events.
 type AuthoredContextObservationPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
 
+// AuthoredContextProvenance carries redacted Soul/Heartbeat source identity.
 type AuthoredContextProvenance struct {
 	ProfileID        string `json:"profile_id,omitempty"`
 	WorkspaceID      string `json:"workspace_id,omitempty"`
@@ -171,8 +184,10 @@ type AuthoredContextProvenance struct {
 	Reason           string `json:"reason,omitempty"`
 }
 
+// AuthoredDiagnosticSeverity is the closed diagnostic severity shared by Soul and Heartbeat DTOs.
 type AuthoredDiagnosticSeverity string
 
+// AuthoredMutationProvenance records who caused a managed authored-context mutation.
 type AuthoredMutationProvenance struct {
 	ActorKind  string `json:"actor_kind,omitempty"`
 	ActorID    string `json:"actor_id,omitempty"`
@@ -180,13 +195,16 @@ type AuthoredMutationProvenance struct {
 	OriginRef  string `json:"origin_ref,omitempty"`
 }
 
+// AuthoredValidationStatus is the closed validation state shared by authored-context surfaces.
 type AuthoredValidationStatus string
 
+// AutomationFirePatch mutates or cancels one automation pre-fire dispatch.
 type AutomationFirePatch struct {
 	Prompt *string `json:"prompt,omitempty"`
 	Cancel bool    `json:"cancel,omitempty"`
 }
 
+// AutomationJobCreateParams is the shared automation job create payload.
 type AutomationJobCreateParams struct {
 	TargetInstanceScope string             `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time         `json:"expires_at,omitempty"`
@@ -208,6 +226,7 @@ type AutomationJobCreateParams struct {
 	FailureLimit        *int               `json:"failure_limit,omitempty"`
 }
 
+// AutomationJobPostFirePayload is delivered after a job fire hands off to a session.
 type AutomationJobPostFirePayload struct {
 	ProfileID   string `json:"profile_id,omitempty"`
 	JobID       string `json:"job_id"`
@@ -218,6 +237,7 @@ type AutomationJobPostFirePayload struct {
 	SessionID   string `json:"session_id,omitempty"`
 }
 
+// AutomationJobPreFirePayload is delivered before a job fire dispatches.
 type AutomationJobPreFirePayload struct {
 	ProfileID   string                     `json:"profile_id,omitempty"`
 	JobID       string                     `json:"job_id"`
@@ -230,6 +250,7 @@ type AutomationJobPreFirePayload struct {
 	Attempt     int                        `json:"attempt,omitempty"`
 }
 
+// AutomationJobRunsParams filters run history for one automation job.
 type AutomationJobRunsParams struct {
 	ID     string    `json:"id"`
 	Status RunStatus `json:"status,omitempty"`

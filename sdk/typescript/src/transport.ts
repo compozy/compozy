@@ -68,6 +68,12 @@ function isResponseFrame(value: unknown): value is ResponseFrame {
   return value.jsonrpc === JSON_RPC_VERSION && "id" in value && !("method" in value);
 }
 
+export class TransportClosedError extends Error {
+  public constructor() {
+    super("transport closed");
+  }
+}
+
 export class StdioTransport implements TransportLike {
   private readonly input: Readable;
   private readonly output: Writable;
@@ -97,7 +103,7 @@ export class StdioTransport implements TransportLike {
       this.fail(error);
     };
     this.onEndBound = () => {
-      this.fail(new Error("transport closed"));
+      this.fail(new TransportClosedError());
     };
   }
 
@@ -131,7 +137,7 @@ export class StdioTransport implements TransportLike {
     if (this.closed) {
       return;
     }
-    this.fail(new Error("transport closed"));
+    this.fail(new TransportClosedError());
   }
 
   public async call<TResult = unknown>(

@@ -317,6 +317,7 @@ User session. A resolve request needs a single profile selection.
 For a TypeScript extension, set `live = true` on the component declaration and provide
 `view.provider` along with `transcript.component_provider`. Request the `view/patch` permission
 when the component changes between operator events, for example from a timer or a subscription.
+Marketplace extensions can request `view/patch` for their own view sessions.
 
 ```tsx
 import {

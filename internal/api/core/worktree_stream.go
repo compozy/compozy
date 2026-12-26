@@ -43,8 +43,14 @@ func (h *BaseHandlers) StreamWorktreeCatalog(c *gin.Context) {
 		h.logSSEWriteFailure(worktreeCatalogChangedEvent, err)
 		return
 	}
+	keepAlive := newSSEKeepAlive()
+	defer keepAlive.Stop()
 	for {
 		select {
+		case <-keepAlive.C:
+			if err := WriteSSEComment(writer, sessionStreamKeepAliveComment); err != nil {
+				return
+			}
 		case <-c.Request.Context().Done():
 			return
 		case <-h.StreamDoneChannel():
@@ -130,8 +136,14 @@ func (h *BaseHandlers) pollWorktreeEvents(
 	currentInterval := baseInterval
 	timer := time.NewTimer(currentInterval)
 	defer timer.Stop()
+	keepAlive := newSSEKeepAlive()
+	defer keepAlive.Stop()
 	for {
 		select {
+		case <-keepAlive.C:
+			if err := WriteSSEComment(writer, sessionStreamKeepAliveComment); err != nil {
+				return
+			}
 		case <-c.Request.Context().Done():
 			return
 		case <-h.StreamDoneChannel():

@@ -21,6 +21,11 @@ export function registerReactViews(
   views: ReactViewMap,
   options: RegisterReactViewsOptions = {}
 ): Extension {
+  if (!extension.definition.permissions?.requires?.includes("view/patch")) {
+    const message = "Declare view/patch to publish React view updates between events.";
+    if (options.diagnostics) options.diagnostics.warn(message);
+    else console.warn(message);
+  }
   return mountReactViewSurface(extension, "cmd_palette", (request, context) => ({
     element: createElement(resolveView(views, request), request.args ?? {}),
     renderer: new ViewRenderer({

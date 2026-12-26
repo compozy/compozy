@@ -66,7 +66,8 @@ func TestDaemonNativeCompaction(t *testing.T) {
 					},
 				},
 				Workspace: e2etest.WorkspaceSeedOptions{
-					Files: map[string]string{".compozy/config.toml": nativeCompactionHookOverlay(t, capture)},
+					ApprovedFiles: []string{".compozy/config.toml"},
+					Files:         map[string]string{".compozy/config.toml": nativeCompactionHookOverlay(t, capture)},
 				},
 			})
 			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)

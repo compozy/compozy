@@ -129,7 +129,11 @@ function quarantineReason(item: LoopNodeInventoryItem, locale = getLocale()): st
   const episodes = entry.episodes.length;
   const attempts = entry.attemptCount;
   const parts = [
-    attempts > 0 ? m.loops_attempts_tries({ attempts }, { locale }) : null,
+    attempts === 1
+      ? m.loops_attempts_one({}, { locale })
+      : attempts > 0
+        ? m.loops_attempts_tries({ attempts }, { locale })
+        : null,
     episodes > 1 ? m.loops_episodes_times({ episodes }, { locale }) : null,
     entry.target === "" ? null : entry.target,
   ].filter(Boolean);

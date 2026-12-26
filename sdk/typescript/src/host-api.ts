@@ -1,4 +1,4 @@
-import { InvalidParamsError, NotInitializedError } from "./errors.js";
+import { InvalidParamsError, NotInitializedError, markHostError } from "./errors.js";
 import type {
   AgentHeartbeatDeleteParams,
   AgentHeartbeatGetParams,
@@ -66,7 +66,11 @@ import type {
 } from "./types.js";
 
 interface HostAPITransport {
-  call<TResult = unknown>(method: string, params?: unknown): Promise<TResult>;
+  call<TResult = unknown>(method: string, params?: unknown, signal?: AbortSignal): Promise<TResult>;
+}
+
+export interface HostCallOptions {
+  signal?: AbortSignal;
 }
 
 interface HostAPIOptions {
@@ -80,82 +84,166 @@ async function callHostMethod<TMethod extends HostAPIMethod>(
   transport: HostAPITransport,
   method: TMethod,
   params: HostMethodParams<TMethod>,
-  isReady: () => boolean
+  isReady: () => boolean,
+  options?: HostCallOptions
 ): Promise<HostMethodResult<TMethod>> {
   if (!isReady()) {
     throw new NotInitializedError();
   }
-  return (await transport.call(method, params)) as HostMethodResult<TMethod>;
+  options?.signal?.throwIfAborted();
+  try {
+    return await transport.call<HostMethodResult<TMethod>>(method, params, options?.signal);
+  } catch (error) {
+    markHostError(error);
+    throw error;
+  }
 }
 
 export class HostAPI {
   private readonly isReady: () => boolean;
 
   public readonly worktrees: {
-    get: (params: WorktreesGetParams) => Promise<WorktreesGetResult>;
-    remove: (params: WorktreesRemoveParams) => Promise<WorktreesRemoveResult>;
+    get: (params: WorktreesGetParams, options?: HostCallOptions) => Promise<WorktreesGetResult>;
+    remove: (
+      params: WorktreesRemoveParams,
+      options?: HostCallOptions
+    ) => Promise<WorktreesRemoveResult>;
   };
 
   public readonly sessions: {
     list: (
-      params?: Omit<SessionsListParams, "annotation" | "cursor" | "limit">
+      params?: Omit<SessionsListParams, "annotation" | "cursor" | "limit">,
+      options?: HostCallOptions
     ) => Promise<SessionSummary[]>;
     listAnnotated: (
-      params: SessionsListParams & Required<Pick<SessionsListParams, "annotation">>
+      params: SessionsListParams & Required<Pick<SessionsListParams, "annotation">>,
+      options?: HostCallOptions
     ) => Promise<SessionsAnnotatedListResult>;
-    createChild: (params: SessionsChildCreateParams) => Promise<SessionsChildCreateResult>;
-    annotate: (params: SessionsAnnotateParams) => Promise<SessionsAnnotateResult>;
-    create: (params: SessionsCreateParams) => Promise<SessionCreateResult>;
-    prompt: (params: SessionsPromptParams) => Promise<SessionPromptResult>;
-    promptStatus: (params: SessionPromptStatusParams) => Promise<SessionPromptStatusResult>;
-    usageSummary: (params: SessionsUsageSummaryParams) => Promise<SessionsUsageSummaryResult>;
-    stop: (params: SessionTargetParams) => Promise<Record<string, never>>;
-    archive: (params: SessionArchiveParams) => Promise<SessionStatus>;
-    unarchive: (params: SessionTargetParams) => Promise<SessionStatus>;
-    status: (params: SessionTargetParams) => Promise<SessionStatus>;
-    events: (params: SessionEventsParams) => Promise<SessionEvent[]>;
-    read: (params: SessionReadParams) => Promise<SessionReadResult>;
-    refreshSoul: (params: SessionSoulRefreshParams) => Promise<AgentSoulPayload>;
-    health: (params: SessionHealthGetParams) => Promise<SessionHealthResponse>;
-    authoredStatus: (params: SessionStatusGetParams) => Promise<SessionStatusResponse>;
+    createChild: (
+      params: SessionsChildCreateParams,
+      options?: HostCallOptions
+    ) => Promise<SessionsChildCreateResult>;
+    annotate: (
+      params: SessionsAnnotateParams,
+      options?: HostCallOptions
+    ) => Promise<SessionsAnnotateResult>;
+    create: (
+      params: SessionsCreateParams,
+      options?: HostCallOptions
+    ) => Promise<SessionCreateResult>;
+    prompt: (
+      params: SessionsPromptParams,
+      options?: HostCallOptions
+    ) => Promise<SessionPromptResult>;
+    promptStatus: (
+      params: SessionPromptStatusParams,
+      options?: HostCallOptions
+    ) => Promise<SessionPromptStatusResult>;
+    usageSummary: (
+      params: SessionsUsageSummaryParams,
+      options?: HostCallOptions
+    ) => Promise<SessionsUsageSummaryResult>;
+    stop: (
+      params: SessionTargetParams,
+      options?: HostCallOptions
+    ) => Promise<Record<string, never>>;
+    archive: (params: SessionArchiveParams, options?: HostCallOptions) => Promise<SessionStatus>;
+    unarchive: (params: SessionTargetParams, options?: HostCallOptions) => Promise<SessionStatus>;
+    status: (params: SessionTargetParams, options?: HostCallOptions) => Promise<SessionStatus>;
+    events: (params: SessionEventsParams, options?: HostCallOptions) => Promise<SessionEvent[]>;
+    read: (params: SessionReadParams, options?: HostCallOptions) => Promise<SessionReadResult>;
+    refreshSoul: (
+      params: SessionSoulRefreshParams,
+      options?: HostCallOptions
+    ) => Promise<AgentSoulPayload>;
+    health: (
+      params: SessionHealthGetParams,
+      options?: HostCallOptions
+    ) => Promise<SessionHealthResponse>;
+    authoredStatus: (
+      params: SessionStatusGetParams,
+      options?: HostCallOptions
+    ) => Promise<SessionStatusResponse>;
   };
 
   public readonly soul: {
-    get: (params: AgentSoulGetParams) => Promise<AgentSoulPayload>;
-    validate: (params: AgentSoulValidateParams) => Promise<AgentSoulPayload>;
-    put: (params: AgentSoulPutParams) => Promise<AgentSoulMutationResponse>;
-    delete: (params: AgentSoulDeleteParams) => Promise<AgentSoulMutationResponse>;
-    history: (params: AgentSoulHistoryParams) => Promise<AgentSoulHistoryResponse>;
-    rollback: (params: AgentSoulRollbackParams) => Promise<AgentSoulMutationResponse>;
+    get: (params: AgentSoulGetParams, options?: HostCallOptions) => Promise<AgentSoulPayload>;
+    validate: (
+      params: AgentSoulValidateParams,
+      options?: HostCallOptions
+    ) => Promise<AgentSoulPayload>;
+    put: (
+      params: AgentSoulPutParams,
+      options?: HostCallOptions
+    ) => Promise<AgentSoulMutationResponse>;
+    delete: (
+      params: AgentSoulDeleteParams,
+      options?: HostCallOptions
+    ) => Promise<AgentSoulMutationResponse>;
+    history: (
+      params: AgentSoulHistoryParams,
+      options?: HostCallOptions
+    ) => Promise<AgentSoulHistoryResponse>;
+    rollback: (
+      params: AgentSoulRollbackParams,
+      options?: HostCallOptions
+    ) => Promise<AgentSoulMutationResponse>;
   };
 
   public readonly heartbeat: {
-    get: (params: AgentHeartbeatGetParams) => Promise<HeartbeatPolicyPayload>;
-    validate: (params: AgentHeartbeatValidateParams) => Promise<HeartbeatPolicyPayload>;
-    put: (params: AgentHeartbeatPutParams) => Promise<HeartbeatMutationResponse>;
-    delete: (params: AgentHeartbeatDeleteParams) => Promise<HeartbeatMutationResponse>;
-    history: (params: AgentHeartbeatHistoryParams) => Promise<HeartbeatHistoryResponse>;
-    rollback: (params: AgentHeartbeatRollbackParams) => Promise<HeartbeatMutationResponse>;
-    status: (params: AgentHeartbeatStatusParams) => Promise<HeartbeatStatusResponse>;
-    wake: (params: AgentHeartbeatWakeParams) => Promise<HeartbeatWakeResponse>;
+    get: (
+      params: AgentHeartbeatGetParams,
+      options?: HostCallOptions
+    ) => Promise<HeartbeatPolicyPayload>;
+    validate: (
+      params: AgentHeartbeatValidateParams,
+      options?: HostCallOptions
+    ) => Promise<HeartbeatPolicyPayload>;
+    put: (
+      params: AgentHeartbeatPutParams,
+      options?: HostCallOptions
+    ) => Promise<HeartbeatMutationResponse>;
+    delete: (
+      params: AgentHeartbeatDeleteParams,
+      options?: HostCallOptions
+    ) => Promise<HeartbeatMutationResponse>;
+    history: (
+      params: AgentHeartbeatHistoryParams,
+      options?: HostCallOptions
+    ) => Promise<HeartbeatHistoryResponse>;
+    rollback: (
+      params: AgentHeartbeatRollbackParams,
+      options?: HostCallOptions
+    ) => Promise<HeartbeatMutationResponse>;
+    status: (
+      params: AgentHeartbeatStatusParams,
+      options?: HostCallOptions
+    ) => Promise<HeartbeatStatusResponse>;
+    wake: (
+      params: AgentHeartbeatWakeParams,
+      options?: HostCallOptions
+    ) => Promise<HeartbeatWakeResponse>;
   };
 
   public readonly observe: {
-    health: () => Promise<ObserveHealth>;
+    health: (options?: HostCallOptions) => Promise<ObserveHealth>;
   };
 
   public readonly logs: {
-    list: (params?: ListLogsParams) => Promise<SessionEvent[]>;
+    list: (params?: ListLogsParams, options?: HostCallOptions) => Promise<SessionEvent[]>;
   };
 
   public readonly skills: {
-    list: (params?: SkillsListParams) => Promise<SkillSummary[]>;
+    list: (params?: SkillsListParams, options?: HostCallOptions) => Promise<SkillSummary[]>;
   };
 
   public readonly resources: {
-    list: (params?: ResourcesListParams) => Promise<ResourceRecord[]>;
-    get: (params: ResourceGetParams) => Promise<ResourceRecord>;
-    snapshot: (params: ResourcesSnapshotParams) => Promise<Record<string, never>>;
+    list: (params?: ResourcesListParams, options?: HostCallOptions) => Promise<ResourceRecord[]>;
+    get: (params: ResourceGetParams, options?: HostCallOptions) => Promise<ResourceRecord>;
+    snapshot: (
+      params: ResourcesSnapshotParams,
+      options?: HostCallOptions
+    ) => Promise<Record<string, never>>;
   };
 
   public constructor(
@@ -165,94 +253,123 @@ export class HostAPI {
     this.isReady = options.isReady ?? (() => true);
 
     this.worktrees = {
-      get: async params => await this.request("worktrees/get", params),
-      remove: async params => await this.request("worktrees/remove", params),
+      get: async (params, callOptions) => await this.request("worktrees/get", params, callOptions),
+      remove: async (params, callOptions) =>
+        await this.request("worktrees/remove", params, callOptions),
     };
     this.sessions = {
-      list: async params => {
-        const result = await this.request("sessions/list", params);
+      list: async (params, callOptions) => {
+        const result = await this.request("sessions/list", params, callOptions);
         if (!Array.isArray(result)) {
           throw new InvalidParamsError("Expected an unfiltered session list");
         }
         return result;
       },
-      listAnnotated: async params => {
-        const result = await this.request("sessions/list", params);
+      listAnnotated: async (params, callOptions) => {
+        const result = await this.request("sessions/list", params, callOptions);
         if (Array.isArray(result)) {
           throw new InvalidParamsError("Expected an annotated session page");
         }
         return result;
       },
-      createChild: async params => await this.request("sessions/children/create", params),
-      annotate: async params => await this.request("sessions/annotate", params),
-      create: async params => await this.request("sessions/create", params),
-      prompt: async params => await this.request("sessions/prompt", params),
-      promptStatus: async params => await this.request("sessions/prompt/status", params),
-      stop: async params => await this.request("sessions/stop", params),
-      archive: async params => await this.request("sessions/archive", params),
-      unarchive: async params => await this.request("sessions/unarchive", params),
-      status: async params => await this.request("sessions/status", params),
-      events: async params => await this.request("sessions/events", params),
-      read: async params => await this.request("sessions/read", params),
-      refreshSoul: async params => await this.request("sessions/soul/refresh", params),
-      health: async params => await this.request("sessions/health/get", params),
-      authoredStatus: async params => await this.request("sessions/status/get", params),
-      usageSummary: async params => await this.request("sessions/usage/summary", params),
+      createChild: async (params, callOptions) =>
+        await this.request("sessions/children/create", params, callOptions),
+      annotate: async (params, callOptions) =>
+        await this.request("sessions/annotate", params, callOptions),
+      create: async (params, callOptions) =>
+        await this.request("sessions/create", params, callOptions),
+      prompt: async (params, callOptions) =>
+        await this.request("sessions/prompt", params, callOptions),
+      promptStatus: async (params, callOptions) =>
+        await this.request("sessions/prompt/status", params, callOptions),
+      stop: async (params, callOptions) => await this.request("sessions/stop", params, callOptions),
+      archive: async (params, callOptions) =>
+        await this.request("sessions/archive", params, callOptions),
+      unarchive: async (params, callOptions) =>
+        await this.request("sessions/unarchive", params, callOptions),
+      status: async (params, callOptions) =>
+        await this.request("sessions/status", params, callOptions),
+      events: async (params, callOptions) =>
+        await this.request("sessions/events", params, callOptions),
+      read: async (params, callOptions) => await this.request("sessions/read", params, callOptions),
+      refreshSoul: async (params, callOptions) =>
+        await this.request("sessions/soul/refresh", params, callOptions),
+      health: async (params, callOptions) =>
+        await this.request("sessions/health/get", params, callOptions),
+      authoredStatus: async (params, callOptions) =>
+        await this.request("sessions/status/get", params, callOptions),
+      usageSummary: async (params, callOptions) =>
+        await this.request("sessions/usage/summary", params, callOptions),
     };
 
     this.soul = {
-      get: async params => await this.request("agents/soul/get", params),
-      validate: async params => await this.request("agents/soul/validate", params),
-      put: async params => await this.request("agents/soul/put", params),
-      delete: async params => await this.request("agents/soul/delete", params),
-      history: async params => await this.request("agents/soul/history", params),
-      rollback: async params => await this.request("agents/soul/rollback", params),
+      get: async (params, callOptions) =>
+        await this.request("agents/soul/get", params, callOptions),
+      validate: async (params, callOptions) =>
+        await this.request("agents/soul/validate", params, callOptions),
+      put: async (params, callOptions) =>
+        await this.request("agents/soul/put", params, callOptions),
+      delete: async (params, callOptions) =>
+        await this.request("agents/soul/delete", params, callOptions),
+      history: async (params, callOptions) =>
+        await this.request("agents/soul/history", params, callOptions),
+      rollback: async (params, callOptions) =>
+        await this.request("agents/soul/rollback", params, callOptions),
     };
 
     this.heartbeat = {
-      get: async params => await this.request("agents/heartbeat/get", params),
-      validate: async params => await this.request("agents/heartbeat/validate", params),
-      put: async params => await this.request("agents/heartbeat/put", params),
-      delete: async params => await this.request("agents/heartbeat/delete", params),
-      history: async params => await this.request("agents/heartbeat/history", params),
-      rollback: async params => await this.request("agents/heartbeat/rollback", params),
-      status: async params => await this.request("agents/heartbeat/status", params),
-      wake: async params => await this.request("agents/heartbeat/wake", params),
+      get: async (params, callOptions) =>
+        await this.request("agents/heartbeat/get", params, callOptions),
+      validate: async (params, callOptions) =>
+        await this.request("agents/heartbeat/validate", params, callOptions),
+      put: async (params, callOptions) =>
+        await this.request("agents/heartbeat/put", params, callOptions),
+      delete: async (params, callOptions) =>
+        await this.request("agents/heartbeat/delete", params, callOptions),
+      history: async (params, callOptions) =>
+        await this.request("agents/heartbeat/history", params, callOptions),
+      rollback: async (params, callOptions) =>
+        await this.request("agents/heartbeat/rollback", params, callOptions),
+      status: async (params, callOptions) =>
+        await this.request("agents/heartbeat/status", params, callOptions),
+      wake: async (params, callOptions) =>
+        await this.request("agents/heartbeat/wake", params, callOptions),
     };
 
     this.observe = {
-      health: async () => await this.request("observe/health", undefined),
+      health: async callOptions => await this.request("observe/health", undefined, callOptions),
     };
 
     this.logs = {
-      list: async params => await this.request("logs/list", params),
+      list: async (params, callOptions) => await this.request("logs/list", params, callOptions),
     };
 
     this.skills = {
-      list: async params => await this.request("skills/list", params),
+      list: async (params, callOptions) => await this.request("skills/list", params, callOptions),
     };
 
     this.resources = {
-      list: async params => {
+      list: async (params, callOptions) => {
         validateResourcesListParams(params);
-        return await this.request("resources/list", params);
+        return await this.request("resources/list", params, callOptions);
       },
-      get: async params => {
+      get: async (params, callOptions) => {
         validateResourceGetParams(params);
-        return await this.request("resources/get", params);
+        return await this.request("resources/get", params, callOptions);
       },
-      snapshot: async params => {
+      snapshot: async (params, callOptions) => {
         validateResourcesSnapshotParams(params);
-        return await this.request("resources/snapshot", params);
+        return await this.request("resources/snapshot", params, callOptions);
       },
     };
   }
 
   public async request<TMethod extends HostAPIMethod>(
     method: TMethod,
-    params: HostMethodParams<TMethod>
+    params: HostMethodParams<TMethod>,
+    options?: HostCallOptions
   ): Promise<HostMethodResult<TMethod>> {
-    return await callHostMethod(this.transport, method, params, this.isReady);
+    return await callHostMethod(this.transport, method, params, this.isReady, options);
   }
 }
 

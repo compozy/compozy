@@ -43,12 +43,12 @@ describe("LoopRunOverrides", () => {
     expect(screen.getByTestId("loop-run-overrides")).not.toHaveTextContent(/cost cap/i);
   });
 
-  it("Should clamp an over-ceiling override and flip the overrides-set badge", () => {
+  it("Should retain an uncapped override and mark the run as changed", () => {
     render(<Harness />);
     openAdvanced();
     const input = screen.getByTestId("loop-run-override-input-iteration_cap");
     fireEvent.change(input, { target: { value: "150" } });
-    expect(input).toHaveValue(100);
+    expect(input).toHaveValue(150);
     expect(screen.getByTestId("loop-run-overrides-badge")).toHaveTextContent(
       "changed for this run"
     );

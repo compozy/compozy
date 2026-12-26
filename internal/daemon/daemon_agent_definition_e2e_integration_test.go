@@ -692,6 +692,38 @@ func agentDefinitionE2EConfigSeed(t *testing.T) e2etest.ConfigSeedOptions {
 	}
 }
 
+func approveAgentDefinitionFixture(t *testing.T, harness *e2etest.RuntimeHarness, name string) string {
+	t.Helper()
+	dir := filepath.Join(
+		compozyconfig.DirName,
+		compozyconfig.ProfilesDirName,
+		compozyconfig.DefaultProfileDirName,
+		compozyconfig.AgentsDirName,
+		name,
+	)
+	file := filepath.Join(dir, compozyconfig.AgentDefinitionFileName)
+	e2etest.ApproveProjectFiles(t, harness.HomePaths, harness.WorkspaceRoot, file)
+	harness.Restart(t)
+	return filepath.Join(harness.WorkspaceRoot, dir)
+}
+
+func agentDefinitionE2EInfo(
+	t *testing.T,
+	ctx context.Context,
+	harness *e2etest.RuntimeHarness,
+	name string,
+) compozycontract.AgentPayload {
+	t.Helper()
+	var shown compozycontract.AgentPayload
+	if err := harness.CLI.RunJSONInDir(
+		ctx, harness.WorkspaceRoot, &shown,
+		"agent", "info", name, "--workspace", harness.WorkspaceRoot, "-o", "json",
+	); err != nil {
+		t.Fatalf("CLI agent info %s error = %v", name, err)
+	}
+	return shown
+}
+
 type agentDefinitionE2EView struct {
 	Name             string
 	Provider         string
@@ -934,6 +966,7 @@ func runDaemonE2EAgentFallbackLedgerOrder(t *testing.T) {
 	); err != nil {
 		t.Fatalf("CLI agent create --fallback-route error = %v", err)
 	}
+	approveAgentDefinitionFixture(t, harness, "ledger-reviewer")
 	session := createFixtureBackedSession(t, ctx, harness, "ledger-reviewer", "ledger order")
 	if _, err := harness.PromptSession(ctx, session.ID, "Implement checkout retry fencing"); err != nil {
 		t.Fatalf("PromptSession(ledger order) error = %v", err)
@@ -1034,13 +1067,14 @@ func runDaemonE2EAgentFallbackChain(t *testing.T) {
 	); err != nil {
 		t.Fatalf("CLI agent create --fallback-route error = %v", err)
 	}
-	var shown compozycontract.AgentPayload
-	if err := harness.CLI.RunJSONInDir(
-		ctx, harness.WorkspaceRoot, &shown,
-		"agent", "info", "seat-reviewer", "--workspace", harness.WorkspaceRoot, "-o", "json",
-	); err != nil {
-		t.Fatalf("CLI agent info error = %v", err)
+	pending := agentDefinitionE2EInfo(t, ctx, harness, "seat-reviewer")
+	if len(pending.FallbackChain) != 1 || pending.FallbackChain[0].Provider != seatProvider ||
+		pending.FallbackChain[0].Model != "fallback-title-model" || pending.FallbackChain[0].Command != "" ||
+		pending.FallbackChain[0].CommandFingerprint != "" {
+		t.Fatalf("unapproved fallback_chain = %#v, want provider and model without a command", pending.FallbackChain)
 	}
+	approveAgentDefinitionFixture(t, harness, "seat-reviewer")
+	shown := agentDefinitionE2EInfo(t, ctx, harness, "seat-reviewer")
 	if len(shown.FallbackChain) != 1 || shown.FallbackChain[0].CommandFingerprint !=
 		compozyconfig.CommandFingerprint(seatTwo) {
 		t.Fatalf("agent fallback_chain = %#v, want the seat-two route", shown.FallbackChain)
@@ -1269,14 +1303,7 @@ func TestDaemonE2ECheckInProposalPickCLI(t *testing.T) {
 			"-o",
 			"json",
 		)
-		dir := filepath.Join(
-			harness.WorkspaceRoot,
-			compozyconfig.DirName,
-			compozyconfig.ProfilesDirName,
-			"default",
-			compozyconfig.AgentsDirName,
-			"pick-agent",
-		)
+		dir := approveAgentDefinitionFixture(t, harness, "pick-agent")
 		if err := os.MkdirAll(filepath.Join(dir, "sources"), 0700); err != nil {
 			t.Fatal(err)
 		}

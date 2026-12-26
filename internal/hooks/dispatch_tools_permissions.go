@@ -1,6 +1,27 @@
 package hooks
 
-import "context"
+import (
+	"context"
+	"strings"
+)
+
+// RequiresToolGateway reports whether this session needs provider approval callbacks.
+// The tool name and its read-only status are known only when the provider makes a call.
+func (h *Hooks) RequiresToolGateway(session SessionContext) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	selected, _ := selectMatchingHooks(h.snapshot[HookToolPreCall], ToolPreCallPayload{SessionContext: session},
+		func(m HookMatcher, p ToolPreCallPayload) bool {
+			return m.matchSessionContext(p.SessionContext, false)
+		})
+	for _, hook := range selected {
+		if hook.Required && !strings.HasPrefix(hook.Matcher.ToolID, "compozy__") &&
+			!strings.HasPrefix(hook.Matcher.ToolID, "mcp__") && !strings.HasPrefix(hook.Matcher.ToolID, "ext__") {
+			return true
+		}
+	}
+	return false
+}
 
 // DispatchToolPreCall runs the tool.pre_call hook pipeline.
 func (h *Hooks) DispatchToolPreCall(ctx context.Context, payload ToolPreCallPayload) (ToolPreCallPayload, error) {

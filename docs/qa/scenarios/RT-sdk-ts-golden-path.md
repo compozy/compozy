@@ -26,3 +26,7 @@ QA impact 2026-10-18: a missing session returns status 404 with session_not_foun
 the daemon error message. Catalog reads choose an explicit workspace or all_workspaces=true;
 app credentials cannot register a workspace or read operator diagnostics. The runtime SDK journey
 checks these real HTTP boundaries as well as allowed catalog and live-stream revocation.
+
+Run a prompt that emits no event for more than five minutes. Confirm that the first subsequent delta arrives once.
+Keep the events subscription idle across 20 reconnects. Confirm that the next event arrives without a retry error.
+Send a session attachment with a profile and runtime selection. Verify the profile and attachment on the resulting turn.

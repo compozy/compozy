@@ -2,6 +2,7 @@ package speccycle
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 
@@ -95,6 +96,9 @@ func (v *panelView) apply(ctx context.Context, next *contracts.Panel) bool {
 	ops, err := panel.Diff(v.tree, *next)
 	if err == nil && len(ops) > 0 {
 		err = v.updates.Patch(ops...)
+		if errors.Is(err, sdk.ErrPanelResetRequired) && ctx.Err() == nil {
+			err = v.updates.Reset(*next)
+		}
 	}
 	if err == nil {
 		v.tree = *next

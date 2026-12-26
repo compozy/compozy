@@ -4,6 +4,7 @@ package contracts
 
 import "time"
 
+// ACPCapsPayload is the JSON representation of ACP capabilities.
 type ACPCapsPayload struct {
 	SupportsLoadSession   bool                         `json:"supports_load_session"`
 	SupportsForkSession   bool                         `json:"supports_fork_session"`
@@ -15,6 +16,7 @@ type ACPCapsPayload struct {
 	ConfigOptions         []SessionConfigOptionPayload `json:"config_options,omitempty"`
 }
 
+// AcceptedCapabilities is the subset the extension accepted for this session.
 type AcceptedCapabilities struct {
 	Provides    []string        `json:"provides"`
 	Permissions []HostAPIMethod `json:"permissions"`
@@ -43,16 +45,22 @@ type ActionOutcome string
 
 type ActorKind string
 
+/*
+AgentACPOptionSelection captures one typed ACP option selection in a public
+runtime contract. Exactly one of ValueID or BoolValue must be set.
+*/
 type AgentACPOptionSelection struct {
 	ID        string `json:"id"`
 	ValueID   string `json:"value_id,omitempty"`
 	BoolValue *bool  `json:"bool_value,omitempty"`
 }
 
+// AgentCrashedPatch captures optional labels for observation events.
 type AgentCrashedPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
 
+// AgentCrashedPayload is shared by spawned, crashed, and stopped hooks.
 type AgentCrashedPayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -81,17 +89,20 @@ type AgentCrashedPayload struct {
 	Error           string    `json:"error,omitempty"`
 }
 
+// AgentHeartbeatDeleteParams removes HEARTBEAT.md through the managed authoring service.
 type AgentHeartbeatDeleteParams struct {
 	WorkspaceID    string `json:"workspace_id,omitempty"`
 	AgentName      string `json:"agent_name"`
 	ExpectedDigest string `json:"expected_digest"`
 }
 
+// AgentHeartbeatGetParams identifies one workspace-visible Heartbeat policy.
 type AgentHeartbeatGetParams struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	AgentName   string `json:"agent_name"`
 }
 
+// AgentHeartbeatHistoryParams lists managed HEARTBEAT.md authoring revisions.
 type AgentHeartbeatHistoryParams struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	AgentName   string `json:"agent_name"`
@@ -99,6 +110,7 @@ type AgentHeartbeatHistoryParams struct {
 	Cursor      string `json:"cursor,omitempty"`
 }
 
+// AgentHeartbeatPolicyResolvedPayload is delivered after Heartbeat policy/status resolution.
 type AgentHeartbeatPolicyResolvedPayload struct {
 	Event            HookEvent `json:"event"`
 	Timestamp        time.Time `json:"timestamp"`
@@ -116,6 +128,7 @@ type AgentHeartbeatPolicyResolvedPayload struct {
 	Summary          string    `json:"summary,omitempty"`
 }
 
+// AgentHeartbeatPutParams creates or replaces HEARTBEAT.md through the managed authoring service.
 type AgentHeartbeatPutParams struct {
 	ApproveAuthoritySHA256 string `json:"approve_authority_sha256,omitempty"`
 	WorkspaceID            string `json:"workspace_id,omitempty"`
@@ -125,6 +138,7 @@ type AgentHeartbeatPutParams struct {
 	IdempotencyKey         string `json:"idempotency_key,omitempty"`
 }
 
+// AgentHeartbeatRollbackParams restores a prior HEARTBEAT.md revision or snapshot body.
 type AgentHeartbeatRollbackParams struct {
 	WorkspaceID    string `json:"workspace_id,omitempty"`
 	AgentName      string `json:"agent_name"`
@@ -134,6 +148,7 @@ type AgentHeartbeatRollbackParams struct {
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }
 
+// AgentHeartbeatStatusParams composes policy, wake state, and optional session health.
 type AgentHeartbeatStatusParams struct {
 	WorkspaceID             string `json:"workspace_id,omitempty"`
 	AgentName               string `json:"agent_name"`
@@ -142,12 +157,14 @@ type AgentHeartbeatStatusParams struct {
 	IncludeRecentWakeEvents bool   `json:"include_recent_wake_events,omitempty"`
 }
 
+// AgentHeartbeatValidateParams validates a proposed HEARTBEAT.md body.
 type AgentHeartbeatValidateParams struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	AgentName   string `json:"agent_name,omitempty"`
 	Body        string `json:"body"`
 }
 
+// AgentHeartbeatWakeAfterPayload is delivered after a managed Heartbeat wake decision.
 type AgentHeartbeatWakeAfterPayload struct {
 	Event             HookEvent `json:"event"`
 	Timestamp         time.Time `json:"timestamp"`
@@ -177,6 +194,7 @@ type AgentHeartbeatWakeAfterPayload struct {
 	Source            string    `json:"source,omitempty"`
 }
 
+// AgentHeartbeatWakeBeforePayload is delivered before a managed Heartbeat wake decision.
 type AgentHeartbeatWakeBeforePayload struct {
 	Event            HookEvent `json:"event"`
 	Timestamp        time.Time `json:"timestamp"`
@@ -203,6 +221,7 @@ type AgentHeartbeatWakeBeforePayload struct {
 	DryRun           bool      `json:"dry_run,omitempty"`
 }
 
+// AgentHeartbeatWakeParams asks for one manual advisory Heartbeat wake decision.
 type AgentHeartbeatWakeParams struct {
 	WorkspaceID    string              `json:"workspace_id,omitempty"`
 	AgentName      string              `json:"agent_name"`
@@ -212,6 +231,7 @@ type AgentHeartbeatWakeParams struct {
 	IdempotencyKey string              `json:"idempotency_key,omitempty"`
 }
 
+// AgentHeartbeatWakePatch can veto proactive checks without affecting legacy wake sources.
 type AgentHeartbeatWakePatch struct {
 	Reason string            `json:"reason,omitempty"`
 	Labels map[string]string `json:"labels,omitempty"`

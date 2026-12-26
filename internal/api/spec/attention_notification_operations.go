@@ -1,6 +1,10 @@
 package spec
 
-import "github.com/compozy/compozy/internal/api/contract"
+import (
+	"slices"
+
+	"github.com/compozy/compozy/internal/api/contract"
+)
 
 const (
 	specAPINotificationsAttentionPath   = "/api/notifications/attention"
@@ -23,9 +27,12 @@ func attentionNotificationOperations() []OperationSpec {
 			OperationID: "listAttentionNotifications",
 			Summary:     "List unread operator notifications across all workspaces and source profiles",
 			Tags:        []string{specNotificationsKey}, Transports: []Transport{TransportHTTP, TransportUDS},
-			Parameters: parameters,
+			Parameters: append(slices.Clone(parameters), intQueryParam(
+				"bell_page",
+				"One-based page of 100 rows. Group failures by automation, profile and workspace. Omit for individual occurrences.",
+			)),
 			Responses: []ResponseSpec{
-				{Status: 200, Description: "Exact counts and first 100 rows; snapshot includes every occurrence",
+				{Status: 200, Description: "Exact counts and up to 100 rows. The snapshot includes every occurrence.",
 					Body: contract.AttentionNotificationsResponse{}},
 				{Status: 400, Description: "Invalid scope", Body: contract.ErrorPayload{}},
 				{Status: 403, Description: specOperatorSurfaceDescription, Body: contract.ErrorPayload{}},

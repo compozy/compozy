@@ -15,6 +15,7 @@ import (
 
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 func (e *TriggerEngine) hookCompletionEnvelope(
@@ -105,12 +106,17 @@ func sessionEnvelope(kind string, sess *session.Session) (ActivationEnvelope, er
 		}
 	}
 
+	owner := ""
+	if info.InitiatorKind == string(workspaceaccess.ActorAutomation) {
+		owner = strings.TrimSpace(info.InitiatorID)
+	}
 	return ActivationEnvelope{
-		Kind:        kind,
-		Scope:       scopeFromWorkspaceID(workspaceID),
-		WorkspaceID: workspaceID,
-		Source:      ActivationSourceObserver,
-		Data:        data,
+		InitiatingAutomationID: owner,
+		Kind:                   kind,
+		Scope:                  scopeFromWorkspaceID(workspaceID),
+		WorkspaceID:            workspaceID,
+		Source:                 ActivationSourceObserver,
+		Data:                   data,
 	}, nil
 }
 
@@ -151,10 +157,14 @@ func webhookSignaturePayload(timestamp time.Time, payload []byte) []byte {
 
 func decodeWebhookSignature(signature string) ([]byte, error) {
 	trimmed := strings.TrimSpace(signature)
-	if !strings.HasPrefix(trimmed, webhookSignaturePrefix) {
-		return nil, ErrWebhookSignatureInvalid
+	encoded, ok := strings.CutPrefix(trimmed, webhookSignaturePrefix)
+	if !ok {
+		encoded, ok = strings.CutPrefix(trimmed, webhookDeliverySignaturePrefix)
+		if !ok {
+			return nil, ErrWebhookSignatureInvalid
+		}
 	}
-	decoded, err := hex.DecodeString(strings.TrimPrefix(trimmed, webhookSignaturePrefix))
+	decoded, err := hex.DecodeString(encoded)
 	if err != nil || len(decoded) != sha256.Size {
 		return nil, ErrWebhookSignatureInvalid
 	}

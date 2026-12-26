@@ -31,6 +31,12 @@ compozy.prompt(input: PromptInput): Promise<PromptReply>
   <SdkField name="expectedTurnId" type="string">
     Sent to the daemon as `expected_turn_id`.
   </SdkField>
+  <SdkField name="attachments" type="PromptAttachmentRef[]" />
+  <SdkField name="browserAnnotations" type="PromptBrowserAnnotation[]" />
+  <SdkField name="inReplyTo" type="string" />
+  <SdkField name="runtime" type="PromptRuntimeSelectionPayload" />
+  <SdkField name="supersede" type="boolean" />
+  <SdkField name="profile" type="string" />
   <SdkField name="signal" type="AbortSignal">
     Stops reading without canceling the daemon's turn.
   </SdkField>
@@ -48,6 +54,23 @@ const reply = await compozy.prompt({
 if (reply.kind === "stream") {
   for await (const chunk of reply.chunks) console.log(chunk);
 }
+```
+
+Upload the file to the same session and profile before you send the prompt.
+
+```ts
+const { attachment } = await compozy.sessions.uploadSessionAttachment({
+  path: { workspace_id: "workspace-id", session_id: "session-id" },
+  body: { file: new Blob(["Example"], { type: "text/plain" }) },
+  query: { profile: "default" },
+});
+const response = await compozy.prompt({
+  workspaceId: "workspace-id",
+  sessionId: "session-id",
+  profile: "default",
+  message: "Read the attached file.",
+  attachments: [attachment],
+});
 ```
 
 </SdkSymbol>

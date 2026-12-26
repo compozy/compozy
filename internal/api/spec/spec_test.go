@@ -2793,6 +2793,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addRemoteToolInvokeResponses(baseline)
 		addComputerPlacementSchemas(t, baseline)
 		addSettingsMCPHeaderPresence(t, baseline)
+		addSettingsHTTPEnabled(t, baseline)
 		addMCPFailureClass(t, baseline)
 		deprecateRetiredWindowManagerSettings(t, baseline)
 		correctSessionTimeoutRemovalRelease(t, baseline)
@@ -2888,6 +2889,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		}
 		oldComponents := baseline["components"].(map[string]any)["schemas"].(map[string]any)
 		newComponents := current["components"].(map[string]any)["schemas"].(map[string]any)
+		addAttentionBellSchemas(t, baseline, current)
 		addTranscriptViewBlockField(t, baseline, newComponents)
 		removeRetiredGatewaySchemas(t, baseline)
 		addMCPHotActivationSchemas(t, baseline, current)
@@ -3444,6 +3446,38 @@ func addAttentionTerminalApprovalSchema(t *testing.T, baseline map[string]any) {
 			"required": []any{"count", "profile_id", "workspace_id"},
 		},
 	}
+}
+
+func addAttentionBellSchemas(t *testing.T, baseline, current map[string]any) {
+	t.Helper()
+	const path = "/api/notifications/attention"
+	operation := nodeAt(t, baseline, "paths", path, "get")
+	parameters := operation["parameters"].([]any)
+	want := map[string]any{
+		"in": "query", "name": "bell_page",
+		"schema": map[string]any{"type": "integer", "format": "int32"},
+	}
+	// The schema walk compares parameter schemas. Pin the name, location and optionality here.
+	actual, ok := nodeAt(t, current, "paths", path, "get")["parameters"].([]any)
+	if !ok || len(actual) != len(parameters)+1 {
+		t.Fatalf("attention GET has %d parameters, want %d with bell_page", len(actual), len(parameters)+1)
+	}
+	page := maps.Clone(actual[len(parameters)].(map[string]any))
+	delete(page, "description")
+	if page["required"] == false {
+		delete(page, "required")
+	}
+	if !reflect.DeepEqual(page, want) {
+		t.Fatalf("attention page parameter = %#v, want %#v", page, want)
+	}
+	operation["parameters"] = append(parameters, want)
+
+	schema := nodeAt(t, operation, "responses", "200", "content", "application/json", "schema")
+	properties := nodeAt(t, schema, "properties", "items", "items", "properties")
+	if _, exists := properties["unread_failures"]; exists {
+		t.Fatal("historical attention items already contain unread_failures")
+	}
+	properties["unread_failures"] = map[string]any{"type": "integer"}
 }
 
 func addOTelStatusSchema(t *testing.T, baseline map[string]any) {

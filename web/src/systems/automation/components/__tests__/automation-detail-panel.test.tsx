@@ -443,7 +443,7 @@ describe("AutomationDetailPanel", () => {
       expect(completed).toHaveTextContent("42s");
       expect(completed.querySelector("[data-state='done']")).not.toBeNull();
       expect(screen.getByTestId("automation-run-run_missed")).toHaveTextContent(
-        "MissedCompozyOS was off at the start time"
+        "MissedThe start window expired"
       );
 
       fireEvent.click(completed);
@@ -454,7 +454,7 @@ describe("AutomationDetailPanel", () => {
       fireEvent.click(screen.getByTestId("automation-run-run_missed"));
       expect(screen.getByTestId("automation-run-drawer-run_001")).not.toBeVisible();
       expect(screen.getByTestId("automation-run-drawer-run_missed")).toHaveTextContent(
-        "CompozyOS was off at the start time."
+        "The start window expired."
       );
     });
 

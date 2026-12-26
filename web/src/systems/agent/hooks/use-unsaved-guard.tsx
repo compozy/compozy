@@ -15,6 +15,8 @@ import {
 
 export interface UseUnsavedGuardOptions {
   dirty: boolean;
+  /** An external store can finish saving and navigate before React removes the previous blocker. */
+  hasPendingEdits?: () => boolean;
   /** Entity display name interpolated into the confirmation copy. */
   entityName: string;
   /**
@@ -61,6 +63,7 @@ const NO_CLOSE_QUESTION = createAtom<UnsavedCloseQuestion | null>(null);
  */
 export function useUnsavedGuard({
   dirty,
+  hasPendingEdits,
   entityName,
   onDiscard,
   resourceKey,
@@ -74,15 +77,16 @@ export function useUnsavedGuard({
   // Stable while the window and the shell's answers are: the blocker registers once.
   const shouldBlockFn = useCallback<ShouldBlockFn>(
     args =>
-      windowId === null ||
-      windows === null ||
-      // Each route's search schema is its own type; the shell compares plain search records.
-      windows.replacesWindowContent(windowId, {
-        pathname: args.next.pathname,
-        search: Object.fromEntries(Object.entries(args.next.search)),
-        routeId: args.next.routeId,
-      }),
-    [windowId, windows]
+      (hasPendingEdits?.() ?? true) &&
+      (windowId === null ||
+        windows === null ||
+        // Each route's search schema is its own type; the shell compares plain search records.
+        windows.replacesWindowContent(windowId, {
+          pathname: args.next.pathname,
+          search: Object.fromEntries(Object.entries(args.next.search)),
+          routeId: args.next.routeId,
+        })),
+    [windowId, windows, hasPendingEdits]
   );
   const blocker = useBlocker({
     shouldBlockFn,

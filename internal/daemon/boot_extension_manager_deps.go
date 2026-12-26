@@ -85,6 +85,7 @@ func (d *Daemon) extensionManagerDeps(
 				now:    d.now,
 			},
 			notifier: newExtensionPaletteNotifier(state),
+			outbox:   sessionOperatorNoticeOutboxDependency(state.registry),
 		},
 		CompozyExecutable: d.executable,
 	}

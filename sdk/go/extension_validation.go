@@ -135,6 +135,9 @@ func toolExecutionError(err error, call ExtensionToolCallRequest, sensitiveField
 		extensionHandlerKey: call.Handler,
 		extensionErrorKey:   message,
 	}
+	if remote, ok := errors.AsType[*hostResponseError](err); ok {
+		data["host_code"] = remote.rpc.Code
+	}
 	if len(sensitiveFields) > 0 {
 		data["input"] = redactSensitiveInput(call.Input, sensitiveFields)
 		data["sensitive_input_fields"] = sensitiveFields

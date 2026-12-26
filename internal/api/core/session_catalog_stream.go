@@ -79,8 +79,14 @@ func (h *BaseHandlers) streamSessionCatalogEvents(
 	owners map[string]profileOwnerIdentity,
 	actor workspaceaccess.ActorRef,
 ) {
+	keepAlive := newSSEKeepAlive()
+	defer keepAlive.Stop()
 	for {
 		select {
+		case <-keepAlive.C:
+			if err := WriteSSEComment(writer, sessionStreamKeepAliveComment); err != nil {
+				return
+			}
 		case <-c.Request.Context().Done():
 			return
 		case <-h.StreamDoneChannel():
