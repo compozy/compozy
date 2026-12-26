@@ -14,6 +14,13 @@ import (
 	"github.com/compozy/compozy/internal/hooks"
 )
 
+const (
+	projectDeclarationWaiting = "waiting"
+	projectPermissionsKey     = "permissions"
+	projectAgentsKey          = "agents"
+	projectRolesKey           = "roles"
+)
+
 type ProjectDeclaration struct {
 	ID, Kind, Source, Name string
 	Details                []ProjectDeclarationDetail
@@ -105,7 +112,7 @@ func (c *Config) ProjectDeclarations(root string) []ProjectDeclaration {
 		d.ID = ProjectDeclarationID(d.Kind, d.Source, d.Name)
 		d.Details = slices.Clone(d.Details)
 		if d.State == "" {
-			d.State = "waiting"
+			d.State = projectDeclarationWaiting
 			d.Active = waitingProjectActive(d, false)
 		}
 		result = append(result, d)
@@ -138,7 +145,7 @@ func (c *Config) ApplyProjectApprovals(root string, agents []AgentDef, approved 
 		d.ID = ProjectDeclarationID(d.Kind, d.Source, d.Name)
 		grant, ok := grants[d.ID]
 		if !ok || grant.Digest != d.Digest {
-			d.State = "waiting"
+			d.State = projectDeclarationWaiting
 			d.Active = waitingProjectActive(*d, true)
 			continue
 		}
@@ -191,7 +198,7 @@ func (c *Config) ApprovedProjectHooks(path string, decls []hooks.HookDecl) []hoo
 func (c *Config) WaitingProjectHooks() []hooks.HookDecl {
 	var result []hooks.HookDecl
 	for _, item := range c.project.items {
-		if item.hook != nil && item.declaration.State == "waiting" {
+		if item.hook != nil && item.declaration.State == projectDeclarationWaiting {
 			result = append(result, item.hook.Clone())
 		}
 	}
@@ -205,16 +212,14 @@ func (d ProjectDeclaration) MatchesConfigPath(path []string) bool {
 		return false
 	}
 	switch d.Kind {
-	case "permissions":
+	case projectPermissionsKey:
 		if d.Name == "mode" {
-			return slices.Equal(path, []string{"permissions", "mode"})
+			return slices.Equal(path, []string{projectPermissionsKey, "mode"})
 		}
-		return len(path) == 4 && path[0] == "agents" && path[1] == AgentOverridesConfigKey &&
-			d.Name == "agents."+path[2] && path[3] == "permissions"
+		return d.matchesAgentOverride(path, projectPermissionsKey)
 	case "role":
-		return slices.Equal(path, []string{"roles", d.Name, "fallback_chain"}) ||
-			len(path) == 4 && path[0] == "agents" && path[1] == AgentOverridesConfigKey &&
-				d.Name == "agents."+path[2] && path[3] == "fallback_chain"
+		return slices.Equal(path, []string{projectRolesKey, d.Name, "fallback_chain"}) ||
+			d.matchesAgentOverride(path, "fallback_chain")
 	case "provider":
 		if len(path) < 3 || path[0] != "providers" || CanonicalProviderName(path[1]) != d.Name {
 			return false
@@ -229,6 +234,11 @@ func (d ProjectDeclaration) MatchesConfigPath(path []string) bool {
 		}
 	}
 	return false
+}
+
+func (d ProjectDeclaration) matchesAgentOverride(path []string, field string) bool {
+	name, ok := strings.CutPrefix(d.Name, projectAgentsKey+".")
+	return ok && name != "" && slices.Equal(path, []string{projectAgentsKey, AgentOverridesConfigKey, name, field})
 }
 
 // WithoutProjectConsent removes the default profile grants before a fallback to project settings.

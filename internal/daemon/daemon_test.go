@@ -7411,7 +7411,6 @@ hooks:
 		replaced := write("third-command", "Replaced")
 		record(ctx, &edited, replaced, "waiting")
 		record(operator, nil, replaced, "approved")
-
 	})
 }
 

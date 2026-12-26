@@ -75,7 +75,7 @@ func (p permissionPolicy) providerMode(
 
 func planningMode(mode string) bool {
 	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case "plan", "read-only", "readonly", "read_only":
+	case "plan", sessionModeReadOnly, "readonly", sessionModeReadOnlyUnderscore:
 		return true
 	default:
 		return false
@@ -87,7 +87,7 @@ func planningMode(mode string) bool {
 func homeCallbackMode(modes []string, provider string) string {
 	candidates := permissionGatewayModeCandidates()
 	if compozyconfig.CanonicalProviderName(provider) == "codex" {
-		candidates = append([]string{"read-only"}, candidates...)
+		candidates = append([]string{sessionModeReadOnly}, candidates...)
 	}
 	for _, callback := range candidates {
 		for _, candidate := range modes {

@@ -12,12 +12,14 @@ import (
 )
 
 const (
-	sessionConfigValueOff        = "off"
-	sessionConfigModelKey        = "model"
-	sessionConfigModeKey         = "mode"
-	sessionModeAgent             = "agent"
-	sessionModeAsk               = "ask"
-	sessionModeBypassPermissions = "bypassPermissions"
+	sessionConfigValueOff         = "off"
+	sessionConfigModelKey         = "model"
+	sessionConfigModeKey          = "mode"
+	sessionModeAgent              = "agent"
+	sessionModeReadOnly           = "read-only"
+	sessionModeReadOnlyUnderscore = "read_only"
+	sessionModeAsk                = "ask"
+	sessionModeBypassPermissions  = "bypassPermissions"
 )
 
 func (d *Driver) applySessionMode(
@@ -36,8 +38,6 @@ func (d *Driver) applySessionMode(
 	if configurable {
 		modes = configOptionChoices(option)
 	}
-	modeID := process.permissions.providerMode(modes, permissions, process.toolGateway != nil,
-		process.permissionModeProvider(), process.reviewerMode)
 	homeEdits := process.permissions.guardsHomeEdits(permissions)
 	if (process.permissions.requireToolGateway || homeEdits) && process.executionPolicy != ExecutionPolicyTriage {
 		// A callback must run before permission policy, even for approve-all sessions.
@@ -52,32 +52,10 @@ func (d *Driver) applySessionMode(
 			)
 			return true, classifySessionModeRejection(sessionConfigValueOff, err)
 		}
-		if process.permissions.requireToolGateway && homeEdits {
-			modeID = homeCallbackMode(modes, process.permissionModeProvider())
-		} else if process.permissions.requireToolGateway {
-			modeID = preferredSessionMode(
-				modes,
-				compozyconfig.PermissionModeApproveReads,
-				true,
-				process.permissionModeProvider(),
-				"",
-			)
-		}
-		if process.permissions.requireToolGateway && modeID == "" {
-			return false, fmt.Errorf("%w: provider %q has no approval mode for a required tool hook",
-				ErrPermissionDenied, process.permissionModeProvider())
-		}
 	}
-	if process.executionPolicy == ExecutionPolicyTriage {
-		modeID = triageReadOnlyMode(process.permissionModeProvider(), modes)
-		if modeID == "" {
-			return false, fmt.Errorf(
-				"%w: provider %q offers no verified read-only mode; "+
-					"configure agents.heartbeat.triage_provider with a read-only-capable provider",
-				ErrTriageUnsupported,
-				process.permissionModeProvider(),
-			)
-		}
+	modeID, err := selectSessionMode(process, modes, permissions)
+	if err != nil {
+		return false, err
 	}
 	if modeID == "" {
 		return false, nil
@@ -94,7 +72,7 @@ func (d *Driver) applySessionMode(
 		return true, classifySessionModeRejection(modeID, err)
 	}
 
-	_, err := process.sendControlRequest[acpsdk.SetSessionModeResponse](ctx,
+	_, err = process.sendControlRequest[acpsdk.SetSessionModeResponse](ctx,
 		acpsdk.AgentMethodSessionSetMode,
 		acpsdk.SetSessionModeRequest{
 			SessionId: acpsdk.SessionId(process.SessionID),
@@ -106,6 +84,48 @@ func (d *Driver) applySessionMode(
 	}
 	process.setConfigOptionCurrent(sessionConfigModeKey, modeID)
 	return true, nil
+}
+
+func selectSessionMode(
+	process *AgentProcess,
+	modes []string,
+	permissions compozyconfig.PermissionMode,
+) (string, error) {
+	provider := process.permissionModeProvider()
+	if process.executionPolicy == ExecutionPolicyTriage {
+		mode := triageReadOnlyMode(provider, modes)
+		if mode == "" {
+			return "", fmt.Errorf(
+				"%w: provider %q offers no verified read-only mode; "+
+					"configure agents.heartbeat.triage_provider with a read-only-capable provider",
+				ErrTriageUnsupported, provider,
+			)
+		}
+		return mode, nil
+	}
+	if !process.permissions.requireToolGateway {
+		return process.permissions.providerMode(
+			modes,
+			permissions,
+			process.toolGateway != nil,
+			provider,
+			process.reviewerMode,
+		), nil
+	}
+	var mode string
+	if process.permissions.guardsHomeEdits(permissions) {
+		mode = homeCallbackMode(modes, provider)
+	} else {
+		mode = preferredSessionMode(modes, compozyconfig.PermissionModeApproveReads, true, provider, "")
+	}
+	if mode == "" {
+		return "", fmt.Errorf(
+			"%w: provider %q has no approval mode for a required tool hook",
+			ErrPermissionDenied,
+			provider,
+		)
+	}
+	return mode, nil
 }
 
 // classifySessionModeRejection marks a provider refusal of the policy-derived mode, on either
@@ -380,8 +400,8 @@ func sessionModeCandidates(permissions compozyconfig.PermissionMode) []string {
 		return []string{"acceptEdits", "accept-edits", "workspace-write", "accept_edits", "auto_edit"}
 	case compozyconfig.PermissionModeApproveReads, compozyconfig.PermissionModeDenyAll:
 		return []string{
-			"read-only",
-			"read_only",
+			sessionModeReadOnly,
+			sessionModeReadOnlyUnderscore,
 			"readOnly",
 			EventTypePlan,
 			sessionModeAsk,

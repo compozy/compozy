@@ -80,11 +80,11 @@ func collectProjectSkills(ws *workspace.ResolvedWorkspace) {
 	for _, path := range ws.Skills {
 		var source skills.SkillSource
 		switch path.DiscoveryLayer() {
-		case "workspace", "":
+		case config.WorkspaceDiscoverySourceWorkspace, "":
 			source = skills.SourceWorkspace
-		case "workspace_profile":
+		case config.WorkspaceDiscoverySourceWorkspaceProfile:
 			source = skills.SourceWorkspaceProfile
-		case "additional":
+		case config.WorkspaceDiscoverySourceAdditional:
 			source = skills.SourceAdditional
 		default:
 			continue
