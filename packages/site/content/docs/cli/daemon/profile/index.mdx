@@ -10,7 +10,8 @@ Capture a runtime profile over the local daemon socket (experimental)
 ### Synopsis
 
 Capture cpu, heap, allocs, goroutine, goroutineleak, mutex, block or threadcreate as a raw .pprof file.
-Experimental; local UDS only. CPU, mutex and block captures sample for 1–120 seconds.
+Use trace to save an execution trace for go tool trace.
+Only the local socket supports captures. CPU, mutex, block and trace accept 1–120 seconds.
 Mutex/block sampling is enabled only during the capture. Profiles contain runtime stacks,
 counts and ID labels, without prompt or file contents. Concurrent CPU captures return
 profile_busy. Snapshot profiles reject --seconds. Inspect with go tool pprof; use -tags
@@ -25,6 +26,8 @@ compozy daemon profile <kind> [flags]
 ```
   compozy daemon profile cpu --seconds 30 --file cpu.pprof
   compozy daemon profile heap --file heap.pprof
+  compozy daemon profile trace --seconds 5 --file execution.trace
+  compozy daemon profile list -o json
   go tool pprof -top cpu.pprof
   go tool pprof -http :0 cpu.pprof
   go tool pprof -tagfocus session_id=sess-example cpu.pprof
@@ -33,9 +36,9 @@ compozy daemon profile <kind> [flags]
 ### Options
 
 ```
-      --file string   Destination .pprof file (required)
+      --file string   Destination .pprof or .trace file (required)
   -h, --help          help for profile
-      --seconds int   Capture duration for cpu, mutex and block (1–120 seconds) (default 30)
+      --seconds int   Capture duration for cpu, mutex, block and trace (1–120 seconds) (default 30)
 ```
 
 ### Options inherited from parent commands
@@ -62,3 +65,9 @@ Example:
 ```bash
 compozy daemon profile <kind> -o json
 ```
+
+## Subcommands
+
+| Command                                                      | Description                                         |
+| ------------------------------------------------------------ | --------------------------------------------------- |
+| [compozy daemon profile list](/docs/cli/daemon/profile/list) | List automatic captures in the local CompozyOS home |
