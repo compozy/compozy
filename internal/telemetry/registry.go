@@ -327,10 +327,18 @@ var instruments = map[string]instrument{
 	},
 	MetricDBWriteAdmissionWait: {kind: kindHistogram, unit: "s", keys: newKeySet(AttrDBOperation)},
 
-	MetricClientInteractionDuration: {kind: kindHistogram, unit: "s", keys: newKeySet(AttrClientRoute, AttrClientSource)},
-	MetricClientLongFrameDuration:   {kind: kindHistogram, unit: "s", keys: newKeySet(AttrClientRoute, AttrClientSource)},
-	MetricDesktopProcessCPU:         {kind: kindHistogram, unit: "%", keys: newKeySet(AttrDesktopProcessType)},
-	MetricDesktopProcessMemory:      {kind: kindHistogram, unit: "By", keys: newKeySet(AttrDesktopProcessType)},
+	MetricClientInteractionDuration: {
+		kind: kindHistogram,
+		unit: "s",
+		keys: newKeySet(AttrClientRoute, AttrClientSource),
+	},
+	MetricClientLongFrameDuration: {
+		kind: kindHistogram,
+		unit: "s",
+		keys: newKeySet(AttrClientRoute, AttrClientSource),
+	},
+	MetricDesktopProcessCPU:    {kind: kindHistogram, unit: "%", keys: newKeySet(AttrDesktopProcessType)},
+	MetricDesktopProcessMemory: {kind: kindHistogram, unit: "By", keys: newKeySet(AttrDesktopProcessType)},
 
 	MetricTokens: {
 		kind: kindCounter, unit: "{token}",
