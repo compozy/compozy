@@ -8,6 +8,17 @@ WHERE p.session_id IN (SELECT a.session_id FROM case_attempts a WHERE a.case_id 
 AND (p.status IN ('pending', 'orphaned') OR p.created_at >= (SELECT MIN(f.started_at) FROM case_attempts f WHERE f.case_id = sqlc.arg(case_id)))
 ORDER BY p.created_at, p.interaction_id;
 
+-- name: ListCaseCredentialSessions :many
+-- Requests have no turn ID. Their one-second precision cannot distinguish work in the same second.
+-- Truncate both UTC bounds before conversion because SQLite can round fractional seconds up.
+SELECT DISTINCT a.session_id
+FROM case_attempts a
+JOIN credential_requests r ON r.session_id = a.session_id AND r.status = 'pending'
+LEFT JOIN case_attempt_turns t ON t.attempt_id = a.id AND t.session_id = a.session_id
+WHERE a.case_id = ? AND (t.attempt_id IS NOT NULL OR a.kind IN ('check', 'delegated'))
+AND r.created_at BETWEEN unixepoch(substr(COALESCE(t.started_at, a.started_at), 1, 19))
+                     AND unixepoch(substr(COALESCE(t.ended_at, a.ended_at), 1, 19));
+
 -- name: ListCaseNativeSubagents :many
 -- A subagent with no recorded turn stays alone, so its own time decides which attempt started it.
 SELECT s.parent_session_id, s.parent_turn_id, CAST(MIN(s.created_at) AS TEXT) AS first_at, COUNT(*) AS total

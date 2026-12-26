@@ -25,6 +25,41 @@ func (q *Queries) GetCaseTurnReceiptAt(ctx context.Context, arg GetCaseTurnRecei
 	return created_at, err
 }
 
+const listCaseCredentialSessions = `-- name: ListCaseCredentialSessions :many
+SELECT DISTINCT a.session_id
+FROM case_attempts a
+JOIN credential_requests r ON r.session_id = a.session_id AND r.status = 'pending'
+LEFT JOIN case_attempt_turns t ON t.attempt_id = a.id AND t.session_id = a.session_id
+WHERE a.case_id = ? AND (t.attempt_id IS NOT NULL OR a.kind IN ('check', 'delegated'))
+AND r.created_at BETWEEN unixepoch(substr(COALESCE(t.started_at, a.started_at), 1, 19))
+                     AND unixepoch(substr(COALESCE(t.ended_at, a.ended_at), 1, 19))
+`
+
+// Requests have no turn ID. Their one-second precision cannot distinguish work in the same second.
+// Truncate both UTC bounds before conversion because SQLite can round fractional seconds up.
+func (q *Queries) ListCaseCredentialSessions(ctx context.Context, caseID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listCaseCredentialSessions, caseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var session_id string
+		if err := rows.Scan(&session_id); err != nil {
+			return nil, err
+		}
+		items = append(items, session_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCaseInteractions = `-- name: ListCaseInteractions :many
 SELECT p.session_id, p.turn_id, p.kind, p.title, p.status, p.created_at, CAST(COALESCE(p.resolved_at, '') AS TEXT) AS resolved_at
 FROM session_pending_interactions p

@@ -13,20 +13,8 @@ import (
 	"github.com/compozy/compozy/internal/cases"
 	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
-
-func credentialRow(workspace, session, id string, now time.Time) credential.Request {
-	return credential.Request{
-		RequestID:   id,
-		SessionID:   session,
-		WorkspaceID: workspace,
-		ProfileID:   store.DefaultProfileID,
-		Subject:     []byte("{}"),
-		UseDigest:   id,
-		CreatedAt:   now,
-		ExpiresAt:   now.Add(time.Hour),
-	}
-}
 
 func TestCredentialStore(t *testing.T) {
 	t.Parallel()
@@ -305,6 +293,53 @@ func TestCredentialStore(t *testing.T) {
 // The case filter must follow a decision even if no hook observes it and no further turn starts.
 func TestCredentialCaseAttention(t *testing.T) {
 	t.Parallel()
+	t.Run("Should include the last second of a check without a recorded turn", func(t *testing.T) {
+		t.Parallel()
+		db, workspace, id, at := subagentFixture(t)
+		caseID := seedBoundaryCase(t, db, workspace, "CHECK-1")
+		end := at.Add(time.Minute + time.Millisecond)
+		if err := sqlcgen.New(db.DB()).InsertCaseAttempt(t.Context(), sqlcgen.InsertCaseAttemptParams{
+			ID: "check", CaseID: caseID, Kind: caseKindCheck, SessionID: id,
+			WorkspaceID: workspace, ProfileID: store.DefaultProfileID, LastStatus: "completed",
+			StartedAt: store.FormatTimestamp(at), EndedAt: store.FormatTimestamp(end),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		insertCasePasswordRequest(t, db, workspace, id, end.Add(time.Millisecond))
+		assertCredentialCaseState(t, db, cases.NewService(db.Cases()), caseID, "needs_operator", store.FormatTimestamp(end))
+	})
+	t.Run("Should keep a completed pick settled when unrelated work requests a password", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, id, _ := subagentFixture(t)
+		at := time.Now().UTC().Truncate(time.Second).Add(-3*time.Minute - time.Microsecond)
+		caseID := seedCaseLifecycleAttempt(t, db, workspace, id, at, false)
+		end := at.Add(time.Minute)
+		if err := db.RecordCaseTurnEnd(ctx, id, "picked-turn", "completed", "", end); err != nil {
+			t.Fatal(err)
+		}
+		service := cases.NewService(db.Cases())
+		assertCredentialCaseState(t, db, service, caseID, "settled", store.FormatTimestamp(end))
+		before := caseRow(t, db, caseID)
+		later := end.Add(time.Microsecond)
+		if err := db.UpdateSessionState(ctx, store.SessionStateUpdate{
+			ID: id, State: "active", UpdatedAt: later,
+			Liveness: &store.SessionLivenessMeta{Activity: &store.SessionActivityMeta{TurnID: "unrelated"}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		insertCasePasswordRequest(t, db, workspace, id, later)
+		assertCredentialCaseState(t, db, service, caseID, "settled", store.FormatTimestamp(end))
+		if after := caseRow(t, db, caseID); after.UpdatedAt != before.UpdatedAt {
+			t.Fatalf("unrelated work moved the case from %s to %s", before.UpdatedAt, after.UpdatedAt)
+		}
+		page, err := service.List(ctx, cases.Query{Stage: "all", States: []string{"needs_operator"}}, cases.AccessFilter{
+			AllProfiles: true, AllWorkspaces: true,
+		})
+		if err != nil || len(page.Cases) != 0 {
+			t.Fatalf("unrelated request returned %d cases in needs_operator, error = %v", len(page.Cases), err)
+		}
+	})
 	for _, tc := range []struct {
 		name        string
 		whole, stop bool
@@ -324,12 +359,7 @@ func TestCredentialCaseAttention(t *testing.T) {
 			}
 			service := cases.NewService(db.Cases())
 			assertCredentialCaseState(t, db, service, caseID, "in_progress", "")
-			clock := func() time.Time { return at.Add(time.Second) }
-			if err := db.CredentialTransaction(ctx, clock, func(tx credential.Transaction, now time.Time) error {
-				return tx.Insert(credentialRow(workspace, id, "open", now))
-			}); err != nil {
-				t.Fatal(err)
-			}
+			insertCasePasswordRequest(t, db, workspace, id, at.Add(time.Second))
 			assertCredentialCaseState(t, db, service, caseID, "needs_operator", "")
 			end := at.Add(time.Minute)
 			if err := db.RecordCaseTurnEnd(ctx, id, "picked-turn", "completed", "", end); err != nil {
