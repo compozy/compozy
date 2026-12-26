@@ -656,6 +656,7 @@ func TestAppSDKArtifacts(t *testing.T) {
 			}
 		}
 		for id, snippets := range map[string][]string{
+			"getExtensionLogs":        {"compozy.extensions.getExtensionLogs(", "c.GetExtensionLogs(ctx"},
 			"getSessionChangePatches": {`"path": ["path"]`, `Path: []string{"path"}`},
 			"listOpenAIModels":        {`client.New(ctx, client.WithBaseURL("http://127.0.0.1:2123"))`},
 			"listProviders":           {"client.New(ctx)"},

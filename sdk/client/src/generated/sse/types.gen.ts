@@ -2508,6 +2508,10 @@ export type StreamGlobalSessionData = {
   };
   query?: {
     /**
+     * Resume cursor when Last-Event-ID cannot be set; the header takes precedence
+     */
+    last_event_id?: string;
+    /**
      * Initial cursor when Last-Event-ID is not supplied
      */
     after_sequence?: number;
@@ -2718,6 +2722,10 @@ export type StreamLoopRunEventsData = {
      */
     after_sequence?: string;
     /**
+     * Resume cursor when Last-Event-ID cannot be set; the header takes precedence
+     */
+    last_event_id?: string;
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
@@ -2779,6 +2787,10 @@ export type StreamSessionData = {
     session_id: string;
   };
   query?: {
+    /**
+     * Resume cursor when Last-Event-ID cannot be set; the header takes precedence
+     */
+    last_event_id?: string;
     /**
      * Initial cursor when Last-Event-ID is not supplied
      */
@@ -2958,6 +2970,10 @@ export type StreamWorktreeData = {
      * Replay events after this durable sequence
      */
     after_sequence?: number;
+    /**
+     * Resume cursor when Last-Event-ID cannot be set; the header takes precedence
+     */
+    last_event_id?: string;
   };
   url: "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/stream";
 };

@@ -138,7 +138,7 @@ func sdkOperationKind(operation spec.OperationSpec) string {
 	if operation.OperationID == "sendSessionPrompt" {
 		return sdkKindPrompt
 	}
-	upgrade := false
+	upgrade, httpSuccess := false, false
 	for _, response := range operation.Responses {
 		if response.ContentType == sdkContentTypeSSE {
 			return sdkKindSSE
@@ -146,11 +146,15 @@ func sdkOperationKind(operation spec.OperationSpec) string {
 		if response.Status == 101 {
 			upgrade = true
 		}
+		if response.Status >= 200 && response.Status < 300 {
+			httpSuccess = true
+		}
 	}
 	if strings.Contains(operation.Stream, sdkKindSSE) {
 		return sdkKindSSE
 	}
-	if upgrade {
+	// An optional upgrade must preserve the ordinary HTTP method.
+	if upgrade && !httpSuccess {
 		return sdkKindWebSocket
 	}
 	return sdkJSONName

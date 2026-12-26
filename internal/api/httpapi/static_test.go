@@ -140,7 +140,9 @@ func TestStaticRoutesServeEmbeddedAssets(t *testing.T) {
 		}
 		resp := fetch(http.MethodGet, script, "br, gzip", "")
 		if resp.Code != http.StatusOK || resp.Header().Get("Vary") != "Accept-Encoding" ||
-			resp.Header().Get("Content-Encoding") != "gzip" || !strings.Contains(resp.Header().Get("Content-Type"), "javascript") {
+			resp.Header().
+				Get("Content-Encoding") !=
+				"gzip" || !strings.Contains(resp.Header().Get("Content-Type"), "javascript") {
 			t.Fatalf("GET compressed script = %d, %v", resp.Code, resp.Header())
 		}
 		length := strconv.Itoa(resp.Body.Len())
@@ -156,15 +158,18 @@ func TestStaticRoutesServeEmbeddedAssets(t *testing.T) {
 			t.Fatal(err)
 		}
 		head := fetch(http.MethodHead, script, "gzip", "")
-		if head.Body.Len() != 0 || head.Header().Get("Content-Length") != length || head.Header().Get("Content-Encoding") != "gzip" {
+		if head.Body.Len() != 0 || head.Header().Get("Content-Length") != length ||
+			head.Header().Get("Content-Encoding") != "gzip" {
 			t.Fatalf("HEAD compressed script = %v, body size = %d", head.Header(), head.Body.Len())
 		}
 		plain := fetch(http.MethodGet, script, "gzip;q=0", "")
-		if plain.Header().Get("Content-Encoding") != "" || plain.Header().Get("Vary") != "Accept-Encoding" || plain.Body.String() != data {
+		if plain.Header().Get("Content-Encoding") != "" || plain.Header().Get("Vary") != "Accept-Encoding" ||
+			plain.Body.String() != data {
 			t.Fatalf("GET plain script = %v, body size = %d", plain.Header(), plain.Body.Len())
 		}
 		part := fetch(http.MethodGet, script, "gzip", "bytes=2-7")
-		if part.Code != http.StatusPartialContent || part.Header().Get("Content-Encoding") != "" || part.Body.String() != data[2:8] {
+		if part.Code != http.StatusPartialContent || part.Header().Get("Content-Encoding") != "" ||
+			part.Body.String() != data[2:8] {
 			t.Fatalf("GET script range = %d, %v, body = %q", part.Code, part.Header(), part.Body.String())
 		}
 		unversioned := fetch(http.MethodGet, "/main.js", "gzip", "")

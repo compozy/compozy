@@ -42,11 +42,14 @@ func (f StreamGlobalSessionFrame) AsErrorPayload() (*ErrorPayload, error) {
 func (c *Client) StreamGlobalSession(ctx context.Context, params StreamGlobalSessionParams) (*Stream[StreamGlobalSessionFrame], error) {
 	path := "/api/sessions/{session_id}/stream"
 	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.LastEventIDQuery != nil {
+		query.Set("last_event_id", *params.LastEventIDQuery)
+	}
 	headers := http.Header{}
 	if params.LastEventID != nil {
 		headers.Set("Last-Event-ID", *params.LastEventID)
 	}
-	query := url.Values{}
 	if params.AfterSequence != nil {
 		query.Set("after_sequence", strconv.FormatInt(*params.AfterSequence, 10))
 	}
@@ -174,12 +177,13 @@ func (c *Client) StreamLogs(ctx context.Context, params StreamLogsParams) (*Stre
 
 // StreamLoopRunEventsParams carries the path, query, and header parameters.
 type StreamLoopRunEventsParams struct {
-	WorkspaceID   string  `url:"workspace_id"`
-	RunID         string  `url:"run_id"`
-	AfterSequence *string `url:"after_sequence"`
-	LastEventID   *string `url:"Last-Event-ID"`
-	Profile       *string `url:"profile"`
-	AllProfiles   *bool   `url:"all_profiles"`
+	WorkspaceID      string  `url:"workspace_id"`
+	RunID            string  `url:"run_id"`
+	AfterSequence    *string `url:"after_sequence"`
+	LastEventIDQuery *string `url:"last_event_id"`
+	LastEventID      *string `url:"Last-Event-ID"`
+	Profile          *string `url:"profile"`
+	AllProfiles      *bool   `url:"all_profiles"`
 }
 
 // StreamLoopRunEventsFrame preserves each response payload; select its variant using the event name or HTTP status.
@@ -237,6 +241,9 @@ func (c *Client) StreamLoopRunEvents(ctx context.Context, params StreamLoopRunEv
 	if params.AfterSequence != nil {
 		query.Set("after_sequence", *params.AfterSequence)
 	}
+	if params.LastEventIDQuery != nil {
+		query.Set("last_event_id", *params.LastEventIDQuery)
+	}
 	headers := http.Header{}
 	if params.LastEventID != nil {
 		headers.Set("Last-Event-ID", *params.LastEventID)
@@ -273,17 +280,18 @@ func (c *Client) StreamProviderUsage(ctx context.Context, params StreamProviderU
 
 // StreamSessionParams carries the path, query, and header parameters.
 type StreamSessionParams struct {
-	WorkspaceID   string  `url:"workspace_id"`
-	SessionID     string  `url:"session_id"`
-	LastEventID   *string `url:"Last-Event-ID"`
-	AfterSequence *int64  `url:"after_sequence"`
-	Frames        *string `url:"frames"`
-	Epoch         *int64  `url:"epoch"`
-	Generation    *int64  `url:"generation"`
-	Limit         *int    `url:"limit"`
-	ToolImages    *string `url:"tool_images"`
-	Profile       *string `url:"profile"`
-	AllProfiles   *bool   `url:"all_profiles"`
+	WorkspaceID      string  `url:"workspace_id"`
+	SessionID        string  `url:"session_id"`
+	LastEventIDQuery *string `url:"last_event_id"`
+	LastEventID      *string `url:"Last-Event-ID"`
+	AfterSequence    *int64  `url:"after_sequence"`
+	Frames           *string `url:"frames"`
+	Epoch            *int64  `url:"epoch"`
+	Generation       *int64  `url:"generation"`
+	Limit            *int    `url:"limit"`
+	ToolImages       *string `url:"tool_images"`
+	Profile          *string `url:"profile"`
+	AllProfiles      *bool   `url:"all_profiles"`
 }
 
 // StreamSessionFrame preserves each response payload; select its variant using the event name or HTTP status.
@@ -402,44 +410,4 @@ func (f StreamSessionFrame) AsErrorPayload() (*ErrorPayload, error) {
 		return nil, err
 	}
 	return &out, nil
-}
-
-// StreamSession Stream raw session events or fenced transcript changes
-func (c *Client) StreamSession(ctx context.Context, params StreamSessionParams) (*Stream[StreamSessionFrame], error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/stream"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	headers := http.Header{}
-	if params.LastEventID != nil {
-		headers.Set("Last-Event-ID", *params.LastEventID)
-	}
-	query := url.Values{}
-	if params.AfterSequence != nil {
-		query.Set("after_sequence", strconv.FormatInt(*params.AfterSequence, 10))
-	}
-	if params.Frames != nil {
-		query.Set("frames", *params.Frames)
-	}
-	if params.Epoch != nil {
-		query.Set("epoch", strconv.FormatInt(*params.Epoch, 10))
-	}
-	if params.Generation != nil {
-		query.Set("generation", strconv.FormatInt(*params.Generation, 10))
-	}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	if params.ToolImages != nil {
-		query.Set("tool_images", *params.ToolImages)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return newStream[StreamSessionFrame](ctx, c, "GET", path, headers, nil, "streamSession")
 }
