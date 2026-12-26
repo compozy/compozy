@@ -11,6 +11,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { LocaleProvider } from "@compozy/i18n/react";
 import { UIProvider } from "@compozy/ui";
 
 import type { OsWindow } from "../../lib/os-types";
@@ -203,6 +204,32 @@ describe("OsSplitView", () => {
       node => node.getAttribute("aria-label")
     );
     expect(labels).toEqual(["Move to new tab", "Close window"]);
+  });
+
+  it("Should keep Hide terminal separate from Close window across a language change", () => {
+    const hide = vi.fn();
+    const close = vi.fn();
+    const head = (locale: "en" | "pt-BR") => (
+      <LocaleProvider locale={locale}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <OsWindowSurface title="Terminal" onHideTerminal={hide} onClose={close} />
+        </UIProvider>
+      </LocaleProvider>
+    );
+    const { rerender } = render(head("en"));
+    const button = screen.getByRole("button", { name: "Hide terminal" });
+    fireEvent.click(button);
+    expect(hide).toHaveBeenCalledTimes(1);
+    expect(close).not.toHaveBeenCalled();
+
+    rerender(head("pt-BR"));
+    expect(button).toHaveAccessibleName("Ocultar terminal");
+    fireEvent.click(button);
+    expect(hide).toHaveBeenCalledTimes(2);
+    expect(close).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Fechar janela" }));
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(hide).toHaveBeenCalledTimes(2);
   });
 
   it("Should take the head's edge from the window's scroller, not from a box inside it", () => {

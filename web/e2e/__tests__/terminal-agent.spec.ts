@@ -574,6 +574,13 @@ test("E2E-021: a password prompt is answered in the conversation and its termina
       timeout: 20_000,
     });
     await expect(harness.sessionWin).toBeVisible();
+    await terminalWindow.getByRole("button", { name: "Hide terminal" }).click();
+    await expect(terminalWindow).toHaveCount(0);
+    await expect(harness.sessionWin).toBeVisible();
+    await expect(appPage.getByTestId("terminal-close-dialog")).toBeHidden();
+    await toggle.click();
+    await expect(terminalWindow.getByTestId(`terminal-pane-${terminalId}`)).toBeVisible();
+    await expect(harness.sessionWin).toBeVisible();
     await toggle.click();
     await expect(terminalWindow).toHaveCount(0);
     await expect(toggle).toBeVisible();
