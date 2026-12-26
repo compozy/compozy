@@ -127,6 +127,8 @@ Faça push em cada submódulo antes da remoção.
 Os clientes HTTP e UDS recebem `409` com `worktree_submodules_require_confirmation`. Repita a solicitação DELETE com
 `confirm_submodules=true` somente após a aprovação explícita desse risco. Omita `force` e `delete_branch`.
 O hook de pré-remoção recebe `force: true` para poder bloquear a operação.
+Se o daemon reiniciar antes que o Git remova o checkout, a confirmação expira. Revise o checkout antes de tentar novamente.
+Um commit não publicado em `HEAD` destacado impede a remoção mesmo quando o CompozyOS mantém a branch original.
 
 Sem `--force`, a remoção verifica novamente o checkout separado antes de limpar o registro Git. Se houver novas alterações, o sistema restaura o checkout.
 

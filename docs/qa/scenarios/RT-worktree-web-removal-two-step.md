@@ -152,4 +152,10 @@ missing-checkout dialog, and its removal text names no branch.
 18. Populate a tracked Git link that has no entry in `.gitmodules`. Verify the same confirmation protects removal.
 19. Replace that link with tracked files. Keep its old declaration. Verify ordinary removal needs no submodule confirmation.
 
-The nested, retained and private-branch cases await a live walk.
+20. Detach `HEAD` in the worktree. Create a private commit. Record its ID.
+21. Interrupt the daemon after it records the submodule request and before it checks the checkout.
+22. Restart the daemon with no populated submodules. Verify that the checkout returns to `ready` with the same commit.
+23. Submit the submodule request again. Expect `worktree_unpushed_requires_force` and one unpublished commit.
+24. Repeat with an attached branch. Verify that the branch and checkout still contain your private commit.
+
+The nested, retained, private-branch and restart cases await a live walk.

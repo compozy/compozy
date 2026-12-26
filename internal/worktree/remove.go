@@ -68,8 +68,8 @@ func (s *Service) Remove(
 }
 
 // RemoveKeepingBranch removes a clean checkout and keeps its branch: unpushed
-// commits stay on the branch, so they do not block the removal, while uncommitted
-// files still refuse it, before and after removal hooks run. Moving a session to
+// commits on that branch do not block removal. Uncommitted files and private
+// detached commits still prevent removal before and after hooks. Moving a session to
 // another profile checks the same branch out again elsewhere.
 func (s *Service) RemoveKeepingBranch(ctx context.Context, workspaceID, id string) (*RemovalRefusal, error) {
 	return s.remove(ctx, workspaceID, id, removalMode{keepBranch: true})
@@ -299,6 +299,12 @@ func (s *Service) evaluateFencedRemoval(
 	if err != nil {
 		return false, RemovalRisk{}, nil, err
 	}
+	// Consent applies only to the live request. Recovery can finish metadata
+	// cleanup after Git removed the checkout, but must leave a live path intact.
+	if presence != checkoutAbsent && item.RemovalNeedsConfirmation && !mode.forceSubmodules {
+		return false, RemovalRisk{}, &RemovalRefusal{Code: ErrSubmodulesRequireConfirmation.Error()},
+			ErrSubmodulesRequireConfirmation
+	}
 	if presence == checkoutOrphaned {
 		if err := s.checkGuardedRemoval(ctx, item, mode); err != nil {
 			return false, RemovalRisk{}, nil, err
@@ -338,16 +344,11 @@ func (s *Service) authoritativeRemovalEvaluation(
 			return RemovalRisk{}, nil, err
 		}
 	}
-	risk, err := s.removalRisk(ctx, item)
+	status, err := s.refreshStatus(ctx, item)
 	if err != nil {
 		return RemovalRisk{}, nil, fmt.Errorf("%w: %w", ErrSafetyCheckFailed, err)
 	}
-	classified := risk
-	if mode.keepBranch {
-		// The kept branch holds them; hooks still see the real count.
-		classified.UnpushedCommits = 0
-	}
-	refusalResult, err := classifyRemovalRisk(classified, mode.force)
+	risk, refusalResult, err := s.classifyCheckoutRemoval(ctx, item, status, mode)
 	if err == nil && refusalResult == nil {
 		err = s.checkLandedRemoval(ctx, item, mode)
 	}

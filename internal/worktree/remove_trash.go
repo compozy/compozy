@@ -142,14 +142,7 @@ func (s *Service) checkStagedRemoval(
 	}
 	item.Path = staged
 	status := s.collectStatus(ctx, item)
-	risk, err := s.removalRiskFromStatus(ctx, item, &status)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrSafetyCheckFailed, err)
-	}
-	if mode.keepBranch {
-		risk.UnpushedCommits = 0
-	}
-	refused, err := classifyRemovalRisk(risk, false)
+	_, refused, err := s.classifyCheckoutRemoval(ctx, item, &status, mode)
 	if err != nil || refused != nil {
 		return refused, err
 	}

@@ -20,6 +20,23 @@ func (s *Service) removalRisk(ctx context.Context, item Worktree) (RemovalRisk, 
 	return s.removalRiskFromStatus(ctx, item, status)
 }
 
+func (s *Service) classifyCheckoutRemoval(
+	ctx context.Context, item Worktree, status *Status, mode removalMode,
+) (RemovalRisk, *RemovalRefusal, error) {
+	risk, err := s.removalRiskFromStatus(ctx, item, status)
+	if err != nil {
+		return RemovalRisk{}, nil, fmt.Errorf("%w: %w", ErrSafetyCheckFailed, err)
+	}
+	// Only a live branch can keep its commits. The stored name survives a
+	// detached HEAD. Preserve the full count for pre-removal hooks.
+	classified := risk
+	if mode.keepBranch && !item.RemovalNeedsConfirmation && item.ownsRecordedBranch(status) {
+		classified.UnpushedCommits = 0
+	}
+	refused, err := classifyRemovalRisk(classified, mode.force)
+	return risk, refused, err
+}
+
 func (s *Service) removalRiskFromStatus(ctx context.Context, item Worktree, status *Status) (RemovalRisk, error) {
 	if status.ReadError != "" {
 		return RemovalRisk{}, refusal(ErrStatusUnreadable, status.ReadError)

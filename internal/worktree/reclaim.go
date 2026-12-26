@@ -13,6 +13,11 @@ type ReclaimOutcome struct {
 	Reason   string
 }
 
+func (w Worktree) ownsRecordedBranch(status *Status) bool {
+	return w.Branch != "" && status != nil && status.Detached != nil && !*status.Detached &&
+		status.Branch != nil && *status.Branch == w.Branch
+}
+
 func (s *Service) reclaimBranch(
 	ctx context.Context,
 	root string,
@@ -22,8 +27,7 @@ func (s *Service) reclaimBranch(
 	if !ReclamationEligible(item.Branch, item.RunNamespace, item.CreatedBranch) || item.CreatedHead == "" {
 		return ReclaimOutcome{Reason: "branch is not runtime-owned"}, nil
 	}
-	if status == nil || status.Detached == nil || *status.Detached || status.Branch == nil ||
-		*status.Branch != item.Branch {
+	if !item.ownsRecordedBranch(status) {
 		return ReclaimOutcome{Eligible: true, Reason: "checkout no longer owns the recorded branch"}, nil
 	}
 	ref := "refs/heads/" + item.Branch

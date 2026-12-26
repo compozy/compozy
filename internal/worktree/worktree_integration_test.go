@@ -387,6 +387,109 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 	})
 
+	for _, tc := range []struct {
+		name       string
+		detach     bool
+		keepBranch bool
+	}{
+		{name: "Should preserve detached private commits after an interrupted submodule confirmation", detach: true},
+		{name: "Should require new consent for a branch with private commits after restart"},
+		{name: "Should refuse detached private commits during interrupted keep-branch removal", detach: true, keepBranch: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newRealGitFixture(t)
+			item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+				ProfileID: testWorktreeProfileID, Name: "Interrupted removal",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.detach {
+				f.git(item.Path, "switch", "--detach", "HEAD")
+			}
+			writeCloneFixture(t, item.Path, "private.txt", "private work\n", 0o644)
+			f.git(item.Path, "add", "private.txt")
+			f.git(item.Path, "commit", "-m", "local work")
+			head := f.git(item.Path, "rev-parse", "HEAD")
+			mode := removalMode{forceSubmodules: !tc.keepBranch, keepBranch: tc.keepBranch}
+			fenced, err := f.service.fenceRemoval(t.Context(), *item, mode)
+			if err != nil || !fenced || f.item(item.ID).State != StateRemoving {
+				t.Fatalf("removal fence = %t, %v", fenced, err)
+			}
+			restarted := f.newService(f.runner)
+			if err := restarted.RecoverCreations(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.item(item.ID); got.State != StateReady || got.RemovalNeedsConfirmation {
+				t.Fatalf("interrupted removal = %#v, want a ready checkout with the fence cleared", got)
+			}
+			refused, err := restarted.RemoveWithSubmodules(t.Context(), f.workspace.ID, item.ID)
+			if !errors.Is(err, ErrUnpushedRequiresForce) || refused == nil || refused.Risk.UnpushedCommits != 1 {
+				t.Fatalf("fresh submodule confirmation = %#v, %v, want private commit refusal", refused, err)
+			}
+			if got := f.git(item.Path, "rev-parse", "HEAD"); got != head || f.item(item.ID).State != StateReady {
+				t.Fatalf("recovered HEAD = %q, want %q in a ready checkout", got, head)
+			}
+			assertFileContent(t, filepath.Join(item.Path, "private.txt"), "private work\n")
+		})
+	}
+
+	t.Run(
+		"Should expire submodule consent even when no private commits or populated submodules remain",
+		func(t *testing.T) {
+			t.Parallel()
+			f := newRealGitFixture(t)
+			item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+				ProfileID: testWorktreeProfileID, Name: "Expired confirmation",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fenced, err := f.service.fenceRemoval(t.Context(), *item, removalMode{forceSubmodules: true})
+			if err != nil || !fenced {
+				t.Fatalf("submodule fence = %t, %v", fenced, err)
+			}
+			if err := f.newService(f.runner).RecoverCreations(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.item(item.ID); got.State != StateReady || got.RemovalNeedsConfirmation {
+				t.Fatalf("expired confirmation = %#v, want a ready checkout with the fence cleared", got)
+			}
+			assertFileContent(t, filepath.Join(item.Path, "README.md"), "initial\n")
+		},
+	)
+
+	t.Run(
+		"Should restore a private detached commit created immediately before keep-branch staging",
+		func(t *testing.T) {
+			t.Parallel()
+			f := newRealGitFixture(t)
+			item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+				ProfileID: testWorktreeProfileID, Name: "Late detached commit",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var head string
+			f.service.renameCheckout = func(from, to string) error {
+				if from == item.Path {
+					f.git(from, "switch", "--detach", "HEAD")
+					f.git(from, "commit", "--allow-empty", "-m", "private detached commit")
+					head = f.git(from, "rev-parse", "HEAD")
+				}
+				return os.Rename(from, to)
+			}
+			refused, err := f.service.RemoveKeepingBranch(t.Context(), f.workspace.ID, item.ID)
+			if !errors.Is(err, ErrUnpushedRequiresForce) || refused == nil || refused.Risk.UnpushedCommits != 1 {
+				t.Fatalf("late detached commit = %#v, %v, want private commit refusal", refused, err)
+			}
+			if got := f.git(item.Path, "rev-parse", "HEAD"); got != head || f.item(item.ID).State != StateReady {
+				t.Fatalf("restored HEAD = %q, want %q in a ready checkout", got, head)
+			}
+		},
+	)
+
 	t.Run("Should synchronously remove a real checkout with a relative Git pointer", func(t *testing.T) {
 		t.Parallel()
 		f := newRealGitFixture(t)
