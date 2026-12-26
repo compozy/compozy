@@ -11,7 +11,7 @@ import { wireProductInput } from "./product-window-input";
 import { RecoveryPrompt, type ReopenCause } from "./recovery-prompt";
 import { ShellRoutes } from "./shell-routes";
 import {
-  focusProduct,
+  requestProductFocus,
   presentProduct,
   prepareUnloadPrompt,
   type WindowPresentation,
@@ -158,10 +158,7 @@ export class ProductWindow {
 
   /** Brings the window to the front. A window that still loads shows itself when it is ready. */
   focus(): void {
-    const view = this.#view;
-    if (!view?.ready || view.window.isDestroyed()) return;
-    focusProduct(view.window);
-    this.#navigatePending();
+    if (requestProductFocus(this.#view)) this.#navigatePending();
   }
 
   send(event: "shell:summon", payload: { command_id: string }): void {

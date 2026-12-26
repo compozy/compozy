@@ -4,6 +4,8 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { BootWindow } from "../boot-window";
 import type { ProductWindow } from "../product-window";
 import { TrayStatus } from "../tray-status";
+import { presentProduct, requestProductFocus } from "../window-presentation";
+import type { ProductView } from "../product-view";
 
 // Isolate Electron menu events and native dialogs from the pure unload decision suite.
 const shell = vi.hoisted(() => ({
@@ -68,16 +70,33 @@ function trayFixture() {
     theme: { backgroundColor: () => "#fff", track: vi.fn() },
     onError: error,
   });
+  const showBoot = vi.fn(() => boot.show());
   const tray = new TrayStatus({
     icon: "app.png",
     product: target,
-    showBoot: () => boot.show(),
+    showBoot,
     quit,
     error,
     signal: controller.signal,
   });
   expect(error).not.toHaveBeenCalled();
-  return { tray, controller, boot, target, loaded, focus, window, event, quit, error };
+  return { tray, controller, boot, showBoot, target, loaded, focus, window, event, quit, error };
+}
+
+function loadingProduct(): ProductView {
+  return {
+    window: {
+      isDestroyed: () => false,
+      isVisible: () => false,
+      isMinimized: () => false,
+      show: vi.fn(),
+      moveTop: vi.fn(),
+      focus: vi.fn(),
+      once: vi.fn(),
+    },
+    ready: false,
+    placement: { restore: vi.fn() },
+  } as unknown as ProductView;
 }
 
 describe("tray recovery and native close", () => {
@@ -105,6 +124,33 @@ describe("tray recovery and native close", () => {
     boot.page()!.emit("did-finish-load");
     expect(shell.focus).toHaveBeenCalledOnce();
     expect(focus).not.toHaveBeenCalled();
+  });
+
+  it("opens the product in front after activation on a hidden first launch", () => {
+    const { boot, loaded } = trayFixture();
+    loaded.mockReturnValue(false);
+    boot.page()!.emit("did-finish-load");
+    expect(boot.presentation()).toBe("hidden");
+    shell.menu.mock.lastCall![0][0]!.click!();
+    const view = loadingProduct();
+    view.ready = true;
+    presentProduct(view, null, boot.presentation());
+    expect(view.window.focus).toHaveBeenCalledOnce();
+    expect(view.placement.restore).toHaveBeenCalledWith(view.window);
+  });
+
+  it("defers Open until a hidden replacement loads when the boot window has closed", () => {
+    const { loaded, focus, showBoot } = trayFixture();
+    const view = loadingProduct();
+    loaded.mockReturnValue(false);
+    showBoot.mockReturnValue(false);
+    focus.mockImplementation(() => requestProductFocus(view));
+    shell.menu.mock.lastCall![0][0]!.click!();
+    expect(view.window.show).not.toHaveBeenCalled();
+    view.ready = true;
+    presentProduct(view, loadingProduct(), "hidden");
+    expect(view.window.focus).toHaveBeenCalledOnce();
+    expect(view.placement.restore).toHaveBeenCalledWith(view.window);
   });
 
   it("leaves the native close alone for Quit and when no tray remains", async () => {

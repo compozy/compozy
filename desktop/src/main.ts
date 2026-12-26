@@ -209,7 +209,7 @@ async function start(): Promise<void> {
   tray = new TrayStatus({
     icon: resources.icon,
     product: () => product,
-    showBoot: () => boot?.show(),
+    showBoot: () => boot?.show() ?? false,
     quit: requestQuit,
     error: error => logger.error("desktop tray", error),
     signal: bootstrapAbort.signal,
@@ -242,7 +242,6 @@ async function start(): Promise<void> {
   });
   publisher = statePublisher;
   /** Shows the boot window, reopening it (it presents itself on load) after the product closed it. */
-  let recovering = false;
   function showBootWindow(): void {
     if (boot && !boot.isDestroyed()) return;
     boot = new BootWindow({
@@ -348,10 +347,7 @@ async function start(): Promise<void> {
         productFailed: () => product?.isFailed() ?? false,
         followVersion: async version => await statePublisher.setRuntime(version, runtime.owned),
         home: paths.home,
-        showBoot: () => {
-          recovering = true;
-          showBootWindow();
-        },
+        showBoot: showBootWindow,
         renderBoot: snapshot => boot?.render(snapshot),
         closeProduct: async () => {
           const current = product;
@@ -373,8 +369,9 @@ async function start(): Promise<void> {
         windowStatePath: paths.windowState,
         preloadPath: resources.productPreload,
         iconPath: resources.icon,
-        // A tray activation can change the boot window while the replacement page loads.
-        presentation: () => (recovering && boot ? boot.presentation() : windowPresentation),
+        // The operator can activate the boot window during initial startup or recovery.
+        presentation: () =>
+          boot && !boot.isDestroyed() ? boot.presentation() : windowPresentation,
         onClose: (window, event) => void tray?.onClose(window, event),
         links,
         theme: windowTheme,
@@ -387,7 +384,6 @@ async function start(): Promise<void> {
           });
           if (bootstrapAbort.signal.aborted) return;
           monitor.start();
-          recovering = false;
           boot?.close();
         },
         openLogs,

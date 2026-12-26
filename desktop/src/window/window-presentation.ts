@@ -20,7 +20,8 @@ export function presentProduct(
   previous: ProductView | null,
   fallback: WindowPresentation
 ) {
-  const mode = recoveryPresentation(previous?.window, fallback);
+  const mode = view.focusOnLoad ? "foreground" : recoveryPresentation(previous?.window, fallback);
+  view.focusOnLoad = false;
   const restore = () => view.placement.restore(view.window);
   // Maximize and full screen can activate a hidden window before the operator requests it.
   if (mode === "foreground" || mode === "inactive") restore();
@@ -32,6 +33,16 @@ export function presentProduct(
 export function prepareUnloadPrompt(window: BrowserWindow) {
   if (window.isMinimized()) window.restore();
   if (!window.isVisible() || !window.isFocused()) presentWindow(window, "foreground");
+}
+
+export function requestProductFocus(view: ProductView | null): boolean {
+  if (!view || view.window.isDestroyed()) return false;
+  if (!view.ready) {
+    view.focusOnLoad = true;
+    return false;
+  }
+  focusProduct(view.window);
+  return true;
 }
 
 export function focusProduct(window: BrowserWindow) {

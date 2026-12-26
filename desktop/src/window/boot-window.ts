@@ -80,15 +80,17 @@ export class BootWindow {
 
   presentation(): WindowPresentation {
     // A fast runtime restart can replace the boot window before its first paint.
-    return this.#ready
-      ? recoveryPresentation(this.#window, this.#presentation)
-      : this.#presentation;
+    if (!this.#ready) return this.#presentation;
+    const mode = recoveryPresentation(this.#window, this.#presentation);
+    // An inactive first launch restores saved geometry without taking keyboard focus.
+    return mode === "background" && this.#presentation === "inactive" ? "inactive" : mode;
   }
 
-  show(): void {
-    if (this.#window.isDestroyed()) return;
+  show(): boolean {
+    if (this.#window.isDestroyed()) return false;
     this.#presentation = "foreground";
     if (this.#ready) focusProduct(this.#window);
+    return true;
   }
 
   /** The boot page, or `null` after the window closed. */

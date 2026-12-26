@@ -63,7 +63,7 @@ async function canRestore() {
 interface TrayOptions {
   icon: string;
   product: () => ProductWindow | null;
-  showBoot: () => void;
+  showBoot: () => boolean;
   quit: () => Promise<void>;
   error: (error: unknown) => void;
   signal: AbortSignal;
@@ -104,7 +104,7 @@ export class TrayStatus {
   readonly #open = () => {
     const product = this.#options.product();
     if (product?.isLoaded() || product?.isFailed()) product.focus();
-    else this.#options.showBoot();
+    else if (!this.#options.showBoot()) product?.focus();
   };
   readonly update = (count: number, working: boolean, behavior: CloseBehavior) => {
     this.#behavior = behavior;

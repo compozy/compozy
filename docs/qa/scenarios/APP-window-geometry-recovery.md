@@ -39,3 +39,5 @@ window is still open, then open the app again. The window must still open maximi
 - Hide the window in the tray. Interrupt the runtime and wait for recovery without focus changes.
 - Select **Open CompozyOS** during recovery. Check that progress or Retry appears and the product returns in front.
 - On macOS, repeat with the Dock icon before the recovery page finishes loading.
+- Select **Open CompozyOS** before the first launch completes. Check that the product replaces the boot window in front.
+- Repeat during renderer recovery after the boot window closes. The replacement must receive focus only after its page loads.
