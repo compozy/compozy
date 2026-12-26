@@ -8,6 +8,7 @@ import {
 import {
   parseTerminalCatalogEvent,
   reconcileTerminalCatalog,
+  terminalCatalogStreamPath,
   TerminalCatalogProtocolError,
 } from "../terminal-catalog-stream";
 
@@ -69,6 +70,8 @@ describe("parseTerminalCatalogEvent", () => {
   });
 
   it("Should retain cleanup outcomes on a closed terminal and a later snapshot", () => {
+    const path = terminalCatalogStreamPath("ws", "work");
+    expect(new URL(path, "http://localhost").searchParams.get("include_cleanup")).toBe("true");
     const exit = {
       ...SSH_STAGING_TERMINAL.exit,
       background_processes_stopped: true,

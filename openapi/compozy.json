@@ -114232,6 +114232,14 @@
             }
           },
           {
+            "description": "Include background process cleanup results on exit",
+            "in": "query",
+            "name": "include_cleanup",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -114386,6 +114394,14 @@
             "description": "Include the owner session, the foreground program and the input request source",
             "in": "query",
             "name": "include_context",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include background process cleanup results on exit",
+            "in": "query",
+            "name": "include_cleanup",
             "schema": {
               "type": "boolean"
             }
@@ -148319,6 +148335,14 @@
             }
           },
           {
+            "description": "Include background process cleanup results on exit",
+            "in": "query",
+            "name": "include_cleanup",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -148467,6 +148491,14 @@
             "description": "Include the owner session, the foreground program and the input request source",
             "in": "query",
             "name": "include_context",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include background process cleanup results on exit",
+            "in": "query",
+            "name": "include_cleanup",
             "schema": {
               "type": "boolean"
             }
@@ -148738,6 +148770,14 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Include background process cleanup results on exit",
+            "in": "query",
+            "name": "include_cleanup",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -149473,6 +149513,14 @@
             }
           },
           {
+            "description": "Include background process cleanup results on exit",
+            "in": "query",
+            "name": "include_cleanup",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -149605,6 +149653,14 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Include background process cleanup results on exit",
+            "in": "query",
+            "name": "include_cleanup",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -149753,6 +149809,14 @@
             "description": "Include the owner session, the foreground program and the input request source",
             "in": "query",
             "name": "include_context",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include background process cleanup results on exit",
+            "in": "query",
+            "name": "include_cleanup",
             "schema": {
               "type": "boolean"
             }
@@ -151154,6 +151218,14 @@
             "description": "Include the owner session, the foreground program and the input request source",
             "in": "query",
             "name": "include_context",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include background process cleanup results on exit",
+            "in": "query",
+            "name": "include_cleanup",
             "schema": {
               "type": "boolean"
             }

@@ -63456,6 +63456,8 @@ export interface operations {
         workspace_ids?: string[];
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include background process cleanup results on exit */
+        include_cleanup?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -63552,6 +63554,8 @@ export interface operations {
         last_event_id?: string;
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include background process cleanup results on exit */
+        include_cleanup?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -86039,6 +86043,8 @@ export interface operations {
       query?: {
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include background process cleanup results on exit */
+        include_cleanup?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -86134,6 +86140,8 @@ export interface operations {
         session_id?: string;
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include background process cleanup results on exit */
+        include_cleanup?: boolean;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -86335,6 +86343,8 @@ export interface operations {
   execTerminal: {
     parameters: {
       query?: {
+        /** @description Include background process cleanup results on exit */
+        include_cleanup?: boolean;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -86824,6 +86834,8 @@ export interface operations {
         last_event_id?: string;
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include background process cleanup results on exit */
+        include_cleanup?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -86927,6 +86939,8 @@ export interface operations {
       query?: {
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include background process cleanup results on exit */
+        include_cleanup?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -87029,6 +87043,8 @@ export interface operations {
   deleteTerminal: {
     parameters: {
       query?: {
+        /** @description Include background process cleanup results on exit */
+        include_cleanup?: boolean;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -87967,6 +87983,8 @@ export interface operations {
       query?: {
         /** @description Include the owner session, the foreground program and the input request source */
         include_context?: boolean;
+        /** @description Include background process cleanup results on exit */
+        include_cleanup?: boolean;
         /** @description Act as this profile by name */
         profile?: string;
       };

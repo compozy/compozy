@@ -279,8 +279,6 @@ func TestTerminalAgentHandlersShouldExecuteEveryUnregisteredBody(t *testing.T) {
 	}
 }
 
-// Invariant: released clients reject unknown fields, so a terminal read without include_context keeps
-// the released shape. The same read with include_context=true carries every session and activity field.
 func TestTerminalExitCleanupOutcomes(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -308,18 +306,35 @@ func TestTerminalExitCleanupOutcomes(t *testing.T) {
 				TransportName: "udsapi", Terminal: &terminalProviderStub{Manager: manager},
 			})
 			router := gin.New()
+			router.GET("/api/workspaces/:workspace_id/terminals", handlers.ListTerminals)
 			router.DELETE("/api/workspaces/:workspace_id/terminals/:id", handlers.DeleteTerminal)
 			response := httptest.NewRecorder()
 			router.ServeHTTP(response, httptest.NewRequestWithContext(
-				t.Context(), http.MethodDelete, "/api/workspaces/workspace-a/terminals/term-a", http.NoBody,
+				t.Context(),
+				http.MethodDelete,
+				"/api/workspaces/workspace-a/terminals/term-a?include_cleanup=true",
+				http.NoBody,
 			))
 			var closeResult contract.TerminalExitResponse
 			if err := json.Unmarshal(response.Body.Bytes(), &closeResult); err != nil ||
 				response.Code != http.StatusOK || closeResult.Exit == nil {
 				t.Fatalf("close returned %d %s, error = %v", response.Code, response.Body, err)
 			}
-			list := contract.TerminalInfoPayloadFromDomain(manager.info, "default")
-			for _, got := range []*contract.TerminalExitPayload{closeResult.Exit, list.Exit} {
+			listResponse := httptest.NewRecorder()
+			router.ServeHTTP(listResponse, httptest.NewRequestWithContext(
+				t.Context(), http.MethodGet, "/api/workspaces/workspace-a/terminals?include_cleanup=true", http.NoBody,
+			))
+			var list contract.TerminalListResponse
+			// The HTTP envelope excludes the native tool's filter counts.
+			decoder := json.NewDecoder(listResponse.Body)
+			decoder.DisallowUnknownFields()
+			if err := decoder.Decode(&list); err != nil {
+				t.Fatalf("decode terminal list: %v", err)
+			}
+			if listResponse.Code != http.StatusOK || len(list.Terminals) != 1 {
+				t.Fatalf("list returned %d with %d terminals", listResponse.Code, len(list.Terminals))
+			}
+			for _, got := range []*contract.TerminalExitPayload{closeResult.Exit, list.Terminals[0].Exit} {
 				if got == nil || got.Code == nil || *got.Code != 0 || got.Cause != "exited" ||
 					got.BackgroundProcessesStopped != tc.stopped || got.BackgroundCleanupFailed != tc.failed {
 					t.Fatalf("exit = %+v, want %+v", got, exit)
@@ -345,6 +360,8 @@ func TestTerminalExitCleanupOutcomes(t *testing.T) {
 	}
 }
 
+// Invariant: released clients reject unknown fields, so a terminal read without include_context keeps
+// the released shape. The same read with include_context=true carries every session and activity field.
 func TestTerminalContextIsOptIn(t *testing.T) {
 	t.Parallel()
 	gin.SetMode(gin.TestMode)
@@ -376,24 +393,7 @@ func TestTerminalContextIsOptIn(t *testing.T) {
 		t.Run("Should gate the context of "+testCase.name, func(t *testing.T) {
 			t.Parallel()
 			manager := &terminalContextManagerStub{info: info}
-			config := &BaseHandlerConfig{
-				TransportName: "udsapi",
-				Terminal:      terminalContextProviderStub{&terminalProviderStub{Manager: manager}, info},
-			}
-			if strings.HasPrefix(testCase.path, "/api/terminals") {
-				config.Workspaces = workspaceServiceStub{list: func(context.Context) ([]workspacepkg.Workspace, error) {
-					return []workspacepkg.Workspace{{ID: "workspace-a"}}, nil
-				}}
-			}
-			handlers := NewBaseHandlers(config)
-			router := gin.New()
-			router.GET("/api/terminals", handlers.ListTerminalAggregate)
-			router.GET("/api/workspaces/:workspace_id/terminals", handlers.ListTerminals)
-			router.POST("/api/workspaces/:workspace_id/terminals", handlers.CreateTerminal)
-			router.GET("/api/workspaces/:workspace_id/terminals/input-requests", handlers.ListTerminalInputRequests)
-			router.GET("/api/workspaces/:workspace_id/terminals/:id", handlers.GetTerminal)
-			router.GET("/api/workspaces/:workspace_id/terminals/:id/read", handlers.ReadTerminal)
-			router.POST("/api/workspaces/:workspace_id/terminals/:id/wait", handlers.WaitTerminal)
+			router := terminalProjectionRouter(manager)
 			serve := func(includeContext string) *httptest.ResponseRecorder {
 				t.Helper()
 				path := testCase.path
@@ -433,16 +433,107 @@ func TestTerminalContextIsOptIn(t *testing.T) {
 					t.Fatalf("status/body = %d/%s, want %s", full.Code, full.Body.String(), field)
 				}
 			}
-			manager.opened = 0
+			manager.mutations = 0
 			invalid := serve("sometimes")
 			if invalid.Code < http.StatusBadRequest || invalid.Code >= http.StatusInternalServerError {
 				t.Fatalf("invalid include_context status/body = %d/%s", invalid.Code, invalid.Body.String())
 			}
-			if manager.opened != 0 {
+			if manager.mutations != 0 {
 				t.Fatal("an invalid include_context must be refused before the process starts")
 			}
 		})
 	}
+}
+
+// A released Web client already asks for context. That request must not change its exit schema.
+func TestTerminalCleanupIsOptIn(t *testing.T) {
+	t.Parallel()
+	const root = "/api/workspaces/workspace-a/terminals"
+	for _, tc := range []struct {
+		name, method, path, body string
+		status                   int
+	}{
+		{"list", http.MethodGet, root, "", http.StatusOK},
+		{"All projects list", http.MethodGet, "/api/terminals?all_workspaces=true", "", http.StatusOK},
+		{"get", http.MethodGet, root + "/term-a", "", http.StatusOK},
+		{"create", http.MethodPost, root, `{}`, http.StatusCreated},
+		{"close", http.MethodDelete, root + "/term-a", "", http.StatusOK},
+		{"exec", http.MethodPost, root + "/exec", `{"command":"true"}`, http.StatusOK},
+		{"wait", http.MethodPost, root + "/term-a/wait", `{"until":"exit"}`, http.StatusOK},
+	} {
+		t.Run("Should negotiate cleanup independently on "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			manager := &terminalContextManagerStub{info: terminalpkg.Info{
+				ID:        "term-a",
+				WS:        "workspace-a",
+				ProfileID: store.DefaultProfileID,
+				Mode:      terminalpkg.ModePipe,
+				Exit: &terminalpkg.Exit{
+					Cause:                      "exited",
+					Code:                       new(0),
+					BackgroundProcessesStopped: true,
+					BackgroundCleanupFailed:    true,
+				},
+			}}
+			router := terminalProjectionRouter(manager)
+			serve := func(query string) *httptest.ResponseRecorder {
+				t.Helper()
+				request := httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, strings.NewReader(tc.body))
+				request.Header.Set("Content-Type", "application/json")
+				if request.URL.RawQuery != "" && query != "" {
+					query = "&" + query
+				}
+				request.URL.RawQuery += query
+				response := httptest.NewRecorder()
+				router.ServeHTTP(response, request)
+				return response
+			}
+			invalid := serve("include_cleanup=sometimes")
+			assertTerminalResponseCode(t, invalid, http.StatusBadRequest, terminalTransportInvalidRequest)
+			if manager.mutations != 0 {
+				t.Fatalf("invalid cleanup query caused %d mutations", manager.mutations)
+			}
+			for _, query := range []string{"", "include_context=true", "include_cleanup=false",
+				"include_cleanup=true", "include_context=true&include_cleanup=true"} {
+				response := serve(query)
+				body := response.Body.String()
+				hasCode := strings.Contains(body, `"code":0`) || strings.Contains(body, `"exit_code":0`)
+				if response.Code != tc.status || !hasCode {
+					t.Fatalf("query %q lost the command result: %d %s", query, response.Code, body)
+				}
+				if strings.Contains(query, "include_cleanup=true") {
+					if !strings.Contains(body, `"background_processes_stopped":true`) ||
+						!strings.Contains(body, `"background_cleanup_failed":true`) {
+						t.Fatalf("query %q lost cleanup details: %s", query, body)
+					}
+				} else if strings.Contains(body, `"background_`) {
+					t.Fatalf("query %q returned unknown exit fields: %s", query, body)
+				}
+			}
+		})
+	}
+}
+
+func terminalProjectionRouter(manager *terminalContextManagerStub) *gin.Engine {
+	handlers := NewBaseHandlers(&BaseHandlerConfig{
+		TransportName: "udsapi",
+		Terminal:      terminalContextProviderStub{&terminalProviderStub{Manager: manager}, manager.info},
+		Workspaces: workspaceServiceStub{list: func(context.Context) ([]workspacepkg.Workspace, error) {
+			return []workspacepkg.Workspace{{ID: "workspace-a"}}, nil
+		}},
+	})
+	router := gin.New()
+	router.GET("/api/terminals", handlers.ListTerminalAggregate)
+	group := router.Group("/api/workspaces/:workspace_id/terminals")
+	group.GET("", handlers.ListTerminals)
+	group.POST("", handlers.CreateTerminal)
+	group.GET("/input-requests", handlers.ListTerminalInputRequests)
+	group.POST("/exec", handlers.ExecTerminal)
+	group.GET("/:id", handlers.GetTerminal)
+	group.DELETE("/:id", handlers.DeleteTerminal)
+	group.GET("/:id/read", handlers.ReadTerminal)
+	group.POST("/:id/wait", handlers.WaitTerminal)
+	return router
 }
 
 type terminalContextProviderStub struct {
@@ -457,21 +548,33 @@ func (p terminalContextProviderStub) ListAggregate(context.Context, store.ReadSc
 // terminalContextManagerStub answers every read with all context fields set.
 type terminalContextManagerStub struct {
 	terminalManagerStub
-	info   terminalpkg.Info
-	wait   terminalpkg.WaitCondition
-	opened int
+	info      terminalpkg.Info
+	wait      terminalpkg.WaitCondition
+	mutations int
 }
 
 func (m *terminalContextManagerStub) Close(
 	context.Context, string, terminalpkg.ID, terminalpkg.Actor, terminalpkg.Signal,
 ) (*terminalpkg.Exit, error) {
+	m.mutations++
 	return m.info.Exit, nil
+}
+
+func (m *terminalContextManagerStub) Exec(
+	context.Context, terminalpkg.ExecRequest,
+) (*terminalpkg.ExecResult, error) {
+	m.mutations++
+	exit := m.info.Exit
+	return &terminalpkg.ExecResult{
+		ExitCode: exit.Code, BackgroundProcessesStopped: exit.BackgroundProcessesStopped,
+		BackgroundCleanupFailed: exit.BackgroundCleanupFailed,
+	}, nil
 }
 
 func (m *terminalContextManagerStub) Open(
 	context.Context, terminalpkg.OpenRequest,
 ) (terminalpkg.Handle, error) {
-	m.opened++
+	m.mutations++
 	return &terminalContextHandleStub{info: m.info, manager: m}, nil
 }
 
@@ -513,5 +616,11 @@ func (h *terminalContextHandleStub) Wait(
 	_ context.Context, condition terminalpkg.WaitCondition,
 ) (*terminalpkg.WaitResult, error) {
 	h.manager.wait = condition
+	if exit := h.info.Exit; exit != nil {
+		return &terminalpkg.WaitResult{
+			Reason: "exit", ExitCode: exit.Code, BackgroundProcessesStopped: exit.BackgroundProcessesStopped,
+			BackgroundCleanupFailed: exit.BackgroundCleanupFailed,
+		}, nil
+	}
 	return &terminalpkg.WaitResult{Reason: "still_running", Screen: "term-a", InputPending: true}, nil
 }

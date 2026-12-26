@@ -15,8 +15,31 @@ const (
 type terminalExitPayload = contract.TerminalExitPayload
 type terminalInfoPayload = contract.TerminalInfoPayload
 
-func terminalInfoFromDomain(info terminalpkg.Info, profileName string) terminalInfoPayload {
-	return contract.TerminalInfoPayloadFromDomain(info, profileName)
+// Some released clients request context but reject unknown exit fields.
+// Treat the two projections independently on every response and replay.
+type terminalProjection struct {
+	withContext bool
+	withCleanup bool
+}
+
+func requestedTerminalProjection(c *gin.Context) (terminalProjection, error) {
+	withContext, err := terminalContextRequested(c)
+	if err != nil {
+		return terminalProjection{}, err
+	}
+	withCleanup, err := terminalCleanupRequested(c)
+	if err != nil {
+		return terminalProjection{}, err
+	}
+	return terminalProjection{withContext: withContext, withCleanup: withCleanup}, nil
+}
+
+func terminalCleanupRequested(c *gin.Context) (bool, error) {
+	requested, err := ParseOptionalBool(c.Query("include_cleanup"))
+	if err != nil {
+		return false, terminalRequestError(err)
+	}
+	return requested, nil
 }
 
 // terminalContextRequested reports whether the client asked for the session and activity fields.
@@ -29,18 +52,20 @@ func terminalContextRequested(c *gin.Context) (bool, error) {
 	return requested, nil
 }
 
-func terminalInfoForClient(
-	info terminalpkg.Info,
-	profileName string,
-	withContext bool,
-) terminalInfoPayload {
-	payload := terminalInfoFromDomain(info, profileName)
-	if withContext {
-		return payload
+func (p terminalProjection) info(info terminalpkg.Info, profileName string) terminalInfoPayload {
+	payload := contract.TerminalInfoPayloadFromDomain(info, profileName)
+	payload.Exit = terminalExitForClient(payload.Exit, p.withCleanup)
+	if !p.withContext {
+		return payload.WithoutContext()
 	}
-	return payload.WithoutContext()
+	return payload
 }
 
-func terminalExitFromDomain(exit *terminalpkg.Exit) *terminalExitPayload {
-	return contract.TerminalExitPayloadFromDomain(exit)
+// The domain converter allocates an exit per response. Never change the shared event.
+func terminalExitForClient(exit *terminalExitPayload, withCleanup bool) *terminalExitPayload {
+	if exit != nil && !withCleanup {
+		exit.BackgroundCleanupFailed = false
+		exit.BackgroundProcessesStopped = false
+	}
+	return exit
 }

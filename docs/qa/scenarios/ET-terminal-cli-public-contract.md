@@ -108,6 +108,10 @@ PROGRAM columns. Check the text and JSON output.
 
 ## Hidden command cleanup
 
+For HTTP and UDS, request `include_cleanup=true` on each operation and catalog stream in this scenario.
+Repeat a read and a stream replay with only `include_context=true`. Neither response can contain cleanup flags.
+Use an older daemon with the current CLI. Check that one exec request starts one command.
+
 1. Run a hidden shell command that starts a background job and exits.
 2. Check the JSON result for `background_processes_stopped: true`. Check that the job ended.
 3. Run a plain foreground command. Confirm that both cleanup flags are absent and stdout stays unchanged.

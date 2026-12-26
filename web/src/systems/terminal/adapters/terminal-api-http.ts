@@ -88,6 +88,12 @@ export function terminalContextQuery(scope: TerminalScopeParams): URLSearchParam
   return query;
 }
 
+/** Older daemons ignore this query parameter and return the original exit fields. */
+export function withTerminalCleanup(query: URLSearchParams): URLSearchParams {
+  query.set("include_cleanup", "true");
+  return query;
+}
+
 export function withTerminalQuery(url: string, query: URLSearchParams): string {
   const serialized = query.toString();
   return serialized === "" ? url : `${url}?${serialized}`;

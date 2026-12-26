@@ -56,7 +56,7 @@ export function terminalCatalogStreamPath(
   profile: string,
   computerId?: ComputerId
 ): string {
-  const query = new URLSearchParams({ profile, include_context: "true" });
+  const query = new URLSearchParams({ profile, include_context: "true", include_cleanup: "true" });
   return computerApiPath(
     computerId,
     `/api/workspaces/${encodeURIComponent(workspaceId)}/terminals/stream?${query.toString()}`

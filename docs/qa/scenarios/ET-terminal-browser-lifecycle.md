@@ -68,6 +68,9 @@ Walk:
    Repeat with a background process that the daemon must stop and with the cleanup failure fixture.
    Verify that the Web client accepts each exit and keeps the terminal readable after a catalog refresh.
    Confirm that the wait result retains the matching cleanup flag. Repeat with a daemon that omits both flags.
+   Confirm each create and close sends one request. Check for `include_cleanup=true` on both catalog streams.
+   Connect the previous Web client to the current daemon. Repeat wait, close and catalog refresh with a cleanup failure.
+   Check that the previous client accepts each result without either cleanup flag.
 6. Split an idle terminal, a busy terminal, and another app into one tab. Close the tab.
    Check the total count and the single busy row. Verify the reason and the Cancel focus in English and Brazilian Portuguese.
    Start recording the idle terminal before confirming. Confirm and verify both terminals remain open.

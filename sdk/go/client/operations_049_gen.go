@@ -9,6 +9,11 @@ import (
 	"strings"
 )
 
+// TerminateProcessesParams carries the path, query, and header parameters.
+type TerminateProcessesParams struct {
+	Profile *string `url:"profile"`
+}
+
 // TerminateProcesses Terminate identity-verified processes with missing or retained session owners
 func (c *Client) TerminateProcesses(ctx context.Context, params TerminateProcessesParams, body TerminateProcessesRequest) (*TerminateSessionProcessesResponse, error) {
 	path := "/api/processes/terminate"

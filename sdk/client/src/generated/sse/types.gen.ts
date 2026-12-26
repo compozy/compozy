@@ -2653,6 +2653,10 @@ export type StreamTerminalsAggregateData = {
      */
     include_context?: boolean;
     /**
+     * Include background process cleanup results on exit
+     */
+    include_cleanup?: boolean;
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
@@ -2897,6 +2901,10 @@ export type StreamTerminalCatalogData = {
      * Include the owner session, the foreground program and the input request source
      */
     include_context?: boolean;
+    /**
+     * Include background process cleanup results on exit
+     */
+    include_cleanup?: boolean;
     /**
      * Read one profile's rows by name
      */

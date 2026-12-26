@@ -42176,6 +42176,10 @@ export type ListTerminalsAggregateData = {
      */
     include_context?: boolean;
     /**
+     * Include background process cleanup results on exit
+     */
+    include_cleanup?: boolean;
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
@@ -59242,6 +59246,10 @@ export type ListTerminalsData = {
      */
     include_context?: boolean;
     /**
+     * Include background process cleanup results on exit
+     */
+    include_cleanup?: boolean;
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
@@ -59325,6 +59333,10 @@ export type CreateTerminalData = {
      * Include the owner session, the foreground program and the input request source
      */
     include_context?: boolean;
+    /**
+     * Include background process cleanup results on exit
+     */
+    include_cleanup?: boolean;
     /**
      * Act as this profile by name
      */
@@ -59460,6 +59472,10 @@ export type ExecTerminalData = {
     workspace_id: string;
   };
   query?: {
+    /**
+     * Include background process cleanup results on exit
+     */
+    include_cleanup?: boolean;
     /**
      * Act as this profile by name
      */
@@ -59827,6 +59843,10 @@ export type DeleteTerminalData = {
   };
   query?: {
     /**
+     * Include background process cleanup results on exit
+     */
+    include_cleanup?: boolean;
+    /**
      * Act as this profile by name
      */
     profile?: string;
@@ -59897,6 +59917,10 @@ export type GetTerminalData = {
      * Include the owner session, the foreground program and the input request source
      */
     include_context?: boolean;
+    /**
+     * Include background process cleanup results on exit
+     */
+    include_cleanup?: boolean;
     /**
      * Read one profile's rows by name
      */
@@ -60514,6 +60538,10 @@ export type WaitTerminalData = {
      * Include the owner session, the foreground program and the input request source
      */
     include_context?: boolean;
+    /**
+     * Include background process cleanup results on exit
+     */
+    include_cleanup?: boolean;
     /**
      * Act as this profile by name
      */

@@ -14,6 +14,11 @@ Use `compozy terminal kill <id> -o json` para ler o registro de saída na CLI.
 Ao repetir wait ou close, você recebe o resultado registrado. A limpeza não se repete.
 Daemons anteriores podem omitir os dois campos. Execute tarefas longas em primeiro plano. Use `terminal_open` para um shell interativo.
 
+Em HTTP e UDS, use `include_cleanup=true` em exec, wait, close, create, get, list e nos streams do catálogo.
+A CLI e o cliente Web solicitam esses detalhes automaticamente.
+Sem esse parâmetro, o daemon omite os dois campos mesmo com `include_context=true`.
+Um daemon anterior ignora o parâmetro. Não repita o comando se os campos estiverem ausentes.
+
 Os registros do terminal informam `capabilities.interactive`. Os clientes devem usar esse valor. A rota, o nome do sistema operacional ou a presença de um iniciador do Terminal não garantem suporte.
 
 | Ambiente      | Execução de comandos | Terminal interativo, conexão, redimensionamento e controle compartilhado | Gravação                                      |

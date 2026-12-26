@@ -29,6 +29,7 @@ import {
   fetchTerminalJournalOutput,
   fetchTerminalRecording,
   fetchTerminals,
+  fetchTerminalsAggregate,
   mintTerminalAttachTicket,
   readTerminal,
   rejectTerminalInputRequest,
@@ -119,11 +120,21 @@ describe("terminal REST requests", () => {
     respond({ terminals: [terminal] });
     await expect(fetchTerminals(WORKSPACE_ID, PROFILE)).resolves.toStrictEqual([terminal]);
 
+    respond({ terminals: [terminal] });
+    await expect(fetchTerminalsAggregate([WORKSPACE_ID], PROFILE)).resolves.toStrictEqual([
+      terminal,
+    ]);
+
     const wait = { reason: "exit", screen: "", untrusted: true, exit_code: 0, ...cleanup };
     respond(wait);
     await expect(
       waitTerminal(WORKSPACE_ID, terminal.id, { until: "exit" }, PROFILE)
     ).resolves.toStrictEqual(wait);
+    expect(fetch).toHaveBeenCalledTimes(5);
+    for (const [url] of vi.mocked(fetch).mock.calls) {
+      const query = new URL(String(url), "http://localhost").searchParams;
+      expect(query.getAll("include_cleanup")).toEqual(["true"]);
+    }
   });
 
   it("Should read the optional executable name and current directory on a busy PTY", async () => {

@@ -312,6 +312,7 @@ type WaitTerminalParams struct {
 	WorkspaceID    string  `url:"workspace_id"`
 	ID             string  `url:"id"`
 	IncludeContext *bool   `url:"include_context"`
+	IncludeCleanup *bool   `url:"include_cleanup"`
 	Profile        *string `url:"profile"`
 }
 
@@ -323,6 +324,9 @@ func (c *Client) WaitTerminal(ctx context.Context, params WaitTerminalParams, bo
 	query := url.Values{}
 	if params.IncludeContext != nil {
 		query.Set("include_context", strconv.FormatBool(*params.IncludeContext))
+	}
+	if params.IncludeCleanup != nil {
+		query.Set("include_cleanup", strconv.FormatBool(*params.IncludeCleanup))
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)

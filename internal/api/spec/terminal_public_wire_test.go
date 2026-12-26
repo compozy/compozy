@@ -63,6 +63,24 @@ func addTerminalScreenModes(t *testing.T, baseline map[string]any) {
 // Exec and wait report cleanup independently from the command status. Later reads carry the same optional flags.
 func addTerminalBackgroundCleanup(t *testing.T, baseline map[string]any) {
 	t.Helper()
+	cleanup := map[string]any{
+		"description": "Include background process cleanup results on exit",
+		"in":          "query", "name": "include_cleanup", "schema": map[string]any{"type": "boolean"},
+	}
+	for _, route := range [][2]string{
+		{"", "get"}, {"", "post"}, {"/stream", "get"}, {"/{id}", "get"},
+		{"/{id}", "delete"}, {"/{id}/wait", "post"}, {"/exec", "post"},
+	} {
+		operation := nodeAt(t, baseline, "paths", terminalPath+route[0], route[1])
+		parameters := operation["parameters"].([]any)
+		at := slices.IndexFunc(parameters, func(parameter any) bool {
+			return parameter.(map[string]any)["name"] == "profile"
+		})
+		if at < 0 {
+			t.Fatalf("terminal cleanup query: %v has no profile selector", route)
+		}
+		operation["parameters"] = slices.Insert(slices.Clone(parameters), at, any(cleanup))
+	}
 	fields := []string{"background_processes_stopped", "background_cleanup_failed"}
 	flags := map[string]any{
 		"background_processes_stopped": map[string]any{"type": "boolean"},
@@ -87,6 +105,29 @@ func addTerminalBackgroundCleanup(t *testing.T, baseline map[string]any) {
 
 func TestTerminalOpenAPIPublicWireContract(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should offer optional cleanup details only on operations that return exits", func(t *testing.T) {
+		t.Parallel()
+		want := []string{
+			"createTerminal", "deleteTerminal", "execTerminal", "getTerminal", "listTerminals",
+			"listTerminalsAggregate", "streamTerminalCatalog", "streamTerminalsAggregate", "waitTerminal",
+		}
+		var got []string
+		for _, operation := range Operations() {
+			for _, parameter := range operation.Parameters {
+				if parameter.Name == "include_cleanup" {
+					if parameter.In != "query" || parameter.Required {
+						t.Fatalf("%s cleanup parameter = %+v, want optional query", operation.OperationID, parameter)
+					}
+					got = append(got, operation.OperationID)
+				}
+			}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Fatalf("terminal cleanup operations = %v, want %v", got, want)
+		}
+	})
 
 	t.Run("Should publish the optional browser identity headers on create and attach ticket", func(t *testing.T) {
 		t.Parallel()
