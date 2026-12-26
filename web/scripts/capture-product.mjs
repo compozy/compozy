@@ -393,6 +393,9 @@ async function sessionReview(theme) {
   await page.setViewportSize(wide);
   await project("checkout-web");
   const win = await session(clarify);
+  const view = win.getByRole("group", { name: "View", exact: true });
+  // The board can retain a drawer from the earlier product scene.
+  await view.getByRole("button", { name: "List" }).click();
   const question = win.getByTestId("clarification-dock-question").first();
   await question.waitFor();
   await win.getByTestId("session-sidebar-totals").waitFor();
@@ -406,7 +409,6 @@ async function sessionReview(theme) {
   await sheet.waitFor({ state: "hidden" });
 
   await page.setViewportSize(wide);
-  const view = win.getByRole("group", { name: "View", exact: true });
   await view.getByRole("button", { name: "Kanban" }).click();
   const card = win.getByTestId("sessions-board").getByText(clarify, { exact: true }).first();
   await card.waitFor();
