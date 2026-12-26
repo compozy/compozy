@@ -576,7 +576,9 @@ describe("Browser login import", () => {
     const { run, user } = offer({}, 2);
     const region = await card();
     await user.click(within(region).getByRole("button", { name: "Import from Chrome" }));
-    await user.click(await within(region).findByRole("combobox", { name: "Chrome profile" }));
+    const profile = await within(region).findByRole("combobox", { name: "Chrome profile" });
+    expect(profile).not.toHaveAccessibleDescription();
+    await user.click(profile);
     expect(run).not.toHaveBeenCalled();
     await user.click(await screen.findByRole("option", { name: "Personal" }));
     await user.click(within(region).getByRole("button", { name: "Import from Chrome" }));
@@ -594,7 +596,11 @@ describe("Browser login import", () => {
     expect(within(region).queryByText(/^macOS will ask once/)).toBeNull();
     expect(browserLoginsApi.sources).not.toHaveBeenCalled();
     await user.click(within(region).getByRole("button", { name: "Import from Dia" }));
-    expect(await within(region).findByRole("combobox", { name: "Dia profile" })).toBeVisible();
+    expect(
+      await within(region).findByRole("combobox", { name: "Dia profile" })
+    ).toHaveAccessibleDescription(
+      "Dia can show a different name for a profile. The order is usually the same as in Dia."
+    );
     expect(vi.mocked(browserLoginsApi.sources).mock.calls.map(([, id]) => id)).toEqual(["dia"]);
     await user.click(within(region).getByRole("button", { name: "Import from Dia" }));
     await waitFor(() => expect(run).toHaveBeenCalledOnce());
