@@ -43,7 +43,9 @@ Preconditions:
 1. Lock the screen of the Mac. Ask the agent to use the one-time code in a command. The push arrives
    on the locked iPhone. Tap it. The request opens after app lock.
 2. Compare the item, the field, the destination, the complete command, its folder, the computer and
-   the purpose with the request of the agent. Scroll a long command to its end.
+   the purpose with the request of the agent. Use a command, a variable and a prompt text that
+   are wider than the screen. All their text wraps in the card, and nothing scrolls sideways. Copy the
+   command with its button.
 3. Select **Approve** and cancel Face ID. Nothing is approved, and the buttons work again. Fail Face
    ID until the system locks it. The card says how to unlock it. The passcode does not approve.
 4. Approve with **Once**. The session continues and the command gets the value. Ask for the same

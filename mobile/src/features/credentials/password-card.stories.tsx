@@ -43,6 +43,41 @@ export const OneTimeCode: Story = {};
 
 export const HiddenPrompt: Story = { args: { entry: storyPassword(sudoRequest) } };
 
+/** The last argument changes what the command does, so it must show without a sideways scroll. */
+export const LongCommand: Story = {
+  args: {
+    entry: storyPassword(
+      credentialRequest(
+        "long",
+        {
+          use: {
+            kind: "command",
+            command: "./scripts/restore-database.sh",
+            args: [
+              "--source",
+              "s3://northstar-backups/production/orders/2026-12-26T03-00-00Z/orders-full.dump",
+              "--target",
+              "postgres://deploy@orders-primary.internal.northstar.example:5432/orders",
+              "--jobs",
+              "8",
+              "--drop-existing-tables",
+            ],
+            cwd: "/Users/maya/Dev/infra",
+            env: {
+              AWS_REGION: "us-east-1",
+              PGOPTIONS:
+                "-c statement_timeout=0 -c lock_timeout=0 -c session_replication_role=replica",
+            },
+            visible: false,
+          },
+          purpose: "Restore the orders database",
+        },
+        { at }
+      )
+    ),
+  },
+};
+
 const field = (item: string, name: string) => ({
   vault_id: "vlt_agents",
   item_id: `itm_${name}`,

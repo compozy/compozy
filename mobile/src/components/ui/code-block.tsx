@@ -94,27 +94,34 @@ export interface CodeBlockProps {
    * `highlightCode` does not know leaves the code plain.
    */
   language?: string;
+  /** Wraps long lines. For code that a person must read in full before a decision. */
+  wrap?: boolean;
   className?: string;
 }
 
 /**
- * Preformatted code with a copy button. Long lines scroll sideways instead of wrapping, so commands
- * keep their exact shape. The text is selectable for copy.
+ * Preformatted code with a copy button. Long lines scroll sideways, so commands keep their exact
+ * shape, or they wrap with `wrap`. The text is selectable for copy.
  */
-export function CodeBlock({ code, language, className }: CodeBlockProps) {
+export function CodeBlock({ code, language, wrap = false, className }: CodeBlockProps) {
   const text = code.replace(/\n$/, "");
   const { lines, rest } = useCodeLines(text, language);
-  const body = (
+  const content = (
+    <Text variant="code" selectable>
+      <ColoredCode lines={lines} />
+      {rest}
+    </Text>
+  );
+  const body = wrap ? (
+    <View className={cn("px-3.5 py-3", !language && "min-w-0 flex-1")}>{content}</View>
+  ) : (
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
       className={language ? undefined : "flex-1"}
       contentContainerClassName="px-3.5 py-3"
     >
-      <Text variant="code" selectable>
-        <ColoredCode lines={lines} />
-        {rest}
-      </Text>
+      {content}
     </ScrollView>
   );
 
