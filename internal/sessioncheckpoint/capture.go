@@ -178,6 +178,7 @@ func (s *Store) snapshot(ctx context.Context, root string, opts CaptureOptions) 
 	*stage = time.Since(start)
 	stage, start = &result.Stats.Tree, time.Now()
 	result.SkippedPaths = skipped
+	result.Stats.SkippedCount = len(skipped)
 	result.BaselineIgnoreRules = rules
 	if c.tree != "" && len(skipped) == 0 && !files.dirty {
 		result.TreeOID = c.tree

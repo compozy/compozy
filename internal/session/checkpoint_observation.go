@@ -2,7 +2,6 @@ package session
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 	"time"
 
@@ -60,18 +59,13 @@ func (m *Manager) logCapture(
 		logger.Log(ctx, level, checkpointCaptureDegraded, "reason", reason, "error_type", telemetry.Classify(cause))
 		return
 	}
-	var skipped []string
-	if err := json.Unmarshal([]byte(row.SkippedPathsJSON), &skipped); err != nil {
-		logger.WarnContext(ctx, "session.checkpoint.captured", "files_changed", row.FilesChanged)
-		return
-	}
 	logger.InfoContext(
 		ctx,
 		"session.checkpoint.captured",
 		"files_changed",
 		row.FilesChanged,
 		"skipped_count",
-		len(skipped),
+		c.stats.SkippedCount,
 	)
 }
 

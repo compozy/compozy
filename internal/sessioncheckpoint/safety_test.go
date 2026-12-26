@@ -96,7 +96,7 @@ func TestRestoreExclusions(t *testing.T) {
 		f.write("edited.dat", "updated")
 		f.write("new.dat", "untracked")
 		base := f.capture("")
-		if !slices.Equal(base.SkippedPaths, []string{"a.dat", "b.dat"}) {
+		if base.Stats.SkippedCount != 2 || !slices.Equal(base.SkippedPaths, []string{"a.dat", "b.dat"}) {
 			t.Fatalf("protected LFS set = %q", base.SkippedPaths)
 		}
 		shadow := f.store.shadow(f.root).dir

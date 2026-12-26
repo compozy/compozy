@@ -29,6 +29,7 @@ type CaptureOptions struct {
 type CaptureStats struct {
 	Lock, Discovery, Seed, Inventory, Tree, Pin time.Duration
 	Reused                                      bool
+	SkippedCount                                int
 }
 
 type CaptureResult struct {
