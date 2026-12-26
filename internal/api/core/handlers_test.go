@@ -5591,6 +5591,165 @@ func TestBaseHandlersCreateAgentEndpoint(t *testing.T) {
 }
 
 func TestBaseHandlersAgentDefinitionMutations(t *testing.T) {
+	for _, scenario := range []string{
+		"existing sidecar", "new sidecar", "frontmatter only", "concurrent edit", "reconciliation failure",
+	} {
+		t.Run("Should recover a failed MCP removal during catalog sync with "+scenario, func(t *testing.T) {
+			t.Parallel()
+			fixture := newHandlerFixture(
+				t,
+				&testutil.StubSessionManager{},
+				testutil.StubObserver{},
+				testutil.StubWorkspaceService{},
+			)
+			dir := filepath.Join(fixture.HomePaths.AgentsDir, "coder")
+			path := filepath.Join(dir, compozyconfig.AgentDefinitionFileName)
+			sidecar := filepath.Join(dir, compozyconfig.MCPJSONName)
+			const oldRef = "vault:mcp/shared/agent-attachments/old"
+			var prior []compozyconfig.MCPServer
+			remove := []string{"legacy"}
+			if scenario != "new sidecar" && scenario != "frontmatter only" {
+				prior = []compozyconfig.MCPServer{{
+					Name: "private", Transport: compozyconfig.MCPServerTransportHTTP, URL: "https://old.example/mcp",
+					SecretHeaders: map[string]string{"Authorization": oldRef},
+				}}
+				remove = append(remove, "private")
+			}
+			_, err := compozyconfig.CreateAgentDefWithMCPServers(path, compozyconfig.AgentDefinitionDraft{
+				Name: "coder", Provider: "codex", Prompt: "Original.",
+				MCPServers: []compozyconfig.MCPServer{{Name: "legacy", Command: "old"}},
+			}, false, prior, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			read := func(name string) []byte {
+				t.Helper()
+				data, err := os.ReadFile(name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return data
+			}
+			original := append(read(path), '\n')
+			if err := os.WriteFile(path, original, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var oldSidecar []byte
+			if len(prior) > 0 {
+				oldSidecar = append(read(sidecar), '\n')
+				if err := os.WriteFile(sidecar, oldSidecar, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			def, err := compozyconfig.LoadAgentDefFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			digest, err := compozyconfig.AgentDefinitionDigest(def)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stored := map[string]string{oldRef: "old secret"}
+			fixture.Handlers.Vault = &stubVaultService{
+				putSecretFn: func(_ context.Context, ref, _ string, value string) (vault.Metadata, error) {
+					stored[ref] = value
+					return vault.Metadata{Ref: ref, Present: true}, nil
+				},
+				deleteSecretFn: func(ctx context.Context, ref string) error {
+					if ctx.Err() != nil {
+						t.Fatalf("credential cleanup context: %v", ctx.Err())
+					}
+					delete(stored, ref)
+					return nil
+				},
+			}
+			var additions []contract.AgentMCPServerInput
+			if scenario != "frontmatter only" {
+				additions = []contract.AgentMCPServerInput{{
+					Name: "added", Transport: "http", URL: "https://new.example/mcp",
+					SecretHeaderValues: map[string]string{"Authorization": "new secret"},
+				}}
+			}
+			body := mustJSON(t, contract.UpdateAgentRequest{ExpectedDigest: digest, Agent: contract.CreateAgentPayload{
+				Name: "coder", Provider: "codex", Prompt: "Updated.", MCPServers: additions, RemoveMCPServers: remove,
+			}})
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			syncer := &recordingAgentDefinitionSync{errs: []error{errors.New("catalog unavailable")}}
+			if scenario == "reconciliation failure" {
+				syncer.errs = append(syncer.errs, errors.New("reconciliation failed"))
+			}
+			var external []byte
+			syncer.onSync = func(ctx context.Context, call int) {
+				t.Helper()
+				switch call {
+				case 1:
+					changed, err := compozyconfig.LoadAgentDefFile(path)
+					if err != nil || changed.Prompt != "Updated." || len(changed.MCPServers) != len(additions) {
+						t.Fatalf("committed definition = %#v, %v", changed, err)
+					}
+					if scenario == "concurrent edit" {
+						// An external editor changes only whitespace. The semantic digest stays the same.
+						external = append(read(sidecar), '\n')
+						if err := os.WriteFile(sidecar, external, 0o600); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if scenario == "new sidecar" {
+						cancel()
+					}
+				case 2:
+					if ctx.Err() != nil {
+						t.Fatalf("reconciliation inherited cancellation: %v", ctx.Err())
+					}
+					if external == nil && !bytes.Equal(read(path), original) {
+						t.Fatal("reconciled the detached definition")
+					}
+				}
+			}
+			fixture.Handlers.AgentDefinitionSync = syncer
+			req := testutil.NewRequest(t, http.MethodPut, "/agents/coder", bytes.NewReader(body)).WithContext(ctx)
+			req.Header.Set("Content-Type", "application/json")
+			failed := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(failed, req)
+			wantStatus, wantErr := http.StatusInternalServerError, "catalog unavailable"
+			if scenario == "new sidecar" {
+				wantStatus, wantErr = statusClientClosedRequest, context.Canceled.Error()
+			}
+			if failed.Code != wantStatus || !strings.Contains(failed.Body.String(), wantErr) || syncer.calls != 2 {
+				t.Fatalf("failed update = %d, %s, syncs=%d", failed.Code, failed.Body, syncer.calls)
+			}
+			if stored[oldRef] != "old secret" || strings.Contains(failed.Body.String(), "new secret") {
+				t.Fatal("credential changed or leaked")
+			}
+			if scenario == "concurrent edit" {
+				if !bytes.Equal(read(sidecar), external) || bytes.Equal(read(path), original) || len(stored) != 2 ||
+					!strings.Contains(failed.Body.String(), "agent files changed") {
+					t.Fatalf("concurrent edit was not preserved: %s", failed.Body)
+				}
+				return
+			}
+			if scenario == "reconciliation failure" &&
+				!strings.Contains(failed.Body.String(), "reconciliation failed") {
+				t.Fatalf("missing reconciliation error: %s", failed.Body)
+			}
+			if !bytes.Equal(read(path), original) || len(stored) != 1 {
+				t.Fatal("lost original definition or retained new credentials")
+			}
+			if oldSidecar != nil {
+				if !bytes.Equal(read(sidecar), oldSidecar) {
+					t.Fatal("sidecar changed during recovery")
+				}
+			} else if _, err := os.Lstat(sidecar); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("unexpected sidecar: %v", err)
+			}
+			retried := performRequest(t, fixture.Engine, http.MethodPut, "/agents/coder", body)
+			if retried.Code != http.StatusOK || syncer.calls != 3 {
+				t.Fatalf("retry with original digest = %d %s, syncs=%d", retried.Code, retried.Body, syncer.calls)
+			}
+		})
+	}
+
 	t.Run("Should allow only one concurrent attachment update for one digest", func(t *testing.T) {
 		t.Parallel()
 		fixture := newHandlerFixture(
@@ -6917,13 +7076,17 @@ func TestBaseHandlersAgentDefinitionMutations(t *testing.T) {
 }
 
 type recordingAgentDefinitionSync struct {
-	calls int
-	err   error
-	errs  []error
+	calls  int
+	err    error
+	errs   []error
+	onSync func(context.Context, int)
 }
 
-func (s *recordingAgentDefinitionSync) Sync(context.Context) error {
+func (s *recordingAgentDefinitionSync) Sync(ctx context.Context) error {
 	s.calls++
+	if s.onSync != nil {
+		s.onSync(ctx, s.calls)
+	}
 	if s.calls <= len(s.errs) {
 		return s.errs[s.calls-1]
 	}

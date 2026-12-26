@@ -2573,6 +2573,7 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 			remove,
 			CreateAgentDefFile,
 			write,
+			nil,
 		); !errors.Is(
 			err,
 			failure,
@@ -2591,6 +2592,45 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 			t.Fatalf("remaining servers = %#v, %v", after.MCPServers, err)
 		}
 	})
+
+	t.Run(
+		"Should retain published credentials if another writer changes the sidecar before binding",
+		func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "agent", AgentDefinitionFileName)
+			draft := AgentDefinitionDraft{
+				Name:       "agent",
+				Prompt:     "Before.",
+				MCPServers: []MCPServer{{Name: "old", Command: "old"}},
+			}
+			if _, err := CreateAgentDefFile(path, draft, false); err != nil {
+				t.Fatal(err)
+			}
+			const ref = "vault:mcp/shared/agent-attachments/new"
+			additions := []MCPServer{{
+				Name: "remote", Transport: MCPServerTransportHTTP, URL: "https://example.com",
+				SecretHeaders: map[string]string{"Authorization": ref},
+			}}
+			write := func(dir *fileutil.Directory, name, full string, data []byte, overwrite bool) error {
+				modified := append(bytes.Clone(data), '\n')
+				return writePersistedFileInDirectory(dir, name, full, modified, overwrite)
+			}
+			var update AgentMCPUpdate
+			agent, err := createAgentDefWithMCPServers(
+				path, draft, true, additions, []string{"old"}, CreateAgentDefFile, write, &update,
+			)
+			if !errors.Is(err, errAgentMCPFilesChanged) || agent.Name == "" {
+				t.Fatalf("failed binding must signal a committed reference: %#v, %v", agent, err)
+			}
+			if err := update.Restore(); !errors.Is(err, errAgentMCPFilesChanged) {
+				t.Fatalf("restore after failed binding = %v", err)
+			}
+			loaded, err := LoadAgentDefFile(path)
+			if err != nil || len(loaded.MCPServers) != 1 || loaded.MCPServers[0].SecretHeaders["Authorization"] != ref {
+				t.Fatalf("lost the live reference: %#v, %v", loaded, err)
+			}
+		},
+	)
 
 	t.Run("Should reject private and daemon-owned credential refs before changing files", func(t *testing.T) {
 		t.Parallel()
@@ -2719,6 +2759,7 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 						nil,
 						writeDefinition,
 						writeFile,
+						nil,
 					)
 					if !errors.Is(err, failure) || agent.Name != "" {
 						t.Fatalf("failed write = %#v, %v", agent, err)
@@ -2773,6 +2814,7 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 				nil,
 				writeDefinition,
 				writeFile,
+				nil,
 			)
 			if !errors.Is(err, failure) || !errors.Is(err, recoveryFailure) || agent.Name != "" {
 				t.Fatalf("definition-only failure = %#v, %v", agent, err)
@@ -2830,6 +2872,7 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 			nil,
 			CreateAgentDefFile,
 			writeFile,
+			nil,
 		)
 		if !errors.Is(err, failure) || !errors.Is(err, recoveryFailure) || agent.Name == "" {
 			t.Fatalf("partial commit = %#v, %v", agent, err)

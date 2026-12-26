@@ -3,7 +3,6 @@ package config
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -118,6 +117,7 @@ func CreateAgentDefWithMCPServers(
 		removals,
 		CreateAgentDefFile,
 		writePersistedFileInDirectory,
+		nil,
 	)
 }
 
@@ -130,6 +130,7 @@ func createAgentDefWithMCPServers(
 	removals []string,
 	writeDefinition func(string, AgentDefinitionDraft, bool) (AgentDef, error),
 	writeFile func(*fileutil.Directory, string, string, []byte, bool) error,
+	update *AgentMCPUpdate,
 ) (result AgentDef, err error) {
 	if len(removals) != 0 && !overwrite {
 		return AgentDef{}, fmt.Errorf("%w: use an agent update to remove servers", ErrAgentMCPRemoval)
@@ -145,51 +146,37 @@ func createAgentDefWithMCPServers(
 		return AgentDef{}, err
 	}
 	defer func() { err = errors.Join(err, directory.Close()) }()
-	previous, existed, err := readOptionalRegularFileFromDirectory(directory, name, path, "agent definition")
+	files, err := readAgentMCPFiles(directory, path, name)
 	if err != nil {
 		return AgentDef{}, err
 	}
 	sidecarPath := filepath.Join(filepath.Dir(path), MCPJSONName)
-	previousSidecar, sidecarExisted, err := readOptionalRegularFileFromDirectory(
-		directory,
-		MCPJSONName,
-		sidecarPath,
-		"agent MCP sidecar",
-	)
+	rendered, servers, err := prepareAgentMCPSidecar(sidecarPath, files[1].before, &draft, additions, removals)
 	if err != nil {
 		return AgentDef{}, err
 	}
-	rendered, servers, err := prepareAgentMCPSidecar(sidecarPath, previousSidecar, &draft, additions, removals)
-	if err != nil {
-		return AgentDef{}, err
-	}
-	restore := func(file, fullPath string, old []byte, exists bool) error {
-		if exists {
-			return writeFile(directory, file, fullPath, old, true)
+	files[1].after, files[1].written = rendered, files[1].existed || len(additions) > 0
+	if update != nil {
+		if err := update.prepare(directory, path, draft, files); err != nil {
+			return AgentDef{}, err
 		}
-		if err := directory.RemoveRegularFile(file); !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		return nil
+		defer func() {
+			if err == nil {
+				err = update.bind(directory)
+			}
+		}()
 	}
 	agent, err := writeDefinition(path, draft, overwrite)
 	if err != nil {
-		if !errors.Is(err, fileutil.ErrPublishedNotDurable) {
-			return AgentDef{}, err
-		}
-		restoreErr := restore(name, path, previous, existed)
-		if restoreErr != nil {
-			return AgentDef{}, errors.Join(err, restoreErr)
-		}
-		return AgentDef{}, err
+		return AgentDef{}, files[0].definitionWriteError(err, directory, path, writeFile)
 	}
-	if !sidecarExisted && len(additions) == 0 {
+	if !files[1].written {
 		return agent, nil
 	}
 	if err := writeFile(directory, MCPJSONName, sidecarPath, rendered, true); err != nil {
 		restoreErr := errors.Join(
-			restore(name, path, previous, existed),
-			restore(MCPJSONName, sidecarPath, previousSidecar, sidecarExisted),
+			files[0].revert(directory, path, writeFile),
+			files[1].revert(directory, sidecarPath, writeFile),
 		)
 		if restoreErr != nil {
 			agent.MCPServers = OverrideMCPServers(agent.MCPServers, servers)

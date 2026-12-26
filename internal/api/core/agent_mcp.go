@@ -14,7 +14,6 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/mcppolicy"
 	"github.com/compozy/compozy/internal/vault"
-	"github.com/gin-gonic/gin"
 )
 
 func agentMCPServersToPayload(servers []compozyconfig.MCPServer) []contract.AgentMCPServerJSON {
@@ -82,17 +81,34 @@ func agentMCPServersFromPayload(payload []contract.AgentMCPServerInput) []compoz
 	return servers
 }
 
+type agentDefinitionUpdate struct {
+	removal *compozyconfig.AgentMCPUpdate
+	minted  []string
+}
+
+// A nil update creates a definition. Only a removal requires recovery after a failed catalog publication.
+func (u *agentDefinitionUpdate) write(
+	path string, draft compozyconfig.AgentDefinitionDraft, servers []compozyconfig.MCPServer, removals, minted []string,
+) (compozyconfig.AgentDef, error) {
+	if len(removals) == 0 {
+		return compozyconfig.CreateAgentDefWithMCPServers(path, draft, u != nil, servers, nil)
+	}
+	u.removal = new(compozyconfig.AgentMCPUpdate)
+	u.minted = minted
+	return u.removal.Write(path, draft, servers, removals)
+}
+
 // writeAgentDefinitionWithMCP persists attachment changes and rolls back only uncommitted credentials.
 func writeAgentDefinitionWithMCP(
 	ctx context.Context,
 	secrets VaultService,
 	path string,
 	draft compozyconfig.AgentDefinitionDraft,
-	overwrite bool,
+	update *agentDefinitionUpdate,
 	payload *contract.CreateAgentPayload,
 	approval AgentMCPApprovalContext,
 ) (compozyconfig.AgentDef, error) {
-	if !overwrite && len(payload.RemoveMCPServers) > 0 {
+	if update == nil && len(payload.RemoveMCPServers) > 0 {
 		return compozyconfig.AgentDef{}, compozyconfig.ErrAgentMCPRemoval
 	}
 	inputs := payload.MCPServers
@@ -142,13 +158,7 @@ func writeAgentDefinitionWithMCP(
 	var agent compozyconfig.AgentDef
 	err := commitAgentMCPDefinition(ctx, path, servers, func() error {
 		var writeErr error
-		agent, writeErr = compozyconfig.CreateAgentDefWithMCPServers(
-			path,
-			draft,
-			overwrite,
-			servers,
-			payload.RemoveMCPServers,
-		)
+		agent, writeErr = update.write(path, draft, servers, payload.RemoveMCPServers, written)
 		return writeErr
 	}, func() (compozyconfig.AgentDef, error) { return compozyconfig.LoadAgentDefFile(path) }, approval)
 	if err != nil {
@@ -184,14 +194,24 @@ func validateAgentMCPSecretHeaderValues(input contract.AgentMCPServerInput, auth
 	return nil
 }
 
-func (h *BaseHandlers) writeUpdatedAgentDefinition(
-	c *gin.Context,
-	path string,
-	draft compozyconfig.AgentDefinitionDraft,
-	payload *contract.CreateAgentPayload,
-	approval AgentMCPApprovalContext,
-) (compozyconfig.AgentDef, error) {
-	return writeAgentDefinitionWithMCP(c.Request.Context(), h.Vault, path, draft, true, payload, approval)
+// A sync can fail after publishing part of the catalog. Reconcile from disk
+// even when a concurrent edit prevented restoration of the previous files.
+func (h *BaseHandlers) syncUpdatedAgent(ctx context.Context, update *agentDefinitionUpdate) error {
+	err := h.AgentDefinitionSync.Sync(ctx)
+	if err == nil || update.removal == nil {
+		return err
+	}
+	if restoreErr := update.removal.Restore(); restoreErr != nil {
+		err = errors.Join(err, fmt.Errorf("api: restore agent after catalog failure: %w", restoreErr))
+	} else {
+		err = errors.Join(err, rollbackAgentMCPRefs(ctx, h.Vault, update.minted))
+	}
+	recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if reconcileErr := h.AgentDefinitionSync.Sync(recovery); reconcileErr != nil {
+		err = errors.Join(err, fmt.Errorf("api: reconcile catalog after agent update failure: %w", reconcileErr))
+	}
+	return err
 }
 
 // RollbackAgentMCPSecretValues removes only credentials minted by a failed create request.

@@ -48,36 +48,46 @@ func readOptionalRegularFileFromDirectory(
 	path string,
 	label string,
 ) ([]byte, bool, error) {
+	content, info, err := readOptionalRegularFileInfoFromDirectory(directory, name, path, label)
+	return content, info != nil, err
+}
+
+func readOptionalRegularFileInfoFromDirectory(
+	directory *fileutil.Directory,
+	name string,
+	path string,
+	label string,
+) ([]byte, os.FileInfo, error) {
 	normalizedPath := strings.TrimSpace(path)
 	if normalizedPath == "" {
-		return nil, false, fmt.Errorf("config: %s path is required", label)
+		return nil, nil, fmt.Errorf("config: %s path is required", label)
 	}
 
-	content, _, err := directory.ReadRegularFile(name)
+	content, info, err := directory.ReadRegularFile(name)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, false, nil
+			return nil, nil, nil
 		}
 		if errors.Is(err, fileutil.ErrSymlink) {
-			return nil, false, fmt.Errorf(
+			return nil, nil, fmt.Errorf(
 				"config: %s %q must be a regular file, not a symlink",
 				label,
 				normalizedPath,
 			)
 		}
 		if errors.Is(err, fileutil.ErrDirectory) {
-			return nil, false, fmt.Errorf(
+			return nil, nil, fmt.Errorf(
 				"config: %s %q must be a regular file, not a directory",
 				label,
 				normalizedPath,
 			)
 		}
 		if errors.Is(err, fileutil.ErrNotRegular) {
-			return nil, false, fmt.Errorf("config: %s %q must be a regular file", label, normalizedPath)
+			return nil, nil, fmt.Errorf("config: %s %q must be a regular file", label, normalizedPath)
 		}
-		return nil, false, fmt.Errorf("config: read %s %q: %w", label, normalizedPath, err)
+		return nil, nil, fmt.Errorf("config: read %s %q: %w", label, normalizedPath, err)
 	}
-	return content, true, nil
+	return content, info, nil
 }
 
 func writePersistedFile(path string, contents []byte) (err error) {

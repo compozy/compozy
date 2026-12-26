@@ -30,6 +30,9 @@ overlaps: MS-web-agent-permissions, MS-web-mcp-editor-simple-advanced
 11. Uncheck a saved server and remove a broken reference. Discard the changes. Verify both entries remain.
 12. Repeat and save. Verify the servers disappear from both files. Check that Vault retains their credentials.
 13. Run `compozy agent update <name> --remove-mcp-server <server>` for a frontmatter server. Verify the next session omits it.
+14. In a disposable fixture, fail catalog publication during a removal. Check both files and the previous Vault credentials.
+15. Retry with the original digest. Verify the removal succeeds after catalog recovery.
+16. Repeat the failure with an external sidecar edit. Verify the handler preserves the edit and reports the conflict.
 
 Adjacent canary: change an allowed-tool entry and confirm it still saves independently of MCP attachments.
 
