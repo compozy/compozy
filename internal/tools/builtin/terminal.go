@@ -216,7 +216,7 @@ const terminalCleanupProperties = `"background_processes_stopped":{"type":"boole
 
 const terminalExecOutputSchema = `{"type":"object","required":["untrusted","command_id","terminal_id"],"properties":{"exit_code":{"type":["integer","null"]},"signal":{"type":["string","null"]},"output":{"type":"string"},"truncated":{"type":"boolean"},"untrusted":{"const":true},"duration_ms":{"type":"integer"},"command_id":{"type":"string"},"still_running":{"type":"boolean"},` + terminalCleanupProperties + `,"input_pending":{"type":"boolean"},"terminal_id":{"type":["string","null"]},"spill":{"type":"object"}}}`
 
-const terminalWriteInputSchema = `{"type":"object","required":["terminal_id"],"oneOf":[{"required":["data"]},{"required":["credential"]}],"additionalProperties":false,"properties":{"credential":{"type":"object","required":["ref"],"additionalProperties":false,"properties":{"ref":{"type":"string","minLength":1}}},"terminal_id":` + terminalIDPropertySchema + `,"data":{"type":"string","minLength":1}}}`
+const terminalWriteInputSchema = `{"type":"object","required":["terminal_id"],"not":{"allOf":[{"not":{"required":["data"]}},{"not":{"required":["credential"]}}]},"additionalProperties":false,"properties":{"credential":{"type":"object","required":["ref"],"additionalProperties":false,"properties":{"ref":{"type":"string","minLength":1}}},"terminal_id":` + terminalIDPropertySchema + `,"data":{"type":"string","minLength":1}}}`
 
 const terminalWriteOutputSchema = `{"type":"object","required":["accepted"],"additionalProperties":false,"properties":{"accepted":{"type":"boolean"}}}`
 

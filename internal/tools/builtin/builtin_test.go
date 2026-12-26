@@ -298,7 +298,7 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		}
 	})
 
-	t.Run("Should keep terminal open optional and terminal write non-empty", func(t *testing.T) {
+	t.Run("Should keep terminal open optional and require one non-empty terminal write", func(t *testing.T) {
 		t.Parallel()
 
 		var openSchema struct {
@@ -314,20 +314,33 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		var writeSchema struct {
 			Required   []string `json:"required"`
 			Properties map[string]struct {
-				MinLength uint64 `json:"minLength"`
+				MinLength uint64   `json:"minLength"`
+				Required  []string `json:"required"`
 			} `json:"properties"`
 		}
 		if err := json.Unmarshal(descriptors[toolspkg.ToolIDTerminalWrite].InputSchema, &writeSchema); err != nil {
 			t.Fatalf("terminal_write input schema unmarshal error = %v", err)
 		}
-		required := slices.Clone(writeSchema.Required)
-		slices.Sort(required)
-		if !slices.Equal(required, []string{"data", "terminal_id"}) || writeSchema.Properties["data"].MinLength != 1 {
-			t.Fatalf(
-				"terminal_write schema = required %v, data minLength %d",
-				required,
-				writeSchema.Properties["data"].MinLength,
-			)
+		if !slices.Equal(writeSchema.Required, []string{"terminal_id"}) ||
+			writeSchema.Properties["data"].MinLength != 1 ||
+			!slices.Equal(writeSchema.Properties["credential"].Required, []string{"ref"}) {
+			t.Fatalf("terminal_write schema = %+v", writeSchema)
+		}
+		write := descriptors[toolspkg.ToolIDTerminalWrite]
+		validator := compileNativeSchema(t, write, write.InputSchema, "input")
+		for input, valid := range map[string]bool{
+			`{"terminal_id":"term-000000000001","data":"ls"}`:                              true,
+			`{"terminal_id":"term-000000000001","credential":{"ref":"op://test/login/x"}}`: true,
+			`{"terminal_id":"term-000000000001"}`:                                          false,
+			`{"terminal_id":"term-000000000001","data":""}`:                                false,
+		} {
+			value, err := jsonschema.UnmarshalJSON(strings.NewReader(input))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := validator.Validate(value); (err == nil) != valid {
+				t.Errorf("terminal_write input %s valid = %t, want %t", input, err == nil, valid)
+			}
 		}
 	})
 
