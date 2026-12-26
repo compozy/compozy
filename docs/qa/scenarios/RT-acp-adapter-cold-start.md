@@ -72,7 +72,10 @@ is installed. Use a custom `npx` command for these steps. `RT-managed-acp-adapte
 
 Send a nine MiB tool result with duplicate output. Verify that the tool completes and the next message arrives. Confirm that a complete read refuses a nine MiB regular file and a directory.
 Read the first and last lines separately. Each short range must succeed.
-On Unix, compare new ACP file permissions with the effective daemon umask. Confirm that an overwrite preserves mode 0600.
+On Unix, use ACP to create `notes.txt`, `.env.example`, `.env` and `.aws/credentials` with sample text.
+Apply the daemon umask to the expected modes. Expect `0644` for the first two and `0600` for the others.
+Repeat with a directory symlink so only the requested or resolved path matches `.aws/credentials`. Expect `0600` in both cases.
+Set `notes.txt` to `0600` and `.env` to `0640`. Confirm that ACP preserves both modes on overwrite.
 
 ## Adapter update policy
 

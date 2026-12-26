@@ -17,7 +17,7 @@ const SENSITIVE_HOME_ENTRIES = [
 
 /**
  * Credential files by name, or by folder and name, in lowercase. Keep both lists equal to
- * `sensitivePatterns` in internal/projectfiles/paths.go, which the viewer uses.
+ * `sensitivePatterns` in internal/fileutil/sensitive.go, which the viewer and ACP use.
  */
 const SENSITIVE_FILES: ReadonlySet<string> = new Set([
   ".envrc",

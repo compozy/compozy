@@ -453,48 +453,70 @@ func TestLocalToolHostReadTextFile(t *testing.T) {
 func TestLocalToolHostWriteTextFile(t *testing.T) {
 	t.Parallel()
 
-	host, root := newTestLocalToolHost(t, compozyconfig.PermissionModeApproveAll)
-	if err := host.WriteTextFile(testutil.Context(t), "nested/notes.txt", "saved"); err != nil {
-		t.Fatalf("WriteTextFile() error = %v", err)
-	}
+	for _, tc := range []struct {
+		name         string
+		path         string
+		linkTarget   string
+		createMode   os.FileMode
+		existingMode os.FileMode
+	}{
+		{"Should create ordinary files with the daemon umask", "nested/notes.txt", "", 0o644, 0o600},
+		{"Should keep example files ordinary", ".env.example", "", 0o644, 0o600},
+		{"Should restrict new credential files", "nested/.env", "", 0o600, 0o640},
+		{"Should recognize the requested folder name", ".aws/credentials", "actual", 0o600, 0o640},
+		{"Should recognize the resolved folder name", "alias/credentials", ".aws", 0o600, 0o640},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			host, root := newTestLocalToolHost(t, compozyconfig.PermissionModeApproveAll)
+			target := filepath.Join(root, tc.path)
+			if tc.linkTarget != "" {
+				dir := filepath.Join(root, tc.linkTarget)
+				if err := os.Mkdir(dir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(dir, filepath.Dir(target)); err != nil {
+					t.Fatal(err)
+				}
+				target = filepath.Join(dir, filepath.Base(target))
+			}
+			if err := host.WriteTextFile(t.Context(), tc.path, "saved"); err != nil {
+				t.Fatalf("WriteTextFile() error = %v", err)
+			}
+			content, err := os.ReadFile(target)
+			if err != nil || string(content) != "saved" {
+				t.Fatalf("read %q = %q, %v, want saved", target, content, err)
+			}
 
-	target := filepath.Join(root, "nested", "notes.txt")
-	content, err := os.ReadFile(target)
+			// Compare with a local reference to respect the process umask without changing it.
+			reference := filepath.Join(root, "reference")
+			if err := os.WriteFile(reference, nil, tc.createMode); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := writtenFileMode(t, target), writtenFileMode(t, reference); got != want {
+				t.Fatalf("created mode = %v, want %04o after umask (%v)", got, tc.createMode, want)
+			}
+			if err := os.Chmod(target, tc.existingMode); err != nil {
+				t.Fatal(err)
+			}
+			before := writtenFileMode(t, target)
+			if err := host.WriteTextFile(t.Context(), target, "changed"); err != nil {
+				t.Fatal(err)
+			}
+			if after := writtenFileMode(t, target); after != before {
+				t.Fatalf("mode after overwrite = %v, want %v", after, before)
+			}
+		})
+	}
+}
+
+func writtenFileMode(t *testing.T, path string) os.FileMode {
+	t.Helper()
+	info, err := os.Stat(path)
 	if err != nil {
-		t.Fatalf("os.ReadFile(%q) error = %v", target, err)
+		t.Fatalf("os.Stat(%q) error = %v", path, err)
 	}
-	if string(content) != "saved" {
-		t.Fatalf("written content = %q, want %q", content, "saved")
-	}
-	info, err := os.Stat(target)
-	if err != nil {
-		t.Fatalf("os.Stat(%q) error = %v", target, err)
-	}
-	reference := filepath.Join(root, "regular")
-	if err := os.WriteFile(reference, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	expected, err := os.Stat(reference)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := info.Mode().Perm(); got != expected.Mode().Perm() {
-		t.Fatalf("written mode = %v, want 0644 after umask (%v)", got, expected.Mode().Perm())
-	}
-	if err := os.Chmod(target, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	before, err := os.Stat(target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.WriteTextFile(t.Context(), target, "changed"); err != nil {
-		t.Fatal(err)
-	}
-	after, err := os.Stat(target)
-	if err != nil || after.Mode().Perm() != before.Mode().Perm() {
-		t.Fatalf("private file = %v, %v", after, err)
-	}
+	return info.Mode().Perm()
 }
 
 func TestLocalToolHostRejectsNullBytePaths(t *testing.T) {

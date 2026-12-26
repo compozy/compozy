@@ -215,12 +215,12 @@ func (h *localToolHost) WriteTextFile(_ context.Context, path string, content st
 	if err != nil {
 		return err
 	}
-	return h.permissions.writeFile(resolvedPath, []byte(content))
+	return h.permissions.writeFile(path, resolvedPath, []byte(content))
 }
 
 // writeFile writes a resolved path through its open root, so a link that appears after the
 // containment check cannot move the write out of the root.
-func (p permissionPolicy) writeFile(resolvedPath string, content []byte) (err error) {
+func (p permissionPolicy) writeFile(requestPath, resolvedPath string, content []byte) (err error) {
 	rootPath, allowed := p.allowedRoot(resolvedPath)
 	if !allowed {
 		return fmt.Errorf("%w: %s", ErrPathOutsideWorkspace, resolvedPath)
@@ -243,7 +243,12 @@ func (p permissionPolicy) writeFile(resolvedPath string, content []byte) (err er
 			return fmt.Errorf("acp: create parent directories for %q: %w", resolvedPath, err)
 		}
 	}
-	if err := root.WriteFile(relative, content, 0o644); err != nil {
+	// WriteFile applies the mode only when it creates the file. Either name can identify a credential file.
+	mode := os.FileMode(0o644)
+	if fileutil.Sensitive(filepath.Clean(strings.TrimSpace(requestPath))) || fileutil.Sensitive(resolvedPath) {
+		mode = 0o600
+	}
+	if err := root.WriteFile(relative, content, mode); err != nil {
 		return fmt.Errorf("acp: write %q: %w", resolvedPath, err)
 	}
 	return nil

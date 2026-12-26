@@ -393,7 +393,7 @@ func TestPermissionPolicyResolvePathContainment(t *testing.T) {
 		if err := os.Symlink(filepath.Join(outside, "startup"), filepath.Join(root, "notes.md")); err != nil {
 			t.Fatal(err)
 		}
-		if err := policy.writeFile(resolved, []byte("text")); err == nil {
+		if err := policy.writeFile("notes.md", resolved, []byte("text")); err == nil {
 			t.Error("writeFile() error = nil, want a refused write")
 		}
 		if _, err := os.Lstat(filepath.Join(outside, "startup")); !errors.Is(err, os.ErrNotExist) {
