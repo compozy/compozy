@@ -1,8 +1,9 @@
 // Host helper for the iOS simulator. Maestro cannot answer a Face ID prompt, so the flows call
 // this server and it posts the simulator's biometric notifications. The purchase flow also uses it to
-// turn the hosted route of a local computer on or off. COMPOZY_BIN and COMPOZY_HOME select the
-// computer. That computer must never be the one that you work on. The push flow sends the app a
-// notification with encrypted text, as a computer does.
+// turn the hosted route of a local computer on or off. The password flow uses it to confirm the phone
+// on that computer. COMPOZY_BIN and COMPOZY_HOME select the computer. That computer must never be the
+// one that you work on. The push flow sends the app a notification with encrypted text, as a computer
+// does.
 //
 //   node .maestro/scripts/sim-helper.mjs start   starts the server in the background and waits for it
 //   node .maestro/scripts/sim-helper.mjs         runs the server in the foreground
@@ -38,9 +39,20 @@ const run = promisify(execFile);
 const notify = (...args) => run("xcrun", ["simctl", "spawn", "booted", "notifyutil", ...args]);
 
 /** Requires an explicit COMPOZY_HOME, so a run cannot change the computer of the developer. */
-async function hostedRoute(action) {
+async function compozy(...args) {
   if (!process.env.COMPOZY_HOME) throw new Error("Set COMPOZY_HOME to the home of a test computer");
-  await run(process.env.COMPOZY_BIN || "compozy", ["remote", "cloud-route", action]);
+  return run(process.env.COMPOZY_BIN || "compozy", args);
+}
+
+/** Confirms the phone only when the computer shows the same code as the phone. */
+async function confirmPhone(request) {
+  const code = (await json(request)).code.replaceAll(" ", "");
+  const { stdout } = await compozy("credential", "approver", "list", "-o", "json");
+  const waiting = JSON.parse(stdout).approvers.find(
+    approver => approver.state === "pending" && approver.code === code
+  );
+  if (!waiting) throw new Error("No approval device of the computer waits with this code");
+  await compozy("credential", "approver", "confirm", waiting.key_id, "--code", code);
 }
 
 const encode = data => Buffer.from(data).toString("base64url");
@@ -130,8 +142,9 @@ const actions = {
     pushTarget = null;
   },
   "/push/send": sendPush,
-  "/hosted-route/enable": () => hostedRoute("enable"),
-  "/hosted-route/disable": () => hostedRoute("disable"),
+  "/hosted-route/enable": () => compozy("remote", "cloud-route", "enable"),
+  "/hosted-route/disable": () => compozy("remote", "cloud-route", "disable"),
+  "/passwords/confirm-phone": confirmPhone,
   "/biometrics/enroll": async () => {
     await notify("-s", "com.apple.BiometricKit.enrollmentChanged", "1");
     await notify("-p", "com.apple.BiometricKit.enrollmentChanged");

@@ -24,6 +24,10 @@ declare class CompozyBridgeModule
   pushPublicKey: CompozyBridgeNative["pushPublicKey"];
   signPushAttestation: CompozyBridgeNative["signPushAttestation"];
   deletePushKey: CompozyBridgeNative["deletePushKey"];
+  createApprovalKey: CompozyBridgeNative["createApprovalKey"];
+  approvalKeyState: CompozyBridgeNative["approvalKeyState"];
+  signWithApprovalKey: CompozyBridgeNative["signWithApprovalKey"];
+  deleteApprovalKey: CompozyBridgeNative["deleteApprovalKey"];
   setVisibleSession: CompozyBridgeNative["setVisibleSession"];
   deliveredNotifications: CompozyBridgeNative["deliveredNotifications"];
   dismissNotifications: CompozyBridgeNative["dismissNotifications"];

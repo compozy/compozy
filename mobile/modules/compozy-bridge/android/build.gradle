@@ -16,6 +16,8 @@ android {
 dependencies {
   implementation 'androidx.security:security-crypto:1.1.0'
   implementation 'androidx.browser:browser:1.9.0'
+  // The same version as expo-local-authentication, which draws the system check of app lock.
+  implementation 'androidx.biometric:biometric:1.2.0-alpha04'
   // The same version as expo-notifications, which gives the token to JavaScript.
   implementation 'com.google.firebase:firebase-messaging:25.0.1'
   implementation 'com.squareup.okhttp3:okhttp:4.12.0'

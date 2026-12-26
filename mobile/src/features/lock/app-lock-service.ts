@@ -231,6 +231,19 @@ export class AppLock {
     return result === "success";
   }
 
+  /**
+   * Runs work that shows another system check, such as the one of an approval key. Without it, the
+   * privacy cover hides the app behind that check. It does not count as a check of the app lock.
+   */
+  async whileChecking<T>(work: () => Promise<T>): Promise<T> {
+    this.update({ checking: true });
+    try {
+      return await work();
+    } finally {
+      this.update({ checking: false });
+    }
+  }
+
   private async check(ask: () => Promise<BiometricResult>): Promise<BiometricResult> {
     const session = this.session;
     this.checkRuns = true;

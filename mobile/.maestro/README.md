@@ -43,3 +43,22 @@ The flows with the tag `store` buy a subscription, so CI does not run them. EAS 
    maestro test .maestro/flows/e2e-002-purchase-and-guide.yml
    maestro test .maestro/flows/e2e-007-delete-account-pro.yml
    ```
+
+## Run the password approval flow
+
+The flow with the tag `passwords` approves the use of a 1Password field, so it needs a computer that can ask for one. The staging demo computer cannot, so CI does not run the flow. Run it on a Mac:
+
+1. Start a test computer with its own `COMPOZY_HOME`, from a build that supports 1Password requests. Link it to the fixture account, and turn on its hosted route. It must be the only online computer of the account.
+2. Connect 1Password with a source that has the item `Demo` in the vault `Agents`, with the field `password`. Use a test value. No device can approve before the flow starts.
+3. Make the default agent of the computer a mock agent. For the prompt `log in to the demo`, it calls `compozy__credential_request` with the field `op://Agents/Demo/password` and the variable `DEMO_PASSWORD`. After the approval, it runs the same command and writes `The demo command finished.` The fixture `internal/testutil/acpmock/testdata/browser_credential_dock_fixture.json` does this.
+4. Start the helper with the test computer, then run the flow.
+
+   ```sh
+   export COMPOZY_HOME=<home of the test computer>
+   node .maestro/scripts/sim-helper.mjs start
+   maestro test .maestro/flows/e2e-013-password-approval.yml
+   ```
+
+The sign-out at the end removes the only approval device. Before the next run, connect 1Password again with `--reset-approvers`.
+
+The simulator has no Secure Enclave, and its software key signs without a system check. The scenario [ET-credential-approval-phone](../../docs/qa/scenarios/ET-credential-approval-phone.md) covers Face ID on a real phone.

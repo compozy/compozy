@@ -42,6 +42,8 @@ export interface SessionScreenProps {
   composer: Omit<ComposerProps, "bottomInset">;
   /** What the agent waits for. It needs a `NeedsYouProvider` above the screen. */
   asks?: Omit<InteractionSlotProps, "bottomInset" | "children">;
+  /** The password requests of the session. They show also next to a question that blocks. */
+  passwords?: ReactNode;
   retrying?: boolean;
   onBack(): void;
   onRetry(): void;
@@ -149,6 +151,7 @@ function SessionBody(props: Omit<SessionScreenProps, "header"> & { session: Sess
               onOpenChanges: props.onOpenChanges,
             })}
           </View>
+          {props.passwords}
           {asks ? (
             <InteractionSlot {...asks} bottomInset={insets.bottom}>
               {field}
