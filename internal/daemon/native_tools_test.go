@@ -2027,10 +2027,6 @@ func TestDaemonNativeTools(t *testing.T) {
 				return nil, session.ErrSessionNotFound
 			}
 		}
-		base.StopWithCauseFn = func(_ context.Context, id string, _ session.StopCause, _ string) error {
-			stopTarget = id
-			return nil
-		}
 		base.ApproveFn = func(_ context.Context, id string, req acp.ApproveRequest) (session.ApprovalResult, error) {
 			if id != targetID {
 				t.Fatalf("ApprovePermission() session = %q, want %q", id, targetID)
@@ -2051,6 +2047,7 @@ func TestDaemonNativeTools(t *testing.T) {
 		manager := &nativeOrchestrationSessionManager{
 			StubSessionManager: *base,
 			requestStopFn: func(_ context.Context, id string, cause session.StopCause, detail string) error {
+				stopTarget = id
 				stopRequests++
 				if id != targetID || cause != session.CauseUserRequested || !strings.Contains(detail, callerID) {
 					t.Fatalf("request stop = %s/%v/%s", id, cause, detail)
@@ -2175,6 +2172,9 @@ func TestDaemonNativeTools(t *testing.T) {
 		var failedPayload contract.SessionStopPayload
 		if err := json.Unmarshal(failedStop.Structured, &failedPayload); err != nil {
 			t.Fatal(err)
+		}
+		if stopRequests != 3 || stopWaits != 2 {
+			t.Fatalf("stop acceptance/wait calls after failed verification = %d/%d", stopRequests, stopWaits)
 		}
 		if failedPayload.State != session.StateStopping || failedPayload.Verified || !failedPayload.Escalated ||
 			failedPayload.Attention != "stop_verification_failed" {
@@ -2310,7 +2310,7 @@ func TestDaemonNativeTools(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
-				manager := nativeTestSessionManager(workspace)
+				manager := &nativeOrchestrationSessionManager{StubSessionManager: *nativeTestSessionManager(workspace)}
 				status := manager.StatusFn
 				manager.StatusFn = func(ctx context.Context, id string) (*session.Info, error) {
 					info, err := status(ctx, id)
@@ -2332,9 +2332,15 @@ func TestDaemonNativeTools(t *testing.T) {
 				}
 				manager.ArchiveWithStopFn = mutate
 				manager.UnarchiveFn = mutate
-				manager.StopWithCauseFn = func(ctx context.Context, id string, _ session.StopCause, _ string) error {
+				manager.requestStopFn = func(ctx context.Context, id string, _ session.StopCause, _ string) error {
 					_, err := mutate(ctx, workspace, id)
 					return err
+				}
+				manager.awaitStoppedFn = func(ctx context.Context, id string) (session.StopOutcome, error) {
+					if id != child {
+						t.Fatalf("stop verification target = %q, want %q", id, child)
+					}
+					return session.StopOutcome{Verified: true, FinalState: session.StateStopped}, ctx.Err()
 				}
 				registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
 					Sessions: manager, Workspaces: nativeTestWorkspaceService(t),
