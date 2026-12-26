@@ -6,7 +6,8 @@ type: feature
 An agent on your home Mac needs a password, and you have only your phone.
 The phone now shows the item and the exact command. You approve with Face ID, and the agent continues.
 
-- Approve on an iPhone, an Android phone, a Mac, a PC with Windows Hello, or a supported browser.
+- Approve on an iPhone, an Android phone, a PC with Windows Hello, or a supported browser on a Mac or PC.
+  The Mac app cannot approve in this release.
 - Allow one use, or allow the session to use the fields for up to 8 hours. You can revoke this access before it ends.
 - Give a password or a one-time code to a command or to a hidden prompt in Terminal. Terminal masks the exact value in its output.
 - Review each use of the last 90 days in **Vault → 1Password**.
