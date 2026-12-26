@@ -151,6 +151,28 @@ describe("RuntimeStore", () => {
     expect(setRuntime).toHaveBeenLastCalledWith(REF, runtimeSelection(sonnet), 7);
   });
 
+  it.each([0, 500])(
+    "Should show the active selection after an uncertain save (status %i)",
+    async status => {
+      const { store, computer } = await setup(async () => {
+        throw new ComputerApiError({ status });
+      });
+      store.change(sonnet);
+      computer.session = {
+        ...computer.session,
+        runtime: { status: "unbound", selection_revision: 5, selected: runtimeSelection(sonnet) },
+      };
+      await expect(store.save()).resolves.toBe(false);
+      expect(store.getSnapshot()).toMatchObject({
+        current: sonnet,
+        draft: sonnet,
+        canReset: true,
+        saving: false,
+        error: "conflict",
+      });
+    }
+  );
+
   it.each([
     { status: 409, code: null, error: "A prompt is in progress." },
     {

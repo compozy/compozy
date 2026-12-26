@@ -47,8 +47,13 @@ export function createAttemptStorage(store: AttemptStore) {
     finish(key: string, ref: SessionRef) {
       // Test builds kept one draft on the sheet. Move only its text and never replay a send.
       const text = store.getString("new-session.draft");
-      if (text) createDraftStorage(store, ref).write(text);
-      store.remove("new-session.draft");
+      if (text) {
+        // After a lost reply, the user may have opened the session from the list and typed there.
+        const draft = createDraftStorage(store, ref);
+        const existing = draft.read();
+        if (!existing) draft.write(text);
+        if (!existing || existing === text) store.remove("new-session.draft");
+      }
       store.remove("new-session.attempt");
 
       const remaining = attempts().filter(item => item.key !== key);

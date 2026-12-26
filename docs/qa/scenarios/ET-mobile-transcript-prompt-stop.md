@@ -69,6 +69,8 @@ Walk (E2E-004, E2E-012, US-013–US-015, Decision D8):
     the runtime of the last message.
 18. Open the runtime sheet, change the model on the desktop, then save on the phone. "The runtime
     changed on the computer. This is its selection now." shows with the selection of the desktop.
+    In an empty session, interrupt the connection after the computer receives a runtime change.
+    Reconnect and compare the runtime on both devices before you send the first message.
 19. Turn the network off with a session open. The model is not a button, and queued messages have no
     menu.
 20. Tap the title. The details show the model, project, branch, pull request, labels, context, usage,

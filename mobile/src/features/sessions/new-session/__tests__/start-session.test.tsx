@@ -91,34 +91,48 @@ describe("SessionStarter", () => {
     }
   });
 
-  it("Should move the test build draft once after creation without replaying the old start", async () => {
-    const { create, keys, openSheet, sendPrompt, store } = setup();
-    store.set("new-session.draft", "Old draft");
-    store.set(
-      "new-session.attempt",
-      JSON.stringify({
-        choice: JSON.stringify([INPUT.computerId, INPUT.projectId, INPUT.agentName]),
-        key: "previous",
-        startedAt: Date.now(),
-        ref: { computerId: INPUT.computerId, workspaceId: INPUT.projectId, sessionId: "old" },
-        send: { text: "Old draft" },
-      })
-    );
-    create.mockRejectedValueOnce(NO_ANSWER);
-    await expect(openSheet().start(INPUT)).rejects.toThrow();
-    expect(store.getString("new-session.draft")).toBe("Old draft");
+  it.each([
+    ["", "Old draft", ""],
+    ["Newer draft", "Newer draft", "Old draft"],
+    ["Old draft", "Old draft", ""],
+  ])(
+    "Should move the test build draft once without replacing %j",
+    async (existing, firstText, secondText) => {
+      const { create, keys, openSheet, sendPrompt, store } = setup();
+      store.set("new-session.draft", "Old draft");
+      store.set(
+        "new-session.attempt",
+        JSON.stringify({
+          choice: JSON.stringify([INPUT.computerId, INPUT.projectId, INPUT.agentName]),
+          key: "previous",
+          startedAt: Date.now(),
+          ref: { computerId: INPUT.computerId, workspaceId: INPUT.projectId, sessionId: "old" },
+          send: { text: "Old draft" },
+        })
+      );
+      create.mockRejectedValueOnce(NO_ANSWER);
+      await expect(openSheet().start(INPUT)).rejects.toThrow();
+      expect(store.getString("new-session.draft")).toBe("Old draft");
 
-    const first = await openSheet().start(INPUT);
-    expect(keys()).toEqual(["id_1", "id_1"]);
-    expect(createDraftStorage(store, first).read()).toBe("Old draft");
-    expect(store.getString("new-session.draft")).toBeUndefined();
-    expect(store.getString("new-session.attempt")).toBeUndefined();
+      const accepted = fixtureStudioSessions[0]!;
+      createDraftStorage(store, {
+        computerId: INPUT.computerId,
+        workspaceId: accepted.workspace_id,
+        sessionId: accepted.id,
+      }).write(existing);
+      const first = await openSheet().start(INPUT);
+      expect(keys()).toEqual(["id_1", "id_1"]);
+      expect(createDraftStorage(store, first).read()).toBe(firstText);
+      expect(store.getString("new-session.draft")).toBe(secondText || undefined);
+      expect(store.getString("new-session.attempt")).toBeUndefined();
 
-    create.mockResolvedValueOnce({ ...fixtureStudioSessions[0]!, id: "second" });
-    const second = await openSheet().start(INPUT);
-    expect(createDraftStorage(store, second).read()).toBe("");
-    expect(sendPrompt).not.toHaveBeenCalled();
-  });
+      create.mockResolvedValueOnce({ ...accepted, id: "second" });
+      const second = await openSheet().start(INPUT);
+      expect(createDraftStorage(store, second).read()).toBe(secondText);
+      expect(store.getString("new-session.draft")).toBeUndefined();
+      expect(sendPrompt).not.toHaveBeenCalled();
+    }
+  );
 });
 
 describe("useNewSession", () => {
