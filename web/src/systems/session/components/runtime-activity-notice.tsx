@@ -204,6 +204,32 @@ function queueFailureLabel(code: unknown, locale: Locale): string {
   }
 }
 
+function QueueFailureMarkerNotice({
+  marker,
+  count,
+}: {
+  marker: TranscriptMarkerPayload;
+  count: number;
+}) {
+  const locale = useLocale();
+  const text = marker.evidence?.authored_text;
+  const title = queueFailureLabel(marker.evidence?.failure_code, locale);
+  return (
+    <Marker
+      role="alert"
+      data-testid="transcript-marker-notice"
+      tone="warning"
+      icon={<AlertTriangle />}
+    >
+      <span data-testid="transcript-marker-summary">
+        <b>{title}</b>
+        {typeof text === "string" && text ? ` ${text}` : null}
+      </span>
+      <ClusterCount count={count} />
+    </Marker>
+  );
+}
+
 /** A transcript marker: operational prompt kinds stay silent, post-stop discards read neutral, the rest by tone. */
 function TranscriptMarkerNotice({ event, count }: { event: AgentEventPayload; count: number }) {
   const locale = useLocale();
@@ -216,23 +242,8 @@ function TranscriptMarkerNotice({ event, count }: { event: AgentEventPayload; co
   if (steer) {
     return <SteerMarkerRow event={event} view={steer} count={count} />;
   }
-  if (isQueueFailureMarker(marker)) {
-    const text = marker?.evidence?.authored_text;
-    const title = queueFailureLabel(marker?.evidence?.failure_code, locale);
-    return (
-      <Marker
-        role="alert"
-        data-testid="transcript-marker-notice"
-        tone="warning"
-        icon={<AlertTriangle />}
-      >
-        <span data-testid="transcript-marker-summary">
-          <b>{title}</b>
-          {typeof text === "string" && text ? ` ${text}` : null}
-        </span>
-        <ClusterCount count={count} />
-      </Marker>
-    );
+  if (marker && isQueueFailureMarker(marker)) {
+    return <QueueFailureMarkerNotice marker={marker} count={count} />;
   }
   if (isQueueRemovalMarker(marker)) {
     return (
@@ -256,6 +267,19 @@ function TranscriptMarkerNotice({ event, count }: { event: AgentEventPayload; co
   if (marker?.kind === QUEUE_CLEARED_MARKER) {
     return <QueueClearedMarkerNotice marker={marker} count={count} />;
   }
+  return <DefaultMarkerNotice marker={marker} event={event} count={count} />;
+}
+
+function DefaultMarkerNotice({
+  marker,
+  event,
+  count,
+}: {
+  marker: TranscriptMarkerPayload | null;
+  event: AgentEventPayload;
+  count: number;
+}) {
+  const locale = useLocale();
   const tone = markerTone(marker);
   const Icon = tone === "info" ? Info : AlertTriangle;
   return (
