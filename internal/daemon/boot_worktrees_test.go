@@ -1688,15 +1688,25 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 				}
 			}
 			candidate, err := adapter.WorkPR(ctx, "ws", 42)
-			if err != nil || candidate.CanonicalOrigin != canonical || candidate.Repository != "github.com/alice/project" {
+			if err != nil || candidate.CanonicalOrigin != canonical ||
+				candidate.Repository != "github.com/alice/project" {
 				t.Fatalf("rename at save = %+v, error = %v", candidate, err)
 			}
 			entry := worktree.PullRequestEntry{
-				Key:   worktree.PullRequestKey{RepoKey: "github.com/alice/project"},
-				Facts: &worktree.ForgeStatus{Provider: "github", PRNumber: new(42), PRState: new("open"), PRURL: runtime.readURL},
+				Key: worktree.PullRequestKey{RepoKey: "github.com/alice/project"},
+				Facts: &worktree.ForgeStatus{
+					Provider: "github",
+					PRNumber: new(42),
+					PRState:  new("open"),
+					PRURL:    runtime.readURL,
+				},
 			}
 			calls := len(runtime.remotes)
-			if view := adapter.projectPullRequest(ctx, entry); view.CanonicalOrigin != canonical || len(runtime.remotes) != calls {
+			if view := adapter.projectPullRequest(
+				ctx,
+				entry,
+			); view.CanonicalOrigin != canonical ||
+				len(runtime.remotes) != calls {
 				t.Fatalf("cached rename = %+v, provider requests = %d", view, len(runtime.remotes)-calls)
 			}
 			runtime.caps.HeadOwner = "alice"

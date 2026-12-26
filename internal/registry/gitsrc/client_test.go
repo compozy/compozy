@@ -173,31 +173,33 @@ func TestClientCheckout(t *testing.T) {
 			if err != nil || !update.HasUpdate || update.LatestVersion != version || update.GitCommit != commit {
 				t.Fatalf("release with a same-named branch = %+v, %v", update, err)
 			}
-			for _, tc := range []struct{ pin, want string }{
-				{update.GitCommit, "pinned contents"},
-				{"", "new contents"},
+			for _, tc := range []struct{ name, pin, want string }{
+				{"Should download the pinned tag commit", update.GitCommit, "pinned contents"},
+				{"Should download the branch when no commit is pinned", "", "new contents"},
 			} {
-				download, err := multi.Download(t.Context(), repository, registry.DownloadOpts{
-					Version: update.LatestVersion, GitCommit: tc.pin,
+				t.Run(tc.name, func(t *testing.T) {
+					download, err := multi.Download(t.Context(), repository, registry.DownloadOpts{
+						Version: update.LatestVersion, GitCommit: tc.pin,
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+					archive, readErr := io.ReadAll(download.Reader)
+					if err := errors.Join(readErr, download.Reader.Close()); err != nil {
+						t.Fatal(err)
+					}
+					body := readArchiveFile(t, archive, "fixture.txt")
+					if download.Version != version || string(body) != tc.want {
+						t.Fatalf(
+							"archive for pin %q = %q, %q, want %q, %q",
+							tc.pin,
+							download.Version,
+							body,
+							version,
+							tc.want,
+						)
+					}
 				})
-				if err != nil {
-					t.Fatal(err)
-				}
-				archive, readErr := io.ReadAll(download.Reader)
-				if err := errors.Join(readErr, download.Reader.Close()); err != nil {
-					t.Fatal(err)
-				}
-				body := readArchiveFile(t, archive, "fixture.txt")
-				if download.Version != version || string(body) != tc.want {
-					t.Fatalf(
-						"archive for pin %q = %q, %q, want %q, %q",
-						tc.pin,
-						download.Version,
-						body,
-						version,
-						tc.want,
-					)
-				}
 			}
 			for _, ref := range []string{commit, commit[:8], "deadbee", "cafe123"} {
 				checkout, err := client.Checkout(t.Context(), repository, ref)
@@ -800,8 +802,7 @@ func TestClientSearch(t *testing.T) {
 			t.Context(),
 			"https://example.com/acme/demo",
 			"1.0.0",
-		); err == nil ||
-			update != nil {
+		); err == nil || !strings.Contains(err.Error(), "gitsrc: invalid release tag commit") || update != nil {
 			t.Fatalf("malformed tag = %+v, %v", update, err)
 		}
 	})

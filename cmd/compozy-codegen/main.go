@@ -130,7 +130,7 @@ func runWithAllPaths(
 
 func runSDKSamples(ctx context.Context, openapiPath string, checkOnly bool) error {
 	if err := ctx.Err(); err != nil {
-		return err
+		return fmt.Errorf("start SDK sample command: %w", err)
 	}
 	if checkOnly {
 		if err := checkSDKSamples(ctx, openapiPath); err != nil {

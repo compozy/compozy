@@ -6219,7 +6219,8 @@ func TestManagerBoardCatalog(t *testing.T) {
 			t.Fatalf("confirmed rename refused: %v", err)
 		}
 		got, err = catalog.SessionWorkLinks(t.Context(), []string{"sess-read-000"})
-		if err != nil || len(got["sess-read-000"]) != 1 || got["sess-read-000"][0].Repository != reader.candidate.Repository {
+		if err != nil || len(got["sess-read-000"]) != 1 ||
+			got["sess-read-000"][0].Repository != reader.candidate.Repository {
 			t.Fatalf("rename changed the project key = %+v, error = %v", got, err)
 		}
 		reader.candidate.CanonicalOrigin = ""

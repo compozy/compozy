@@ -212,7 +212,7 @@ func writeSDKSamples(ctx context.Context, openapiPath string) error {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return fmt.Errorf("publish SDK samples: %w", err)
 	}
 	return publishGeneratedFile(sdkSamplesPathFor(openapiPath), content)
 }
@@ -223,14 +223,14 @@ func checkSDKSamples(ctx context.Context, openapiPath string) error {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return fmt.Errorf("check SDK sample manifest: %w", err)
 	}
 	return checkSDKSampleManifest(sdkSamplesPathFor(openapiPath), content)
 }
 
 func checkSDKSampleMethods(ctx context.Context, root string) error {
 	if err := ctx.Err(); err != nil {
-		return err
+		return fmt.Errorf("validate SDK sample methods: %w", err)
 	}
 	ts, err := os.ReadFile(filepath.Join(root, defaultSDKTypeScriptPath, sdkDirectory, "sdk.gen.ts"))
 	if err != nil {
@@ -247,7 +247,7 @@ func checkSDKSampleMethods(ctx context.Context, root string) error {
 	var goSource strings.Builder
 	for _, path := range goFiles {
 		if err := ctx.Err(); err != nil {
-			return err
+			return fmt.Errorf("read Go SDK methods for sample validation: %w", err)
 		}
 		data, readErr := os.ReadFile(path)
 		if readErr != nil {

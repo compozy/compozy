@@ -105,8 +105,8 @@ func TestRunWithPaths(t *testing.T) {
 		root := t.TempDir()
 		for _, args := range [][]string{{"sdk-samples"}, {"sdk-samples", "--check"}} {
 			err := runWithPaths(ctx, args, filepath.Join(root, "openapi", "compozy.json"), "ignored.ts")
-			if !errors.Is(err, context.Canceled) {
-				t.Fatalf("runWithPaths(%q) = %v, want cancellation", args, err)
+			if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "start SDK sample command") {
+				t.Fatalf("runWithPaths(%q) = %v, want SDK sample cancellation", args, err)
 			}
 		}
 		if files, err := os.ReadDir(root); err != nil || len(files) != 0 {
