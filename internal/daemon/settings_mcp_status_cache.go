@@ -340,7 +340,8 @@ func (s *settingsRuntimeSurface) refreshMCPStatus(
 	// The probe executor owns the configured timeout. Keep the parent context
 	// active so that a timed-out discovery can record its failure.
 	ctx := mcpauth.WithConsentScope(lifetime, key.lens)
-	if ctx.Err() != nil || s.requireMCPConsent(ctx, key.target, server) != nil {
+	// Shutdown can release a slot before cancellation reaches each queued child.
+	if cache.lifetime.Err() != nil || ctx.Err() != nil || s.requireMCPConsent(ctx, key.target, server) != nil {
 		return
 	}
 	if current, err := s.mcpStatusKey(ctx, key.target, server); err == nil && current == key && ctx.Err() == nil {

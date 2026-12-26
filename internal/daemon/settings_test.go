@@ -1616,8 +1616,9 @@ func TestSettingsRuntimeSurfaceMCPServerRuntimeStatus(t *testing.T) {
 			t.Fatal(err)
 		}
 		// A queued refresh can receive a worker slot only after approval has changed.
+		surface.mcpStatusCache.start(t.Context())
 		surface.mcpStatusCache.workers = make(chan struct{}, 1)
-		ctx, cancel := context.WithCancel(t.Context())
+		ctx, cancel := context.WithCancel(surface.mcpStatusCache.lifetime)
 		defer cancel()
 		surface.refreshMCPStatus(ctx, key, req.Server, func(context.Context) {
 			t.Fatal("refresh ran after approval was revoked")
