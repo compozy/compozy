@@ -46,19 +46,70 @@ The flows with the tag `store` buy a subscription, so CI does not run them. EAS 
 
 ## Run the password approval flow
 
-The flow with the tag `passwords` approves the use of a 1Password field, so it needs a computer that can ask for one. The staging demo computer cannot, so CI does not run the flow. Run it on a Mac:
+The flow with the tag `passwords` approves the use of a 1Password field, so it needs a computer that can ask for one. The staging demo computer cannot, so CI does not run the flow. A daemon with the build tag `integration` has a synthetic 1Password connection: the vault `Agents` with the item `Demo` and its field `password`. No 1Password account is necessary. Run the flow on a Mac, from the root of the repository. Use a shell that is not a CompozyOS session, because an agent cannot confirm a device.
 
-1. Start a test computer with its own `COMPOZY_HOME`, from a build that supports 1Password requests. Link it to the fixture account, and turn on its hosted route. It must be the only online computer of the account.
-2. Connect 1Password with a source that has the item `Demo` in the vault `Agents`, with the field `password`. Use a test value. No device can approve before the flow starts.
-3. Make the default agent of the computer a mock agent. For the prompt `log in to the demo`, it calls `compozy__credential_request` with the field `op://Agents/Demo/password` and the variable `DEMO_PASSWORD`. After the approval, it runs the same command and writes `The demo command finished.` The fixture `internal/testutil/acpmock/testdata/browser_credential_dock_fixture.json` does this.
-4. Start the helper with the test computer, then run the flow.
+1. Build the daemon and the mock agent, and select a new home.
 
    ```sh
-   export COMPOZY_HOME=<home of the test computer>
+   go build -tags integration -o bin/compozy-credentials ./cmd/compozy
+   go build -o bin/acpmock-driver ./internal/testutil/acpmock/cmd/acpmock-driver
+   export COMPOZY_BIN="$PWD/bin/compozy-credentials" COMPOZY_HOME="$(mktemp -d)"
+   export COMPOZY_CLOUD_URL=https://staging.cloud.compozy.com COMPOZY_TEST_CREDENTIAL_SOURCE=1
+   ```
+
+2. Add the mock agent. It uses the fixture of the web E2E test. For the prompt `log in to the demo`, it calls `compozy__credential_request`. After the approval, it runs the same command and writes `The demo command finished.`
+
+   ```sh
+   mkdir -p "$COMPOZY_HOME/agents/credential-dock" "$COMPOZY_HOME/demo-project"
+   cat > "$COMPOZY_HOME/config.toml" <<EOF
+   [http]
+   port = 47933
+
+   [providers.acpmock]
+   command = "$PWD/bin/acpmock-driver"
+   display_name = "ACP Mock"
+   harness = "acp"
+   auth_mode = "none"
+   none_security = "local_transport"
+   EOF
+   cat > "$COMPOZY_HOME/agents/credential-dock/AGENT.md" <<EOF
+   ---
+   name: credential-dock
+   provider: acpmock
+   command: $PWD/bin/acpmock-driver --fixture $PWD/internal/testutil/acpmock/testdata/browser_credential_dock_fixture.json --agent credential-dock
+   permissions: approve-all
+   ---
+
+   You are credential-dock.
+   EOF
+   ```
+
+3. Start the daemon and link it to the fixture account. The account needs Pro. Stop its other computers: the new session sheet must find only this one.
+
+   ```sh
+   "$COMPOZY_BIN" daemon start
+   "$COMPOZY_BIN" workspace add "$COMPOZY_HOME/demo-project" --name demo-project --default-agent credential-dock
+   "$COMPOZY_BIN" credential source status
+   "$COMPOZY_BIN" remote link
+   "$COMPOZY_BIN" remote enable
+   "$COMPOZY_BIN" remote cloud-route enable
+   ```
+
+   `credential source status` must show the vault `Agents`. `remote link` prints an address. Open it, select **Google**, and use the fixture account.
+
+4. Start the helper from the same shell, then run the flow. Set the variables of "Run on a simulator" first. A helper that already runs keeps its old computer, so stop it before you start this one.
+
+   ```sh
+   cd mobile
    node .maestro/scripts/sim-helper.mjs start
    maestro test .maestro/flows/e2e-013-password-approval.yml
    ```
 
-The sign-out at the end removes the only approval device. Before the next run, connect 1Password again with `--reset-approvers`.
+The sign-out at the end removes the only approval device. Before the next run, reset the devices with the synthetic token of `internal/daemon/credentials_integration.go`:
+
+```sh
+printf %s synthetic-e2e-service-account-token |
+  "$COMPOZY_BIN" credential source connect --token-stdin --reset-approvers
+```
 
 The simulator has no Secure Enclave, and its software key signs without a system check. The scenario [ET-credential-approval-phone](../../docs/qa/scenarios/ET-credential-approval-phone.md) covers Face ID on a real phone.

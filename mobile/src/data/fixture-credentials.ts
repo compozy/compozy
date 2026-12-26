@@ -31,6 +31,14 @@ export const fixtureApprovingPhone: PhoneApproval = {
   waiting: null,
 };
 
+/** A computer names no device for a denial, also when a phone sends it. */
+export const fixtureOperator: NonNullable<CredentialRequest["decided_by"]> = {
+  kind: "operator",
+  key_id: "",
+  device_id: "",
+  name: "",
+};
+
 const awsField = {
   vault_id: "vlt_agents",
   item_id: "itm_aws",
@@ -193,7 +201,7 @@ export function createFixtureCredentials({
   function find(requestId: string): CredentialRequest {
     const request = requests.get(requestId);
     if (!request) {
-      throw new ComputerApiError({ status: 404, code: "credential_request_not_found" });
+      throw new ComputerApiError({ status: 404, code: "credential_not_found" });
     }
     return request;
   }
@@ -250,7 +258,8 @@ export function createFixtureCredentials({
         const kind = scope === "session" ? "session" : "once";
         return { status: "approved", grant: credentialGrant(request, kind, { seconds }) };
       }),
-    deny: (computerId, requestId) => decide(computerId, requestId, () => ({ status: "denied" })),
+    deny: (computerId, requestId) =>
+      decide(computerId, requestId, () => ({ status: "denied", decided_by: fixtureOperator })),
     async grants(computerId) {
       await delay(latencyMs);
       if (!inFirst(computerId)) return [];

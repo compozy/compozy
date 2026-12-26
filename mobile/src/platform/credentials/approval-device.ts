@@ -66,6 +66,19 @@ const APPROVERS_PATH = "/api/credentials/approvers";
 
 const approverPath = (keyId: string) => `${APPROVERS_PATH}/${encodeURIComponent(keyId)}`;
 
+/** Removes an entry. One that ended or left before has no entry, so nothing stays to remove. */
+export async function removeEntry(
+  calls: ComputerCalls,
+  computerId: string,
+  path: string
+): Promise<void> {
+  try {
+    await calls.call(computerId, path, { method: "DELETE" });
+  } catch (cause) {
+    if (toComputerApiError(cause).code !== "credential_not_found") throw cause;
+  }
+}
+
 const hex = (bytes: Uint8Array) =>
   Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
 
@@ -206,8 +219,8 @@ export class ApprovalDevice {
   }
 
   /** Also removes a device that is already active. */
-  async remove(computerId: string, keyId: string): Promise<void> {
-    await this.deps.calls.call(computerId, approverPath(keyId), { method: "DELETE" });
+  remove(computerId: string, keyId: string): Promise<void> {
+    return removeEntry(this.deps.calls, computerId, approverPath(keyId));
   }
 
   private async approvers(computerId: string): Promise<CredentialApprover[]> {

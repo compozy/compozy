@@ -111,7 +111,7 @@ export const Sending: Story = {
 };
 
 export const CheckingTheResult: Story = {
-  args: { entry: storyPassword(awsRequest, { kind: "checking" }) },
+  args: { entry: storyPassword(awsRequest, { kind: "checking", denial: false }) },
 };
 
 export const ComputerOffline: Story = {
