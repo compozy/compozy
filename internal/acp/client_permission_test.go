@@ -835,7 +835,25 @@ func TestHomeRootEditPermissions(t *testing.T) {
 			if !policy.isAllowed(permissionReadTextFile) {
 				t.Fatal("read permission changed")
 			}
-			targets := []string{"secret.env", ".ssh/config", ".aws/config", ".gnupg/trustdb", ".kube/account", ".docker/other", ".config/gh/hosts.yml", ".config/gcloud/a", ".bashrc", ".zshenv", ".profile", ".gitconfig", "Library/LaunchAgents/job", ".config/systemd/user/job", ".config/autostart/job", "custom/compozy.db", ".compozy/config.toml"}
+			targets := []string{
+				"secret.env",
+				".ssh/config",
+				".aws/config",
+				".gnupg/trustdb",
+				".kube/account",
+				".docker/other",
+				".config/gh/hosts.yml",
+				".config/gcloud/a",
+				".bashrc",
+				".zshenv",
+				".profile",
+				".gitconfig",
+				"Library/LaunchAgents/job",
+				".config/systemd/user/job",
+				".config/autostart/job",
+				"custom/compozy.db",
+				".compozy/config.toml",
+			}
 			if err := os.Mkdir(filepath.Join(home, ".ssh"), 0o700); err != nil {
 				t.Fatal(err)
 			}
@@ -847,7 +865,12 @@ func TestHomeRootEditPermissions(t *testing.T) {
 				if decision, ask := policy.permissionDecision(req); decision != decisionPending || !ask {
 					t.Fatalf("%s: %s, ask %v", path, decision, ask)
 				}
-				if err := host.WriteTextFile(t.Context(), path, "change"); !errors.Is(err, ErrPermissionDenied) || !strings.Contains(err.Error(), filepath.Base(path)) {
+				if err := host.WriteTextFile(
+					t.Context(),
+					path,
+					"change",
+				); !errors.Is(err, ErrPermissionDenied) ||
+					!strings.Contains(err.Error(), filepath.Base(path)) {
 					t.Fatalf("%s: %v", path, err)
 				}
 			}

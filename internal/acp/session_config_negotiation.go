@@ -53,7 +53,13 @@ func (d *Driver) applySessionMode(
 			return true, classifySessionModeRejection(sessionConfigValueOff, err)
 		}
 		if process.permissions.requireToolGateway {
-			modeID = preferredSessionMode(modes, compozyconfig.PermissionModeApproveReads, true, process.permissionModeProvider(), "")
+			modeID = preferredSessionMode(
+				modes,
+				compozyconfig.PermissionModeApproveReads,
+				true,
+				process.permissionModeProvider(),
+				"",
+			)
 		}
 		if process.permissions.requireToolGateway && (modeID == "" || homeEdits && planningMode(modeID)) {
 			return false, fmt.Errorf("%w: provider %q has no approval mode for a required tool hook",

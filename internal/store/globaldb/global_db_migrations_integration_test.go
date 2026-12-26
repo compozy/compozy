@@ -4797,7 +4797,18 @@ func TestGlobalDBProjectDeclarationMigration(t *testing.T) {
 		}
 		ws := registerPrefixWorkspace(t, prior, "existing", filepath.Join(t.TempDir(), "offline"))
 		const other = "01J00000000000000000000001"
-		insertPrefixRow(t, prior, "profiles", map[string]any{"id": other, "name": "team", "color": "blue", "emoji": "x", "created_at": "2026-01-01T00:00:00Z"})
+		insertPrefixRow(
+			t,
+			prior,
+			"profiles",
+			map[string]any{
+				"id":         other,
+				"name":       "team",
+				"color":      "blue",
+				"emoji":      "x",
+				"created_at": "2026-01-01T00:00:00Z",
+			},
+		)
 		if err := errors.Join(bindGlobalMigrationFixtureTelemetry(ctx, prior, path), prior.Close()); err != nil {
 			t.Fatal(err)
 		}
@@ -4824,13 +4835,22 @@ func TestGlobalDBProjectDeclarationMigration(t *testing.T) {
 				t.Fatalf("pending %s = %v, %v", id, pending, err)
 			}
 		}
-		if err := db.InsertWorkspace(ctx, compozyworkspace.Workspace{ID: "ws_new", Name: "new", RootDir: t.TempDir()}); err != nil {
+		if err := db.InsertWorkspace(
+			ctx,
+			compozyworkspace.Workspace{ID: "ws_new", Name: "new", RootDir: t.TempDir()},
+		); err != nil {
 			t.Fatal(err)
 		}
 		if pending, err := db.PendingProjectBackfill(ctx, other, "ws_new"); err != nil || pending {
 			t.Fatalf("new workspace pending=%v, %v", pending, err)
 		}
-		record := store.ProjectApproval{Kind: "hook", Source: ".compozy/config.toml", Name: "review", Digest: "original", ApprovedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+		record := store.ProjectApproval{
+			Kind:       "hook",
+			Source:     ".compozy/config.toml",
+			Name:       "review",
+			Digest:     "original",
+			ApprovedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		}
 		for _, digest := range []string{"original", "edited"} {
 			record.Digest = digest
 			if err := db.SaveProjectApprovals(ctx, other, ws, []store.ProjectApproval{record}, true); err != nil {
@@ -4838,7 +4858,8 @@ func TestGlobalDBProjectDeclarationMigration(t *testing.T) {
 			}
 		}
 		rows, err := db.ListProjectApprovals(ctx, other, ws)
-		if err != nil || len(rows) != 1 || rows[0].Digest != "original" || !rows[0].ApprovedAt.Equal(record.ApprovedAt) {
+		if err != nil || len(rows) != 1 || rows[0].Digest != "original" ||
+			!rows[0].ApprovedAt.Equal(record.ApprovedAt) {
 			t.Fatalf("rows=%v, %v", rows, err)
 		}
 		if pending, err := db.PendingProjectBackfill(ctx, store.DefaultProfileID, ws); err != nil || !pending {

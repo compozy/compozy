@@ -42,15 +42,13 @@ func detail(field, value string) ProjectDeclarationDetail {
 	return ProjectDeclarationDetail{Field: field, Value: value}
 }
 
-func ProjectFileDigest(content []byte) string { return fmt.Sprintf("%x", sha256.Sum256(content)) }
-
 func projectDigest(value any) string {
 	data, err := json.Marshal(value)
 	if err != nil {
 		slog.Error("config: cannot encode a project declaration", "error", err)
 		return ""
 	}
-	return ProjectFileDigest(data)
+	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
 func ProjectDeclarationID(kind, source, name string) string {
@@ -75,9 +73,14 @@ func ProjectHookDigest(h hooks.HookDecl) string {
 }
 
 func (c *Config) AddProjectHook(path string, h hooks.HookDecl) {
-	d := ProjectDeclaration{Kind: "hook", Name: h.Name, Digest: ProjectHookDigest(h), Details: []ProjectDeclarationDetail{
-		detail("event", string(h.Event)), detail("command", CommandFingerprint(h.Command)),
-	}}
+	d := ProjectDeclaration{
+		Kind:   "hook",
+		Name:   h.Name,
+		Digest: ProjectHookDigest(h),
+		Details: []ProjectDeclarationDetail{
+			detail("event", string(h.Event)), detail("command", CommandFingerprint(h.Command)),
+		},
+	}
 	if len(h.Args) > 0 {
 		d.Details = append(d.Details, detail("args", fmt.Sprint(len(h.Args))))
 	}
@@ -95,7 +98,15 @@ func waitingProjectActive(d ProjectDeclaration, warn bool) bool {
 		return false
 	}
 	if warn {
-		slog.Warn("config: this project declaration requires approval in v0.9.0", "kind", d.Kind, "source", d.Source, "name", d.Name)
+		slog.Warn(
+			"config: this project declaration requires approval in v0.9.0",
+			"kind",
+			d.Kind,
+			"source",
+			d.Source,
+			"name",
+			d.Name,
+		)
 	}
 	return true
 }
@@ -118,7 +129,11 @@ func (c *Config) ProjectDeclarations(root string) []ProjectDeclaration {
 		result = append(result, d)
 	}
 	slices.SortFunc(result, func(a, b ProjectDeclaration) int {
-		return cmp.Or(strings.Compare(a.Source, b.Source), strings.Compare(a.Kind, b.Kind), strings.Compare(a.Name, b.Name))
+		return cmp.Or(
+			strings.Compare(a.Source, b.Source),
+			strings.Compare(a.Kind, b.Kind),
+			strings.Compare(a.Name, b.Name),
+		)
 	})
 	return result
 }
@@ -154,7 +169,10 @@ func (c *Config) ApplyProjectApprovals(root string, agents []AgentDef, approved 
 		switch item.hook.Source {
 		case hooks.HookSourceConfig:
 			h := item.hook.Clone()
-			idx := slices.IndexFunc(c.Hooks.Declarations, func(existing hooks.HookDecl) bool { return existing.Name != "" && existing.Name == h.Name })
+			idx := slices.IndexFunc(
+				c.Hooks.Declarations,
+				func(existing hooks.HookDecl) bool { return existing.Name != "" && existing.Name == h.Name },
+			)
 			if idx < 0 {
 				c.Hooks.Declarations = append(c.Hooks.Declarations, h)
 			} else {
@@ -179,7 +197,8 @@ func (c *Config) ApprovedProjectHooks(path string, decls []hooks.HookDecl) []hoo
 		digest := ProjectHookDigest(h)
 		if slices.ContainsFunc(c.project.items, func(item projectCandidate) bool {
 			d := item.declaration
-			return item.path == path && item.hook != nil && d.State == "approved" && d.Name == h.Name && d.Digest == digest
+			return item.path == path && item.hook != nil && d.State == "approved" && d.Name == h.Name &&
+				d.Digest == digest
 		}) {
 			allowed = append(allowed, h)
 		}

@@ -39,7 +39,13 @@ func (o *configOverlay) restrictProjectSettings(cfg *Config) error {
 		current, _ := cfg.AgentOverride(name)
 		mode := PermissionMode(strings.TrimSpace(*override.Permissions))
 		if mode.Rank() > cfg.project.permissionLimit(name).Rank() {
-			cfg.addProjectValue(o.projectSource, "permissions", "agents."+name, mode, detail("permissions", string(mode)))
+			cfg.addProjectValue(
+				o.projectSource,
+				"permissions",
+				"agents."+name,
+				mode,
+				detail("permissions", string(mode)),
+			)
 		} else {
 			override.permissionsCeiling = current.Permissions == "" || current.permissionsCeiling
 			o.Agents.Overrides[name] = override
@@ -111,7 +117,15 @@ func launchRoutes(chain []RoleFallback) []RoleFallback {
 	for _, route := range chain {
 		opts := permissionOptions(route.ACPOptions)
 		if route.Command != "" || len(route.SessionEnv) > 0 || len(opts) > 0 {
-			routes = append(routes, RoleFallback{Provider: route.Provider, SessionEnv: route.SessionEnv, Command: route.Command, ACPOptions: opts})
+			routes = append(
+				routes,
+				RoleFallback{
+					Provider:   route.Provider,
+					SessionEnv: route.SessionEnv,
+					Command:    route.Command,
+					ACPOptions: opts,
+				},
+			)
 		}
 	}
 	slices.SortFunc(routes, func(a, b RoleFallback) int { return strings.Compare(projectDigest(a), projectDigest(b)) })
@@ -167,7 +181,9 @@ func (o providerOverlay) changesExecution() bool {
 
 func (c *Config) RestrictProjectAgent(agent *AgentDef) {
 	switch agent.SourceLayer {
-	case AgentLayerName(WorkspaceDiscoverySourceWorkspace), AgentLayerName(WorkspaceDiscoverySourceWorkspaceProfile), AgentLayerName(WorkspaceDiscoverySourceAdditional):
+	case AgentLayerName(WorkspaceDiscoverySourceWorkspace),
+		AgentLayerName(WorkspaceDiscoverySourceWorkspaceProfile),
+		AgentLayerName(WorkspaceDiscoverySourceAdditional):
 	default:
 		return
 	}
@@ -198,7 +214,10 @@ func (c *Config) ProjectAgentDeclaration(agent AgentDef) (ProjectDeclaration, bo
 	if mode.Rank() <= limit.Rank() {
 		mode = ""
 	}
-	if agent.Command == "" && len(agent.SessionEnv) == 0 && mode == "" && len(allows) == 0 && len(options) == 0 && len(routes) == 0 && agent.WorkspaceAccess == "" && agent.SessionApproval == "" {
+	if agent.Command == "" && len(agent.SessionEnv) == 0 && mode == "" && len(allows) == 0 && len(options) == 0 &&
+		len(routes) == 0 &&
+		agent.WorkspaceAccess == "" &&
+		agent.SessionApproval == "" {
 		return ProjectDeclaration{}, false
 	}
 	details := executionDetails(agent.SessionEnv)
