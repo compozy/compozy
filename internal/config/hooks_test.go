@@ -611,6 +611,41 @@ func TestProjectHookDigest(t *testing.T) {
 			t.Fatalf("active hooks = %+v", cfg.Hooks.Declarations)
 		}
 	})
+	t.Run("Should keep every agent and skill hook that shares a name", func(t *testing.T) {
+		t.Parallel()
+		for _, source := range []hookspkg.HookSource{
+			hookspkg.HookSourceAgentDefinition, hookspkg.HookSourceSkill,
+		} {
+			var cfg Config
+			root := t.TempDir()
+			path := filepath.Join(root, "definition.md")
+			first := h.Clone()
+			first.Source = source
+			second := first.Clone()
+			second.Event = hookspkg.HookToolPreCall
+			decls := []hookspkg.HookDecl{first, second}
+			for _, decl := range []hookspkg.HookDecl{first, second, second} {
+				cfg.AddProjectHook(path, decl)
+			}
+			items := cfg.ProjectDeclarations(root)
+			if len(items) != 2 || items[0].ID == items[1].ID {
+				t.Fatalf("%s declarations = %+v", source, items)
+			}
+			agents := []AgentDef{{SourcePath: path}}
+			cfg.ApplyProjectApprovals(root, agents, items)
+			active := agents[0].Hooks
+			if source == hookspkg.HookSourceSkill {
+				active = cfg.ApprovedProjectHooks(path, decls)
+			}
+			if len(active) != 2 || active[0].Event != first.Event || active[1].Event != second.Event {
+				t.Fatalf("%s active hooks = %+v", source, active)
+			}
+			cfg.ApplyProjectApprovals(root, []AgentDef{{SourcePath: path}}, items[:1])
+			if waiting := cfg.WaitingProjectHooks(); len(waiting) != 1 {
+				t.Fatalf("%s waiting hooks = %+v", source, waiting)
+			}
+		}
+	})
 	original := ProjectHookDigest(h)
 	t.Run("Should show the hook command and environment names without secrets", func(t *testing.T) {
 		t.Parallel()

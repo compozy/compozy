@@ -73,6 +73,8 @@ func ProjectHookDigest(h hooks.HookDecl) string {
 	return projectDigest(h)
 }
 
+// AddProjectHook records one hook. In a config file, the last hook with a name replaces the others.
+// Agents and skills run every hook, so a repeated name gets its own declaration.
 func (c *Config) AddProjectHook(path string, h hooks.HookDecl) {
 	d := ProjectDeclaration{
 		Kind:    ProjectHookKind,
@@ -80,14 +82,24 @@ func (c *Config) AddProjectHook(path string, h hooks.HookDecl) {
 		Digest:  ProjectHookDigest(h),
 		Details: hookDetails(h),
 	}
-	candidate := projectCandidate{path: path, declaration: d, hook: &h}
+	repeated := 1
 	for i, item := range c.project.items {
-		if item.path == path && item.hook != nil && item.hook.Name == h.Name {
-			c.project.items[i] = candidate
+		if item.path != path || item.hook == nil || item.hook.Name != h.Name {
+			continue
+		}
+		if h.Source == hooks.HookSourceConfig {
+			c.project.items[i] = projectCandidate{path: path, declaration: d, hook: &h}
 			return
 		}
+		if item.declaration.Digest == d.Digest {
+			return
+		}
+		repeated++
 	}
-	c.project.items = append(c.project.items, candidate)
+	if repeated > 1 {
+		d.Name = fmt.Sprintf("%s (%d)", h.Name, repeated)
+	}
+	c.project.items = append(c.project.items, projectCandidate{path: path, declaration: d, hook: &h})
 }
 
 // Remove this transition in v0.9.0. Only hooks require consent during the transition.
@@ -210,13 +222,11 @@ func (c *Config) ApprovedProjectHooks(path string, decls []hooks.HookDecl) []hoo
 		if item.path != path || item.hook == nil || d.State != "approved" {
 			continue
 		}
-		for i := range slices.Backward(decls) {
-			if decls[i].Name == d.Name {
-				if ProjectHookDigest(decls[i]) == d.Digest {
-					h := decls[i]
-					h.HookPlacement = &hooks.HookPlacement{ProjectConsentKey: d.ID}
-					allowed = append(allowed, h)
-				}
+		for i := range decls {
+			if decls[i].Name == item.hook.Name && ProjectHookDigest(decls[i]) == d.Digest {
+				h := decls[i]
+				h.HookPlacement = &hooks.HookPlacement{ProjectConsentKey: d.ID}
+				allowed = append(allowed, h)
 				break
 			}
 		}
