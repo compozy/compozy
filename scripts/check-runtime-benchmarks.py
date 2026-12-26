@@ -3,6 +3,7 @@
 
 import argparse
 from collections import defaultdict
+from datetime import datetime, timezone
 import json
 import math
 import os
@@ -166,10 +167,11 @@ def write_summary(report: Path, base, head):
     base_sha, head_sha = os.environ["BASE_SHA"], os.environ["HEAD_SHA"]
     if not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (base_sha, head_sha)):
         raise SystemExit("Expected full base and head commit SHAs")
+    head_date = datetime.fromtimestamp(int(os.environ["HEAD_TIME"]), tz=timezone.utc)
     lines = [
         "## Runtime benchmark medians",
         "",
-        f"Base `{base_sha}` → head `{head_sha}`",
+        f"Base `{base_sha}` → head `{head_sha}` · committed {head_date:%Y-%m-%d %H:%M:%S} UTC",
         "",
         "Lower is better. Deltas are relative to base and do not gate the build. "
         "A rise from zero has no percentage (n/a).",
@@ -241,7 +243,7 @@ def check_search(path: Path):
         summary.write("\n".join(lines) + "\n")
     slow = [name for name, value in measurements.items() if value >= 100]
     if slow:
-        print(f"::warning::Search p95 reached or exceeded 100 ms for {slow}")
+        raise SystemExit(f"Search p95 reached or exceeded 100 ms for {slow}")
 
 
 def check_samples(report: Path):

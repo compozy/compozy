@@ -73,7 +73,7 @@ Open <http://localhost:3000/d/compozy-daemon>.
 ## Compare performance across commits
 
 Open **Actions → Runtime benchmarks**. Each pull request selects the Go packages and Web transformations that its changes affect.
-The summary compares medians on the same runner. Timing differences and the search p95 target are informational.
+The summary compares medians on the same runner. Timing differences are informational. The separate search check requires p95 below 100 ms.
 Missing samples, different workloads and Web checksum errors still fail the job.
 
 The daily run measures all workloads on `main` at 04:23 UTC. Download artifacts from several runs to compare weeks.
