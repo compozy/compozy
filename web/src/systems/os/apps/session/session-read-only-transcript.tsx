@@ -1,6 +1,7 @@
 import { useTopbarSlot } from "@compozy/ui";
 import {
   useSessionDisplayTitle,
+  isSessionRunning,
   SessionChatRuntimeProvider,
   type SessionPayload,
 } from "@/systems/session";
@@ -38,6 +39,8 @@ export function SessionReadOnlyTranscript({
         agentName={session.agent_name || agentName}
         acpSessionId={session.runtime.acp_session_id}
         sessionState={session.state}
+        isSessionRunning={isSessionRunning(session)}
+        statusSession={session}
         failure={session.failure}
       />
     </SessionChatRuntimeProvider>

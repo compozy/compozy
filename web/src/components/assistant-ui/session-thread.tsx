@@ -239,7 +239,13 @@ export function SessionThread({
     stopPhase,
     workspaceId,
   });
-  const activeTurnId = resolveActiveTurnId(liveDataEnabled, sessionState, statusSession);
+  // A retained read-only view still knows the active turn from its authorized
+  // session detail, even when its transcript stream is intentionally paused.
+  const activeTurnId = resolveActiveTurnId(
+    liveDataEnabled || readOnly,
+    sessionState,
+    statusSession
+  );
   const emptyState = renderEmptyState
     ? renderEmptyState({ prefillPrompt: thread.composer.replaceComposer })
     : undefined;

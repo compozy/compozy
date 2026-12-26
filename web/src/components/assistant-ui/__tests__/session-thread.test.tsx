@@ -83,6 +83,7 @@ import {
   type SessionSendOutcome,
 } from "@/systems/session";
 import { SessionChatRuntimeProvider } from "@/systems/session/components/session-chat-runtime-provider";
+import { SessionProfileOwnerNotice } from "@/systems/os/apps/session/session-profile-owner-notice";
 import { primarySessionFixture, sessionTranscriptFixture } from "@/systems/session/mocks/fixtures";
 import { SessionSideDraftComposer } from "@/systems/session/components/side-chat/session-side-draft-composer";
 import { emptySideDraft } from "@/systems/session/contexts/session-side-panel-state";
@@ -1623,6 +1624,97 @@ describe("SessionThread transcript states", () => {
       return synth;
     }
 
+    it("Should only expose settled speech in another profile's read-only session", async () => {
+      stubInheritedSpeech();
+      const session: SessionPayload = {
+        ...primarySessionFixture,
+        profile_name: "other-profile",
+        state: "active",
+        badge: "running",
+        activity: {
+          current_tool: "Bash",
+          elapsed_ms: 5000,
+          elapsed_seconds: 5,
+          idle_seconds: 0,
+          iteration_current: 1,
+          iteration_max: 1,
+          turn_id: "turn-live",
+          turn_started_at: "2026-07-07T12:00:00Z",
+        },
+      };
+      const transcript = [
+        {
+          id: "earlier-completed",
+          role: "assistant",
+          parts: [{ type: "text", text: "Previously completed.", state: "done" }],
+        },
+        {
+          id: "first-portion",
+          role: "assistant",
+          parts: [
+            { type: "text", text: "First active portion.", state: "done" },
+            {
+              type: "data-compozy-event",
+              data: { type: "runtime_progress", turn_id: "turn-live" },
+            },
+          ],
+        },
+        {
+          id: "last-portion",
+          role: "assistant",
+          metadata: { turn_id: "turn-live" },
+          parts: [{ type: "text", text: "Last active portion.", state: "done" }],
+        },
+      ] as SessionMessage[];
+      const entries = transcript.map((message, index) => ({
+        start_sequence: index + 1,
+        sequence: index + 1,
+        message,
+      }));
+      const base = createFetchMock();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          if (getPathname(input).endsWith(`/sessions/${session.id}/transcript`)) {
+            return jsonResponse(inheritedPage(entries, null));
+          }
+          return base(input, init);
+        })
+      );
+      const queryClient = createQueryClient();
+      const owner = { id: "other-profile-id", name: "other-profile" };
+      const surface = (detail: SessionPayload) => (
+        <QueryClientProvider client={queryClient}>
+          <SessionProfileOwnerNotice
+            owner={owner}
+            session={detail}
+            agentName={detail.agent_name}
+            windowId="foreign-session"
+            liveTailEnabled={false}
+          />
+        </QueryClientProvider>
+      );
+      const view = render(surface(session));
+      expect(await screen.findByTestId("session-profile-owner-view")).toBeInTheDocument();
+      const actionRow = async (text: string) =>
+        (await screen.findByText(text)).closest<HTMLElement>('[data-testid="assistant-message"]')!;
+      const earlier = await actionRow("Previously completed.");
+      const first = await actionRow("First active portion.");
+      const last = await actionRow("Last active portion.");
+      await waitFor(() =>
+        expect(within(earlier).getByTestId("assistant-message-read-aloud")).toBeEnabled()
+      );
+      expect(within(first).queryByTestId("assistant-message-read-aloud")).not.toBeInTheDocument();
+      expect(within(last).queryByTestId("assistant-message-read-aloud")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("composer-input")).not.toBeInTheDocument();
+
+      view.rerender(surface({ ...session, badge: "idle", activity: null }));
+      await waitFor(() => {
+        expect(within(first).getByTestId("assistant-message-read-aloud")).toBeEnabled();
+        expect(within(last).getByTestId("assistant-message-read-aloud")).toBeEnabled();
+      });
+    });
+
     it("Should preserve failed-turn speech ineligibility across canonical transcript reload", async () => {
       const synth = stubInheritedSpeech();
       const transcript = [
@@ -1692,21 +1784,22 @@ describe("SessionThread transcript states", () => {
           },
         ],
       };
-      const initial = {
+      const partialEntry = entries[1]!;
+      const initial: SessionTranscriptData = {
         ...data,
         pages: [
           {
             ...data.pages[0]!,
-            entries: entries
-              .slice(0, 2)
-              .map(entry =>
-                entry.message.id === "partial-response"
-                  ? {
-                      ...entry,
-                      message: { ...entry.message, parts: entry.message.parts?.slice(0, 1) },
-                    }
-                  : entry
-              ),
+            entries: [
+              entries[0]!,
+              {
+                ...partialEntry,
+                message: {
+                  ...partialEntry.message,
+                  parts: partialEntry.message.parts!.slice(0, 1),
+                },
+              },
+            ],
           },
         ],
       };
@@ -1972,6 +2065,11 @@ describe("SessionThread transcript states", () => {
               exact: true,
             });
           });
+          // The predecessor already has an unavailable notice. Wait for the
+          // distinct outer-range notice, which proves cached-only mode rendered.
+          await waitFor(() =>
+            expect(within(panel).getAllByTestId("session-inherited-unavailable")).toHaveLength(2)
+          );
           expect(within(panel).getByText("Latest response.")).toBeInTheDocument();
           expect(within(panel).queryByText("Earlier response.")).not.toBeInTheDocument();
           expect(
