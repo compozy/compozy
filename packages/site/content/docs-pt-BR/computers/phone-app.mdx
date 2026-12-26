@@ -178,6 +178,66 @@ respondeu, por exemplo **Já respondida no computador**.
 Se o Compozy Cloud exigir uma versão mais recente do app, atualize o CompozyOS na App Store ou no Google Play.
 O aviso de atualização do celular menciona o app. Um aviso sobre um computador vale apenas para aquele computador.
 
+## Aprove senhas
+
+Um agente pode pedir um campo do cofre de agentes no seu 1Password, como uma senha ou um código de uso
+único. Você pode aprovar a solicitação no celular. Primeiro, conecte o 1Password no computador.
+Consulte [Cofre](/docs/configuration/vault).
+
+### Permita que o celular aprove
+
+Configure o celular uma vez para cada computador:
+
+1. Abra **Configurações → Aprovações de senha** e ative o computador.
+2. Confirme a verificação com Face ID, Touch ID ou, no Android, sua impressão digital ou seu rosto. O
+   código do aparelho não é suficiente. O celular então mostra um código.
+3. Compare o código. Se outro dispositivo já aprova para esse computador, ele mostra o mesmo código:
+   selecione **Os códigos são iguais** nele. Se o celular for o primeiro dispositivo, abra
+   **Cofre → 1Password** no computador e confirme o código lá.
+
+O código expira depois de 10 minutos. Quando o celular está pronto, a linha do computador mostra **Este
+celular pode aprovar.** Adicione um segundo dispositivo para continuar aprovando se você perder o celular.
+
+Se você adicionar ou remover um rosto ou uma impressão digital no celular, ele não pode mais aprovar.
+Configure-o de novo. Sair da conta também remove o celular dos dispositivos que aprovam.
+
+Quando outro dispositivo pede para aprovar, **Precisa de você** e **Aprovações de senha** mostram o
+código dele. Selecione **Os códigos são iguais** só se esse dispositivo mostrar o mesmo código. Se você
+não conhece o dispositivo, selecione **Não é meu dispositivo**.
+
+### Responda a uma solicitação de senha
+
+Uma solicitação de senha aparece em **Precisa de você** e em uma linha acima do campo de mensagem da
+sessão. A linha fica até a solicitação fechar, e você ainda pode escrever mensagens. Selecione
+**Revisar** para abrir a solicitação. A sessão também mostra as solicitações dos subagentes dela.
+
+A solicitação mostra o item, cada campo, o destino de cada valor, o comando completo, a pasta e o
+computador. Para um prompt oculto, ela mostra o programa que pergunta. Ela nunca mostra a senha nem o
+código. Leia o comando antes de aprovar e escolha a duração da aprovação:
+
+- **Uma vez** permite um uso.
+- Um tempo, como **4 horas**, permite que qualquer comando ou prompt oculto da sessão use estes campos
+  até o horário mostrado.
+
+**Aprovar** sempre pede a verificação biométrica. Se você cancelar a verificação, nada é aprovado.
+**Negar** não pede verificação, e um celular sem configuração também pode negar. Se a conexão cair
+depois da aprovação, o celular lê o resultado no computador. Ele nunca envia a aprovação de novo.
+
+Se a solicitação mostrar **Atualize o CompozyOS para responder a esta solicitação.**, atualize o app do
+celular ou responda em outro dispositivo.
+
+### Encerre um acesso
+
+**Configurações → Aprovações de senha → Acesso ativo** lista cada acesso que ainda está aberto, com o
+item, a sessão e o tempo restante. Selecione **Revogar** para encerrá-lo. Um comando que já recebeu o
+valor continua com ele.
+
+Desative um computador em **Aprovações de senha** para parar de aprovar neste celular. Se nenhum outro
+dispositivo puder aprovar para esse computador, você precisa do token do 1Password para começar de novo.
+
+Um computador com uma versão antiga mostra **Atualize o CompozyOS em \{computer\}** e não pode usar o
+celular para solicitações de senha.
+
 ## Notificações
 
 **Precisa de você** também envia um lembrete quando uma sessão volta de **Mais tarde**. Toque no lembrete para abrir a sessão.
@@ -242,12 +302,16 @@ em **Configurações → Aparência**. A escolha continua no celular depois que 
   mensagem. Eles veem o tipo do evento, o nome do computador, o token push, o horário e os IDs do
   evento, da sessão, do projeto e do pedido. Eles não conseguem ler o texto criptografado.
 - **O celular pode fazer menos que um computador.** O celular lê sessões e as mudanças delas, envia
-  prompts e imagens, interrompe turnos, inicia e gerencia sessões e responde a pedidos. Ele não abre
+  prompts e imagens, interrompe turnos, inicia e gerencia sessões, responde a pedidos e aprova senhas
+  depois da configuração. Ele não abre
   terminais, não abre outros arquivos, não muda as configurações do computador, não executa
   ferramentas e não gerencia computadores nem dispositivos.
 - **O bloqueio do app vem ativado.** Depois de 5 minutos em segundo plano, o app pede Face ID,
   digital ou o código do aparelho. Uma resposta a um pedido de permissão pede de novo quando a
   última verificação tem mais de 1 minuto.
+- **Cada aprovação de senha pede uma verificação própria.** O celular tem uma chave de hardware separada
+  para cada computador. A chave só assina depois de uma verificação biométrica, e ela assina exatamente
+  a solicitação que a tela mostra. O computador recusa a aprovação de uma solicitação alterada.
 - **O app guarda pouco conteúdo das sessões no celular.** Ele mantém uma cópia criptografada da última
   lista de sessões para exibir sem conexão. Ele não guarda transcrições nem mudanças. Quando você sai da conta, o
   app apaga a lista, as chaves e os tokens de login.

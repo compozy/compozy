@@ -6,6 +6,7 @@ import type { AccountSession } from "@/data/types";
 import { useSession } from "@/features/auth/session-context";
 import { useAccountOverview } from "@/features/billing/use-account-overview";
 import { useRestorePurchases } from "@/features/billing/use-restore-purchases";
+import { PASSWORD_APPROVALS_ROUTE } from "@/features/credentials/credential-routes";
 import { copyDiagnostics } from "@/features/diagnostics/copy-diagnostics";
 import { LanguageRow } from "@/features/language/language-row";
 import { useAppLock } from "@/features/lock/app-lock-provider";
@@ -54,6 +55,7 @@ function Settings({ session }: { session: AccountSession }) {
       onAccount={() => router.push("/account")}
       onDevices={() => router.push("/settings/devices")}
       onNotifications={() => router.push("/settings/notifications")}
+      onPasswordApprovals={() => router.push(PASSWORD_APPROVALS_ROUTE)}
       onCopyDiagnostics={() => void copyDiagnostics(storage)}
     />
   );

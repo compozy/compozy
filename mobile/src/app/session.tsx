@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback } from "react";
 
 import type { SessionRef } from "@/data/sessions";
+import { PasswordRow } from "@/features/credentials/password-row";
 import {
   sessionParams,
   sessionRefOf,
@@ -61,6 +62,12 @@ function Session({ session, title }: { session: SessionRef; title?: string }) {
           : undefined,
       }}
       onOpenChanges={openChanges}
+      passwords={
+        <PasswordRow
+          session={session}
+          onReview={() => router.push({ pathname: "/password-requests", params })}
+        />
+      }
       origin={
         source
           ? {

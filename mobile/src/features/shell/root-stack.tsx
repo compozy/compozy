@@ -78,6 +78,7 @@ export function RootStack({ state, appOpen }: { state: SessionState; appOpen: bo
         <Stack.Screen name="session-rename" options={sheet} />
         <Stack.Screen name="session-later" options={sheet} />
         <Stack.Screen name="session-labels" options={sheet} />
+        <Stack.Screen name="password-requests" options={sheet} />
       </Stack.Protected>
       <Stack.Protected guard={signedIn} redirectTo={replacement}>
         <Stack.Screen name="account" options={sheet} />

@@ -119,6 +119,7 @@ enum Keychain {
     for account in [StoredSession.account, StorageKey.account, SignOutMark.account] { delete(account) }
     DeviceKey.delete()
     PushKey.delete()
+    ApprovalKey.deleteAll()
     AppLocale.delete()
     files.createFile(atPath: marker.path, contents: Data(), attributes: [.protectionKey: FileProtectionType.none])
     // A backup restored after a reinstall must not carry the marker.

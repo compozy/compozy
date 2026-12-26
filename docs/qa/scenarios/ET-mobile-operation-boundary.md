@@ -13,7 +13,7 @@ retest_status:
 fix_commits:
 evidence:
 last_report:
-overlaps: ET-mobile-computers-status; ET-profile-remote-write-boundary
+overlaps: ET-mobile-computers-status; ET-profile-remote-write-boundary; ET-credential-approval-phone
 ---
 
 Preconditions:
@@ -53,6 +53,15 @@ Walk (security spot-check on the release candidate; IT-030 and IT-032 own the fu
    reaches the same operation set and nothing more.
 7. Make the phone the account's first device, then sign in on a desktop. The desktop becomes admin,
    the phone stays non-admin.
+
+8. Call `GET /api/credentials/source`, `GET /api/credentials/items` and `GET /api/credentials/uses`:
+   each returns 403 `operation_not_allowed_for_device_kind`. `GET /api/credentials/requests` and
+   `GET /api/credentials/grants` answer for all profiles.
+9. Send `POST /api/credentials/requests/{id}/approve` with `proof.webauthn`: 403
+   `field_not_allowed_for_device_kind`. Send it with a valid `proof.jws` of another phone: the
+   computer refuses it and the request stays open.
+
+QA impact 2026-12-26: steps 8 and 9 added for the password requests of the phone. Not walked.
 
 QA impact 2026-12-25: step 2 now has the `idempotency_key` of a new session. Not walked.
 
