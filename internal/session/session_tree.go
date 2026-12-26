@@ -379,7 +379,7 @@ func hasNewDeleteTreeMembers(descendants []store.SessionInfo, expected map[strin
 	return false
 }
 
-func (m *Manager) stopUnreplacedDeleteTreeSession(ctx context.Context, id string) error {
+func (m *Manager) stopUnreplacedDeleteTreeSession(ctx context.Context, id string, committed func()) error {
 	ctx, releaseMove, err := m.guardMove(ctx, id, moveDelete)
 	if err != nil {
 		return err
@@ -390,7 +390,9 @@ func (m *Manager) stopUnreplacedDeleteTreeSession(ctx context.Context, id string
 		return err
 	}
 	defer unlock()
-	return m.stopWithDeleteReceipt(ctx, id, CauseUserRequested, "session deleted")
+	return deleteStopError(
+		m.guardedStopWithCauseReceipt(ctx, id, CauseUserRequested, "session deleted", nil, committed),
+	)
 }
 
 func readDeleteTreeDescendants(

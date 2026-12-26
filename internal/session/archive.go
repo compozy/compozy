@@ -148,11 +148,11 @@ func (m *Manager) archiveStoppingOwnedMembers(
 		if len(unowned) > 0 {
 			return unowned, nil
 		}
-		results := m.stopTreeBatch(ctx, members, func(ctx context.Context, id string) error {
+		results := m.stopTreeBatch(ctx, members, func(ctx context.Context, id string, committed func()) error {
 			target := *refusal
 			target.member = id
 			guard := m.archiveMemberStopGuard(&target)
-			_, stopErr := m.guardedStopWithCauseReceipt(ctx, id, CauseUserRequested, "", guard, nil)
+			_, stopErr := m.guardedStopWithCauseReceipt(ctx, id, CauseUserRequested, "", guard, committed)
 			return stopErr
 		})
 		var failed error

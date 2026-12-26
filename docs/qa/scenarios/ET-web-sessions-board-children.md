@@ -65,3 +65,6 @@ QA impact 2026-12-15 (session labels): In Kanban label-column mode, each display
 1. Start five sibling sessions and one grandchild. Select archive with children, stop, and process termination.
 2. Check that all sessions stop and the tree archives once. Confirm that each owned process has an audit result.
 3. Repeat with delete. Check that an unrelated session and its processes remain active.
+4. Make a pre-stop hook refuse the first child. Repeat archive and delete with separate trees.
+5. Confirm that the error reaches the caller. No later sibling may stop. Check that every history remains available.
+6. Refuse the second stop while the first child terminates. Confirm that the first stop completes and the third child stays active.

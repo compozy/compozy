@@ -1805,11 +1805,12 @@ VALUES ('context-instance', ?, 'parent', 'ws-read-00', 'active', 'human', 'opera
 				done := make(chan []error, 1)
 				failure := errors.New("stop failed")
 				go func() {
-					done <- manager.stopTreeBatch(parent, levels[0], func(ctx context.Context, id string) error {
+					done <- manager.stopTreeBatch(parent, levels[0], func(ctx context.Context, id string, committed func()) error {
 						if ctx != parent {
 							t.Error("the stop callback did not receive the parent context")
 						}
 						entered <- id
+						committed()
 						<-release
 						if id == "c" {
 							return failure
@@ -1828,6 +1829,35 @@ VALUES ('context-instance', ?, 'parent', 'ws-read-00', 'active', 'human', 'opera
 			})
 		})
 	}
+	t.Run("Should drain accepted stops and admit no sibling after a refusal", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			entered := make(chan string, 3)
+			release := make(chan struct{})
+			done := make(chan []error, 1)
+			refusal := errors.New("refused stop")
+			go func() {
+				stop := func(_ context.Context, id string, committed func()) error {
+					entered <- id
+					if id == "second" {
+						return refusal
+					}
+					committed()
+					<-release
+					return nil
+				}
+				done <- new(Manager).stopTreeBatch(t.Context(), []string{"first", "second", "third"}, stop)
+			}()
+			synctest.Wait()
+			if len(entered) != 2 || <-entered != "first" || <-entered != "second" || len(done) != 0 {
+				t.Error("the refusal must leave the third sibling active and wait for the first")
+			}
+			close(release)
+			if results := <-done; len(results) != 2 || results[0] != nil || !errors.Is(results[1], refusal) {
+				t.Fatalf("attempted stops = %v, want a success and a refusal", results)
+			}
+		})
+	})
+
 	t.Run("Should select one archive member with a concurrency limit of one", func(t *testing.T) {
 		t.Parallel()
 		paged := &pagedRecordingSessionCatalog{recordingSessionCatalog: newRecordingSessionCatalog()}
@@ -1890,6 +1920,19 @@ VALUES ('context-instance', ?, 'parent', 'ws-read-00', 'active', 'human', 'opera
 		status, err := h.manager.Status(ctx, child.ID)
 		if err != nil || status.State != StateStopped {
 			t.Fatalf("Status(child) = %#v, %v, want stopped", status, err)
+		}
+	})
+
+	t.Run("Should leave later siblings active when an archive stop hook refuses", func(t *testing.T) {
+		t.Parallel()
+		h, parent, sibling, refusal := newTreeStopRefusalHarness(t)
+		_, err := h.manager.ArchiveWithChildren(t.Context(), h.workspaceID, parent.ID, ArchiveTreeOptions{Stop: true})
+		if !errors.Is(err, ErrSessionArchiveStopFailed) || !errors.Is(err, refusal) {
+			t.Fatalf("archive refusal = %v", err)
+		}
+		info, err := h.manager.Status(t.Context(), sibling.ID)
+		if err != nil || info.State != StateActive || info.ArchivedAt != nil {
+			t.Fatalf("later sibling = %#v, %v, want active and unarchived", info, err)
 		}
 	})
 

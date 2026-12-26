@@ -19,22 +19,42 @@ func (m *Manager) treeStopConcurrency() int {
 	return m.treeStopLimit
 }
 
-// Stop siblings together. Keep results in discovery order for deterministic failures.
+// Each sibling must accept its stop before the next sibling can enter its pre-stop hook.
+// Accepted stops can finish together. A refusal drains them and returns only the attempted prefix.
 func (m *Manager) stopTreeBatch(
 	ctx context.Context,
 	ids []string,
-	stop func(context.Context, string) error,
+	stop func(context.Context, string, func()) error,
 ) []error {
 	results := make([]error, len(ids))
 	if len(ids) == 1 {
-		results[0] = stop(ctx, ids[0])
+		results[0] = stop(ctx, ids[0], func() {})
 		return results
 	}
 	for offset, chunk := 0, ids; len(chunk) > 0; {
 		n := min(len(chunk), m.treeStopConcurrency())
 		var workers sync.WaitGroup
 		for i, id := range chunk[:n] {
-			workers.Go(func() { results[offset+i] = stop(ctx, id) })
+			if err := ctx.Err(); err != nil {
+				workers.Wait()
+				results[offset+i] = err
+				return results[:offset+i+1]
+			}
+			// A joined stop may finish without running our commit callback.
+			ready := make(chan bool, 1)
+			var once sync.Once
+			decide := func(proceed bool) {
+				once.Do(func() { ready <- proceed })
+			}
+			workers.Go(func() {
+				err := stop(ctx, id, func() { decide(true) })
+				results[offset+i] = err
+				decide(err == nil)
+			})
+			if !<-ready {
+				workers.Wait()
+				return results[:offset+i+1]
+			}
 		}
 		workers.Wait()
 		offset += n
@@ -94,12 +114,7 @@ func (m *Manager) stopDeleteTree(
 				if err := ctx.Err(); err != nil {
 					return accepted, err
 				}
-				results := m.stopTreeBatch(ctx, chunk, func(ctx context.Context, id string) error {
-					if _, active := m.Get(id); !active {
-						return ErrSessionNotFound
-					}
-					return m.stopUnreplacedDeleteTreeSession(ctx, id)
-				})
+				results := m.stopTreeBatch(ctx, chunk, m.stopDeleteTreeMember)
 				var failure error
 				for i, err := range results {
 					id := chunk[i]
@@ -134,6 +149,19 @@ func (m *Manager) stopDeleteTree(
 		}
 	}
 	return accepted, fmt.Errorf("session: delete %q: the session tree kept growing", sessionID)
+}
+
+// Missing and superseded descendants are no longer part of the delete request.
+func (m *Manager) stopDeleteTreeMember(ctx context.Context, id string, proceed func()) error {
+	if _, active := m.Get(id); !active {
+		proceed()
+		return ErrSessionNotFound
+	}
+	err := m.stopUnreplacedDeleteTreeSession(ctx, id, proceed)
+	if _, replaced := errors.AsType[*store.SessionReplacedError](err); replaced || errors.Is(err, ErrSessionNotFound) {
+		proceed()
+	}
+	return err
 }
 
 // The catalog returns each parent before its children.
