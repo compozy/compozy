@@ -562,7 +562,18 @@ func TestGlobalExtensionManifestV2Migration(t *testing.T) {
 		t.Parallel()
 
 		ctx := migrationTestContext(t)
-		db := openStreamTestDB(t, "extension-manifest-v2.db")
+		// Model an installed extension on a live WAL database. Keep the entire
+		// replay, including migrations after the manifest column replacement.
+		path := filepath.Join(t.TempDir(), "extension-manifest-v2.db")
+		db, err := store.OpenSQLiteDatabase(ctx, path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(); err != nil {
+				t.Error(err)
+			}
+		})
 		stream := globaldb.MigrationStream()
 		if err := store.Apply(ctx, db, migrationPrefixStream(t, stream, 27)); err != nil {
 			t.Fatalf("Apply(global prefix) error = %v", err)
@@ -591,6 +602,9 @@ func TestGlobalExtensionManifestV2Migration(t *testing.T) {
 			t.Fatalf("Apply(global) error = %v", err)
 		}
 
+		if err := store.RequireCurrent(ctx, db, stream); err != nil {
+			t.Fatalf("manifest replay did not reach the current schema: %v", err)
+		}
 		var providesJSON string
 		var permissionsJSON string
 		if err := db.QueryRowContext(
