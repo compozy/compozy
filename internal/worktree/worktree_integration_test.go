@@ -576,7 +576,15 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 			} else if err != nil || refused != nil || f.item(item.ID).State != StateRemoved {
 				t.Fatalf("unrelated project branch blocked clean checkout removal = %#v, %v", refused, err)
 			}
-			if got := f.git(root, "--git-dir", privateRepo, "--work-tree", root, "rev-parse", "refs/heads/private"); got != private {
+			if got := f.git(
+				root,
+				"--git-dir",
+				privateRepo,
+				"--work-tree",
+				root,
+				"rev-parse",
+				"refs/heads/private",
+			); got != private {
 				t.Fatalf("private branch = %s, want %s", got, private)
 			}
 		})
@@ -634,7 +642,15 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		privateRepo := f.git(child, "rev-parse", "--absolute-git-dir")
 		f.git(parent, "submodule", "deinit", "--", "nested")
 		refuse()
-		if got := f.git(parent, "--git-dir", privateRepo, "--work-tree", parent, "rev-parse", "refs/heads/private"); got != private {
+		if got := f.git(
+			parent,
+			"--git-dir",
+			privateRepo,
+			"--work-tree",
+			parent,
+			"rev-parse",
+			"refs/heads/private",
+		); got != private {
 			t.Fatalf("retained nested commit = %s, want %s", got, private)
 		}
 	})
