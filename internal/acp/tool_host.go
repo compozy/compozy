@@ -221,6 +221,9 @@ func (h *localToolHost) WriteTextFile(_ context.Context, path string, content st
 // writeFile writes a resolved path through its open root, so a link that appears after the
 // containment check cannot move the write out of the root.
 func (p permissionPolicy) writeFile(requestPath, resolvedPath string, content []byte) (err error) {
+	if p.sensitiveHomeEdit(resolvedPath) {
+		return fmt.Errorf("%w: sensitive home location %q", ErrPermissionDenied, resolvedPath)
+	}
 	rootPath, allowed := p.allowedRoot(resolvedPath)
 	if !allowed {
 		return fmt.Errorf("%w: %s", ErrPathOutsideWorkspace, resolvedPath)

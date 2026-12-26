@@ -36,7 +36,7 @@ func (d *Driver) applySessionMode(
 	if configurable {
 		modes = configOptionChoices(option)
 	}
-	modeID := preferredSessionMode(modes, process.permissions.fileMode(permissions), process.toolGateway != nil,
+	modeID := process.permissions.providerMode(modes, permissions, process.toolGateway != nil,
 		process.permissionModeProvider(), process.reviewerMode)
 	if process.permissions.requireToolGateway && process.executionPolicy != ExecutionPolicyTriage {
 		// A callback must run before permission policy, even for approve-all sessions.
