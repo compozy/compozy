@@ -723,6 +723,39 @@ func TestServiceRemoveAndRecover(t *testing.T) {
 		}
 	})
 
+	t.Run("Should preserve the cause and target of a failed submodule inspection", func(t *testing.T) {
+		t.Parallel()
+		cause := errors.New("Git unavailable")
+		runner := &recordingGitRunner{responses: []gitResponse{{err: cause}, {err: cause}}}
+		service := NewService(newMemoryWorktreeStore(), runner)
+		assertFailure := func(err error, operation, target string) {
+			t.Helper()
+			if !errors.Is(err, ErrSafetyCheckFailed) || !errors.Is(err, cause) ||
+				!strings.Contains(err.Error(), operation) || !strings.Contains(err.Error(), target) {
+				t.Fatalf("submodule %s error = %v, want both causes and target %q", operation, err, target)
+			}
+		}
+		assertFailure(service.checkSubmoduleFiles(t.Context(), "checkout-a"), "status", "checkout-a")
+		assertFailure(service.checkSubmoduleHistory(t.Context(), "checkout-a", "git-b"), "history", "git-b")
+	})
+
+	t.Run("Should identify which submodule root could not open during removal", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		item := Worktree{Path: filepath.Join(root, "absent-checkout"), GitDir: filepath.Join(root, "absent-git")}
+		service := NewService(newMemoryWorktreeStore(), &recordingGitRunner{})
+		_, err := service.checkSubmoduleConsent(t.Context(), item, RemovalRisk{})
+		if !errors.Is(err, ErrSafetyCheckFailed) || !errors.Is(err, os.ErrNotExist) ||
+			!strings.Contains(err.Error(), "open checkout") || !strings.Contains(err.Error(), "absent-checkout") {
+			t.Fatalf("submodule consent error = %v, want the missing checkout", err)
+		}
+		_, err = service.confirmCleanSubmodules(t.Context(), item, removalMode{forceSubmodules: true})
+		if !errors.Is(err, ErrSafetyCheckFailed) || !errors.Is(err, os.ErrNotExist) ||
+			!strings.Contains(err.Error(), "open Git directory") || !strings.Contains(err.Error(), "absent-git") {
+			t.Fatalf("submodule confirmation error = %v, want the missing Git directory", err)
+		}
+	})
+
 	t.Run("Should skip teardown when the removal hook denies", func(t *testing.T) {
 		t.Parallel()
 		f := newRemovalTestFixture(t)

@@ -1379,10 +1379,13 @@ func TestServiceCreate(t *testing.T) {
 			{"darwin", "/bin/zsh", "/bin/zsh", []string{"-c", "tool 'two words'"}},
 			{"linux", "", "/bin/sh", []string{"-c", "tool 'two words'"}},
 		} {
-			shell, args := bootstrapShell(tc.platform, tc.configured, "tool 'two words'")
-			if shell != tc.shell || !slices.Equal(args, tc.args) {
-				t.Fatalf("shell on %s = %q %q", tc.platform, shell, args)
-			}
+			t.Run("Should preserve the command on "+tc.platform, func(t *testing.T) {
+				t.Parallel()
+				shell, args := bootstrapShell(tc.platform, tc.configured, "tool 'two words'")
+				if shell != tc.shell || !slices.Equal(args, tc.args) {
+					t.Fatalf("shell on %s = %q %q", tc.platform, shell, args)
+				}
+			})
 		}
 	})
 	t.Run(

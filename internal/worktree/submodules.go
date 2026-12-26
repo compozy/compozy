@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -126,7 +127,9 @@ func (s *Service) confirmCleanSubmodules(ctx context.Context, item Worktree, mod
 		if i != 0 {
 			gitDir, err := s.resolveGitDir(ctx, checkouts[i])
 			if err != nil {
-				return false, errors.Join(ErrSafetyCheckFailed, err)
+				return false, fmt.Errorf(
+					"%w: resolve submodule Git directory for %q: %w", ErrSafetyCheckFailed, checkouts[i], err,
+				)
 			}
 			repositories[gitDir] = struct{}{}
 		}
@@ -150,7 +153,7 @@ func (s *Service) checkSubmoduleFiles(ctx context.Context, root string) error {
 		"--porcelain=v2", "--untracked-files=all", "--ignore-submodules=none", "-z",
 	)
 	if err != nil {
-		return errors.Join(ErrSafetyCheckFailed, err)
+		return fmt.Errorf("%w: inspect submodule status in %q: %w", ErrSafetyCheckFailed, root, err)
 	}
 	if len(stdout) != 0 {
 		return refusal(ErrSafetyCheckFailed, "the checkout or a submodule has changes")
@@ -166,7 +169,7 @@ func (s *Service) checkSubmoduleHistory(ctx context.Context, root, gitDir string
 		removalRevListCommand, "--max-count=1", "--all", "--reflog", "--not", "--remotes",
 	)
 	if err != nil {
-		return errors.Join(ErrSafetyCheckFailed, err)
+		return fmt.Errorf("%w: inspect submodule history in %q: %w", ErrSafetyCheckFailed, gitDir, err)
 	}
 	if len(unpublished) != 0 {
 		return refusal(ErrSafetyCheckFailed, "a submodule has commits outside its remote-tracking branches")
@@ -185,9 +188,13 @@ func retainedModuleRepositories(
 	}
 	admin, err := os.OpenRoot(gitDir)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("worktree: open Git directory %q for submodule inspection: %w", gitDir, err)
 	}
-	defer func() { err = errors.Join(err, admin.Close()) }()
+	defer func() {
+		if closeErr := admin.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("worktree: close Git directory %q: %w", gitDir, closeErr))
+		}
+	}()
 	repositories = make(map[string]struct{})
 	directories := []string{submoduleStoreDir}
 	for index := 0; index < len(directories); index++ {
@@ -197,20 +204,20 @@ func retainedModuleRepositories(
 			return nil, err
 		}
 		for _, entry := range entries {
-			if !entry.IsDir() {
-				return nil, errors.New("worktree: unexpected entry in the submodule store")
-			}
 			path := filepath.Join(dir, entry.Name())
+			if !entry.IsDir() {
+				return nil, fmt.Errorf("worktree: unexpected submodule store entry %q", filepath.Join(gitDir, path))
+			}
 			head, err := admin.Lstat(filepath.Join(path, removalHeadRef))
 			if errors.Is(err, os.ErrNotExist) {
 				directories = append(directories, path)
 				continue
 			}
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf("worktree: inspect submodule HEAD in %q: %w", filepath.Join(gitDir, path), err)
 			}
 			if !head.Mode().IsRegular() {
-				return nil, errors.New("worktree: invalid submodule repository HEAD")
+				return nil, fmt.Errorf("worktree: invalid submodule HEAD in %q", filepath.Join(gitDir, path))
 			}
 			repositories[filepath.Join(gitDir, path)] = struct{}{}
 			directories = append(directories, filepath.Join(path, submoduleStoreDir))
@@ -228,12 +235,16 @@ func moduleStoreEntries(ctx context.Context, admin *os.Root, dir string) ([]fs.D
 		return nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("worktree: inspect submodule store %q: %w", filepath.Join(admin.Name(), dir), err)
 	}
 	if !info.IsDir() {
-		return nil, errors.New("worktree: invalid submodule store")
+		return nil, fmt.Errorf("worktree: invalid submodule store %q", filepath.Join(admin.Name(), dir))
 	}
-	return fs.ReadDir(admin.FS(), filepath.ToSlash(dir))
+	entries, err := fs.ReadDir(admin.FS(), filepath.ToSlash(dir))
+	if err != nil {
+		return nil, fmt.Errorf("worktree: read submodule store %q: %w", filepath.Join(admin.Name(), dir), err)
+	}
+	return entries, nil
 }
 
 // The index identifies Git links independently of submodule names, ignore
@@ -241,9 +252,13 @@ func moduleStoreEntries(ctx context.Context, admin *os.Root, dir string) ([]fs.D
 func (s *Service) populatedGitlinks(ctx context.Context, checkout string) (children []string, err error) {
 	root, err := os.OpenRoot(checkout)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("worktree: open checkout %q for submodule inspection: %w", checkout, err)
 	}
-	defer func() { err = errors.Join(err, root.Close()) }()
+	defer func() {
+		if closeErr := root.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("worktree: close checkout %q: %w", checkout, closeErr))
+		}
+	}()
 	visit := func(record []byte) error {
 		if !bytes.HasPrefix(record, []byte(gitModeLink+" ")) {
 			return nil
@@ -257,22 +272,25 @@ func (s *Service) populatedGitlinks(ctx context.Context, checkout string) (child
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
-		if err != nil || !filled {
-			return err
+		if err != nil {
+			return fmt.Errorf("inspect submodule folder %q: %w", folder, err)
+		}
+		if !filled {
+			return nil
 		}
 		// Without its own Git directory, status could silently inspect the parent.
 		info, err := root.Lstat(filepath.Join(folder, ".git"))
 		if err != nil {
-			return err
+			return fmt.Errorf("inspect Git directory for submodule %q: %w", folder, err)
 		}
 		if !info.Mode().IsRegular() && !info.IsDir() {
-			return errors.New("worktree: invalid submodule Git directory")
+			return fmt.Errorf("invalid Git directory for submodule %q", folder)
 		}
 		children = append(children, filepath.Join(checkout, folder))
 		return nil
 	}
 	if err := s.readGitRecords(ctx, checkout, visit, "ls-files", "--stage", "-z"); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("worktree: inspect Git links in %q: %w", checkout, err)
 	}
 	return children, nil
 }
