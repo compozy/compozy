@@ -148,6 +148,12 @@ Use IDs if names are ambiguous. A one-time password field supplies the current c
 Never request the service account token. Vault hides the `credentials` namespace.
 Session environments, hooks, MCP servers, and extensions cannot resolve that namespace or `op://` references.
 
+Only a person changes the connection, the approval devices, and active access. When a request cannot
+continue, name the place: **Vault → 1Password** in the web UI of the computer that runs the session.
+A person connects, checks, replaces, or disconnects 1Password there. They also set up and remove approval
+devices, revoke access, and read the history of uses. If no device can approve, **Start again** needs the
+1Password token and removes all approval devices and the connections of all profiles.
+
 ### Vault Key Provider
 
 `vault.key_provider` is a machine-only key: `file` is the default and `os-keyring` is opt-in.

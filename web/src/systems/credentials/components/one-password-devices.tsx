@@ -5,18 +5,27 @@ import { useState } from "react";
 
 import type { ComputerId } from "@/lib/computer-scope";
 
-import { useApprovalDevice, type ApprovalDevice } from "../hooks/use-approval-device";
+import type { ApprovalDevice } from "../hooks/use-approval-device";
 import { useDeviceConfirmations } from "../hooks/use-device-confirmations";
 import { currentSystemCheck } from "../lib/current-approval-page";
-import { setupReadyText } from "../lib/setup-text";
+import type { SourceChange } from "../lib/source-change";
+
+import { ApprovalDeviceList } from "./approval-device-list";
 import { DeviceConfirmCard } from "./device-confirm-card";
 import { DeviceSetupDialog } from "./device-setup-dialog";
 import { SetupOfferNote } from "./setup-offer-note";
+import { StartAgain } from "./start-again";
 
-/** The devices that approve on this computer: this one, and those that wait for a confirmation. */
-export function OnePasswordDevices({ computerId }: { computerId: ComputerId }) {
+export interface OnePasswordDevicesProps {
+  computerId: ComputerId;
+  device: ApprovalDevice;
+  /** Connects again with a token and removes every device. Only the computer itself can do it. */
+  startAgain: (token: string) => Promise<SourceChange>;
+}
+
+/** The devices that approve on this computer, and those that wait for a confirmation. */
+export function OnePasswordDevices({ computerId, device, startAgain }: OnePasswordDevicesProps) {
   const locale = useLocale();
-  const device = useApprovalDevice(computerId, true);
   const { devices, ...confirmations } = useDeviceConfirmations(computerId, true);
   const [setupOpen, setSetupOpen] = useState(false);
   return (
@@ -26,7 +35,7 @@ export function OnePasswordDevices({ computerId }: { computerId: ComputerId }) {
       label={m.credentials_approval_devices({}, { locale })}
       note={m.credentials_approval_devices_note({}, { locale })}
     >
-      <ThisDevice device={device} onSetUp={() => setSetupOpen(true)} />
+      <ThisDevice device={device} onSetUp={() => setSetupOpen(true)} startAgain={startAgain} />
       {devices.map(pending => (
         <DeviceConfirmCard
           check={currentSystemCheck()}
@@ -35,23 +44,36 @@ export function OnePasswordDevices({ computerId }: { computerId: ComputerId }) {
           key={pending.keyId}
         />
       ))}
+      <ApprovalDeviceList
+        computerId={computerId}
+        device={device}
+        waiting={devices.map(pending => pending.keyId)}
+      />
       <DeviceSetupDialog computerId={computerId} onOpenChange={setSetupOpen} open={setupOpen} />
     </Section>
   );
 }
 
-function ThisDevice({ device, onSetUp }: { device: ApprovalDevice; onSetUp: () => void }) {
+/** What this page can do while it can't approve. The list shows it after that. */
+function ThisDevice({
+  device,
+  onSetUp,
+  startAgain,
+}: {
+  device: ApprovalDevice;
+  onSetUp: () => void;
+  startAgain: OnePasswordDevicesProps["startAgain"];
+}) {
   const locale = useLocale();
-  if (device.key)
-    return (
-      <p className="text-form-input text-fg-2">{setupReadyText(currentSystemCheck(), locale)}</p>
-    );
+  if (device.key) return null;
   if (device.offer?.kind === "set-up")
     return (
       <Button className="self-start" onClick={onSetUp} size="sm" type="button" variant="primary">
         {m.credentials_set_up_this_device({}, { locale })}
       </Button>
     );
+  if (device.offer?.kind === "start-again" && device.offer.ownComputer)
+    return <StartAgain startAgain={startAgain} />;
   if (device.offer)
     return (
       <SetupOfferNote

@@ -198,6 +198,25 @@ and the devices that can approve [password requests](/docs/sessions/permissions#
 The page shows the vaults, the number of items, and the time of the last check. It never shows the
 service account token or a value.
 
+#### Connect and disconnect
+
+Without a connection, the page shows the `op` commands that create the vault and a read-only service
+account. Paste the token of the service account and select **Connect**. CompozyOS checks the token with
+1Password before it saves the connection. The page does not keep the token after the answer.
+
+- **Check now** reads 1Password again.
+- **Replace token** checks the new token first. Active access and open requests stay for the items that
+  the new token can read. If 1Password refuses the token, the old connection stays.
+- **Disconnect** ends active access and closes open requests of the profile. The approval devices stay.
+
+The page shows a warning if the token can also change the vault. Replace it with a read-only token.
+If no answer arrives, CompozyOS never sends the token again. Check the connection first.
+
+A page that opens a different computer can only change the connection if it has the right to manage that
+computer. Otherwise, change the connection on that computer.
+
+#### Approval devices
+
 Select **Set up this device** to let the current browser or app approve:
 
 1. Set up the first device on the computer that runs the agents. It can approve immediately.
@@ -216,6 +235,23 @@ cannot hold the key.
 
 Set up the first device soon after you connect 1Password. Until then, a program that runs as your user
 can take the first place.
+
+**Approval devices** lists each phone, app, and browser that can approve, and each one that waits for a
+confirmation. Set up a second device, so you can approve if you lose the first one. Select **Remove** to
+stop approvals from a device. Access that the device approved stays active until its time ends or you
+revoke it.
+
+If no device can approve, select **Start again** on the computer that runs the agents and paste the
+1Password token. This removes all approval devices and the 1Password connections of all profiles.
+It also ends all active access and closes open requests. Then set up the first device again.
+
+#### Access and history
+
+**Active** lists the fields that agents of the profile can use now, the session, the number of uses, and
+the time that is left. Select **Revoke** to end an access before its time.
+
+**History** lists each use in the last 90 days: the fields, the command or prompt, the session, the
+device that approved it, and the result. The history never contains a value.
 
 ## Operational Notes
 

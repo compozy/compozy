@@ -10,6 +10,11 @@ export type CredentialApprover = OperationResponse<
 >["approvers"][number];
 export type CredentialSourceState = OperationResponse<"getCredentialSource", 200>;
 export type CredentialSource = NonNullable<CredentialSourceState["source"]>;
+/** The saved connection and what CompozyOS noticed about its token. */
+export type CredentialSourceChange = OperationResponse<"putCredentialSource", 200>;
+export type CredentialGrant = OperationResponse<"listCredentialGrants", 200>["grants"][number];
+export type CredentialUsesPage = OperationResponse<"listCredentialUses", 200>;
+export type CredentialUse = CredentialUsesPage["uses"][number];
 export type CredentialRegistration = OperationRequestBody<"addCredentialApprover">;
 export type CredentialProof = OperationRequestBody<"approveCredentialRequest">["proof"];
 

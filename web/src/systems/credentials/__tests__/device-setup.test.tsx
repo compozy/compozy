@@ -1,7 +1,9 @@
-// Suite: approval devices on a page (UT-015)
+// Suite: approval devices on a page (UT-015), and Vault → 1Password (UT-012)
 // Invariant: a page becomes an approval device only after a system check. A canceled check sends
 // nothing. The daemon's list decides if the setup is confirmed, refused or expired. A page confirms
 // another device with its own key, or without one only on the computer before any device approves.
+// Vault shows each state of the connection, offers the action of each admission state, and keeps a
+// token nowhere after the answer. Nothing sends a token again.
 // Boundary IN: the credentials adapter and the browser's key API.
 // Boundary OUT: HTTP, and the check of a signature, which the daemon owns.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -18,7 +20,9 @@ import { OnePasswordView } from "../components/one-password-view";
 import { useComputersDeviceConfirmations } from "../hooks/use-device-confirmations";
 import {
   activeApproverFixture,
+  credentialGrantFixture,
   credentialSourceFixture,
+  credentialUseFixture,
   pageKeyFixture,
   pendingApproverFixture,
   signingContextFixture,
@@ -29,23 +33,43 @@ import type { CredentialApprover } from "../types";
 vi.mock("../adapters/credentials-api", async importOriginal => ({
   ...(await importOriginal<typeof import("../adapters/credentials-api")>()),
   addCredentialApprover: vi.fn(),
+  checkCredentialSource: vi.fn(),
   confirmCredentialApprover: vi.fn(),
+  connectCredentialSource: vi.fn(),
   createCredentialChallenge: vi.fn(),
+  disconnectCredentialSource: vi.fn(),
   fetchCredentialApprovers: vi.fn(),
+  fetchCredentialGrants: vi.fn(),
   fetchCredentialSigningContext: vi.fn(),
   fetchCredentialSource: vi.fn(),
+  fetchCredentialUses: vi.fn(),
   removeCredentialApprover: vi.fn(),
+  revokeCredentialGrant: vi.fn(),
+}));
+
+vi.mock("@/systems/session/adapters/session-owner-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/session/adapters/session-owner-api")>()),
+  fetchSessionById: vi.fn(),
 }));
 
 import {
   addCredentialApprover,
+  checkCredentialSource,
   confirmCredentialApprover,
+  connectCredentialSource,
   createCredentialChallenge,
+  CredentialsApiError,
+  disconnectCredentialSource,
   fetchCredentialApprovers,
+  fetchCredentialGrants,
   fetchCredentialSigningContext,
   fetchCredentialSource,
+  fetchCredentialUses,
   removeCredentialApprover,
+  revokeCredentialGrant,
 } from "../adapters/credentials-api";
+import { fetchSessionById } from "@/systems/session/adapters/session-owner-api";
+import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 
 vi.mock("@/systems/status/adapters/daemon-api", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/status/adapters/daemon-api")>()),
@@ -74,7 +98,7 @@ function daemonHas({
 function renderWithClient(ui: ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
-  return { user: userEvent.setup(), reread: () => act(() => client.invalidateQueries()) };
+  return { client, user: userEvent.setup(), reread: () => act(() => client.invalidateQueries()) };
 }
 
 const renderDialog = () =>
@@ -89,11 +113,16 @@ beforeEach(() => {
   Object.defineProperty(navigator, "credentials", { configurable: true, value: keys });
   vi.mocked(createCredentialChallenge).mockResolvedValue(REGISTRATION);
   vi.mocked(fetchCredentialSource).mockResolvedValue(credentialSourceFixture());
+  vi.mocked(fetchCredentialGrants).mockResolvedValue([]);
+  vi.mocked(fetchCredentialUses).mockResolvedValue({ uses: [], next_cursor: "" });
+  vi.mocked(removeCredentialApprover).mockResolvedValue(undefined);
+  vi.mocked(fetchSessionById).mockResolvedValue({ ...primarySessionFixture, name: "Deploy infra" });
   keys.create.mockResolvedValue(attestationFixture());
   keys.get.mockResolvedValue(assertionFixture());
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   if (originalCredentials) Object.defineProperty(navigator, "credentials", originalCredentials);
   else Reflect.deleteProperty(navigator, "credentials");
@@ -358,5 +387,296 @@ describe("OnePasswordView", () => {
       )
     );
     expect(screen.getByText("Agents")).toBeInTheDocument();
+  });
+});
+
+describe("OnePasswordView connection", () => {
+  const TOKEN = "synthetic-service-account-token";
+  const notConnected = { ...credentialSourceFixture(), source: null };
+  const connection = () => within(screen.getByTestId("vault-one-password-connection"));
+  const refused = new CredentialsApiError(
+    "1Password refused the token.",
+    409,
+    "credential_source_rejected"
+  );
+
+  beforeEach(() => daemonHas({}));
+
+  it("Should connect with a pasted token and keep the token nowhere", async () => {
+    vi.mocked(fetchCredentialSource).mockResolvedValue(notConnected);
+    vi.mocked(connectCredentialSource).mockRejectedValueOnce(refused);
+    const { client, user } = renderVault();
+
+    const field = await screen.findByLabelText("Service account token");
+    expect(field).toHaveAttribute("type", "password");
+    expect(connection().getByText("op vault create Agents")).toBeInTheDocument();
+    const connect = connection().getByRole("button", { name: "Connect" });
+    expect(connect).toBeDisabled();
+    await user.type(field, TOKEN);
+    await user.click(connect);
+
+    expect(await connection().findByText("1Password refused the token.")).toBeInTheDocument();
+    expect(field).toHaveValue("");
+
+    vi.mocked(connectCredentialSource).mockImplementationOnce(async () => {
+      vi.mocked(fetchCredentialSource).mockResolvedValue(credentialSourceFixture());
+      return { source: credentialSourceFixture().source!, warnings: ["write_permission"] };
+    });
+    await user.type(field, TOKEN);
+    await user.click(connect);
+
+    expect(await connection().findByText("Agents")).toBeInTheDocument();
+    expect(connection().getByText(/This token can also change the vault/)).toBeInTheDocument();
+    expect(connectCredentialSource).toHaveBeenLastCalledWith("local", "default", TOKEN, false);
+    const kept = JSON.stringify([
+      client
+        .getQueryCache()
+        .getAll()
+        .map(query => [query.queryKey, query.state]),
+      client
+        .getMutationCache()
+        .getAll()
+        .map(mutation => mutation.state),
+    ]);
+    expect(kept).not.toContain(TOKEN);
+  });
+
+  it.each([
+    ["was saved", "2", null],
+    ["is not visible", "1", /No answer came/],
+  ])(
+    "Should read the connection after a lost answer whose change %s",
+    async (_outcome, revision, text) => {
+      vi.mocked(connectCredentialSource).mockImplementation(async () => {
+        vi.mocked(fetchCredentialSource).mockResolvedValue(credentialSourceFixture({ revision }));
+        throw new TypeError("Failed to fetch");
+      });
+      const { user } = renderVault();
+
+      await user.click(await screen.findByRole("button", { name: "Replace token" }));
+      const dialog = within(await screen.findByTestId("credential-token-dialog"));
+      await user.type(dialog.getByLabelText("Service account token"), TOKEN);
+      await user.click(dialog.getByRole("button", { name: "Replace token" }));
+
+      if (text) expect(await dialog.findByText(text)).toBeInTheDocument();
+      else
+        await waitFor(() =>
+          expect(screen.queryByTestId("credential-token-dialog")).not.toBeInTheDocument()
+        );
+      expect(connectCredentialSource).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it("Should check the connection now, and disconnect it after a question", async () => {
+    vi.mocked(checkCredentialSource).mockResolvedValue(credentialSourceFixture().source!);
+    vi.mocked(disconnectCredentialSource).mockImplementation(async () => {
+      vi.mocked(fetchCredentialSource).mockResolvedValue(notConnected);
+    });
+    const { user } = renderVault();
+
+    await user.click(await screen.findByRole("button", { name: "Check now" }));
+    await waitFor(() => expect(checkCredentialSource).toHaveBeenCalledWith("local", "default"));
+
+    await user.click(screen.getByRole("button", { name: "Disconnect" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText(/Active access ends and open requests close/)).toBeInTheDocument();
+    expect(disconnectCredentialSource).not.toHaveBeenCalled();
+    await user.click(dialog.getByRole("button", { name: "Disconnect" }));
+
+    expect(await screen.findByLabelText("Service account token")).toBeInTheDocument();
+    expect(disconnectCredentialSource).toHaveBeenCalledWith("local", "default");
+  });
+
+  it("Should offer no change on a page that can't manage the computer", async () => {
+    daemonHas({
+      context: signingContextFixture({
+        active_approvers: 0,
+        device_id: "macbook",
+        this_device: [],
+      }),
+    });
+    vi.mocked(fetchCredentialSource).mockRejectedValue(
+      new CredentialsApiError("Only the operator can do this.", 403, "credential_operator_only")
+    );
+    renderVault();
+
+    expect(
+      await connection().findByText(/Change it on Mac Studio, in Vault → 1Password/)
+    ).toBeInTheDocument();
+    expect(connection().queryByRole("button")).not.toBeInTheDocument();
+    expect(
+      await screen.findByText(/No device can approve. Start again on Mac Studio/)
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start again" })).not.toBeInTheDocument();
+  });
+});
+
+describe("OnePasswordView devices", () => {
+  const devices = () => within(screen.getByTestId("vault-one-password-devices"));
+  const remote = { device_id: "macbook" };
+  const oldPort = pageKeyFixture({ key_id: "cak_old", origin: "http://localhost:1" });
+
+  it.each([
+    ["never", 0, {}, "text", "Connect 1Password on this computer first."],
+    ["never", 0, remote, "text", "Connect 1Password on Mac Studio first."],
+    ["open", 0, {}, "button", "Set up this device"],
+    ["open", 0, remote, "button", "Set up this device"],
+    ["done", 1, {}, "button", "Set up this device"],
+    ["done", 1, remote, "button", "Set up this device"],
+    ["done", 0, {}, "button", "Start again"],
+    ["done", 1, { this_device: [oldPort] }, "button", "Start again"],
+  ])(
+    "Should offer the action of admission %s with %i active devices and %o",
+    async (admission, active_approvers, context, kind, name) => {
+      daemonHas({
+        context: signingContextFixture({
+          admission,
+          active_approvers,
+          this_device: [],
+          ...context,
+        }),
+      });
+      renderVault();
+
+      expect(
+        kind === "button"
+          ? await screen.findByRole("button", { name })
+          : await screen.findByText(name)
+      ).toBeInTheDocument();
+      expect(devices().queryAllByRole("button")).toHaveLength(kind === "button" ? 1 : 0);
+    }
+  );
+
+  it("Should start again with the token after it tells what ends", async () => {
+    daemonHas({ context: signingContextFixture({ active_approvers: 0, this_device: [] }) });
+    vi.mocked(connectCredentialSource).mockImplementation(async () => {
+      daemonHas({
+        context: signingContextFixture({
+          admission: "open",
+          active_approvers: 0,
+          this_device: [],
+        }),
+      });
+      return { source: credentialSourceFixture({ revision: "2" }).source!, warnings: [] };
+    });
+    const { user } = renderVault();
+
+    await user.click(await screen.findByRole("button", { name: "Start again" }));
+    const dialog = within(await screen.findByTestId("credential-token-dialog"));
+    expect(dialog.getByText(/removes all approval devices/)).toBeInTheDocument();
+    await user.type(dialog.getByLabelText("Service account token"), "synthetic-token");
+    await user.click(dialog.getByRole("button", { name: "Start again" }));
+
+    expect(await screen.findByRole("button", { name: "Set up this device" })).toBeInTheDocument();
+    expect(connectCredentialSource).toHaveBeenCalledWith(
+      "local",
+      "default",
+      "synthetic-token",
+      true
+    );
+  });
+
+  it("Should show a new device on an idle page", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    daemonHas({ context: signingContextFixture(), approvers: [activeApproverFixture()] });
+    renderVault();
+    expect(await screen.findByText("Iris's iPhone")).toBeInTheDocument();
+
+    vi.mocked(fetchCredentialApprovers).mockResolvedValue([
+      activeApproverFixture(),
+      pendingApproverFixture(),
+    ]);
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+
+    expect(await screen.findByTestId("credential-device-confirm-cak_macbook")).toBeInTheDocument();
+  });
+
+  it("Should mark this device and ask before it removes one that approves", async () => {
+    const page = activeApproverFixture({
+      key_id: "cak_page",
+      kind: "browser",
+      name: "Chrome (macOS)",
+      this_device: true,
+    });
+    daemonHas({ context: signingContextFixture(), approvers: [page] });
+    const { user } = renderVault();
+
+    const row = within(await screen.findByTestId("credential-device-cak_page"));
+    expect(row.getByText("This device")).toBeInTheDocument();
+    expect(screen.getByText(/Add a second device/)).toBeInTheDocument();
+
+    await user.click(row.getByRole("button", { name: "Remove Chrome (macOS)" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText(/This is the last device that can approve/)).toBeInTheDocument();
+    expect(removeCredentialApprover).not.toHaveBeenCalled();
+    await user.click(dialog.getByRole("button", { name: "Remove" }));
+
+    await waitFor(() => expect(removeCredentialApprover).toHaveBeenCalledWith("local", "cak_page"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("Should show the code of a device that this page can't confirm", async () => {
+    daemonHas({ approvers: [activeApproverFixture(), pendingApproverFixture()] });
+    renderVault();
+
+    const row = within(await screen.findByTestId("credential-device-cak_macbook"));
+    expect(row.getByText("Waits for confirmation")).toBeInTheDocument();
+    expect(row.getByText("K7QM 2XRT 9BHD")).toBeInTheDocument();
+    expect(row.queryByRole("button", { name: "Codes match" })).not.toBeInTheDocument();
+  });
+});
+
+describe("OnePasswordView access", () => {
+  beforeEach(() => daemonHas({ context: signingContextFixture() }));
+
+  it("Should show the active access and revoke it", async () => {
+    vi.mocked(fetchCredentialGrants).mockResolvedValue([credentialGrantFixture()]);
+    vi.mocked(revokeCredentialGrant).mockImplementation(async () => {
+      vi.mocked(fetchCredentialGrants).mockResolvedValue([]);
+    });
+    const { user } = renderVault();
+
+    const row = within(await screen.findByTestId("credential-access-cgr_db"));
+    expect(row.getByText("Prod DB")).toBeInTheDocument();
+    expect(row.getByText("username and password")).toBeInTheDocument();
+    expect(await row.findByText("Deploy infra")).toBeInTheDocument();
+    expect(row.getByText("3 uses")).toBeInTheDocument();
+    expect(row.getByText("Expires in 3h")).toBeInTheDocument();
+    await user.click(row.getByRole("button", { name: "Revoke Prod DB" }));
+
+    expect(await screen.findByText("Nothing is open now.")).toBeInTheDocument();
+    expect(revokeCredentialGrant).toHaveBeenCalledWith("local", "cgr_db");
+  });
+
+  it("Should read the history page by page", async () => {
+    vi.mocked(fetchCredentialUses).mockImplementation(async (_computer, _profile, cursor) =>
+      cursor === ""
+        ? { uses: [credentialUseFixture()], next_cursor: "older" }
+        : {
+            uses: [
+              credentialUseFixture({
+                use_id: "cus_sudo",
+                destination: JSON.stringify({ kind: "prompt", program: "sudo" }),
+                result: "failed",
+                error_code: "interrupted",
+              }),
+            ],
+            next_cursor: "",
+          }
+    );
+    const { user } = renderVault();
+
+    const latest = within(await screen.findByTestId("credential-use-cus_aws"));
+    expect(latest.getByText("AWS Production")).toBeInTheDocument();
+    expect(latest.getByText("one-time code")).toBeInTheDocument();
+    expect(latest.getByText("./scripts/aws-login.sh --account 'prod east'")).toBeInTheDocument();
+    expect(latest.getByText("Approved on Iris's iPhone")).toBeInTheDocument();
+    expect(latest.getByText("Delivered")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Show more" }));
+    const older = within(await screen.findByTestId("credential-use-cus_sudo"));
+    expect(older.getByText("Hidden prompt of sudo")).toBeInTheDocument();
+    expect(older.getByText("Failed")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show more" })).not.toBeInTheDocument();
   });
 });

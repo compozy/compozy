@@ -33,6 +33,17 @@ export function pageKeys(
   );
 }
 
+/** The address of a key that this app or browser made before its address changed. */
+export function oldAddress(
+  context: Pick<CredentialSigningContext, "this_device">,
+  page: ApprovalPage,
+  keyId: string
+): string | null {
+  if (page.address.rpId === null) return null;
+  const key = context.this_device.find(entry => entry.key_id === keyId);
+  return key && key.kind === page.kind && key.origin !== page.origin ? key.origin : null;
+}
+
 export type SetupOffer =
   /** Nothing is connected, so no device can be set up. */
   | { kind: "connect-first"; ownComputer: boolean }

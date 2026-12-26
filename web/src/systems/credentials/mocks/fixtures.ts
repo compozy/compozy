@@ -3,10 +3,12 @@ import { bytesToBase64Url } from "@/lib/base64url";
 import type { CredentialDeviceSubject, CredentialRequestSubject } from "../lib/credential-subject";
 import type {
   CredentialApprover,
+  CredentialGrant,
   CredentialRequest,
   CredentialSigningContext,
   CredentialSigningKey,
   CredentialSourceState,
+  CredentialUse,
 } from "../types";
 
 const HOUR_MS = 3_600_000;
@@ -260,5 +262,53 @@ export function credentialSourceFixture(
     },
     admission: "done",
     active_approvers: 1,
+  };
+}
+
+/** What a session can still use: the login of the production database, for some hours. */
+export function credentialGrantFixture(overrides: Partial<CredentialGrant> = {}): CredentialGrant {
+  return {
+    grant_id: "cgr_db",
+    request_id: "crq_db",
+    session_id: "sess-infra",
+    profile: "default",
+    scope: "session",
+    state: "active",
+    fields: [
+      { item: "Prod DB", label: "username", kind: "text" },
+      { item: "Prod DB", label: "password", kind: "concealed" },
+    ],
+    uses: 3,
+    created_at: inHours(-1),
+    expires_at: inHours(3.5),
+    ...overrides,
+  };
+}
+
+/** One use in the history. The destination has the text that the daemon records. */
+export function credentialUseFixture(overrides: Partial<CredentialUse> = {}): CredentialUse {
+  return {
+    use_id: "cus_aws",
+    grant_id: "cgr_aws",
+    session_id: "sess-infra",
+    fields: [{ item: "AWS Production", label: "one-time password", kind: "one_time_code" }],
+    destination: JSON.stringify({
+      kind: "command",
+      command: "./scripts/aws-login.sh",
+      args: ["--account", "prod east"],
+      cwd: "~/Dev/infra",
+      env: {},
+      visible: false,
+    }),
+    approved_by: {
+      kind: "approver",
+      key_id: "cak_phone",
+      device_id: "phone",
+      name: "Iris's iPhone",
+    },
+    result: "delivered",
+    error_code: "",
+    used_at: inHours(-2),
+    ...overrides,
   };
 }

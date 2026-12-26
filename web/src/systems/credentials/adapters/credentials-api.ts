@@ -15,14 +15,19 @@ import { comparisonCode } from "../lib/credential-crypto";
 import type {
   ApprovalDeviceKind,
   CredentialApprover,
+  CredentialGrant,
   CredentialProof,
   CredentialRegistration,
   CredentialRequest,
   CredentialSigningContext,
+  CredentialSource,
+  CredentialSourceChange,
   CredentialSourceState,
+  CredentialUsesPage,
 } from "../types";
 
 const PAGE_LIMIT = 200;
+const HISTORY_PAGE_LIMIT = 50;
 
 export class CredentialsApiError extends Error {
   constructor(
@@ -221,5 +226,93 @@ export async function fetchCredentialSource(
       signal,
     }),
     m.credentials_source_read_failed
+  );
+}
+
+/** The token goes only into the body of this call. No caller keeps it in a query or a mutation. */
+export async function connectCredentialSource(
+  computerId: ComputerId,
+  profile: string,
+  token: string,
+  resetApprovers: boolean
+): Promise<CredentialSourceChange> {
+  return unwrap(
+    await apiClientFor(computerId).PUT("/api/credentials/source", {
+      params: { query: { profile } },
+      body: resetApprovers ? { token, reset_approvers: true } : { token },
+    }),
+    m.credentials_connect_failed
+  );
+}
+
+export async function disconnectCredentialSource(
+  computerId: ComputerId,
+  profile: string
+): Promise<void> {
+  const { error, response } = await apiClientFor(computerId).DELETE("/api/credentials/source", {
+    params: { query: { profile } },
+  });
+  if (apiRequestFailed(response, error))
+    throw failed(m.credentials_disconnect_failed, response, error);
+}
+
+export async function checkCredentialSource(
+  computerId: ComputerId,
+  profile: string
+): Promise<CredentialSource> {
+  return unwrap(
+    await apiClientFor(computerId).POST("/api/credentials/source/check", {
+      params: { query: { profile } },
+    }),
+    m.credentials_check_failed
+  ).source;
+}
+
+/** All active access of a profile. Reads every page, so what is not in the result is closed. */
+export async function fetchCredentialGrants(
+  computerId: ComputerId,
+  profile: string,
+  signal?: AbortSignal
+): Promise<CredentialGrant[]> {
+  const grants: CredentialGrant[] = [];
+  let cursor = "";
+  do {
+    const page = unwrap(
+      await apiClientFor(computerId).GET("/api/credentials/grants", {
+        params: { query: { profile, limit: PAGE_LIMIT, ...(cursor ? { cursor } : {}) } },
+        signal,
+      }),
+      m.credentials_access_read_failed
+    );
+    grants.push(...page.grants);
+    cursor = page.next_cursor;
+  } while (cursor);
+  return grants;
+}
+
+export async function revokeCredentialGrant(
+  computerId: ComputerId,
+  grantId: string
+): Promise<void> {
+  const { error, response } = await apiClientFor(computerId).DELETE(
+    "/api/credentials/grants/{id}",
+    { params: { path: { id: grantId } } }
+  );
+  if (apiRequestFailed(response, error)) throw failed(m.credentials_revoke_failed, response, error);
+}
+
+/** One page of the history, newest use first. */
+export async function fetchCredentialUses(
+  computerId: ComputerId,
+  profile: string,
+  cursor: string,
+  signal?: AbortSignal
+): Promise<CredentialUsesPage> {
+  return unwrap(
+    await apiClientFor(computerId).GET("/api/credentials/uses", {
+      params: { query: { profile, limit: HISTORY_PAGE_LIMIT, ...(cursor ? { cursor } : {}) } },
+      signal,
+    }),
+    m.credentials_history_read_failed
   );
 }

@@ -46,3 +46,26 @@ export function computerIsOffline(error: unknown): boolean {
   // `fetch` rejects with this type when the connection fails.
   return error instanceof TypeError;
 }
+
+/** The daemon does not let this page do the call. A hosted browser needs the right to manage. */
+export function isRefusedCaller(error: unknown): boolean {
+  return error instanceof CredentialsApiError && error.status === 403;
+}
+
+/** A device or an access that is already gone has the result that the person asked for. */
+export function ignoreGone(error: unknown): void {
+  if (error instanceof CredentialsApiError && error.status === 404) return;
+  throw error;
+}
+
+/** True when the daemon can have saved the change although no answer of it came. */
+export function answerIsLost(error: unknown): boolean {
+  if (!(error instanceof CredentialsApiError)) return true;
+  if (error.code?.startsWith("credential_")) return false;
+  return error.status >= 500 || error.status === 408;
+}
+
+/** What the daemon said about a failed call, or the text of the action when it said nothing. */
+export function failureText(error: unknown, fallback: string): string {
+  return error instanceof CredentialsApiError ? error.message : fallback;
+}

@@ -20,7 +20,7 @@ Use a disposable profile, a test vault and synthetic values. Keep values and tok
 
 ## Set up a device
 
-1. Open Vault before 1Password is connected. Check that **1Password** shows the connection command and no setup button.
+1. Open Vault before 1Password is connected. Check that **1Password** shows the connection steps and no setup button.
 2. Connect the test vault. Check the vault names, the item count and the time of the last check.
 3. Open the page at `127.0.0.1`. Check that it asks you to open CompozyOS at `localhost`.
 4. Select **Set up this device** at `localhost` on the computer that runs the agents. Cancel the system check. Check that no device appears.

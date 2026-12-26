@@ -1,17 +1,19 @@
 import * as m from "@compozy/i18n/messages/credentials";
 import { useLocale } from "@compozy/i18n/react";
-import { useQuery } from "@tanstack/react-query";
 import { Alert, AlertDescription, Button, Section, Spinner, Time } from "@compozy/ui";
 import { CircleAlert } from "@compozy/ui/icons";
+import { useState } from "react";
 
-import type { ComputerId } from "@/lib/computer-scope";
-
-import { credentialSourceOptions } from "../lib/query-options";
-import { sourceStatus, type SourceStatus } from "../lib/source-status";
+import type { SourceConnection } from "../hooks/use-source-connection";
+import { failureText } from "../lib/credential-failure";
+import { listText } from "../lib/locale-format";
+import type { SourceStatus } from "../lib/source-status";
 import { visibleText } from "../lib/visible-text";
 import type { CredentialSource } from "../types";
 
-const CONNECT_COMMAND = "compozy credential source connect --token-stdin";
+import { ConnectSteps } from "./connect-steps";
+import { DisconnectDialog } from "./disconnect-dialog";
+import { SourceTokenDialog } from "./source-token-dialog";
 
 const PROBLEMS = {
   rejected: m.credentials_source_rejected,
@@ -20,66 +22,75 @@ const PROBLEMS = {
   failing: m.credentials_source_failing,
 } as const;
 
+export interface OnePasswordConnectionProps {
+  connection: SourceConnection;
+  /** The name of the computer that has the connection. */
+  computer: string;
+}
+
 /** The connection of this profile with 1Password, as the computer last read it. */
-export function OnePasswordConnection({
-  computerId,
-  profile,
-}: {
-  computerId: ComputerId;
-  profile: string;
-}) {
+export function OnePasswordConnection({ connection, computer }: OnePasswordConnectionProps) {
   const locale = useLocale();
-  const { data, error, refetch } = useQuery(credentialSourceOptions(computerId, profile, true));
-  const status = sourceStatus(data, error !== null);
+  const { source, status } = connection;
   return (
     <Section
       data-status={status}
       data-testid="vault-one-password-connection"
       label={m.credentials_connection({}, { locale })}
     >
-      {data?.source ? (
-        <ConnectedSource source={data.source} status={status} />
+      {source && status !== "refused" ? (
+        <ConnectedSource connection={connection} source={source} />
       ) : (
-        <MissingSource onRetry={() => void refetch()} status={status} />
+        <MissingSource computer={computer} connection={connection} />
       )}
     </Section>
   );
 }
 
-function MissingSource({ status, onRetry }: { status: SourceStatus; onRetry: () => void }) {
+function MissingSource({ connection, computer }: OnePasswordConnectionProps) {
   const locale = useLocale();
-  if (status === "loading") return <Spinner aria-label={m.credentials_loading({}, { locale })} />;
-  if (status === "unreadable")
-    return (
-      <div className="flex flex-col items-start gap-3">
-        <p className="text-form-input text-fg-2" role="alert">
-          {m.credentials_source_read_failed({}, { locale })}
+  switch (connection.status) {
+    case "loading":
+      return <Spinner aria-label={m.credentials_loading({}, { locale })} />;
+    case "refused":
+      return (
+        <p className="text-form-input leading-normal text-pretty text-fg-2">
+          {m.credentials_source_refused({ computer: visibleText(computer) }, { locale })}
         </p>
-        <Button onClick={onRetry} size="sm" type="button" variant="secondary">
-          {m.credentials_try_again({}, { locale })}
-        </Button>
-      </div>
-    );
-  return (
-    <div className="flex flex-col gap-2 text-form-input leading-normal text-fg-2">
-      <p>{m.credentials_not_connected({}, { locale })}</p>
-      <code className="w-fit max-w-full rounded-sm bg-sunken px-2 py-1 font-mono text-meta wrap-anywhere select-all">
-        {CONNECT_COMMAND}
-      </code>
-    </div>
-  );
+      );
+    case "unreadable":
+      return (
+        <div className="flex flex-col items-start gap-3">
+          <p className="text-form-input text-fg-2" role="alert">
+            {m.credentials_source_read_failed({}, { locale })}
+          </p>
+          <Button onClick={connection.reread} size="sm" type="button" variant="secondary">
+            {m.credentials_try_again({}, { locale })}
+          </Button>
+        </div>
+      );
+    default:
+      return <ConnectSteps connect={token => connection.connect(token, false)} />;
+  }
 }
 
-function ConnectedSource({ source, status }: { source: CredentialSource; status: SourceStatus }) {
+function ConnectedSource({
+  source,
+  connection,
+}: {
+  source: CredentialSource;
+  connection: SourceConnection;
+}) {
   const locale = useLocale();
   const items = source.vaults.reduce((total, vault) => total + vault.items, 0);
-  const vaults = new Intl.ListFormat(locale).format(
-    source.vaults.map(vault => visibleText(vault.name))
+  const vaults = listText(
+    source.vaults.map(vault => visibleText(vault.name)),
+    locale
   );
   const count = items.toLocaleString(locale);
   return (
     <div className="flex flex-col gap-3">
-      <SourceProblem checkedAt={source.checked_at} status={status} />
+      <SourceWarnings connection={connection} source={source} />
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-form-input">
         <dt className="text-subtle">{m.credentials_vaults({}, { locale })}</dt>
         <dd className="wrap-anywhere text-fg">{vaults}</dd>
@@ -90,25 +101,104 @@ function ConnectedSource({ source, status }: { source: CredentialSource; status:
           <Time iso={source.checked_at} />
         </dd>
       </dl>
+      <SourceActions connection={connection} />
     </div>
   );
 }
 
-function SourceProblem({ status, checkedAt }: { status: SourceStatus; checkedAt: string }) {
+function SourceActions({ connection }: { connection: SourceConnection }) {
   const locale = useLocale();
-  if (!(status in PROBLEMS)) return null;
-  const text = PROBLEMS[status as keyof typeof PROBLEMS];
+  const [dialog, setDialog] = useState<"replace" | "disconnect" | null>(null);
+  const close = (open: boolean) => {
+    if (!open) setDialog(null);
+  };
+  const { check, status } = connection;
   return (
-    <Alert variant="warning">
-      <CircleAlert aria-hidden="true" />
-      <AlertDescription>
-        {text({}, { locale })}{" "}
-        {status === "limited" ? (
-          <>
-            {m.credentials_last_good_read({}, { locale })} <Time iso={checkedAt} mode="absolute" />
-          </>
-        ) : null}
-      </AlertDescription>
-    </Alert>
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          aria-busy={check.isPending || undefined}
+          disabled={check.isPending}
+          onClick={check.run}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          {check.isPending ? <Spinner className="size-3.5" /> : null}
+          {m.credentials_check_now({}, { locale })}
+        </Button>
+        <Button
+          onClick={() => setDialog("replace")}
+          size="sm"
+          type="button"
+          variant={status === "rejected" ? "primary" : "secondary"}
+        >
+          {m.credentials_replace_token({}, { locale })}
+        </Button>
+        <Button onClick={() => setDialog("disconnect")} size="sm" type="button" variant="ghost">
+          {m.credentials_disconnect({}, { locale })}
+        </Button>
+      </div>
+      {/* A failed check normally shows as the state of the connection. */}
+      {check.error && status === "connected" ? (
+        <p className="text-form-input text-destructive" role="alert">
+          {failureText(check.error, m.credentials_check_failed({}, { locale }))}
+        </p>
+      ) : null}
+      <SourceTokenDialog
+        confirmLabel={m.credentials_replace_token({}, { locale })}
+        description={m.credentials_replace_description({}, { locale })}
+        onOpenChange={close}
+        open={dialog === "replace"}
+        send={token => connection.connect(token, false)}
+        title={m.credentials_replace_title({}, { locale })}
+      />
+      <DisconnectDialog
+        disconnect={connection.disconnect}
+        onOpenChange={close}
+        open={dialog === "disconnect"}
+      />
+    </>
+  );
+}
+
+const hasProblem = (status: SourceStatus): status is keyof typeof PROBLEMS => status in PROBLEMS;
+
+function SourceWarnings({
+  source,
+  connection: { canWrite, status },
+}: {
+  source: CredentialSource;
+  connection: SourceConnection;
+}) {
+  const locale = useLocale();
+  return (
+    <>
+      {hasProblem(status) ? (
+        <Alert variant="warning">
+          <CircleAlert aria-hidden="true" />
+          <AlertDescription>
+            {PROBLEMS[status]({}, { locale })}{" "}
+            {status === "limited" ? (
+              <>
+                {m.credentials_last_good_read({}, { locale })}{" "}
+                <Time iso={source.checked_at} mode="absolute" />
+              </>
+            ) : null}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {canWrite ? (
+        <Alert role="status" variant="warning">
+          <CircleAlert aria-hidden="true" />
+          <AlertDescription>{m.credentials_source_can_write({}, { locale })}</AlertDescription>
+        </Alert>
+      ) : null}
+      {source.vaults.length > 1 ? (
+        <p className="text-form-label leading-normal text-pretty text-muted-foreground">
+          {m.credentials_several_vaults({}, { locale })}
+        </p>
+      ) : null}
+    </>
   );
 }
