@@ -2267,6 +2267,43 @@ func TestDueInstanceTriagePolicy(t *testing.T) {
 	})
 }
 
+// DraftInstructions bounds setup and the prompt together. Start the shorter caller
+// deadline only when the provider accepts the prompt under test.
+type draftPromptDeadline struct {
+	context.Context
+	done chan struct{}
+	err  error
+}
+
+func (d *draftPromptDeadline) Done() <-chan struct{} { return d.done }
+
+func (d *draftPromptDeadline) Err() error {
+	select {
+	case <-d.done:
+		return d.err
+	default:
+		return nil
+	}
+}
+
+func deadlineAfterDraftPrompt(parent context.Context) (context.Context, func()) {
+	d := &draftPromptDeadline{Context: parent, done: make(chan struct{})}
+	started := make(chan struct{})
+	go func() {
+		defer close(d.done)
+		select {
+		case <-parent.Done():
+			d.err = parent.Err()
+		case <-started:
+			ctx, cancel := context.WithTimeout(parent, 2*time.Second)
+			defer cancel()
+			<-ctx.Done()
+			d.err = ctx.Err()
+		}
+	}()
+	return d, sync.OnceFunc(func() { close(started) })
+}
+
 func TestDraftInstructionsPolicy(t *testing.T) {
 	for _, timeout := range []bool{false, true} {
 		name := "Should return instructions under read-only policy and delete the temporary session"
@@ -2278,12 +2315,14 @@ func TestDraftInstructionsPolicy(t *testing.T) {
 			h := newDeriveHarness(t)
 			ctx := t.Context()
 			if timeout {
-				var cancel context.CancelFunc
-				ctx, cancel = context.WithTimeout(ctx, 2*time.Second)
-				defer cancel()
+				var startDeadline func()
+				ctx, startDeadline = deadlineAfterDraftPrompt(ctx)
 				events := make(chan acp.AgentEvent)
 				var once sync.Once
-				h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) { return events, nil }
+				h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+					startDeadline()
+					return events, nil
+				}
 				h.driver.cancelHook = func(_ *fakeProcess) error { once.Do(func() { close(events) }); return nil }
 			}
 			text, err := h.manager.DraftInstructions(
