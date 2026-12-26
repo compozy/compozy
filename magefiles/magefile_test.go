@@ -207,6 +207,67 @@ func TestIntegrationE2ENightlyOnlyLanePlan(t *testing.T) {
 
 // not parallel: t.Setenv mutates process-wide state.
 func TestIntegrationAddLaneBinaryPropagatesContext(t *testing.T) {
+	t.Run("Should prepare one shared daemon binary only for an active daemon group", func(t *testing.T) {
+		t.Setenv(daemonBinaryEnvVar, "")
+		var paths []string
+		runGo := func(ctx context.Context, _ map[string]string, args ...string) error {
+			if ctx != t.Context() || len(args) != 4 || args[0] != "build" || args[1] != "-o" ||
+				args[3] != "./cmd/compozy" {
+				t.Fatalf("unexpected fixture build: %v", args)
+			}
+			paths = append(paths, args[2])
+			writeExecutableFile(t, args[2])
+			return nil
+		}
+		for _, plan := range []struct {
+			group   string
+			hasWork bool
+		}{
+			{"other", true}, {"globaldb", true}, {"", true}, {"daemon", false},
+		} {
+			fixture, err := prepareDaemonIntegrationFixture(t.Context(), plan.group, plan.hasWork, runGo)
+			if err != nil || len(fixture.Values) != 0 || len(paths) != 0 {
+				t.Fatalf("unrelated or empty group %q prepared a fixture: %v, %v", plan.group, paths, err)
+			}
+		}
+		fixture, err := prepareDaemonIntegrationFixture(t.Context(), "daemon", true, runGo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(paths) != 1 || fixture.Values[daemonBinaryEnvVar] != paths[0] {
+			t.Fatalf("prepared binaries = %v, environment = %v", paths, fixture.Values)
+		}
+		if err := fixture.Cleanup(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(paths[0]); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("fixture cleanup: %v", err)
+		}
+	})
+
+	t.Run("Should preserve a daemon override and report fixture build failures", func(t *testing.T) {
+		override := filepath.Join(t.TempDir(), laneBinaryName(cliBinary))
+		writeExecutableFile(t, override)
+		t.Setenv(daemonBinaryEnvVar, override)
+		failure := errors.New("daemon fixture compile failed")
+		runGo := func(context.Context, map[string]string, ...string) error { return failure }
+		fixture, err := prepareDaemonIntegrationFixture(t.Context(), "daemon", true, runGo)
+		if err != nil || fixture.Values[daemonBinaryEnvVar] != override {
+			t.Fatalf("override = %v, %v", fixture.Values, err)
+		}
+		if err := fixture.Cleanup(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(override); err != nil {
+			t.Fatalf("operator binary: %v", err)
+		}
+		t.Setenv(daemonBinaryEnvVar, "")
+		failed, err := prepareDaemonIntegrationFixture(t.Context(), "daemon", true, runGo)
+		if !errors.Is(err, failure) || len(failed.Values) != 0 {
+			t.Fatalf("failed build = %v, %v", failed.Values, err)
+		}
+	})
+
 	t.Run("Should pass the caller context to the lane binary builder", func(t *testing.T) {
 		const envVar = "COMPOZY_TEST_E2E_LANE_CTX_BIN"
 		t.Setenv(envVar, "")
