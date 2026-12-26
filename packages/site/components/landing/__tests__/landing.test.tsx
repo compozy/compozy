@@ -198,6 +198,22 @@ describe("Served motion", () => {
       vi.useRealTimers();
     });
 
+    it("keeps the Pix decision visible and translates its description when the language changes", async () => {
+      const product = (locale: "en" | "pt-BR") => (
+        <LocaleProvider locale={locale}>
+          <Hero locale={locale} />
+        </LocaleProvider>
+      );
+      const { rerender } = render(product("en"));
+      await wait(STEP_MS);
+      const prompt = () => screen.getByRole("img", { name: /Pix/ });
+      expect(prompt().getAttribute("src")).toBe(ASSET.clarify);
+      const english = prompt().getAttribute("alt");
+      rerender(product("pt-BR"));
+      expect(prompt().getAttribute("src")).toBe(ASSET.clarify);
+      expect(prompt().getAttribute("alt")).not.toBe(english);
+    });
+
     it("stands still while the reader pauses it", async () => {
       render(<Hero />);
       const first = shown();

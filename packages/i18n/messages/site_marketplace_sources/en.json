@@ -6,7 +6,7 @@
     "site_marketplace_sources_once": "Add it once",
     "site_marketplace_sources_manage": "Installed entries stay marked in place, with one view to manage them all.",
     "site_marketplace_sources_add": "Add it from the app",
-    "site_marketplace_sources_shot": "The Marketplace in the CompozyOS app, by category, with one-step Add",
+    "site_marketplace_sources_shot": "The CompozyOS Marketplace lists extensions by category, each with an Add button",
     "site_marketplace_sources_compozy": "CompozyOS plugins",
     "site_marketplace_sources_curated": "Curated app plugins, on by default.",
     "site_marketplace_sources_claude": "Claude plugins",

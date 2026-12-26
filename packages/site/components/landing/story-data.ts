@@ -69,7 +69,7 @@ export const beatsFor = (
     body: m.site_landing_examples_sources_body({}, { locale }),
     src: ASSET.heartbeat,
     alt: m.site_landing_examples_sources_alt({}, { locale }),
-    focus: { x: 0.14, y: 0.31, w: 0.46 },
+    focus: { x: 0.18, y: 0.2, w: 0.44 },
   },
   {
     label: m.site_landing_examples_reports({}, { locale }),
