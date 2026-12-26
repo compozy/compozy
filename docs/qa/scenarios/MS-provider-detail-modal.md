@@ -64,6 +64,12 @@ QA impact 2026-11-07 (issue #1326, provider enable toggle): The provider detail 
 
 QA 2026-11-07 (issue #1326): walked in an isolated lab — see `docs/qa/reports/2026-11-07-provider-enable-toggle.md`.
 
+## Native sign-in guidance
+
+1. Select a provider that uses its CLI for sign-in. Before the first check, switch between English and Brazilian Portuguese.
+2. Confirm that Overview, Technical details, and Configure show the sign-in instructions in the selected language.
+3. Run a check that returns a provider diagnostic. Confirm that a language change preserves the diagnostic.
+
 ## Responsive configuration and model sources
 
 1. Open Configure on a provider that uses native sign-in. With a wide dialog, compare the paired status and sign-in method fields. Narrow the window until they stack in the same reading order. The default method behavior stays visible.

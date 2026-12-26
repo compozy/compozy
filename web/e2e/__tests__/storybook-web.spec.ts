@@ -57,6 +57,13 @@ const ADAPTER_VIEWS = [
     actions: ["Atualizar para 1.3.0", "Verificar atualizações", "Reverter para 1.1.0"],
     autoUpdate: "Atualizar adaptadores automaticamente",
   },
+  {
+    locale: "pt-BR",
+    theme: "light",
+    state: "Atualização disponível",
+    actions: ["Atualizar para 1.3.0", "Verificar atualizações", "Reverter para 1.1.0"],
+    autoUpdate: "Atualizar adaptadores automaticamente",
+  },
 ] as const;
 const LONG_PROJECT = "customer-support-workflows-platform";
 const LONG_WORKTREE = "feature/customer-support-workflows";
@@ -425,6 +432,15 @@ test.describe("Web Storybook", () => {
         await waitForStoryModule(server, ADAPTER_STORY_MODULE_PATH, "InspectManagedAdapter");
 
         await openStory(ADAPTER_STORY);
+        const hint = page
+          .getByTestId("provider-detail-summary")
+          .getByText(
+            locale === "pt-BR"
+              ? "A CLI do provedor gerencia o login. Verifique o login para ver o status atual."
+              : "The provider manages sign-in through its CLI. Check sign-in for the current status.",
+            { exact: true }
+          );
+        await expect(hint).toBeVisible();
         const adapter = page.getByTestId("provider-detail-adapter");
         await expect(adapter.getByTestId("provider-detail-adapter-state")).toHaveText(state);
         await expect(adapter.getByText("1.2.0", { exact: true })).toBeVisible();
@@ -436,6 +452,13 @@ test.describe("Web Storybook", () => {
           await expect(action).toBeEnabled();
         }
         await capture("update-available");
+        for (const width of [320, 2560]) {
+          await page.setViewportSize({ width, height: 900 });
+          await hint.scrollIntoViewIfNeeded();
+          await expect(hint).toBeInViewport({ ratio: 1 });
+          await capture(`sign-in-${width}`);
+        }
+        await page.setViewportSize({ width: 1440, height: 900 });
 
         await openStory(PROVIDERS_PAGE_STORY);
         const automatic = page.getByRole("switch", { name: autoUpdate, exact: true });
