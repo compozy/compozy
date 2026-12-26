@@ -9,6 +9,7 @@ import (
 
 func populateSessionAttentionScanParts(session *store.SessionInfo, row *sessionInfoRow) error {
 	attention := &store.SessionAttention{
+		PendingCredentialCount: row.pendingCredentialCount,
 		PendingPermissionCount: row.pendingPermissionCount,
 		PendingClarifyCount:    row.pendingClarifyCount,
 		AttentionRevision:      row.attentionRevision,

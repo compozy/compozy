@@ -69,7 +69,8 @@ func clientOrigin(data []byte, kind string, challenge []byte) (string, error) {
 		Cross     bool   `json:"crossOrigin"`
 	}
 	var members map[string]any
-	if json.Unmarshal(data, &client) != nil || client.Type != kind || client.Cross || client.Challenge != hashBase64(challenge) ||
+	if json.Unmarshal(data, &client) != nil || client.Type != kind || client.Cross ||
+		client.Challenge != hashBase64(challenge) ||
 		json.Unmarshal(data, &members) != nil {
 		return "", ErrCredentialProof
 	}
@@ -109,7 +110,8 @@ func VerifyWebAuthnRegistration(r WebAuthnRegistration, registration []byte, hos
 	if err := checkAuthenticator(auth, rp); err != nil {
 		return ApprovalKey{}, err
 	}
-	if len(auth) < 55+len(id) || auth[32]&64 == 0 || int(binary.BigEndian.Uint16(auth[53:55])) != len(id) || !bytes.Equal(id, auth[55:55+len(id)]) {
+	if len(auth) < 55+len(id) || auth[32]&64 == 0 || int(binary.BigEndian.Uint16(auth[53:55])) != len(id) ||
+		!bytes.Equal(id, auth[55:55+len(id)]) {
 		return ApprovalKey{}, ErrCredentialProof
 	}
 	parsed, err := x509.ParsePKIXPublicKey(der)

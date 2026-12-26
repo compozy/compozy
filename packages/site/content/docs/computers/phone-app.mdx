@@ -173,6 +173,66 @@ for example **Already answered on the computer**.
 If Compozy Cloud requires a newer phone app, update CompozyOS in the App Store or Google Play.
 The update notice names the phone app. A computer update message applies only to that computer.
 
+## Approve passwords
+
+An agent can ask for a field of your 1Password agent vault, such as a password or a one-time code.
+You can approve the request on your phone. Connect 1Password on the computer first. See
+[Vault](/docs/configuration/vault).
+
+### Let the phone approve
+
+Set up the phone one time for each computer:
+
+1. Open **Settings → Password approvals** and turn on the computer.
+2. Confirm the check for Face ID, Touch ID, or your fingerprint or face on Android. The passcode is
+   not sufficient. The phone then shows a code.
+3. Compare the code. If another device already approves for this computer, that device shows the
+   same code: select **Codes match** there. If the phone is the first device, open
+   **Vault → 1Password** on the computer and confirm the code there.
+
+The code expires after 10 minutes. When the phone is ready, the row of the computer shows **This phone
+can approve.** Add a second device, so you can still approve if you lose the phone.
+
+If you add or remove a face or a fingerprint on the phone, it can no longer approve. Set it up
+again. A sign-out also removes the phone from the devices that approve.
+
+When another device asks to approve, **Needs you** and **Password approvals** show its code. Select
+**Codes match** only if that device shows the same code. If you do not know the device, select
+**Not my device**.
+
+### Answer a password request
+
+A password request shows in **Needs you** and in a row above the message field of its session. The
+row stays until the request closes, and you can still write messages. Select **Review** to open the
+request. A session also shows the requests of its subagents.
+
+The request shows the item, each field, where each value goes, the complete command, its folder,
+and its computer. For a hidden prompt, it shows the program that asks. It never shows the password
+or the code. Read the command before you approve, then select how long the approval lasts:
+
+- **Once** allows one use.
+- A time, such as **4 hours**, allows any command or hidden prompt of the session to use these fields
+  until the time shown.
+
+**Approve** always asks for the biometric check. If you cancel the check, nothing is approved.
+**Deny** needs no check, and a phone that is not set up can also deny. If the connection drops after
+you approve, the phone reads the result from the computer. It never sends the approval again.
+
+If the request says **Update CompozyOS to answer this request.**, update the phone app or answer on
+another device.
+
+### End an access
+
+**Settings → Password approvals → Active access** lists each access that is still open, with its item,
+its session, and the time left. Select **Revoke** to end it. A command that already has the value
+keeps it.
+
+Turn off a computer in **Password approvals** to stop approvals on this phone. If no other device can
+approve for that computer, you need the 1Password token to start again.
+
+A computer with an older version shows **Update CompozyOS on \{computer\}** and cannot use the phone for
+password requests.
+
 ## Notifications
 
 **Needs you** also sends a reminder when a session returns from **Later**. Tap the reminder to open the session.
@@ -237,11 +297,15 @@ in **Settings → Appearance**. The choice stays on the phone after you sign out
   the type of the event, the computer name, the push token, the time, and IDs of the event, session,
   project, and request. They cannot read the encrypted text.
 - **A phone can do less than a computer.** A phone can read sessions and their changes, send prompts
-  and images, stop turns, start and manage sessions, and answer requests. It cannot open a terminal,
+  and images, stop turns, start and manage sessions, answer requests, and approve passwords after its
+  setup. It cannot open a terminal,
   open other files, change the settings of the computer, run tools, or manage computers and devices.
 - **App lock is on by default.** After 5 minutes in the background, the app asks for Face ID, a
   fingerprint, or the device passcode. An answer to a permission request asks again when the last
   check is older than 1 minute.
+- **Each password approval needs its own check.** The phone has a separate hardware key for each
+  computer. The key signs only after a biometric check, and it signs the exact request that the
+  screen shows. The computer refuses an approval for a changed request.
 - **The app stores little session content on the phone.** It keeps an encrypted copy of the last
   session list for offline display. It does not store transcripts or changes. Sign-out deletes the
   list, the keys, and the sign-in tokens.

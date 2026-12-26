@@ -131,7 +131,8 @@ func (p ApprovalProof) statement() (CredentialStatement, []byte, error) {
 		}
 	case p.WebAuthn == nil && p.JWS != "" && len(p.JWS) <= maxProofSize:
 		j, err := parseCompact(p.JWS)
-		if err != nil || j.header.JWK != nil || j.header.Alg != algES256 || j.header.Typ != credentialApprovalType || j.header.Kid == "" {
+		if err != nil || j.header.JWK != nil || j.header.Alg != algES256 || j.header.Typ != credentialApprovalType ||
+			j.header.Kid == "" {
 			return st, nil, ErrCredentialProof
 		}
 		body = j.body
@@ -140,7 +141,10 @@ func (p ApprovalProof) statement() (CredentialStatement, []byte, error) {
 	}
 	var members map[string]any
 	if len(body) > 2048 || json.Unmarshal(body, &st, json.RejectUnknownMembers(true)) != nil ||
-		json.Unmarshal(body, &members) != nil || len(members) != 11 || st.Version != 1 || st.KeyID == "" || !validCredentialJTI(st.JTI) {
+		json.Unmarshal(
+			body,
+			&members,
+		) != nil || len(members) != 11 || st.Version != 1 || st.KeyID == "" || !validCredentialJTI(st.JTI) {
 		return st, nil, ErrCredentialProof
 	}
 	for _, v := range members {
@@ -190,7 +194,9 @@ func AuthenticateApproval(proof ApprovalProof, key ApprovalKey) (CredentialState
 	} else if !verifyCredentialJWS(proof.JWS, key) {
 		return CredentialStatement{}, ErrCredentialProof
 	}
-	if st.DeviceID == "" || st.AuthorityID == "" || st.SubjectID == "" || st.AuthorityID != key.AuthorityID || st.KeyID != key.KeyID || st.DeviceID != key.DeviceID {
+	if st.DeviceID == "" || st.AuthorityID == "" || st.SubjectID == "" || st.AuthorityID != key.AuthorityID ||
+		st.KeyID != key.KeyID ||
+		st.DeviceID != key.DeviceID {
 		return CredentialStatement{}, ErrCredentialProof
 	}
 	return st, nil
@@ -209,7 +215,8 @@ func (s CredentialStatement) Validate(now time.Time, digest string, offered []in
 			return nil
 		}
 	case "request":
-		if (s.Scope == "once" && s.Seconds == 0) || (s.Scope == "session" && s.Seconds > 0 && slices.Contains(offered, s.Seconds)) {
+		if (s.Scope == "once" && s.Seconds == 0) ||
+			(s.Scope == "session" && s.Seconds > 0 && slices.Contains(offered, s.Seconds)) {
 			return nil
 		}
 	}

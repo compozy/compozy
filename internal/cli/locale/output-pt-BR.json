@@ -1,4 +1,8 @@
 {
+    "%q can approve credential requests. Add a second device in case you lose this one.": "%q pode aprovar solicitações de credenciais. Adicione um segundo dispositivo para o caso de perder este.",
+    "--code is required": "Informe --code",
+    "--since requires 1 to 90 days": "Informe de 1 a 90 dias em --since",
+    "--since requires a positive duration": "Informe uma duração positiva em --since",
     "After the upgrade, run `compozy daemon restart`.": "Após a atualização, execute `compozy daemon restart`.",
     "Restart needed": "Reinício necessário",
     "Reinstall the runtime before you restart the daemon.": "Reinstale o runtime antes de reiniciar o daemon.",

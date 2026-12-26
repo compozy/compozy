@@ -1,6 +1,11 @@
 import { fixtureFreeOverview, fixtureOverviews } from "./account-fixtures";
 import type { CompozyDataSource } from "./data-source";
 import { expoBiometrics } from "./expo-biometrics";
+import {
+  createFixtureCredentials,
+  credentialRequest,
+  type FixtureCredentialsOptions,
+} from "./fixture-credentials";
 import { createFixtureNeedsYou } from "./fixture-needs-you";
 import { createFixtureAccount, type FixtureAccountOptions } from "./fixture-account";
 import { createFixtureNotifications } from "./fixture-notifications";
@@ -28,6 +33,8 @@ export interface FixtureOptions {
   computers?: ComputerSnapshot[];
   /** Pending requests by computer. */
   needsYou?: NeedsYouComputer[];
+  /** 1Password requests and this phone as an approval device. */
+  credentials?: FixtureCredentialsOptions;
   /** Each load of the computers returns the next list. The last one stays. */
   computersSequence?: ComputerSnapshot[][];
   /** Subscription, purchase, devices, and deletion. */
@@ -117,6 +124,11 @@ export function createFixtureDataSource(options: FixtureOptions = {}): CompozyDa
     needsYou: createFixtureNeedsYou(options.needsYou ?? fixtureNeedsYouAt(Date.now()), {
       deviceId: account.deviceId,
       latencyMs: latency,
+    }),
+    credentials: createFixtureCredentials({
+      requests: [credentialRequest("aws")],
+      latencyMs: latency,
+      ...options.credentials,
     }),
     sessions: createFixtureSessionsApi(latency),
     biometrics: expoBiometrics,

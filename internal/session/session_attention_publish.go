@@ -19,6 +19,9 @@ func (m *Manager) publishAttentionCommit(ctx context.Context, sessionID string, 
 	if err == nil {
 		if m.attentionStore != nil {
 			commit.After, err = m.attentionStore.GetSessionAttention(readCtx, sessionID)
+			if err == nil {
+				m.applyAttentionProjection(sessionID, commit.After)
+			}
 		}
 		if err == nil {
 			wake, err = m.emitAttentionCommit(readCtx, sessionID, commit, false)
@@ -153,6 +156,7 @@ func (m *Manager) rememberPublishedAttention(after *Info) {
 
 func attentionProjectionFromInfo(after *Info) store.SessionAttention {
 	return store.SessionAttention{
+		PendingCredentialCount: after.PendingCredentialCount,
 		PendingPermissionCount: after.PendingPermissionCount,
 		PendingClarifyCount:    after.PendingClarifyCount,
 		AttentionRevision:      after.AttentionRevision,
@@ -166,7 +170,8 @@ func attentionProjectionFromInfo(after *Info) store.SessionAttention {
 }
 
 func sessionAttentionProjectionEqual(left, right store.SessionAttention) bool {
-	return left.PendingPermissionCount == right.PendingPermissionCount &&
+	return left.PendingCredentialCount == right.PendingCredentialCount &&
+		left.PendingPermissionCount == right.PendingPermissionCount &&
 		left.PendingClarifyCount == right.PendingClarifyCount &&
 		left.AttentionRevision == right.AttentionRevision &&
 		left.LastSettledRevision == right.LastSettledRevision &&
@@ -215,6 +220,7 @@ func applyAttentionToInfo(info *Info, projection store.SessionAttention) {
 	if info == nil {
 		return
 	}
+	info.PendingCredentialCount = projection.PendingCredentialCount
 	info.PendingPermissionCount = projection.PendingPermissionCount
 	info.PendingClarifyCount = projection.PendingClarifyCount
 	info.AttentionRevision = projection.AttentionRevision
@@ -257,4 +263,16 @@ func (m *Manager) shouldPublishOperatorAttentionEvent(ctx context.Context, info 
 		!isInternalVerificationSession(info) &&
 		!isChildOrSubagentSession(info) &&
 		!m.sideFamilyMember(ctx, info.ID, info.WorkspaceID, info.ProfileID, info.Lineage)
+}
+
+// PublishCredentialAttention refreshes resident and catalog state from the same committed revision.
+func (m *Manager) PublishCredentialAttention(ctx context.Context, id string) {
+	if m.attentionStore == nil {
+		return
+	}
+	var before store.SessionAttention
+	if active, ok := m.Get(id); ok {
+		before = attentionProjectionFromInfo(active.Info())
+	}
+	m.publishAttentionCommit(ctx, id, store.SessionAttentionCommit{Before: before})
 }

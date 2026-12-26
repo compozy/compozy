@@ -1,0 +1,393 @@
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { decodeBase64Url } from "compozy-bridge/src/approval-key";
+import type { ReactElement } from "react";
+
+import PasswordApprovalsRoute from "@/app/(tabs)/settings/password-approvals";
+import { ComputerApiError } from "@/data/api-error";
+import type { CredentialComputer, CredentialRequest, CredentialsApi } from "@/data/credentials";
+import {
+  createFixtureCredentials,
+  credentialRequest,
+  fixtureApprovingPhone,
+  fixtureCredentialComputer,
+  promptRequest,
+  type FixtureCredentialsOptions,
+} from "@/data/fixture-credentials";
+import { FIXTURE_NOW, fixtureSession } from "@/data/fixtures";
+import { CredentialStore } from "@/features/credentials/credential-store";
+import {
+  CredentialStoreProvider,
+  usePasswordActions,
+  useSessionPasswords,
+} from "@/features/credentials/credentials-context";
+import { PasswordRow } from "@/features/credentials/password-row";
+import { PasswordSheet } from "@/features/credentials/password-sheet";
+import { usePasswordCards } from "@/features/credentials/use-queue-cards";
+
+import { NeedsYouList } from "../needs-you-list";
+import { MOVED_CARDS_GUARD_MS } from "../needs-you-store";
+import { storyList } from "../story-entries";
+
+jest.mock("expo-router", () => {
+  const { useEffect } = jest.requireActual<typeof import("react")>("react");
+  return {
+    useFocusEffect: (effect: () => void | (() => void)) => useEffect(effect, [effect]),
+  };
+});
+
+// The scroll view follows the keyboard with native code.
+jest.mock("react-native-keyboard-controller", () => ({
+  KeyboardAwareScrollView:
+    jest.requireActual<typeof import("react-native")>("react-native").ScrollView,
+}));
+
+const at = FIXTURE_NOW.getTime();
+const COMPUTER = fixtureCredentialComputer;
+const SESSION = { computerId: COMPUTER.id, workspaceId: "ws_infra", sessionId: "sess_deploy" };
+const aws = credentialRequest("aws", {}, { at });
+/** A subagent of the same session asks later. */
+const sudo = promptRequest(at + 60_000);
+
+beforeEach(() => jest.useFakeTimers({ now: at + 120_000 }));
+afterEach(() => jest.useRealTimers());
+
+const wait = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
+/** The buttons of a card ignore the first moment after the card appears or moves. */
+const passGuard = () => wait(MOVED_CARDS_GUARD_MS);
+const button = (name: string) => screen.getByRole("button", { name });
+const press = async (name: string) => {
+  await fireEvent.press(button(name));
+  await wait(10);
+};
+
+/** One computer with approvals in memory, and the calls that leave the phone. */
+async function renderWith(
+  tree: ReactElement,
+  options: FixtureCredentialsOptions,
+  patch: Partial<CredentialsApi> = {}
+) {
+  const api = { ...createFixtureCredentials({ latencyMs: 0, ...options }), ...patch };
+  const sign = jest.spyOn(api, "sign");
+  const approve = jest.spyOn(api, "approve");
+  const store = new CredentialStore(api, fixtureSession.deviceId);
+  await render(
+    <CredentialStoreProvider store={store} api={api} whileChecking={work => work()}>
+      {tree}
+    </CredentialStoreProvider>
+  );
+  await wait(10);
+  return { api, sign, approve };
+}
+
+function Queue() {
+  const extra = usePasswordCards({ onSetUp: () => undefined, onOpenSession: () => undefined });
+  return <NeedsYouList state={storyList([])} extra={extra} />;
+}
+
+const renderQueue = (request: CredentialRequest, patch?: Partial<CredentialsApi>) =>
+  renderWith(<Queue />, { requests: [request] }, patch);
+
+const passwordOf = (item: string, variable: string) => ({
+  vault_id: "vlt_agents",
+  item_id: `itm_${variable}`,
+  section_id: "",
+  field_id: "password",
+  vault: "Agents",
+  item,
+  label: "password",
+  kind: "concealed",
+  bind: { env: variable },
+});
+
+/** The text continues past the edge of the screen, and nothing shows that. */
+function scrollsSideways(text: string): boolean {
+  let element = screen.getByText(text).parent;
+  while (element && !element.props.horizontal) element = element.parent;
+  return element !== null;
+}
+
+describe("UT-010: the password request card", () => {
+  it("Should show every part of the signed command, and no part that a character can hide", async () => {
+    const request = credentialRequest(
+      "databases",
+      {
+        profile: { id: "prf_work", name: "work" },
+        fields: [passwordOf("Orders", "PGPASSWORD"), passwordOf("Cache", "REDIS_PASSWORD")],
+        use: {
+          kind: "command",
+          command: "./migrate.sh",
+          args: ["--note", "two words", "safe\u202efdp.exe\u0007"],
+          cwd: "/srv/api",
+          env: { PGHOST: "db.internal", MODE: "a\nb" },
+          visible: false,
+        },
+        purpose: "Move the orders",
+        asked_seconds: 14_400,
+      },
+      { at }
+    );
+    await renderQueue(request);
+
+    for (const text of [
+      "Deploy the API",
+      `claude-code · infra · ${COMPUTER.name} · work`,
+      "Use 2 items?",
+      "Orders · Agents",
+      "Cache · Agents",
+      "to PGPASSWORD",
+      "to REDIS_PASSWORD",
+      "./migrate.sh --note 'two words' 'safe<U+202E>fdp.exe␇'",
+      "PGHOST=db.internal\nMODE=a␊\nb",
+      `in /srv/api on ${COMPUTER.name}`,
+      "“Move the orders”",
+      "Asked for 4 hours.",
+      "Expires in 23 h",
+    ]) {
+      expect(screen.getByText(text)).toBeOnTheScreen();
+    }
+    expect(scrollsSideways("./migrate.sh --note 'two words' 'safe<U+202E>fdp.exe␇'")).toBe(false);
+    expect(scrollsSideways("PGHOST=db.internal\nMODE=a␊\nb")).toBe(false);
+    // Two items with the same label stay apart, also for a screen reader.
+    expect(screen.getAllByText("password")).toHaveLength(2);
+    expect(
+      screen.getByLabelText(
+        "Use 2 items?. Orders, Agents. password to PGPASSWORD. " +
+          "Cache, Agents. password to REDIS_PASSWORD. Once"
+      )
+    ).toBeOnTheScreen();
+  });
+
+  it("Should show a hidden prompt without a command", async () => {
+    await renderQueue(sudo);
+    for (const text of [
+      "Use Studio login?",
+      "to the prompt",
+      "Answers the prompt of sudo",
+      "[sudo] password for maya:",
+      `in terminal term-0123456789ab on ${COMPUTER.name}`,
+    ]) {
+      expect(screen.getByText(text)).toBeOnTheScreen();
+    }
+    expect(screen.queryByText("Runs")).toBeNull();
+    expect(scrollsSideways("[sudo] password for maya:")).toBe(false);
+  });
+
+  it("Should sign the bytes that it shows, for one use, and only after the first moment", async () => {
+    const { sign, approve } = await renderQueue(aws);
+    expect(screen.getByRole("radio", { name: "Once" })).toBeChecked();
+    await fireEvent.press(button("Approve"));
+    expect(sign).not.toHaveBeenCalled();
+
+    await passGuard();
+    await press("Approve");
+    expect(sign.mock.calls.map(([, input]) => input)).toEqual([
+      {
+        purpose: "request",
+        subjectId: aws.request_id,
+        subject: decodeBase64Url(aws.subject ?? ""),
+        scope: "once",
+        seconds: 0,
+      },
+    ]);
+    expect(approve.mock.calls).toEqual([[COMPUTER.id, aws.request_id, "fixture-proof"]]);
+    expect(screen.getByText("Approved for one use")).toBeOnTheScreen();
+
+    await press("Revoke the access to AWS Production");
+    expect(screen.getByText("Access ended")).toBeOnTheScreen();
+  });
+
+  it("Should sign the time that the person selects, and say what it allows", async () => {
+    const { sign } = await renderQueue(aws);
+    await fireEvent.press(screen.getByRole("radio", { name: "4 hours" }));
+    expect(
+      screen.getByText(
+        /^Any command or hidden prompt in this session can use these fields until \d+:\d\d\s[AP]M\.$/
+      )
+    ).toBeOnTheScreen();
+    await passGuard();
+    await press("Approve");
+    expect(sign.mock.calls[0]?.[1]).toMatchObject({ scope: "session", seconds: 14_400 });
+    expect(screen.getByText(/^Approved until \d+:\d\d\s[AP]M$/)).toBeOnTheScreen();
+  });
+
+  it("Should send nothing when the person cancels the check", async () => {
+    const { approve } = await renderQueue(aws, {
+      sign: async () => {
+        throw new ComputerApiError({ status: 0, code: "approval_cancelled" });
+      },
+    });
+    await passGuard();
+    await press("Approve");
+    expect(approve).not.toHaveBeenCalled();
+    expect(button("Approve")).toBeEnabled();
+    expect(screen.queryByText(/Nothing was approved/)).toBeNull();
+  });
+
+  it("Should read the result of a lost answer and never send the approval again", async () => {
+    let online = false;
+    let changed: (computerId: string) => void = () => undefined;
+    const lost = new ComputerApiError({ status: 0, code: "timeout" });
+    const { approve } = await renderQueue(aws, {
+      watch: onChange => {
+        changed = onChange;
+        return () => undefined;
+      },
+      approve: async () => {
+        throw lost;
+      },
+      request: async () => {
+        if (!online) throw lost;
+        return { ...aws, status: "expired" };
+      },
+    });
+    await passGuard();
+    await press("Approve");
+    expect(screen.getByText("Checking the result…")).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+
+    online = true;
+    await act(async () => changed(COMPUTER.id));
+    await wait(10);
+    expect(screen.getByText("Expired")).toBeOnTheScreen();
+    expect(approve).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should offer only Deny for a request of a newer version", async () => {
+    const newer = credentialRequest("newer", { v: 2 }, { at });
+    await renderQueue(newer);
+    expect(screen.getByText("Update CompozyOS to answer this request.")).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(button("Deny")).toBeEnabled();
+  });
+
+  it("Should offer the setup and Deny on a phone that cannot approve", async () => {
+    const phone = { ...fixtureApprovingPhone, key: "missing" as const };
+    await renderWith(<Queue />, { requests: [aws], phone });
+    expect(screen.getByText("This phone can't approve yet.")).toBeOnTheScreen();
+    expect(button("Set up")).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(button("Deny")).toBeEnabled();
+  });
+});
+
+describe("UT-010: the password requests of a session", () => {
+  function SessionSheet() {
+    const requests = useSessionPasswords(SESSION);
+    const { approve, deny } = usePasswordActions();
+    if (requests.length === 0) return null;
+    return (
+      <PasswordSheet
+        requests={requests}
+        phone={fixtureApprovingPhone}
+        onApprove={(entry, scope) => void approve(entry, scope)}
+        onDeny={entry => void deny(entry)}
+      />
+    );
+  }
+
+  it("Should list the requests with the ones of subagents, and return to the list after each", async () => {
+    await renderWith(<SessionSheet />, { requests: [sudo, aws] });
+    const rows = () => screen.getAllByRole("button").map(row => row.props.accessibilityLabel);
+    expect(rows()).toEqual([
+      "Use AWS Production?, claude-code · Expires in 23 h",
+      "Use Studio login?, reviewer · Expires in 23 h",
+    ]);
+
+    await passGuard();
+    await press("Use Studio login?, reviewer · Expires in 23 h");
+    expect(screen.getByText("Answers the prompt of sudo")).toBeOnTheScreen();
+    await press("Back");
+    expect(rows()).toHaveLength(2);
+
+    await passGuard();
+    await press("Use Studio login?, reviewer · Expires in 23 h");
+    await passGuard();
+    await press("Deny");
+    expect(screen.getByText("Denied")).toBeOnTheScreen();
+    expect(rows()).toEqual(["Use AWS Production?, claude-code · Expires in 23 h"]);
+  });
+
+  it("Should keep the row until each request closes, and then show the result for 8 seconds", async () => {
+    const onReview = jest.fn();
+    const { api } = await renderWith(<PasswordRow session={SESSION} onReview={onReview} />, {
+      requests: [aws, sudo],
+    });
+    expect(screen.getByText("2 passwords wait for you")).toBeOnTheScreen();
+    await passGuard();
+    await press("Review");
+    expect(onReview).toHaveBeenCalledTimes(1);
+
+    await act(async () => void (await api.deny(COMPUTER.id, sudo.request_id)));
+    await wait(10);
+    expect(screen.getByText("Use AWS Production?")).toBeOnTheScreen();
+    await act(async () => void (await api.deny(COMPUTER.id, aws.request_id)));
+    await wait(10);
+    expect(screen.queryByRole("button", { name: "Review" })).toBeNull();
+    expect(screen.getByText("Denied")).toBeOnTheScreen();
+    await wait(8_000);
+    expect(screen.queryByText("Denied")).toBeNull();
+  });
+});
+
+describe("UT-010: a computer with an older version", () => {
+  it("Should have one disabled row and no read until it returns with the update", async () => {
+    let computers: CredentialComputer[] = [{ ...COMPUTER, supported: false }];
+    let changed: (computerId: string) => void = () => undefined;
+    const { api } = await renderWith(
+      <>
+        <PasswordApprovalsRoute />
+        <PasswordRow session={SESSION} onReview={() => undefined} />
+      </>,
+      { requests: [aws], phone: { ...fixtureApprovingPhone, key: "missing" } },
+      {
+        computers: () => computers,
+        watch: onChange => {
+          changed = onChange;
+          return () => undefined;
+        },
+        ...failingReads(),
+      }
+    );
+    const toggle = () =>
+      screen.getByRole("switch", { name: `Approve passwords of ${COMPUTER.name} on this phone` });
+    expect(screen.getByText(`Update CompozyOS on ${COMPUTER.name}`)).toBeOnTheScreen();
+    expect(toggle()).toBeDisabled();
+    expect(screen.queryByText("Active access")).toBeNull();
+    expect(screen.queryByText("Use AWS Production?")).toBeNull();
+    for (const read of READS) expect(api[read]).not.toHaveBeenCalled();
+
+    Object.assign(
+      api,
+      createFixtureCredentials({
+        latencyMs: 0,
+        requests: [aws],
+        phone: { ...fixtureApprovingPhone, key: "missing" },
+      }),
+      { computers: () => computers }
+    );
+    computers = [COMPUTER];
+    await act(async () => changed(COMPUTER.id));
+    await wait(10);
+    expect(screen.getByText("Use AWS Production?")).toBeOnTheScreen();
+    expect(screen.getByText("Nothing is open now.")).toBeOnTheScreen();
+    expect(toggle()).toBeEnabled();
+
+    await fireEvent(toggle(), "valueChange", true);
+    await wait(10);
+    expect(screen.getByText("K7QM 2XRT 9BHD")).toBeOnTheScreen();
+    expect(
+      screen.getByText("Confirm this code on a device that already approves.")
+    ).toBeOnTheScreen();
+  });
+});
+
+const READS = ["requests", "phone", "grants", "pendingDevices"] as const;
+
+/** An older computer has none of these routes. */
+function failingReads(): Pick<CredentialsApi, (typeof READS)[number]> {
+  const missing = () =>
+    jest.fn(async () => {
+      throw new ComputerApiError({ status: 404 });
+    });
+  return { requests: missing(), phone: missing(), grants: missing(), pendingDevices: missing() };
+}

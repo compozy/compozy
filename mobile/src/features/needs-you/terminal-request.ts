@@ -40,7 +40,8 @@ export function terminalRisk(tool: string, input: Record<string, unknown>): Term
 /** Characters that a shell reads literally. */
 const PLAIN = /^[A-Za-z0-9_@%+=:,./-]+$/;
 
-function quote(argument: string): string {
+/** One argument as a shell reads it. */
+export function quoteArgument(argument: string): string {
   if (PLAIN.test(argument)) return argument;
   return `'${argument.replaceAll("'", `'\\''`)}'`;
 }
@@ -54,5 +55,5 @@ export function commandLine(command: string, args: unknown): string | null {
   if (!Array.isArray(args)) return null;
   const texts = args.filter(argument => typeof argument === "string");
   if (texts.length !== args.length) return null;
-  return [command.trim(), ...texts].map(quote).join(" ");
+  return [command.trim(), ...texts].map(quoteArgument).join(" ");
 }

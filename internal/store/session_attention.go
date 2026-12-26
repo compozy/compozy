@@ -60,6 +60,7 @@ var (
 // SessionAttention is the catalog-owned attention projection for one session.
 type SessionAttention struct {
 	FailureIdentity        string
+	PendingCredentialCount int
 	PendingPermissionCount int
 	PendingClarifyCount    int
 	AttentionRevision      int64

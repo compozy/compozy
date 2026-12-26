@@ -20,9 +20,9 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import org.json.JSONObject
 
-private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+internal const val ANDROID_KEYSTORE = "AndroidKeyStore"
 
-private fun keyStore(): KeyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+internal fun keyStore(): KeyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
 
 /** Go reads the "<code>: <message>" form from the exception message. */
 internal fun goError(code: String, message: String) = Exception("$code: $message")

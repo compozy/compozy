@@ -26657,7 +26657,7 @@ export interface components {
     };
     TerminalAnswerInputRequest: {
       credential?: components["schemas"]["CredentialRef"] | null;
-      input?: string;
+      input?: string | null;
     };
     TerminalApprovalCountPayload: {
       count: number;
@@ -26823,7 +26823,7 @@ export interface components {
     };
     TerminalInputAnswerResponse: {
       delivered?: boolean;
-      delivered_bytes?: number;
+      delivered_bytes?: number | null;
       redacted: boolean;
     };
     TerminalInputRejectResponse: {

@@ -4,6 +4,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/compozy/compozy/internal/credential"
+
 	"github.com/compozy/compozy/internal/sessionpanel"
 
 	"github.com/compozy/compozy/internal/agentmemory"
@@ -35,6 +37,7 @@ type RuntimeDeps struct {
 	AgentInstances      *core.AgentInstanceAPI
 	Subagents           session.SubagentService
 	SessionMonitors     core.SessionMonitorService
+	Credentials         *credential.Engine
 	MoveCoordinator     *sessionmove.Coordinator
 	SessionProcesses    core.SessionProcessService
 	SessionComponents   core.SessionComponentService

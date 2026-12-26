@@ -13,7 +13,7 @@ retest_status:
 fix_commits:
 evidence:
 last_report:
-overlaps: ET-mobile-computers-status; ET-profile-remote-write-boundary
+overlaps: ET-mobile-computers-status; ET-profile-remote-write-boundary; ET-credential-approval-phone
 ---
 
 Preconditions:
@@ -54,9 +54,27 @@ Walk (security spot-check on the release candidate; IT-030 and IT-032 own the fu
 7. Make the phone the account's first device, then sign in on a desktop. The desktop becomes admin,
    the phone stays non-admin.
 
+8. Call `GET /api/credentials/source`, `GET /api/credentials/items` and `GET /api/credentials/uses`:
+   each returns 403 `operation_not_allowed_for_device_kind`. `GET /api/credentials/requests` and
+   `GET /api/credentials/grants` answer for all profiles.
+9. Send `POST /api/credentials/requests/{id}/approve` with `proof.webauthn`: 403
+   `field_not_allowed_for_device_kind`. Send it with a valid `proof.jws` of another phone: the
+   computer refuses it and the request stays open.
+
+QA impact 2026-12-26: steps 8 and 9 added for the password requests of the phone. Not walked.
+
 QA impact 2026-12-25: step 2 now has the `idempotency_key` of a new session. Not walked.
 
 QA impact 2026-12-21: authored by the CompozyOS Mobile App spec (slice S11). Not walked. The walk
 needs a TestFlight build and a Play internal testing build from the release candidate, the staging
 or production cloud with real APNs and FCM credentials, and the always-on demo computer. Record the
 app build numbers, the CompozyOS version on each computer, and the `cloud-v*` tag in the report.
+
+## Credential approval
+
+1. Read credential requests and grants across two profiles. Verify that session management still uses the default profile.
+2. Register a phone with `kind=mobile`. Confirm its code on the computer. Repeat the registration with the same challenge and expect refusal.
+3. Approve a request on the registered phone. Repeat the proof from another device and expect refusal.
+4. Verify that the phone cannot query sources, items or use history. Try a WebAuthn proof and an additional nested field.
+5. Remove the phone from the security snapshot. Confirm that its key no longer permits approval.
+6. Answer a permission request and a question from an older client. Confirm both decisions arrive once.

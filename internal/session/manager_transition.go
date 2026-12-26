@@ -263,6 +263,7 @@ func sessionCatalogInfoFromRuntime(info *Info) store.SessionInfo {
 		ParentSoulDigest:         strings.TrimSpace(info.ParentSoulDigest),
 		TranscriptEpoch:          info.TranscriptEpoch,
 		Attention: &store.SessionAttention{
+			PendingCredentialCount: info.PendingCredentialCount,
 			PendingPermissionCount: info.PendingPermissionCount,
 			PendingClarifyCount:    info.PendingClarifyCount,
 			AttentionRevision:      info.AttentionRevision,

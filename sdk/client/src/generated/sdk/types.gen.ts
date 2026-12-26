@@ -15402,7 +15402,7 @@ export type TerminalActivityResponse = {
 
 export type TerminalAnswerInputRequest = {
   credential?: CredentialRef | null;
-  input?: string;
+  input?: string | null;
 };
 
 export type TerminalApprovalCountPayload = {
@@ -15563,7 +15563,7 @@ export type TerminalInputActorPayload = {
 
 export type TerminalInputAnswerResponse = {
   delivered?: boolean;
-  delivered_bytes?: number;
+  delivered_bytes?: number | null;
   redacted: boolean;
 };
 

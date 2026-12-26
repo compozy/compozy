@@ -19,6 +19,9 @@ func (c *Config) validateWithEnv(lookup envLookup) error {
 	if err := validateProjectApprovals(c.ProjectApprovals); err != nil {
 		return err
 	}
+	if err := c.Credentials.validate(); err != nil {
+		return err
+	}
 	if err := c.validateCore(); err != nil {
 		return err
 	}

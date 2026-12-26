@@ -111,8 +111,9 @@ CREATE TABLE `credential_uses` (`use_id` text NULL, `grant_id` text NOT NULL, `s
 CREATE INDEX `idx_credential_uses_time` ON `credential_uses` (`used_at`);
 -- +goose StatementBegin
 CREATE TRIGGER credential_session_end
-AFTER UPDATE OF state, archived_at, profile_id ON sessions
-WHEN (NEW.state='stopped' AND OLD.state<>'stopped') OR
+AFTER UPDATE OF state, stop_reason, archived_at, profile_id ON sessions
+WHEN (NEW.state='stopped' AND COALESCE(NEW.stop_reason,'') NOT IN ('shutdown','agent_crashed')
+ AND (OLD.state<>'stopped' OR OLD.stop_reason IS NOT NEW.stop_reason)) OR
  (NEW.archived_at IS NOT NULL AND OLD.archived_at IS NULL) OR NEW.profile_id<>OLD.profile_id
 BEGIN
  UPDATE credential_requests SET wake_state='dropped' WHERE session_id=NEW.id AND wake_state='due';

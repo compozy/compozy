@@ -115,6 +115,9 @@ func validateWorkspaceConfigOverlayTracked(path string, overlay *configOverlay, 
 	if overlay.Desktop != nil {
 		return fmt.Errorf("workspace config %q: desktop settings are global-only", path)
 	}
+	if overlay.Credentials != nil {
+		return fmt.Errorf("workspace config %q: credentials require user scope", path)
+	}
 	if overlay.Vault != nil {
 		return fmt.Errorf("workspace config %q: vault key settings are global-only", path)
 	}
