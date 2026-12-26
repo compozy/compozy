@@ -58,6 +58,18 @@ services:
     ports:
       - "127.0.0.1:9090:9090"
 
+  pyroscope:
+    image: grafana/pyroscope:1.16.0
+    restart: unless-stopped
+    command:
+      - -config.file=/etc/pyroscope/config.yaml
+      - -usage-stats.enabled=false
+      - -pyroscopedb.data-path=/data
+    volumes:
+      - pyroscope-data:/data
+    ports:
+      - "127.0.0.1:4040:4040"
+
   grafana:
     image: grafana/grafana:12.2.1
     restart: unless-stopped
@@ -73,10 +85,11 @@ services:
       - grafana-data:/var/lib/grafana
     ports:
       - "127.0.0.1:3000:3000"
-    depends_on: [tempo, loki, prometheus]
+    depends_on: [tempo, loki, prometheus, pyroscope]
 
 volumes:
   tempo-data:
   loki-data:
   prometheus-data:
   grafana-data:
+  pyroscope-data:

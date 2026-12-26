@@ -4,6 +4,13 @@ Read `references/native-tools.md` first. It has the safety rules and the list of
 
 ## Checkpoint Rewind
 
+If unchanged tracked Git LFS files exceed 256 MiB in total, the checkpoint excludes and protects the entire set.
+If a protected file changes, report `skipped_path_conflict`. Offer a conversation rewind without file restore.
+For repeated failures, inspect `compozy doctor --only runtime.checkpoints -o json`.
+The daemon warns if at least half of 10 to 20 recent attempts fail within 15 minutes.
+Compare the stage durations in `session.checkpoint.capture_degraded` with those in `session.checkpoint.captured`.
+After a timeout, the checkout has a 500 ms baseline limit until success or 30 seconds.
+
 Use the `sessions` tools in this order for a checkpoint rewind. Resolve each live descriptor first.
 
 1. Call `compozy__session_checkpoints` (read) with `session_id`. Optional `q` searches the full prompt
