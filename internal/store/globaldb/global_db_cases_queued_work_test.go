@@ -16,17 +16,21 @@ import (
 // Owner: globaldb attempt loader and turn attribution.
 func TestCaseQueuedWork(t *testing.T) {
 	t.Parallel()
-	for _, whole := range []bool{false, true} {
-		name := "Should keep the running turn current while a message waits"
-		if whole {
-			name = "Should keep the running turn of a whole session current while a message waits"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		whole   bool
+		pending string
+	}{
+		{"Should keep the running turn current while a message waits", false, "pending_permission_count"},
+		{"Should keep the running turn of a whole session current while a message waits", true, "pending_permission_count"},
+		{"Should wait on the operator for a password request", true, "pending_credential_count"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			db, workspace, parent, at := subagentFixture(t)
-			caseID := seedCaseLifecycleAttempt(t, db, workspace, parent, at, whole)
+			caseID := seedCaseLifecycleAttempt(t, db, workspace, parent, at, tc.whole)
 			if _, err := db.DB().ExecContext(
-				t.Context(), `UPDATE sessions SET state='active', pending_permission_count=1 WHERE id=?`, parent,
+				t.Context(), `UPDATE sessions SET state='active', `+tc.pending+`=1 WHERE id=?`, parent,
 			); err != nil {
 				t.Fatal(err)
 			}

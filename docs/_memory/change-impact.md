@@ -4,7 +4,7 @@
   browser after the system check of that device. Open requests stay above the composer. The daemon gives the value to one command or one detected
   hidden prompt, and removes it from the terminal output. No call without a device proof can approve. An approval is for one use, or for up to 8
   hours of one session. The approved process can still disclose the value.
-- **User state (L-040).** Global `00277` is additive: six `credential_*` tables, one trigger and `sessions.pending_credential_count`. It rebuilds the
+- **User state (L-040).** Global `00277` is additive: seven `credential_*` tables, two triggers and `sessions.pending_credential_count`. It rebuilds the
   attention index and the four navigator indexes with equal results for existing rows. New Vault namespace `vault:credentials/`. No user data is
   deleted. An older binary refuses the upgraded global database.
 - **Public surfaces, additive.** `/api/credentials/*` and the session route for requests, over HTTP and UDS. `compozy credential`. New optional
@@ -12,8 +12,8 @@
   clients carry the routes. App tokens are refused.
 - **Compatibility (SD-013).** No removal and no changed meaning. A phone shows the feature only for a computer with `mobile_credentials.v1`. For an older
   computer, it shows one disabled row in Settings. The web app, the desktop app and the CLI use it only with `credentials.v1`.
-- **Desktop release.** The Mac app gets a keychain access group and a provisioning profile. The bundle ID does not change. A build without them starts
-  and cannot hold an approval key.
+- **Desktop release.** The build embeds a provisioning profile and a keychain access group when the release supplies the profile. This release
+  supplies none, so the Mac app starts and cannot hold an approval key. The bundle ID does not change.
 - **Native tools.** New: `compozy__credential_list`, `_request`, `_status` and `_cancel`. `compozy__terminal_exec` takes `credentials` and
   `compozy__terminal_write` takes `credential`. No tool approves, connects 1Password or revokes access.
 - **Extensibility, hooks and config.** Hooks `credential.requested`, `credential.decided` and `credential.used` observe only. When a session ends, CompozyOS sends

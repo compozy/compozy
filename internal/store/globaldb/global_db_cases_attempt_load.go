@@ -326,7 +326,7 @@ func applyCaseSessionStatus(
 	if session.StallState == caseStatusStalled {
 		a.Status = caseStatusStalled
 	}
-	if session.PendingPermissionCount > 0 || session.PendingClarifyCount > 0 {
+	if session.PendingCredentialCount > 0 || session.PendingPermissionCount > 0 || session.PendingClarifyCount > 0 {
 		a.Status = "waiting"
 		a.WaitingOn = caseActorOperator
 	}
