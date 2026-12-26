@@ -247,9 +247,7 @@ func (l *lease) finish(ctx context.Context, r Receipt) error {
 	c := completion{record: l.record, receipt: r, published: &l.published}
 	err := l.engine.complete(cleanup, c)
 	if err != nil {
-		l.engine.mu.Lock()
-		l.engine.retries[l.record.UseID] = c
-		l.engine.mu.Unlock()
+		l.engine.queueRetry(c)
 	}
 	return err
 }
@@ -267,19 +265,25 @@ func (e *Engine) complete(ctx context.Context, c completion) error {
 	}
 	return err
 }
+
+// A late stdin error takes precedence even when two sweeps return in reverse order.
+func (e *Engine) queueRetry(c completion) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	id := c.record.UseID
+	if _, queued := e.retries[id]; !queued || c.receipt.ErrorCode == StdinIncompleteCode {
+		e.retries[id] = c
+	}
+}
+
 func (e *Engine) retry(ctx context.Context) {
 	e.mu.Lock()
 	pending := e.retries
 	e.retries = make(map[string]completion)
 	e.mu.Unlock()
-	for id, c := range pending {
+	for _, c := range pending {
 		if err := e.complete(ctx, c); err != nil && !errors.Is(err, ErrNotFound) {
-			e.mu.Lock()
-			// A late stdin failure can queue a more complete receipt during this attempt.
-			if _, queued := e.retries[id]; !queued {
-				e.retries[id] = c
-			}
-			e.mu.Unlock()
+			e.queueRetry(c)
 		}
 	}
 }

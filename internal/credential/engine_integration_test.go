@@ -582,6 +582,37 @@ func (s *receiptRetryStore) CredentialTransaction(
 	return s.Store.CredentialTransaction(ctx, clock, fn)
 }
 
+// Pause after the sweep takes its batch and before its receipt write fails.
+func (s *receiptRetryStore) pauseSweep(t *testing.T, engine *credential.Engine) func() {
+	t.Helper()
+	ctx := t.Context()
+	started, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	s.failWrite = func() error {
+		close(started)
+		select {
+		case <-resume:
+			return context.DeadlineExceeded
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	var sweepErr error
+	go func() {
+		defer close(done)
+		_, sweepErr = engine.Sweep(ctx, false, "")
+	}()
+	t.Cleanup(func() { testutil.Receive(t, "receipt sweep shutdown", 5*time.Second, done) })
+	testutil.Receive(t, "detached receipt write", 5*time.Second, started)
+	return func() {
+		t.Helper()
+		close(resume)
+		testutil.Receive(t, "receipt retry", 5*time.Second, done)
+		if sweepErr != nil {
+			t.Fatal(sweepErr)
+		}
+	}
+}
+
 func TestCredentialLeases(t *testing.T) {
 	t.Parallel()
 	t.Run("Should give one caller the claim and return it only for a proven failure (IT-005)", func(t *testing.T) {
@@ -740,10 +771,12 @@ func TestCredentialLeases(t *testing.T) {
 	for _, tc := range []struct {
 		name                 string
 		delivery, annotation error
+		overlap              bool
 	}{
-		{"a failed delivery receipt", context.DeadlineExceeded, nil},
-		{"a failed stdin annotation", nil, context.DeadlineExceeded},
-		{"an annotation during a failed retry", context.DeadlineExceeded, context.DeadlineExceeded},
+		{"a failed delivery receipt", context.DeadlineExceeded, nil, false},
+		{"a failed stdin annotation", nil, context.DeadlineExceeded, false},
+		{"an annotation during a failed retry", context.DeadlineExceeded, context.DeadlineExceeded, false},
+		{"two overlapping sweeps", context.DeadlineExceeded, context.DeadlineExceeded, true},
 	} {
 		t.Run("Should record one incomplete stdin use after "+tc.name+" (IT-005)", func(t *testing.T) {
 			t.Parallel()
@@ -795,7 +828,13 @@ func TestCredentialLeases(t *testing.T) {
 					t.Fatalf("unexpected annotation result: %v", err)
 				}
 			}
-			if tc.delivery != nil && tc.annotation != nil {
+			if tc.overlap {
+				failDelivery := db.pauseSweep(t, engine)
+				annotate()
+				failAnnotation := db.pauseSweep(t, engine)
+				failDelivery()
+				failAnnotation()
+			} else if tc.delivery != nil && tc.annotation != nil {
 				// Schedule the writer between the worker's dequeue and the failed retry.
 				db.failWrite = func() error {
 					annotate()

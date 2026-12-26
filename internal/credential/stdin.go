@@ -15,9 +15,7 @@ func (l *lease) MarkStdinIncomplete(ctx context.Context, terminalID string) erro
 	}}
 	err := l.engine.complete(ctx, c)
 	if err != nil {
-		l.engine.mu.Lock()
-		l.engine.retries[l.record.UseID] = c
-		l.engine.mu.Unlock()
+		l.engine.queueRetry(c)
 		return err
 	}
 	return nil
