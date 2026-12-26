@@ -51,7 +51,7 @@
     "site_landing_examples_orchestrate": "Orquestração",
     "site_landing_examples_handoff_title": "Os agentes passam o trabalho entre si.",
     "site_landing_examples_subagents": "Uma sessão delega tarefas a subagentes e acompanha o progresso ao vivo. O agente pode encerrar o turno e retomar o trabalho quando um comando, outra sessão ou as verificações de um pull request terminarem.",
-    "site_landing_examples_subagents_alt": "Três subagentes trabalham na migração do livro-razão enquanto a sessão principal aguarda os resultados.",
+    "site_landing_examples_subagents_alt": "Três subagentes trabalham na migração do livro-razão enquanto a sessão pai aguarda os resultados.",
     "site_landing_examples_list": "Lista",
     "site_landing_examples_list_body": "Classifique a sessão por prioridade e área. As sessões filhas herdam as duas etiquetas.",
     "site_landing_examples_filter": "Filtrar",
