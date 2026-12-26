@@ -14,7 +14,7 @@ import type { OpenSessionView } from "../open-session-view";
 import type { SessionStore } from "../session-store";
 import type { ComposerProps, ImageSource } from "./composer";
 import { MAX_IMAGES } from "./composer-notice";
-import { canSendDraft, ComposerStore } from "./composer-store";
+import { ComposerStore } from "./composer-store";
 import { createDraftStorage } from "./draft-storage";
 import { takeInterruptedPick, withPickMark } from "./interrupted-pick";
 import { pickFromLibrary, picksBeforeRestart, takePhoto } from "./pick-image";
@@ -22,7 +22,7 @@ import { discardImage, prepareImage } from "./prepare-image";
 import { isQueueFull, type QueueAction, type QueuedPrompt } from "./queued-prompts";
 import { sendModeChoices } from "./send-feedback";
 import { commandToken } from "./slash-commands";
-import { useWorktreeRepair } from "./use-worktree-repair";
+import { useWorktreeRepair, worktreeSendState } from "./use-worktree-repair";
 
 export interface SessionComposerInput {
   session: SessionRef;
@@ -178,12 +178,8 @@ export function useSessionComposer({
       quote: draft.quote,
       images: draft.images,
       notice: draft.notice,
-      worktree,
-      feedback: worktree && feedback?.rest === "worktree_missing" ? null : feedback,
+      ...worktreeSendState(draft, worktree, feedback),
       queued: reachable ? queued : queued.map(prompt => ({ ...prompt, actions: [] })),
-      canSend:
-        (!worktree || worktree.failure === "changed" || Boolean(draft.editing)) &&
-        canSendDraft(draft),
       turnRunning,
       stopping,
       workingSince: turnRunning ? (summary?.activity?.turn_started_at ?? null) : null,

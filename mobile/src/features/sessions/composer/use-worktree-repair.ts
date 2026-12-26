@@ -5,7 +5,22 @@ import type { SessionRef, SessionsApi } from "@/data/sessions";
 import type { OpenSessionView } from "../open-session-view";
 import type { SessionStore } from "../session-store";
 import { repairFailure, worktreeName, type RepairFailure } from "../worktree-repair";
+import { canSendDraft, type ComposerState } from "./composer-store";
 import type { WorktreeNoticeProps } from "./worktree-notice";
+
+/** A folder change blocks new prompts. The user can still edit a queued message. */
+export function worktreeSendState(
+  draft: ComposerState,
+  worktree: WorktreeNoticeProps | undefined,
+  feedback: OpenSessionView["feedback"]
+) {
+  const blocked = worktree && worktree.failure !== "changed" && !draft.editing;
+  return {
+    worktree,
+    feedback: worktree && feedback?.rest === "worktree_missing" ? null : feedback,
+    canSend: !blocked && canSendDraft(draft),
+  };
+}
 
 interface RepairState {
   id: string;
@@ -22,10 +37,12 @@ export function useWorktreeRepair(
   const [repair, setRepair] = useState<RepairState>();
   const pending = useRef(false);
   const id = summary?.worktree_id;
-  const waiting = outgoing.find(item => item.missingWorktreeId && item.missingWorktreeId === id);
+  const waiting = outgoing.filter(item => item.missingWorktreeId && item.missingWorktreeId === id);
   const status = repair?.id === id ? repair?.status : undefined;
   if (!summary) return undefined;
-  if (!id || (!summary.worktree_missing && !waiting)) {
+  // The user can also unbind during a fork. Unsent prompts then keep their normal Retry action.
+  if (!id) return repair?.status === "changed" ? { failure: "changed" } : undefined;
+  if (!summary.worktree_missing && waiting.length === 0) {
     if (!outgoing.some(item => item.missingWorktreeId !== undefined)) return undefined;
     return { failure: "changed" };
   }
@@ -39,7 +56,11 @@ export function useWorktreeRepair(
     setRepair({ id: expected, status: "pending" });
     try {
       const updated = await api.unbindWorktree(session, expected);
-      store.acceptWorktreeChange(expected, updated, waiting?.id);
+      store.acceptWorktreeChange(
+        expected,
+        updated,
+        waiting.map(item => item.id)
+      );
       setRepair(undefined);
     } catch (cause) {
       setRepair({ id: expected, status: repairFailure(cause) });

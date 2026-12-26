@@ -68,5 +68,6 @@ app build numbers, the CompozyOS version on each computer, and the `cloud-v*` ta
 3. Check that only a matching binding changes. A stale value returns `session_worktree_conflict`.
 4. Repeat with an absent, blank or repeated value, an extra query parameter and an extra body field. Each request must fail.
 5. Try another workspace, another profile and a `PUT` request. Confirm that no binding changes.
+6. Compare the phone and desktop responses. Only the phone must omit provider capabilities and empty the permission lists.
 
 QA impact 2026-12-26 (#2595). Not walked.

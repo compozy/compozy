@@ -56,8 +56,10 @@ async function repairFork(api: SessionsApi, ref: SessionRef, expected: string | 
     const confirmed = await confirmForkRepair(worktreeName(summary));
     if (!confirmed) return false;
     notices.show(progress);
-    await api.unbindWorktree(ref, expected);
-    openSessionStore(ref)?.refresh();
+    const updated = await api.unbindWorktree(ref, expected);
+    const store = openSessionStore(ref);
+    store?.acceptWorktreeChange(expected, updated, []);
+    store?.refresh();
     return true;
   } catch (cause) {
     const locale = getLocale();

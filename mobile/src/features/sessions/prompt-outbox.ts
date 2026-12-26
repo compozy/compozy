@@ -124,7 +124,7 @@ export class PromptOutbox {
     const item = this.find(messageId);
     if (item?.send.status !== "failed") return;
     const send = retryPromptSend(item.send);
-    this.update(send, false, false, worktreeId);
+    this.update(send, { worktreeId });
     void this.deliver(send);
   }
 
@@ -238,7 +238,10 @@ export class PromptOutbox {
         this.setItems(this.items.filter(other => other !== item));
         this.changed();
       } else {
-        this.update(failPromptSend(item.send), refused, error.code === "worktree_missing");
+        this.update(failPromptSend(item.send), {
+          refused,
+          missingWorktree: error.code === "worktree_missing",
+        });
       }
       this.feedback(refusalFeedback(error));
     }
@@ -268,11 +271,14 @@ export class PromptOutbox {
     return this.items.find(item => item.send.messageId === messageId);
   }
 
-  private update(send: PromptSend, refused = false, missingWorktree = false, worktreeId?: string) {
+  private update(
+    send: PromptSend,
+    change: Partial<Pick<OutboxItem, "refused" | "missingWorktree" | "worktreeId">> = {}
+  ) {
     this.setItems(
       this.items.map(item =>
         item.send.messageId === send.messageId
-          ? { ...item, send, refused, missingWorktree, worktreeId: worktreeId ?? item.worktreeId }
+          ? { ...item, send, refused: false, missingWorktree: false, ...change }
           : item
       )
     );

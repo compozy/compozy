@@ -183,6 +183,7 @@ app build numbers, the CompozyOS version on each computer, and the `cloud-v*` ta
 6. Tap the action twice during the change. Verify progress, one change and one accepted message with the original image and request key.
 7. Repeat with a busy session, a different binding and an offline computer. Check each explanation and the retained message.
 8. Try an older computer that refuses phone unbind. Check the instructions for **Use project root** on the computer.
-9. Repeat in English and Brazilian Portuguese.
+9. Send two messages before the first refusal appears. Confirm once. Check one accepted copy of each message.
+10. Repeat in English and Brazilian Portuguese.
 
 QA impact 2026-12-26 (#2595). Not walked.

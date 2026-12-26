@@ -2957,8 +2957,16 @@ func (missingDetailWorktrees) Resolve(_ context.Context, workspaceID, id string)
 	return &worktree.Worktree{ID: id, ProfileID: store.DefaultProfileID, Name: "topic"}, nil
 }
 
-// Invariant: a phone gets no permission atoms or provider capabilities on a session read, and it gets
-// the command catalog only from the detail read. A list gives the same small rows to a reader that
+type mobileBindingSessions struct{ *testutil.StubSessionManager }
+
+func (m mobileBindingSessions) ChangeWorktreeBinding(
+	ctx context.Context, id, _ string, _ *string,
+) (*session.Info, error) {
+	return m.Status(ctx, id)
+}
+
+// Invariant: phone reads and unbind responses omit permission atoms and provider capabilities.
+// Detail and unbind keep the command catalog. A list gives the same small rows to a reader that
 // declines the capabilities. Every other caller keeps every field.
 func TestSessionReadsLeaveOutCatalogs(t *testing.T) {
 	t.Parallel()
@@ -2980,6 +2988,11 @@ func TestSessionReadsLeaveOutCatalogs(t *testing.T) {
 		ListAllFn: func(context.Context) ([]*session.Info, error) { return []*session.Info{info}, nil },
 	}
 	fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+	fixture.Handlers.Sessions = mobileBindingSessions{defaultCoreSessionManager(manager)}
+	fixture.Engine.DELETE(
+		"/api/workspaces/:workspace_id/sessions/:session_id/worktree",
+		fixture.Handlers.UnbindSessionWorktree,
+	)
 	desktop := testutil.RemoteRequestContext(t, remoteproto.ScopeSessions)
 	phone := testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
 
@@ -3001,22 +3014,23 @@ func TestSessionReadsLeaveOutCatalogs(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		name, path    string
-		decode        func(*testing.T, []byte) contract.SessionPayload
-		phoneCommands int
+		name, method, path string
+		decode             func(*testing.T, []byte) contract.SessionPayload
+		phoneCommands      int
 	}{
-		{"Should slim the session list", "/sessions?all_workspaces=true", list, 0},
-		{"Should keep the commands on the detail read", "/workspaces/ws-phone/sessions/sess-phone", detail, 1},
+		{"Should slim the session list", http.MethodGet, "/sessions?all_workspaces=true", list, 0},
+		{"Should keep the commands on the detail read", http.MethodGet, "/workspaces/ws-phone/sessions/sess-phone", detail, 1},
+		{"Should slim the phone unbind response", http.MethodDelete, "/api/workspaces/ws-phone/sessions/sess-phone/worktree?expected_worktree_id=wt-old", detail, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			read := func(ctx context.Context) (string, contract.SessionPayload) {
 				t.Helper()
 				reply := httptest.NewRecorder()
-				request := httptest.NewRequestWithContext(ctx, http.MethodGet, tc.path, http.NoBody)
+				request := httptest.NewRequestWithContext(ctx, tc.method, tc.path, http.NoBody)
 				fixture.Engine.ServeHTTP(reply, request)
 				if reply.Code != http.StatusOK {
-					t.Fatalf("GET %s = %d %s, want 200", tc.path, reply.Code, reply.Body)
+					t.Fatalf("%s %s = %d %s, want 200", tc.method, tc.path, reply.Code, reply.Body)
 				}
 				return reply.Body.String(), tc.decode(t, reply.Body.Bytes())
 			}

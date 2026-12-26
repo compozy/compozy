@@ -64,6 +64,25 @@ describe("SessionWorktreeBindingChip", () => {
     );
   });
 
+  it("Should omit an unavailable worktree name from recovery", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SessionWorktreeBindingChip
+          compact
+          worktree={undefined}
+          worktreeId="wt_old"
+          recovery={{ computerId: "local", workspaceId: "ws_one", sessionId: "ses_one" }}
+        />
+      </QueryClientProvider>
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Worktree missing" }));
+    const confirm = await screen.findByRole("button", { name: "Use project root" });
+    expect(confirm).toBeEnabled();
+    expect(screen.getByText(/The worktree folder no longer exists/)).not.toHaveTextContent(
+      "wt_old"
+    );
+  });
+
   it("Should keep the worktree name in the full chip", () => {
     const { container } = render(
       <SessionWorktreeBindingChip

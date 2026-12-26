@@ -82,7 +82,9 @@ function CompactSessionWorktreeBindingChip({
     <Button
       aria-label={
         missing
-          ? m.session_work_worktree_name_is_missing_resolve({ name }, { locale })
+          ? name
+            ? m.session_work_worktree_name_is_missing_resolve({ name }, { locale })
+            : m.session_work_binding_missing({}, { locale })
           : m.session_work_worktree_name_is_state_open_its_context(
               { name, state: worktreeStateLabel(state, locale) },
               { locale }
@@ -155,6 +157,7 @@ export function SessionWorktreeBindingChip({
     <BindingDetails name={name} state={state} onResolve={onResolve} onOpenContext={onOpenContext} />
   );
 }
+
 function RecoverBinding({
   recovery,
   worktreeId,
@@ -172,7 +175,7 @@ function RecoverBinding({
     recovery.computerId
   );
   const Chip = compact ? CompactSessionWorktreeBindingChip : BindingDetails;
-  const name = recovery.name || m.session_work_worktree({}, { locale });
+  const name = recovery.name?.trim() || "";
   return (
     <>
       <Chip name={name} state="missing" onResolve={() => setOpen(true)} />
@@ -180,7 +183,11 @@ function RecoverBinding({
         <ConfirmDialog
           open
           title={m.session_work_binding_missing({}, { locale })}
-          description={m.session_work_return_to_project({ name }, { locale })}
+          description={
+            name
+              ? m.session_work_return_to_project({ name }, { locale })
+              : m.session_work_return_to_project_unnamed({}, { locale })
+          }
           confirmLabel={session_dialogs_use_workspace_root({}, { locale })}
           cancelLabel={m.session_work_cancel({}, { locale })}
           isPending={change.isPending}
@@ -215,7 +222,9 @@ function BindingDetails({
       <Button
         aria-label={
           missing
-            ? m.session_work_worktree_name_is_missing_resolve({ name }, { locale })
+            ? name
+              ? m.session_work_worktree_name_is_missing_resolve({ name }, { locale })
+              : m.session_work_binding_missing({}, { locale })
             : m.session_work_worktree_name_open_its_context({ name }, { locale })
         }
         className={cn(
@@ -228,7 +237,7 @@ function BindingDetails({
         variant="secondary"
       >
         {missing ? <FolderXIcon aria-hidden="true" /> : <FolderGit2Icon aria-hidden="true" />}
-        {name}
+        {name || m.session_work_worktree({}, { locale })}
         {missing ? (
           <span className="text-subtle" data-slot="binding-missing-suffix">
             {m.session_work_missing({}, { locale })}
