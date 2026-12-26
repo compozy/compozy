@@ -11,7 +11,6 @@ import type {
   WindowManagerChangeSet,
   WindowManagerCommandResult,
   WindowManagerConflictPayload,
-  WindowManagerDeprecation,
   WindowManagerDiagnosticPayload,
   WindowManagerErrorPayload,
   WindowManagerEvent,
@@ -154,20 +153,13 @@ const commandIdSchema = z.enum([
   "window.close",
   "window.focus",
   "window.move",
-  "window.resize",
   "window.swap",
-  "window.toggle_floating",
-  "window.zoom",
-  "window.stack.group",
-  "window.stack.reorder",
-  "window.stack.set_active",
   "window.pin",
   "window.reopen",
   "window.tab.reorder",
   "window.tab.activate",
   "layout.arrange",
   "layout.resize",
-  "layout.frame_resize",
   "layout.balance",
   "layout.undo",
   "layout.redo",
@@ -216,22 +208,6 @@ const migrationStatusSchema = z
     failureRevision: status.failure_revision ?? null,
   }));
 
-const deprecationSchema = z
-  .object({
-    code: z.string(),
-    surface: z.string(),
-    replacement: z.string().optional(),
-    removal_release: z.string(),
-    message: z.string(),
-  })
-  .transform((deprecation): WindowManagerDeprecation => ({
-    code: deprecation.code,
-    surface: deprecation.surface,
-    replacement: deprecation.replacement ?? null,
-    removalRelease: deprecation.removal_release,
-    message: deprecation.message,
-  }));
-
 export const windowManagerSnapshotSchema = z
   .strictObject({
     version: z.literal(6),
@@ -267,14 +243,9 @@ export const windowManagerClientViewSchema = z
     focused_window_id: identifierSchema.optional(),
     focus_order: z.array(identifierSchema),
     active_tab: z.record(z.string(), identifierSchema),
-    // Retired fields the daemon still sends through v0.7.0: always `{}`, `false`, and a
-    // mirror of `window_in_split`. Accepted and ignored.
-    stack_active: z.record(z.string(), identifierSchema).optional(),
     palette_context: z.strictObject({
       window_focused: z.boolean(),
       window_in_split: z.boolean(),
-      window_floating: z.boolean().optional(),
-      window_stacked: z.boolean().optional(),
       desktop_window_count: z.number().int().nonnegative(),
       scope_global: z.boolean(),
       shell_desktop: z.boolean(),
@@ -326,10 +297,6 @@ const changeSetSchema = z
     client_ids: z.array(identifierSchema).optional(),
     tab_split: z.array(identifierSchema).optional(),
     tab_unsplit: z.array(identifierSchema).optional(),
-    // Retired through v0.7.0 and always empty: accepted and ignored.
-    group_ids: z.array(identifierSchema).optional(),
-    stack_grouped: z.array(identifierSchema).optional(),
-    stack_ungrouped: z.array(identifierSchema).optional(),
   })
   .transform((changes): WindowManagerChangeSet => ({
     desktopIds: changes.desktop_ids ?? [],
@@ -347,7 +314,6 @@ export const windowManagerCommandResultSchema = z
     applied: z.boolean(),
     changes: changeSetSchema,
     diagnostics: z.array(diagnosticSchema).optional(),
-    deprecations: z.array(deprecationSchema).optional(),
     client: windowManagerClientViewSchema.optional(),
     rebased_from: safeRevisionSchema.optional(),
   })
@@ -356,7 +322,6 @@ export const windowManagerCommandResultSchema = z
     applied: result.applied,
     changes: result.changes,
     diagnostics: result.diagnostics ?? [],
-    deprecations: result.deprecations ?? [],
     client: result.client ?? null,
     rebasedFrom: result.rebased_from ?? null,
   }));

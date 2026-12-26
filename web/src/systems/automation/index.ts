@@ -133,7 +133,7 @@ export {
   type AutomationDetailRouteSearch,
   type AutomationsRouteSearch,
 } from "./lib/automation-route-search";
-export { parseAutomationDetailPath, redirectLegacyAutomationURL } from "./lib/automation-redirects";
+export { parseAutomationDetailPath } from "./lib/automation-detail-path";
 export { AUTOMATION_START_ICON } from "./lib/automation-start-icon";
 export type { AutomationEditorSection } from "./lib/automation-form-draft";
 export {

@@ -95,3 +95,9 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 ## Previous evidence
 
 2026-12-19 · Local scope. Local stream and reconnect tests ran. No paired Remote Computer was available for device revocation or bandwidth comparison.
+
+### Remote tab requests
+
+1. Refuse a remote tab request with `invalid_request`.
+2. Verify that Browser reports the error and sends one request with `readiness: "none"`.
+3. Confirm that no second tab opens after recovery.

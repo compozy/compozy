@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { reloadDaemonServedPage } from "../fixtures/navigation";
 import { appWindow, focusUserScope } from "../fixtures/os-navigation";
+import { executeWindowManagerCommand, windowManagerSnapshot } from "../fixtures/os-shell-wm";
 import type { BrowserRuntime } from "../fixtures/runtime";
 import { browserAutomationOperatorFlowScenario } from "../fixtures/runtime";
 import { automationOperatorSelectors, osShellSelectors } from "../fixtures/selectors";
@@ -49,29 +50,31 @@ test.use({
   },
 });
 
-test("Automations E2E-006: legacy job and trigger URLs replace-redirect into Automations", async ({
+test("Automations E2E-006: job details and event filters keep their canonical URLs", async ({
   appPage,
   runtime,
 }) => {
   const ui = automationOperatorSelectors(appWindow(appPage, "automations"), appPage);
   await ensureProjectWorkspace(appPage, runtime);
   await completeOnboardingIfPrompted(appPage);
-  const job = await createJob(runtime, uniqueName("redirect-job"));
+  const job = await createJob(runtime, uniqueName("detail-job"));
 
-  await test.step("a legacy job detail URL lands on the Automations job detail", async () => {
+  await test.step("a direct job URL opens its detail and Back restores the prior page", async () => {
     await appPage.goto(runtime.url("/"), { waitUntil: "domcontentloaded" });
     await expect(appPage.getByTestId("os-desktop")).toBeVisible();
-    await appPage.goto(runtime.url(`/jobs/${job.id}`), { waitUntil: "domcontentloaded" });
+    const returnPath = new URL(appPage.url()).pathname;
+    await appPage.goto(runtime.url(`/automations/jobs/${job.id}`), {
+      waitUntil: "domcontentloaded",
+    });
     await expect(appPage).toHaveURL(new RegExp(`/automations/jobs/${job.id}$`));
     await expect(ui.detailPanel).toBeVisible();
 
-    // The redirect replaces the legacy entry, so Back never returns to `/jobs/...`.
     await appPage.goBack({ waitUntil: "domcontentloaded" });
-    await expect.poll(() => new URL(appPage.url()).pathname).not.toMatch(/^\/jobs(?:\/|$)/);
+    await expect.poll(() => new URL(appPage.url()).pathname).toBe(returnPath);
   });
 
-  await test.step("a legacy trigger event filter becomes the On events view with a search", async () => {
-    await appPage.goto(runtime.url("/triggers?event=session.stopped"), {
+  await test.step("the event filter survives URL normalization", async () => {
+    await appPage.goto(runtime.url("/automations?start=event&q=session.stopped&view=unknown"), {
       waitUntil: "domcontentloaded",
     });
     await expect
@@ -81,9 +84,10 @@ test("Automations E2E-006: legacy job and trigger URLs replace-redirect into Aut
           pathname: url.pathname,
           q: url.searchParams.get("q"),
           start: url.searchParams.get("start"),
+          view: url.searchParams.get("view"),
         };
       })
-      .toEqual({ pathname: "/automations", q: "session.stopped", start: "event" });
+      .toEqual({ pathname: "/automations", q: "session.stopped", start: "event", view: null });
     await expect(ui.automationsShell).toBeVisible();
   });
 
@@ -168,13 +172,7 @@ test("Automations E2E-001/E2E-002: one listing filters, searches, and toggles jo
   await deleteAutomationIfExists(runtime, "triggers", trigger.id);
 });
 
-/**
- * E2E-007 (US-033): desktops that still name the retired `jobs` / `triggers` apps reopen
- * as Automations windows. No browser fixture seeds a stored client-state snapshot before
- * boot, so the windows enter through the same daemon boundary a saved layout or an older
- * client uses (`RetiredApp` + `RewriteRetiredAppRoute`, aliased for one release); the
- * stored v4 → v5 document rewrite itself is owned by the repository suites (IT-010/IT-011).
- */
+// Saved layouts still carry the retired app IDs. A new window.open request cannot use them.
 test("Automations E2E-007: retired Jobs and Triggers windows reopen as Automations across restart", async ({
   appPage,
   runtime,
@@ -189,14 +187,38 @@ test("Automations E2E-007: retired Jobs and Triggers windows reopen as Automatio
   const jobsWindowId = `e2e-retired-jobs-${randomUUID().slice(0, 8)}`;
   const triggersWindowId = `e2e-retired-triggers-${randomUUID().slice(0, 8)}`;
 
-  await test.step("windows opened under the retired app ids land as Automations", async () => {
-    await openRetiredAppWindow(runtime, workspaceId, jobsWindowId, "jobs", {
-      pathname: `/jobs/${job.id}`,
-      search: {},
-    });
-    await openRetiredAppWindow(runtime, workspaceId, triggersWindowId, "triggers", {
-      pathname: "/triggers",
-      search: { event: "session.stopped" },
+  await test.step("import a saved layout with Jobs and Triggers windows", async () => {
+    const layout = await windowManagerSnapshot(runtime, workspaceId);
+    const desktop = layout.desktops[0];
+    if (!desktop) throw new Error("The saved layout needs a desktop.");
+    const entries = [
+      { id: jobsWindowId, app: "jobs", route: { pathname: `/jobs/${job.id}`, search: {} } },
+      {
+        id: triggersWindowId,
+        app: "triggers",
+        route: { pathname: "/triggers", search: { event: "session.stopped" } },
+      },
+    ];
+    for (const entry of entries) {
+      const tabId = "tab-" + entry.id;
+      desktop.tabs.push({
+        id: tabId,
+        pinned: false,
+        root: { id: "node-" + entry.id, kind: "leaf", window_id: entry.id },
+      });
+      layout.windows[entry.id] = { ...entry, desktop_id: desktop.id, tab_id: tabId, nav_stack: [] };
+    }
+    await executeWindowManagerCommand(runtime, workspaceId, {
+      commandId: "layout.replace",
+      payload: {
+        document: {
+          version: layout.version,
+          workspace_id: workspaceId,
+          desktops: layout.desktops,
+          windows: layout.windows,
+          overrides: layout.overrides,
+        },
+      },
     });
     const snapshot = await windowManagerSnapshot(runtime, workspaceId);
     expect(snapshot.windows[jobsWindowId]).toMatchObject({
@@ -207,8 +229,7 @@ test("Automations E2E-007: retired Jobs and Triggers windows reopen as Automatio
       app: "automations",
       route: { pathname: "/automations", search: { start: "event", q: "session.stopped" } },
     });
-    // Clientless opens preserve an attached browser's selection. Choose the tab before
-    // restarting so its reconnect cannot restore the earlier New Tab selection.
+    // Select the imported tab before the restart. An import keeps the current selection.
     await shell.tabOfWindow(triggersWindowId).click();
     await expect(shell.tabOfWindow(triggersWindowId)).toHaveAttribute("aria-selected", "true");
   });
@@ -229,8 +250,8 @@ test("Automations E2E-007: retired Jobs and Triggers windows reopen as Automatio
     for (const id of [jobsWindowId, triggersWindowId]) {
       expect(after.windows[id]).toEqual(before.windows[id]);
     }
-    // Each open added its own tab (`new_window_policy = "tab"`), and only the active tab's
-    // windows mount. The tab selected before restart remains selected; visit each tab
+    // Only the active tab mounts its windows. The imported windows use separate tabs.
+    // The tab selected before restart remains selected. Visit each tab
     // the way an operator would.
     await expect(shell.tabOfWindow(jobsWindowId)).toHaveCount(1);
     await expect(shell.tabOfWindow(triggersWindowId)).toHaveAttribute("aria-selected", "true");
@@ -243,54 +264,6 @@ test("Automations E2E-007: retired Jobs and Triggers windows reopen as Automatio
 
   await deleteAutomationIfExists(runtime, "jobs", job.id);
 });
-
-interface WindowManagerSnapshotView {
-  revision: number;
-  version: number;
-  windows: Record<
-    string,
-    { app: string; route: { pathname: string; search: Record<string, unknown> } }
-  >;
-}
-
-function windowManagerPath(workspaceId: string): string {
-  return `/api/workspaces/${encodeURIComponent(workspaceId)}/window-manager`;
-}
-
-async function windowManagerSnapshot(
-  runtime: BrowserRuntime,
-  workspaceId: string
-): Promise<WindowManagerSnapshotView> {
-  return await runtime.requestJSON<WindowManagerSnapshotView>(windowManagerPath(workspaceId));
-}
-
-async function openRetiredAppWindow(
-  runtime: BrowserRuntime,
-  workspaceId: string,
-  id: string,
-  app: "jobs" | "triggers",
-  route: { pathname: string; search: Record<string, unknown> }
-): Promise<void> {
-  const snapshot = await windowManagerSnapshot(runtime, workspaceId);
-  await runtime.requestJSON(`${windowManagerPath(workspaceId)}/commands`, {
-    method: "POST",
-    body: JSON.stringify({
-      workspace_id: workspaceId,
-      command_id: "window.open",
-      expected_revision: snapshot.revision,
-      actor: { kind: "e2e", id: "automations-listing" },
-      origin: "web-e2e",
-      payload: {
-        window: {
-          id,
-          app,
-          route,
-          desktop_id: "desktop-default",
-        },
-      },
-    }),
-  });
-}
 
 async function activeWorkspaceId(runtime: BrowserRuntime): Promise<string> {
   const payload = await runtime.requestJSON<{ workspaces: Array<{ id: string }> }>(
