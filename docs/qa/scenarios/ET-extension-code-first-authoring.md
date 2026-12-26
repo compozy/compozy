@@ -76,3 +76,10 @@ Keep a timer open and disable the extension. Verify that the process stops and t
 7. Start a tool and reload before it finishes. Confirm the reply arrives before shutdown within the drain period.
 8. Cancel an in-flight panel patch. Reset the panel and confirm that the next update uses the new revision.
 9. Use the Go test host to exercise denied grants, a rate limit and a canceled request.
+
+## Resource snapshot references
+
+1. Grant the Go fixture permission to publish hooks and MCP servers.
+2. Submit a snapshot with `vault:hooks/` references in hook bindings and `vault:mcp/` references in MCP servers.
+3. Confirm the host accepts the references. Repeat with an extension-owned server and its own extension reference.
+4. Try a literal value, a claim token and another extension's reference. Confirm rejection before transport.

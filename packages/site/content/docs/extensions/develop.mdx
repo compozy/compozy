@@ -784,8 +784,7 @@ another session or forge invocation authority.
 
 ### Publish declarative resources
 
-A subprocess extension can publish strict resource records — window layouts today — through the
-generic resource Host API. Declare the methods, the families, and the widest requested scope:
+A subprocess extension can publish resource records through the Host API. Declare the methods, families and maximum scope.
 
 ```toml
 [permissions]
@@ -806,6 +805,11 @@ records are removed. Every submitted spec passes the canonical strict codec befo
 unknown fields, invalid topology, mismatched workspace binding, or an ungranted kind or scope reject
 the snapshot atomically. The Go and TypeScript SDKs use the same generic resource record shape; no
 window-manager-specific SDK method exists.
+
+For Go snapshots, use `env:NAME` or a Vault reference in `secret_env`.
+Use `vault:hooks/…` for hook bindings and `vault:mcp/…` for MCP servers, including declarations in agents.
+An extension-owned MCP server can also use its own `vault:extensions/…` references.
+The SDK rejects literal secrets and claim tokens before it sends the snapshot.
 
 ### Authored context
 

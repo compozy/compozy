@@ -508,7 +508,9 @@ func TestHostAPIRejectsSensitiveParams(t *testing.T) {
 		}
 		sendSnapshot := func(value any) error {
 			return host.Request(t.Context(), compozysdk.HostAPIMethodResourcesSnapshot, map[string]any{
-				"records": []any{map[string]any{"kind": "hook", "spec": map[string]any{"secret_env": value}}},
+				"records": []any{map[string]any{
+					"kind": "hook.binding", "spec": map[string]any{"secret_env": value},
+				}},
 			}, nil)
 		}
 		if err := sendSnapshot(map[string]string{
@@ -544,6 +546,55 @@ func TestHostAPIRejectsSensitiveParams(t *testing.T) {
 		}
 	})
 	t.Parallel()
+
+	t.Run("Should scope snapshot secret references to the resource that declares them", func(t *testing.T) {
+		t.Parallel()
+		tr := &recordingTransport{}
+		host := compozysdk.NewHostAPI(tr, nil)
+		record := func(kind contracts.ResourceKind, spec string) contracts.ResourceSnapshotRecord {
+			return contracts.ResourceSnapshotRecord{Kind: kind, Spec: json.RawMessage(spec)}
+		}
+		send := func(records ...contracts.ResourceSnapshotRecord) error {
+			return host.Request(t.Context(), compozysdk.HostAPIMethodResourcesSnapshot,
+				contracts.ResourcesSnapshotParams{SourceVersion: 1, Records: records}, nil)
+		}
+		if err := send(
+			record("mcp_server", `{"secret_env":{"DB_PASSWORD":"vault:mcp/github/token"," KEY ":" env: KEY "}}`),
+			record("mcp_server", `{
+				"owner":"extension:git","secret_env":{"TOKEN":"vault:extensions/ws/dev/git/env/token"}
+			}`),
+			record("mcp_server", `{
+				"owner":"extension:encoded-app","secret_env":{"TOKEN":"vault:extensions/user/encoded-656e636f6465642d617070/key"}
+			}`),
+			record("agent", `{
+				"hooks":[{"secret_env":{"API_KEY":"vault:hooks/key"}}],
+				"mcp_servers":[{"secret_env":{"ACCESS_TOKEN":"vault:mcp/shared/key"}}]
+			}`),
+			record("skill", `{"mcp_servers":[{"SecretEnv":{"TOKEN":"env:GITHUB_TOKEN"}},{"SecretEnv":null}]}`),
+		); err != nil {
+			t.Fatal(err)
+		}
+		for _, invalid := range []contracts.ResourceSnapshotRecord{
+			record("hook.binding", `{"secret_env":{"TOKEN":"vault:mcp/shared/key"}}`),
+			record("mcp_server", `{"secret_env":{"TOKEN":"vault:hooks/build/token"}}`),
+			record("mcp_server", `{"secret_env":{"TOKEN":"vault:extensions/user/git/env/token"}}`),
+			record("mcp_server", `{
+				"owner":"extension:git","secret_env":{"TOKEN":"vault:extensions/user/other/key"}
+			}`),
+			record("mcp_server", `{"secret_env":{"TOKEN":"ref"}}`),
+			record("agent", `{"mcp_servers":[{"secret_env":{"TOKEN":"vault:mcp/shared/compozy_claim_hidden"}}]}`),
+			record("agent", `{"mcp_servers":[{"secret_env":{"claim_token":"env:NAME"}}]}`),
+			record("skill", `{"mcp_servers":[{"SecretEnv":{"TOKEN":"env:COMPOZY_CLAIM_HIDDEN"}}]}`),
+			record("skill", `{"metadata":{"secret_env":{"PASSWORD":"env:VALUE"}}}`),
+		} {
+			if err := send(invalid); err == nil || strings.Contains(strings.ToLower(err.Error()), "compozy_claim_hidden") {
+				t.Fatalf("invalid %s reference was accepted or exposed", invalid.Kind)
+			}
+		}
+		if tr.calls != 1 {
+			t.Fatalf("transport received %d snapshots, want only the valid snapshot", tr.calls)
+		}
+	})
 
 	t.Run("Should Reject Raw Sensitive Values Before Transport", func(t *testing.T) {
 		t.Parallel()

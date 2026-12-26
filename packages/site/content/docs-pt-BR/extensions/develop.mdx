@@ -479,7 +479,7 @@ O daemon vincula cada chamada à extensão e à sessão ativa. Determina os esco
 
 ### Publique recursos declarativos
 
-Uma extensão com subprocesso pode publicar registros de recursos com formato estrito pela Host API genérica de recursos. Hoje ela aceita layouts de janelas. Declare os métodos, as famílias e o maior escopo solicitado.
+Uma extensão com subprocesso pode publicar registros de recursos pela Host API. Declare os métodos, as famílias e o escopo máximo.
 
 ```toml
 [permissions]
@@ -493,6 +493,11 @@ max_scope = "workspace"
 A família `window_layouts` concede acesso apenas ao tipo de recurso `window_layout`. Use `max_scope = "global"` somente se a extensão precisar publicar layouts globais. O nível da origem, a política do operador em `[extensions.resources]` e a sessão em execução podem restringir ainda mais a solicitação.
 
 O método `resources/snapshot` substitui o snapshot completo do estado desejado para essa origem da extensão. Aumente `source_version` a cada publicação e inclua todos os registros que ainda pertencem à origem. O CompozyOS remove os registros omitidos. Antes de armazenar os dados, o codec canônico estrito valida cada especificação recebida. Campos desconhecidos, topologia inválida, vínculo de workspace divergente ou tipo ou escopo sem permissão causam a rejeição atômica de todo o snapshot. Os SDKs de Go e TypeScript usam a mesma estrutura genérica de registro de recursos. Não há um método de SDK específico para o gerenciador de janelas.
+
+Em snapshots do SDK Go, use `env:NAME` ou uma referência do Vault em `secret_env`.
+Use `vault:hooks/…` para hooks e `vault:mcp/…` para servidores MCP, inclusive nas declarações de agentes.
+Os servidores MCP de uma extensão também podem usar as referências `vault:extensions/…` da própria extensão.
+O SDK rejeita secrets em texto aberto e tokens de reserva antes de enviar o snapshot.
 
 ### Contexto definido pelo autor
 
