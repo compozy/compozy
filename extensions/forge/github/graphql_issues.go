@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 )
 
 const issuesQuery = `query($owner:String!,$name:String!,$after:String,$since:DateTime){
@@ -189,22 +191,31 @@ func (p *Provider) readIssueBodies(
 			pending = append(pending, issue)
 		}
 	}
+	// The list and all body reads share one deadline. Each pair owns distinct issue records.
+	group, batchCtx := errgroup.WithContext(ctx)
+	group.SetLimit(4)
 	for batch := range slices.Chunk(pending, 2) {
-		variables := graphRepositoryVariables(repo)
-		variables["first"] = batch[0].Number
-		variables["second"] = batch[len(batch)-1].Number
-		variables["pair"] = len(batch) == 2
-		response, err := p.graphRequest(ctx, token, issueBodiesQuery, variables)
-		if err != nil {
-			return err
-		}
-		rows := []*graphIssue{response.Data.Repository.First, response.Data.Repository.Second}
-		for i, item := range batch {
-			if rows[i] == nil || rows[i].Number != item.Number {
-				return errors.New("github issues: missing requested issue")
+		group.Go(func() error {
+			if err := batchCtx.Err(); err != nil {
+				return err
 			}
-			item.Body = rows[i].Body
-		}
+			variables := graphRepositoryVariables(repo)
+			variables["first"] = batch[0].Number
+			variables["second"] = batch[len(batch)-1].Number
+			variables["pair"] = len(batch) == 2
+			response, err := p.graphRequest(batchCtx, token, issueBodiesQuery, variables)
+			if err != nil {
+				return err
+			}
+			rows := []*graphIssue{response.Data.Repository.First, response.Data.Repository.Second}
+			for i, item := range batch {
+				if rows[i] == nil || rows[i].Number != item.Number {
+					return errors.New("github issues: missing requested issue")
+				}
+				item.Body = rows[i].Body
+			}
+			return nil
+		})
 	}
-	return nil
+	return group.Wait()
 }

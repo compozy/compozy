@@ -115,3 +115,5 @@ Inspect the wake prompt. It names the session context and the Loop execution too
 
 Poll GitHub with an old issue watermark and a page of older issues. Confirm an empty backlog does not trigger a check-in.
 Create a matching issue during the scan. Confirm that the next poll delivers it once with its body excerpt.
+Return 20 matching issues with one second of latency per request. Confirm that all 20 arrive before the poll deadline.
+Verify that the next poll starts after the last delivered issue.

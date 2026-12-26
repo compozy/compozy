@@ -1083,6 +1083,33 @@ func TestMarketplaceLifecycleInstallsUpdatesAndRemovesManagedExtensions(t *testi
 		if err != nil || saved.Provenance.Asset != source.selectedAsset {
 			t.Fatalf("updated archive = %#v, %v", saved, err)
 		}
+		// An explicit archive switch applies even if the release version did not change.
+		source.selectedAsset = "demo-v2.0.0-linux.tar.gz"
+		switchArchive := MarketplaceUpdateRequest{
+			Names: []string{"lifecycle-ext"}, Asset: source.selectedAsset, CheckOnly: true,
+			PolicyAllowsUnverified: true, AllowUnverified: true,
+		}
+		checks, err = UpdateMarketplaceManaged(t.Context(), homePaths, env.registry, loader, switchArchive, nil)
+		if err != nil || len(checks) != 1 || checks[0].Status != MarketplaceUpdateStatusAvailable {
+			t.Fatalf("archive check = %#v, %v", checks, err)
+		}
+		if source.lastDownload.Asset != "" {
+			t.Fatal("check-only request downloaded the replacement archive")
+		}
+		switchArchive.CheckOnly = false
+		updates, err = UpdateMarketplaceManaged(t.Context(), homePaths, env.registry, loader, switchArchive, nil)
+		if err != nil || len(updates) != 1 || updates[0].Status != MarketplaceUpdateStatusUpdated ||
+			source.lastDownload.Asset != switchArchive.Asset || source.lastDownload.Version != "2.0.0" {
+			t.Fatalf("archive switch = %#v, %#v, %v", updates, source.lastDownload, err)
+		}
+		saved, err = env.registry.Get("lifecycle-ext")
+		if err != nil || saved.Provenance.Asset != switchArchive.Asset {
+			t.Fatalf("updated archive choice = %#v, %v", saved, err)
+		}
+		updates, err = UpdateMarketplaceManaged(t.Context(), homePaths, env.registry, loader, switchArchive, nil)
+		if err != nil || len(updates) != 1 || updates[0].Status != MarketplaceUpdateStatusCurrent {
+			t.Fatalf("unchanged archive = %#v, %v", updates, err)
+		}
 		removeErr := errors.New("reload failed")
 		_, err = RemoveManagedExtension(
 			t.Context(), homePaths, env.registry, "lifecycle-ext",

@@ -2481,6 +2481,63 @@ func issueTestProvider(t *testing.T, issues []map[string]any, status int) *Provi
 
 func TestProviderIssuesPagination(t *testing.T) {
 	t.Parallel()
+	t.Run("Should fetch four issue pairs concurrently and preserve delivery order", func(t *testing.T) {
+		t.Parallel()
+		var calls, active atomic.Int32
+		firstWave := make(chan struct{})
+		provider, closeServer := testProvider(t, func(w http.ResponseWriter, r *http.Request) {
+			var req struct {
+				Query     string
+				Variables struct{ First, Second int }
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Error(err)
+				return
+			}
+			repo := map[string]any{}
+			switch req.Query {
+			case issuesQuery:
+				nodes := make([]map[string]any, 20)
+				for i := range nodes {
+					nodes[i] = issueFixture(1201 + i)
+					delete(nodes[i], "body")
+				}
+				repo["issues"] = map[string]any{"nodes": nodes}
+			case issueBodiesQuery:
+				if n := active.Add(1); n > 4 {
+					t.Errorf("received %d concurrent body requests", n)
+				}
+				if calls.Add(1) == 4 {
+					close(firstWave)
+				}
+				select {
+				case <-firstWave:
+				case <-r.Context().Done():
+					return
+				}
+				active.Add(-1)
+				for name, number := range map[string]int{"first": req.Variables.First, "second": req.Variables.Second} {
+					repo[name] = map[string]any{"number": number, "body": fmt.Sprintf("Details %d", number)}
+				}
+			default:
+				t.Error("unexpected issue query")
+			}
+			writeJSON(t, w, http.StatusOK, map[string]any{"data": map[string]any{"repository": repo}})
+		})
+		t.Cleanup(closeServer)
+
+		req := issueRequest(`{"max_number":1200}`, `{"repo":"compozy/compozy"}`)
+		result, err := provider.pollIssues(t.Context(), req)
+		if err != nil || len(result.Items) != 20 || result.More || calls.Load() != 10 ||
+			string(result.State) != `{"max_number":1220,"since":"2026-08-12T12:00:00Z"}` {
+			t.Fatalf("items = %d, calls = %d, state = %s, error = %v", len(result.Items), calls.Load(), result.State, err)
+		}
+		for i, item := range result.Items {
+			if item.Key != fmt.Sprintf("compozy/compozy#%d", 1201+i) || item.Summary != fmt.Sprintf("Details %d", 1201+i) {
+				t.Fatalf("issue %d = %+v", i, item)
+			}
+		}
+	})
 	t.Run("Should skip old issues and request bodies only for the current batch", func(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int32

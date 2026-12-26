@@ -377,6 +377,7 @@ its creation time survives the update, while values and credentials in other cel
 
 GitHub updates reuse the selected archive, including its platform when a version in the file name changes.
 If the release has several possible archives, select one with `compozy extension update hello --asset hello-darwin-arm64.tar.gz`.
+Use `--asset` without `--version` to change archives on the latest installed release.
 The CLI, HTTP, UDS and native tool accept `asset` for one named extension only.
 
 Git updates compare semantic tags. For a branch, commit or repository without semantic tags, the check reports `extension_update_version_unknown`.

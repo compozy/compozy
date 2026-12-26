@@ -101,4 +101,5 @@ Render the approval page from the bundled slice example. Confirm that each slice
 Remove one assignment and confirm that the tool identifies the affected slice and test IDs.
 
 Disable GitHub access after a successful read. Confirm the panel keeps the last state with its timestamp in English and Portuguese.
-Verify that stale data cannot raise a merge badge. Restore access and verify that a successful read removes the warning.
+Verify that the panel keeps cached checks and reviews. Confirm that it hides the merge badge and merge instructions.
+Restore access. Confirm that a fresh result with passing checks restores the merge instructions and removes the warning.

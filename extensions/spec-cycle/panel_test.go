@@ -30,6 +30,35 @@ func TestSpecCyclePanelStates(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should withhold merge instructions until GitHub confirms the cached checks", func(t *testing.T) {
+		t.Parallel()
+		source := samplePanelSnapshot()
+		setReadyDelivery(&source)
+		bot := forgeReview{State: "APPROVED"}
+		bot.Author.Login = "greptile-apps[bot]"
+		source.PR.LatestReviews = []forgeReview{bot}
+		entry := forgeEntry{pr: source.PR, readAt: time.Now(), failures: 1}
+		source.setForge(entry)
+		tree, badge := buildPanel(&source, "", 0)
+		raw, err := json.Marshal(tree)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if badge != 0 || tree.Header.State.Word != "Shipping" ||
+			strings.Contains(string(raw), "Ready to merge") || strings.Contains(string(raw), "ready for you to merge") {
+			t.Fatalf("stale merge prompt or badge %d in panel %s", badge, raw)
+		}
+		if !strings.Contains(string(raw), `"label":"Verify"`) || !strings.Contains(string(raw), `"label":"Greptile"`) {
+			t.Fatal("cached check or review is missing")
+		}
+
+		entry.failures = 0
+		source.setForge(entry)
+		tree, badge = buildPanel(&source, "", 0)
+		if badge != 1 || tree.Header.State.Word != "Ready to merge" {
+			t.Fatalf("refreshed phase = %q, badge = %d", tree.Header.State.Word, badge)
+		}
+	})
 	t.Run("Should translate panel labels without changing stage IDs or user titles", func(t *testing.T) {
 		t.Parallel()
 		source := samplePanelSnapshot()

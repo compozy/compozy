@@ -257,6 +257,7 @@ Os seletores indicam o conjunto de entradas e o vínculo existente. As atualiza�
 
 As atualizações do GitHub reutilizam o arquivo selecionado, inclusive a plataforma quando a versão no nome do arquivo muda.
 Se houver vários arquivos possíveis, escolha um com `compozy extension update hello --asset hello-darwin-arm64.tar.gz`.
+Use `--asset` sem `--version` para trocar o arquivo quando a versão instalada já for a mais recente.
 A CLI, HTTP, UDS e a ferramenta nativa aceitam `asset` para uma única extensão por nome.
 
 As atualizações do Git comparam tags semânticas. Para uma branch, um commit ou um repositório sem tags semânticas, a consulta informa `extension_update_version_unknown`.

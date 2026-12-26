@@ -133,5 +133,6 @@ checks; local QA is prohibited in release mode and main CI verification is pendi
 
 1. Install a specific GitHub archive. Change the version in the filename. Update and verify the same platform in provenance.
 2. Publish several unmatched fixture archives. Verify that the error lists choices. Select one with `--asset`.
-3. Check a tagged Git fixture with a newer semantic tag. Repeat with a branch and verify `extension_update_version_unknown`.
-4. Choose a revision with `--version`. Verify that a batch that includes a failure still updates the other targets.
+3. On the same release, choose another archive with only `--asset`. Verify the new choice in provenance.
+4. Check a tagged Git fixture with a newer semantic tag. Repeat with a branch and verify `extension_update_version_unknown`.
+5. Choose a revision with `--version`. Verify that a batch that includes a failure still updates the other targets.

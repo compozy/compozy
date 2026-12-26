@@ -86,6 +86,11 @@ func (locale panelLanguage) assessForgeDelivery(s *snapshot, result deliveryView
 	if result.state != deliveryNotStarted {
 		return result
 	}
+	// Keep the observed checks and reviews visible, but require a live result for the next action.
+	if !s.ForgeStaleSince.IsZero() {
+		result.state, result.story = deliveryNoForge, locale.text("spec_cycle_pr_unavailable")
+		return result
+	}
 	checkFailed := slices.ContainsFunc(s.PR.StatusCheckRollup, func(check forgeCheck) bool {
 		return checkStatus(check) == failed
 	})
