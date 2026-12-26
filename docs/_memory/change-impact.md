@@ -4,6 +4,8 @@
   browser after the system check of that device. Open requests stay above the composer. The daemon gives the value to one command or one detected
   hidden prompt, and removes it from the terminal output. No call without a device proof can approve. An approval is for one use, or for up to 8
   hours of one session. The approved process can still disclose the value.
+- **Rewind.** The existing `has_open_decision` field includes pending password requests. The web preview warns about cancellation and loss of password access
+  even between turns.
 - **User state (L-040).** Global `00278` is additive: seven `credential_*` tables, two triggers and `sessions.pending_credential_count`. It rebuilds the
   attention index and the four navigator indexes with equal results for existing rows. New Vault namespace `vault:credentials/`. No user data is
   deleted. An older binary refuses the upgraded global database.
@@ -26,8 +28,8 @@
   `computers.md`, `configuration.md` and `runtime-operations-session-prompts.md`.
 - **QA.** New: `ET-credential-approval-phone`, `ET-credential-approval-mac`, `ET-credential-delivery-terminal` and `ET-credential-setup-1password`. Changed:
   `ET-mobile-needs-you-answers`, `ET-mobile-operation-boundary`, `ET-mobile-push-notifications`, `ET-terminal-redaction-boundaries`,
-  `ET-web-session-permission-dock`, `ET-web-vault-opendesign-listing`, `RT-session-attention-catalog` and `RT-web-attention-bell-jump`. No walk has run with a
-  real vault, phone, Touch ID or Windows Hello.
+  `ET-web-session-permission-dock`, `ET-web-vault-opendesign-listing`, `RT-conversation-rewind`, `RT-session-attention-catalog` and
+  `RT-web-attention-bell-jump`. No walk has run with a real vault, phone, Touch ID or Windows Hello.
 
 ## Performance observability (PR #2589) — 2026-12-26
 

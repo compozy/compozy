@@ -366,8 +366,8 @@ func (m *Manager) PreviewRewind(
 		DiscardedMessages:     target.DiscardedMessages,
 		ActiveTurnRunning:     turn != "",
 		ActiveTurnID:          turn,
-		HasOpenDecision: info.PendingPermission || info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 ||
-			HasBlockingInteraction(info.PendingInteractions),
+		HasOpenDecision: info.PendingCredentialCount > 0 || info.PendingPermission || info.PendingPermissionCount > 0 ||
+			info.PendingClarifyCount > 0 || HasBlockingInteraction(info.PendingInteractions),
 		PendingInputs:       int64(queue.PendingInputs),
 		ConflictingSessions: []CheckpointConflict{},
 	}
