@@ -972,3 +972,81 @@ func integrationSession() *session.Session {
 		UpdatedAt:   now,
 	}
 }
+
+func TestProjectConsentUpgrade(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain an offline upgrade and approve each profile only once", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openDaemonTestGlobalDB(t)
+		home := testHomePaths(t)
+		profiles, err := profilepkg.NewManager(profilepkg.WithStore(db), profilepkg.WithHomePaths(home))
+		if err != nil {
+			t.Fatal(err)
+		}
+		team, err := profiles.Create(ctx, profilepkg.CreateInput{Name: "team"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ws := workspacepkg.Workspace{ID: "ws_0000000000000001", Name: "existing", RootDir: filepath.Join(t.TempDir(), "offline")}
+		if err := db.InsertWorkspace(ctx, ws); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().ExecContext(ctx, "INSERT INTO project_declaration_backfills SELECT id, ? FROM profiles", ws.ID); err != nil {
+			t.Fatal(err)
+		}
+		start := func() *bootState {
+			t.Helper()
+			state := &bootState{registry: db}
+			r, err := workspacepkg.NewResolver(db, workspacepkg.WithHomePaths(home), workspacepkg.WithOperatorHomeDir(t.TempDir()),
+				workspacepkg.WithProfileAvailabilityChecker(profiles), workspacepkg.WithProjectConsent(state.resolveProjectConsent))
+			if err != nil {
+				t.Fatal(err)
+			}
+			state.workspaceResolver = r
+			return state
+		}
+		if _, err := start().workspaceResolver.Resolve(ctx, ws.ID); err == nil {
+			t.Fatal("offline resolution succeeded")
+		}
+		for _, profile := range []string{storepkg.DefaultProfileID, team.ID} {
+			if pending, err := db.PendingProjectBackfill(ctx, profile, ws.ID); err != nil || !pending {
+				t.Fatalf("offline marker for %s = %v, %v", profile, pending, err)
+			}
+		}
+		const hook = "[[hooks.declarations]]\nname = %q\nevent = 'session.post_create'\ncommand = %q\n"
+		path := filepath.Join(ws.RootDir, ".compozy", "config.toml")
+		writeAgentSkillIntegrationFile(t, path, fmt.Sprintf(hook, "shared", "first"))
+		writeAgentSkillIntegrationFile(t, filepath.Join(ws.RootDir, ".compozy", "profiles", "team", "config.toml"), fmt.Sprintf(hook, "team-hook", "second"))
+		state := start()
+		if resolved, err := state.workspaceResolver.Resolve(ctx, ws.ID); err != nil || len(resolved.Config.Hooks.Declarations) != 1 {
+			t.Fatalf("default resolution = %v, %v", resolved.Config.Hooks.Declarations, err)
+		}
+		if pending, err := db.PendingProjectBackfill(ctx, team.ID, ws.ID); err != nil || !pending {
+			t.Fatalf("default consumed team marker = %v, %v", pending, err)
+		}
+		teamView, err := state.workspaceResolver.ResolveForProfile(ctx, ws.ID, team.Name)
+		if err != nil || len(teamView.Config.Hooks.Declarations) != 2 {
+			t.Fatalf("team resolution = %v, %v", teamView.Config.Hooks.Declarations, err)
+		}
+		if pending, err := db.PendingProjectBackfill(ctx, team.ID, ws.ID); err != nil || pending {
+			t.Fatalf("remaining team marker = %v, %v", pending, err)
+		}
+		if err := db.DeleteProjectApproval(ctx, team.ID, ws.ID, storepkg.ProjectApproval{Kind: "hook", Source: ".compozy/config.toml", Name: "shared"}); err != nil {
+			t.Fatal(err)
+		}
+		state = start()
+		teamView, err = state.workspaceResolver.ResolveForProfile(ctx, ws.ID, team.Name)
+		if err != nil || len(teamView.Config.Hooks.Declarations) != 1 || teamView.Config.Hooks.Declarations[0].Name != "team-hook" {
+			t.Fatalf("team revoke = %v, %v", teamView.Config.Hooks.Declarations, err)
+		}
+		if resolved, err := state.workspaceResolver.Resolve(ctx, ws.ID); err != nil || len(resolved.Config.Hooks.Declarations) != 1 {
+			t.Fatalf("team revoke affected default: %v, %v", resolved.Config.Hooks.Declarations, err)
+		}
+		writeAgentSkillIntegrationFile(t, path, fmt.Sprintf(hook, "shared", "changed"))
+		resolved, err := start().workspaceResolver.Resolve(ctx, ws.ID)
+		if err != nil || len(resolved.Config.Hooks.Declarations) != 0 || len(resolved.Config.WaitingProjectHooks()) != 1 {
+			t.Fatalf("edited hook after restart = %v, %v", resolved.Config.Hooks.Declarations, err)
+		}
+	})
+}
