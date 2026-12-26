@@ -1388,17 +1388,22 @@ func TestSessionNewRejectsRelativeCWD(t *testing.T) {
 func TestSessionFilterLanguage(t *testing.T) {
 	t.Run("Should retain rejected tokens, accepted values and the badge exit status", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
-		deps := newWorkspaceTestDeps(t, &stubClient{})
-		_, _, err := executeRootCommand(t, deps, "session", "list", "--badge", "not-a-badge")
-		if !errors.Is(err, session.ErrBadgeFilterInvalid) || cliExitCodeForError(err) != 65 {
-			t.Fatalf("badge failure = %v", err)
-		}
-		if text, ok := renderHumanExecutionError(
-			err,
-		); !ok || !strings.Contains(text, "indicador de sessão desconhecido") ||
-			!strings.Contains(text, "not-a-badge") ||
-			!strings.Contains(text, string(session.BadgeRunning)) {
-			t.Fatalf("localized badge failure = %q", text)
+		for _, args := range [][]string{
+			{"session", "list", "--badge", "not-a-badge"},
+			{"session", "search", "--all", "example", "--badge", "not-a-badge"},
+		} {
+			deps := newWorkspaceTestDeps(t, &stubClient{})
+			_, _, err := executeRootCommand(t, deps, args...)
+			if !errors.Is(err, session.ErrBadgeFilterInvalid) || cliExitCodeForError(err) != 65 {
+				t.Fatalf("%v badge failure = %v", args, err)
+			}
+			if text, ok := renderHumanExecutionError(
+				err,
+			); !ok || !strings.Contains(text, "indicador de sessão desconhecido") ||
+				!strings.Contains(text, "not-a-badge") ||
+				!strings.Contains(text, string(session.BadgeRunning)) {
+				t.Fatalf("%v localized badge failure = %q", args, text)
+			}
 		}
 	})
 
