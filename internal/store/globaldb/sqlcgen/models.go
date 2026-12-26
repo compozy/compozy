@@ -1401,6 +1401,7 @@ type ForgePullRequest struct {
 	AttemptAt         sql.NullString `json:"attempt_at"`
 	FailureCount      int64          `json:"failure_count"`
 	RetryAfter        sql.NullString `json:"retry_after"`
+	OriginObservation sql.NullString `json:"origin_observation"`
 }
 
 type HeartbeatAuthorityApproval struct {
@@ -3370,6 +3371,7 @@ type Worktree struct {
 	UpdatedAt           string `json:"updated_at"`
 	RemovalMode         string `json:"removal_mode"`
 	ExtensionOwner      string `json:"extension_owner"`
+	ChildBaseMode       string `json:"child_base_mode"`
 }
 
 type WorktreeExitOp struct {

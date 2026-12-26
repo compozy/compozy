@@ -326,6 +326,8 @@ Omita `worktree` para compartilhar a cópia de trabalho da sessão pai. Para cri
 Se a criação falhar ou parar após o registro do ID, reutilize esse ID e a mesma `base`.
 Com `caller_head`, o host mantém o primeiro commit de base mesmo se a sessão pai avançar.
 Antes do primeiro recibo da sessão, uma referência explícita do Git diferente retorna `worktree_name_taken`.
+O mesmo erro ocorre se você alternar entre `caller_head` e um commit explícito, mesmo com o mesmo SHA.
+Para reservas antigas sem o modo da base, a solicitação deve corresponder exatamente à referência ou ao SHA registrado.
 Se o Git concluiu o checkout antes de uma reinicialização, o host verifica a identidade, a branch, o commit e os arquivos.
 O host reutiliza um checkout limpo e marca a preparação como interrompida.
 Uma nova tentativa ou um descarte protegido preserva o checkout se houver arquivos modificados, não rastreados ou ignorados.

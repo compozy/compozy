@@ -120,7 +120,11 @@ func (s *Service) hydrateDisplayPullRequests(ctx context.Context, inspections []
 	entries := s.readDisplayPullRequests(ctx, keys, active)
 	for index := range inspections {
 		item := &inspections[index].Worktree
-		key := PullRequestKey{WorkspaceID: item.WorkspaceID, RepoKey: repositories[item.WorkspaceID], Branch: item.Branch}
+		key := PullRequestKey{
+			WorkspaceID: item.WorkspaceID,
+			RepoKey:     repositories[item.WorkspaceID],
+			Branch:      item.Branch,
+		}
 		inspections[index].ForgeStatus = entries[key].Facts
 	}
 }

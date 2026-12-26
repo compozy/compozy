@@ -422,7 +422,7 @@ func (s *memoryWorktreeStore) RestartChildCreation(
 		item.CreateRollbackError != "" || !item.CreatedAt.Equal(previous.CreatedAt) ||
 		item.ProfileID != previous.ProfileID || item.ExtensionOwner != previous.ExtensionOwner ||
 		item.Origin != OriginManual || !item.CreatedBranch || item.BaseRef != previous.BaseRef ||
-		item.CreatedHead != previous.CreatedHead || item.Path != previous.Path ||
+		item.ChildBaseMode != previous.ChildBaseMode || item.CreatedHead != previous.CreatedHead || item.Path != previous.Path ||
 		item.Name != previous.Name || item.Branch != previous.Branch {
 		return ErrNotReady
 	}

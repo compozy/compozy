@@ -293,7 +293,7 @@ func (q *Queries) GetCaseOwner(ctx context.Context, id string) (GetCaseOwnerRow,
 }
 
 const getCasePullRequest = `-- name: GetCasePullRequest :one
-SELECT workspace_id, repo_key, branch, provider, pr_number, title, pr_url, pr_state, merged, draft, head_sha, base_ref, checks_state, checks_passed, checks_failed, checks_pending, checks_failed_names, review_decision, mergeable, pr_updated_at, observed_at, lookup_state, lookup_cause, attempt_at, failure_count, retry_after FROM forge_pull_requests WHERE workspace_id = ? AND repo_key = ? AND branch = ?
+SELECT workspace_id, repo_key, branch, provider, pr_number, title, pr_url, pr_state, merged, draft, head_sha, base_ref, checks_state, checks_passed, checks_failed, checks_pending, checks_failed_names, review_decision, mergeable, pr_updated_at, observed_at, lookup_state, lookup_cause, attempt_at, failure_count, retry_after, origin_observation FROM forge_pull_requests WHERE workspace_id = ? AND repo_key = ? AND branch = ?
 `
 
 type GetCasePullRequestParams struct {
@@ -332,6 +332,7 @@ func (q *Queries) GetCasePullRequest(ctx context.Context, arg GetCasePullRequest
 		&i.AttemptAt,
 		&i.FailureCount,
 		&i.RetryAfter,
+		&i.OriginObservation,
 	)
 	return i, err
 }
@@ -845,7 +846,7 @@ func (q *Queries) ListCaseAttempts(ctx context.Context, caseID string) ([]CaseAt
 }
 
 const listCaseBackfillPullRequests = `-- name: ListCaseBackfillPullRequests :many
-SELECT workspace_id, repo_key, branch, provider, pr_number, title, pr_url, pr_state, merged, draft, head_sha, base_ref, checks_state, checks_passed, checks_failed, checks_pending, checks_failed_names, review_decision, mergeable, pr_updated_at, observed_at, lookup_state, lookup_cause, attempt_at, failure_count, retry_after FROM forge_pull_requests WHERE workspace_id || char(10) || repo_key || char(10) || branch > ?1
+SELECT workspace_id, repo_key, branch, provider, pr_number, title, pr_url, pr_state, merged, draft, head_sha, base_ref, checks_state, checks_passed, checks_failed, checks_pending, checks_failed_names, review_decision, mergeable, pr_updated_at, observed_at, lookup_state, lookup_cause, attempt_at, failure_count, retry_after, origin_observation FROM forge_pull_requests WHERE workspace_id || char(10) || repo_key || char(10) || branch > ?1
 ORDER BY workspace_id, repo_key, branch LIMIT ?2
 `
 
@@ -890,6 +891,7 @@ func (q *Queries) ListCaseBackfillPullRequests(ctx context.Context, arg ListCase
 			&i.AttemptAt,
 			&i.FailureCount,
 			&i.RetryAfter,
+			&i.OriginObservation,
 		); err != nil {
 			return nil, err
 		}

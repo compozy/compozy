@@ -39,3 +39,8 @@ qa_status: pending
 7. Request an explicit Git ref. Interrupt creation after checkout and before the first session receipt.
 8. Retry with a different ref and the same ID. Verify `worktree_name_taken` and no new child session.
 9. Retry with the original ref. Verify that the child uses the original commit and checkout path.
+10. Reserve a child with an explicit full SHA equal to the parent HEAD. Stop before the first session receipt.
+11. Retry with `caller_head` before and after a parent commit. Expect `worktree_name_taken` and no child session.
+12. Retry with the original SHA. Verify the original checkout and commit.
+13. Reserve another child with `caller_head`. Retry with the same explicit SHA. Expect `worktree_name_taken`.
+14. Upgrade a reservation without a stored base mode. Verify that only an exact base match can reuse it.

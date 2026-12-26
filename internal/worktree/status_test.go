@@ -277,8 +277,13 @@ func TestServiceStatus(t *testing.T) {
 			resolver.failures = []error{fmt.Errorf("resolve: %w", resolver.missing)}
 			service.resolver = resolver
 			if err := cache.SavePullRequest(t.Context(), PullRequestEntry{
-				Key:         PullRequestKey{WorkspaceID: item.WorkspaceID, RepoKey: "github.com/acme/repo", Branch: item.Branch},
-				LookupState: "ok", Facts: &ForgeStatus{PRNumber: new(17)},
+				Key: PullRequestKey{
+					WorkspaceID: item.WorkspaceID,
+					RepoKey:     "github.com/acme/repo",
+					Branch:      item.Branch,
+				},
+				LookupState: "ok",
+				Facts:       &ForgeStatus{PRNumber: new(17)},
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -348,8 +353,13 @@ func TestServiceStatus(t *testing.T) {
 			other.WorkspaceID: {ID: other.WorkspaceID, Root: other.Path},
 		}}
 		if err := cache.SavePullRequest(t.Context(), PullRequestEntry{
-			Key: PullRequestKey{WorkspaceID: other.WorkspaceID, RepoKey: "github.com/acme/other", Branch: other.Branch}, LookupState: "ok",
-			Facts: &ForgeStatus{PRNumber: new(99), PRState: new("merged")},
+			Key: PullRequestKey{
+				WorkspaceID: other.WorkspaceID,
+				RepoKey:     "github.com/acme/other",
+				Branch:      other.Branch,
+			},
+			LookupState: "ok",
+			Facts:       &ForgeStatus{PRNumber: new(99), PRState: new("merged")},
 		}); err != nil {
 			t.Fatal(err)
 		}

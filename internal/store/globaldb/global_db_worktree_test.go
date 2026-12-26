@@ -481,6 +481,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 			Name: "child", Branch: "child", Path: t.TempDir(), GitDir: t.TempDir(), Origin: worktreepkg.OriginManual,
 			State: worktreepkg.StatePending, PendingPhase: worktreepkg.PhaseCheckout, SetupState: worktreepkg.SetupNone,
 			BaseRef: "first", CreatedHead: "first", CreatedBranch: true, CreatedAt: at, UpdatedAt: at,
+			ChildBaseMode: worktreepkg.ChildBaseCallerHead,
 		}
 		if err := db.Worktrees.Insert(ctx, item); err != nil {
 			t.Fatal(err)
@@ -513,6 +514,9 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 		moved := item
 		moved.CreatedHead = "later"
 		refuse(moved)
+		changedMode := item
+		changedMode.ChildBaseMode = worktreepkg.ChildBaseExplicit
+		refuse(changedMode)
 		if err := db.Worktrees.RestartChildCreation(ctx, item, restarted); err != nil {
 			t.Fatal(err)
 		}
@@ -520,7 +524,8 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 		item.State = worktreepkg.StatePending
 		refuse(item)
 		got, err := db.Worktrees.Get(ctx, ws, item.ID)
-		if err != nil || got.State != worktreepkg.StatePending || !got.CreatedAt.Equal(restarted) ||
+		if err != nil || got.State != worktreepkg.StatePending || got.ChildBaseMode != item.ChildBaseMode ||
+			!got.CreatedAt.Equal(restarted) ||
 			got.GitDir != "" || got.CreateError != "" || got.CreateRollbackError != "" ||
 			got.PendingPhase != worktreepkg.PhaseNone || got.CreatedHead != item.CreatedHead || got.BaseRef != item.BaseRef {
 			t.Fatalf("restarted child = %#v, %v", got, err)

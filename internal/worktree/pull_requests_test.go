@@ -255,7 +255,9 @@ func TestPullRequestService(t *testing.T) {
 		service := NewPullRequestService(t.Context(), newPullRequestMemoryStore(), provider, nil, nil)
 		t.Cleanup(service.Close)
 		for i := range 4 {
-			service.RequestRefresh(PullRequestKey{WorkspaceID: "ws", RepoKey: "github.com/acme/repo", Branch: fmt.Sprint(i)})
+			service.RequestRefresh(
+				PullRequestKey{WorkspaceID: "ws", RepoKey: "github.com/acme/repo", Branch: fmt.Sprint(i)},
+			)
 		}
 		for range 4 {
 			<-entered

@@ -49,7 +49,7 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 				Name: "child", Branch: "child", Path: canonical, GitDir: f.git(path, "rev-parse", "--absolute-git-dir"),
 				State: StateFailed, Origin: OriginManual, ExtensionOwner: "swarm", SetupState: SetupNone,
 				CreateError: "interrupted", CreateRollbackError: "incomplete", CreatedAt: time.Now().UTC(),
-				CreatedHead: head, CreatedBranch: true, BaseRef: head,
+				CreatedHead: head, CreatedBranch: true, BaseRef: head, ChildBaseMode: ChildBaseCallerHead,
 			}
 			if err := f.store.Insert(ctx, item); err != nil {
 				t.Fatal(err)

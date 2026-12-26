@@ -7196,7 +7196,9 @@ func TestUnlinkRolledUpWork(t *testing.T) {
 		reader := &pullRequestQueryReader{
 			repositories: map[string]string{"ws-read-00": repo},
 			views: map[BranchKey]PullRequestView{
-				{WorkspaceID: "ws-read-00", Branch: "child-work"}: {PullRequest: &PullRequest{Number: 9, State: PullRequestOpen}},
+				{WorkspaceID: "ws-read-00", Branch: "child-work"}: {
+					PullRequest: &PullRequest{Number: 9, State: PullRequestOpen},
+				},
 			},
 		}
 		branches := &linkedWorkQueryStore{

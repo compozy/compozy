@@ -38,8 +38,8 @@ func (g *WorktreeRepo) Insert(ctx context.Context, item worktree.Worktree) error
 				SetupState: string(item.SetupState), SetupError: item.SetupError, BaseRef: item.BaseRef,
 				CreatedBranch: boolToInt64(item.CreatedBranch), RunNamespace: item.RunNamespace,
 				CreatedHead: item.CreatedHead, RunID: item.RunID,
-				ExtensionOwner: item.ExtensionOwner,
-				CreatedAt:      store.FormatTimestamp(item.CreatedAt), UpdatedAt: store.FormatTimestamp(item.UpdatedAt),
+				ExtensionOwner: item.ExtensionOwner, ChildBaseMode: string(item.ChildBaseMode),
+				CreatedAt: store.FormatTimestamp(item.CreatedAt), UpdatedAt: store.FormatTimestamp(item.UpdatedAt),
 			})
 		},
 	)
@@ -293,6 +293,7 @@ func (g *WorktreeRepo) RestartChildCreation(
 				WorkspaceID: previous.WorkspaceID, WorktreeID: previous.ID, ProfileID: previous.ProfileID,
 				ExtensionOwner: previous.ExtensionOwner, Name: previous.Name, Branch: previous.Branch,
 				Path: previous.Path, BaseRef: previous.BaseRef, CreatedHead: previous.CreatedHead,
+				ChildBaseMode: string(previous.ChildBaseMode),
 				ExpectedState: string(previous.State), CreatedAt: store.FormatTimestamp(previous.CreatedAt),
 				RestartedAt: store.FormatTimestamp(restartedAt),
 			})

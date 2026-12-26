@@ -32,12 +32,21 @@ func TestHostAPIIntegrationChildWorktreeProvisioning(t *testing.T) {
 
 		base := trees.git(t, "rev-parse", "HEAD")
 		adopted, _, err := trees.service.CreateOrAdoptChild(t.Context(), env.workspaceID, worktree.CreateOptions{
-			ID: params.Worktree.ID, Name: params.Worktree.Name, Branch: params.Worktree.Branch,
-			BaseRef: base, ProfileID: store.DefaultProfileID, ExtensionOwner: childTestExtension,
+			ID:                 params.Worktree.ID,
+			Name:               params.Worktree.Name,
+			Branch:             params.Worktree.Branch,
+			BaseRef:            base,
+			BaseFromCallerHead: true,
+			ProfileID:          store.DefaultProfileID,
+			ExtensionOwner:     childTestExtension,
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
+		params.Worktree.Base = base
+		_, err = callChildHost(t, env, t.Context(), childTestExtension, "sessions/children/create", params)
+		assertChildHostCode(t, err, "worktree_name_taken")
+		params.Worktree.Base = worktree.CallerHeadBase
 		trees.git(
 			t,
 			"-c",
@@ -72,6 +81,33 @@ func TestHostAPIIntegrationChildWorktreeProvisioning(t *testing.T) {
 		if rows := childHostTestRows(t, env); len(rows) != 1 || rows[0].WorktreeID != adopted.ID {
 			t.Fatalf("adopted checkout binding = %#v", rows)
 		}
+	})
+
+	t.Run("Should refuse caller HEAD after an explicit commit reservation", func(t *testing.T) {
+		t.Parallel()
+		trees := &childHostTestTrees{}
+		env := newChildHostAPITestEnv(t, trees)
+		ctx := t.Context()
+		params := childHostWorktreeParams(t, env, childHostTestParent(t, env, store.DefaultProfileID))
+		base := trees.git(t, "rev-parse", "HEAD")
+		params.Worktree.Base = base
+		reserved, _, _, err := env.handler.provisionChildCheckout(
+			withHostAPIExtensionName(ctx, childTestExtension), env.workspaceID, trees.workspace.Root, params.Worktree,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		params.Worktree.Base = worktree.CallerHeadBase
+		for _, branch := range []string{"feature-x", "main"} {
+			trees.git(t, "switch", branch)
+			_, err := callChildHost(t, env, ctx, childTestExtension, "sessions/children/create", params)
+			assertChildHostCode(t, err, "worktree_name_taken")
+			if rows := childHostTestRows(t, env); len(rows) != 0 {
+				t.Fatalf("accepted a different base mode on %q: %+v", branch, rows)
+			}
+		}
+		params.Worktree.Base = base
+		assertRecoveredChildSession(t, env, params, *reserved)
 	})
 
 	t.Run("Should refuse a changed explicit base before accepting a child", func(t *testing.T) {
@@ -470,7 +506,9 @@ func (f *childHostTestTrees) interruptedChild(
 ) worktree.Worktree {
 	t.Helper()
 	base := request.Base
+	mode := worktree.ChildBaseExplicit
 	if base == worktree.CallerHeadBase {
+		mode = worktree.ChildBaseCallerHead
 		base = f.git(t, "rev-parse", "HEAD")
 	}
 	now := time.Now().UTC()
@@ -480,7 +518,7 @@ func (f *childHostTestTrees) interruptedChild(
 		Path:    filepath.Join(f.workspace.WorktreesRoot, f.workspace.Name, request.Name),
 		BaseRef: base, CreatedHead: f.git(t, "rev-parse", base), CreatedBranch: true, State: worktree.StatePending,
 		PendingPhase: phase, Origin: worktree.OriginManual, SetupState: worktree.SetupNone,
-		ExtensionOwner: childTestExtension, CreatedAt: now, UpdatedAt: now,
+		ExtensionOwner: childTestExtension, ChildBaseMode: mode, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := env.registry.Worktrees.Insert(t.Context(), item); err != nil {
 		t.Fatal(err)

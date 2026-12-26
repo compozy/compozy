@@ -12,6 +12,22 @@ import (
 
 const CallerHeadBase = "caller_head"
 
+// ChildBaseMode records the source of a reserved child's base before session acceptance.
+// An empty mode requires an exact ref match because the source is unknown.
+type ChildBaseMode string
+
+const (
+	ChildBaseExplicit   ChildBaseMode = "explicit"
+	ChildBaseCallerHead ChildBaseMode = CallerHeadBase
+)
+
+func (options CreateOptions) childBaseMode() ChildBaseMode {
+	if options.BaseFromCallerHead {
+		return ChildBaseCallerHead
+	}
+	return ChildBaseExplicit
+}
+
 // ChildCheckoutBase takes one snapshot of the caller's tracked and untracked changes.
 // An explicit ref is resolved from the workspace root by the create path.
 func (s *Service) ChildCheckoutBase(ctx context.Context, path, base string) (string, int, error) {
@@ -85,6 +101,7 @@ func (s *Service) createChildUnderLock(
 	if err != nil {
 		return nil, false, err
 	}
+	item.ChildBaseMode = options.childBaseMode()
 	options.skipBootstrapCopy = true
 	created, err := s.createUnderLock(ctx, workspace, commonDir, item, options)
 	return created, err == nil, err
@@ -195,9 +212,11 @@ func (s *Service) restartChildUnderLock(
 }
 
 func childCheckoutMatches(item Worktree, options CreateOptions) bool {
-	// Only a sampled caller HEAD can move. An explicit ref stays part of the request identity.
+	if item.ChildBaseMode != "" && item.ChildBaseMode != options.childBaseMode() {
+		return false
+	}
 	sameBase := item.BaseRef == strings.TrimSpace(options.BaseRef) ||
-		(options.BaseFromCallerHead && item.CreatedHead != "" && item.BaseRef == item.CreatedHead)
+		(item.ChildBaseMode == ChildBaseCallerHead && item.CreatedHead != "" && item.BaseRef == item.CreatedHead)
 	return item.ID == options.ID && item.ProfileID == options.ProfileID && item.Origin == OriginManual &&
 		item.ExtensionOwner == options.ExtensionOwner &&
 		item.Name == DeriveNames(options.Name).Directory && item.Branch == options.Branch &&

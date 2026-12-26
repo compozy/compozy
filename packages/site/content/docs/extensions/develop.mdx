@@ -475,6 +475,8 @@ adopt a checkout from the same extension and profile when its ID, name and branc
 If checkout creation fails or stops after the host records the ID, reuse that ID and the same `base`.
 With `caller_head`, the host keeps the first base commit even if the parent advances.
 Before the first session receipt, a different explicit Git ref returns `worktree_name_taken`.
+The same error applies if you switch between `caller_head` and an explicit commit, even for the same SHA.
+For older reservations without a recorded base mode, the request must match the stored ref or sampled SHA exactly.
 If Git finished the checkout before a restart, the host verifies its identity, branch, commit and files.
 The host reuses a clean checkout and marks setup as interrupted.
 Retry and guarded discard preserve a failed checkout with modified, untracked or ignored files.

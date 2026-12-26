@@ -1756,7 +1756,9 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 			source.status.PRURL = upstream + pull
 			parent, err := reader.RefreshBranch(ctx, branch)
 			if err != nil || parent.PullRequest == nil || parent.PullRequest.URL != upstream+pull ||
-				len(source.remotes) != 2 || !slices.Equal(source.remotes[1], []string{origin + ".git", upstream + ".git"}) {
+				len(
+					source.remotes,
+				) != 2 || !slices.Equal(source.remotes[1], []string{origin + ".git", upstream + ".git"}) {
 				t.Fatalf("parent lookup = %+v, %v, remotes = %v", parent, err, source.remotes)
 			}
 			assertRetained := func(label string) {
@@ -1775,7 +1777,9 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 					saved, other := views[key], views[branch]
 					if saved.CanonicalOrigin != canonical || saved.PullRequest == nil || saved.PullRequest.URL != renamedURL ||
 						!saved.Lookup.Stale || saved.PullRequest.Checks.Passed != 3 ||
-						other.PullRequest == nil || other.PullRequest.URL != upstream+pull || len(source.remotes) != calls {
+						other.PullRequest == nil ||
+						other.PullRequest.URL != upstream+pull ||
+						len(source.remotes) != calls {
 						t.Fatalf("%s: cached projections = %+v, requests = %v", label, views, source.remotes)
 					}
 				}

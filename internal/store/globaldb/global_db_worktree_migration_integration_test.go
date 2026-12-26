@@ -343,3 +343,63 @@ func TestGlobalDBWorktreeStorePRIdentityMigration(t *testing.T) {
 		}
 	})
 }
+
+func TestGlobalDBWorktreeStoreChildBaseMigration(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should preserve child reservations without inferring the source of a stored commit", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixThrough(t, "00273_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := globalMigrationTestContext(t)
+		const timestamp = "2026-12-01T12:00:00Z"
+		const workspace = "ws-child"
+		const head = "1234567890abcdef1234567890abcdef12345678"
+		checkout := t.TempDir()
+		if _, err := prior.ExecContext(ctx, `INSERT INTO workspaces (id, root_dir, name, created_at, updated_at)
+			VALUES (?, ?, 'Child workspace', ?, ?)`, workspace, t.TempDir(), timestamp, timestamp); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := prior.ExecContext(ctx, `INSERT INTO worktrees (
+			id, profile_id, workspace_id, name, branch, path, state, pending_phase, origin,
+			base_ref, created_head, created_branch, extension_owner, created_at, updated_at
+		) VALUES ('wt-child', ?, ?, 'child', 'member', ?, 'pending', 'branch', 'manual', ?, ?, 1, 'swarm', ?, ?)`,
+			store.DefaultProfileID, workspace, checkout, head, head, timestamp, timestamp); err != nil {
+			t.Fatal(err)
+		}
+		if err := prior.Close(); err != nil {
+			t.Fatal(err)
+		}
+		upgraded, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := upgraded.Close(testutil.Context(t)); err != nil {
+			t.Fatal(err)
+		}
+		reopened, err := reopenGlobalMigrationDB(t.Context(), t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := reopened.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		})
+		ctx = testutil.Context(t)
+		status, err := store.Status(ctx, reopened.db, MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCompleteMigrationStream(t, status, MigrationStream())
+		item, err := reopened.Worktrees.Get(ctx, workspace, "wt-child")
+		if err != nil || item == nil || item.ChildBaseMode != "" || item.BaseRef != head || item.CreatedHead != head ||
+			item.Path != checkout || item.Branch != "member" || !item.CreatedBranch || item.ExtensionOwner != "swarm" ||
+			item.State != worktreepkg.StatePending || item.PendingPhase != worktreepkg.PhaseBranch {
+			t.Fatalf("reservation after upgrade and reopen = %+v, %v", item, err)
+		}
+	})
+}

@@ -416,6 +416,33 @@ func TestServiceCreate(t *testing.T) {
 		}
 	})
 
+	t.Run("Should compare the exact base of a child reserved without a recorded mode", func(t *testing.T) {
+		t.Parallel()
+		f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+		ctx := t.Context()
+		opts := CreateOptions{
+			ID: "wt-child", ProfileID: testWorktreeProfileID, Name: "Child", Branch: "child",
+			ExtensionOwner: "swarm", BaseRef: "first", BaseFromCallerHead: true,
+		}
+		item, err := f.service.prepareCreate(ctx, f.workspace, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		item.CreatedBranch, item.CreatedHead = true, opts.BaseRef
+		if err := f.store.Insert(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+		opts.BaseRef = "later"
+		if _, _, err := f.service.CreateOrAdoptChild(ctx, f.workspace.ID, opts); !errors.Is(err, ErrNameTaken) {
+			t.Fatalf("changed caller HEAD on a reservation without a mode = %v", err)
+		}
+		opts.BaseRef = item.CreatedHead
+		got, created, err := f.service.CreateOrAdoptChild(ctx, f.workspace.ID, opts)
+		if err != nil || !created || got.CreatedHead != item.CreatedHead || got.BaseRef != item.BaseRef {
+			t.Fatalf("retry with the original commit = %#v, %t, %v", got, created, err)
+		}
+	})
+
 	for _, state := range []State{StatePending, StateFailed} {
 		t.Run("Should preserve a "+string(state)+" child across refused and interrupted retries", func(t *testing.T) {
 			t.Parallel()
@@ -430,6 +457,7 @@ func TestServiceCreate(t *testing.T) {
 				t.Fatal(err)
 			}
 			item.State, item.CreatedBranch, item.CreatedHead = state, true, "first"
+			item.ChildBaseMode = ChildBaseCallerHead
 			if err := f.store.Insert(ctx, item); err != nil {
 				t.Fatal(err)
 			}
@@ -437,7 +465,8 @@ func TestServiceCreate(t *testing.T) {
 			assertPinned := func(want State) {
 				t.Helper()
 				got, err := f.store.Get(ctx, f.workspace.ID, item.ID)
-				if err != nil || got.State != want || got.CreatedHead != "first" || got.BaseRef != "first" {
+				if err != nil || got.State != want || got.CreatedHead != "first" || got.BaseRef != "first" ||
+					got.ChildBaseMode != ChildBaseCallerHead {
 					t.Fatalf("pinned child = %#v, %v", got, err)
 				}
 			}

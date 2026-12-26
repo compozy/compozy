@@ -76,6 +76,8 @@ failure instead leaves a usable `ready` record with `setup_state=failed`.
 
 Retry a child worktree with the same ID and base. With `caller_head`, the first recorded commit survives a change of branch.
 Before the first session receipt, a different explicit Git ref returns `worktree_name_taken`.
+Keep the original choice of `caller_head` or an explicit commit, even when both identify the same SHA.
+Older reservations without a recorded base mode require an exact match with the stored ref or sampled SHA.
 If Git finished before the daemon recorded the checkout, recovery verifies its identity, branch, commit and files.
 The daemon reuses a clean checkout and sets `setup_state=failed` to indicate interrupted setup.
 Recovery and guarded discard preserve an interrupted checkout with modified, untracked or ignored files.

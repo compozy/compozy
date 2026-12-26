@@ -11,7 +11,7 @@ import (
 )
 
 const readForgePullRequests = `-- name: ReadForgePullRequests :many
-SELECT f.workspace_id, f.repo_key, f.branch, f.provider, f.pr_number, f.title, f.pr_url, f.pr_state, f.merged, f.draft, f.head_sha, f.base_ref, f.checks_state, f.checks_passed, f.checks_failed, f.checks_pending, f.checks_failed_names, f.review_decision, f.mergeable, f.pr_updated_at, f.observed_at, f.lookup_state, f.lookup_cause, f.attempt_at, f.failure_count, f.retry_after FROM forge_pull_requests f JOIN json_each(?1) k
+SELECT f.workspace_id, f.repo_key, f.branch, f.provider, f.pr_number, f.title, f.pr_url, f.pr_state, f.merged, f.draft, f.head_sha, f.base_ref, f.checks_state, f.checks_passed, f.checks_failed, f.checks_pending, f.checks_failed_names, f.review_decision, f.mergeable, f.pr_updated_at, f.observed_at, f.lookup_state, f.lookup_cause, f.attempt_at, f.failure_count, f.retry_after, f.origin_observation FROM forge_pull_requests f JOIN json_each(?1) k
  ON f.workspace_id = json_extract(k.value, '$.workspace_id')
  AND f.repo_key = json_extract(k.value, '$.repo_key')
  AND f.branch = json_extract(k.value, '$.branch')
@@ -53,6 +53,7 @@ func (q *Queries) ReadForgePullRequests(ctx context.Context, keys any) ([]ForgeP
 			&i.AttemptAt,
 			&i.FailureCount,
 			&i.RetryAfter,
+			&i.OriginObservation,
 		); err != nil {
 			return nil, err
 		}
@@ -65,6 +66,30 @@ func (q *Queries) ReadForgePullRequests(ctx context.Context, keys any) ([]ForgeP
 		return nil, err
 	}
 	return items, nil
+}
+
+const upsertForgeOriginObservation = `-- name: UpsertForgeOriginObservation :exec
+INSERT INTO forge_pull_requests (workspace_id, repo_key, branch, origin_observation)
+VALUES (?1, ?2, ?3, ?4)
+ON CONFLICT(workspace_id, repo_key, branch) DO UPDATE SET
+ origin_observation = excluded.origin_observation
+`
+
+type UpsertForgeOriginObservationParams struct {
+	WorkspaceID       string         `json:"workspace_id"`
+	RepoKey           string         `json:"repo_key"`
+	Branch            string         `json:"branch"`
+	OriginObservation sql.NullString `json:"origin_observation"`
+}
+
+func (q *Queries) UpsertForgeOriginObservation(ctx context.Context, arg UpsertForgeOriginObservationParams) error {
+	_, err := q.db.ExecContext(ctx, upsertForgeOriginObservation,
+		arg.WorkspaceID,
+		arg.RepoKey,
+		arg.Branch,
+		arg.OriginObservation,
+	)
+	return err
 }
 
 const upsertForgePullRequest = `-- name: UpsertForgePullRequest :exec

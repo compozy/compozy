@@ -73,6 +73,7 @@ type Worktree struct {
 	// incomplete; boot reconciliation retries it until it clears.
 	CreateRollbackError string
 	BaseRef             string
+	ChildBaseMode       ChildBaseMode `json:"-"`
 	CreatedBranch       bool
 	RunNamespace        string
 	CreatedHead         string
