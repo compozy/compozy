@@ -2,6 +2,7 @@ package builtin
 
 import toolspkg "github.com/compozy/compozy/internal/tools"
 
+//nolint:gosec // JSON schema of a public tool, without a value.
 const credentialRequestSchema = `{
  "type":"object","required":["credentials","purpose"],"additionalProperties":false,
  "not":{"required":["command","terminal_id"]},
@@ -9,10 +10,13 @@ const credentialRequestSchema = `{
  "credentials":{"type":"array","minItems":1,"maxItems":8,"items":{
  "type":"object","required":["ref"],"additionalProperties":false,
  "oneOf":[{"required":["env"]},{"required":["stdin"]},{"required":["prompt"]}],
- "properties":{"ref":{"type":"string","minLength":1},"env":{"type":"string","minLength":1},"stdin":{"const":true},"prompt":{"const":true}}}},
- "purpose":{"type":"string","minLength":1},"duration":{"type":"string","minLength":1,"description":"Suggested duration, such as 4h. The operator selects the scope."},
+ "properties":{"ref":{"type":"string","minLength":1},"env":{"type":"string","minLength":1},
+ "stdin":{"const":true},"prompt":{"const":true}}}},
+ "purpose":{"type":"string","minLength":1},"duration":{"type":"string","minLength":1,
+ "description":"Suggested duration, such as 4h. The operator selects the scope."},
  "command":{"type":"string","minLength":1},"args":{"type":"array","items":{"type":"string"}},
- "cwd":{"type":"string"},"worktree":{"type":"string","minLength":1},"env":{"type":"object","additionalProperties":{"type":"string"}},
+ "cwd":{"type":"string"},"worktree":{"type":"string","minLength":1},
+ "env":{"type":"object","additionalProperties":{"type":"string"}},
  "visible":{"type":"boolean"},"terminal_id":{"type":"string","minLength":1}
  }}`
 

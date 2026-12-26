@@ -39,14 +39,8 @@ func (g *SessionRepo) EnqueueSessionInput(
 	}
 
 	err = g.withImmediateTransaction(ctx, "enqueue session input", func(exec globalSQLExecutor) error {
-		loopOwned, err := loopOwnedTask(ctx, sqlcgen.New(exec), normalized.TaskRunID)
-		if err != nil {
+		if err := guardLoopOwnedInput(ctx, sqlcgen.New(exec), normalized); err != nil {
 			return err
-		}
-		if loopOwned {
-			if err := requireInstanceSessionActive(ctx, sqlcgen.New(exec), normalized.SessionID); err != nil {
-				return err
-			}
 		}
 		if normalized.OwnerKind == store.SessionInputOwnerSynthetic && normalized.MessageID != "" {
 			existing, lookupErr := sqlcgen.New(exec).GetSyntheticSessionInputByMessage(
@@ -93,6 +87,15 @@ func (g *SessionRepo) EnqueueSessionInput(
 	}
 	g.observeHeldInstanceInput(ctx, &entry)
 	return entry, position, nil
+}
+
+// guardLoopOwnedInput requires an active instance session for the input of a loop task.
+func guardLoopOwnedInput(ctx context.Context, q *sqlcgen.Queries, req store.SessionInputQueueInsert) error {
+	loopOwned, err := loopOwnedTask(ctx, q, req.TaskRunID)
+	if err != nil || !loopOwned {
+		return err
+	}
+	return requireInstanceSessionActive(ctx, q, req.SessionID)
 }
 
 // StageSessionSteer replaces any active staged steer entry for the session.

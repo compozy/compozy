@@ -121,9 +121,9 @@ const (
 	HookPermissionResolved HookEvent = "permission.resolved"
 	HookPermissionDenied   HookEvent = "permission.denied"
 
-	HookCredentialRequested HookEvent = "credential.requested"
-	HookCredentialDecided   HookEvent = "credential.decided"
-	HookCredentialUsed      HookEvent = "credential.used"
+	HookCredentialRequested HookEvent = "credential.requested" //nolint:gosec // Public event name.
+	HookCredentialDecided   HookEvent = "credential.decided"   //nolint:gosec // Public event name.
+	HookCredentialUsed      HookEvent = "credential.used"      //nolint:gosec // Public event name.
 
 	HookContextPreCompact  HookEvent = "context.pre_compact"
 	HookContextPostCompact HookEvent = "context.post_compact"
