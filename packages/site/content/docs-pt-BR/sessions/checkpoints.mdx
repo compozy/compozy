@@ -107,6 +107,10 @@ Os campos `prepare_ms`, `lock_ms`, `discovery_ms`, `seed_ms`, `inventory_ms`, `t
 Com a [exportação de métricas](/docs/operations/telemetry-export), `compozy.checkpoint.capture.duration` registra segundos por `compozy.checkpoint.stage` e `compozy.outcome`.
 Selecione a etapa `total` para contar cada tentativa uma vez. Os resultados são `ok`, `timeout`, `error` e `skipped`.
 
+## Antes de voltar a uma versão anterior
+
+A v0.8.19 e as versões anteriores não conseguem ler uma lista longa de caminhos excluídos criada por uma versão mais nova. Isso afeta checkpoints com mais de 8 KiB de caminhos excluídos, por exemplo em um repositório com muitos arquivos Git LFS. Nesse caso, a versão anterior recusa a restauração de arquivos e não altera nenhum deles. A opção **Somente conversa** continua funcionando. A versão mais nova volta a restaurar esses arquivos depois que você atualizar.
+
 ## Repita uma restauração
 
 Se você perdeu a resposta, repita a solicitação **exata** com a chave e as coordenadas originais. Uma solicitação concluída retorna `rewind.replayed: true` e o resultado original. Ela não pode interromper um turno posterior nem aplicar os arquivos duas vezes. Alterar a solicitação com a mesma chave retorna `rewind_idempotency_conflict`.

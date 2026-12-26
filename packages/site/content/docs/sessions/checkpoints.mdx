@@ -157,6 +157,13 @@ The fields `prepare_ms`, `lock_ms`, `discovery_ms`, `seed_ms`, `inventory_ms`, `
 With [metric export](/docs/operations/telemetry-export), `compozy.checkpoint.capture.duration` records seconds by `compozy.checkpoint.stage` and `compozy.outcome`.
 Select stage `total` to count each attempt once. Outcomes are `ok`, `timeout`, `error` and `skipped`.
 
+## Before a downgrade
+
+v0.8.19 and earlier releases cannot read a long list of excluded paths from a newer release. This affects
+checkpoints with more than 8 KiB of excluded paths, for example in a repository with many Git LFS files.
+The older release then refuses the file restore and changes no file. **Conversation only** continues to work.
+The newer release can restore these files again after you update.
+
 ## Retry a rewind
 
 If the response was lost, repeat the **exact** request with its original key and coordinates.
