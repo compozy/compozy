@@ -94,7 +94,7 @@ func (s *Service) loadPRTemplate(
 					skippedTrees = true
 				}
 			}
-			if kind != "blob" {
+			if kind != gitBlob {
 				return nil
 			}
 			if _, wanted := entries[lower]; wanted {
@@ -136,7 +136,7 @@ func parsePRTemplateEntry(raw []byte) (name, kind string, err error) {
 	if !ok || len(fields) != 3 || name == "" {
 		return "", "", errors.New("worktree: invalid Git tree entry")
 	}
-	if fields[1] == "blob" && fields[0] != "100644" && fields[0] != "100755" {
+	if fields[1] == gitBlob && fields[0] != "100644" && fields[0] != "100755" {
 		return "", "", nil
 	}
 	return name, fields[1], nil
