@@ -47,6 +47,13 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
     Repeat with two views in a split. Close one view. Confirm that the other view keeps both pages.
     Reject the window close. Confirm that both pages remain and the client sends no page close request.
     Add a leave handler to the first page. Close the window. Select **Stay**. Confirm that both pages remain.
+    Repeat with **Leave**. Verify that both pages close. Pin the second page during the prompt and repeat.
+    Verify that the pinned page stays open. Repeat with a hidden window and pin the page from another client.
+    Close a window before the last part of the list loads. Verify that all eligible pages close.
+    Interrupt the list request. Verify that all pages remain open and that Browser shows one error.
+    Pin a page after the list response. Verify that the daemon keeps that page and closes the other personal pages.
+    Reopen before the request finishes. Verify that the window shows the pinned page and no older page returns.
+    Use a computer without window close support. Verify that its pages stay open.
 13. Open a read-only view. Verify that the keyboard shortcut sends no close request.
 
 **Close from another place**

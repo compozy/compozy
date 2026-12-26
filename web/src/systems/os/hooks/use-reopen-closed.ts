@@ -26,15 +26,18 @@ export function useReopenClosed() {
       browser.reopenPage();
       return;
     }
-    const { emptied } = browserWindowsStore.getSnapshot().context;
+    const { lastClose } = browserWindowsStore.getSnapshot().context;
     const partition = manager.getState().client?.workspaceId ?? null;
-    if (!emptied || emptied.partition !== partition || emptied.profile !== profile) {
+    if (!lastClose || lastClose.partition !== partition || lastClose.profile !== profile) {
       void manager.reopenWindow().completion;
       return;
     }
-    const { home } = emptied;
-    browserWindowsStore.trigger.emptiedRestored();
-    void reopenLastBrowserTab(client, browserHomeScope(home, profile), home.sessionId)
+    const { home } = lastClose;
+    browserWindowsStore.trigger.closeRestored();
+    void lastClose.empty
+      .then(empty =>
+        empty ? reopenLastBrowserTab(client, browserHomeScope(home, profile), home.sessionId) : null
+      )
       .then(async tab => {
         if (tab) {
           await coordinator.userOpen({
@@ -43,7 +46,7 @@ export function useReopenClosed() {
           });
           return;
         }
-        // A private page does not return, so the press goes to the last closed window.
+        // A private page or a page that stayed open needs only the window.
         await manager.reopenWindow().completion;
       })
       .catch(() =>

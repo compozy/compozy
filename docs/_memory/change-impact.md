@@ -8,7 +8,10 @@
   The desktop and headless drivers now accept the same event burst. An overflow still stops a page before it can lose a required event.
 - **User data.** Close personal pages only after the last window for that Browser closes. Preserve pinned, shared and session pages.
   Keep the existing leave prompt, tab identity, recovery policy and workspace, profile and computer boundaries.
-- **Native tools, hooks, extensions and config.** The existing open, close, wake and window commands retain their contracts.
+- **HTTP and SDKs.** The operator tab list advertises optional `window_close` support. The optional close parameter requires the tab lifetime.
+  The daemon checks the current protection again before it closes the page. Clients keep pages on computers without this support.
+  The OpenAPI document and the Go and TypeScript SDKs include the new fields. Explicit page closes keep their previous behavior.
+- **Native tools, hooks, extensions and config.** Existing open, close, wake and window commands keep their behavior.
   The official skill already tells agents to respect operator closes. No agent instruction changes.
 - **Docs and QA.** Both Browser guides explain the behavior. The close and restore scenarios cover the new paths.
 

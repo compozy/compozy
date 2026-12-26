@@ -41,6 +41,7 @@ export function browserTabPageFixture(
 ): BrowserTabPage {
   return {
     tabs,
+    window_close: true,
     next_cursor: "",
     total: tabs.length,
     awake: tabs.filter(tab => tab.state !== "dormant").length,

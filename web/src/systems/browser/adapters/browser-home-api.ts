@@ -9,7 +9,8 @@ export type BrowserCloseFailure = NonNullable<
 >[number];
 type CloseTarget = Pick<BrowserTab, "tab_id" | "life">;
 /** Without `life`, the close applies to the tab as it is now. */
-type CloseOneTarget = Pick<BrowserTab, "tab_id"> & Partial<CloseTarget>;
+type CloseOneTarget = Pick<BrowserTab, "tab_id"> &
+  Partial<CloseTarget> & { window_close?: boolean };
 
 /** What a remote computer on an older release does not send. */
 const LEGACY_TAB = {
@@ -48,7 +49,7 @@ function bulkCloseMissing(scope: BrowserScope, error: unknown) {
   );
 }
 
-/** Closes one tab. It returns the tab when its page asks the operator before it closes. */
+/** Returns the page if it needs a reply or now has protection from a window close. */
 async function closeTab(
   scope: BrowserScope,
   tab: CloseOneTarget,
@@ -57,11 +58,11 @@ async function closeTab(
   try {
     const result = await json<OperationResponse<"browserClose", 200>>(scope, tabPath(tab.tab_id), {
       method: "DELETE",
-      params: { life: tab.life },
+      params: { life: tab.life, window_close: tab.window_close },
       signal,
     });
-    // A tab with another life reopened after the operator saw it, so this close is settled.
-    if (!result.closed && result.tab && result.tab.life === tab.life)
+    // Only a window must also account for a page that reopened during the close.
+    if (!result.closed && result.tab && (tab.window_close || result.tab.life === tab.life))
       return readBrowserTab(result.tab);
   } catch (error) {
     if (!(error instanceof BrowserApiError) || !closeSettled(error.code)) throw error;

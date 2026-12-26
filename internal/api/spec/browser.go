@@ -392,7 +392,14 @@ func browserParameters(path, operationID string) []ParameterSpec {
 			boolQueryParam("paused", "Start the stream without frames until the viewer resumes it"),
 		)
 	case "browserClose":
-		params = append(params, intQueryParam("life", "Tab lifetime at the time of selection"))
+		params = append(
+			params,
+			intQueryParam("life", "Tab lifetime at the time of selection"),
+			boolQueryParam(
+				"window_close",
+				"Close only an unprotected personal page when its last window closes. Requires life.",
+			),
+		)
 	case browserCatalogStreamID:
 		params = append(
 			params,

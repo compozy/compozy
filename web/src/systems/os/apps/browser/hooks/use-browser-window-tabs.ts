@@ -9,7 +9,6 @@ import {
   browserTabKey,
   browserTabViewStore,
   cachedBrowserTab,
-  closesWithBrowser,
   isMissingTab,
   nextBrowserTab,
   orderBrowserTabs,
@@ -189,7 +188,7 @@ export function useBrowserWindowTabs({
   /** The window closed with its last page, but that page asks the operator before it closes. */
   function returnWindow(tabId: string) {
     if (!home) return;
-    browserWindowsStore.trigger.emptiedRestored();
+    browserWindowsStore.trigger.closeRestored();
     void coordinator.userOpen({ app: "browser", route: browserHomeRoute(home, tabId) });
   }
 
@@ -208,15 +207,20 @@ export function useBrowserWindowTabs({
     // layout refuses the close of the window.
     leaving.current = true;
     const windowClose = coordinator.userClose(windowId);
-    if (page) commands.closeWithWindow([page], windowClose, returnWindow);
+    const empty = page && commands.closeWithWindow([page], windowClose, returnWindow);
     void windowClose.then(closed => {
       if (!closed) {
         leaving.current = false;
         latest.current.dropPage(activeTabId, page);
         return;
       }
-      if (page)
-        browserWindowsStore.trigger.browserEmptied({ home, partition, profile: scope.profile });
+      if (empty)
+        browserWindowsStore.trigger.browserClosed({
+          home,
+          partition,
+          profile: scope.profile,
+          empty,
+        });
     });
     return true;
   }
@@ -264,15 +268,16 @@ export function useBrowserWindowTabs({
       const active = cachedBrowserTab(client, scope, activeTabId);
       if (active) pages.push(active);
     }
-    const personal = pages.filter(tab => closesWithBrowser(tab, home.workspaceId));
-    if (!personal.length) return;
-    commands.closeWithWindow(personal, closed, returnWindow);
-    if (personal.length === pages.length) {
-      void closed.then(last => {
-        if (last)
-          browserWindowsStore.trigger.browserEmptied({ home, partition, profile: scope.profile });
-      });
-    }
+    const empty = commands.closePersonalPages(pages, closed, returnWindow);
+    void closed.then(last => {
+      if (last)
+        browserWindowsStore.trigger.browserClosed({
+          home,
+          partition,
+          profile: scope.profile,
+          empty,
+        });
+    });
   });
 
   const onNewPage = useEffectEvent(newPage);

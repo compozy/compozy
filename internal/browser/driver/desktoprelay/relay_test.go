@@ -770,18 +770,26 @@ func TestRelay(t *testing.T) {
 		events, err := d.SubscribeEvents(t.Context())
 		must(t, err)
 		methods := []string{"Network.requestWillBeSent", "Network.responseReceived", "Network.loadingFinished"}
-		for range 50 {
+		payload := func(i int) json.RawMessage { return json.RawMessage(`{"requestId":"` + strconv.Itoa(i) + `"}`) }
+		for i := range 50 {
 			for _, method := range methods {
-				must(t, send(t, r, &Envelope{Type: "cdp_event", TabID: "tab", DriverGen: 1, Method: method}))
+				must(
+					t,
+					send(
+						t,
+						r,
+						&Envelope{Type: "cdp_event", TabID: "tab", DriverGen: 1, Method: method, Params: payload(i)},
+					),
+				)
 			}
 		}
 		if got := len(events); got != 50*len(methods) {
 			t.Fatalf("received %d events for 50 page requests", got)
 		}
-		for range 50 {
+		for i := range 50 {
 			for _, method := range methods {
-				if event := <-events; event.Method != method {
-					t.Fatalf("received %s, want %s", event.Method, method)
+				if event := <-events; event.Method != method || string(event.Params) != string(payload(i)) {
+					t.Fatalf("received %s %s, want %s %s", event.Method, event.Params, method, payload(i))
 				}
 			}
 		}

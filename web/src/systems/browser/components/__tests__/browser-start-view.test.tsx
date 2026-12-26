@@ -406,7 +406,7 @@ describe("Browser start controller", () => {
     }
   });
   it.each(["auto", "desktop"])(
-    "reserves a %s desktop page before All projects requests a guest",
+    "reserves the page before All projects requests a guest with runtime %s",
     async runtime => {
       vi.stubGlobal("compozyDesktop", { browser: { on: () => () => {} } });
       try {
@@ -422,12 +422,16 @@ describe("Browser start controller", () => {
         const other = browserKeys.tabList({ workspaceId: "ws_b" }, "");
         const owner = browserKeys.tabList({ workspaceId: "@user" }, "");
         const data = { pages: [browserTabPageFixture()], pageParams: [""] };
-        client.setQueryData(other, data);
-        client.setQueryData(owner, data);
-        await userEvent.type(
-          screen.getByRole("combobox", { name: "Address" }),
-          "example.org{Enter}"
-        );
+        const user = userEvent.setup();
+        act(() => {
+          client.setQueryData(other, data);
+          client.setQueryData(owner, data);
+        });
+        const field = screen.getByRole("combobox", { name: "Address" });
+        await user.type(field, "example.org");
+        await act(async () => {
+          await user.keyboard("{Enter}");
+        });
         await waitFor(() =>
           expect(props.onOpenTab).toHaveBeenCalledExactlyOnceWith("new", "@user")
         );

@@ -23,6 +23,7 @@ type pageClose struct {
 	prompt, closed chan struct{}
 	dialog         *Dialog
 	accepted       bool
+	windowClose    bool
 }
 
 func (target *closeTarget) interactiveGuest(a Actor) closeGuest {
@@ -71,7 +72,7 @@ func (t *liveTab) saveBeforePageClose(ctx context.Context, guest closeGuest) err
 }
 
 func (m *Manager) requestCloseLocked(
-	ctx context.Context, a Actor, target *closeTarget, guest closeGuest,
+	ctx context.Context, a Actor, target *closeTarget, guest closeGuest, windowClose bool,
 ) (CloseResult, error) {
 	t := target.tab
 	t.calls++
@@ -85,13 +86,27 @@ func (m *Manager) requestCloseLocked(
 	if err := t.saveBeforePageClose(ctx, guest); err != nil {
 		return out, err
 	}
-	intent := &pageClose{actor: a, guest: guest, prompt: make(chan struct{}), closed: make(chan struct{})}
+	intent := &pageClose{
+		windowClose: windowClose,
+		actor:       a,
+		guest:       guest,
+		prompt:      make(chan struct{}),
+		closed:      make(chan struct{}),
+	}
 	if err := m.lockIndexed(ctx, a); err != nil {
 		return out, err
 	}
 	if m.tabs[t.id] != t || !t.ready || m.closed {
 		m.mu.Unlock()
 		return out, missingTab()
+	}
+	if windowClose {
+		view := t.viewLocked(ctx, a)
+		if !canCloseWithWindow(&view) {
+			m.mu.Unlock()
+			out.Tab = &view
+			return out, nil
+		}
 	}
 	t.mu.Lock()
 	if t.media.closeRequest != nil || t.info.PendingDialog != nil {
@@ -188,6 +203,8 @@ func (t *liveTab) finishPageClose(ctx context.Context, intent *pageClose, accept
 	closed, err := t.commitPageClose(ctx, intent)
 	if closed.Closed {
 		result.Leave = leaveContinued
+	} else if intent.windowClose {
+		result.Leave = ""
 	}
 	return err
 }
@@ -210,6 +227,12 @@ func (t *liveTab) commitPageClose(ctx context.Context, intent *pageClose) (Close
 	if err != nil {
 		m.mu.Unlock()
 		return out, err
+	}
+	if intent.windowClose && !canCloseWithWindow(&target.view) {
+		m.recoverCloseLocked(work, t)
+		m.mu.Unlock()
+		out.Tab = &target.view
+		return out, nil
 	}
 	return m.commitCloseLocked(work, intent.actor, &target, CloseByUser)
 }

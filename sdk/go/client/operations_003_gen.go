@@ -277,6 +277,7 @@ type BrowserCloseParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	TabID       string  `url:"tab_id"`
 	Life        *int    `url:"life"`
+	WindowClose *bool   `url:"window_close"`
 	Profile     *string `url:"profile"`
 }
 
@@ -288,6 +289,9 @@ func (c *Client) BrowserClose(ctx context.Context, params BrowserCloseParams) (*
 	query := url.Values{}
 	if params.Life != nil {
 		query.Set("life", strconv.Itoa(*params.Life))
+	}
+	if params.WindowClose != nil {
+		query.Set("window_close", strconv.FormatBool(*params.WindowClose))
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)

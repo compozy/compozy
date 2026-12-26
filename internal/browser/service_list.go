@@ -82,7 +82,11 @@ func (m *Manager) listedTabLocked(ctx context.Context, a Actor, id string) TabSn
 // Apply selectors before totals and pagination. Only the immutable tab id
 // participates in the cursor, including when the user moves a group.
 func (m *Manager) tabPageLocked(ctx context.Context, a Actor, r ListRequest) TabPage {
-	page := TabPage{Tabs: []TabSnapshot{}, Catalog: m.catalogCursor()}
+	page := TabPage{
+		Tabs:        []TabSnapshot{},
+		Catalog:     m.catalogCursor(),
+		WindowClose: a.Kind == ActorHuman && a.IsOperator,
+	}
 	active := make(map[string]bool)
 	for _, id := range m.listedTabsLocked(a) {
 		v := m.listedTabLocked(ctx, a, id)

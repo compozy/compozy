@@ -13,11 +13,12 @@ interface LocalSelection {
   openerId?: string;
 }
 
-/** A Browser that closed with its last page, and the desktop and profile it closed on. */
-interface EmptiedBrowser {
+/** Reopen waits for the daemon to confirm that the last page closed. */
+interface BrowserClose {
   home: BrowserHome;
   partition: string | null;
   profile: string | undefined;
+  empty: Promise<boolean>;
 }
 
 interface BrowserWindowsContext {
@@ -26,8 +27,8 @@ interface BrowserWindowsContext {
   lastSeen: Readonly<Record<string, string>>;
   /** When the operator last closed each Browser here, by instance key. */
   closedAt: Readonly<Record<string, number>>;
-  /** The Browser whose window went with its last page, until another window closes. */
-  emptied: EmptiedBrowser | null;
+  /** The most recent Browser close, until another window closes. */
+  lastClose: BrowserClose | null;
 }
 
 function without<T>(record: Readonly<Record<string, T>>, key: string) {
@@ -42,7 +43,7 @@ export const browserWindowsStore = createStore({
     selections: {},
     lastSeen: {},
     closedAt: {},
-    emptied: null,
+    lastClose: null,
   } as BrowserWindowsContext,
   on: {
     pageRevealed: (
@@ -70,13 +71,13 @@ export const browserWindowsStore = createStore({
         ...context.closedAt,
         ...Object.fromEntries(event.browsers.map(browser => [browser, event.at])),
       },
-      emptied: null,
+      lastClose: null,
     }),
-    browserEmptied: (context, { home, partition, profile }: EmptiedBrowser) => ({
+    browserClosed: (context, { home, partition, profile, empty }: BrowserClose) => ({
       ...context,
-      emptied: { home, partition, profile },
+      lastClose: { home, partition, profile, empty },
     }),
-    emptiedRestored: context => ({ ...context, emptied: null }),
+    closeRestored: context => ({ ...context, lastClose: null }),
   },
 });
 

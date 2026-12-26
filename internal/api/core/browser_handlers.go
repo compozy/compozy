@@ -68,7 +68,7 @@ func browserInput(c *gin.Context) ([]byte, error) {
 	}
 	fields := map[string]any{}
 	for _, key := range []string{
-		"mine", "group", browserStateKey, "creator_session_id", "closed", "life",
+		"mine", "group", browserStateKey, "creator_session_id", "closed", "life", "window_close",
 		"kind", "level", "cursor", "failed_only", limitKey, "after_seq",
 		"tab_id", "session_id", sinceQueryKey, untilQueryKey, "format", "actor_kind", "q", "outcome",
 	} {
@@ -80,7 +80,7 @@ func browserInput(c *gin.Context) ([]byte, error) {
 		switch key {
 		case limitKey, "after_seq", "life":
 			fields[key], err = strconv.ParseUint(value, 10, 64)
-		case "failed_only", "closed", "mine":
+		case "failed_only", "closed", "mine", "window_close":
 			fields[key], err = strconv.ParseBool(value)
 		default:
 			fields[key] = value

@@ -1049,6 +1049,7 @@ test.describe("Browser of a session", () => {
               await appPage.locator("button[data-resolved-theme]:visible").click();
             await expect(root).toHaveAttribute("data-theme", theme);
             await expect(browserStripTab(browser, id)).toBeVisible();
+            await browserPageOnScreen(browser, green);
             expect(await windowID(browser)).toBe(original);
             await appPage.screenshot({
               animations: "disabled",

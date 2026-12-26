@@ -63,11 +63,18 @@ func (m *Manager) executeCatalog(ctx context.Context, a Actor, op, id string, ra
 
 func (m *Manager) executeCloseSelection(ctx context.Context, a Actor, id string, raw []byte) (any, error) {
 	var r struct {
-		Life *int64 `json:"life,omitempty"`
-		Mine bool   `json:"mine,omitempty"`
+		Life        *int64 `json:"life,omitempty"`
+		Mine        bool   `json:"mine,omitempty"`
+		WindowClose bool   `json:"window_close,omitempty"`
 	}
 	if err := decodeInput(raw, &r); err != nil {
 		return nil, err
+	}
+	if r.WindowClose {
+		if a.Kind != ActorHuman || !a.IsOperator || id == "" || r.Mine || r.Life == nil || *r.Life < 1 {
+			return nil, invalidAction()
+		}
+		return m.closeLife(ctx, a, id, *r.Life, nil, closeWindow)
 	}
 	if (id != "") == r.Mine || r.Mine && r.Life != nil {
 		return nil, failure(ErrorCodeInvalidRequest, "Provide exactly one of tab_id or mine.")

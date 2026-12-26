@@ -157,6 +157,19 @@ describe("browserApi", () => {
     const answer = await browserApi.closeTab(scope, { tab_id: tab.tab_id, life: 3 });
     expect(answer).toEqual(open ? tab : undefined);
   });
+  it("asks for a guarded close and keeps the new lifetime when another client reopened the page", async () => {
+    const tab = browserTabFixture({ life: 4 });
+    const request = respond({ tab_id: tab.tab_id, closed: false, tab });
+    const answer = await browserApi.closeTab(scope, {
+      tab_id: tab.tab_id,
+      life: 3,
+      window_close: true,
+    });
+    expect(answer).toEqual(tab);
+    const url = new URL(String(request.mock.calls[0]?.[0]));
+    expect(url.searchParams.get("window_close")).toBe("true");
+    expect(url.searchParams.get("life")).toBe("3");
+  });
   it("reads the profile preview without sending the clear request", async () => {
     const preview: Awaited<ReturnType<typeof browserApi.previewProfileClear>> = {
       id: "work",

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/monitor"
@@ -72,12 +73,31 @@ func openingCloseView(t *liveTab) TabSnapshot {
 	}
 }
 
+type closeMode uint8
+
+const (
+	closeSingle closeMode = iota
+	closeBatch
+	closeWindow
+)
+
+// The list can become stale before the operator closes the last window.
+// Check the current page under Manager.mu, including after a native leave prompt.
+func canCloseWithWindow(v *TabSnapshot) bool {
+	return v.HomeSessionID == "" && v.Group.Key == operatorGroup &&
+		(v.Origin == nil || v.Origin.CreatorKind == ActorHuman) &&
+		!v.Pinned && !v.MonitorPinned && v.Control.LoginReqID == "" &&
+		!strings.HasPrefix(v.Control.Owner, "agent:") &&
+		len(v.Use.Acting) == 0 && len(v.Use.Waiting) == 0 &&
+		(v.Viewer == nil || v.Viewer.CanClose)
+}
+
 func (m *Manager) CloseLife(ctx context.Context, a Actor, id string, life int64) (CloseResult, error) {
-	return m.closeLife(ctx, a, id, life, nil, true)
+	return m.closeLife(ctx, a, id, life, nil, closeSingle)
 }
 
 func (m *Manager) closeLife(
-	ctx context.Context, a Actor, id string, life int64, home *string, single bool,
+	ctx context.Context, a Actor, id string, life int64, home *string, mode closeMode,
 ) (CloseResult, error) {
 	out := CloseResult{TabID: id}
 	if id == "" || life < 0 {
@@ -112,9 +132,14 @@ func (m *Manager) closeLife(
 		m.mu.Unlock()
 		return out, invalidAction()
 	}
-	if single {
+	if mode == closeWindow && (target.view.PendingDialog != nil || !canCloseWithWindow(&target.view)) {
+		m.mu.Unlock()
+		out.Tab = &target.view
+		return out, nil
+	}
+	if mode != closeBatch {
 		if guest := target.interactiveGuest(a); guest != nil {
-			return m.requestCloseLocked(ctx, a, &target, guest)
+			return m.requestCloseLocked(ctx, a, &target, guest, mode == closeWindow)
 		}
 	}
 	reason := CloseByAgent

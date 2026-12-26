@@ -55046,6 +55046,9 @@
           },
           "total": {
             "type": "integer"
+          },
+          "window_close": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -120172,6 +120175,14 @@
             "schema": {
               "format": "int32",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Close only an unprotected personal page when its last window closes. Requires life.",
+            "in": "query",
+            "name": "window_close",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
