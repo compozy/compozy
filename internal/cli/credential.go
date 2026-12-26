@@ -357,6 +357,7 @@ func newCredentialRequestCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "request [flags] -- [command] [args...]",
 		Short: "Request access for a command or hidden prompt",
+		Args:  cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, ctx, err := credentialConnection(cmd, deps, false)
 			if err != nil {

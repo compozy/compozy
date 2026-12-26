@@ -1014,6 +1014,8 @@ var configKeyIndirectReaders = map[string]string{
 	"browser.custom_search_url":                  "web browser app",
 	"browser.search_engine":                      "web browser app",
 	"cmd_palette.fallback_targets":               "web command palette",
+	"credentials.max_grant":                      "CredentialsConfig.Limits",
+	"credentials.request_ttl":                    "CredentialsConfig.Limits",
 	"desktop.close_behavior":                     "web useDesktopShellBody sends the preference to the Electron tray",
 	"desktop.editor_command":                     "web open-in-editor action",
 	"loops.max_active_executions_per_workspace":  "LoopsConfig.ActiveExecutionLimit",

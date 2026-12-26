@@ -438,6 +438,14 @@ var completionCommandOptOut = map[string]struct{}{
 	"skill unexpose":                       {}, // skill name
 	"skill view":                           {}, // skill name
 	"skill where":                          {}, // skill name
+	"credential approver confirm":          {}, // approval key ID
+	"credential approver remove":           {}, // approval key ID
+	"credential cancel":                    {}, // request ID
+	"credential deny":                      {}, // request ID
+	"credential list":                      {}, // 1Password item reference
+	"credential request":                   {}, // executable command and args
+	"credential revoke":                    {}, // grant ID
+	"credential status":                    {}, // request ID
 	"terminal attach":                      {}, // terminal ID
 	"terminal exec":                        {}, // executable command and args
 	"terminal get":                         {}, // terminal ID
