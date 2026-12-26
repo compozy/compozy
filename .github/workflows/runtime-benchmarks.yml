@@ -116,6 +116,7 @@ jobs:
         run: |
           set -euo pipefail
           REPORT="$RUNNER_TEMP/runtime-benchmarks"
+          echo "HEAD_TIME=$(git show -s --format=%ct HEAD)" >> "$GITHUB_ENV"
           echo "REPORT=$REPORT" >> "$GITHUB_ENV"
           mkdir -p "$REPORT" .benchmark-base/web/scripts
           printf 'base=%s\nhead=%s\n' "$BASE_SHA" "$HEAD_SHA" | tee "$REPORT/commits.txt"
