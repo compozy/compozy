@@ -34,15 +34,12 @@ const RECONNECT_STABLE_MS = RECONNECT_MAX_MS;
 /**
  * Opens a live event stream for the page's own origin.
  *
- * On a local same-origin session this is a native `EventSource` with its native
- * reconnect behaviour. On a hosted browser session the ticket is single-use, so
- * native reconnect would replay a spent credential and be rejected: the facade
- * closes the socket on error and reopens it with a freshly minted ticket
- * instead. Consumers see the same `open` / `error` sequence either way.
- * Document-wide streams opt into WebSocket framing and use this same ticket,
- * cursor, and backoff lifecycle on local and remote listeners. A WebSocket can
- * stay open after its peer is gone, so the heartbeats of the daemon prove that
- * it is alive, and a wake ends a pending wait at once.
+ * Local SSE-only streams use the browser's native retry. Hosted streams need
+ * a fresh ticket on each attempt. Consumers receive open and error events.
+ * Document-wide streams prefer WebSockets to keep HTTP/1.1 connections free.
+ * A failed upgrade uses SSE until that connection fails. Both transports
+ * share cursor and retry state. Only WebSocket heartbeats start the silence
+ * timer. A wake ends a pending reconnect wait.
  */
 export function createStreamEventSource(
   url: string,
@@ -69,7 +66,7 @@ class TicketedEventSource implements StreamEventSource {
   private controller: AbortController | null = null;
   private readonly lifetime = new AbortController();
   private readonly silence = createStreamSilence(() => this.dropSilentNative());
-  private transport: "upgrade" | "websocket" | "sse";
+  private transport: "upgrade" | "websocket" | "sse-fallback" | "sse";
   private attempt = 0;
   private closed = false;
   private lastEventId = "";
@@ -115,8 +112,8 @@ class TicketedEventSource implements StreamEventSource {
     const existing = this.forwarders.get(type);
     if (existing) return existing;
     const forwarder: EventListener = event => {
-      // Some consumers close the source on the first error. Keep negotiation internal.
-      if (type === "error" && this.canUseSse()) return;
+      // Keep negotiation internal. A fallback reports its error before it detaches listeners.
+      if (type === "error" && (this.canUseSse() || this.transport === "sse-fallback")) return;
       this.observeEventId(event);
       this.dispatch(type, event);
     };
@@ -138,7 +135,7 @@ class TicketedEventSource implements StreamEventSource {
 
   private async connect(): Promise<void> {
     if (this.closed) return;
-    const socket = this.transport !== "sse";
+    const socket = this.transport === "upgrade" || this.transport === "websocket";
     if (socket ? typeof window === "undefined" : typeof EventSource === "undefined") return;
     const controller = new AbortController();
     this.controller = controller;
@@ -185,11 +182,12 @@ class TicketedEventSource implements StreamEventSource {
       if (this.canUseSse()) {
         // A previous release can respond with HTTP 200 instead of 101. Reopen
         // from the original URL so hosted listeners always mint a fresh ticket.
-        this.transport = "sse";
+        this.transport = "sse-fallback";
         this.teardownNative();
         void this.connect();
         return;
       }
+      if (this.transport === "sse-fallback") this.dispatch("error", event);
       this.onerror?.(event);
       this.handleNativeError(native);
     };
@@ -216,10 +214,8 @@ class TicketedEventSource implements StreamEventSource {
   }
 
   /**
-   * A local stream keeps the browser's own retry. A remote stream cannot: the
-   * ticket in the current URL has already been consumed, so the socket is torn
-   * down and reopened with a new one. WebSockets also reconnect here because
-   * they have no native retry loop.
+   * Only a local SSE-only stream keeps the browser's own retry.
+   * A fallback reconnect retries the upgrade. A remote reconnect needs a fresh ticket.
    */
   private handleNativeError(native: StreamEventSource & { readonly url: string }): void {
     if (this.closed || this.native !== native) return;
@@ -259,6 +255,7 @@ class TicketedEventSource implements StreamEventSource {
 
   private scheduleReconnect(): void {
     if (this.closed || this.reconnectTimer !== null) return;
+    if (this.transport === "sse-fallback") this.transport = "upgrade";
     const delay = Math.min(
       RECONNECT_MAX_MS,
       RECONNECT_BASE_MS * 2 ** Math.min(this.attempt, RECONNECT_MAX_EXPONENT)

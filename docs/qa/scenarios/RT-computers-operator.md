@@ -142,3 +142,6 @@ Move the Sidecar session with its uncommitted prefix-search change. Confirm the 
 3. Confirm that Loop events, worktree events and extension logs continue over SSE where available.
 4. Repeat with the current release. Confirm that a stream which opened as a WebSocket reconnects as a WebSocket.
 5. Revoke access. Confirm that the controller stops the stream and shows the access request.
+6. Interrupt the initial WebSocket upgrade. Keep SSE healthy for 90 seconds. Verify that the app keeps one SSE connection.
+7. Disconnect SSE. Verify that the app retries WebSocket and resumes the durable stream from the last event ID.
+8. Repeat with an older computer. Check that each hosted attempt uses a fresh ticket and SSE resumes after another rejected upgrade.

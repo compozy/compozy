@@ -204,15 +204,55 @@ describe("ticketed event source", () => {
     const snapshot = new MessageEvent("transcript_snapshot", { data: "snapshot" });
     fallback.emit("transcript_snapshot", snapshot);
     expect(delivery).toHaveBeenCalledExactlyOnceWith(snapshot);
-    await vi.advanceTimersByTimeAsync(8_000);
+    await vi.advanceTimersByTimeAsync(STREAM_STALL_MS + 1);
+    window.dispatchEvent(new Event("focus"));
     expect(FakeWebSocket.instances).toHaveLength(1);
+    expect(FakeEventSource.instances).toHaveLength(1);
+    expect(fallback.closed).toBe(false);
+    expect(errors).not.toHaveBeenCalled();
     source.close();
     expect(fallback.closed).toBe(true);
     fallback.emit("transcript_snapshot", snapshot);
     expect(delivery).toHaveBeenCalledTimes(1);
   });
 
-  it("Should mint fresh hosted tickets for the SSE fallback and resume that transport", async () => {
+  it("Should retry the upgrade after a local fallback error and resume the observed cursor", async () => {
+    vi.useFakeTimers();
+    const source = createStreamEventSource("/api/sessions/catalog-stream", {
+      transport: "websocket",
+      resumeWithLastEventId: true,
+    });
+    const errors = vi.fn();
+    const changed = vi.fn();
+    source.addEventListener("error", errors);
+    source.addEventListener("changed", changed);
+    await FakeWebSocket.opened.waitForCount(1);
+    FakeWebSocket.instances[0].onerror?.(new Event("error"));
+    await settled();
+    const fallback = FakeEventSource.instances[0];
+    fallback.onopen?.(new Event("open"));
+    fallback.emit("changed", new MessageEvent("changed", { lastEventId: "41" }));
+    expect(errors).not.toHaveBeenCalled();
+    fallback.onerror?.(new Event("error"));
+    expect(errors).toHaveBeenCalledOnce();
+    expect(fallback.closed).toBe(true);
+    await vi.advanceTimersByTimeAsync(499);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await FakeWebSocket.opened.waitForCount(2);
+    const restored = FakeWebSocket.instances[1];
+    expect(new URL(restored.url).searchParams.get("last_event_id")).toBe("41");
+    restored.onopen?.(new Event("open"));
+    restored.onmessage?.(
+      new MessageEvent("message", { data: "id: 42\nevent: changed\ndata: {}\n\n" })
+    );
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(FakeEventSource.instances).toHaveLength(1);
+    source.close();
+    expect(restored.closed).toBe(true);
+  });
+
+  it("Should mint fresh hosted tickets for each upgrade and fallback with the same cursor", async () => {
     setHostedBrowserMode(true);
     vi.useFakeTimers();
     let issued = 0;
@@ -239,9 +279,17 @@ describe("ticketed event source", () => {
     fallback.onerror?.(new Event("error"));
     expect(fallback.closed).toBe(true);
     await vi.advanceTimersByTimeAsync(500);
+    await FakeWebSocket.opened.waitForCount(2);
+    const retry = FakeWebSocket.instances[1];
+    const retryUrl = new URL(retry.url);
+    expect(retryUrl.pathname + retryUrl.search).toBe(
+      `${path}?last_event_id=41&remote_ticket=tkt_3`
+    );
+    expect(FakeEventSource.instances).toHaveLength(1);
+    retry.onclose?.(new Event("close"));
     await FakeEventSource.opened.waitForCount(2);
-    expect(FakeEventSource.instances[1].url).toBe(`${path}?after_sequence=41&remote_ticket=tkt_3`);
-    expect(FakeWebSocket.instances).toHaveLength(1);
+    expect(FakeEventSource.instances[1].url).toBe(`${path}?after_sequence=41&remote_ticket=tkt_4`);
+    expect(FakeWebSocket.instances).toHaveLength(2);
     source.close();
   });
 
