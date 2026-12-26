@@ -117,8 +117,14 @@ The `github_token` secret input is optional. You can enable the provider again w
 
 When `origin` is a fork, configure another remote for its parent to target upstream pull requests.
 CompozyOS checks the parent with GitHub and respects a remote marked as the base by `gh`.
-The dialog shows the fork owner and the target repository. Git still pushes to the fork.
-Without a matching parent remote, the pull request stays in the fork.
+Git expands `url.*.insteadOf` aliases before CompozyOS checks the remote URLs.
+The dialog shows the fork owner and the target repository. Without a matching parent remote, the pull request stays in the fork.
+
+Fetch the parent branches before you open the plan. The plan uses the recorded merge base first.
+If your branch tracks a differently named branch on the parent, the plan uses that branch next.
+Otherwise, it uses the parent's default branch.
+For example, if `feature` tracks `source/release`, the plan compares commits and reads the PR template from `source/release`.
+An explicit base overrides this selection. Git still pushes to `origin/feature` and preserves parent tracking.
 
 A missing or expired login reports `credential_absent` or `credential_expired`. Run `gh auth login` or update the bound token.
 Check permissions for `access_denied` and authorize the token for single sign-on for `sso_required`.

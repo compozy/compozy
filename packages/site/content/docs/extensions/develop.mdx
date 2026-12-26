@@ -470,7 +470,12 @@ uncommitted files in the caller's checkout. Child creation skips the worktree bo
 and leaves the caller's changes in place.
 A failed session acceptance rolls back a clean checkout created by that call. If Git cannot
 verify or remove the checkout safely, the host reports its path for recovery. A retry can
-adopt a checkout left by the same extension when its ID, name, branch, and base match.
+adopt a checkout from the same extension and profile when its ID, name and branch match.
+
+If checkout creation fails or stops after the host records the ID, reuse that ID.
+The host keeps the first base commit even if the parent advances.
+Retry and guarded discard preserve a failed checkout with modified, untracked or ignored files.
+They also preserve it when Git cannot verify its identity or status.
 
 Retry with the same annotation namespace, key, and name and the same parent, agent, worktree ID,
 and worktree name. The host returns the original receipt with `created: false`. A different

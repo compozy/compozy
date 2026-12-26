@@ -99,8 +99,15 @@ A entrada secreta `github_token` é opcional. Você pode reativar o provider ape
 
 Quando `origin` for um fork, configure outro remote para o repositório pai para direcionar os pull requests ao upstream.
 O CompozyOS confirma o repositório pai com o GitHub e respeita o remote marcado como base por `gh`.
-O diálogo mostra o dono do fork e o repositório de destino. O Git continua a enviar a branch ao fork.
-Sem um remote para o repositório pai, o pull request permanece no fork.
+O Git expande os aliases de `url.*.insteadOf` antes que o CompozyOS examine as URLs dos remotes.
+O diálogo mostra o dono do fork e o repositório de destino. Sem um remote para o repositório pai, o pull request permanece no fork.
+
+Atualize as branches do repositório pai com `git fetch` antes de abrir o plano.
+O plano usa primeiro a base de merge registrada.
+Depois, considera a branch do repositório pai que a sua branch acompanha, se os nomes forem diferentes.
+Nos demais casos, usa a branch padrão do repositório pai.
+Se `feature` acompanha `source/release`, o plano compara os commits e lê o template do PR em `source/release`.
+Uma base explícita tem prioridade. O Git envia a branch para `origin/feature` e mantém o tracking de `source/release`.
 
 Um login ausente ou expirado retorna `credential_absent` ou `credential_expired`. Execute `gh auth login` ou atualize o token vinculado.
 Verifique as permissões para `access_denied` e autorize o token para login único em caso de `sso_required`.
