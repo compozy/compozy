@@ -72,6 +72,10 @@ Browser login import · US-001 to US-003 · US-005 to US-007 · E2E-001 to E2E-0
 6. With an import from Dia, have an agent request a sign-in. Verify **Import from Dia** on the card and no list of browsers.
 7. Remove the Dia folder. Verify the paused state with the name of the Dia profile. Verify that the imported logins stay.
 8. Repeat steps 2 to 4 in Brazilian Portuguese.
+9. Use a Dia folder with three or more profiles. Set `profile.profiles_order` in its `Local State` to an order that is not
+   alphabetical, with the last used profile not first. Select **Choose sites** and choose **Dia**.
+   Verify that the profiles have that order, that the last used profile is selected, and that a text says that Dia can show
+   a different name. Choose **Chrome**. Verify that its last used profile is first and that the text is not there.
 
 ## Keep in sync
 

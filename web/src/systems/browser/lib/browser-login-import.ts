@@ -33,18 +33,29 @@ export type BrowserLoginImportPhase =
 
 const DEFAULT_BROWSER = "chrome";
 
-/** The short name of a source browser, and the name of its application, which macOS shows. */
-const loginBrowsers: Record<string, { name: string; app: string }> = {
+interface LoginBrowser {
+  name: string;
+  /** The name of its application, which macOS shows. */
+  app: string;
+  /** Its profile list can have other names than its interface. The order is usually the same. */
+  otherProfileNames?: boolean;
+}
+
+const loginBrowsers: Record<string, LoginBrowser> = {
   [DEFAULT_BROWSER]: { name: "Chrome", app: "Google Chrome" },
-  dia: { name: "Dia", app: "Dia" },
+  dia: { name: "Dia", app: "Dia", otherProfileNames: true },
 };
 
-function loginBrowser(id: string | undefined) {
+function loginBrowser(id: string | undefined): LoginBrowser {
   return loginBrowsers[id ?? DEFAULT_BROWSER] ?? { name: id ?? "", app: id ?? "" };
 }
 
 export function loginBrowserName(id: string | undefined) {
   return loginBrowser(id).name;
+}
+
+export function profileNamesCanDiffer(id: string | undefined) {
+  return loginBrowser(id).otherProfileNames === true;
 }
 
 export const emptyLoginSource: BrowserLoginImportFailure = { code: EMPTY_SOURCE, message: "" };

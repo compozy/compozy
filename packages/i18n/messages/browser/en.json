@@ -563,6 +563,7 @@
     "browser_login_import_keep_in_sync": "Keep in sync",
     "browser_login_import_source_browser": "Source browser",
     "browser_login_import_chrome_profile": "{browser} profile",
+    "browser_login_import_profile_names_differ": "{browser} can show a different name for a profile. The order is usually the same as in {browser}.",
     "browser_login_import_choose_sites": "Choose sites",
     "browser_login_import_not_now": "Not now",
     "browser_login_import_import_from_chrome": "Import from {browser}",

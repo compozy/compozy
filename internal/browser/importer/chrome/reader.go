@@ -81,6 +81,7 @@ type Config struct {
 type Reader struct {
 	folder         Folder
 	keychainItem   macsec.Item
+	ownOrder       bool
 	privateDir     string
 	keychain       macsec.Keychain
 	fingerprintKey func() ([]byte, error)
@@ -94,6 +95,7 @@ func New(config Config) *Reader {
 			app: config.App,
 		},
 		keychainItem:   config.Browser.item,
+		ownOrder:       config.Browser.ownOrder,
 		privateDir:     config.PrivateDir,
 		keychain:       config.Keychain,
 		fingerprintKey: config.FingerprintKey,
