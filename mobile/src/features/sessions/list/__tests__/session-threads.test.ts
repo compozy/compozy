@@ -430,6 +430,30 @@ describe("session filter", () => {
     expect(new SessionViewStore(storage).getFilter()).toEqual(unlabeled);
   });
 
+  it("Should retain the selected computer and a model whose name ends in a slash", () => {
+    const computers = only(
+      session("custom", {
+        runtime: {
+          status: "ready",
+          selection_revision: 0,
+          effective: { provider: "codex", model: "custom/preview/" },
+        },
+      }),
+      session("other")
+    );
+    const groups = filterGroups(computers, NO_FILTER, "en");
+    const models = groups.find(group => group.facet === "model")!.options;
+    const option = models.find(model => model.name === "custom/preview/")!;
+    const storage = createMemoryStore();
+    const list = new SessionViewStore(storage);
+    list.selectComputer("cmp_studio");
+    const chosen = toggleFilter(list.getFilter(), "model", option.value);
+    list.setFilter(chosen);
+    const restored = new SessionViewStore(storage).getFilter();
+    expect(restored).toEqual(chosen);
+    expect(outline(computers, restored)).toEqual([["Recent 1", "custom"]]);
+  });
+
   it("Should replace only the computer on a card tap and keep a cleared list clear", () => {
     const storage = createMemoryStore();
     const list = sessionViewStoreFor(storage);
@@ -506,6 +530,7 @@ describe("session filter", () => {
     JSON.stringify({ ...NO_FILTER, facets: { project: null } }),
     JSON.stringify({ ...NO_FILTER, facets: { agent: { match: "is", values: [1] } } }),
     JSON.stringify({ ...NO_FILTER, facets: { type: { match: "is", values: ["obsolete"] } } }),
+    JSON.stringify({ ...NO_FILTER, facets: { model: { match: "is", values: ["codex/"] } } }),
     JSON.stringify({ ...NO_FILTER, facets: { computer: { match: "is", values: ["a", "b"] } } }),
   ])("Should ignore an unreadable or obsolete saved filter (%s)", text => {
     const storage = createMemoryStore();

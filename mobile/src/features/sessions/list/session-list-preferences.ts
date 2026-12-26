@@ -4,6 +4,7 @@ import {
   NO_FILTER,
   NO_LABEL,
   isLabelFacet,
+  parseModelValue,
   type SessionListFilter,
   type FilterFacet,
 } from "./session-list-filter";
@@ -59,7 +60,7 @@ export function parseFilter(text: string | undefined): SessionListFilter {
     } else if (facet === "type") {
       if (!values.every(value => SESSION_KINDS.some(kind => kind === value))) return NO_FILTER;
     } else if (facet === "model") {
-      if (!values.every(value => value.indexOf("/") > 0 && !value.endsWith("/"))) return NO_FILTER;
+      if (!values.every(value => parseModelValue(value) !== null)) return NO_FILTER;
     } else if (isLabelFacet(facet)) {
       if (unlabeled && values.length > 0) return NO_FILTER;
       if (unique.has(NO_LABEL) && (match !== "is" || values.length !== 1)) return NO_FILTER;

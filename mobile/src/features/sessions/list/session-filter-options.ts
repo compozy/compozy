@@ -20,6 +20,7 @@ import {
   isLabelFacet,
   modelOf,
   modelValue,
+  parseModelValue,
   providerName,
   toggleAutomation,
   toggleFilter,
@@ -83,10 +84,10 @@ function absentOption(
 }
 
 function modelOption(value: string): FilterOption {
-  const split = value.indexOf("/");
-  const provider = value.slice(0, split);
-  const every = value === anyModel(provider);
-  const name = every ? providerName(provider) : modelName(value.slice(split + 1));
+  const parsed = parseModelValue(value);
+  if (!parsed) return { value, name: value };
+  const { provider, model } = parsed;
+  const name = value === anyModel(provider) ? providerName(provider) : modelName(model);
   return { value, name, provider };
 }
 
