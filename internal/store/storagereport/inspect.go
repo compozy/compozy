@@ -25,52 +25,53 @@ const (
 	eventLimit  = 4096
 )
 
-func inspect(ctx context.Context, file candidate, kind string) (sample Sample, err error) {
-	ctx, cancel := context.WithTimeout(ctx, fileTimeout)
-	defer cancel()
+func inspect(ctx context.Context, file candidate, kind string, full bool) (sample Sample, err error) {
+	if !full {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, fileTimeout)
+		defer cancel()
+	}
 	db, err := store.OpenSQLiteReadPool(ctx, file.path)
 	if err != nil {
 		return sample, err
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
-	// The pool enforces mode=ro and query_only. A deferred transaction pins a single WAL snapshot.
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return sample, err
-	}
-	defer func() {
-		if rollbackErr := tx.Rollback(); !errors.Is(rollbackErr, sql.ErrTxDone) {
-			err = errors.Join(err, rollbackErr)
-		}
-	}()
+	// Each statement has its own read transaction so checkpoints can advance between objects.
 	sample.FileBytes = file.size
 	sample.WALBytes = file.wal
-	if err = tx.QueryRowContext(ctx, "PRAGMA page_size").Scan(&sample.PageSize); err != nil {
+	if err = db.QueryRowContext(ctx, "PRAGMA page_size").Scan(&sample.PageSize); err != nil {
 		return sample, err
 	}
-	if err = tx.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&sample.FreePages); err != nil {
+	if err = db.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&sample.FreePages); err != nil {
 		return sample, err
 	}
 	if kind == sessionKind {
-		if err = sample.readContent(ctx, tx); err != nil {
+		if err = sample.readContent(ctx, db, full); err != nil {
 			return sample, err
 		}
 	}
-	if err = sample.readObjects(ctx, tx); err != nil {
+	if err = sample.readObjects(ctx, db, full); err != nil {
 		return sample, err
 	}
 	return sample, nil
 }
 
-func (s *Sample) readObjects(ctx context.Context, tx *sql.Tx) error {
-	rows, err := tx.QueryContext(ctx, `SELECT type, name FROM sqlite_schema
- WHERE rootpage > 0 AND type IN ('table','index') LIMIT ?`, objectLimit+1)
+func queryLimit(full bool, maximum int) int {
+	if full {
+		return -1
+	}
+	return maximum + 1
+}
+
+func (s *Sample) readObjects(ctx context.Context, db *sql.DB, full bool) error {
+	rows, err := db.QueryContext(ctx, `SELECT type, name FROM sqlite_schema
+ WHERE rootpage > 0 AND type IN ('table','index') LIMIT ?`, queryLimit(full, objectLimit))
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		if len(s.Objects) == objectLimit {
+		if !full && len(s.Objects) == objectLimit {
 			s.ObjectsSampled = true
 			break
 		}
@@ -86,10 +87,18 @@ func (s *Sample) readObjects(ctx context.Context, tx *sql.Tx) error {
 	remaining := pageLimit
 	for i := range s.Objects {
 		object := &s.Objects[i]
+		if full {
+			if err := db.QueryRowContext(ctx, `SELECT pgsize FROM dbstat WHERE name = ? AND aggregate = TRUE`, object.Name).
+				Scan(&object.Bytes); err != nil {
+				return err
+			}
+			object.Name = publicName(object.Name)
+			continue
+		}
 		// Divide the remaining page budget among all objects. Small indexes return unused pages.
 		limit := remaining / (len(s.Objects) - i)
 		var pages int
-		err := tx.QueryRowContext(ctx, `SELECT count(*) FROM
+		err := db.QueryRowContext(ctx, `SELECT count(*) FROM
    (SELECT pgsize FROM dbstat WHERE name = ? LIMIT ?)`, object.Name, limit+1).Scan(&pages)
 		if err != nil {
 			return err
@@ -103,22 +112,27 @@ func (s *Sample) readObjects(ctx context.Context, tx *sql.Tx) error {
 	}
 	slices.SortFunc(
 		s.Objects,
-		func(a, b Object) int { return cmp.Or(cmp.Compare(b.Bytes, a.Bytes), cmp.Compare(a.Name, b.Name)) },
+		func(a, b Object) int {
+			if s.ObjectsSampled {
+				return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name))
+			}
+			return cmp.Or(cmp.Compare(b.Bytes, a.Bytes), cmp.Compare(a.Name, b.Name))
+		},
 	)
 	return nil
 }
 
-func (s *Sample) readContent(ctx context.Context, tx *sql.Tx) error {
+func (s *Sample) readContent(ctx context.Context, db *sql.DB, full bool) error {
 	// octet_length uses the stored length without materializing the payload or its overflow pages.
-	rows, err := tx.QueryContext(ctx, `SELECT substr(type,1,64), octet_length(content)
- FROM events ORDER BY rowid DESC LIMIT ?`, eventLimit+1)
+	rows, err := db.QueryContext(ctx, `SELECT substr(type,1,64), octet_length(content)
+ FROM events ORDER BY rowid DESC LIMIT ?`, queryLimit(full, eventLimit))
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	totals := map[string]Content{}
 	for i := 0; rows.Next(); i++ {
-		if i == eventLimit {
+		if !full && i == eventLimit {
 			s.ContentSampled = true
 			break
 		}

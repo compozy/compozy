@@ -9,16 +9,45 @@ import (
 )
 
 func newDaemonStorageCommand(deps commandDeps) *cobra.Command {
-	return &cobra.Command{
+	var full bool
+	var kind string
+	command := &cobra.Command{
 		Use:   "storage",
 		Short: "Report local database sizes and sample session content by event type",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if cmd.Flags().Changed("kind") && !full {
+				return cliErrorf("cli: --kind requires --full")
+			}
+			selected := strings.TrimSpace(kind)
+			if cmd.Flags().Changed("kind") {
+				switch selected {
+				case "core", "search", "telemetry", "session", "workspace":
+				default:
+					return cliErrorf("cli: --kind must be core, telemetry, search, session or workspace")
+				}
+			}
 			home, err := deps.resolveHome()
 			if err != nil {
 				return err
 			}
-			report, err := storagereport.Read(cmd.Context(), home.HomeDir)
+			options := storagereport.Options{Full: full, Kind: selected}
+			format, err := resolveOutputFormat(cmd)
+			if err != nil {
+				return err
+			}
+			if full && format == OutputHuman {
+				options.Progress = func(group string, current, total int) {
+					fmt.Fprintf(
+						cmd.ErrOrStderr(),
+						humanLabel("Inspecting %s · file %s of %s")+"\n",
+						group,
+						humanNumber(int64(current)),
+						humanNumber(int64(total)),
+					)
+				}
+			}
+			report, err := storagereport.Read(cmd.Context(), home.HomeDir, options)
 			if err != nil {
 				return wrapCLIError("cli: read storage report", err)
 			}
@@ -28,6 +57,9 @@ func newDaemonStorageCommand(deps commandDeps) *cobra.Command {
 			})
 		},
 	}
+	command.Flags().BoolVar(&full, "full", false, "Read every database, page and event")
+	command.Flags().StringVar(&kind, "kind", "", "Limit --full to core, telemetry, search, session or workspace")
+	return command
 }
 
 func formatStorageReport(report storagereport.Report) string {
@@ -40,6 +72,18 @@ func formatStorageReport(report storagereport.Report) string {
 		fmt.Fprintf(&out, humanLabel("%s · files %s · database %s · WAL %s · inspected %s · unreadable %s")+"\n",
 			db.Kind, humanNumber(int64(db.Files)), humanBytes(db.FileBytes), humanBytes(db.WALBytes),
 			humanNumber(int64(len(db.Samples))), humanNumber(int64(db.Unreadable)))
+		if db.Files > 0 {
+			share := fmt.Sprintf("%.2f%%", 100*db.SampleFraction)
+			if usePortuguese() {
+				share = strings.Replace(share, ".", ",", 1)
+			}
+			fmt.Fprintf(
+				&out,
+				"  "+humanLabel("Inspected files cover %s (%s of recorded database and WAL bytes).")+"\n",
+				humanBytes(db.SampleBytes),
+				share,
+			)
+		}
 		if db.InventoryPartial {
 			out.WriteString("  " + humanLabel("Incomplete file inventory.") + "\n")
 		}
@@ -48,7 +92,11 @@ func formatStorageReport(report storagereport.Report) string {
 				humanNumber(int64(i+1)), humanBytes(sample.FileBytes), humanBytes(sample.WALBytes),
 				humanNumber(sample.FreePages), humanBytes(sample.PageSize))
 			if sample.ObjectsSampled {
-				out.WriteString("    " + humanLabel("Partial page counts. ≥ indicates a lower bound.") + "\n")
+				out.WriteString(
+					"    " + humanLabel(
+						"Partial page counts. ≥ indicates a lower bound. Use --full for exact sizes.",
+					) + "\n",
+				)
 			}
 			for _, object := range sample.Objects {
 				label := humanLabel("Table")

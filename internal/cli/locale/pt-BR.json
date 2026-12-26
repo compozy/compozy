@@ -1,4 +1,6 @@
 {
+    "Read every database, page and event": "Ler todos os bancos, páginas e eventos",
+    "Limit --full to core, telemetry, search, session or workspace": "Limitar --full a core, telemetry, search, session ou workspace",
     "Report local database sizes and sample session content by event type": "Mostrar tamanhos dos bancos locais e uma amostra do conteúdo das sessões por tipo de evento",
     "Remove the home, sessions and backups. Protect changed, untracked and ignored files in worktrees": "Remover a pasta inicial, sessões e backups. Proteger arquivos alterados, não rastreados e ignorados nas worktrees",
     "Confirm permanent removal of CompozyOS home data": "Confirmar a exclusão permanente dos dados da pasta inicial do CompozyOS",

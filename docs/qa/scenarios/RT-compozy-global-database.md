@@ -44,3 +44,5 @@ measurements and shutdown evidence. These checks do not claim a desktop or produ
 4. Check free pages, table and index sizes, and event counts by type.
 5. Confirm that both formats identify partial data and omit session IDs, paths and event text.
 6. Confirm that the session continues to write events.
+7. Run `compozy daemon storage --full --kind core`. Check stderr progress and exact sizes for the core database only.
+8. Confirm that JSON mode omits progress and Ctrl+C stops a full scan.

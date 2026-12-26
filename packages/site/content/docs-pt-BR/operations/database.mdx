@@ -17,7 +17,13 @@ Use `compozy daemon storage` para texto ou `compozy daemon storage -o json` para
 O comando abre snapshots SQLite somente para leitura. Ele dispensa o reinício do daemon e o lock de escrita.
 O relatório separa bytes do banco e do WAL para os grupos core, telemetria, busca, sessão e workspace.
 
-O inventário examina até 8.192 entradas em cada diretório de sessões e workspaces.
+Use `compozy daemon storage --full --kind core` para obter tamanhos exatos de tabelas e índices.
+Escolha `core`, `telemetry`, `search`, `session` ou `workspace`. Omita `--kind` para ler todos os grupos.
+A leitura completa inclui todos os eventos e pode levar minutos. Cada objeto usa uma transação de leitura separada.
+Gravações simultâneas podem alterar os totais. O modo texto mostra o progresso em stderr. Pressione Ctrl+C para cancelar.
+Os campos `sample_bytes` e `sample_fraction` indicam a parcela de bytes de banco e WAL dos arquivos inspecionados.
+
+Por padrão, o inventário examina até 8.192 entradas em cada diretório de sessões e workspaces.
 Ele detalha os oito maiores bancos por grupo, pelo tamanho combinado. Cada arquivo tem 750 ms para consultas.
 O relatório tem um limite de oito segundos. Os arquivos podem mudar entre as medições.
 
