@@ -95,7 +95,7 @@ func (r *repoBase) withImmediateTransaction(
 			return err
 		}
 		if len(transaction.decisions.pending) > 0 {
-			if err := transaction.decisions.collect(ctx, sqlcgen.New(transaction), r.now()); err != nil {
+			if err := transaction.collectSessionDecisions(ctx, r.now()); err != nil {
 				return err
 			}
 		}

@@ -69,7 +69,7 @@ func (g *GlobalDB) ChangeCredentialSource(ctx context.Context, in CredentialSour
 		g.db,
 		"change credential source",
 		func(ctx context.Context, exec *store.WriteTx) error {
-			t := &credentialTx{ctx, sqlcgen.New(exec), g.SessionRepo.now().UTC()}
+			t := newCredentialWriter(ctx, exec, g.SessionRepo.now().UTC())
 			a, err := t.checkSourceChange(in)
 			if err != nil {
 				return err
@@ -255,7 +255,7 @@ func (t *credentialTx) endAccess(
 	return changes, nil
 }
 func endReplacementCredentials(ctx context.Context, exec globalSQLExecutor, id string) error {
-	t := &credentialTx{ctx, sqlcgen.New(exec), time.Now().UTC()}
+	t := newCredentialWriter(ctx, exec, time.Now().UTC())
 	changes, err := t.endAccess("", id, "session_ended", nil)
 	if tx, ok := exec.(*outboxSignalExecutor); ok && err == nil {
 		tx.decisions.changes = append(tx.decisions.changes, changes...)
@@ -263,7 +263,7 @@ func endReplacementCredentials(ctx context.Context, exec globalSQLExecutor, id s
 	return err
 }
 func (g *SessionRepo) DueCredentialWakes(ctx context.Context) ([]credential.Request, error) {
-	t := &credentialTx{ctx, g.readQueries, g.now()}
+	t := &credentialTx{ctx: ctx, q: g.readQueries, now: g.now()}
 	return t.requests(t.q.DueCredentialWakes(ctx))
 }
 func (g *SessionRepo) CompleteCredentialWake(ctx context.Context, id, state string) error {

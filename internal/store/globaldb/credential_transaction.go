@@ -13,9 +13,14 @@ import (
 )
 
 type credentialTx struct {
-	ctx context.Context
-	q   *sqlcgen.Queries
-	now time.Time
+	ctx  context.Context
+	q    *sqlcgen.Queries
+	now  time.Time
+	exec globalSQLExecutor
+}
+
+func newCredentialWriter(ctx context.Context, exec globalSQLExecutor, now time.Time) *credentialTx {
+	return &credentialTx{ctx: ctx, q: sqlcgen.New(exec), now: now, exec: exec}
 }
 
 func (g *SessionRepo) readCredentials(ctx context.Context, fn func(*sqlcgen.Queries) error) (err error) {
@@ -37,7 +42,7 @@ func (g *SessionRepo) CredentialRead(
 ) error {
 	return g.readCredentials(ctx, func(q *sqlcgen.Queries) error {
 		now := clock().UTC()
-		return fn(&credentialTx{ctx, q, now}, now)
+		return fn(&credentialTx{ctx: ctx, q: q, now: now}, now)
 	})
 }
 
@@ -48,7 +53,7 @@ func (g *SessionRepo) CredentialTransaction(
 ) error {
 	return g.withImmediateTransaction(ctx, "credential", func(exec globalSQLExecutor) error {
 		now := clock().UTC()
-		return fn(&credentialTx{ctx, sqlcgen.New(exec), now}, now)
+		return fn(newCredentialWriter(ctx, exec, now), now)
 	})
 }
 func credentialTimestamp(t time.Time) sql.NullInt64 {
@@ -214,7 +219,7 @@ func (t *credentialTx) Touch(id string) error {
 	)
 }
 func (t *credentialTx) attention(id string, delta int64) error {
-	return credentialAffected(
+	if err := credentialAffected(
 		t.q.CredentialAttention(
 			t.ctx,
 			sqlcgen.CredentialAttentionParams{
@@ -223,7 +228,11 @@ func (t *credentialTx) attention(id string, delta int64) error {
 				ChangedAt: sql.NullString{String: store.FormatTimestamp(t.now), Valid: true},
 			},
 		),
-	)
+	); err != nil {
+		return err
+	}
+	recordCaseCredentialChange(t.ctx, t.exec, id, t.now)
+	return nil
 }
 func (t *credentialTx) NextExpiry() (time.Time, error) {
 	at, err := t.q.NextCredentialExpiry(t.ctx)

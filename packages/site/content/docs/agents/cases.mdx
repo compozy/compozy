@@ -71,6 +71,9 @@ the stage is `worked`. See the [`compozy case`](/docs/cli/case) reference.
 | Ended, no result recorded | All work ended and no record says how.                                                                  |
 | Unknown                   | Records are missing, so no state can be decided.                                                        |
 
+An open password request keeps the case in "Needs you" after the turn ends.
+The current attempt shows the wait and keeps the recorded turn result and end time.
+
 A finished turn or a reply is never a result. "Resolved" comes only from the source
 (`status: "resolved"`) or from you. An agent cannot state it, and a merged pull request reads
 Delivered: it proves that code changed, not that the problem stopped. A draft pull request or one with
