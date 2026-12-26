@@ -38,6 +38,9 @@ const (
 	UseReading   = "reading"
 	UseStarting  = "starting"
 
+	// StdinIncompleteCode marks a delivered use whose stdin writer failed later.
+	StdinIncompleteCode = "credential_stdin_incomplete"
+
 	AdmissionNever = "never"
 	AdmissionOpen  = "open"
 	ActorSystem    = "system"

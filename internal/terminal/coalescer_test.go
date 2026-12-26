@@ -93,7 +93,7 @@ func TestCredentialOutput(t *testing.T) {
 				}
 			}
 			f := &credentialFilter{}
-			defer f.close()
+			t.Cleanup(f.close)
 			if _, err := f.reserve([]credential.BoundSecret{{Value: credential.NewSecret(v)}}); err != nil {
 				t.Fatal(err)
 			}

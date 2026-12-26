@@ -275,10 +275,3 @@ func (g *SessionRepo) CompleteCredentialWake(ctx context.Context, id, state stri
 		return err
 	})
 }
-func (g *SessionRepo) MarkCredentialStdinIncomplete(ctx context.Context, id string) error {
-	return g.executeWriteQuery(
-		ctx,
-		"record incomplete credential input",
-		func(ctx context.Context, q *sqlcgen.Queries) error { return q.MarkCredentialStdinIncomplete(ctx, id) },
-	)
-}

@@ -84,6 +84,7 @@ import {
 } from "@/systems/session";
 import { SessionChatRuntimeProvider } from "@/systems/session/components/session-chat-runtime-provider";
 import { primarySessionFixture, sessionTranscriptFixture } from "@/systems/session/mocks/fixtures";
+import { runtimeIdentityFixture } from "@/systems/status/mocks/fixtures";
 import { SessionSideDraftComposer } from "@/systems/session/components/side-chat/session-side-draft-composer";
 import { emptySideDraft } from "@/systems/session/contexts/session-side-panel-state";
 import type { SideDraftComposerModel } from "@/systems/session/hooks/use-side-draft-composer";
@@ -428,6 +429,8 @@ function createFetchMock(options?: {
   let voiceRequests = 0;
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const pathname = getPathname(input);
+
+    if (pathname === "/api/status/identity") return jsonResponse(runtimeIdentityFixture);
 
     if (pathname === "/api/voice") {
       return jsonResponse({

@@ -491,11 +491,11 @@ describe("useSessionCatalogStreams", () => {
     const client = createQueryClient();
     const read = vi.fn().mockResolvedValue({ requests: [], recent: [] });
     let source: FakeCatalogEventSource | undefined;
+    // A new factory opens a new stream, so all renders share this one, as in the app.
+    const factory = (url: string) => (source = new FakeCatalogEventSource(url));
     const { unmount } = renderHook(
       () => {
-        useSessionCatalogStreams({
-          eventSourceFactory: url => (source = new FakeCatalogEventSource(url)),
-        });
+        useSessionCatalogStreams({ eventSourceFactory: factory });
         useQuery({
           queryKey: credentialKeysFor().sessionRequests(SESSION_ID),
           queryFn: read,

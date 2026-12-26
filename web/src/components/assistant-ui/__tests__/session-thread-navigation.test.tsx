@@ -15,6 +15,7 @@ import { sessionKeys } from "@/systems/session/lib/query-keys";
 import type { SessionTranscriptData } from "@/systems/session/lib/session-transcript-query";
 import { primarySessionFixture } from "@/systems/session/mocks";
 import type { SessionMessage, SessionTranscriptSearchResponse } from "@/systems/session/types";
+import { runtimeIdentityFixture } from "@/systems/status/mocks/fixtures";
 
 import { SessionThread } from "../session-thread";
 
@@ -230,6 +231,7 @@ function createFetchMock(
       "http://localhost"
     );
     const pathname = url.pathname.replace(/^\/c\/cmp_remote\//, "/");
+    if (pathname === "/api/status/identity") return jsonResponse(runtimeIdentityFixture);
     if (pathname === "/api/sessions") return jsonResponse({ sessions: [primarySessionFixture] });
     if (pathname === SESSION_PATH) return jsonResponse({ session: primarySessionFixture });
     if (pathname === `${SESSION_PATH}/transcript`) {

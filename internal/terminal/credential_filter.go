@@ -195,7 +195,7 @@ func (s *credentialStream) feed(patterns *[256][]credentialPattern, input []byte
 		for _, match := range s.matches {
 			p := match.pattern
 			final := match.size == len(p.text)-1
-			if match.size != 0 && !(final && p.last != "" && strings.IndexByte(p.last, b) >= 0) &&
+			if match.size != 0 && (!final || strings.IndexByte(p.last, b) < 0) &&
 				p.text[match.size] != b {
 				continue
 			}

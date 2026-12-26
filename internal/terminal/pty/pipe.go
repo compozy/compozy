@@ -108,20 +108,7 @@ func startPipe(parent context.Context, spec ProcSpec) (Proc, error) {
 			outputWriter.Close(),
 		)
 	}
-	proc.waiter.start(func() waitResult {
-		runErr := runner.Run(ctx, program)
-		proc.signalReady(runErr)
-		closeErr := errors.Join(closeReader(), outputWriter.Close())
-		exit := proc.pipeExit(runErr)
-		if _, ok := runErr.(interp.ExitStatus); ok {
-			runErr = nil
-		}
-		// Close cancels the runner. The recorded exit already describes that stop.
-		if exit.Cause != exitCauseUnknown && errors.Is(runErr, context.Canceled) {
-			runErr = nil
-		}
-		return waitResult{exit: exit, err: errors.Join(runErr, closeErr)}
-	})
+	proc.runPipe(ctx, runner, program, func() error { return errors.Join(closeReader(), outputWriter.Close()) })
 	<-proc.ready
 	proc.mu.RLock()
 	startErr := proc.startErr
@@ -132,6 +119,23 @@ func startPipe(parent context.Context, spec ProcSpec) (Proc, error) {
 		return nil, errors.Join(fmt.Errorf("terminal pipe: start %q: %w", spec.Argv[0], startErr), closeErr, waitErr)
 	}
 	return proc, nil
+}
+
+func (p *pipeProc) runPipe(ctx context.Context, runner *interp.Runner, program *syntax.File, closePipes func() error) {
+	p.waiter.start(func() waitResult {
+		runErr := runner.Run(ctx, program)
+		p.signalReady(runErr)
+		closeErr := closePipes()
+		exit := p.pipeExit(runErr)
+		if _, ok := runErr.(interp.ExitStatus); ok {
+			runErr = nil
+		}
+		// Close cancels the runner. The recorded exit already describes that stop.
+		if exit.Cause != exitCauseUnknown && errors.Is(runErr, context.Canceled) {
+			runErr = nil
+		}
+		return waitResult{exit: exit, err: errors.Join(runErr, closeErr)}
+	})
 }
 
 // execHandler starts the payload at its actor-bound priority before reporting readiness.

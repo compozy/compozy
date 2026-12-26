@@ -308,27 +308,9 @@ func (m *Service) startExec(
 	item.runsCommand = true
 	item.activity.command = true
 	item.environmentRelease = release
-	processRecord, err := m.processRegistration(ctx, item, spec)
-	if err != nil {
-		cleanupErr := cleanupUnregisteredProcess(ctx, proc)
-		item.cancel()
-		if item.vt != nil {
-			cleanupErr = errors.Join(cleanupErr, item.vt.Close())
-		}
-		if delivery != nil {
-			delivery.finish(ctx, m, "terminal_registration_failed")
-			delivery.filter.close()
-		}
-		return nil, errors.Join(err, cleanupErr)
+	if err := m.registerExec(ctx, item, spec, delivery); err != nil {
+		return nil, err
 	}
-	if delivery != nil {
-		if spec.CredentialStdin {
-			item.stdin = delivery
-		} else {
-			delivery.finish(ctx, m, "")
-		}
-	}
-	item.processRecord = processRecord
 	item.worktreeRelease = releaseWorktree
 	releaseWorktree = nil
 	releaseCommandID = false
