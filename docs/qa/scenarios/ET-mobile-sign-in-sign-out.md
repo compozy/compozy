@@ -119,3 +119,6 @@ app build numbers, the CompozyOS version on each computer, and the `cloud-v*` ta
 1. Set a staging minimum above the installed release. Start enrollment with Apple and with a browser provider.
 2. Verify the update message on each platform. Check that the cloud created no device.
 3. Remove the minimum and sign in again. Confirm that a supported build can sign out with the floor enabled.
+4. Delay the Computers list response. Open Needs You and receive the update message from the newer request.
+5. Release the older successful response. Verify that the message remains and no computer reconnects.
+6. Reverse the two responses after a rollback. The older refusal cannot hide the restored computers.
