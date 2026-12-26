@@ -928,13 +928,18 @@ session_env = { PROJECT_LABEL = "env:PROJECT_LABEL" }
 		assertRoutes(false)
 	})
 	assertEffective(first, "user-provider", PermissionModeApproveReads, 0)
-	approveConfigFixture(t, home, first, file)
-	assertEffective(first, "project-provider", PermissionModeApproveAll, 1)
 	alias := filepath.Join(t.TempDir(), "project")
 	if err := os.Symlink(first, alias); err != nil {
 		t.Fatal(err)
 	}
-	assertEffective(alias, "project-provider", PermissionModeApproveAll, 1)
+	// The workspace resolver supplies the physical root even when the operator approved an alias.
+	approveConfigFixture(t, home, alias, file)
+	assertEffective(first, "project-provider", PermissionModeApproveAll, 1)
+	writeFile(t, WorkspaceDotEnvFile(first), "PROJECT_LABEL=fixture\n")
+	if _, err := LoadForHome(home, WithWorkspaceRoot(alias)); !errors.Is(err, ErrDotEnvUnsupported) {
+		t.Fatalf("load .env through the approved alias = %v, want ErrDotEnvUnsupported", err)
+	}
+	assertEffective(first, "project-provider", PermissionModeApproveAll, 1)
 	assertEffective(second, "user-provider", PermissionModeApproveReads, 0)
 	const skill = ".agents/skills/review/SKILL.md"
 	writeFile(t, filepath.Join(first, skill), "review")

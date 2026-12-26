@@ -106,6 +106,7 @@ var Matrix = []Rule{
 	{Pattern: "mcp.tool_call_timeout", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "mcp-servers.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "mcp_servers", Lifecycle: Live, DiffClass: DiffClassLive},
+	{Pattern: "project_approvals", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "hooks.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "extensions.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	// A session start reads its project config from the file, so a new session uses these keys at once.
