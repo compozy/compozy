@@ -1,5 +1,6 @@
 export { Extension } from "./extension.js";
-export { HostAPI } from "./host-api.js";
+export type { HookHandler, HookOptions } from "./extension-hooks.js";
+export { HostAPI, type HostCallOptions } from "./host-api.js";
 export {
   registerSessionSubscriber,
   SESSION_CHANGED_METHOD,
@@ -30,8 +31,9 @@ export {
   ensureRPCError,
   errorFromObject,
   isRPCError,
+  newToolFailure,
 } from "./errors.js";
-export type { ToolExecutionData } from "./errors.js";
+export type { ToolExecutionData, ToolFailureCategory } from "./errors.js";
 export {
   FORGE_CAPABILITIES_METHOD,
   FORGE_PR_CREATE_METHOD,
@@ -52,6 +54,8 @@ export type { ViewProviderHandlers, ViewProviderOptions } from "./view-provider.
 export { ViewSessionRegistry } from "./view-session-registry.js";
 export { canonicalJSON, schemaDigest } from "./schema-digest.js";
 export type {
+  CloseCallback,
+  ReadyCallback,
   ExtensionContext,
   ExtensionDescribeProcess,
   ExtensionHandler,

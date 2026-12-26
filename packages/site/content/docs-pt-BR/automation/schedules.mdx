@@ -23,6 +23,8 @@ Os jobs podem vir da configuração TOML, de definições fornecidas por pacotes
 
 Escolha o fuso IANA local em **Configurações → Geral → Fuso horário** ou com `compozy config set defaults.timezone America/Sao_Paulo`. Os agendamentos herdam esse fuso. Para usar outro fuso nos agendamentos, defina-o em **Configurações → Automação → Fuso horário dos agendamentos** ou com `compozy config set automation.timezone <zone>`. Escreva o cron na hora local. Uma diferença fixa em relação a UTC deixa de funcionar quando o horário de verão muda essa diferença. Revise os agendamentos existentes antes de mudar o fuso compartilhado. Depois, reinicie o CompozyOS para aplicar a mudança. Os cursores de cron são recalculados no novo fuso. Agendamentos por intervalo ou horário absoluto mantêm os horários. Um disparo já adiado mantém a identidade original e ocorre uma vez antes da retomada pelo novo cursor de cron. A atualização de versão por si só preserva os cursores e as compensações pendentes.
 
+O editor de agendamentos mostra os fusos horários que seu dispositivo aceita. Ele também mantém o fuso salvo. Para mudar um cron personalizado, edite a expressão ou substitua o cron por um agendamento em dias úteis.
+
 ## Navegue pelo catálogo de jobs
 
 O comando `compozy automation jobs -o json` retorna uma página do catálogo com contagens. Antes de paginar, o daemon filtra por `scope`, `workspace`, `source` da definição (`config`, `package` ou `dynamic`), estado de ativação, Loop de destino, tipo de destino e texto. A resposta mantém as linhas em `jobs` e informa o `total` exato, o `limit` aplicado, `has_more` e `next_cursor` em `page`.
@@ -31,7 +33,7 @@ A flag `--target agent|agent_instance|loop` seleciona o tipo de destino. A rota 
 
 Use `--limit` para limitar cada leitura e `--cursor` para continuar. O cursor está associado aos filtros que o criaram. Volte à primeira página se mudar algum filtro. Consulte todas as flags na referência gerada de [`compozy automation jobs`](/docs/cli/automation/jobs).
 
-Cada job na lista e o job individual retornado por `get` incluem a execução mais recente em `last_run` (`id`, `status`, `started_at`, `ended_at` e, para um disparo ignorado, `skip_reason`). O campo fica ausente se o job nunca foi executado. A tabela para leitura mostra o resultado na coluna **Last Run**, como `failed 7h ago`. Um disparo ignorado aparece como `skipped` ou, se o CompozyOS estava desligado no início, `missed`. Consulte [Confira se uma automação funcionou](/docs/automation#check-whether-an-automation-worked).
+Cada job na lista e o job individual retornado por `get` incluem a execução mais recente em `last_run` (`id`, `status`, `started_at`, `ended_at` e, para um disparo ignorado, `skip_reason`). O campo fica ausente se o job nunca foi executado. A tabela para leitura mostra o resultado na coluna **Last Run**, como `failed 7h ago`. Um disparo ignorado aparece como `skipped` ou, se o prazo para iniciar terminou, `missed`. Consulte [Confira se uma automação funcionou](/docs/automation#check-whether-an-automation-worked).
 
 ## Fluxo de execução
 

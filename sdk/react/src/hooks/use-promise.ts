@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { DependencyList } from "react";
 
 import { runViewSync } from "../reconciler.js";
@@ -24,85 +24,75 @@ export interface PromiseResult<T> {
 export function usePromise<T>(
   operation: (signal: AbortSignal) => Promise<T> | T,
   dependencies: DependencyList,
-  options: PromiseHookOptions = {}
+  options: PromiseHookOptions = {},
+  cached?: T
 ): PromiseResult<T> {
-  const keepPreviousData = options.keepPreviousData !== false;
   const runtime = useViewRuntime();
   const [previousDependencies, setPreviousDependencies] = useState<DependencyList>(dependencies);
   const [generation, setGeneration] = useState(0);
-  const runOperation = useEffectEvent(async (signal: AbortSignal) => await operation(signal));
+  const active = useRef<AbortController | undefined>(undefined);
   const [state, setState] = useState<{
     data: T | undefined;
     isLoading: boolean;
     error: unknown;
-  }>(() => ({ data: undefined, isLoading: true, error: undefined }));
+  }>(() => ({ data: cached, isLoading: true, error: undefined }));
 
   if (!areDependenciesEqual(previousDependencies, dependencies)) {
     setPreviousDependencies(dependencies);
     setGeneration(current => current + 1);
     setState(current => ({
-      data: keepPreviousData ? current.data : undefined,
+      data: cached !== undefined || options.keepPreviousData === false ? cached : current.data,
       isLoading: true,
       error: undefined,
     }));
   }
 
-  const run = async (options?: PromiseMutationOptions<T>): Promise<T | undefined> => {
+  const run = async (mutation?: PromiseMutationOptions<T>): Promise<T | undefined> => {
+    if (runtime.signal.aborted) return undefined;
+    active.current?.abort();
+    const controller = new AbortController();
+    active.current = controller;
+    const abort = () => controller.abort(runtime.signal.reason);
+    runtime.signal.addEventListener("abort", abort, { once: true });
     const previous = state.data;
-    if (options?.optimisticUpdate) {
-      runViewSync(() => {
-        setState(current => ({
-          data: options.optimisticUpdate?.(current.data),
-          isLoading: true,
-          error: undefined,
-        }));
-      });
-    }
     try {
-      const data = await operation(runtime.signal);
-      if (!runtime.signal.aborted) {
-        runViewSync(() => {
-          setState({ data, isLoading: false, error: undefined });
-        });
-      }
-      return data;
-    } catch (error) {
-      if (!runtime.signal.aborted) {
+      if (mutation?.optimisticUpdate) {
         runViewSync(() => {
           setState(current => ({
-            data: options?.rollbackOnError ? previous : current.data,
+            data: mutation.optimisticUpdate?.(current.data),
+            isLoading: true,
+            error: undefined,
+          }));
+        });
+      }
+      const data = await operation(controller.signal);
+      if (controller.signal.aborted) return undefined;
+      runViewSync(() => setState({ data, isLoading: false, error: undefined }));
+      return data;
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        runViewSync(() => {
+          setState(current => ({
+            data: mutation?.rollbackOnError ? previous : current.data,
             isLoading: false,
             error,
           }));
         });
       }
       return undefined;
+    } finally {
+      runtime.signal.removeEventListener("abort", abort);
     }
   };
 
+  const refresh = useEffectEvent(() => run());
   useEffect(() => {
-    const controller = new AbortController();
-    const abort = () => controller.abort(runtime.signal.reason);
-    runtime.signal.addEventListener("abort", abort, { once: true });
-    void Promise.resolve().then(async () => {
-      try {
-        const data = await runOperation(controller.signal);
-        if (!controller.signal.aborted) {
-          runViewSync(() => {
-            setState({ data, isLoading: false, error: undefined });
-          });
-        }
-      } catch (error) {
-        if (!controller.signal.aborted) {
-          runViewSync(() => {
-            setState(current => ({ ...current, isLoading: false, error }));
-          });
-        }
-      }
-    });
+    let mounted = true;
+    void Promise.resolve().then(() => (mounted && !active.current ? refresh() : undefined));
     return () => {
-      runtime.signal.removeEventListener("abort", abort);
-      controller.abort();
+      mounted = false;
+      active.current?.abort();
+      active.current = undefined;
     };
   }, [generation, runtime.signal]);
 

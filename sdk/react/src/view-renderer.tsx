@@ -33,6 +33,7 @@ export interface ViewRendererOptions extends HandlerRegistryOptions {
 interface ViewStackEntry {
   readonly container: HostContainer;
   readonly root: ViewRoot;
+  failure?: { error: unknown };
 }
 
 export class ViewRenderer {
@@ -50,7 +51,12 @@ export class ViewRenderer {
   private invokeSignal: AbortSignal | undefined;
   private revision = 0;
   private generation = 0;
-  private previousPayloadJSON = "";
+  private confirmed = { revision: "", json: "" };
+  private offered: { revision: string; json: string } | undefined;
+  private needsSnapshot = false;
+  private visible = true;
+  private publishing = false;
+  private pendingCommit = false;
 
   public constructor(private readonly options: ViewRendererOptions) {
     this.handlers = new HandlerRegistry(options);
@@ -81,6 +87,7 @@ export class ViewRenderer {
     if (!frame) {
       throw new Error("view renderer did not produce a first frame");
     }
+    this.confirm(frame.revision);
     this.opened = true;
     return frame;
   }
@@ -90,12 +97,27 @@ export class ViewRenderer {
     args: unknown[],
     inReplyTo: number,
     generation: number,
-    signal: AbortSignal
+    signal: AbortSignal,
+    revision?: string
   ): Promise<ViewFrame | undefined> {
     this.assertOpen();
-    const eventGeneration = generation;
+    if (signal.aborted || this.runtime.signal.aborted) return undefined;
+    this.generation = Math.max(this.generation, generation);
+    if (revision !== undefined) this.confirm(revision);
+    else if (this.offered) this.confirm(this.offered.revision);
+    if (handler === "visibility") {
+      this.visible = args[0] === true;
+      if (!this.visible) return undefined;
+    }
+    if (handler === "resync" || handler === "visibility") {
+      return this.flushFrame(inReplyTo, generation, true);
+    }
+    const controller = new AbortController();
+    const abort = () => controller.abort(signal.reason ?? this.runtime.signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    this.runtime.signal.addEventListener("abort", abort, { once: true });
     this.allowUnsolicitedPublish = false;
-    this.invokeSignal = signal;
+    this.invokeSignal = controller.signal;
     const property = this.handlers.property(handler);
     const eventCount = args.at(-1);
     if (
@@ -108,22 +130,22 @@ export class ViewRenderer {
       this.handlers.recordEventCount(handler, eventCount);
     }
     try {
-      if (signal.aborted) return undefined;
       const operation = runViewSync(() =>
-        this.handlers.invoke(handler, args, { ...this.runtime, signal })
+        this.handlers.invoke(handler, args, { ...this.runtime, signal: controller.signal })
       );
       await operation;
       flushViewWork();
-      if (signal.aborted || this.closed) return undefined;
-      this.generation = eventGeneration;
-      return this.flushFrame(inReplyTo, eventGeneration, false);
+      if (controller.signal.aborted || this.closed) return undefined;
+      return this.flushFrame(inReplyTo, generation, this.needsSnapshot || this.publishing);
     } catch (error) {
-      if (signal.aborted || this.closed) return undefined;
+      if (controller.signal.aborted || this.closed) return undefined;
       throw error;
     } finally {
-      this.invokeSignal = undefined;
-      if (!signal.aborted && !this.closed) {
-        this.allowUnsolicitedPublish = true;
+      signal.removeEventListener("abort", abort);
+      this.runtime.signal.removeEventListener("abort", abort);
+      if (this.invokeSignal === controller.signal) {
+        this.invokeSignal = undefined;
+        this.allowUnsolicitedPublish = !this.closed;
       }
     }
   }
@@ -171,9 +193,6 @@ export class ViewRenderer {
         if (this.stack.at(-1) === entry) this.onCommit();
       },
     };
-    const reportError = (error: unknown): void => {
-      throw error;
-    };
     const root = viewReconciler.createContainer(
       container,
       LegacyRoot,
@@ -181,9 +200,11 @@ export class ViewRenderer {
       false,
       null,
       "compozy-view-",
-      reportError,
-      reportError,
-      reportError,
+      (error: unknown) => {
+        entry.failure = { error };
+      },
+      () => undefined,
+      (error: unknown) => this.warn("React recovered from a view error", error),
       () => undefined,
       null
     );
@@ -192,37 +213,68 @@ export class ViewRenderer {
     return entry;
   }
 
+  private warn(message: string, error: unknown): void {
+    const text = `${message}: ${String(error)}`;
+    if (this.options.diagnostics) this.options.diagnostics.warn(text);
+    else console.warn(text);
+  }
+
+  private confirm(revision: string): void {
+    if (this.offered?.revision === revision) {
+      this.confirmed = this.offered;
+      this.offered = undefined;
+      this.needsSnapshot = false;
+    } else if (this.offered || this.confirmed.revision !== revision) {
+      this.offered = undefined;
+      this.needsSnapshot = true;
+    }
+  }
+
   private onCommit(): void {
-    if (!this.opened || this.closed || this.scheduled) {
+    if (
+      !this.opened ||
+      this.closed ||
+      this.scheduled ||
+      !this.visible ||
+      !this.allowUnsolicitedPublish
+    )
       return;
-    }
-    if (!this.allowUnsolicitedPublish) {
-      return;
-    }
-    if (this.invokeSignal?.aborted) {
+    if (this.publishing) {
+      this.pendingCommit = true;
       return;
     }
     this.scheduled = true;
-    const generation = this.generation;
-    const signal = this.invokeSignal;
     this.scheduleFrame(() => {
       this.scheduled = false;
-      if (this.closed) {
-        return;
-      }
-      if (signal?.aborted || this.invokeSignal?.aborted) {
-        return;
-      }
-      if (generation !== this.generation) {
-        return;
-      }
-      const frame = this.flushFrame(0, generation, false);
-      if (frame) {
-        void Promise.resolve(this.options.publish(frame)).catch(error => {
-          this.options.diagnostics?.warn(`view frame publish failed: ${String(error)}`);
-        });
+      if (
+        !this.closed &&
+        this.visible &&
+        this.allowUnsolicitedPublish &&
+        !this.runtime.signal.aborted
+      ) {
+        void this.publishFrame();
       }
     });
+  }
+
+  private async publishFrame(): Promise<void> {
+    this.publishing = true;
+    try {
+      const frame = this.flushFrame(0, this.generation, this.needsSnapshot);
+      if (!frame) return;
+      await this.options.publish(frame);
+      if (this.offered?.revision === frame.revision) this.confirm(frame.revision);
+    } catch (error) {
+      this.needsSnapshot = true;
+      this.offered = undefined;
+      this.warn("view frame publish failed", error);
+    } finally {
+      this.publishing = false;
+      if (this.pendingCommit) {
+        this.pendingCommit = false;
+        this.onCommit();
+      }
+    }
   }
 
   private flushFrame(
@@ -232,14 +284,16 @@ export class ViewRenderer {
   ): ViewFrame | undefined {
     const active = this.stack.at(-1);
     if (!active) throw new Error("view session is closed");
+    if (active.failure) throw active.failure.error;
+    const base = this.offered ?? this.confirmed;
     const format = this.options.format ?? PALETTE_FRAME_FORMAT;
     const serialized = format.serialize(active.container.children, this.handlers);
     const payloadJSON = JSON.stringify(serialized.document);
     const effects = this.effects.splice(0);
-    if (!forcePayload && payloadJSON === this.previousPayloadJSON && effects.length === 0) {
+    if (!forcePayload && payloadJSON === base.json && effects.length === 0) {
       return undefined;
     }
-    const previousRevision = this.revision === 0 ? "" : `vr_${this.revision}`;
+    const previousRevision = base.revision;
     this.revision++;
     const revision = `vr_${this.revision}`;
     const patch: ViewPatch | undefined = forcePayload
@@ -248,10 +302,9 @@ export class ViewRenderer {
           view_id: this.options.viewID,
           from: previousRevision,
           to: revision,
-          ops:
-            payloadJSON === this.previousPayloadJSON ? [] : [format.replace(serialized.document)],
+          ops: payloadJSON === base.json ? [] : [format.replace(serialized.document)],
         };
-    this.previousPayloadJSON = payloadJSON;
+    this.offered = { revision, json: payloadJSON };
     return {
       view_session: this.options.viewSession,
       revision,

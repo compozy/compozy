@@ -142,7 +142,7 @@ func (m *Manager) reloadPackageLocked(ctx context.Context, name, profileID strin
 	if err := m.closePackage(ctx, name); err != nil {
 		return err
 	}
-	instances := m.drainPackage(ctx, name)
+	instances := m.pausePackage(name)
 	stopErr := m.stopPackageInstances(ctx, name, instances)
 	if err := m.retryPackageCleanups(ctx, name); err != nil {
 		// A second copy of the package must not start while an old process is alive.
@@ -166,36 +166,15 @@ func (m *Manager) reloadPackageLocked(ctx context.Context, name, profileID strin
 	return errors.Join(stopErr, ctx.Err(), startErr)
 }
 
-// drainPackage takes the instances out of service and gives the calls in progress a short time to end.
-func (m *Manager) drainPackage(ctx context.Context, name string) []*managedExtension {
+// pausePackage stops admission across all instances before individual processes drain.
+func (m *Manager) pausePackage(name string) []*managedExtension {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	instances := m.packageInstancesLocked(name)
-	var processes []processHandle
 	for _, instance := range instances {
 		instance.supervisionStopped = true
 		instance.active = false
-		if instance.process != nil {
-			processes = append(processes, instance.process)
-		}
 	}
-	m.mu.Unlock()
-
-	drainCtx, cancel := context.WithTimeout(ctx, reloadDrainTimeout)
-	defer cancel()
-	var draining sync.WaitGroup
-	for _, process := range processes {
-		idle, ok := process.(idleProcess)
-		if !ok {
-			continue
-		}
-		draining.Go(func() {
-			if err := idle.WaitIdle(drainCtx); err != nil {
-				m.logger.WarnContext(ctx, "Extension calls did not end before the reload stops the process",
-					managerExtensionKey, name, "pid", process.PID(), "error", err)
-			}
-		})
-	}
-	draining.Wait()
 	return instances
 }
 

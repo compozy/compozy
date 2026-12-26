@@ -6,7 +6,7 @@ export type FormValues = Record<string, JSONValue>;
 
 export interface FormProps {
   children?: ReactNode;
-  onSubmit?: (values: FormValues) => void | Promise<void>;
+  onSubmit?: (values: FormValues, context: { signal: AbortSignal }) => void | Promise<void>;
   validation?: Record<string, string>;
 }
 
@@ -16,8 +16,12 @@ interface FormFieldBaseProps {
   placeholder?: string;
   required?: boolean;
   error?: string;
-  onChange?: (value: JSONValue, eventCount: number) => void | Promise<void>;
-  onBlur?: () => void | Promise<void>;
+  onChange?: (
+    value: JSONValue,
+    eventCount: number,
+    context: { signal: AbortSignal }
+  ) => void | Promise<void>;
+  onBlur?: (context: { signal: AbortSignal }) => void | Promise<void>;
   children?: ReactNode;
 }
 

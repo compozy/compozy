@@ -91,6 +91,7 @@ func runServe(stdin io.Reader, stdout io.Writer, stderr io.Writer) error {
 		peer:   peer,
 	}
 
+	peer.onInitialized = runtime.afterInitialize
 	peer.handle("initialize", runtime.handleInitialize)
 	peer.handle("health_check", runtime.handleHealthCheck)
 	peer.handle("shutdown", runtime.handleShutdown)
@@ -141,7 +142,8 @@ type rpcPeer struct {
 	errMu   sync.Mutex
 	err     error
 
-	handlers map[string]func(json.RawMessage) (any, error)
+	handlers      map[string]func(json.RawMessage) (any, error)
+	onInitialized func()
 }
 
 func newRPCPeer(stdin io.Reader, stdout io.Writer) *rpcPeer {
@@ -238,6 +240,10 @@ func (p *rpcPeer) dispatchRequest(envelope rpcEnvelope) {
 
 	if sendErr := p.sendResult(envelope.ID, result); sendErr != nil {
 		p.recordError(fmt.Errorf("secret-guard: send result: %w", sendErr))
+		return
+	}
+	if envelope.Method == "initialize" && p.onInitialized != nil {
+		p.onInitialized()
 	}
 }
 
@@ -365,8 +371,6 @@ func (r *secretGuardRuntime) handleInitialize(params json.RawMessage) (any, erro
 		return nil, err
 	}
 
-	go r.afterInitialize()
-
 	return response, nil
 }
 
@@ -374,7 +378,8 @@ func (r *secretGuardRuntime) afterInitialize() {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	summaries, err := r.sessionsListWithRetry(ctx)
+	var summaries []hostSessionSummary
+	err := r.peer.call(ctx, "sessions/list", map[string]any{}, &summaries)
 	marker := map[string]any{}
 	if err != nil {
 		marker["error"] = err.Error()
@@ -412,32 +417,6 @@ func (r *secretGuardRuntime) afterInitialize() {
 			os.Exit(23)
 		}()
 	}
-}
-
-func (r *secretGuardRuntime) sessionsListWithRetry(ctx context.Context) ([]hostSessionSummary, error) {
-	var lastErr error
-	for attempt := range 5 {
-		var sessions []hostSessionSummary
-		err := r.peer.call(ctx, "sessions/list", map[string]any{}, &sessions)
-		if err == nil {
-			return sessions, nil
-		}
-		lastErr = err
-
-		if rpcErr, ok := errors.AsType[*runtimeRPCError](err); ok && rpcErr.Code == -32003 {
-			time.Sleep(time.Duration(attempt+1) * 10 * time.Millisecond)
-			continue
-		}
-		if ctx.Err() != nil {
-			break
-		}
-		return nil, err
-	}
-
-	if lastErr == nil {
-		lastErr = errors.New("secret-guard: sessions/list failed")
-	}
-	return nil, lastErr
 }
 
 func (r *secretGuardRuntime) handleHealthCheck(json.RawMessage) (any, error) {

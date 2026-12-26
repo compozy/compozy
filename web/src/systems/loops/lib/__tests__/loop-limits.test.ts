@@ -30,9 +30,9 @@ describe("loop-limits", () => {
   it("Should pair each per-loop default with its hard ceiling in plain words", () => {
     const rows = buildLoopLimits(baseEffectiveConfig);
     const byLabel = new Map(rows.map(row => [row.label, row]));
-    expect(byLabel.get("Max rounds")).toMatchObject({ value: "50", ceiling: "Up to 100" });
-    expect(byLabel.get("Token budget")).toMatchObject({ value: "off", ceiling: "Up to 20M" });
-    expect(byLabel.get("Time limit")).toMatchObject({ value: "off", ceiling: "Up to 7d" });
+    expect(byLabel.get("Max rounds")).toMatchObject({ value: "50", ceiling: "No fixed limit" });
+    expect(byLabel.get("Token budget")).toMatchObject({ value: "off", ceiling: "No fixed limit" });
+    expect(byLabel.get("Time limit")).toMatchObject({ value: "off", ceiling: "No fixed limit" });
     expect(byLabel.get("When a budget runs out")).toMatchObject({ value: "Stop the run" });
     expect(byLabel.has("Cost (USD)")).toBe(false);
     expect(byLabel.get("Parallel workers")).toMatchObject({

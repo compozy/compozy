@@ -28,6 +28,11 @@ export interface ToolExecutionData {
   error?: string;
   input?: JSONValue;
   sensitive_input_fields?: string[];
+  host_code?: number;
+  code?: ToolFailureCategory;
+  domain_code?: string;
+  message?: string;
+  details?: Record<string, JSONValue>;
 }
 
 export class RPCError<Data = unknown> extends Error {
@@ -124,8 +129,53 @@ export class ShutdownInProgressError extends RPCError<ShutdownProgressData> {
 
 export class ToolExecutionError extends RPCError<ToolExecutionData> {
   public constructor(data: ToolExecutionData = {}) {
-    super(-32010, "Tool execution failed", data);
+    super(-32010, data.message ?? "Tool execution failed", data);
   }
+}
+
+export type ToolFailureCategory =
+  | "tool_not_found"
+  | "tool_conflict"
+  | "tool_unavailable"
+  | "tool_denied"
+  | "tool_approval_required"
+  | "tool_invalid_input"
+  | "tool_result_too_large"
+  | "tool_backend_failed"
+  | "tool_canceled"
+  | "tool_timed_out"
+  | "model_not_found"
+  | "reasoning_effort_unsupported";
+
+/** Use only public values. The host can show the message and details to the caller. */
+export function newToolFailure(
+  category: ToolFailureCategory,
+  code: string,
+  message: string,
+  details?: Record<string, JSONValue>
+): ToolExecutionError {
+  return new ToolExecutionError({
+    code: category,
+    domain_code: code,
+    message,
+    ...(details ? { details } : {}),
+  });
+}
+
+const hostErrors = new WeakSet<RPCError>();
+
+export function markHostError(error: unknown): void {
+  if (isRPCError(error)) hostErrors.add(error);
+}
+
+export function hostErrorOf(error: unknown): RPCError | undefined {
+  const visited = new Set<Error>();
+  while (error instanceof Error && !visited.has(error)) {
+    if (isRPCError(error) && hostErrors.has(error)) return error;
+    visited.add(error);
+    error = error.cause;
+  }
+  return undefined;
 }
 
 export function isRPCError(error: unknown): error is RPCError {

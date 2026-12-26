@@ -143,7 +143,8 @@ function isToolResult(value: ToolResult | JSONValue | string | void): value is T
 export function toolExecutionError(
   error: unknown,
   call: ExtensionToolCallRequest,
-  sensitiveInputFields: string[]
+  sensitiveInputFields: string[],
+  hostCode?: number
 ): ToolExecutionError {
   const errorMessage = redactSensitiveText(
     error instanceof Error ? error.message : String(error),
@@ -154,6 +155,7 @@ export function toolExecutionError(
     tool_id: call.tool_id,
     handler: call.handler,
     error: errorMessage,
+    ...(hostCode === undefined ? {} : { host_code: hostCode }),
     ...(sensitiveInputFields.length > 0
       ? {
           input: redactSensitiveInput(call.input, sensitiveInputFields),

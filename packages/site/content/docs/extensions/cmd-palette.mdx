@@ -110,6 +110,9 @@ rejected at validation time, so opening a declarative view never starts an appro
 
 ## Programmable views
 
+The daemon allows three seconds for each `view/open`, `view/event` and `view/close` call.
+Return the first tree within this period. Load slow data in the background and publish updates later.
+
 A programmable view sets `program: true` instead of `source`. It is backed by the public
 `view.provider` provide surface. For a TypeScript program, start from the complete
 template:
@@ -118,8 +121,15 @@ template:
 compozy extension init notes --template view-provider-ts
 ```
 
-Declare `view.provider`, request `view/patch` only if the provider pushes frames between user events,
-then map each declared view ID to a React component:
+Declare `view.provider` and request `view/patch` for React views.
+
+Marketplace extensions can request `view/patch` for their own view sessions.
+Data hooks need this permission to publish asynchronous results.
+Use a stable function with `useCachedPromise`. The hook shows cached results while it refreshes the first page.
+Call `mutate()` to refresh the first page and reset pagination.
+Handlers receive `{ signal }` as the final argument. Use `useViewSignal()` to track the view lifetime.
+
+Map each declared view ID to a React component.
 
 ```tsx
 import { Extension } from "@compozy/extension-sdk";
@@ -149,6 +159,7 @@ const extension = new Extension({
   description: "Browse notes",
   subprocess: { command: "node", args: ["index.js"] },
   capabilities: { provides: ["view.provider"] },
+  permissions: { requires: ["view/patch"] },
   resources: {
     cmd_palette: {
       commands: [
@@ -165,6 +176,7 @@ const extension = new Extension({
 });
 
 registerReactViews(extension, { browser: NotesView });
+await extension.start();
 ```
 
 `@compozy/extension-react` provides `List`, `Grid`, `Detail`, `Form`, `ActionPanel`, navigation,

@@ -77,6 +77,15 @@ func newExtensionBuildCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			for _, event := range result.LegacyHookEvents {
+				warning := commandLabel(
+					cmd,
+					"Warning. Hook %s uses the server command. Register a one-shot SDK hook before 0.8.21.\n",
+				)
+				if _, err := fmt.Fprintf(cmd.ErrOrStderr(), warning, event); err != nil {
+					return err
+				}
+			}
 			return writeCommandOutput(cmd, extensionBuildBundle(result))
 		},
 	}

@@ -7,17 +7,20 @@ import (
 	"time"
 )
 
+// CmdPaletteConfirmation is required for destructive commands.
 type CmdPaletteConfirmation struct {
 	Title   string `json:"title"`
 	Body    string `json:"body,omitempty"`
 	Confirm string `json:"confirm"`
 }
 
+// CmdPaletteExecutionPolicy allows an author to override action-kind defaults.
 type CmdPaletteExecutionPolicy struct {
 	SingleFlight *bool `json:"single_flight,omitempty"`
 	RetrySafe    *bool `json:"retry_safe,omitempty"`
 }
 
+// CmdPaletteView declares one declarative or programmable palette view.
 type CmdPaletteView struct {
 	ID      string                `json:"id"`
 	Title   string                `json:"title"`
@@ -27,10 +30,12 @@ type CmdPaletteView struct {
 	Program bool                  `json:"program,omitempty"`
 }
 
+// CmdPaletteViewSource binds a declarative view to one extension-owned tool.
 type CmdPaletteViewSource struct {
 	Tool string `json:"tool"`
 }
 
+// CommandFlag is the schema-derived CLI projection for one top-level input field.
 type CommandFlag struct {
 	Name       string          `json:"name"`
 	Field      string          `json:"field"`
@@ -44,6 +49,7 @@ type CommandFlag struct {
 	Maximum    *float64        `json:"maximum,omitempty"`
 }
 
+// CommandFlagType is the closed scalar type accepted by projected command flags.
 type CommandFlagType string
 
 const (
@@ -53,6 +59,7 @@ const (
 	CommandFlagTypeNumber  CommandFlagType = "number"
 )
 
+// CompactionMatcher narrows context-compaction hooks by compaction metadata.
 type CompactionMatcher struct {
 	Trigger string `json:"compaction_trigger,omitempty"`
 }
@@ -127,21 +134,25 @@ type Confirmation struct {
 	Confirm string `json:"confirm"`
 }
 
+// ConsentArea is one operator-facing permission summary derived from Host API methods.
 type ConsentArea struct {
 	Area   string `json:"area"`
 	Access string `json:"access"`
 }
 
+// ContextBlock is a typed free-form context fragment attached to inputs or prompts.
 type ContextBlock struct {
 	Kind     string            `json:"kind,omitempty"`
 	Text     string            `json:"text,omitempty"`
 	Metadata map[string]string `json:"metadata,omitempty"`
 }
 
+// ContextCompactionPatch annotates observed compaction.
 type ContextCompactionPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
 
+// ContextCompactionPayload is shared by context compaction hooks.
 type ContextCompactionPayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -169,10 +180,12 @@ type ContextCompactionPayload struct {
 	Error           string    `json:"error,omitempty"`
 }
 
+// ContextPostCompactPatch annotates observed compaction.
 type ContextPostCompactPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
 
+// ContextPostCompactPayload is shared by context compaction hooks.
 type ContextPostCompactPayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -200,6 +213,7 @@ type ContextPostCompactPayload struct {
 	Error           string    `json:"error,omitempty"`
 }
 
+// ContextPreCompactPatch annotates observed compaction.
 type ContextPreCompactPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }

@@ -10,6 +10,8 @@ what happened and writes it down, so the failure is explained by the time you lo
 This is the event version of [Run an agent every morning](/docs/automation/run-an-agent-every-morning):
 instead of a time, something that happens inside CompozyOS starts the work.
 
+A trigger ignores `session.created` and `session.stopped` for its own sessions.
+
 ## Before you start
 
 - CompozyOS is running (`compozy status`) and the Web UI is open on a project. This page uses a
@@ -149,10 +151,18 @@ app calls a link**; see [Link automations (webhooks)](/docs/automation/webhooks)
 
 ## If something goes wrong
 
+A queued session or hook event keeps its place when you edit the trigger.
+Before a run starts, CompozyOS checks the current trigger and its conditions.
+If you disable or delete the trigger, CompozyOS cancels the pending run when it checks the event.
+A prompt edit does not reset the run limit.
+
 | What you see                                              | What to do                                                                                                                    |
 | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | The preview says **won't start on this sample**           | Read the condition it names; the value must match exactly, including case.                                                    |
 | "Add a value or remove this condition." under a condition | Type a value or remove the empty condition.                                                                                   |
+| Scheduled after a session or hook event                   | All execution slots are busy or the daemon is starting or draining. The event keeps its place after a restart.                |
+| Queue full                                                | The trigger already has 50 events in its queue. CompozyOS records the next event as canceled.                                 |
+| Run limit                                                 | The trigger reached its fire limit. Check the limit and its time window before you change the trigger.                        |
 | No runs after a failed session                            | Check the switch is **On** and the failed session belongs to `checkout-api` — a project automation only sees its own project. |
 | Too many runs                                             | Add another condition, or lower **Run limit** under **Options**.                                                              |
 | The row reads "Last run failed …"                         | Open the automation and select the failed run to read the cause.                                                              |

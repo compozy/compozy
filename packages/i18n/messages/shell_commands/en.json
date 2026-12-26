@@ -1,4 +1,6 @@
 {
+    "shell_commands_extension_auto_disabled": "{name} stopped after repeated failures",
+    "shell_commands_extension_auto_disabled_recovery": "Review the extension logs and enable it in Marketplace.",
     "shell_commands_failed_to_load_approval": "Failed to load approval",
     "shell_commands_failed_to_record_approval_decision": "Failed to record approval decision",
     "shell_commands_empty_response": "{fallback}: empty response ({status})",
@@ -276,5 +278,7 @@
     "shell_commands_worktrees": "Worktrees",
     "shell_commands_paused_after_one_failed_run": "Paused after {count} failed run",
     "shell_commands_paused_after_failed_runs": "Paused after {count} failed runs",
+    "shell_commands_run_failed": "Run failed",
+    "shell_commands_unread_failed_runs": "{count} unread failures",
     "shell_commands_failed_runs_in_a_row": "{count} runs failed in a row"
 }

@@ -4,7 +4,7 @@ area: REL
 title: Wait for published npm channels to become observable
 persona: Dora
 journey: J-publish-compozy-beta
-expected: After all three npm publishes succeed, production waits at most ten minutes for @compozy/cli, @compozy/extension-sdk, and @compozy/client to expose the requested dist-tag at the exact release version; stale or absent tags are re-read, while query failures, malformed policy data, or a beta that moves latest stop immediately without republishing.
+expected: After all four npm publishes succeed, production waits at most ten minutes for @compozy/cli, @compozy/extension-sdk, @compozy/extension-react, and @compozy/client to expose the requested dist-tag at the exact release version; stale or absent tags are re-read, while query failures, malformed policy data, or a beta that moves latest stop immediately without republishing.
 entry_points: GitHub Actions release.yml Production Release; Verify published channel policy; npm registry dist-tags
 qa_status: untested
 bug_ids: BUG-20260807-npm-dist-tag-readiness
@@ -39,3 +39,6 @@ complete the external npm setup in [SDK release publishing](../../runbooks/sdk-r
 Re-walk with all three packages, including retry after the CLI and extension SDK already exist.
 Retain provenance and exact dist-tag observations for the app SDK; earlier two-package release
 evidence does not verify the expanded scenario.
+
+Check the staged React package before release. Its SDK dependency must equal the release version.
+Install the generated view template against the released SDKs. Confirm that hooks share the application's React instance.

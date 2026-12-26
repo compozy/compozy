@@ -116,6 +116,14 @@ func (n *hooksNotifier) DispatchSessionMessagePersisted(
 	)
 }
 
+func (n *hooksNotifier) RequiresToolGateway(session hookspkg.SessionContext) bool {
+	hooks, _ := n.runtime()
+	policy, ok := hooks.(interface {
+		RequiresToolGateway(hookspkg.SessionContext) bool
+	})
+	return ok && policy.RequiresToolGateway(session)
+}
+
 func (n *hooksNotifier) DispatchToolPreCall(
 	ctx context.Context,
 	payload hookspkg.ToolPreCallPayload,

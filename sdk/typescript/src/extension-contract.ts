@@ -31,12 +31,16 @@ export const SUPPORTED_PROTOCOL_VERSIONS = ["1"];
 
 export interface ExtensionDescribeProcess {
   argv: readonly string[];
+  stdin?: AsyncIterable<string | Uint8Array>;
   stdout: Pick<NodeJS.WritableStream, "write">;
   setExitCode: (code: number) => void;
 }
 
 export interface ExtensionOptions {
   transport?: TransportLike;
+  exitOnClose?: boolean;
+  /** The default waits for each callback in order. Background callbacks can run until shutdown. */
+  readyMode?: "sequential" | "background";
   stderr?: NodeJS.WritableStream;
   sdkVersion?: string;
   describeProcess?: ExtensionDescribeProcess;
@@ -98,7 +102,12 @@ export type ExtensionToolHandler<TInput = unknown> = (
   request: ExtensionToolContext<TInput>
 ) => Promise<ToolResult | JSONValue | string | void> | ToolResult | JSONValue | string | void;
 
-export type ReadyCallback = (host: HostAPI, session: ExtensionSession) => Promise<void> | void;
+export type ReadyCallback = (
+  host: HostAPI,
+  session: ExtensionSession,
+  lifecycle: { readonly signal: AbortSignal }
+) => Promise<void> | void;
+export type CloseCallback = () => Promise<void> | void;
 
 export interface RegisteredTool {
   descriptor: ExtensionToolRuntimeDescriptor;

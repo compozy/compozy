@@ -37,5 +37,7 @@ QA impact 2026-12-24: set and unset of `agents.overrides.<agent>.permissions` re
 next session with the same daemon PID. Verify that an open session keeps its level. Repeat with
 `permissions.mode`.
 
+From an agent shell, try to set and remove `permissions.mode`. Both commands must return `agent_override_operator_only` and preserve the previous value.
+
 Load a user agent with only the retired Gateway and Coordination toolsets. Start a session and check that neither grants a tool.
 Replace them with a misspelled native toolset. Check the warning in `compozy doctor` and `compozy agent info`.

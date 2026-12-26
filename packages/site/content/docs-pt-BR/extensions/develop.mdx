@@ -309,7 +309,53 @@ O campo `remote_urls` contém o endereço da plataforma, e não o alias de host 
 
 O provider integrado `forge-github` atende `github.com` e aceita rascunhos. Ele consulta o `GITHUB_TOKEN` vinculado antes de recorrer a `gh auth token` do operador. Consulte o guia de saída assistida para vincular secrets e usar o fluxo do navegador sem credenciais.
 
+## Teste uma extensão em Go
+
+Use `extensiontest.NewHost(t, run, options)` do pacote `github.com/compozy/compozy/sdk/go/extensiontest`.
+A função recebe um contexto, stdin, stdout e stderr. Passe os fluxos para `sdk.WithStdio` e `sdk.WithStderr`.
+Registre os handlers antes de `extension.Run(ctx)`.
+
+```go
+host := extensiontest.NewHost(t, run, extensiontest.HostOptions{})
+offer := extensiontest.Offer("notes", "1.0.0", sdk.InitializeCapabilities{
+    Provides: []string{"tool.provider"},
+})
+if _, err := host.Initialize(t.Context(), offer); err != nil {
+    t.Fatal(err)
+}
+result, err := host.CallTool(t.Context(), sdk.ExtensionToolCallRequest{
+    ToolID: "ext__notes__search", Handler: "search",
+    Input: json.RawMessage(`{"query":"draft"}`),
+})
+if err != nil || len(result.Content) == 0 {
+    t.Fatalf("search returned %v, %v", result, err)
+}
+if err := host.Shutdown(t.Context()); err != nil {
+    t.Fatal(err)
+}
+```
+
+Configure `HostOptions.Handlers` para simular respostas da Host API. Conceda cada método em `offer.Capabilities.GrantedPermissions`.
+Use `OpenPanel` e `SendEvent` para testar uma visualização. Cancele o contexto de uma chamada ou use `host.Cancel()` para cancelar todas as chamadas pendentes.
+
 ## Chame a Host API
+
+Reserve stdout para JSON-RPC. Envie logs para stderr. O daemon registra linhas de texto isoladas, mas um frame JSON inválido pode encerrar o processo.
+Com o transporte stdio padrão, o SDK TypeScript redireciona a saída do console para stderr quando você chama `start()`.
+O React mantém acesso aos métodos de diagnóstico do Node, como `console.timeStamp`.
+Em Go, `OnReady` começa depois que o SDK envia a resposta de inicialização. A primeira chamada já pode acessar a Host API. Os erros vão para stderr.
+
+Cada mensagem tem limite de 10 MiB. Um resultado maior falha apenas naquela chamada.
+Para `sessions/events`, comece com `forward: true`, `limit: 200` e `offset: 0`.
+Use a última sequência recebida como próximo offset. Reduza o limite para eventos grandes.
+Sem limite, a versão atual mantém a resposta completa se ela couber. O limite padrão passa a 200 na versão v0.8.21.
+
+Retorne `sdk.NewToolFailure("tool_invalid_input", "missing_query", "Informe a consulta.", nil)` para um erro de entrada corrigível.
+Inclua apenas dados seguros para o agente. Uma falha da Host API mantém o contexto do handler e o código original em `data.host_code`.
+Em Go, use `sdk.RetryAfter(err)` para identificar limites. Consulte os [limites da Host API](/docs/extensions/permissions) antes de repetir a chamada.
+
+**Nota de atualização do SDK Go.** A Host API agora pode encapsular `*sdk.RPCError` e incluir o motivo na mensagem.
+Use `errors.As` ou `errors.AsType[*sdk.RPCError](err)` para ler o código do erro. Asserções diretas de tipo e comparações de mensagens exatas podem falhar.
 
 Declare em uma única lista os métodos que a extensão chama.
 
@@ -451,7 +497,7 @@ O daemon vincula cada chamada à extensão e à sessão ativa. Determina os esco
 
 ### Publique recursos declarativos
 
-Uma extensão com subprocesso pode publicar registros de recursos com formato estrito pela Host API genérica de recursos. Hoje ela aceita layouts de janelas. Declare os métodos, as famílias e o maior escopo solicitado.
+Uma extensão com subprocesso pode publicar registros de recursos pela Host API. Declare os métodos, as famílias e o escopo máximo.
 
 ```toml
 [permissions]
@@ -465,6 +511,11 @@ max_scope = "workspace"
 A família `window_layouts` concede acesso apenas ao tipo de recurso `window_layout`. Use `max_scope = "global"` somente se a extensão precisar publicar layouts globais. O nível da origem, a política do operador em `[extensions.resources]` e a sessão em execução podem restringir ainda mais a solicitação.
 
 O método `resources/snapshot` substitui o snapshot completo do estado desejado para essa origem da extensão. Aumente `source_version` a cada publicação e inclua todos os registros que ainda pertencem à origem. O CompozyOS remove os registros omitidos. Antes de armazenar os dados, o codec canônico estrito valida cada especificação recebida. Campos desconhecidos, topologia inválida, vínculo de workspace divergente ou tipo ou escopo sem permissão causam a rejeição atômica de todo o snapshot. Os SDKs de Go e TypeScript usam a mesma estrutura genérica de registro de recursos. Não há um método de SDK específico para o gerenciador de janelas.
+
+Em snapshots do SDK Go, use `env:NAME` ou uma referência do Vault em `secret_env`.
+Use `vault:hooks/…` para hooks e `vault:mcp/…` para servidores MCP, inclusive nas declarações de agentes.
+Os servidores MCP de uma extensão também podem usar as referências `vault:extensions/…` da própria extensão.
+O SDK rejeita secrets em texto aberto e tokens de reserva antes de enviar o snapshot.
 
 ### Contexto definido pelo autor
 
@@ -513,6 +564,19 @@ Consulte a referência de cada campo em [Manifesto da extensão](/docs/extension
 ### Hooks
 
 Hooks de extensões têm origem `extension` e prioridade padrão `300`. Essa prioridade os posiciona depois dos hooks de configuração e antes dos hooks de definição de agentes. Um hook de subprocesso lê uma entrada de stdin e grava um patch em stdout. Não aponte uma declaração de hook para um modo de servidor de longa duração.
+
+Registre um handler por evento. O daemon usa o nome opcional do perfil para selecionar o handler antes de iniciar o processo.
+Use `extension.Hook` em Go antes de iniciar a extensão.
+O build adiciona `--hook <evento>` ao comando do executor. Cada evento inicia um processo separado.
+O SDK lê um objeto JSON de stdin e grava um patch em stdout.
+As declarações antigas sem handler mantêm o comando anterior durante a migração.
+
+```ts
+extension.hook("prompt.post_assemble", {}, payload => ({
+  prompt: `[${payload.workspace ?? payload.workspace_id}] ${payload.prompt}`,
+}));
+await extension.start();
+```
 
 Consulte [Formato de declaração de hooks](/docs/hooks/declaration).
 
@@ -607,9 +671,26 @@ Por padrão, a instalação ativa o pacote. A ativação e a associação por pe
 
 ## Falhas e recuperação durante a execução
 
-O supervisor monitora as verificações de integridade e o encerramento dos processos. Em caso de falha, o CompozyOS registra o erro e reinicia o subprocesso com intervalos de espera que aumentam exponencialmente. Após falhas consecutivas recorrentes, desativa a extensão, cancela o registro dos recursos, marca a extensão como inativa e armazena o último erro.
+No TypeScript, registre `extension.onReady((host, session, { signal }) => ...)`.
+Por padrão, `start()` aguarda cada callback inicial na ordem de registro.
+Para tarefas longas, passe `{ readyMode: "background" }` como segundo argumento de `new Extension()`.
+Nesse modo, os callbacks executam em paralelo. `start()` retorna após o handshake.
+Passe `{ signal }` para as chamadas da Host API, como `host.sessions.list({}, { signal })`.
+O SDK cancela o sinal durante o encerramento ou quando stdin fecha.
+Use `extension.onClose` para fechar sockets e timers. O SDK espera as chamadas ativas dentro do prazo de encerramento.
+Se restarem recursos abertos, o transporte stdio padrão espera até um segundo para enviar a resposta.
+O SDK reduz essa espera conforme o prazo restante para encerrar o processo.
+Use `exitOnClose: false` se outro aplicativo controla o processo.
 
-O comando `compozy extension status <name>` informa o estado atual, incluindo `consecutive_failures` e `restart_backoff_ms`. Esses campos permitem distinguir um ciclo de falhas e reinicializações de uma falha persistente sem reinício.
+Por padrão, cinco falhas consecutivas desativam a extensão instalada no profile afetado. O estado persiste após reiniciar o daemon.
+O operador recebe um aviso. Consulte `compozy extension list` e `compozy extension logs <name>` para ver a causa e até 20 registros com dados sensíveis ocultos.
+Corrija a causa e execute `compozy extension enable <name>` nesse profile. Também é possível ativar a extensão no Marketplace.
+
+O daemon aguarda até cinco segundos pelas tools em execução durante o encerramento, o reload e a troca de versão em desenvolvimento.
+Após o início do encerramento, o SDK recusa novas chamadas da Host API com `-32004`.
+
+O supervisor reinicia o processo com intervalos de espera que aumentam a cada falha.
+Use `compozy extension status <name>` para consultar `consecutive_failures` e `restart_backoff_ms`.
 
 - A instalação, a atualização, os comandos `enable` e `disable` e a remoção reiniciam apenas os processos da extensão alterada. As demais extensões continuam em execução. As chamadas em andamento na extensão alterada têm até cinco segundos para terminar. Depois desse prazo, elas terminam com um erro.
 - Ao encerrar, o daemon envia primeiro um pedido cooperativo de `shutdown`. Se necessário, a camada de subprocessos força o encerramento.

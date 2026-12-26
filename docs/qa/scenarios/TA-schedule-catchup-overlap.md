@@ -96,3 +96,10 @@ QA impact 2026-12-25 (one-time jobs, clock changes and the failure limit):
 - Upgrade a home from v0.8.17 with a job that fails. The job keeps its schedule without a limit.
 
 `TestSchedulerCronRepeatedWallTime` owns the repeated hour, because a walk cannot change the zone rules.
+
+## Clock and admission changes
+
+1. Suspend the computer before a recurring fire. Resume it one minute before the scheduled time.
+2. Confirm one on-time fire. A busy writer at the first claim must not consume its grace period.
+3. Refuse a retry after an agent session fails. Check the failed run and the next scheduled time.
+4. Restart during a deferred admission. Confirm that the original fire runs once and retains its ID.

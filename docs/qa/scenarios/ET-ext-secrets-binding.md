@@ -97,6 +97,8 @@ QA impact 2026-12-25: a program that prints its bound secret and ends before the
 `422 extension_activation_failed` with the cause. Check that the message, `compozy extension status` and the
 daemon log show `[REDACTED]` in place of the secret. Not walked yet.
 
+Start a background daemon with a disposable Vault key and a test webhook secret. Restart it. Confirm that both bindings still work.
+
 Disable and enable forge-github with only a GitHub CLI login. Confirm that Setup offers an optional token.
 For a bare name present only in the daemon, confirm status warns that the process cannot receive it.
 Bind that name and verify that the warning disappears for this instance only.

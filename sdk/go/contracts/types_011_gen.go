@@ -22,6 +22,7 @@ type GridTile struct {
 	Fallback string            `json:"fallback,omitempty"`
 }
 
+// HealthReason explains one part of the health status.
 type HealthReason struct {
 	Code     string    `json:"code"`
 	Severity string    `json:"severity"`
@@ -30,8 +31,10 @@ type HealthReason struct {
 	Message  string    `json:"message"`
 }
 
+// HeartbeatActorKind describes a redacted Heartbeat authoring actor class.
 type HeartbeatActorKind string
 
+// HeartbeatActorPayload records a redacted Heartbeat authoring actor.
 type HeartbeatActorPayload struct {
 	Kind HeartbeatActorKind `json:"kind"`
 	Ref  string             `json:"ref,omitempty"`
@@ -45,11 +48,13 @@ type HeartbeatAuthorityPayload struct {
 	CheckIns      CheckInsPolicy      `json:"check_ins"`
 }
 
+// HeartbeatConfigProvenancePayload reports the Heartbeat config subset that shaped a policy.
 type HeartbeatConfigProvenancePayload struct {
 	Digest string                       `json:"digest"`
 	Subset HeartbeatConfigSubsetPayload `json:"subset"`
 }
 
+// HeartbeatConfigSubsetPayload is the canonical config authority subset for Heartbeat.
 type HeartbeatConfigSubsetPayload struct {
 	Enabled                      bool   `json:"enabled"`
 	MaxBodyBytes                 int64  `json:"max_body_bytes"`
@@ -70,12 +75,14 @@ type HeartbeatContextProjectionPayload struct {
 	Include []string `json:"include,omitzero"`
 }
 
+// HeartbeatDeleteRequest removes HEARTBEAT.md through the managed authoring service.
 type HeartbeatDeleteRequest struct {
 	WorkspaceID    string `json:"workspace_id,omitempty"`
 	AgentName      string `json:"agent_name"`
 	ExpectedDigest string `json:"expected_digest"`
 }
 
+// HeartbeatFrontmatterPayload is the allowlisted strict HEARTBEAT.md metadata projection.
 type HeartbeatFrontmatterPayload struct {
 	Actions     []ActionDecl                           `json:"actions"`
 	CheckIns    CheckInsPolicy                         `json:"check_ins"`
@@ -86,6 +93,7 @@ type HeartbeatFrontmatterPayload struct {
 	Context     HeartbeatContextProjectionPayload      `json:"context"`
 }
 
+// HeartbeatFrontmatterPreferencesPayload captures authored preference hints before config bounds.
 type HeartbeatFrontmatterPreferencesPayload struct {
 	ActiveDays   []Weekday                    `json:"active_days,omitempty"`
 	Timezone     string                       `json:"timezone,omitempty"`
@@ -94,6 +102,7 @@ type HeartbeatFrontmatterPreferencesPayload struct {
 	QuietWindows []HeartbeatTimeWindowPayload `json:"quiet_windows,omitempty"`
 }
 
+// HeartbeatHistoryRequest lists managed HEARTBEAT.md authoring revisions.
 type HeartbeatHistoryRequest struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	AgentName   string `json:"agent_name"`
@@ -101,16 +110,19 @@ type HeartbeatHistoryRequest struct {
 	Cursor      string `json:"cursor,omitempty"`
 }
 
+// HeartbeatHistoryResponse returns bounded HEARTBEAT.md authoring history.
 type HeartbeatHistoryResponse struct {
 	Revisions  []HeartbeatRevisionPayload `json:"revisions"`
 	NextCursor string                     `json:"next_cursor,omitempty"`
 }
 
+// HeartbeatMutationResponse returns the post-mutation read model and audit row.
 type HeartbeatMutationResponse struct {
 	Heartbeat HeartbeatPolicyPayload   `json:"heartbeat"`
 	Revision  HeartbeatRevisionPayload `json:"revision"`
 }
 
+// HeartbeatPolicyPayload is the full resolved HEARTBEAT.md read model.
 type HeartbeatPolicyPayload struct {
 	Actions          []ActionDecl                       `json:"actions"`
 	Authority        HeartbeatAuthorityPayload          `json:"authority"`
@@ -136,6 +148,7 @@ type HeartbeatPolicyPayload struct {
 	CreatedAt        *time.Time                         `json:"created_at,omitempty"`
 }
 
+// HeartbeatPreferencesPayload captures config-bound wake policy hints.
 type HeartbeatPreferencesPayload struct {
 	ActiveDays   []Weekday                         `json:"active_days,omitempty"`
 	Timezone     string                            `json:"timezone,omitempty"`
@@ -145,6 +158,7 @@ type HeartbeatPreferencesPayload struct {
 	Context      HeartbeatContextProjectionPayload `json:"context"`
 }
 
+// HeartbeatPromptContributionPayload is the bounded synthetic-wake prompt contribution.
 type HeartbeatPromptContributionPayload struct {
 	Active           bool                               `json:"active"`
 	Digest           string                             `json:"digest,omitempty"`
@@ -160,6 +174,7 @@ type HeartbeatPromptContributionPayload struct {
 	Context          HeartbeatContextProjectionPayload  `json:"context"`
 }
 
+// HeartbeatPutRequest creates or replaces HEARTBEAT.md through the managed authoring service.
 type HeartbeatPutRequest struct {
 	ApproveAuthoritySHA256 string `json:"approve_authority_sha256,omitempty"`
 	WorkspaceID            string `json:"workspace_id,omitempty"`
@@ -169,8 +184,10 @@ type HeartbeatPutRequest struct {
 	IdempotencyKey         string `json:"idempotency_key,omitempty"`
 }
 
+// HeartbeatRevisionOperation describes one managed HEARTBEAT.md authoring mutation.
 type HeartbeatRevisionOperation string
 
+// HeartbeatRevisionPayload is a redacted HEARTBEAT.md authoring history row.
 type HeartbeatRevisionPayload struct {
 	ID             string                     `json:"id"`
 	AgentName      string                     `json:"agent_name"`
@@ -183,6 +200,7 @@ type HeartbeatRevisionPayload struct {
 	CreatedAt      time.Time                  `json:"created_at"`
 }
 
+// HeartbeatRollbackRequest restores a prior HEARTBEAT.md revision or snapshot body.
 type HeartbeatRollbackRequest struct {
 	WorkspaceID    string `json:"workspace_id,omitempty"`
 	AgentName      string `json:"agent_name"`

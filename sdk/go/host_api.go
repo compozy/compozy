@@ -2,7 +2,10 @@ package compozysdk
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"regexp"
 	"strings"
 )
 
@@ -104,6 +107,7 @@ const (
 type HostAPI struct {
 	transport Transport
 	isReady   func() bool
+	readiness func() error
 }
 
 // NewHostAPI creates a Host API client over a transport.
@@ -113,21 +117,32 @@ func NewHostAPI(transport Transport, isReady func() bool) *HostAPI {
 
 // Request calls a Host API method after readiness and sensitive-value checks.
 func (h *HostAPI) Request(ctx context.Context, method HostAPIMethod, params any, result any) error {
+	if ctx != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if h == nil || h.transport == nil {
 		return NewNotInitializedError()
 	}
-	if h.isReady != nil && !h.isReady() {
+	if h.readiness != nil {
+		if err := h.readiness(); err != nil {
+			return err
+		}
+	} else if h.isReady != nil && !h.isReady() {
 		return NewNotInitializedError()
 	}
 	if strings.TrimSpace(string(method)) == "" {
 		return NewInvalidParamsError("host api method is required", nil)
 	}
-	if path, ok := sensitiveJSONPath(params); ok {
-		return NewInvalidParamsError("host api params contain sensitive value", map[string]any{
+	if path, ok := sensitiveJSONPath(method, params); ok {
+		return NewInvalidParamsError("Remove the sensitive value from "+path+".", map[string]any{
 			"path": path,
 		})
 	}
-	return h.transport.Call(ctx, string(method), params, result)
+	err := h.transport.Call(ctx, string(method), params, result)
+	if rpc, ok := errors.AsType[*RPCError](err); ok {
+		return &hostResponseError{rpc: rpc}
+	}
+	return err
 }
 
 // RawRequest calls a Host API method and returns the raw JSON response.
@@ -143,7 +158,7 @@ func newHostAPI(transport Transport, isReady func() bool) *HostAPI {
 	return &HostAPI{transport: transport, isReady: isReady}
 }
 
-func sensitiveJSONPath(value any) (string, bool) {
+func sensitiveJSONPath(method HostAPIMethod, value any) (string, bool) {
 	if value == nil {
 		return "", false
 	}
@@ -157,25 +172,38 @@ func sensitiveJSONPath(value any) (string, bool) {
 	if err := decoder.Decode(&decoded); err != nil {
 		return "", false
 	}
-	return scanSensitive(decoded, "$")
+	return scanSensitive(method, decoded, "$", "")
 }
 
-func scanSensitive(value any, path string) (string, bool) {
+func scanSensitive(method HostAPIMethod, value any, path, recordKind string) (string, bool) {
 	switch typed := value.(type) {
 	case map[string]any:
+		if method == HostAPIMethodResourcesSnapshot && path == "$.records[]" {
+			recordKind = strings.TrimSpace(snapshotText(typed, "kind"))
+		}
 		for key, entry := range typed {
 			childPath := path + "." + key
-			if sensitiveKey(key) {
+			if recordKind != "" && (key == "secret_env" || key == "SecretEnv") {
+				namespace := snapshotEnvNamespace(recordKind, path, key)
+				owner := snapshotText(typed, "owner")
+				if !validSnapshotReferences(namespace, owner, entry) {
+					return childPath, true
+				}
+				continue
+			}
+			webhook := (method == "automation/triggers/create" || method == "automation/triggers/update") &&
+				path == "$" && key == "webhook_secret_value"
+			if !webhook && sensitiveKey(key) {
 				return childPath, true
 			}
-			if found, ok := scanSensitive(entry, childPath); ok {
+			if found, ok := scanSensitive(method, entry, childPath, recordKind); ok {
 				return found, true
 			}
 		}
 	case []any:
 		for _, entry := range typed {
 			childPath := path + "[]"
-			if found, ok := scanSensitive(entry, childPath); ok {
+			if found, ok := scanSensitive(method, entry, childPath, recordKind); ok {
 				return found, true
 			}
 		}
@@ -185,6 +213,102 @@ func scanSensitive(value any, path string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+const snapshotMCPNamespace = "mcp"
+
+func snapshotText(record map[string]any, key string) string {
+	if text, ok := record[key].(string); ok {
+		return text
+	}
+	return ""
+}
+
+// Only resource fields that the host decodes as secret references can carry sensitive environment names.
+func snapshotEnvNamespace(kind, path, key string) string {
+	const spec = "$.records[].spec"
+	if key == "SecretEnv" {
+		// Skill MCP declarations use the Go field name on the JSON wire.
+		if kind == "skill" && path == spec+".mcp_servers[]" {
+			return snapshotMCPNamespace
+		}
+		return ""
+	}
+	switch kind {
+	case "hook.binding":
+		if path == spec {
+			return "hooks"
+		}
+	case "mcp_server":
+		if path == spec {
+			return snapshotMCPNamespace
+		}
+	case "agent", "skill":
+		switch path {
+		case spec + ".hooks[]":
+			return "hooks"
+		case spec + ".mcp_servers[]":
+			return snapshotMCPNamespace
+		}
+	}
+	return ""
+}
+
+var snapshotEnvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+var snapshotOwnerSegment = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+var snapshotVaultRef = regexp.MustCompile(
+	`^vault:(hooks|mcp|extensions)/[a-z0-9][a-z0-9_.-]*(?:/[A-Za-z0-9][A-Za-z0-9_.-]*)*$`,
+)
+
+func validSnapshotReferences(namespace, owner string, value any) bool {
+	if namespace == "" {
+		return false
+	}
+	if value == nil {
+		return true
+	}
+	entries, ok := value.(map[string]any)
+	if !ok {
+		return false
+	}
+	for name, raw := range entries {
+		ref, ok := raw.(string)
+		if !ok || !snapshotEnvName.MatchString(strings.TrimSpace(name)) ||
+			strings.Contains(strings.ToLower(name), "claim_token") || claimTokenPattern.MatchString(name) ||
+			claimTokenPattern.MatchString(ref) || !validSnapshotReference(namespace, owner, strings.TrimSpace(ref)) {
+			return false
+		}
+	}
+	return true
+}
+
+func validSnapshotReference(namespace, owner, ref string) bool {
+	if name, ok := strings.CutPrefix(ref, "env:"); ok {
+		return snapshotEnvName.MatchString(strings.TrimSpace(name))
+	}
+	if !snapshotVaultRef.MatchString(ref) {
+		return false
+	}
+	if strings.HasPrefix(ref, "vault:"+namespace+"/") {
+		return true
+	}
+	// Extension-owned MCP servers can also bind secrets from their own extension.
+	name, ok := strings.CutPrefix(strings.TrimSpace(owner), "extension:")
+	if !ok || name == "" || namespace != snapshotMCPNamespace || !strings.HasPrefix(ref, "vault:extensions/") {
+		return false
+	}
+	parts := strings.Split(strings.TrimPrefix(ref, "vault:extensions/"), "/")
+	var segment string
+	switch {
+	case len(parts) >= 3 && (parts[0] == "global" || parts[0] == "user"):
+		segment = parts[1]
+	case len(parts) >= 4 && parts[0] == "ws":
+		segment = parts[2]
+	}
+	if strings.HasPrefix(name, "encoded-") || !snapshotOwnerSegment.MatchString(name) {
+		name = "encoded-" + hex.EncodeToString([]byte(name))
+	}
+	return segment == name
 }
 
 func sensitiveKey(key string) bool {

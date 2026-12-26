@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/store"
@@ -29,11 +30,18 @@ func newSkillHookGate(allowedMarketplaceHooks []string, logger *slog.Logger) *sk
 	}
 }
 
-func (g *skillHookGate) allowedSkills(active []*skills.Skill) []*skills.Skill {
+func (g *skillHookGate) allowedSkills(active []*skills.Skill, cfg *compozyconfig.Config) []*skills.Skill {
 	allowed := make([]*skills.Skill, 0, len(active))
 	for _, skill := range active {
 		if skill == nil || len(skill.Hooks) == 0 {
 			continue
+		}
+		switch skill.Source {
+		case skills.SourceWorkspace, skills.SourceWorkspaceProfile, skills.SourceAdditional:
+			if !cfg.ProjectFileApproved(skill.FilePath, skill.DefinitionSHA256) {
+				g.warnBlocked(skill)
+				continue
+			}
 		}
 		if !marketplaceHookAllowed(skill, g.allowed) {
 			g.warnBlocked(skill)

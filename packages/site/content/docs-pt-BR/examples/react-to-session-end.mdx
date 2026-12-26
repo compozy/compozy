@@ -65,8 +65,8 @@ compozy automation runs -o json
   <WorkflowStep title="O prompt usa um template Go com os dados do envelope">
     O template tem acesso a `.Kind`, `.Scope`, `.WorkspaceID`, `.Source` e `.Data`. Use `index` para chaves dinâmicas, como o prompt acima faz com `session_id` e `stop_reason`. O sistema detecta templates inválidos na criação do gatilho ou ao carregar a configuração. Assim, o erro não passa despercebido até o disparo.
   </WorkflowStep>
-  <WorkflowStep title="Os limites de disparo evitam um ciclo de ativações">
-    A execução que gera o resumo também é uma sessão e também termina. O campo `fire_limit` limita o gatilho a 4 execuções por hora. Com o filtro `data.stop_reason = "error"`, uma sessão de resumo que termina sem erro nunca reativa o gatilho que a iniciou.
+  <WorkflowStep title="Limite a frequência do gatilho">
+    O gatilho ignora a própria sessão de resumo, mesmo se ela falhar. O filtro seleciona sessões com erro e `fire_limit` permite quatro execuções por hora.
   </WorkflowStep>
 </Workflow>
 

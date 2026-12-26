@@ -43,6 +43,7 @@ const mocks = vi.hoisted(() => ({
   extensionEnabled: true,
   extensionBoundEnvKeys: [] as string[],
   extensionConsecutiveFailures: 0,
+  supervisorFailure: "",
   extensionDeclaredProfiles: [] as Array<{
     created_by_extension: boolean;
     exists: boolean;
@@ -125,6 +126,8 @@ function extensionPayload(): ExtensionEntry {
     enabled: mocks.extensionEnabled,
     capabilities: ["tool.provider"],
     consecutive_failures: mocks.extensionConsecutiveFailures,
+    failure_code: mocks.supervisorFailure ? "restart_limit_reached" : undefined,
+    last_error: mocks.supervisorFailure || undefined,
     daemon_running: true,
     dev: mocks.extensionDev,
     digest_matched: false,
@@ -294,6 +297,7 @@ describe("Marketplace installed-detail management", () => {
     mocks.extensionEnabled = true;
     mocks.extensionError = null;
     mocks.extensionConsecutiveFailures = 0;
+    mocks.supervisorFailure = "";
     mocks.extensionDev = false;
     mocks.extensionLogs = [];
     mocks.extensionOriginPath = undefined;
@@ -486,6 +490,48 @@ describe("Marketplace installed-detail management", () => {
         setLocalePreference(previous);
       });
     }
+  });
+
+  it.each([
+    [0, "Off", "Desativada"],
+    [1, "Disabled after 1 failure", "Desativada após 1 falha"],
+    [2, "Disabled after 2 failures", "Desativada após 2 falhas"],
+  ] as const)(
+    "Should localize the automatic disable status for %i failures",
+    async (count, english, portuguese) => {
+      const previous = getLocalePreference();
+      try {
+        mocks.extensionEnabled = false;
+        mocks.extensionConsecutiveFailures = count;
+        mocks.supervisorFailure = "Process exited with code 2";
+        await renderDetail(extensionDetailData());
+        const status = () => screen.getByTestId("marketplace-extension-status-word").textContent;
+        expect(status()).toBe(english);
+        act(() => {
+          setLocalePreference("pt-BR");
+        });
+        expect(status()).toBe(portuguese);
+      } finally {
+        act(() => {
+          setLocalePreference(previous);
+        });
+      }
+    }
+  );
+
+  it("Should explain an automatic disable and let the operator enable the extension", async () => {
+    const user = userEvent.setup();
+    mocks.extensionEnabled = false;
+    mocks.extensionConsecutiveFailures = 5;
+    mocks.supervisorFailure = "Process exited with code 2";
+    await renderDetail(extensionDetailData());
+
+    expect(screen.getByTestId("marketplace-extension-status-word")).toHaveTextContent(
+      "Disabled after 5 failures"
+    );
+    expect(screen.getAllByText(mocks.supervisorFailure).length).toBeGreaterThan(0);
+    await user.click(screen.getByTestId("extension-enabled-switch"));
+    await waitFor(() => expect(mocks.extensionToggle).toHaveBeenCalledWith(true));
   });
 
   it("Should report crash-loop counters, integrity evidence, and the log stream state", async () => {

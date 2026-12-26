@@ -219,6 +219,12 @@ Patches de turno podem definir `labels` e incluem os campos comuns de recusa. Um
 
 ## Eventos de ferramentas
 
+Uma recusa síncrona em `tool.pre_call` interrompe chamadas nativas, MCP e de extensões antes da execução.
+Para ferramentas do provider, o daemon verifica pedidos ACP de permissão, arquivos e terminal.
+Um hook obrigatório tem prioridade sobre modos sem restrições do provider.
+A sessão não inicia quando o provider não oferece um modo de aprovação compatível.
+Uma notificação do provider não cancela uma ação já executada.
+
 | Evento            | Síncrono | Payload                | Patch                | Quando dispara                                  |
 | ----------------- | -------- | ---------------------- | -------------------- | ----------------------------------------------- |
 | `tool.pre_call`   | Sim      | `ToolPreCallPayload`   | `ToolCallPatch`      | Antes da execução de uma chamada de ferramenta. |

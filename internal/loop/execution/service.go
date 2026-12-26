@@ -14,27 +14,33 @@ import (
 // Service owns Loop execution lifecycle transitions, lease fencing, recovery, terminal intents,
 // coordinator lease heartbeating, and scoped execution reads.
 type Service struct {
-	store                 MutationStore
-	reader                Reader
-	terminalCommands      TerminalCommandStore
-	liveness              LoopRunLivenessReader
-	sessionStopper        SessionStopper
-	now                   func() time.Time
-	hooks                 HookDispatcher
-	logger                *slog.Logger
-	maxResultBytes        int64
-	workspaceActiveRunCap int
-	workAdmission         admission.Checker
-	coordinatorPollMax    time.Duration
-	coordinatorMu         sync.Mutex
-	coordinatorSeq        uint64
-	inFlightCoordinators  map[coordinatorEvaluationKey]inFlightCoordinator
+	store                  MutationStore
+	reader                 Reader
+	terminalCommands       TerminalCommandStore
+	liveness               LoopRunLivenessReader
+	sessionStopper         SessionStopper
+	now                    func() time.Time
+	hooks                  HookDispatcher
+	logger                 *slog.Logger
+	maxResultBytes         int64
+	workspaceActiveRunCap  int
+	coordinatorConcurrency int
+	workAdmission          admission.Checker
+	coordinatorPollMax     time.Duration
+	coordinatorMu          sync.Mutex
+	coordinatorSeq         uint64
+	inFlightCoordinators   map[coordinatorEvaluationKey]inFlightCoordinator
 }
 
 type Option func(*Service)
 
 func WithWorkspaceActiveRunCap(limit int) Option {
 	return func(service *Service) { service.workspaceActiveRunCap = limit }
+}
+
+// WithCoordinatorConcurrency bounds active coordinators across independent Loop runs.
+func WithCoordinatorConcurrency(limit int) Option {
+	return func(service *Service) { service.coordinatorConcurrency = limit }
 }
 
 func WithWorkAdmissionChecker(checker admission.Checker) Option {
@@ -89,7 +95,7 @@ func WithLogger(logger *slog.Logger) Option {
 }
 
 func NewService(options ...Option) (*Service, error) {
-	service := &Service{now: time.Now, logger: slog.Default()}
+	service := &Service{now: time.Now, logger: slog.Default(), coordinatorConcurrency: 1}
 	for _, option := range options {
 		if option != nil {
 			option(service)
@@ -97,6 +103,9 @@ func NewService(options ...Option) (*Service, error) {
 	}
 	if service.store == nil || service.now == nil {
 		return nil, fmt.Errorf("%w: mutation store and clock are required", ErrValidation)
+	}
+	if service.coordinatorConcurrency < 1 {
+		return nil, fmt.Errorf("%w: coordinator concurrency must be positive", ErrValidation)
 	}
 	if service.workspaceActiveRunCap < 0 {
 		return nil, fmt.Errorf("%w: workspace active run cap must be nonnegative", ErrValidation)

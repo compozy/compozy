@@ -266,6 +266,12 @@ Usage and runtime observations can arrive between deltas while the same message 
 
 ## Tool Events
 
+A synchronous `tool.pre_call` denial stops native, MCP, and extension calls before dispatch.
+For provider tools, the daemon checks ACP permission requests, file operations and terminal requests.
+A required provider hook takes precedence over unrestricted provider modes.
+Session start fails if the provider offers no compatible approval mode.
+A provider notification alone cannot cancel an action that already ran.
+
 | Event             | Sync | Payload                | Patch                | Fires when                   |
 | ----------------- | ---- | ---------------------- | -------------------- | ---------------------------- |
 | `tool.pre_call`   | yes  | `ToolPreCallPayload`   | `ToolCallPatch`      | Before a tool call executes. |

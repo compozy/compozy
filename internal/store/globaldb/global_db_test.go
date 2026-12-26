@@ -987,6 +987,7 @@ func assertExtensionTableColumns(t *testing.T, globalDB *GlobalDB) {
 		"profile_id",
 		"enabled",
 		"lifecycle_token",
+		"supervisor_failure_json",
 	})
 	assertTableColumns(t, globalDB.db, "extension_profile_lifecycle", []string{
 		"extension_name",

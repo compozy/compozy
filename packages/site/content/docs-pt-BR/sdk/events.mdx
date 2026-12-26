@@ -10,7 +10,7 @@ description: Acompanhe as operações de eventos enviados pelo servidor e veja c
 O cliente TypeScript usa `Last-Event-ID` para reconectar streams interrompidos ou com respostas 5xx.
 O intervalo começa em 500 ms e dobra até chegar a 8 segundos.
 O cliente também se reconecta após o encerramento normal pelo servidor. Para encerrar a assinatura, cancele o sinal.
-Após 20 falhas consecutivas de reconexão, o cliente para. Cada frame recebido zera a contagem.
+Após 20 falhas consecutivas de reconexão, o cliente para. Um frame ou uma conexão de pelo menos 30 segundos zera a contagem.
 Uma resposta 4xx interrompe as tentativas imediatamente. Streams em Go não se reconectam e retornam `io.EOF` quando o servidor os encerra.
 
 <SdkSymbol lang="ts">

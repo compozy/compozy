@@ -24,6 +24,9 @@ Uma declaração de hook vincula um evento a um executor. O matcher determina se
 
 ## Onde um hook é executado
 
+Hooks de configuração, agentes e skills do projeto exigem [aprovação do operador por arquivo](/docs/workspaces/config-overlays).
+Um arquivo alterado exige nova aprovação.
+
 Um hook é executado para o trabalho que lê a declaração dele.
 
 | Declarado em                                          | Executado para                                                                              |
@@ -38,6 +41,8 @@ hook em um perfil ou em um workspace, repita a declaração ali com `enabled = f
 
 `matcher.workspace_id` e `matcher.workspace_root` limitam um hook ao workspace que eles indicam. Esse hook
 não é executado no escopo do usuário.
+O daemon confere a raiz no registro. Criação e retomada de sessões, atualizações de saúde e ativações
+por heartbeat usam o ID do workspace registrado quando o evento não tem a raiz.
 
 O comando de um hook começa na raiz do workspace. No escopo do usuário, ele começa em
 [`user_scope.work_dir`](/docs/configuration/config-toml#user_scope). Use um caminho absoluto em um hook que é
@@ -188,7 +193,9 @@ workspace_id = "ws_checkout"
 loop_name = "release-*"
 ```
 
-Declarações salvas com eventos descontinuados `task.*` ou `coordinator.*` ou chaves antigas de matcher (`task_id`, `run_id`, `workflow_id`, `coordinator_session_id`, `matcher.autonomy`) permanecem salvas e inativas. Elas nunca disparam e aparecem como `retired` em `compozy hooks list`. Novos hooks para eventos descontinuados retornam `hook_event_retired`.
+A configuração salva também aceita esses três campos de Loop em `matcher.autonomy`. O valor direto tem prioridade.
+
+Declarações salvas com eventos descontinuados `task.*` ou `coordinator.*` ou chaves antigas de matcher (`task_id`, `run_id`, `workflow_id`, `coordinator_session_id`) permanecem salvas e inativas. Elas nunca disparam e aparecem como `retired` em `compozy hooks list`. Novos hooks para eventos descontinuados retornam `hook_event_retired`.
 
 ## Executores
 

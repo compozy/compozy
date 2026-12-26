@@ -1,4 +1,6 @@
 {
+    "marketplace_disabled_after_one_failure": "Desativada após 1 falha",
+    "marketplace_disabled_after_failures": "Desativada após {count} falhas",
     "marketplace_a_marketplace_named_name_is_already_registered": "Já existe um marketplace com o nome {name}.",
     "marketplace_a_marketplace_with_this_name_is_already_registered": "Já existe um marketplace com esse nome.",
     "marketplace_a_public_https_repository_url_add_a_branch": "URL HTTPS de um repositório público. Informe uma branch, tag ou commit em Versão.",

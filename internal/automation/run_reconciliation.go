@@ -23,6 +23,19 @@ func (m *Manager) reconcileRuns(ctx context.Context) error {
 			return err
 		}
 		for _, run := range runs {
+			if isPendingEvent(run) {
+				continue
+			}
+			if run.Status == RunScheduled && run.JobID != "" && run.FireID != "" && run.SessionID == "" {
+				state, err := m.store.GetSchedulerState(ctx, run.JobID)
+				if err != nil && !errors.Is(err, ErrSchedulerStateNotFound) {
+					return fmt.Errorf("automation: read deferred fire for run %q: %w", run.ID, err)
+				}
+				if state.DeferredUntil != nil && state.LastScheduledAt != nil && state.LastFireID == run.FireID &&
+					scheduledRunID(run.JobID, *state.LastScheduledAt) == run.ID {
+					continue
+				}
+			}
 			live, err := m.runSessionLive(ctx, run)
 			if err != nil {
 				if ctx.Err() != nil {

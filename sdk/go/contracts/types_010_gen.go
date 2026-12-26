@@ -4,6 +4,7 @@ package contracts
 
 import "time"
 
+// ExtensionValidatePayload is the shared result for extension-package validation surfaces.
 type ExtensionValidatePayload struct {
 	Inputs       []MarketplaceInputPayload      `json:"inputs,omitempty"`
 	Status       string                         `json:"status"`
@@ -16,12 +17,14 @@ type ExtensionValidatePayload struct {
 	ConsentAreas []ConsentArea                  `json:"consent_areas,omitempty"`
 }
 
+// ExtensionValidationComponent is one resource a valid portable package would ingest.
 type ExtensionValidationComponent struct {
 	Kind      string `json:"kind"`
 	Name      string `json:"name"`
 	Transport string `json:"transport,omitempty"`
 }
 
+// FailureHealth summarizes persisted lifecycle failures across indexed sessions.
 type FailureHealth struct {
 	Status string                 `json:"status"`
 	Total  int                    `json:"total"`
@@ -29,8 +32,13 @@ type FailureHealth struct {
 	Recent []SessionFailureHealth `json:"recent,omitempty"`
 }
 
+/*
+FailureKind classifies ACP/session lifecycle failures at the source and keeps
+them transport-stable across storage, API, SSE, and CLI surfaces.
+*/
 type FailureKind string
 
+// FailureReasonCode identifies a stable machine-readable cause within a failure kind.
 type FailureReasonCode string
 
 type FileChooser struct {
@@ -40,6 +48,7 @@ type FileChooser struct {
 	Multiple    bool     `json:"multiple"`
 }
 
+// FireLimitConfig caps how often a job or trigger may fire within a rolling window.
 type FireLimitConfig struct {
 	Max    int    `json:"max"`
 	Window string `json:"window"`
@@ -109,6 +118,10 @@ type ForgePRReadRequest struct {
 	Number     int      `json:"number"`
 }
 
+/*
+ForgePRSearchRequest is an optional paged discovery operation. Providers scope
+every result to the repository selected by RemoteURLs.
+*/
 type ForgePRSearchRequest struct {
 	RemoteURLs []string `json:"remote_urls"`
 	Query      string   `json:"query,omitempty"`
@@ -121,6 +134,7 @@ type ForgePRSearchResponse struct {
 	HasMore bool               `json:"has_more"`
 }
 
+// ForgeReview is one submitted review. It never carries the review body.
 type ForgeReview struct {
 	ID          string     `json:"id"`
 	Author      string     `json:"author,omitempty"`
@@ -130,11 +144,19 @@ type ForgeReview struct {
 	Commit      string     `json:"commit,omitempty"`
 }
 
+/*
+ForgeReviewThread is one unresolved review thread. Commit is the commit the thread was opened on, which
+stays fixed when the head moves; empty means the provider cannot tell.
+*/
 type ForgeReviewThread struct {
 	ID     string `json:"id"`
 	Commit string `json:"commit,omitempty"`
 }
 
+/*
+ForgeReviews is optional review activity. A provider that omits it still
+serves checks; consumers report reviews as not observable.
+*/
 type ForgeReviews struct {
 	Items             []ForgeReview       `json:"items"`
 	Threads           []ForgeReviewThread `json:"threads,omitempty"`

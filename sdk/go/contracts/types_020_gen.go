@@ -7,8 +7,10 @@ import (
 	"time"
 )
 
+// PromptMode selects how prompt input is handled while the session is busy.
 type PromptMode string
 
+// PromptPatch mutates or denies the assembled prompt.
 type PromptPatch struct {
 	Deny          bool           `json:"deny,omitempty"`
 	DenyReason    string         `json:"deny_reason,omitempty"`
@@ -16,6 +18,7 @@ type PromptPatch struct {
 	ContextBlocks []ContextBlock `json:"context_blocks,omitempty"`
 }
 
+// PromptPayload is delivered after prompt assembly.
 type PromptPayload struct {
 	Event           HookEvent      `json:"event"`
 	Timestamp       time.Time      `json:"timestamp"`
@@ -41,6 +44,7 @@ type PromptPayload struct {
 	ContextBlocks   []ContextBlock `json:"context_blocks,omitempty"`
 }
 
+// PromptRuntimeSelectionPayload is the caller-selected runtime for one prompt.
 type PromptRuntimeSelectionPayload struct {
 	Provider        string                    `json:"provider"`
 	Model           string                    `json:"model,omitempty"`
@@ -53,16 +57,22 @@ type PromptWait string
 
 type PromptWhenBusy string
 
+/*
+ProviderModelConfigurationPayload is one public valid runtime-option combination.
+Provider transport identifiers remain daemon-private.
+*/
 type ProviderModelConfigurationPayload struct {
 	ReasoningEffort *Effort `json:"reasoning_effort,omitempty"`
 	Fast            *bool   `json:"fast,omitempty"`
 	Thinking        *bool   `json:"thinking,omitempty"`
 }
 
+// ProviderModelListResponse is the native provider model catalog list payload.
 type ProviderModelListResponse struct {
 	Models []ProviderModelPayload `json:"models"`
 }
 
+// ProviderModelPayload is one merged provider model catalog projection.
 type ProviderModelPayload struct {
 	ProviderID             string                              `json:"provider_id"`
 	ModelID                string                              `json:"model_id"`
@@ -93,25 +103,31 @@ type ProviderModelPayload struct {
 	LastError              string                              `json:"last_error,omitempty"`
 }
 
+// ProviderModelRefreshResponse reports provider model catalog refresh source status.
 type ProviderModelRefreshResponse struct {
 	Sources []ModelCatalogSourceStatusPayload `json:"sources"`
 	Error   string                            `json:"error,omitempty"`
 }
 
+// ProviderModelStatusResponse reports provider model catalog source status.
 type ProviderModelStatusResponse struct {
 	Sources []ModelCatalogSourceStatusPayload `json:"sources"`
 }
 
+// QuietWarning records one quiet episode and its optional inactivity-stop deadline.
 type QuietWarning struct {
 	QuietSince time.Time  `json:"quiet_since"`
 	WarnedAt   time.Time  `json:"warned_at"`
 	StopAt     *time.Time `json:"stop_at"`
 }
 
+// ReasonCode is a deterministic machine-readable reason.
 type ReasonCode string
 
+// ReasoningSource identifies where a selectable reasoning profile came from.
 type ReasoningSource string
 
+// Redaction records a redaction applied before a result crosses surfaces.
 type Redaction struct {
 	Path   string     `json:"path"`
 	Reason ReasonCode `json:"reason"`
@@ -127,6 +143,7 @@ type Ref struct {
 
 type RemotePushObservationPatch struct{}
 
+// RemotePushPayload reports one phone notification relay. It never carries session or request text.
 type RemotePushPayload struct {
 	Event       HookEvent `json:"event"`
 	Timestamp   time.Time `json:"timestamp"`
@@ -141,6 +158,7 @@ type RemotePushPayload struct {
 
 type RemoteprotoScope string
 
+// SessionPayload is the shared session response payload.
 type ReplyWatchPayload struct {
 	ID              string    `json:"id"`
 	TargetSessionID string    `json:"target_session_id"`
@@ -149,6 +167,7 @@ type ReplyWatchPayload struct {
 	CreatedAt       time.Time `json:"created_at"`
 }
 
+// RequiredReadSpec describes one read. Only an explicit false permits partial coverage.
 type RequiredReadSpec struct {
 	ID              string            `json:"id"`
 	Tool            string            `json:"tool"`
@@ -156,12 +175,15 @@ type RequiredReadSpec struct {
 	RequireComplete *bool             `json:"require_complete,omitempty"`
 }
 
+// Resolution records one requested speed and its runtime outcome.
 type Resolution struct {
 	Requested Speed            `json:"requested"`
 	Status    ResolutionStatus `json:"status"`
 	Reason    ResolutionReason `json:"reason,omitempty"`
 }
 
+// ResolutionReason explains why a speed request was not applied.
 type ResolutionReason string
 
+// ResolutionStatus identifies the outcome of applying a speed request.
 type ResolutionStatus string

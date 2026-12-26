@@ -4,7 +4,7 @@ area: RT
 title: Open the correct session from the attention bell
 persona: Cora
 journey: J-respond-to-agent-attention
-expected: The bell separates Needs you from Finished, counts exact unread needs-you occurrences across all workspaces and source profiles (sessions, Loop requests/quarantined nodes, automation failures, and retired `task.run.pre_claim` safety notices which Clear all skips until individually dismissed), preserves honest quiet or disconnected states, and activation opens the named Loop/automation or focuses the named session after any required workspace switch.
+expected: The bell separates Needs you from Finished, counts unread rows after grouping automation failures across all workspaces and source profiles (sessions, Loop requests/quarantined nodes, automation failures, and retired `task.run.pre_claim` safety notices which Clear all skips until individually dismissed), preserves honest quiet or disconnected states, and activation opens the named Loop/automation or focuses the named session after any required workspace switch.
 entry_points: web OS shell attention bell; Loop request / quarantined node row; session needs-you or finished row; retired hook safety notice row
 qa_status: untested
 bug_ids: BUG-20260729-session-window-cross-tab-focus
@@ -62,3 +62,13 @@ QA 2026-11-18, PR #1820: targeted real-daemon CLI and Chromium journeys passed. 
 QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Task-approval bell rows were removed; Needs you now surfaces Loop requests, quarantined Loop nodes, session/automation attention, and retired `task.run.pre_claim` safety notices (skipped by Clear all until individually dismissed). Reset to `untested`.
 
 Check a long request title and workspace in a narrow bell. Read the reason and expiry, tab through the actions and verify the focus outline stays inside the scroll area. Check the same delivery in the toast stack.
+
+## Repeated automation failures
+
+1. Create 101 distinct notifications. Include an older Loop request.
+2. Fail one automation 105 times in one project. Fail it once in another project.
+3. Open the bell. Verify one row per project, the latest run, and the unread failure count.
+4. Select Older. Verify the Loop request remains accessible. Select Newer.
+5. Trigger another failure after the bell read. Dismiss the original group before the next refresh.
+6. Verify that the new failure and the other project remain unread.
+7. Verify that all runs remain available in the automation history.

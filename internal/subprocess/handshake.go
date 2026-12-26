@@ -29,7 +29,7 @@ func cloneInitializeCapabilities(src InitializeCapabilities) InitializeCapabilit
 	return cloned
 }
 
-// InitializeRequest is the Compozy -> extension session contract request.
+// InitializeRequest starts a CompozyOS extension session.
 type InitializeRequest struct {
 	ProtocolVersion          string                 `json:"protocol_version"`
 	SupportedProtocolVersion []string               `json:"supported_protocol_versions"`
@@ -71,7 +71,7 @@ type InitializeRuntime struct {
 	DefaultViewTimeoutMS  int64 `json:"default_view_timeout_ms,omitempty"`
 }
 
-// InitializeResponse is the extension -> Compozy initialize acknowledgment.
+// InitializeResponse confirms the extension session to CompozyOS.
 type InitializeResponse struct {
 	ProtocolVersion      string                                  `json:"protocol_version"`
 	ExtensionInfo        InitializeExtensionInfo                 `json:"extension_info"`
@@ -127,6 +127,23 @@ func (p *Process) Initialize(ctx context.Context, request InitializeRequest) (In
 		return InitializeResponse{}, err
 	}
 
+	if p.transport == nil {
+		return InitializeResponse{}, ErrTransportDisabled
+	}
+	validated := make(chan struct{})
+	p.transport.pendingMu.Lock()
+	if p.transport.initializing != nil || p.currentState() != processStateStarting {
+		p.transport.pendingMu.Unlock()
+		return InitializeResponse{}, errors.New("subprocess: initialize may only be called once")
+	}
+	p.transport.initializing = validated
+	p.transport.pendingMu.Unlock()
+	defer func() {
+		p.transport.pendingMu.Lock()
+		p.transport.initializing = nil
+		close(validated)
+		p.transport.pendingMu.Unlock()
+	}()
 	var response InitializeResponse
 	if err := p.Call(ctx, initializeMethod, request, &response); err != nil {
 		return InitializeResponse{}, err

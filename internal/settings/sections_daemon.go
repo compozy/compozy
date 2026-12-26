@@ -39,12 +39,7 @@ func diffGeneralSettings(cfg *compozyconfig.Config, desired GeneralSettings) []s
 	if cfg.Permissions.Mode != desired.Permissions.Mode {
 		changed = append(changed, "permissions.mode")
 	}
-	if cfg.HTTP.Host != desired.HTTP.Host {
-		changed = append(changed, "http.host")
-	}
-	if cfg.HTTP.Port != desired.HTTP.Port {
-		changed = append(changed, "http.port")
-	}
+	changed = append(changed, diffHTTPSettings(cfg.HTTP, desired.HTTP)...)
 	changed = append(changed, diffBackgroundSettings(cfg, desired)...)
 	if cfg.Daemon.Socket != desired.Daemon.Socket {
 		changed = append(changed, "daemon.socket")
@@ -70,6 +65,20 @@ func diffGeneralSettings(cfg *compozyconfig.Config, desired GeneralSettings) []s
 	}
 	changed = append(changed, diffBrowserSettings(cfg.Browser, desired.Browser)...)
 	changed = append(changed, diffVoiceSettings(cfg.Session.Voice, desired.Voice)...)
+	return changed
+}
+
+func diffHTTPSettings(current, desired compozyconfig.HTTPConfig) []string {
+	var changed []string
+	if desired.Enabled != nil && current.TCPEnabled() != *desired.Enabled {
+		changed = append(changed, "http.enabled")
+	}
+	if current.Host != desired.Host {
+		changed = append(changed, "http.host")
+	}
+	if current.Port != desired.Port {
+		changed = append(changed, "http.port")
+	}
 	return changed
 }
 
@@ -134,21 +143,7 @@ func applyGeneralSettings(
 			return err
 		}
 	}
-	// Omitted fields from older clients must leave the existing preferences intact.
-	if slices.Contains(changed, "daemon.keep_awake") {
-		if err := editor.SetValue([]string{sectionsDaemonKey, "keep_awake"}, settings.Daemon.KeepAwake); err != nil {
-			return err
-		}
-	}
 	if settings.Desktop != nil {
-		if slices.Contains(changed, "desktop.close_behavior") {
-			if err := editor.SetValue(
-				[]string{sectionsDesktopKey, "close_behavior"},
-				settings.Desktop.CloseBehavior,
-			); err != nil {
-				return err
-			}
-		}
 		if err := editor.SetValue(
 			[]string{sectionsDesktopKey, sectionsEditorCommandKey},
 			settings.Desktop.EditorCommand,
@@ -211,6 +206,20 @@ func applyChangedGeneralSettings(
 		if err := editor.SetValue(strings.Split(field.path, "."), field.value.String()); err != nil {
 			return err
 		}
+	}
+	// Omitted fields from older clients must leave the existing preferences intact.
+	if settings.HTTP.Enabled != nil && slices.Contains(changed, "http.enabled") {
+		if err := editor.SetValue([]string{sectionsHTTPKey, sectionsEnabledKey}, *settings.HTTP.Enabled); err != nil {
+			return err
+		}
+	}
+	if slices.Contains(changed, "daemon.keep_awake") {
+		if err := editor.SetValue([]string{sectionsDaemonKey, "keep_awake"}, settings.Daemon.KeepAwake); err != nil {
+			return err
+		}
+	}
+	if settings.Desktop != nil && slices.Contains(changed, "desktop.close_behavior") {
+		return editor.SetValue([]string{sectionsDesktopKey, "close_behavior"}, settings.Desktop.CloseBehavior)
 	}
 	return nil
 }

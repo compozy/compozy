@@ -58,6 +58,22 @@ func TestExtensionInstallResultLanguage(t *testing.T) {
 }
 
 func TestExtensionOutputLanguage(t *testing.T) {
+	t.Run("Should explain a supervisor disable in both languages", func(t *testing.T) {
+		item := ExtensionRecord{
+			Name:                "notes",
+			ConsecutiveFailures: 5,
+			FailureCode:         "restart_limit_reached",
+			LastError:           "exit 2",
+		}
+		for lang, want := range map[string]string{"": "Disabled after 5 failures", cliPortuguese: "Desativada após 5 falhas"} {
+			t.Setenv("COMPOZY_LANG", lang)
+			got, err := renderExtensionOutput(t, extensionListBundle([]ExtensionRecord{item}), OutputHuman)
+			if err != nil || !strings.Contains(got, want) || !strings.Contains(got, "exit 2") ||
+				!strings.Contains(got, "compozy extension enable notes") {
+				t.Fatalf("list = %q, error = %v", got, err)
+			}
+		}
+	})
 	t.Run("Should localize the wait in both the detail and summary without changing TOON", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		item := &ExtensionRecord{Name: "active", ConsecutiveFailures: 1, RestartBackoffMS: 1250,

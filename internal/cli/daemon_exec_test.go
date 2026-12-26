@@ -21,6 +21,9 @@ func TestSpawnDetachedDaemonProcess(t *testing.T) {
 	t.Run("Should pass the account token only to the daemon (UT-125)", func(t *testing.T) {
 		t.Setenv("COMPOZY_TEST_DAEMON_MODE", "account-handoff")
 		t.Setenv(account.TokenEnv, "sentinel")
+		t.Setenv("COMPOZY_VAULT_KEY", "test-key")
+		t.Setenv("EXAMPLE_WEBHOOK_SECRET", "test-value")
+		t.Setenv("COMPOZY_INTERNAL_RESTART_OPERATION_ID", "old-operation")
 		t.Setenv(procutil.InternalAccountTokenEnv, "")
 		home, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
 		if err != nil {
@@ -192,6 +195,10 @@ func runDetachedDaemonTestChild() int {
 }
 
 func testDaemonTokenHandoff() int {
+	if os.Getenv("COMPOZY_VAULT_KEY") != "test-key" || os.Getenv("EXAMPLE_WEBHOOK_SECRET") != "test-value" ||
+		os.Getenv("COMPOZY_INTERNAL_RESTART_OPERATION_ID") != "" {
+		return 1
+	}
 	if os.Getenv(procutil.InternalAccountTokenEnv) != "sentinel" || os.Getenv(account.TokenEnv) != "" {
 		return 2
 	}

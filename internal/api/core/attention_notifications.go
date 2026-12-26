@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/observe"
@@ -33,7 +34,18 @@ func (h *BaseHandlers) AttentionNotifications(c *gin.Context) {
 	if !ok {
 		return
 	}
-	items, safetyItems, err := h.bellNotificationItems(c, observer, scope)
+	page := 1
+	var groups automationFailureGroups
+	if raw, requested := c.GetQuery("bell_page"); requested {
+		number, err := strconv.Atoi(raw)
+		if err != nil || number < 1 {
+			h.respondError(c, http.StatusBadRequest, errors.New("api: bell_page must be a positive integer"))
+			return
+		}
+		page = number
+		groups = make(automationFailureGroups)
+	}
+	items, safetyItems, err := h.bellNotificationItems(c, observer, scope, groups)
 	if err != nil {
 		h.respondError(c, http.StatusServiceUnavailable, err)
 		return
@@ -67,6 +79,9 @@ func (h *BaseHandlers) AttentionNotifications(c *gin.Context) {
 		}
 		return cmp.Compare(a.ID, b.ID)
 	})
+	if groups != nil {
+		items = groups.collapse(items)
+	}
 	response := contract.AttentionNotificationsResponse{Snapshot: snapshot, Total: len(items)}
 	for _, item := range items {
 		if item.Finished {
@@ -75,7 +90,11 @@ func (h *BaseHandlers) AttentionNotifications(c *gin.Context) {
 			response.NeedsYou++
 		}
 	}
-	response.Items = items[:min(len(items), attentionNotificationItemCap)]
+	start := len(items)
+	if page-1 <= len(items)/attentionNotificationItemCap {
+		start = (page - 1) * attentionNotificationItemCap
+	}
+	response.Items = items[start:min(len(items), start+attentionNotificationItemCap)]
 	h.applyAutomationFailureTitles(c.Request.Context(), response.Items)
 	c.JSON(http.StatusOK, response)
 }

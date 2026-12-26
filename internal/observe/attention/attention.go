@@ -39,9 +39,13 @@ type Store interface {
 	AcknowledgeAttentionSnapshot(context.Context, Scope, string, string) error
 }
 
+// AutomationFailureGroupPrefix identifies all failures of one source in a frozen bell snapshot.
+const AutomationFailureGroupPrefix = "automation-group:"
+
 // AutomationFailure is the bell's lightweight projection of a failed run.
 type AutomationFailure struct {
 	OccurrenceID string
+	ProfileID    string
 	RunID        string
 	JobID        string
 	TriggerID    string

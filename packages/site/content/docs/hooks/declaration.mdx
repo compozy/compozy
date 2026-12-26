@@ -25,6 +25,9 @@ agent definitions, skills, and extension manifests into one deterministic pipeli
 
 ## Where a Hook Runs
 
+Project config, agent and skill hooks require [operator approval of each source file](/docs/workspaces/config-overlays).
+A changed file needs a new approval.
+
 A hook runs for the work that reads its declaration.
 
 | Declared in                                        | Runs for                                                                                 |
@@ -39,6 +42,8 @@ hook for one profile or one workspace, repeat the declaration there with `enable
 
 `matcher.workspace_id` and `matcher.workspace_root` limit a hook to the workspace that they name. Such a
 hook does not run for User work.
+The daemon checks the root at registration. Session creation, resume, health updates and heartbeat wakes
+use the registered workspace ID when the event has no root.
 
 A hook command starts in the workspace root. For User work, it starts in
 [`user_scope.work_dir`](/docs/configuration/config-toml#user_scope). Use an absolute path in a hook that
@@ -216,8 +221,10 @@ workspace_id = "ws_checkout"
 loop_name = "release-*"
 ```
 
+You can also use these three Loop fields under `matcher.autonomy` in saved configuration. A flat value takes precedence.
+
 Saved declarations using retired `task.*` / `coordinator.*` events or retired matcher keys
-(`task_id`, `run_id`, `workflow_id`, `coordinator_session_id`, `matcher.autonomy`) remain
+(`task_id`, `run_id`, `workflow_id`, `coordinator_session_id`) remain
 preserved and inert, never fire, and show as `retired` in `compozy hooks list`. New hooks on
 retired events return `hook_event_retired`.
 

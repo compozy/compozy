@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
@@ -47,4 +48,34 @@ func ValidateProvide(provide string, implementedMethods []string) error {
 		return nil
 	}
 	return fmt.Errorf("provide %q has no public conformance fixture", provide)
+}
+
+// Offer builds a protocol 1 initialization request for the capabilities under test.
+func Offer(name, version string, capabilities sdk.InitializeCapabilities) sdk.InitializeRequest {
+	var methods []string
+	for _, fixture := range PublicProvideFixtures() {
+		if slices.Contains(capabilities.Provides, fixture.Provide) {
+			methods = append(methods, fixture.RequiredMethods...)
+		}
+	}
+	slices.Sort(methods)
+	return sdk.InitializeRequest{
+		ProtocolVersion:           sdk.ProtocolVersion,
+		SupportedProtocolVersions: []string{sdk.ProtocolVersion},
+		CompozyVersion:            "test",
+		SessionNonce:              "test-session",
+		Extension:                 sdk.InitializeExtension{Name: name, Version: version, SourceTier: "user"},
+		Capabilities:              capabilities,
+		Methods: sdk.InitializeMethods{
+			DaemonRequests:    []string{"health_check", "shutdown"},
+			ExtensionServices: slices.Compact(methods),
+		},
+		Runtime: sdk.InitializeRuntime{
+			HealthCheckIntervalMS: 30000,
+			HealthCheckTimeoutMS:  5000,
+			ShutdownTimeoutMS:     10000,
+			DefaultHookTimeoutMS:  5000,
+			DefaultViewTimeoutMS:  3000,
+		},
+	}
 }

@@ -140,6 +140,12 @@ func TestClassifyPath(t *testing.T) {
 			wantDiffClass: DiffClassLive,
 		},
 		{
+			name:          "Should require a restart for project file approvals",
+			path:          "project_approvals",
+			wantLifecycle: RestartRequired,
+			wantDiffClass: DiffClassRestartRequired,
+		},
+		{
 			name:          "Should classify extension side-load policy as live",
 			path:          "extensions.trust.allow_unverified",
 			wantLifecycle: Live,

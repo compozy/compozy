@@ -105,6 +105,8 @@ Ferramentas de extensões e MCP pedem confirmação, exceto as de somente leitur
 
 Cada ferramenta aplica a própria política de acesso após a autorização da requisição por um nível ou regra.
 
+Quando a sessão usa a pasta pessoal como raiz, `approve-edits` e `auto` pedem confirmação para edições ACP, salvo regra explícita. O CompozyOS recusa gravações ACP diretas nessa pasta. Configure `user_scope.work_dir` com uma pasta exclusiva para permitir edições automáticas nela.
+
 ## Limites do workspace
 
 O CompozyOS usa o diretório de trabalho da sessão como base para caminhos relativos.

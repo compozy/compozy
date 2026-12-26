@@ -1354,10 +1354,11 @@ type ExtensionMcpOverride struct {
 }
 
 type ExtensionProfileEnablement struct {
-	ExtensionName  string `json:"extension_name"`
-	ProfileID      string `json:"profile_id"`
-	Enabled        int64  `json:"enabled"`
-	LifecycleToken string `json:"lifecycle_token"`
+	ExtensionName         string `json:"extension_name"`
+	ProfileID             string `json:"profile_id"`
+	Enabled               int64  `json:"enabled"`
+	LifecycleToken        string `json:"lifecycle_token"`
+	SupervisorFailureJson string `json:"supervisor_failure_json"`
 }
 
 type ExtensionProfileLifecycle struct {

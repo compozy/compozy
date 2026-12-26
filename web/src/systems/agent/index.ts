@@ -299,6 +299,11 @@ export {
   useWakeAgentHeartbeat,
 } from "./hooks/use-agent-heartbeat";
 export {
+  useRetainedEditorDraft,
+  type RetainedDraftPolicy,
+} from "./hooks/use-retained-editor-draft";
+export { retainedDraftKey, retainedEditorDraft } from "./lib/retained-editor-drafts";
+export {
   useUnsavedGuard,
   type UseUnsavedGuardOptions,
   type UseUnsavedGuardResult,

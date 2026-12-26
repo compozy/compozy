@@ -24,10 +24,11 @@ func (e *Extension) handleInitialize(params json.RawMessage) (InitializeResponse
 	if err := validateInitializeRequest(request); err != nil {
 		return InitializeResponse{}, err
 	}
-	if request.ProtocolVersion != ProtocolVersion ||
+	if !slices.Contains(request.SupportedProtocolVersions, request.ProtocolVersion) ||
 		!slices.Contains(request.SupportedProtocolVersions, ProtocolVersion) {
 		return InitializeResponse{}, NewInvalidParamsError("unsupported protocol version", map[string]any{
-			"protocol_version": request.ProtocolVersion,
+			"protocol_version":            request.ProtocolVersion,
+			"supported_protocol_versions": request.SupportedProtocolVersions,
 		})
 	}
 	requestedProvides := normalizeStrings(e.definition.Capabilities.Provides)
@@ -74,6 +75,19 @@ func (e *Extension) handleInitialize(params json.RawMessage) (InitializeResponse
 	}
 	e.initialized = true
 	e.session = &session
-	e.startReadyCallbacksLocked(e.session)
+	if _, stdio := e.transport.(*StdioTransport); !stdio {
+		e.readySent = true
+		e.startReadyCallbacksLocked(e.session)
+	}
 	return response, nil
+}
+
+func (e *Extension) acknowledgeInitialize() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.initialized || e.readySent || e.shutdownStarted || e.readyCallbacksClosed {
+		return
+	}
+	e.readySent = true
+	e.startReadyCallbacksLocked(e.session)
 }

@@ -37,6 +37,8 @@ value must be an existing absolute folder after `~` is expanded; otherwise new U
 `user_scope_work_dir_invalid`, while existing User work stays listed. Changes apply to the next start.
 See [`[user_scope]`](/docs/configuration/config-toml#user_scope).
 
+When the session root is your home folder, `approve-edits` and `auto` ask before ACP edits unless an explicit rule applies. CompozyOS refuses direct ACP writes there. Set `user_scope.work_dir` to a dedicated folder to allow automatic edits inside it.
+
 <OperatorNote>
   The work directory is a starting point, not a sandbox. The provider's own file tools can read and
   write anywhere your OS user can. Reaching a registered project through CompozyOS surfaces,

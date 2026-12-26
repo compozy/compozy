@@ -4,6 +4,7 @@ package daemon
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"sync"
 
@@ -49,8 +50,12 @@ func collectResidentMemory() (residentMemory, error) {
 	if err != nil {
 		return memory, err
 	}
+	pid := os.Getpid()
+	if pid < 1 || pid > math.MaxInt32 {
+		return memory, fmt.Errorf("invalid process ID %d", pid)
+	}
 	var usage processUsage
-	if status := read(int32(os.Getpid()), processUsageFlavor, &usage); status != 0 {
+	if status := read(int32(pid), processUsageFlavor, &usage); status != 0 {
 		return memory, fmt.Errorf("read process resource usage: status %d", status)
 	}
 	memory.bytes = usage.footprint

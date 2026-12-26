@@ -206,7 +206,11 @@ function normalizeDescribeHookEvents(events: DescribeHookEvent[] | undefined): D
   for (const item of events ?? []) {
     const event = item.event.trim() as DescribeHookEvent["event"];
     const profile = item.profile?.trim();
-    unique.set(`${event}\u0000${profile ?? ""}`, { event, ...(profile ? { profile } : {}) });
+    unique.set(`${event}\u0000${profile ?? ""}`, {
+      event,
+      ...(profile ? { profile } : {}),
+      ...(item.handler ? { handler: true } : {}),
+    });
   }
   return [...unique.values()].sort(
     (left, right) =>

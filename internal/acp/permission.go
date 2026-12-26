@@ -42,11 +42,13 @@ var (
 )
 
 type permissionPolicy struct {
-	rules     []compozyconfig.PermissionRule
-	mode      compozyconfig.PermissionMode
-	root      string
-	roots     []string
-	nativeAgy bool
+	rules              []compozyconfig.PermissionRule
+	mode               compozyconfig.PermissionMode
+	root               string
+	roots              []string
+	nativeAgy          bool
+	homeRoot           bool
+	requireToolGateway bool
 }
 
 // ApproveRequest resolves one pending permission request.
@@ -136,10 +138,36 @@ func newPermissionPolicy(
 	}
 
 	return permissionPolicy{
-		mode:  effectiveMode,
-		root:  primaryRoot,
-		roots: roots,
+		mode:     effectiveMode,
+		root:     primaryRoot,
+		roots:    roots,
+		homeRoot: permissionIncludesHome(roots),
 	}, nil
+}
+
+func permissionIncludesHome(roots []string) bool {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	info, err := os.Stat(home)
+	if err != nil {
+		return false
+	}
+	for _, root := range roots {
+		if dir, statErr := os.Stat(root); statErr == nil && os.SameFile(dir, info) {
+			return true
+		}
+	}
+	return false
+}
+
+// A home folder gives access to all of the operator's files, including other projects.
+func (p permissionPolicy) fileMode(mode compozyconfig.PermissionMode) compozyconfig.PermissionMode {
+	if p.homeRoot && (mode == compozyconfig.PermissionModeApproveEdits || mode == compozyconfig.PermissionModeAuto) {
+		return compozyconfig.PermissionModeApproveReads
+	}
+	return mode
 }
 
 func canonicalPermissionRoot(root string, label string) (string, error) {
@@ -162,7 +190,7 @@ func (p permissionPolicy) authorize(op permissionOperation) error {
 }
 
 func (p permissionPolicy) isAllowed(op permissionOperation) bool {
-	switch p.mode {
+	switch p.fileMode(p.mode) {
 	case compozyconfig.PermissionModeApproveAll:
 		return true
 	case compozyconfig.PermissionModeApproveEdits, compozyconfig.PermissionModeAuto:
@@ -220,7 +248,7 @@ func (p permissionPolicy) nativeAgyFilePermission(kind *acpsdk.ToolKind) bool {
 }
 
 func (p permissionPolicy) levelDecision(kind *acpsdk.ToolKind, paths []string) (permissionDecision, bool) {
-	switch p.mode {
+	switch p.fileMode(p.mode) {
 	case compozyconfig.PermissionModeApproveAll:
 		return decisionAllowOnce, false
 	case compozyconfig.PermissionModeApproveEdits, compozyconfig.PermissionModeAuto:

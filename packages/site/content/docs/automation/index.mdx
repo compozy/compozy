@@ -82,6 +82,10 @@ User and registered projects. A failure can appear when you next open CompozyOS.
 to open the job or trigger. Marking it as read records the acknowledgement for the current
 profile and operator without changing the run history.
 
+The bell groups unread failures by automation, project and profile. Each row opens the automation and shows its latest failure.
+Marking a row as read covers all failures in that group at the time of the last refresh.
+New failures remain unread. Select **Older** or **Newer** to move between pages of 100 rows.
+
 A new scheduled automation pauses after 5 failed runs in a row. The row in the bell then reads
 **Paused after 5 failed runs**. Fix the cause and turn the automation on. A scheduled automation without
 a [failure limit](/docs/automation/schedules#failure-limit) keeps running, and its row reads
@@ -120,7 +124,7 @@ compozy automation jobs --workspace checkout-api -o json | jq '.jobs[] | {name, 
 
 The human tables of `compozy automation jobs` and `compozy automation triggers` add a **Last Run**
 column: the status and how long ago it started ("failed 7h ago"), or `—` when it never ran. A
-skipped fire reads `skipped` (an overlap) or `missed` (CompozyOS was off at the start time), never
+skipped fire reads `skipped` (an overlap) or `missed` (the start window expired), never
 `canceled`; `skip_reason` in the JSON carries the same distinction. `-o toon` adds `last_run_status` (the
 raw status) and `last_run_started_at`.
 

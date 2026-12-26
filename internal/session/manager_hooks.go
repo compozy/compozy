@@ -10,6 +10,7 @@ import (
 
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/store"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -82,6 +83,19 @@ func (m *Manager) dispatchSessionPreCreate(ctx context.Context, opts *CreateOpts
 		WorkspaceID: strings.TrimSpace(opts.Workspace),
 		Workspace:   strings.TrimSpace(opts.WorkspacePath),
 		State:       string(StateStarting),
+	}
+	if m.workspace != nil && m.hooks.Session != nil && opts.Scope != workspacepkg.ScopeUser {
+		ref := request.WorkspaceID
+		if ref == "" {
+			ref = request.Workspace
+		}
+		if ref != "" && workspacepkg.ParseRef(ref).Kind != workspacepkg.RefUser {
+			project, err := m.workspace.Get(ctx, ref)
+			if err != nil && !errors.Is(err, workspacepkg.ErrWorkspaceNotFound) {
+				return nil, fmt.Errorf("session: resolve the project for session.pre_create: %w", err)
+			}
+			request.RegisteredWorkspaceID = project.ID
+		}
 	}
 	payload, err := m.hooks.session().DispatchSessionPreCreate(ctx, request)
 	if err != nil {

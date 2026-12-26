@@ -29,6 +29,11 @@ func registrationMatchesEnvelope(registration TriggerRegistration, envelope Acti
 	if strings.TrimSpace(trigger.Event) != strings.TrimSpace(envelope.Kind) {
 		return false
 	}
+	if envelope.Source == ActivationSourceObserver &&
+		(envelope.Kind == sessionEventCreated || envelope.Kind == sessionEventStopped) &&
+		envelope.InitiatingAutomationID != "" && envelope.InitiatingAutomationID == trigger.ID {
+		return false
+	}
 	if trigger.Scope != envelope.Scope {
 		return false
 	}

@@ -7,7 +7,7 @@ WHERE profile_id = sqlc.arg(profile_id)
 
 -- name: ListUnreadAutomationFailures :many
 SELECT CAST('automation-failure:' || run.id AS TEXT) AS occurrence_id,
-       run.id AS run_id, run.job_id, run.trigger_id, run.workspace_id,
+       run.id AS run_id, run.profile_id, run.job_id, run.trigger_id, run.workspace_id,
        CAST(COALESCE(run.ended_at, run.started_at) AS TEXT) AS occurred_at,
        CAST(COALESCE(json_extract(run.metadata_json, '$.failure_streak'), 0) AS INTEGER) AS failure_streak,
        CAST(COALESCE(json_extract(run.metadata_json, '$.paused_job'), 0) AS INTEGER) AS paused_job
@@ -33,6 +33,18 @@ WHERE run.status = 'failed'
       AND receipt.actor_id = sqlc.arg(actor_id)
       AND receipt.occurrence_id = 'automation-failure:' || run.id
   );
+
+-- name: ListSnapshotAutomationFailureGroup :many
+SELECT CAST(member.value AS TEXT) AS occurrence_id
+FROM json_each(sqlc.arg(occurrence_ids)) AS member
+JOIN automation_runs AS run ON run.id = substr(member.value, length('automation-failure:') + 1)
+JOIN automation_runs AS leader ON leader.id = sqlc.arg(run_id)
+WHERE member.value = 'automation-failure:' || run.id
+  AND run.status = 'failed' AND leader.status = 'failed'
+  AND COALESCE(run.profile_id, '') = COALESCE(leader.profile_id, '')
+  AND COALESCE(run.workspace_id, '') = COALESCE(leader.workspace_id, '')
+  AND COALESCE(run.job_id, '') = COALESCE(leader.job_id, '')
+  AND COALESCE(run.trigger_id, '') = COALESCE(leader.trigger_id, '');
 
 -- name: SaveAttentionSnapshot :exec
 INSERT INTO attention_snapshots (id, profile_id, actor_kind, actor_id, population, occurrence_ids, expires_at)

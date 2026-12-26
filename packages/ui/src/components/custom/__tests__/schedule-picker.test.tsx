@@ -220,14 +220,28 @@ describe("schedule-picker helpers", () => {
     expect(dstDates[0]?.toISOString()).toBe("2026-03-09T06:30:00.000Z");
   });
 
-  // Each expected list is the output of robfig/cron v3, the scheduler library of the daemon.
+  // Match the daemon policy for repeated hours as well as the underlying cron search.
   it.each([
     {
-      name: "a local hour that occurs two times",
+      name: "a fixed hour that occurs two times",
       expr: "30 1 * * *",
       timeZone: "America/New_York",
       now: "2026-11-01T04:00:00Z",
-      runs: ["2026-11-01T05:30:00Z", "2026-11-01T06:30:00Z", "2026-11-02T06:30:00Z"],
+      runs: ["2026-11-01T05:30:00Z", "2026-11-02T06:30:00Z", "2026-11-03T06:30:00Z"],
+    },
+    {
+      name: "a fixed hour when the preview starts after its first occurrence",
+      expr: "30 1 * * *",
+      timeZone: "America/New_York",
+      now: "2026-11-01T05:45:00Z",
+      runs: ["2026-11-02T06:30:00Z", "2026-11-03T06:30:00Z", "2026-11-04T06:30:00Z"],
+    },
+    {
+      name: "a wildcard hour when the clock moves back",
+      expr: "30 * * * *",
+      timeZone: "America/New_York",
+      now: "2026-11-01T05:00:00Z",
+      runs: ["2026-11-01T05:30:00Z", "2026-11-01T06:30:00Z", "2026-11-01T07:30:00Z"],
     },
     {
       name: "a local hour that does not exist",
@@ -401,6 +415,30 @@ describe("SchedulePicker", () => {
     );
     await user.click(screen.getByRole("button", { name: "Clear date and time" }));
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ onceAt: null }));
+  });
+
+  it("Should retain a custom cron when changing the time zone until the user replaces it", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const cronExpr = "*/15 * * * *";
+    render(
+      <Harness
+        initial={{ ...DEFAULT_VALUE, cronExpr, timezone: "US/Eastern" }}
+        onChange={onChange}
+      />
+    );
+    expect(screen.getByRole("combobox", { name: "Time zone" })).toHaveTextContent("US/Eastern");
+    expect(screen.getByRole("textbox", { name: "Cron expression" })).toHaveValue(cronExpr);
+    expect(screen.queryByRole("button", { name: "Weekdays" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: "Time zone" }));
+    await user.click(await screen.findByRole("option", { name: "Pacific/Auckland" }));
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cronExpr, timezone: "Pacific/Auckland" })
+    );
+    await user.click(screen.getByRole("button", { name: "Replace with weekdays at 08:00" }));
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cronExpr: "0 8 * * 1-5", days: [...WORK_WEEKDAYS], time: "08:00" })
+    );
   });
 
   it("Should recompute Next 3 runs when switching IANA timezone", async () => {

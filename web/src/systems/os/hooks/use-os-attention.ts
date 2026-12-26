@@ -48,6 +48,7 @@ export interface OsAttentionModel {
   badges: OsAttentionBadges;
   notificationCount: number;
   notificationTotal?: number;
+  notificationPage?: ReturnType<typeof useBellNotifications>["page"];
   notificationsComplete?: boolean;
   notificationSnapshot?: string;
   acknowledging?: boolean;
@@ -108,6 +109,7 @@ export function useOsAttention(
     badges,
     notificationCount: notifications.count,
     notificationTotal: notifications.total,
+    notificationPage: notifications.page,
     notificationsComplete: notifications.complete,
     notificationSnapshot: notifications.snapshot,
     acknowledging: notifications.pending,

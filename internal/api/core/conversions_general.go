@@ -15,8 +15,9 @@ func settingsGeneralConfigPayload(value settingspkg.GeneralSettings) contract.Se
 		},
 		SessionTimeout: value.SessionTimeout.String(),
 		HTTP: contract.SettingsHTTPPayload{
-			Host: strings.TrimSpace(value.HTTP.Host),
-			Port: value.HTTP.Port,
+			Enabled: value.HTTP.Enabled,
+			Host:    strings.TrimSpace(value.HTTP.Host),
+			Port:    value.HTTP.Port,
 		},
 		Daemon: settingsDaemonPayload(value.Daemon),
 		Redact: contract.SettingsRedactPayload{Enabled: value.Redact.Enabled},

@@ -14,6 +14,7 @@ import (
 	"github.com/compozy/compozy/internal/cmdpalette"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
+	"github.com/compozy/compozy/internal/notifications"
 	"github.com/compozy/compozy/internal/retry"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
@@ -211,6 +212,38 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 		}
 	})
 
+	t.Run("Should publish one supervisor notice when the profile becomes disabled", func(t *testing.T) {
+		t.Parallel()
+		outbox := &extensionNoticeRecorder{}
+		recorder := &extensionEventRecorder{}
+		sink := extensionPaletteLifecycleEventSink{
+			primary: extensionLifecycleEventStoreSink{writer: recorder},
+			outbox:  outbox,
+		}
+		event := extensionpkg.LifecycleEvent{
+			Type:          eventspkg.ExtensionCrashLoopBackoff,
+			ExtensionName: "notes",
+			ProfileID:     "work",
+		}
+		if err := sink.RecordExtensionLifecycleEvent(t.Context(), event); err != nil {
+			t.Fatal(err)
+		}
+		event.Type = eventspkg.ExtensionDisabled
+		event.Reason = "restart_limit_reached"
+		event.ConsecutiveFailures = 5
+		if err := sink.RecordExtensionLifecycleEvent(t.Context(), event); err != nil {
+			t.Fatal(err)
+		}
+		events := recorder.snapshot()
+		if len(events) != 2 || events[1].ActorID != "supervisor" || events[1].ProfileID != "work" ||
+			events[1].Type != eventspkg.ExtensionDisabled {
+			t.Fatalf("events = %#v", events)
+		}
+		if len(outbox.notices) != 1 || outbox.notices[0].ProfileID != "work" || outbox.notices[0].Resource != "notes" {
+			t.Fatalf("notices = %#v", outbox.notices)
+		}
+	})
+
 	t.Run("Should invalidate only the failed profile on a workspace extension crash", func(t *testing.T) {
 		t.Parallel()
 
@@ -355,4 +388,13 @@ func (r *extensionEventRecorder) ListEventSummaries(
 
 func (r *extensionEventRecorder) snapshot() []store.EventSummary {
 	return append([]store.EventSummary(nil), r.events...)
+}
+
+type extensionNoticeRecorder struct {
+	notices []notifications.OperatorNotice
+}
+
+func (r *extensionNoticeRecorder) EnqueueOperatorNotice(_ context.Context, n notifications.OperatorNotice) error {
+	r.notices = append(r.notices, n)
+	return nil
 }

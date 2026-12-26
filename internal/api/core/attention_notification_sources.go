@@ -18,6 +18,7 @@ import (
 
 func (h *BaseHandlers) bellNotificationItems(
 	c *gin.Context, observer attentionNotificationObserver, scope attention.Scope,
+	groups automationFailureGroups,
 ) ([]contract.AttentionNotificationPayload, []contract.AttentionNotificationPayload, error) {
 	if h.Workspaces == nil || h.Loops == nil || h.Terminal == nil {
 		return nil, nil, errors.New("api: notification sources are unavailable")
@@ -55,7 +56,7 @@ func (h *BaseHandlers) bellNotificationItems(
 		return nil, nil, err
 	}
 	items = append(items, notices...)
-	failures, err := h.automationFailureNotificationItems(ctx, observer, scope, labels)
+	failures, err := h.automationFailureNotificationItems(ctx, observer, scope, labels, groups)
 	if err != nil {
 		return nil, nil, err
 	}

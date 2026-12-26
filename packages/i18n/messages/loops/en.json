@@ -143,6 +143,8 @@
     "loops_attempt_of_total": "{attempt} of {total}",
     "loops_attempts": "attempts",
     "loops_attempts_in_total_not_extra_tries_leave_empty": "Attempts in total, not extra tries. Leave empty to keep the engine default.",
+    "loops_budget_between_steps": "The Loop checks time and token limits between steps. The current step can finish over budget.",
+    "loops_attempts_one": "1 try",
     "loops_attempts_tries": "{attempts} tries",
     "loops_audit": "audit",
     "loops_auto": "Auto",

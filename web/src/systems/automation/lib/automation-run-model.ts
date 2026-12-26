@@ -86,6 +86,9 @@ export function automationRunProject(
 
 const skipTextForLocale = (locale = getLocale()) =>
   ({
+    concurrency_limit: m.automation_event_queue_full_detail({}, { locale }),
+    fire_limit: m.automation_event_fire_limit_detail({}, { locale }),
+    sign_in_required: m.automation_event_sign_in_detail({}, { locale }),
     self_overlap: m.automation_the_previous_run_was_still_going({}, { locale }),
     misfire_grace_exceeded: m.automation_compozyos_was_off_at_the_start_time({}, { locale }),
     "no inputs": m.automation_the_input_command_found_no_work({}, { locale }),

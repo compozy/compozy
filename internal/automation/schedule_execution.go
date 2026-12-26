@@ -69,28 +69,26 @@ func (s *Scheduler) startJobLoopLocked(jobID string) {
 func (s *Scheduler) runJobLoop(ctx context.Context, cancel context.CancelFunc, jobID string) {
 	defer cancel()
 	retryDelay := time.Duration(0)
+	var attempt scheduleAttempt
 
 	for {
 		registration, ok := s.registrationSnapshot(jobID)
 		if !ok {
 			return
 		}
-		if schedulerDueAt(registration.state) == nil {
+		next := schedulerDueAt(registration.state)
+		if next == nil {
 			return
 		}
 
-		due := *schedulerDueAt(registration.state)
+		due := *next
 		if deadline := registration.definition.ExpiresAt; deadline != nil && deadline.Before(due) {
 			due = *deadline
 		}
 		delay := max(due.Sub(s.now()), 0)
-		var capacityAvailable <-chan struct{}
-		if registration.state.DeferredUntil != nil && registration.capacityWaiting {
-			if notifier, ok := s.dispatcher.(interface{ CapacityAvailable() <-chan struct{} }); ok {
-				capacityAvailable = notifier.CapacityAvailable()
-			}
-		}
-		timer := s.clock.NewTimer(delay)
+		capacityAvailable := s.scheduleCapacity(&registration)
+		// A monotonic timer can stop during sleep. Recompute the wall deadline after each interval.
+		timer := s.clock.NewTimer(min(delay, schedulerCatchUpJitterGrace))
 		select {
 		case <-ctx.Done():
 			timer.Stop()
@@ -98,10 +96,17 @@ func (s *Scheduler) runJobLoop(ctx context.Context, cancel context.CancelFunc, j
 		case <-capacityAvailable:
 			timer.Stop()
 		case <-timer.Chan():
+			if s.now().Before(due) {
+				continue
+			}
 		}
 
-		if err := s.executeScheduledJob(ctx, jobID); err != nil {
+		if err := s.executeScheduleAttempt(ctx, jobID, &attempt); err != nil {
 			if ctx.Err() != nil {
+				return
+			}
+			if errors.Is(err, ErrSchedulerStateNotFound) {
+				s.forgetMissingSchedule(ctx, jobID)
 				return
 			}
 			if errors.Is(err, account.ErrSignInRequired) && s.waitForSignIn != nil {
@@ -120,17 +125,27 @@ func (s *Scheduler) runJobLoop(ctx context.Context, cancel context.CancelFunc, j
 				"retry_after",
 				retryDelay,
 			)
-			retry := s.clock.NewTimer(retryDelay)
+			backoff := s.clock.NewTimer(retryDelay)
 			select {
 			case <-ctx.Done():
-				retry.Stop()
+				backoff.Stop()
 				return
-			case <-retry.Chan():
+			case <-backoff.Chan():
 			}
 		} else {
 			retryDelay = 0
 		}
 	}
+}
+
+func (s *Scheduler) scheduleCapacity(registration *scheduledRegistration) <-chan struct{} {
+	if registration.state.DeferredUntil == nil || !registration.capacityWaiting {
+		return nil
+	}
+	if notifier, ok := s.dispatcher.(interface{ CapacityAvailable() <-chan struct{} }); ok {
+		return notifier.CapacityAvailable()
+	}
+	return nil
 }
 
 func (s *Scheduler) registrationSnapshot(jobID string) (scheduledRegistration, bool) {
@@ -140,7 +155,12 @@ func (s *Scheduler) registrationSnapshot(jobID string) (scheduledRegistration, b
 	return registration, ok
 }
 
-func (s *Scheduler) executeScheduledJob(ctx context.Context, jobID string) error {
+type scheduleAttempt struct {
+	due     time.Time
+	firstAt time.Time
+}
+
+func (s *Scheduler) executeScheduleAttempt(ctx context.Context, jobID string, attempt *scheduleAttempt) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -148,7 +168,8 @@ func (s *Scheduler) executeScheduledJob(ctx context.Context, jobID string) error
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrScheduledJobNotFound, jobID)
 	}
-	if schedulerDueAt(registration.state) == nil {
+	due := schedulerDueAt(registration.state)
+	if due == nil {
 		return nil
 	}
 
@@ -157,14 +178,17 @@ func (s *Scheduler) executeScheduledJob(ctx context.Context, jobID string) error
 	if isJobExpired(job, claimedAt) {
 		return s.expireRegistration(ctx, job, claimedAt)
 	}
-	claimed, err := s.claimScheduledJob(ctx, &registration, claimedAt)
+	if !attempt.due.Equal(*due) {
+		*attempt = scheduleAttempt{due: *due, firstAt: claimedAt}
+	}
+	claimed, err := s.claimScheduledJob(ctx, &registration, claimedAt, attempt.firstAt)
 	if err != nil {
 		if errors.Is(err, ErrScheduledFireAlreadyClaimed) {
-			s.updateRegistrationState(job.ID, registration.state)
-			return nil
+			return s.refreshClaimedSchedule(ctx, registration.state)
 		}
 		return err
 	}
+	*attempt = scheduleAttempt{}
 	if claimed.skipped {
 		s.updateRegistrationState(job.ID, claimed.state)
 		s.logScheduledSkip(job, claimed.claim, claimed.skipReason)
@@ -181,7 +205,7 @@ func (s *Scheduler) executeScheduledJob(ctx context.Context, jobID string) error
 		CatchUp:       claimed.claim.CatchUp,
 		CatchUpPolicy: claimed.state.CatchUpPolicy,
 	})
-	if errors.Is(err, ErrConcurrencyLimitReached) || errors.Is(err, errScheduledAdmissionDeferred) {
+	if shouldDeferScheduleAdmission(run, err) {
 		s.setCapacityWaiting(job.ID, claimed.state.ScheduleHash, errors.Is(err, ErrConcurrencyLimitReached))
 		return s.setScheduledDeferral(ctx, claimed, new(s.now().Add(time.Second)))
 	}
@@ -203,6 +227,12 @@ func (s *Scheduler) executeScheduledJob(ctx context.Context, jobID string) error
 		return s.recordDispatchFailure(ctx, claimed.claim.RunID, run, err)
 	}
 	return err
+}
+
+// A refused retry can return the previous failed attempt. Its fire already ran.
+func shouldDeferScheduleAdmission(run *Run, err error) bool {
+	return (run == nil || run.Status == RunScheduled || (run.Status == RunRunning && run.SessionID == "")) &&
+		(errors.Is(err, ErrConcurrencyLimitReached) || errors.Is(err, errScheduledAdmissionDeferred))
 }
 
 func (s *Scheduler) recordDispatchFailure(ctx context.Context, claimedRunID string, run *Run, err error) error {

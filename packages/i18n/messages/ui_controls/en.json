@@ -199,6 +199,7 @@
     "ui_controls_repeat_presets": "Repeat presets",
     "ui_controls_run_time": "Run time",
     "ui_controls_repeat_weekdays": "Repeat weekdays",
+    "ui_controls_replace_with_weekdays": "Replace with weekdays at 08:00",
     "ui_controls_edit_cron_expression": "Edit cron expression",
     "ui_controls_cron_expression": "Cron expression",
     "ui_controls_interval_presets": "Interval presets",

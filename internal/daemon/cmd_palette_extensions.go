@@ -182,7 +182,7 @@ func (p *extensionCmdPaletteProvider) OpenSource(
 	callID := "cmd-palette-view:" + uuid.NewV4().String()
 	result, err := p.tools.Call(ctx, toolspkg.Scope{
 		ProfileID: string(profileLens.ID), WorkspaceID: string(workspaceID),
-		SessionID: callID, ActorKind: "cmd_palette", Operator: true,
+		SessionID: callID, ActorKind: cmdPaletteToolActor, Operator: true,
 	}, toolspkg.CallRequest{
 		ToolID: toolspkg.ToolID(selected.SourceTool), ToolCallID: callID, SessionID: callID,
 		WorkspaceID: string(workspaceID), CorrelationID: callID, Input: json.RawMessage(`{}`),

@@ -73,7 +73,12 @@ max_concurrent_agents = 20
 
 ### Quem pode usar a porta HTTP
 
-As permissões do socket não protegem a porta HTTP. Cada processo de cada conta da máquina pode se conectar a `localhost:2123` e usar a API de operador sem login. Ele pode ler suas sessões e iniciar um agente ou um terminal que é executado como o usuário do daemon. O CompozyOS não tem uma configuração que desative a porta ou exija login nela.
+As permissões do socket não protegem a porta HTTP. Cada processo de cada conta da máquina pode se conectar a `localhost:2123` e usar a API de operador sem login. Ele pode ler suas sessões e iniciar um agente ou um terminal que é executado como o usuário do daemon. A porta não exige login.
+
+Para usar somente o socket privado e Computadores remotos, execute
+`compozy config set http.enabled false --scope user`. Reinicie o daemon.
+O app web local, o app desktop e outros clientes TCP locais precisam dessa porta.
+Para reativar a porta, defina `http.enabled` como `true` e reinicie o daemon.
 
 Se a máquina tiver contas ou serviços em que você não confia, escolha uma destas opções:
 

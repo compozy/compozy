@@ -84,19 +84,24 @@ func (e *TriggerEngine) dispatchMatches(
 		if envelope.Source == ActivationSourceHook && e.fireLimitHeld(registration.Trigger.ID) {
 			continue
 		}
-		run, err := e.dispatcher.Dispatch(ctx, DispatchRequest{
+		req := DispatchRequest{
 			Kind:          dispatchKind,
 			Trigger:       new(registration.Trigger),
 			Envelope:      pointerToActivationEnvelope(envelope),
 			ReservedRun:   cloneRun(options.reservedRun),
 			onRunRecorded: options.onRunRecorded,
 			onReserved:    options.onReserved,
-		})
+		}
+		dispatch := e.dispatcher.Dispatch
+		if e.events != nil && req.isInternalEvent() {
+			dispatch = e.events.enqueue
+		}
+		run, err := dispatch(ctx, req)
 		if run != nil {
 			result.Runs = append(result.Runs, *cloneRun(run))
 		}
 		if err != nil {
-			e.holdAfterFireLimit(registration.Trigger.ID, err)
+			e.holdAfterFireLimit(&registration.Trigger, err)
 			errs = append(errs, err)
 		}
 	}
@@ -193,8 +198,11 @@ func (e *TriggerEngine) ensureUniqueWebhookLocked(registration TriggerRegistrati
 }
 
 func (e *TriggerEngine) storeRegistrationLocked(registration TriggerRegistration) {
+	previous := e.registrations[registration.Trigger.ID]
+	if !sameTriggerLimit(&previous.Trigger, &registration.Trigger) {
+		delete(e.fireLimitHolds, registration.Trigger.ID)
+	}
 	e.registrations[registration.Trigger.ID] = cloneTriggerRegistration(registration)
-	delete(e.fireLimitHolds, registration.Trigger.ID)
 	if webhookID := strings.TrimSpace(registration.Trigger.WebhookID); webhookID != "" {
 		e.webhookIndex[webhookID] = registration.Trigger.ID
 	}

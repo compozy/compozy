@@ -233,7 +233,7 @@ func projectSkillHookDeclarations(
 			)
 		}
 		var decls []hookspkg.HookDecl
-		for _, skill := range gate.allowedSkills(activeSkills) {
+		for _, skill := range gate.allowedSkills(activeSkills, &resolved.Config) {
 			decls = append(decls, scopeWorkspaceHookDecls(profileSkillHooks(skill, resolved), resolved)...)
 		}
 		return decls, nil
@@ -256,7 +256,7 @@ func projectSkillHookDeclarations(
 				err,
 			)
 		}
-		for _, skill := range gate.allowedSkills(activeSkills) {
+		for _, skill := range gate.allowedSkills(activeSkills, &resolved.Config) {
 			decls = append(
 				decls,
 				scopeWorkspaceAgentHookDecls(profileSkillHooks(skill, resolved), resolved, agent.Name)...,

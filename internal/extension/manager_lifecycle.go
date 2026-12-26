@@ -307,9 +307,11 @@ func (m *Manager) stopManagedExtension(ctx context.Context, item *managedExtensi
 	if item == nil {
 		return nil
 	}
-	m.mu.RLock()
-	proc := item.process
-	m.mu.RUnlock()
+	m.mu.Lock()
+	item.active = false
+	proc, calls := item.process, item.toolCalls
+	m.mu.Unlock()
+	m.drainProcess(ctx, proc, calls, item.info.Name)
 	var itemErr error
 	if proc != nil {
 		if err := shutdownProcessWithTimeout(ctx, proc, m.defaultShutdownTimeout); err != nil {

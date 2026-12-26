@@ -20,6 +20,7 @@ import (
 
 	compozysdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
+	"github.com/compozy/compozy/sdk/go/extensiontest"
 	"github.com/compozy/compozy/sdk/go/transcript"
 )
 
@@ -483,7 +484,120 @@ func TestSchemaDigestFixturesMatchPublishedDaemonIdentities(t *testing.T) {
 }
 
 func TestHostAPIRejectsSensitiveParams(t *testing.T) {
+	t.Run("Should allow webhook and hook reference fields only on their owning methods", func(t *testing.T) {
+		t.Parallel()
+		tr := &recordingTransport{}
+		host := compozysdk.NewHostAPI(tr, nil)
+		for _, method := range []compozysdk.HostAPIMethod{"automation/triggers/create", "automation/triggers/update"} {
+			if err := host.Request(
+				t.Context(),
+				method,
+				map[string]string{"webhook_secret_value": "example"},
+				nil,
+			); err != nil {
+				t.Fatal(err)
+			}
+			if err := host.Request(
+				t.Context(),
+				method,
+				map[string]string{"webhook_secret_value": "compozy_claim_hidden"},
+				nil,
+			); err == nil {
+				t.Fatal("claim token sent")
+			}
+		}
+		sendSnapshot := func(value any) error {
+			return host.Request(t.Context(), compozysdk.HostAPIMethodResourcesSnapshot, map[string]any{
+				"records": []any{map[string]any{
+					"kind": "hook.binding", "spec": map[string]any{"secret_env": value},
+				}},
+			}, nil)
+		}
+		if err := sendSnapshot(map[string]string{
+			"KEY": "env:KEY", "GITHUB_TOKEN": "vault:hooks/github/token", "API_KEY": "env:API_KEY",
+			"DB_PASSWORD": "vault:hooks/database/password",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for _, invalid := range []any{
+			map[string]string{"DB_PASSWORD": "raw"}, map[string]string{"GITHUB_TOKEN": "compozy_claim_hidden"},
+			map[string]string{"GITHUB_TOKEN": "env:COMPOZY_CLAIM_HIDDEN"}, map[string]string{"claim_token": "env:VALUE"},
+			map[string]any{"DB_PASSWORD": map[string]string{"password": "env:NESTED"}}, "raw",
+		} {
+			if err := sendSnapshot(
+				invalid,
+			); err == nil ||
+				!strings.Contains(err.Error(), "$.records[].spec.secret_env") {
+				t.Fatalf("invalid hook reference reached the host or lost its field path: %v", err)
+			}
+		}
+		if err := host.Request(t.Context(), compozysdk.HostAPIMethodResourcesSnapshot,
+			map[string]string{"DB_PASSWORD": "env:DB_PASSWORD"}, nil); err == nil {
+			t.Fatal("sensitive key outside secret_env reached the host")
+		}
+		if err := host.Request(
+			t.Context(),
+			"sessions/list",
+			map[string]string{"webhook_secret_value": "example"},
+			nil,
+		); err == nil ||
+			tr.calls != 3 {
+			t.Fatalf("error=%v calls=%d", err, tr.calls)
+		}
+	})
 	t.Parallel()
+
+	t.Run("Should scope snapshot secret references to the resource that declares them", func(t *testing.T) {
+		t.Parallel()
+		tr := &recordingTransport{}
+		host := compozysdk.NewHostAPI(tr, nil)
+		record := func(kind contracts.ResourceKind, spec string) contracts.ResourceSnapshotRecord {
+			return contracts.ResourceSnapshotRecord{Kind: kind, Spec: json.RawMessage(spec)}
+		}
+		send := func(records ...contracts.ResourceSnapshotRecord) error {
+			return host.Request(t.Context(), compozysdk.HostAPIMethodResourcesSnapshot,
+				contracts.ResourcesSnapshotParams{SourceVersion: 1, Records: records}, nil)
+		}
+		if err := send(
+			record("mcp_server", `{"secret_env":{"DB_PASSWORD":"vault:mcp/github/token"," KEY ":" env: KEY "}}`),
+			record("mcp_server", `{
+				"owner":"extension:git","secret_env":{"TOKEN":"vault:extensions/ws/dev/git/env/token"}
+			}`),
+			record("mcp_server", `{
+				"owner":"extension:encoded-app","secret_env":{"TOKEN":"vault:extensions/user/encoded-656e636f6465642d617070/key"}
+			}`),
+			record("agent", `{
+				"hooks":[{"secret_env":{"API_KEY":"vault:hooks/key"}}],
+				"mcp_servers":[{"secret_env":{"ACCESS_TOKEN":"vault:mcp/shared/key"}}]
+			}`),
+			record("skill", `{"mcp_servers":[{"SecretEnv":{"TOKEN":"env:GITHUB_TOKEN"}},{"SecretEnv":null}]}`),
+		); err != nil {
+			t.Fatal(err)
+		}
+		for _, invalid := range []contracts.ResourceSnapshotRecord{
+			record("hook.binding", `{"secret_env":{"TOKEN":"vault:mcp/shared/key"}}`),
+			record("mcp_server", `{"secret_env":{"TOKEN":"vault:hooks/build/token"}}`),
+			record("mcp_server", `{"secret_env":{"TOKEN":"vault:extensions/user/git/env/token"}}`),
+			record("mcp_server", `{
+				"owner":"extension:git","secret_env":{"TOKEN":"vault:extensions/user/other/key"}
+			}`),
+			record("mcp_server", `{"secret_env":{"TOKEN":"ref"}}`),
+			record("agent", `{"mcp_servers":[{"secret_env":{"TOKEN":"vault:mcp/shared/compozy_claim_hidden"}}]}`),
+			record("agent", `{"mcp_servers":[{"secret_env":{"claim_token":"env:NAME"}}]}`),
+			record("skill", `{"mcp_servers":[{"SecretEnv":{"TOKEN":"env:COMPOZY_CLAIM_HIDDEN"}}]}`),
+			record("skill", `{"metadata":{"secret_env":{"PASSWORD":"env:VALUE"}}}`),
+		} {
+			if err := send(
+				invalid,
+			); err == nil ||
+				strings.Contains(strings.ToLower(err.Error()), "compozy_claim_hidden") {
+				t.Fatalf("invalid %s reference was accepted or exposed", invalid.Kind)
+			}
+		}
+		if tr.calls != 1 {
+			t.Fatalf("transport received %d snapshots, want only the valid snapshot", tr.calls)
+		}
+	})
 
 	t.Run("Should Reject Raw Sensitive Values Before Transport", func(t *testing.T) {
 		t.Parallel()
@@ -544,63 +658,61 @@ func TestStdioRuntimeProvidesAndCallsTools(t *testing.T) {
 	t.Run("Should Serve Initialize ProvideTools And ToolsCall", func(t *testing.T) {
 		t.Parallel()
 
-		runtime := newRuntimeHarness(t)
-		extension := compozysdk.NewExtension(
-			compozysdk.ExtensionDefinition{
-				Name: "Go Tool", Version: "0.1.0",
-				Resources: compozysdk.DescribeResources{
-					CmdPalette: contracts.CmdPaletteConfig{
-						Views: []contracts.CmdPaletteView{{
-							ID: "browser", Title: "Notes", Kind: "list", Program: true,
-						}},
-					},
-				},
-			},
-			compozysdk.WithStdio(runtime.extensionInput, runtime.extensionOutput),
-			compozysdk.WithStderr(io.Discard),
-		)
 		type searchInput struct {
 			Query string `json:"query"`
 		}
 		workspaceSeen := make(chan *compozysdk.ExtensionToolWorkspaceScope, 1)
 		identitySeen := make(chan [2]string, 1)
-		if err := compozysdk.Tool[searchInput](
-			extension,
-			"search",
-			validToolOptions(),
-			func(_ context.Context, req compozysdk.ToolRequest[searchInput]) (compozysdk.ToolResult, error) {
-				workspaceSeen <- req.TrustedWorkspace
-				identitySeen <- [2]string{req.SessionID, req.InvocationID}
-				return compozysdk.TextResult("result:" + req.Input.Query), nil
-			},
-		); err != nil {
-			t.Fatalf("Tool() error = %v", err)
+		permission := compozysdk.HostAPIMethodSessionsList
+		run := func(ctx context.Context, input io.Reader, output, stderr io.Writer) error {
+			extension := compozysdk.NewExtension(
+				compozysdk.ExtensionDefinition{
+					Name: "Go Tool", Version: "0.1.0",
+					Permissions: compozysdk.PermissionsConfig{Requires: []compozysdk.HostAPIMethod{permission}},
+					Resources: compozysdk.DescribeResources{
+						CmdPalette: contracts.CmdPaletteConfig{
+							Views: []contracts.CmdPaletteView{
+								{ID: "browser", Title: "Notes", Kind: "list", Program: true},
+							},
+						},
+					},
+				}, compozysdk.WithStdio(input, output), compozysdk.WithStderr(stderr),
+			)
+			if err := compozysdk.Tool[searchInput](extension, "search", validToolOptions(),
+				func(ctx context.Context, req compozysdk.ToolRequest[searchInput]) (compozysdk.ToolResult, error) {
+					if req.Input.Query == "remote" {
+						err := req.Host.Request(ctx, permission, struct{}{}, nil)
+						return compozysdk.ToolResult{}, fmt.Errorf("list sessions: %w", err)
+					}
+					workspaceSeen <- req.TrustedWorkspace
+					identitySeen <- [2]string{req.SessionID, req.InvocationID}
+					return compozysdk.TextResult("result:" + req.Input.Query), nil
+				}); err != nil {
+				return err
+			}
+			return extension.Run(ctx)
 		}
-
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		done := make(chan error, 1)
-		go func() {
-			done <- extension.Run(ctx)
-		}()
-		t.Cleanup(func() {
-			cancel()
-			if err := runtime.closeInput(); err != nil && !errors.Is(err, io.ErrClosedPipe) {
-				t.Fatalf("close input error = %v", err)
-			}
-			select {
-			case <-done:
-			case <-time.After(time.Second):
-				t.Fatal("extension runtime did not stop")
-			}
+		host := extensiontest.NewHost(
+			t,
+			run,
+			extensiontest.HostOptions{Handlers: map[compozysdk.HostAPIMethod]compozysdk.TransportHandler{
+				permission: func(context.Context, json.RawMessage, compozysdk.JSONRPCRequestEnvelope) (any, error) {
+					return nil, compozysdk.NewInvalidParamsError("workspace refused", nil)
+				},
+			}},
+		)
+		offer := extensiontest.Offer("Go Tool", "0.1.0", compozysdk.InitializeCapabilities{
+			Provides: []string{"tool.provider"}, GrantedPermissions: []compozysdk.HostAPIMethod{permission},
 		})
-
-		initialize := runtime.call(t, 1, "initialize", initializeParams("Go Tool"))
-		if initialize.Error != nil {
-			t.Fatalf("initialize error = %#v", initialize.Error)
+		offer.ProtocolVersion = "2"
+		offer.SupportedProtocolVersions = []string{"2", "1"}
+		initResult, err := host.Initialize(t.Context(), offer)
+		if err != nil {
+			t.Fatal(err)
 		}
-		var initResult compozysdk.InitializeResponse
-		decodeResult(t, initialize.Result, &initResult)
+		if initResult.ProtocolVersion != "1" {
+			t.Fatalf("selected protocol %q", initResult.ProtocolVersion)
+		}
 		if !contains(initResult.ImplementedMethods, "provide_tools") ||
 			!contains(initResult.ImplementedMethods, "tools/call") {
 			t.Fatalf("implemented methods = %#v, want tool provider methods", initResult.ImplementedMethods)
@@ -609,12 +721,10 @@ func TestStdioRuntimeProvidesAndCallsTools(t *testing.T) {
 			t.Fatalf("initialize CmdPaletteViews = %#v, want [browser]", initResult.CmdPaletteViews)
 		}
 
-		provideTools := runtime.call(t, 2, "provide_tools", map[string]any{})
-		if provideTools.Error != nil {
-			t.Fatalf("provide_tools error = %#v", provideTools.Error)
-		}
 		var provided compozysdk.ExtensionProvideToolsResponse
-		decodeResult(t, provideTools.Result, &provided)
+		if err := host.Call(t.Context(), "provide_tools", struct{}{}, &provided); err != nil {
+			t.Fatal(err)
+		}
 		if len(provided.Tools) != 1 {
 			t.Fatalf("provided tools = %d, want 1", len(provided.Tools))
 		}
@@ -622,24 +732,25 @@ func TestStdioRuntimeProvidesAndCallsTools(t *testing.T) {
 			t.Fatalf("provided tool id = %q, want %q", got, want)
 		}
 
-		call := runtime.call(t, 3, "tools/call", map[string]any{
-			"tool_id":       "ext__go_tool__search",
-			"handler":       "search",
-			"invocation_id": "invocation-1",
-			"session_id":    "session-1",
-			"trusted_workspace": map[string]any{
-				"id":   "workspace-1",
-				"root": "/workspace/one",
-			},
-			"input": map[string]any{"query": "alpha"},
-		})
-		if call.Error != nil {
-			t.Fatalf("tools/call error = %#v", call.Error)
+		request := compozysdk.ExtensionToolCallRequest{
+			ToolID: "ext__go_tool__search", Handler: "search", InvocationID: "invocation-1", SessionID: "session-1",
+			TrustedWorkspace: &compozysdk.ExtensionToolWorkspaceScope{ID: "workspace-1", Root: "/workspace/one"},
+			Input:            json.RawMessage(`{"query":"alpha"}`),
 		}
-		var callResult compozysdk.ExtensionToolCallResponse
-		decodeResult(t, call.Result, &callResult)
-		if len(callResult.Result.Content) != 1 || callResult.Result.Content[0].Text != "result:alpha" {
-			t.Fatalf("tool result = %#v, want result:alpha", callResult.Result)
+		result, err := host.CallTool(t.Context(), request)
+		if err != nil || len(result.Content) != 1 || result.Content[0].Text != "result:alpha" {
+			t.Fatalf("tool result = %#v, %v, want result:alpha", result, err)
+		}
+		request.Input = json.RawMessage(`{"query":"remote"}`)
+		_, err = host.CallTool(t.Context(), request)
+		if rpc, ok := errors.AsType[*compozysdk.RPCError](
+			err,
+		); !ok || rpc.Code != -32010 || !strings.Contains(rpc.Error(), "list sessions: Invalid params: workspace refused") ||
+			!strings.Contains(string(rpc.Data), `"host_code":-32602`) {
+			t.Fatalf("wrapped Host API failure = %#v", err)
+		}
+		if err := host.Shutdown(t.Context()); err != nil {
+			t.Fatal(err)
 		}
 		workspace := <-workspaceSeen
 		if identity := <-identitySeen; identity != [2]string{"session-1", "invocation-1"} {
@@ -1334,6 +1445,18 @@ func TestStdioRuntimeHeartbeatSource(t *testing.T) {
 	t.Run("Should reject kinds that the daemon cannot declare", func(t *testing.T) {
 		t.Parallel()
 		extension := compozysdk.NewExtension(compozysdk.ExtensionDefinition{Name: "kind-test", Version: "0.1.0"})
+		var absent *compozysdk.Extension
+		if err := absent.HeartbeatSource("valid", compozysdk.HeartbeatSourceKind{}, nil); err == nil {
+			t.Fatal("nil extension accepted")
+		}
+		if err := extension.HeartbeatSource(
+			"valid",
+			compozysdk.HeartbeatSourceKind{},
+			nil,
+		); err == nil ||
+			!strings.Contains(err.Error(), "handler") {
+			t.Fatalf("nil handler = %v", err)
+		}
 		for _, kind := range []string{"my.kind", "a/b", "space kind", " issues "} {
 			if err := extension.HeartbeatSource(
 				kind,
@@ -1398,6 +1521,14 @@ func TestStdioRuntimeHeartbeatSource(t *testing.T) {
 		}
 		var initialized compozysdk.InitializeResponse
 		decodeResult(t, init.Result, &initialized)
+		if err := extension.HeartbeatSource(
+			"late",
+			compozysdk.HeartbeatSourceKind{},
+			nil,
+		); err == nil ||
+			!strings.Contains(err.Error(), "initialization") {
+			t.Fatalf("late registration = %v", err)
+		}
 		if len(initialized.HeartbeatSourceKinds) != 1 {
 			t.Fatalf("initialize=%+v", initialized)
 		}

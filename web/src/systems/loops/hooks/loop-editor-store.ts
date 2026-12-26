@@ -19,18 +19,17 @@ export type {
   LoopPositionAnnotation,
 } from "./loop-editor-store-contracts";
 
-export const loopEditorLogic = createStoreLogic<
-  LoopEditorState,
-  LoopEditorEvents,
-  LoopEditorEmitted,
-  undefined
->({
-  context: () => createLoopEditorState(),
-  on: {
-    ...loopEditorDraftTransitions,
-    ...loopEditorLifecycleTransitions,
-    ...loopEditorPositionTransitions,
-    ...loopEditorPublishTransitions,
-    ...loopEditorValidationTransitions,
-  },
-});
+export function createLoopEditorLogic(retained?: LoopEditorState) {
+  return createStoreLogic<LoopEditorState, LoopEditorEvents, LoopEditorEmitted, undefined>({
+    context: () => retained ?? createLoopEditorState(),
+    on: {
+      ...loopEditorDraftTransitions,
+      ...loopEditorLifecycleTransitions,
+      ...loopEditorPositionTransitions,
+      ...loopEditorPublishTransitions,
+      ...loopEditorValidationTransitions,
+    },
+  });
+}
+
+export const loopEditorLogic = createLoopEditorLogic();

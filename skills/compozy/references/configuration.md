@@ -71,6 +71,17 @@ restart again. An unavailable or timed-out pre-flight never blocks the restart.
 Read and write scalar keys with `compozy config show|list|get|set|unset|path` or the `compozy__config_*` native tools. Resolve the live `compozy__config_set` descriptor before mutating: it names the key's scope, lifecycle, and validation. Structured values (arrays, route tables) are edited through `config.toml` or the typed Settings APIs, never guessed into a scalar write.
 `compozy__config_get` reports an absent key as `config_path_not_found: config path not found`; after `compozy__config_set`, read the same path again and confirm its structured value.
 
+## Project approvals and local HTTP
+
+Only the operator can add `[[project_approvals]]` to the user config.
+Each entry contains an absolute `root`, a relative `file`, and a reviewed `sha256`.
+Use a path under `.compozy` or the path to an alternative skill source's `SKILL.md`.
+Recheck approvals after changes to project config, `AGENT.md`, or `SKILL.md`.
+Approval also covers `command`, `session_env`, and permission options on each project fallback route.
+Unapproved execution settings and hooks stay inactive. Refer to the operator for review.
+The user can set `http.enabled = false` to disable the TCP listener and retain the private socket.
+Both changes require a daemon restart.
+
 ## Profile Layers And Credentials
 
 `default` writes `$COMPOZY_HOME/config.toml`; a non-default active profile writes
@@ -742,6 +753,7 @@ the effective scope, profile owner, available scopes, write target, and the `age
 work started under that profile. The four keys are `session-rebind`: they apply to new sessions without a
 daemon restart. `defaults.timezone` still requires a restart. `permissions.mode`, `agents.soul.*` and
 `agents.overrides.*` are also `session-rebind`.
+Only the operator can set or remove `permissions.mode` or `agents.overrides.*` through the CLI.
 
 `model` and `reasoning_effort` require `provider` and apply only to sessions whose provider comes from
 `defaults.provider` and whose agent omits `model`; an explicit session runtime wins. A layer or write

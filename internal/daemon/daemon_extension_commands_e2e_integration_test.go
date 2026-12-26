@@ -362,7 +362,7 @@ func assertCommandFixtureApprovalParity(
 	harness *e2etest.RuntimeHarness,
 ) {
 	t.Helper()
-	const sessionID = "command-policy-session"
+	sessionID := createFixtureBackedSession(t, ctx, harness, "command-operator", "command-policy-session").ID
 	toolID := toolspkg.ToolID("ext__cmd_fixture__approved")
 	var toolView compozycontract.ToolResponse
 	runExtensionAuthoringCLI(

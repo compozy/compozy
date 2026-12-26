@@ -445,7 +445,52 @@ The bundled `forge-github` provider serves `github.com`, supports drafts, and re
 `GITHUB_TOKEN` before the operator's `gh auth token`. See the assisted-exit guide for secret binding
 and the zero-credential browser path.
 
+## Test a Go extension
+
+Use `extensiontest.NewHost(t, run, options)` from `github.com/compozy/compozy/sdk/go/extensiontest`.
+The runner receives a context, stdin, stdout and stderr. Pass the streams to `sdk.WithStdio` and `sdk.WithStderr`.
+Register handlers before `extension.Run(ctx)`.
+
+```go
+host := extensiontest.NewHost(t, run, extensiontest.HostOptions{})
+offer := extensiontest.Offer("notes", "1.0.0", sdk.InitializeCapabilities{
+    Provides: []string{"tool.provider"},
+})
+if _, err := host.Initialize(t.Context(), offer); err != nil {
+    t.Fatal(err)
+}
+result, err := host.CallTool(t.Context(), sdk.ExtensionToolCallRequest{
+    ToolID: "ext__notes__search", Handler: "search",
+    Input: json.RawMessage(`{"query":"draft"}`),
+})
+if err != nil || len(result.Content) == 0 {
+    t.Fatalf("search returned %v, %v", result, err)
+}
+if err := host.Shutdown(t.Context()); err != nil {
+    t.Fatal(err)
+}
+```
+
+Set `HostOptions.Handlers` to simulate Host API responses. Grant each method in `offer.Capabilities.GrantedPermissions`.
+Use `OpenPanel` and `SendEvent` to exercise a view. Cancel a request context or call `host.Cancel()` to cancel all pending calls.
+
 ## Call the Host API
+
+Reserve stdout for JSON-RPC. Send logs to stderr. The daemon records stray text lines, but a damaged JSON frame can stop the process.
+With the default stdio transport, the TypeScript SDK redirects console output to stderr when you call `start()`.
+Node diagnostic methods such as `console.timeStamp` remain available to React.
+Go `OnReady` starts after the SDK writes the initialize response. It can call the host immediately. Callback errors go to stderr.
+
+Each message has a 10 MiB limit. An oversized result fails that call. For `sessions/events`, start with `forward: true`, `limit: 200`, and `offset: 0`.
+Set the next offset to the last sequence received. Reduce the limit for large events.
+Without a limit, the current release retains the full response if it fits. The default changes to 200 in v0.8.21.
+
+Return `sdk.NewToolFailure("tool_invalid_input", "missing_query", "Enter a query.", nil)` for a correctable input error.
+Only include facts safe for the agent. A wrapped Host API failure retains the handler context and the original code in `data.host_code`.
+In Go, use `sdk.RetryAfter(err)` to identify rate limits. Check the [Host API limits](/docs/extensions/permissions) before retrying.
+
+**Go SDK upgrade note.** The Host API can now wrap `*sdk.RPCError` and include a reason in the message.
+Use `errors.As` or `errors.AsType[*sdk.RPCError](err)` to read the error code. Direct type assertions and exact message comparisons can fail.
 
 Declare the methods you call in one list:
 
@@ -757,8 +802,7 @@ another session or forge invocation authority.
 
 ### Publish declarative resources
 
-A subprocess extension can publish strict resource records — window layouts today — through the
-generic resource Host API. Declare the methods, the families, and the widest requested scope:
+A subprocess extension can publish resource records through the Host API. Declare the methods, families and maximum scope.
 
 ```toml
 [permissions]
@@ -779,6 +823,11 @@ records are removed. Every submitted spec passes the canonical strict codec befo
 unknown fields, invalid topology, mismatched workspace binding, or an ungranted kind or scope reject
 the snapshot atomically. The Go and TypeScript SDKs use the same generic resource record shape; no
 window-manager-specific SDK method exists.
+
+For Go snapshots, use `env:NAME` or a Vault reference in `secret_env`.
+Use `vault:hooks/…` for hook bindings and `vault:mcp/…` for MCP servers, including declarations in agents.
+An extension-owned MCP server can also use its own `vault:extensions/…` references.
+The SDK rejects literal secrets and claim tokens before it sends the snapshot.
 
 ### Authored context
 
@@ -844,6 +893,19 @@ Field-by-field reference: [Extension Manifest](/docs/extensions/manifest).
 Extension hooks carry source `extension` and default priority `300`, which places them after config
 hooks and before agent-definition hooks. A subprocess hook reads one payload from stdin and writes a
 patch to stdout; do not point a hook declaration at a long-running server mode.
+
+Register one handler per event. The daemon uses the optional profile name to select the handler before it starts the process.
+In Go, call `extension.Hook` before you start the extension.
+The build adds `--hook <event>` to the executor command. Each event starts a separate process.
+The SDK reads one JSON object from stdin and writes a patch to stdout.
+Older declarations without a handler keep the original command during migration.
+
+```ts
+extension.hook("prompt.post_assemble", {}, payload => ({
+  prompt: `[${payload.workspace ?? payload.workspace_id}] ${payload.prompt}`,
+}));
+await extension.start();
+```
 
 See [Hook Declaration Format](/docs/hooks/declaration).
 
@@ -946,13 +1008,26 @@ profile-specific state.
 
 ## Runtime failure and recovery
 
-The supervisor monitors health checks and process exits. On failure CompozyOS records the failure,
-applies exponential restart backoff, and relaunches the subprocess. After repeated consecutive
-failures it disables the extension, unregisters its resources, marks it inactive, and stores the last
-error.
+In TypeScript, register `extension.onReady((host, session, { signal }) => ...)`.
+By default, `start()` waits for each initial callback in registration order.
+For long-running work, pass `{ readyMode: "background" }` as the second argument to `new Extension()`.
+In this mode, callbacks run in parallel. `start()` returns after the handshake.
+Pass `{ signal }` to Host API calls such as `host.sessions.list({}, { signal })`.
+The SDK aborts the signal on shutdown or when stdin closes.
+Use `extension.onClose` to close sockets and timers. The SDK waits for active requests within the shutdown deadline.
+If resources remain open, the default stdio runtime waits up to one second to send the reply.
+The SDK shortens this wait to leave time for process exit before the shutdown deadline.
+Set `exitOnClose: false` when another application owns the process.
 
-`compozy extension status <name>` reports the honest picture, including `consecutive_failures` and
-`restart_backoff_ms`, so a crash-looping extension is distinguishable from a stably-failed one.
+By default, five consecutive failures disable the installed extension for the affected profile. A daemon restart preserves that state.
+The operator receives a notice. Check `compozy extension list` and `compozy extension logs <name>` for the cause and up to 20 redacted records.
+Correct the cause and run `compozy extension enable <name>` in that profile. You can also enable the extension in Marketplace.
+
+Stop, reload and development replacement allow up to five seconds for active tool calls to finish.
+After shutdown starts, the SDK rejects new Host API calls with `-32004`.
+
+The supervisor restarts a failed process with exponential backoff.
+Use `compozy extension status <name>` to read `consecutive_failures` and `restart_backoff_ms`.
 
 - Install, update, `enable`, `disable`, and removal restart only the processes of that extension. The
   other extensions keep running. The calls in progress in the changed extension get up to five seconds
