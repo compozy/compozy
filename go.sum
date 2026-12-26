@@ -152,8 +152,8 @@ github.com/coder/websocket v1.8.15 h1:6B2JPeOGlpff2Uz6vOEH1Vzpi0iUz20A+lPVhPHtNU
 github.com/coder/websocket v1.8.15/go.mod h1:NX3SzP+inril6yawo5CQXx8+fk145lPDC6pumgx0mVg=
 github.com/compozy/acp-go-sdk v0.13.6-0.20261226000729-59cf7d1f16e0 h1:GqRZSJLJ+Ml+OFF9zDYpazTO/bo3gIVNjqxnCgZ1T6k=
 github.com/compozy/acp-go-sdk v0.13.6-0.20261226000729-59cf7d1f16e0/go.mod h1:yKzM/3R9uELp4+nBAwwtkS0aN1FOFjo11CNPy37yFko=
-github.com/compozy/compozy-web-assets v0.0.1108 h1:sCMCSIN7X2rd3dl8jTsrFJhC2WRqYySL8RlecVIyddc=
-github.com/compozy/compozy-web-assets v0.0.1108/go.mod h1:+vAAEpoIVLAjo8/BbhgSB7IMWX+SG7uS/S5edn+suBo=
+github.com/compozy/compozy-web-assets v0.0.1115 h1:pGUbFIltIQWGdfz4439sqR62ibBjXImEzLpATSK4Owo=
+github.com/compozy/compozy-web-assets v0.0.1115/go.mod h1:+vAAEpoIVLAjo8/BbhgSB7IMWX+SG7uS/S5edn+suBo=
 github.com/coreos/go-oidc/v3 v3.21.0 h1:wZo4Q9Pum8dYEj0eMUPrqR+kvuGkeUplbLpNCkBqoWM=
 github.com/coreos/go-oidc/v3 v3.21.0/go.mod h1:DYCf24+ncYi+XkIH97GY1+dqoRlbaSI26KVTCI9SrY4=
 github.com/coreos/go-semver v0.3.1 h1:yi21YpKnrx1gt5R+la8n5WgS0kCrsPp33dmEyHReZr4=
