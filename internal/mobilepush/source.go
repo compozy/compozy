@@ -110,7 +110,9 @@ func SessionEvents(info *store.SessionInfo, interactions []store.PendingInteract
 		Title: sessionTitle(info.Name, info.AgentName),
 	}
 	var events []Event
-	pending := false
+	// Credential requests update attention outside the interaction list. A finished alert for an
+	// older turn would replace the pending request in the same phone notification group.
+	pending := info.Attention != nil && info.Attention.PendingCredentialCount > 0
 	for _, interaction := range interactions {
 		if interaction.Payload.Mode == "nonblocking" {
 			continue // The turn does not wait for it, so the phone never got an alert to withdraw.

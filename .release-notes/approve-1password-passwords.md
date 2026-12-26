@@ -14,6 +14,8 @@ The phone now shows the item and the exact command. You approve with Face ID, an
 
 To start, open **Vault → 1Password** and connect a read-only service account for one vault.
 Then set up each device. The phone needs the Compozy Pro plan and the hosted route.
+Update the phone app to open password requests from notifications.
+The daemon can retry notifications with the v0.8.19 relay. Version v0.8.21 removes this retry.
 An approved program can still disclose the value. Put only the items that your agents need in that vault.
 
 The upgrade changes the global database, and an older release cannot open it.
