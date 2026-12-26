@@ -352,7 +352,11 @@ func (m *Manager) PreviewRewind(
 	if err != nil {
 		return out, err
 	}
-	active, _ := m.Get(id)
+	active, resident := m.Get(id)
+	openDecision, err := m.rewindHasOpenDecision(ctx, info, resident)
+	if err != nil {
+		return out, err
+	}
 	turn := active.CurrentTurnID()
 	// The fence ignores background MCP summary refreshes, so they cannot invalidate file cursors.
 	out = RewindPreview{
@@ -366,12 +370,24 @@ func (m *Manager) PreviewRewind(
 		DiscardedMessages:     target.DiscardedMessages,
 		ActiveTurnRunning:     turn != "",
 		ActiveTurnID:          turn,
-		HasOpenDecision: info.PendingCredentialCount > 0 || info.PendingPermission || info.PendingPermissionCount > 0 ||
-			info.PendingClarifyCount > 0 || HasBlockingInteraction(info.PendingInteractions),
-		PendingInputs:       int64(queue.PendingInputs),
-		ConflictingSessions: []CheckpointConflict{},
+		HasOpenDecision:       openDecision,
+		PendingInputs:         int64(queue.PendingInputs),
+		ConflictingSessions:   []CheckpointConflict{},
 	}
 	return m.previewCheckpointFiles(ctx, info, cp, opts, out)
+}
+
+func (m *Manager) rewindHasOpenDecision(ctx context.Context, info *Info, resident bool) (bool, error) {
+	if !resident && m.attentionStore != nil {
+		// Only password requests survive an agent crash. Session metadata omits their count.
+		attention, err := m.attentionStore.GetSessionAttention(ctx, info.ID)
+		if err != nil {
+			return false, fmt.Errorf("session: read rewind attention for %q: %w", info.ID, err)
+		}
+		return attention.PendingCredentialCount > 0, nil
+	}
+	return info.PendingCredentialCount > 0 || info.PendingPermission || info.PendingPermissionCount > 0 ||
+		info.PendingClarifyCount > 0 || HasBlockingInteraction(info.PendingInteractions), nil
 }
 
 func (m *Manager) previewCheckpointFiles(
