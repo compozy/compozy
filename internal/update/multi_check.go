@@ -82,7 +82,8 @@ func (m *Manager) checkAll(ctx context.Context, opts CheckOptions, includeApp bo
 	if app != nil && release != nil {
 		releases.app, err = m.appRelease(ctx, opts, bridge, release)
 		if err != nil {
-			return MultiState{}, releases, err
+			// The bridge lookup serves only the app. The runtime release is already known.
+			return ProjectMultiState(runtimeState, nil, operation), releases, &TargetError{Target: TargetApp, Err: err}
 		}
 		app = composeAppTrack(app.CurrentVersion, app.Running, releases.app)
 	}

@@ -729,7 +729,9 @@ func TestManagerCheck(t *testing.T) {
 			t.Fatalf("missing app = %+v, %v", state, err)
 		}
 		invalidVersion := fmt.Sprintf(`{"schema_version":%d,"app_version":"unknown"}`, appstatecontract.SchemaVersion)
-		for _, data := range []string{"{", `{"schema_version":-1}`, invalidVersion} {
+		// The transport answers the bridge tag with another release, so the bridge lookup of this app fails.
+		bridgeFailure := fmt.Sprintf(`{"schema_version":%d,"app_version":"1.0.0"}`, appstatecontract.SchemaVersion)
+		for _, data := range []string{"{", `{"schema_version":-1}`, invalidVersion, bridgeFailure} {
 			if err := os.WriteFile(manager.homePaths.AppStateFile, []byte(data), 0o600); err != nil {
 				t.Fatal(err)
 			}
