@@ -120,6 +120,64 @@ function findMarkdownTable(content: string, requiredHeaders: string[]): string[]
   return [];
 }
 
+function lifecycleKeys(source: string): string[] {
+  const paths = new Map(
+    Array.from(
+      source.matchAll(/\b(path\w+)\s*=\s*"([^"]+)"/g),
+      match => [match[1], match[2]] as const
+    )
+  );
+  const matrix = /\bvar\s+Matrix\s*=\s*\[\]Rule\s*\{([\s\S]*?)^\}/m.exec(source)?.[1] ?? "";
+  return firstGroups(matrix, /\bPattern:\s*([^,]+),/g).map(expression =>
+    expression
+      .trim()
+      .split(/\s*\+\s*/)
+      .map(part => paths.get(part) ?? /^"([^"]+)"$/.exec(part)?.[1] ?? part)
+      .join("")
+  );
+}
+
+function documentedConfigKeys(page: string): Set<string> {
+  const keys = new Set<string>();
+  const add = (path: string) => keys.add(path.replaceAll(/<[\w-]+>/g, "*"));
+  const tableName = /`\[\[?([\w.<>-]+)\]\]?`/g;
+
+  // A TOML example has its own table scope, independent of the surrounding reference section.
+  const prose = page.replace(
+    /^```(\w*)[^\n]*\n([\s\S]*?)^```[ \t]*$/gm,
+    (_, language: string, body: string) => {
+      if (language === "toml") {
+        let scope = "";
+        for (const line of body.split("\n")) {
+          const table = /^\s*\[\[?([\w.-]+)\]\]?\s*(?:#.*)?$/.exec(line)?.[1];
+          if (table) {
+            scope = table;
+            add(scope);
+          }
+          const key = /^\s*([\w.-]+)\s*=/.exec(line)?.[1];
+          if (key) add(scope ? scope + "." + key : key);
+        }
+      }
+      return "";
+    }
+  );
+
+  for (const path of firstGroups(prose, /`([\w-]+(?:\.[\w<>-]+)+)`/g)) add(path);
+  for (const table of firstGroups(prose, tableName)) add(table);
+  for (const section of prose.split(/^#{2,6}\s+/m)) {
+    const [intro] = section.split(/^\|/m, 1);
+    const heading = /^`\[\[?([\w.<>-]+)\]\]?`/.exec(intro)?.[1];
+    // Some sections introduce a single table in the paragraph before the field list.
+    const tables = new Set(firstGroups(intro, tableName));
+    const scope = heading ?? (tables.size === 1 ? [...tables][0] : undefined);
+    if (!scope) continue;
+    for (const field of firstGroups(section, /^\|\s*`([\w.-]+)`\s*\|/gm)) {
+      add(scope + "." + field);
+    }
+  }
+  return keys;
+}
+
 describe.each(["docs", "docs-pt-BR"])("runtime reference in %s", language => {
   const read = (page: string) => readFileSync(resolve(contentRoot, language, page), "utf8");
 
@@ -136,20 +194,14 @@ describe.each(["docs", "docs-pt-BR"])("runtime reference in %s", language => {
 
   it("documents concrete lifecycle keys and links to specialized setting guides", () => {
     const source = readRepoFile("internal/config/lifecycle/lifecycle.go");
-    const paths = new Map(
-      Array.from(
-        source.matchAll(/\b(path\w+)\s*=\s*"([^"]+)"/g),
-        match => [match[1], match[2]] as const
-      )
-    );
-    const rules = Array.from(source.matchAll(/\{Pattern:\s*([^,]+),/g), match => match[1]);
+    const rules = lifecycleKeys(source);
     expect(rules.length).toBeGreaterThan(0);
     const page = read("configuration/config-toml.mdx");
-    for (const rule of rules) {
-      const pattern = paths.get(rule) ?? rule.replaceAll('"', "");
+    const documented = documentedConfigKeys(page);
+    for (const pattern of rules) {
       // Retired keys have an archive procedure. A wildcard has no concrete leaf to document.
       if (/^(task|autonomy)(\.|$)/.test(pattern) || pattern.endsWith("*")) continue;
-      expect(page, pattern).toContain(pattern.split(".").at(-1));
+      expect(documented.has(pattern), pattern).toBe(true);
     }
     for (const slug of [
       "browser/settings",
