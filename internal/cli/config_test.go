@@ -28,33 +28,58 @@ import (
 
 func TestWorkspaceConfigApproval(t *testing.T) {
 	t.Parallel()
-	t.Run("Should approve only the changed workspace declaration and skip a repeated save", func(t *testing.T) {
-		t.Parallel()
+	newFixture := func(t *testing.T) (commandDeps, *projectApprovalsTestClient) {
+		t.Helper()
 		root := t.TempDir()
 		client := &projectApprovalsTestClient{profileAwareStubClient: newDefaultProfileTestClient(&stubClient{
 			getWorkspaceRegistrationFn: func(context.Context, string) (WorkspaceRecord, error) {
 				return WorkspaceRecord{ID: "ws-project", RootDir: root}, nil
 			},
 		})}
-		deps := newTestDeps(t, client)
-		run := func(args ...string) {
-			t.Helper()
-			args = append(args, "--workspace", "project", "--scope", "workspace", "-o", "json")
-			out, warnings, err := executeRootCommand(t, deps, append([]string{"config"}, args...)...)
-			if err != nil || !json.Valid([]byte(out)) {
-				t.Fatalf("config %v: %v, %s, %s", args, err, out, warnings)
-			}
+		return newTestDeps(t, client), client
+	}
+	run := func(t *testing.T, deps commandDeps, args ...string) (string, string) {
+		t.Helper()
+		args = append(args, "--workspace", "project", "--scope", "workspace", "-o", "json")
+		out, warnings, err := executeRootCommand(t, deps, append([]string{"config"}, args...)...)
+		if err != nil || !json.Valid([]byte(out)) {
+			t.Fatalf("config %v: %v, %s, %s", args, err, out, warnings)
 		}
-		run("set", "permissions.mode", "approve-all")
+		return out, warnings
+	}
+	t.Run("Should approve only the changed workspace declaration and skip a repeated save", func(t *testing.T) {
+		t.Parallel()
+		deps, client := newFixture(t)
+		home, err := deps.resolveHome()
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, home.ConfigFile, "[permissions]\nmode = \"approve-edits\"\n")
+		run(t, deps, "set", "permissions.mode", "approve-all")
 		if client.body.WorkspaceID != "ws-project" || client.body.Profile != "default" ||
 			client.body.Digest == "" || client.revoke {
 			t.Fatalf("approval = %+v", client.body)
 		}
 		client.body = contract.ProjectDeclarationApprovalRequest{}
-		run("set", "permissions.mode", "approve-all")
-		run("unset", "permissions.mode")
+		run(t, deps, "set", "permissions.mode", "approve-all")
+		run(t, deps, "unset", "permissions.mode")
 		if client.body.Digest != "" {
 			t.Fatalf("unexpected approval = %+v", client.body)
+		}
+	})
+	t.Run("Should save the default user permission level without approval or warnings", func(t *testing.T) {
+		t.Parallel()
+		deps, client := newFixture(t)
+		out, stderr := run(t, deps, "set", "permissions.mode", "approve-all")
+		var record configSetRecord
+		if err := json.Unmarshal([]byte(out), &record); err != nil {
+			t.Fatal(err)
+		}
+		if client.body != (contract.ProjectDeclarationApprovalRequest{}) || client.revoke {
+			t.Fatalf("unexpected approval = %+v", client.body)
+		}
+		if stderr != "" || len(record.Warnings) != 0 {
+			t.Fatalf("unexpected warnings: stderr = %q, JSON = %q", stderr, record.Warnings)
 		}
 	})
 }
