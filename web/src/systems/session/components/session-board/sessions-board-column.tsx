@@ -83,6 +83,18 @@ function sessionCountLabel(count: number, locale: Locale): string {
   return `${count} ${count === 1 ? m.session_board_unit_one({}, { locale }) : m.session_board_unit_many({}, { locale })}`;
 }
 
+// The drawer returns focus to this fold after the cards unmount.
+function foldedPosition(sessions: SessionsBoardColumnView["sessions"], current?: string | null) {
+  if (!current) return;
+  const card = sessions.find(session => sessionOwnerKeyFor(session) === current);
+  if (!card) return;
+  return {
+    "data-folded-session": card.id,
+    "data-computer-id": card.computerId,
+    "data-session-row-key": sessionRowKeyFor(card),
+  };
+}
+
 /** The facet count after the title; a bar of its size until the counts load, nothing if they never do. */
 function SessionsBoardColumnCount({
   column,
@@ -121,11 +133,6 @@ export function SessionsBoardColumn({
 
   const bodyId = useId();
   const collapsed = collapsible?.collapsed === true;
-  // The drawer can return focus to this fold after the cards unmount.
-  const foldedCurrent =
-    collapsed && currentSessionId
-      ? column.sessions.find(session => sessionOwnerKeyFor(session) === currentSessionId)
-      : undefined;
   const count = column.count;
   const label = regionPrefix ? `${regionPrefix}, ${column.label}` : column.label;
   // A folded column keeps its selected cards, counted as hidden: they leave only the order.
@@ -174,9 +181,7 @@ export function SessionsBoardColumn({
           layout === "lane" && "max-h-96",
           collapsed && "hidden"
         )}
-        data-folded-session={foldedCurrent?.id}
-        data-computer-id={foldedCurrent?.computerId}
-        data-session-row-key={foldedCurrent ? sessionRowKeyFor(foldedCurrent) : undefined}
+        {...foldedPosition(column.sessions, collapsed ? currentSessionId : undefined)}
         data-testid={`${testIdPrefix}-column-body-${column.id}`}
         id={bodyId}
       >
