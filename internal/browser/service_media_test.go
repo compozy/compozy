@@ -403,6 +403,42 @@ func testSkippedCastSlot(t *testing.T) {
 }
 
 func TestBrowserMediaEvents(t *testing.T) {
+	t.Run("Should keep the last picture across viewport reads but discard it during a resize", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			s := testInputStream(t, AttachRead, &mediaPage{})
+			requireOK(t, s.setCasting(ctx, true))
+			defer func() { requireOK(t, s.setCasting(ctx, false)) }()
+			state := &s.tab.media.viewport
+			frame := CDPEvent{Params: []byte(`{"sessionId":1,"data":"picture"}`)}
+			deliver := func() *castFrame {
+				t.Helper()
+				done := make(chan error, 1)
+				go func() { done <- s.tab.deliverCast(ctx, frame) }()
+				synctest.Wait()
+				got := s.takePicture(time.Now())
+				requireOK(t, <-done)
+				return got
+			}
+
+			// The socket writer reads the viewport while the next picture arrives.
+			state.mu.Lock()
+			visible := deliver()
+			state.mu.Unlock()
+			if visible == nil || visible.data != "picture" || visible.revision != state.revision {
+				t.Fatalf("picture during viewport read = %+v", visible)
+			}
+
+			// A sent resize can release the read lock before Chromium acknowledges it.
+			state.writer.Lock()
+			stale := deliver()
+			state.writer.Unlock()
+			if stale != nil {
+				t.Fatalf("picture during resize = %+v", stale)
+			}
+		})
+	})
 	t.Run("Should keep the original deadline when a restart or a stale picture skips a capture", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, testSkippedCastSlot)
