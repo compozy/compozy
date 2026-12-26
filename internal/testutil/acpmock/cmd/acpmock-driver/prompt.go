@@ -349,21 +349,16 @@ func (a *mockAgent) requestPermission(
 		)
 	}
 
-	switch {
-	case step.EmitDecision:
+	text := strings.TrimSpace(step.EmitText)
+	if step.EmitDecision {
+		text = decision
+	} else if len(step.DecisionText) > 0 {
+		text = step.DecisionText[decision]
+	}
+	if text != "" {
 		if err := a.conn.SessionUpdate(ctx, acpsdk.SessionNotification{
 			SessionId: sessionID,
-			Update:    acpsdk.UpdateAgentMessageText(decision),
-		}); err != nil {
-			return acpmock.DiagnosticsStep{}, err
-		}
-		if err := pauseForDelivery(ctx); err != nil {
-			return acpmock.DiagnosticsStep{}, err
-		}
-	case strings.TrimSpace(step.EmitText) != "":
-		if err := a.conn.SessionUpdate(ctx, acpsdk.SessionNotification{
-			SessionId: sessionID,
-			Update:    acpsdk.UpdateAgentMessageText(strings.TrimSpace(step.EmitText)),
+			Update:    acpsdk.UpdateAgentMessageText(text),
 		}); err != nil {
 			return acpmock.DiagnosticsStep{}, err
 		}

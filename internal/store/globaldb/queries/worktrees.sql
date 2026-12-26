@@ -278,3 +278,7 @@ WHERE workspace_id=sqlc.arg(workspace_id) AND worktree_id=sqlc.arg(worktree_id) 
  AND ((sqlc.arg(active_only) AND state IN ('starting','active','stopping'))
   OR (NOT sqlc.arg(active_only) AND archived_at IS NULL))
 ORDER BY id LIMIT 1;
+
+-- name: ListPurgeWorktreePaths :many
+-- A dismissed or removed row can still point to a checkout on disk.
+SELECT DISTINCT path FROM worktrees ORDER BY path;

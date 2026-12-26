@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
@@ -76,6 +77,25 @@ func doctorTestItem(t *testing.T, report *DoctorRecord, id string) contract.Diag
 
 func TestDoctorCommandWithoutDaemon(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should count recent log failures without copying private fields", func(t *testing.T) {
+		t.Parallel()
+		deps, home := newStoppedDaemonTestDeps(t)
+		current := deps.now()
+		writeFile(t, home.LogFile, `{"level":"WARN","time":"`+current.Format(time.RFC3339)+`","msg":"secret-text"}
+{"level":"ERROR","time":"`+current.Add(-25*time.Hour).Format(time.RFC3339)+`","msg":"old"}
+`)
+		report, err := runDoctorJSON(t, deps, "--only", doctorLocalLogID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		item := doctorTestItem(t, &report, doctorLocalLogID)
+		data, err := json.Marshal(item)
+		if err != nil || strings.Contains(string(data), "secret-text") ||
+			!strings.Contains(item.Message, "Warnings: 1. Errors: 0.") {
+			t.Fatalf("log item = %s, %v", data, err)
+		}
+	})
 
 	t.Run("Should explain a stopped daemon and keep the failure of the command", func(t *testing.T) {
 		t.Parallel()

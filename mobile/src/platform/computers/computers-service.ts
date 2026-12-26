@@ -167,6 +167,21 @@ export class ComputersService implements ComputersApi {
   private readonly listeners = new Set<(snapshots: ComputerSnapshot[]) => void>();
   /** Advances on sign-out. Work of an older account must not write into the new list. */
   private generation = 0;
+  // The Computers and Needs You screens can finish their requests in either order.
+  private nextList = 0;
+  private acceptedList = 0;
+  private outdated = false;
+  appUpdateRequired = () => this.outdated;
+
+  private requireUpdate(required: boolean) {
+    if (this.outdated === required) return;
+    this.outdated = required;
+    if (required) {
+      this.computers = [];
+      this.connections.clear();
+    }
+    for (const listener of this.listeners) listener(this.snapshots());
+  }
 
   constructor(private readonly deps: ComputersDeps) {}
 
@@ -177,11 +192,25 @@ export class ComputersService implements ComputersApi {
 
   async list({ reconnect = false } = {}): Promise<ComputerSnapshot[]> {
     const started = this.generation;
+    const request = ++this.nextList;
     const response = await this.deps.cloudFetch("/v1/computers");
-    if (!response.ok) throw new Error(`GET /v1/computers returned ${response.status}.`);
+    if (!response.ok) {
+      if (response.status === 426) {
+        const problem = await response.json().catch(() => null);
+        if (started === this.generation && problem?.code === "app_update_required") {
+          if (request < this.acceptedList) return this.snapshots();
+          this.acceptedList = request;
+          this.requireUpdate(true);
+        }
+      }
+      throw new Error(`GET /v1/computers returned ${response.status}.`);
+    }
     const body = (await response.json()) as { computers?: CloudComputer[] | null };
     if (started !== this.generation) return [];
+    if (request < this.acceptedList) return this.snapshots();
+    this.acceptedList = request;
     this.computers = body.computers ?? [];
+    this.requireUpdate(false);
     this.dropOldConnections();
     for (const computer of this.computers) {
       const last = this.connections.get(computer.id);
@@ -209,6 +238,7 @@ export class ComputersService implements ComputersApi {
     this.computers = [];
     this.connections.clear();
     this.attempts.clear();
+    this.requireUpdate(false);
   }
 
   private find(computerId: string): CloudComputer | undefined {

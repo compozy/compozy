@@ -110,7 +110,7 @@ outlives that decision may outlive `Run`. Registrations after shutdown or runtim
 
 `permissions.requires` is the single authored list: the Host API method paths the extension calls,
 validated against the closed Host API method set at build, validate, install, and load. An unknown value is a
-hard error, never a silent no-op. Both SDKs export the method names as typed constants.
+hard error, never a silent no-op. Go exports typed method constants. TypeScript exports `HostAPIMethod` and `HostAPIMethodMap`.
 
 CompozyOS derives operator-facing consent areas (`area:access`, such as `sessions:read` or
 `sessions:write`) from that list. Consent areas are a display and policy projection and are never

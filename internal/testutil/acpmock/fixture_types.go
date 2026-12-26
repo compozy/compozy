@@ -161,9 +161,10 @@ type Step struct {
 	RawInput    json.RawMessage `json:"raw_input,omitzero"` // Native tool calls require an object, including {}.
 	RawOutput   json.RawMessage `json:"raw_output,omitempty"`
 
-	ExpectDecision string `json:"expect_decision,omitempty"`
-	EmitDecision   bool   `json:"emit_decision,omitzero"`
-	EmitText       string `json:"emit_text,omitempty"`
+	ExpectDecision string            `json:"expect_decision,omitempty"`
+	EmitDecision   bool              `json:"emit_decision,omitzero"`
+	DecisionText   map[string]string `json:"decision_text,omitempty"`
+	EmitText       string            `json:"emit_text,omitempty"`
 
 	Command              string             `json:"command,omitempty"`
 	Args                 []string           `json:"args,omitempty"`

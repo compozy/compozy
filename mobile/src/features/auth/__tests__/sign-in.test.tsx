@@ -69,6 +69,9 @@ describe("sign-in", () => {
 
   it("Should offer no retry for a suspended or rate-limited account", () => {
     const failed = { status: "error", provider: "github" } as const;
+    const outdated = { ...failed, error: "app_update_required" } as const;
+    expect(signInMessage(outdated, "en")?.text).toContain("Update CompozyOS");
+    expect(signInMessage(outdated, "pt-BR")?.text).toContain("Atualize o CompozyOS");
     expect(signInMessage({ ...failed, error: "account_suspended" }, "en")).toEqual({
       text: "This account is suspended.",
       action: "support",

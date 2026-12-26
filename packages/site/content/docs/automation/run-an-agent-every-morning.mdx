@@ -208,3 +208,6 @@ compozy automation jobs update "$job_id" --enabled=true
     meta="CLI"
   />
 </GuideGrid>
+
+To prevent idle sleep during an agent turn, run `compozy config set --scope user daemon.keep_awake working` and restart the daemon.
+Use `always` if the computer must stay awake before a scheduled run. Neither mode wakes a sleeping computer.

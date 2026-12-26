@@ -313,6 +313,11 @@ func (s *Service) available(ctx context.Context, source string) error {
 		return ctx.Err()
 	case browser.ErrorCodeUnsupportedPlatform:
 		return sourceFailure(ErrSourceUnsupported)
+	case browser.ErrorCodeLoginImportUnsignedDaemon:
+		return failure(
+			code,
+			"macOS cannot verify CompozyOS. Stop CompozyOS in the terminal. Open the desktop app again.",
+		)
 	case browser.ErrorCodeLoginImportCustomBrowser:
 		return failure(code, "Clear browser.executable_path to import logins.")
 	default:

@@ -31,8 +31,13 @@ describe("product browser IPC", () => {
     receive({}, { ...notice, filename: "../file" });
     receive({}, { ...notice, received: -1 });
     receive({}, { ...notice, state: "unknown" });
+    receive({}, { ...notice, reason: "expired" });
+    receive({}, { ...notice, state: "failed", reason: "unknown" });
     receive({}, notice);
     expect(listener).toHaveBeenCalledExactlyOnceWith(notice);
+    const expired = { ...notice, state: "failed", reason: "expired" };
+    receive({}, expired);
+    expect(listener).toHaveBeenLastCalledWith(expired);
     await expect(bridge.showDownload("/file")).rejects.toThrow();
     await bridge.showDownload("d1");
     expect(invoke).toHaveBeenCalledExactlyOnceWith("browser:show-download", "d1");

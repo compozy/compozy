@@ -38,7 +38,8 @@ function readTarget(fields: Record<string, unknown>): NotificationTarget | null 
   const workspaceId = readId(fields.workspace_id);
   const sessionId = readId(fields.session_id);
   if (!computerId || !workspaceId || !sessionId) return null;
-  if (fields.kind === "finished") return { kind: "finished", computerId, workspaceId, sessionId };
+  if (fields.kind === "finished" || fields.kind === "reminder")
+    return { kind: fields.kind, computerId, workspaceId, sessionId };
   const requestId = readId(fields.request_id);
   if (fields.kind !== "needs_you" || !requestId) return null;
   return { kind: "needs_you", computerId, workspaceId, sessionId, requestId };
@@ -70,6 +71,12 @@ export class PendingOpens implements NotificationOpens {
   };
 
   hasPending = (): boolean => this.pending !== null;
+
+  clear(): void {
+    if (!this.pending) return;
+    this.pending = null;
+    this.emit();
+  }
 
   take(): NotificationTarget | null {
     const open = this.pending;

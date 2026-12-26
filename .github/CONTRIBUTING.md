@@ -40,6 +40,15 @@ documented at [compozy.com/download](https://compozy.com/download).
 
 CI runs the checks for the areas that your pull request changes.
 Fix each failure before requesting a merge. Include the verification results and any limitations in your pull request.
+
+CI compares a PR merge commit with its first parent.
+Adding `ci:full` requests a repeat of the latest CI run after it finishes.
+The repeat reads current labels. Remove `ci:full` before the run ends to withdraw the request.
+Other labels neither restart CI nor cancel the request.
+Production module changes run the complete prototype check.
+A separate Browser stream report runs nightly, on request, and for Browser backend changes.
+Review the report artifacts for regressions. The report does not gate merges.
+
 See [verification and merge policy](../docs/runbooks/pull-request-verification.md) for the checks and merge queue.
 
 ## Commit messages

@@ -177,5 +177,6 @@
     "mobile_list_below_needs_you": "uma sessão filha precisa de você",
     "mobile_list_below_failed": "uma sessão filha falhou",
     "mobile_list_below_working": "uma sessão filha está trabalhando",
-    "mobile_list_pull_request": "Pull request {number}"
+    "mobile_list_pull_request": "Pull request {number}",
+    "mobile_list_later_scheduled": "“{title}” para com tudo o que executa até {date} ou até você trazê-la de volta."
 }

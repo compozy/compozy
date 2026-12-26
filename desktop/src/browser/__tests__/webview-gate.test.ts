@@ -350,6 +350,20 @@ describe("product webview gate", () => {
     expect(third.item.listenerCount("updated")).toBe(0);
   });
 
+  it("bounds total download time even when new bytes arrive", async () => {
+    const f = await downloadGate();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { item, id } = f.start();
+    vi.advanceTimersByTime(29 * 60_000);
+    item.getReceivedBytes.mockReturnValue(1);
+    item.emit("updated", {}, "progressing");
+    expect(item.cancel).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(60_000);
+    expect(item.cancel).toHaveBeenCalledOnce();
+    expect(f.notice()).toMatchObject({ download_id: id, state: "failed", reason: "expired" });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("ends an interrupted download only after many attempts without a new byte", async () => {
     const f = await downloadGate();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -370,6 +384,7 @@ describe("product webview gate", () => {
     expect(item.resume.mock.calls.length).toBeGreaterThan(1);
     expect(item.cancel).toHaveBeenCalledOnce();
     expect(f.notice()).toMatchObject({ download_id: id, state: "failed" });
+    expect(f.notice()).not.toHaveProperty("reason");
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -385,6 +400,7 @@ describe("product webview gate", () => {
     cancel(f.event, id);
     expect(item.cancel).toHaveBeenCalledOnce();
     expect(f.notice()).toMatchObject({ download_id: id, state: "cancelled" });
+    expect(f.notice()).not.toHaveProperty("reason");
     expect(readdirSync(f.folder)).toEqual([]);
     expect(() => cancel(f.event, id)).toThrow("unavailable");
 

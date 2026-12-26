@@ -214,6 +214,7 @@ func renderScaffoldTemplate(stage, name string, template ScaffoldTemplate) ([]st
 			"__COMPOZY_GO_SDK_VERSION__", references.goVersion,
 			"__COMPOZY_GO_SDK_REPLACE__", references.goReplace,
 			"__COMPOZY_TS_SDK_REFERENCE__", references.typescript,
+			"__COMPOZY_REACT_SDK_REFERENCE__", references.react,
 		).Replace(string(content))
 		destination := filepath.Join(stage, relative)
 		if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
@@ -236,6 +237,7 @@ type scaffoldSDKReferences struct {
 	goVersion  string
 	goReplace  string
 	typescript string
+	react      string
 }
 
 // gitDescribeSuffix marks a `git describe` output that is past or beside a tag
@@ -258,6 +260,7 @@ func resolveScaffoldSDKReferences(buildVersion string, startDir string) (scaffol
 		return scaffoldSDKReferences{
 			goVersion:  "v" + releaseVersion,
 			typescript: releaseVersion,
+			react:      releaseVersion,
 		}, nil
 	}
 	repoRoot, err := findScaffoldDevelopmentRepo(startDir)
@@ -274,6 +277,7 @@ func resolveScaffoldSDKReferences(buildVersion string, startDir string) (scaffol
 		goVersion:  "v0.0.0",
 		goReplace:  "replace github.com/compozy/compozy/sdk/go => " + strconv.Quote(goSDK),
 		typescript: "file:" + typescriptSDK,
+		react:      "file:" + filepath.ToSlash(filepath.Join(repoRoot, "sdk", "react")),
 	}, nil
 }
 

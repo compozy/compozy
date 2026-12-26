@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,6 +30,37 @@ func TestGoReleaserConfigPreservesTrustArtifactsAndPackageTargets(t *testing.T) 
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		t.Fatalf("yaml.Unmarshal(.goreleaser.yml) error = %v", err)
 	}
+
+	t.Run(
+		"Should sign the standalone macOS CLI only during release and verify both architectures before publication",
+		func(t *testing.T) {
+			t.Parallel()
+			signing := firstMapAt(t, mapAt(t, cfg, "notarize"), "macos")
+			assertContainsText(
+				t,
+				"CLI signature switch",
+				stringAt(t, signing, "enabled"),
+				"isEnvSet \"MACOS_SIGN_P12\"",
+			)
+			if !stringSliceContains(sliceAt(t, signing, "ids"), "compozy") {
+				t.Fatal("missing CLI build in macOS signing")
+			}
+			credentials := mapAt(t, signing, "sign")
+			assertContainsText(t, "CLI certificate", stringAt(t, credentials, "certificate"), ".Env.MACOS_SIGN_P12")
+			assertContainsText(t, "CLI password", stringAt(t, credentials, "password"), ".Env.MACOS_SIGN_PASSWORD")
+			workflow := readTextFile(t, root, filepath.Join(".github", "workflows", "release.yml"))
+			dryRun := workflowJobSection(t, workflow, "dry-run", "desktop-dry-run")
+			assertNotContainsText(t, "dry run signing credentials", dryRun, "MACOS_SIGN_P12")
+			release := workflowJobSection(t, workflow, "release", "desktop-compatibility")
+			assertContainsText(t, "CLI certificate", release, "MACOS_SIGN_P12: ${{ secrets.APPLE_CERTIFICATE }}")
+			final := workflowJobSection(t, workflow, "desktop-finalize", "cli-public-install-smoke")
+			assertContainsText(t, "both Darwin architectures", final, "for arch in arm64 x86_64")
+			assertContainsText(t, "Developer ID", final, "codesign --verify --strict")
+			if strings.Index(final, "codesign --verify") >= strings.Index(final, "-F draft=false") {
+				t.Fatal("signature verification must precede publication")
+			}
+		},
+	)
 
 	t.Run("Should preserve checksum signing configuration", func(t *testing.T) {
 		checksum := mapAt(t, cfg, "checksum")
@@ -81,6 +113,11 @@ func TestGoReleaserConfigPreservesTrustArtifactsAndPackageTargets(t *testing.T) 
 		}
 		if !stringSliceContains(hooks, "go run github.com/magefile/mage@v1.17.2 webAssetsCheck") {
 			t.Fatalf("before.hooks = %#v, want webAssetsCheck before GoReleaser builds binaries", hooks)
+		}
+		for _, hook := range []string{"go run github.com/magefile/mage@v1.17.2 thirdPartyNotices", "bash scripts/render-shell-completions.sh"} {
+			if !stringSliceContains(hooks, hook) {
+				t.Fatalf("missing package hook %q", hook)
+			}
 		}
 		if !stringSliceContains(hooks, "bash scripts/render-install-script.sh {{ .Tag }} .artifacts/install.sh") {
 			t.Fatalf("before.hooks = %#v, want the installer rendered with the release tag", hooks)
@@ -177,6 +214,20 @@ func TestGoReleaserConfigPreservesTrustArtifactsAndPackageTargets(t *testing.T) 
 		if !stringSliceContains(sliceAt(t, nfpm, "ids"), "compozy") {
 			t.Fatalf("nfpms[0].ids = %#v, want compozy build id", nfpm["ids"])
 		}
+		files := map[string]string{}
+		for _, entry := range sliceAt(t, nfpm, "contents") {
+			file := asMap(t, entry, "nfpm contents")
+			files[stringAt(t, file, "dst")] = stringAt(t, file, "src")
+		}
+		for dst, source := range map[string]string{
+			"/usr/share/doc/compozy/copyright":                  "LICENSE",
+			"/usr/share/doc/compozy/THIRD_PARTY_NOTICES.md":     ".artifacts/THIRD_PARTY_NOTICES.md",
+			"/usr/share/bash-completion/completions/compozy":    ".artifacts/completions/compozy.bash",
+			"/usr/share/zsh/site-functions/_compozy":            ".artifacts/completions/compozy.zsh",
+			"/usr/share/fish/vendor_completions.d/compozy.fish": ".artifacts/completions/compozy.fish",
+		} {
+			assertEqualString(t, "package file "+dst, files[dst], source)
+		}
 		formats := sliceAt(t, nfpm, "formats")
 		for _, want := range []string{"deb", "rpm"} {
 			if !stringSliceContains(formats, want) {
@@ -198,7 +249,27 @@ func TestGoReleaserConfigPreservesTrustArtifactsAndPackageTargets(t *testing.T) 
 			t.Fatalf("npms[0].ids = %#v, want compozy-archive", npm["ids"])
 		}
 		assertEqualString(t, "npms[0].access", stringAt(t, npm, "access"), "public")
-		assertEqualString(t, "npms[0].format", stringAt(t, npm, "format"), "tar.gz")
+		format := stringAt(t, npm, "format")
+		assertEqualString(t, "npms[0].format", format, "tar.gz")
+		archive := firstMapAt(t, cfg, "archives")
+		for _, platform := range stringsFromSlice(t, sliceAt(t, firstMapAt(t, cfg, "builds"), "goos"), "goos") {
+			formats := sliceAt(t, archive, "formats")
+			for _, value := range sliceAt(t, archive, "format_overrides") {
+				override := asMap(t, value, "archive override")
+				if stringAt(t, override, "goos") == platform {
+					formats = sliceAt(t, override, "formats")
+				}
+			}
+			if !stringSliceContains(formats, format) ||
+				(platform == "windows" && !stringSliceContains(formats, "zip")) {
+				t.Fatalf(
+					"%s archive formats %v must support npm %q and retain the Windows zip",
+					platform,
+					formats,
+					format,
+				)
+			}
+		}
 		assertEqualString(
 			t,
 			"npms[0].repository",
@@ -378,10 +449,10 @@ func TestGoReleaserArchivesStayAlignedWithPublicInstaller(t *testing.T) {
 	assertEqualString(t, "archive binary mtime", stringAt(t, buildsInfo, "mtime"), "{{ .CommitDate }}")
 
 	archiveFiles := sliceAt(t, archive, "files")
-	if len(archiveFiles) != 3 {
-		t.Fatalf("archives[0].files length = %d, want 3", len(archiveFiles))
+	if len(archiveFiles) != 4 {
+		t.Fatalf("archives[0].files length = %d, want 4", len(archiveFiles))
 	}
-	for index, wantSource := range []string{"CHANGELOG.md", "LICENSE", "README.md"} {
+	for index, wantSource := range []string{"CHANGELOG.md", "LICENSE", "README.md", ".artifacts/THIRD_PARTY_NOTICES.md"} {
 		file := asMap(t, archiveFiles[index], fmt.Sprintf("archives[0].files[%d]", index))
 		assertEqualString(t, "archive file source", stringAt(t, file, "src"), wantSource)
 		info := mapAt(t, file, "info")
@@ -457,6 +528,9 @@ func TestReleaseTemplatesStayAlignedWithPublicInstallMethods(t *testing.T) {
 
 		for _, snippet := range []string{
 			"### Verification posture",
+			"`make test-e2e-nightly-only`",
+			"`goreleaser release --clean --prepare`",
+			"`goreleaser publish`",
 			"`checksums.txt.sigstore.json`",
 			"Syft SBOMs for archives, packages, and source",
 			"does not claim a manual post-release install smoke",
@@ -482,6 +556,7 @@ func TestReleaseWorkflowConsumesExplicitPlan(t *testing.T) {
 		"release_git_range:",
 		"release_initial:",
 		"github.com/compozy/releasepr@v0.0.35",
+		"Dispatch this workflow from main. Use release_ref for the source branch.",
 		"name: Synchronize explicit release web assets",
 		`go run "${mage_module}" webAssetsCheck`,
 		`go run "${mage_module}" releaseWebAssetsSync`,
@@ -504,9 +579,13 @@ func TestReleaseWorkflowConsumesExplicitPlan(t *testing.T) {
 		"if [[ \"$(git rev-parse HEAD)\" != \"${RELEASE_COMMIT}\" ]]",
 		"ensure_annotated_tag \"${RELEASE_TAG}\"",
 		"sdk_go_tag=\"sdk/go/${RELEASE_TAG}\"",
-		"git push origin \"refs/tags/${RELEASE_TAG}\" \"refs/tags/${sdk_go_tag}\"",
+		"git push --atomic origin \"refs/tags/${RELEASE_TAG}\" \"refs/tags/${sdk_go_tag}\"",
 		"scripts/publish-sdk-package.sh sdk/typescript \"${RELEASE_VERSION}\" \"${NPM_TAG}\"",
 		"scripts/publish-sdk-package.sh sdk/client \"${RELEASE_VERSION}\" \"${NPM_TAG}\"",
+		"scripts/publish-sdk-package.sh --dry-run sdk/react 0.0.0-beta.0 beta",
+		`scripts/publish-sdk-package.sh sdk/react "${RELEASE_VERSION}" "${NPM_TAG}"`,
+		"react_sdk_state: ${{ steps.publication.outputs.react_sdk_state }}",
+		"if: needs.release.outputs.react_sdk_state == 'missing'",
 		"scripts/publish-sdk-package.sh --dry-run sdk/client 0.0.0-beta.0 beta",
 		"client_sdk_state: ${{ steps.publication.outputs.client_sdk_state }}",
 		"if: needs.release.outputs.client_sdk_state == 'missing'",
@@ -659,6 +738,10 @@ case "$2" in
     ;;
   @compozy/extension-sdk)
     printf '%s\n' '["0.3.0-beta.13","0.3.0-beta.15"]'
+    ;;
+  @compozy/extension-react)
+    echo 'npm error E404 404 Not Found' >&2
+    exit 1
     ;;
   @compozy/client)
     if [ "${FAKE_CLIENT_REGISTRY_STATE}" = missing ]; then
@@ -875,6 +958,74 @@ func TestDesktopReleaseWorkflowFailsClosedAndPublishesDraftLast(t *testing.T) {
 	release := mapAt(t, goreleaser, "release")
 	checksum := mapAt(t, goreleaser, "checksum")
 
+	t.Run("Should reject an obsolete cask at planning and before formula publication", func(t *testing.T) {
+		t.Parallel()
+
+		jobs := mapAt(t, parseYAMLMap(t, []byte(workflow), "release.yml"), "jobs")
+		for _, tc := range []struct{ job, condition string }{
+			{"release-plan", "steps.plan.outputs.homebrew_skip_upload == 'false' && !inputs.windows_signing_check && !inputs.macos_signing_check"},
+			{"npm-publish", "needs.release-plan.outputs.homebrew_skip_upload == 'false'"},
+		} {
+			t.Run(tc.job, func(t *testing.T) {
+				t.Parallel()
+
+				steps := sliceAt(t, mapAt(t, jobs, tc.job), "steps")
+				var script string
+				for i, raw := range steps {
+					step := asMap(t, raw, tc.job)
+					if step["name"] != "Reject obsolete Homebrew cask" {
+						continue
+					}
+					if i == 0 {
+						t.Fatal("the tap must be present before the cask check")
+					}
+					if tc.job == "npm-publish" && (i+1 >= len(steps) ||
+						asMap(t, steps[i+1], "formula step")["name"] != "Publish Homebrew formula after the GitHub release") {
+						t.Fatal("the cask check must precede formula publication")
+					}
+					checkout := asMap(t, steps[i-1], "tap checkout")
+					with := mapAt(t, checkout, "with")
+					assertEqualString(t, "tap repository", stringAt(t, with, "repository"), "compozy/homebrew-compozy")
+					assertEqualString(t, "tap checkout", stringAt(t, checkout, "if"), tc.condition)
+					assertEqualString(t, "cask check", stringAt(t, step, "if"), tc.condition)
+					script = stringAt(t, step, "run")
+				}
+				if script == "" {
+					t.Fatal("Homebrew cask check is missing")
+				}
+				repo := t.TempDir()
+				cask := filepath.Join(repo, ".release-homebrew", "Casks", "compozy.rb")
+				if err := os.MkdirAll(filepath.Dir(cask), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				run := func(wantBlocked bool) {
+					t.Helper()
+					cmd := exec.CommandContext(t.Context(), "bash", "-c", script)
+					cmd.Dir = repo
+					out, err := cmd.CombinedOutput()
+					if (err != nil) != wantBlocked {
+						t.Fatalf("cask check error = %v, want blocked = %t: %s", err, wantBlocked, out)
+					}
+					if wantBlocked {
+						assertContainsText(t, "cask rejection", string(out), "obsolete CompozyOS cask")
+					}
+				}
+				run(false)
+				if err := os.WriteFile(cask, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				run(true)
+				if err := os.Remove(cask); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink("missing.rb", cask); err != nil {
+					t.Fatal(err)
+				}
+				run(true)
+			})
+		}
+	})
+
 	t.Run("Should keep release merges out of PR creation and cancellable pushes", func(t *testing.T) {
 		t.Parallel()
 
@@ -895,16 +1046,17 @@ func TestDesktopReleaseWorkflowFailsClosedAndPublishesDraftLast(t *testing.T) {
 			"startsWith(" + subject + ", 'ci(release):') || " +
 			"startsWith(" + subject + ", 'build: release ') || " +
 			"startsWith(" + subject + ", 'build: prepare release ')))"
+		const publishing = "(" + publishingPush + " || (github.event_name == 'workflow_dispatch' && " +
+			"!inputs.windows_signing_check && !inputs.macos_signing_check))"
 		assertEqualString(t, "publication concurrency group", stringAt(t, concurrency, "group"),
-			"release-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}"+
-				"${{ inputs.windows_signing_check && '-windows-signing-check' || '' }}"+
-				"${{ inputs.macos_signing_check && "+
-				"format('-macos-signing-check-{0}', inputs.release_version) || '' }}${{ "+
-				publishingPush+" && '-publish' || '' }}${{ github.event_name == 'pull_request' && "+
-				"github.event.action == 'labeled' && github.event.label.name != 'ci:full' && "+
-				"format('-ignored-label-{0}', github.run_id) || '' }}")
+			"${{ github.workflow }}-${{ "+publishing+" && 'release-publish' || "+
+				"inputs.windows_signing_check && 'release-windows-signing-check' || "+
+				"inputs.macos_signing_check && format('release-macos-signing-check-{0}', inputs.release_version) || "+
+				"github.event_name == 'pull_request' && github.event.action == 'labeled' && "+
+				"github.event.label.name != 'ci:full' && format('release-ignored-label-{0}', github.run_id) || "+
+				"format('release-{0}-{1}', github.ref, github.event_name) }}")
 		assertEqualString(t, "publication cancellation", stringAt(t, concurrency, "cancel-in-progress"),
-			"${{ !"+publishingPush+" }}")
+			"${{ !"+publishing+" }}")
 		const mainPush = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
 		const routinePush = mainPush + " && !startsWith(" + subject + ", 'release:') && " +
 			"!startsWith(" + subject + ", 'ci(release):') && !" + current
@@ -939,6 +1091,46 @@ func TestDesktopReleaseWorkflowFailsClosedAndPublishesDraftLast(t *testing.T) {
 			}
 			condition := strings.Join(parts, "'")
 			assertEqualString(t, job+" routing condition", condition, want)
+		}
+	})
+
+	t.Run("Should restrict write access to publication jobs", func(t *testing.T) {
+		t.Parallel()
+		cfg := parseYAMLMap(t, []byte(workflow), "release.yml")
+		for scope, level := range mapAt(t, cfg, "permissions") {
+			if level != "read" {
+				t.Errorf("workflow grants %s: %v", scope, level)
+			}
+		}
+		writes := map[string][]string{
+			"release-pr":       {"contents", "pull-requests", "issues"},
+			"release":          {"contents", "id-token"},
+			"desktop-publish":  {"contents"},
+			"desktop-finalize": {"contents"},
+			"npm-publish":      {"id-token"},
+		}
+		for name, raw := range mapAt(t, cfg, "jobs") {
+			job := asMap(t, raw, name)
+			scopes, _ := job["permissions"].(map[string]any)
+			if name == "release-preflight" && (len(scopes) != 1 || scopes["contents"] != "read") {
+				t.Errorf("preflight permissions = %v, want only contents: read", scopes)
+			}
+			for scope, level := range scopes {
+				if level == "write" && !slices.Contains(writes[name], scope) {
+					t.Errorf("%s grants %s: write", name, scope)
+				}
+			}
+			for _, scope := range writes[name] {
+				if scopes[scope] != "write" {
+					t.Errorf("%s needs %s: write", name, scope)
+				}
+			}
+		}
+		for _, section := range [][2]string{
+			{"dry-run", "desktop-dry-run"}, {"release-preflight", "release"}, {"cli-public-install-smoke", "npm-publish"},
+		} {
+			job := workflowJobSection(t, workflow, section[0], section[1])
+			assertNotContainsText(t, section[0], job, "secrets.RELEASE_TOKEN")
 		}
 	})
 
@@ -1003,8 +1195,16 @@ func TestDesktopReleaseWorkflowFailsClosedAndPublishesDraftLast(t *testing.T) {
 			"needs: [release-plan, release, desktop-finalize, desktop-publish]",
 		)
 		assertContainsText(t, "public CLI smoke", cliSmokeJob, "smoke-public-cli-package.sh")
+		assertContainsText(t, "Windows npm smoke", cliSmokeJob, "runner: windows-latest")
+		assertContainsText(t, "release wrapper", workflow, "node \"$RUNNER_TEMP/fix-npm-cli-wrapper.mjs\"")
 		npmPublishJob := workflowJobSection(t, workflow, "npm-publish", "")
 		assertContainsText(t, "npm publisher", npmPublishJob, "name: Publish verified CLI package")
+		assertContainsText(t, "npm publisher", npmPublishJob, "needs.installer-smoke.result == 'success'")
+		installer := workflowJobSection(t, workflow, "installer-smoke", "npm-publish")
+		assertContainsText(t, "installer smoke", installer, "/releases/download/${RELEASE_TAG}/install.sh")
+		assertContainsText(t, "installer smoke", installer, "--skip-bootstrap")
+		assertContainsText(t, "installer smoke", installer, "needs.desktop-publish.result == 'success'")
+		assertContainsText(t, "formula smoke", workflow, `brew install --formula "${tap}/compozy"`)
 		dryRunJob := workflowJobSection(t, workflow, "dry-run", "desktop-dry-run")
 		assertContainsText(t, "shared desktop staging", dryRunJob, "run: &validate-desktop-release-inventory |")
 		assertContainsText(t, "shared desktop custody", dryRunJob,
@@ -1085,11 +1285,11 @@ func TestDesktopReleaseWorkflowFailsClosedAndPublishesDraftLast(t *testing.T) {
 		}
 		fixtureCLI := `#!/usr/bin/env bash
 set -euo pipefail
-printf '%s\n' "$*" >"${FAKE_COMPOZY_CALLS:?}"
+printf '%s\n' "$*" >>"${FAKE_COMPOZY_CALLS:?}"
 if [[ "$#" != "1" || "$1" != "version" ]]; then
   exit 1
 fi
-printf 'CompozyOS %s\n' "${FAKE_COMPOZY_VERSION:?}"
+printf 'compozy %s\n' "${FAKE_COMPOZY_VERSION:?}"
 `
 		if err := os.WriteFile(filepath.Join(binDir, "compozy"), []byte(fixtureCLI), 0o755); err != nil {
 			t.Fatalf("os.WriteFile(compozy fixture) error = %v", err)
@@ -1117,8 +1317,8 @@ printf 'CompozyOS %s\n' "${FAKE_COMPOZY_VERSION:?}"
 		if err != nil {
 			t.Fatalf("os.ReadFile(calls) error = %v", err)
 		}
-		if got := strings.TrimSpace(string(calls)); got != "version" {
-			t.Fatalf("CLI invocation = %q, want %q", got, "version")
+		if got := strings.TrimSpace(string(calls)); got != "version\nversion" {
+			t.Fatalf("CLI invocations = %q, want one version call per installation mode", got)
 		}
 	})
 
@@ -1342,6 +1542,95 @@ printf 'CompozyOS %s\n' "${FAKE_COMPOZY_VERSION:?}"
 			assertContainsText(t, "channel authority lane", publisher, required)
 		}
 		assertNotContainsText(t, "stable operation identity", publisher, "GITHUB_RUN_ATTEMPT")
+	})
+
+	t.Run("Should bind the recovered npm launcher to the original signed archives", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := parseYAMLMap(t, []byte(workflow), "release workflow")
+		steps := sliceAt(t, mapAt(t, mapAt(t, cfg, "jobs"), "release"), "steps")
+		var script string
+		for _, raw := range steps {
+			step := asMap(t, raw, "release step")
+			if step["name"] == "Restore signed archive checksums for npm recovery" {
+				assertEqualString(
+					t,
+					"recovery condition",
+					stringAt(t, step, "if"),
+					"steps.publication.outputs.stage_release != 'true' && steps.publication.outputs.cli_state == 'missing'",
+				)
+				script = stringAt(t, step, "run")
+			}
+		}
+		if script == "" {
+			t.Fatal("npm recovery step is missing")
+		}
+
+		const cosign = `#!/usr/bin/env bash
+set -eu
+[[ "$1" == verify-blob && "$2" == "$CHECKSUMS" ]]
+[[ "$3" == --bundle && "$4" == "$CHECKSUMS.sigstore.json" ]]
+[[ "$5" == --certificate-identity && "$6" == "https://github.com/compozy/compozy/.github/workflows/release.yml@refs/heads/main" ]]
+[[ "$7" == --certificate-oidc-issuer && "$8" == "https://token.actions.githubusercontent.com" ]]
+[[ "$(cat "$4")" == valid ]]
+`
+		const archive = "compozy_darwin_arm64.tar.gz"
+		const prefix = "https://github.com/compozy/compozy/releases/download/v1.2.3/"
+		original := strings.Repeat("a", 64)
+		rebuilt := strings.Repeat("b", 64)
+		entry := original + "  " + archive + "\n"
+
+		for _, tc := range []struct {
+			name, signed, signature, url string
+			wantErr                      bool
+		}{
+			{"Should use the original digest", entry, "valid", prefix + archive, false},
+			{"Should reject a different release", entry, "valid", prefix + "wrong.tar.gz", true},
+			{"Should reject missing archive digests", original + "  other.tar.gz\n", "valid", prefix + archive, true},
+			{"Should reject duplicate archive digests", entry + entry, "valid", prefix + archive, true},
+			{"Should reject unsigned checksums", entry, "invalid", prefix + archive, true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				dir := t.TempDir()
+				pkg := filepath.Join(dir, ".release-dist", "npm", "@compozy", "cli", "package.json")
+				if err := os.MkdirAll(filepath.Dir(pkg), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				manifest := fmt.Sprintf(`{"archives":{"darwin-arm64":{"name":%q,"url":%q,"checksum":{"digest":%q}}}}`,
+					archive, tc.url, rebuilt)
+				checksums := filepath.Join(dir, "checksums.txt")
+				for path, contents := range map[string]string{
+					filepath.Join(dir, "cosign"): cosign, pkg: manifest, checksums: tc.signed,
+					checksums + ".sigstore.json": tc.signature,
+				} {
+					if err := os.WriteFile(path, []byte(contents), 0o700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				cmd := exec.CommandContext(t.Context(), "bash", "-c", script)
+				cmd.Dir = dir
+				cmd.Env = append(os.Environ(),
+					"CHECKSUMS="+checksums, "GITHUB_REPOSITORY=compozy/compozy", "RELEASE_TAG=v1.2.3",
+					"PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+				output, err := cmd.CombinedOutput()
+				if (err != nil) != tc.wantErr {
+					t.Fatalf("recovery error = %v, want failure = %t: %s", err, tc.wantErr, output)
+				}
+				data, err := os.ReadFile(pkg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tc.wantErr {
+					assertEqualString(t, "unchanged npm manifest", string(data), manifest)
+					return
+				}
+				archives := mapAt(t, parseYAMLMap(t, data, "package.json"), "archives")
+				mac := mapAt(t, archives, "darwin-arm64")
+				assertEqualString(t, "release URL", stringAt(t, mac, "url"), tc.url)
+				assertEqualString(t, "signed digest", stringAt(t, mapAt(t, mac, "checksum"), "digest"), original)
+			})
+		}
 	})
 
 	t.Run("Should isolate the prepared npm CLI package from the GitHub draft", func(t *testing.T) {
@@ -1728,10 +2017,12 @@ func TestReleasePublicationStateKeepsImmutableRegistryVersionsRecoverable(t *tes
 		cliState       string
 		extensionState string
 		clientSDKState string
+		reactSDKState  string
 		releases       string
 		wantState      string
 		wantStage      string
 		wantDesktop    string
+		generation     string
 		wantError      string
 	}{
 		{
@@ -1743,6 +2034,15 @@ func TestReleasePublicationStateKeepsImmutableRegistryVersionsRecoverable(t *tes
 			wantState:      "missing_published_published_published",
 			wantStage:      "true",
 			wantDesktop:    "false",
+		},
+		{
+			name:           "Should refuse an orphan React SDK release",
+			cliState:       "published",
+			extensionState: "missing",
+			clientSDKState: "missing",
+			reactSDKState:  "published",
+			releases:       `[]`,
+			wantError:      "@compozy/extension-react is published while @compozy/extension-sdk is missing",
 		},
 		{
 			name:     "Should reject app SDK publication without its CLI release",
@@ -1774,7 +2074,8 @@ func TestReleasePublicationStateKeepsImmutableRegistryVersionsRecoverable(t *tes
 			wantDesktop: "false",
 		},
 		{
-			name:           "Should resume npm publication from an already public GitHub release",
+			name:           "Should repair a stale channel before npm publication",
+			generation:     "0.3.0-beta.9",
 			cliState:       "missing",
 			extensionState: "missing",
 			clientSDKState: "missing",
@@ -1785,7 +2086,24 @@ func TestReleasePublicationStateKeepsImmutableRegistryVersionsRecoverable(t *tes
 				`{"id":4,"name":"compozy_darwin_arm64.tar.gz","state":"uploaded","size":1}]}]`,
 			wantState:   "published_missing_missing_missing",
 			wantStage:   "false",
-			wantDesktop: "false",
+			wantDesktop: "true",
+		},
+		{
+			name:     "Should keep an identical channel",
+			cliState: "missing", extensionState: "missing", clientSDKState: "missing", releases: `[]`,
+			generation: "0.3.0-beta.15",
+			wantState:  "missing_missing_missing_missing", wantStage: "true", wantDesktop: "false",
+		},
+		{
+			name:     "Should not move a newer stable channel backwards",
+			cliState: "missing", extensionState: "missing", clientSDKState: "missing", releases: `[]`,
+			generation: "0.3.0",
+			wantState:  "missing_missing_missing_missing", wantStage: "true", wantDesktop: "false",
+		},
+		{
+			name:     "Should reject an unreadable channel",
+			cliState: "missing", extensionState: "missing", clientSDKState: "missing", releases: `[]`,
+			generation: "not-a-version", wantError: "Invalid desktop generation",
 		},
 		{
 			name:           "Should recover app SDK publication after the other packages succeeded",
@@ -1814,19 +2132,32 @@ package="$2"
 state="${CLI_STATE}"
 if [[ "${package}" == @compozy/extension-sdk@* ]]; then state="${EXTENSION_STATE}"; fi
 if [[ "${package}" == @compozy/client@* ]]; then state="${CLIENT_SDK_STATE}"; fi
+if [[ "${package}" == @compozy/extension-react@* ]]; then state="${REACT_SDK_STATE}"; fi
 if [[ "${state}" == "published" ]]; then printf '%s\n' "${RELEASE_VERSION}"; exit 0; fi
 echo 'npm error E404 404 Not Found' >&2
 exit 1
 `
 			ghStub := `#!/usr/bin/env bash
 set -euo pipefail
-if [[ "$*" == *"releases/assets/"* ]]; then
+if [[ "$*" == *"releases/assets/2" ]]; then
+  printf 'bundle'
+  exit 0
+fi
+if [[ "$*" == *"releases/assets/1" ]]; then
   printf '%064d  compozy_darwin_arm64.tar.gz\n' 0
   exit 0
 fi
 printf '[%s]\n' "${GH_RELEASES}"
 `
-			for name, contents := range map[string]string{"npm": npmStub, "gh": ghStub} {
+			curlStub := `#!/usr/bin/env bash
+set -euo pipefail
+[[ "$*" == *"generation.json?ref=channel-beta"* ]]
+if [[ -z "$GENERATION" ]]; then printf 404; exit 0; fi
+while [[ "$1" != --output ]]; do shift; done
+printf '{"version":"%s"}\n' "$GENERATION" >"$2"
+printf 200
+`
+			for name, contents := range map[string]string{"npm": npmStub, "gh": ghStub, "curl": curlStub} {
 				if err := os.WriteFile(filepath.Join(binDir, name), []byte(contents), 0o755); err != nil {
 					t.Fatalf("os.WriteFile(%s stub) error = %v", name, err)
 				}
@@ -1847,7 +2178,11 @@ printf '[%s]\n' "${GH_RELEASES}"
 				"CLI_STATE="+tt.cliState,
 				"EXTENSION_STATE="+tt.extensionState,
 				"CLIENT_SDK_STATE="+tt.clientSDKState,
+				"REACT_SDK_STATE="+tt.reactSDKState,
 				"GH_RELEASES="+tt.releases,
+				"GH_TOKEN=fixture",
+				"RELEASE_CHANNEL=beta",
+				"GENERATION="+tt.generation,
 				"GITHUB_OUTPUT="+outputPath,
 				"GITHUB_REPOSITORY=compozy/compozy",
 				"RELEASE_COMMIT=release-commit",
@@ -1872,9 +2207,23 @@ printf '[%s]\n' "${GH_RELEASES}"
 				t.Fatalf("os.ReadFile(GITHUB_OUTPUT) error = %v", err)
 			}
 			assertContainsText(t, "publication state", string(decision), "publication_state="+tt.wantState)
+			assertContainsText(t, "React SDK publication state", string(decision), "react_sdk_state=missing")
 			assertContainsText(t, "app SDK publication state", string(decision), "client_sdk_state="+tt.clientSDKState)
 			assertContainsText(t, "stage decision", string(decision), "stage_release="+tt.wantStage)
 			assertContainsText(t, "desktop decision", string(decision), "desktop_required="+tt.wantDesktop)
+			if tt.wantStage == "false" && tt.cliState == "missing" {
+				_, rest, ok := strings.Cut(string(decision), "recovery_checksums=")
+				if !ok {
+					t.Fatal("CLI recovery requires the release checksums")
+				}
+				path, _, _ := strings.Cut(rest, "\n")
+				bundle, err := os.ReadFile(path + ".sigstore.json")
+				if err != nil || string(bundle) != "bundle" {
+					t.Fatalf("unexpected checksum signature bundle: %s, error = %v", bundle, err)
+				}
+			} else {
+				assertNotContainsText(t, "non-recovery path", string(decision), "recovery_checksums=")
+			}
 		})
 	}
 }
@@ -1891,7 +2240,7 @@ func TestReleaseWorkflowKeepsRepositoryCleanBeforeTagPublication(t *testing.T) {
 		for _, snippet := range []string{
 			"&load-release-workflow-tools",
 			"*load-release-workflow-tools",
-			"WORKFLOW_COMMIT: ${{ github.sha }}",
+			"GH_TOKEN: ${{ github.token }}\n          WORKFLOW_COMMIT: ${{ github.sha }}",
 			"release-publication-state.sh",
 			"release-preflight.sh",
 			"verify-process-start.py",
@@ -1946,9 +2295,14 @@ func TestReleaseWorkflowKeepsRepositoryCleanBeforeTagPublication(t *testing.T) {
 		if preflightAlias == -1 {
 			t.Fatal("release workflow missing production preflight alias")
 		}
-		tagPush := strings.Index(workflow, `git push origin "refs/tags/${RELEASE_TAG}"`)
+		tagPush := strings.Index(workflow, `git push --atomic origin "refs/tags/${RELEASE_TAG}"`)
 		if tagPush == -1 {
 			t.Fatal("release workflow missing release tag push")
+		}
+		prepare := strings.Index(workflow, "name: Prepare release artifacts without publication")
+		publish := strings.Index(workflow, "name: Stage GitHub draft without publishing npm")
+		if prepare < 0 || prepare >= tagPush || publish <= tagPush {
+			t.Fatal("publish both tags after artifact preparation and before the GitHub draft")
 		}
 		if preflightAlias > tagPush {
 			t.Fatal("release workflow must run the preflight before pushing the release tag")
@@ -1960,8 +2314,55 @@ func TestReleaseWorkflowKeepsRepositoryCleanBeforeTagPublication(t *testing.T) {
 	})
 }
 
+func TestThirdPartyActionsUseImmutableRevisions(t *testing.T) {
+	t.Parallel()
+	root := findRepoRootForReleaseConfigTest(t)
+	commit := regexp.MustCompile(`^[a-f0-9]{40}$`)
+	var inspect func(string, any)
+	inspect = func(path string, node any) {
+		switch value := node.(type) {
+		case map[string]any:
+			for key, child := range value {
+				if key == "uses" {
+					ref, ok := child.(string)
+					if !ok {
+						t.Errorf("%s: invalid uses value %v", path, child)
+						continue
+					}
+					if strings.HasPrefix(ref, "./") || strings.HasPrefix(ref, "actions/") {
+						continue
+					}
+					if _, rev, ok := strings.Cut(ref, "@"); !ok || !commit.MatchString(rev) {
+						t.Errorf("%s: pin %s to a full commit SHA", path, ref)
+					}
+				} else {
+					inspect(path, child)
+				}
+			}
+		case []any:
+			for _, child := range value {
+				inspect(path, child)
+			}
+		}
+	}
+	for _, pattern := range []string{"workflows/*.y*ml", "actions/*/action.y*ml"} {
+		files, err := filepath.Glob(filepath.Join(root, ".github", pattern))
+		if err != nil || len(files) == 0 {
+			t.Fatalf("glob %s: %v, found %d", pattern, err, len(files))
+		}
+		for _, path := range files {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			inspect(path, parseYAMLMap(t, data, path))
+		}
+	}
+}
+
 func TestReleaseWorkflowVerifiesGoReleaserWithCompatibleCosign(t *testing.T) {
 	t.Parallel()
+	const goReleaser = "goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de"
 
 	root := findRepoRootForReleaseConfigTest(t)
 	workflow := readTextFile(t, root, filepath.Join(".github", "workflows", "release.yml"))
@@ -1988,7 +2389,8 @@ func TestReleaseWorkflowVerifiesGoReleaserWithCompatibleCosign(t *testing.T) {
 		cosignInput := setupAction[cosignInputStart:cosignInputEnd]
 		assertContainsText(t, "setup release Cosign input", cosignInput, "required: true")
 		assertNotContainsText(t, "setup release Cosign input", cosignInput, "default:")
-		assertContainsText(t, "setup release action", setupAction, "uses: sigstore/cosign-installer@v4.1.2")
+		assertContainsText(t, "setup release action", setupAction,
+			"uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6")
 
 		cosignSetup := strings.Index(setupAction, "- name: Setup Cosign for artifact signing")
 		goReleaserSetup := strings.Index(setupAction, "- name: Setup GoReleaser")
@@ -1998,7 +2400,7 @@ func TestReleaseWorkflowVerifiesGoReleaserWithCompatibleCosign(t *testing.T) {
 		if cosignSetup > goReleaserSetup {
 			t.Fatal("setup release action must install Cosign before GoReleaser verification")
 		}
-		assertContainsText(t, "setup release action", setupAction, "uses: goreleaser/goreleaser-action@v7")
+		assertContainsText(t, "setup release action", setupAction, "uses: "+goReleaser)
 	})
 
 	t.Run("Should expose the pinned verifier to the production release action", func(t *testing.T) {
@@ -2011,7 +2413,7 @@ func TestReleaseWorkflowVerifiesGoReleaserWithCompatibleCosign(t *testing.T) {
 		productionSection := workflow[productionSetup:]
 		productionPrerequisites, _, found := strings.Cut(
 			productionSection,
-			"- uses: goreleaser/goreleaser-action@v7",
+			"- uses: "+goReleaser,
 		)
 		if !found {
 			t.Fatal("release workflow missing production GoReleaser action")
@@ -2029,7 +2431,7 @@ func TestReleaseWorkflowVerifiesGoReleaserWithCompatibleCosign(t *testing.T) {
 		} {
 			assertContainsText(t, "production GoReleaser actions", productionSection, "name: "+name)
 		}
-		if got := strings.Count(productionSection, "- uses: goreleaser/goreleaser-action@v7"); got != 2 {
+		if got := strings.Count(productionSection, "- uses: "+goReleaser); got != 2 {
 			t.Fatalf("production GoReleaser action count = %d, want one prepare and one publish", got)
 		}
 	})
@@ -2059,7 +2461,7 @@ func TestSDKPublisher(t *testing.T) {
 		}
 	})
 
-	for _, packageName := range []string{"@compozy/extension-sdk", "@compozy/client"} {
+	for _, packageName := range []string{"@compozy/extension-sdk", "@compozy/client", "@compozy/extension-react"} {
 		t.Run("Should stage the release version and provenance for "+packageName, func(t *testing.T) {
 			t.Parallel()
 			cmd, source, published, argsPath := newSDKPublisherFixture(t, packageName, "missing", false)
@@ -2070,6 +2472,15 @@ func TestSDKPublisher(t *testing.T) {
 			manifest := readYAMLMap(t, published, "package.json")
 			assertEqualString(t, "published name", stringAt(t, manifest, "name"), packageName)
 			assertEqualString(t, "published version", stringAt(t, manifest, "version"), "0.4.0-beta.7")
+			if packageName == "@compozy/extension-react" {
+				deps := mapAt(t, manifest, "dependencies")
+				assertEqualString(
+					t,
+					"published SDK dependency",
+					stringAt(t, deps, "@compozy/extension-sdk"),
+					"0.4.0-beta.7",
+				)
+			}
 			original := readYAMLMap(t, source, "package.json")
 			assertEqualString(t, "source version", stringAt(t, original, "version"), "0.0.0")
 			assertEqualString(
@@ -2212,6 +2623,9 @@ case "$1" in
 esac
 `,
 	}
+	if packageName == "@compozy/extension-react" {
+		files["sdk/package.json"] = `{"name":"@compozy/extension-react","private":false,"version":"0.0.0","license":"MIT","dependencies":{"@compozy/extension-sdk":"workspace:*"}}`
+	}
 	if packageName == "@compozy/client" {
 		files["sdk/src/version.ts"] = "export const CLIENT_VERSION = \"0.0.0-dev\";\n"
 		files["sdk/dist/esm/package.json"] = `{"type":"module"}`
@@ -2292,6 +2706,7 @@ printf '{"latest":"0.2.15","beta":"0.3.0-beta.6"}\n'
 			"beta",
 			"@compozy/cli",
 			"@compozy/extension-sdk",
+			"@compozy/extension-react",
 			"@compozy/client",
 		)
 		cmd.Env = append(

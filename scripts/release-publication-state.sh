@@ -42,6 +42,7 @@ write_decision() {
     printf 'cli_state=%s\n' "$3"
     printf 'extension_sdk_state=%s\n' "$4"
     printf 'client_sdk_state=%s\n' "$8"
+    printf 'react_sdk_state=%s\n' "$9"
     printf 'stage_release=%s\n' "$5"
     printf 'desktop_required=%s\n' "$6"
     printf 'release_id=%s\n' "$7"
@@ -73,9 +74,9 @@ published_asset_name() {
 
 verify_release_assets() {
   local release_json="$1"
-  local checksums_asset
+  local checksums_asset bundle_asset
   checksums_asset="$(asset_by_name "$release_json" "checksums.txt")"
-  asset_by_name "$release_json" "checksums.txt.sigstore.json" >/dev/null
+  bundle_asset="$(asset_by_name "$release_json" "checksums.txt.sigstore.json")"
   asset_by_name "$release_json" "install.sh" >/dev/null
   local checksums_file="${work_dir}/checksums.txt"
   local checksums_asset_id
@@ -84,22 +85,35 @@ verify_release_assets() {
     "repos/${GITHUB_REPOSITORY}/releases/assets/${checksums_asset_id}" >"$checksums_file" ||
     fail "Could not download checksums.txt from GitHub Release"
   [[ -s "$checksums_file" ]] || fail "Release checksums.txt is empty"
-  local checksum_count=0 digest artifact extra published_artifact
+  local checksum_count=0 digest artifact extra published_artifact asset asset_digest
   while read -r digest artifact extra; do
     [[ -n "$digest" && -n "$artifact" && -z "${extra:-}" ]] ||
       fail "Release checksums.txt contains a malformed line"
     [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || fail "Checksum for ${artifact} is not SHA-256"
     published_artifact="$(published_asset_name "$artifact")"
-    asset_by_name "$release_json" "$published_artifact" >/dev/null
+    asset="$(asset_by_name "$release_json" "$published_artifact")"
+    asset_digest="$(jq -r '.digest // empty' <<<"$asset")"
+    if [[ -n "$asset_digest" && "$asset_digest" != "sha256:$digest" ]]; then
+      fail "Release asset $published_artifact does not match checksums.txt"
+    fi
     ((checksum_count += 1))
   done <"$checksums_file"
   ((checksum_count > 0)) || fail "Release checksums.txt contains no artifacts"
+  if [[ "$cli_state" == missing ]]; then
+    local bundle_id
+    bundle_id="$(jq -er '.id' <<<"$bundle_asset")"
+    gh api -H "Accept: application/octet-stream" \
+      "repos/${GITHUB_REPOSITORY}/releases/assets/${bundle_id}" >"$checksums_file.sigstore.json" ||
+      fail "Could not download the release checksum signature"
+    [[ -s "$checksums_file.sigstore.json" ]] || fail "Release signature bundle is empty"
+    printf 'recovery_checksums=%s\n' "$checksums_file" >>"$GITHUB_OUTPUT"
+  fi
 }
 
-for command in gh jq npm; do
+for command in gh jq npm curl; do
   command -v "$command" >/dev/null 2>&1 || fail "${command} is required"
 done
-for name in GITHUB_OUTPUT GITHUB_REPOSITORY RELEASE_COMMIT RELEASE_TAG RELEASE_VERSION RUNNER_TEMP; do
+for name in GITHUB_OUTPUT GITHUB_REPOSITORY RELEASE_CHANNEL RELEASE_COMMIT RELEASE_TAG RELEASE_VERSION RUNNER_TEMP; do
   require_env "$name"
 done
 
@@ -107,6 +121,10 @@ work_dir="$(mktemp -d "${RUNNER_TEMP}/release-publication-state.XXXXXX")"
 cli_state="$(package_state "@compozy/cli" "cli")"
 extension_sdk_state="$(package_state "@compozy/extension-sdk" "extension-sdk")"
 client_sdk_state="$(package_state "@compozy/client" "client-sdk")"
+react_sdk_state="$(package_state "@compozy/extension-react" "react-sdk")"
+if [[ "$react_sdk_state" == "published" && "$extension_sdk_state" != "published" ]]; then
+  fail "@compozy/extension-react is published while @compozy/extension-sdk is missing"
+fi
 if [[ "$extension_sdk_state" == "published" && "$cli_state" != "published" ]]; then
   fail "@compozy/extension-sdk is published while @compozy/cli is missing"
 fi
@@ -145,13 +163,41 @@ desktop_required=false
 if [[ "$release_state" == "missing" ]]; then
   stage_release=true
 fi
-if [[ "$cli_state" == "missing" && "$release_state" != "published" ]]; then
-  desktop_required=true
+if [[ "$cli_state" == "missing" || "$release_state" == "published" ]]; then
+  case "$RELEASE_CHANNEL" in
+    beta|stable) ;;
+    *) fail "Invalid desktop release channel" ;;
+  esac
+  generation="${work_dir}/generation.json"
+  url="https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/desktop/generation.json?ref=channel-${RELEASE_CHANNEL}"
+  status="$(curl --silent --show-error --output "$generation" --write-out '%{http_code}' \
+    -H "Authorization: Bearer ${GH_TOKEN:?}" -H "Accept: application/vnd.github.raw+json" "$url")" ||
+    fail "Could not read the desktop release channel"
+  case "$status" in
+    404) desktop_required=true ;;
+    200)
+      # Numeric identifiers precede text. A final release follows every prerelease.
+      desktop_required="$(jq -r --arg candidate "$RELEASE_VERSION" '
+        def numeric:
+          if test("^(0|[1-9][0-9]*)$") then [length, .] else error("invalid number") end;
+        def order:
+          (capture("^(?<core>[0-9]+[.][0-9]+[.][0-9]+)(?:-(?<pre>[0-9A-Za-z-]+(?:[.][0-9A-Za-z-]+)*))?(?:[+][0-9A-Za-z-]+(?:[.][0-9A-Za-z-]+)*)?$")
+           // error("invalid version")) |
+          [(.core | split(".") | map(numeric)),
+           (if .pre == null then [1] else
+              [0, (.pre | split(".") | map(if test("^[0-9]+$") then [0,numeric] else [1,.] end))]
+            end)];
+        (.version | order) < ($candidate | order)
+      ' "$generation")" || fail "Invalid desktop generation"
+      [[ "$desktop_required" == true || "$desktop_required" == false ]] || fail "Invalid desktop generation"
+      ;;
+    *) fail "Could not read the desktop release channel (HTTP ${status})" ;;
+  esac
 fi
 
 state="${release_state}_${cli_state}_${extension_sdk_state}_${client_sdk_state}"
 write_decision \
   "$state" "$release_state" "$cli_state" "$extension_sdk_state" \
-  "$stage_release" "$desktop_required" "$release_id" "$client_sdk_state"
+  "$stage_release" "$desktop_required" "$release_id" "$client_sdk_state" "$react_sdk_state"
 printf 'Publication state: %s (stage release: %s; desktop required: %s)\n' \
   "$state" "$stage_release" "$desktop_required"

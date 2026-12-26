@@ -200,6 +200,7 @@ HTTP sign-in on **This computer** requires a current desktop app. With an older 
 ## Save or dismiss a download
 
 Open **Downloads** beside the address to see the progress of each file.
+Each transfer has a 30-minute limit. Time in the queue does not count.
 On a streamed page, files download one at a time and up to 32 files can wait. Browser saves each file type that Chromium cannot show, such as a `.csv` or `.zip` file.
 If a download fails, the row shows the reason. Browser stops a download after one minute without data. Start it again from the page.
 On **This computer**, clicking a download link in a persistent tab can save the file directly to your Downloads folder.
@@ -213,6 +214,11 @@ To stop a file in progress, select **Cancel** beside it. This action requires a 
 
 On a persistent streamed page, a download from your click saves automatically on your computer without another CompozyOS prompt.
 Only the client that received the click saves the file automatically.
+
+The daemon retains up to 20 files per persistent streamed tab for up to 30 days.
+The limit is 1 GiB per file and 20 GiB across all projects and profiles on that daemon.
+Transfers in progress count toward this limit. If a new file does not fit, the download fails.
+Clearing the list hides the entries. It does not release storage. Try again after older files expire.
 
 In **Downloads**, select **Save** for files from an agent or an Incognito download link.
 Files also wait if an agent already acted on the page or Browser cannot identify who started the download.

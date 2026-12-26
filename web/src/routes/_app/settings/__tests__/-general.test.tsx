@@ -513,6 +513,26 @@ describe("GeneralSettingsPage", () => {
     ).toBeTruthy();
   });
 
+  it("changes idle sleep and close behavior without replacing other desktop settings", async () => {
+    const user = userEvent.setup();
+    let next: Envelope["config"] = {
+      ...envelope.config,
+      desktop: { editor_command: "zed {path}" },
+    };
+    pageState.draft = next;
+    pageState.setDraft.mockImplementation((update: SetStateAction<Envelope["config"] | null>) => {
+      const updated = typeof update === "function" ? update(next) : update;
+      if (updated !== null) next = updated;
+    });
+    render(<GeneralSettingsPage />);
+    await user.click(screen.getByLabelText("Keep computer awake"));
+    await user.click(await screen.findByRole("option", { name: "While agents work" }));
+    await user.click(screen.getByLabelText("When the desktop window closes"));
+    await user.click(await screen.findByRole("option", { name: "Keep in tray" }));
+    expect(next.daemon).toMatchObject({ keep_awake: "working", memory_report_interval: "5m" });
+    expect(next.desktop).toEqual({ editor_command: "zed {path}", close_behavior: "tray" });
+  });
+
   it("reads and edits the daemon memory report interval as a duration string", () => {
     render(<GeneralSettingsPage />);
 

@@ -171,7 +171,7 @@ func (s *Stripe) invoicePayments(ctx context.Context, invoice string) ([]stripeI
 	if !validStripeID(invoice, "in_") {
 		return nil, errors.New("stripe invoice for the refundable payment is missing")
 	}
-	params := url.Values{"invoice": {invoice}, "status": {stripeStatusPaid}, stripeLimitParam: {"100"}}
+	params := url.Values{"invoice": {invoice}, stripeStatusParam: {stripeStatusPaid}, stripeLimitParam: {"100"}}
 	var page stripeList[stripeInvoicePayment]
 	if err := s.request(ctx, http.MethodGet, "/v1/invoice_payments", params, "", &page); err != nil {
 		return nil, err

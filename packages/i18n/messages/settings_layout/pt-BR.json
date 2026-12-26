@@ -147,6 +147,8 @@
     "settings_layout_shown_at_actual_size": "Exibição em tamanho real",
     "settings_layout_desktop_only": "apenas no aplicativo de desktop",
     "settings_layout_global_hotkey_checking": "verificando",
+    "settings_layout_wayland_portal": "Confira nos ajustes do sistema",
+    "settings_layout_wayland_portal_reason": "No Wayland, o portal do desktop controla a permissão e pode atribuir outras teclas.",
     "settings_layout_global_hotkey_active": "ativo",
     "settings_layout_global_hotkey_captured": "capturado",
     "settings_layout_global_hotkey_unsupported": "sem suporte",

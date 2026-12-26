@@ -39,8 +39,6 @@ import { useMultiComputerBoardShelf } from "../../hooks/use-sessions-board-multi
 import { useSessionsBoardPage } from "../../hooks/use-sessions-board-page";
 import { useTogetherBoardColumns } from "../../hooks/use-together-board-columns";
 import {
-  REMOTE_SESSION_REFETCH_MS,
-  SESSION_BOARD_REFETCH_MS,
   sessionCatalogOptions,
   sessionCatalogPageQueryOptions,
 } from "../../lib/session-catalog-options";
@@ -2441,7 +2439,8 @@ describe("Head-403 cancel+reset invariants, explicit head markers, late-success 
     });
 
     // --- Part A: Remote peer (`#807-1` + 15s poll recovery, zero refetchQueries) ---
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // Control polling only. React and deferred query notifications keep their own timers.
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     try {
       const qcRemote = makeQueryClient();
       const gateRemote = getLabeledCatalogGateStore(qcRemote)!;
@@ -2519,7 +2518,11 @@ describe("Head-403 cancel+reset invariants, explicit head markers, late-success 
       // 3. One 15s remote poll while STILL 403: exactly 1 request per 15s (not a loop `#601`), `#807` holds.
       const prioBefore403Poll = prioHeadFetches;
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(REMOTE_SESSION_REFETCH_MS);
+        await vi.advanceTimersByTimeAsync(14_999);
+      });
+      expect(prioHeadFetches).toBe(prioBefore403Poll);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
       });
       expect(prioHeadFetches).toBe(prioBefore403Poll + 1);
       expect(gateRemote.trackedDeniedHeadCount).toBe(0);
@@ -2532,8 +2535,13 @@ describe("Head-403 cancel+reset invariants, explicit head markers, late-success 
       //    next 15s remote poll automatically recovers A!
       prioMode = "200";
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(REMOTE_SESSION_REFETCH_MS);
+        await vi.advanceTimersByTimeAsync(14_999);
       });
+      expect(prioHeadFetches).toBe(prioBefore403Poll + 1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(prioHeadFetches).toBe(prioBefore403Poll + 2);
       await waitFor(() => {
         expect(
           within(screen.getByTestId("win-841-a")).getByText("Peer Work Urgent 841")
@@ -3085,7 +3093,8 @@ describe("Head-403 cancel+reset invariants, explicit head markers, late-success 
       return makePageResponse([], "c5");
     });
 
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // Control polling only. React and deferred query notifications keep their own timers.
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     try {
       const queryClient = makeQueryClient();
       const localCat = makeThreeGroupCatalog({
@@ -3209,12 +3218,17 @@ describe("Head-403 cancel+reset invariants, explicit head markers, late-success 
       expect(screen.queryByText("Local Urgent Working Card 846")).toBeNull();
       expect(screen.queryByText("Local Urgent Archive Card 846")).toBeNull();
 
-      // 3. Restore access with NO session change and ZERO refetchQueries: advance the existing
-      //    60s Kanban poll (`SESSION_BOARD_REFETCH_MS`) -> both cards recover automatically!
+      // Both shelves recover on the 60 second poll without a change event.
+      const beforeRecovery = [workingCalls, archiveCalls];
       accessAllowed = true;
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(SESSION_BOARD_REFETCH_MS + 100);
+        await vi.advanceTimersByTimeAsync(59_999);
       });
+      expect([workingCalls, archiveCalls]).toEqual(beforeRecovery);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect([workingCalls, archiveCalls]).toEqual(beforeRecovery.map(count => count + 1));
 
       await waitFor(() => {
         expect(screen.getByText("Local Urgent Working Card 846")).toBeTruthy();
@@ -4101,23 +4115,34 @@ describe("Head-403 cancel+reset invariants, explicit head markers, late-success 
     );
 
     const { rerender } = render(buildApp(false));
+    const sibling = queryClient.getQueryCache().findAll({
+      predicate: query =>
+        (query.queryKey[6] as SessionListFilters | undefined)?.label?.includes("pw-urgent") ??
+        false,
+    })[0]!;
     await waitFor(() => {
       expect(siblingCalls).toBe(1);
+      expect(sibling.state.status).toBe("success");
     });
 
-    // Trigger Scope head 403, which schedules the deferred `setTimeout(..., 0)` refetch timer;
-    // dispose the store synchronously on reset before the timer fires -> timer is cancelled!
+    // Hold the deferred refetch until the denial has reset the active sibling.
     const gateStore = getLabeledCatalogGateStore(queryClient)!;
-    const unsub = gateStore.subscribe(() => {
-      if (gateStore.resetCount > 0) {
-        gateStore.dispose();
-      }
-    });
-    rerender(buildApp(true));
-    await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 25));
-    });
-    unsub();
-    expect(siblingCalls).toBe(1);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await act(async () => {
+        rerender(buildApp(true));
+        await Promise.resolve();
+      });
+      expect(gateStore.resetCount).toBe(1);
+      expect(sibling.isActive()).toBe(true);
+      expect(sibling.state).toMatchObject({ status: "pending", fetchStatus: "idle" });
+      gateStore.dispose();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(siblingCalls).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

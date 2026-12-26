@@ -3473,6 +3473,7 @@ export type DaemonStatusPayload = {
   active_sessions: number;
   http_host: string;
   http_port: number;
+  keep_awake_active?: boolean | null;
   min_app_version: string;
   os?: string;
   pid: number;
@@ -6111,7 +6112,8 @@ export type LoginImportStatus = {
   unsupported_reason?:
     | "browser_unsupported_platform"
     | "browser_login_import_unprotected"
-    | "browser_login_import_custom_browser";
+    | "browser_login_import_custom_browser"
+    | "browser_login_import_unsigned_daemon";
   waiting_destinations?: Array<LoginImportDestination>;
 };
 
@@ -12881,6 +12883,7 @@ export type SettingsConfigPathsPayload = {
 };
 
 export type SettingsDaemonPayload = {
+  keep_awake?: string;
   memory_report_interval: string;
   reload_timeouts: SettingsDaemonReloadTimeoutsPayload;
   socket: string;
@@ -12917,6 +12920,7 @@ export type SettingsDefaultsPayload = {
 };
 
 export type SettingsDesktopPayload = {
+  close_behavior?: string;
   editor_command: string;
 };
 

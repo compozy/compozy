@@ -14,6 +14,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	compozydaemon "github.com/compozy/compozy/internal/daemon"
 	compozyupdate "github.com/compozy/compozy/internal/update"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 type stubUpdateManager struct {
@@ -28,6 +29,10 @@ type stubUpdateManager struct {
 	finalizeFn     func(compozyupdate.AppliedBinary) error
 	operationStore *compozyupdate.OperationStore
 	runtimeTarget  string
+}
+
+func (s stubUpdateManager) InstallMethod(context.Context) (string, bool, error) {
+	return string(compozyupdate.InstallMethodDirectBinary), false, nil
 }
 
 func (s stubUpdateManager) AppRunning() (bool, error) {
@@ -199,6 +204,170 @@ func TestManagedRecommendationReportsNPMCommands(t *testing.T) {
 		uninstall := managedRecommendation("nodejs", "uninstall CompozyOS")
 		if !strings.Contains(uninstall, "npm uninstall -g @compozy/cli") {
 			t.Fatalf("managedRecommendation(uninstall) = %q, want npm uninstall command", uninstall)
+		}
+	})
+}
+
+func newPurgeCheckout(t *testing.T, relative string) (commandDeps, compozyconfig.HomePaths, string) {
+	t.Helper()
+	deps := newWorkspaceTestDeps(t, &stubClient{})
+	home, err := deps.resolveHome()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := compozyconfig.EnsureHomeLayout(home); err != nil {
+		t.Fatal(err)
+	}
+	source := t.TempDir()
+	path := filepath.Join(home.HomeDir, relative)
+	git := worktree.NewDeferredGitRunner(0)
+	for _, args := range [][]string{
+		{"init", "--initial-branch=base"},
+		{"-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "base"},
+		{"config", "status.showUntrackedFiles", "no"},
+		{"worktree", "add", "-b", "draft", path},
+	} {
+		if _, out, err := git.Run(t.Context(), source, args...); err != nil {
+			t.Fatalf("git %v: %s %v", args, out, err)
+		}
+	}
+	return deps, home, path
+}
+
+func TestUninstallProtectsManagedWorktrees(t *testing.T) {
+	t.Parallel()
+	defaultPath := filepath.Join("worktrees", "project", "draft")
+	t.Run("Should inspect local files before the worktree registry existed", func(t *testing.T) {
+		t.Parallel()
+		deps, home, path := newPurgeCheckout(t, defaultPath)
+		seedLegacyCLIDatabase(t, home.DatabaseFile)
+		draft := filepath.Join(path, "draft.txt")
+		writeFile(t, draft, "work")
+		_, _, err := executeRootCommand(t, deps, "uninstall", "--purge", "--force")
+		assertErrorContains(t, err, "draft")
+		if data, err := os.ReadFile(draft); err != nil || string(data) != "work" {
+			t.Fatalf("legacy draft = %q, %v", data, err)
+		}
+		if err := os.Rename(draft, filepath.Join(t.TempDir(), "rescued.txt")); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := executeRootCommand(t, deps, "uninstall", "--purge", "--force"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(home.HomeDir); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("purged legacy home: %v", err)
+		}
+	})
+	t.Run("Should refuse a purge when the registry database cannot be read", func(t *testing.T) {
+		t.Parallel()
+		deps, home, _ := newPurgeCheckout(t, defaultPath)
+		writeFile(t, home.DatabaseFile, "broken database")
+		_, _, err := executeRootCommand(t, deps, "uninstall", "--purge", "--force")
+		assertErrorContains(t, err, "inspect worktree folder")
+		if data, err := os.ReadFile(home.DatabaseFile); err != nil || string(data) != "broken database" {
+			t.Fatalf("damaged database = %q, %v", data, err)
+		}
+	})
+	t.Run("Should inspect a placement symlink whose target is in the home", func(t *testing.T) {
+		t.Parallel()
+		deps, home, path := newPurgeCheckout(t, filepath.Join("previous", "project", "draft"))
+		link := filepath.Join(home.HomeDir, "worktrees", "redirect")
+		if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Dir(path), link); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(path, "local.txt"), "draft")
+		_, _, err := executeRootCommand(t, deps, "uninstall", "--purge", "--force")
+		assertErrorContains(t, err, "draft")
+	})
+	t.Run("Should leave the target of an external placement symlink alone", func(t *testing.T) {
+		t.Parallel()
+		deps := newWorkspaceTestDeps(t, &stubClient{})
+		home, err := deps.resolveHome()
+		if err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(home.HomeDir, "worktrees", "redirect")
+		if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		project := t.TempDir()
+		if err := os.Symlink(project, link); err != nil {
+			t.Fatal(err)
+		}
+		draft := filepath.Join(project, "draft")
+		if err := os.Mkdir(draft, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(draft, "local.txt")
+		writeFile(t, file, "private")
+		if _, _, err := executeRootCommand(t, deps, "uninstall", "--purge", "--force"); err != nil {
+			t.Fatal(err)
+		}
+		if data, err := os.ReadFile(file); err != nil || string(data) != "private" {
+			t.Fatalf("external file = %q, %v", data, err)
+		}
+	})
+	t.Run("Should keep the service if an agent creates an ignored file during shutdown", func(t *testing.T) {
+		t.Parallel()
+		deps, home, path := newPurgeCheckout(t, defaultPath)
+		git := worktree.NewDeferredGitRunner(0)
+		excludes := filepath.Join(t.TempDir(), "ignore")
+		writeFile(t, excludes, ".env\n")
+		if _, out, err := git.Run(t.Context(), path, "config", "core.excludesFile", excludes); err != nil {
+			t.Fatalf("git config: %s %v", out, err)
+		}
+		file := filepath.Join(path, ".env")
+		writeFile(t, home.DaemonInfo, `{"pid":999999,"port":0,"started_at":"2026-04-03T12:00:00Z"}`)
+		running := true
+		deps.processAlive = func(int) bool { return running }
+		manager := &testUserService{enabled: true, mainPID: 999999, onStop: func() {
+			writeFile(t, file, "private")
+			running = false
+		}}
+		deps.newUserService = func(compozyconfig.HomePaths, string) (userService, error) { return manager, nil }
+		_, _, err := executeRootCommand(t, deps, "uninstall", "--purge", "--force")
+		assertErrorContains(t, err, "draft")
+		if manager.uninstalls != 0 || !manager.enabled {
+			t.Fatal("uninstall removed the service after a refused purge")
+		}
+		if data, err := os.ReadFile(file); err != nil || string(data) != "private" {
+			t.Fatalf("ignored file = %q, %v", data, err)
+		}
+	})
+
+	t.Run("Should refuse an untracked file even when Git hides untracked files", func(t *testing.T) {
+		t.Parallel()
+		deps, _, path := newPurgeCheckout(t, defaultPath)
+		draft := filepath.Join(path, "draft.txt")
+		writeFile(t, draft, "work")
+		if _, _, err := executeRootCommand(
+			t,
+			deps,
+			"uninstall",
+			"--purge",
+			"--force",
+		); err == nil ||
+			!strings.Contains(err.Error(), "draft") {
+			t.Fatalf("purge error = %v", err)
+		}
+		if data, err := os.ReadFile(draft); err != nil || string(data) != "work" {
+			t.Fatalf("draft = %q, %v", data, err)
+		}
+		if _, _, err := executeRootCommand(
+			t,
+			deps,
+			"uninstall",
+			"--purge",
+			"--force",
+			"--discard-worktrees",
+		); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(draft); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("explicit discard error = %v", err)
 		}
 	})
 }

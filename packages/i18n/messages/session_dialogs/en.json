@@ -237,5 +237,7 @@
     "session_dialogs_messages": "messages",
     "session_dialogs_rename_session_noun": "session",
     "session_dialogs_rename_subagent_noun": "subagent",
-    "session_dialogs_attachment_placeholder": "[Attachment]"
+    "session_dialogs_attachment_placeholder": "[Attachment]",
+    "session_dialogs_later_scheduled": "{subject} stops with everything it runs until {date}, or until you bring it back.",
+    "session_dialogs_later_scheduled_bulk": "These sessions stop with everything they run until {date}, or until you bring them back."
 }

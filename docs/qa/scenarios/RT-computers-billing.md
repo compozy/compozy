@@ -18,6 +18,7 @@ qa_status: pending
 
 7. With an annual payment made five days ago, delete the account from a trusted admin device. Check the immediate sign-out, the full refund, and the cancellation before the computers are unlinked. Repeat with a payment more than fourteen days old and confirm cancellation with no refund.
 8. Open monthly and annual Checkout from separate clients on the same Free account. Verify that Stripe expires the earlier link. Repeat with payment completing while Stripe is expiring the earlier link and verify the account becomes Pro without another payable link.
+   Hold a purchase claim on one replica for 25 seconds. Confirm another replica reports HTTP 503 without a new payable link.
 9. Repeat the in-window deletion with refunds temporarily unavailable. Verify Stripe cancels immediately. Restore refunds and confirm the deletion job completes the refund and continues account cleanup.
 10. In staging, open **Manage billing** on the Pro account and confirm the portal allows switching between the staging monthly and annual prices, updating the payment method, and scheduling cancellation.
 11. In the billing integration fixture, deliver an `invoice.paid` event for a subscription outside the configured Pro prices. Confirm the webhook acknowledges it and the account's billing records and plan stay unchanged. Move a known Pro subscription to a different Stripe price, deliver a subscription update, and confirm it removes the old entitlement. Repeat the price change with reconciliation as the trigger.

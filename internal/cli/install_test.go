@@ -93,6 +93,21 @@ func updateInstallWizardModel(
 	return typed, cmd
 }
 
+func TestInstallReviewPreservesOperatorSettings(t *testing.T) {
+	t.Parallel()
+	t.Run("Should show the configured agent and permission mode in the review", func(t *testing.T) {
+		t.Parallel()
+		cfg := compozyconfig.Config{}
+		cfg.Defaults.Agent = "reviewer"
+		cfg.Permissions.Mode = compozyconfig.PermissionModeDenyAll
+		model := installWizardModel{input: buildInstallWizardInput(&cfg), step: installWizardStepConfirm}
+		view := model.View().Content
+		if !strings.Contains(view, "reviewer") || !strings.Contains(view, humanLabel("deny-all")) {
+			t.Fatalf("unexpected review %q", view)
+		}
+	})
+}
+
 func TestInstallCommandMachineOutput(t *testing.T) {
 	t.Parallel()
 

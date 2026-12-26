@@ -456,6 +456,27 @@ test("E2E-001 E2E-002: first run provisions offline and exposes every boot phase
       NO_PROXY: "127.0.0.1,localhost,::1",
     },
   });
+  if (process.platform === "linux") {
+    // Playwright starts packaged Electron with --no-sandbox. The warning predates its first window.
+    const warning = await desktop.app.evaluate(() =>
+      Reflect.get(globalThis, "__compozySandboxWarning")
+    );
+    const warnings = await Promise.all(
+      ["en", "pt-BR"].map(async language => {
+        const file = join(
+          repositoryRoot,
+          "packages/i18n/messages/desktop_boot",
+          language + ".json"
+        );
+        const messages = JSON.parse(await readFile(file, "utf8")) as Record<string, string>;
+        return {
+          title: messages.desktop_boot_sandbox_disabled,
+          detail: messages.desktop_boot_sandbox_warning,
+        };
+      })
+    );
+    expect(warnings).toContainEqual(warning);
+  }
   expect(
     await desktop.app.evaluate(
       ({ BrowserWindow }) =>
@@ -623,6 +644,16 @@ test("E2E-007: Quit asks before it drops unsaved edits, and Stay keeps the app o
   });
   try {
     await desk.click({ position: { x: 4, y: 4 } });
+    await test.step("Set close to tray before an explicit Quit", async () => {
+      await product.evaluate(async () => {
+        const shell = Reflect.get(window, "compozyShell") as {
+          attention: {
+            setBadgeCount(count: number, working: boolean, behavior: string): Promise<void>;
+          };
+        };
+        await shell.attention.setBadgeCount(0, true, "tray");
+      });
+    });
     await test.step("Stay keeps the app, its window and its runtime connection", async () => {
       await desktop.app.evaluate(({ app }) => app.quit());
       await expect.poll(prompts).toEqual(["Leave with unsaved changes?"]);
@@ -1689,6 +1720,33 @@ test("E2E-018: the real Settings API projects a journaled runtime swap through r
       await updateProcess.result;
     }
   }
+});
+
+test("keeps a hidden product window hidden through automatic renderer recovery", async ({
+  launchDesktop,
+}) => {
+  const desktop = await launchDesktop();
+  await desktop.product();
+  const old = await desktop.app.evaluate(({ BrowserWindow }) => {
+    const current = BrowserWindow.getAllWindows().find(candidate =>
+      candidate.webContents.getURL().startsWith("http")
+    );
+    if (!current) throw new Error("Product window missing before renderer crash.");
+    current.hide();
+    current.webContents.forcefullyCrashRenderer();
+    return current.id;
+  });
+  await expect
+    .poll(() =>
+      desktop.app.evaluate(({ BrowserWindow }, oldID) => {
+        if (BrowserWindow.fromId(oldID)) return null;
+        const current = BrowserWindow.getAllWindows().find(candidate =>
+          candidate.webContents.getURL().startsWith("http")
+        );
+        return current ? [current.isVisible(), current.isFocused()] : null;
+      }, old)
+    )
+    .toEqual([false, false]);
 });
 
 test("E2E-012: renderer crashes reload within budget, then a dialog offers to reopen the window", async ({

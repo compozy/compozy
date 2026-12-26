@@ -4,6 +4,7 @@
 Description=Daily restart of the CompozyOS staging demo computer
 
 [Timer]
+Persistent=true
 OnCalendar=*-*-* 05:30:00 UTC
 
 [Install]

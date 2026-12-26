@@ -25,7 +25,8 @@ The app has two review accounts (user story US-025):
    and one session waits on an agent question. A permission request expires after 5 minutes by
    default, and it does not survive a daemon restart. Keep the live driver
    (`go run ./scripts/demo-seed --live`, see `scripts/demo-seed/README.md`) running during the
-   review. The driver repeats expired permission requests and holds questions until an answer. Fill
+   review. The next poll replaces an expired permission request. Check all four permission decisions on the host.
+   Confirm that each refusal leaves the rollout unchanged. Questions wait for an answer. Fill
    `{{DEMO_REQUEST_PROMPT}}` with the acpmock prompt that makes the demo agent ask for a permission.
    The S3 demo-seed owns that prompt.
 4. **Account B (Google Play)**: a second dedicated Google account `{{PURCHASE_GOOGLE_EMAIL}}`

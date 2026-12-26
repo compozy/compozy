@@ -30,13 +30,12 @@ func TestE2E(ctx context.Context) error {
 	return runE2ELane(ctx, e2elane.LaneCombined)
 }
 
-// TestE2ENightly runs the combined E2E lane plus credentialed nightly coverage.
+// TestE2ENightly runs the combined E2E lane plus the extension lifecycle.
 func TestE2ENightly(ctx context.Context) error {
 	return runE2ELane(ctx, e2elane.LaneNightly)
 }
 
-// TestE2ENightlyOnly runs only the credentialed nightly E2E suites without
-// replaying the runtime and browser suites already verified by CI.
+// TestE2ENightlyOnly runs the extension lifecycle in a daemon-served browser.
 func TestE2ENightlyOnly(ctx context.Context) error {
 	return runE2ELane(ctx, e2elane.LaneNightlyOnly)
 }

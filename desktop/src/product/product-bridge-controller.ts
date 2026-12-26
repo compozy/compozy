@@ -108,8 +108,8 @@ export class ProductBridgeController {
         return { path: await this.#directories.pick(event.sender, default_path) };
       }
       if (method === "attention.set_badge") {
-        const { count } = params as AttentionBadgeParams;
-        this.#badge.report(count, target.window);
+        const { count, working, close_behavior } = params as AttentionBadgeParams;
+        this.#badge.report(count, target.window, working, close_behavior);
         return { count };
       }
       if (method === "attention.reveal") {

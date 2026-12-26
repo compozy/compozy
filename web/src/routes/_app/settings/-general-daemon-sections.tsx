@@ -5,7 +5,15 @@ import type { Dispatch, SetStateAction } from "react";
 
 import { SettingRow, SettingsGroup, type SettingsGeneralSection } from "@/systems/settings";
 import { TimezonePicker } from "@/systems/settings/components/timezone-picker";
-import { Input, Switch } from "@compozy/ui";
+import {
+  Input,
+  Switch,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@compozy/ui";
 
 type GeneralConfig = SettingsGeneralSection["config"];
 type GeneralRuntime = SettingsGeneralSection["runtime"];
@@ -13,6 +21,94 @@ type GeneralRuntime = SettingsGeneralSection["runtime"];
 interface DraftSectionProps {
   draft: GeneralConfig;
   setDraft: Dispatch<SetStateAction<GeneralConfig | null>>;
+}
+
+export function ComputerBehaviorRows({ draft, setDraft }: DraftSectionProps) {
+  const locale = useLocale();
+  const awake = m.web_routes_keep_awake({}, { locale });
+  const close = m.web_routes_window_close({}, { locale });
+  const wakeChoices = [
+    ["off", m.web_routes_allow_sleep({}, { locale })],
+    ["working", m.web_routes_while_working({}, { locale })],
+    ["always", m.web_routes_while_running({}, { locale })],
+  ] as const;
+  const closeChoices = [
+    ["quit", m.web_routes_close_quit({}, { locale })],
+    ["ask", m.web_routes_close_ask({}, { locale })],
+    ["tray", m.web_routes_close_tray({}, { locale })],
+  ] as const;
+  return (
+    <>
+      <SettingRow
+        label={awake}
+        description={m.web_routes_keep_awake_detail({}, { locale })}
+        control={
+          <Select
+            value={draft.daemon.keep_awake || "off"}
+            onValueChange={mode => {
+              if (!mode) return;
+              setDraft(prev => {
+                const current = prev ?? draft;
+                return { ...current, daemon: { ...current.daemon, keep_awake: mode } };
+              });
+            }}
+          >
+            <SelectTrigger aria-label={awake}>
+              <SelectValue>
+                {wakeChoices.find(([value]) => value === (draft.daemon.keep_awake || "off"))?.[1]}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {wakeChoices.map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        }
+      />
+      <SettingRow
+        label={close}
+        description={m.web_routes_window_close_detail({}, { locale })}
+        control={
+          <Select
+            value={draft.desktop?.close_behavior || "quit"}
+            onValueChange={mode => {
+              if (!mode) return;
+              setDraft(prev => {
+                const current = prev ?? draft;
+                return {
+                  ...current,
+                  desktop: {
+                    editor_command: current.desktop?.editor_command ?? "",
+                    close_behavior: mode,
+                  },
+                };
+              });
+            }}
+          >
+            <SelectTrigger aria-label={close}>
+              <SelectValue>
+                {
+                  closeChoices.find(
+                    ([value]) => value === (draft.desktop?.close_behavior || "quit")
+                  )?.[1]
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {closeChoices.map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        }
+      />
+    </>
+  );
 }
 
 /** Memory-usage logging cadence — an operator knob, rendered as a row inside General's Advanced fold. */
@@ -115,7 +211,10 @@ export function EditorCommandSection({
             onChange={event =>
               setDraft(prev => {
                 const current = prev ?? draft;
-                return { ...current, desktop: { editor_command: event.target.value } };
+                return {
+                  ...current,
+                  desktop: { ...current.desktop, editor_command: event.target.value },
+                };
               })
             }
           />

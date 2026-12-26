@@ -40,7 +40,10 @@ function percentOf({ received, size }: BrowserDownloadRow) {
 
 function rowDetail(item: BrowserDownloadRow, locale: Locale) {
   const { status = "kept", size, received, transfer, agent, error } = item;
-  if (status === "failed") return error || m.browser_download_failed({}, { locale });
+  if (status === "failed") {
+    if (item.reason === "expired") return m.browser_download_expired({}, { locale });
+    return error || m.browser_download_failed({}, { locale });
+  }
   if (status === "progress" && transfer && received === undefined)
     return [
       size !== undefined && formatFileSize(size, locale),

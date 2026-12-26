@@ -70,7 +70,9 @@ class CloudResponse(val status: Int, val headers: Map<String, String>, val body:
  * Sends one request to Compozy Cloud without cookies or redirects. The cloud API never redirects,
  * and a followed redirect could carry the Authorization and DPoP headers to another host.
  */
-class CloudHttp {
+class CloudHttp(context: Context) {
+  private val appVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+
   private val client = OkHttpClient.Builder()
     .callTimeout(15, TimeUnit.SECONDS)
     .followRedirects(false)
@@ -84,6 +86,8 @@ class CloudHttp {
         ?: if (method in BODY_METHODS) ByteArray(0).toRequestBody(JSON) else null
       val builder = Request.Builder().url(url).method(method, requestBody).header("Accept", "application/json")
       for ((name, value) in headers) builder.header(name, value)
+      builder.header("X-Compozy-Platform", "android")
+      builder.header("X-Compozy-Version", appVersion)
       try {
         client.newCall(builder.build()).execute().use { response ->
           val out = response.headers.names().associate { it.lowercase() to response.headers.values(it).joinToString(", ") }

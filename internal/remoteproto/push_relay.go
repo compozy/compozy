@@ -6,6 +6,7 @@ import "time"
 const (
 	PushKindNeedsYou = "needs_you"
 	PushKindFinished = "finished"
+	PushKindReminder = "reminder"
 	PushKindResolved = "resolved"
 	PushKindTest     = "test"
 )
@@ -56,8 +57,12 @@ const (
 	PushMaxEnvelopes = 64
 )
 
+// PushDeliveryLifetime caps delivery at the provider independently of cloud payload retention.
+const PushDeliveryLifetime = 24 * time.Hour
+
 // PushRelayRequest is the body of POST /v1/computers/{id}/notifications.
 type PushRelayRequest struct {
+	ExpiresAt   time.Time      `json:"expires_at,omitzero"`
 	EventID     string         `json:"event_id"`
 	Kind        string         `json:"kind"`
 	SessionID   string         `json:"session_id"`

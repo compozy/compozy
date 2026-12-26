@@ -382,7 +382,7 @@ func TestBrowserLoginGate(t *testing.T) {
 			desktop, headless bool
 		}{
 			{"Should accept all conditions", nil, true, encrypts, "", "", false, true, true},
-			{"Should reject an unsigned daemon", macsec.ErrUntrusted, true, encrypts, "", unprotected, false, true, true},
+			{"Should reject an unsigned daemon", macsec.ErrUntrusted, true, encrypts, "", browser.ErrorCodeLoginImportUnsignedDaemon, false, true, true},
 			{"Should reject a system with no signature check", macsec.ErrUnsupported, true, encrypts, "",
 				unprotected, false, true, true},
 			{"Should reject an app that nobody saw and pause nothing", nil, false, nil, "", unprotected, false, false, true},

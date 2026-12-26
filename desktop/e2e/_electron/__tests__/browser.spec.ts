@@ -22,6 +22,7 @@ import {
   choosePageMenuItem,
   clickPage,
   desktopPageOnScreen,
+  expectPageColor,
   dragInShell,
   expectAbovePage,
   showDesktopPage,
@@ -294,20 +295,8 @@ test.describe("Agent work beside the operator", () => {
       ({ type }) => type === "image"
     );
     if (!image?.data) throw new Error("The snapshot has no image.");
-    const color = await product.evaluate(async data => {
-      const bytes = Uint8Array.from(atob(data), character => character.charCodeAt(0));
-      const frame = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-      const context = new OffscreenCanvas(frame.width, frame.height).getContext("2d");
-      context?.drawImage(frame, 0, 0);
-      return Array.from(
-        context?.getImageData(frame.width - 4, frame.height - 4, 1, 1).data.slice(0, 3) ?? []
-      );
-    }, image.data);
     // The color changed with the click, so a frame from before it does not pass.
-    const expected = [1, 3, 5].map(index => Number.parseInt(green.slice(index, index + 2), 16));
-    expect(color).toHaveLength(3);
-    for (const [index, part] of expected.entries())
-      expect(Math.abs(part - (color[index] ?? 0))).toBeLessThan(12);
+    await expectPageColor(product, image.data, green);
     return tab_id;
   }
 
