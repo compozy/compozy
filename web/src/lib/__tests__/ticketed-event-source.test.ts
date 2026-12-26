@@ -225,14 +225,17 @@ describe("ticketed event source", () => {
       transport: "websocket",
       resumeWithLastEventId: true,
     });
-    source.addEventListener("changed", vi.fn());
+    const changed = vi.fn<EventListener>();
+    source.addEventListener("changed", changed);
     await FakeWebSocket.opened.waitForCount(1);
     expect(new URL(FakeWebSocket.instances[0].url).searchParams.get("remote_ticket")).toBe("tkt_1");
     FakeWebSocket.instances[0].onclose?.(new Event("close"));
     await settled();
     const fallback = FakeEventSource.instances[0];
     expect(fallback.url).toBe(`${path}?remote_ticket=tkt_2`);
-    fallback.emit("changed", new MessageEvent("changed", { lastEventId: "41" }));
+    const event = new MessageEvent("changed", { lastEventId: "41" });
+    fallback.emit("changed", event);
+    expect(changed).toHaveBeenCalledExactlyOnceWith(event);
     fallback.onerror?.(new Event("error"));
     expect(fallback.closed).toBe(true);
     await vi.advanceTimersByTimeAsync(500);
