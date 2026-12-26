@@ -21,6 +21,18 @@ import (
 
 func TestRuntimeHarnessCaptureHelpersPersistArtifacts(t *testing.T) {
 	t.Parallel()
+	t.Run("Should report the session state when stop verification fails without a status", func(t *testing.T) {
+		t.Parallel()
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(w, compozycontract.SessionStopPayload{SessionID: "sess-1", State: sessionpkg.StateStopping})
+		}))
+		t.Cleanup(server.Close)
+		harness := &RuntimeHarness{WorkspaceID: "ws-1", UDSBaseURL: server.URL, UDSClient: server.Client()}
+		err := harness.StopSession(testContext(t), "sess-1")
+		assertErrorContains(t, err, `state "stopping"`)
+		assertErrorContains(t, err, "verified false")
+	})
+
 	t.Run("Should persist the captured runtime artifacts", func(t *testing.T) {
 		t.Parallel()
 

@@ -502,7 +502,8 @@ curl -X POST http://localhost:2123/api/workspaces/ws_alpha/sessions/sess-1234/st
 
 `wait:false` retorna 202 com `status: "stopping"`. Já `wait:true` retorna 200 com o resultado final da operação de parada, inclusive quando a falta de confirmação exige atenção. Uma sessão já parada retorna 200 sem iniciar outra operação. Fechar o cliente solicitante não interrompe uma parada aceita. A ferramenta nativa controlada `compozy__session_stop` aceita a mesma opção `wait` e os mesmos campos de resultado. As regras de aprovação e de proibição de agir sobre a própria sessão continuam válidas. A [política de acesso ao workspace](/docs/sessions/permissions#cross-workspace-access) verifica o workspace e o perfil de destino.
 
-Para manter a compatibilidade, requisições HTTP/UDS sem `wait` ainda recebem respostas síncronas 204 com um aviso de migração. Chamadas nativas sem `wait` mantêm o resultado síncrono anterior e incluem `deprecation`. Envie um booleano explícito. Uma versão futura remove as requisições síncronas implícitas.
+Envie um booleano explícito em `wait`. Se você omitir o campo ou enviar `null`, HTTP e UDS retornam 400.
+A ferramenta nativa informa um erro de entrada. A sessão mantém o estado atual.
 
 A parada começa com a transição `active -> stopping`, solicita o cancelamento cooperativo e, se necessário, avança para a parada do processo e o encerramento forçado do grupo. A opção `session.stop.cooperative_grace` configura a primeira fase (padrão `10s`). A verificação após cada uma das duas etapas forçadas tem prazo de cinco segundos. O PID e o horário de início precisam confirmar a identidade do processo encerrado antes da publicação do estado terminal. As leituras da sessão exibem `verified` e a flag persistente `escalated`. O cancelamento do turno usa a mesma sequência, preserva a sessão lógica e vincula um novo processo se o anterior tiver sido encerrado à força.
 

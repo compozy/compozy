@@ -305,7 +305,10 @@ func (h *RuntimeHarness) StopSession(ctx context.Context, sessionID string) (err
 		return fmt.Errorf("read stop session outcome: %w", err)
 	}
 	if stopped.SessionID != sessionID || !stopped.Verified {
-		return fmt.Errorf("session %q did not report a verified stop: %s", sessionID, stopped.Status)
+		return fmt.Errorf(
+			"session %q did not report a verified stop (returned session %q, state %q, status %q, verified %t)",
+			sessionID, stopped.SessionID, stopped.State, stopped.Status, stopped.Verified,
+		)
 	}
 	return nil
 }
