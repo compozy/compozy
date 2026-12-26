@@ -1514,11 +1514,12 @@ test.describe("Remote session terminal and files", () => {
     expect(original.admin).toBe(false);
     expect(original.scopes).toContain("settings:write");
     const remote = `/c/${host.id}/api`;
+    const computerPath = `/api/computers/${host.id}`;
     const waitForScopes = async (scopes: readonly string[]) => {
       await expect
         .poll(
           async () => {
-            const response = await page.request.get(`/api/computers/${host.id}`);
+            const response = await page.request.get(computerPath);
             if (!response.ok()) return null;
             const computer = (await response.json()) as { status: string; scopes: string[] };
             return computer.status === "connected" ? [...computer.scopes].sort() : null;
@@ -1597,6 +1598,12 @@ test.describe("Remote session terminal and files", () => {
       await expect(dialog).toBeHidden();
     } finally {
       await setHostDeviceScopes(host.socket, original.deviceId, original.scopes);
+      // A wider grant keeps the narrow connection valid. Reconnect to request a new grant.
+      for (const enabled of [false, true]) {
+        const response = await page.request.patch(computerPath, { data: { enabled } });
+        expect(response.status()).toBe(200);
+        expect(await response.json()).toMatchObject({ id: host.id, enabled });
+      }
       await waitForScopes(original.scopes);
     }
   });
