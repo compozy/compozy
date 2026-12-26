@@ -249,6 +249,14 @@ func TestCredentialFirstConfirmation(t *testing.T) {
 			if err != nil || !errors.Is(confirm(restarted, local, k), credential.ErrApproverProofRequired) {
 				t.Fatal("restarted engine reopened admission", err)
 			}
+			// This profile has no connection. One reset connects it and opens admission again.
+			f.save(t, store.DefaultProfileID, true)
+			if state, err := restarted.Context(
+				ctx,
+			); err != nil || state.Active != 0 ||
+				state.State != credential.AdmissionOpen {
+				t.Fatal("reset without a connection", err)
+			}
 		},
 	)
 }
@@ -376,10 +384,6 @@ func TestCredentialReset(t *testing.T) {
 			t.Fatal("reset with rejected account", err)
 		}
 		f.rejected = false
-		_, _, err = f.Connect(ctx, store.DefaultProfileID, credential.NewSecret("different"), true)
-		if !errors.Is(err, credential.ErrSourceRejected) {
-			t.Fatal("reset with another account", err)
-		}
 		if s, err := f.Status(ctx, store.DefaultProfileID); err != nil || s.Revision != revision {
 			t.Fatal("rejected reset changed source")
 		}
@@ -388,7 +392,17 @@ func TestCredentialReset(t *testing.T) {
 		}
 		assertSourceAccess(t, a, grant, pending.RequestID, true)
 		assertSourceAccess(t, other, secondGrant, secondRequest.RequestID, true)
-		f.save(t, store.DefaultProfileID, true)
+		// The old service account can be lost too, so a reset takes another valid token.
+		if _, _, err = f.Connect(ctx, store.DefaultProfileID, credential.NewSecret("different"), true); err != nil {
+			t.Fatal("reset with another account", err)
+		}
+		if token, err := f.vault.ResolveCredentialToken(
+			ctx,
+			store.DefaultProfileID,
+		); err != nil ||
+			token != "different" {
+			t.Fatal("reset did not save its token", err)
+		}
 		assertSourceAccess(t, other, secondGrant, secondRequest.RequestID, false)
 		assertSourceAccess(t, a, grant, pending.RequestID, false)
 		if s, err := a.Context(ctx); err != nil || s.Active != 0 || s.State != "open" {

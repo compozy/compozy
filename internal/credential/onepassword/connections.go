@@ -2,7 +2,6 @@ package onepassword
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json/v2"
 	"log/slog"
 	"strings"
@@ -119,20 +118,8 @@ func (m *Manager) Check(ctx context.Context, profile string) (out credential.Con
 	return connection(row)
 }
 
-func (m *Manager) verifyReset(ctx context.Context, old globaldb.CredentialSource, token credential.Secret) error {
-	if old.SourceID == "" {
-		return credential.ErrSourceMissing
-	}
-	current, err := m.vault.ResolveCredentialToken(ctx, old.ProfileID)
-	if err != nil {
-		return credential.ErrSourceUnavailable
-	}
-	if subtle.ConstantTimeCompare([]byte(current), []byte(token.Reveal())) != 1 {
-		return credential.ErrSourceRejected
-	}
-	return nil
-}
-
+// Connect checks the token before it changes anything. A reset accepts any valid token, because the
+// operator can have lost the devices and the old service account. It keeps no access from before.
 func (m *Manager) Connect(
 	ctx context.Context,
 	profile string,
@@ -147,11 +134,6 @@ func (m *Manager) Connect(
 	}
 	if strings.TrimSpace(token.Reveal()) == "" {
 		return out, nil, credential.ErrSourceRejected
-	}
-	if reset {
-		if err := m.verifyReset(ctx, old, token); err != nil {
-			return out, nil, err
-		}
 	}
 	probe, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

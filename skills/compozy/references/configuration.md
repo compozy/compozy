@@ -151,8 +151,8 @@ Session environments, hooks, MCP servers, and extensions cannot resolve that nam
 Only a person changes the connection, the approval devices, and active access. When a request cannot
 continue, name the place: **Vault → 1Password** in the web UI of the computer that runs the session.
 A person connects, checks, replaces, or disconnects 1Password there. They also set up and remove approval
-devices, revoke access, and read the history of uses. If no device can approve, **Start again** needs the
-token of the current connection. It removes all approval devices and connections and ends access in every profile.
+devices, revoke access, and read the history of uses. If no device can approve, **Start again** needs a
+valid service account token. It removes all approval devices and connections and ends access in every profile.
 
 Use `compozy credential list` to find item references in the session profile.
 Use `compozy credential list "op://vault/item"` to find field references. Neither command returns a value.

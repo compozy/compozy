@@ -44,8 +44,9 @@ Use `compozy credential source status -o json` to read the revision. A different
 The CLI reads the status once after a timeout. It never resends the token.
 
 Use `compozy credential source disconnect` to remove the token and end access in the selected profile.
-To start again, run the connect command locally with `--reset-approvers` and the token of the current connection.
-This removes all devices and connections and ends access in all profiles. Only the current profile reconnects.
+To start again, run the connect command locally with `--reset-approvers` and a valid service account token.
+CompozyOS checks the token first. If 1Password rejects it, nothing changes.
+A reset removes all devices and connections and ends access in all profiles. Only the current profile reconnects.
 
 ## Ref Model
 

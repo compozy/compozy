@@ -40,8 +40,8 @@ Record only the outcome, IDs, counts, and error codes.
 
 1. Use a disposable computer with two profiles. Connect both profiles and approve access in each.
 2. Read each revision with `compozy credential source status -o json`.
-3. Try a local reset with another valid account. Confirm that both revisions and all access remain unchanged.
-4. Repeat with the current token and `compozy credential source connect --token-stdin --reset-approvers`.
+3. Try a local reset with a token that 1Password rejects. Confirm that both revisions and all access remain unchanged.
+4. Repeat with a valid token and `compozy credential source connect --token-stdin --reset-approvers`.
 5. Confirm that only this profile reconnects. Check that all approval devices and access are gone.
 6. Run `compozy doctor --only runtime.credentials`. Confirm that the report identifies the missing approval device.
 
