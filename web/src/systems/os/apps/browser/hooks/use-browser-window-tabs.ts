@@ -32,6 +32,7 @@ import {
   type BrowserHome,
 } from "../../../lib/browser-window-identity";
 import type { OsWindowRoute } from "../../../lib/os-types";
+import { randomOsWindowId } from "../../../lib/window-instance-lookup";
 import { sameOsWindowRoute } from "../../../lib/window-manager-route";
 import { browserWindowsStore } from "../../../stores/browser-windows-store";
 
@@ -186,11 +187,10 @@ export function useBrowserWindowTabs({
   }
 
   /** The window closed with its last page, but that page asks the operator before it closes. */
-  function returnWindow(tabId: string, opened?: (id: string | null) => void) {
+  function returnWindow(tabId: string) {
     if (!home) return;
-    if (!opened) browserWindowsStore.trigger.closeRestored();
-    const request = coordinator.userOpen({ app: "browser", route: browserHomeRoute(home, tabId) });
-    if (opened) void request.then(opened);
+    browserWindowsStore.trigger.closeRestored();
+    void coordinator.userOpen({ app: "browser", route: browserHomeRoute(home, tabId) });
   }
 
   function closePage(): boolean {
@@ -286,16 +286,32 @@ export function useBrowserWindowTabs({
     };
     // A prompt can split this close into several batches. Read the latest batch at Reopen.
     let pending: ReturnType<typeof commands.closePersonalPages>;
-    const pageToReopen = () => pending;
+    let opening: Promise<void> | undefined;
+    const pageToReopen = async () => {
+      const page = await pending;
+      // Reopen can start while the prompt is still finding its window.
+      await opening;
+      return page;
+    };
     pending = commands.closePersonalPages(
       pages,
       closed,
       tabId => {
-        const needsWindow = stillClosed();
-        returnWindow(tabId, id => {
-          if (needsWindow) promptWindow = id;
-          if (id) browserWindowsStore.trigger.promptShown({ windowId: id, pageToReopen });
-        });
+        const newWindowId = randomOsWindowId();
+        const batch = pending;
+        opening = coordinator
+          .userOpen({ app: "browser", route: browserHomeRoute(home, tabId), newWindowId })
+          .then(id => {
+            if (!id) return;
+            // A conflict can put the prompt in a view that another client just opened.
+            if (id === newWindowId) promptWindow = id;
+            const { restoring } = browserWindowsStore.getSnapshot().context;
+            if (restoring?.pageToReopen === pageToReopen && pending === batch) {
+              // The current restore already owns the previous page. Leave can supply the next one.
+              pending = Promise.resolve(null);
+            }
+            browserWindowsStore.trigger.promptShown({ windowId: id, pageToReopen });
+          });
       },
       {
         stillClosed,

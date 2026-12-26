@@ -135,12 +135,14 @@ func (m *Manager) requestCloseLocked(
 // A window must wait for this page before it asks the next one to close.
 // Only an explicit tab close can proceed on the short native timeout.
 func (m *Manager) awaitPageClose(ctx context.Context, t *liveTab, intent *pageClose) (CloseResult, error) {
-	parent, timeout := context.WithoutCancel(ctx), pageCloseTimeout
-	if intent.windowClose {
-		parent, timeout = ctx, m.cfg.Runtime.CleanupTimeout
+	// Keep the window request connected for the lifetime of the caller. The cleanup
+	// deadline bounds storage and teardown only after the guest confirms the close.
+	wait := ctx
+	if !intent.windowClose {
+		var cancel context.CancelFunc
+		wait, cancel = context.WithTimeout(context.WithoutCancel(ctx), pageCloseTimeout)
+		defer cancel()
 	}
-	wait, cancel := context.WithTimeout(parent, timeout)
-	defer cancel()
 	out := CloseResult{TabID: t.id}
 	select {
 	case <-intent.prompt:
@@ -174,7 +176,8 @@ func (m *Manager) awaitPageClose(ctx context.Context, t *liveTab, intent *pageCl
 func (m *Manager) watchLateWindowClose(t *liveTab, intent *pageClose) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.closed || m.tabs[t.id] != t || !t.ready {
+	// Another close can temporarily reserve this tab, then release it on a store failure.
+	if m.closed || m.tabs[t.id] != t {
 		return
 	}
 	t.workers.Go(func() {

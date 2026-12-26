@@ -56,6 +56,8 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
     Add a leave handler to the first page. Close the window. Select **Stay**. Confirm that both pages remain.
     Repeat with **Leave**. Verify that both pages close.
     Open another view during the prompt. Select **Leave**. Verify that the second page stays open.
+    Open the same Browser from another client before the prompt window appears.
+    Confirm that the prompt uses that window. Select **Leave**. Verify that the second page stays open.
     Pin the second page during the prompt and repeat.
     Verify that the pinned page stays open. Repeat with a hidden window and pin the page from another client.
     Close a window before the last part of the list loads. Verify that all eligible pages close.
@@ -108,6 +110,8 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
     - Close a window with three pages. Make the second page ask before it closes.
       Select **Stay** and press the shortcut. Verify that the first page returns in the same window.
       Repeat with **Leave**. Verify that the third page returns.
+      Press Reopen while the prompt window opens. Verify that the first page returns.
+      Select **Leave** and press Reopen again. Verify that the prompting page returns without another window restore.
     - Interrupt the request to reopen a page. Repeat the shortcut. Verify that it restores the same page and no other window.
     - Let another client close the last page first. Verify that the shortcut restores only the window.
     - Close two pages. Make one close fail. Verify that the shortcut restores the page that closed.

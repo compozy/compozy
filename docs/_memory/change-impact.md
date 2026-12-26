@@ -14,7 +14,9 @@
   A window waits for each native prompt or acknowledgment before closing another page.
   A lost response stops the sequence. The daemon keeps the guard until a prompt, an acknowledgment or the end of the page.
   A desktop guest without dialog support keeps the document. A journal failure preserves the close result and returns a warning.
-  Reopen uses the last confirmed page across prompts and keeps the window that showed the prompt.
+  The native close waits for the caller or the desktop. The cleanup deadline applies after acknowledgment.
+  Reopen tracks the prompt even when a window restore starts first.
+  Only the window ID reserved for this prompt allows Leave to close other pages after a conflict.
   A guarded close returns `closed: false` without a tab if another client already closed the page.
   The shortcut retries a failed page request without consuming another window from history.
   Reopen accepts an optional `life` parameter. It identifies the tab lifetime immediately before the close.

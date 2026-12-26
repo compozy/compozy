@@ -90,13 +90,15 @@ export const browserWindowsStore = createStore({
       lastClose: { windowId, home, partition, profile, pageToReopen },
       restoring: null,
     }),
-    promptShown: (context, event: Pick<BrowserClose, "windowId" | "pageToReopen">) =>
-      !context.lastClose || context.lastClose.pageToReopen !== event.pageToReopen
-        ? context
-        : {
-            ...context,
-            lastClose: { ...context.lastClose, windowId: event.windowId, promptShown: true },
-          },
+    promptShown: (context, event: Pick<BrowserClose, "windowId" | "pageToReopen">) => {
+      const close = context.lastClose ?? context.restoring;
+      if (!close || close.pageToReopen !== event.pageToReopen) return context;
+      // Keep the in-flight restore intact. The prompt owns the next Reopen.
+      return {
+        ...context,
+        lastClose: { ...close, windowId: event.windowId, promptShown: true },
+      };
+    },
     restoreStarted: context => ({ ...context, restoring: context.lastClose, lastClose: null }),
     restoreFinished: (context, event: { close: BrowserClose; retry?: BrowserClose["retry"] }) =>
       context.restoring !== event.close
@@ -104,7 +106,8 @@ export const browserWindowsStore = createStore({
         : {
             ...context,
             restoring: null,
-            lastClose: event.retry ? { ...event.close, retry: event.retry } : null,
+            lastClose:
+              context.lastClose ?? (event.retry ? { ...event.close, retry: event.retry } : null),
           },
     closeRestored: context => ({ ...context, lastClose: null, restoring: null }),
   },

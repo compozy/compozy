@@ -1408,6 +1408,7 @@ describe("Closing Browser pages (UT-026)", () => {
       expect(harness.open).toHaveBeenCalledExactlyOnceWith({
         app: "browser",
         route: { pathname: "/browser/brw_1", search: home },
+        newWindowId: expect.any(String),
       })
     );
     expect(closeTab).toHaveBeenCalledOnce();
@@ -1415,85 +1416,106 @@ describe("Closing Browser pages (UT-026)", () => {
   });
 
   it.each([
-    { choice: "Leave", another: false },
-    { choice: "Stay", another: false },
-    { choice: "Leave", another: true },
-  ])(
-    "applies $choice to the pending window close only (another view: $another)",
-    async ({ choice, another }) => {
-      const third = { ...second, tab_id: "brw_3", position: 3 };
-      const { client, closeTab, list } = await openPages([first, second, third]);
-      const asking = { ...first, runtime: "desktop", pending_dialog: leaveQuestion };
-      const response = createDeferred<BrowserTab>();
-      closeTab.mockReturnValueOnce(response.promise);
-      harness.open.mockResolvedValueOnce("prompt");
-      const settle = await closeView();
-      await settle(true);
-      await waitFor(() => expect(closeTab).toHaveBeenCalledOnce());
-      expect(harness.open).not.toHaveBeenCalled();
-      await act(async () => response.resolve(asking));
-      await waitFor(() => expect(harness.open).toHaveBeenCalledOnce());
-      const prompt = {
-        id: "prompt",
-        app: "browser",
-        route: { pathname: "/browser/brw_1", search: home },
-      };
-      harness.windows.prompt = prompt;
-      if (another) harness.windows.other = { ...prompt, id: "other" };
-      const added = { ...third, tab_id: "brw_4", position: 4 };
-      list.mockResolvedValue(browserTabPageFixture([second, { ...third, pinned: true }, added]));
-      const answer = vi.spyOn(browserApi, "answerDialog").mockResolvedValue({
-        action: "dialog",
-        tab_id: first.tab_id,
-        title: first.title,
-        url: first.url,
-        epoch: 2,
-        ok: true,
-        ...(choice === "Leave" ? { leave: "continued" as const } : {}),
-      });
-      render(
-        <QueryClientProvider client={client}>
-          <BrowserPagePrompts
-            scope={scope}
-            tab={asking}
-            onRefresh={vi.fn()}
-            onFirstPress={async () => true}
-          />
-        </QueryClientProvider>
-      );
-      await userEvent.click(screen.getByRole("button", { name: choice }));
-      await waitFor(() => expect(answer).toHaveBeenCalledOnce());
-      await waitFor(() =>
-        expect(closeTab.mock.calls.map(([, tab]) => tab.tab_id)).toEqual(
-          choice === "Leave" && !another ? ["brw_1", "brw_2"] : ["brw_1"]
-        )
-      );
-    }
-  );
+    { choice: "Leave", view: "prompt" },
+    { choice: "Stay", view: "prompt" },
+    { choice: "Leave", view: "split" },
+    { choice: "Leave", view: "conflict" },
+  ])("applies $choice to the pending window close only ($view)", async ({ choice, view }) => {
+    const third = { ...second, tab_id: "brw_3", position: 3 };
+    const { client, closeTab, list } = await openPages([first, second, third]);
+    const asking = { ...first, runtime: "desktop", pending_dialog: leaveQuestion };
+    const response = createDeferred<BrowserTab>();
+    closeTab.mockReturnValueOnce(response.promise);
+    harness.open.mockImplementationOnce(async ({ newWindowId }) =>
+      view === "conflict" ? "other-client" : newWindowId
+    );
+    const settle = await closeView();
+    await settle(true);
+    await waitFor(() => expect(closeTab).toHaveBeenCalledOnce());
+    expect(harness.open).not.toHaveBeenCalled();
+    await act(async () => response.resolve(asking));
+    await waitFor(() => expect(harness.open).toHaveBeenCalledOnce());
+    const prompt = {
+      id: view === "conflict" ? "other-client" : harness.open.mock.calls[0]![0].newWindowId,
+      app: "browser",
+      route: { pathname: "/browser/brw_1", search: home },
+    };
+    harness.windows[prompt.id] = prompt;
+    if (view === "split") harness.windows.other = { ...prompt, id: "other" };
+    const added = { ...third, tab_id: "brw_4", position: 4 };
+    list.mockResolvedValue(browserTabPageFixture([second, { ...third, pinned: true }, added]));
+    const answer = vi.spyOn(browserApi, "answerDialog").mockResolvedValue({
+      action: "dialog",
+      tab_id: first.tab_id,
+      title: first.title,
+      url: first.url,
+      epoch: 2,
+      ok: true,
+      ...(choice === "Leave" ? { leave: "continued" as const } : {}),
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <BrowserPagePrompts
+          scope={scope}
+          tab={asking}
+          onRefresh={vi.fn()}
+          onFirstPress={async () => true}
+        />
+      </QueryClientProvider>
+    );
+    await userEvent.click(screen.getByRole("button", { name: choice }));
+    await waitFor(() => expect(answer).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(closeTab.mock.calls.map(([, tab]) => tab.tab_id)).toEqual(
+        choice === "Leave" && view === "prompt" ? ["brw_1", "brw_2"] : ["brw_1"]
+      )
+    );
+  });
 
   it.each([
-    { choice: "Stay", sibling: false, expected: "brw_1" },
-    { choice: "Leave", sibling: false, expected: "brw_2" },
-    { choice: "Leave", sibling: true, expected: "brw_3" },
+    { choice: "Stay", sibling: false, expected: "brw_1", early: false },
+    { choice: "Leave", sibling: false, expected: "brw_2", early: false },
+    { choice: "Leave", sibling: true, expected: "brw_3", early: false },
+    { choice: "Leave", sibling: false, expected: "brw_2", early: true },
   ])(
-    "recovers $expected in the prompt window after $choice",
-    async ({ choice, sibling, expected }) => {
+    "recovers $expected in the prompt window after $choice (early Reopen: $early)",
+    async ({ choice, sibling, expected, early }) => {
       const third = { ...second, tab_id: "brw_3", position: 3 };
       const { client, closeTab, list, reopenClosed, unmountWindow } = await openPages(
         sibling ? [first, second, third] : [first, second]
       );
       const asking = { ...second, runtime: "desktop", pending_dialog: leaveQuestion };
       closeTab.mockResolvedValueOnce(undefined).mockResolvedValueOnce(asking);
-      harness.open.mockResolvedValueOnce("prompt");
+      const opening = createDeferred<string>();
+      harness.open.mockReturnValueOnce(opening.promise);
+      const reopen = vi
+        .spyOn(browserApi, "reopenTab")
+        .mockResolvedValue({ ...first, tab_id: expected, life: life + 2 });
       const settle = await closeView();
       unmountWindow();
       await settle(true);
       await waitFor(() => expect(harness.open).toHaveBeenCalledOnce());
-      harness.windows.prompt = {
-        id: "prompt",
+      const id = harness.open.mock.calls[0]![0].newWindowId as string;
+      if (early) {
+        reopen.mockResolvedValueOnce({ ...first, life: life + 2 });
+        await act(async () => reopenClosed(null));
+        expect(harness.reopenWindow).toHaveBeenCalledOnce();
+      }
+      harness.windows[id] = {
+        id,
         app: "browser",
         route: { pathname: "/browser/brw_2", search: home },
       };
+      await act(async () => opening.resolve(id));
+      if (early) {
+        await waitFor(() =>
+          expect(reopen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), {
+            tab_id: first.tab_id,
+            life,
+          })
+        );
+        reopen.mockClear();
+      }
       list.mockResolvedValue(browserTabPageFixture(sibling ? [third] : []));
       vi.spyOn(browserApi, "answerDialog").mockResolvedValue({
         action: "dialog",
@@ -1504,9 +1526,6 @@ describe("Closing Browser pages (UT-026)", () => {
         ok: true,
         ...(choice === "Leave" ? { leave: "continued" as const } : {}),
       });
-      const reopen = vi
-        .spyOn(browserApi, "reopenTab")
-        .mockResolvedValue({ ...first, tab_id: expected, life: life + 2 });
       render(
         <QueryClientProvider client={client}>
           <BrowserPagePrompts
@@ -1518,14 +1537,14 @@ describe("Closing Browser pages (UT-026)", () => {
         </QueryClientProvider>
       );
       await userEvent.click(screen.getByRole("button", { name: choice }));
-      await act(async () => reopenClosed("prompt"));
+      await act(async () => reopenClosed(id));
       await waitFor(() =>
         expect(reopen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), {
           tab_id: expected,
           life,
         })
       );
-      expect(harness.reopenWindow).not.toHaveBeenCalled();
+      expect(harness.reopenWindow).toHaveBeenCalledTimes(early ? 1 : 0);
     }
   );
 

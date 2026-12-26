@@ -894,6 +894,7 @@ func TestServiceRuntime(t *testing.T) {
 		m, a, desktop, _ := runtimeService(t)
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
+		m.cfg.Runtime.CleanupTimeout = time.Second
 		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}}
 		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
 		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
@@ -964,20 +965,31 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal(retry)
 		}
 	})
-	t.Run("Should finish a window close when the desktop acknowledges it after disconnect", func(t *testing.T) {
+	t.Run("Should finish a delayed window close after a concurrent close releases the tab", func(t *testing.T) {
 		t.Parallel()
 		m, a, desktop, _ := runtimeService(t)
 		ctx := t.Context()
 		request, disconnect := context.WithCancel(ctx)
 		defer disconnect()
-		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}, onRequest: disconnect}
+		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}}
 		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
 		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
 		requireOK(t, err)
 		page.tab, err = m.lookup(ctx, a, tab.TabID)
 		requireOK(t, err)
+		// A concurrent bulk close reserves the tab while the window disconnects.
+		page.onRequest = func() {
+			m.mu.Lock()
+			page.tab.ready, page.tab.closing = false, true
+			m.mu.Unlock()
+			disconnect()
+		}
 		_, err = m.closeLife(request, a, tab.TabID, tab.Life, nil, closeWindow)
 		requireCode(t, err, ErrorCodeTimeout)
+		// The store rejected the bulk close before the native acknowledgment arrived.
+		m.mu.Lock()
+		page.tab.ready, page.tab.closing = true, false
+		m.mu.Unlock()
 		wait, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		events, err := m.CatalogStream(wait, a, CatalogRequest{WorkspaceID: a.WorkspaceID})
