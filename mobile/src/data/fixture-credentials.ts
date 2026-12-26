@@ -31,12 +31,22 @@ export const fixtureApprovingPhone: PhoneApproval = {
   waiting: null,
 };
 
-/** A computer names no device for a denial, also when a phone sends it. */
-export const fixtureOperator: NonNullable<CredentialRequest["decided_by"]> = {
+type Decider = NonNullable<CredentialRequest["decided_by"]>;
+
+/** A denial on the computer. It has no approval key, so it has no name. */
+export const fixtureOperator: Decider = {
   kind: "operator",
   key_id: "",
-  device_id: "",
+  device_id: "local",
   name: "",
+};
+
+/** A denial from this phone. A denial has no signature, so it names the device but no key. */
+export const fixturePhoneDenial: Decider = {
+  kind: "operator",
+  key_id: "",
+  device_id: fixtureSession.deviceId,
+  name: "Maya's iPhone",
 };
 
 const awsField = {
@@ -176,6 +186,8 @@ export interface FixtureCredentialsOptions {
   requests?: readonly CredentialRequest[];
   phone?: PhoneApproval;
   devices?: readonly PendingDevice[];
+  /** Who sends each denial. This phone by default. */
+  deniedBy?: Decider;
   latencyMs?: number;
 }
 
@@ -187,6 +199,7 @@ export function createFixtureCredentials({
   requests: first = [],
   phone: firstPhone = fixtureApprovingPhone,
   devices: firstDevices = [],
+  deniedBy = fixturePhoneDenial,
   latencyMs = 600,
 }: FixtureCredentialsOptions = {}): CredentialsApi {
   const watchers = new Set<(computerId: string) => void>();
@@ -259,7 +272,7 @@ export function createFixtureCredentials({
         return { status: "approved", grant: credentialGrant(request, kind, { seconds }) };
       }),
     deny: (computerId, requestId) =>
-      decide(computerId, requestId, () => ({ status: "denied", decided_by: fixtureOperator })),
+      decide(computerId, requestId, () => ({ status: "denied", decided_by: deniedBy })),
     async grants(computerId) {
       await delay(latencyMs);
       if (!inFirst(computerId)) return [];
