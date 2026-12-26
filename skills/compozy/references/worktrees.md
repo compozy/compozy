@@ -74,24 +74,22 @@ Boot reconciliation settles an interrupted record the same way. `git worktree ad
 failure instead leaves a usable `ready` record with `setup_state=failed`.
 `compozy worktree cancel <ref>` applies only while creation is pending.
 
-Retry a child worktree with the same ID and base. With `caller_head`, the first recorded commit survives a change of branch.
-Before the first session receipt, a different explicit Git ref returns `worktree_name_taken`.
-Keep the original choice of `caller_head` or an explicit commit, even when both identify the same SHA.
-Older reservations without a recorded base mode require an exact match with the stored ref or sampled SHA.
-If Git finished before the daemon recorded the checkout, recovery verifies its identity, branch, commit and files.
-The daemon reuses a clean checkout and sets `setup_state=failed` to indicate interrupted setup.
-Recovery and guarded discard preserve an interrupted checkout with modified, untracked or ignored files.
-They also preserve it when Git cannot verify its identity or status.
-If Git stops with `locked initializing`, even a file that Git wrote can appear as both deleted and untracked.
-Startup and retry keep a dirty child checkout `pending`. Unreadable status or checkout metadata also preserves the reservation.
-Keep its ID, path, branch and lock.
-Inspect it with `compozy worktree inspect <id> --workspace . -o json` and `git worktree list --porcelain`.
-In the child checkout, use `git --no-optional-locks status --porcelain=v2 --branch --untracked-files=all --ignored=matching --ignore-submodules=none`.
-Do not unlock or force removal. Preserve the checkout and Git metadata in a separate backup.
-Ask the owner to preserve all local work and reconcile the index and files with `created_head`.
-Retry only after Git confirms the original branch, commit and lock and reports no changes or warnings.
-After restart, cancellation uses the same recovery checks. A refusal preserves the reservation, including the path and ID.
-Cancel only to abandon a verified clean checkout. Successful cancellation releases the ID.
+Retry with the same child ID and base. `caller_head` retains the first commit across branch changes.
+Keep the original mode even for identical SHAs. Before the first session receipt, a different ref returns `worktree_name_taken`.
+Without a recorded mode, match the stored ref or sampled SHA exactly.
+
+Recovery verifies identity, branch, commit and files. It reuses a clean completed checkout with `setup_state=failed` after interrupted setup.
+Changes, untracked or ignored files, or unreadable status or metadata keep the child `pending` across restarts and retries.
+Recovery and discard preserve its ID, path, branch and lock.
+With `locked initializing`, a file can appear both deleted and untracked.
+Do not unlock or force removal.
+
+1. Compare `compozy worktree inspect <id> --workspace . -o json` with `git worktree list --porcelain`.
+2. In the child, use `git --no-optional-locks status --porcelain=v2 --branch --untracked-files=all --ignored=matching --ignore-submodules=none`.
+3. Back up the checkout and Git metadata separately. Ask the owner to reconcile the index and files with `created_head`.
+4. Retry only if Git confirms the original branch, commit and lock without changes or warnings.
+
+After restart, cancellation uses the same checks. Only successful cancellation of a clean checkout releases its ID.
 
 A child checkout with base `caller_head`, such as an `own` Swarm member, can share the disk blocks of
 unchanged files with the caller's checkout. This works on macOS with APFS, and on Linux with btrfs or
