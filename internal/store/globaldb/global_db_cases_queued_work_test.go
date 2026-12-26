@@ -81,6 +81,26 @@ func TestCaseQueuedWork(t *testing.T) {
 		if err := db.RecordCaseTurnEnd(ctx, parent, "picked-turn", "completed", "", at.Add(2*time.Minute)); err != nil {
 			t.Fatal(err)
 		}
+		// A turn that rejected the injection of the message stays in the ledger as its turn.
+		var attemptID string
+		if err := db.DB().QueryRowContext(
+			ctx, `SELECT id FROM case_attempts WHERE case_id = ? AND kind = 'prompted'`, caseID,
+		).Scan(&attemptID); err != nil {
+			t.Fatal(err)
+		}
+		if err := sqlcgen.New(db.DB()).InsertCaseAttemptTurn(ctx, sqlcgen.InsertCaseAttemptTurnParams{
+			SessionID: parent,
+			TurnID:    "rejected-turn",
+			AttemptID: attemptID,
+			Rule:      "message_turn",
+			Outcome:   "completed",
+			StartedAt: store.FormatTimestamp(
+				at.Add(150 * time.Second),
+			),
+			EndedAt: store.FormatTimestamp(at.Add(200 * time.Second)),
+		}); err != nil {
+			t.Fatal(err)
+		}
 		insertCasePasswordRequest(t, db, workspace, parent, at.Add(3*time.Minute))
 		sentAt := at.Add(4 * time.Minute)
 		sendWaitingCaseMessage(t, db, caseID, &entry, sentAt)

@@ -315,6 +315,36 @@ func TestCredentialCaseAttention(t *testing.T) {
 			store.FormatTimestamp(end),
 		)
 	})
+	for _, tc := range []struct {
+		name    string
+		seconds int
+		state   string
+	}{
+		{"Should exclude a request from before a message joined the running turn", 30, "settled"},
+		{"Should include a request from after a message joined the running turn", 90, "needs_operator"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db, workspace, id, at := subagentFixture(t)
+			caseID := seedBoundaryCase(t, db, workspace, "STEER-1")
+			q, end := sqlcgen.New(db.DB()), store.FormatTimestamp(at.Add(2*time.Minute))
+			if err := q.InsertCaseAttempt(t.Context(), sqlcgen.InsertCaseAttemptParams{
+				ID: "steered", CaseID: caseID, Kind: caseKindPrompted, SessionID: id,
+				WorkspaceID: workspace, ProfileID: store.DefaultProfileID, LastStatus: "completed",
+				StartedAt: store.FormatTimestamp(at.Add(time.Minute)), EndedAt: end,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := q.InsertCaseAttemptTurn(t.Context(), sqlcgen.InsertCaseAttemptTurnParams{
+				SessionID: id, TurnID: "long-turn", AttemptID: "steered", Rule: "message_turn",
+				StartedAt: store.FormatTimestamp(at), EndedAt: end, Outcome: "completed",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			insertCasePasswordRequest(t, db, workspace, id, at.Add(time.Duration(tc.seconds)*time.Second))
+			assertCredentialCaseState(t, db, cases.NewService(db.Cases()), caseID, tc.state, end)
+		})
+	}
 	t.Run("Should keep a completed pick settled when unrelated work requests a password", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
