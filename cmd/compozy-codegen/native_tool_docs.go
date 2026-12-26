@@ -188,8 +188,8 @@ func (pt toolDocLanguage) pages(groups []toolReferenceGroup) ([]generatedArtifac
 		"Encontre uma ferramenta nativa pelo conjunto. Consulte as entradas e as regras de aprovação.",
 	)))
 	index.WriteString(pt.text(
-		"A tool can belong to more than one toolset. Use `compozy tool list` to see what your session can call.",
-		"Uma ferramenta pode pertencer a vários conjuntos. Use `compozy tool list` para consultar as ferramentas disponíveis na sessão.",
+		"A tool can belong to more than one toolset. Use `compozy tool list` for the operator catalog. Session policies can restrict this list.",
+		"Uma ferramenta pode pertencer a vários conjuntos. Use `compozy tool list` para consultar o catálogo do operador. As políticas da sessão podem restringir essa lista.",
 	) + "\n\n")
 	slugs := []string{"index"}
 	for i := range groups {

@@ -187,7 +187,14 @@ func TestClientCheckout(t *testing.T) {
 				}
 				body := readArchiveFile(t, archive, "fixture.txt")
 				if download.Version != version || string(body) != tc.want {
-					t.Fatalf("archive for pin %q = %q, %q, want %q, %q", tc.pin, download.Version, body, version, tc.want)
+					t.Fatalf(
+						"archive for pin %q = %q, %q, want %q, %q",
+						tc.pin,
+						download.Version,
+						body,
+						version,
+						tc.want,
+					)
 				}
 			}
 			for _, ref := range []string{commit, commit[:8], "deadbee", "cafe123"} {
@@ -787,7 +794,12 @@ func TestClientSearch(t *testing.T) {
 			return "bad\trefs/tags/v2.0.0\n", nil
 		}
 		multi := registry.NewMultiRegistry(nil, client)
-		if update, err := multi.CheckUpdate(t.Context(), "https://example.com/acme/demo", "1.0.0"); err == nil || update != nil {
+		if update, err := multi.CheckUpdate(
+			t.Context(),
+			"https://example.com/acme/demo",
+			"1.0.0",
+		); err == nil ||
+			update != nil {
 			t.Fatalf("malformed tag = %+v, %v", update, err)
 		}
 	})

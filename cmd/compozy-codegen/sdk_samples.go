@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
@@ -205,23 +206,32 @@ func sdkResourceName(operation spec.OperationSpec) string {
 	return strings.Join(parts, "")
 }
 
-func writeSDKSamples(openapiPath string) error {
+func writeSDKSamples(ctx context.Context, openapiPath string) error {
 	content, err := generateSDKSamples()
 	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	return publishGeneratedFile(sdkSamplesPathFor(openapiPath), content)
 }
 
-func checkSDKSamples(openapiPath string) error {
+func checkSDKSamples(ctx context.Context, openapiPath string) error {
 	content, err := generateSDKSamples()
 	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	return checkSDKSampleManifest(sdkSamplesPathFor(openapiPath), content)
 }
 
-func checkSDKSampleMethods(root string) error {
+func checkSDKSampleMethods(ctx context.Context, root string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	ts, err := os.ReadFile(filepath.Join(root, defaultSDKTypeScriptPath, sdkDirectory, "sdk.gen.ts"))
 	if err != nil {
 		return fmt.Errorf("read TypeScript SDK for sample validation: %w", err)
@@ -236,6 +246,9 @@ func checkSDKSampleMethods(root string) error {
 	}
 	var goSource strings.Builder
 	for _, path := range goFiles {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		data, readErr := os.ReadFile(path)
 		if readErr != nil {
 			return readErr

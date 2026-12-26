@@ -1016,7 +1016,11 @@ func TestMarketplaceLifecycleInstallsUpdatesAndRemovesManagedExtensions(t *testi
 		source.archives[commit] = source.archives["1.0.0"]
 		loader := func(context.Context) ([]registrypkg.Source, error) { return []registrypkg.Source{source}, nil }
 		installed, err := InstallMarketplaceManaged(t.Context(), home, env.registry, loader, MarketplaceInstallRequest{
-			Slug: source.slug, Version: commit, SourceFilter: "git", PolicyAllowsUnverified: true, AllowUnverified: true,
+			Slug:                   source.slug,
+			Version:                commit,
+			SourceFilter:           "git",
+			PolicyAllowsUnverified: true,
+			AllowUnverified:        true,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -1042,12 +1046,20 @@ func TestMarketplaceLifecycleInstallsUpdatesAndRemovesManagedExtensions(t *testi
 		}
 		loader := func(context.Context) ([]registrypkg.Source, error) { return []registrypkg.Source{source}, nil }
 		installed, err := InstallMarketplaceManaged(t.Context(), home, env.registry, loader, MarketplaceInstallRequest{
-			Slug: source.slug, Version: "1.0.0", SourceFilter: "git", PolicyAllowsUnverified: true, AllowUnverified: true,
+			Slug:                   source.slug,
+			Version:                "1.0.0",
+			SourceFilter:           "git",
+			PolicyAllowsUnverified: true,
+			AllowUnverified:        true,
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		req := MarketplaceUpdateRequest{Names: []string{installed.Name}, PolicyAllowsUnverified: true, AllowUnverified: true}
+		req := MarketplaceUpdateRequest{
+			Names:                  []string{installed.Name},
+			PolicyAllowsUnverified: true,
+			AllowUnverified:        true,
+		}
 		items, err := UpdateMarketplaceManaged(t.Context(), home, env.registry, loader, req, nil)
 		if err != nil || len(items) != 1 || items[0].Status != MarketplaceUpdateStatusUpdated ||
 			items[0].LatestVersion != "1.1.0" || source.lastDownload.GitCommit != source.commit ||
@@ -1083,7 +1095,10 @@ func TestMarketplaceLifecycleInstallsUpdatesAndRemovesManagedExtensions(t *testi
 		if !errors.Is(err, source.downloadErr) || len(items) != 1 || items[0].Status != MarketplaceUpdateStatusFailed ||
 			items[0].Error == nil || items[0].Error.SuggestedCommand != "" ||
 			!strings.Contains(items[0].Error.Message, "original command") ||
-			!strings.Contains(items[0].Error.Message, "--asset") || !strings.Contains(items[0].Error.Message, "darwin.tar.gz") {
+			!strings.Contains(
+				items[0].Error.Message,
+				"--asset",
+			) || !strings.Contains(items[0].Error.Message, "darwin.tar.gz") {
 			t.Fatalf("ambiguous selection = %+v, %v", items, err)
 		}
 		source.downloadErr = nil

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	sdk "github.com/compozy/compozy/sdk/go"
@@ -60,6 +61,42 @@ func (h *refreshHost) Request(_ context.Context, method sdk.HostAPIMethod, param
 }
 
 func TestSpecCyclePanelRefresh(t *testing.T) {
+	t.Run("Should give one live waiter the next lookup after a canceled owner", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var cache forgeCache
+			key := forgeKey{"project", 418}
+			_, owner := cache.begin(t.Context(), key)
+			selected := make(chan chan struct{}, 2)
+			for range 2 {
+				go func() {
+					_, flight := cache.begin(t.Context(), key)
+					selected <- flight
+				}()
+			}
+			synctest.Wait()
+			cache.mu.Lock()
+			delete(cache.flights, key)
+			close(owner)
+			cache.mu.Unlock()
+			synctest.Wait()
+			if len(selected) != 1 {
+				t.Fatalf("lookup owners after cancellation = %d, want 1", len(selected))
+			}
+			replacement := <-selected
+			if replacement == nil || replacement == owner {
+				t.Fatal("waiting caller did not acquire a new lookup")
+			}
+			cache.mu.Lock()
+			cache.entries = map[forgeKey]forgeEntry{key: {until: time.Now().Add(time.Minute)}}
+			delete(cache.flights, key)
+			close(replacement)
+			cache.mu.Unlock()
+			if next := <-selected; next != nil {
+				t.Fatal("a second caller repeated the successful lookup")
+			}
+		})
+	})
+
 	t.Run("Should retain last successful facts and increase delays only after failed reads", func(t *testing.T) {
 		t.Parallel()
 		var entry forgeEntry

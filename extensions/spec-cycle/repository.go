@@ -310,32 +310,43 @@ func (c *forgeCache) last(key forgeKey) forgeEntry {
 	return c.entries[key]
 }
 
+// A canceled owner closes its channel without updating the entry. A waiting
+// caller must check freshness again before it uses the result.
+func (c *forgeCache) begin(ctx context.Context, key forgeKey) (forgeEntry, chan struct{}) {
+	for {
+		c.mu.Lock()
+		entry := c.entries[key]
+		if time.Now().Before(entry.until) || ctx.Err() != nil {
+			c.mu.Unlock()
+			return entry, nil
+		}
+		done := c.flights[key]
+		if done == nil {
+			if c.flights == nil {
+				c.flights = make(map[forgeKey]chan struct{})
+			}
+			done = make(chan struct{})
+			c.flights[key] = done
+			c.mu.Unlock()
+			return entry, done
+		}
+		c.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return entry, nil
+		case <-done:
+		}
+	}
+}
+
 func (c *forgeCache) read(ctx context.Context, key forgeKey, path string) forgeEntry {
 	if path == "" || key.number < 1 {
 		return forgeEntry{}
 	}
-	c.mu.Lock()
-	entry := c.entries[key]
-	if time.Now().Before(entry.until) || ctx.Err() != nil {
-		c.mu.Unlock()
+	entry, done := c.begin(ctx, key)
+	if done == nil {
 		return entry
 	}
-	if done := c.flights[key]; done != nil {
-		c.mu.Unlock()
-		select {
-		case <-ctx.Done():
-			return entry
-		case <-done:
-			return c.last(key)
-		}
-	}
-	if c.flights == nil {
-		c.flights = make(map[forgeKey]chan struct{})
-	}
-	done := make(chan struct{})
-	c.flights[key] = done
-	c.mu.Unlock()
-
 	var pr forgePR
 	out, err := repositoryCommand(ctx, path, "gh", "pr", "view", strconv.Itoa(key.number),
 		"--json", "url,state,headRefOid,isDraft,reviewDecision,statusCheckRollup,latestReviews,mergedAt")

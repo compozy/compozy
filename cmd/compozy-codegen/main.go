@@ -50,7 +50,7 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	if len(args) > 0 && args[0] == subcommandCheck {
-		return checkSDKSampleMethods(".")
+		return checkSDKSampleMethods(ctx, ctx, ".")
 	}
 	return nil
 }
@@ -96,7 +96,7 @@ func runWithAllPaths(
 		}
 		return writeSDKClient(sdkClientPathFor(openapiPath))
 	case "sdk-samples":
-		return runSDKSamples(openapiPath, checkOnly)
+		return runSDKSamples(ctx, openapiPath, checkOnly)
 	case "browser-wire":
 		return runBrowserWire(ctx, browserWirePathFor(openapiPath), checkOnly)
 	case "loop-enums", "terminal-wire":
@@ -128,14 +128,17 @@ func runWithAllPaths(
 	}
 }
 
-func runSDKSamples(openapiPath string, checkOnly bool) error {
+func runSDKSamples(ctx context.Context, openapiPath string, checkOnly bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if checkOnly {
-		if err := checkSDKSamples(openapiPath); err != nil {
+		if err := checkSDKSamples(ctx, openapiPath); err != nil {
 			return err
 		}
 		return checkSDKSampleMethods(filepath.Dir(filepath.Dir(openapiPath)))
 	}
-	return writeSDKSamples(openapiPath)
+	return writeSDKSamples(ctx, openapiPath)
 }
 
 func writeOpenAPI(ctx context.Context, path string) error {
