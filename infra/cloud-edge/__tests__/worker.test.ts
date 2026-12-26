@@ -3,8 +3,9 @@
 import { fileURLToPath, URL } from "node:url";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { addressKey, publicRead, staleContainer } from "../src/policy";
+import { RolloutHealth } from "../src/rollout-health";
 import type { StubContainer } from "./stub-container";
 
 type Stub = Pick<StubContainer, "reset" | "counts" | "edgeExports" | "checkPolicy">;
@@ -322,5 +323,86 @@ describe("UT-128 cloud edge Worker", () => {
       module: ["CloudContainer", "default"],
       handler: ["fetch", "scheduled"],
     });
+  });
+});
+
+describe("Cloud deployment health checks", () => {
+  const revision = "private-revision";
+  const generation = "private-generation";
+
+  function reply(instance: string, overrides: Record<string, string> = {}, status = 200) {
+    return new Response(JSON.stringify({ status: "ok", detail: "private-content" }), {
+      status,
+      headers: {
+        "X-Compozy-Cloud-Instance": instance,
+        "X-Compozy-Cloud-Revision": revision,
+        "X-Compozy-Cloud-Settings": generation,
+        ...overrides,
+      },
+    });
+  }
+
+  it("requires a recent matching reply from each named replica", async () => {
+    const check = new RolloutHealth(revision, generation);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(100_000);
+    try {
+      expect(await check.observe(reply("cloud-1"))).toBe(false);
+      expect(await check.observe(reply("cloud-1"))).toBe(false);
+      expect(check.failure()).toContain("cloud-0 no-response last-match=never");
+      clock.mockReturnValue(160_001);
+      expect(await check.observe(reply("cloud-0"))).toBe(false);
+      expect(check.failure()).toContain(
+        "cloud-1 health=ok revision=match settings=match last-match=expired"
+      );
+      clock.mockReturnValue(220_001);
+      expect(await check.observe(reply("cloud-1"))).toBe(true);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("distinguishes a stale generation from a missing revision without logging response data", async () => {
+    const check = new RolloutHealth(revision, generation);
+    const stale = reply("cloud-0", { "X-Compozy-Cloud-Settings": "private-older" });
+    expect(await check.observe(stale)).toBe(false);
+    expect(await check.observe(reply("cloud-1"))).toBe(false);
+    expect(check.failure()).toContain("Missing deployed revision or settings from cloud-0.");
+    expect(check.failure()).toContain(
+      "cloud-0 health=ok revision=match settings=mismatch last-match=never"
+    );
+    expect(check.failure()).toContain(
+      "cloud-1 health=ok revision=match settings=match last-match=recent"
+    );
+
+    expect(check.failure()).not.toContain("private");
+    const older = reply("cloud-0", { "X-Compozy-Cloud-Revision": "private-older" });
+    older.headers.delete("X-Compozy-Cloud-Settings");
+    expect(await check.observe(older)).toBe(false);
+    expect(check.failure()).toContain("cloud-0 health=ok revision=mismatch settings=missing");
+    const missing = reply("cloud-0");
+    missing.headers.delete("X-Compozy-Cloud-Revision");
+    expect(await check.observe(missing)).toBe(false);
+    expect(await check.observe(reply("private-name"))).toBe(false);
+    expect(await check.observe(undefined)).toBe(false);
+    const report = check.failure();
+    expect(report).toContain("cloud-0 health=ok revision=missing settings=match");
+    expect(report).toContain("unidentified-reply=true request-failed=true");
+    expect(report).not.toContain("private");
+  });
+
+  it("rejects unhealthy replies and hides malformed health data", async () => {
+    const check = new RolloutHealth(revision, generation);
+    expect(await check.observe(reply("cloud-1"))).toBe(false);
+    expect(await check.observe(reply("cloud-0", {}, 503))).toBe(false);
+    expect(check.failure()).toContain("cloud-0 health=http-error");
+    const headers = reply("cloud-0").headers;
+    expect(await check.observe(new Response('{"status":"private-status"}', { headers }))).toBe(
+      false
+    );
+    expect(check.failure()).toContain("cloud-0 health=unhealthy");
+    await expect(check.observe(new Response("private-error", { headers }))).rejects.toThrow(
+      "cloud-0 health=invalid-body"
+    );
+    expect(check.failure()).not.toContain("private");
   });
 });

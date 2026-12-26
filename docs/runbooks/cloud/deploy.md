@@ -119,7 +119,33 @@ Related procedures [Monitoring and on-call](monitoring.md), [Signing keys](key-r
 curl -fsS -D - "$CLOUD_ORIGIN/healthz" -o /dev/null | grep -i '^x-compozy-cloud-'
 ```
 
-Repeat the read until both `cloud-0` and `cloud-1` report the same revision and settings. A stopped replica refreshes its Durable Object before startup when a newer Worker sends a request. Keep both credentials valid during the transition. The first deployment from older code can require a second rollout if the smoke step detects stale settings.
+Repeat the read until both `cloud-0` and `cloud-1` report the same revision and settings.
+Keep both credentials valid during the transition. Keep raw headers out of logs and tickets.
+
+### Diagnose a failed smoke check
+
+The job reports the last reply for each known replica. It does not print response values.
+The job requires a successful match from each replica within the same 60 seconds. The deadline is 15 minutes.
+
+- `no-response` means the job received no reply with that replica name. Check the scheduled health probes and container logs.
+- `unidentified-reply=true` means a reply had no recognized replica name. `request-failed=true` means a request returned no HTTP response.
+- `health=http-error`, `unhealthy` or `invalid-body` indicates an unusable health response. Check startup and database readiness.
+- `revision=mismatch` or `missing` indicates that the reply did not confirm the target image. Check the container rollout.
+- `revision=match` with `settings=mismatch` or `missing` indicates a current image without confirmed settings. Check the transition procedure below.
+- `last-match=expired` means the last full match is older than 60 seconds. The latest reply can have different results.
+
+### First deployment from a version without settings checks
+
+[Cloudflare updates active Durable Objects](https://developers.cloudflare.com/durable-objects/deployments/durable-objects-code-updates/) separately from [container replacements](https://developers.cloudflare.com/containers/configuration/rollouts/).
+An older object can start a new image with the previous settings.
+The new object checks the generation before it starts a stopped container.
+This configuration permits one hour of deferral. At the first timer expiry, the object adopts the latest code.
+
+1. Record the first Worker publication time. Confirm that the previous version lacked the generation check.
+2. If the smoke check fails, inspect both replicas. Keep the old credentials valid and block promotion.
+3. For a stale settings transition, wait one hour from the first Worker publication before another staging rollout.
+4. Repeat the staging job on the same commit. Each deferred deployment starts a separate timer.
+5. Require both replicas to pass the unchanged smoke check. If either fails again, inspect both rollout and container logs.
 
 ## Edge limits
 
