@@ -261,6 +261,16 @@ func TestManagerAutomationSuggestions(t *testing.T) {
 		if got, want := len(pending), len(stored)-1; got != want || pending[0].ID != stored[1].ID {
 			t.Fatalf("ListSuggestions(folder missing) = %d suggestions, want the %d pending ones", got, want)
 		}
+		byPath, err := manager.ListSuggestions(h.ctx, readScope, h.workspaceRoot, SuggestionStatusPending)
+		if err != nil || len(byPath) != len(pending) || byPath[0].ID != pending[0].ID {
+			t.Fatalf("ListSuggestions(missing path) = %d suggestions, error = %v", len(byPath), err)
+		}
+		// Without a registration lookup, a missing root cannot establish a workspace ID.
+		manager.workspaceResolver = struct{ workspacepkg.RuntimeResolver }{manager.workspaceResolver}
+		_, err = manager.ListSuggestions(h.ctx, readScope, h.workspace.ID, SuggestionStatusPending)
+		if !errors.Is(err, workspacepkg.ErrWorkspaceRootMissing) {
+			t.Fatalf("missing registration lookup = %v, want ErrWorkspaceRootMissing", err)
+		}
 	})
 
 	t.Run("Should reject a lifecycle command before resolving or creating", func(t *testing.T) {

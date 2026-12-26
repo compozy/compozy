@@ -149,6 +149,7 @@ in `If-None-Match` to reuse an unchanged response in the same scope.
 `GET /api/settings/mcp-servers?status=cached` returns configured rows while a shared probe refreshes
 old observations. Read `runtime_status.observed_at` for the last observation and `checking` for a
 pending probe. Use `status=live` or the Check action to wait for a fresh result. The default remains live.
+The first `compozy mcp list --compozy-only -o json` call waits for live status.
 
 ### Runtime MCP Inventory
 

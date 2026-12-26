@@ -37,6 +37,9 @@ stays limited only when it was started with an explicit list of MCP servers.
 
 ## Server discovery runs in the background
 
+Settings shows the last known server status while a background check runs.
+Use `compozy mcp list --compozy-only -o json` to wait for the current status.
+
 A new session can start while a server connects or lists its tools. CompozyOS advertises
 the tools it already knows and updates the catalog as each server finishes. The session's
 MCP control shows when discovery is pending or has failed for a server.

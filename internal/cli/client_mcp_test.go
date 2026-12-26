@@ -69,7 +69,7 @@ func TestUnixSocketClientMCPAuthRoutesCarryExactWorkspaceIdentity(t *testing.T) 
 				switch requestIndex {
 				case 1:
 					if req.Method != http.MethodGet || req.URL.Path != "/api/settings/mcp-servers" ||
-						req.URL.Query().Get("status") != "cached" {
+						req.URL.Query().Has("status") {
 						return nil, fmt.Errorf("list request = %s %s", req.Method, req.URL.Path)
 					}
 					return newHTTPResponse(http.StatusOK, `{"mcp_servers":[]}`), nil
@@ -306,10 +306,12 @@ func TestMCPListCommand(t *testing.T) {
 				case "/api/settings/runtime-mcp-servers":
 					return newHTTPResponse(http.StatusOK, runtimeJSON), nil
 				case "/api/settings/mcp-servers":
-					return newHTTPResponse(
-						http.StatusOK,
-						`{"mcp_servers":[{"name":"manual","owner":"manual","scope":"user","transport":"stdio"}]}`,
-					), nil
+					status := `{"state":"ready","probe":"succeeded","tool_count":2}`
+					if req.URL.Query().Get("status") == "cached" {
+						status = `{"state":"unknown","checking":true,"reason":"not_observed"}`
+					}
+					return newHTTPResponse(http.StatusOK, `{"mcp_servers":[{"name":"manual","owner":"manual",
+						"scope":"user","transport":"stdio","runtime_status":`+status+`}]}`), nil
 				default:
 					return nil, fmt.Errorf("unexpected route %s", req.URL.Path)
 				}
@@ -331,6 +333,10 @@ func TestMCPListCommand(t *testing.T) {
 		if !reflect.DeepEqual(actual.Runtimes, expected.Runtimes) || len(actual.CompozyServers) != 1 ||
 			actual.CompozyServers[0].Name != "manual" {
 			t.Fatalf("payload=%+v", actual)
+		}
+		status := actual.CompozyServers[0].RuntimeStatus
+		if status == nil || status.State != "ready" || status.Checking || status.ToolCount != 2 {
+			t.Fatalf("first list must return the live status, got %+v", status)
 		}
 	})
 }
