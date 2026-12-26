@@ -257,6 +257,7 @@ export function credentialSourceFixture(
       vaults: [{ id: "vault-agents", name: "Agents", items: 6 }],
       connected_at: inHours(-48),
       checked_at: inHours(-1.5),
+      last_read_at: inHours(-1.5),
       last_error_code: "",
       ...overrides,
     },

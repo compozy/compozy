@@ -13,7 +13,7 @@ import (
 
 type CredentialSource struct {
 	ProfileID, SourceID, TokenRef, VaultsJSON, LastErrorCode string
-	ConnectedAt, CheckedAt                                   time.Time
+	ConnectedAt, CheckedAt, LastReadAt                       time.Time
 }
 
 func credentialSourceRow(r sqlcgen.CredentialSource) CredentialSource {
@@ -25,6 +25,7 @@ func credentialSourceRow(r sqlcgen.CredentialSource) CredentialSource {
 		LastErrorCode: r.LastErrorCode,
 		ConnectedAt:   time.Unix(r.ConnectedAt, 0).UTC(),
 		CheckedAt:     time.Unix(r.CheckedAt, 0).UTC(),
+		LastReadAt:    credentialTime(r.LastReadAt),
 	}
 }
 
@@ -94,6 +95,12 @@ func (g *GlobalDB) ChangeCredentialSource(ctx context.Context, in CredentialSour
 				return in.WriteConnections(ctx, exec, affected)
 			}
 			if s := in.Source; s != nil {
+				// A concurrent check can have saved a newer catalog and read time.
+				if s.SourceID == in.ExpectedSourceID && s.LastErrorCode != "" {
+					return t.q.RecordCredentialCheckFailure(ctx, sqlcgen.RecordCredentialCheckFailureParams{
+						ProfileID: s.ProfileID, CheckedAt: s.CheckedAt.Unix(), LastErrorCode: s.LastErrorCode,
+					})
+				}
 				return t.q.SaveCredentialSource(
 					ctx,
 					sqlcgen.SaveCredentialSourceParams{
@@ -104,6 +111,7 @@ func (g *GlobalDB) ChangeCredentialSource(ctx context.Context, in CredentialSour
 						LastErrorCode: s.LastErrorCode,
 						ConnectedAt:   s.ConnectedAt.Unix(),
 						CheckedAt:     s.CheckedAt.Unix(),
+						LastReadAt:    credentialTimestamp(s.LastReadAt),
 					},
 				)
 			}

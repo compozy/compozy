@@ -2,6 +2,7 @@ package globaldb
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 
 	"github.com/compozy/compozy/internal/store"
@@ -36,6 +37,7 @@ func (g *VaultRepo) SaveCredentialConnection(
 		VaultsJson:  source.VaultsJSON,
 		ConnectedAt: source.ConnectedAt,
 		CheckedAt:   source.ConnectedAt,
+		LastReadAt:  sql.NullInt64{Int64: source.ConnectedAt, Valid: true},
 	})
 }
 

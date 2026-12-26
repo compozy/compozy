@@ -393,8 +393,13 @@ func TestCredentialReset(t *testing.T) {
 		assertSourceAccess(t, a, grant, pending.RequestID, true)
 		assertSourceAccess(t, other, secondGrant, secondRequest.RequestID, true)
 		// The old service account can be lost too, so a reset takes another valid token.
-		if _, _, err = f.Connect(ctx, store.DefaultProfileID, credential.NewSecret("different"), true); err != nil {
-			t.Fatal("reset with another account", err)
+		reset, _, err := f.Connect(ctx, store.DefaultProfileID, credential.NewSecret("different"), true)
+		if err != nil || reset.LastReadAt.IsZero() || !reset.LastReadAt.Equal(reset.CheckedAt) {
+			t.Fatal("reset did not return its successful read time", err)
+		}
+		saved, err := f.Status(ctx, store.DefaultProfileID)
+		if err != nil || !saved.LastReadAt.Equal(reset.LastReadAt) {
+			t.Fatal("reset did not persist its successful read time", err)
 		}
 		if token, err := f.vault.ResolveCredentialToken(
 			ctx,

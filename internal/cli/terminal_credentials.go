@@ -2,9 +2,7 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
@@ -24,17 +22,7 @@ type terminalCredentialClient interface {
 var _ terminalCredentialClient = (*daemonClient)(nil)
 
 func (c *daemonClient) terminalCredentialCapability(ctx context.Context) (bool, error) {
-	var identity contract.RuntimeIdentityPayload
-	if err := c.doJSON(ctx, http.MethodGet, "/api/status/identity", nil, nil, &identity); err != nil {
-		if api, ok := errors.AsType[*daemonAPIError](err); ok && api.statusCode == http.StatusNotFound {
-			return false, nil
-		}
-		if api, ok := errors.AsType[*terminalAPIError](err); ok && api.statusCode == http.StatusNotFound {
-			return false, nil
-		}
-		return false, err
-	}
-	return slices.Contains(identity.Capabilities, contract.CapabilityCredentials), nil
+	return credentialCapability(ctx, c)
 }
 
 func (c *daemonClient) answerTerminalCredential(ctx context.Context, workspace, id, requestID, ref string) error {

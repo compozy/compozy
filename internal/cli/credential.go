@@ -2,7 +2,9 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
@@ -29,6 +31,20 @@ type credentialClient interface {
 	agentSessionClient
 }
 
+func credentialCapability(ctx context.Context, client credentialClient) (bool, error) {
+	var identity contract.RuntimeIdentityPayload
+	if err := client.doJSON(ctx, http.MethodGet, "/api/status/identity", nil, nil, &identity); err != nil {
+		if api, ok := errors.AsType[*daemonAPIError](err); ok && api.statusCode == http.StatusNotFound {
+			return false, nil
+		}
+		if api, ok := errors.AsType[*terminalAPIError](err); ok && api.statusCode == http.StatusNotFound {
+			return false, nil
+		}
+		return false, err
+	}
+	return slices.Contains(identity.Capabilities, contract.CapabilityCredentials), nil
+}
+
 func credentialConnection(
 	cmd *cobra.Command,
 	deps commandDeps,
@@ -46,11 +62,11 @@ func credentialConnection(
 	if !ok {
 		return nil, ctx, credential.ErrUnsupported
 	}
-	var identity contract.RuntimeIdentityPayload
-	if err := client.doJSON(ctx, "GET", "/api/status/identity", nil, nil, &identity); err != nil {
+	supported, err := credentialCapability(ctx, client)
+	if err != nil {
 		return nil, ctx, err
 	}
-	if !slices.Contains(identity.Capabilities, contract.CapabilityCredentials) {
+	if !supported {
 		return nil, ctx, credential.ErrUnsupported
 	}
 	return client, withClientAgentCredentials(ctx, agentCredentialsFromEnv(deps)), nil

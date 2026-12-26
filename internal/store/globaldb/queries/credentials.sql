@@ -17,10 +17,15 @@ SELECT * FROM credential_sources WHERE profile_id=?;
 SELECT * FROM credential_sources ORDER BY profile_id;
 
 -- name: SaveCredentialSource :exec
-INSERT INTO credential_sources(profile_id,source_id,kind,token_ref,vaults_json,connected_at,checked_at,last_error_code)
-VALUES (?,?,'onepassword',?,?,?,?,?)
+INSERT INTO credential_sources(
+ profile_id,source_id,kind,token_ref,vaults_json,connected_at,checked_at,last_read_at,last_error_code
+) VALUES (?,?,'onepassword',?,?,?,?,?,?)
 ON CONFLICT(profile_id) DO UPDATE SET source_id=excluded.source_id,token_ref=excluded.token_ref,
- vaults_json=excluded.vaults_json,connected_at=excluded.connected_at,checked_at=excluded.checked_at,last_error_code=excluded.last_error_code;
+ vaults_json=excluded.vaults_json,connected_at=excluded.connected_at,checked_at=excluded.checked_at,
+ last_read_at=excluded.last_read_at,last_error_code=excluded.last_error_code;
+
+-- name: RecordCredentialCheckFailure :exec
+UPDATE credential_sources SET checked_at=?,last_error_code=? WHERE profile_id=?;
 
 -- name: RemoveCredentialSource :exec
 DELETE FROM credential_sources WHERE profile_id=?;

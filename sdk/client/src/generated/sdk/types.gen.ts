@@ -3624,6 +3624,7 @@ export type CredentialSource = {
   connected_at: string;
   kind: string;
   last_error_code: string;
+  last_read_at: string | null;
   revision: string;
   vaults: Array<CredentialVault>;
 };
