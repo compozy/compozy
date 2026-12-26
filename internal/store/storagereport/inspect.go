@@ -12,6 +12,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	core "github.com/compozy/compozy/internal/store/globaldb/schema"
 	search "github.com/compozy/compozy/internal/store/searchdb/schema"
+	"github.com/compozy/compozy/internal/store/sessiondb"
 	session "github.com/compozy/compozy/internal/store/sessiondb/schema"
 	telemetry "github.com/compozy/compozy/internal/store/telemetrydb/schema"
 	workspace "github.com/compozy/compozy/internal/store/workspacedb/schema"
@@ -54,16 +55,14 @@ func inspect(ctx context.Context, file candidate, kind string, full bool) (sampl
 	return sample, nil
 }
 
-func queryLimit(full bool, maximum int) int {
-	if full {
-		return -1
-	}
-	return maximum + 1
-}
-
+// sqlc has no declaration for the SQLite system relations, so this file owns their static SQL.
 func (s *Sample) readObjects(ctx context.Context, db *sql.DB, full bool) error {
+	limit := objectLimit + 1
+	if full {
+		limit = -1
+	}
 	rows, err := db.QueryContext(ctx, `SELECT type, name FROM sqlite_schema
- WHERE rootpage > 0 AND type IN ('table','index') LIMIT ?`, queryLimit(full, objectLimit))
+ WHERE rootpage > 0 AND type IN ('table','index') LIMIT ?`, limit)
 	if err != nil {
 		return err
 	}
@@ -113,24 +112,18 @@ func (s *Sample) readObjects(ctx context.Context, db *sql.DB, full bool) error {
 }
 
 func (s *Sample) readContent(ctx context.Context, db *sql.DB, full bool) error {
-	// octet_length uses the stored length without materializing the payload or its overflow pages.
-	rows, err := db.QueryContext(ctx, `SELECT substr(type,1,64), octet_length(content)
- FROM events ORDER BY rowid DESC LIMIT ?`, queryLimit(full, eventLimit))
+	limit := int64(eventLimit)
+	if full {
+		limit = -1
+	}
+	sizes, more, err := sessiondb.ReadEventContentSizes(ctx, db, limit)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	s.ContentSampled = more
 	totals := map[string]Content{}
-	for i := 0; rows.Next(); i++ {
-		if !full && i == eventLimit {
-			s.ContentSampled = true
-			break
-		}
-		var kind string
-		var size int64
-		if err := rows.Scan(&kind, &size); err != nil {
-			return err
-		}
+	for _, size := range sizes {
+		kind := size.Type
 		switch kind {
 		case acp.EventTypeUserMessage, acp.EventTypeAgentMessage, acp.EventTypeThought, acp.EventTypeToolCall,
 			acp.EventTypeToolResult, acp.EventTypePlan, acp.EventTypePermission, acp.EventTypeClarify,
@@ -143,12 +136,9 @@ func (s *Sample) readContent(ctx context.Context, db *sql.DB, full bool) error {
 		}
 		entry := totals[kind]
 		entry.Type = kind
-		entry.Rows++
-		entry.Bytes += size
+		entry.Rows += size.Rows
+		entry.Bytes += size.Bytes
 		totals[kind] = entry
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return err
 	}
 	for _, entry := range totals {
 		s.Content = append(s.Content, entry)

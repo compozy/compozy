@@ -14,11 +14,6 @@ func newDaemonProfileListCommand(deps commandDeps) *cobra.Command {
 		Short: "List automatic captures in the local CompozyOS home",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if deps.computerTarget != nil {
-				if _, selected := deps.computerTarget(); selected {
-					return cliErrorf("cli: profiling requires a local Unix socket connection")
-				}
-			}
 			home, err := deps.resolveHome()
 			if err != nil {
 				return err

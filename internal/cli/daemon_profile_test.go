@@ -62,7 +62,7 @@ func TestDaemonProfileTraceAndList(t *testing.T) {
 		if err := store.Save(time.Unix(1, 0), "write", []byte("private")); err != nil {
 			t.Fatal(err)
 		}
-		out, _, err := executeRootCommand(t, deps, "daemon", "profile", "list", "-o", "json")
+		out, _, err := executeRootCommand(t, deps, "--computer", "local", "daemon", "profile", "list", "-o", "json")
 		if err != nil {
 			t.Fatal(err)
 		}

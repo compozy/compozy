@@ -174,7 +174,7 @@ func humanCLIErrorText(err error) string {
 	}
 	contextErr, ok := errors.AsType[*cliContextError](err)
 	if !ok {
-		if message, ok := humanPyroscopeErrorText(err); ok {
+		if message, ok := humanObservabilityErrorText(err); ok {
 			return message
 		}
 		for _, stop := range []error{context.DeadlineExceeded, context.Canceled} {
@@ -210,15 +210,13 @@ func humanCLIErrorText(err error) string {
 	return strings.Join(lines, "\n")
 }
 
-func humanPyroscopeErrorText(err error) (string, bool) {
-	for _, problem := range []error{compozyconfig.ErrPyroscopeGlobal, compozyconfig.ErrPyroscopePort} {
-		if errors.Is(err, problem) {
-			if prefix, ok := strings.CutSuffix(err.Error(), problem.Error()); ok {
-				return prefix + humanLabel(problem.Error()), true
-			}
-		}
+func humanObservabilityErrorText(err error) (string, bool) {
+	problem, ok := errors.AsType[compozyconfig.ObservabilitySettingError](err)
+	if !ok {
+		return "", false
 	}
-	return "", false
+	prefix, ok := strings.CutSuffix(err.Error(), problem.Error())
+	return prefix + humanLabel(problem.Error()), ok
 }
 
 func humanNumber(value int64) string {

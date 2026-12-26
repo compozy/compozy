@@ -1,10 +1,8 @@
 package config
 
-import "errors"
-
-var (
-	ErrPyroscopeGlobal = errors.New("observability.pyroscope settings are global-only")
-	ErrPyroscopePort   = errors.New("observability.pyroscope.port must be between 1 and 65535")
+const (
+	ErrPyroscopeGlobal = ObservabilitySettingError("observability.pyroscope settings are global-only")
+	ErrPyroscopePort   = ObservabilitySettingError("observability.pyroscope.port must be between 1 and 65535")
 )
 
 // The client always connects to IPv4 loopback. Configuration can change only the local port.

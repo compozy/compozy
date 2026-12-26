@@ -3799,6 +3799,27 @@ func TestConfigValueLanguage(t *testing.T) {
 			t.Fatalf("config integer = %q, machine = %v", got, err)
 		}
 	})
+	t.Run("Should localize rejected profiling limits and keep the machine error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
+		for key, value := range map[string]string{
+			"observability.capture.cpu_percent":      "0",
+			"observability.capture.sustained":        "1ms",
+			"observability.capture.seconds":          "121",
+			"observability.capture.cooldown":         "1ms",
+			"observability.capture.max_count":        "101",
+			"observability.capture.max_bytes":        "1",
+			"observability.slow.statement_threshold": "-1s",
+			"observability.slow.request_threshold":   "-1s",
+			"observability.pyroscope.port":           "65536",
+		} {
+			_, _, err := executeRootCommand(t, deps, "config", "set", "--", key, value)
+			got, ok := renderHumanExecutionError(err)
+			if !ok || !strings.Contains(got, key+" deve ") || !strings.Contains(err.Error(), key+" must be ") {
+				t.Errorf("%s = %q, machine = %v", key, got, err)
+			}
+		}
+	})
 	t.Run("Should describe valid Loop inputs without changing machine diagnostics", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		_, err := parseConfigSetValue(configSetLoopInput, "[1,2]")

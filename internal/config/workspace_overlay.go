@@ -136,9 +136,15 @@ func validateWorkspaceObservability(path string, overlay *observabilityOverlay) 
 	case overlay.Pyroscope != nil:
 		return ErrPyroscopeGlobal
 	case overlay.Slow != nil:
-		return fmt.Errorf("workspace config %q: observability.slow settings are global-only", path)
+		return fmt.Errorf(
+			"workspace config %q: %w", path, ObservabilitySettingError("observability.slow settings are global-only"),
+		)
 	case overlay.Capture != nil:
-		return fmt.Errorf("workspace config %q: observability.capture settings are global-only", path)
+		return fmt.Errorf(
+			"workspace config %q: %w",
+			path,
+			ObservabilitySettingError("observability.capture settings are global-only"),
+		)
 	case overlay.OTel != nil:
 		return fmt.Errorf("workspace config %q: observability.otel settings are global-only", path)
 	}

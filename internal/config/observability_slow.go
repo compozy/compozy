@@ -1,9 +1,6 @@
 package config
 
-import (
-	"errors"
-	"time"
-)
+import "time"
 
 // ObservabilitySlowConfig sets local thresholds independently of OTLP export.
 type ObservabilitySlowConfig struct {
@@ -27,10 +24,10 @@ func (o observabilitySlowOverlay) apply(dst *ObservabilitySlowConfig) {
 
 func (c ObservabilitySlowConfig) validate() error {
 	if c.StatementThreshold < 0 {
-		return errors.New("observability.slow.statement_threshold must be zero or positive")
+		return ObservabilitySettingError("observability.slow.statement_threshold must be zero or positive")
 	}
 	if c.RequestThreshold < 0 {
-		return errors.New("observability.slow.request_threshold must be zero or positive")
+		return ObservabilitySettingError("observability.slow.request_threshold must be zero or positive")
 	}
 	return nil
 }
