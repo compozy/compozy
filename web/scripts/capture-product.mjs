@@ -364,19 +364,29 @@ async function automationNotices(theme) {
   const win = await visit("/automations/jobs/job_northstar_launch_briefing", "automations");
   const toggle = win.getByTestId("automation-enable-switch");
   const front = page.locator('[data-sonner-toast][data-front="true"][data-mounted="true"]');
-  await expect(toggle).toBeChecked();
-  await toggle.click();
-  await expect(toggle).not.toBeChecked();
-  await expect(front).toBeVisible();
-  // The second click must reach the same switch while the first notice remains visible.
-  await toggle.click();
-  await expect(toggle).toBeChecked();
   for (const viewport of [
     { width: 1280, height: 800 },
     { width: 320, height: 800 },
     { width: 2560, height: 1440 },
   ]) {
     await page.setViewportSize(viewport);
+    await expect(toggle).toBeChecked();
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await expect(front).toContainText("Turned off Weekday launch briefing.");
+    await expect(front).toBeVisible();
+    await expect(toggle).toBeEnabled();
+    // A delayed click after the notice disappears would hide an overlap.
+    const hit = await toggle.evaluate(control => {
+      const box = control.getBoundingClientRect();
+      return control.contains(
+        document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+      );
+    });
+    expect(hit).toBe(true);
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await expect(front).toContainText("Turned on Weekday launch briefing.");
     await expect(front).toBeVisible();
     const name = `automation-notices-${theme}-${viewport.width}`;
     await frame("qa", name, viewport.height, page, true);

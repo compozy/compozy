@@ -54,6 +54,7 @@ the window header and align with the center of the screen. At 390px, a toast tak
 side, and the bell stays visible and can be clicked.
 
 With a notification visible, press Alt+T. Verify that a new tab opens and the toast does not receive focus.
-At 1280 px, turn an automation off. Leave the pointer on the switch.
+At 320, 1280 and 2560 px, turn an automation off in each theme. Leave the pointer on the switch.
+Confirm the alert leaves the switch visible and the pointer can reach it.
 Turn it on again while the first notification is visible. Click Run now while the second notification is visible.
 Verify that the run starts and the window controls stay available.

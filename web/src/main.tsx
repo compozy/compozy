@@ -98,7 +98,8 @@ if (rootElement && !rootElement.innerHTML) {
             visibleToasts={3}
             offset={{ top: toastTop }}
             mobileOffset={{
-              top: toastTop,
+              // At phone widths the toast spans both ends of the first control row.
+              top: `calc(${toastTop} + var(--height-window-head))`,
               left: "0.5rem",
               right: "0.5rem",
             }}
