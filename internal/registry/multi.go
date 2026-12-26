@@ -198,7 +198,7 @@ func (m *MultiRegistry) CheckUpdate(ctx context.Context, slug string, currentVer
 	if versions, ok := resolved.(VersionSource); ok && VersionIsNewer("", currentVersion) {
 		latestVersion, gitCommit, err = versions.LatestVersion(ctx, strings.TrimSpace(slug))
 		if err != nil {
-			return nil, err
+			return nil, wrapSourceError(resolved, sourceIndex(m.sources, resolved), "latest version", err)
 		}
 	}
 

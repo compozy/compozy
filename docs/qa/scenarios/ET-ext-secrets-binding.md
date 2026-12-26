@@ -64,6 +64,7 @@ extensions. Status reset to `untested` until step 6 is walked.
 1. Give the daemon two nonsecret fixture variables, `REGION` and `ZONE`. Declare both in `requires_env`.
 2. Set `REGION = "{{env:REGION}}"` under `[subprocess.env]`. Confirm the process receives only `REGION` of the two names.
 3. Confirm status lists only `ZONE` in `daemon_env`. Check that JSON and CLI output omit both values.
+   Call `compozy__extensions_info` and `compozy__extensions_list` in both views. Confirm the same names and no values.
 4. Bind `ZONE` for the instance. Confirm the warning disappears and the process receives both names.
 5. Delete only the fixture's `ZONE` item through the Vault API. Keep the binding and the daemon variable.
 6. Confirm `ZONE` appears in both `bound_env_keys` and `missing_env`. Check that status omits the value and Vault reference.

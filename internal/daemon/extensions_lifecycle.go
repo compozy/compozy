@@ -261,7 +261,10 @@ func (s *daemonExtensionService) updateBatchUnlocked(
 		PolicyAllowsUnverified: cfg.Trust.AllowUnverified,
 		ResolveTrust:           s.marketplaceTrustResolver(),
 		ResolvePlugin:          s.resolveMarketplacePluginOrigin,
-		ReloadCandidate:        func(ctx context.Context, name string) error { return s.reloadExtensions(ctx, name) },
+		AuthorizeAssetReplacement: func(ctx context.Context, name string) error {
+			return s.authorizeExtensionReplace(ctx, name, actor, target)
+		},
+		ReloadCandidate: func(ctx context.Context, name string) error { return s.reloadExtensions(ctx, name) },
 	}
 	domainReq.ObserveDigestVerification = func(
 		trust *extensionpkg.MarketplaceTrustEvidence,

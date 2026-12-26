@@ -2956,6 +2956,103 @@ func TestDaemonExtensionInstallReplaceAuthority(t *testing.T) {
 		return caller
 	}
 
+	for _, attachment := range []string{"caller only", "another workspace", "another profile"} {
+		t.Run("Should authorize archive switches with "+attachment, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			service, registry, _ := newReplaceService(t)
+			operator := extensionSetupOperator(t)
+			caller := workspaceCaller(t)
+			const original = "tool-darwin.tar.gz"
+			const alternate = "tool-linux.tar.gz"
+			var downloads []string
+			source := &nativeExtensionSource{latestVersion: "1.0.0"}
+			archives := map[string][]byte{
+				original:  nativeExtensionTarGz(t, source.latestVersion),
+				alternate: nativeExtensionTarGz(t, source.latestVersion, "# Linux archive"),
+			}
+			source.download = func(
+				_ context.Context, _ string, opts registrypkg.DownloadOpts,
+			) (*registrypkg.DownloadResult, error) {
+				downloads = append(downloads, opts.Asset)
+				return &registrypkg.DownloadResult{
+					Reader: io.NopCloser(bytes.NewReader(archives[opts.Asset])), Slug: "acme/tool-ext",
+					Version: source.latestVersion, Asset: opts.Asset, ContentSize: -1, ContentType: "application/gzip",
+				}, nil
+			}
+			service.marketplaceLoader = func(context.Context, compozyconfig.ExtensionsConfig) ([]registrypkg.Source, error) {
+				return []registrypkg.Source{source}, nil
+			}
+			install := contract.InstallExtensionRequest{
+				Source: contract.InstallExtensionSourceGitHub, Ref: "acme/tool-ext", Asset: original,
+				WorkspaceID: "ws-install", AllowUnverified: true,
+			}
+			if _, err := service.Install(ctx, install, operator); err != nil {
+				t.Fatal(err)
+			}
+			if attachment != "caller only" {
+				foreign := extensionpkg.InstallationScope{WorkspaceID: "ws-other"}
+				if attachment == "another profile" {
+					profile, err := service.profiles.Create(ctx, profilepkg.CreateInput{Name: "foreign"})
+					if err != nil {
+						t.Fatal(err)
+					}
+					foreign = extensionpkg.InstallationScope{WorkspaceID: "ws-install", ProfileID: profile.ID}
+				}
+				if err := registry.AttachInstallation(ctx, "tool-ext", foreign); err != nil {
+					t.Fatal(err)
+				}
+			}
+			request := contract.UpdateExtensionRequest{Asset: alternate, CheckOnly: true, AllowUnverified: true}
+			check, err := service.Update(ctx, "tool-ext", request, caller)
+			if err != nil || check.Status != extensionpkg.MarketplaceUpdateStatusAvailable {
+				t.Fatalf("check = %#v, %v", check, err)
+			}
+			request.CheckOnly = false
+			authorized := caller
+			if attachment != "caller only" {
+				_, switchErr := service.Update(ctx, "tool-ext", request, caller)
+				if !errors.Is(switchErr, actorpkg.ErrPermissionDenied) {
+					t.Fatalf("same-version archive switch error = %v", switchErr)
+				}
+				items, err := service.UpdateBatch(ctx, contract.UpdateExtensionsRequest{
+					Names: []string{"tool-ext"}, Asset: alternate, Version: "2.0.0", AllowUnverified: true,
+				}, caller)
+				if !errors.Is(err, actorpkg.ErrPermissionDenied) || len(items) != 1 ||
+					items[0].Status != extensionpkg.MarketplaceUpdateStatusFailed {
+					t.Fatalf("archive and version switch = %#v, %v", items, err)
+				}
+				installed, err := registry.Get("tool-ext")
+				if err != nil || installed.Provenance.Asset != original || installed.Version != "1.0.0" {
+					t.Fatalf("refused switch changed the installed package: %#v, %v", installed, err)
+				}
+				authorized = operator
+				request.WorkspaceID = "ws-install"
+			}
+			updated, err := service.Update(ctx, "tool-ext", request, authorized)
+			if err != nil || updated.Status != extensionpkg.MarketplaceUpdateStatusUpdated {
+				t.Fatalf("authorized switch = %#v, %v", updated, err)
+			}
+			current, err := service.Update(ctx, "tool-ext", request, caller)
+			if err != nil || current.Status != extensionpkg.MarketplaceUpdateStatusCurrent {
+				t.Fatalf("unchanged archive = %#v, %v", current, err)
+			}
+			if !slices.Equal(downloads, []string{original, alternate}) {
+				t.Fatalf("downloads = %q, want only the install and authorized switch", downloads)
+			}
+			if attachment != "caller only" {
+				_, reinstallErr := service.Install(ctx, install, caller)
+				if !errors.Is(reinstallErr, actorpkg.ErrPermissionDenied) {
+					t.Fatalf("reinstall with the original archive error = %v", reinstallErr)
+				}
+				saved, err := registry.Get("tool-ext")
+				if err != nil || saved.Provenance.Asset != alternate {
+					t.Fatalf("refused reinstall changed the archive: %#v, %v", saved, err)
+				}
+			}
+		})
+	}
+
 	t.Run("Should refuse a workspace caller replacing a global package", func(t *testing.T) {
 		t.Parallel()
 		service, registry, packageDir := newReplaceService(t)

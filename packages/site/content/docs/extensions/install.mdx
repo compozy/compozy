@@ -386,6 +386,8 @@ If several archives match, repeat the original command for one extension with `-
 Keep the same version, workspace, profile and consent options.
 Use `--asset` without `--version` to change archives on the latest installed release.
 The CLI, HTTP, UDS and native tool accept `asset` for one named extension only.
+An agent can select an archive only if it can replace the package for every attachment.
+If another workspace or profile uses the package, ask an operator to select the archive.
 
 Automatic Git updates compare semantic tags and verify the selected commit before installation.
 A branch with the same name cannot change that selection.
@@ -537,6 +539,7 @@ An unset or empty variable surfaces through `missing_env` in `list`, `status`, t
 settings page.
 
 Status lists unbound environment names in `daemon_env` when the daemon has a value that the extension process does not receive.
+Compact and full results from `compozy__extensions_info` and `compozy__extensions_list` include these names. They omit the values.
 For example, status reports `REGION` for the input `region`. Setup keeps the input ID `region` and its state `daemon_env`.
 The process can inherit a variable such as `HOME` or receive it through a permitted `subprocess.env` template.
 Neither case triggers a warning when the process receives the daemon value under the same name.

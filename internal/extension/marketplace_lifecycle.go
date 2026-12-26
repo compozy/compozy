@@ -101,6 +101,7 @@ type MarketplaceUpdateRequest struct {
 	ResolvePlugin             MarketplacePluginResolver
 	ArtifactHTTPClient        *http.Client
 	ObserveDigestVerification MarketplaceDigestVerificationObserver
+	AuthorizeAssetReplacement func(context.Context, string) error
 	PreflightCandidate        MarketplaceUpdatePreflight
 	CommitCandidate           MarketplaceUpdateCommit
 	RollbackCandidate         MarketplaceUpdateRollback

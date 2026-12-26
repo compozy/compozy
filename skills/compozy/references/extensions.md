@@ -363,6 +363,7 @@ residue.
 The `Update` column marks catalog installs only. Use `compozy extension update <name> --check` for GitHub releases and semantic Git tags.
 For `extension_update_version_unknown`, select an explicit Git revision with `--version <ref>`.
 GitHub updates reuse the saved archive. Pass `--asset <archive>` or `asset` for one named target to override it.
+An archive change requires replacement authority for every attachment. Ask an operator if another workspace or profile uses the package.
 Batch updates continue after a failed target. Inspect every item from `compozy extension update --all`, `POST /api/extensions/update` or `compozy__extensions_update`.
 Retry only the items with `status: "failed"` after you resolve their errors.
 
@@ -596,6 +597,7 @@ calling the existing scoped HTTP/UDS read.
 With the daemon stopped, `compozy extension list -o json` checks global installations for the selected profile.
 It omits saved inputs and active bindings from `daemon_env`. It uses the shell environment for unbound names.
 Start the daemon to inspect a workspace or verify Vault values.
+Both result views of `compozy__extensions_info` and `compozy__extensions_list` include the unbound names in `daemon_env` and omit their values.
 
 ## Dev Overlay Versus Published Install
 

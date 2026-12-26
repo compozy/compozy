@@ -135,6 +135,9 @@ checks; local QA is prohibited in release mode and main CI verification is pendi
 2. Publish several unmatched fixture archives on an earlier release. Select that release with `--version`.
 3. Verify that the error lists choices. Repeat the original command with `--asset`. Verify the requested release and scope.
 4. On the latest release, choose another archive with only `--asset`. Verify the new choice in provenance.
+   Attach this package to another workspace or profile. As a workspace agent, check a different archive with `compozy__extensions_update`.
+   Confirm the check reports an available update. Apply the same request and confirm the daemon refuses it before download.
+   Verify that provenance stays unchanged. As an operator, apply the switch and verify the new archive in provenance.
 5. Give a new semantic tag and a branch the same name. Use a different commit for each.
 6. Update automatically. Verify the tag contents and version. Select a different branch explicitly and verify its contents.
 7. Check the branch with `--check`. Verify the `extension_update_version_unknown` warning.

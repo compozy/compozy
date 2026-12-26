@@ -266,6 +266,8 @@ Se houver vários arquivos possíveis, repita o comando original para uma extens
 Mantenha a mesma versão, o workspace, o perfil e as opções de consentimento.
 Use `--asset` sem `--version` para trocar o arquivo quando a versão instalada já for a mais recente.
 A CLI, HTTP, UDS e a ferramenta nativa aceitam `asset` para uma única extensão por nome.
+O agente só pode selecionar um arquivo se tiver permissão para substituir o pacote em todas as instalações.
+Se outro workspace ou perfil usar o pacote, peça a um operador para selecionar o arquivo.
 
 As atualizações automáticas do Git comparam tags semânticas e verificam o commit selecionado antes da instalação.
 Uma branch com o mesmo nome não muda a seleção.
@@ -369,6 +371,7 @@ requires_env = ["DEPLOY_API_KEY", "DEPLOY_ORGANIZATION_ID"]
 O CompozyOS valida `requires_env` na instalação e ao carregar o status. Os diagnósticos informam apenas os nomes e nunca exibem os valores. Variáveis vazias ou não definidas aparecem em `missing_env` nos comandos `list` e `status`, na API e na página de configurações.
 
 O status lista em `daemon_env` as variáveis sem vínculo que o daemon tem e o processo da extensão não recebe.
+Os resultados compactos e completos de `compozy__extensions_info` e `compozy__extensions_list` incluem esses nomes. Eles omitem os valores.
 Por exemplo, o status mostra `REGION` para a entrada `region`. A configuração mantém o ID `region` e o estado `daemon_env`.
 O processo pode herdar uma variável como `HOME` ou recebê-la por um template permitido em `subprocess.env`.
 Nos dois casos, o aviso não aparece quando o processo recebe o valor do daemon com o mesmo nome.

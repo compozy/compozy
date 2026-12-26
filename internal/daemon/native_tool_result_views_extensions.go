@@ -29,6 +29,7 @@ type compactExtension struct {
 	Enabled             bool                        `json:"enabled"`
 	State               string                      `json:"state"`
 	MissingEnv          []string                    `json:"missing_env,omitempty"`
+	DaemonEnv           []string                    `json:"daemon_env,omitempty"`
 	Health              string                      `json:"health,omitempty"`
 	HealthMessage       string                      `json:"health_message,omitempty"`
 	LastError           string                      `json:"last_error,omitempty"`
@@ -73,6 +74,7 @@ func projectCompactExtension(p *contract.ExtensionPayload) compactExtension {
 		Enabled:              p.Enabled,
 		State:                p.State,
 		MissingEnv:           p.MissingEnv,
+		DaemonEnv:            p.DaemonEnv,
 		Health:               p.Health,
 		HealthMessage:        p.HealthMessage,
 		LastError:            p.LastError,

@@ -48,6 +48,7 @@ const extensionPayloadOutputSchema = `{
 		"source":{"type":"string"},
 		"enabled":{"type":"boolean"},
 		"state":{"type":"string"},
+		"daemon_env":{"type":"array","items":{"type":"string"}},
 		"consecutive_failures":{"type":"integer"},
 		"restart_backoff_ms":{"type":"integer"},
 		"update_available":{"type":"boolean"},

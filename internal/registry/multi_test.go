@@ -518,6 +518,12 @@ func TestMultiRegistryDownloadDelegatesToResolvedSource(t *testing.T) {
 	}
 }
 
+type missingVersionSource struct{ *stubRegistrySource }
+
+func (*missingVersionSource) LatestVersion(_ context.Context, slug string) (string, string, error) {
+	return "", "", NewPackageNotFoundError(slug)
+}
+
 func TestMultiRegistryCheckUpdate(t *testing.T) {
 	t.Parallel()
 
@@ -529,6 +535,22 @@ func TestMultiRegistryCheckUpdate(t *testing.T) {
 			},
 		})
 	}
+
+	t.Run("Should identify the selected source and preserve the version lookup error", func(t *testing.T) {
+		t.Parallel()
+		source := &missingVersionSource{&stubRegistrySource{
+			name: "git",
+			infoFunc: func(context.Context, string) (*Detail, error) {
+				return &Detail{Slug: "pkg"}, nil
+			},
+		}}
+		_, err := NewMultiRegistry(testLogger(), source).CheckUpdate(t.Context(), "pkg", "1.1.0")
+		missing, ok := errors.AsType[PackageNotFoundError](err)
+		if !ok || missing.Slug != "pkg" || !errors.Is(err, ErrPackageNotFound) ||
+			!strings.Contains(err.Error(), "registry: latest version via git:") {
+			t.Fatalf("CheckUpdate() error = %v, want source and version lookup cause", err)
+		}
+	})
 
 	t.Run("Should newer version available", func(t *testing.T) {
 		info, err := makeRegistry("1.2.0").CheckUpdate(t.Context(), "pkg", "1.1.0")

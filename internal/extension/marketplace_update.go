@@ -172,6 +172,12 @@ func updateMarketplaceExtension(
 		item.Status = MarketplaceUpdateStatusAvailable
 		return item, nil
 	}
+	// An explicit archive choice changes the package for every attachment, even on the same release.
+	if resolution.asset != "" && req.AuthorizeAssetReplacement != nil {
+		if err := req.AuthorizeAssetReplacement(ctx, info.Name); err != nil {
+			return item, err
+		}
+	}
 
 	applied, err := applyResolvedMarketplaceUpdate(
 		ctx,
