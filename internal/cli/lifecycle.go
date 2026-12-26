@@ -130,8 +130,7 @@ func managedRecommendation(manager string, action string) string {
 
 func newUninstallCommand(deps commandDeps) *cobra.Command {
 	var (
-		purge bool
-		force bool
+		purge, force, discardWorktrees bool
 	)
 
 	cmd := &cobra.Command{
@@ -152,60 +151,105 @@ func newUninstallCommand(deps commandDeps) *cobra.Command {
 				return writeCommandOutput(cmd, lifecycleBundle("Uninstall", record))
 			}
 
+			if discardWorktrees && !purge {
+				return cliErrorf("cli: --discard-worktrees requires --purge and --force")
+			}
 			if purge && !force {
 				return cliErrorf("cli: --purge requires --force to remove CompozyOS home data")
 			}
 
-			runtime, err := loadRepairRuntimeContext(deps)
-			if err != nil {
-				return err
-			}
-
-			record := lifecycleRecord{
-				Command: lifecycleUninstallKey,
-				HomeDir: runtime.HomePaths.HomeDir,
-				Managed: state.Managed,
-				Manager: state.Manager,
-			}
-
-			stopped, err := stopDaemonForUninstall(cmd.Context(), deps, runtime)
-			if err != nil {
-				return err
-			}
-			record.DaemonStopped = stopped
-
-			record.ServiceRemoved, err = removeHomeUserService(cmd.Context(), deps, runtime.HomePaths)
-			if err != nil {
-				return err
-			}
-			if err := waitForDaemonRelease(cmd.Context(), deps, runtime); err != nil {
-				return err
-			}
-
-			removed, err := removeRuntimeArtifacts(runtime.HomePaths)
-			if err != nil {
-				return err
-			}
-			record.Removed = removed
-
-			if purge {
-				if err := os.RemoveAll(runtime.HomePaths.HomeDir); err != nil {
-					return wrapCLIError("cli: purge CompozyOS home %q", err, runtime.HomePaths.HomeDir)
-				}
-				record.Purged = true
-			}
-
-			record.Status = lifecycleStatusUninstalled
-			record.Message = "CompozyOS runtime launch artifacts were removed; persistent data was preserved."
-			if record.Purged {
-				record.Message = "CompozyOS runtime launch artifacts and CompozyOS home data were removed."
-			}
-			return writeCommandOutput(cmd, lifecycleBundle("Uninstall", record))
+			return uninstallLocal(cmd, deps, state, purge, discardWorktrees)
 		},
 	}
-	cmd.Flags().BoolVar(&purge, "purge", false, "Remove the CompozyOS home directory after stopping runtime artifacts")
-	cmd.Flags().BoolVar(&force, "force", false, "Confirm destructive purge of CompozyOS home data")
+	cmd.Flags().
+		BoolVar(&purge, "purge", false,
+			"Remove the home, sessions and backups. Protect changed, untracked and ignored files in worktrees")
+	cmd.Flags().
+		BoolVar(&discardWorktrees, "discard-worktrees", false,
+			"Allow --purge --force to delete worktrees with changed, untracked, ignored or unreadable files")
+	cmd.Flags().BoolVar(&force, "force", false, "Confirm permanent removal of CompozyOS home data")
 	return cmd
+}
+
+func uninstallLocal(cmd *cobra.Command, deps commandDeps, state managedState, purge, discardWorktrees bool) error {
+	runtime, err := loadRepairRuntimeContext(deps)
+	if err != nil {
+		return err
+	}
+
+	record := lifecycleRecord{
+		Command: lifecycleUninstallKey,
+		HomeDir: runtime.HomePaths.HomeDir,
+		Managed: state.Managed,
+		Manager: state.Manager,
+	}
+
+	if purge && !discardWorktrees {
+		if err := checkPurgeWorktrees(cmd.Context(), runtime); err != nil {
+			return err
+		}
+	}
+	record.Recommendation = uninstallRecommendation(cmd.Context(), deps, runtime.HomePaths)
+	stopped, err := stopDaemonForUninstall(cmd.Context(), deps, runtime)
+	if err != nil {
+		return err
+	}
+	record.DaemonStopped = stopped
+
+	// Refuse before unregistering the service if an agent saved a file during shutdown.
+	if stopped && purge && !discardWorktrees {
+		if err := checkPurgeWorktrees(cmd.Context(), runtime); err != nil {
+			return err
+		}
+	}
+
+	record.ServiceRemoved, err = removeHomeUserService(cmd.Context(), deps, runtime.HomePaths)
+	if err != nil {
+		return err
+	}
+	if err := waitForDaemonRelease(cmd.Context(), deps, runtime); err != nil {
+		return err
+	}
+
+	removed, err := removeRuntimeArtifacts(runtime.HomePaths)
+	if err != nil {
+		return err
+	}
+	record.Removed = removed
+
+	if purge {
+		// Check again immediately before deletion. Service removal can take time.
+		if !discardWorktrees {
+			if err := checkPurgeWorktrees(cmd.Context(), runtime); err != nil {
+				return err
+			}
+		}
+		if err := os.RemoveAll(runtime.HomePaths.HomeDir); err != nil {
+			return wrapCLIError("cli: purge CompozyOS home %q", err, runtime.HomePaths.HomeDir)
+		}
+		record.Purged = true
+	}
+
+	record.Status = lifecycleStatusUninstalled
+	record.Message = "CompozyOS removed the launch files. Your data and the program remain installed."
+	if record.Purged {
+		record.Message = "CompozyOS removed the launch files and home data. Programs outside the home remain installed."
+	}
+	return writeCommandOutput(cmd, lifecycleBundle("Uninstall", record))
+}
+
+func uninstallRecommendation(ctx context.Context, deps commandDeps, paths compozyconfig.HomePaths) string {
+	manager, err := deps.newUpdateManager(paths)
+	if err == nil {
+		method, managed, detectErr := manager.InstallMethod(ctx)
+		if detectErr == nil && managed && method != string(compozyupdate.InstallMethodGoInstall) {
+			return managedRecommendation(method, "uninstall CompozyOS")
+		}
+		if detectErr == nil && method == string(compozyupdate.InstallMethodDesktopApp) {
+			return "Remove the desktop app if you no longer need it."
+		}
+	}
+	return "Locate the compozy executable in PATH before you remove it."
 }
 
 func stopDaemonForUninstall(ctx context.Context, deps commandDeps, runtime *runtimeContext) (bool, error) {

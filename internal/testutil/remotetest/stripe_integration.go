@@ -62,6 +62,7 @@ type StripeFixture struct {
 	onRead        func(*http.Request, StripeSubscription)
 	onComplete    func(StripeCheckout)
 	beforeExpire  func(string)
+	beforeCreate  func()
 	refunds       map[string]url.Values
 	refundFailure bool
 	deleteFailure bool
@@ -112,6 +113,12 @@ func (f *StripeFixture) SetOnComplete(afterComplete func(StripeCheckout)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.onComplete = afterComplete
+}
+
+func (f *StripeFixture) SetBeforeCreate(beforeCreate func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.beforeCreate = beforeCreate
 }
 
 func (f *StripeFixture) SetBeforeExpire(beforeExpire func(string)) {
@@ -229,6 +236,16 @@ func (f *StripeFixture) serve(w http.ResponseWriter, r *http.Request) {
 		api.WriteJSON(w, http.StatusOK, map[string]string{"url": "https://billing.stripe.com/p/session/fixture"})
 	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1/customers/"):
 		f.redactCustomer(w, r)
+	case r.URL.Path == "/v1/subscriptions" && r.Method == http.MethodGet:
+		f.mu.Lock()
+		var rows []map[string]any
+		for _, sub := range f.subscriptions {
+			if sub.Status == r.URL.Query().Get("status") {
+				rows = append(rows, stripeSubscriptionBody(sub))
+			}
+		}
+		f.mu.Unlock()
+		api.WriteJSON(w, http.StatusOK, map[string]any{"data": rows, "has_more": false})
 	case strings.HasPrefix(r.URL.Path, "/v1/subscriptions/"):
 		f.subscription(w, r)
 	case r.URL.Path == "/v1/events":
@@ -277,6 +294,12 @@ func (f *StripeFixture) createCheckout(w http.ResponseWriter, r *http.Request) {
 		!slices.Contains([]string{StripeAnnual, StripeMonthly}, r.Form.Get("line_items[0][price]")) {
 		http.Error(w, "invalid Checkout parameters", http.StatusBadRequest)
 		return
+	}
+	f.mu.Lock()
+	before := f.beforeCreate
+	f.mu.Unlock()
+	if before != nil {
+		before()
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -362,11 +385,15 @@ func (f *StripeFixture) subscription(w http.ResponseWriter, r *http.Request) {
 	if barrier != nil && r.Method == http.MethodGet {
 		barrier(r, s)
 	}
+	api.WriteJSON(w, http.StatusOK, stripeSubscriptionBody(s))
+}
+
+func stripeSubscriptionBody(s StripeSubscription) map[string]any {
 	latest := ""
 	if len(s.Invoices) > 0 {
 		latest = s.Invoices[0].ID
 	}
-	api.WriteJSON(w, http.StatusOK, map[string]any{
+	return map[string]any{
 		"id": s.ID, "status": s.Status, "customer": "cus_" + s.Account, "latest_invoice": latest,
 		"ended_at":             s.EndedAt.Unix(),
 		"metadata":             map[string]string{"compozy_account_id": s.Account},
@@ -375,7 +402,7 @@ func (f *StripeFixture) subscription(w http.ResponseWriter, r *http.Request) {
 			"current_period_end": s.PeriodEnd.Unix(),
 			"price":              map[string]any{"id": s.Price, "recurring": map[string]string{"interval": s.Interval}},
 		}}},
-	})
+	}
 }
 
 func (f *StripeFixture) invoices(w http.ResponseWriter, r *http.Request) {

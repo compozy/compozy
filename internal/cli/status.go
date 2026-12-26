@@ -119,7 +119,7 @@ func renderStatusHuman(status *StatusRecord, now func() time.Time) string {
 		{Label: "OTel", Value: statusOTelLine(status.OTel)},
 		{Label: "Log Tail", Value: stringOrDash(humanRuntimeState(status.LogTail.Status))},
 	}
-	sections := []string{renderHumanSection(cliRuntimeValue, daemonRows)}
+	sections := []string{renderHumanSection(cliRuntimeValue, runtimeRestartRows(daemonRows, &status.Daemon))}
 	if len(status.Health.Reasons) > 0 {
 		sections = append(sections, statusHealthReasons(status.Health.Reasons))
 	}
@@ -192,7 +192,7 @@ func statusHealthReasons(reasons []contract.ObserveHealthReasonPayload) string {
 }
 
 func renderStatusToon(status *StatusRecord, now func() time.Time) string {
-	return renderToonObject("status", []string{
+	labels, values := runtimeRestartFields([]string{
 		daemonStatusKey,
 		cliPIDKey,
 		"uptime",
@@ -216,7 +216,8 @@ func renderStatusToon(status *StatusRecord, now func() time.Time) string {
 		status.SubprocessHealth.Status,
 		strconv.Itoa(statusNeedsAttentionExecutions(status.LoopExecutions)),
 		status.Config.Status,
-	})
+	}, &status.Daemon)
+	return renderToonObject("status", labels, values)
 }
 
 func statusNeedsAttentionExecutions(executions contract.LoopExecutionHealthPayload) int {

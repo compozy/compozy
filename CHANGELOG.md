@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.8.19 - 2026-12-25
+
+### Bug Fixes
+
+- Make the CompozyOS daemon, apps, web and docs production ready (#2560)
+- Keep the transcript prototypes away from the network layer (#2565)
+- Let the headless browser save its cookie changes before it stops (#2567)
+
+### Features
+
+- Import browser logins from Dia (#2562)
+
+### Testing
+
+- Correct two tests that failed on main after the sweep (#2568)
+
 ## 0.8.18 - 2026-12-25
 
 ### Bug Fixes
@@ -2458,6 +2474,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - _(repo)_ Many improvements
 - _(repo)_ Add cy prefix for skills and memory system
 
+[0.8.19]: https://github.com/compozy/compozy/compare/v0.8.18...v0.8.19
 [0.8.18]: https://github.com/compozy/compozy/compare/v0.8.17...v0.8.18
 [0.8.17]: https://github.com/compozy/compozy/compare/v0.8.16...v0.8.17
 [0.8.16]: https://github.com/compozy/compozy/compare/v0.8.15...v0.8.16

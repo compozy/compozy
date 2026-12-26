@@ -18,7 +18,9 @@ ORDER BY session_id;
 
 -- name: ListRecentAttentionSessionIDs :many
 SELECT id FROM (
- SELECT id, attention_changed_at AS changed_at FROM sessions WHERE attention_changed_at >= sqlc.arg(since)
+ SELECT changed.id, changed.attention_changed_at AS changed_at FROM sessions AS changed WHERE changed.attention_changed_at >= sqlc.arg(since)
+ UNION ALL
+ SELECT reminders.id, reminders.later_returned_at AS changed_at FROM sessions AS reminders WHERE reminders.later_returned_at >= sqlc.arg(since)
  UNION ALL
  SELECT session_id AS id, created_at AS changed_at FROM session_pending_interactions
  WHERE created_at >= sqlc.arg(since)

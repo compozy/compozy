@@ -78,6 +78,16 @@ const [source, stage, version] = process.argv.slice(2);
 const manifestPath = path.join(stage, "package.json");
 const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
 manifest.version = version;
+for (const group of ["dependencies", "peerDependencies", "optionalDependencies"]) {
+  for (const [name, range] of Object.entries(manifest[group] ?? {})) {
+    if (name.startsWith("@compozy/") && range === "workspace:*") {
+      manifest[group][name] = version;
+    }
+  }
+}
+if (JSON.stringify(manifest).includes('"workspace:')) {
+  throw new Error("The published SDK manifest contains a workspace dependency.");
+}
 fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
 
 if (fs.existsSync(path.join(source, "src/version.ts"))) {

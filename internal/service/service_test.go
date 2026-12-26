@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -58,6 +59,85 @@ func TestUserServiceStatus(t *testing.T) {
 	}
 }
 
+func TestUserServiceIsolation(t *testing.T) {
+	t.Parallel()
+	for _, platform := range []string{linuxPlatform, darwinPlatform} {
+		for _, problem := range []string{"malformed", "unreadable"} {
+			t.Run("Should preserve a registration that is "+problem+" on "+platform, func(t *testing.T) {
+				t.Parallel()
+				manager := Manager{
+					operatorHome: t.TempDir(), home: "/test/home", binary: "/bin/compozy", platform: platform,
+					command: func(context.Context, string, ...string) (string, error) {
+						t.Fatal("cannot manage a service without proof of its home")
+						return "", nil
+					},
+				}
+				path := manager.unitPath()
+				if platform == darwinPlatform {
+					path = manager.plistPath()
+				}
+				data := []byte("incomplete registration")
+				if problem == "unreadable" {
+					// A directory fails ReadFile even under a privileged test runner.
+					if err := os.MkdirAll(path, 0o700); err != nil {
+						t.Fatal(err)
+					}
+				} else if err := writeService(path, data); err != nil {
+					t.Fatal(err)
+				}
+				for _, action := range []func(context.Context) (Result, error){manager.Install, manager.Uninstall} {
+					if _, err := action(t.Context()); err == nil {
+						t.Fatal("managed an unverified service registration")
+					}
+					if problem == "unreadable" {
+						if info, err := os.Stat(path); err != nil || !info.IsDir() {
+							t.Fatalf("the unreadable registration changed: %v", err)
+						}
+					} else if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, data) {
+						t.Fatalf("the incomplete registration changed: %q, %v", got, err)
+					}
+				}
+			})
+		}
+
+		t.Run("Should keep the registered home for "+platform, func(t *testing.T) {
+			t.Parallel()
+			manager := Manager{
+				operatorHome: t.TempDir(),
+				home:         "/test/first",
+				binary:       "/bin/compozy",
+				platform:     platform,
+				command: func(context.Context, string, ...string) (string, error) {
+					t.Fatal("unexpected service command")
+					return "", nil
+				},
+			}
+			path, data := manager.unitPath(), []byte(manager.unit())
+			if platform == darwinPlatform {
+				var err error
+				path = manager.plistPath()
+				data, err = manager.plist()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := writeService(path, data); err != nil {
+				t.Fatal(err)
+			}
+			manager.home = "/test/second"
+			for _, action := range []func(context.Context) (Result, error){manager.Install, manager.Uninstall} {
+				if _, err := action(t.Context()); err == nil || !strings.Contains(err.Error(), "COMPOZY_HOME") {
+					t.Fatalf("foreign home error = %v", err)
+				}
+				got, err := os.ReadFile(path)
+				if err != nil || !bytes.Equal(got, data) {
+					t.Fatalf("registration changed, got %q, %v", got, err)
+				}
+			}
+		})
+	}
+}
+
 func TestUserServiceInstall(t *testing.T) {
 	t.Parallel()
 	t.Run("Should replace an installed systemd unit with conflict handling", func(t *testing.T) {
@@ -68,7 +148,10 @@ func TestUserServiceInstall(t *testing.T) {
 			binary:       "/bin/compozy",
 			platform:     linuxPlatform,
 		}
-		if err := writeService(manager.unitPath(), []byte("old unit")); err != nil {
+		if err := writeService(
+			manager.unitPath(),
+			[]byte("ExecStart=/bin/old\nEnvironment="+systemdQuote("COMPOZY_HOME="+manager.home)+"\n"),
+		); err != nil {
 			t.Fatal(err)
 		}
 		var commands []string
@@ -88,7 +171,7 @@ func TestUserServiceInstall(t *testing.T) {
 		if err != nil || !status.Installed || status.Running {
 			t.Fatalf("service install status = %+v, %v, want installed and stopped", status, err)
 		}
-		want := []string{"show-environment", "daemon-reload", "enable", "restart", "show"}
+		want := []string{"show", "show-environment", "daemon-reload", "enable", "restart", "show"}
 		if !slices.Equal(commands, want) {
 			t.Fatalf("systemd install commands = %v, want %v", commands, want)
 		}
@@ -126,6 +209,7 @@ func TestUserServiceInstall(t *testing.T) {
 		for _, want := range []string{
 			"<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>",
 			"<string>--internal-service</string>",
+			"<key>ExitTimeOut</key><integer>90</integer>",
 		} {
 			if !strings.Contains(string(data), want) {
 				t.Fatalf("LaunchAgent missing %q: %s", want, data)
@@ -269,6 +353,8 @@ func TestUserServiceStop(t *testing.T) {
 					switch args[0] {
 					case "print":
 						return fmt.Sprintf("\tpid = %d\n", os.Getpid()), nil
+					case "print-disabled":
+						return "", nil
 					case "bootout":
 						unloaded = true
 						return "", result
@@ -305,6 +391,29 @@ func TestUserServiceStop(t *testing.T) {
 		}
 		if err := manager.Stop(t.Context()); !errors.Is(err, refused) {
 			t.Fatalf("Stop() = %v, want the launchd refusal", err)
+		}
+	})
+}
+
+func TestSystemdSystemRestart(t *testing.T) {
+	t.Parallel()
+	t.Run("Should let the owner restart a system daemon without a privileged command", func(t *testing.T) {
+		t.Parallel()
+		if !inSystemdSystemUnit("0::/system.slice/compozy.service\n") ||
+			inSystemdSystemUnit("0::/user.slice/app.slice/compozy.service\n") {
+			t.Fatal("wrong system unit match")
+		}
+		const output = "Restart=on-failure\nMainPID=123\n"
+		owner, err := systemdSystemSupervisor(output, "123")
+		if err != nil || owner != systemManager ||
+			!errors.Is(owner.RestartAfterShutdown(t.Context()), ErrRestartSystemUnit) {
+			t.Fatalf("restart owner = %q, %v", owner, err)
+		}
+		if got, err := systemdSystemSupervisor(output, "124"); got != "" || err != nil {
+			t.Fatalf("child supervisor = %q, %v", got, err)
+		}
+		if _, err := systemdSystemSupervisor("MainPID=123\nRestart=no\n", "123"); err == nil {
+			t.Fatal("accepted unit without restart policy")
 		}
 	})
 }

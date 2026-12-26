@@ -298,14 +298,51 @@ func (q *Queries) RestoreAdminTunnelTakedown(ctx context.Context, arg RestoreAdm
 	return err
 }
 
+const restoreBillingAccounts = `-- name: RestoreBillingAccounts :many
+SELECT a.id, a.state, (
+    EXISTS (SELECT 1 FROM devices d WHERE d.account_id = a.id AND d.kind = 'mobile')
+    OR EXISTS (SELECT 1 FROM store_purchase_intents i WHERE i.account_id = a.id)
+    OR EXISTS (SELECT 1 FROM subscriptions s WHERE s.account_id = a.id AND s.source IN ('apple', 'google_play'))
+)::boolean AS store_candidate
+FROM accounts a ORDER BY a.id
+`
+
+type RestoreBillingAccountsRow struct {
+	ID             string
+	State          string
+	StoreCandidate bool
+}
+
+func (q *Queries) RestoreBillingAccounts(ctx context.Context) ([]RestoreBillingAccountsRow, error) {
+	rows, err := q.db.Query(ctx, restoreBillingAccounts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RestoreBillingAccountsRow{}
+	for rows.Next() {
+		var i RestoreBillingAccountsRow
+		if err := rows.Scan(&i.ID, &i.State, &i.StoreCandidate); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const restoreKnownTunnels = `-- name: RestoreKnownTunnels :many
-SELECT hostname, generation, cf_tunnel_id FROM tunnels WHERE state <> 'deleted' ORDER BY hostname
+SELECT computer_id, hostname, generation, cf_tunnel_id, state FROM tunnels WHERE state <> 'deleted' ORDER BY hostname
 `
 
 type RestoreKnownTunnelsRow struct {
+	ComputerID string
 	Hostname   string
 	Generation int64
 	CfTunnelID pgtype.Text
+	State      string
 }
 
 func (q *Queries) RestoreKnownTunnels(ctx context.Context) ([]RestoreKnownTunnelsRow, error) {
@@ -317,7 +354,13 @@ func (q *Queries) RestoreKnownTunnels(ctx context.Context) ([]RestoreKnownTunnel
 	items := []RestoreKnownTunnelsRow{}
 	for rows.Next() {
 		var i RestoreKnownTunnelsRow
-		if err := rows.Scan(&i.Hostname, &i.Generation, &i.CfTunnelID); err != nil {
+		if err := rows.Scan(
+			&i.ComputerID,
+			&i.Hostname,
+			&i.Generation,
+			&i.CfTunnelID,
+			&i.State,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

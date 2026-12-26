@@ -38,6 +38,7 @@ type ServiceConfig struct {
 }
 
 type Manager struct {
+	downloads        downloadBudget
 	finishSeq        uint64
 	unloads          map[pageKey]*pageUnload
 	nextPage         atomic.Uint64
@@ -156,6 +157,7 @@ func NewService(options *ServiceConfig) *Manager {
 	}
 	cfg.initRuntime()
 	m := &Manager{
+		downloads:        downloadBudget{limit: maxDownloadStorageBytes},
 		cfg:              cfg,
 		unloads:          make(map[pageKey]*pageUnload),
 		pending:          make(map[pageKey]*liveTab),

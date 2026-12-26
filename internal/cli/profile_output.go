@@ -239,7 +239,7 @@ func profileOperationsBundle(items []contract.ProfileOperation) outputBundle {
 		items,
 		items,
 		"",
-		[]string{"ID", cliKindHeader, cliProfileHeader, cliStatusHeader, cliStepHeader, "ERROR"},
+		[]string{"ID", cliKindHeader, cliProfileHeader, cliStatusHeader, cliStepHeader, cliErrorHeader},
 		"profile_operations",
 		[]string{"id", cliKindKey, profileFlagName, automationStatusKey, "step", automationErrorKey},
 		func(item contract.ProfileOperation) []string {

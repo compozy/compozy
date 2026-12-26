@@ -105,7 +105,8 @@ func (s *Service) finishMobileOAuth(
 	}
 	verifier, err := s.seal.Open(nil, nil, attempt.EncryptedVerifier, attempt.StateHash)
 	if err != nil || !ValidSecret(string(verifier)) {
-		return "", errOAuthState
+		s.cfg.Logger.ErrorContext(ctx, "Cannot open the saved mobile verifier", providerField, cb.Provider)
+		return "", errVerifier
 	}
 	verified, err := s.oauth.exchange(
 		ctx, s.issuer, attempt.OAuthAttempt, cb.Code, string(verifier), cb.Apple, s.now(),
@@ -125,7 +126,7 @@ func (s *Service) finishMobileOAuth(
 // shows only the code, so an internal cause goes to the log.
 func (s *Service) failMobileOAuth(ctx context.Context, attempt store.MobileOAuthAttempt, cause error) string {
 	if attempt.Purpose == remoteproto.MobilePurposeEnroll {
-		s.countSignIn(attempt.Provider, resultError, false)
+		s.countSignIn(attempt.Provider, signInFailureResult(cause), false)
 		s.countMobileSignIn(attempt.Provider, false)
 	}
 	cause = s.failOAuth(ctx, attempt.OAuthAttempt, cause)

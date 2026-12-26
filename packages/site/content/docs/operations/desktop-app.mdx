@@ -39,6 +39,9 @@ The archive contains `manifest.json` and may include bounded, redacted tails fro
 the cause of each error. The archive excludes `compozy.log`, raw logs,
 databases, configuration, credentials, sessions, and transcripts.
 
+CompozyOS keeps your exported archives until you delete them. At the next export, it removes incomplete desktop archives older than 24 hours.
+Windows sign-out and restart count as a clean exit. Automatic recovery keeps a minimized or hidden window in its previous state.
+
 ## Log paths
 
 The app uses the active `COMPOZY_HOME` on each platform. On Windows, the default home is
@@ -61,6 +64,9 @@ Install the package for your x64 Linux system. The AppImage carries a static run
 ```bash
 ./CompozyOS-<version>-linux-x64.AppImage --appimage-extract-and-run
 ```
+
+On Ubuntu 24.04 and later, AppArmor can restrict the Chromium sandbox in the AppImage.
+If CompozyOS warns that the sandbox is off, close the app. Install the `.deb` package before you open untrusted pages.
 
 If Electron exits before the product window opens, inspect `desktop.log`, verify the downloaded
 artifact against the release checksum, and reinstall the current package. Do not add graphics
@@ -196,6 +202,17 @@ and context-menu preferences; no daemon `config.toml` key is needed.
 On macOS, the menu bar has the standard commands of an app. Press `Command` + `,` to open Settings,
 `Command` + `M` to minimize the app window, and `Control` + `Command` + `F` for full screen.
 `Command` + `W` closes the CompozyOS window in focus and does not quit the app.
+
+## Tray and window close
+
+The tray icon shows idle, agent activity, or the number of items that need you. Select the count to open the bell.
+Select **Open CompozyOS** to restore the window.
+
+By default, the native close button quits the app. The daemon and active work continue.
+In **Settings → General → Advanced**, set `desktop.close_behavior` to `ask` for a choice or `tray` to hide the window.
+During runtime recovery, select **Open CompozyOS** in the tray to see progress or retry a failed start.
+On Linux, CompozyOS quits if it cannot confirm that the desktop has a tray.
+The **Quit** command still checks for unsaved edits.
 
 ## Attention count on the app icon
 

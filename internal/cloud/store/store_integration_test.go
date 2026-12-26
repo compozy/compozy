@@ -25,6 +25,38 @@ import (
 func TestCloudStore(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should keep active sessions and unapplied receipts while cleanup advances in batches", func(t *testing.T) {
+		t.Parallel()
+		conn, cloud := openCloudStore(t, remotetest.NewDatabase(t))
+		ctx := t.Context()
+		now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+		_, err := conn.Exec(ctx, `INSERT INTO accounts (id, email, name, first_sign_in_provider)
+			VALUES ('acc_cleanup', 'owner@example.test', 'Owner', 'github');
+			INSERT INTO cloud_web_sessions (id_sha256, account_id, expires_at)
+			SELECT convert_to(i::text, 'UTF8'), 'acc_cleanup', '2026-01-01' FROM generate_series(1,501) i;
+			INSERT INTO cloud_web_sessions (id_sha256, account_id, expires_at)
+			VALUES ('live', 'acc_cleanup', '2026-12-01');
+			INSERT INTO revenuecat_events (event_id, type, received_at, applied_at)
+			VALUES ('pending', 'renewal', '2026-01-01', NULL), ('old', 'renewal', '2026-01-01', '2026-01-01');
+			INSERT INTO stripe_events (event_id, type, received_at, processed_at)
+			VALUES ('recent', 'paid', '2026-11-01', '2026-11-01'), ('old', 'paid', '2026-01-01', '2026-01-01')`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []int{2, 1} {
+			if err := cloud.CompactExpiredRecords(ctx, now); err != nil {
+				t.Fatal(err)
+			}
+			var sessions int
+			var stripe, revenue string
+			err := conn.QueryRow(ctx, `SELECT count(*), (SELECT event_id FROM stripe_events),
+				(SELECT event_id FROM revenuecat_events) FROM cloud_web_sessions`).Scan(&sessions, &stripe, &revenue)
+			if err != nil || sessions != want || stripe != "recent" || revenue != "pending" {
+				t.Fatalf("sessions = %d, Stripe = %q, RevenueCat = %q: %v", sessions, stripe, revenue, err)
+			}
+		}
+	})
+
 	t.Run("Should retain the deletion recipient and job language after account removal", func(t *testing.T) {
 		t.Parallel()
 		conn, cloud := openCloudStore(t, remotetest.NewDatabase(t))

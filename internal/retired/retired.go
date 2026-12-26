@@ -7,7 +7,7 @@ import (
 )
 
 // RemovalVersion is the breaking release version where the Task product surface was retired.
-const RemovalVersion = "v0.9.0"
+const RemovalVersion = "v0.8.5"
 
 // Surface identifies a persisted-input or public-boundary namespace that recognizes retired names.
 type Surface string

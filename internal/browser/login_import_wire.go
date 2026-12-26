@@ -8,6 +8,7 @@ const (
 	ErrorCodeLoginImportMissing        ErrorCode = "browser_login_import_missing"
 	ErrorCodeLoginImportNeedsApp       ErrorCode = "browser_login_import_needs_app"
 	ErrorCodeLoginImportBusy           ErrorCode = "browser_login_import_busy"
+	ErrorCodeLoginImportUnsignedDaemon ErrorCode = "browser_login_import_unsigned_daemon"
 	ErrorCodeLoginImportUnprotected    ErrorCode = "browser_login_import_unprotected"
 	ErrorCodeLoginImportCustomBrowser  ErrorCode = "browser_login_import_custom_browser"
 	ErrorCodeLoginImportPromptRequired ErrorCode = "browser_login_import_prompt_required"

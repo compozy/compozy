@@ -45,7 +45,9 @@ func (q *Queries) HasPermissionOccurrence(ctx context.Context, arg HasPermission
 
 const listRecentAttentionSessionIDs = `-- name: ListRecentAttentionSessionIDs :many
 SELECT id FROM (
- SELECT id, attention_changed_at AS changed_at FROM sessions WHERE attention_changed_at >= ?1
+ SELECT changed.id, changed.attention_changed_at AS changed_at FROM sessions AS changed WHERE changed.attention_changed_at >= ?1
+ UNION ALL
+ SELECT reminders.id, reminders.later_returned_at AS changed_at FROM sessions AS reminders WHERE reminders.later_returned_at >= ?1
  UNION ALL
  SELECT session_id AS id, created_at AS changed_at FROM session_pending_interactions
  WHERE created_at >= ?1

@@ -4,7 +4,6 @@ Only valid JSON-RPC lines are written to stdout. Diagnostics go to stderr.
 """
 
 import copy
-import json
 import os
 import signal
 import sys
@@ -25,7 +24,7 @@ from rpc_protocol import (
     make_error,
     make_result,
     parse_envelope,
-    reject_json_constant,
+    parse_line,
     serialize_message,
     validate_initialize,
     validate_poll_params,
@@ -100,7 +99,7 @@ class UpgraderServer:
     def handle_line(self, line):
         """Parse one stdio line and return a response dict, if any."""
         try:
-            msg = json.loads(line, parse_constant=reject_json_constant)
+            msg = parse_line(line)
         except (ValueError, TypeError, RecursionError):
             return make_error(None, -32700, "parse error")
         try:
@@ -295,7 +294,7 @@ class UpgraderServer:
                 if not line.strip():
                     continue
                 try:
-                    msg = json.loads(line, parse_constant=reject_json_constant)
+                    msg = parse_line(line)
                 except (ValueError, TypeError, RecursionError):
                     if not self._write_response(
                         out_stream, make_error(None, -32700, "parse error")

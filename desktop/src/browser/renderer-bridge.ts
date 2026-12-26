@@ -89,6 +89,7 @@ function validEvent(
     case "download":
       return (
         validBrowserID(value.download_id) &&
+        (value.reason === undefined || (value.state === "failed" && value.reason === "expired")) &&
         typeof value.filename === "string" &&
         value.filename.length > 0 &&
         value.filename.length <= 255 &&

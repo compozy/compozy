@@ -1,3 +1,4 @@
+import { rmSync, writeFileSync } from "node:fs";
 import { lstat, readFile, rm } from "node:fs/promises";
 
 import { writeFileAtomic } from "../files/atomic-write";
@@ -40,7 +41,10 @@ export async function readStartupMarker(path: string): Promise<StartupMarker | n
   } catch {
     return null;
   }
-  return validMarker(value) ? value : null;
+  if (!validMarker(value)) return null;
+  // A publication can finish after Windows sends session-end. Ignore only that exact boot.
+  const ended = await readFile(path + ".ended", "utf8").catch(() => undefined);
+  return ended === value.boot_id ? null : value;
 }
 
 export async function writeStartupMarker(path: string, marker: StartupMarker): Promise<void> {
@@ -49,4 +53,12 @@ export async function writeStartupMarker(path: string, marker: StartupMarker): P
 
 export async function removeStartupMarker(path: string): Promise<void> {
   await rm(path, { force: true });
+}
+
+/** Windows can end the process as soon as this notification returns. */
+export function markWindowsSessionEnd(path: string, bootID: string): void {
+  const receipt = path + ".ended";
+  rmSync(receipt, { force: true });
+  writeFileSync(receipt, bootID, { mode: 0o600, flag: "wx" });
+  rmSync(path, { force: true });
 }

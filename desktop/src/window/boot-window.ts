@@ -3,7 +3,12 @@ import { BrowserWindow, type WebContents } from "electron";
 
 import type { ShellSnapshot } from "../state/app-state";
 import { linuxWindowIcon } from "./product-window-chrome";
-import { presentWindow, type WindowPresentation } from "./window-presentation";
+import {
+  focusProduct,
+  presentWindow,
+  recoveryPresentation,
+  type WindowPresentation,
+} from "./window-presentation";
 import type { WindowTheme } from "./window-theme";
 
 /** The boot window: a wide frame so the journey and its progress sit side by side (#1549). */
@@ -20,8 +25,9 @@ function bootWindowChrome(platform: NodeJS.Platform) {
 
 export class BootWindow {
   readonly #window: BrowserWindow;
-  readonly #presentation: WindowPresentation;
+  #presentation: WindowPresentation;
   #lastSnapshot: ShellSnapshot;
+  #ready = false;
 
   constructor(options: {
     pagePath: string;
@@ -58,6 +64,7 @@ export class BootWindow {
     this.#window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     this.#window.webContents.on("will-navigate", event => event.preventDefault());
     this.#window.webContents.on("did-finish-load", () => {
+      this.#ready = true;
       this.render(this.#lastSnapshot);
       presentWindow(this.#window, this.#presentation);
     });
@@ -71,10 +78,19 @@ export class BootWindow {
     if (!this.#window.isDestroyed()) this.#window.webContents.send("boot:state", snapshot);
   }
 
-  show(): void {
-    if (!this.#window.isDestroyed()) {
-      presentWindow(this.#window, this.#presentation);
-    }
+  presentation(): WindowPresentation {
+    // A fast runtime restart can replace the boot window before its first paint.
+    if (!this.#ready) return this.#presentation;
+    const mode = recoveryPresentation(this.#window, this.#presentation);
+    // An inactive first launch restores saved geometry without taking keyboard focus.
+    return mode === "background" && this.#presentation === "inactive" ? "inactive" : mode;
+  }
+
+  show(): boolean {
+    if (this.#window.isDestroyed()) return false;
+    this.#presentation = "foreground";
+    if (this.#ready) focusProduct(this.#window);
+    return true;
   }
 
   /** The boot page, or `null` after the window closed. */

@@ -12,13 +12,17 @@ import { applyTitleBadge, resetTitleBadge } from "../lib/document-title";
  * backgrounded — no focus, no permission prompt, no setup — and clear at zero
  * and on unmount.
  */
-export function useDocumentTitleBadge(count: number): void {
+export function useDocumentTitleBadge(
+  count: number,
+  working = false,
+  closeBehavior = "quit"
+): void {
   useEffect(() => {
     applyTitleBadge(count);
     return resetTitleBadge;
   }, [count]);
   useEffect(() => {
-    reportDesktopAttentionBadge(count);
-  }, [count]);
+    reportDesktopAttentionBadge(count, working, closeBehavior);
+  }, [count, working, closeBehavior]);
   useEffect(() => () => reportDesktopAttentionBadge(0), []);
 }

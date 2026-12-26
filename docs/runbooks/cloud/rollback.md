@@ -8,3 +8,5 @@ Keep legacy replicas outside the refresh pool. Verify that two replicas return t
 Use a test device and fresh proofs. A device with a revoked session must sign in again.
 
 Keep current signing secrets and any emergency retirements. Keep the current Goose migration history. A version that cannot use the expanded schema requires a forward compatibility fix or a different prior tag. Record the failed and restored revisions in the incident, then check activation and existing computer reconnects.
+
+Use the [deployment checks](deploy.md#deployment-checks) to confirm the revision and settings on both instances. For emergency changes, [hold ingress](restore.md#hold-ingress) until the smoke checks pass.

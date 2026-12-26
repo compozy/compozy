@@ -187,19 +187,20 @@ export function saveBrowserDownload(
   const id = randomUUID();
   const name = downloadName(item.getFilename());
   let file: Pick<ReturnType<typeof reserveDownload>, "path" | "discard"> | undefined;
-  const notify = (state: "progressing" | "kept" | "failed" | "cancelled") => {
+  const notify = (state: "progressing" | "kept" | "failed" | "cancelled", reason?: "expired") => {
     if (product.isDestroyed() || product.mainFrame.origin !== origin) return;
     product.send("browser:download", {
       tab_id: tabId,
       download_id: id,
       filename: file && !keep ? basename(file.path) : name,
       state,
+      ...(reason && { reason }),
       received: Math.max(0, item.getReceivedBytes()),
       total: Math.max(0, item.getTotalBytes()),
     });
   };
-  const fail = (state: "failed" | "cancelled" = "failed") => {
-    notify(state);
+  const fail = (state: "failed" | "cancelled" = "failed", reason?: "expired") => {
+    notify(state, reason);
     try {
       file?.discard();
     } catch {
@@ -241,7 +242,10 @@ export function saveBrowserDownload(
     downloads.delete(id);
     retry.stop();
     item.off("updated", updated);
-    if (state !== "completed") return fail(cancelled ? "cancelled" : "failed");
+    if (state !== "completed") {
+      if (cancelled) return fail("cancelled");
+      return fail("failed", retry.expired ? "expired" : undefined);
+    }
     const saved = (target: string) => {
       rememberFile(product, id, target);
       if (product.isDestroyed() || product.mainFrame.origin !== origin) return;

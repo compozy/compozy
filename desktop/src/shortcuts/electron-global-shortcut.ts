@@ -1,4 +1,6 @@
-import type { GlobalShortcutLike } from "./global-shortcut-policy";
+import type { ProductWindow } from "../window/product-window";
+import { detectAccessibility } from "./accessibility";
+import { GlobalShortcutPolicy, type GlobalShortcutLike } from "./global-shortcut-policy";
 
 export class ElectronGlobalShortcut implements GlobalShortcutLike {
   readonly #delegate: GlobalShortcutLike;
@@ -30,4 +32,36 @@ export class ElectronGlobalShortcut implements GlobalShortcutLike {
     callback();
     return true;
   }
+}
+
+export function desktopShortcuts(
+  globalShortcut: GlobalShortcutLike,
+  systemPreferences: Pick<Electron.SystemPreferences, "isTrustedAccessibilityClient">,
+  product: () => Pick<ProductWindow, "focus" | "send"> | null,
+  wayland: boolean,
+  e2e: boolean
+) {
+  const shortcutRuntime = new ElectronGlobalShortcut(globalShortcut);
+  const shortcutPolicy = new GlobalShortcutPolicy({
+    globalShortcut: shortcutRuntime,
+    wayland,
+    accessibility: () =>
+      e2e
+        ? { allowed: true }
+        : detectAccessibility({
+            platform: process.platform,
+            isTrusted: () => systemPreferences.isTrustedAccessibilityClient(false),
+          }),
+    onInvoke: commandID => {
+      product()?.focus();
+      product()?.send("shell:summon", { command_id: commandID });
+    },
+  });
+  if (e2e) {
+    Reflect.set(globalThis, "__compozyGlobalShortcutInvoke", (accelerator: string) =>
+      shortcutRuntime.invokeForE2E(accelerator)
+    );
+  }
+
+  return shortcutPolicy;
 }

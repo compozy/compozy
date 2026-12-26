@@ -1,6 +1,6 @@
 ---
 title: Import logins from Dia
-type: feat
+type: feature
 ---
 
 - On a Mac, **Browser** can now import your logins from Dia, in addition to Chrome. If you have both browsers, select **Chrome** or **Dia** before the import.

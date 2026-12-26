@@ -43,7 +43,15 @@ Browser Quality · S8 · US-017, US-020 · E2E-009, E2E-012
       Verify that each file saves and that the page stays visible.
     - Start a slow download and select five more links. Open **Downloads**. Verify a progress bar for the first file
       and **Waiting to download** for the others. Reconnect the tab. Verify the same list.
+    - Keep a file in transfer for 30 minutes with slow, continuous data. Check that it fails and the next file starts.
+    - On Desktop, check the 30-minute limit message. Change the language and check the same row again.
+      Close the tab during another transfer.
+      Verify the notification gives the same reason in English and Brazilian Portuguese.
     - Stop the server during a download. Wait one minute. Verify the reason in the row and that the next file starts.
+    - Use a test home with retained downloads near 20 GiB. Start two transfers in different projects.
+      Verify that the total stays within the limit. Verify the storage error in English and Brazilian Portuguese.
+    - Dismiss the rows and restart the daemon. Verify that the retained files still count.
+      After the files expire and cleanup finishes, verify that another download succeeds.
     - Let an agent download two files. Verify that nothing saves until you select **Save**.
     - Check the toolbar count, file names and sizes. Save one and select **Clear list**.
 18. Reconnect the tab. Verify that neither file returns and inline images do not appear as downloads.

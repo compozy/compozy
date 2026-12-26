@@ -94,7 +94,7 @@ func (e *Emitter) relayAll(
 		result, err := e.relay.Send(ctx, remoteproto.PushRelayRequest{
 			EventID: event.EventID, Kind: string(event.Kind), SessionID: event.SessionID,
 			WorkspaceID: event.WorkspaceID, RequestID: event.RequestID, GroupKey: event.GroupKey,
-			Seq: event.Seq, Silent: event.Silent, Envelopes: part,
+			Seq: event.Seq, Silent: event.Silent, Envelopes: part, ExpiresAt: event.ExpiresAt,
 		})
 		if err != nil {
 			return combined, err

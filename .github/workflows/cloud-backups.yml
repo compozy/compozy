@@ -30,8 +30,8 @@ jobs:
     timeout-minutes: 30
     environment: cloud-backups-${{ matrix.target }}
     concurrency:
-      group: cloud-backups-${{ matrix.target }}
-      cancel-in-progress: false
+      group: ${{ (github.event.schedule == '37 2 * * *' || inputs.kind == 'dump') && 'compozy-cloud-deploy' || 'cloud-backups' }}-${{ matrix.target }}
+      queue: max
     env:
       COMPOZY_CLOUD_ENV: ${{ matrix.target }}
       COMPOZY_CLOUD_NEON_DIRECT_URL: ${{ secrets.COMPOZY_CLOUD_NEON_DIRECT_URL }}

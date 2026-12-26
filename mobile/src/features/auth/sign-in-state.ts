@@ -60,6 +60,8 @@ export function signInMessage(state: SignInState, locale: Locale): SignInMessage
   }
   if (state.status !== "error") return null;
   switch (state.error) {
+    case "app_update_required":
+      return { text: m.mobile_auth_app_update_required({}, { locale }), action: null };
     case "offline":
       return { text: m.mobile_auth_offline({}, { locale }), action: "retry" };
     case "account_suspended":

@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -18,6 +19,7 @@ import (
 // flakeReceipt records a recovered test, not a successful whole-job rerun.
 // Attempt is one-based; RunAttempt distinguishes manual GitHub job reruns.
 type flakeReceipt struct {
+	Failure    string `json:"failure,omitempty"`
 	Suite      string `json:"suite"`
 	Test       string `json:"test"`
 	Job        string `json:"job"`
@@ -145,8 +147,27 @@ func readGoFlakeFile(path string) (flakes []flakeReceipt, err error) {
 	return readGoFlakes(file)
 }
 
+// Keep source positions and known failure classes. Raw output can contain private data.
+var goTestLocation = regexp.MustCompile(`^\s*([A-Za-z0-9_]+_test\.go:[0-9]+):`)
+
+func goFailureHint(output string) string {
+	site := goTestLocation.FindStringSubmatch(output)
+	if site == nil {
+		return ""
+	}
+	for _, kind := range []string{
+		"context deadline exceeded", "context canceled", "database is locked", "SQLITE_BUSY", "timed out",
+	} {
+		if strings.Contains(output, kind) {
+			return site[1] + " " + kind
+		}
+	}
+	return site[1]
+}
+
 func readGoFlakes(reader io.Reader) ([]flakeReceipt, error) {
 	type outcome struct {
+		failure string
 		failed  bool
 		last    string
 		attempt int
@@ -161,11 +182,24 @@ func readGoFlakes(reader io.Reader) ([]flakeReceipt, error) {
 		if err := json.Unmarshal(scanner.Bytes(), &event); err != nil {
 			return nil, fmt.Errorf("decode gotest event at line %d: %w", line, err)
 		}
-		if event.Test == "" || (event.Action != "pass" && event.Action != "fail" && event.Action != "skip") {
+		if event.Test == "" {
 			continue
 		}
 		key := event.Package + "#" + event.Test
 		result := outcomes[key]
+		switch event.Action {
+		case "output":
+			if !result.failed {
+				if hint := goFailureHint(event.Output); hint != "" {
+					result.failure = hint
+					outcomes[key] = result
+				}
+			}
+			continue
+		case "pass", "fail", "skip":
+		default:
+			continue
+		}
 		result.attempt++
 		result.failed = result.failed || event.Action == "fail"
 		result.last = event.Action
@@ -184,7 +218,10 @@ func readGoFlakes(reader io.Reader) ([]flakeReceipt, error) {
 			)
 		}
 		if result.failed && result.last == "pass" {
-			flakes = append(flakes, flakeReceipt{Suite: "go", Test: name, Attempt: result.attempt})
+			flakes = append(
+				flakes,
+				flakeReceipt{Suite: "go", Test: name, Attempt: result.attempt, Failure: result.failure},
+			)
 		}
 	}
 	// Go repeats ancestor outcomes when rerunning a subtest. Attribute the

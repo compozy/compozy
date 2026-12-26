@@ -65,7 +65,8 @@ function harness(platform: NodeJS.Platform = "darwin") {
     (pixels: Buffer, size: { width: number; height: number }) =>
       ({ pixels, size }) as unknown as NativeImage
   );
-  const badge = new AttentionBadge({ setBadgeCount }, platform, { createFromBitmap });
+  const tray = vi.fn();
+  const badge = new AttentionBadge({ setBadgeCount }, platform, { createFromBitmap }, tray);
   const reveal = vi.fn();
   const locale = { preference: "system" as const, set: vi.fn() };
   const controller = new ProductBridgeController({
@@ -100,6 +101,7 @@ function harness(platform: NodeJS.Platform = "darwin") {
     locale,
     controller,
     badge,
+    tray,
     setBadgeCount,
     reveal,
     listOpenTargets,
@@ -249,6 +251,25 @@ describe("product bridge controller", () => {
     await setBadge(7);
     run.controller.unregister();
     expect(run.setBadgeCount).toHaveBeenLastCalledWith(0);
+  });
+
+  it("Should refresh the tray at zero and discard stale activity after a crash", async () => {
+    const run = harness();
+    run.badge.follow("product");
+    await run.invoke(
+      run.productEvent,
+      { count: 0, working: true, close_behavior: "tray" },
+      "attention.set_badge"
+    );
+    expect(run.tray).toHaveBeenLastCalledWith(0, true, "tray");
+    await run.invoke(
+      run.productEvent,
+      { count: 2, working: false, close_behavior: "ask" },
+      "attention.set_badge"
+    );
+    expect(run.tray).toHaveBeenLastCalledWith(2, false, "ask");
+    run.productContents.emit("render-process-gone");
+    expect(run.tray).toHaveBeenLastCalledWith(0, false, "quit");
   });
 
   it("Should accept a badge count only from the product main frame", async () => {

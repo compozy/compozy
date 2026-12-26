@@ -64,6 +64,7 @@ const (
 	cliSourcesValue          = "Sources"
 	cliCancelIDUse           = "cancel <id>"
 	cliRunsKey               = "runs"
+	cliErrorHeader           = "ERROR"
 	cliStatusHeader          = "STATUS"
 	cliStateHeader           = "STATE"
 	cliItemHeader            = "ITEM"

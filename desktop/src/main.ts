@@ -1,5 +1,4 @@
-import { homedir } from "node:os";
-import { registerLinuxDesktop } from "./deep-links/linux-registration";
+import { configureWayland, prepareLinuxDesktop, sandboxAlert } from "./window/linux-desktop";
 
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
@@ -48,26 +47,25 @@ import { DesktopLogger } from "./logging/desktop-logger";
 import { logProcessErrors } from "./logging/process-errors";
 import { ShutdownSteps } from "./logging/shutdown-steps";
 import { resolveDesktopResourcePaths } from "./resources";
-import { AppStatePublisher } from "./state/app-state";
+import { AppStatePublisher, watchSessionEnd } from "./state/app-state";
 import { bootstrapFailure, startFailure } from "./boot/desktop-failure";
 import { AttentionBadge } from "./product/attention-badge";
 import { electronDirectoryDialog } from "./product/directory-dialog";
 import { createElectronFileOpener } from "./product/electron-file-opener";
 import { ProductBridgeController } from "./product/product-bridge-controller";
-import { detectAccessibility } from "./shortcuts/accessibility";
-import { ElectronGlobalShortcut } from "./shortcuts/electron-global-shortcut";
-import { GlobalShortcutPolicy } from "./shortcuts/global-shortcut-policy";
+import { desktopShortcuts } from "./shortcuts/electron-global-shortcut";
 import { AppUpdateConsumer } from "./update/app-update-consumer";
 import { ElectronUpdateInstaller } from "./update/electron-installer";
 import { OperationWatcher } from "./update/operation-watcher";
 import { UpdateTransitionClient } from "./update/transition-client";
+import { TrayStatus } from "./window/tray-status";
 import { BootWindow } from "./window/boot-window";
 import { ProductWindow } from "./window/product-window";
 import { operatorQuit, updateRestart } from "./window/unload-prompt";
 import { DesktopLocale } from "./window/desktop-locale";
 import { WindowTheme } from "./window/window-theme";
-import type { WindowPresentation } from "./window/window-presentation";
-import { applyDefaultDenyPermissions } from "./window/security";
+import { recoveryPresentation, type WindowPresentation } from "./window/window-presentation";
+import { applyDefaultDenyPermissions, removeDebugSwitches } from "./window/security";
 import { configureDiskCache, trimOversizedDiskCache } from "./window/cache-policy";
 import { installApplicationMenu } from "./window/application-menu";
 
@@ -105,11 +103,10 @@ const commandLineTool = createDesktopCommandLineTool(paths, logger, __COMPOZY_DE
 void cookieEncryptionActive().catch(error => logger.error("read the Electron fuses", error));
 
 if (app.isPackaged && !__COMPOZY_DESKTOP_E2E_BUILD__) {
-  for (const name of ["remote-debugging-port", "remote-debugging-pipe", "inspect", "inspect-brk"]) {
-    app.commandLine.removeSwitch(name);
-  }
+  removeDebugSwitches(app.commandLine);
 }
 
+const wayland = configureWayland(app.commandLine);
 app.setPath("userData", join(paths.home, "electron"));
 configureDiskCache(app.commandLine);
 refuseClientCertificates(app);
@@ -120,14 +117,11 @@ app.on("open-url", (event, url) => {
   product?.focus();
 });
 
-function resourcePaths() {
-  return resolveDesktopResourcePaths({
-    isPackaged: app.isPackaged,
-    resourcesPath: process.resourcesPath,
-    moduleDir: __dirname,
-    bundleRootEnv: process.env.COMPOZY_DESKTOP_BUNDLE_ROOT,
-  });
-}
+watchSessionEnd(
+  app,
+  () => publisher,
+  error => logger.error("record Windows session end", error)
+);
 
 /** Cancels and drains bootstrap before releasing shell resources for quit or installer handoff. */
 async function cleanup(): Promise<void> {
@@ -183,39 +177,44 @@ async function start(): Promise<void> {
     nativeTheme,
     path: join(paths.home, "desktop-theme.json"),
   });
-  const menu = () => installApplicationMenu(() => product, commandLineTool?.install);
+  let tray: TrayStatus | undefined;
+  const menu = () => {
+    installApplicationMenu(() => product, commandLineTool?.install);
+    tray?.refresh();
+  };
   const locale = new DesktopLocale(join(paths.home, "desktop-locale.json"), menu);
   await Promise.all([windowTheme.load(), locale.load(app.getPreferredSystemLanguages())]);
-  const resources = resourcePaths();
-  if (process.platform === "linux" && app.isPackaged) {
-    try {
-      await registerLinuxDesktop(
-        process.env.APPIMAGE || process.execPath,
-        app.getVersion(),
-        process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"),
-        resources.icon,
-        error => logger.error("install Linux desktop icon", error)
-      );
-    } catch (error) {
-      logger.error("register Linux desktop URI handler", error);
-    }
-  }
-  const shortcutRuntime = new ElectronGlobalShortcut(globalShortcut);
-  const shortcutPolicy = new GlobalShortcutPolicy({
-    globalShortcut: shortcutRuntime,
-    accessibility: () =>
-      __COMPOZY_DESKTOP_E2E_BUILD__
-        ? { allowed: true }
-        : detectAccessibility({
-            platform: process.platform,
-            isTrusted: () => systemPreferences.isTrustedAccessibilityClient(false),
-          }),
-    onInvoke: commandID => {
-      product?.focus();
-      product?.send("shell:summon", { command_id: commandID });
-    },
+  const resources = resolveDesktopResourcePaths({
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    moduleDir: __dirname,
+    bundleRootEnv: process.env.COMPOZY_DESKTOP_BUNDLE_ROOT,
   });
-  const attentionBadge = new AttentionBadge(app, process.platform, nativeImage);
+  if (process.platform === "linux" && app.isPackaged) {
+    await prepareLinuxDesktop(
+      resources.icon,
+      app.getVersion(),
+      app.commandLine,
+      sandboxAlert(dialog, __COMPOZY_DESKTOP_E2E_BUILD__),
+      (message, error) => logger.error(message, error)
+    );
+  }
+  const shortcutPolicy = desktopShortcuts(
+    globalShortcut,
+    systemPreferences,
+    () => product,
+    wayland,
+    __COMPOZY_DESKTOP_E2E_BUILD__
+  );
+  tray = new TrayStatus({
+    icon: resources.icon,
+    product: () => product,
+    showBoot: () => boot?.show() ?? false,
+    quit: requestQuit,
+    error: error => logger.error("desktop tray", error),
+    signal: bootstrapAbort.signal,
+  });
+  const attentionBadge = new AttentionBadge(app, process.platform, nativeImage, tray.update);
   productBridge = new ProductBridgeController({
     ipcMain,
     shortcuts: shortcutPolicy,
@@ -231,11 +230,6 @@ async function start(): Promise<void> {
     productTarget: () => product?.current() ?? null,
   });
   productBridge.register();
-  if (__COMPOZY_DESKTOP_E2E_BUILD__) {
-    Reflect.set(globalThis, "__compozyGlobalShortcutInvoke", (accelerator: string) =>
-      shortcutRuntime.invokeForE2E(accelerator)
-    );
-  }
   const statePublisher = await AppStatePublisher.create({
     path: paths.appRecord,
     appVersion: app.getVersion(),
@@ -249,12 +243,12 @@ async function start(): Promise<void> {
   publisher = statePublisher;
   /** Shows the boot window, reopening it (it presents itself on load) after the product closed it. */
   function showBootWindow(): void {
-    if (boot && !boot.isDestroyed()) return boot.show();
+    if (boot && !boot.isDestroyed()) return;
     boot = new BootWindow({
       pagePath: resources.page,
       preloadPath: resources.bootPreload,
       iconPath: resources.icon,
-      presentation: windowPresentation,
+      presentation: recoveryPresentation(product?.current()?.window, windowPresentation),
       theme: windowTheme,
       snapshot: statePublisher.snapshot(),
       onError: error => logger.error("load boot window", error),
@@ -375,7 +369,10 @@ async function start(): Promise<void> {
         windowStatePath: paths.windowState,
         preloadPath: resources.productPreload,
         iconPath: resources.icon,
-        presentation: windowPresentation,
+        // The operator can activate the boot window during initial startup or recovery.
+        presentation: () =>
+          boot && !boot.isDestroyed() ? boot.presentation() : windowPresentation,
+        onClose: (window, event) => void tray?.onClose(window, event),
         links,
         theme: windowTheme,
         onReady: async () => {

@@ -73,19 +73,18 @@ export function browserCanvasSize(
   picture?: BrowserBox
 ) {
   // Only page zoom can enlarge a streamed page. Leave excess pane space empty.
-  const frame = browserFrameRect(box, viewport, 1);
-  const width = Math.round(frame.width * dpr);
-  const height = Math.round(frame.height * dpr);
+  const logical = browserFrameRect(box, viewport, 1);
+  const width = Math.round(logical.width * dpr);
+  const height = Math.round(logical.height * dpr);
+  const frame = {
+    left: Math.round(logical.left * dpr) / dpr,
+    top: Math.round(logical.top * dpr) / dpr,
+    width: width / dpr,
+    height: height / dpr,
+  };
   const exact =
     !!picture && Math.abs(picture.width - width) <= 2 && Math.abs(picture.height - height) <= 2;
-  if (!exact) return { frame, width, height, exact };
-  const css = { width: picture.width / dpr, height: picture.height / dpr };
-  return {
-    frame: { left: (box.width - css.width) / 2, top: (box.height - css.height) / 2, ...css },
-    width: picture.width,
-    height: picture.height,
-    exact,
-  };
+  return { frame, width, height, exact };
 }
 
 export function browserPoint(

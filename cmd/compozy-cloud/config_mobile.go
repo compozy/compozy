@@ -8,17 +8,20 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/Masterminds/semver/v3"
+
 	"github.com/compozy/compozy/internal/cloud/auth"
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
 const (
-	envAppleTeamID     = "COMPOZY_CLOUD_APPLE_TEAM_ID"
-	envAppleKeyID      = "COMPOZY_CLOUD_APPLE_KEY_ID"
-	envApplePrivateKey = "COMPOZY_CLOUD_APPLE_PRIVATE_KEY" // #nosec G101 -- environment variable name.
-	envAppleServicesID = "COMPOZY_CLOUD_APPLE_SERVICES_ID"
-	envAppleBundleID   = "COMPOZY_CLOUD_APPLE_BUNDLE_ID"
-	envMobileRedirects = "COMPOZY_CLOUD_MOBILE_REDIRECT_URIS"
+	envAppleTeamID      = "COMPOZY_CLOUD_APPLE_TEAM_ID"
+	envAppleKeyID       = "COMPOZY_CLOUD_APPLE_KEY_ID"
+	envApplePrivateKey  = "COMPOZY_CLOUD_APPLE_PRIVATE_KEY" // #nosec G101 -- environment variable name.
+	envAppleServicesID  = "COMPOZY_CLOUD_APPLE_SERVICES_ID"
+	envAppleBundleID    = "COMPOZY_CLOUD_APPLE_BUNDLE_ID"
+	envMobileMinVersion = "COMPOZY_CLOUD_MOBILE_MIN_VERSION"
+	envMobileRedirects  = "COMPOZY_CLOUD_MOBILE_REDIRECT_URIS"
 
 	envGoogleAuthorize = "COMPOZY_CLOUD_GOOGLE_AUTHORIZE_URL"
 	envGoogleToken     = "COMPOZY_CLOUD_GOOGLE_TOKEN_URL" // #nosec G101 -- environment variable name.
@@ -86,6 +89,19 @@ func loadApple(getenv func(string) string) ([]auth.OAuthOption, error) {
 	return []auth.OAuthOption{auth.WithApple(auth.AppleConfig{
 		TeamID: team, KeyID: keyID, ServicesID: services, BundleID: bundle, PrivateKey: key,
 	})}, nil
+}
+
+// loadMobileMinVersion accepts a store version only. An empty setting keeps the gate off.
+func loadMobileMinVersion(getenv func(string) string) (*semver.Version, error) {
+	value := strings.TrimSpace(getenv(envMobileMinVersion))
+	if value == "" {
+		return nil, nil
+	}
+	version, err := semver.StrictNewVersion(value)
+	if err != nil || version.Prerelease() != "" || version.Metadata() != "" {
+		return nil, fmt.Errorf("%s must be a release version such as 1.0.0", envMobileMinVersion)
+	}
+	return version, nil
 }
 
 // loadMobileRedirects reads the comma-separated app redirect URIs. The default is the app link.

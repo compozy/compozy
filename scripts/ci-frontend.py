@@ -2,6 +2,8 @@
 """Run one independent frontend lane using the selected workspace closure."""
 import json
 import os
+import shutil
+import tempfile
 import subprocess
 import sys
 from pathlib import Path
@@ -26,30 +28,24 @@ def run(*args):
     subprocess.run(args, check=True)
 
 
-# A change of the check or of its configuration applies to every prototype.
-PROTO_GUARD_PATHS = ('scripts/ci-frontend.py', 'web/proto.config.ts')
-
-
 def changed_proto_paths():
-    """Return changed web-relative prototype/draft/flow paths for PRs, or None to check all."""
+    """Filter problems only for changes confined to prototypes, drafts, or flows."""
     if os.environ.get('GITHUB_EVENT_NAME') != 'pull_request':
         return None
-    event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
-    base = event['pull_request']['base']['sha']
     try:
-        run('git', 'fetch', '--no-tags', '--depth=1', '--filter=blob:none', 'origin', base)
         proc = subprocess.run(
-            ['git', 'diff', '--name-only', '--no-renames', base, 'HEAD', '--',
-             'web/src/drafts/', 'web/flows/', ':(glob)web/src/**/*.proto.tsx',
-             *PROTO_GUARD_PATHS],
+            ['git', 'diff', '--name-only', '--no-renames', '-z', 'HEAD^1', 'HEAD', '--',
+             'web/', 'packages/', 'sdk/', 'bun.lock', 'package.json', 'scripts/ci-frontend.py'],
             check=True, capture_output=True, text=True,
         )
     except subprocess.CalledProcessError:
         return None
     if proc is None or proc.stdout is None:
         return []
-    paths = [line for line in proc.stdout.splitlines() if line.strip()]
-    if any(path in PROTO_GUARD_PATHS for path in paths):
+    paths = [path for path in proc.stdout.split('\0') if path]
+    # Production modules can break any importing prototype. Keep every diagnostic.
+    if any(not (path.startswith(('web/src/drafts/', 'web/flows/')) or
+                (path.startswith('web/src/') and path.endswith('.proto.tsx'))) for path in paths):
         return None
     return [path.removeprefix('web/') for path in paths]
 
@@ -144,8 +140,21 @@ else:
     if '@compozy/client' in names:
         turbo(['test:package'], ['@compozy/client'])
     if lane == 'site-sdk' and (all_packages or any(name.startswith('@compozy/') for name in selected)):
-        for package in ['sdk/typescript', 'sdk/client']:
+        for package in ['sdk/typescript', 'sdk/react', 'sdk/client']:
             run('scripts/publish-sdk-package.sh', '--dry-run', package, '0.0.0-beta.0', 'beta')
+        # Build a standalone copy, without a monorepo tsconfig or workspace dependency.
+        with tempfile.TemporaryDirectory() as tmp:
+            example = Path(tmp) / 'prompt-enhancer'
+            shutil.copytree('sdk/examples/prompt-enhancer', example,
+                            ignore=shutil.ignore_patterns('node_modules', 'dist'))
+            run('npm', 'pack', './sdk/typescript', '--pack-destination', tmp)
+            bundle, = Path(tmp).glob('*.tgz')
+            path = example / 'package.json'
+            manifest = json.loads(path.read_text())
+            manifest['dependencies']['@compozy/extension-sdk'] = 'file:' + str(bundle)
+            path.write_text(json.dumps(manifest))
+            run('bun', 'install', '--ignore-scripts', '--cwd', str(example))
+            run('bun', 'run', '--cwd', str(example), 'build')
     if 'compozy-web' in names:
         run('bun', 'scripts/bench-session-retention.mjs',
             'web/src/systems/session/lib/session-thread-repository.ts', '4000', '1', '16777216')

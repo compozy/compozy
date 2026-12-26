@@ -512,3 +512,12 @@ As issues do GitHub são públicas. Leia o pacote antes de anexá-lo. Não inclu
 - [Operações de banco de dados](/docs/operations/database) explica como inspecionar os dados.
 - [Backup, restauração e mudança de computador](/docs/operations/backup-and-restore) trata de todo o diretório inicial.
 - [Lista de verificação para produção](/docs/operations/production) reúne essas verificações em critérios de preparação para produção.
+
+## Verificações offline
+
+Execute `compozy doctor --only local.log`. O comando conta avisos e erros das últimas 24 horas nos 256 KiB finais de `compozy.log`.
+O relatório omite o texto das mensagens. Use `compozy status` para comparar o runtime instalado com a versão em execução.
+Após uma atualização pelo gerenciador de pacotes, execute `compozy daemon restart`.
+
+Quando o daemon está offline, `compozy config set` lê o perfil salvo no banco de dados local.
+Use `--scope user` para corrigir a configuração do usuário diretamente.

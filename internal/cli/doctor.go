@@ -25,7 +25,7 @@ func newDoctorCommand(deps commandDeps) *cobra.Command {
 		Short: "Run runtime diagnostics",
 		Long: `Run runtime diagnostics.
 
-The local checks also work when no daemon answers: configuration, daemon process, user service, and disk space.
+Offline checks cover configuration, the daemon, recent log entries, the user service and disk space.
 The daemon runs all other checks.`,
 		Example: `  # Run diagnostics
   compozy doctor
@@ -131,7 +131,13 @@ func runLocalDoctor(cmd *cobra.Command, deps commandDeps, query DoctorQuery) ([]
 // splitDoctorQuery sends each filter to the side that knows it. A side without a selected check gets no
 // query. The daemon refuses an unknown filter.
 func splitDoctorQuery(query DoctorQuery) (local, remote *DoctorQuery) {
-	localIDs := []string{doctorLocalConfigID, doctorLocalDaemonID, doctorLocalServiceID, doctorLocalDiskID}
+	localIDs := []string{
+		doctorLocalConfigID,
+		doctorLocalDaemonID,
+		doctorLocalServiceID,
+		doctorLocalDiskID,
+		doctorLocalLogID,
+	}
 	localQuery, remoteQuery := DoctorQuery{Quiet: query.Quiet}, DoctorQuery{Quiet: query.Quiet}
 	selected := false
 	for _, filter := range query.Only {

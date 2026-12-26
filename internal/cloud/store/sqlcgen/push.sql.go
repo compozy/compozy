@@ -348,7 +348,7 @@ func (q *Queries) LockPushToken(ctx context.Context, arg LockPushTokenParams) er
 const newerPushAlertExists = `-- name: NewerPushAlertExists :one
 SELECT EXISTS (
     SELECT 1 FROM push_outbox
-    WHERE device_id = $1 AND group_key = $2 AND kind IN ('needs_you', 'finished') AND seq > $3
+    WHERE device_id = $1 AND group_key = $2 AND kind IN ('needs_you', 'finished', 'reminder') AND seq > $3
         AND state <> 'dropped'
 )::boolean
 `
@@ -679,7 +679,7 @@ func (q *Queries) RetryPushOutbox(ctx context.Context, arg RetryPushOutboxParams
 const supersedePushAlerts = `-- name: SupersedePushAlerts :execrows
 UPDATE push_outbox SET state = 'dropped', reason = 'superseded', payload = NULL, terminal_at = $1
 WHERE device_id = $2 AND group_key = $3 AND state = 'queued'
-    AND kind IN ('needs_you', 'finished') AND seq < $4
+    AND kind IN ('needs_you', 'finished', 'reminder') AND seq < $4
 `
 
 type SupersedePushAlertsParams struct {

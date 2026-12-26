@@ -150,3 +150,7 @@ Portuguese, the complete On or Off word shows beside the switch, and the row doe
 switch changes. Remove uses the name of the row in its title and asks for the technical name.
 
 QA impact 2026-12-25: the paragraph above is new and is not walked.
+
+Install GitHub with a custom Docker socket. Confirm the server starts and can list tools.
+Remove the optional endpoint. Confirm the Docker launcher uses its default socket.
+With an active Loop, verify that the upgrader reports a busy daemon and Herdr shows the current node.

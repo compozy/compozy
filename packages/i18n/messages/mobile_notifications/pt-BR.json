@@ -6,7 +6,7 @@
     "mobile_notifications_save_failed": "Não foi possível salvar a alteração. Verifique sua conexão e tente de novo.",
     "mobile_notifications_notify_when": "Notificar quando",
     "mobile_notifications_needs_you": "Precisa de você",
-    "mobile_notifications_needs_you_detail": "Um agente faz uma pergunta ou precisa da sua permissão.",
+    "mobile_notifications_needs_you_detail": "Um agente precisa de uma resposta ou uma sessão volta de Mais tarde.",
     "mobile_notifications_finished": "Turno concluído",
     "mobile_notifications_finished_detail": "Um agente conclui um turno.",
     "mobile_notifications_off": "Desativadas",
@@ -29,5 +29,8 @@
     "mobile_notifications_alert_finished_anonymous": "CompozyOS: um turno foi concluído",
     "mobile_notifications_alert_finished_body": "Concluiu um turno",
     "mobile_notifications_alert_test": "{computer} · Notificação de teste",
-    "mobile_notifications_alert_test_anonymous": "CompozyOS: notificação de teste"
+    "mobile_notifications_alert_test_anonymous": "CompozyOS: notificação de teste",
+    "mobile_notifications_alert_reminder": "Uma sessão voltou em {computer}",
+    "mobile_notifications_alert_reminder_anonymous": "CompozyOS: uma sessão voltou",
+    "mobile_notifications_alert_reminder_body": "De volta de Mais tarde"
 }

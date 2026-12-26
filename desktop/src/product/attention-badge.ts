@@ -2,6 +2,7 @@ import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/desktop_menu";
 import type { App, BrowserWindow, nativeImage, WebContents } from "electron";
 
+import type { CloseBehavior } from "./product-contract";
 import { attentionOverlay } from "./attention-overlay";
 
 /** Platforms where Electron draws a counter badge on the app icon: the Dock and Linux launchers. */
@@ -14,7 +15,7 @@ interface AttentionBadgeSource {
 }
 
 /** The text that a screen reader gets with the overlay. */
-function attentionText(count: number): string {
+export function attentionText(count: number): string {
   const locale = getLocale();
   return count === 1
     ? m.desktop_menu_attention_one({}, { locale })
@@ -37,11 +38,16 @@ export class AttentionBadge {
   readonly #platform: NodeJS.Platform;
   readonly #images: Pick<typeof nativeImage, "createFromBitmap">;
   #reported = 0;
+  #working = false;
+  #behavior: CloseBehavior = "quit";
+  readonly #tray: ((count: number, working: boolean, behavior: CloseBehavior) => void) | undefined;
   #live = false;
   #shown = 0;
   #source: AttentionBadgeSource | null = null;
   readonly #drop = (): void => {
     this.#reported = 0;
+    this.#working = false;
+    this.#behavior = "quit";
     this.#apply();
     this.#unbind();
   };
@@ -57,15 +63,22 @@ export class AttentionBadge {
   constructor(
     app: Pick<App, "setBadgeCount">,
     platform: NodeJS.Platform,
-    images: Pick<typeof nativeImage, "createFromBitmap">
+    images: Pick<typeof nativeImage, "createFromBitmap">,
+    tray?: (count: number, working: boolean, behavior: CloseBehavior) => void
   ) {
+    this.#tray = tray;
     this.#app = app;
     this.#platform = platform;
     this.#images = images;
   }
 
   /** Records the count that the page of `window` reports and shows it while the shell is live. */
-  report(count: number, window: BrowserWindow): void {
+  report(
+    count: number,
+    window: BrowserWindow,
+    working = false,
+    behavior: CloseBehavior = "quit"
+  ): void {
     const page = window.webContents;
     if (page !== this.#source?.page) {
       // The count of an earlier page ends, and also the overlay on its window.
@@ -76,6 +89,8 @@ export class AttentionBadge {
       page.once("destroyed", this.#drop);
       if (this.#platform === "win32") window.on("blur", this.#redraw);
     }
+    this.#working = working;
+    this.#behavior = behavior;
     this.#reported = count;
     this.#apply();
   }
@@ -103,6 +118,7 @@ export class AttentionBadge {
 
   #apply(): void {
     const next = this.#live ? this.#reported : 0;
+    this.#tray?.(next, this.#live && this.#working, this.#live ? this.#behavior : "quit");
     if (next === this.#shown) return;
     this.#shown = next;
     if (BADGE_PLATFORMS.has(this.#platform)) this.#app.setBadgeCount(next);
