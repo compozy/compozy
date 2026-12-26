@@ -56,7 +56,11 @@ func (h *BaseHandlers) GetSessionStatus(c *gin.Context) {
 		response.Lineage = contract.SessionLineagePayloadWithSpawnDefault(
 			info.Lineage, h.Config.Session.Spawn.MaxChildren,
 		)
-		response.Derivation = sessionDerivationPayload(info.Derivation)
+		response.Derivation = sessionDerivationPayload(info)
+		if response.Derivation != nil {
+			// The words of a person can match the guard. addSessionRecordStatus returns them.
+			response.Derivation.FirstMessage = nil
+		}
 	}
 	queue, err := h.Sessions.InputQueueSummary(c.Request.Context(), health.SessionID)
 	if err != nil {
@@ -107,6 +111,7 @@ func addSessionRecordStatus(response *contract.SessionStatusResponse, info *sess
 	response.Runtime = &record.Runtime
 	response.Supervision = record.Supervision
 	response.ComputerMove = record.ComputerMove
+	response.Derivation = record.Derivation
 	response.CreatedAt = &record.CreatedAt
 }
 

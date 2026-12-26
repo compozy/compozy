@@ -120,7 +120,7 @@ func (d *Driver) replaceAdapter(
 			err = d.cleanupFailedStart(process, err)
 			d.logger.Warn("acp: the replacement adapter failed too", "adapter", identity.spec.adapter.id, "error", err)
 		}
-		return nil, cause
+		return survivingProcess(process, err), cause
 	}
 	// A busy host can also cause a timeout, so a timeout does not prove a defect.
 	if replacement := adapterLease(process); replacement != nil && !errors.Is(cause, context.DeadlineExceeded) {

@@ -5,8 +5,8 @@ import { SessionMessageCard } from "@/systems/session/components/session-message
 import { SessionMessageReplyTo } from "@/systems/session/components/session-messages/session-message-reply-to";
 import type { SessionMessageOrigin } from "@/systems/session/lib/session-message-payload";
 import { useSessionSender } from "./hooks/use-session-agent-message";
-import { UserMessageBubble } from "./session-user-message";
 import { SessionUserSteerMeta } from "./session-user-steer-meta";
+import { UserMessageBubble } from "./user-message-bubble";
 
 /**
  * Guidance the daemon recorded but never dispatched as a normal message — a

@@ -2147,6 +2147,12 @@ func TestSideProfileMoveLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		for _, id := range []string{open.ChildSessionID, closed.ChildSessionID} {
+			waitForCondition(t, "side question delivered", func() bool {
+				info, err := h.manager.Status(t.Context(), id)
+				return err == nil && !info.FirstMessagePending
+			})
+		}
 		if _, err := h.manager.ArchiveWithStop(t.Context(), h.workspaceID, closed.ChildSessionID); err != nil {
 			t.Fatal(err)
 		}

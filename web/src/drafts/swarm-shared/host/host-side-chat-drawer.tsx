@@ -67,9 +67,9 @@ const HOST_DRAFT_BODY: SessionSidePanelBodyState = {
     modelLabel: "Opus 5.5",
     quoted: false,
   },
-  opening: null,
+  question: null,
   onRetry: () => undefined,
-  retrying: false,
+  onEdit: () => undefined,
   readOnly: false,
   composer: <HostComposer placeholder="Ask a side question…" />,
 };
