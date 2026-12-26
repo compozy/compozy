@@ -301,23 +301,26 @@ args = ["-c", 'cat >/dev/null; printf "%%s\n" "$1" >> "$2"; printf "{}"', "hook"
 %[3]s
 `, name, capture, extra)
 		}
-		writeAgentSkillIntegrationFile(t, home.ConfigFile, declare("everywhere", "")+
-			declare("muted-by-alpha", "")+
-			declare("named-project", "[hooks.declarations.matcher]\nworkspace_id = \""+namedProject+"\"\n")+
-			`[[hooks.declarations]]
+		const pushHook = `[[hooks.declarations]]
 name = "push"
 event = "remote.push.sent"
 command = "/bin/sh"
-`)
+`
+		writeAgentSkillIntegrationFile(t, home.ConfigFile, declare("everywhere", "")+
+			declare("muted-by-alpha", "")+
+			declare("named-project", "[hooks.declarations.matcher]\nworkspace_id = \""+namedProject+"\"\n")+
+			pushHook)
 		writeAgentSkillIntegrationFile(t, filepath.Join(home.ProfilesDir, "alpha", "config.toml"),
 			declare("alpha-only", "")+declare("muted-by-alpha", "enabled = false\n"))
 
+		state := &bootState{registry: h.db}
 		resolver, err := workspacepkg.NewResolver(
 			h.db,
 			workspacepkg.WithHomePaths(home),
 			workspacepkg.WithOperatorHomeDir(t.TempDir()),
 			workspacepkg.WithLogger(discardLogger()),
 			workspacepkg.WithProfileAvailabilityChecker(profiles),
+			workspacepkg.WithProjectConsent(state.resolveProjectConsent),
 			workspacepkg.WithConfigLoader(func(root string) (compozyconfig.Config, error) {
 				return compozyconfig.LoadForHome(home, compozyconfig.WithWorkspaceRoot(root))
 			}),
@@ -329,6 +332,33 @@ command = "/bin/sh"
 		)
 		if err != nil {
 			t.Fatal(err)
+		}
+		state.workspaceResolver = resolver
+		plain, err := h.db.GetWorkspace(ctx, plainProject)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeAgentSkillIntegrationFile(t, filepath.Join(plain.RootDir, ".compozy", "config.toml"), pushHook)
+		view, err := resolver.ResolveForProfile(ctx, plainProject, beta.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		items := view.Config.ProjectDeclarations(view.RootDir)
+		if len(items) != 1 || items[0].Name != "push" {
+			t.Fatalf("project copy of global hook = %+v", items)
+		}
+		if err := state.ChangeProjectConsent(ctx, beta.ID, plainProject, items[0], false); err != nil {
+			t.Fatal(err)
+		}
+		view, err = resolver.ResolveForProfile(ctx, plainProject, beta.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if approved := view.Config.ProjectDeclarations(
+			view.RootDir,
+		); len(approved) != 1 ||
+			approved[0].State != "approved" {
+			t.Fatalf("expected an approved project copy, got %+v", approved)
 		}
 		codec, err := newHookBindingCodec()
 		if err != nil {
@@ -387,7 +417,7 @@ command = "/bin/sh"
 
 		push, err := h.hooks.Catalog(hookspkg.CatalogFilter{Event: hookspkg.HookRemotePushSent})
 		if err != nil || len(push) != 1 {
-			t.Fatalf("hooks for one push event = %d, want 1: %v", len(push), err)
+			t.Fatalf("hooks for one push event with an approved project copy = %d, want 1: %v", len(push), err)
 		}
 		inProject, err := h.hooks.Catalog(hookspkg.CatalogFilter{
 			ProfileID: beta.ID, WorkspaceID: plainProject, Event: hookspkg.HookToolPreCall,

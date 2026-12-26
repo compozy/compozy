@@ -303,6 +303,8 @@ func (d *profileHookDeclarations) unscopedKey(decl hookspkg.HookDecl) (string, e
 	if strings.TrimSpace(decl.WorkingDir) == d.rootDir {
 		decl.WorkingDir = ""
 	}
+	// Consent identifies the binding, but does not change what runs for an event without a project.
+	decl.HookPlacement = nil
 	return hookDeclarationKey(decl)
 }
 
