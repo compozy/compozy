@@ -86,6 +86,11 @@ func (m *Manager) resolveWorkNumber(ctx context.Context, info *Info, link *store
 	return nil
 }
 
+const (
+	httpsScheme = "https"
+	httpScheme  = "http"
+)
+
 var workCandidatePRPath = regexp.MustCompile(
 	`^(.+?)/(?:-/)?(?:pull|pulls|merge_requests|pull-requests)/([0-9]+)(?:/.*)?$`,
 )
@@ -101,7 +106,7 @@ func WorkCandidateNumber(query, repository string) (int, error) {
 
 func workURLNumber(query, repository string) (int, error) {
 	parsed, err := url.Parse(query)
-	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") {
+	if err != nil || (parsed.Scheme != httpsScheme && parsed.Scheme != httpScheme) {
 		return 0, nil
 	}
 	match := workCandidatePRPath.FindStringSubmatch(parsed.Path)
