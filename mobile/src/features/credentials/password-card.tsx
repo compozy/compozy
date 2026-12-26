@@ -10,6 +10,7 @@ import { useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 
 import { Button, Icon, Notice, Surface, Text } from "@/components/ui";
+import type { RequestSubject } from "@/data/credential-subject";
 import type { PhoneApproval } from "@/data/credentials";
 import { CardMotion } from "@/features/needs-you/card-motion";
 import { SessionLine } from "@/features/needs-you/card-parts";
@@ -17,11 +18,19 @@ import { useNow } from "@/lib/use-now";
 import { useThemeColor } from "@/theme/use-theme-color";
 
 import { needsSetup, type ApprovalProblem } from "./approval-outcome";
-import { onlyItem, problemText, requestTitle, resultText, timeLeft } from "./credential-copy";
+import {
+  onlyItem,
+  problemText,
+  requestTitle,
+  resultText,
+  scopeNote,
+  scopeText,
+  timeLeft,
+} from "./credential-copy";
 import type { ApprovalScope, PasswordRequest } from "./credential-store";
 import { TextWithName } from "./credential-text";
 import { RequestFields, RequestPurpose, RequestUse } from "./request-details";
-import { ScopeChoice, scopeNote, scopeText } from "./scope-choice";
+import { ScopeChoice } from "./scope-choice";
 import { usePressGuard, type PressGuard } from "./use-press-guard";
 import { visibleText } from "./visible-text";
 
@@ -124,28 +133,20 @@ function OpenRequest({ entry, phone, now, guard, onApprove, onDeny, onSetUp }: C
   const [scope, setScope] = useState<ApprovalScope>(ONCE);
   const { subject, request, phase, computerName } = entry;
   const current = now ?? clock;
-  const busy = phase.kind !== "ready";
   const problem = phase.kind === "ready" ? phase.problem : null;
   const setup = missingSetup(phone, problem);
-  const note = scopeNote(scope, current, locale);
+  const time = timeLeft(new Date(request.expires_at), current, locale);
   return (
     <>
       {subject ? (
-        <>
-          <RequestFields
-            subject={subject}
-            scope={[scopeText(scope, locale), note].filter(Boolean).join(". ")}
-          />
-          <RequestUse subject={subject} />
-          <RequestPurpose subject={subject} />
-          <ScopeChoice
-            value={scope}
-            offered={request.offered_seconds ?? []}
-            now={current}
-            disabled={busy}
-            onChange={setScope}
-          />
-        </>
+        <ReadableRequest
+          subject={subject}
+          offered={request.offered_seconds ?? []}
+          scope={scope}
+          now={current}
+          disabled={phase.kind !== "ready"}
+          onScope={setScope}
+        />
       ) : (
         <>
           <RequestTitle entry={entry} locale={locale} />
@@ -171,39 +172,93 @@ function OpenRequest({ entry, phone, now, guard, onApprove, onDeny, onSetUp }: C
       {phase.kind === "checking" ? (
         <CheckingLine />
       ) : (
-        <View className="flex-row items-stretch gap-1.75 border-t border-line-soft pt-3">
-          <View className="flex-1">
-            <Button
-              label={m.mobile_credentials_deny({}, { locale })}
-              variant="secondary"
-              loading={phase.kind === "sending" && phase.action === "deny"}
-              disabled={busy}
-              onPress={() => guard.press(() => onDeny?.())}
-            />
-          </View>
-          {subject && !setup && (
-            <View className="flex-1">
-              <Button
-                label={
-                  problem === "offline"
-                    ? m.mobile_credentials_try_again({}, { locale })
-                    : m.mobile_credentials_approve({}, { locale })
-                }
-                loading={phase.kind === "sending" && phase.action === "approve"}
-                disabled={busy}
-                onPress={() => guard.press(() => onApprove?.(scope))}
-              />
-            </View>
-          )}
-        </View>
+        <Decision
+          phase={phase}
+          onDeny={() => guard.press(() => onDeny?.())}
+          onApprove={subject && !setup ? () => guard.press(() => onApprove?.(scope)) : undefined}
+        />
       )}
       <Text variant="meta" tone="muted" className="text-center" tabular>
-        {m.mobile_credentials_expires_in(
-          { time: timeLeft(new Date(request.expires_at), current, locale) },
-          { locale }
-        )}
+        {m.mobile_credentials_expires_in({ time }, { locale })}
       </Text>
     </>
+  );
+}
+
+/** What the approval gives, what runs with it, and how long it lasts. */
+function ReadableRequest({
+  subject,
+  offered,
+  scope,
+  now,
+  disabled,
+  onScope,
+}: {
+  subject: RequestSubject;
+  offered: readonly number[];
+  scope: ApprovalScope;
+  now: Date;
+  disabled: boolean;
+  onScope(scope: ApprovalScope): void;
+}) {
+  const locale = useLocale();
+  const spoken = [scopeText(scope, locale), scopeNote(scope, now, locale)];
+  return (
+    <>
+      <RequestFields subject={subject} scope={spoken.filter(Boolean).join(". ")} />
+      <RequestUse subject={subject} />
+      <RequestPurpose subject={subject} />
+      <ScopeChoice
+        value={scope}
+        offered={offered}
+        now={now}
+        disabled={disabled}
+        onChange={onScope}
+      />
+    </>
+  );
+}
+
+/** Deny and Approve. Without `onApprove`, this phone can only deny. */
+function Decision({
+  phase,
+  onDeny,
+  onApprove,
+}: {
+  phase: PasswordRequest["phase"];
+  onDeny(): void;
+  onApprove?(): void;
+}) {
+  const locale = useLocale();
+  const sending = phase.kind === "sending" ? phase.action : null;
+  const offline = phase.kind === "ready" && phase.problem === "offline";
+  const busy = phase.kind !== "ready";
+  return (
+    <View className="flex-row items-stretch gap-1.75 border-t border-line-soft pt-3">
+      <View className="flex-1">
+        <Button
+          label={m.mobile_credentials_deny({}, { locale })}
+          variant="secondary"
+          loading={sending === "deny"}
+          disabled={busy}
+          onPress={onDeny}
+        />
+      </View>
+      {onApprove && (
+        <View className="flex-1">
+          <Button
+            label={
+              offline
+                ? m.mobile_credentials_try_again({}, { locale })
+                : m.mobile_credentials_approve({}, { locale })
+            }
+            loading={sending === "approve"}
+            disabled={busy}
+            onPress={onApprove}
+          />
+        </View>
+      )}
+    </View>
   );
 }
 

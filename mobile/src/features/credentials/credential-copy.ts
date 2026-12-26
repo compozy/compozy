@@ -8,6 +8,7 @@ import { numberFormat } from "@/lib/number-format";
 import { pluralForm } from "@/lib/plural";
 
 import type { ApprovalProblem } from "./approval-outcome";
+import type { ApprovalScope } from "./credential-store";
 import { visibleText } from "./visible-text";
 
 type Message = (inputs: Record<string, never>, options: { locale: Locale }) => string;
@@ -117,6 +118,19 @@ export function durationText(seconds: number, locale: Locale): string {
 
 export function clockTime(date: Date, locale: Locale): string {
   return date.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+}
+
+export function scopeText(scope: ApprovalScope, locale: Locale): string {
+  return scope.kind === "once"
+    ? m.mobile_credentials_scope_once({}, { locale })
+    : durationText(scope.seconds, locale);
+}
+
+/** What a time choice allows, with its end. Null for one use. */
+export function scopeNote(scope: ApprovalScope, now: Date, locale: Locale): string | null {
+  if (scope.kind === "once") return null;
+  const time = clockTime(new Date(now.getTime() + scope.seconds * 1000), locale);
+  return m.mobile_credentials_scope_note({ time }, { locale });
 }
 
 /** The time that is left, such as "23 h". It never says zero while the time runs. */

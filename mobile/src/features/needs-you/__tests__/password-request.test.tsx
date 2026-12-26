@@ -54,6 +54,13 @@ afterEach(() => jest.useRealTimers());
 const wait = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
 /** The buttons of a card ignore the first moment after the card appears or moves. */
 const passGuard = () => wait(MOVED_CARDS_GUARD_MS);
+/** Another device denies the request. The timers of the fixture must run before the call can end. */
+const denyElsewhere = (api: CredentialsApi, requestId: string) =>
+  act(async () => {
+    const denied = api.deny(COMPUTER.id, requestId);
+    await jest.advanceTimersByTimeAsync(10);
+    await denied;
+  });
 const button = (name: string) => screen.getByRole("button", { name });
 const press = async (name: string) => {
   await fireEvent.press(button(name));
@@ -317,11 +324,9 @@ describe("UT-010: the password requests of a session", () => {
     await press("Review");
     expect(onReview).toHaveBeenCalledTimes(1);
 
-    await act(async () => void (await api.deny(COMPUTER.id, sudo.request_id)));
-    await wait(10);
+    await denyElsewhere(api, sudo.request_id);
     expect(screen.getByText("Use AWS Production?")).toBeOnTheScreen();
-    await act(async () => void (await api.deny(COMPUTER.id, aws.request_id)));
-    await wait(10);
+    await denyElsewhere(api, aws.request_id);
     expect(screen.queryByRole("button", { name: "Review" })).toBeNull();
     expect(screen.getByText("Denied")).toBeOnTheScreen();
     await wait(8_000);

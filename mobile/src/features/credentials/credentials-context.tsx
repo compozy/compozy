@@ -10,7 +10,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { AccessibilityInfo, Alert } from "react-native";
+import { AccessibilityInfo } from "react-native";
 
 import type { CredentialsApi } from "@/data/credentials";
 import { useDataSource } from "@/data/data-source-context";
@@ -28,6 +28,7 @@ import {
   type PasswordRequest,
   type WhileChecking,
 } from "./credential-store";
+import { revokeFailed } from "./revoke-failed";
 
 interface CredentialsContextValue {
   store: CredentialStore;
@@ -151,15 +152,6 @@ export function usePasswordActions(): PasswordActions {
   }, [store, whileChecking]);
 }
 
-/** The access can still be open, so the failure of a revoke never passes in silence. */
-export function revokeFailed(computer: string): void {
-  const options = { locale: getLocale() };
-  Alert.alert(
-    m.mobile_credentials_revoke_failed({}, options),
-    m.mobile_credentials_revoke_failed_text({ computer }, options)
-  );
-}
-
 /** Tells whether a request of a notification needs no decision now. */
 export function usePasswordRequestEnded(): (target: {
   computerId: string;
@@ -211,7 +203,7 @@ export function usePasswordRequest(
     };
   }, [store, computerId, requestId, needsRead, read]);
 
-  const retry = useCallback(() => setAttempt(value => value + 1), []);
+  const retry = () => setAttempt(value => value + 1);
   if (shown) return { lookup: { status: "found", entry: shown }, retry };
   if (answer?.read === read) return { lookup: { status: answer.status }, retry };
   return { lookup: { status: "loading" }, retry };

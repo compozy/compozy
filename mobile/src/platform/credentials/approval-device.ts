@@ -171,27 +171,24 @@ export class ApprovalDevice {
 
   async turnOff(computerId: string): Promise<void> {
     const { this_device } = await this.context(computerId);
-    for (const { key_id } of this_device) await this.remove(computerId, key_id);
+    await Promise.all(this_device.map(({ key_id }) => this.remove(computerId, key_id)));
     await this.forget(computerId, this.records(computerId));
   }
 
   async pendingDevices(computerId: string): Promise<PendingDevice[]> {
-    const devices: PendingDevice[] = [];
-    for (const approver of await this.approvers(computerId)) {
-      if (approver.state !== "pending" || approver.this_device || !approver.subject) continue;
+    const approvers = await this.approvers(computerId);
+    const waiting = approvers.flatMap(approver => {
+      if (approver.state !== "pending" || approver.this_device || !approver.subject) return [];
       const subject = decodeBase64Url(approver.subject);
       const device = parseDeviceSubject(subject);
-      if (device?.keyId !== approver.key_id) continue;
-      const code = comparisonCode(await this.deps.sha256(subject));
-      devices.push({
-        keyId: device.keyId,
-        name: device.name,
-        code,
-        subject,
-        expiresAt: device.expiresAt,
-      });
-    }
-    return devices;
+      return device?.keyId === approver.key_id ? [{ device, subject }] : [];
+    });
+    return Promise.all(
+      waiting.map(async ({ device: { keyId, name, expiresAt }, subject }) => {
+        const code = comparisonCode(await this.deps.sha256(subject));
+        return { keyId, name, code, subject, expiresAt };
+      })
+    );
   }
 
   async confirmDevice(
@@ -272,7 +269,9 @@ export class ApprovalDevice {
       computerId,
       this.records(computerId).filter(({ ref }) => !refs.has(ref))
     );
-    for (const ref of refs) await this.deps.bridge.deleteApprovalKey(ref).catch(() => undefined);
+    await Promise.all(
+      [...refs].map(ref => this.deps.bridge.deleteApprovalKey(ref).catch(() => undefined))
+    );
   }
 }
 

@@ -1,7 +1,7 @@
 import type { components } from "@compozy/client";
 
 import { isSuspended } from "@/data/api-error";
-import { jsonPost, withQuery, type ComputerCalls } from "@/data/computer-calls";
+import { jsonPost, withQuery } from "@/data/computer-calls";
 import type { ComputersApi } from "@/data/data-source";
 import type {
   CredentialComputer,
