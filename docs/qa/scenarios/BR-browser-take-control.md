@@ -192,4 +192,5 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 
 - Open two pages on **This computer**. Let an agent take control of the first while you use the second.
 - Ask the agent to include an image in a snapshot. Verify that the image shows the first page.
+- Give each page a different background. Verify that the image has the first page's color across the frame.
 - Check that the second page stays selected and receives your keyboard and pointer input.

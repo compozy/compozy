@@ -8,6 +8,7 @@ import {
   choosePageMenuItem,
   clickPage,
   desktopPageOnScreen,
+  expectPageColor,
   openDesktopPage,
   popupWindowContents,
   pressCommand,
@@ -204,6 +205,11 @@ test("captures a background page without changing the operator's active page", a
   expect(result.content).toContainEqual(
     expect.objectContaining({ type: "image", data: expect.any(String) })
   );
+  const image = (result.content as { type: string; data?: string }[]).find(
+    ({ type }) => type === "image"
+  );
+  if (!image?.data) throw new Error("The snapshot has no image.");
+  await expectPageColor(product, image.data, purple);
   await expect(addressOf(browser)).toHaveValue(site.url("/foreground"));
   expect(await shownPageId(browser)).toBe(visible);
 });
