@@ -29,6 +29,7 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/vault"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 type extensionFixtureOptions struct {
@@ -944,6 +945,7 @@ command = "geo"
 env = { REGION = "region", ZONE = "zone" }
 `)
 	installExtensionFixture(t, homePaths, dir)
+	seedOfflineExtensionInputs(t, deps, name)
 	workspaceDir := writeExtensionFixture(t, "workspace-ext", extensionFixtureOptions{})
 	installExtensionFixture(
 		t,
@@ -951,7 +953,6 @@ env = { REGION = "region", ZONE = "zone" }
 		workspaceDir,
 		extensionpkg.WithInstallScope(extensionpkg.InstallationScope{WorkspaceID: "ws-1"}),
 	)
-	seedOfflineExtensionInputs(t, deps, name)
 
 	for _, tc := range []struct {
 		profile string
@@ -1002,6 +1003,15 @@ func seedOfflineExtensionInputs(t *testing.T, deps commandDeps, name string) {
 		deps,
 		func(runtime *runtimeContext, registry localExtensionRegistry) (bool, error) {
 			db := registry.db
+			if err := db.InsertWorkspace(ctx, workspacepkg.Workspace{
+				ID:        "ws-1",
+				RootDir:   t.TempDir(),
+				Name:      "test-workspace",
+				CreatedAt: fixedTestNow,
+				UpdatedAt: fixedTestNow,
+			}); err != nil {
+				return false, err
+			}
 			profiles, err := profile.NewManager(profile.WithStore(db), profile.WithHomePaths(runtime.HomePaths))
 			if err != nil {
 				return false, err

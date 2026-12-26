@@ -1776,7 +1776,8 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 				} {
 					saved, other := views[key], views[branch]
 					if saved.CanonicalOrigin != canonical || saved.PullRequest == nil || saved.PullRequest.URL != renamedURL ||
-						!saved.Lookup.Stale || saved.PullRequest.Checks.Passed != 3 ||
+						!saved.Lookup.Stale ||
+						saved.PullRequest.Checks.Passed != 3 ||
 						other.PullRequest == nil ||
 						other.PullRequest.URL != upstream+pull ||
 						len(source.remotes) != calls {
