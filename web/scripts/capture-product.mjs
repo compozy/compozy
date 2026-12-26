@@ -105,12 +105,27 @@ async function sessionsAndBoard() {
   await scene("hero", async () => {
     const win = await session("Release Watch");
     const digest = win.getByRole("region", { name: "While you were away" });
-    await digest.evaluate(element => element.scrollIntoView({ block: "center" }));
+    // The transcript follows new messages until a reader gesture takes control (ADR-007).
+    const transcript = win.getByTestId("chat-view");
+    await digest.waitFor();
+    await transcript.hover();
+    await page.mouse.wheel(0, -120);
+    await expect
+      .poll(() =>
+        transcript.evaluate(view => view.scrollHeight - view.scrollTop - view.clientHeight)
+      )
+      .toBeGreaterThan(40);
+    const revealDigest = async () => {
+      await digest.evaluate(element => element.scrollIntoView({ block: "start" }));
+      await expect(digest).toBeInViewport({ ratio: 0.99 });
+    };
+    await revealDigest();
     await capture("s-hero-away", "hero");
     await win.getByTestId("session-actions-trigger").click();
     await page.getByTestId("session-companion-toggle").click();
     await win.getByTestId("always-on-companion-panel").waitFor();
-    await digest.evaluate(element => element.scrollIntoView({ block: "center" }));
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await revealDigest();
     await capture("s-reports");
   });
   await scene("proposals", async () => {
