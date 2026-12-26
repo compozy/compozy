@@ -9,10 +9,6 @@ import { NewSessionSheet, type NewSessionSheetProps } from "./new-session-sheet"
 
 const noop = () => undefined;
 
-const PROMPT = "Find out why the partner replay loses events. Look at the last 7 days.";
-
-const LONG_PROMPT = `${PROMPT} Compare the archive with the partner's own export, and write one line for each event that is in only one of them. If the gap starts at one deploy, name the deploy and the change that caused it. Do not change any data. When you finish, propose the smallest fix and say what it does not cover.`;
-
 /** A computer with many agents and projects, with the longest names that a person writes. */
 const MANY: SessionOptions = {
   projects: [
@@ -51,24 +47,27 @@ const ready = <Option,>(items: readonly Option[]) => ({ status: "ready" as const
 const LOADING = { status: "loading" as const };
 const FAILED = { status: "error" as const };
 
-/** The pickers and the field change in the gallery. */
+/** The pickers change in the gallery. */
 function EditableSheet(initial: NewSessionSheetProps) {
   const [computerId, setComputerId] = useState(initial.computerId);
   const [projectId, setProjectId] = useState(initial.projectId);
   const [agentName, setAgentName] = useState(initial.agentName);
-  const [prompt, setPrompt] = useState(initial.prompt);
   return (
     <NewSessionSheet
       {...initial}
       computerId={computerId}
       projectId={projectId}
       agentName={agentName}
-      prompt={prompt}
-      canStart={initial.agents.status === "ready" && prompt.trim() !== ""}
+      canStart={Boolean(
+        computerId &&
+        projectId &&
+        agentName &&
+        initial.agents.status === "ready" &&
+        initial.projects.status === "ready"
+      )}
       onSelectComputer={setComputerId}
       onSelectProject={setProjectId}
       onSelectAgent={setAgentName}
-      onChangePrompt={setPrompt}
     />
   );
 }
@@ -86,12 +85,10 @@ const meta = {
     agents: ready(fixtureSessionOptions.agents),
     projectId: "ws_platform",
     agentName: "analyst",
-    prompt: "",
-    canStart: false,
+    canStart: true,
     onSelectComputer: noop,
     onSelectProject: noop,
     onSelectAgent: noop,
-    onChangePrompt: noop,
     onRetryOptions: noop,
     onStart: noop,
     onCancel: noop,
@@ -108,12 +105,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Empty: Story = {};
-
-export const ReadyToStart: Story = { args: { prompt: PROMPT } };
-
-/** The prompt scrolls in its box. The agents and the projects stay below it. */
-export const LongPrompt: Story = { args: { prompt: LONG_PROMPT } };
+export const ReadyToStart: Story = {};
 
 /** Six agents and "Show all". The selected agent is in the first rows. */
 export const ManyChoices: Story = {
@@ -122,11 +114,10 @@ export const ManyChoices: Story = {
     agents: ready(MANY.agents),
     projectId: "ws_long",
     agentName: "docs-writer",
-    prompt: PROMPT,
   },
 };
 
-export const Starting: Story = { args: { prompt: PROMPT, creating: true } };
+export const Starting: Story = { args: { creating: true } };
 
 export const LoadingComputers: Story = {
   args: { computers: null, computerId: null, projects: LOADING, agents: LOADING },
@@ -138,11 +129,11 @@ export const LoadingProjects: Story = {
 
 /** Another project was just chosen. "Start" waits for its agents. */
 export const LoadingAgents: Story = {
-  args: { prompt: PROMPT, projectId: "ws_docs", agents: LOADING, agentName: null },
+  args: { projectId: "ws_docs", agents: LOADING, agentName: null },
 };
 
 export const AgentsFailed: Story = {
-  args: { prompt: PROMPT, projectId: "ws_docs", agents: FAILED, agentName: null },
+  args: { projectId: "ws_docs", agents: FAILED, agentName: null },
 };
 
 export const ProjectsFailed: Story = {
@@ -167,18 +158,12 @@ export const NoComputerOnline: Story = { args: { computers: [], computerId: null
 
 export const ComputerWentOffline: Story = {
   args: {
-    prompt: PROMPT,
     error: { kind: "failed", computerName: "Studio MacBook Pro", reason: null },
   },
 };
 
-export const ProviderSignedOut: Story = {
+export const ChoiceGone: Story = {
   args: {
-    prompt: PROMPT,
-    error: {
-      kind: "signed_out",
-      computerName: "Studio MacBook Pro",
-      reason: "Claude is not signed in: run `claude /login`.",
-    },
+    error: { kind: "choice_gone", computerName: "Studio MacBook Pro", reason: null },
   },
 };

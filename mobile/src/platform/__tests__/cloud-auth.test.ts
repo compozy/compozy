@@ -1,6 +1,8 @@
 import { CompozyBridge, type NativeSessionState, type SessionChangeEvent } from "compozy-bridge";
 
 import { createMemoryStore } from "@/data/key-value-store";
+import { NO_FILTER } from "@/features/sessions/list/session-list-filter";
+import { sessionViewStoreFor } from "@/features/sessions/list/session-view-store";
 
 import { createCloudAuth, type CloudAuthDeps } from "../auth/cloud-auth";
 import { deleteSecureStorage, openSecureStorage } from "../secure-storage";
@@ -244,6 +246,9 @@ describe("sign-out (UT-053)", () => {
 
     const store = await openSecureStorage();
     store.set("session.account", "former");
+    const list = sessionViewStoreFor(store);
+    list.selectComputer("cmp_home");
+    expect(list.getFilter().facets.computer?.values).toEqual(["cmp_home"]);
     // Native code deleted the key first, so the next read makes a new one.
     storageKey.mockResolvedValue("key-2");
     const emptied = deleteSecureStorage();
@@ -251,7 +256,9 @@ describe("sign-out (UT-053)", () => {
 
     const reopened = openSecureStorage();
     emptied?.set("session.account", "next");
-    expect((await reopened).getString("session.account")).toBe("next");
+    const next = await reopened;
+    expect(next.getString("session.account")).toBe("next");
+    expect(sessionViewStoreFor(next).getFilter()).toEqual(NO_FILTER);
     expect(mockNative).toMatchObject({ key: "key-2", freed: false });
   });
 

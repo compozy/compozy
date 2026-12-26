@@ -54,6 +54,12 @@ export function createFixtureDataSource(options: FixtureOptions = {}): CompozyDa
   const account: AccountSession = options.plan === "free" ? fixtureFreeSession : fixtureSession;
   let session: AccountSession | null = options.signedIn ? account : null;
   let computerLoads = 0;
+  const storage = createMemoryStore();
+
+  function forgetAccount() {
+    session = null;
+    storage.clearAll();
+  }
 
   const { currentPlan, ...accountApis } = createFixtureAccount(
     {
@@ -63,9 +69,7 @@ export function createFixtureDataSource(options: FixtureOptions = {}): CompozyDa
     {
       email: account.email,
       latencyMs: latency,
-      onDeleted: () => {
-        session = null;
-      },
+      onDeleted: forgetAccount,
     }
   );
 
@@ -97,7 +101,7 @@ export function createFixtureDataSource(options: FixtureOptions = {}): CompozyDa
       },
       async signOut() {
         await delay(latency);
-        session = null;
+        forgetAccount();
         return { revoked: !options.revokeFails };
       },
       onRevoked: () => () => undefined,
@@ -134,7 +138,7 @@ export function createFixtureDataSource(options: FixtureOptions = {}): CompozyDa
     biometrics: expoBiometrics,
     notifications: createFixtureNotifications(),
     preferences: createMemoryStore(),
-    storage: createMemoryStore(),
+    storage,
   };
 }
 

@@ -145,6 +145,14 @@ function kindOf(session: SessionSummary): SessionKind {
 }
 
 export const modelValue = (provider: string, model: string) => `${provider}/${model}`;
+
+/** Only the first slash separates the provider from the model. */
+export function parseModelValue(value: string) {
+  const split = value.indexOf("/");
+  if (split < 1 || split === value.length - 1) return null;
+  return { provider: value.slice(0, split), model: value.slice(split + 1) };
+}
+
 /** Every model of a provider. */
 export const anyModel = (provider: string) => modelValue(provider, "*");
 

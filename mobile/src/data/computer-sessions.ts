@@ -460,11 +460,13 @@ export function createComputerSessionsApi(
       const { session } = await post({ ...body, idempotency_key: idempotencyKey }).catch(
         (cause: unknown) => {
           // A computer with an older version refuses the key, and it created nothing.
-          if (toComputerApiError(cause).code !== REFUSED_FIELD_CODE) throw cause;
+          const { code, field } = toComputerApiError(cause);
+          if (code !== REFUSED_FIELD_CODE || (field && field !== "idempotency_key")) throw cause;
           return post(body);
         }
       );
-      return toSessionSummary(session, await namesFor(computerId, [session]));
+      // Navigation needs only the new session reference. Do not wait for the project list.
+      return toSessionSummary(session, memory.projects.get(computerId)?.names ?? new Map());
     },
   };
 }

@@ -51,7 +51,7 @@ const REVENUECAT_KEY = Platform.select({
 
 /** Delegates to the current store. The encrypted store replaces it when its key is readable. */
 function createStoreHandle() {
-  let current = createMemoryStore();
+  let current: KeyValueStore = createMemoryStore();
   const store: KeyValueStore = {
     getString: key => current.getString(key),
     getNumber: key => current.getNumber(key),

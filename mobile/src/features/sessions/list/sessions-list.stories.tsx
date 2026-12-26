@@ -93,6 +93,10 @@ function SessionsScreen(initial: SessionsListProps) {
   const [view, setView] = useState(initial.view ?? DEFAULT_VIEW);
   const [folds, setFolds] = useState(initial.folds ?? foldsAt(view.folds));
   const computers = state.status === "ready" ? state.computers : [];
+  const blocked =
+    initial.blockedComputer?.computer.id === filter.facets.computer?.values[0]
+      ? initial.blockedComputer
+      : undefined;
   return (
     <TabScreenFrame
       title={shell.mobile_shell_sessions({}, { locale })}
@@ -100,7 +104,7 @@ function SessionsScreen(initial: SessionsListProps) {
       actions={
         <SessionsHeaderActions
           ready={computers.length > 0}
-          groups={filterGroups(computers, filter, locale)}
+          groups={filterGroups(computers, filter, locale, blocked)}
           filter={filter}
           onFilterChange={setFilter}
           view={view}
@@ -124,6 +128,7 @@ function SessionsScreen(initial: SessionsListProps) {
       </View>
       <SessionsList
         {...initial}
+        blockedComputer={blocked}
         filter={filter}
         search={search}
         view={view}
@@ -253,9 +258,67 @@ export const FiftySessions: Story = {
   },
 };
 
+/** The last computer choice and an exclusion from the filter menu. */
+export const RestoredFilters: Story = {
+  args: {
+    filter: matchFilter(
+      toggleFilter(onComputer(studio), "project", "platform"),
+      "project",
+      "is_not"
+    ),
+  },
+};
+
+/** The user opened a thread and folded the other computer by hand. */
+export const RestoredFolds: Story = {
+  args: {
+    folds: toggleFold(
+      toggleFold(DEFAULT_FOLDS, REPLAY, false),
+      `computer:${home.computer.computer.id}`,
+      true
+    ),
+  },
+};
+
+/** The cache has rows for another computer while the account request is pending. */
+export const WaitingForSavedComputer: Story = {
+  args: { state: ready({ ...studio, live: false }), filter: onComputer(home) },
+};
+
 export const FilteredByComputer: Story = { args: { filter: onComputer(studio) } };
 
 export const FilteredByOfflineComputer: Story = { args: { filter: onComputer(home) } };
+
+export const SavedComputerWithoutAccess: Story = {
+  args: {
+    state: ready(studio),
+    blockedComputer: fixtureComputersByStatus.notAllowed,
+    filter: toggleFilter(NO_FILTER, "computer", fixtureComputersByStatus.notAllowed.computer.id),
+  },
+};
+
+export const BlockedWhileOthersConnect: Story = {
+  args: { ...SavedComputerWithoutAccess.args, state: { status: "loading" } },
+};
+
+/** Another computer has sessions, but the selected computer has no cached rows. */
+export const OfflineComputerWithoutCache: Story = {
+  args: {
+    state: ready(studio, { ...home, sessions: [], loaded: false }),
+    filter: onComputer(home),
+  },
+};
+
+export const NoComputerOnlineWithFilter: Story = {
+  args: {
+    state: ready({ ...home, sessions: [], loaded: false }),
+    filter: toggleFilter(NO_FILTER, "project", "storefront"),
+  },
+};
+
+export const NoMatchInCache: Story = {
+  args: { state: ready(home), filter: toggleFilter(NO_FILTER, "project", "storefront") },
+};
 
 /** Two facets in use, one chip for each value. */
 export const FilteredByProjectAndLabel: Story = {
