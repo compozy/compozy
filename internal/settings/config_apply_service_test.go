@@ -2458,7 +2458,7 @@ func TestConfigApplyServiceReloadAppliesOnlyLiveKeys(t *testing.T) {
 func TestConfigApplyServiceReloadClassifiesUnknownPathsConservatively(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should block reload when desired config changed outside explicit diff coverage", func(t *testing.T) {
+	t.Run("Should keep rotation pending when only the log level has an explicit live policy", func(t *testing.T) {
 		t.Parallel()
 
 		ctx := context.Background()
@@ -2492,17 +2492,22 @@ func TestConfigApplyServiceReloadClassifiesUnknownPathsConservatively(t *testing
 			t.Fatalf("initial apply records len = %d, want 0", len(records))
 		}
 
-		writeFile(t, homePaths.ConfigFile, baseSettingsConfig()+`
+		before, err := service.ActiveConfig(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rotation := baseSettingsConfig() + `
 [log]
-level = "debug"
-`)
+max_size_mb = 24
+`
+		writeFile(t, homePaths.ConfigFile, rotation)
 
 		result, err := service.Reload(WithMutationSource(ctx, "cli"))
 		if err != nil {
-			t.Fatalf("Reload(log-level) error = %v", err)
+			t.Fatalf("Reload(rotation) error = %v", err)
 		}
 		if result.Applied {
-			t.Fatal("Reload(log-level).Applied = true, want false")
+			t.Fatal("Reload(rotation).Applied = true, want false")
 		}
 		if got, want := result.Record.Lifecycle, lifecycle.RestartRequired; got != want {
 			t.Fatalf("Lifecycle = %q, want %q", got, want)
@@ -2512,6 +2517,16 @@ level = "debug"
 		}
 		if got, want := result.Record.Generation, int64(0); got != want {
 			t.Fatalf("Generation = %d, want %d", got, want)
+		}
+		writeFile(t, homePaths.ConfigFile, rotation+`level = "debug"
+`)
+		result, err = service.Reload(WithMutationSource(ctx, "cli"))
+		if err != nil || !result.Applied || !result.RestartRequired || result.Record.Lifecycle != lifecycle.Live {
+			t.Fatalf("Reload(log-level) = %+v, %v, want live level with pending rotation", result, err)
+		}
+		active, err := service.ActiveConfig(ctx)
+		if err != nil || active.Log.Level != "debug" || active.Log.MaxSizeMB != before.Log.MaxSizeMB {
+			t.Fatalf("active log = %+v, %v, want debug and the original file size", active.Log, err)
 		}
 	})
 }
