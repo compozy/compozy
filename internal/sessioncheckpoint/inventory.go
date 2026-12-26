@@ -259,7 +259,11 @@ func checkAncestors(root *os.Root, name string, dirs map[string]bool) (string, e
 	return "", nil
 }
 
-func (c checkout) writeTree(ctx context.Context, files inventory, scratch string) (capturedTree, error) {
+func (s *Store) writeTree(ctx context.Context, c checkout, files inventory) (capturedTree, error) {
+	scratch, err := os.MkdirTemp(c.shadow.dir, "capture-")
+	if err != nil {
+		return capturedTree{}, err
+	}
 	entries := files.entries
 	names := slices.Sorted(maps.Keys(entries))
 	var pending []string
@@ -270,7 +274,7 @@ func (c checkout) writeTree(ctx context.Context, files inventory, scratch string
 			continue
 		}
 		if err := ctx.Err(); err != nil {
-			return capturedTree{}, err
+			return capturedTree{}, errors.Join(err, os.RemoveAll(scratch))
 		}
 		leaf := strconv.Itoa(len(pending))
 		if err := copyBlob(
@@ -280,18 +284,42 @@ func (c checkout) writeTree(ctx context.Context, files inventory, scratch string
 			entry.mode,
 			files.copyLimits[name],
 		); err != nil {
-			return capturedTree{}, err
+			return capturedTree{}, errors.Join(err, os.RemoveAll(scratch))
 		}
 		pending = append(pending, name)
 		paths.WriteString(leaf + "\n")
 	}
-	// Git hashes only private copies. Attributes and source symlinks cannot redirect those reads.
+	// Only private copies may outlive the prompt. A later capture verifies the complete index again.
 	shadow := c.shadow
-	shadow.dir = scratch
+	shadow.dir, shadow.workTree, shadow.index = scratch, scratch, filepath.Join(scratch, "index")
+	var tree capturedTree
+	write := func(work context.Context) error {
+		result, err := shadow.writeIndex(work, entries, names, pending, paths.String())
+		if err == nil {
+			s.trees.remember(shadow.gitDir, result)
+			tree = result
+		}
+		return errors.Join(err, os.RemoveAll(scratch))
+	}
+	if done := s.seeds.startTree(shadow.gitDir, write); done != nil {
+		select {
+		case err := <-done:
+			return tree, err
+		case <-ctx.Done():
+			return capturedTree{}, ctx.Err()
+		}
+	}
+	err = write(ctx)
+	return tree, err
+}
+
+func (shadow gitRepo) writeIndex(
+	ctx context.Context, entries map[string]treeEntry, names, pending []string, paths string,
+) (capturedTree, error) {
 	if len(pending) > 0 {
 		data, err := shadow.input(
 			ctx,
-			strings.NewReader(paths.String()),
+			strings.NewReader(paths),
 			"hash-object",
 			"-w",
 			"--no-filters",

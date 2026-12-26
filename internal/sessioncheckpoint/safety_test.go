@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/fileutil"
 )
@@ -76,14 +77,7 @@ func TestRestoreExclusions(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.write("grows", "12345678")
-		scratch := t.TempDir()
-		c.shadow.index = filepath.Join(scratch, "index")
-		c.shadow.workTree = scratch
-		if tree, err := c.writeTree(
-			t.Context(),
-			files,
-			scratch,
-		); !errors.Is(err, errUntrackedFileTooLarge) ||
+		if tree, err := f.store.writeTree(t.Context(), c, files); !errors.Is(err, errUntrackedFileTooLarge) ||
 			tree.oid != "" {
 			t.Fatalf("oversized copy = %q, %v", tree.oid, err)
 		}
@@ -668,6 +662,81 @@ func TestConditionalApply(t *testing.T) {
 		}
 		if info, err := os.Stat(script); err != nil || info.Mode()&0o100 == 0 {
 			t.Fatalf("script mode = %v, %v", info, err)
+		}
+	})
+}
+
+// The wrapper blocks Git only after the capture has private copies of the working files.
+func TestCheckpointTimeoutReuse(t *testing.T) {
+	t.Run("Should reuse a completed private tree after the first capture exceeds its deadline", func(t *testing.T) {
+		if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+			t.Skip("tree reuse requires a file change identity")
+		}
+		f := newFixture(t)
+		f.write("tracked", "original")
+		f.commit()
+		f.capture("")
+		f.write("tracked", "pending")
+		git, err := exec.LookPath("git")
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		fifo := filepath.Join(dir, "release")
+		if err := exec.CommandContext(t.Context(), "mkfifo", fifo).Run(); err != nil {
+			t.Fatal(err)
+		}
+		gate, err := os.OpenFile(fifo, os.O_RDWR, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := gate.Close(); err != nil {
+				t.Error(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := f.store.Shutdown(ctx); err != nil {
+				t.Error(err)
+			}
+		})
+		wrapper := fmt.Sprintf(`#!/bin/sh
+case " $* " in *" hash-object "*)
+	if mkdir '%[1]s/entered' 2>/dev/null; then
+		read -r value < '%[1]s/release' || exit 1
+	fi ;;
+esac
+exec '%[2]s' "$@"
+`, dir, git)
+		if err := os.WriteFile(filepath.Join(dir, "git"), []byte(wrapper), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		ref := BaselineRef("session", "expired")
+		result, err := f.store.CaptureBaseline(t.Context(), f.root, ref, CaptureOptions{Timeout: 2 * time.Second})
+		if !errors.Is(err, context.DeadlineExceeded) || result.TreeOID != "" || result.RefName != "" ||
+			result.Stats.Tree <= 0 {
+			t.Fatalf("timed capture = %+v, %v", result, err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "entered")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := gate.WriteString("continue\n"); err != nil {
+			t.Fatal(err)
+		}
+		f.store.seeds.tasks.Wait()
+		shadow := f.store.shadow(f.root).dir
+		if got := f.git(shadow, "for-each-ref", ref); got != "" {
+			t.Fatalf("a timed capture published a ref: %q", got)
+		}
+		next := f.capture("")
+		if !next.Stats.Reused || f.git(shadow, "show", next.RefName+":tracked") != "pending" {
+			t.Fatalf("later capture did not reuse the private tree: %+v", next)
+		}
+		f.write("tracked", "changed")
+		last := f.capture("")
+		if last.Stats.Reused || f.git(shadow, "show", last.RefName+":tracked") != "changed" {
+			t.Fatalf("later capture used stale bytes: %+v", last)
 		}
 	})
 }

@@ -163,13 +163,6 @@ func (s *Store) snapshot(ctx context.Context, root string, opts CaptureOptions) 
 	if err := c.globalExcludes(new([]string)); err != nil {
 		return result, err
 	}
-	scratch, err := os.MkdirTemp(c.shadow.dir, "capture-")
-	if err != nil {
-		return result, err
-	}
-	defer func() { err = errors.Join(err, os.RemoveAll(scratch)) }()
-	c.shadow.index = filepath.Join(scratch, "index")
-	c.shadow.workTree = scratch
 	*stage = time.Since(start)
 	stage, start = &result.Stats.Seed, time.Now()
 	err = s.seed(ctx, &c)
@@ -192,11 +185,10 @@ func (s *Store) snapshot(ctx context.Context, root string, opts CaptureOptions) 
 		result.TreeOID = oid
 		result.Stats.Reused = true
 	} else {
-		tree, err := c.writeTree(ctx, files, scratch)
+		tree, err := s.writeTree(ctx, c, files)
 		if err != nil {
 			return result, err
 		}
-		s.trees.remember(c.shadow.dir, tree)
 		result.TreeOID = tree.oid
 	}
 	return result, nil
