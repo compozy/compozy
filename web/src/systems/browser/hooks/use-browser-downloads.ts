@@ -23,6 +23,8 @@ function transferError(reason: string | undefined) {
       return m.browser_download_expired({}, { locale });
     case "stalled":
       return m.browser_the_site_stopped_sending_the_file({}, { locale });
+    case "storage_full":
+      return m.browser_download_storage_full({}, { locale });
     case "too_large":
       return m.browser_the_file_is_too_large_to_download({}, { locale });
     case "page_changed":

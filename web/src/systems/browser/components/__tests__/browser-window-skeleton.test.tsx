@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { LocaleProvider } from "@compozy/i18n/react";
 import { useContext, useEffect, type ContextType, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
@@ -2955,6 +2956,37 @@ it("shows a file of the page until it is ready, and keeps the reason of a failur
       ["t2", "failed"],
     ])
   );
+});
+
+it("explains when the download would exceed storage in the current language", async () => {
+  const previous = getLocalePreference();
+  const { result, receive } = renderPageInbox();
+  try {
+    for (const [locale, message] of [
+      [
+        "en",
+        "This file would exceed the 20 GiB limit for stored downloads. Try again after older files expire.",
+      ],
+      [
+        "pt-BR",
+        "Este arquivo excederia o limite de 20 GiB para downloads armazenados. Tente novamente após a expiração de arquivos antigos.",
+      ],
+    ] as const) {
+      act(() => {
+        setLocalePreference(locale);
+      });
+      const file = { type: "download", filename: "catalog.csv", transfer_id: locale } as const;
+      await receive({ ...file, state: "started" });
+      await receive({ ...file, state: "failed", reason: "storage_full" });
+      expect(result.current.downloads.items).toContainEqual(
+        expect.objectContaining({ id: locale, status: "failed", error: message })
+      );
+    }
+  } finally {
+    act(() => {
+      setLocalePreference(previous);
+    });
+  }
 });
 
 it("goes to a new page only in the client that clicked, and lists a blocked one", async () => {

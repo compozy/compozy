@@ -29,12 +29,14 @@ const (
 	transferStalled     = "stalled"
 	transferExpired     = "expired"
 	transferTooLarge    = "too_large"
+	transferStorageFull = "storage_full"
 	transferPageChanged = "page_changed"
 )
 
 var (
-	errTransferQueue   = errors.New("too many browser downloads wait")
-	errTransferStalled = errors.New("the server sent no data")
+	errTransferQueue       = errors.New("too many browser downloads wait")
+	errDownloadStorageFull = errors.New("the browser download would exceed the storage limit")
+	errTransferStalled     = errors.New("the server sent no data")
 )
 
 // Chromium retains the bodies for both paused requests and cached images.
@@ -220,6 +222,9 @@ func (t *liveTab) transferFailure(job mediaTransfer, err error) string {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return transferExpired
 	}
+	if errors.Is(err, errDownloadStorageFull) {
+		return transferStorageFull
+	}
 	if errors.Is(err, errTransferStalled) {
 		return transferStalled
 	}
@@ -237,7 +242,7 @@ func transferCause(err error) string {
 	if e, ok := errors.AsType[*fs.PathError](err); ok {
 		return e.Op + ": " + e.Err.Error()
 	}
-	for _, known := range []error{errTransferQueue, errTransferStalled} {
+	for _, known := range []error{errTransferQueue, errTransferStalled, errDownloadStorageFull} {
 		if errors.Is(err, known) {
 			return known.Error()
 		}

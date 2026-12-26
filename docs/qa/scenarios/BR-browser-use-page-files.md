@@ -45,6 +45,10 @@ Browser Quality · S8 · US-017, US-020 · E2E-009, E2E-012
       and **Waiting to download** for the others. Reconnect the tab. Verify the same list.
     - Keep a file in transfer for 30 minutes with slow, continuous data. Check that it fails and the next file starts.
     - Stop the server during a download. Wait one minute. Verify the reason in the row and that the next file starts.
+    - Use a test home with retained downloads near 20 GiB. Start two transfers in different projects.
+      Verify that the total stays within the limit. Verify the storage error in English and Brazilian Portuguese.
+    - Dismiss the rows and restart the daemon. Verify that the retained files still count.
+      After the files expire and cleanup finishes, verify that another download succeeds.
     - Let an agent download two files. Verify that nothing saves until you select **Save**.
     - Check the toolbar count, file names and sizes. Save one and select **Clear list**.
 18. Reconnect the tab. Verify that neither file returns and inline images do not appear as downloads.

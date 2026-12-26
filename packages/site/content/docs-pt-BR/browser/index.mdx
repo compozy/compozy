@@ -220,6 +220,11 @@ Para interromper um arquivo em andamento, selecione **Cancelar** ao lado dele. E
 Em uma aba persistente transmitida, seu clique inicia o download sem outra confirmação do CompozyOS.
 Só o cliente que recebeu o clique salva o arquivo automaticamente no seu computador.
 
+O daemon mantém até 20 arquivos por aba persistente transmitida por até 30 dias.
+O limite é de 1 GiB por arquivo e 20 GiB entre todos os projetos e perfis do daemon.
+As transferências em andamento contam para o limite. Se faltar espaço para um arquivo, o download falha.
+Limpar a lista oculta as entradas e mantém os arquivos armazenados. Tente novamente quando os arquivos antigos expirarem.
+
 Em **Downloads**, selecione **Salvar** para downloads iniciados por um agente ou por um link em uma aba anônima.
 O arquivo também aguarda sua confirmação se um agente já atuou na página ou se a origem da ação for desconhecida.
 Em **Este computador**, downloads que começam cinco segundos ou mais após o clique também aguardam sua confirmação.

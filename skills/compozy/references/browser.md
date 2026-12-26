@@ -83,6 +83,8 @@ If the result includes `popup_tab_id`, use that ID for the new tab. Otherwise, c
 If Browser blocks a pop-up, let the operator review its address in the address bar.
 For a download from your action on a streamed page, the operator must select **Save** in **Downloads**.
 Each active transfer has a 30-minute limit. The queue does not use this time.
+The daemon stores up to 20 GiB of persistent streamed downloads across projects and profiles.
+If a file exceeds the available storage, report the limit. Do not remove files or repeat the download.
 
 ## Respect control and login
 

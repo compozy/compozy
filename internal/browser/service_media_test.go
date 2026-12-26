@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -1764,6 +1765,92 @@ func TestBrowserMediaEvents(t *testing.T) {
 		if ready != maxWaitingTransfers+1 || !slices.Equal(reasons, []string{transferQueueFull}) {
 			t.Fatalf("Ready files = %d, reasons = %v", ready, reasons)
 		}
+	})
+	t.Run("Should reserve storage across tabs before a transfer ends", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, op, _ := loginService(t)
+		m.downloads.limit = 6
+		reader, writer := io.Pipe()
+		defer func() { requireOK(t, writer.Close()) }()
+		var result SaveScreenshotResult
+		done := make(chan error, 1)
+		go func() {
+			var err error
+			result, err = m.storeMedia(ctx, op, "first", mediaDownload, "one", mimeOctetStream, reader)
+			done <- errors.Join(err, reader.Close())
+		}()
+		_, err := io.WriteString(writer, "abc")
+		requireOK(t, err)
+		// Reading the next chunk requires the first write to have completed.
+		_, err = io.WriteString(writer, "d")
+		requireOK(t, err)
+		rejected, err := m.storeMedia(ctx, op, "second", mediaDownload, "two", mimeOctetStream, strings.NewReader("1234"))
+		if !errors.Is(err, errDownloadStorageFull) || rejected.ArtifactID != "" {
+			t.Fatalf("concurrent download = %+v, err = %v", rejected, err)
+		}
+		requireOK(t, writer.Close())
+		requireOK(t, <-done)
+		saved, err := os.ReadFile(result.ScreenshotPath)
+		requireOK(t, err)
+		if string(saved) != "abcd" {
+			t.Fatalf("saved bytes = %q", saved)
+		}
+		tab := &liveTab{manager: m, owner: op, id: "second", media: tabMedia{manager: m}}
+		_, err = tab.storeDownload(ctx, "partial", io.MultiReader(strings.NewReader("12"), strings.NewReader("3")))
+		if !errors.Is(err, errDownloadStorageFull) || tab.transferFailure(mediaTransfer{}, err) != transferStorageFull {
+			t.Fatalf("expected a storage failure, got %v", err)
+		}
+		_, base, err := m.storage(ctx, op)
+		requireOK(t, err)
+		files, err := os.ReadDir(filepath.Join(base, "artifacts", "browser", tab.id, downloadsDirectory))
+		requireOK(t, err)
+		if len(files) != 0 {
+			t.Fatal("a failed transfer left partial files")
+		}
+		_, err = m.storeMedia(ctx, op, tab.id, mediaDownload, "exact", mimeOctetStream, strings.NewReader("12"))
+		requireOK(t, err)
+	})
+	t.Run("Should count retained and interrupted downloads after a restart", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, op, _ := loginService(t)
+		kept, err := m.storeMedia(ctx, op, "first", mediaDownload, "one", mimeOctetStream, strings.NewReader("abcd"))
+		requireOK(t, err)
+		db, base, err := m.storage(ctx, op)
+		requireOK(t, err)
+		requireOK(t, db.DismissBrowserDownload(ctx, op.ProfileID, "first", kept.ArtifactID))
+		dir := filepath.Join(filepath.Dir(base), "another-project", "artifacts", "browser", "tab", downloadsDirectory)
+		requireOK(t, os.MkdirAll(dir, 0o700))
+		orphan := filepath.Join(dir, "bart_interrupted")
+		requireOK(t, os.WriteFile(orphan, []byte("12"), 0o600))
+		requireOK(t, os.WriteFile(filepath.Join(dir, "personal.txt"), []byte("private"), 0o600))
+
+		restarted := NewService(&ServiceConfig{Database: m.cfg.Database})
+		defer func() { requireOK(t, restarted.Shutdown(ctx)) }()
+		restarted.downloads.limit = 6
+		save := func(body string) error {
+			_, err := restarted.storeMedia(ctx, op, "new", mediaDownload, "two", mimeOctetStream, strings.NewReader(body))
+			return err
+		}
+		if err := save("x"); !errors.Is(err, errDownloadStorageFull) {
+			t.Fatalf("download after restart = %v", err)
+		}
+		_, err = restarted.storeMedia(ctx, op, "new", "screenshot", "", "image/png", strings.NewReader("png"))
+		requireOK(t, err)
+		data, err := os.ReadFile(kept.ScreenshotPath)
+		requireOK(t, err)
+		if string(data) != "abcd" {
+			t.Fatalf("retained bytes = %q", data)
+		}
+		requireOK(t, os.Remove(orphan))
+		requireOK(t, save("12"))
+		if err := save("x"); !errors.Is(err, errDownloadStorageFull) {
+			t.Fatalf("download after filling the remaining bytes = %v", err)
+		}
+		first := &liveTab{manager: restarted, owner: op, id: "first"}
+		requireOK(t, first.discardTransfer(ctx, mediaNotice{DownloadID: kept.ArtifactID}))
+		requireOK(t, save("abcd"))
 	})
 	t.Run("Should handle dialogs during a download and abort the stream once on close", func(t *testing.T) {
 		t.Parallel()
