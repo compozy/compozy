@@ -22,11 +22,8 @@ export type RequestPhase =
   /** The system check shows. */
   | { kind: "confirming" }
   | { kind: "sending"; action: "approve" | "deny" }
-  /**
-   * The decision was sent, and only a read of the request ends this phase. `denial`: this phone sent
-   * a denial and its answer got lost.
-   */
-  | { kind: "checking"; denial: boolean }
+  /** The decision was sent and no answer came. Only a read of the request ends this phase. */
+  | { kind: "checking" }
   /** `request.status` says how the request ended. `here`: this phone decided. */
   | { kind: "settled"; here: boolean };
 
@@ -234,7 +231,7 @@ export class CredentialStore {
     this.setPhase(key, { kind: "sending", action });
     try {
       const request = await call();
-      this.update(key, { request, phase: { kind: "settled", here: true } });
+      this.update(key, { request, phase: this.settled(request) });
     } catch (cause) {
       const next = afterSend(cause);
       if (next.kind === "problem") {
@@ -243,7 +240,7 @@ export class CredentialStore {
         if (computerId && next.problem === "not_set_up") void this.refreshPhone(computerId);
         return;
       }
-      this.setPhase(key, { kind: "checking", denial: next.lost && action === "deny" });
+      this.setPhase(key, { kind: "checking" });
       await this.check(key);
     }
   }
@@ -254,12 +251,10 @@ export class CredentialStore {
     if (!entry) return;
     try {
       const request = await this.api.request(entry.computerId, entry.request.request_id);
-      const phase = this.entries.get(key)?.phase;
-      if (phase?.kind !== "checking" && phase?.kind !== "ready") return;
-      if (request.status !== PENDING) {
-        const denial = phase.kind === "checking" && phase.denial;
-        this.update(key, { request, phase: this.settled(request, denial) });
-      } else if (phase.kind === "checking") this.setPhase(key, READY);
+      const { kind } = this.entries.get(key)?.phase ?? {};
+      if (kind !== "checking" && kind !== "ready") return;
+      if (request.status !== PENDING) this.update(key, { request, phase: this.settled(request) });
+      else if (kind === "checking") this.setPhase(key, READY);
     } catch (cause) {
       // The next change, or the return to the app, reads again.
       if (toComputerApiError(cause).status !== HTTP_NOT_FOUND) return;
@@ -339,12 +334,8 @@ export class CredentialStore {
     }
   }
 
-  /** The computer names the device of an approval, but not the one of a denial. */
-  private settled({ status, decided_by }: CredentialRequest, denial = false): RequestPhase {
-    const here =
-      decided_by !== null &&
-      (decided_by.device_id === this.selfDeviceId ||
-        (denial && status === "denied" && decided_by.kind === "operator"));
+  private settled({ decided_by }: CredentialRequest): RequestPhase {
+    const here = decided_by !== null && decided_by.device_id === this.selfDeviceId;
     return { kind: "settled", here };
   }
 

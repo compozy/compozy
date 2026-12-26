@@ -13,6 +13,7 @@ import {
   fixtureApprovingPhone,
   fixtureCredentialComputer,
   fixtureOperator,
+  fixturePhoneDenial,
   promptRequest,
   type FixtureCredentialsOptions,
 } from "@/data/fixture-credentials";
@@ -58,10 +59,17 @@ const sudo = promptRequest(at + 60_000);
 beforeEach(() => jest.useFakeTimers({ now: at + 120_000 }));
 afterEach(() => jest.useRealTimers());
 
+/** Failures of a decision that was sent. */
+const LOST = { status: 0, code: "timeout" };
+const RESOLVED = { status: 409, code: "credential_already_resolved" };
+
 const wait = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
 /** The buttons of a card ignore the first moment after the card appears or moves. */
 const passGuard = () => wait(MOVED_CARDS_GUARD_MS);
-/** Another device denies the request. The timers of the fixture must run before the call can end. */
+/**
+ * The `deniedBy` of the fixture denies the request, and this phone sends nothing. The timers of the
+ * fixture must run before the call can end.
+ */
 const denyElsewhere = (api: CredentialsApi, requestId: string) =>
   act(async () => {
     const denied = api.deny(COMPUTER.id, requestId);
@@ -267,18 +275,21 @@ describe("UT-010: the password request card", () => {
   });
 
   it.each([
-    ["a denial with a lost answer", { status: 0, code: "timeout" }, "Denied"],
+    ["the answer of its denial got lost", LOST, fixturePhoneDenial, "Denied"],
+    ["its denial arrived before", RESOLVED, fixturePhoneDenial, "Denied"],
+    ["the computer denied first", RESOLVED, fixtureOperator, "Denied on the computer"],
     [
-      "a denial that came second",
-      { status: 409, code: "credential_already_resolved" },
-      "Denied on the computer",
+      "another device denied and the answer got lost",
+      LOST,
+      { ...fixturePhoneDenial, device_id: "dev_ipad", name: "Maya's iPad" },
+      "Denied on Maya's iPad",
     ],
-  ])("Should say who denied after %s", async (_case, failure, result) => {
+  ])("Should say who denied when %s", async (_case, failure, decided_by, result) => {
     await renderQueue(aws, {
       deny: async () => {
         throw new ComputerApiError(failure);
       },
-      request: async () => ({ ...aws, status: "denied", decided_by: fixtureOperator }),
+      request: async () => ({ ...aws, status: "denied", decided_by }),
     });
     await passGuard();
     await press("Deny");
@@ -366,6 +377,7 @@ describe("UT-010: the password requests of a session", () => {
     const onReview = jest.fn();
     const { api } = await renderWith(<PasswordRow session={SESSION} onReview={onReview} />, {
       requests: [aws, sudo],
+      deniedBy: fixtureOperator,
     });
     expect(screen.getByText("2 passwords wait for you")).toBeOnTheScreen();
     await passGuard();
