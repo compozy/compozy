@@ -1917,8 +1917,10 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 
 	t.Run("Should exclude only the consumed batch while sent receipts are pending", func(t *testing.T) {
 		t.Parallel()
+		var receipts *queueSentFailureStore
 		failReceipts := func(db *globaldb.GlobalDB) store.SessionInputQueueStore {
-			return &queueSentFailureStore{GlobalDB: db}
+			receipts = &queueSentFailureStore{GlobalDB: db}
+			return receipts
 		}
 		h, db, notifier, parent, child := newEarlyStopHarness(t, "", true, nil, failReceipts)
 		origin, err := encodePromptOrigin(&acp.PromptOriginMeta{
@@ -1958,6 +1960,13 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 		}
 		if _, wakes := notifier.calls(); len(wakes) != 1 || !wakes[0].EndedEarly || len(managerPromptCalls(h)) != 1 {
 			t.Fatalf("expected one alarm for one turn, got %+v", wakes)
+		}
+		// A slow receipt of the head must not move the start of the turn for the follower.
+		waitForCondition(t, "receipt attempts of both entries", func() bool {
+			return receipts.attempts.Load() >= 2*queuedInputSentAttempts
+		})
+		if receipts.mixedSentAt.Load() {
+			t.Fatal("receipts of one batch carried different times")
 		}
 		ctx, now := t.Context(), h.manager.now()
 		steer, err := db.StageSessionSteer(ctx, store.SessionInputQueueInsert{
