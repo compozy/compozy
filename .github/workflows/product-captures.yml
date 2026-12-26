@@ -38,6 +38,23 @@ jobs:
           demo_home="$sandbox/.compozy"
           demo=(env -i PATH="$PATH" HOME="$sandbox" USER=demo LANG=C.UTF-8 SHELL=/bin/bash COMPOZY_HOME="$demo_home")
           "${demo[@]}" bin/demo-seed --home "$demo_home" --recording-port 47931
+          # Reproduce the file that the settlement transcript writes in its isolated worktree.
+          platform="$demo_home/workspaces/northstar-pay/platform"
+          settlement="$(git -C "$platform" worktree list --porcelain | awk '/^worktree / { path = $2 } $2 == "refs/heads/fix/settlement-retry-budget" { print path }')"
+          test -n "$settlement"
+          mkdir -p "$settlement/internal/settlement"
+          cat > "$settlement/internal/settlement/retry_window.go" <<'GO'
+          package settlement
+
+          // partnerWindow allows at most limit retries per partner in each window.
+          type partnerWindow struct {
+              limit  int
+              window time.Duration
+              counts map[string]windowCount
+          }
+          GO
+          # Use the repository catalog. The mock home does not inherit credentials or Git settings.
+          printf '\n[marketplace.catalog]\nbase_url = "file://%s/catalog"\n' "$PWD" >> "$demo_home/config.toml"
           "${demo[@]}" bin/demo-seed --home "$demo_home" --live --live-swarm=false > "$sandbox/live.log" 2>&1 &
           live=$!
           trap 'kill -INT "$live" 2>/dev/null || true; wait "$live" || true' EXIT
@@ -50,6 +67,7 @@ jobs:
             sleep 1
           done
           "${demo[@]}" bin/compozy session list --all-workspaces --all --limit 100 --json > "$sandbox/sessions.json"
+          "${demo[@]}" bin/compozy marketplace refresh
           node web/scripts/capture-product.mjs "$sandbox/sessions.json" "$RUNNER_TEMP/product-captures"
       - name: Keep only the JPEG candidates for visual review
         if: always() && steps.photos.outcome != 'skipped'

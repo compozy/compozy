@@ -102,11 +102,12 @@ async function sessionsAndBoard() {
   await scene("hero", async () => {
     const win = await session("Release Watch");
     const digest = win.getByRole("region", { name: "While you were away" });
-    await digest.scrollIntoViewIfNeeded();
+    await digest.evaluate(element => element.scrollIntoView({ block: "center" }));
     await capture("s-hero-away", "hero");
-    await digest.getByRole("button", { name: /What went wrong/i }).click();
-    await digest.getByLabel("Reports while you were away").waitFor();
-    await digest.scrollIntoViewIfNeeded();
+    await win.getByTestId("session-actions-trigger").click();
+    await page.getByTestId("session-companion-toggle").click();
+    await win.getByTestId("always-on-companion-panel").waitFor();
+    await digest.evaluate(element => element.scrollIntoView({ block: "center" }));
     await capture("s-reports");
   });
   await scene("proposals", async () => {
@@ -158,6 +159,11 @@ async function sessionsAndBoard() {
     await view.getByRole("button", { name: "Kanban" }).click();
     const board = win.getByTestId("sessions-board");
     await board.locator('[data-testid^="session-board-card-select-"]').first().waitFor();
+    await win.getByTestId("sessions-board-view-options-trigger").click();
+    const none = page.getByTestId("sessions-board-group-by-none");
+    await none.click();
+    await page.keyboard.press("Escape");
+    await board.getByText(clarify, { exact: true }).first().waitFor();
     await capture("board", "board");
     await board.getByText(clarify, { exact: true }).first().click();
     await win.getByTestId("clarification-dock-question").first().waitFor();
@@ -173,7 +179,7 @@ async function appWindows() {
   });
   await scene("heartbeat", async () => {
     await project("payments-platform");
-    const win = await visit("/agents/release-watch/check-ins", "agents");
+    const win = await visit("/agents/issue-triager/check-ins", "agents");
     await win.getByRole("heading", { name: "Heartbeat" }).first().waitFor();
     await capture("s-heartbeat");
   });
@@ -187,20 +193,27 @@ async function appWindows() {
     await project("launch-hq");
     const win = await visit("/loops/launch-readiness/editor", "loops");
     await win.getByTestId("loop-editor-node").first().waitFor();
+    await win
+      .getByText(/^Checking/)
+      .first()
+      .waitFor({ state: "hidden" });
     await capture("s-dag");
-    const cdp = await context.newCDPSession(page);
+    const compact = await browser.newPage({
+      viewport: { width: 1500, height: 850 },
+      deviceScaleFactor: 1.6,
+      locale: "en-US",
+      colorScheme: "dark",
+    });
     try {
-      await cdp.send("Emulation.setDeviceMetricsOverride", {
-        width: 1500,
-        height: 850,
-        deviceScaleFactor: 1.6,
-        mobile: false,
-      });
-      await frame("readme", "loops", 850, page, true);
+      await compact.goto(origin + "/loops/launch-readiness/editor");
+      await compact.getByTestId("loop-editor-node").first().waitFor();
+      await compact
+        .getByText(/^Checking/)
+        .first()
+        .waitFor({ state: "hidden" });
+      await frame("readme", "loops", 850, compact, true);
     } finally {
-      await cdp.send("Emulation.clearDeviceMetricsOverride");
-      await cdp.detach();
-      await page.setViewportSize({ width: 1600, height: 1000 });
+      await compact.close();
     }
   });
   await scene("marketplace", async () => {
@@ -233,17 +246,13 @@ async function terminalSplit() {
   const active = page.getByTestId("os-tab-bar").locator('[role="tab"][aria-selected="true"]');
   const sessionsTab = await active.getAttribute("data-testid");
   await page.locator('[data-slot="os-dock-item"][data-app="terminal"]:visible').click();
-  const id = sessionByName(clarify).workspace_id;
-  await page.getByTestId(`terminal-launcher-new-${id}`).click();
   const terminal = shown("terminal");
-  await terminal.locator(".xterm-screen").click();
+  const grid = terminal.locator('[role="log"]:visible').last();
+  await expect(grid).toHaveAttribute("data-readonly", "false");
+  await grid.click();
   await page.keyboard.type("bun evidence/replay-pix.mjs");
   await page.keyboard.press("Enter");
-  await terminal
-    .locator(".xterm-rows")
-    .getByText(/Residual drift/i)
-    .first()
-    .waitFor();
+  await expect(grid).toContainText("Residual drift");
   await capture("s-terminal");
   const terminalTab = await active.getAttribute("data-testid");
   await page.getByTestId(sessionsTab).click({ button: "right" });
@@ -259,6 +268,9 @@ async function terminalSplit() {
 async function shellReview() {
   const slot = name => page.locator(`[data-slot="${name}"]:visible`);
   const test = id => page.getByTestId(id);
+  await projectPicker.click();
+  await page.getByTestId("os-destination-all-projects").click();
+  await expect(projectPicker).toContainText("All projects");
   await visit("/settings/appearance", "settings");
   for (const theme of ["dark", "light"]) {
     await test(`os-appearance-theme-${theme}`).click();
