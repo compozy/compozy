@@ -260,10 +260,11 @@ export class CredentialStore {
     if (!entry) return;
     try {
       const request = await this.api.request(entry.computerId, entry.request.request_id);
-      const { kind } = this.entries.get(key)?.phase ?? {};
-      if (kind === undefined || kind === "sending" || kind === "settled") return;
+      const phase = this.entries.get(key)?.phase;
+      if (!phase || phase.kind === "sending" || phase.kind === "settled") return;
       if (request.status !== PENDING) this.update(key, { request, phase: this.settled(request) });
-      else if (kind === "checking") this.setPhase(key, READY);
+      // A read from before the decision was sent cannot say that the decision did not arrive.
+      else if (phase.kind === "checking" && phase === entry.phase) this.setPhase(key, READY);
     } catch (cause) {
       // The next change, or the return to the app, reads again.
       if (toComputerApiError(cause).status !== HTTP_NOT_FOUND) return;

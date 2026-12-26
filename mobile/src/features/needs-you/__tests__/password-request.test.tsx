@@ -341,6 +341,41 @@ describe("UT-010: the password request card", () => {
     expect(approve).toHaveBeenCalledTimes(1);
   });
 
+  it("Should not open the card again for a read from before the decision", async () => {
+    const lost = async () => {
+      throw new ComputerApiError(LOST);
+    };
+    let changed: (computerId: string) => void = () => undefined;
+    let finish: () => void = () => undefined;
+    let read = () => new Promise<CredentialRequest>(resolve => (finish = () => resolve(aws)));
+    await renderQueue(aws, {
+      watch: onChange => {
+        changed = onChange;
+        return () => undefined;
+      },
+      sign: async () => {
+        throw new ComputerApiError(CANCELED);
+      },
+      deny: lost,
+      request: () => read(),
+    });
+    await passGuard();
+    // The canceled check starts a read, and its answer comes after the denial.
+    await press("Approve");
+    read = lost;
+    await passGuard();
+    await press("Deny");
+    await act(async () => finish());
+    await wait(10);
+    expect(screen.getByText("Checking the result…")).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Deny" })).toBeNull();
+
+    read = async () => aws;
+    await act(async () => changed(COMPUTER.id));
+    await wait(10);
+    expect(button("Deny")).toBeEnabled();
+  });
+
   it.each([
     ["the answer of its denial got lost", LOST, fixturePhoneDenial, "Denied"],
     ["its denial arrived before", RESOLVED, fixturePhoneDenial, "Denied"],
