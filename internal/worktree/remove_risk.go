@@ -27,10 +27,10 @@ func (s *Service) classifyCheckoutRemoval(
 	if err != nil {
 		return RemovalRisk{}, nil, fmt.Errorf("%w: %w", ErrSafetyCheckFailed, err)
 	}
-	// Only a live branch can keep its commits. The stored name survives a
-	// detached HEAD. Preserve the full count for pre-removal hooks.
+	// A profile move keeps the live branch, including a renamed branch.
+	// A detached HEAD has no branch. Hooks always see the full count.
 	classified := risk
-	if mode.keepBranch && !item.RemovalNeedsConfirmation && item.ownsRecordedBranch(status) {
+	if mode.keepBranch && !item.RemovalNeedsConfirmation && status.hasAttachedBranch() {
 		classified.UnpushedCommits = 0
 	}
 	refused, err := classifyRemovalRisk(classified, mode.force)

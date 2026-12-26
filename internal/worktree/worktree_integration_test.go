@@ -2108,6 +2108,26 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 				t.Fatalf("Remove(%s) = (%#v, %v), want one-commit unpushed refusal", item.Name, refusalResult, err)
 			}
 		}
+		renamedHead := f.git(renamed.Path, "rev-parse", "HEAD")
+		refused, err := f.service.RemoveWithSubmodules(t.Context(), f.workspace.ID, renamed.ID)
+		if !errors.Is(err, ErrUnpushedRequiresForce) || refused == nil || refused.Risk.UnpushedCommits != 1 {
+			t.Fatalf(
+				"submodule confirmation on renamed branch = %#v, %v, want unpublished commit refusal",
+				refused,
+				err,
+			)
+		}
+		if refused, err = f.service.RemoveKeepingBranch(
+			t.Context(),
+			f.workspace.ID,
+			renamed.ID,
+		); err != nil ||
+			refused != nil {
+			t.Fatalf("profile move on renamed branch = %#v, %v", refused, err)
+		}
+		if got := f.git(f.workspace.Root, "rev-parse", "refs/heads/slice-after-rename"); got != renamedHead {
+			t.Fatalf("renamed branch = %q, want unpublished commit %q", got, renamedHead)
+		}
 		assertFileContent(t, filepath.Join(orphaned.Path, "orphaned.txt"), "orphaned.txt\n")
 		refusalResult, err := f.service.Remove(t.Context(), f.workspace.ID, orphaned.ID, true)
 		if err != nil || refusalResult != nil {
@@ -2120,7 +2140,7 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 				t.Fatalf("Remove(%s) = (%#v, %v), want success", item.Name, refusalResult, err)
 			}
 		}
-		for _, item := range []*Worktree{merged, orphaned, tagged} {
+		for _, item := range []*Worktree{merged, orphaned, renamed, tagged} {
 			if _, err := os.Stat(item.Path); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("Stat(%s) error = %v, want not-exist", item.Name, err)
 			}
