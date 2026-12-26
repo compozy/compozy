@@ -94,6 +94,13 @@ func newUpdateCommand(deps commandDeps) *cobra.Command {
 	return cmd
 }
 
+// standaloneRuntimeUsable reports that only the app check failed, so a separately installed runtime can still update.
+func standaloneRuntimeUsable(state compozyupdate.MultiState, err error) bool {
+	target, _ := compozyupdate.ErrorTarget(err)
+	return target == compozyupdate.TargetApp && state.Runtime.LatestVersion != "" &&
+		state.Runtime.InstallMethod != string(compozyupdate.InstallMethodDesktopApp)
+}
+
 func runUpdateCommand(cmd *cobra.Command, deps commandDeps, options updateCommandOptions) (returnErr error) {
 	manager, homePaths, err := resolveUpdateManager(deps)
 	if err != nil {
@@ -110,9 +117,7 @@ func runUpdateCommand(cmd *cobra.Command, deps commandDeps, options updateComman
 	})
 	record := updateRecordFromState(state)
 	if checkErr != nil {
-		// A standalone runtime can still update when the app state is unreadable.
-		if target, _ := compozyupdate.ErrorTarget(checkErr); target != compozyupdate.TargetApp ||
-			state.Runtime.LatestVersion == "" || state.Runtime.InstallMethod == string(compozyupdate.InstallMethodDesktopApp) {
+		if !standaloneRuntimeUsable(state, checkErr) {
 			return writeUpdateFailure(cmd, failedUpdateRecord(record, checkErr), checkErr)
 		}
 		deps.reportProgress("%s", checkErr.Error())

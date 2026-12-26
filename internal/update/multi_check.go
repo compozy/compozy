@@ -36,17 +36,9 @@ func (m *Manager) CheckAll(ctx context.Context, opts CheckOptions) (MultiState, 
 
 func (m *Manager) checkAll(ctx context.Context, opts CheckOptions, includeApp bool) (MultiState, trackReleases, error) {
 	var releases trackReleases
-	operation, err := m.operationStore.Read(ctx)
+	operation, err := m.liveOperation(ctx)
 	if err != nil {
 		return MultiState{}, releases, err
-	}
-	blocked, err := m.operationStore.BlocksManualDaemonRestart(operation)
-	if err != nil {
-		return MultiState{}, releases, err
-	}
-	if operation != nil && !blocked {
-		// The durable holder stays available for recovery and executor fencing.
-		operation.Holder = nil
 	}
 	runtimeState, release, bundledApp, checkErr := m.checkRuntime(ctx, opts)
 	if checkErr != nil && strings.TrimSpace(runtimeState.Message) == "" &&
@@ -95,6 +87,22 @@ func (m *Manager) checkAll(ctx context.Context, opts CheckOptions, includeApp bo
 		applyArchivedAppFailure(app, archivedApp, opts.ForceRefresh)
 	}
 	return ProjectMultiState(runtimeState, app, operation), releases, checkErr
+}
+
+func (m *Manager) liveOperation(ctx context.Context) (*Operation, error) {
+	operation, err := m.operationStore.Read(ctx)
+	if err != nil {
+		return nil, err
+	}
+	blocked, err := m.operationStore.BlocksManualDaemonRestart(operation)
+	if err != nil {
+		return nil, err
+	}
+	if operation != nil && !blocked {
+		// The durable holder stays available for recovery and executor fencing.
+		operation.Holder = nil
+	}
+	return operation, nil
 }
 
 func (m *Manager) appRelease(

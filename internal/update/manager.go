@@ -250,16 +250,7 @@ func (m *Manager) lookupRelease(ctx context.Context, opts CheckOptions, bridge b
 		result.refreshErr = m.checkBackoff
 		return result, nil
 	}
-	last := attempt.at
-	if result.checkedAt != nil {
-		if !opts.ForceRefresh && now.Sub(*result.checkedAt) < cacheTTL {
-			return result, nil
-		}
-		if result.checkedAt.After(last) {
-			last = *result.checkedAt
-		}
-	}
-	if opts.MinimumRefreshInterval > 0 && !last.IsZero() && now.Sub(last) < opts.MinimumRefreshInterval {
+	if !refreshDue(now, attempt.at, result.checkedAt, opts) {
 		return result, nil
 	}
 
@@ -286,6 +277,19 @@ func (m *Manager) lookupRelease(ctx context.Context, opts CheckOptions, bridge b
 		return releaseLookup{}, err
 	}
 	return releaseLookup{latest: fresh, checkedAt: &checked}, nil
+}
+
+// refreshDue applies the cache lifetime, then the minimum interval since the latest attempt or success.
+func refreshDue(now, last time.Time, checkedAt *time.Time, opts CheckOptions) bool {
+	if checkedAt != nil {
+		if !opts.ForceRefresh && now.Sub(*checkedAt) < cacheTTL {
+			return false
+		}
+		if checkedAt.After(last) {
+			last = *checkedAt
+		}
+	}
+	return opts.MinimumRefreshInterval <= 0 || last.IsZero() || now.Sub(last) >= opts.MinimumRefreshInterval
 }
 
 // RuntimeTargetPath returns the concrete executable path owned by this manager.
