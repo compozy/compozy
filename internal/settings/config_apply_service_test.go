@@ -642,6 +642,23 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 			t.Fatalf("ApplySection(workspace roles) = %#v, want applied workspace config", result)
 		}
 
+		pending, err := compozyconfig.LoadForHome(homePaths, compozyconfig.WithWorkspaceRoot(workspaceRoot))
+		if err != nil {
+			t.Fatal(err)
+		}
+		pendingChain := pending.Roles.AutoTitle.FallbackChain
+		if len(pendingChain) != 1 || pendingChain[0].Command != "" ||
+			pendingChain[0].Model != roles.AutoTitle.FallbackChain[0].Model {
+			t.Fatalf("unapproved fallback must preserve the model and suppress the command: %#v", pendingChain)
+		}
+
+		project, err := os.ReadFile(workspaceConfigPath(workspaceRoot))
+		if err != nil {
+			t.Fatal(err)
+		}
+		approval := fmt.Sprintf("\n[[project_approvals]]\nroot = %q\nfile = %q\nsha256 = %q\n",
+			workspaceRoot, filepath.ToSlash(workspaceConfigPath("")), compozyconfig.ProjectFileDigest(project))
+		writeFile(t, homePaths.ConfigFile, baseSettingsConfig()+approval)
 		persisted, err := compozyconfig.LoadForHome(homePaths, compozyconfig.WithWorkspaceRoot(workspaceRoot))
 		if err != nil {
 			t.Fatalf("LoadForHome(persisted workspace) error = %v", err)
