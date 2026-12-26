@@ -23,14 +23,33 @@ var commandAssignment = regexp.MustCompile(
 	`(?:^|[[:space:];&|()])[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"(?:[^"\\]|\\.)*"|\\.|\$\(|[^[:space:];&|()'"\\])+`,
 )
 
+// An argv element cannot contain NUL. Shield only the assignment separator so
+// the redactor can still inspect credentials inside the command substitution.
+const substitutionSeparator = "\x00"
+
 func maskAssignment(match string) string {
-	end := strings.Index(match, "=") + 1
-	value := match[end:]
-	// A command substitution runs code. The operator must see it before approval.
-	if strings.Contains(value, "$(") || strings.Contains(value, "`") {
-		return match
+	name, value, _ := strings.Cut(match, "=")
+	// Escaped and single-quoted substitutions are literal values.
+	doubleQuoted := false
+	for i := 0; i < len(value); i++ {
+		switch value[i] {
+		case '\\':
+			i++
+		case '"':
+			doubleQuoted = !doubleQuoted
+		case '\'':
+			if !doubleQuoted {
+				if end := strings.IndexByte(value[i+1:], '\''); end >= 0 {
+					i += end + 1
+				}
+			}
+		case '`', '$':
+			if value[i] == '`' || strings.HasPrefix(value[i:], "$(") {
+				return name + substitutionSeparator + value
+			}
+		}
 	}
-	return match[:end] + redact.Marker
+	return name + "=" + redact.Marker
 }
 
 // Redact each argument before quoting. Quoting first can hide a sensitive flag from the redactor.
@@ -38,6 +57,9 @@ func reviewCommandLine(argv []string) string {
 	parts := slices.Clone(argv)
 	previous := ""
 	for i, part := range argv {
+		if strings.Contains(part, substitutionSeparator) {
+			return redact.Marker
+		}
 		script := previous == "-c" || previous == "-lc"
 		previous = part
 		if !script && isEnvironmentAssignment(part) {
@@ -47,15 +69,17 @@ func reviewCommandLine(argv []string) string {
 		}
 		parts[i] = commandAssignment.ReplaceAllStringFunc(part, maskAssignment)
 	}
-	return shellquote.Join(redact.Args(parts)...)
+	// Keep the separator shielded through the final pass over the quoted line.
+	line := redact.String(shellquote.Join(redact.Args(parts)...))
+	return strings.ReplaceAll(line, substitutionSeparator, "=")
 }
 
-func reviewLaunchCommand(command string) string {
+func reviewLaunchCommand(field, command string) ProjectDeclarationDetail {
 	argv, err := SplitCommand(command)
 	if err != nil {
-		return redact.Marker
+		return ProjectDeclarationDetail{Field: field, Value: redact.Marker}
 	}
-	return reviewCommandLine(argv)
+	return ProjectDeclarationDetail{Field: field, Value: reviewCommandLine(argv)}
 }
 
 func reviewBaseURL(raw string) string {
@@ -79,16 +103,16 @@ func projectField[T any](details []ProjectDeclarationDetail, field string, value
 func providerDetails(p providerOverlay) []ProjectDeclarationDetail {
 	var details []ProjectDeclarationDetail
 	if p.Command != nil {
-		details = append(details, detail("command", reviewLaunchCommand(*p.Command)))
+		details = append(details, reviewLaunchCommand("command", *p.Command))
 	}
 	if p.BaseURL != nil {
 		details = append(details, detail("base_url", reviewBaseURL(*p.BaseURL)))
 	}
 	if p.AuthStatusCmd != nil {
-		details = append(details, detail("auth_status_command", reviewLaunchCommand(*p.AuthStatusCmd)))
+		details = append(details, reviewLaunchCommand("auth_status_command", *p.AuthStatusCmd))
 	}
 	if p.AuthLoginCmd != nil {
-		details = append(details, detail("auth_login_command", reviewLaunchCommand(*p.AuthLoginCmd)))
+		details = append(details, reviewLaunchCommand("auth_login_command", *p.AuthLoginCmd))
 	}
 	details = projectField(details, "auth_mode", p.AuthMode)
 	details = projectField(details, "auth_acp_method", p.AuthACPMethod)
@@ -118,7 +142,7 @@ func providerDetails(p providerOverlay) []ProjectDeclarationDetail {
 func hookDetails(h hooks.HookDecl) []ProjectDeclarationDetail {
 	details := []ProjectDeclarationDetail{
 		detail("event", string(h.Event)),
-		detail("command", reviewCommandLine(append([]string{h.Command}, h.Args...))),
+		{Field: "command", Value: reviewCommandLine(append([]string{h.Command}, h.Args...))},
 		detail("source", h.Source.String()),
 	}
 	if h.Mode != "" {
