@@ -952,6 +952,49 @@ test.describe("Browser of a session", () => {
 
     // Browser quality: the toolbar around a page that the operator uses.
     test.describe("control, load and address", () => {
+      test("reloads a streamed receipt without submitting the order again", async ({
+        appPage,
+        runtime,
+      }) => {
+        const requests: { method: string | undefined; bytes: number }[] = [];
+        site.serve(
+          "/order",
+          browserRowPage(
+            blue,
+            `<form method="post" action="/receipt">
+              <input type="hidden" name="item" value="milk"><button>Order</button>
+            </form>`
+          )
+        );
+        site.serve("/receipt", (_, request) => {
+          requests.push({
+            method: request.method,
+            bytes: Number(request.headers["content-length"] ?? 0),
+          });
+          return browserRowPage(
+            request.method === "POST" ? green : purple,
+            "<p>Order received</p>"
+          );
+        });
+        const workspaceId = await openProject(appPage, runtime);
+        const tabId = await openOperatorPage(runtime, workspaceId, "/order");
+        const browser = await showWorkspacePage(appPage, runtime, tabId);
+        const address = browser.getByRole("combobox", { name: "Address" });
+        const form = await browserPageOnScreen(browser, blue);
+        await expect(address).toHaveValue(site.url("/order"));
+
+        await clickBrowserRow(form, 0);
+        await browserPageOnScreen(browser, green);
+        await expect(address).toHaveValue(site.url("/receipt"));
+        const order = { method: "POST", bytes: "item=milk".length };
+        expect(requests).toEqual([order]);
+
+        await browser.getByRole("button", { name: "Reload", exact: true }).click();
+        await browserPageOnScreen(browser, purple);
+        await expect(address).toHaveValue(site.url("/receipt"));
+        expect(requests).toEqual([order, { method: "GET", bytes: 0 }]);
+      });
+
       // E2E-004
       test("keeps a page with an endless request usable, and Stop ends the load", async ({
         appPage,
@@ -973,6 +1016,9 @@ test.describe("Browser of a session", () => {
         const browser = await showWorkspacePage(appPage, runtime, tabId);
         await browserPageOnScreen(browser, blue);
         const address = browser.getByRole("combobox", { name: "Address" });
+        const back = browser.getByRole("button", { name: "Back", exact: true });
+        await expect(address).toHaveValue(site.url("/home"));
+        await expect(back).toBeDisabled();
         await address.fill(site.url("/slow"));
         await address.press("Enter");
 
@@ -989,6 +1035,11 @@ test.describe("Browser of a session", () => {
         await expect(browser.getByRole("button", { name: "Reload", exact: true })).toBeEnabled();
         await browserPageOnScreen(browser, green);
         endless.resolve("");
+        await expect(back).toBeEnabled();
+        await back.click();
+        await browserPageOnScreen(browser, blue);
+        await expect(address).toHaveValue(site.url("/home"));
+        await expect(back).toBeDisabled();
       });
 
       // E2E-005
@@ -1609,6 +1660,37 @@ test.describe("Streamed browser scale and motion", () => {
         );
       })
       .toBe(true);
+  });
+
+  test("keeps annotation tools open after the pointer leaves the page on each link", async ({
+    appPage,
+    runtime,
+  }) => {
+    const { show } = await projectBrowsers(appPage, runtime);
+    await installStreamTrace(appPage);
+    for (const [name, conditions] of [
+      ["local", {}],
+      ["link-120ms-20mbit", { latencyMs: 60, megabitsPerSecond: 20 }],
+    ] as const) {
+      await test.step(name, async () => {
+        const path = `/${name}`;
+        site.serve(path, browserRowPage(green, '<button style="height:90vh">Review</button>'));
+        await setStreamConditions(appPage, conditions);
+        await show(path);
+        const browser = appWindow(appPage, "browser");
+        const page = await browserPageOnScreen(browser, green);
+        await page.hover();
+        await browser.getByRole("button", { name: "Annotate", exact: true }).click();
+        const tools = appPage.getByRole("complementary", { name: "Annotation tools" });
+        const comment = tools.getByRole("textbox", { name: "Comment", exact: true });
+        await comment.fill("Check the total");
+        await browser.getByRole("img", { name: "Visual annotation" }).click();
+        await expect(tools).toContainText("1 element");
+        await expect(comment).toHaveValue("Check the total");
+        await tools.getByRole("button", { name: "Cancel annotation", exact: true }).click();
+        await expect(tools).toHaveCount(0);
+      });
+    }
   });
 
   // E2E-014 of Browser Quality. The times are a report, because CI runners share their CPU.

@@ -88,6 +88,7 @@ Browser UX · S5 · US-005 · US-026 · E2E-011
 2. Repeat with the HTTP API, `compozy browser open` and `compozy__browser_open`. Use a new tab each time.
 3. Open a popup with a destination URL. Verify that **Back** is unavailable on its first page.
 4. Visit a second page in the original tab. Select **Back**. Verify that the first address returns and **Back** becomes unavailable.
+   Repeat with a second page that loads an image indefinitely. Select **Stop** before **Back**.
 5. Restart the daemon. Verify that **Forward** opens the second page and **Back** returns only to the first address.
 6. Open `about:blank` explicitly in a new streamed tab. Visit the fixture. Verify that **Back** returns to `about:blank`.
 

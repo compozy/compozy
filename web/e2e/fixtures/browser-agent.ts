@@ -1,4 +1,4 @@
-import { createServer, type RequestListener } from "node:http";
+import { createServer, type IncomingMessage, type RequestListener } from "node:http";
 import { createServer as createSecureServer } from "node:https";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,11 +48,11 @@ export function browserAgentRuntimeOptions(...agentNames: string[]) {
 /** The body of a page, or a file that the site offers as a download. */
 export type BrowserTestResponse = string | { file: string };
 
-/** The site holds the request until a promise settles. A function reads the cookies of the request. */
+/** A promise holds the response. A function can inspect the cookies and the request. */
 type BrowserTestContent =
   | BrowserTestResponse
   | Promise<BrowserTestResponse>
-  | ((cookies: string) => BrowserTestResponse);
+  | ((cookies: string, request: IncomingMessage) => BrowserTestResponse);
 
 export interface BrowserTestSite {
   url(pathname: string): string;
@@ -79,7 +79,7 @@ export async function startBrowserTestSite(tls?: {
     const title = pathname.replace(/[^a-z]/g, "");
     const served = contents.get(pathname) ?? `<h1>${title}</h1>`;
     Promise.resolve(
-      typeof served === "function" ? served(request.headers.cookie ?? "") : served
+      typeof served === "function" ? served(request.headers.cookie ?? "", request) : served
     ).then(
       content => {
         if (typeof content !== "string") {

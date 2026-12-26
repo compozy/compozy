@@ -90,6 +90,7 @@ Integrated Browser · S10 · US-017 · IT-017
 
 51. Submit a POST form in a streamed tab. Select **Reload** on the result page.
     Check the server log for one POST followed by one GET without a body.
+    Verify that the address stays the same and the page displays the GET response.
     Repeat from a fresh submission with the keyboard shortcut, `compozy browser navigate <tab_id> --reload` and `compozy__browser_navigate` with `reload: true`.
     Repeat after **Back** restores the form result from the browser cache.
 52. Submit a form that redirects to a GET page. Scroll the page and select **Reload**.

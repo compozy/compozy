@@ -122,6 +122,7 @@ Browser Quality · S8 · US-017, US-020 · E2E-009, E2E-012
     - Answer a `prompt()` of the page with a text, then with an empty text, then with **Cancel**.
       Verify that the page receives the text, an empty string and `null`.
     - Repeat the first answer for a `prompt()` in an iframe of the same origin.
+      Click a button inside the frame. Verify that only one dialog opens and the frame receives the answer.
       Use an iframe of the HTML and one that a script adds and reads before it loads. Repeat after the iframe reloads.
 39. Hide the window. Trigger another prompt and reopen the window. Verify that the prompt appears and control stays unchanged.
 
