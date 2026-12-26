@@ -3,23 +3,40 @@ import { describe, expect, it, vi } from "vitest";
 import { SpeechCoordinator } from "../session-speech-coordinator";
 import type { SpeechCallbacks, SpeechEngine, SpeechJob, SpeechKey } from "../session-speech-types";
 
-const key: SpeechKey = { ownerId: "pane-1", computerId: "local", workspaceId: "workspace", sessionId: "session", messageId: "a" };
+const key: SpeechKey = {
+  ownerId: "pane-1",
+  computerId: "local",
+  workspaceId: "workspace",
+  sessionId: "session",
+  messageId: "a",
+};
 
 function job(messageId = "a", ownerId = "pane-1"): SpeechJob {
   return {
     key: { ...key, messageId, ownerId },
-    segments: [{ index: 0, text: "First." }, { index: 1, text: "Second." }],
+    segments: [
+      { index: 0, text: "First." },
+      { index: 1, text: "Second." },
+    ],
     preferences: { version: 1, mode: "local", voiceURI: null, language: null, rate: 1 },
   };
 }
 
 function fakeEngine() {
-  const calls: { events: SpeechCallbacks; signal: AbortSignal; pause: ReturnType<typeof vi.fn>; resume: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn> }[] = [];
-  const engine: SpeechEngine = { startSegment: (_segment, _prefs, signal, events) => {
-    const handle = { pause: vi.fn(), resume: vi.fn(), stop: vi.fn() };
-    calls.push({ events, signal, ...handle });
-    return handle;
-  }};
+  const calls: {
+    events: SpeechCallbacks;
+    signal: AbortSignal;
+    pause: ReturnType<typeof vi.fn>;
+    resume: ReturnType<typeof vi.fn>;
+    stop: ReturnType<typeof vi.fn>;
+  }[] = [];
+  const engine: SpeechEngine = {
+    startSegment: (_segment, _prefs, signal, events) => {
+      const handle = { pause: vi.fn(), resume: vi.fn(), stop: vi.fn() };
+      calls.push({ events, signal, ...handle });
+      return handle;
+    },
+  };
   return { engine, calls };
 }
 

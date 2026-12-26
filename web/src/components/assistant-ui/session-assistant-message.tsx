@@ -118,6 +118,7 @@ export function AssistantMessage() {
             align="start"
             copyLabel={m.web_chat_copy_message({}, { locale })}
             testId="assistant-message-actions"
+            speechEligible={!isActiveTail && !isSteerReceiptOnly}
           />
         ) : null}
       </div>

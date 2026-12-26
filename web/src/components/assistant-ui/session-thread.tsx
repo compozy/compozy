@@ -9,6 +9,10 @@ import { useSessionBrowserComposer } from "@/systems/session/hooks/use-session-b
 import { SessionBrowserAnnotationRail } from "@/systems/session/components/session-browser-annotation-chip";
 import { SessionGoalHeaderContainer } from "@/systems/session/components/goal/session-goal-header-container";
 import { SessionGoalCommandErrorNotice } from "@/systems/session/components/goal/session-goal-command-error-notice";
+import {
+  SessionSpeechScope,
+  SessionSpeechControls,
+} from "@/systems/session/components/session-speech";
 
 import { SessionComposer, type SessionComposerProps } from "./session-composer";
 import { SessionComposerSync } from "./session-composer-sync";
@@ -278,6 +282,7 @@ export function SessionThread({
                     inset={contentInset}
                     className="flex flex-col gap-transcript-inline-gap"
                   >
+                    <SessionSpeechControls />
                     <SessionGoalCommandErrorNotice sessionId={sessionId} />
                     {/* End-of-transcript truth about the live view (S4): a stated history reset, or a dead stream with Try again. */}
                     <SessionTransportHistoryResetNotice />
@@ -389,7 +394,9 @@ export function SessionThread({
             readOnly={readOnly}
             sessionId={sessionId}
           >
-            {content}
+            <SessionSpeechScope sessionId={sessionId} workspaceId={workspaceId ?? ""}>
+              {content}
+            </SessionSpeechScope>
           </SessionThreadDropPane>
         </SessionSubagentsProvider>
       </SubagentOriginContext>

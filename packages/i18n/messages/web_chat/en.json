@@ -246,5 +246,22 @@
     "web_chat_a_folder_cant_be_attached": "A folder can't be attached. Drop its files, or type @ to mention a folder.",
     "web_chat_drop_to_mention": "Drop to add to chat",
     "web_chat_this_file_is_on_another_computer": "This file is on another computer.",
-    "web_chat_browser_many": "{count} browser steps"
+    "web_chat_browser_many": "{count} browser steps",
+    "web_chat_speech_read_aloud": "Read aloud",
+    "web_chat_speech_unavailable": "No compatible local voice is available on this device.",
+    "web_chat_speech_too_long": "This response is too long to read aloud.",
+    "web_chat_speech_failed": "Could not read this response aloud. Try again.",
+    "web_chat_speech_ended": "Reading finished",
+    "web_chat_speech_paused": "Reading paused",
+    "web_chat_speech_loading": "Starting read aloud…",
+    "web_chat_speech_playing": "Reading aloud",
+    "web_chat_speech_pause": "Pause reading",
+    "web_chat_speech_resume": "Resume reading",
+    "web_chat_speech_replay": "Read again",
+    "web_chat_speech_stop": "Stop reading",
+    "web_chat_speech_language": "Reading language",
+    "web_chat_speech_voice": "Reading voice",
+    "web_chat_speech_speed": "Reading speed",
+    "web_chat_speech_automatic": "Automatic",
+    "web_chat_speech_device_only": "Read assistant responses using installed voices on this device. Changes apply to the next playback."
 }

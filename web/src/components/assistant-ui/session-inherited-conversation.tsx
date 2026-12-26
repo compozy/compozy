@@ -13,6 +13,7 @@ import {
 import { SessionFilePathLinksProvider } from "@/systems/session/components/session-file-path-links-provider";
 import { SessionRuntimeRenderProvider } from "@/systems/session/lib/session-runtime-render-context";
 import { SessionThreadReadOnlyProvider } from "./session-thread-read-only-provider";
+import { SessionSpeechSourceContext } from "@/systems/session/components/session-speech";
 
 type MessageComponents = ComponentProps<typeof ThreadPrimitive.Unstable_MessageById>["components"];
 
@@ -239,17 +240,19 @@ function InheritedBody({
         {/* A path written in the source session opens against that session's root. */}
         <SessionFilePathLinksProvider>
           <SessionThreadReadOnlyProvider readOnly>
-            <ReadonlyThreadProvider messages={transcript.messages}>
-              <div data-testid={`session-inherited-messages${testSuffix}`}>
-                {transcript.messages.map(message => (
-                  <ThreadPrimitive.Unstable_MessageById
-                    components={messageComponents}
-                    key={message.id}
-                    messageId={message.id}
-                  />
-                ))}
-              </div>
-            </ReadonlyThreadProvider>
+            <SessionSpeechSourceContext value={sourceSessionId}>
+              <ReadonlyThreadProvider messages={transcript.messages}>
+                <div data-testid={`session-inherited-messages${testSuffix}`}>
+                  {transcript.messages.map(message => (
+                    <ThreadPrimitive.Unstable_MessageById
+                      components={messageComponents}
+                      key={message.id}
+                      messageId={message.id}
+                    />
+                  ))}
+                </div>
+              </ReadonlyThreadProvider>
+            </SessionSpeechSourceContext>
           </SessionThreadReadOnlyProvider>
         </SessionFilePathLinksProvider>
       </SessionRuntimeRenderProvider>

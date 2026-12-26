@@ -7,8 +7,12 @@ describe("assistant speech text", () => {
     const text = extractSpeechText([
       { type: "reasoning", text: "private reasoning" },
       { type: "tool-call", text: "private tool payload" },
+      { type: "text", text: "nested tool output", parentToolCallId: "tool-1" },
       { type: "text", text: "# Hello **world**. [Docs](https://secret.test)\n\n`identifier`" },
-      { type: "text", text: "```js\nprivateCode()\n```\n\n![secret](image.png)\n\n<div>hidden</div>" },
+      {
+        type: "text",
+        text: "```js\nprivateCode()\n```\n\n![secret](image.png)\n\n<div>hidden</div>",
+      },
     ]);
     expect(text).toBe("Hello world. Docs\n\nidentifier");
   });
@@ -20,7 +24,9 @@ describe("assistant speech text", () => {
   });
 
   it("keeps prose in list and table order", () => {
-    const text = extractSpeechText("- First\n- Second\n\n| Name | Value |\n| --- | --- |\n| Alpha | Beta |");
+    const text = extractSpeechText(
+      "- First\n- Second\n\n| Name | Value |\n| --- | --- |\n| Alpha | Beta |"
+    );
     expect(text.replace(/\s+/g, " ")).toBe("First Second Name Value Alpha Beta");
   });
 
@@ -34,6 +40,10 @@ describe("assistant speech text", () => {
 
   it("rejects an answer over the explicit limit instead of truncating it", () => {
     expect(() => segmentSpeechText("x".repeat(100_001), "en")).toThrow();
-    expect(segmentSpeechText("x".repeat(100_000), "en").map(part => part.text).join("")).toHaveLength(100_000);
+    expect(
+      segmentSpeechText("x".repeat(100_000), "en")
+        .map(part => part.text)
+        .join("")
+    ).toHaveLength(100_000);
   });
 });

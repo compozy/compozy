@@ -15,6 +15,7 @@ import {
   useSessionMessageActionGate,
 } from "@/systems/session";
 import { CopyIconButton } from "@compozy/ui";
+import { SessionSpeechAction } from "@/systems/session/components/session-speech";
 import { deriveMessageActions } from "./message-actions.logic";
 import { useSessionThreadReadOnly } from "./hooks/use-session-thread-read-only";
 
@@ -26,13 +27,20 @@ export interface MessageActionsProps {
   align: "start" | "end";
   copyLabel: string;
   testId: string;
+  speechEligible?: boolean;
 }
 
-export function MessageActions({ align, copyLabel, testId }: MessageActionsProps) {
+export function MessageActions({
+  align,
+  copyLabel,
+  testId,
+  speechEligible = false,
+}: MessageActionsProps) {
   const locale = useLocale();
 
   const message = useAuiState(
-    state => state.message as { content?: unknown; status?: { type?: string } }
+    state =>
+      state.message as { id: string; role: string; content?: unknown; status?: { type?: string } }
   );
   const { source, timestampMs, streaming, visible } = deriveMessageActions(message);
   const readOnly = useSessionThreadReadOnly();
@@ -89,6 +97,9 @@ export function MessageActions({ align, copyLabel, testId }: MessageActionsProps
       ) : (
         <>
           {copy}
+          {speechEligible && !streaming && message.role === "assistant" ? (
+            <SessionSpeechAction messageId={message.id} content={message.content} />
+          ) : null}
           {streaming ? null : <SessionSendToMainAction text={source} />}
           {timestamp ? (
             <>

@@ -246,5 +246,22 @@
     "web_chat_a_folder_cant_be_attached": "Não é possível anexar uma pasta. Arraste os arquivos dela ou digite @ para mencionar uma pasta.",
     "web_chat_drop_to_mention": "Solte para adicionar ao chat",
     "web_chat_this_file_is_on_another_computer": "Este arquivo está em outro computador.",
-    "web_chat_browser_many": "{count} ações no navegador"
+    "web_chat_browser_many": "{count} ações no navegador",
+    "web_chat_speech_read_aloud": "Ler em voz alta",
+    "web_chat_speech_unavailable": "Nenhuma voz local compatível está disponível neste dispositivo.",
+    "web_chat_speech_too_long": "Esta resposta é longa demais para ser lida em voz alta.",
+    "web_chat_speech_failed": "Não foi possível ler esta resposta em voz alta. Tente novamente.",
+    "web_chat_speech_ended": "Leitura concluída",
+    "web_chat_speech_paused": "Leitura pausada",
+    "web_chat_speech_loading": "Iniciando leitura em voz alta…",
+    "web_chat_speech_playing": "Lendo em voz alta",
+    "web_chat_speech_pause": "Pausar leitura",
+    "web_chat_speech_resume": "Retomar leitura",
+    "web_chat_speech_replay": "Ler novamente",
+    "web_chat_speech_stop": "Parar leitura",
+    "web_chat_speech_language": "Idioma da leitura",
+    "web_chat_speech_voice": "Voz da leitura",
+    "web_chat_speech_speed": "Velocidade da leitura",
+    "web_chat_speech_automatic": "Automático",
+    "web_chat_speech_device_only": "Leia as respostas do assistente usando as vozes instaladas neste dispositivo. As alterações se aplicam à próxima reprodução."
 }

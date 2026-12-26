@@ -49,6 +49,7 @@ import { generalUpdateNeedsAttention } from "./-general-update-attention";
 import { GeneralUpdateSection } from "./-general-update-section";
 import { IdleReleaseSelect } from "./-idle-release-select";
 import { VoiceDictationSection } from "./-general-voice-section";
+import { SessionSpeechSettings } from "@/systems/session/components/session-speech-settings";
 
 const permissionOptions = (locale: Locale) =>
   agentPermissionLevels(locale).map(level => ({
@@ -430,6 +431,7 @@ export function GeneralSettingsPage() {
       </SettingsGroup>
 
       <VoiceDictationSection disabled={page.isSaving} draft={draft} setDraft={setDraft} />
+      <SessionSpeechSettings />
 
       <TimezoneSection draft={draft} setDraft={setDraft} runtime={envelope.runtime} />
 
