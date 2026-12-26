@@ -353,16 +353,13 @@ type ChangePatchPayload struct {
 
 // ChangeSet is a daemon API value.
 type ChangeSet struct {
-	TabIDs         []TabID                 `json:"tab_ids,omitempty"`
-	TabSplit       []TabID                 `json:"tab_split,omitempty"`
-	TabUnsplit     []TabID                 `json:"tab_unsplit,omitempty"`
-	DesktopIDs     []DesktopID             `json:"desktop_ids,omitempty"`
-	WindowIDs      []WindowID              `json:"window_ids,omitempty"`
-	GroupIDs       []GroupID               `json:"group_ids,omitempty"`
-	NodeIDs        []WindowmanagerNodeID   `json:"node_ids,omitempty"`
-	ClientIDs      []WindowmanagerClientID `json:"client_ids,omitempty"`
-	StackGrouped   []WindowmanagerNodeID   `json:"stack_grouped,omitempty"`
-	StackUngrouped []WindowmanagerNodeID   `json:"stack_ungrouped,omitempty"`
+	TabIDs     []TabID                 `json:"tab_ids,omitempty"`
+	TabSplit   []TabID                 `json:"tab_split,omitempty"`
+	TabUnsplit []TabID                 `json:"tab_unsplit,omitempty"`
+	DesktopIDs []DesktopID             `json:"desktop_ids,omitempty"`
+	WindowIDs  []WindowID              `json:"window_ids,omitempty"`
+	NodeIDs    []WindowmanagerNodeID   `json:"node_ids,omitempty"`
+	ClientIDs  []WindowmanagerClientID `json:"client_ids,omitempty"`
 }
 
 // ChangeSidePayload is a daemon API value.

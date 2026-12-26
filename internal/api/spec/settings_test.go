@@ -1049,7 +1049,14 @@ func addMCPFailureClass(t *testing.T, baseline map[string]any) {
 		"failure_class": map[string]any{"type": "string"},
 		"observed_at":   map[string]any{"type": "string", "format": "date-time", "nullable": true},
 	}
-	if addSchemaPropertiesBySignature(baseline, signature, len(signature), []string{"failure_class", "observed_at"}, field, nil) == 0 {
+	if addSchemaPropertiesBySignature(
+		baseline,
+		signature,
+		len(signature),
+		[]string{"failure_class", "observed_at"},
+		field,
+		nil,
+	) == 0 {
 		t.Fatal("no historical MCP runtime status schemas found")
 	}
 }

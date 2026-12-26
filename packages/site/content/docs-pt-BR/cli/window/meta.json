@@ -4,9 +4,7 @@
         "index",
         "activate",
         "close",
-        "float",
         "focus",
-        "group",
         "list",
         "move",
         "navigate",
@@ -14,9 +12,7 @@
         "pin",
         "reopen",
         "reorder",
-        "resize",
         "swap",
-        "unpin",
-        "zoom"
+        "unpin"
     ]
 }

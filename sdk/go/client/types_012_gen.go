@@ -7,32 +7,6 @@ import (
 	"time"
 )
 
-// FilePreviewPayload is a daemon API value.
-type FilePreviewPayload struct {
-	URL       string    `json:"url"`
-	ExpiresAt time.Time `json:"expires_at"`
-	Revision  string    `json:"revision"`
-}
-
-// FilePreviewRequest is a daemon API value.
-type FilePreviewRequest struct {
-	Path string `json:"path"`
-}
-
-// FilePreviewResponse is a daemon API value.
-type FilePreviewResponse struct {
-	Preview FilePreviewPayload `json:"preview"`
-}
-
-// FileRootPayload is a daemon API value.
-type FileRootPayload struct {
-	Kind        string `json:"kind"`
-	WorkspaceID string `json:"workspace_id"`
-	WorktreeID  string `json:"worktree_id,omitempty"`
-	Name        string `json:"name"`
-	Branch      string `json:"branch,omitempty"`
-}
-
 // FileSearchFile is a daemon API value.
 type FileSearchFile struct {
 	Path             string            `json:"path"`
@@ -414,9 +388,6 @@ type GridTile struct {
 	Fallback string            `json:"fallback,omitempty"`
 }
 
-// GroupID is a daemon API value.
-type GroupID string
-
 // GroupedAgentCatalogItemPayload is a daemon API value.
 type GroupedAgentCatalogItemPayload struct {
 	Name             string       `json:"name"`
@@ -440,4 +411,35 @@ type HeartbeatActorKind string
 type HeartbeatActorPayload struct {
 	Kind HeartbeatActorKind `json:"kind"`
 	Ref  string             `json:"ref,omitempty"`
+}
+
+// HeartbeatAuthorityPayload is a daemon API value.
+type HeartbeatAuthorityPayload struct {
+	ReadOnlyTools map[string][]string `json:"read_only_tools,omitempty"`
+	Actions       []ActionDecl        `json:"actions"`
+	Digest        string              `json:"digest"`
+	Status        string              `json:"status"`
+	CheckIns      CheckInsPolicy      `json:"check_ins"`
+}
+
+// HeartbeatConfigProvenancePayload is a daemon API value.
+type HeartbeatConfigProvenancePayload struct {
+	Digest string                       `json:"digest"`
+	Subset HeartbeatConfigSubsetPayload `json:"subset"`
+}
+
+// HeartbeatConfigSubsetPayload is a daemon API value.
+type HeartbeatConfigSubsetPayload struct {
+	Enabled                      bool   `json:"enabled"`
+	MaxBodyBytes                 int64  `json:"max_body_bytes"`
+	ContextProjectionBytes       int64  `json:"context_projection_bytes"`
+	MinInterval                  string `json:"min_interval"`
+	DefaultInterval              string `json:"default_interval"`
+	WakeCooldown                 string `json:"wake_cooldown"`
+	MaxWakesPerCycle             int    `json:"max_wakes_per_cycle"`
+	ActiveSessionOnly            bool   `json:"active_session_only"`
+	AllowActiveHoursPreferences  bool   `json:"allow_active_hours_preferences"`
+	WakeEventRetention           string `json:"wake_event_retention"`
+	SessionHealthStaleAfter      string `json:"session_health_stale_after"`
+	SessionHealthHookMinInterval string `json:"session_health_hook_min_interval"`
 }

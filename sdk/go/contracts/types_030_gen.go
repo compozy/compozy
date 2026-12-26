@@ -197,16 +197,13 @@ type WindowManagerActor struct {
 }
 
 type WindowManagerChanges struct {
-	TabIDs         []string `json:"tab_ids,omitempty"`
-	TabSplit       []string `json:"tab_split,omitempty"`
-	TabUnsplit     []string `json:"tab_unsplit,omitempty"`
-	DesktopIDs     []string `json:"desktop_ids,omitempty"`
-	WindowIDs      []string `json:"window_ids,omitempty"`
-	GroupIDs       []string `json:"group_ids,omitempty"`
-	NodeIDs        []string `json:"node_ids,omitempty"`
-	ClientIDs      []string `json:"client_ids,omitempty"`
-	StackGrouped   []string `json:"stack_grouped,omitempty"`
-	StackUngrouped []string `json:"stack_ungrouped,omitempty"`
+	TabIDs     []string `json:"tab_ids,omitempty"`
+	TabSplit   []string `json:"tab_split,omitempty"`
+	TabUnsplit []string `json:"tab_unsplit,omitempty"`
+	DesktopIDs []string `json:"desktop_ids,omitempty"`
+	WindowIDs  []string `json:"window_ids,omitempty"`
+	NodeIDs    []string `json:"node_ids,omitempty"`
+	ClientIDs  []string `json:"client_ids,omitempty"`
 }
 
 type WindowManagerDesktopCreatedPayload struct {

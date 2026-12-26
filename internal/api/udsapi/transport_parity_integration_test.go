@@ -955,7 +955,9 @@ func TestUDSTransportWindowManagerMatchesHTTP(t *testing.T) {
 				runtimeHarness.WorkspaceID,
 				secondOpen.Snapshot.Revision,
 				compozycontract.WindowManagerCommandWindowMove,
-				json.RawMessage(`{"window_id":"window-b","destination_desktop_id":"desktop-default","target_window_id":"window-a","placement":"tab"}`),
+				json.RawMessage(
+					`{"window_id":"window-b","destination_desktop_id":"desktop-default","target_window_id":"window-a","placement":"tab"}`,
+				),
 			)
 			var httpGroupPreview compozycontract.WindowManagerPreview
 			if err := runtimeHarness.HTTPJSON(
@@ -1056,10 +1058,22 @@ func TestUDSTransportWindowManagerMatchesHTTP(t *testing.T) {
 			if err := runtimeHarness.CLI.RunJSON(
 				ctx,
 				&cliGrouped,
-				"window", "move", "--id", "window-c", "--desktop", "desktop-default", "--target", "window-a", "--placement", "tab",
-				"--workspace", runtimeHarness.WorkspaceID,
-				"--revision", fmt.Sprint(thirdOpen.Snapshot.Revision),
-				"-o", "json",
+				"window",
+				"move",
+				"--id",
+				"window-c",
+				"--desktop",
+				"desktop-default",
+				"--target",
+				"window-a",
+				"--placement",
+				"tab",
+				"--workspace",
+				runtimeHarness.WorkspaceID,
+				"--revision",
+				fmt.Sprint(thirdOpen.Snapshot.Revision),
+				"-o",
+				"json",
 			); err != nil {
 				t.Fatalf("CLI window move error = %v", err)
 			}
@@ -1142,10 +1156,22 @@ func TestUDSTransportWindowManagerMatchesHTTP(t *testing.T) {
 
 			_, malformedStderr, malformedErr := runtimeHarness.CLI.Run(
 				ctx,
-				"window", "move", "--id", "window-b", "--target", "window-a", "--tab", "tab-a", "--desktop", "desktop-default",
-				"--workspace", runtimeHarness.WorkspaceID,
-				"--revision", fmt.Sprint(cliReopened.Snapshot.Revision),
-				"-o", "json",
+				"window",
+				"move",
+				"--id",
+				"window-b",
+				"--target",
+				"window-a",
+				"--tab",
+				"tab-a",
+				"--desktop",
+				"desktop-default",
+				"--workspace",
+				runtimeHarness.WorkspaceID,
+				"--revision",
+				fmt.Sprint(cliReopened.Snapshot.Revision),
+				"-o",
+				"json",
 			)
 			if malformedErr == nil || !strings.Contains(malformedStderr, "--tab and --target are mutually exclusive") {
 				t.Fatalf("malformed CLI move error = %v, stderr=%q", malformedErr, malformedStderr)

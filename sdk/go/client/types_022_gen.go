@@ -4,68 +4,6 @@ package client
 
 import "time"
 
-// PendingInteractionPayload is a daemon API value.
-type PendingInteractionPayload struct {
-	Mode               string        `json:"mode,omitempty"`
-	ChoicesOnly        bool          `json:"choices_only,omitempty"`
-	Multiple           bool          `json:"multiple,omitempty"`
-	Description        string        `json:"description,omitempty"`
-	Recommended        *int          `json:"recommended,omitzero"`
-	ChoiceDescriptions []string      `json:"choice_descriptions,omitempty"`
-	Questions          []ClarifyItem `json:"questions,omitempty"`
-	ExpiresAt          *time.Time    `json:"expires_at,omitempty"`
-	SessionID          string        `json:"session_id"`
-	InteractionID      string        `json:"interaction_id"`
-	Kind               string        `json:"kind"`
-	ProviderRequestID  string        `json:"provider_request_id"`
-	TurnID             string        `json:"turn_id,omitempty"`
-	Title              string        `json:"title,omitempty"`
-	Choices            []string      `json:"choices,omitempty"`
-	Decisions          []string      `json:"decisions,omitempty"`
-	ToolID             string        `json:"tool_id,omitempty"`
-	Status             string        `json:"status"`
-	CreatedAt          time.Time     `json:"created_at"`
-	ResolvedAt         *time.Time    `json:"resolved_at,omitempty"`
-	Resolution         string        `json:"resolution,omitempty"`
-	ResolvedBy         string        `json:"resolved_by,omitempty"`
-}
-
-// PendingLogin is a daemon API value.
-type PendingLogin struct {
-	CloseReason        CloseReason             `json:"close_reason,omitempty"`
-	ID                 string                  `json:"request_id"`
-	TabID              string                  `json:"tab_id"`
-	SessionID          string                  `json:"session_id"`
-	Status             string                  `json:"status"`
-	DeliveryMode       string                  `json:"delivery_mode"`
-	DeliveryState      string                  `json:"delivery_state"`
-	DeadlineAt         time.Time               `json:"deadline_at"`
-	LoginImport        LoginImportAvailability `json:"login_import,omitempty"`
-	CompletedBy        LoginCompletedBy        `json:"completed_by,omitempty"`
-	Reason             string                  `json:"reason"`
-	ExpectedURLPattern string                  `json:"expected_url_pattern"`
-	TimeoutSeconds     int                     `json:"timeout_seconds"`
-	Agent              AgentRef                `json:"agent"`
-	HomeSessionID      string                  `json:"home_session_id"`
-	Tab                TabSnapshot             `json:"tab"`
-}
-
-// PendingPhase is a daemon API value.
-type PendingPhase string
-
-// PermissionDailyRollupPayload is a daemon API value.
-type PermissionDailyRollupPayload struct {
-	Day       string `json:"day"`
-	AgentName string `json:"agent_name"`
-	Decision  string `json:"decision"`
-	Count     int64  `json:"count"`
-}
-
-// PermissionEntriesResponse is a daemon API value.
-type PermissionEntriesResponse struct {
-	Entries []PermissionEntryPayload `json:"entries"`
-}
-
 // PermissionEntryPayload is a daemon API value.
 type PermissionEntryPayload struct {
 	ID            string    `json:"id"`
@@ -447,3 +385,66 @@ type ProviderLoginDescriptorPayload struct {
 
 // ProviderLoginPresence is a daemon API value.
 type ProviderLoginPresence string
+
+// ProviderLoginSource is a daemon API value.
+type ProviderLoginSource string
+
+// ProviderModelConfigurationPayload is a daemon API value.
+type ProviderModelConfigurationPayload struct {
+	ReasoningEffort *Effort `json:"reasoning_effort,omitempty"`
+	Fast            *bool   `json:"fast,omitempty"`
+	Thinking        *bool   `json:"thinking,omitempty"`
+}
+
+// ProviderModelCurationRequest is a daemon API value.
+type ProviderModelCurationRequest struct {
+	ModelID                string  `json:"model_id"`
+	Hidden                 *bool   `json:"hidden,omitzero"`
+	Featured               *bool   `json:"featured,omitzero"`
+	Deprecated             *bool   `json:"deprecated,omitzero"`
+	DefaultReasoningEffort *Effort `json:"default_effort,omitzero"`
+	DefaultSpeed           *Speed  `json:"default_speed,omitzero"`
+}
+
+// ProviderModelCurationResponse is a daemon API value.
+type ProviderModelCurationResponse struct {
+	Model        ProviderModelPayload  `json:"model"`
+	Apply        SettingsApplyResponse `json:"apply"`
+	DefaultSpeed Speed                 `json:"default_speed,omitempty"`
+}
+
+// ProviderModelListResponse is a daemon API value.
+type ProviderModelListResponse struct {
+	Models []ProviderModelPayload `json:"models"`
+}
+
+// ProviderModelPayload is a daemon API value.
+type ProviderModelPayload struct {
+	ProviderID             string                              `json:"provider_id"`
+	ModelID                string                              `json:"model_id"`
+	DisplayName            string                              `json:"display_name,omitempty"`
+	Sources                []ModelCatalogSourceRefPayload      `json:"sources"`
+	Available              *bool                               `json:"available"`
+	AvailabilityState      string                              `json:"availability_state"`
+	Stale                  bool                                `json:"stale"`
+	RefreshedAt            string                              `json:"refreshed_at,omitempty"`
+	ContextWindow          *int64                              `json:"context_window,omitempty"`
+	MaxInputTokens         *int64                              `json:"max_input_tokens,omitempty"`
+	MaxOutputTokens        *int64                              `json:"max_output_tokens,omitempty"`
+	SupportsTools          *bool                               `json:"supports_tools,omitempty"`
+	SupportsReasoning      *bool                               `json:"supports_reasoning,omitempty"`
+	ReasoningEfforts       []Effort                            `json:"reasoning_efforts,omitempty"`
+	DefaultReasoningEffort *Effort                             `json:"default_reasoning_effort,omitempty"`
+	ConfigOptions          []SessionConfigOptionPayload        `json:"config_options,omitempty"`
+	Configurations         []ProviderModelConfigurationPayload `json:"configurations,omitempty"`
+	Cost                   *ModelCatalogCostPayload            `json:"cost,omitempty"`
+	Curated                bool                                `json:"curated"`
+	Deprecated             bool                                `json:"deprecated"`
+	Hidden                 bool                                `json:"hidden"`
+	Featured               bool                                `json:"featured"`
+	ReleaseDate            string                              `json:"release_date,omitempty"`
+	ReasoningKnown         bool                                `json:"reasoning_known,omitempty"`
+	ReasoningApply         string                              `json:"reasoning_apply,omitempty"`
+	ReasoningSource        ReasoningSource                     `json:"reasoning_source,omitempty"`
+	LastError              string                              `json:"last_error,omitempty"`
+}

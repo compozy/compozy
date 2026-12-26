@@ -541,7 +541,8 @@ func removeRetiredWindowManagerWireFields(t *testing.T, baseline map[string]any)
 			}
 			properties, _ := node["properties"].(map[string]any)
 			removeRetiredWindowManagerProperties(node, properties)
-			if discriminator, ok := node["discriminator"].(map[string]any); ok && discriminator["propertyName"] == "command_id" {
+			if discriminator, ok := node["discriminator"].(map[string]any); ok &&
+				discriminator["propertyName"] == "command_id" {
 				variants := node["oneOf"].([]any)
 				node["oneOf"] = slices.DeleteFunc(variants, func(v any) bool {
 					id := nodeAt(t, v.(map[string]any), "properties", "command_id")["enum"].([]any)
@@ -610,9 +611,26 @@ func retiredWindowManagerCommand(value any) bool {
 
 func removeRetiredWindowManagerProperties(node, properties map[string]any) {
 	retired := []string{
-		"floating", "floating_rect", "restore_window_id", "minimize", "insert_index", "frame", "group_id", "keep_frames",
-		"group_ids", "stack_grouped", "stack_ungrouped", "stack_active", "window_floating", "window_stacked",
-		"snap", "bindings", "raise_on_focus", "drag_away_policy", "group_move_modifier", "deprecations",
+		"floating",
+		"floating_rect",
+		"restore_window_id",
+		"minimize",
+		"insert_index",
+		"frame",
+		"group_id",
+		"keep_frames",
+		"group_ids",
+		"stack_grouped",
+		"stack_ungrouped",
+		"stack_active",
+		"window_floating",
+		"window_stacked",
+		"snap",
+		"bindings",
+		"raise_on_focus",
+		"drag_away_policy",
+		"group_move_modifier",
+		"deprecations",
 	}
 	if properties == nil {
 		return

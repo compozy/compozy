@@ -328,7 +328,10 @@ func TestWindowManagerWebSocketStream(t *testing.T) {
 		grouped, err := fixture.manager.Execute(t.Context(), windowmanager.CommandRequest{
 			WorkspaceID: "workspace-a", ExpectedRevision: 2,
 			Payload: windowmanager.MoveWindowCommand{
-				WindowID: "window-b", DestinationDesktopID: "desktop-default", TargetWindowID: new(windowmanager.WindowID("window-a")), Placement: windowmanager.DropTab,
+				WindowID:             "window-b",
+				DestinationDesktopID: "desktop-default",
+				TargetWindowID:       new(windowmanager.WindowID("window-a")),
+				Placement:            windowmanager.DropTab,
 			},
 		})
 		if err != nil {

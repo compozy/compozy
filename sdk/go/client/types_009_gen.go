@@ -325,15 +325,6 @@ type DeleteSideFamilyResponse struct {
 	DeletedPredecessorIDs []string `json:"deleted_predecessor_ids"`
 }
 
-// Deprecation is a daemon API value.
-type Deprecation struct {
-	Code           string `json:"code"`
-	Surface        string `json:"surface"`
-	Replacement    string `json:"replacement,omitempty"`
-	RemovalRelease string `json:"removal_release"`
-	Message        string `json:"message"`
-}
-
 // DesktopID is a daemon API value.
 type DesktopID string
 
@@ -437,4 +428,22 @@ type DialogResponse struct {
 type DirectStatus struct {
 	Enabled   bool     `json:"enabled"`
 	Addresses []string `json:"addresses,omitempty"`
+}
+
+// DiscoveredWorktreePayload is a daemon API value.
+type DiscoveredWorktreePayload struct {
+	Name        string `json:"name"`
+	Branch      string `json:"branch"`
+	Path        string `json:"path"`
+	Detached    bool   `json:"detached"`
+	Stale       bool   `json:"stale"`
+	Selectable  bool   `json:"selectable"`
+	Unavailable bool   `json:"unavailable"`
+	Reason      string `json:"reason,omitempty"`
+}
+
+// DismissComputerMoveRequest is a daemon API value.
+type DismissComputerMoveRequest struct {
+	Computer  string `json:"computer,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
 }

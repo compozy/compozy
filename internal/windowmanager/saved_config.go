@@ -23,7 +23,12 @@ func RetiredConfigDeprecation(key string, translated bool) Deprecation {
 	if translated {
 		replacement = "window_manager.new_window_policy = \"tab\""
 	}
-	return Deprecation{Code: "window_manager_surface_deprecated", Surface: "window_manager." + key, Replacement: replacement, Message: RetiredConfigWarning(key, translated)}
+	return Deprecation{
+		Code:        "window_manager_surface_deprecated",
+		Surface:     "window_manager." + key,
+		Replacement: replacement,
+		Message:     RetiredConfigWarning(key, translated),
+	}
 }
 
 func RetiredConfigWarning(key string, translated bool) string {

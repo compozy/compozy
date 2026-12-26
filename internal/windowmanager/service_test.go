@@ -256,7 +256,11 @@ func TestCommandTransaction(t *testing.T) {
 		request := CommandRequest{
 			WorkspaceID:      "workspace-a",
 			ExpectedRevision: snapshot.Revision,
-			Payload:          ArrangeLayoutCommand{DesktopID: "desktop-default", WindowIDs: []WindowID{"window-b"}, Arrangement: ArrangementHorizontal},
+			Payload: ArrangeLayoutCommand{
+				DesktopID:   "desktop-default",
+				WindowIDs:   []WindowID{"window-b"},
+				Arrangement: ArrangementHorizontal,
+			},
 		}
 
 		baseline := generated.Load()

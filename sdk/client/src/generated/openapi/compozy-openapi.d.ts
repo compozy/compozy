@@ -12418,14 +12418,6 @@ export interface components {
       expected_worktree_id?: string | null;
       worktree: string;
     };
-    /**
-     * @deprecated
-     * @description Deprecated: accepted and ignored; remove before v0.8.0.
-     */
-    BindingsConfig: {
-      bottom_center: string;
-      top_center: string;
-    };
     Block: {
       block: string;
       footer?: string;
@@ -13056,22 +13048,7 @@ export interface components {
     ChangeSet: {
       client_ids?: string[];
       desktop_ids?: string[];
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      group_ids?: string[];
       node_ids?: string[];
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      stack_grouped?: string[];
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      stack_ungrouped?: string[];
       tab_ids?: string[];
       tab_split?: string[];
       tab_unsplit?: string[];
@@ -13942,13 +13919,6 @@ export interface components {
       kind: string;
       palette_context: components["schemas"]["WindowManagerPaletteContext"];
       presentation_revision: number;
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      stack_active: {
-        [key: string]: string;
-      };
       workspace_id: string;
     };
     ContractWindowManagerClientsResponse: {
@@ -13970,20 +13940,13 @@ export interface components {
         | "window.close"
         | "window.focus"
         | "window.move"
-        | "window.resize"
         | "window.swap"
-        | "window.toggle_floating"
-        | "window.zoom"
-        | "window.stack.group"
-        | "window.stack.reorder"
-        | "window.stack.set_active"
         | "window.pin"
         | "window.reopen"
         | "window.tab.reorder"
         | "window.tab.activate"
         | "layout.arrange"
         | "layout.resize"
-        | "layout.frame_resize"
         | "layout.balance"
         | "layout.undo"
         | "layout.redo"
@@ -14075,7 +14038,6 @@ export interface components {
       changed: boolean;
       changes: components["schemas"]["ChangeSet"];
       client?: components["schemas"]["ContractWindowManagerClientView"] | null;
-      deprecations: components["schemas"]["Deprecation"][];
       diagnostics?: components["schemas"]["Diagnostic"][];
       snapshot: components["schemas"]["ContractWindowManagerSnapshot"];
     };
@@ -14083,7 +14045,6 @@ export interface components {
       applied: boolean;
       changes: components["schemas"]["ChangeSet"];
       client?: components["schemas"]["ContractWindowManagerClientView"] | null;
-      deprecations: components["schemas"]["Deprecation"][];
       diagnostics?: components["schemas"]["Diagnostic"][];
       rebased_from?: number;
       snapshot: components["schemas"]["ContractWindowManagerSnapshot"];
@@ -14381,13 +14342,6 @@ export interface components {
       deleted_predecessor_ids: string[];
       deleted_session_id: string;
       deleted_subagent_ids: string[];
-    };
-    Deprecation: {
-      code: string;
-      message: string;
-      removal_release: string;
-      replacement?: string;
-      surface: string;
     };
     DetailBody: {
       actions?: components["schemas"]["RowAction"][];
@@ -18906,20 +18860,6 @@ export interface components {
     NodeUsage: {
       /** Format: int64 */
       tokens: number;
-    };
-    /**
-     * @deprecated
-     * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-     */
-    NormalizedRect: {
-      /** Format: double */
-      height: number;
-      /** Format: double */
-      width: number;
-      /** Format: double */
-      x: number;
-      /** Format: double */
-      y: number;
     };
     OTelSignalStatusPayload: {
       enabled: boolean;
@@ -24067,9 +24007,6 @@ export interface components {
         | "window_manager.window.moved"
         | "window_manager.window.opened"
         | "window_manager.window.closed"
-        | "window_manager.stack.grouped"
-        | "window_manager.stack.ungrouped"
-        | "window_manager.stack.activated"
         | "worktree.pre_create"
         | "worktree.pre_remove"
         | "worktree.created"
@@ -25285,16 +25222,6 @@ export interface components {
       model: string;
       timeout: string;
     };
-    /**
-     * @deprecated
-     * @description Deprecated: accepted and ignored; remove before v0.8.0.
-     */
-    SettingsWindowManagerBindingPayload: {
-      /** @enum {string} */
-      bottom_center: "none" | "reserved" | "zoom";
-      /** @enum {string} */
-      top_center: "none" | "reserved" | "zoom";
-    };
     SettingsWindowManagerCommandPayload: {
       id: string;
       section: string;
@@ -25302,20 +25229,9 @@ export interface components {
       title: string;
     };
     SettingsWindowManagerConfigPayload: {
-      /**
-       * @deprecated
-       * @description Deprecated: accepted and ignored; remove before v0.8.0.
-       */
-      bindings: components["schemas"]["SettingsWindowManagerBindingPayload"];
       closed_entry_limit: number;
       /** @enum {string} */
       desktop_transition: "slide" | "crossfade" | "instant";
-      /**
-       * @deprecated
-       * @description Deprecated: accepted and ignored; remove before v0.8.0.
-       * @enum {string}
-       */
-      drag_away_policy: "window" | "group";
       focus_follows_pointer: boolean;
       /** @enum {string} */
       focus_policy: "click_directional" | "directional";
@@ -25324,34 +25240,15 @@ export interface components {
       global_shortcuts: {
         [key: string]: string;
       };
-      /**
-       * @deprecated
-       * @description Deprecated: accepted and ignored; remove before v0.8.0.
-       * @enum {string}
-       */
-      group_move_modifier: "alt" | "control" | "meta" | "shift" | "none";
       history_limit: number;
       nav_stack_limit: number;
-      /**
-       * @description Deprecated value "floating": translated to "tab"; removed in v0.8.0.
-       * @enum {string}
-       */
-      new_window_policy: "floating" | "beside_focus" | "tab";
-      /**
-       * @deprecated
-       * @description Deprecated: accepted and ignored; remove before v0.8.0.
-       */
-      raise_on_focus: boolean;
+      /** @enum {string} */
+      new_window_policy: "beside_focus" | "tab";
       shortcuts: {
         [key: string]: string | string[];
       };
       /** @enum {string} */
       small_viewport_policy: "stack" | "reject";
-      /**
-       * @deprecated
-       * @description Deprecated: accepted and ignored; remove before v0.8.0.
-       */
-      snap: components["schemas"]["SettingsWindowManagerSnapPayload"];
       /** @enum {string} */
       swap_modifier: "alt" | "control" | "meta" | "shift" | "none";
     };
@@ -25455,16 +25352,6 @@ export interface components {
         | "hooks-extensions"
         | "marketplace";
       workspace_id?: string;
-    };
-    /**
-     * @deprecated
-     * @description Deprecated: accepted and ignored; remove before v0.8.0.
-     */
-    SettingsWindowManagerSnapPayload: {
-      corner_reach: number;
-      edge_band: number;
-      exit_slack: number;
-      repeat_ratios: number[];
     };
     SideRuntimeOverrideInput: {
       acp_options?: components["schemas"]["AgentACPOptionSelection"][];
@@ -25638,19 +25525,6 @@ export interface components {
     };
     SkillsResponse: {
       skills: components["schemas"]["SkillPayload"][];
-    };
-    /**
-     * @deprecated
-     * @description Deprecated: accepted and ignored; remove before v0.8.0.
-     */
-    SnapConfig: {
-      /** Format: double */
-      corner_reach: number;
-      /** Format: double */
-      edge_band: number;
-      /** Format: double */
-      exit_slack: number;
-      repeat_ratios: number[];
     };
     Snapshot: {
       config_files: string[];
@@ -28172,32 +28046,13 @@ export interface components {
       kind?: string;
     };
     WindowManagerArrangeLayoutPayload: {
-      /**
-       * @description Deprecated value "stack": translated to adjacent tabs; removed in v0.8.0.
-       * @enum {string}
-       */
-      arrangement: "horizontal" | "vertical" | "grid" | "stack" | "main_stack";
+      /** @enum {string} */
+      arrangement: "horizontal" | "vertical" | "grid" | "main_stack";
       desktop_id: string;
-      frame?: components["schemas"]["NormalizedRect"];
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      group_id?: string;
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      keep_frames?: boolean;
       resource_id?: string;
       window_ids: string[];
     };
     WindowManagerBalanceLayoutPayload: {
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      group_id?: string | null;
       split_id?: string | null;
       tab_id?: string | null;
     };
@@ -28238,13 +28093,6 @@ export interface components {
       kind: string;
       palette_context: components["schemas"]["WindowManagerPaletteContext"];
       presentation_revision: number;
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      stack_active: {
-        [key: string]: string;
-      };
       workspace_id: string;
     };
     WindowManagerClientsResponse: {
@@ -28252,11 +28100,6 @@ export interface components {
       workspace_id: string;
     };
     WindowManagerCloseWindowPayload: {
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      minimize?: boolean;
       /** @enum {string} */
       scope?: "tab" | "group" | "others" | "right" | "left" | "all";
       window_id: string;
@@ -28355,43 +28198,10 @@ export interface components {
           actor: components["schemas"]["WindowManagerActor"];
           client_id?: string | null;
           /** @enum {string} */
-          command_id: "window.stack.group";
-          expected_revision: number;
-          origin: string;
-          payload: components["schemas"]["WindowManagerGroupWindowsPayload"];
-          rebase?: components["schemas"]["WindowManagerRebaseGuard"] | null;
-          workspace_id: string;
-        }
-      | {
-          actor: components["schemas"]["WindowManagerActor"];
-          client_id?: string | null;
-          /** @enum {string} */
-          command_id: "window.stack.reorder";
-          expected_revision: number;
-          origin: string;
-          payload: components["schemas"]["WindowManagerReorderStackPayload"];
-          rebase?: components["schemas"]["WindowManagerRebaseGuard"] | null;
-          workspace_id: string;
-        }
-      | {
-          actor: components["schemas"]["WindowManagerActor"];
-          client_id?: string | null;
-          /** @enum {string} */
-          command_id: "window.stack.set_active";
-          expected_revision: number;
-          origin: string;
-          payload: components["schemas"]["WindowManagerSetStackActivePayload"];
-          rebase?: components["schemas"]["WindowManagerRebaseGuard"] | null;
-          workspace_id: string;
-        }
-      | {
-          actor: components["schemas"]["WindowManagerActor"];
-          client_id?: string | null;
-          /** @enum {string} */
           command_id: "window.tab.reorder";
           expected_revision: number;
           origin: string;
-          payload: components["schemas"]["WindowManagerReorderStackPayload"];
+          payload: components["schemas"]["WindowManagerReorderTabPayload"];
           rebase?: components["schemas"]["WindowManagerRebaseGuard"] | null;
           workspace_id: string;
         }
@@ -28402,29 +28212,7 @@ export interface components {
           command_id: "window.tab.activate";
           expected_revision: number;
           origin: string;
-          payload: components["schemas"]["WindowManagerSetStackActivePayload"];
-          rebase?: components["schemas"]["WindowManagerRebaseGuard"] | null;
-          workspace_id: string;
-        }
-      | {
-          actor: components["schemas"]["WindowManagerActor"];
-          client_id?: string | null;
-          /** @enum {string} */
-          command_id: "window.resize";
-          expected_revision: number;
-          origin: string;
-          payload: components["schemas"]["WindowManagerResizeWindowPayload"];
-          rebase?: components["schemas"]["WindowManagerRebaseGuard"] | null;
-          workspace_id: string;
-        }
-      | {
-          actor: components["schemas"]["WindowManagerActor"];
-          client_id?: string | null;
-          /** @enum {string} */
-          command_id: "layout.frame_resize";
-          expected_revision: number;
-          origin: string;
-          payload: components["schemas"]["WindowManagerFrameResizeLayoutPayload"];
+          payload: components["schemas"]["WindowManagerActivateTabPayload"];
           rebase?: components["schemas"]["WindowManagerRebaseGuard"] | null;
           workspace_id: string;
         }
@@ -28480,28 +28268,6 @@ export interface components {
           expected_revision: number;
           origin: string;
           payload: components["schemas"]["WindowManagerSwapWindowsPayload"];
-          rebase?: components["schemas"]["WindowManagerRebaseGuard"] | null;
-          workspace_id: string;
-        }
-      | {
-          actor: components["schemas"]["WindowManagerActor"];
-          client_id?: string | null;
-          /** @enum {string} */
-          command_id: "window.toggle_floating";
-          expected_revision: number;
-          origin: string;
-          payload: components["schemas"]["WindowManagerToggleFloatingPayload"];
-          rebase?: components["schemas"]["WindowManagerRebaseGuard"] | null;
-          workspace_id: string;
-        }
-      | {
-          actor: components["schemas"]["WindowManagerActor"];
-          client_id?: string | null;
-          /** @enum {string} */
-          command_id: "window.zoom";
-          expected_revision: number;
-          origin: string;
-          payload: components["schemas"]["WindowManagerZoomWindowPayload"];
           rebase?: components["schemas"]["WindowManagerRebaseGuard"] | null;
           workspace_id: string;
         }
@@ -28632,20 +28398,13 @@ export interface components {
         | "window.close"
         | "window.focus"
         | "window.move"
-        | "window.resize"
         | "window.swap"
-        | "window.toggle_floating"
-        | "window.zoom"
-        | "window.stack.group"
-        | "window.stack.reorder"
-        | "window.stack.set_active"
         | "window.pin"
         | "window.reopen"
         | "window.tab.reorder"
         | "window.tab.activate"
         | "layout.arrange"
         | "layout.resize"
-        | "layout.frame_resize"
         | "layout.balance"
         | "layout.undo"
         | "layout.redo"
@@ -28667,27 +28426,6 @@ export interface components {
       /** @enum {string} */
       direction?: "left" | "right" | "up" | "down";
       window_id?: string | null;
-    };
-    WindowManagerFrameResizeLayoutPayload: {
-      desktop_id: string;
-      edits: components["schemas"]["WindowManagerGroupFrameEditPayload"][];
-    };
-    WindowManagerGroupFrameEditPayload: {
-      frame?: components["schemas"]["NormalizedRect"];
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      group_id?: string;
-    };
-    WindowManagerGroupWindowsPayload: {
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      insert_index?: number | null;
-      target_window_id: string;
-      window_ids: string[];
     };
     WindowManagerHeartbeatFrame: {
       revision: number;
@@ -28740,22 +28478,9 @@ export interface components {
     };
     WindowManagerMoveWindowPayload: {
       destination_desktop_id: string;
-      floating_rect?: components["schemas"]["NormalizedRect"] | null;
       move_group: boolean;
-      /**
-       * @description Deprecated value "floating": translated to "tab"; removed in v0.8.0.
-       * @enum {string}
-       */
-      placement:
-        | "tab"
-        | "floating"
-        | "before"
-        | "after"
-        | "left"
-        | "right"
-        | "top"
-        | "bottom"
-        | "center";
+      /** @enum {string} */
+      placement: "tab" | "before" | "after" | "left" | "right" | "top" | "bottom" | "center";
       target_tab_id?: string | null;
       target_window_id?: string | null;
       window_id: string;
@@ -28778,11 +28503,6 @@ export interface components {
     );
     WindowManagerOpenWindowPayload: {
       activate?: boolean | null;
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      restore_window_id?: string | null;
       window: components["schemas"]["WindowManagerWindowSpecPayload"];
     };
     WindowManagerPaletteContext: {
@@ -28791,18 +28511,8 @@ export interface components {
       focused_session_state?: string;
       scope_global: boolean;
       shell_desktop: boolean;
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      window_floating: boolean;
       window_focused: boolean;
       window_in_split: boolean;
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      window_stacked: boolean;
       workspace_trusted: boolean;
     };
     WindowManagerPinWindowPayload: {
@@ -28813,7 +28523,6 @@ export interface components {
       changed: boolean;
       changes: components["schemas"]["ChangeSet"];
       client?: components["schemas"]["ContractWindowManagerClientView"] | null;
-      deprecations: components["schemas"]["Deprecation"][];
       diagnostics?: components["schemas"]["Diagnostic"][];
       snapshot: components["schemas"]["ContractWindowManagerSnapshot"];
     };
@@ -28831,10 +28540,6 @@ export interface components {
       desktop_id: string;
       order: number;
     };
-    WindowManagerReorderStackPayload: {
-      index: number;
-      window_id: string;
-    };
     WindowManagerReorderTabPayload: {
       index: number;
       window_id: string;
@@ -28848,21 +28553,13 @@ export interface components {
       delta: number;
       split_id: string;
     };
-    WindowManagerResizeWindowPayload: {
-      frame?: components["schemas"]["NormalizedRect"];
-      window_id: string;
-    };
     WindowManagerResult: {
       applied: boolean;
       changes: components["schemas"]["ChangeSet"];
       client?: components["schemas"]["ContractWindowManagerClientView"] | null;
-      deprecations: components["schemas"]["Deprecation"][];
       diagnostics?: components["schemas"]["Diagnostic"][];
       rebased_from?: number;
       snapshot: components["schemas"]["ContractWindowManagerSnapshot"];
-    };
-    WindowManagerSetStackActivePayload: {
-      window_id: string;
     };
     WindowManagerSnapshot: {
       closed_entry_count: number;
@@ -28898,10 +28595,6 @@ export interface components {
       pinned: boolean;
       root: components["schemas"]["WindowManagerLayoutNode"];
     };
-    WindowManagerToggleFloatingPayload: {
-      floating_rect?: components["schemas"]["NormalizedRect"] | null;
-      window_id: string;
-    };
     WindowManagerUndoLayoutPayload: unknown;
     WindowManagerUpdateDesktopPayload: {
       desktop_id: string;
@@ -28920,12 +28613,6 @@ export interface components {
       app: string;
       beside_window_id?: string | null;
       desktop_id: string;
-      /**
-       * @deprecated
-       * @description Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-       */
-      floating?: boolean;
-      floating_rect?: components["schemas"]["NormalizedRect"];
       id?: string;
       /** @enum {string} */
       insert_edge?: "left" | "right" | "top" | "bottom";
@@ -28933,9 +28620,6 @@ export interface components {
       instance_key?: string | null;
       route: components["schemas"]["RouteIntent"];
       stack_target_window_id?: string | null;
-    };
-    WindowManagerZoomWindowPayload: {
-      window_id: string;
     };
     WindowmanagerRouteIntent: {
       pathname: string;
@@ -28988,45 +28672,19 @@ export interface components {
       workspace_id: string;
     };
     WorkspaceConfig: {
-      /**
-       * @deprecated
-       * @description Deprecated: accepted and ignored; remove before v0.8.0.
-       */
-      bindings?: components["schemas"]["BindingsConfig"] | null;
       closed_entry_limit?: number | null;
       desktop_transition?: string | null;
-      /**
-       * @deprecated
-       * @description Deprecated: accepted and ignored; remove before v0.8.0.
-       */
-      drag_away_policy?: string | null;
       focus_follows_pointer?: boolean | null;
       focus_policy?: string | null;
       focus_wrap?: boolean | null;
       gaps?: components["schemas"]["GapsConfig"] | null;
-      /**
-       * @deprecated
-       * @description Deprecated: accepted and ignored; remove before v0.8.0.
-       */
-      group_move_modifier?: string | null;
       history_limit?: number | null;
       nav_stack_limit?: number | null;
-      /** @description Deprecated value "floating": translated to "tab"; removed in v0.8.0. */
       new_window_policy?: string | null;
-      /**
-       * @deprecated
-       * @description Deprecated: accepted and ignored; remove before v0.8.0.
-       */
-      raise_on_focus?: boolean | null;
       shortcuts?: {
         [key: string]: string | string[];
       };
       small_viewport_policy?: string | null;
-      /**
-       * @deprecated
-       * @description Deprecated: accepted and ignored; remove before v0.8.0.
-       */
-      snap?: components["schemas"]["SnapConfig"] | null;
       swap_modifier?: string | null;
     };
     WorkspaceDetailPayload: {
@@ -47039,9 +46697,6 @@ export interface operations {
           | "window_manager.window.moved"
           | "window_manager.window.opened"
           | "window_manager.window.closed"
-          | "window_manager.stack.grouped"
-          | "window_manager.stack.ungrouped"
-          | "window_manager.stack.activated"
           | "worktree.pre_create"
           | "worktree.pre_remove"
           | "worktree.created"
@@ -72262,9 +71917,6 @@ export interface operations {
           | "window_manager.window.moved"
           | "window_manager.window.opened"
           | "window_manager.window.closed"
-          | "window_manager.stack.grouped"
-          | "window_manager.stack.ungrouped"
-          | "window_manager.stack.activated"
           | "worktree.pre_create"
           | "worktree.pre_remove"
           | "worktree.created"

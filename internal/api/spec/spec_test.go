@@ -7569,7 +7569,9 @@ func addWindowManagerTabHookSchemas(t *testing.T, baseline map[string]any) {
 			if values, ok := node["enum"].([]any); ok {
 				values = slices.DeleteFunc(values, func(value any) bool {
 					switch value {
-					case "window_manager.stack.grouped", "window_manager.stack.ungrouped", "window_manager.stack.activated":
+					case "window_manager.stack.grouped",
+						"window_manager.stack.ungrouped",
+						"window_manager.stack.activated":
 						return true
 					}
 					return false

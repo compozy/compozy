@@ -5779,23 +5779,6 @@
         ],
         "type": "object"
       },
-      "BindingsConfig": {
-        "deprecated": true,
-        "description": "Deprecated: accepted and ignored; remove before v0.8.0.",
-        "properties": {
-          "bottom_center": {
-            "type": "string"
-          },
-          "top_center": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "bottom_center",
-          "top_center"
-        ],
-        "type": "object"
-      },
       "Block": {
         "properties": {
           "block": {
@@ -8336,38 +8319,8 @@
             },
             "type": "array"
           },
-          "group_ids": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "items": {
-              "deprecated": true,
-              "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-              "type": "string"
-            },
-            "type": "array"
-          },
           "node_ids": {
             "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "stack_grouped": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "items": {
-              "deprecated": true,
-              "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "stack_ungrouped": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "items": {
-              "deprecated": true,
-              "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
               "type": "string"
             },
             "type": "array"
@@ -11882,16 +11835,6 @@
             "minimum": 0,
             "type": "integer"
           },
-          "stack_active": {
-            "additionalProperties": {
-              "deprecated": true,
-              "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-              "type": "string"
-            },
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "type": "object"
-          },
           "workspace_id": {
             "type": "string"
           }
@@ -11907,7 +11850,6 @@
           "kind",
           "palette_context",
           "presentation_revision",
-          "stack_active",
           "workspace_id"
         ],
         "type": "object"
@@ -11951,20 +11893,13 @@
               "window.close",
               "window.focus",
               "window.move",
-              "window.resize",
               "window.swap",
-              "window.toggle_floating",
-              "window.zoom",
-              "window.stack.group",
-              "window.stack.reorder",
-              "window.stack.set_active",
               "window.pin",
               "window.reopen",
               "window.tab.reorder",
               "window.tab.activate",
               "layout.arrange",
               "layout.resize",
-              "layout.frame_resize",
               "layout.balance",
               "layout.undo",
               "layout.redo",
@@ -12300,12 +12235,6 @@
               }
             ]
           },
-          "deprecations": {
-            "items": {
-              "$ref": "#/components/schemas/Deprecation"
-            },
-            "type": "array"
-          },
           "diagnostics": {
             "items": {
               "$ref": "#/components/schemas/Diagnostic"
@@ -12319,7 +12248,6 @@
         "required": [
           "changed",
           "changes",
-          "deprecations",
           "snapshot"
         ],
         "type": "object"
@@ -12345,12 +12273,6 @@
               }
             ]
           },
-          "deprecations": {
-            "items": {
-              "$ref": "#/components/schemas/Deprecation"
-            },
-            "type": "array"
-          },
           "diagnostics": {
             "items": {
               "$ref": "#/components/schemas/Diagnostic"
@@ -12369,7 +12291,6 @@
         "required": [
           "applied",
           "changes",
-          "deprecations",
           "snapshot"
         ],
         "type": "object"
@@ -13589,32 +13510,6 @@
           "deleted_predecessor_ids",
           "deleted_session_id",
           "deleted_subagent_ids"
-        ],
-        "type": "object"
-      },
-      "Deprecation": {
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "message": {
-            "type": "string"
-          },
-          "removal_release": {
-            "type": "string"
-          },
-          "replacement": {
-            "type": "string"
-          },
-          "surface": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "message",
-          "removal_release",
-          "surface"
         ],
         "type": "object"
       },
@@ -29252,35 +29147,6 @@
         },
         "required": [
           "tokens"
-        ],
-        "type": "object"
-      },
-      "NormalizedRect": {
-        "deprecated": true,
-        "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-        "properties": {
-          "height": {
-            "format": "double",
-            "type": "number"
-          },
-          "width": {
-            "format": "double",
-            "type": "number"
-          },
-          "x": {
-            "format": "double",
-            "type": "number"
-          },
-          "y": {
-            "format": "double",
-            "type": "number"
-          }
-        },
-        "required": [
-          "height",
-          "width",
-          "x",
-          "y"
         ],
         "type": "object"
       },
@@ -48236,9 +48102,6 @@
               "window_manager.window.moved",
               "window_manager.window.opened",
               "window_manager.window.closed",
-              "window_manager.stack.grouped",
-              "window_manager.stack.ungrouped",
-              "window_manager.stack.activated",
               "worktree.pre_create",
               "worktree.pre_remove",
               "worktree.created",
@@ -52196,34 +52059,6 @@
         ],
         "type": "object"
       },
-      "SettingsWindowManagerBindingPayload": {
-        "additionalProperties": false,
-        "deprecated": true,
-        "description": "Deprecated: accepted and ignored; remove before v0.8.0.",
-        "properties": {
-          "bottom_center": {
-            "enum": [
-              "none",
-              "reserved",
-              "zoom"
-            ],
-            "type": "string"
-          },
-          "top_center": {
-            "enum": [
-              "none",
-              "reserved",
-              "zoom"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "bottom_center",
-          "top_center"
-        ],
-        "type": "object"
-      },
       "SettingsWindowManagerCommandPayload": {
         "additionalProperties": false,
         "properties": {
@@ -52251,15 +52086,6 @@
       "SettingsWindowManagerConfigPayload": {
         "additionalProperties": false,
         "properties": {
-          "bindings": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/SettingsWindowManagerBindingPayload"
-              }
-            ],
-            "deprecated": true,
-            "description": "Deprecated: accepted and ignored; remove before v0.8.0."
-          },
           "closed_entry_limit": {
             "type": "integer"
           },
@@ -52268,15 +52094,6 @@
               "slide",
               "crossfade",
               "instant"
-            ],
-            "type": "string"
-          },
-          "drag_away_policy": {
-            "deprecated": true,
-            "description": "Deprecated: accepted and ignored; remove before v0.8.0.",
-            "enum": [
-              "window",
-              "group"
             ],
             "type": "string"
           },
@@ -52302,18 +52119,6 @@
             },
             "type": "object"
           },
-          "group_move_modifier": {
-            "deprecated": true,
-            "description": "Deprecated: accepted and ignored; remove before v0.8.0.",
-            "enum": [
-              "alt",
-              "control",
-              "meta",
-              "shift",
-              "none"
-            ],
-            "type": "string"
-          },
           "history_limit": {
             "type": "integer"
           },
@@ -52321,18 +52126,11 @@
             "type": "integer"
           },
           "new_window_policy": {
-            "description": "Deprecated value \"floating\": translated to \"tab\"; removed in v0.8.0.",
             "enum": [
-              "floating",
               "beside_focus",
               "tab"
             ],
             "type": "string"
-          },
-          "raise_on_focus": {
-            "deprecated": true,
-            "description": "Deprecated: accepted and ignored; remove before v0.8.0.",
-            "type": "boolean"
           },
           "shortcuts": {
             "additionalProperties": {
@@ -52357,15 +52155,6 @@
             ],
             "type": "string"
           },
-          "snap": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/SettingsWindowManagerSnapPayload"
-              }
-            ],
-            "deprecated": true,
-            "description": "Deprecated: accepted and ignored; remove before v0.8.0."
-          },
           "swap_modifier": {
             "enum": [
               "alt",
@@ -52378,23 +52167,18 @@
           }
         },
         "required": [
-          "bindings",
           "closed_entry_limit",
           "desktop_transition",
-          "drag_away_policy",
           "focus_follows_pointer",
           "focus_policy",
           "focus_wrap",
           "gaps",
           "global_shortcuts",
-          "group_move_modifier",
           "history_limit",
           "nav_stack_limit",
           "new_window_policy",
-          "raise_on_focus",
           "shortcuts",
           "small_viewport_policy",
-          "snap",
           "swap_modifier"
         ],
         "type": "object"
@@ -52758,36 +52542,6 @@
           "global_shortcuts",
           "scope",
           "section"
-        ],
-        "type": "object"
-      },
-      "SettingsWindowManagerSnapPayload": {
-        "additionalProperties": false,
-        "deprecated": true,
-        "description": "Deprecated: accepted and ignored; remove before v0.8.0.",
-        "properties": {
-          "corner_reach": {
-            "type": "integer"
-          },
-          "edge_band": {
-            "type": "integer"
-          },
-          "exit_slack": {
-            "type": "integer"
-          },
-          "repeat_ratios": {
-            "items": {
-              "format": "double",
-              "type": "number"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "corner_reach",
-          "edge_band",
-          "exit_slack",
-          "repeat_ratios"
         ],
         "type": "object"
       },
@@ -53448,38 +53202,6 @@
         },
         "required": [
           "skills"
-        ],
-        "type": "object"
-      },
-      "SnapConfig": {
-        "deprecated": true,
-        "description": "Deprecated: accepted and ignored; remove before v0.8.0.",
-        "properties": {
-          "corner_reach": {
-            "format": "double",
-            "type": "number"
-          },
-          "edge_band": {
-            "format": "double",
-            "type": "number"
-          },
-          "exit_slack": {
-            "format": "double",
-            "type": "number"
-          },
-          "repeat_ratios": {
-            "items": {
-              "format": "double",
-              "type": "number"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "corner_reach",
-          "edge_band",
-          "exit_slack",
-          "repeat_ratios"
         ],
         "type": "object"
       },
@@ -60975,31 +60697,16 @@
         "additionalProperties": false,
         "properties": {
           "arrangement": {
-            "description": "Deprecated value \"stack\": translated to adjacent tabs; removed in v0.8.0.",
             "enum": [
               "horizontal",
               "vertical",
               "grid",
-              "stack",
               "main_stack"
             ],
             "type": "string"
           },
           "desktop_id": {
             "type": "string"
-          },
-          "frame": {
-            "$ref": "#/components/schemas/NormalizedRect"
-          },
-          "group_id": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "type": "string"
-          },
-          "keep_frames": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "type": "boolean"
           },
           "resource_id": {
             "type": "string"
@@ -61021,12 +60728,6 @@
       "WindowManagerBalanceLayoutPayload": {
         "additionalProperties": false,
         "properties": {
-          "group_id": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "nullable": true,
-            "type": "string"
-          },
           "split_id": {
             "nullable": true,
             "type": "string"
@@ -61184,16 +60885,6 @@
             "minimum": 0,
             "type": "integer"
           },
-          "stack_active": {
-            "additionalProperties": {
-              "deprecated": true,
-              "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-              "type": "string"
-            },
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "type": "object"
-          },
           "workspace_id": {
             "type": "string"
           }
@@ -61209,7 +60900,6 @@
           "kind",
           "palette_context",
           "presentation_revision",
-          "stack_active",
           "workspace_id"
         ],
         "type": "object"
@@ -61236,11 +60926,6 @@
       "WindowManagerCloseWindowPayload": {
         "additionalProperties": false,
         "properties": {
-          "minimize": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "type": "boolean"
-          },
           "scope": {
             "enum": [
               "tab",
@@ -61711,168 +61396,6 @@
               },
               "command_id": {
                 "enum": [
-                  "window.stack.group"
-                ],
-                "type": "string"
-              },
-              "expected_revision": {
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": "integer"
-              },
-              "origin": {
-                "type": "string"
-              },
-              "payload": {
-                "$ref": "#/components/schemas/WindowManagerGroupWindowsPayload"
-              },
-              "rebase": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/WindowManagerRebaseGuard"
-                  },
-                  {
-                    "enum": [
-                      null
-                    ],
-                    "nullable": true
-                  }
-                ]
-              },
-              "workspace_id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "actor",
-              "command_id",
-              "expected_revision",
-              "origin",
-              "payload",
-              "workspace_id"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "actor": {
-                "$ref": "#/components/schemas/WindowManagerActor"
-              },
-              "client_id": {
-                "nullable": true,
-                "type": "string"
-              },
-              "command_id": {
-                "enum": [
-                  "window.stack.reorder"
-                ],
-                "type": "string"
-              },
-              "expected_revision": {
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": "integer"
-              },
-              "origin": {
-                "type": "string"
-              },
-              "payload": {
-                "$ref": "#/components/schemas/WindowManagerReorderStackPayload"
-              },
-              "rebase": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/WindowManagerRebaseGuard"
-                  },
-                  {
-                    "enum": [
-                      null
-                    ],
-                    "nullable": true
-                  }
-                ]
-              },
-              "workspace_id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "actor",
-              "command_id",
-              "expected_revision",
-              "origin",
-              "payload",
-              "workspace_id"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "actor": {
-                "$ref": "#/components/schemas/WindowManagerActor"
-              },
-              "client_id": {
-                "nullable": true,
-                "type": "string"
-              },
-              "command_id": {
-                "enum": [
-                  "window.stack.set_active"
-                ],
-                "type": "string"
-              },
-              "expected_revision": {
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": "integer"
-              },
-              "origin": {
-                "type": "string"
-              },
-              "payload": {
-                "$ref": "#/components/schemas/WindowManagerSetStackActivePayload"
-              },
-              "rebase": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/WindowManagerRebaseGuard"
-                  },
-                  {
-                    "enum": [
-                      null
-                    ],
-                    "nullable": true
-                  }
-                ]
-              },
-              "workspace_id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "actor",
-              "command_id",
-              "expected_revision",
-              "origin",
-              "payload",
-              "workspace_id"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "actor": {
-                "$ref": "#/components/schemas/WindowManagerActor"
-              },
-              "client_id": {
-                "nullable": true,
-                "type": "string"
-              },
-              "command_id": {
-                "enum": [
                   "window.tab.reorder"
                 ],
                 "type": "string"
@@ -61886,7 +61409,7 @@
                 "type": "string"
               },
               "payload": {
-                "$ref": "#/components/schemas/WindowManagerReorderStackPayload"
+                "$ref": "#/components/schemas/WindowManagerReorderTabPayload"
               },
               "rebase": {
                 "oneOf": [
@@ -61940,115 +61463,7 @@
                 "type": "string"
               },
               "payload": {
-                "$ref": "#/components/schemas/WindowManagerSetStackActivePayload"
-              },
-              "rebase": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/WindowManagerRebaseGuard"
-                  },
-                  {
-                    "enum": [
-                      null
-                    ],
-                    "nullable": true
-                  }
-                ]
-              },
-              "workspace_id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "actor",
-              "command_id",
-              "expected_revision",
-              "origin",
-              "payload",
-              "workspace_id"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "actor": {
-                "$ref": "#/components/schemas/WindowManagerActor"
-              },
-              "client_id": {
-                "nullable": true,
-                "type": "string"
-              },
-              "command_id": {
-                "enum": [
-                  "window.resize"
-                ],
-                "type": "string"
-              },
-              "expected_revision": {
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": "integer"
-              },
-              "origin": {
-                "type": "string"
-              },
-              "payload": {
-                "$ref": "#/components/schemas/WindowManagerResizeWindowPayload"
-              },
-              "rebase": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/WindowManagerRebaseGuard"
-                  },
-                  {
-                    "enum": [
-                      null
-                    ],
-                    "nullable": true
-                  }
-                ]
-              },
-              "workspace_id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "actor",
-              "command_id",
-              "expected_revision",
-              "origin",
-              "payload",
-              "workspace_id"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "actor": {
-                "$ref": "#/components/schemas/WindowManagerActor"
-              },
-              "client_id": {
-                "nullable": true,
-                "type": "string"
-              },
-              "command_id": {
-                "enum": [
-                  "layout.frame_resize"
-                ],
-                "type": "string"
-              },
-              "expected_revision": {
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": "integer"
-              },
-              "origin": {
-                "type": "string"
-              },
-              "payload": {
-                "$ref": "#/components/schemas/WindowManagerFrameResizeLayoutPayload"
+                "$ref": "#/components/schemas/WindowManagerActivateTabPayload"
               },
               "rebase": {
                 "oneOf": [
@@ -62319,114 +61734,6 @@
               },
               "payload": {
                 "$ref": "#/components/schemas/WindowManagerSwapWindowsPayload"
-              },
-              "rebase": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/WindowManagerRebaseGuard"
-                  },
-                  {
-                    "enum": [
-                      null
-                    ],
-                    "nullable": true
-                  }
-                ]
-              },
-              "workspace_id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "actor",
-              "command_id",
-              "expected_revision",
-              "origin",
-              "payload",
-              "workspace_id"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "actor": {
-                "$ref": "#/components/schemas/WindowManagerActor"
-              },
-              "client_id": {
-                "nullable": true,
-                "type": "string"
-              },
-              "command_id": {
-                "enum": [
-                  "window.toggle_floating"
-                ],
-                "type": "string"
-              },
-              "expected_revision": {
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": "integer"
-              },
-              "origin": {
-                "type": "string"
-              },
-              "payload": {
-                "$ref": "#/components/schemas/WindowManagerToggleFloatingPayload"
-              },
-              "rebase": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/WindowManagerRebaseGuard"
-                  },
-                  {
-                    "enum": [
-                      null
-                    ],
-                    "nullable": true
-                  }
-                ]
-              },
-              "workspace_id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "actor",
-              "command_id",
-              "expected_revision",
-              "origin",
-              "payload",
-              "workspace_id"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "actor": {
-                "$ref": "#/components/schemas/WindowManagerActor"
-              },
-              "client_id": {
-                "nullable": true,
-                "type": "string"
-              },
-              "command_id": {
-                "enum": [
-                  "window.zoom"
-                ],
-                "type": "string"
-              },
-              "expected_revision": {
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": "integer"
-              },
-              "origin": {
-                "type": "string"
-              },
-              "payload": {
-                "$ref": "#/components/schemas/WindowManagerZoomWindowPayload"
               },
               "rebase": {
                 "oneOf": [
@@ -62942,20 +62249,13 @@
               "window.close",
               "window.focus",
               "window.move",
-              "window.resize",
               "window.swap",
-              "window.toggle_floating",
-              "window.zoom",
-              "window.stack.group",
-              "window.stack.reorder",
-              "window.stack.set_active",
               "window.pin",
               "window.reopen",
               "window.tab.reorder",
               "window.tab.activate",
               "layout.arrange",
               "layout.resize",
-              "layout.frame_resize",
               "layout.balance",
               "layout.undo",
               "layout.redo",
@@ -63035,63 +62335,6 @@
             "type": "string"
           }
         },
-        "type": "object"
-      },
-      "WindowManagerFrameResizeLayoutPayload": {
-        "additionalProperties": false,
-        "properties": {
-          "desktop_id": {
-            "type": "string"
-          },
-          "edits": {
-            "items": {
-              "$ref": "#/components/schemas/WindowManagerGroupFrameEditPayload"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "desktop_id",
-          "edits"
-        ],
-        "type": "object"
-      },
-      "WindowManagerGroupFrameEditPayload": {
-        "properties": {
-          "frame": {
-            "$ref": "#/components/schemas/NormalizedRect"
-          },
-          "group_id": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "WindowManagerGroupWindowsPayload": {
-        "additionalProperties": false,
-        "properties": {
-          "insert_index": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "nullable": true,
-            "type": "integer"
-          },
-          "target_window_id": {
-            "type": "string"
-          },
-          "window_ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "target_window_id",
-          "window_ids"
-        ],
         "type": "object"
       },
       "WindowManagerHeartbeatFrame": {
@@ -63311,27 +62554,12 @@
           "destination_desktop_id": {
             "type": "string"
           },
-          "floating_rect": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/NormalizedRect"
-              },
-              {
-                "enum": [
-                  null
-                ],
-                "nullable": true
-              }
-            ]
-          },
           "move_group": {
             "type": "boolean"
           },
           "placement": {
-            "description": "Deprecated value \"floating\": translated to \"tab\"; removed in v0.8.0.",
             "enum": [
               "tab",
-              "floating",
               "before",
               "after",
               "left",
@@ -63433,12 +62661,6 @@
             "nullable": true,
             "type": "boolean"
           },
-          "restore_window_id": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "nullable": true,
-            "type": "string"
-          },
           "window": {
             "$ref": "#/components/schemas/WindowManagerWindowSpecPayload"
           }
@@ -63475,20 +62697,10 @@
           "shell_desktop": {
             "type": "boolean"
           },
-          "window_floating": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "type": "boolean"
-          },
           "window_focused": {
             "type": "boolean"
           },
           "window_in_split": {
-            "type": "boolean"
-          },
-          "window_stacked": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
             "type": "boolean"
           },
           "workspace_trusted": {
@@ -63499,10 +62711,8 @@
           "desktop_window_count",
           "scope_global",
           "shell_desktop",
-          "window_floating",
           "window_focused",
           "window_in_split",
-          "window_stacked",
           "workspace_trusted"
         ],
         "type": "object"
@@ -63545,12 +62755,6 @@
               }
             ]
           },
-          "deprecations": {
-            "items": {
-              "$ref": "#/components/schemas/Deprecation"
-            },
-            "type": "array"
-          },
           "diagnostics": {
             "items": {
               "$ref": "#/components/schemas/Diagnostic"
@@ -63564,7 +62768,6 @@
         "required": [
           "changed",
           "changes",
-          "deprecations",
           "snapshot"
         ],
         "type": "object"
@@ -63620,22 +62823,6 @@
         ],
         "type": "object"
       },
-      "WindowManagerReorderStackPayload": {
-        "additionalProperties": false,
-        "properties": {
-          "index": {
-            "type": "integer"
-          },
-          "window_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "index",
-          "window_id"
-        ],
-        "type": "object"
-      },
       "WindowManagerReorderTabPayload": {
         "additionalProperties": false,
         "properties": {
@@ -63685,21 +62872,6 @@
         ],
         "type": "object"
       },
-      "WindowManagerResizeWindowPayload": {
-        "additionalProperties": false,
-        "properties": {
-          "frame": {
-            "$ref": "#/components/schemas/NormalizedRect"
-          },
-          "window_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "window_id"
-        ],
-        "type": "object"
-      },
       "WindowManagerResult": {
         "additionalProperties": false,
         "properties": {
@@ -63722,12 +62894,6 @@
               }
             ]
           },
-          "deprecations": {
-            "items": {
-              "$ref": "#/components/schemas/Deprecation"
-            },
-            "type": "array"
-          },
           "diagnostics": {
             "items": {
               "$ref": "#/components/schemas/Diagnostic"
@@ -63746,20 +62912,7 @@
         "required": [
           "applied",
           "changes",
-          "deprecations",
           "snapshot"
-        ],
-        "type": "object"
-      },
-      "WindowManagerSetStackActivePayload": {
-        "additionalProperties": false,
-        "properties": {
-          "window_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "window_id"
         ],
         "type": "object"
       },
@@ -63917,31 +63070,6 @@
         ],
         "type": "object"
       },
-      "WindowManagerToggleFloatingPayload": {
-        "additionalProperties": false,
-        "properties": {
-          "floating_rect": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/NormalizedRect"
-              },
-              {
-                "enum": [
-                  null
-                ],
-                "nullable": true
-              }
-            ]
-          },
-          "window_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "window_id"
-        ],
-        "type": "object"
-      },
       "WindowManagerUndoLayoutPayload": {
         "additionalProperties": false
       },
@@ -64011,14 +63139,6 @@
           "desktop_id": {
             "type": "string"
           },
-          "floating": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "type": "boolean"
-          },
-          "floating_rect": {
-            "$ref": "#/components/schemas/NormalizedRect"
-          },
           "id": {
             "type": "string"
           },
@@ -64050,18 +63170,6 @@
           "app",
           "desktop_id",
           "route"
-        ],
-        "type": "object"
-      },
-      "WindowManagerZoomWindowPayload": {
-        "additionalProperties": false,
-        "properties": {
-          "window_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "window_id"
         ],
         "type": "object"
       },
@@ -64214,32 +63322,11 @@
       },
       "WorkspaceConfig": {
         "properties": {
-          "bindings": {
-            "deprecated": true,
-            "description": "Deprecated: accepted and ignored; remove before v0.8.0.",
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/BindingsConfig"
-              },
-              {
-                "enum": [
-                  null
-                ],
-                "nullable": true
-              }
-            ]
-          },
           "closed_entry_limit": {
             "nullable": true,
             "type": "integer"
           },
           "desktop_transition": {
-            "nullable": true,
-            "type": "string"
-          },
-          "drag_away_policy": {
-            "deprecated": true,
-            "description": "Deprecated: accepted and ignored; remove before v0.8.0.",
             "nullable": true,
             "type": "string"
           },
@@ -64268,12 +63355,6 @@
               }
             ]
           },
-          "group_move_modifier": {
-            "deprecated": true,
-            "description": "Deprecated: accepted and ignored; remove before v0.8.0.",
-            "nullable": true,
-            "type": "string"
-          },
           "history_limit": {
             "nullable": true,
             "type": "integer"
@@ -64283,15 +63364,8 @@
             "type": "integer"
           },
           "new_window_policy": {
-            "description": "Deprecated value \"floating\": translated to \"tab\"; removed in v0.8.0.",
             "nullable": true,
             "type": "string"
-          },
-          "raise_on_focus": {
-            "deprecated": true,
-            "description": "Deprecated: accepted and ignored; remove before v0.8.0.",
-            "nullable": true,
-            "type": "boolean"
           },
           "shortcuts": {
             "additionalProperties": {
@@ -64312,21 +63386,6 @@
           "small_viewport_policy": {
             "nullable": true,
             "type": "string"
-          },
-          "snap": {
-            "deprecated": true,
-            "description": "Deprecated: accepted and ignored; remove before v0.8.0.",
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SnapConfig"
-              },
-              {
-                "enum": [
-                  null
-                ],
-                "nullable": true
-              }
-            ]
           },
           "swap_modifier": {
             "nullable": true,
@@ -89976,9 +89035,6 @@
                 "window_manager.window.moved",
                 "window_manager.window.opened",
                 "window_manager.window.closed",
-                "window_manager.stack.grouped",
-                "window_manager.stack.ungrouped",
-                "window_manager.stack.activated",
                 "worktree.pre_create",
                 "worktree.pre_remove",
                 "worktree.created",
@@ -126790,9 +125846,6 @@
                 "window_manager.window.moved",
                 "window_manager.window.opened",
                 "window_manager.window.closed",
-                "window_manager.stack.grouped",
-                "window_manager.stack.ungrouped",
-                "window_manager.stack.activated",
                 "worktree.pre_create",
                 "worktree.pre_remove",
                 "worktree.created",

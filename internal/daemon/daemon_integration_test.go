@@ -2093,7 +2093,8 @@ body
 				if err != nil {
 					t.Fatalf("Catalog(%s) error = %v", item.event, err)
 				}
-				if len(entries) != 1 || !entries[0].Retired || entries[0].Name != item.name || entries[0].Source != hookspkg.HookSourceConfig {
+				if len(entries) != 1 || !entries[0].Retired || entries[0].Name != item.name ||
+					entries[0].Source != hookspkg.HookSourceConfig {
 					t.Fatalf("Catalog(%s) = %#v, want retained configured hook %q", item.event, entries, item.name)
 				}
 			}

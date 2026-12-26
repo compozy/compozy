@@ -1045,8 +1045,22 @@ func TestWindowManagerLayoutRawCommands(t *testing.T) {
 			return contract.WindowManagerPreview{Snapshot: windowManagerTestSnapshot(8), Changed: true}, nil
 		}
 		output, _, err := executeRootCommand(
-			t, newTestDeps(t, client), "layout", "preview", "--workspace", "w1", "--revision", "7",
-			"--client", "browser-a", "--command", "window.tab.activate", "--payload", `{"window_id":"win-1"}`, "-o", "json",
+			t,
+			newTestDeps(t, client),
+			"layout",
+			"preview",
+			"--workspace",
+			"w1",
+			"--revision",
+			"7",
+			"--client",
+			"browser-a",
+			"--command",
+			"window.tab.activate",
+			"--payload",
+			`{"window_id":"win-1"}`,
+			"-o",
+			"json",
 		)
 		if err != nil {
 			t.Fatalf("layout preview error = %v", err)

@@ -40,7 +40,10 @@ func inspectReleaseShims(root, candidate string, paths []string, shims []retired
 	for _, shim := range shims {
 		if strings.TrimSpace(shim.ID) == "" || strings.TrimSpace(shim.Replacement) == "" ||
 			len(shim.Files) == 0 || ids[shim.ID] {
-			problems = append(problems, fmt.Errorf("shim %q needs a unique ID, a replacement and source files", shim.ID))
+			problems = append(
+				problems,
+				fmt.Errorf("shim %q needs a unique ID, a replacement and source files", shim.ID),
+			)
 			continue
 		}
 		ids[shim.ID] = true

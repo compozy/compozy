@@ -1567,16 +1567,6 @@ export type BindSessionWorktreeRequest = {
   worktree: string;
 };
 
-/**
- * Deprecated: accepted and ignored; remove before v0.8.0.
- *
- * @deprecated
- */
-export type BindingsConfig = {
-  bottom_center: string;
-  top_center: string;
-};
-
 export type Block = {
   block: string;
   footer?: string;
@@ -2223,25 +2213,7 @@ export type ChangePatchPayload = {
 export type ChangeSet = {
   client_ids?: Array<string>;
   desktop_ids?: Array<string>;
-  /**
-   * Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-   *
-   * @deprecated
-   */
-  group_ids?: Array<string>;
   node_ids?: Array<string>;
-  /**
-   * Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-   *
-   * @deprecated
-   */
-  stack_grouped?: Array<string>;
-  /**
-   * Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-   *
-   * @deprecated
-   */
-  stack_ungrouped?: Array<string>;
   tab_ids?: Array<string>;
   tab_split?: Array<string>;
   tab_unsplit?: Array<string>;
@@ -3105,14 +3077,6 @@ export type ContractWindowManagerClientView = {
   kind: string;
   palette_context: WindowManagerPaletteContext;
   presentation_revision: number;
-  /**
-   * Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-   *
-   * @deprecated
-   */
-  stack_active: {
-    [key: string]: string;
-  };
   workspace_id: string;
 };
 
@@ -3135,20 +3099,13 @@ export type ContractWindowManagerCommandRequest = {
     | "window.close"
     | "window.focus"
     | "window.move"
-    | "window.resize"
     | "window.swap"
-    | "window.toggle_floating"
-    | "window.zoom"
-    | "window.stack.group"
-    | "window.stack.reorder"
-    | "window.stack.set_active"
     | "window.pin"
     | "window.reopen"
     | "window.tab.reorder"
     | "window.tab.activate"
     | "layout.arrange"
     | "layout.resize"
-    | "layout.frame_resize"
     | "layout.balance"
     | "layout.undo"
     | "layout.redo"
@@ -3228,7 +3185,6 @@ export type ContractWindowManagerPreview = {
   changed: boolean;
   changes: ChangeSet;
   client?: ContractWindowManagerClientView | null;
-  deprecations: Array<Deprecation>;
   diagnostics?: Array<Diagnostic>;
   snapshot: ContractWindowManagerSnapshot;
 };
@@ -3237,7 +3193,6 @@ export type ContractWindowManagerResult = {
   applied: boolean;
   changes: ChangeSet;
   client?: ContractWindowManagerClientView | null;
-  deprecations: Array<Deprecation>;
   diagnostics?: Array<Diagnostic>;
   rebased_from?: number;
   snapshot: ContractWindowManagerSnapshot;
@@ -3547,14 +3502,6 @@ export type DeleteSideFamilyResponse = {
   deleted_predecessor_ids: Array<string>;
   deleted_session_id: string;
   deleted_subagent_ids: Array<string>;
-};
-
-export type Deprecation = {
-  code: string;
-  message: string;
-  removal_release: string;
-  replacement?: string;
-  surface: string;
 };
 
 export type DetailBody = {
@@ -13092,9 +13039,6 @@ export type SettingsHookDeclarationPayload = {
     | "window_manager.window.moved"
     | "window_manager.window.opened"
     | "window_manager.window.closed"
-    | "window_manager.stack.grouped"
-    | "window_manager.stack.ungrouped"
-    | "window_manager.stack.activated"
     | "worktree.pre_create"
     | "worktree.pre_remove"
     | "worktree.created"
@@ -14301,16 +14245,6 @@ export type SettingsVoicePayload = {
   timeout: string;
 };
 
-/**
- * Deprecated: accepted and ignored; remove before v0.8.0.
- *
- * @deprecated
- */
-export type SettingsWindowManagerBindingPayload = {
-  bottom_center: "none" | "reserved" | "zoom";
-  top_center: "none" | "reserved" | "zoom";
-};
-
 export type SettingsWindowManagerCommandPayload = {
   id: string;
   section: string;
@@ -14319,20 +14253,8 @@ export type SettingsWindowManagerCommandPayload = {
 };
 
 export type SettingsWindowManagerConfigPayload = {
-  /**
-   * Deprecated: accepted and ignored; remove before v0.8.0.
-   *
-   * @deprecated
-   */
-  bindings: SettingsWindowManagerBindingPayload;
   closed_entry_limit: number;
   desktop_transition: "slide" | "crossfade" | "instant";
-  /**
-   * Deprecated: accepted and ignored; remove before v0.8.0.
-   *
-   * @deprecated
-   */
-  drag_away_policy: "window" | "group";
   focus_follows_pointer: boolean;
   focus_policy: "click_directional" | "directional";
   focus_wrap: boolean;
@@ -14340,34 +14262,13 @@ export type SettingsWindowManagerConfigPayload = {
   global_shortcuts: {
     [key: string]: string;
   };
-  /**
-   * Deprecated: accepted and ignored; remove before v0.8.0.
-   *
-   * @deprecated
-   */
-  group_move_modifier: "alt" | "control" | "meta" | "shift" | "none";
   history_limit: number;
   nav_stack_limit: number;
-  /**
-   * Deprecated value "floating": translated to "tab"; removed in v0.8.0.
-   */
-  new_window_policy: "floating" | "beside_focus" | "tab";
-  /**
-   * Deprecated: accepted and ignored; remove before v0.8.0.
-   *
-   * @deprecated
-   */
-  raise_on_focus: boolean;
+  new_window_policy: "beside_focus" | "tab";
   shortcuts: {
     [key: string]: string | Array<string>;
   };
   small_viewport_policy: "stack" | "reject";
-  /**
-   * Deprecated: accepted and ignored; remove before v0.8.0.
-   *
-   * @deprecated
-   */
-  snap: SettingsWindowManagerSnapPayload;
   swap_modifier: "alt" | "control" | "meta" | "shift" | "none";
 };
 
@@ -14472,18 +14373,6 @@ export type SettingsWindowManagerResponse = {
     | "hooks-extensions"
     | "marketplace";
   workspace_id?: string;
-};
-
-/**
- * Deprecated: accepted and ignored; remove before v0.8.0.
- *
- * @deprecated
- */
-export type SettingsWindowManagerSnapPayload = {
-  corner_reach: number;
-  edge_band: number;
-  exit_slack: number;
-  repeat_ratios: Array<number>;
 };
 
 export type SideRuntimeOverrideInput = {
@@ -14675,18 +14564,6 @@ export type SkillVerificationWarningPayload = {
 
 export type SkillsResponse = {
   skills: Array<SkillPayload>;
-};
-
-/**
- * Deprecated: accepted and ignored; remove before v0.8.0.
- *
- * @deprecated
- */
-export type SnapConfig = {
-  corner_reach: number;
-  edge_band: number;
-  exit_slack: number;
-  repeat_ratios: Array<number>;
 };
 
 export type Snapshot = {
@@ -17203,20 +17080,8 @@ export type WindowManagerPaletteContext = {
   focused_session_state?: string;
   scope_global: boolean;
   shell_desktop: boolean;
-  /**
-   * Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-   *
-   * @deprecated
-   */
-  window_floating: boolean;
   window_focused: boolean;
   window_in_split: boolean;
-  /**
-   * Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-   *
-   * @deprecated
-   */
-  window_stacked: boolean;
   workspace_trusted: boolean;
 };
 
@@ -17287,52 +17152,19 @@ export type WorkspaceAttentionSummaryPayload = {
 };
 
 export type WorkspaceConfig = {
-  /**
-   * Deprecated: accepted and ignored; remove before v0.8.0.
-   *
-   * @deprecated
-   */
-  bindings?: BindingsConfig | null;
   closed_entry_limit?: number | null;
   desktop_transition?: string | null;
-  /**
-   * Deprecated: accepted and ignored; remove before v0.8.0.
-   *
-   * @deprecated
-   */
-  drag_away_policy?: string | null;
   focus_follows_pointer?: boolean | null;
   focus_policy?: string | null;
   focus_wrap?: boolean | null;
   gaps?: GapsConfig | null;
-  /**
-   * Deprecated: accepted and ignored; remove before v0.8.0.
-   *
-   * @deprecated
-   */
-  group_move_modifier?: string | null;
   history_limit?: number | null;
   nav_stack_limit?: number | null;
-  /**
-   * Deprecated value "floating": translated to "tab"; removed in v0.8.0.
-   */
   new_window_policy?: string | null;
-  /**
-   * Deprecated: accepted and ignored; remove before v0.8.0.
-   *
-   * @deprecated
-   */
-  raise_on_focus?: boolean | null;
   shortcuts?: {
     [key: string]: string | Array<string>;
   };
   small_viewport_policy?: string | null;
-  /**
-   * Deprecated: accepted and ignored; remove before v0.8.0.
-   *
-   * @deprecated
-   */
-  snap?: SnapConfig | null;
   swap_modifier?: string | null;
 };
 
@@ -30054,9 +29886,6 @@ export type GetHookCatalogData = {
       | "window_manager.window.moved"
       | "window_manager.window.opened"
       | "window_manager.window.closed"
-      | "window_manager.stack.grouped"
-      | "window_manager.stack.ungrouped"
-      | "window_manager.stack.activated"
       | "worktree.pre_create"
       | "worktree.pre_remove"
       | "worktree.created"
@@ -48396,9 +48225,6 @@ export type GetHookRunsData = {
       | "window_manager.window.moved"
       | "window_manager.window.opened"
       | "window_manager.window.closed"
-      | "window_manager.stack.grouped"
-      | "window_manager.stack.ungrouped"
-      | "window_manager.stack.activated"
       | "worktree.pre_create"
       | "worktree.pre_remove"
       | "worktree.created"

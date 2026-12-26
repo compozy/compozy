@@ -174,7 +174,11 @@ func TestRetiredWindowManagerHooksLoadWithoutDispatch(t *testing.T) {
 	t.Run("Should retain saved hooks in the catalog without dispatching them", func(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int64
-		events := []HookEvent{"window_manager.stack.grouped", "window_manager.stack.ungrouped", "window_manager.stack.activated"}
+		events := []HookEvent{
+			"window_manager.stack.grouped",
+			"window_manager.stack.ungrouped",
+			"window_manager.stack.activated",
+		}
 		declarations := []HookDecl{}
 		for _, event := range events {
 			declarations = append(

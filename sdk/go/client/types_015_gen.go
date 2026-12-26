@@ -7,43 +7,6 @@ import (
 	"time"
 )
 
-// LoginImportStatus is a daemon API value.
-type LoginImportStatus struct {
-	Supported            bool                      `json:"supported"`
-	Enabled              bool                      `json:"enabled"`
-	State                ImporterState             `json:"state"`
-	Source               string                    `json:"source"`
-	Sources              []LoginImportSource       `json:"sources"`
-	SourceProfile        *LoginImportSourceProfile `json:"source_profile,omitempty"`
-	KeepInSync           bool                      `json:"keep_in_sync"`
-	SiteCount            int                       `json:"site_count"`
-	KeptCount            int                       `json:"kept_count"`
-	LastSyncedAt         *time.Time                `json:"last_synced_at,omitempty"`
-	PausedReason         LoginPausedReason         `json:"paused_reason"`
-	AllSites             *bool                     `json:"all_sites,omitempty"`
-	Offer                bool                      `json:"offer"`
-	NeedsMacOSPrompt     bool                      `json:"needs_macos_prompt"`
-	UnsupportedReason    ErrorCode                 `json:"unsupported_reason,omitempty"`
-	WaitingDestinations  []LoginImportDestination  `json:"waiting_destinations"`
-	RemovingDestinations []LoginImportDestination  `json:"removing_destinations"`
-	FailedDestinations   []LoginImportDestination  `json:"failed_destinations"`
-	OperationID          string                    `json:"operation_id,omitempty"`
-}
-
-// LoginImportSummary is a daemon API value.
-type LoginImportSummary struct {
-	Supported bool   `json:"supported"`
-	State     string `json:"state"`
-}
-
-// LoginImportUpdate is a daemon API value.
-type LoginImportUpdate struct {
-	Source          string `json:"source,omitempty"`
-	KeepInSync      *bool  `json:"keep_in_sync,omitempty"`
-	OfferDismissed  *bool  `json:"offer_dismissed,omitempty"`
-	PromptAnnounced bool   `json:"prompt_announced,omitempty"`
-}
-
 // LoginPage is a daemon API value.
 type LoginPage struct {
 	Requests []PendingLogin `json:"requests"`
@@ -436,3 +399,49 @@ type LoopGateBlockingIssuePayload struct {
 	ID   string `json:"id"`
 	Note string `json:"note"`
 }
+
+// LoopGateCriterion is a daemon API value.
+type LoopGateCriterion struct {
+	ID       string          `json:"id"`
+	Type     string          `json:"type"`
+	Check    string          `json:"check,omitempty"`
+	Expect   string          `json:"expect,omitempty"`
+	Contains string          `json:"contains,omitempty"`
+	Agent    string          `json:"agent,omitempty"`
+	Runtime  LoopRuntimeSpec `json:"runtime,omitempty,omitzero"`
+	Rubric   string          `json:"rubric,omitempty"`
+	Prompt   string          `json:"prompt,omitempty"`
+	Tool     string          `json:"tool,omitempty"`
+	Inputs   map[string]any  `json:"inputs,omitempty"`
+	Metric   *LoopMetricSpec `json:"metric,omitzero"`
+}
+
+// LoopGateCriterionDetailPayload is a daemon API value.
+type LoopGateCriterionDetailPayload struct {
+	ID             string                         `json:"id"`
+	Type           string                         `json:"type"`
+	Prompt         string                         `json:"prompt,omitempty"`
+	Outcome        LoopGateVerdictOutcome         `json:"outcome"`
+	Passed         bool                           `json:"passed"`
+	Broken         bool                           `json:"broken,omitzero"`
+	ExitCode       *int                           `json:"exit_code,omitzero"`
+	Stdout         string                         `json:"stdout,omitempty"`
+	Stderr         string                         `json:"stderr,omitempty"`
+	Score          *float64                       `json:"score,omitzero"`
+	Evidence       json.RawMessage                `json:"evidence,omitempty"`
+	BlockingIssues []LoopGateBlockingIssuePayload `json:"blocking_issues,omitempty"`
+	Warnings       []LoopGateDiagnosticWarning    `json:"warnings,omitempty"`
+	Payload        json.RawMessage                `json:"payload,omitempty"`
+}
+
+// LoopGateCriterionEventPayload is a daemon API value.
+type LoopGateCriterionEventPayload struct {
+	ID     string   `json:"id"`
+	Type   string   `json:"type"`
+	Status string   `json:"status"`
+	Note   string   `json:"note"`
+	Score  *float64 `json:"score,omitzero"`
+}
+
+// LoopGateDecision is a daemon API value.
+type LoopGateDecision string

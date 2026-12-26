@@ -443,7 +443,10 @@ func TestWindowManagerHandlers(t *testing.T) {
 			id      string
 			payload string
 		}{
-			{id: "window.move", payload: `{"window_id":"window-b","destination_desktop_id":"desktop-default","target_window_id":"window-a","placement":"tab"}`},
+			{
+				id:      "window.move",
+				payload: `{"window_id":"window-b","destination_desktop_id":"desktop-default","target_window_id":"window-a","placement":"tab"}`,
+			},
 			{id: "window.tab.activate", payload: `{"window_id":"window-a"}`},
 			{id: "window.tab.reorder", payload: `{"window_id":"window-b","index":0}`},
 			{id: "window.pin", payload: `{"window_id":"window-a","pinned":true}`},
