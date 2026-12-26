@@ -1688,6 +1688,8 @@ jobs:
           AZURE_CERTIFICATE_PROFILE: ${{ matrix.platform == 'win' && secrets.AZURE_CERTIFICATE_PROFILE || '' }}
           AZURE_SIGNING_ENDPOINT: ${{ matrix.platform == 'win' && vars.AZURE_SIGNING_ENDPOINT || '' }}
           AZURE_PUBLISHER_NAME: ${{ matrix.platform == 'win' && vars.AZURE_PUBLISHER_NAME || '' }}
+          # Optional. Without it, the Mac app has no keychain entitlement and offers no Touch ID setup.
+          APPLE_PROVISIONING_PROFILE: ${{ matrix.platform == 'mac' && secrets.APPLE_PROVISIONING_PROFILE || '' }}
         run: |
           bun run --cwd desktop release:config -- \
             --version "${{ needs.release-plan.outputs.release_version }}" \
@@ -1762,6 +1764,19 @@ jobs:
           test -d "${app_path}"
           codesign --verify --deep --strict --verbose=4 "${app_path}"
           spctl --assess --type execute --verbose=4 "${app_path}"
+          entitlements="$(codesign --display --entitlements - --xml "${app_path}")"
+          profile="${app_path}/Contents/embedded.provisionprofile"
+          expected="$(jq -r '.extraMetadata.deviceKeyKeychainGroup // ""' desktop/.artifacts/release-config.json)"
+          if [[ -n "${expected}" ]]; then
+            grep -Fq "<string>${expected}</string>" <<<"${entitlements}"
+            test -s "${profile}"
+          else
+            if grep -Fq 'keychain-access-groups' <<<"${entitlements}" || [[ -e "${profile}" ]]; then
+              echo "::error::The Mac app has a keychain entitlement or a profile that its configuration does not have"
+              exit 1
+            fi
+            echo "::notice::No provisioning profile: this Mac app cannot approve password requests with Touch ID"
+          fi
           bun run --cwd desktop release:finalize-mac -- \
             ".artifacts/builder/CompozyOS-${version}-mac-${{ matrix.arch }}.dmg" \
             ".artifacts/builder/latest-mac.yml"
@@ -1833,6 +1848,23 @@ jobs:
           path: desktop/.artifacts/release/${{ matrix.id }}/*
           if-no-files-found: error
           retention-days: 14
+
+      # macOS stops an app whose keychain entitlement has no valid profile, and only a start shows it.
+      # A release runs the same smoke in desktop-smoke, on both architectures, before it stages the draft.
+      - name: Open the signed macOS app
+        if: ${{ inputs.macos_signing_check }}
+        env:
+          COMPOZY_RELEASE_SMOKE_GATE: "1"
+          COMPOZY_RELEASE_SMOKE_ACCOUNT_TOKEN: ${{ secrets.COMPOZY_RELEASE_SMOKE_ACCOUNT_TOKEN }}
+          RELEASE_CHANNEL: ${{ needs.release-plan.outputs.desktop_channel }}
+          RELEASE_VERSION: ${{ needs.release-plan.outputs.release_version }}
+        run: |
+          env -u CSC_LINK -u CSC_KEY_PASSWORD -u APPLE_ID -u APPLE_APP_SPECIFIC_PASSWORD \
+            bash scripts/smoke-desktop-release-artifact.sh \
+            macos \
+            "desktop/.artifacts/builder/CompozyOS-${RELEASE_VERSION}-mac-${{ matrix.arch }}.dmg" \
+            "${RELEASE_VERSION}" \
+            "${RELEASE_VERSION}"
 
       # The daemon embeds the pinned web bundle, which a branch does not update. A proof serves this
       # one through COMPOZY_WEB_DIST_DIR.

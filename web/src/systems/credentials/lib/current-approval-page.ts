@@ -1,11 +1,11 @@
 import { describeBrowserDevice, isHostedBrowserMode } from "@/lib/hosted-browser-auth";
-import { desktopShellBridge } from "@/systems/os/lib/desktop-shell-bridge";
+import { isDesktopShell } from "@/systems/os/lib/desktop-shell-bridge";
 
 import { approvalPage, systemCheckName, type ApprovalPage } from "./credential-device";
 
 export function currentApprovalPage(): ApprovalPage {
   return approvalPage(window.location, {
-    desktop: desktopShellBridge() !== undefined,
+    desktop: isDesktopShell(),
     hosted: isHostedBrowserMode(),
   });
 }

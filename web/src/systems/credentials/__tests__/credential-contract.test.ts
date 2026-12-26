@@ -186,7 +186,14 @@ describe("setup offers", () => {
       kind: "wrong-address",
       url: "http://localhost:2323/vault",
     });
-    expect(setupOffer(context({}), localhost, false)).toEqual({ kind: "no-device-key" });
+    expect(setupOffer(context({}), localhost, false)).toEqual({
+      kind: "no-device-key",
+      app: false,
+    });
+    expect(setupOffer(context({}), { ...localhost, kind: "desktop" }, false)).toEqual({
+      kind: "no-device-key",
+      app: true,
+    });
   });
 });
 

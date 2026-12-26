@@ -43,6 +43,15 @@ Use a disposable profile, a test vault and synthetic values. Keep values and tok
 10. Open a read-only view of the session. Check that it has no **Approve** and no **Deny**.
 11. Change the language to Brazilian Portuguese. Repeat the setup and one approval. Check the text with a screen reader.
 
+## Desktop app
+
+1. Install the signed app on a Mac. Open **Vault → 1Password** and set up the device. Check that the system check names CompozyOS and that the approval works with Touch ID.
+2. Repeat on a Mac without Touch ID. Check that the Mac password or Apple Watch completes the check.
+3. Set up a browser on the same Mac. Check that the app and the browser are two devices in the list.
+4. Update the app to the next signed version. Check that it approves without a new setup.
+5. Open a local build of the app. Check that it starts, says that it can't set up this device, and shows no setup button.
+6. Repeat the setup and one approval with Windows Hello in the app on a PC.
+
 ## Browsers and systems
 
 1. Repeat one setup and one approval in Safari and in Chrome on a Mac. Include a Mac without Touch ID.

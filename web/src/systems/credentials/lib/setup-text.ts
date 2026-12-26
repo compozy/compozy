@@ -36,6 +36,10 @@ export const setupTitle = (check: SystemCheckName, locale: Locale) =>
 export const setupReadyText = (check: SystemCheckName, locale: Locale) =>
   SETUP_READY[check]({}, { locale });
 
+/** Names another way to approve, because this page can't keep a key. */
+export const noDeviceKeyText = (app: boolean, locale: Locale) =>
+  (app ? m.credentials_no_device_key_app : m.credentials_no_device_key)({}, { locale });
+
 /** What an offer says. Only `set-up` has an action in the dialog. */
 export function setupOfferText(
   offer: SetupOffer,
@@ -49,7 +53,7 @@ export function setupOfferText(
     case "wrong-address":
       return m.credentials_open_at_localhost({}, { locale });
     case "no-device-key":
-      return m.credentials_no_device_key({}, { locale });
+      return noDeviceKeyText(offer.app, locale);
     case "start-again":
       return offer.ownComputer
         ? m.credentials_start_again({}, { locale })

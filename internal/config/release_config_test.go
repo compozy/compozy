@@ -1489,6 +1489,8 @@ printf 'compozy %s\n' "${FAKE_COMPOZY_VERSION:?}"
 				"        if: ${{ !inputs.windows_signing_check && !inputs.macos_signing_check }}",
 			"name: Upload the macOS signing check bundle\n        if: ${{ inputs.macos_signing_check }}",
 			"name: macos-signing-check-${{ needs.release-plan.outputs.release_version }}",
+			"name: Open the signed macOS app\n        if: ${{ inputs.macos_signing_check }}",
+			"bash scripts/smoke-desktop-release-artifact.sh",
 		} {
 			assertContainsText(t, "signing checks build and verify fresh artifacts", build, required)
 		}
@@ -1579,6 +1581,16 @@ printf 'compozy %s\n' "${FAKE_COMPOZY_VERSION:?}"
 			assertContainsText(t, "macOS provenance lane", build, required)
 		}
 		assertNotContainsText(t, "platform-scoped notarization", build, "--notarize true")
+
+		config := strings.Index(build, "name: Generate release builder configuration")
+		profile := strings.Index(build, "APPLE_PROVISIONING_PROFILE: ${{ matrix.platform == 'mac' && "+
+			"secrets.APPLE_PROVISIONING_PROFILE || '' }}")
+		if config == -1 || profile < config || profile > bundle {
+			t.Fatal("the provisioning profile must be checked in the configuration step, before electron-builder")
+		}
+		if got := strings.Count(workflow, "secrets.APPLE_PROVISIONING_PROFILE"); got != 1 {
+			t.Fatalf("provisioning profile secret references = %d, want only the configuration step", got)
+		}
 	})
 
 	t.Run("Should smoke every package before staging the draft", func(t *testing.T) {

@@ -7,6 +7,7 @@ import {
   approvalTimeText,
   clockText,
   currentSystemCheck,
+  noDeviceKeyText,
   systemCheckText,
   visibleText,
 } from "@/systems/credentials";
@@ -53,7 +54,7 @@ function progressText(
       { locale }
     );
   if (!canAnswer || !device.offer) return null;
-  if (device.offer.kind === "no-device-key") return m.credentials_no_device_key({}, { locale });
+  if (device.offer.kind === "no-device-key") return noDeviceKeyText(device.offer.app, locale);
   return device.context?.active_approvers === 0
     ? m.credentials_no_device_yet({}, { locale })
     : m.credentials_this_device_not_yet({}, { locale });
