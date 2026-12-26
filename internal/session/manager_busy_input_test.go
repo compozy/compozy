@@ -359,54 +359,66 @@ func TestManagerBusyInputQueue(t *testing.T) {
 			t.Fatalf("unprojected clear traces = %#v, %v", traces, err)
 		}
 	})
-	t.Run("Should persist the unsent message and a safe cause on a rejected queue head", func(t *testing.T) {
-		t.Parallel()
-		db := openManagerInputQueueStore(t)
-		const budget = 36
-		h := newHarness(t, WithSessionInputQueueStore(db), WithQueueFailureSummaryBytes(budget))
-		registerManagerInputQueueWorkspace(t, db, h)
-		sess := createSession(t, h)
-		registerManagerInputQueueSession(t, db, h, sess)
-		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
-		ctx := t.Context()
-		_, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
-			ID: "dropped-head", SessionID: sess.ID, Text: "Check the totals", QueueCap: 3, Now: time.Now().UTC(),
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		claimed, ok, err := h.manager.inputQueue.ClaimNext(ctx, sess.ID)
-		if err != nil || !ok {
-			t.Fatal(ok, err)
-		}
-		h.manager.handleQueuedInputDispatchError(
-			sess,
-			sess.ID,
-			queuedInputFromEntry(&claimed),
-			promptRequest{},
-			fmt.Errorf("token=super-secret private provider output: %w", context.DeadlineExceeded),
-		)
-		stored, err := db.GetSessionInputQueueEntry(ctx, sess.ID, claimed.ID)
-		if err != nil || stored.Status != store.SessionInputQueueStatusFailed {
-			t.Fatalf("status=%s err=%v", stored.Status, err)
-		}
-		if len(stored.FailureSummary) > budget || !strings.Contains(stored.FailureSummary, "token=[REDACTED]") {
-			t.Fatalf(
-				"persisted failure = %q, want a redacted summary of at most %d bytes",
-				stored.FailureSummary,
-				budget,
+	for _, tc := range []struct {
+		name   string
+		origin json.RawMessage
+	}{
+		{"Should persist the unsent message and a safe cause on a rejected queue head", nil},
+		{"Should retain an explicit operator message when a queued turn fails", json.RawMessage(`{"kind":"operator"}`)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db := openManagerInputQueueStore(t)
+			const budget = 36
+			h := newHarness(t, WithSessionInputQueueStore(db), WithQueueFailureSummaryBytes(budget))
+			registerManagerInputQueueWorkspace(t, db, h)
+			sess := createSession(t, h)
+			registerManagerInputQueueSession(t, db, h, sess)
+			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+			ctx := t.Context()
+			_, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+				ID: "dropped-head", SessionID: sess.ID, Text: "Check the totals", Origin: tc.origin,
+				QueueCap: 3, Now: time.Now().UTC(),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			claimed, ok, err := h.manager.inputQueue.ClaimNext(ctx, sess.ID)
+			if err != nil || !ok {
+				t.Fatal(ok, err)
+			}
+			if string(claimed.Origin) != string(tc.origin) {
+				t.Fatalf("queued origin = %s, want %s", claimed.Origin, tc.origin)
+			}
+			h.manager.handleQueuedInputDispatchError(
+				sess,
+				sess.ID,
+				queuedInputFromEntry(&claimed),
+				promptRequest{},
+				fmt.Errorf("token=super-secret private provider output: %w", context.DeadlineExceeded),
 			)
-		}
-		marker := requireTranscriptMarker(t, h.manager, sess.ID, transcript.MarkerPromptDropped)
-		if marker.Evidence["queue_status"] != "failed" || marker.Evidence["authored_text"] != claimed.Text ||
-			marker.Evidence["failure_code"] != "timeout" ||
-			marker.Evidence["queue_entry_id"] != claimed.ID {
-			t.Fatalf("evidence=%+v", marker.Evidence)
-		}
-		if strings.Contains(fmt.Sprint(marker), "private provider output") {
-			t.Fatal("marker exposed provider output")
-		}
-	})
+			stored, err := db.GetSessionInputQueueEntry(ctx, sess.ID, claimed.ID)
+			if err != nil || stored.Status != store.SessionInputQueueStatusFailed {
+				t.Fatalf("status=%s err=%v", stored.Status, err)
+			}
+			if len(stored.FailureSummary) > budget || !strings.Contains(stored.FailureSummary, "token=[REDACTED]") {
+				t.Fatalf(
+					"persisted failure = %q, want a redacted summary of at most %d bytes",
+					stored.FailureSummary,
+					budget,
+				)
+			}
+			marker := requireTranscriptMarker(t, h.manager, sess.ID, transcript.MarkerPromptDropped)
+			if marker.Evidence["queue_status"] != "failed" || marker.Evidence["authored_text"] != claimed.Text ||
+				marker.Evidence["failure_code"] != "timeout" ||
+				marker.Evidence["queue_entry_id"] != claimed.ID {
+				t.Fatalf("evidence=%+v", marker.Evidence)
+			}
+			if strings.Contains(fmt.Sprint(marker), "private provider output") {
+				t.Fatal("marker exposed provider output")
+			}
+		})
+	}
 
 	t.Run("Should keep the queued turn when request preparation rejects a private origin", func(t *testing.T) {
 		t.Parallel()

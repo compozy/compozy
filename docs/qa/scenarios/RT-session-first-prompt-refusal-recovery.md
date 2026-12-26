@@ -47,3 +47,4 @@ QA impact 2026-12-24 (prompt intake): skill expansion now runs before the at-mos
 4. Allow a turn to start and interrupt the receipt write. Confirm one provider delivery and no false failure notice.
 5. Reject a queued input before the request has a turn ID. Check for one persisted failure marker.
 6. Repeat with a queued turn ID. Verify that the marker keeps it and omits private agent text.
+7. Repeat with an operator message from an extension. Copy the unsent message and confirm that automated extension messages stay private.

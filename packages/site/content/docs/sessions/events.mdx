@@ -647,7 +647,7 @@ restart. Entries already dispatching retain their dispatch outcome and do not re
 marker. Interrupt preserves queued input and never emits queue-clear markers.
 
 If an operator message fails before dispatch, `transcript_marker.prompt_dropped` reports `queue_status: failed`.
-Its evidence includes `authored_text` and `failure_code`. The transcript shows the unsent text and the reason.
+This includes operator messages sent through an extension. The evidence includes `authored_text` and `failure_code`. The transcript shows the unsent text and the reason.
 If preparation fails before a turn starts, the marker uses the queued turn ID or a new ID.
 If an unpinned provider cannot start, the message stays in the queue.
 If the turn starts but the receipt write fails, the daemon retries the receipt. It does not send the message again.

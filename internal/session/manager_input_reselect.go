@@ -218,6 +218,7 @@ func (m *Manager) selectNextQueuedInputPrompt(ctx context.Context, sessionID str
 // A malformed origin can stop request preparation before it assigns a turn.
 // The recorder still requires a turn ID for the rejection marker.
 func (m *Manager) emitQueuedInputFailure(
+	ctx context.Context,
 	session *Session, entry *queuedInput, requestTurnID, summary string, cause error,
 ) {
 	turnID := firstTrimmedNonEmpty(requestTurnID, entry.turnID)
@@ -231,7 +232,7 @@ func (m *Manager) emitQueuedInputFailure(
 		}
 	}
 	m.emitTranscriptMarker(
-		m.fallbackLifecycleContext(), session, turnID, transcript.MarkerPromptDropped, summary,
+		ctx, session, turnID, transcript.MarkerPromptDropped, summary,
 		failedQueueEvidence(entry, cause),
 	)
 }

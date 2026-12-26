@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/session/inputqueue"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
@@ -481,7 +482,8 @@ func failedQueueEvidence(entry *queuedInput, cause error) map[string]any {
 	)
 	evidence["message_id"] = entry.messageID
 	evidence["input_event_id"] = entry.eventID
-	if entry.syntheticPrompt == nil && len(entry.origin) == 0 {
+	origin, err := decodePromptOrigin(entry.origin)
+	if entry.syntheticPrompt == nil && err == nil && (origin == nil || origin.Kind == acp.PromptOriginKindOperator) {
 		evidence["authored_text"] = entry.text
 		evidence["failure_code"] = inputDispatchFailureCode(cause)
 	}
