@@ -106,7 +106,8 @@ func (r *Resolver) resolveAgentConfig(
 	r.mu.Lock()
 	r.evictExpiredLocked(now)
 	cached = r.agentConfigCache[cacheKey]
-	if cached != nil && cached.resolved.ProfileID == profileID && sameWorkspaceRuntimeInputs(cached.resolved.Workspace, ws) &&
+	if cached != nil && cached.resolved.ProfileID == profileID &&
+		sameWorkspaceRuntimeInputs(cached.resolved.Workspace, ws) &&
 		generation == r.agentConfigGeneration &&
 		filesnap.Equal(cached.snapshots, scan.snapshots) {
 		cached.setLastAccess(now)
