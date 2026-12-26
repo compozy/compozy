@@ -616,12 +616,12 @@ func TestWindowManagerMutationCommands(t *testing.T) {
 			},
 		},
 		{
-			name:            "Should move a floating window",
+			name:            "Should move a window to its own tab on another desktop",
 			commandID:       contract.WindowManagerCommandWindowMove,
-			expectedPayload: `{"window_id":"win-1","destination_desktop_id":"d2","placement":"floating","move_group":false}`,
+			expectedPayload: `{"window_id":"win-1","destination_desktop_id":"d2","placement":"tab","move_group":false}`,
 			args: []string{
 				"window", "move", "--workspace", "w1", "--revision", "7", "--id", "win-1", "--desktop", "d2",
-				"--placement", "floating",
+				"--placement", "tab",
 			},
 		},
 		{
@@ -1566,6 +1566,15 @@ func TestWindowManagerCommandsRejectInvalidInputBeforeTransport(t *testing.T) {
 			wantKind:  windowManagerCLIValidationConflicting,
 			wantField: "tab",
 			wantError: "--tab and --target are mutually exclusive",
+		},
+		{
+			name: "Should reject a retired floating placement before dispatch",
+			args: []string{
+				"window", "move", "--workspace", "w1", "--revision", "1", "--id", "win-1",
+				"--desktop", "d2", "--placement", "floating",
+			},
+			wantKind: windowManagerCLIValidationUnsupported, wantField: "placement",
+			wantError: `unsupported --placement "floating"`,
 		},
 		{
 			name: "Should reject structural group placement without a target",

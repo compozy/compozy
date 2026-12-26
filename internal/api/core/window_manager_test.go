@@ -322,7 +322,13 @@ func TestWindowManagerHandlers(t *testing.T) {
 			"unknown top-level field": strings.TrimSuffix(valid, "}") + `,"surprise":true}`,
 			"mismatched payload": `{"workspace_id":"workspace-a","command_id":"layout.undo","expected_revision":0,` +
 				`"actor":{"kind":"test","id":"actor"},"origin":"core-test","payload":{"desktop_id":"desktop-default"}}`,
-			"unknown command":     strings.Replace(valid, `"desktop.create"`, `"desktop.unknown"`, 1),
+			"unknown command": strings.Replace(valid, `"desktop.create"`, `"desktop.unknown"`, 1),
+			"retired stack order": windowManagerTestCommandBody(
+				"workspace-a", 0, "window.stack.reorder", `{"window_id":"window-a","index":0}`,
+			),
+			"retired stack activation": windowManagerTestCommandBody(
+				"workspace-a", 0, "window.stack.set_active", `{"window_id":"window-a"}`,
+			),
 			"trailing JSON value": valid + `{}`,
 			"unsafe revision": strings.Replace(
 				valid,

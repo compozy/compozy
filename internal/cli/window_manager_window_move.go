@@ -106,7 +106,10 @@ func windowMovePlacement(
 ) (*windowmanager.WindowID, windowmanager.DropPlacement, error) {
 	placement := windowmanager.DropPlacement(strings.TrimSpace(values.placement))
 	if !isWindowManagerDropPlacement(placement) {
-		return nil, "", cliErrorf("cli: unsupported --placement %q", values.placement)
+		return nil, "", newWindowManagerCLIValidationError(
+			windowManagerCLIValidationUnsupported, "placement",
+			cliErrorf("cli: unsupported --placement %q", values.placement),
+		)
 	}
 	target, err := optionalWindowManagerID[windowmanager.WindowID](cmd, automationTargetKey, values.targetID)
 	if err != nil {
