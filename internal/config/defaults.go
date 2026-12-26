@@ -36,6 +36,7 @@ func DefaultWithHome(homePaths HomePaths) Config {
 		ProviderAdapters: DefaultProviderAdaptersConfig(),
 		Vault:            VaultConfig{KeyProvider: VaultKeyProviderFile},
 		Daemon:           defaultDaemonConfig(homePaths),
+		Desktop:          DesktopConfig{CloseBehavior: "quit"},
 		HTTP:             HTTPConfig{Host: "localhost", Port: 2123},
 		App:              defaultAppConfig(),
 		WindowManager:    DefaultWindowManagerConfig(),

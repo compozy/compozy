@@ -161,3 +161,10 @@ Do not set `COMPOZY_BROWSER_CHROME_USER_DATA_DIR` or `COMPOZY_BROWSER_DIA_USER_D
 5. Quit the app. Verify that the sync stays active and changes nothing. Open the app. Verify that the sync continues.
 6. From an agent session, list the Chrome folder. Expect a denial.
 7. Repeat steps 2 to 6 with a disposable profile in the real Dia folder. Verify that the text and **Files & Folders** name **Dia**.
+
+## Daemon signature
+
+1. Simulate an untrusted daemon. Verify that the app explains how to stop it and reopen the desktop app.
+2. Keep that daemon and connect a protected app. Confirm the import remains unavailable.
+3. Use signed arm64 and Intel release archives. Verify both against the same Developer ID requirement as the bundled daemon.
+4. Confirm the existing browser and app protection checks still apply.

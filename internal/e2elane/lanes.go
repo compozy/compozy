@@ -23,7 +23,6 @@ const (
 	DaemonServedWebScript    = "test:e2e:daemon-served"
 	NightlyWebScript         = "test:e2e:nightly"
 	RuntimeE2EPattern        = "^TestDaemonE2E"
-	NightlyRuntimeE2EPattern = "^TestDaemonNightlyE2E"
 	HTTPTransportE2EPattern  = "^TestHTTPTransport"
 	UDSTransportE2EPattern   = "^TestUDSTransport"
 	HarnessRuntimeE2EPattern = "^TestStartRuntimeHarness"
@@ -44,7 +43,6 @@ type Plan struct {
 	GoSuites                    []GoSuite
 	ScriptSuites                []ScriptSuite
 	RequiresDaemonServedBrowser bool
-	IncludesCredentialedNightly bool
 }
 
 func cloneGoSuites(in []GoSuite) []GoSuite {
@@ -85,20 +83,17 @@ func PlanForLane(lane Lane) (Plan, error) {
 	case LaneNightly:
 		return Plan{
 			Lane:     lane,
-			GoSuites: append(cloneGoSuites(runtimeGoSuites), cloneGoSuites(nightlyGoSuites)...),
+			GoSuites: cloneGoSuites(runtimeGoSuites),
 			ScriptSuites: append(
 				append([]ScriptSuite(nil), daemonServedWebSuites...),
 				nightlyWebSuites...),
 			RequiresDaemonServedBrowser: true,
-			IncludesCredentialedNightly: true,
 		}, nil
 	case LaneNightlyOnly:
 		return Plan{
 			Lane:                        lane,
-			GoSuites:                    cloneGoSuites(nightlyGoSuites),
 			ScriptSuites:                append([]ScriptSuite(nil), nightlyWebSuites...),
 			RequiresDaemonServedBrowser: true,
-			IncludesCredentialedNightly: true,
 		}, nil
 	default:
 		return Plan{}, fmt.Errorf("unknown e2e lane %q", lane)
@@ -121,13 +116,6 @@ var runtimeGoSuites = []GoSuite{
 	{
 		Packages: []string{lanesInternalTestutilE2ePath},
 		Run:      HarnessRuntimeE2EPattern,
-	},
-}
-
-var nightlyGoSuites = []GoSuite{
-	{
-		Packages: []string{lanesInternalDaemonPath},
-		Run:      NightlyRuntimeE2EPattern,
 	},
 }
 

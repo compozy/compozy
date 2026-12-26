@@ -5,7 +5,9 @@ Grafana Cloud receives Prometheus remote write once a minute. Select `env="produ
 | Alert | Production rule | Action |
 | --- | --- | --- |
 | Availability | Below 99 percent over five minutes for health or activation | Page |
-| Sign-in failures | Error share above 5 percent over 15 minutes | Page |
+| Sign-in failures | At least 3 errors and more than 5 percent errors over 15 minutes | Page |
+| Sign-in refusals | More than half of at least 20 attempts in 15 minutes | Warn |
+| Cloud replicas | Fewer than two instances for ten minutes | Warn |
 | Stripe webhook failures | At least one server failure in 15 minutes | Page |
 | Hosted tunnels | 700 allocated | Warn |
 | Hosted tunnels | 900 allocated | Page |
@@ -26,6 +28,15 @@ Grafana Cloud receives Prometheus remote write once a minute. Select `env="produ
 Use these Grafana expressions with a one-minute evaluation interval. Set a no-data alert on the production receiver or heartbeat so a failed exporter is visible.
 
 ```promql
+count(count by (instance) (cloud_control_links{env="production"})) < 2
+
+sum(increase(cloud_sign_ins_total{env="production"}[15m])) >= 20
+and
+sum(increase(cloud_sign_ins_total{env="production",result="rejected"}[15m]))
+  / clamp_min(sum(increase(cloud_sign_ins_total{env="production"}[15m])), 1) > 0.5
+
+sum(increase(cloud_sign_ins_total{env="production",result="error"}[15m])) >= 3
+and
 sum(increase(cloud_sign_ins_total{env="production",result="error"}[15m]))
   / clamp_min(sum(increase(cloud_sign_ins_total{env="production"}[15m])), 1) > 0.05
 
@@ -63,6 +74,8 @@ Set the two backup rules to alert on no data, because a backup that never ran se
 The 7-day activation share is calculated by provider for accounts created in the last 30 days. An account qualifies when a linked computer reports a valid session mint, or an enrolled installation is seen on a later UTC day, within seven days of account creation.
 
 The Sentry project is `compozy-cloud`. Route incidents by `environment`. Events carry an operation label and, when supplied by the cloud client, a bounded client version and platform. Use the request correlation in private operational logs if additional investigation is needed.
+
+Use Workers Logs for the cloud Worker and its containers. Invocation logs stay off to exclude callback URLs. Check the cost and retention of the active plan. Confirm that both instances send logs after rollout.
 
 ## Find the cause of a failure
 

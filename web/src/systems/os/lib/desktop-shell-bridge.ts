@@ -129,7 +129,8 @@ export interface CompozyShellBridge {
    * Windows taskbar); `0` hides it. Absent on desktop shells that predate it.
    */
   readonly attention?: {
-    setBadgeCount(count: number): Promise<void>;
+    readonly tray?: boolean;
+    setBadgeCount(count: number, working?: boolean, closeBehavior?: string): Promise<void>;
     /** Restores and raises the app window. Absent on desktop shells that predate it. */
     reveal?(): Promise<void>;
   };
@@ -181,12 +182,19 @@ export function isDesktopShell(): boolean {
  * Reports the open attention count to the desktop app icon. A plain browser
  * (or an older shell) has no `attention` bridge: nothing to do.
  */
-export function reportDesktopAttentionBadge(count: number): void {
-  desktopShellBridge()
-    ?.attention?.setBadgeCount(count)
-    .catch((error: unknown) => {
-      console.warn("Failed to report the attention count to the desktop shell", error);
-    });
+export function reportDesktopAttentionBadge(
+  count: number,
+  working = false,
+  closeBehavior = "quit"
+): void {
+  const attention = desktopShellBridge()?.attention;
+  if (!attention) return;
+  const update = attention.tray
+    ? attention.setBadgeCount(count, working, closeBehavior)
+    : attention.setBadgeCount(count);
+  update.catch((error: unknown) => {
+    console.warn("Failed to report the attention count to the desktop shell", error);
+  });
 }
 
 /**

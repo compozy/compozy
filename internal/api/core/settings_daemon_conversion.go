@@ -9,6 +9,7 @@ import (
 
 func settingsDaemonPayload(value compozyconfig.DaemonConfig) contract.SettingsDaemonPayload {
 	return contract.SettingsDaemonPayload{
+		KeepAwake:            value.KeepAwake,
 		Socket:               strings.TrimSpace(value.Socket),
 		MemoryReportInterval: value.MemoryReportInterval.String(),
 		ReloadTimeouts: contract.SettingsDaemonReloadTimeoutsPayload{

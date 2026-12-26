@@ -89,7 +89,11 @@ func runDaemonForegroundMode(
 		}()
 		ctx = watchCtx
 	}
-	return runner.Run(ctx)
+	err = runner.Run(ctx)
+	if errors.Is(err, service.ErrRestartSystemUnit) {
+		return withCommandExitCode(1, errServiceKeepAlive)
+	}
+	return err
 }
 
 // recordDaemonFailure writes the reason of a failed daemon process to the daemon log. A failure
@@ -101,7 +105,8 @@ func recordDaemonFailure(
 	homePaths compozyconfig.HomePaths,
 	failure error,
 ) {
-	if failure == nil || homePaths.LogFile == "" || serviceDaemonConflict(failure) {
+	if failure == nil || errors.Is(failure, errServiceKeepAlive) || homePaths.LogFile == "" ||
+		serviceDaemonConflict(failure) {
 		return
 	}
 	// A running daemon owns its log file, and a second writer can damage it.

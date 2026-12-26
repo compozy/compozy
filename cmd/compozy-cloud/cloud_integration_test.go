@@ -34,6 +34,7 @@ import (
 
 	"github.com/compozy/compozy/internal/cloud"
 	"github.com/compozy/compozy/internal/cloud/api"
+	"github.com/compozy/compozy/internal/cloud/billing"
 	"github.com/compozy/compozy/internal/cloud/control"
 	"github.com/compozy/compozy/internal/cloud/store"
 	"github.com/compozy/compozy/internal/remotehost"
@@ -62,6 +63,22 @@ func TestMain(m *testing.M) {
 
 func TestCloudMigrations(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should validate service settings and both database endpoints without a listener", func(t *testing.T) {
+		t.Parallel()
+		db := remotetest.NewDatabase(t)
+		db.Migrate(t)
+		params := db.Config(t, "config_check")
+		env := productionEnv()
+		env[envEnvironment], env[envNeonPooled], env[envNeonDirect] = development, params.PooledDSN, params.DirectDSN
+		if err := run(t.Context(), []string{"config", "check"}, testEnv(env), io.Discard, slog.Default()); err != nil {
+			t.Fatal(err)
+		}
+		env[envMaxConns] = "-1"
+		if err := checkConfig(t.Context(), testEnv(env)); err == nil || !strings.Contains(err.Error(), envMaxConns) {
+			t.Fatalf("invalid limit: %v", err)
+		}
+	})
 
 	t.Run("Should serialize concurrent migrate up commands against an empty schema (IT-110)", func(t *testing.T) {
 		t.Parallel()
@@ -427,6 +444,22 @@ func TestCloudRestore(t *testing.T) {
 		}, revoke.ID); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := replica.App.Billing.GrantComplimentary(
+			t.Context(),
+			other,
+			"admin:operator@example.test",
+			at.Add(time.Hour),
+		); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{account, "acc_lost_store"} {
+			if err := replica.App.Store.AppendSecurityEvent(t.Context(), store.SecurityEvent{
+				Type: "store_purchase_activated", Actor: "system", AccountID: id, At: now(),
+				Details: map[string]any{"source": "apple"},
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
 		// The archived takedown is for a later generation of the hostname in the backup.
 		if err := replica.App.Store.AppendSecurityEvent(t.Context(), store.SecurityEvent{
 			AccountID: account, Actor: "admin:operator@example.test", Type: "hosted_tunnel_takedown", At: now(),
@@ -445,6 +478,14 @@ func TestCloudRestore(t *testing.T) {
 		stripe.Put(remotetest.StripeSubscription{
 			ID: "sub_restore", Account: account, Status: "canceled",
 			Price: remotetest.StripeMonthly, Interval: "month", PeriodEnd: at,
+		})
+		stripe.Put(remotetest.StripeSubscription{
+			ID: "sub_missing", Account: "acc_lost_stripe", Status: "active",
+			Price: remotetest.StripeMonthly, Interval: "month", PeriodEnd: at.Add(time.Hour),
+		})
+		revenueCat := remotetest.StartRevenueCat(t, now, true)
+		revenueCat.Put(account, remotetest.RevenueCatPurchase{
+			Store: "app_store", Product: billing.StoreProductMonthly, Expires: at.Add(24 * time.Hour),
 		})
 		events := []map[string]any{{
 			"id": "evt_restore_cancel", "type": "customer.subscription.deleted",
@@ -466,8 +507,47 @@ func TestCloudRestore(t *testing.T) {
 		}
 		assertCloudRestoreRefused(t, cfg)
 		stripe.SetReplayEvents(events, false)
+		if err := run(
+			t.Context(),
+			args,
+			testEnv(env),
+			&out,
+			logger,
+		); err == nil ||
+			!strings.Contains(err.Error(), "RevenueCat") {
+			t.Fatalf("restore without store credentials: %v", err)
+		}
+		assertCloudRestoreRefused(t, cfg)
+		env["COMPOZY_CLOUD_REVENUECAT_API_KEY"] = remotetest.RevenueCatKey
+		env["COMPOZY_CLOUD_REVENUECAT_WEBHOOK_AUTHORIZATION"] = remotetest.RevenueCatWebhookAuthorization
+		env["COMPOZY_CLOUD_REVENUECAT_ENDPOINT"] = revenueCat.Origin
+		report := runRestoreCommand(t, env, args...)
 		runRestoreCommand(t, env, args...)
-		runRestoreCommand(t, env, args...)
+		if !strings.Contains(report, "acc_lost_stripe\tstripe\tsub_missing") ||
+			!strings.Contains(report, "acc_lost_store\tstore_archive") || strings.Contains(report, "@") {
+			t.Fatalf("missing account report = %q", report)
+		}
+		if revenueCat.Reads("acc_lost_store") != 0 || len(revenueCat.Deletes()) != 0 || revenueCat.Reads(account) != 1 {
+			t.Fatal("restore changed a missing subscriber or repeated a completed restore")
+		}
+		assertRestoreCount(
+			t,
+			restored,
+			"SELECT count(*) FROM %s.security_events WHERE type = 'cloud_restore_missing_account'",
+			2,
+		)
+		assertRestoreCount(
+			t,
+			restored,
+			"SELECT count(*) FROM %s.subscriptions WHERE source = 'apple' AND account_id = 'acc_restore'",
+			1,
+		)
+		assertRestoreCount(
+			t,
+			restored,
+			"SELECT count(*) FROM %s.subscriptions WHERE source = 'complimentary' AND account_id = 'acc_restore_other'",
+			1,
+		)
 
 		assertRestoreCount(t, restored, `SELECT count(*) FROM %s.accounts
             WHERE (id = 'acc_restore' AND security_epoch = 1006) OR (id = 'acc_restore_other' AND security_epoch = 1001)`, 2)

@@ -139,6 +139,7 @@ var Matrix = []Rule{
 	{Pattern: "permissions.*", Lifecycle: SessionRebind, DiffClass: DiffClassSessionRebind},
 	{Pattern: "tools.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "http.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
+	{Pattern: "daemon.keep_awake", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "daemon.memory_report_interval", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{
 		Pattern:   "daemon.subprocess_health_escalation_threshold",

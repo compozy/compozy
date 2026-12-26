@@ -50,3 +50,9 @@ steps above there. An old `/settings/layouts?command=<id>` link opens Settings â
 QA impact 2026-12-24 (web sweep): only a dialog that covers the shell stops the summon. Repeat step 1
 over the Commit dialog of a worktree: the dialog keeps the focus and no palette opens. Then leave a
 dialog open in one window, go to another tab and summon: the palette opens.
+
+## GNOME and Wayland
+
+- On Wayland, select a global shortcut and check the portal permission.
+- Verify that Settings directs you to the system assignment. Confirm the shortcut from another app.
+- Deny the request. Verify that Settings does not report the shortcut as active.

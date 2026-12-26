@@ -303,6 +303,7 @@ type Daemon struct {
 	admission        admission.Gate
 	localComputers   atomic.Pointer[compozyconfig.ComputersConfig]
 	readiness        readinessTracker
+	keepAwakeActive  atomic.Bool
 	// serving is set once the listeners are up; later boot steps run in the serving phase.
 	serving            atomic.Bool
 	providerPreStarter *providers.PreStarter

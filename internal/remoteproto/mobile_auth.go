@@ -9,6 +9,9 @@ const (
 // MobilePurposeHeader marks POST /v1/mobile/sign-in/apple as a re-authentication.
 const MobilePurposeHeader = "X-Compozy-Purpose"
 
+// AppUpdateRequired is an app compatibility error. It leaves the device enrollment intact.
+const AppUpdateRequired = "app_update_required"
+
 // Mobile device platforms.
 const (
 	MobilePlatformIOS     = "ios"

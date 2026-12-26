@@ -28,7 +28,8 @@ export function notificationRoute(target: NotificationTarget): Href {
     workspace: target.workspaceId,
     session: target.sessionId,
   };
-  if (target.kind === "finished") return { pathname: SESSION_PATH, params } as Href;
+  if (target.kind === "finished" || target.kind === "reminder")
+    return { pathname: SESSION_PATH, params } as Href;
   return { pathname: REQUEST_PATH, params: { ...params, request: target.requestId } } as Href;
 }
 

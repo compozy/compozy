@@ -37,8 +37,13 @@ is not in the page.
 8. Install the user service and the desktop app. Do each step of **Uninstall CompozyOS** without deletion of the
    data. The checks of step 8 of the page show no command, process or service file, and the home stays. Install
    again, and open an old session.
-9. Repeat step 8 with `compozy uninstall --purge --force`. The home does not exist, and the project folders are
-   intact.
+9. Leave an untracked file in a managed worktree. Run `compozy uninstall --purge --force`.
+   Verify refusal and compare the file with the original. Save it outside the test home.
+   Repeat in a test home from before the worktree registry. Verify refusal until you move the file.
+   Verify that an unreadable database blocks the purge.
+   Repeat with a registered custom checkout inside the home. Change the placement folder and verify refusal again.
+   Repeat with an ignored `.env` file that an agent writes during shutdown. The service registration and the file stay intact.
+   Repeat with `--discard-worktrees`. The test home disappears and the source projects stay intact.
 10. On Windows, do the backup, the restore and the uninstall with File Explorer. Open the paths in
     **Windows launch failures**.
 11. Read both pages in Brazilian Portuguese. The steps, commands and warnings are the same.

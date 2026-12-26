@@ -963,22 +963,31 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		if turn := next("turn"); turn.TabID != tab.ID || turn.Active == nil || !*turn.Active || turn.Human {
 			t.Fatalf("The rejected press did not restore the active agent: %+v", turn)
 		}
-		read := make(chan error, 1)
-		workers.Go(func() {
-			params := map[string]any{"expression": "document.title", "silent": true, "returnByValue": true}
-			read <- page.driver.Call(ctx, "", 0, "Runtime.evaluate", params, nil)
-		})
-		call := next("cdp_call")
-		if call.TabID != tab.ID || call.ExpectedEpoch != 1 || call.Method != "Runtime.evaluate" {
-			t.Fatalf("Unfenced desktop page read: %+v", call)
+		readTitle := func(epoch uint64, activate bool) {
+			t.Helper()
+			read := make(chan error, 1)
+			workers.Go(func() {
+				params := map[string]any{"expression": "document.title", "silent": true, "returnByValue": true}
+				read <- page.driver.Call(ctx, "", 0, "Runtime.evaluate", params, nil)
+			})
+			if activate {
+				if turn := next("turn"); turn.TabID != tab.ID || turn.Active == nil || !*turn.Active || turn.Human {
+					t.Fatalf("The first read did not activate the agent before the snapshot: %+v", turn)
+				}
+			}
+			call := next("cdp_call")
+			if call.TabID != tab.ID || call.ExpectedEpoch != epoch || call.Method != "Runtime.evaluate" {
+				t.Fatalf("Unfenced desktop page read: %+v", call)
+			}
+			call.Type = "cdp_reply"
+			if err := output.Encode(call); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-read; err != nil {
+				t.Fatal(err)
+			}
 		}
-		call.Type = "cdp_reply"
-		if err := output.Encode(call); err != nil {
-			t.Fatal(err)
-		}
-		if err := <-read; err != nil {
-			t.Fatal(err)
-		}
+		readTitle(1, false)
 		for _, step := range []struct {
 			epoch  uint64
 			writer browser.ActorKind
@@ -1011,6 +1020,10 @@ func TestBrowserDesktopTransport(t *testing.T) {
 				if reply := next("human_input_rejected"); reply.DesktopInputSeq != press.DesktopInputSeq {
 					t.Fatalf("Rejected the wrong press after release: %+v", reply)
 				}
+				// Claim a free tab and take a snapshot without a click, navigation or other mutation.
+				writer.Store(new(browser.ActorAgent))
+				readTitle(step.epoch, true)
+				readTitle(step.epoch, false)
 			}
 		}
 		revision.Store(2)

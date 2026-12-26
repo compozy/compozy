@@ -1,5 +1,6 @@
+import { enableShortcutPortal, sandboxAlert, sandboxWarning } from "../../window/linux-desktop";
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
@@ -96,7 +97,7 @@ describe("Linux URI registration", () => {
   });
 
   it.skipIf(process.platform === "win32")(
-    "Should install the hicolor dock icon alongside compozyos.desktop",
+    "Should install the hicolor dock icon alongside the Wayland desktop ID",
     async () => {
       const dir = await mkdtemp(join(tmpdir(), "compozy-icon-"));
       try {
@@ -106,12 +107,23 @@ describe("Linux URI registration", () => {
         await writeFile(xdgMime, `#!/bin/sh\nexit 0\n`);
         await chmod(xdgMime, 0o755);
         vi.stubEnv("PATH", dir + delimiter + (process.env.PATH ?? ""));
+        const legacy = join(dir, "applications", "compozyos.desktop");
+        await mkdir(join(dir, "applications"));
+        await writeFile(legacy, "[Desktop Entry]\nName=Old launcher\n");
         await registerLinuxDesktop("/tmp/CompozyOS.AppImage", "1.2.3", dir, iconSource);
         const installedIcon = await readFile(linuxDesktopIconTarget(dir), "utf8");
         expect(installedIcon).toBe("png-bytes");
-        const desktopEntry = await readFile(join(dir, "applications", "compozyos.desktop"), "utf8");
+        const desktopEntry = await readFile(
+          join(dir, "applications", "com.compozy.os.desktop"),
+          "utf8"
+        );
         expect(desktopEntry).toContain("Icon=compozyos\n");
         expect(desktopEntry).toContain("StartupWMClass=compozyos\n");
+        expect(desktopEntry).not.toContain("NoDisplay=true");
+        const previous = await readFile(legacy, "utf8");
+        const mainGroup = previous.split(/^\[/mu)[1];
+        expect(mainGroup).toMatch(/^Desktop Entry\]/u);
+        expect(mainGroup).toMatch(/^NoDisplay=true$/mu);
       } finally {
         vi.unstubAllEnvs();
         await rm(dir, { recursive: true, force: true });
@@ -207,4 +219,33 @@ exec sleep 60
     expect(() => process.kill(pid, 0)).toThrowError(expect.objectContaining({ code: "ESRCH" }));
     childStopped = true;
   });
+});
+
+it.each([
+  { e2eBuild: false, runner: "1" },
+  { e2eBuild: true, runner: "0" },
+])("keeps the native sandbox warning for %o", ({ e2eBuild, runner }) => {
+  const dialog = { showErrorBox: vi.fn() };
+  vi.stubEnv("COMPOZY_DESKTOP_E2E", runner);
+  try {
+    sandboxAlert(dialog, e2eBuild)("Title", "Detail");
+    expect(dialog.showErrorBox).toHaveBeenCalledWith("Title", "Detail");
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("preserves existing Chromium features and warns only when the sandbox is off", () => {
+  const command = {
+    getSwitchValue: () => "Existing",
+    appendSwitch: vi.fn(),
+    hasSwitch: vi.fn((name: string) => name === "no-sandbox"),
+  };
+  enableShortcutPortal(command);
+  expect(command.appendSwitch).toHaveBeenCalledWith(
+    "enable-features",
+    "Existing,GlobalShortcutsPortal"
+  );
+  expect(sandboxWarning(command)?.detail).toContain("AppArmor");
+  expect(sandboxWarning({ hasSwitch: () => false })).toBeUndefined();
 });

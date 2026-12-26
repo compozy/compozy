@@ -42,6 +42,16 @@ func migrationTestContext(t *testing.T) context.Context {
 	return ctx
 }
 
+func reserveGlobalMigration(t *testing.T) func() {
+	t.Helper()
+	release, err := testutil.AcquireMigrationSlot(t.Context(), testutil.GlobalMigrationSlots, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(release)
+	return release
+}
+
 type productionMigrationStream struct {
 	name              string
 	stream            store.MigrationStream
@@ -440,6 +450,7 @@ func TestPerfIndexMigrationsUpgradeFromPriorHeads(t *testing.T) {
 		"Should upgrade globaldb from 00252 to latest preserving rows and creating performance indexes",
 		func(t *testing.T) {
 			t.Parallel()
+			reserveGlobalMigration(t)
 			ctx := migrationTestContext(t)
 			db := openStreamTestDB(t, "global-perf-indexes.db")
 			stream := globaldb.MigrationStream()

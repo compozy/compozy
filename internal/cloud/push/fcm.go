@@ -29,7 +29,6 @@ const (
 	fcmScope        = "https://www.googleapis.com/auth/firebase.messaging"
 	fcmGrantType    = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 	fcmTokenRefresh = 5 * time.Minute
-	fcmTTL          = "600s"
 	fcmUnregistered = "UNREGISTERED"
 )
 
@@ -109,9 +108,11 @@ func (f *FCM) Send(ctx context.Context, message Message) Result {
 	if message.Background() {
 		priority = "NORMAL"
 	}
+	now := f.config.Now()
+	seconds := max(0, int64(providerDeadline(now, message.ExpiresAt).Sub(now)/time.Second))
 	body, err := json.Marshal(map[string]fcmMessage{"message": {
 		Token: message.Token, Data: message.Data(),
-		Android: fcmAndroid{Priority: priority, TTL: fcmTTL},
+		Android: fcmAndroid{Priority: priority, TTL: strconv.FormatInt(seconds, 10) + "s"},
 	}})
 	if err != nil {
 		return Result{Code: "encode_failed"}

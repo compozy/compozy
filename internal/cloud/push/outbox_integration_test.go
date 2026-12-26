@@ -262,6 +262,60 @@ func TestPushOutbox(t *testing.T) {
 		},
 	)
 
+	t.Run("Should route a reminder without a request and replace an older alert", func(t *testing.T) {
+		t.Parallel()
+		f := newOutboxFixture(t)
+		alert := notification(needsYou, "a", 1)
+		reminder := notification(remoteproto.PushKindReminder, "b", 2)
+		reminder.RequestID = ""
+		f.relay(t, alert, queued, "")
+		f.relay(t, reminder, queued, "")
+		f.deliver(t)
+		f.expectSent(t, reminder.EventID)
+		f.expectOutcome(t, alert.EventID, dropped, remoteproto.PushReasonSuperseded)
+		f.db.Exec(t, "UPDATE %s.push_registrations SET needs_you = false")
+		reminder.EventID = "next-reminder"
+		f.relay(t, reminder, dropped, remoteproto.PushReasonKindDisabled)
+	})
+
+	for _, tc := range []struct {
+		name           string
+		kind           string
+		lifetime, want time.Duration
+	}{
+		{"old computer", needsYou, 0, push.OutboxLifetime},
+		{"permission", needsYou, 5 * time.Minute, 5 * time.Minute},
+		{"long request", needsYou, 48 * time.Hour, 24 * time.Hour},
+		{"answer", resolved, 2 * time.Hour, 2 * time.Hour},
+	} {
+		t.Run("Should bound provider delivery for "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newOutboxFixture(t)
+			alert := notification(tc.kind, "a", 1)
+			if tc.lifetime != 0 {
+				alert.ExpiresAt = f.now.Add(tc.lifetime)
+			}
+			f.relay(t, alert, queued, "")
+			f.deliver(t)
+			f.expectSent(t, alert.EventID)
+			if got := f.provider.sent[0].ExpiresAt; !got.Equal(f.now.Add(tc.want)) {
+				t.Fatalf("deadline = %s, want now + %s", got, tc.want)
+			}
+		})
+	}
+
+	t.Run("Should drop the alert when the request expired before delivery", func(t *testing.T) {
+		t.Parallel()
+		f := newOutboxFixture(t)
+		alert := notification(needsYou, "a", 1)
+		alert.ExpiresAt = f.now.Add(time.Minute)
+		f.relay(t, alert, queued, "")
+		f.now = alert.ExpiresAt
+		f.deliver(t)
+		f.expectSent(t)
+		f.expectOutcome(t, alert.EventID, dropped, remoteproto.PushReasonExpired)
+	})
+
 	t.Run("Should replace a queued alert with a newer one of the same group [IT-028]", func(t *testing.T) {
 		t.Parallel()
 		f := newOutboxFixture(t)

@@ -112,7 +112,10 @@ func newBrowserLoginGate(
 // desktop app and the managed Chromium can import.
 func (g *browserLoginGate) Check(ctx context.Context) browser.ErrorCode {
 	if err := g.self.VerifySelf(ctx); err != nil {
-		if !errors.Is(err, macsec.ErrUntrusted) && !errors.Is(err, macsec.ErrUnsupported) && ctx.Err() == nil {
+		if errors.Is(err, macsec.ErrUntrusted) {
+			return browser.ErrorCodeLoginImportUnsignedDaemon
+		}
+		if !errors.Is(err, macsec.ErrUnsupported) && ctx.Err() == nil {
 			g.logger.WarnContext(ctx, "Cannot check the signature of the daemon.", "error", err)
 		}
 		return browser.ErrorCodeLoginImportUnprotected

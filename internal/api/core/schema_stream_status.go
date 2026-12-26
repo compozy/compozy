@@ -61,22 +61,27 @@ func (h *BaseHandlers) daemonStatusPayload(
 	if reporter, ok := h.DrainController.(DaemonReadinessReporter); ok {
 		readiness = reporter.DaemonReadiness()
 	}
+	var awake *bool
+	if reporter, ok := h.DrainController.(interface{ KeepAwakeActive() bool }); ok {
+		awake = new(reporter.KeepAwakeActive())
+	}
 	return contract.DaemonStatusPayload{
-		Readiness:      readiness,
-		Status:         daemonStatus,
-		PID:            h.PID(),
-		StartedAt:      h.StartedAt,
-		Socket:         h.Config.Daemon.Socket,
-		HTTPHost:       h.Config.HTTP.Host,
-		HTTPPort:       httpPort,
-		UserHomeDir:    h.daemonUserHomeDir(),
-		OS:             runtime.GOOS,
-		ActiveSessions: activeSessions,
-		TotalSessions:  totalSessions,
-		Version:        version,
-		MinAppVersion:  versionpkg.Current().MinAppVersion,
-		SchemaStreams:  schemaStreams,
-		RuntimeRestart: h.runtimeRestartStatus(ctx),
+		KeepAwakeActive: awake,
+		Readiness:       readiness,
+		Status:          daemonStatus,
+		PID:             h.PID(),
+		StartedAt:       h.StartedAt,
+		Socket:          h.Config.Daemon.Socket,
+		HTTPHost:        h.Config.HTTP.Host,
+		HTTPPort:        httpPort,
+		UserHomeDir:     h.daemonUserHomeDir(),
+		OS:              runtime.GOOS,
+		ActiveSessions:  activeSessions,
+		TotalSessions:   totalSessions,
+		Version:         version,
+		MinAppVersion:   versionpkg.Current().MinAppVersion,
+		SchemaStreams:   schemaStreams,
+		RuntimeRestart:  h.runtimeRestartStatus(ctx),
 	}
 }
 

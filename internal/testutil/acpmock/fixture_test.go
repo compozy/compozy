@@ -502,6 +502,16 @@ func TestLoadFixtureAndParseFixtureValidationErrors(t *testing.T) {
 			want: "total tokens exceed int capacity",
 		},
 		{
+			name: "Should reject unsupported permission reply keys",
+			raw:  `{"version":2,"agents":[{"name":"alpha","provider":"claude","turns":[{"match":{"turn_source":"user","user_text":"hi"},"steps":[{"kind":"permission","tool_call_id":"perm-1","tool_kind":"edit","decision_text":{"maybe":"test"}}]}]}]}`,
+			want: "decision_text",
+		},
+		{
+			name: "Should reject conflicting permission instructions",
+			raw:  `{"version":2,"agents":[{"name":"alpha","provider":"claude","turns":[{"match":{"turn_source":"user","user_text":"hi"},"steps":[{"kind":"permission","tool_call_id":"perm-1","tool_kind":"edit","emit_decision":true,"decision_text":{"allow-once":"test"}}]}]}]}`,
+			want: "decision_text",
+		},
+		{
 			name: "Should reject invalid permission decision",
 			raw:  `{"version":2,"agents":[{"name":"alpha","provider":"claude","turns":[{"match":{"turn_source":"user","user_text":"hi"},"steps":[{"kind":"permission","tool_call_id":"perm-1","tool_kind":"edit","expect_decision":"maybe"}]}]}]}`,
 			want: "expect_decision",

@@ -192,6 +192,9 @@ compozy daemon restart
 
 Se você instalou o daemon com `compozy service install`, o systemd ou o launchd inicia e supervisiona a nova instância. Use `compozy service status` para verificar o serviço do usuário.
 
+O serviço pertence a uma única pasta `COMPOZY_HOME`. Selecione essa pasta antes de reinstalar ou remover o serviço.
+O gerenciador de serviços permite 90 segundos para o encerramento. Reinstale o serviço para atualizar um prazo antigo.
+
 Executar `compozy service install` novamente substitui a unidade ou o arquivo LaunchAgent existente pelo arquivo gerado, mesmo que o modo seja `0644` ou `0664`. O comando também substitui um link simbólico no caminho do serviço pelo arquivo gerado.
 
 O comando copia as variáveis de proxy e de certificados do seu shell para o serviço. `compozy service status` mostra os nomes delas. Consulte [Redes e proxies](/docs/operations/networks).
@@ -308,6 +311,10 @@ Execute a CLI com um usuário que tenha acesso ao socket configurado. Em instala
 
 Use o primeiro plano com o systemd para que ele controle diretamente o processo do daemon.
 
+Use o nome `compozy.service` e mantenha `Restart=on-failure`. O daemon verifica o PID principal e a política de reinício.
+Ao solicitar um reinício, o daemon encerra com código diferente de zero para que o systemd inicie a nova instância.
+Uma parada normal ainda retorna zero.
+
 ```ini
 [Unit]
 Description=CompozyOS daemon
@@ -322,6 +329,7 @@ EnvironmentFile=-/etc/compozy/compozy.env
 ExecStart=/usr/local/bin/compozy daemon start --foreground
 ExecStop=/usr/local/bin/compozy daemon stop
 Restart=on-failure
+TimeoutStopSec=90
 RestartSec=3
 WorkingDirectory=/var/lib/compozy
 
@@ -369,6 +377,8 @@ Para gerenciar a lista de propriedades por conta própria, execute o comando de 
     <string>/Users/you/.compozy</string>
   </dict>
 
+  <key>ExitTimeOut</key>
+  <integer>90</integer>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>

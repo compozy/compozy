@@ -137,7 +137,10 @@ export function createNativeDataSource(): CompozyDataSource {
   const auth = createCloudAuth({
     provider,
     getSession: () => CompozyBridge.getSession(),
-    signOut: () => CompozyBridge.signOut(),
+    signOut: () => {
+      notifications.reset();
+      return CompozyBridge.signOut();
+    },
     onSessionChange: listener => {
       CompozyBridge.addListener("sessionChange", listener);
     },

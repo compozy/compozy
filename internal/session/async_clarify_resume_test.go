@@ -1331,6 +1331,10 @@ func TestPublishAsyncResumeTransitionCannotInterleave(t *testing.T) {
 			generation: generation,
 		}
 
+		count, changed := h.manager.PromptActivity()
+		if count != 0 || changed == nil {
+			t.Fatalf("initial prompt activity = %d, want an idle subscription", count)
+		}
 		inside := make(chan struct{})
 		release := make(chan struct{})
 		workerDone := make(chan struct{})
@@ -1365,6 +1369,15 @@ func TestPublishAsyncResumeTransitionCannotInterleave(t *testing.T) {
 
 		// The publication is parked between check and insert while holding the
 		// session read lock; an exclusive runtime-transition commit cannot enter.
+		if h.manager.mu.TryRLock() {
+			h.manager.mu.RUnlock()
+			t.Fatal("prompt activity could read a partially published run")
+		}
+		select {
+		case <-changed:
+			t.Fatal("prompt activity signaled before publication")
+		default:
+		}
 		if sess.mu.TryLock() {
 			sess.mu.Unlock()
 			t.Fatal("runtime-transition writer acquired session lock during the publication window")
@@ -1384,6 +1397,23 @@ func TestPublishAsyncResumeTransitionCannotInterleave(t *testing.T) {
 			}
 		case <-time.After(2 * time.Second):
 			t.Fatal("publication did not finish after barrier release")
+		}
+		select {
+		case <-changed:
+			if active, next := h.manager.PromptActivity(); active != 1 || next != changed {
+				t.Fatalf("prompt count after resume = %d, want 1 on the original subscription", active)
+			}
+		default:
+			t.Fatal("the resume did not signal prompt activity")
+		}
+		h.manager.clearActivePromptRunForState(sess, state)
+		select {
+		case <-changed:
+			if active, _ := h.manager.PromptActivity(); active != 0 {
+				t.Fatalf("prompt count after resume cleanup = %d, want 0", active)
+			}
+		default:
+			t.Fatal("resume cleanup did not signal prompt activity")
 		}
 	})
 }

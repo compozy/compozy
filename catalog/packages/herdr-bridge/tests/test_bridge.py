@@ -40,6 +40,17 @@ class BridgeTests(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
+    def test_loop_terminal_node_uses_the_current_id_or_legacy_task_label(self):
+        key = 'loop/no-ws/review'
+        for fields, want in [({'node_id': 'verify', 'task_id': 'legacy.node.old'}, 'verify:done'),
+                             ({'task_id': 'legacy.node.old'}, 'old:done')]:
+            with self.subTest(fields=fields), patch.object(bridge_loops, 'report_loop_row'):
+                bridge_state.save_map({key: {'kind': 'loop', 'run_id': 'run1', 'sessions': {}}})
+                bridge_loops.handle_loop(dict(fields, event='loop.node.terminal',
+                                              loop_run_id='run1', disposition='done'))
+                row = bridge_state.load_map()[key]
+                self.assertEqual(row['sessions']['run1']['node'], want)
+
     def test_outage_preserves_rows_and_does_not_create_duplicate_tabs(self):
         entry = {'pane_id': 'w1:p1', 'tab_id': 'w1:t1', 'sessions': {}}
         loop = {**entry, 'kind': 'loop', 'run_id': 'run1'}

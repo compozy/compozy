@@ -41,6 +41,9 @@ A AppImage inclui um runtime estático e dispensa o pacote `libfuse2`. Se o kern
 ./CompozyOS-<version>-linux-x64.AppImage --appimage-extract-and-run
 ```
 
+No Ubuntu 24.04 e posteriores, o AppArmor pode restringir o sandbox do Chromium no AppImage.
+Se o CompozyOS avisar que o sandbox está desativado, feche o app. Instale o pacote `.deb` antes de abrir páginas não confiáveis.
+
 Abra o app após a instalação. Primeiro, ele tenta se conectar a um runtime saudável já em execução no computador. Caso contrário, inicia o runtime instalado ou verifica e instala o runtime incluído no app, sem baixar binários. Na primeira execução, entre uma vez com Google ou GitHub. Esse login exige internet. Depois, você pode trabalhar offline. No macOS, a primeira execução também disponibiliza `compozy` em novos terminais se for seguro criar um link no diretório do instalador. O app usa `/usr/local/bin` ou, como alternativa, `~/.local/bin` se esse diretório já estiver no `PATH` do shell. O link aponta para o caminho estável `~/.compozy/bin/compozy`. Assim, o comando continua disponível após as atualizações do runtime.
 
 Para tentar de novo, selecione **CompozyOS → Instalar comando compozy…**. Se `/usr/local/bin` exigir acesso de administrador, o app oferece a instalação antes de o macOS solicitar a senha na primeira execução. A opção do menu solicita a senha diretamente pelo macOS. Você pode recusar e continuar usando o app. Se o comando `compozy` já existir, o app informa esse fato e preserva o comando. O app mantém os perfis do shell intactos. Se nenhum diretório do instalador estiver no `PATH`, adicione `~/.local/bin` pela configuração do shell e tente a opção do menu novamente. Isso também vale quando o shell de login difere do interativo, como fish e zsh. Abra um novo terminal e execute `compozy --version` para verificar.
@@ -57,7 +60,15 @@ Use o instalador verificado para uma instalação independente no macOS ou Linux
 curl -fsSL https://compozy.com/install.sh | sh
 ```
 
-O instalador fixa a versão estável mais recente, atualmente <CurrentReleaseTag />. Se não encontrar `cosign` no `PATH`, baixa uma versão temporária específica do verificador cosign. Em seguida, baixa o arquivo da versão correspondente no GitHub, verifica `checksums.txt` com `checksums.txt.sigstore.json` e confere o checksum do arquivo. Por fim, instala `compozy`, executa `compozy version` e abre `compozy install` se houver um terminal interativo disponível.
+O instalador seleciona a versão estável mais recente, atualmente <CurrentReleaseTag />.
+Ele usa o `cosign` v3 local ou baixa um verificador temporário de cerca de 140 MB.
+Ele verifica `checksums.txt` com `checksums.txt.sigstore.json` e confere o checksum do arquivo.
+Depois, instala `compozy` e executa `compozy version`.
+Na primeira instalação com um terminal interativo, ele abre `compozy install`.
+
+O instalador preserva o arquivo `config.toml` existente e não abre o assistente novamente.
+Para alterar a configuração, execute `compozy install`. O comando preserva o agente padrão e o modo de permissões.
+Execute `compozy daemon restart` depois de atualizar.
 
 Se o diretório de destino tiver um `compozy` mais recente que a versão padrão, o instalador para e não altera nada. Para instalar a versão mais antiga, informe `--version`. Antes disso, leia [Atualizar e voltar a uma versão anterior](/docs/operations/upgrade-and-rollback).
 
@@ -74,6 +85,12 @@ Para automação, você também pode usar as variáveis de ambiente equivalentes
 
 <InstallCommand method="curl-env" />
 
+Abra **Sobre o CompozyOS** e selecione **Baixar licenças** para ler os avisos de terceiros. No Linux, os pacotes também incluem esses avisos em `/usr/share/doc/compozy`.
+
+Use `--version` com ou sem o `v` inicial. Prefira uma pasta onde a sua conta possa gravar arquivos.
+Se instalar o binário com `sudo`, execute `compozy install` separadamente com a sua conta de usuário.
+O instalador preserva os links do app desktop. Use `--dir` para escolher outra pasta.
+Se o shell selecionar uma cópia antiga, use o comando indicado para dar prioridade à nova pasta no `PATH`.
 Se o diretório de destino estiver fora do `PATH`, o instalador indica o diretório exato a adicionar.
 
 ### Opção 2 — Homebrew

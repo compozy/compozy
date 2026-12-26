@@ -57,6 +57,7 @@ var loginStatuses = map[browser.ErrorCode]int{
 	browser.ErrorCodeLoginImportBusy:           http.StatusConflict,
 	browser.ErrorCodeLoginImportPromptRequired: http.StatusConflict,
 	browser.ErrorCodeUnsupportedPlatform:       http.StatusUnprocessableEntity,
+	browser.ErrorCodeLoginImportUnsignedDaemon: http.StatusUnprocessableEntity,
 	browser.ErrorCodeLoginImportUnprotected:    http.StatusUnprocessableEntity,
 	browser.ErrorCodeLoginImportCustomBrowser:  http.StatusUnprocessableEntity,
 	browser.ErrorCodeImportUnavailable:         http.StatusServiceUnavailable,
@@ -167,7 +168,7 @@ func testBrowserLoginRefusals(t *testing.T) {
 	remove := loginRequest{http.MethodDelete, loginsPath, ""}
 	for _, code := range []browser.ErrorCode{
 		browser.ErrorCodeCookieImportDisabled, browser.ErrorCodeUnsupportedPlatform,
-		browser.ErrorCodeLoginImportUnprotected, browser.ErrorCodeLoginImportCustomBrowser,
+		browser.ErrorCodeLoginImportUnprotected, browser.ErrorCodeLoginImportUnsignedDaemon, browser.ErrorCodeLoginImportCustomBrowser,
 	} {
 		h.computer.refusal.Store(&code)
 		for _, request := range []loginRequest{start, profiles, sites, allow} {
@@ -630,7 +631,11 @@ func (*loginComputer) State(context.Context) browser.LoginKeyState { return brow
 func (*loginComputer) Known() browser.LoginKeyState { return browser.LoginKeyReady }
 
 func (c *loginComputer) Check(context.Context) browser.ErrorCode {
-	return c.refuses(browser.ErrorCodeLoginImportUnprotected, browser.ErrorCodeLoginImportCustomBrowser)
+	return c.refuses(
+		browser.ErrorCodeLoginImportUnprotected,
+		browser.ErrorCodeLoginImportUnsignedDaemon,
+		browser.ErrorCodeLoginImportCustomBrowser,
+	)
 }
 
 func (*loginComputer) ProtectionMissing() bool { return false }

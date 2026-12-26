@@ -1,11 +1,17 @@
 const origin = process.env.CLOUD_ORIGIN;
 const revision = process.env.CLOUD_REVISION;
+const generation = process.env.CLOUD_GENERATION;
+if (!generation) throw new Error("CLOUD_GENERATION is required");
 const rollout = `${revision}.${process.env.GITHUB_RUN_ID}.${process.env.GITHUB_RUN_ATTEMPT}`;
 if (!origin || !revision) throw new Error("CLOUD_ORIGIN and CLOUD_REVISION are required");
 
 async function request(path: string, init: RequestInit = {}, timeoutMs = 10_000) {
+  const headers = new Headers(init.headers);
+  const token = process.env.EDGE_MAINTENANCE_TOKEN;
+  if (token) headers.set("X-Compozy-Maintenance-Token", token);
   const response = await fetch(new URL(path, origin), {
     ...init,
+    headers,
     redirect: "error",
     signal: AbortSignal.timeout(timeoutMs),
   });
@@ -13,10 +19,11 @@ async function request(path: string, init: RequestInit = {}, timeoutMs = 10_000)
   return response;
 }
 
-// Cloudflare Containers start the new revision and drain the old one over several minutes, so
-// readiness polls for up to 10 minutes before failing the rollout.
 async function waitForRevision() {
-  const deadline = Date.now() + 10 * 60_000;
+  const deadline = Date.now() + 15 * 60_000;
+  const seen = new Map<string, number>();
+  const names = ["cloud-0", "cloud-1"];
+  const missing = () => names.filter(name => Date.now() - (seen.get(name) ?? 0) > 60_000);
   while (Date.now() < deadline) {
     const remaining = deadline - Date.now();
     const health = await request("/healthz", {}, Math.min(10_000, remaining)).catch(
@@ -24,13 +31,20 @@ async function waitForRevision() {
     );
     if (health) {
       const body: { status?: string } = await health.json();
-      if (body.status === "ok" && health.headers.get("X-Compozy-Cloud-Revision") === rollout) {
-        return;
+      const name = health.headers.get("X-Compozy-Cloud-Instance");
+      if (
+        name &&
+        body.status === "ok" &&
+        health.headers.get("X-Compozy-Cloud-Revision") === rollout &&
+        health.headers.get("X-Compozy-Cloud-Settings") === generation
+      ) {
+        seen.set(name, Date.now());
+        if (missing().length === 0) return;
       }
     }
     await Bun.sleep(Math.max(0, Math.min(3_000, deadline - Date.now())));
   }
-  throw new Error("Cloud readiness did not report the deployed revision");
+  throw new Error(`Missing deployed revision or settings from ${missing().join(", ")}`);
 }
 
 await waitForRevision();

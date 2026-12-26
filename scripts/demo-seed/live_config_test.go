@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kballard/go-shellquote"
 
@@ -213,6 +214,46 @@ func TestMockProviderCommand(t *testing.T) {
 		}
 		if argv[0] != "/tmp/my tools/driver" || argv[2] != "/tmp/my home/fixture.json" {
 			t.Fatalf("argv = %#v, want both paths intact", argv)
+		}
+	})
+}
+
+func TestLiveRequests(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should immediately replace an expired permission but keep the answer window for a refusal",
+		func(t *testing.T) {
+			t.Parallel()
+			now := time.Unix(10000, 0)
+			var waiting liveState
+			if waiting.rearm(liveAsk, "waiting-for-auth", now, 3*time.Minute) {
+				t.Fatal("replaced a pending request")
+			}
+			answered := waiting
+			if !waiting.rearm(liveAsk, "done", now.Add(5*time.Minute-liveRearmInterval), 3*time.Minute) {
+				t.Fatal("expired request did not return")
+			}
+			if answered.rearm(liveAsk, "done", now.Add(2*time.Minute), 3*time.Minute) ||
+				answered.rearm(liveAsk, "done", now.Add(4*time.Minute+59*time.Second), 3*time.Minute) {
+				t.Fatal("replaced the answer too early")
+			}
+			if !answered.rearm(liveAsk, "done", now.Add(5*time.Minute), 3*time.Minute) {
+				t.Fatal("did not replace the answer after the configured delay")
+			}
+		},
+	)
+	t.Run("Should explain every permission decision without changing a refused rollout", func(t *testing.T) {
+		t.Parallel()
+		steps := scenarioTurnSteps(liveScenario{behavior: liveAsk})
+		text, ok := steps[1]["decision_text"].(map[string]string)
+		if len(steps) != 2 || !ok {
+			t.Fatalf("invalid steps: %v", steps)
+		}
+		for _, decision := range []string{"allow-once", "allow-always", "reject-once", "reject-always"} {
+			if text[decision] == "" ||
+				strings.Contains(text[decision], "unchanged") != strings.HasPrefix(decision, "reject") {
+				t.Errorf("decision %s: %q", decision, text[decision])
+			}
 		}
 	})
 }

@@ -48,6 +48,7 @@ function reasonText(
   }
   const { status, reason } = registration;
   if (!reason) return null;
+  if (reason === "wayland_portal") return m.settings_layout_wayland_portal_reason({}, { locale });
   if (
     status === "failed_permission" &&
     reason === m.settings_layout_global_hotkey_permission_reason({}, { locale: "en" })
@@ -186,7 +187,9 @@ export function WindowManagerGlobalHotkeys({
                   </Button>
                   <div className="w-44 max-w-full text-end wrap-anywhere">
                     <p className="text-form-hint text-subtle">
-                      {statusText(shell, registration.status, locale)}
+                      {shell && registration.reason === "wayland_portal"
+                        ? m.settings_layout_wayland_portal({}, { locale })
+                        : statusText(shell, registration.status, locale)}
                     </p>
                     {reason ? (
                       <p className="text-form-hint text-muted-foreground">{reason}</p>

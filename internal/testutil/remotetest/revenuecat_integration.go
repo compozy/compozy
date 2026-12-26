@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	revenueCatKey = "sk_rc_fixture"
+	RevenueCatKey = "sk_rc_fixture"
 	// RevenueCatWebhookAuthorization is the webhook Authorization value of the fixture project.
 	RevenueCatWebhookAuthorization = "Bearer rc_webhook_fixture"
 )
@@ -42,6 +42,7 @@ type RevenueCatPurchase struct {
 // RevenueCatFixture is a fake RevenueCat REST API v1 for GET and DELETE /v1/subscribers/{id}.
 type RevenueCatFixture struct {
 	Client *billing.RevenueCat
+	Origin string
 	now    func() time.Time
 
 	mu          sync.Mutex
@@ -60,13 +61,13 @@ func StartRevenueCat(t Fixture, now func() time.Time, sandboxEntitles bool) *Rev
 	server := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(server.Close)
 	client, err := billing.NewRevenueCat(billing.RevenueCatConfig{
-		APIKey: revenueCatKey, WebhookAuthorization: RevenueCatWebhookAuthorization,
+		APIKey: RevenueCatKey, WebhookAuthorization: RevenueCatWebhookAuthorization,
 		Endpoint: server.URL, SandboxEntitles: sandboxEntitles,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.Client = client
+	f.Client, f.Origin = client, server.URL
 	return f
 }
 
@@ -111,7 +112,7 @@ func (f *RevenueCatFixture) Deletes() []string {
 }
 
 func (f *RevenueCatFixture) serve(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Authorization") != "Bearer "+revenueCatKey {
+	if r.Header.Get("Authorization") != "Bearer "+RevenueCatKey {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}

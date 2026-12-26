@@ -356,7 +356,7 @@ func TestHookRetirementContracts(t *testing.T) {
 		if !errors.Is(err, ErrHookEventRetired) || err.Code() != ErrCodeHookEventRetired {
 			t.Fatalf("RetiredHookEventError = %v (code=%q), want %q", err, err.Code(), ErrCodeHookEventRetired)
 		}
-		if !strings.Contains(err.Error(), "v0.9.0") || !strings.Contains(err.Error(), "loop.execution.pre_claim") {
+		if !strings.Contains(err.Error(), "v0.8.5") || !strings.Contains(err.Error(), "loop.execution.pre_claim") {
 			t.Fatalf("RetiredHookEventError.Error() = %q, want version and replacement", err.Error())
 		}
 

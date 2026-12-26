@@ -12,7 +12,12 @@ import (
 	"syscall"
 )
 
-// Supervisor identifies the user service manager that owns the daemon PID.
+const systemManager Supervisor = "systemd"
+
+// ErrRestartSystemUnit requests the nonzero exit that activates systemd Restart=on-failure.
+var ErrRestartSystemUnit = errors.New("service: systemd restart requested")
+
+// Supervisor identifies the service manager that owns the daemon PID.
 type Supervisor string
 
 // DetectSupervisor checks the manager's main PID because child processes inherit its environment.
@@ -30,6 +35,13 @@ func DetectSupervisor(ctx context.Context, pid int) (Supervisor, error) {
 		if err != nil {
 			return "", fmt.Errorf("service: read daemon cgroup: %w", err)
 		}
+		if inSystemdSystemUnit(string(cgroups)) {
+			output, err := run(ctx, "systemctl", "show", "--property=MainPID,Restart", unitName)
+			if err != nil {
+				return "", fmt.Errorf("service: read systemd system unit: %w", err)
+			}
+			return systemdSystemSupervisor(output, pidText)
+		}
 		if !inSystemdUserUnit(string(cgroups), os.Geteuid()) {
 			return "", nil
 		}
@@ -45,6 +57,36 @@ func DetectSupervisor(ctx context.Context, pid int) (Supervisor, error) {
 		return launchdSupervisor(output, pidText, os.Getenv("XPC_SERVICE_NAME"), err)
 	}
 	return "", nil
+}
+
+func inSystemdSystemUnit(cgroups string) bool {
+	for line := range strings.Lines(cgroups) {
+		fields := strings.SplitN(line, ":", 3)
+		if len(fields) == 3 && strings.TrimSpace(fields[2]) == "/system.slice/"+unitName {
+			return true
+		}
+	}
+	return false
+}
+
+func systemdSystemSupervisor(output, pid string) (Supervisor, error) {
+	var mainPID, policy string
+	for line := range strings.Lines(output) {
+		key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
+		switch key {
+		case "MainPID":
+			mainPID = value
+		case "Restart":
+			policy = value
+		}
+	}
+	if mainPID != pid {
+		return "", nil
+	}
+	if policy != "on-failure" && policy != "always" {
+		return "", errors.New("service: set Restart=on-failure for compozy.service or restart it with systemctl")
+	}
+	return systemManager, nil
 }
 
 func inSystemdUserUnit(cgroups string, uid int) bool {
@@ -78,6 +120,9 @@ func launchdSupervisor(output, pid, serviceName string, queryErr error) (Supervi
 
 // RestartAfterShutdown schedules systemd's replacement. A launchd KeepAlive job starts again on exit.
 func (s Supervisor) RestartAfterShutdown(ctx context.Context) error {
+	if s == systemManager {
+		return ErrRestartSystemUnit
+	}
 	if s != linuxManager {
 		return nil
 	}

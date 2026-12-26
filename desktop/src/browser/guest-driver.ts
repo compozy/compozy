@@ -403,6 +403,20 @@ export class GuestDriver {
         send: () => this.#send("Input.insertText", params, session),
       });
     if (!method) throw new Error("Missing browser command.");
+    // CDP can wait indefinitely for a background webview to paint. Electron keeps the guest
+    // drawing during capturePage without selecting the tab. Leave CDP clips and formats intact.
+    if (
+      this.#agentActive &&
+      !session &&
+      method === "Page.captureScreenshot" &&
+      params?.format === "png" &&
+      params.fromSurface === true &&
+      Object.keys(params).length === 2
+    ) {
+      const image = await this.#guest.capturePage();
+      if (image.isEmpty()) throw new Error("The browser returned an empty image.");
+      return { data: image.toPNG().toString("base64") };
+    }
     if (!session && method === "Emulation.setDeviceMetricsOverride" && params)
       return this.#display.setMetrics(params);
     if (method === "Page.handleJavaScriptDialog") {

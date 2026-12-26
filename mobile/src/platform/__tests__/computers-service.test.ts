@@ -79,6 +79,59 @@ describe("ComputersService", () => {
     return { service, connectComputer, cloud, poll, statuses };
   }
 
+  test("shows an app update only for an explicit floor and clears it after rollback", async () => {
+    let response = new Response("proxy error", { status: 426 });
+    const service = new ComputersService({
+      cloudFetch: async () => response,
+      connectComputer: jest.fn(),
+    });
+    const changes = jest.fn();
+    // React calls both useSyncExternalStore callbacks without a receiver.
+    const { onChange, appUpdateRequired } = service;
+    const unsubscribe = onChange(changes);
+    await expect(service.list()).rejects.toThrow();
+    expect(appUpdateRequired()).toBe(false);
+    response = new Response(JSON.stringify({ code: "app_update_required" }), { status: 426 });
+    await expect(service.list()).rejects.toThrow();
+    expect(appUpdateRequired()).toBe(true);
+    expect(changes).toHaveBeenCalledWith([]);
+    unsubscribe();
+    changes.mockClear();
+    response = new Response(JSON.stringify({ computers: [] }), { status: 200 });
+    await service.list();
+    expect(appUpdateRequired()).toBe(false);
+    expect(changes).not.toHaveBeenCalled();
+  });
+
+  test.each([true, false])(
+    "an older response cannot reverse the latest update requirement (%s)",
+    async required => {
+      const floor = new Response(JSON.stringify({ code: "app_update_required" }), { status: 426 });
+      const list = new Response(JSON.stringify({ computers: [base] }), { status: 200 });
+      let finish: (response: Response) => void = () => undefined;
+      const pending = new Promise<Response>(resolve => {
+        finish = resolve;
+      });
+      let first = true;
+      const connectComputer = jest.fn();
+      const service = new ComputersService({
+        cloudFetch: async () => {
+          if (!first) return required ? floor : list;
+          first = false;
+          return pending;
+        },
+        connectComputer,
+      });
+      const older = service.list();
+      if (required) await expect(service.list()).rejects.toThrow("426");
+      else await expect(service.list()).resolves.toHaveLength(1);
+      finish(required ? list : floor);
+      await expect(older).resolves.toHaveLength(required ? 0 : 1);
+      expect(service.appUpdateRequired()).toBe(required);
+      expect(connectComputer).toHaveBeenCalledTimes(required ? 0 : 1);
+    }
+  );
+
   test("connects to the computers that accept phones, through the pinned route", async () => {
     const { connectComputer, poll, statuses } = setup(
       [base, { ...base, id: "cmp_02", online: false }],

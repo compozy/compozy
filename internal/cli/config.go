@@ -174,6 +174,8 @@ const (
 var configScalarMutationKinds = mergeConfigSetValueKinds(map[string]configSetValueKind{
 	"provider_usage.providers.agy.keychain_access":    configSetBool,
 	"provider_usage.providers.claude.keychain_access": configSetBool,
+	"daemon.keep_awake":                               configSetString,
+	"desktop.close_behavior":                          configSetString,
 	"daemon.socket":                                   configSetString,
 	"daemon.reload_timeouts.providers":                configSetDuration,
 	"daemon.reload_timeouts.mcp":                      configSetDuration,

@@ -11,6 +11,8 @@ export interface BrowserDownloadRow {
   transfer?: true;
   /** The agent that downloaded the file. */
   agent?: string;
+  /** Localize desktop failure codes when the list renders. */
+  reason?: "expired";
   /** Why the download failed. */
   error?: string;
 }

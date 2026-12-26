@@ -10,20 +10,25 @@ import { loadFirstPage, loadShellPage, newProductWindow, type ProductView } from
 import { wireProductInput } from "./product-window-input";
 import { RecoveryPrompt, type ReopenCause } from "./recovery-prompt";
 import { ShellRoutes } from "./shell-routes";
-import { presentWindow, type WindowPresentation } from "./window-presentation";
+import {
+  requestProductFocus,
+  presentProduct,
+  prepareUnloadPrompt,
+  type WindowPresentation,
+} from "./window-presentation";
 import type { WindowTheme } from "./window-theme";
 import { WindowPlacement } from "./window-placement";
 import { isProductMainFrame } from "../product/product-bridge-controller";
 import { nextZoomLevel, type ZoomDirection } from "./zoom-policy";
 import { applySpellcheck, type SpellcheckSettings } from "./context-menu";
-import { askUpdateUnload, askUnload, resolveBlockedUnload } from "./unload-prompt";
+import {
+  askUpdateUnload,
+  askUnload,
+  resolveBlockedUnload,
+  CLOSE_ANSWER_DEADLINE_MS,
+} from "./unload-prompt";
 
 const SAVE_DEBOUNCE_MS = 250;
-/**
- * How long a requested close waits for the page to unload or to ask. A renderer that cannot run
- * its `beforeunload` must not block a quit, so the close then counts as answered.
- */
-const CLOSE_ANSWER_DEADLINE_MS = 2_000;
 
 function asError(value: unknown): Error {
   return value instanceof Error ? value : new Error(String(value));
@@ -34,11 +39,12 @@ export class ProductWindow {
   readonly #windowStatePath: string;
   readonly #preloadPath: string;
   readonly #iconPath: string | undefined;
-  readonly #presentation: WindowPresentation;
+  readonly #presentation: () => WindowPresentation;
   readonly #links: DeepLinkQueue;
   readonly #theme: Pick<WindowTheme, "backgroundColor" | "dark" | "track">;
   readonly #onReady: () => Promise<void>;
   readonly #onQuit: () => void;
+  readonly #onClose: (window: BrowserWindow, event: Electron.Event) => void;
   readonly #onError: (error: Error) => void;
   readonly #crashes = new CrashRecoveryBudget();
   readonly #prompt: RecoveryPrompt;
@@ -63,13 +69,14 @@ export class ProductWindow {
     windowStatePath: string;
     preloadPath: string;
     iconPath?: string | undefined;
-    presentation: WindowPresentation;
+    presentation: () => WindowPresentation;
     links: DeepLinkQueue;
     theme: Pick<WindowTheme, "backgroundColor" | "dark" | "track">;
     /** Runs each time a new window shows the product: once per `create()` and per recovery. */
     onReady: () => Promise<void>;
     openLogs: () => Promise<unknown>;
     onQuit: () => void;
+    onClose: (window: BrowserWindow, event: Electron.Event) => void;
     onError: (error: Error) => void;
   }) {
     this.#origin = options.origin;
@@ -81,6 +88,7 @@ export class ProductWindow {
     this.#links = options.links;
     this.#onReady = options.onReady;
     this.#onQuit = options.onQuit;
+    this.#onClose = options.onClose;
     this.#onError = options.onError;
     this.#prompt = new RecoveryPrompt(dialog, options.openLogs);
   }
@@ -150,16 +158,7 @@ export class ProductWindow {
 
   /** Brings the window to the front. A window that still loads shows itself when it is ready. */
   focus(): void {
-    const view = this.#view;
-    if (!view?.ready || view.window.isDestroyed()) return;
-    const window = view.window;
-    if (window.isMinimized()) {
-      window.once("restore", () => presentWindow(window, this.#presentation));
-      window.restore();
-    } else {
-      presentWindow(window, this.#presentation);
-    }
-    this.#navigatePending();
+    if (requestProductFocus(this.#view)) this.#navigatePending();
   }
 
   send(event: "shell:summon", payload: { command_id: string }): void {
@@ -246,10 +245,8 @@ export class ProductWindow {
   }
 
   /**
-   * Closes the window as its close button does, for an operator Quit. A page that holds unsaved
-   * edits shows the unload prompt first. Resolves `false` when the operator chose Stay: the
-   * window and its edits remain. Resolves `true` when the window closed, the operator chose
-   * Leave, or a Quit reached its deadline. Updates defer if the page does not answer.
+   * Explicit Quit and update requests bypass the tray preference. Stay preserves edits.
+   * Only an explicit Quit proceeds when the page misses its deadline.
    */
   async requestClose(reason: "quit" | "update" = "quit"): Promise<boolean> {
     const target = this.current();
@@ -314,17 +311,13 @@ export class ProductWindow {
       this.#scheduleSave();
       if (!view.ready) {
         view.ready = true;
-        view.placement.restore(window);
-        presentWindow(window, this.#presentation);
+        presentProduct(view, this.#replaced, this.#presentation());
         void this.#onReady().catch(this.#onError);
       }
       this.#navigatePending();
     });
     window.webContents.on("will-prevent-unload", event => {
-      // A reconnect reload can ask while the window is hidden or minimized. The prompt blocks
-      // the main process until it is answered, so the operator must be able to see it.
-      if (window.isMinimized()) window.restore();
-      if (!window.isVisible() || !window.isFocused()) presentWindow(window, this.#presentation);
+      prepareUnloadPrompt(window);
       if (this.#updateVeto) {
         // Let the page cancel this close. The asynchronous sheet keeps lease renewal active.
         this.#updateVeto();
@@ -360,6 +353,9 @@ export class ProductWindow {
     });
     window.webContents.on("responsive", () => {
       if (this.#view === view) this.#prompt.dismiss();
+    });
+    window.on("close", event => {
+      if (!this.#closeAnswer && this.#view === view && view.ready) this.#onClose(window, event);
     });
     window.on("closed", () => {
       if (this.#view === view || this.#replaced === view) this.#destroy();

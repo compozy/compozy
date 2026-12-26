@@ -72,14 +72,14 @@ SELECT state, reason FROM push_outbox WHERE event_id = $1 AND device_id = $2;
 -- name: NewerPushAlertExists :one
 SELECT EXISTS (
     SELECT 1 FROM push_outbox
-    WHERE device_id = $1 AND group_key = $2 AND kind IN ('needs_you', 'finished') AND seq > $3
+    WHERE device_id = $1 AND group_key = $2 AND kind IN ('needs_you', 'finished', 'reminder') AND seq > $3
         AND state <> 'dropped'
 )::boolean;
 
 -- name: SupersedePushAlerts :execrows
 UPDATE push_outbox SET state = 'dropped', reason = 'superseded', payload = NULL, terminal_at = sqlc.arg(now)
 WHERE device_id = sqlc.arg(device_id) AND group_key = sqlc.arg(group_key) AND state = 'queued'
-    AND kind IN ('needs_you', 'finished') AND seq < sqlc.arg(seq);
+    AND kind IN ('needs_you', 'finished', 'reminder') AND seq < sqlc.arg(seq);
 
 -- name: ResolvePushAlerts :execrows
 UPDATE push_outbox SET state = 'dropped', reason = 'resolved', payload = NULL, terminal_at = sqlc.arg(now)

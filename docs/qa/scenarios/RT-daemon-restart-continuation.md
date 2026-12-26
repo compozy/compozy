@@ -289,3 +289,11 @@ sessions, database close budget, terminal incomplete close, watchdog) and
 `TestDaemonShutdownRefusesProviderStarts`, `TestDaemonShutdownExitReclassification` and
 `TestPromptFatalProcessFailureStopsSessionAndPreservesReadOnlyHistory` in the session suites own
 these rules.
+
+## Service ownership
+
+1. Install a user service with a test home. Select a second home.
+2. Try to install and remove the service. Both commands must refuse and preserve the first service.
+3. Reinstall from the original home. Check the 90-second shutdown allowance.
+4. On Linux, restart the documented system unit through the CLI. Verify that systemd owns the replacement PID.
+5. Stop that unit with systemctl. Verify that the daemon stays stopped.
