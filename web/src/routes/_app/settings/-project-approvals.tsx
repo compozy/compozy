@@ -48,12 +48,10 @@ export function ProjectApprovals({
 }) {
   const review = useProjectApprovals();
   const locale = useLocale();
-  const { project, profile, data, error, isLoading, pending, failure } = review;
+  const { project, profile, data, error, isLoading, failure } = review;
   if (!project) return fallback;
   const items = (data ?? []).filter(item => !openAll || item.kind === "hook");
   if (openAll && !isLoading && !error && !failure && items.length === 0) return fallback;
-  const changed =
-    failure instanceof SettingsApiError && failure.code === "project_declaration_changed";
   return (
     <SettingsGroup
       title={
@@ -71,6 +69,28 @@ export function ProjectApprovals({
       }
       data-testid="project-approvals"
     >
+      <ApprovalStatusRows review={review} empty={items.length === 0} />
+      {items.map(item => (
+        <ProjectDeclarationRow
+          key={item.id + item.digest}
+          item={item}
+          disabled={review.pending || Boolean(error)}
+          onChange={review.change}
+        />
+      ))}
+    </SettingsGroup>
+  );
+}
+
+type ApprovalReview = ReturnType<typeof useProjectApprovals>;
+
+function ApprovalStatusRows({ review, empty }: { review: ApprovalReview; empty: boolean }) {
+  const locale = useLocale();
+  const { isLoading, error, failure } = review;
+  const changed =
+    failure instanceof SettingsApiError && failure.code === "project_declaration_changed";
+  return (
+    <>
       {isLoading ? (
         <SettingRow
           label={<span role="status">{m.settings_forms_loading_approvals({}, { locale })}</span>}
@@ -102,62 +122,68 @@ export function ProjectApprovals({
               : m.settings_forms_approval_error({}, { locale })}
         </div>
       ) : null}
-      {!isLoading && !error && items.length === 0 ? (
+      {!isLoading && !error && empty ? (
         <SettingRow label={m.settings_forms_no_declarations({}, { locale })} />
       ) : null}
-      {items.map(item => {
-        const approved = item.state === "approved";
-        return (
-          <SettingRow
-            key={item.id + item.digest}
-            label={
-              <span className="flex flex-wrap items-center gap-2">
-                <span>
-                  {kindLabel(item.kind, locale)} · {item.name}
-                </span>
-                <Pill form="plain" tone={approved ? "neutral" : "warning"}>
-                  <Pill.Dot />
-                  {approved
-                    ? m.settings_forms_approved({}, { locale })
-                    : mcp.settings_mcp_waiting_for_approval({}, { locale })}
-                </Pill>
-              </span>
-            }
-            description={
-              <div className="flex flex-col gap-1">
-                <span>{item.source}</span>
-                {keyedDetails(item.details).map(({ key, field, value }) => (
-                  <code
-                    className="min-w-0 font-mono whitespace-pre-wrap wrap-anywhere text-fg"
-                    key={key}
-                  >
-                    {field} = {value}
-                  </code>
-                ))}
-                {!approved ? (
-                  <span>
-                    {item.active
-                      ? m.settings_forms_approval_active({}, { locale })
-                      : m.settings_forms_approval_inactive({}, { locale })}
-                  </span>
-                ) : null}
-              </div>
-            }
-            control={
-              <Button
-                disabled={pending || Boolean(error)}
-                onClick={() => review.change(item)}
-                variant={approved ? "quiet" : "neutral"}
-                size="sm"
-              >
-                {approved
-                  ? m.settings_forms_revoke({}, { locale })
-                  : mcp.settings_mcp_allow({}, { locale })}
-              </Button>
-            }
-          />
-        );
-      })}
-    </SettingsGroup>
+    </>
+  );
+}
+
+function ProjectDeclarationRow({
+  item,
+  disabled,
+  onChange,
+}: {
+  item: NonNullable<ApprovalReview["data"]>[number];
+  disabled: boolean;
+  onChange: ApprovalReview["change"];
+}) {
+  const locale = useLocale();
+  const approved = item.state === "approved";
+  return (
+    <SettingRow
+      label={
+        <span className="flex flex-wrap items-center gap-2">
+          <span>
+            {kindLabel(item.kind, locale)} · {item.name}
+          </span>
+          <Pill form="plain" tone={approved ? "neutral" : "warning"}>
+            <Pill.Dot />
+            {approved
+              ? m.settings_forms_approved({}, { locale })
+              : mcp.settings_mcp_waiting_for_approval({}, { locale })}
+          </Pill>
+        </span>
+      }
+      description={
+        <div className="flex flex-col gap-1">
+          <span>{item.source}</span>
+          {keyedDetails(item.details).map(({ key, field, value }) => (
+            <code className="min-w-0 font-mono whitespace-pre-wrap wrap-anywhere text-fg" key={key}>
+              {field} = {value}
+            </code>
+          ))}
+          {!approved ? (
+            <span>
+              {item.active
+                ? m.settings_forms_approval_active({}, { locale })
+                : m.settings_forms_approval_inactive({}, { locale })}
+            </span>
+          ) : null}
+        </div>
+      }
+      control={
+        <Button
+          disabled={disabled}
+          onClick={() => onChange(item)}
+          variant={approved ? "quiet" : "neutral"}
+          size="sm"
+        >
+          {approved
+            ? m.settings_forms_revoke({}, { locale })
+            : mcp.settings_mcp_allow({}, { locale })}
+        </Button>
+      }
+    />
   );
 }

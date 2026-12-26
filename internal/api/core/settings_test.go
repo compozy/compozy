@@ -5785,7 +5785,7 @@ func TestSettingsProjectDeclarations(t *testing.T) {
 			t.Parallel()
 			service := &stubSettingsService{ProjectDeclarationService: declarationServiceStub{t: t}}
 			fixture := newSettingsHandlerFixture(t, "api-core-http", service, nil)
-			req := httptest.NewRequest(tc.method, path+tc.suffix, strings.NewReader(tc.body))
+			req := httptest.NewRequestWithContext(t.Context(), tc.method, path+tc.suffix, strings.NewReader(tc.body))
 			req.Header.Set("Content-Type", "application/json")
 			if tc.agent {
 				header := "X-Compozy-Session-ID"

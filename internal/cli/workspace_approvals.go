@@ -37,7 +37,7 @@ func (c *daemonClient) ListProjectDeclarations(
 	workspace, profile string,
 ) (contract.ProjectDeclarationsResponse, error) {
 	var result contract.ProjectDeclarationsResponse
-	query := url.Values{automationWorkspaceIDKey: {workspace}, profileFlagName: {profile}}
+	query := url.Values{cliWorkspaceIDKey: {workspace}, profileFlagName: {profile}}
 	err := c.doJSON(ctx, http.MethodGet, declarationPath, query, nil, &result)
 	return result, err
 }
@@ -51,7 +51,7 @@ func (c *daemonClient) ChangeProjectApproval(
 	var result contract.ProjectDeclarationResponse
 	path := declarationPath + "/" + url.PathEscape(id) + "/approval"
 	if revoke {
-		query := url.Values{automationWorkspaceIDKey: {body.WorkspaceID}, profileFlagName: {body.Profile}}
+		query := url.Values{cliWorkspaceIDKey: {body.WorkspaceID}, profileFlagName: {body.Profile}}
 		err := c.doJSON(ctx, http.MethodDelete, path, query, nil, &result)
 		return result, err
 	}
@@ -62,7 +62,7 @@ func (c *daemonClient) ChangeProjectApproval(
 func newWorkspaceApprovalsCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{Use: "approvals", Short: "Review project declarations"}
 	cmd.AddCommand(
-		newProjectApprovalCommand(deps, "list", "List project declarations and approval states"),
+		newProjectApprovalCommand(deps, workspaceListKey, "List project declarations and approval states"),
 		newProjectApprovalCommand(deps, declarationAllow, "Allow a project declaration"),
 		newProjectApprovalCommand(deps, "revoke", "Revoke approval for a project declaration"),
 	)
@@ -72,7 +72,7 @@ func newWorkspaceApprovalsCommand(deps commandDeps) *cobra.Command {
 func newProjectApprovalCommand(deps commandDeps, verb, short string) *cobra.Command {
 	var workspace, digest string
 	cmd := &cobra.Command{Use: verb, Short: short, Args: cobra.NoArgs}
-	if verb != "list" {
+	if verb != workspaceListKey {
 		cmd.Use += " <id>"
 		cmd.Args = exactOneNonBlankArg()
 	}
@@ -81,7 +81,7 @@ func newProjectApprovalCommand(deps commandDeps, verb, short string) *cobra.Comm
 		cmd.Flags().StringVar(&digest, "digest", "", "Approve only this definition digest")
 	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		if verb != "list" && agentIdentityEnvironmentPresent(deps) {
+		if verb != workspaceListKey && agentIdentityEnvironmentPresent(deps) {
 			return &daemonAPIError{
 				payload: contract.ErrorPayload{
 					Code:  declarationOperatorOnly,
@@ -135,12 +135,12 @@ func runProjectApproval(
 	args []string,
 	body contract.ProjectDeclarationApprovalRequest,
 ) error {
-	if verb == "list" || verb == declarationAllow && body.Digest == "" {
+	if verb == workspaceListKey || verb == declarationAllow && body.Digest == "" {
 		result, err := client.ListProjectDeclarations(cmd.Context(), body.WorkspaceID, body.Profile)
 		if err != nil {
 			return err
 		}
-		if verb == "list" {
+		if verb == workspaceListKey {
 			return writeProjectDeclarations(cmd, result, result.Declarations)
 		}
 		for _, item := range result.Declarations {
@@ -201,9 +201,24 @@ func writeProjectDeclarations(cmd *cobra.Command, result any, items []contract.P
 		}
 		return fields
 	}
-	return writeCommandOutput(cmd, listBundle(result, items, "Project declarations",
-		[]string{"ID", "Kind", "Name", "Source", "State", "Active", "Details"},
-		"declarations", []string{"id", "kind", "name", "source", "state", "active", "details"}, human, row))
+	return writeCommandOutput(cmd, listBundle(
+		result,
+		items,
+		"Project declarations",
+		[]string{
+			"ID",
+			cliKindValue,
+			cliNameValue,
+			workspaceSourceValue,
+			cliOutputStateValue,
+			authoredContextActiveValue,
+			"Details",
+		},
+		"declarations",
+		[]string{"id", cliKindKey, cliNameKey, workspaceSourceKey, cliOutputStateKey, cliActiveKey, "details"},
+		human,
+		row,
+	))
 }
 
 func renderProjectApprovalError(err error) (string, bool) {
