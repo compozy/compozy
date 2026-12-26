@@ -24,15 +24,17 @@ func (g *SessionRepo) CredentialPushes(
 		return nil, err
 	}
 	first, retry := w.FirstCutoff.Unix(), w.RetryCutoff.Unix()
+	drop := w.FirstCutoff.Add(-store.CredentialReminderRetryWindow).Unix()
 	if slices.ContainsFunc(rows, func(r sqlcgen.ListCredentialPushesRow) bool {
+		retryDue := r.ReminderAt.Valid && r.ReminderAt.Int64 <= retry
 		return !r.DecidedAt.Valid && r.ExpiresAt > w.Now.Unix() &&
 			((r.ReminderState == credential.ReminderNone && r.CreatedAt <= first) ||
-				(r.ReminderState == credential.ReminderDue && r.ReminderAt.Valid && r.ReminderAt.Int64 <= retry))
+				(r.ReminderState == credential.ReminderDue && (r.CreatedAt < drop || retryDue)))
 	}) {
 		err = g.withImmediateTransaction(ctx, "schedule credential reminders", func(exec globalSQLExecutor) error {
 			q := sqlcgen.New(exec)
 			if err := q.ScheduleCredentialReminders(ctx, sqlcgen.ScheduleCredentialRemindersParams{
-				Now: credentialTimestamp(w.Now), FirstCutoff: first,
+				Now: credentialTimestamp(w.Now), FirstCutoff: first, DropCutoff: drop,
 				RetryCutoff: sql.NullInt64{Int64: retry, Valid: true},
 			}); err != nil {
 				return err

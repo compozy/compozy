@@ -144,19 +144,26 @@ func (q *Queries) ListCredentialPushes(ctx context.Context, since sql.NullInt64)
 
 const scheduleCredentialReminders = `-- name: ScheduleCredentialReminders :exec
 UPDATE credential_requests
-SET reminder_state = 'due', reminder_at = ?1
-WHERE status = 'pending' AND expires_at > ?1
-  AND ((reminder_state = 'none' AND created_at <= ?2)
-    OR (reminder_state = 'due' AND reminder_at <= ?3))
+SET reminder_state = CASE WHEN created_at < ?1 THEN 'dropped' ELSE 'due' END,
+    reminder_at = CASE WHEN created_at < ?1 THEN reminder_at ELSE ?2 END
+WHERE status = 'pending' AND expires_at > ?2
+  AND ((reminder_state = 'none' AND created_at <= ?3)
+    OR (reminder_state = 'due' AND (created_at < ?1 OR reminder_at <= ?4)))
 `
 
 type ScheduleCredentialRemindersParams struct {
+	DropCutoff  int64         `json:"drop_cutoff"`
 	Now         sql.NullInt64 `json:"now"`
 	FirstCutoff int64         `json:"first_cutoff"`
 	RetryCutoff sql.NullInt64 `json:"retry_cutoff"`
 }
 
 func (q *Queries) ScheduleCredentialReminders(ctx context.Context, arg ScheduleCredentialRemindersParams) error {
-	_, err := q.db.ExecContext(ctx, scheduleCredentialReminders, arg.Now, arg.FirstCutoff, arg.RetryCutoff)
+	_, err := q.db.ExecContext(ctx, scheduleCredentialReminders,
+		arg.DropCutoff,
+		arg.Now,
+		arg.FirstCutoff,
+		arg.RetryCutoff,
+	)
 	return err
 }

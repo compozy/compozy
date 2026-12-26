@@ -26,7 +26,7 @@ func publicShims() []Shim {
 	}
 	return []Shim{
 		public("push-relay-deadline", "v0.8.21", "Use a notification relay that accepts expires_at.",
-			"internal/cloudclient/push.go"),
+			"internal/mobilepush/relay.go"),
 		public(
 			"window-result-deprecations",
 			"v0.8.21",

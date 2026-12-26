@@ -3,10 +3,8 @@ package cloudclient
 import (
 	"context"
 	"crypto/ed25519"
-	"errors"
 	"net/http"
 	"net/url"
-	"time"
 
 	"github.com/compozy/compozy/internal/remoteproto"
 )
@@ -18,14 +16,6 @@ func (c *Client) RelayPush(
 	var result remoteproto.PushRelayResult
 	path := computerPath(id) + "/notifications"
 	err := c.computerJSON(ctx, http.MethodPost, path, request, &result, Credentials{}, key)
-	// Remove in v0.8.21. The v0.8.19 relay rejects expires_at before it accepts a notification.
-	// Keep explicit request deadlines and use the relay default only for a standard delivery window.
-	if failure, ok := errors.AsType[*Failure](err); ok && failure.Status == http.StatusBadRequest &&
-		failure.Code == "invalid_request" && request.Kind != remoteproto.PushKindReminder &&
-		request.ExpiresAt.Equal(time.UnixMilli(request.Seq).Add(remoteproto.PushDeliveryLifetime)) {
-		request.ExpiresAt = time.Time{}
-		err = c.computerJSON(ctx, http.MethodPost, path, request, &result, Credentials{}, key)
-	}
 	return result, err
 }
 
