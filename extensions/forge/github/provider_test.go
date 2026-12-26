@@ -1721,30 +1721,32 @@ func TestProviderGraphQL(t *testing.T) {
 				},
 			},
 		} {
-			provider, closeServer := graphServer(t, func(query string, _ map[string]any) string {
-				if !strings.Contains(query, "$oid") {
-					return `{"data":{"repository":{"pullRequest":{}}}}`
+			t.Run("Should retain the correct counts for "+testCase.name, func(t *testing.T) {
+				provider, closeServer := graphServer(t, func(query string, _ map[string]any) string {
+					if !strings.Contains(query, "$oid") {
+						return `{"data":{"repository":{"pullRequest":{}}}}`
+					}
+					if testCase.detail != "" && strings.Contains(query, "workflowRun") {
+						return testCase.detail
+					}
+					total := max(testCase.total, len(testCase.nodes))
+					return fmt.Sprintf(`{"data":{"repository":{"object":{"oid":"head-a","statusCheckRollup":{"contexts":{`+
+						`"totalCount":%d,"checkRunCountsByState":[{"state":%q,"count":%d},{"state":%q,"count":1}],`+
+						`"statusContextCountsByState":[],"nodes":[%s],"pageInfo":{"hasNextPage":%t,"endCursor":"more"}}}}}}}`,
+						total, testCase.conclusions, total-1, graphCheckCancelled,
+						strings.Join(testCase.nodes, ","), total > len(testCase.nodes))
+				})
+				defer closeServer()
+				got, err := provider.Status(t.Context(), graphTopicRequest())
+				if err != nil || got.Checks == nil {
+					t.Fatalf("%s: checks = %+v err = %v", testCase.name, got.Checks, err)
 				}
-				if testCase.detail != "" && strings.Contains(query, "workflowRun") {
-					return testCase.detail
+				if got.Checks.State != testCase.want.State || got.Checks.Passed != testCase.want.Passed ||
+					got.Checks.Failed != testCase.want.Failed || got.Checks.Pending != 0 ||
+					!slices.Equal(got.Checks.FailedNames, testCase.want.FailedNames) {
+					t.Fatalf("%s: checks = %+v, want %+v", testCase.name, *got.Checks, testCase.want)
 				}
-				total := max(testCase.total, len(testCase.nodes))
-				return fmt.Sprintf(`{"data":{"repository":{"object":{"oid":"head-a","statusCheckRollup":{"contexts":{`+
-					`"totalCount":%d,"checkRunCountsByState":[{"state":%q,"count":%d},{"state":%q,"count":1}],`+
-					`"statusContextCountsByState":[],"nodes":[%s],"pageInfo":{"hasNextPage":%t,"endCursor":"more"}}}}}}}`,
-					total, testCase.conclusions, total-1, graphCheckCancelled,
-					strings.Join(testCase.nodes, ","), total > len(testCase.nodes))
 			})
-			got, err := provider.Status(t.Context(), graphTopicRequest())
-			closeServer()
-			if err != nil || got.Checks == nil {
-				t.Fatalf("%s: checks = %+v err = %v", testCase.name, got.Checks, err)
-			}
-			if got.Checks.State != testCase.want.State || got.Checks.Passed != testCase.want.Passed ||
-				got.Checks.Failed != testCase.want.Failed || got.Checks.Pending != 0 ||
-				!slices.Equal(got.Checks.FailedNames, testCase.want.FailedNames) {
-				t.Fatalf("%s: checks = %+v, want %+v", testCase.name, *got.Checks, testCase.want)
-			}
 		}
 	})
 	t.Run("Should map submitted reviews and unresolved threads", func(t *testing.T) {
