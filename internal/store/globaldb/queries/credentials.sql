@@ -157,6 +157,9 @@ UPDATE credential_uses SET error_code='credential_stdin_incomplete' WHERE use_id
 -- name: TrimCredentialHistory :exec
 DELETE FROM credential_uses WHERE used_at<? AND result NOT IN ('reading','starting');
 
+-- name: TrimCredentialWithdrawals :exec
+DELETE FROM credential_withdrawals WHERE deleted_at < sqlc.arg(withdrawal_cutoff);
+
 -- name: CredentialUseCount :one
 SELECT count(*) FROM credential_uses WHERE grant_id=?;
 
@@ -197,7 +200,8 @@ SELECT 1 WHERE EXISTS (SELECT 1 FROM credential_uses WHERE result IN ('reading',
 -- name: CredentialMaintenanceDue :one
 SELECT 1 WHERE EXISTS (SELECT 1 FROM credential_uses WHERE used_at<sqlc.arg(cutoff) AND result NOT IN ('reading','starting'))
  OR EXISTS (SELECT 1 FROM credential_grants g WHERE g.state IN ('active','claimed') AND g.expires_at<=sqlc.arg(now))
- OR EXISTS (SELECT 1 FROM credential_approval_keys k WHERE k.state='pending' AND k.expires_at<=sqlc.arg(now));
+ OR EXISTS (SELECT 1 FROM credential_approval_keys k WHERE k.state='pending' AND k.expires_at<=sqlc.arg(now))
+ OR EXISTS (SELECT 1 FROM credential_withdrawals WHERE deleted_at < sqlc.arg(withdrawal_cutoff));
 
 -- name: PendingSessionCredentials :many
 SELECT request_id, session_id, profile_id, workspace_id, fields_json, expires_at

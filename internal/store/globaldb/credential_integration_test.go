@@ -43,6 +43,61 @@ func TestCredentialStore(t *testing.T) {
 			t.Fatalf("session grant lookup: %s", plan)
 		}
 	})
+	t.Run("Should expire an unacknowledged withdrawal only after 72 hours without a relay", func(t *testing.T) {
+		t.Parallel()
+		db, ws, id, _ := subagentFixture(t)
+		ctx := t.Context()
+		const requestID = "unacknowledged"
+		if err := db.CredentialTransaction(ctx, time.Now, func(tx credential.Transaction, at time.Time) error {
+			return tx.Insert(credentialRow(ws, id, requestID, at.Add(-30*time.Minute)))
+		}); err != nil {
+			t.Fatal(err)
+		}
+		before := time.Now().Unix()
+		if err := db.DeleteSession(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		var deletedAt int64
+		err := db.DB().
+			QueryRowContext(ctx, "SELECT deleted_at FROM credential_withdrawals WHERE request_id=?", requestID).
+			Scan(&deletedAt)
+		if err != nil || deletedAt < before || deletedAt > time.Now().Unix() {
+			t.Fatalf("withdrawal deletion time = %d, error = %v", deletedAt, err)
+		}
+
+		now := time.Unix(deletedAt, 0).UTC().Add(72 * time.Hour)
+		clock := func() time.Time { return now }
+		assertDue := func(want bool) {
+			t.Helper()
+			var due bool
+			err := db.CredentialRead(ctx, clock, func(tx credential.Reader, _ time.Time) error {
+				var readErr error
+				due, readErr = tx.MaintenanceDue()
+				return readErr
+			})
+			if err != nil || due != want {
+				t.Fatalf("maintenance due at %v = %v, want %v, error = %v", now, due, want, err)
+			}
+		}
+		maintain := func() {
+			t.Helper()
+			if err := db.CredentialTransaction(ctx, clock, func(tx credential.Transaction, _ time.Time) error {
+				return tx.Maintain()
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		assertDue(false)
+		maintain()
+		now = now.Add(time.Second)
+		assertDue(true)
+		maintain()
+		assertDue(false)
+		window := store.CredentialPushWindow{Now: now, Since: now.Add(-10 * time.Minute)}
+		if rows, err := db.CredentialPushes(ctx, window); err != nil || len(rows) != 0 {
+			t.Fatalf("after withdrawal expiry: %+v, %v", rows, err)
+		}
+	})
 	t.Run("Should serialize the fifth slot and page pending and recent results by caller (IT-001)", func(t *testing.T) {
 		t.Parallel()
 		db, ws, parent, _ := subagentFixture(t)
