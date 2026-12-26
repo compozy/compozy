@@ -8475,8 +8475,8 @@ func addAutomationJobUpdateLoopInputCommandSchema(value any) int {
 	return count
 }
 
-// The credential form replaces input and delivered_bytes only for a field reference.
-// Each hook event enum gains the three credential events after permission.denied.
+// Each hook event enum gains the three credential events after permission.denied, and the family
+// filter gains credential after permission.
 func addCredentialHookEvents(t *testing.T, baseline map[string]any) {
 	t.Helper()
 	events := []any{
@@ -8484,7 +8484,9 @@ func addCredentialHookEvents(t *testing.T, baseline map[string]any) {
 		string(hooks.HookCredentialDecided),
 		string(hooks.HookCredentialUsed),
 	}
-	changes := 0
+	permission := any(string(hooks.HookEventFamilyPermission))
+	contextFamily := any(string(hooks.HookEventFamilyContext))
+	changes, families := 0, 0
 	var walk func(any)
 	walk = func(value any) {
 		switch node := value.(type) {
@@ -8493,6 +8495,10 @@ func addCredentialHookEvents(t *testing.T, baseline map[string]any) {
 			if index := slices.Index(values, any(string(hooks.HookPermissionDenied))); index >= 0 {
 				node["enum"] = slices.Insert(values, index+1, events...)
 				changes++
+			}
+			if index := slices.Index(values, permission); index >= 0 && slices.Contains(values, contextFamily) {
+				node["enum"] = slices.Insert(values, index+1, any(string(hooks.HookEventFamilyCredential)))
+				families++
 			}
 			for _, child := range node {
 				walk(child)
@@ -8504,11 +8510,12 @@ func addCredentialHookEvents(t *testing.T, baseline map[string]any) {
 		}
 	}
 	walk(baseline)
-	if changes != 5 {
-		t.Fatalf("approved credential hook events: updated %d historical enums, want 5", changes)
+	if changes != 5 || families != 1 {
+		t.Fatalf("approved credential hooks: updated %d event and %d family enums, want 5 and 1", changes, families)
 	}
 }
 
+// The credential form replaces input and delivered_bytes only for a field reference.
 func addCredentialSchemas(t *testing.T, baseline map[string]any) int {
 	t.Helper()
 	field := map[string]any{"pending_credential_count": map[string]any{"type": "integer"}}
