@@ -114,6 +114,16 @@ On a streamed page, use the same document with 500 resources and an optional hoo
 
 2026-12-19 · Local scope. Headless Chromium blocked the direct URL, link, form, redirect and popup. A required timeout blocked navigation. An optional timeout allowed it. No desktop hook or live login replay.
 
+## Address and Find at both display densities
+
+Repeat at device scale factors 1 and 2.
+
+1. Open Journal. Clear a search and return through the Browser item in the window path.
+2. Verify that the address field accepts text.
+3. Open a tab. Change the address and press Escape to restore the current address.
+4. Press Ctrl+F. Verify that Find has focus in the active tab.
+5. Press Escape. Verify that Find closes and the tab stays open.
+
 ## Load a page with workers on both runtimes
 
 1. Open a page that registers a service worker and starts a shared worker. Verify that both start and get their data.
@@ -130,13 +140,3 @@ On a streamed page, use the same document with 500 resources and an optional hoo
 4. Use **Go back** to return to the second page.
 5. Enter an unknown host. Reload CompozyOS and verify the same error card, address and tool result.
 6. Select **Retry**. Verify that the browser requests the failed address with its original query.
-
-## Address and Find at both display densities
-
-Repeat at device scale factors 1 and 2.
-
-1. Open Journal. Clear a search and return through the Browser item in the window path.
-2. Verify that the address field accepts text.
-3. Open a tab. Change the address and press Escape to restore the current address.
-4. Press Ctrl+F. Verify that Find has focus in the active tab.
-5. Press Escape. Verify that Find closes and the tab stays open.
