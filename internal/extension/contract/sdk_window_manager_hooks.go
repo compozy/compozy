@@ -40,18 +40,6 @@ func windowManagerNamedHookTypes() map[string]NamedType {
 			Name:  "WindowManagerWindowClosedPayload",
 			Value: hooks.WindowManagerWindowClosedPayload{},
 		},
-		"WindowManagerStackGroupedPayload": {
-			Name:  "WindowManagerStackGroupedPayload",
-			Value: hooks.WindowManagerStackGroupedPayload{},
-		},
-		"WindowManagerStackUngroupedPayload": {
-			Name:  "WindowManagerStackUngroupedPayload",
-			Value: hooks.WindowManagerStackUngroupedPayload{},
-		},
-		"WindowManagerStackActivatedPayload": {
-			Name:  "WindowManagerStackActivatedPayload",
-			Value: hooks.WindowManagerStackActivatedPayload{},
-		},
 		"WindowManagerObservationPatch": {
 			Name:  "WindowManagerObservationPatch",
 			Value: hooks.WindowManagerObservationPatch{},

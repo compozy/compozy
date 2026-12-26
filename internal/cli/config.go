@@ -161,7 +161,6 @@ const (
 	configSetFloat
 	configSetDuration
 	configSetStringSlice
-	configSetFloatSlice
 	configSetTable
 	configSetScalar
 	configSetLoopInput

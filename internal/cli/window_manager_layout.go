@@ -22,7 +22,6 @@ func newLayoutCommand(deps commandDeps) *cobra.Command {
 	cmd.AddCommand(newLayoutPreviewCommand(deps))
 	cmd.AddCommand(newLayoutArrangeCommand(deps))
 	cmd.AddCommand(newLayoutResizeCommand(deps))
-	cmd.AddCommand(newLayoutFrameResizeCommand(deps))
 	cmd.AddCommand(newLayoutBalanceCommand(deps))
 	cmd.AddCommand(newLayoutUndoCommand(deps))
 	cmd.AddCommand(newLayoutRedoCommand(deps))
@@ -94,7 +93,6 @@ func newLayoutPreviewCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			warnWindowManagerDeprecations(cmd, preview.Deprecations)
 			return writeCommandOutput(cmd, windowManagerPreviewBundle(&preview))
 		},
 	}

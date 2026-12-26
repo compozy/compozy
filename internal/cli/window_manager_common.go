@@ -6,10 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -24,7 +22,6 @@ const (
 	windowManagerClientFlag       = "client"
 	windowManagerOriginFlag       = "origin"
 	windowManagerActorIDFlag      = "actor-id"
-	windowManagerRectFlag         = "rect"
 	windowManagerPayloadFlag      = "payload"
 	windowManagerPayloadFile      = "payload-file"
 	windowManagerDocumentFile     = "file"
@@ -42,10 +39,7 @@ const (
 	windowManagerResizeKey        = "resize"
 	windowManagerArrangeKey       = "arrange"
 	windowManagerArrangementFlag  = "arrangement"
-	windowManagerFrameFlag        = "frame"
-	windowManagerGroupFlag        = "group"
 	windowManagerResourceFlag     = "resource"
-	windowManagerKeepFramesFlag   = "keep-frames"
 	windowManagerDiagnostics      = "diagnostics"
 	windowManagerNameField        = "name"
 	windowManagerDesktopID        = "desktop_id"
@@ -158,7 +152,6 @@ func executeWindowManagerCommand(
 	}
 	result, err := client.ExecuteWindowManagerCommand(cmd.Context(), string(request.WorkspaceID), request)
 	if err == nil {
-		warnWindowManagerDeprecations(cmd, result.Deprecations)
 	}
 	return result, err
 }
@@ -353,52 +346,6 @@ func decodeStrictWindowManagerJSON(data []byte, target any) error {
 		return cliErrorf("multiple JSON values are not allowed")
 	}
 	return nil
-}
-
-func optionalWindowManagerRect(cmd *cobra.Command, raw string) (*windowmanager.NormalizedRect, error) {
-	return optionalWindowManagerNormalizedRect(cmd, windowManagerRectFlag, raw)
-}
-
-func optionalWindowManagerNormalizedRect(
-	cmd *cobra.Command,
-	flagName string,
-	raw string,
-) (*windowmanager.NormalizedRect, error) {
-	if !cmd.Flags().Changed(flagName) {
-		return nil, nil
-	}
-	rect, err := parseWindowManagerRectValue(flagName, raw)
-	if err != nil {
-		return nil, err
-	}
-	return &rect, nil
-}
-
-func parseWindowManagerRectValue(flagName, raw string) (windowmanager.NormalizedRect, error) {
-	parts := strings.Split(raw, ",")
-	if len(parts) != 4 {
-		return windowmanager.NormalizedRect{}, cliErrorf("cli: --%s must be x,y,width,height in normalized coordinates",
-			flagName,
-		)
-	}
-	values := make([]float64, 4)
-	for index, part := range parts {
-		value, err := strconv.ParseFloat(strings.TrimSpace(part), 64)
-		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
-			return windowmanager.NormalizedRect{}, cliErrorf("cli: --%s coordinate %q is invalid", flagName, part)
-		}
-		values[index] = value
-	}
-	rect := windowmanager.NormalizedRect{X: values[0], Y: values[1], Width: values[2], Height: values[3]}
-	if rect.X < 0 || rect.Y < 0 || rect.Width <= 0 || rect.Height <= 0 ||
-		rect.X+rect.Width > 1 || rect.Y+rect.Height > 1 {
-		return windowmanager.NormalizedRect{}, newWindowManagerCLIValidationError(
-			windowManagerCLIValidationOutOfBounds,
-			flagName,
-			cliErrorf("cli: --%s must be positive and contained in the normalized unit square", flagName),
-		)
-	}
-	return rect, nil
 }
 
 func requiredWindowManagerIDs(values []string, flagName string) ([]windowmanager.WindowID, error) {

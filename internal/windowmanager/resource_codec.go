@@ -17,17 +17,13 @@ const (
 	windowLayoutMaxBytes                            = 4 * 1024 * 1024
 )
 
-type windowLayoutResourceCodec struct{ observer AppDeprecationObserver }
+type windowLayoutResourceCodec struct{}
 
 var _ resources.KindCodec[LayoutResource] = windowLayoutResourceCodec{}
 
 // NewLayoutResourceCodec constructs the strict declarative window-layout codec.
-func NewLayoutResourceCodec(observers ...AppDeprecationObserver) (resources.KindCodec[LayoutResource], error) {
-	var observer AppDeprecationObserver
-	if len(observers) > 0 {
-		observer = observers[0]
-	}
-	return windowLayoutResourceCodec{observer: observer}, nil
+func NewLayoutResourceCodec() (resources.KindCodec[LayoutResource], error) {
+	return windowLayoutResourceCodec{}, nil
 }
 
 func (windowLayoutResourceCodec) Kind() resources.ResourceKind {
@@ -53,7 +49,7 @@ func (windowLayoutResourceCodec) Encode(resource LayoutResource) ([]byte, error)
 	return encoded, nil
 }
 
-func (codec windowLayoutResourceCodec) DecodeAndValidate(
+func (windowLayoutResourceCodec) DecodeAndValidate(
 	ctx context.Context,
 	scope resources.ResourceScope,
 	raw []byte,
@@ -92,7 +88,7 @@ func (codec windowLayoutResourceCodec) DecodeAndValidate(
 		}
 		return LayoutResource{}, fmt.Errorf("%w: trailing window_layout data: %w", resources.ErrValidation, err)
 	}
-	resource.Document = canonicalLayoutApps(ctx, resource.Document, codec.observer, "resource")
+	resource.Document = migrateLayoutApps(resource.Document)
 	return validateLayoutResource(scope.Normalize(), resource)
 }
 

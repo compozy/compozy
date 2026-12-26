@@ -1472,9 +1472,6 @@ func validUDSWindowManagerSettingsPayload() contract.SettingsWindowManagerConfig
 		FocusPolicy:         contract.SettingsWindowFocusPolicyDirectional,
 		FocusWrap:           true,
 		FocusFollowsPointer: true,
-		RaiseOnFocus:        false,
-		DragAwayPolicy:      contract.SettingsWindowDragAwayPolicyGroup,
-		GroupMoveModifier:   contract.SettingsWindowDragModifierControl,
 		SwapModifier:        contract.SettingsWindowDragModifierMeta,
 		HistoryLimit:        77,
 		NavStackLimit:       66,
@@ -1482,16 +1479,6 @@ func validUDSWindowManagerSettingsPayload() contract.SettingsWindowManagerConfig
 		DesktopTransition:   contract.SettingsWindowDesktopTransitionCrossfade,
 		Gaps: contract.SettingsWindowManagerGapsPayload{
 			Inner: 12, Top: 18, Right: 14, Bottom: 16, Left: 20,
-		},
-		Snap: contract.SettingsWindowManagerSnapPayload{
-			EdgeBand:     40,
-			CornerReach:  180,
-			ExitSlack:    20,
-			RepeatRatios: []float64{0.4, 0.7, 0.3},
-		},
-		Bindings: contract.SettingsWindowManagerBindingPayload{
-			TopCenter:    contract.SettingsWindowBindingActionNone,
-			BottomCenter: contract.SettingsWindowBindingActionZoom,
 		},
 		Shortcuts: map[string]windowmanager.ShortcutBinding{"desktop.switch.next": {"Meta+ArrowRight"}},
 	}

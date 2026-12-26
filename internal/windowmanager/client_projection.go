@@ -182,7 +182,6 @@ func repairClientView(view ClientView, snapshot Snapshot) ClientView {
 		}
 	}
 	view.ActiveTab = repaired
-	view.StackActive = map[NodeID]WindowID{}
 	if _, ok := desktopIndexByID(&snapshot, view.ActiveDesktopID); !ok {
 		view.ActiveDesktopID = defaultDesktopID(snapshot)
 	}

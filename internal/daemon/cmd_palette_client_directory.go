@@ -172,7 +172,6 @@ func cmdPaletteContextSnapshot(client windowmanager.ClientView) cmdpalette.Conte
 		Revision: strconv.FormatUint(client.ContextRevision, 10),
 		Values: map[cmdpalette.ContextKey]any{
 			cmdpalette.ContextWindowFocused:      paletteContext.WindowFocused,
-			cmdpalette.ContextWindowFloating:     paletteContext.WindowFloating,
 			cmdpalette.ContextWindowStacked:      paletteContext.WindowInSplit,
 			cmdpalette.ContextDesktopWindowCount: paletteContext.DesktopWindowCount,
 			cmdpalette.ContextScopeGlobal:        paletteContext.ScopeGlobal,

@@ -62,11 +62,10 @@ func WindowManagerClientFromDomain(client windowmanager.ClientView) (WindowManag
 		ContextRevision: contextRevision,
 		FocusedWindowID: cloneWindowManagerPointer(client.FocusedWindowID),
 		FocusOrder:      append([]windowmanager.WindowID{}, client.FocusOrder...),
-		StackActive:     map[string]string{}, ActiveTab: windowManagerActiveTabFromDomain(client.ActiveTab),
+		ActiveTab:       windowManagerActiveTabFromDomain(client.ActiveTab),
 		PaletteContext: WindowManagerPaletteContext{
-			WindowFocused:  client.PaletteContext.WindowFocused,
-			WindowFloating: client.PaletteContext.WindowFloating,
-			WindowStacked:  client.PaletteContext.WindowStacked, WindowInSplit: client.PaletteContext.WindowInSplit,
+			WindowFocused:       client.PaletteContext.WindowFocused,
+			WindowInSplit:       client.PaletteContext.WindowInSplit,
 			DesktopWindowCount:  client.PaletteContext.DesktopWindowCount,
 			ScopeGlobal:         client.PaletteContext.ScopeGlobal,
 			ShellDesktop:        client.PaletteContext.ShellDesktop,
@@ -120,9 +119,7 @@ func WindowManagerResultFromDomain(result *windowmanager.Result) (WindowManagerR
 		Snapshot: snapshot,
 		Applied:  result.Applied,
 		Changes:  result.Changes,
-		Deprecations: append(
-			[]windowmanager.Deprecation{},
-			result.Deprecations...),
+
 		Diagnostics: result.Diagnostics,
 		Client:      client,
 		RebasedFrom: rebased,
@@ -147,9 +144,7 @@ func WindowManagerPreviewFromDomain(preview *windowmanager.Preview) (WindowManag
 		Snapshot: snapshot,
 		Changed:  preview.Changed,
 		Changes:  preview.Changes,
-		Deprecations: append(
-			[]windowmanager.Deprecation{},
-			preview.Deprecations...),
+
 		Diagnostics: preview.Diagnostics,
 		Client:      client,
 	}, nil

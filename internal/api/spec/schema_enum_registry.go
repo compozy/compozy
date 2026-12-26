@@ -252,7 +252,6 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 		},
 		reflect.TypeFor[windowmanager.DropPlacement](): {
 			string(windowmanager.DropTab),
-			string(windowmanager.DropFloating),
 			string(windowmanager.DropBefore),
 			string(windowmanager.DropAfter),
 			string(windowmanager.DropLeft),
@@ -265,7 +264,6 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 			string(windowmanager.ArrangementHorizontal),
 			string(windowmanager.ArrangementVertical),
 			string(windowmanager.ArrangementGrid),
-			string(windowmanager.ArrangementStack),
 			string(windowmanager.ArrangementMainStack),
 		},
 		reflect.TypeFor[contract.SkillDiagnosticState]():        skillDiagnosticStateValues(),

@@ -9,7 +9,6 @@ package spec
 import (
 	"maps"
 	"net/http"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -24,12 +23,8 @@ func TestWindowManagerOpenAPIContract(t *testing.T) {
 		t.Parallel()
 		document := sharedSpecDocument(t)
 		for component, fields := range map[string][]string{
-			"WindowManagerWindowSpecPayload":     {"floating_rect", "insert_tiled", "insert_edge"},
-			"WindowManagerCloseWindowPayload":    {"minimize"},
-			"WindowManagerResizeWindowPayload":   {"frame"},
-			"WindowManagerArrangeLayoutPayload":  {"frame", "group_id"},
-			"WindowManagerGroupFrameEditPayload": {"frame", "group_id"},
-			"WindowManagerMigrationRequest":      {"replace"},
+			"WindowManagerWindowSpecPayload": {"insert_tiled", "insert_edge"},
+			"WindowManagerMigrationRequest":  {"replace"},
 		} {
 			for _, field := range fields {
 				schema := componentSchema(t, document, component)
@@ -49,28 +44,23 @@ func TestWindowManagerOpenAPIContract(t *testing.T) {
 		}
 		assertResponseStatus(t, operationFor(t, document, windowManagerPath+"/migration", http.MethodPost), 422)
 	})
-	t.Run("Should mark retired command and projection fields without changing live fields", func(t *testing.T) {
+	t.Run("Should remove retired command and projection fields without changing live fields", func(t *testing.T) {
 		t.Parallel()
 		document := sharedSpecDocument(t)
 		for component, fields := range map[string][]string{
-			"WindowManagerWindowSpecPayload":     {"floating", "floating_rect"},
-			"WindowManagerOpenWindowPayload":     {"restore_window_id"},
-			"WindowManagerCloseWindowPayload":    {"minimize"},
-			"WindowManagerGroupWindowsPayload":   {"insert_index"},
-			"WindowManagerMoveWindowPayload":     {"floating_rect"},
-			"WindowManagerResizeWindowPayload":   {"frame"},
-			"WindowManagerToggleFloatingPayload": {"floating_rect"},
-			"WindowManagerArrangeLayoutPayload":  {"frame", "group_id", "keep_frames"},
-			"WindowManagerGroupFrameEditPayload": {"group_id", "frame"},
-			"WindowManagerBalanceLayoutPayload":  {"group_id"},
-			"ChangeSet":                          {"group_ids", "stack_grouped", "stack_ungrouped"},
-			"WindowManagerClientView":            {"stack_active"},
-			"WindowManagerPaletteContext":        {"window_floating", "window_stacked"},
+			"WindowManagerWindowSpecPayload":    {"floating", "floating_rect"},
+			"WindowManagerOpenWindowPayload":    {"restore_window_id"},
+			"WindowManagerCloseWindowPayload":   {"minimize"},
+			"WindowManagerMoveWindowPayload":    {"floating_rect"},
+			"WindowManagerArrangeLayoutPayload": {"frame", "group_id", "keep_frames"},
+			"WindowManagerBalanceLayoutPayload": {"group_id"},
+			"ChangeSet":                         {"group_ids", "stack_grouped", "stack_ungrouped"},
+			"WindowManagerClientView":           {"stack_active"},
+			"WindowManagerPaletteContext":       {"window_floating", "window_stacked"},
 		} {
 			for _, field := range fields {
-				property := propertySchema(t, componentSchema(t, document, component), field)
-				if !property.Deprecated || !strings.Contains(property.Description, "v0.8.0") {
-					t.Fatalf("%s.%s lacks its removal metadata: %#v", component, field, property)
+				if property := componentSchema(t, document, component).Properties[field]; property != nil {
+					t.Fatalf("retired %s.%s remains in the schema", component, field)
 				}
 			}
 		}
@@ -149,28 +139,13 @@ func TestWindowManagerOpenAPIContract(t *testing.T) {
 			{contract.WindowManagerCommandWindowOpen, "WindowManagerOpenWindowPayload", false},
 			{contract.WindowManagerCommandWindowNavigate, "WindowManagerNavigateWindowPayload", false},
 			{contract.WindowManagerCommandWindowClose, "WindowManagerCloseWindowPayload", false},
-			{contract.WindowManagerCommandWindowStackGroup, "WindowManagerGroupWindowsPayload", false},
-			{contract.WindowManagerCommandWindowStackReorder, "WindowManagerReorderStackPayload", false},
-			{
-				contract.WindowManagerCommandWindowStackSetActive,
-				"WindowManagerSetStackActivePayload",
-				false,
-			},
 			{contract.WindowManagerCommandWindowPin, "WindowManagerPinWindowPayload", false},
 			{contract.WindowManagerCommandWindowTabActivate, "WindowManagerSetStackActivePayload", false},
 			{contract.WindowManagerCommandWindowTabReorder, "WindowManagerReorderStackPayload", false},
-			{contract.WindowManagerCommandWindowResize, "WindowManagerResizeWindowPayload", false},
-			{contract.WindowManagerCommandLayoutFrameResize, "WindowManagerFrameResizeLayoutPayload", false},
 			{contract.WindowManagerCommandWindowReopen, "WindowManagerReopenWindowPayload", false},
 			{contract.WindowManagerCommandWindowFocus, "WindowManagerFocusWindowPayload", true},
 			{contract.WindowManagerCommandWindowMove, "WindowManagerMoveWindowPayload", false},
 			{contract.WindowManagerCommandWindowSwap, "WindowManagerSwapWindowsPayload", false},
-			{
-				contract.WindowManagerCommandWindowToggleFloating,
-				"WindowManagerToggleFloatingPayload",
-				false,
-			},
-			{contract.WindowManagerCommandWindowZoom, "WindowManagerZoomWindowPayload", false},
 			{contract.WindowManagerCommandLayoutArrange, "WindowManagerArrangeLayoutPayload", false},
 			{contract.WindowManagerCommandLayoutResize, "WindowManagerResizeLayoutPayload", false},
 			{contract.WindowManagerCommandLayoutBalance, "WindowManagerBalanceLayoutPayload", false},
@@ -451,7 +426,7 @@ func TestWindowManagerOpenAPIContract(t *testing.T) {
 		}
 	})
 
-	t.Run("Should retain typed deprecated workspace override fields for current clients", func(t *testing.T) {
+	t.Run("Should only publish active settings in workspace overrides", func(t *testing.T) {
 		t.Parallel()
 		document := sharedSpecDocument(t)
 		overrides := componentSchema(t, document, "WorkspaceConfig")
@@ -463,36 +438,9 @@ func TestWindowManagerOpenAPIContract(t *testing.T) {
 				t.Fatalf("kept override %s has no schema", name)
 			}
 		}
-		for _, name := range []string{"raise_on_focus", "drag_away_policy", "group_move_modifier"} {
-			if !propertySchema(t, overrides, name).Deprecated {
-				t.Fatalf("retired override %s is missing its deprecated schema", name)
-			}
-		}
-		assertSchemaIncludesType(t, propertySchema(t, overrides, "raise_on_focus"), openapi3.TypeBoolean)
-		marked := 0
-		for _, entry := range []struct{ parent, property, component string }{
-			{"WorkspaceConfig", "snap", "SnapConfig"},
-			{"WorkspaceConfig", "bindings", "BindingsConfig"},
-			{"SettingsWindowManagerConfigPayload", "snap", "SettingsWindowManagerSnapPayload"},
-			{"SettingsWindowManagerConfigPayload", "bindings", "SettingsWindowManagerBindingPayload"},
-		} {
-			parent := componentSchema(t, document, entry.parent)
-			propertySchema(t, parent, entry.property)
-			property := parent.Properties[entry.property].Value
-			component := componentSchema(t, document, entry.component)
-			if !property.Deprecated || !strings.Contains(property.Description, "v0.8.0") || !component.Deprecated {
-				t.Fatalf("retired %s.%s has no deprecated serialized component", entry.parent, entry.property)
-			}
-			marked++
-		}
-		if marked != 4 {
-			t.Fatalf("deprecated snap/bindings references = %d, want 4", marked)
-		}
-		for _, parent := range []string{"WorkspaceConfig", "SettingsWindowManagerConfigPayload"} {
-			policy := propertySchema(t, componentSchema(t, document, parent), "new_window_policy")
-			if policy.Deprecated ||
-				policy.Description != `Deprecated value "floating": translated to "tab"; removed in v0.8.0.` {
-				t.Fatalf("%s.new_window_policy = %+v, want a retired-value notice with an active field", parent, policy)
+		for _, name := range []string{"raise_on_focus", "drag_away_policy", "group_move_modifier", "snap", "bindings"} {
+			if overrides.Properties[name] != nil {
+				t.Fatalf("retired setting %s remains in the schema", name)
 			}
 		}
 	})
@@ -511,7 +459,7 @@ func TestWindowManagerOpenAPIContract(t *testing.T) {
 		}
 		assertRequired(t, desktops.Items.Value, "tabs", "active_tab_id")
 		clientView := componentSchema(t, document, "WindowManagerClientView")
-		assertRequired(t, clientView, "active_tab", "stack_active")
+		assertRequired(t, clientView, "active_tab")
 		windows := propertySchema(t, snapshot, "windows")
 		windowRef := windows.AdditionalProperties.Schema
 		if windowRef == nil || windowRef.Value == nil {
@@ -576,8 +524,8 @@ func addWindowManagerValidationDocument(t *testing.T, baseline map[string]any) {
 	}
 }
 
-// Deprecations annotate the frozen v6 contract; the strict schema comparison still owns every field and type.
-func deprecateRetiredWindowManagerWireFields(t *testing.T, baseline map[string]any) {
+// Apply the explicit removals to the frozen fixture before comparing every surviving contract.
+func removeRetiredWindowManagerWireFields(t *testing.T, baseline map[string]any) {
 	t.Helper()
 	counts := map[string]int{}
 	var visit func(any)
@@ -592,30 +540,16 @@ func deprecateRetiredWindowManagerWireFields(t *testing.T, baseline map[string]a
 				visit(child)
 			}
 			properties, _ := node["properties"].(map[string]any)
-			if required, ok := node["required"].([]any); ok {
-				node["required"] = slices.DeleteFunc(required, func(field any) bool {
-					switch field {
-					case "frame", "group_id", "minimize", "floating_rect", "insert_tiled":
-						return true
-					default:
-						return false
-					}
+			removeRetiredWindowManagerProperties(node, properties)
+			if discriminator, ok := node["discriminator"].(map[string]any); ok && discriminator["propertyName"] == "command_id" {
+				variants := node["oneOf"].([]any)
+				node["oneOf"] = slices.DeleteFunc(variants, func(v any) bool {
+					id := nodeAt(t, v.(map[string]any), "properties", "command_id")["enum"].([]any)
+					return retiredWindowManagerCommand(id[0])
 				})
-				if len(node["required"].([]any)) == 0 {
-					delete(node, "required")
+				if len(variants)-len(node["oneOf"].([]any)) != 7 {
+					t.Fatal("expected seven retired window commands")
 				}
-			}
-			if property, ok := properties["new_window_policy"].(map[string]any); ok {
-				property["description"] = `Deprecated value "floating": translated to "tab"; removed in v0.8.0.`
-				counts["floating_policy"]++
-			}
-			if property, ok := properties["placement"].(map[string]any); ok {
-				property["description"] = `Deprecated value "floating": translated to "tab"; removed in v0.8.0.`
-				counts["floating_placement"]++
-			}
-			if property, ok := properties["arrangement"].(map[string]any); ok {
-				property["description"] = `Deprecated value "stack": translated to adjacent tabs; removed in v0.8.0.`
-				counts["stack_arrangement"]++
 			}
 			if _, status := properties["acknowledged"]; status {
 				node["description"] = "Layout migration status. A conversion diagnostic is present in error only " +
@@ -638,30 +572,6 @@ func deprecateRetiredWindowManagerWireFields(t *testing.T, baseline map[string]a
 				node["additionalProperties"] = false
 				counts["migration_request"]++
 			}
-			for _, name := range []string{"floating", "floating_rect", "restore_window_id", "minimize", "insert_index", "frame", "group_id", "keep_frames", "group_ids", "stack_grouped", "stack_ungrouped", "stack_active", "window_floating", "window_stacked"} {
-				if property, ok := properties[name].(map[string]any); ok {
-					if alternatives, ok := property["oneOf"].([]any); ok {
-						if len(alternatives) != 2 {
-							t.Fatalf("retired %s has unexpected alternatives: %v", name, alternatives)
-						}
-						nullable, ok := alternatives[1].(map[string]any)
-						if !ok || !reflect.DeepEqual(nullable["enum"], []any{nil}) {
-							t.Fatalf("retired %s has no nullable alternative: %v", name, alternatives[1])
-						}
-						property = alternatives[0].(map[string]any)
-					}
-					property["deprecated"] = true
-					property["description"] = "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement."
-					// Reflection also carries field metadata onto collection elements.
-					for _, key := range []string{"items", "additionalProperties"} {
-						if child, ok := property[key].(map[string]any); ok {
-							child["deprecated"] = true
-							child["description"] = property["description"]
-						}
-					}
-					counts[name]++
-				}
-			}
 		}
 	}
 	paths := baseline["paths"].(map[string]any)
@@ -676,30 +586,57 @@ func deprecateRetiredWindowManagerWireFields(t *testing.T, baseline map[string]a
 			visit(value)
 		}
 	}
-	// Change-set fields occur in Event/Result/Preview components and commands/layout/preview responses (3+3).
-	// stack_active occurs in six component views and seven inline client/command/layout/preview/stream views.
-	want := map[string]int{
-		"floating_policy":    16, // Eight component overrides and eight inline route overrides.
-		"migration_request":  1,
-		"floating_placement": 1,
-		"stack_arrangement":  1,
-		"migration_status":   11, // Seven inline route statuses and four component statuses.
-		"floating":           1,
-		"floating_rect":      3,
-		"restore_window_id":  1,
-		"minimize":           1,
-		"insert_index":       1,
-		"frame":              3,
-		"group_id":           3,
-		"keep_frames":        1,
-		"group_ids":          6,
-		"stack_grouped":      6,
-		"stack_ungrouped":    6,
-		"stack_active":       13,
-		"window_floating":    1,
-		"window_stacked":     1,
+	for _, name := range []string{"GroupWindows", "GroupFrameEdit", "ResizeWindow", "ZoomWindow", "ToggleFloating", "FrameResizeLayout"} {
+		key := "WindowManager" + name + "Payload"
+		if components[key] == nil {
+			t.Fatalf("missing frozen schema %s", key)
+		}
+		delete(components, key)
 	}
+	want := map[string]int{"migration_request": 1, "migration_status": 11}
 	if !maps.Equal(counts, want) {
-		t.Fatalf("approved retired wire annotations = %v, want %v", counts, want)
+		t.Fatalf("window-manager migration annotations = %v, want %v", counts, want)
+	}
+}
+
+func retiredWindowManagerCommand(value any) bool {
+	switch value {
+	case "window.resize", "window.toggle_floating", "window.zoom", "window.stack.group",
+		"window.stack.reorder", "window.stack.set_active", "layout.frame_resize":
+		return true
+	}
+	return false
+}
+
+func removeRetiredWindowManagerProperties(node, properties map[string]any) {
+	retired := []string{
+		"floating", "floating_rect", "restore_window_id", "minimize", "insert_index", "frame", "group_id", "keep_frames",
+		"group_ids", "stack_grouped", "stack_ungrouped", "stack_active", "window_floating", "window_stacked",
+		"snap", "bindings", "raise_on_focus", "drag_away_policy", "group_move_modifier", "deprecations",
+	}
+	if properties == nil {
+		return
+	}
+	for _, name := range retired {
+		delete(properties, name)
+	}
+	if required, ok := node["required"].([]any); ok {
+		required = slices.DeleteFunc(required, func(field any) bool {
+			name, _ := field.(string)
+			return slices.Contains(retired, name) || name == "insert_tiled"
+		})
+		if len(required) == 0 {
+			delete(node, "required")
+		} else {
+			node["required"] = required
+		}
+	}
+	for _, key := range []string{"placement", "arrangement", "new_window_policy", "command_id"} {
+		property, _ := properties[key].(map[string]any)
+		if values, ok := property["enum"].([]any); ok && len(values) > 1 {
+			property["enum"] = slices.DeleteFunc(values, func(value any) bool {
+				return value == "floating" || value == "stack" || retiredWindowManagerCommand(value)
+			})
+		}
 	}
 }

@@ -50,30 +50,6 @@ func (h *Hooks) DispatchWindowManagerWindowClosed(
 	return executeWindowManagerDispatch(ctx, h, HookWindowManagerWindowClosed, payload)
 }
 
-// DispatchWindowManagerStackGrouped is a load-only compatibility no-op until v0.8.0.
-func (h *Hooks) DispatchWindowManagerStackGrouped(
-	_ context.Context,
-	payload WindowManagerStackGroupedPayload,
-) (WindowManagerStackGroupedPayload, error) {
-	return payload, nil
-}
-
-// DispatchWindowManagerStackUngrouped is a load-only compatibility no-op until v0.8.0.
-func (h *Hooks) DispatchWindowManagerStackUngrouped(
-	_ context.Context,
-	payload WindowManagerStackUngroupedPayload,
-) (WindowManagerStackUngroupedPayload, error) {
-	return payload, nil
-}
-
-// DispatchWindowManagerStackActivated dispatches window_manager.stack.activated.
-func (h *Hooks) DispatchWindowManagerStackActivated(
-	ctx context.Context,
-	payload WindowManagerStackActivatedPayload,
-) (WindowManagerStackActivatedPayload, error) {
-	return executeWindowManagerDispatch(ctx, h, HookWindowManagerStackActivated, payload)
-}
-
 func executeWindowManagerDispatch(
 	ctx context.Context,
 	hooks *Hooks,

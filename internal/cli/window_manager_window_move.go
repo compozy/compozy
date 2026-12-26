@@ -14,7 +14,6 @@ type windowMoveFlagValues struct {
 	targetID    string
 	targetTabID string
 	placement   string
-	rectRaw     string
 	moveGroup   bool
 }
 
@@ -38,10 +37,8 @@ func newWindowMoveCommand(deps commandDeps) *cobra.Command {
 		&values.placement,
 		"placement",
 		string(windowmanager.DropTab),
-		"Placement: tab, before, after, left, right, top, bottom, center, or floating (deprecated)",
+		"Placement: tab, before, after, left, right, top, bottom, or center",
 	)
-	cmd.Flags().
-		StringVar(&values.rectRaw, windowManagerRectFlag, "", "Deprecated: ignored floating rect; removed in v0.8.0")
 	cmd.Flags().BoolVar(&values.moveGroup, "group", false, "Move the complete tab")
 	return cmd
 }
@@ -79,7 +76,7 @@ func windowMovePayload(
 	if err != nil {
 		return contract.WindowManagerMoveWindowPayload{}, err
 	}
-	target, placement, rect, err := windowMovePlacement(cmd, values)
+	target, placement, err := windowMovePlacement(cmd, values)
 	if err != nil {
 		return contract.WindowManagerMoveWindowPayload{}, err
 	}
@@ -99,7 +96,6 @@ func windowMovePayload(
 		TargetWindowID:       target,
 		TargetTabID:          tab,
 		Placement:            placement,
-		FloatingRect:         rect,
 		MoveGroup:            values.moveGroup,
 	}, nil
 }
@@ -107,22 +103,21 @@ func windowMovePayload(
 func windowMovePlacement(
 	cmd *cobra.Command,
 	values windowMoveFlagValues,
-) (*windowmanager.WindowID, windowmanager.DropPlacement, *windowmanager.NormalizedRect, error) {
+) (*windowmanager.WindowID, windowmanager.DropPlacement, error) {
 	placement := windowmanager.DropPlacement(strings.TrimSpace(values.placement))
 	if !isWindowManagerDropPlacement(placement) {
-		return nil, "", nil, cliErrorf("cli: unsupported --placement %q", values.placement)
+		return nil, "", cliErrorf("cli: unsupported --placement %q", values.placement)
 	}
 	target, err := optionalWindowManagerID[windowmanager.WindowID](cmd, automationTargetKey, values.targetID)
 	if err != nil {
-		return nil, "", nil, err
+		return nil, "", err
 	}
-	if placement != windowmanager.DropTab && placement != windowmanager.DropFloating && target == nil &&
+	if placement != windowmanager.DropTab && target == nil &&
 		strings.TrimSpace(values.targetTabID) == "" {
-		return nil, "", nil, newWindowManagerCLIValidationError(windowManagerCLIValidationRequired, automationTargetKey,
+		return nil, "", newWindowManagerCLIValidationError(windowManagerCLIValidationRequired, automationTargetKey,
 			cliErrorf("cli: --target or --tab is required for structural placement"))
 	}
-	rect, err := optionalWindowManagerRect(cmd, values.rectRaw)
-	return target, placement, rect, err
+	return target, placement, nil
 }
 
 func newWindowSwapCommand(deps commandDeps) *cobra.Command {
@@ -163,80 +158,9 @@ func newWindowSwapCommand(deps commandDeps) *cobra.Command {
 	return cmd
 }
 
-func newWindowFloatCommand(deps commandDeps) *cobra.Command {
-	var flags windowManagerMutationFlags
-	var windowID, rectRaw string
-	cmd := &cobra.Command{
-		Use: "float", Short: "Deprecated no-op: use window move --placement tab; removed in v0.8.0", Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			windowID, err := requiredWindowManagerFlag(windowID, "id")
-			if err != nil {
-				return err
-			}
-			rect, err := optionalWindowManagerRect(cmd, rectRaw)
-			if err != nil {
-				return err
-			}
-			request, err := flags.request(
-				cmd,
-				deps,
-				contract.WindowManagerCommandWindowToggleFloating,
-				contract.WindowManagerToggleFloatingPayload{
-					WindowID: windowmanager.WindowID(windowID), FloatingRect: rect,
-				},
-			)
-			if err != nil {
-				return err
-			}
-			result, err := executeWindowManagerCommand(cmd, deps, request)
-			if err != nil {
-				return err
-			}
-			return writeCommandOutput(cmd, windowManagerResultBundle(&result))
-		},
-	}
-	flags.add(cmd)
-	cmd.Flags().StringVar(&windowID, "id", "", "Window ID")
-	cmd.Flags().StringVar(&rectRaw, windowManagerRectFlag, "", "Deprecated: ignored floating rect; removed in v0.8.0")
-	return cmd
-}
-
-func newWindowZoomCommand(deps commandDeps) *cobra.Command {
-	var flags windowManagerMutationFlags
-	var windowID string
-	cmd := &cobra.Command{
-		Use: "zoom", Short: "Deprecated no-op: use window move --placement tab; removed in v0.8.0", Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			windowID, err := requiredWindowManagerFlag(windowID, "id")
-			if err != nil {
-				return err
-			}
-			request, err := flags.request(
-				cmd,
-				deps,
-				contract.WindowManagerCommandWindowZoom,
-				contract.WindowManagerZoomWindowPayload{
-					WindowID: windowmanager.WindowID(windowID),
-				},
-			)
-			if err != nil {
-				return err
-			}
-			result, err := executeWindowManagerCommand(cmd, deps, request)
-			if err != nil {
-				return err
-			}
-			return writeCommandOutput(cmd, windowManagerResultBundle(&result))
-		},
-	}
-	flags.add(cmd)
-	cmd.Flags().StringVar(&windowID, "id", "", "Window ID")
-	return cmd
-}
-
 func isWindowManagerDropPlacement(placement windowmanager.DropPlacement) bool {
 	switch placement {
-	case windowmanager.DropTab, windowmanager.DropFloating, windowmanager.DropBefore, windowmanager.DropAfter,
+	case windowmanager.DropTab, windowmanager.DropBefore, windowmanager.DropAfter,
 		windowmanager.DropLeft, windowmanager.DropRight, windowmanager.DropTop,
 		windowmanager.DropBottom, windowmanager.DropCenter:
 		return true

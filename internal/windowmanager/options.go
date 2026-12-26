@@ -19,9 +19,7 @@ type managerOptions struct {
 	clientObserver         ClientUnregisteredObserver
 	globalShortcutObserver GlobalShortcutFailureObserver
 	workspaceConfig        WorkspaceConfigResolver
-	appDeprecationObserver AppDeprecationObserver
 	registeredApp          func(string) bool
-	deprecationObserver    DeprecationObserver
 	lifecycleContext       context.Context
 }
 

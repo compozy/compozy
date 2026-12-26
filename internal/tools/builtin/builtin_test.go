@@ -24,7 +24,6 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/windowmanager"
 	"github.com/santhosh-tekuri/jsonschema/v6"
-	jsonschemakind "github.com/santhosh-tekuri/jsonschema/v6/kind"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -1393,27 +1392,17 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 			toolspkg.ToolIDWindowOpen:     {toolspkg.RiskMutating, false, false, windowManagerWriteCapability},
 			toolspkg.ToolIDWindowNavigate: {toolspkg.RiskMutating, false, false, windowManagerWriteCapability},
 			toolspkg.ToolIDWindowClose:    {toolspkg.RiskDestructive, false, true, windowManagerWriteCapability},
-			toolspkg.ToolIDWindowGroup:    {toolspkg.RiskMutating, false, false, windowManagerWriteCapability},
 			toolspkg.ToolIDWindowReorder:  {toolspkg.RiskMutating, false, false, windowManagerWriteCapability},
 			toolspkg.ToolIDWindowActivate: {toolspkg.RiskMutating, false, false, windowManagerWriteCapability},
 			toolspkg.ToolIDWindowPin:      {toolspkg.RiskMutating, false, false, windowManagerWriteCapability},
 			toolspkg.ToolIDWindowReopen:   {toolspkg.RiskMutating, false, false, windowManagerWriteCapability},
 			toolspkg.ToolIDWindowFocus:    {toolspkg.RiskMutating, false, false, windowManagerWriteCapability},
 			toolspkg.ToolIDWindowMove:     {toolspkg.RiskMutating, false, false, windowManagerWriteCapability},
-			toolspkg.ToolIDWindowResize:   {toolspkg.RiskMutating, false, false, windowManagerWriteCapability},
 			toolspkg.ToolIDWindowSwap:     {toolspkg.RiskMutating, false, false, windowManagerWriteCapability},
-			toolspkg.ToolIDWindowFloat:    {toolspkg.RiskMutating, false, false, windowManagerWriteCapability},
-			toolspkg.ToolIDWindowZoom:     {toolspkg.RiskMutating, false, false, windowManagerWriteCapability},
 			toolspkg.ToolIDLayoutGet:      {toolspkg.RiskRead, true, false, windowManagerReadCapability},
 			toolspkg.ToolIDLayoutPreview:  {toolspkg.RiskRead, true, false, windowManagerReadCapability},
 			toolspkg.ToolIDLayoutArrange:  {toolspkg.RiskMutating, false, false, windowManagerWriteCapability},
 			toolspkg.ToolIDLayoutResize:   {toolspkg.RiskMutating, false, false, windowManagerWriteCapability},
-			toolspkg.ToolIDLayoutFrameResize: {
-				toolspkg.RiskMutating,
-				false,
-				false,
-				windowManagerWriteCapability,
-			},
 			toolspkg.ToolIDLayoutBalance:  {toolspkg.RiskMutating, false, false, windowManagerWriteCapability},
 			toolspkg.ToolIDLayoutUndo:     {toolspkg.RiskMutating, false, false, windowManagerWriteCapability},
 			toolspkg.ToolIDLayoutRedo:     {toolspkg.RiskMutating, false, false, windowManagerWriteCapability},
@@ -1789,8 +1778,6 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__layout_export", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
-		{id: "compozy__layout_frame_resize", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__layout_get", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
 		{id: "compozy__layout_preview", risk: toolspkg.RiskRead,
@@ -2086,11 +2073,7 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__window_close", risk: toolspkg.RiskDestructive,
 			readOnly: false, destructive: true, openWorld: false},
-		{id: "compozy__window_float", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__window_focus", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__window_group", risk: toolspkg.RiskMutating,
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__vault_list", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
@@ -2108,11 +2091,7 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__window_reorder", risk: toolspkg.RiskMutating,
 			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__window_resize", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__window_swap", risk: toolspkg.RiskMutating,
-			readOnly: false, destructive: false, openWorld: false},
-		{id: "compozy__window_zoom", risk: toolspkg.RiskMutating,
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__worktree_create", risk: toolspkg.RiskMutating,
 			readOnly: false, destructive: false, openWorld: false},
@@ -2935,10 +2914,9 @@ func assertWindowManagerMoveSchema(t *testing.T, raw json.RawMessage) {
 			valid: true,
 		},
 		{
-			name: "Should accept empty placement as a deprecated tab placement",
+			name: "Should reject an empty placement",
 			payload: `{"expected_revision":1,"window_id":"window-a",` +
 				`"destination_desktop_id":"desktop-b","placement":""}`,
-			valid: true,
 		},
 		{
 			name: "Should accept structural group relocation onto a target",
@@ -2948,19 +2926,17 @@ func assertWindowManagerMoveSchema(t *testing.T, raw json.RawMessage) {
 			valid: true,
 		},
 		{
-			name: "Should accept a frame relocation with a floating rectangle",
+			name: "Should reject a floating rectangle",
 			payload: `{"expected_revision":1,"window_id":"window-a",` +
 				`"destination_desktop_id":"desktop-b","move_group":true,` +
 				`"floating_rect":{"x":0,"y":0,"width":0.5,"height":0.5}}`,
-			valid: true,
 		},
 		{
-			name: "Should accept a deprecated floating rectangle on group relocation",
+			name: "Should reject a floating rectangle on group relocation",
 			payload: `{"expected_revision":1,"window_id":"window-a",` +
 				`"destination_desktop_id":"desktop-b","move_group":true,` +
 				`"target_window_id":"window-b",` +
 				`"floating_rect":{"x":0,"y":0,"width":0.5,"height":0.5}}`,
-			valid: true,
 		},
 		{
 			name:    "Should reject an unknown placement",
@@ -3015,10 +2991,10 @@ func assertWindowManagerPreviewSchema(t *testing.T, raw json.RawMessage) {
 		},
 		{name: "Should reject a client-local desktop switch without a client", commandID: "desktop.switch"},
 		{name: "Should reject a client-local window focus without a client", commandID: "window.focus"},
-		{name: "Should accept a durable window zoom without a client", commandID: "window.zoom", valid: true},
-		{name: "Should accept window stack group", commandID: "window.stack.group", valid: true},
-		{name: "Should accept window stack reorder", commandID: "window.stack.reorder", valid: true},
-		{name: "Should accept window stack activation", commandID: "window.stack.set_active", valid: true},
+		{name: "Should reject a retired window zoom", commandID: "window.zoom", valid: false},
+		{name: "Should reject retired window stack group", commandID: "window.stack.group", valid: false},
+		{name: "Should reject retired window stack reorder", commandID: "window.stack.reorder", valid: false},
+		{name: "Should reject retired window stack activation", commandID: "window.stack.set_active", valid: false},
 		{name: "Should accept window pin", commandID: "window.pin", valid: true},
 		{name: "Should accept window reopen", commandID: "window.reopen", valid: true},
 	}
@@ -3067,12 +3043,11 @@ func assertWindowManagerResultSchemas(t *testing.T, commandRaw, previewRaw json.
 		"changes",
 		"client",
 		"command_id",
-		"deprecations",
 		"diagnostics",
 		"rebased_from",
 		"revision",
 		"workspace_id",
-	}, []string{"applied", "changes", "command_id", "deprecations", "diagnostics", "revision", "workspace_id"})
+	}, []string{"applied", "changes", "command_id", "diagnostics", "revision", "workspace_id"})
 	assertWindowManagerChangesSchema(t, "window manager command output", command.Properties["changes"])
 
 	var preview resultSchema
@@ -3084,12 +3059,11 @@ func assertWindowManagerResultSchemas(t *testing.T, commandRaw, previewRaw json.
 		"changes",
 		"client",
 		"command_id",
-		"deprecations",
 		"diagnostics",
 		"revision",
 		"snapshot",
 		"workspace_id",
-	}, []string{"changed", "changes", "command_id", "deprecations", "diagnostics", "revision", "snapshot", "workspace_id"})
+	}, []string{"changed", "changes", "command_id", "diagnostics", "revision", "snapshot", "workspace_id"})
 	assertWindowManagerChangesSchema(t, "window manager preview output", preview.Properties["changes"])
 }
 
@@ -3105,10 +3079,7 @@ func assertWindowManagerChangesSchema(t *testing.T, owner string, raw json.RawMe
 	assertSchemaFields(t, owner+" changes", changes, []string{
 		"client_ids",
 		"desktop_ids",
-		"group_ids",
 		"node_ids",
-		"stack_grouped",
-		"stack_ungrouped",
 		"tab_ids",
 		"tab_split",
 		"tab_unsplit",
@@ -3980,7 +3951,6 @@ func windowManagerExpectedToolIDs() []toolspkg.ToolID {
 		toolspkg.ToolIDLayoutArrange,
 		toolspkg.ToolIDLayoutBalance,
 		toolspkg.ToolIDLayoutExport,
-		toolspkg.ToolIDLayoutFrameResize,
 		toolspkg.ToolIDLayoutGet,
 		toolspkg.ToolIDLayoutPreview,
 		toolspkg.ToolIDLayoutRedo,
@@ -3989,9 +3959,7 @@ func windowManagerExpectedToolIDs() []toolspkg.ToolID {
 		toolspkg.ToolIDLayoutValidate,
 		toolspkg.ToolIDWindowActivate,
 		toolspkg.ToolIDWindowClose,
-		toolspkg.ToolIDWindowFloat,
 		toolspkg.ToolIDWindowFocus,
-		toolspkg.ToolIDWindowGroup,
 		toolspkg.ToolIDWindowList,
 		toolspkg.ToolIDWindowMove,
 		toolspkg.ToolIDWindowNavigate,
@@ -3999,9 +3967,7 @@ func windowManagerExpectedToolIDs() []toolspkg.ToolID {
 		toolspkg.ToolIDWindowPin,
 		toolspkg.ToolIDWindowReopen,
 		toolspkg.ToolIDWindowReorder,
-		toolspkg.ToolIDWindowResize,
 		toolspkg.ToolIDWindowSwap,
-		toolspkg.ToolIDWindowZoom,
 	}
 }
 
@@ -4145,7 +4111,6 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__goal_report",
 			"compozy__layout_arrange",
 			"compozy__layout_balance",
-			"compozy__layout_frame_resize",
 			"compozy__layout_redo",
 			"compozy__layout_resize",
 			"compozy__layout_undo",
@@ -4193,18 +4158,14 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__terminal_request_input",
 			"compozy__tool_call", // Only the target can execute. Its own approval policy still applies.
 			"compozy__window_activate",
-			"compozy__window_float",
 			"compozy__window_focus",
-			"compozy__window_group",
 			"compozy__window_move",
 			"compozy__window_navigate",
 			"compozy__window_open",
 			"compozy__window_pin",
 			"compozy__window_reopen",
 			"compozy__window_reorder",
-			"compozy__window_resize",
 			"compozy__window_swap",
-			"compozy__window_zoom",
 			"compozy__workspace_folder_create",
 			"compozy__workspace_folder_delete",
 			"compozy__workspace_folder_rename",
@@ -4396,7 +4357,6 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__layout_apply":                           false,
 			"compozy__layout_arrange":                         false,
 			"compozy__layout_balance":                         false,
-			"compozy__layout_frame_resize":                    false,
 			"compozy__layout_redo":                            false,
 			"compozy__layout_resize":                          false,
 			"compozy__layout_undo":                            false,
@@ -4496,18 +4456,14 @@ func TestCheckInWritableInventory(t *testing.T) {
 			toolspkg.ToolIDToolCall:                           false, // The target determines whether a check-in can write.
 			"compozy__window_activate":                        false,
 			"compozy__window_close":                           false,
-			"compozy__window_float":                           false,
 			"compozy__window_focus":                           false,
-			"compozy__window_group":                           false,
 			"compozy__window_move":                            false,
 			"compozy__window_navigate":                        false,
 			"compozy__window_open":                            false,
 			"compozy__window_pin":                             false,
 			"compozy__window_reopen":                          false,
 			"compozy__window_reorder":                         false,
-			"compozy__window_resize":                          false,
 			"compozy__window_swap":                            false,
-			"compozy__window_zoom":                            false,
 			"compozy__workspace_archive":                      false,
 			"compozy__workspace_folder_create":                false,
 			"compozy__workspace_folder_delete":                false,

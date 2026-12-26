@@ -390,8 +390,7 @@ func TestTabTransitionChanges(t *testing.T) {
 			split   bool
 		}{
 			{ArrangeLayoutCommand{DesktopID: "desktop-default", WindowIDs: []WindowID{"b", "c"}, Arrangement: ArrangementHorizontal}, true},
-			{ArrangeLayoutCommand{DesktopID: "desktop-default", WindowIDs: []WindowID{"b", "c"}, Arrangement: ArrangementStack}, false},
-			{GroupWindowsCommand{TargetWindowID: "c", WindowIDs: []WindowID{"b"}}, false},
+			{MoveWindowCommand{WindowID: "b", DestinationDesktopID: "desktop-default", Placement: DropTab}, false},
 		} {
 			e := threeTabs(t)
 			splitTestWindows(t, e, "a", "b")

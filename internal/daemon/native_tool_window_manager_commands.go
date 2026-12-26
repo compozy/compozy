@@ -78,10 +78,6 @@ func (payload windowManagerDesktopDeletePayload) command() windowmanager.Command
 }
 
 func (payload windowManagerWindowOpenPayload) command() windowmanager.Command {
-	var rect windowmanager.NormalizedRect
-	if payload.FloatingRect != nil {
-		rect = *payload.FloatingRect
-	}
 	var route windowmanager.RouteIntent
 	if payload.Route != nil {
 		route = *payload.Route
@@ -94,14 +90,11 @@ func (payload windowManagerWindowOpenPayload) command() windowmanager.Command {
 			InstanceKey:         windowManagerOptionalString[string](payload.InstanceKey),
 			Route:               route,
 			DesktopID:           windowmanager.DesktopID(strings.TrimSpace(payload.DesktopID)),
-			FloatingRect:        rect,
 			InsertTiled:         payload.InsertTiled,
 			InsertEdge:          windowmanager.DropPlacement(strings.TrimSpace(payload.InsertEdge)),
-			Floating:            payload.Floating,
 			StackTargetWindowID: windowManagerOptionalString[windowmanager.WindowID](payload.StackTargetWindowID),
 			BesideWindowID:      windowManagerOptionalString[windowmanager.WindowID](payload.BesideWindowID),
 		},
-		RestoreWindowID: windowManagerOptionalString[windowmanager.WindowID](payload.RestoreWindowID),
 	}
 }
 
@@ -130,16 +123,7 @@ func (payload windowManagerWindowClosePayload) command() windowmanager.Command {
 	}
 	return windowmanager.CloseWindowCommand{
 		WindowID: windowmanager.WindowID(strings.TrimSpace(payload.WindowID)),
-		Minimize: payload.Minimize,
 		Scope:    scope,
-	}
-}
-
-func (payload windowManagerWindowGroupPayload) command() windowmanager.Command {
-	return windowmanager.GroupWindowsCommand{
-		TargetWindowID: windowmanager.WindowID(strings.TrimSpace(payload.TargetWindowID)),
-		WindowIDs:      windowManagerStringIDs[windowmanager.WindowID](payload.WindowIDs),
-		InsertIndex:    payload.InsertIndex,
 	}
 }
 
@@ -175,21 +159,17 @@ func (payload windowManagerWindowFocusPayload) command() windowmanager.Command {
 }
 
 func (payload windowManagerWindowMovePayload) command() windowmanager.Command {
+	placement := windowmanager.DropTab
+	if payload.Placement != nil {
+		placement = windowmanager.DropPlacement(strings.TrimSpace(*payload.Placement))
+	}
 	return windowmanager.MoveWindowCommand{
 		WindowID:             windowmanager.WindowID(strings.TrimSpace(payload.WindowID)),
 		DestinationDesktopID: windowmanager.DesktopID(strings.TrimSpace(payload.DestinationDesktopID)),
 		TargetWindowID:       windowManagerOptionalString[windowmanager.WindowID](payload.TargetWindowID),
 		TargetTabID:          windowManagerOptionalString[windowmanager.TabID](payload.TargetTabID),
-		Placement:            windowmanager.DropPlacement(strings.TrimSpace(payload.Placement)),
-		FloatingRect:         payload.FloatingRect,
+		Placement:            placement,
 		MoveGroup:            payload.MoveGroup,
-	}
-}
-
-func (payload windowManagerWindowResizePayload) command() windowmanager.Command {
-	return windowmanager.ResizeWindowCommand{
-		WindowID: windowmanager.WindowID(strings.TrimSpace(payload.WindowID)),
-		Frame:    payload.Frame,
 	}
 }
 
@@ -200,30 +180,12 @@ func (payload windowManagerWindowSwapPayload) command() windowmanager.Command {
 	}
 }
 
-func (payload windowManagerWindowFloatPayload) command() windowmanager.Command {
-	return windowmanager.ToggleFloatingCommand{
-		WindowID:     windowmanager.WindowID(strings.TrimSpace(payload.WindowID)),
-		FloatingRect: payload.FloatingRect,
-	}
-}
-
-func (payload windowManagerWindowZoomPayload) command() windowmanager.Command {
-	return windowmanager.ZoomWindowCommand{WindowID: windowmanager.WindowID(strings.TrimSpace(payload.WindowID))}
-}
-
 func (payload windowManagerLayoutArrangePayload) command() windowmanager.Command {
-	var frame windowmanager.NormalizedRect
-	if payload.Frame != nil {
-		frame = *payload.Frame
-	}
 	return windowmanager.ArrangeLayoutCommand{
 		DesktopID:   windowmanager.DesktopID(strings.TrimSpace(payload.DesktopID)),
 		WindowIDs:   windowManagerStringIDs[windowmanager.WindowID](payload.WindowIDs),
 		Arrangement: windowmanager.Arrangement(strings.TrimSpace(payload.Arrangement)),
-		Frame:       frame,
-		GroupID:     windowmanager.GroupID(strings.TrimSpace(payload.GroupID)),
 		ResourceID:  strings.TrimSpace(payload.ResourceID),
-		KeepFrames:  payload.KeepFrames,
 	}
 }
 
@@ -235,24 +197,9 @@ func (payload windowManagerLayoutResizePayload) command() windowmanager.Command 
 	}
 }
 
-func (payload windowManagerLayoutFrameResizePayload) command() windowmanager.Command {
-	edits := make([]windowmanager.GroupFrameEdit, 0, len(payload.Edits))
-	for _, edit := range payload.Edits {
-		edits = append(edits, windowmanager.GroupFrameEdit{
-			GroupID: windowmanager.GroupID(strings.TrimSpace(edit.GroupID)),
-			Frame:   edit.Frame,
-		})
-	}
-	return windowmanager.FrameResizeLayoutCommand{
-		DesktopID: windowmanager.DesktopID(strings.TrimSpace(payload.DesktopID)),
-		Edits:     edits,
-	}
-}
-
 func (payload windowManagerLayoutBalancePayload) command() windowmanager.Command {
 	return windowmanager.BalanceLayoutCommand{
 		TabID:   windowManagerOptionalString[windowmanager.TabID](payload.TabID),
-		GroupID: windowManagerOptionalString[windowmanager.GroupID](payload.GroupID),
 		SplitID: windowManagerOptionalString[windowmanager.NodeID](payload.SplitID),
 	}
 }
@@ -274,19 +221,12 @@ func decodeWindowManagerPreviewCommand(
 		windowmanager.CommandWindowClose,
 		windowmanager.CommandWindowFocus,
 		windowmanager.CommandWindowMove,
-		windowmanager.CommandWindowResize,
 		windowmanager.CommandWindowSwap,
-		windowmanager.CommandWindowToggleFloating,
-		windowmanager.CommandWindowZoom,
-		windowmanager.CommandWindowStackGroup,
-		windowmanager.CommandWindowStackReorder,
-		windowmanager.CommandWindowStackSetActive,
 		windowmanager.CommandWindowPin,
 		windowmanager.CommandWindowReopen:
 		return decodeWindowManagerWindowPreviewCommand(id, commandID, raw)
 	case windowmanager.CommandLayoutArrange,
 		windowmanager.CommandLayoutResize,
-		windowmanager.CommandLayoutFrameResize,
 		windowmanager.CommandLayoutBalance,
 		windowmanager.CommandLayoutUndo,
 		windowmanager.CommandLayoutRedo:
@@ -333,39 +273,10 @@ func decodeWindowManagerWindowPreviewCommand(
 		return decodeWindowManagerPreviewPayload(id, raw, windowManagerWindowFocusPayload.command)
 	case windowmanager.CommandWindowMove:
 		return decodeWindowManagerPreviewPayload(id, raw, windowManagerWindowMovePayload.command)
-	case windowmanager.CommandWindowResize:
-		return decodeWindowManagerPreviewPayload(id, raw, windowManagerWindowResizePayload.command)
 	case windowmanager.CommandWindowSwap:
 		return decodeWindowManagerPreviewPayload(id, raw, windowManagerWindowSwapPayload.command)
-	case windowmanager.CommandWindowToggleFloating:
-		return decodeWindowManagerPreviewPayload(id, raw, windowManagerWindowFloatPayload.command)
-	case windowmanager.CommandWindowZoom:
-		return decodeWindowManagerPreviewPayload(id, raw, windowManagerWindowZoomPayload.command)
-	case windowmanager.CommandWindowStackGroup:
-		return decodeWindowManagerPreviewPayload(id, raw, windowManagerWindowGroupPayload.command)
-	case windowmanager.CommandWindowStackReorder:
-		return decodeWindowManagerPreviewPayload(
-			id,
-			raw,
-			func(p windowManagerWindowReorderPayload) windowmanager.Command {
-				return windowmanager.ReorderStackCommand{
-					WindowID: windowmanager.WindowID(strings.TrimSpace(p.WindowID)),
-					Index:    p.Index,
-				}
-			},
-		)
 	case windowmanager.CommandWindowTabReorder:
 		return decodeWindowManagerPreviewPayload(id, raw, windowManagerWindowReorderPayload.command)
-	case windowmanager.CommandWindowStackSetActive:
-		return decodeWindowManagerPreviewPayload(
-			id,
-			raw,
-			func(p windowManagerWindowActivatePayload) windowmanager.Command {
-				return windowmanager.SetStackActiveCommand{
-					WindowID: windowmanager.WindowID(strings.TrimSpace(p.WindowID)),
-				}
-			},
-		)
 	case windowmanager.CommandWindowTabActivate:
 		return decodeWindowManagerPreviewPayload(id, raw, windowManagerWindowActivatePayload.command)
 	case windowmanager.CommandWindowPin:
@@ -387,8 +298,6 @@ func decodeWindowManagerLayoutPreviewCommand(
 		return decodeWindowManagerPreviewPayload(id, raw, windowManagerLayoutArrangePayload.command)
 	case windowmanager.CommandLayoutResize:
 		return decodeWindowManagerPreviewPayload(id, raw, windowManagerLayoutResizePayload.command)
-	case windowmanager.CommandLayoutFrameResize:
-		return decodeWindowManagerPreviewPayload(id, raw, windowManagerLayoutFrameResizePayload.command)
 	case windowmanager.CommandLayoutBalance:
 		return decodeWindowManagerPreviewPayload(id, raw, windowManagerLayoutBalancePayload.command)
 	case windowmanager.CommandLayoutUndo:

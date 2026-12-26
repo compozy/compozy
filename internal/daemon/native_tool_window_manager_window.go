@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"strings"
 
 	"github.com/compozy/compozy/internal/cmdpalette/corecmds"
@@ -27,21 +26,11 @@ func (n *daemonNativeTools) windowList(
 	windows := windowManagerSortedWindows(
 		snapshot,
 		windowmanager.DesktopID(input.DesktopID),
-		input.IncludeMinimized,
 	)
 	payload := windowManagerWindowsResult{
 		WorkspaceID: snapshot.WorkspaceID,
 		Revision:    snapshot.Revision,
 		Windows:     windows,
-	}
-	payload.Deprecations = []windowmanager.Deprecation{}
-	if input.IncludeMinimized {
-		payload.Deprecations = append(
-			payload.Deprecations,
-			windowmanager.SurfaceDeprecation("compozy__window_list.include_minimized"),
-		)
-		windowManagerSurfaceDeprecationLogger(slog.Default(), nil)(ctx,
-			windowmanager.CommandRequest{Actor: windowManagerActor(scope)}, payload.Deprecations)
 	}
 	return structuredResult(payload, fmt.Sprintf("listed %d windows at revision %d", len(windows), payload.Revision))
 }
@@ -55,8 +44,8 @@ func (n *daemonNativeTools) windowOpen(
 	if err := decodeWindowManagerInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	app, _ := windowmanager.RetiredApp(strings.TrimSpace(input.App))
-	if strings.TrimSpace(input.RestoreWindowID) == "" && !corecmds.RegisteredApp(app) {
+	app := strings.TrimSpace(input.App)
+	if !corecmds.RegisteredApp(app) {
 		return toolspkg.ToolResult{}, windowManagerInvalidInput(
 			req.ToolID,
 			fmt.Errorf("unregistered window app %q: %w", app, windowmanager.ErrInvalidCommand),
@@ -116,48 +105,12 @@ func (n *daemonNativeTools) windowMove(
 	return n.executeWindowManagerCommand(ctx, scope, req, input.windowManagerMutationInput, input.command())
 }
 
-func (n *daemonNativeTools) windowResize(
-	ctx context.Context,
-	scope toolspkg.Scope,
-	req toolspkg.CallRequest,
-) (toolspkg.ToolResult, error) {
-	var input windowManagerWindowResizeInput
-	if err := decodeWindowManagerInput(req, &input); err != nil {
-		return toolspkg.ToolResult{}, err
-	}
-	return n.executeWindowManagerCommand(ctx, scope, req, input.windowManagerMutationInput, input.command())
-}
-
 func (n *daemonNativeTools) windowSwap(
 	ctx context.Context,
 	scope toolspkg.Scope,
 	req toolspkg.CallRequest,
 ) (toolspkg.ToolResult, error) {
 	var input windowManagerWindowSwapInput
-	if err := decodeWindowManagerInput(req, &input); err != nil {
-		return toolspkg.ToolResult{}, err
-	}
-	return n.executeWindowManagerCommand(ctx, scope, req, input.windowManagerMutationInput, input.command())
-}
-
-func (n *daemonNativeTools) windowFloat(
-	ctx context.Context,
-	scope toolspkg.Scope,
-	req toolspkg.CallRequest,
-) (toolspkg.ToolResult, error) {
-	var input windowManagerWindowFloatInput
-	if err := decodeWindowManagerInput(req, &input); err != nil {
-		return toolspkg.ToolResult{}, err
-	}
-	return n.executeWindowManagerCommand(ctx, scope, req, input.windowManagerMutationInput, input.command())
-}
-
-func (n *daemonNativeTools) windowZoom(
-	ctx context.Context,
-	scope toolspkg.Scope,
-	req toolspkg.CallRequest,
-) (toolspkg.ToolResult, error) {
-	var input windowManagerWindowZoomInput
 	if err := decodeWindowManagerInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
 	}

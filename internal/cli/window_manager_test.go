@@ -333,42 +333,6 @@ func TestUnixSocketClientWindowManagerRoutes(t *testing.T) {
 }
 
 func TestWindowManagerMutationCommands(t *testing.T) {
-	// Invariant: deprecated --app values remain accepted with an actionable stderr warning; CLI suite owns flag behavior.
-	t.Run("Should warn when opening a retired app [IT-014]", func(t *testing.T) {
-		t.Parallel()
-		client := newWindowManagerCommandStub()
-		client.executeFn = func(_ context.Context, _ string, request contract.WindowManagerCommandRequest) (contract.WindowManagerResult, error) {
-			if request.Actor.Kind != "cli" || !strings.Contains(string(request.Payload), `"app":"jobs"`) {
-				t.Fatalf("request=%+v", request)
-			}
-			return windowManagerTestResult(), nil
-		}
-		stdout, stderr, err := executeRootCommand(
-			t,
-			newTestDeps(t, client),
-			"window",
-			"open",
-			"--workspace",
-			"w1",
-			"--revision",
-			"7",
-			"--app",
-			"jobs",
-			"--pathname",
-			"/jobs",
-			"--search-json",
-			"{}",
-			"-o",
-			"json",
-		)
-		if err != nil || stdout == "" ||
-			!strings.Contains(
-				stderr,
-				`warning: app "jobs" is deprecated and will be removed in v0.5.0; use "automations"`,
-			) {
-			t.Fatalf("stdout=%s stderr=%s err=%v", stdout, stderr, err)
-		}
-	})
 	t.Parallel()
 
 	tests := []struct {
@@ -450,10 +414,10 @@ func TestWindowManagerMutationCommands(t *testing.T) {
 		{
 			name:            "Should open a window",
 			commandID:       contract.WindowManagerCommandWindowOpen,
-			expectedPayload: `{"window":{"id":"win-3","app":"tasks","route":{"pathname":"/tasks","search":{"status":"open"}},"desktop_id":"d1","floating_rect":{"x":0.1,"y":0.2,"width":0.5,"height":0.6},"stack_target_window_id":"win-1"}}`,
+			expectedPayload: `{"window":{"id":"win-3","app":"tasks","route":{"pathname":"/tasks","search":{"status":"open"}},"desktop_id":"d1","stack_target_window_id":"win-1"}}`,
 			args: []string{
 				"window", "open", "--workspace", "w1", "--revision", "7", "--id", "win-3", "--app", "tasks",
-				"--desktop", "d1", "--rect", "0.1,0.2,0.5,0.6", "--pathname", "/tasks",
+				"--desktop", "d1", "--pathname", "/tasks",
 				"--search-json", `{"status":"open"}`, "--stack-target", "win-1",
 			},
 			expectedRoute: &windowmanager.RouteIntent{
@@ -491,25 +455,6 @@ func TestWindowManagerMutationCommands(t *testing.T) {
 				"--pathname", "/new-tab", "--search-json", "{}", "--tiled", "--edge", "bottom",
 			},
 			expectedRoute: &windowmanager.RouteIntent{Pathname: "/new-tab", Search: windowmanager.RouteSearch{}},
-		},
-		{
-			name:            "Should open an explicit floating window",
-			commandID:       contract.WindowManagerCommandWindowOpen,
-			expectedPayload: `{"window":{"app":"tasks","route":{"pathname":"/tasks","search":{}},"desktop_id":"","floating":true}}`,
-			args: []string{
-				"window", "open", "--workspace", "w1", "--revision", "7", "--app", "tasks",
-				"--pathname", "/tasks", "--search-json", "{}", "--floating",
-			},
-			expectedRoute: &windowmanager.RouteIntent{Pathname: "/tasks", Search: windowmanager.RouteSearch{}},
-		},
-		{
-			name:            "Should group windows at an insertion index",
-			commandID:       contract.WindowManagerCommandWindowStackGroup,
-			expectedPayload: `{"target_window_id":"win-1","window_ids":["win-2","win-3"],"insert_index":1}`,
-			args: []string{
-				"window", "group", "--workspace", "w1", "--revision", "7", "--target", "win-1",
-				"--windows", "win-2,win-3", "--insert-index", "1",
-			},
 		},
 		{
 			name:            "Should reorder a tab",
@@ -641,7 +586,7 @@ func TestWindowManagerMutationCommands(t *testing.T) {
 		{
 			name:            "Should close a window",
 			commandID:       contract.WindowManagerCommandWindowClose,
-			expectedPayload: `{"window_id":"win-1","minimize":true}`,
+			expectedPayload: `{"window_id":"win-1"}`,
 			args: []string{
 				"window",
 				"close",
@@ -651,7 +596,6 @@ func TestWindowManagerMutationCommands(t *testing.T) {
 				"7",
 				"--id",
 				"win-1",
-				"--minimize",
 			},
 		},
 		{
@@ -691,36 +635,11 @@ func TestWindowManagerMutationCommands(t *testing.T) {
 			},
 		},
 		{
-			name:      "Should accept an ignored rectangle while moving a tab",
-			commandID: contract.WindowManagerCommandWindowMove,
-			expectedPayload: `{"window_id":"win-1","destination_desktop_id":"d2","placement":"tab",` +
-				`"floating_rect":{"x":0.1,"y":0.1,"width":0.5,"height":0.5},"move_group":true}`,
-			args: []string{
-				"window", "move", "--workspace", "w1", "--revision", "7", "--id", "win-1", "--desktop", "d2",
-				"--group", "--rect", "0.1,0.1,0.5,0.5",
-			},
-		},
-		{
 			name:            "Should swap two windows",
 			commandID:       contract.WindowManagerCommandWindowSwap,
 			expectedPayload: `{"first_window_id":"win-1","second_window_id":"win-2"}`,
 			args: []string{
 				"window", "swap", "--workspace", "w1", "--revision", "7", "--first", "win-1", "--second", "win-2",
-			},
-		},
-		{
-			name:            "Should toggle floating placement",
-			commandID:       contract.WindowManagerCommandWindowToggleFloating,
-			expectedPayload: `{"window_id":"win-1"}`,
-			args:            []string{"window", "float", "--workspace", "w1", "--revision", "7", "--id", "win-1"},
-		},
-		{
-			name:            "Should zoom a window for an explicit client",
-			commandID:       contract.WindowManagerCommandWindowZoom,
-			expectedPayload: `{"window_id":"win-1"}`,
-			expectedClient:  "browser-a",
-			args: []string{
-				"window", "zoom", "--workspace", "w1", "--revision", "7", "--client", "browser-a", "--id", "win-1",
 			},
 		},
 		{
@@ -730,15 +649,6 @@ func TestWindowManagerMutationCommands(t *testing.T) {
 			args: []string{
 				"layout", "arrange", "--workspace", "w1", "--revision", "7", "--desktop", "d1", "--window", "win-1",
 				"--window", "win-2", "--arrangement", "horizontal",
-			},
-		},
-		{
-			name:            "Should arrange explicit windows keeping their tab frames whole",
-			commandID:       contract.WindowManagerCommandLayoutArrange,
-			expectedPayload: `{"desktop_id":"d1","window_ids":["win-1","win-2"],"arrangement":"main_stack","keep_frames":true}`,
-			args: []string{
-				"layout", "arrange", "--workspace", "w1", "--revision", "7", "--desktop", "d1", "--window", "win-1",
-				"--window", "win-2", "--arrangement", "main_stack", "--keep-frames",
 			},
 		},
 		{
@@ -756,14 +666,6 @@ func TestWindowManagerMutationCommands(t *testing.T) {
 			args: []string{
 				"layout", "resize", "--workspace", "w1", "--revision", "7", "--split", "node-1", "--boundary", "0",
 				"--delta", "0.1",
-			},
-		},
-		{
-			name:            "Should balance a group",
-			commandID:       contract.WindowManagerCommandLayoutBalance,
-			expectedPayload: `{"group_id":"group-1"}`,
-			args: []string{
-				"layout", "balance", "--workspace", "w1", "--revision", "7", "--group", "group-1",
 			},
 		},
 		{
@@ -1136,7 +1038,7 @@ func TestWindowManagerLayoutRawCommands(t *testing.T) {
 			workspace string,
 			request contract.WindowManagerCommandRequest,
 		) (contract.WindowManagerPreview, error) {
-			if workspace != "w1" || request.CommandID != contract.WindowManagerCommandWindowZoom ||
+			if workspace != "w1" || request.CommandID != contract.WindowManagerCommandWindowTabActivate ||
 				request.ClientID == nil || *request.ClientID != "browser-a" || string(request.Payload) != `{"window_id":"win-1"}` {
 				t.Fatalf("preview request = %#v payload=%s", request, request.Payload)
 			}
@@ -1144,7 +1046,7 @@ func TestWindowManagerLayoutRawCommands(t *testing.T) {
 		}
 		output, _, err := executeRootCommand(
 			t, newTestDeps(t, client), "layout", "preview", "--workspace", "w1", "--revision", "7",
-			"--client", "browser-a", "--command", "window.zoom", "--payload", `{"window_id":"win-1"}`, "-o", "json",
+			"--client", "browser-a", "--command", "window.tab.activate", "--payload", `{"window_id":"win-1"}`, "-o", "json",
 		)
 		if err != nil {
 			t.Fatalf("layout preview error = %v", err)
@@ -1534,27 +1436,6 @@ func TestWindowManagerCommandsRejectInvalidInputBeforeTransport(t *testing.T) {
 			wantError: "--target or --tab is required for structural placement",
 		},
 		{
-			name: "Should reject rectangles outside the unit square",
-			args: []string{
-				"window",
-				"open",
-				"--workspace",
-				"w1",
-				"--revision",
-				"1",
-				"--app",
-				"tasks",
-				"--rect",
-				"0.8,0.8,0.5,0.5",
-				"--pathname",
-				"/tasks",
-				"--search-json",
-				`{}`,
-			},
-			wantKind: windowManagerCLIValidationOutOfBounds, wantField: windowManagerRectFlag,
-			wantError: "contained in the normalized unit square",
-		},
-		{
 			name: "Should require a pathname when opening a window",
 			args: []string{
 				"window", "open", "--workspace", "w1", "--revision", "1", "--app", "tasks",
@@ -1600,24 +1481,6 @@ func TestWindowManagerCommandsRejectInvalidInputBeforeTransport(t *testing.T) {
 			wantError: "unsupported --mode",
 		},
 		{
-			name: "Should reject minimize with a group close scope",
-			args: []string{
-				"window", "close", "--workspace", "w1", "--revision", "1", "--id", "win-1",
-				"--minimize", "--scope", "group",
-			},
-			wantKind: windowManagerCLIValidationConflicting, wantField: "scope",
-			wantError: "--minimize cannot be combined with a non-tab --scope",
-		},
-		{
-			name: "Should reject malformed window group lists",
-			args: []string{
-				"window", "group", "--workspace", "w1", "--revision", "1", "--target", "win-1",
-				"--windows", "win-2,,win-3",
-			},
-			wantKind: windowManagerCLIValidationInvalidValue, wantField: "windows",
-			wantError: "non-empty comma-separated IDs",
-		},
-		{
 			name: "Should reject unknown preview commands",
 			args: []string{
 				"layout",
@@ -1644,15 +1507,6 @@ func TestWindowManagerCommandsRejectInvalidInputBeforeTransport(t *testing.T) {
 			wantError: "--resource cannot be combined with --desktop",
 		},
 		{
-			name: "Should reject keep-frames with a declarative resource",
-			args: []string{
-				"layout", "arrange", "--workspace", "w1", "--revision", "1", "--resource", "focused-work",
-				"--keep-frames",
-			},
-			wantKind: windowManagerCLIValidationConflicting, wantField: windowManagerResourceFlag,
-			wantError: "--resource cannot be combined with --keep-frames",
-		},
-		{
 			name: "Should reject incomplete inline arrangement mode",
 			args: []string{
 				"layout", "arrange", "--workspace", "w1", "--revision", "1", "--desktop", "d1", "--window", "win-1",
@@ -1668,15 +1522,6 @@ func TestWindowManagerCommandsRejectInvalidInputBeforeTransport(t *testing.T) {
 			wantKind:  windowManagerCLIValidationInvalidValue,
 			wantField: windowManagerClientFlag,
 			wantError: "--client must not be blank",
-		},
-		{
-			name: "Should reject an explicit false tiled flag during restore",
-			args: []string{
-				"window", "open", "--workspace", "w1", "--revision", "1", "--restore", "win-1", "--tiled=false",
-			},
-			wantKind:  windowManagerCLIValidationConflicting,
-			wantField: "restore",
-			wantError: "--restore cannot be combined with new-window flags",
 		},
 		{
 			name: "Should reject an edge without a tiled insert",
@@ -1697,25 +1542,6 @@ func TestWindowManagerCommandsRejectInvalidInputBeforeTransport(t *testing.T) {
 			wantKind:  windowManagerCLIValidationInvalidValue,
 			wantField: "edge",
 			wantError: "--edge must be left, right, top or bottom",
-		},
-		{
-			name: "Should reject an edge during restore",
-			args: []string{
-				"window", "open", "--workspace", "w1", "--revision", "1", "--restore", "win-1", "--edge", "right",
-			},
-			wantKind:  windowManagerCLIValidationConflicting,
-			wantField: "restore",
-			wantError: "--restore cannot be combined with new-window flags",
-		},
-		{
-			name: "Should reject a stack target during restore",
-			args: []string{
-				"window", "open", "--workspace", "w1", "--revision", "1", "--restore", "win-1",
-				"--stack-target", "win-2",
-			},
-			wantKind:  windowManagerCLIValidationConflicting,
-			wantField: "restore",
-			wantError: "--restore cannot be combined with new-window flags",
 		},
 		{
 			name: "Should reject simultaneous window and tab targets",
@@ -2167,8 +1993,8 @@ func decodeWindowManagerCommandJSON(t *testing.T, value string, target any) {
 }
 
 // IT-011: Cobra flags, warning channels and real command reduction share this CLI suite.
-func TestWindowManagerTabCLICompatibility(t *testing.T) {
-	t.Run("Should warn for float and execute tab reorder and default move", func(t *testing.T) {
+func TestWindowManagerTabCLI(t *testing.T) {
+	t.Run("Should reorder tabs and use tab placement for a default move", func(t *testing.T) {
 		t.Parallel()
 		manager, err := windowmanager.NewService(
 			windowmanager.NewMemoryRepository(),
@@ -2227,7 +2053,7 @@ func TestWindowManagerTabCLICompatibility(t *testing.T) {
 			"{}",
 		)
 		desktop := string(opened.Snapshot.Windows["win-a"].DesktopID)
-		opened, _ = run(
+		run(
 			"window",
 			"open",
 			"--id",
@@ -2239,12 +2065,6 @@ func TestWindowManagerTabCLICompatibility(t *testing.T) {
 			"--search-json",
 			"{}",
 		)
-		before := opened.Snapshot.Revision
-		noOp, warning := run("window", "float", "--id", "win-a")
-		wantWarning := "warning: `window float` is deprecated and does nothing; floating windows were removed. It will be deleted in v0.8.0.\n"
-		if warning != wantWarning || noOp.Applied || noOp.Snapshot.Revision != before || len(noOp.Deprecations) != 1 {
-			t.Fatalf("no-op=%+v stderr=%q", noOp, warning)
-		}
 		reordered, warning := run("window", "reorder", "win-b", "--index", "0")
 		if warning != "" || !reordered.Applied ||
 			reordered.Snapshot.Desktops[0].Tabs[0].ID != reordered.Snapshot.Windows["win-b"].TabID {
@@ -2266,7 +2086,7 @@ func TestWindowManagerTabCLICompatibility(t *testing.T) {
 			t.Fatal("split did not join tab")
 		}
 		unsplit, warning := run("window", "move", "--id", "win-b", "--desktop", desktop)
-		if warning != "" || len(unsplit.Deprecations) != 0 ||
+		if warning != "" ||
 			unsplit.Snapshot.Windows["win-a"].TabID == unsplit.Snapshot.Windows["win-b"].TabID {
 			t.Fatalf("default move=%+v stderr=%q", unsplit, warning)
 		}
@@ -2329,17 +2149,6 @@ func TestWindowManagerInputLanguage(t *testing.T) {
 			t.Fatalf("revision message = %q", message)
 		}
 	})
-	t.Run("Should preserve the coordinate and flag in translated rectangle errors", func(t *testing.T) {
-		t.Setenv("COMPOZY_LANG", cliPortuguese)
-		_, err := parseWindowManagerRectValue("rect", "0,active,1,1")
-		if err == nil || !strings.Contains(err.Error(), "coordinate") {
-			t.Fatalf("rectangle error = %v", err)
-		}
-		message, ok := renderHumanExecutionError(err)
-		if !ok || !strings.Contains(message, "coordenada de --rect") || !strings.Contains(message, "\"active\"") {
-			t.Fatalf("rectangle message = %q", message)
-		}
-	})
 }
 
 func TestWindowManagerStreamLanguage(t *testing.T) {
@@ -2361,22 +2170,6 @@ func TestWindowManagerStreamLanguage(t *testing.T) {
 		if !strings.Contains(got, "janelas=2\n") || !strings.Contains(got, "evento\trevisão=1001\t") ||
 			!strings.Contains(got, string(contract.WindowManagerCommandDesktopCreate)) {
 			t.Fatalf("layout watch = %q", got)
-		}
-	})
-	t.Run("Should keep deprecation warnings in English for machine output", func(t *testing.T) {
-		t.Setenv("COMPOZY_LANG", cliPortuguese)
-		warnings := []windowmanager.Deprecation{windowmanager.SurfaceDeprecation("window.toggle_floating")}
-		cmd, output := newOutputTestCommand(t, OutputHuman)
-		cmd.SetErr(output)
-		warnWindowManagerDeprecations(cmd, warnings)
-		if !strings.Contains(output.String(), "está obsoleto") || !strings.Contains(output.String(), "window float") {
-			t.Fatalf("human warning = %q", output)
-		}
-		cmd, output = newOutputTestCommand(t, OutputJSON)
-		cmd.SetErr(output)
-		warnWindowManagerDeprecations(cmd, warnings)
-		if !strings.Contains(output.String(), "is deprecated") {
-			t.Fatalf("machine warning = %q", output)
 		}
 	})
 }
@@ -2436,25 +2229,6 @@ func TestWindowManagerFrameLanguage(t *testing.T) {
 
 func TestWindowManagerWarningLanguage(t *testing.T) {
 	t.Setenv("COMPOZY_LANG", cliPortuguese)
-	t.Run("Should name both app IDs and keep the requested route", func(t *testing.T) {
-		client := newWindowManagerCommandStub()
-		client.executeFn = func(_ context.Context, _ string, request contract.WindowManagerCommandRequest) (
-			contract.WindowManagerResult, error,
-		) {
-			if !strings.Contains(string(request.Payload), `"app":"jobs"`) ||
-				!strings.Contains(string(request.Payload), `"pathname":"/jobs"`) {
-				t.Fatalf("open payload = %s", request.Payload)
-			}
-			return windowManagerTestResult(), nil
-		}
-		_, warning, err := executeRootCommand(t, newTestDeps(t, client), "window", "open",
-			"--workspace", "w1", "--revision", "7", "--app", "jobs", "--pathname", "/jobs", "--search-json", "{}",
-		)
-		if err != nil || !strings.Contains(warning, `o app "jobs" está obsoleto`) ||
-			!strings.Contains(warning, `Use "automations".`) {
-			t.Fatalf("app warning = %q, error = %v", warning, err)
-		}
-	})
 	t.Run("Should preserve retired layout keys and their wire values", func(t *testing.T) {
 		cmd := newRootCommand(newTestDeps(t, &stubClient{}))
 		if err := cmd.ParseFlags(nil); err != nil {

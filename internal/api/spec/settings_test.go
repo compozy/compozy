@@ -465,22 +465,17 @@ func TestSettingsRoutesAndSchemas(t *testing.T) {
 			"focus_policy",
 			"focus_wrap",
 			"focus_follows_pointer",
-			"raise_on_focus",
-			"drag_away_policy",
-			"group_move_modifier",
 			"swap_modifier",
 			"history_limit",
 			"nav_stack_limit",
 			"closed_entry_limit",
 			"desktop_transition",
 			"gaps",
-			"snap",
-			"bindings",
 			"shortcuts",
 		)
 		for _, name := range []string{"raise_on_focus", "drag_away_policy", "group_move_modifier", "snap", "bindings"} {
-			if !propertySchema(t, windowManagerConfigSchema, name).Deprecated {
-				t.Fatalf("retired setting %s lacks its deprecation marker", name)
+			if windowManagerConfigSchema.Properties[name] != nil {
+				t.Fatalf("retired setting %s remains in the schema", name)
 			}
 		}
 		if propertySchema(t, windowManagerConfigSchema, "swap_modifier").Deprecated {
@@ -490,7 +485,6 @@ func TestSettingsRoutesAndSchemas(t *testing.T) {
 			t,
 			propertySchema(t, windowManagerConfigSchema, "new_window_policy"),
 			"beside_focus",
-			"floating",
 			"tab",
 		)
 		assertEnumValues(
@@ -504,21 +498,6 @@ func TestSettingsRoutesAndSchemas(t *testing.T) {
 			propertySchema(t, windowManagerConfigSchema, "focus_policy"),
 			"click_directional",
 			"directional",
-		)
-		assertEnumValues(
-			t,
-			propertySchema(t, windowManagerConfigSchema, "drag_away_policy"),
-			"group",
-			"window",
-		)
-		assertEnumValues(
-			t,
-			propertySchema(t, windowManagerConfigSchema, "group_move_modifier"),
-			"alt",
-			"control",
-			"meta",
-			"none",
-			"shift",
 		)
 		assertEnumValues(
 			t,
@@ -539,26 +518,6 @@ func TestSettingsRoutesAndSchemas(t *testing.T) {
 		gapsSchema := propertySchema(t, windowManagerConfigSchema, "gaps")
 		assertRequired(t, gapsSchema, "inner", "top", "right", "bottom", "left")
 		assertSchemaHasAdditionalProperties(t, gapsSchema, false)
-		snapSchema := propertySchema(t, windowManagerConfigSchema, "snap").AllOf[0].Value
-		assertRequired(t, snapSchema, "edge_band", "corner_reach", "exit_slack", "repeat_ratios")
-		assertSchemaHasAdditionalProperties(t, snapSchema, false)
-		bindingsSchema := propertySchema(t, windowManagerConfigSchema, "bindings").AllOf[0].Value
-		assertRequired(t, bindingsSchema, "top_center", "bottom_center")
-		assertSchemaHasAdditionalProperties(t, bindingsSchema, false)
-		assertEnumValues(
-			t,
-			propertySchema(t, bindingsSchema, "top_center"),
-			"none",
-			"reserved",
-			"zoom",
-		)
-		assertEnumValues(
-			t,
-			propertySchema(t, bindingsSchema, "bottom_center"),
-			"none",
-			"reserved",
-			"zoom",
-		)
 		shortcutsSchema := propertySchema(t, windowManagerConfigSchema, "shortcuts")
 		if shortcutsSchema.AdditionalProperties.Schema == nil ||
 			shortcutsSchema.AdditionalProperties.Schema.Value == nil {
@@ -1086,8 +1045,11 @@ func addMCPFailureClass(t *testing.T, baseline map[string]any) {
 		"state",
 		"tool_count",
 	}
-	field := map[string]any{"failure_class": map[string]any{"type": "string"}}
-	if addSchemaPropertiesBySignature(baseline, signature, len(signature), []string{"failure_class"}, field, nil) == 0 {
+	field := map[string]any{
+		"failure_class": map[string]any{"type": "string"},
+		"observed_at":   map[string]any{"type": "string", "format": "date-time", "nullable": true},
+	}
+	if addSchemaPropertiesBySignature(baseline, signature, len(signature), []string{"failure_class", "observed_at"}, field, nil) == 0 {
 		t.Fatal("no historical MCP runtime status schemas found")
 	}
 }
@@ -1164,8 +1126,7 @@ func deprecateObservabilityTranscriptSettings(t *testing.T, baseline map[string]
 	}
 }
 
-// window-tabs-split retains the v0.6 Settings shapes, deprecated until v0.8.0.
-func deprecateRetiredWindowManagerSettings(t *testing.T, baseline map[string]any) {
+func removeRetiredWindowManagerSettings(t *testing.T, baseline map[string]any) {
 	t.Helper()
 	for _, path := range [][]string{
 		{"get", "responses", "200", "content", "application/json", "schema"},
@@ -1180,21 +1141,8 @@ func deprecateRetiredWindowManagerSettings(t *testing.T, baseline map[string]any
 			}
 			value = next
 		}
-		properties := value["properties"].(map[string]any)["config"].(map[string]any)["properties"].(map[string]any)
-		properties["new_window_policy"].(map[string]any)["description"] =
-			`Deprecated value "floating": translated to "tab"; removed in v0.8.0.`
-		for _, name := range []string{"raise_on_focus", "drag_away_policy", "group_move_modifier", "snap", "bindings"} {
-			property, ok := properties[name].(map[string]any)
-			if !ok {
-				t.Fatalf("approved window-manager deprecations: missing %s in %v", name, path)
-			}
-			property["deprecated"] = true
-			property["description"] = "Deprecated: accepted and ignored; remove before v0.8.0."
-			if name == "snap" || name == "bindings" {
-				properties[name] = map[string]any{
-					"allOf": []any{property}, "deprecated": true, "description": property["description"],
-				}
-			}
-		}
+		config := value["properties"].(map[string]any)["config"].(map[string]any)
+		properties := config["properties"].(map[string]any)
+		removeRetiredWindowManagerProperties(config, properties)
 	}
 }

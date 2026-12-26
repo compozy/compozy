@@ -48,7 +48,7 @@ func TestWindowManagerHookBridge(t *testing.T) {
 			{command: windowmanager.CommandWindowMove, hook: hookspkg.HookWindowManagerWindowMoved},
 			{command: windowmanager.CommandWindowOpen, hook: hookspkg.HookWindowManagerWindowOpened},
 			{command: windowmanager.CommandWindowClose, hook: hookspkg.HookWindowManagerWindowClosed},
-			{command: windowmanager.CommandWindowTabActivate, hook: hookspkg.HookWindowManagerStackActivated},
+			{command: windowmanager.CommandWindowTabActivate, hook: hookspkg.HookWindowManagerTabActivated},
 		}
 		seen := make(chan hookspkg.WindowManagerPayload, len(events))
 		declarations := make([]hookspkg.HookDecl, 0, len(events))
@@ -99,7 +99,7 @@ func TestWindowManagerHookBridge(t *testing.T) {
 				Changes: windowmanager.ChangeSet{
 					DesktopIDs: []windowmanager.DesktopID{"desktop-a"},
 					WindowIDs:  []windowmanager.WindowID{"window-a"},
-					GroupIDs:   []windowmanager.GroupID{"group-a"},
+					TabIDs:     []windowmanager.TabID{"tab-a"},
 					NodeIDs:    []windowmanager.NodeID{"node-a"},
 					ClientIDs:  []windowmanager.ClientID{"client-a"},
 				},
@@ -116,7 +116,7 @@ func TestWindowManagerHookBridge(t *testing.T) {
 					payload.CommandID != string(item.command) ||
 					payload.Changes.DesktopIDs[0] != "desktop-a" ||
 					payload.Changes.WindowIDs[0] != "window-a" ||
-					payload.Changes.GroupIDs[0] != "group-a" ||
+					payload.Changes.TabIDs[0] != "tab-a" ||
 					payload.Changes.NodeIDs[0] != "node-a" ||
 					payload.Changes.ClientIDs[0] != "client-a" ||
 					payload.Actor.Kind != "agent" ||
@@ -174,22 +174,10 @@ func TestWindowManagerHookBridge(t *testing.T) {
 				},
 			},
 			{
-				name: "retired group outcomes never emit",
-				event: windowmanager.Event{
-					CommandID: windowmanager.CommandWindowStackGroup,
-					Changes: windowmanager.ChangeSet{
-						StackGrouped:   []windowmanager.NodeID{"legacy"},
-						StackUngrouped: []windowmanager.NodeID{"legacy"},
-					},
-				},
-				want: nil,
-			},
-			{
 				name:  "durable activation",
 				event: windowmanager.Event{CommandID: windowmanager.CommandWindowTabActivate},
 				want: []hookspkg.HookEvent{
 					hookspkg.HookWindowManagerTabActivated,
-					hookspkg.HookWindowManagerStackActivated,
 				},
 			},
 			{
@@ -519,7 +507,6 @@ func TestWindowManagerWorkspaceDeletionGate(t *testing.T) {
 				Route: windowmanager.RouteIntent{
 					Pathname: "/terminal", Search: windowmanager.RouteSearch{},
 				},
-				FloatingRect: windowmanager.NormalizedRect{X: 0.1, Y: 0.1, Width: 0.5, Height: 0.5},
 			}},
 		}); err != nil {
 			t.Fatalf("Execute(window.open) error = %v", err)
@@ -715,30 +702,24 @@ func TestWindowManagerWorkspaceResolverErrorClassification(t *testing.T) {
 func TestWindowManagerWorkspaceConfigRuntime(t *testing.T) {
 	t.Parallel()
 
-	// Invariant: retired input surfaces share one daemon-lifetime warning across TOML and layout routes.
 	for _, item := range []struct {
 		name    string
 		forward bool
 		first   string
-		toml    string
 	}{
-		{"Should log direct validation overrides once per surface", false, http.MethodPost, ""},
-		{"Should log direct apply overrides once per surface", false, http.MethodPut, ""},
-		{"Should log forwarded CLI validation overrides once per surface", true, http.MethodPost, ""},
-		{"Should log forwarded CLI apply overrides once per surface", true, http.MethodPut, ""},
-		{"Should deduplicate TOML input before layout routes", false, http.MethodPost, "before"},
-		{"Should deduplicate TOML input after a layout route", false, http.MethodPut, "after"},
+		{"Should migrate direct validation overrides", false, http.MethodPost},
+		{"Should migrate direct apply overrides", false, http.MethodPut},
+		{"Should migrate forwarded CLI validation overrides", true, http.MethodPost},
+		{"Should migrate forwarded CLI apply overrides", true, http.MethodPut},
 	} {
 		t.Run(item.name, func(t *testing.T) {
 			t.Parallel()
 			fixture := newDaemonWindowManagerFixture(t)
 			var logs bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&logs, nil))
-			surfaceWarnings := &sync.Map{}
 			registry, err := newWindowManagerRegistry(
 				fixture.engine, windowManagerWorkspaceAuthorizer{resolver: fixture.storeResolver}, nil,
 				fixture.resolver, windowmanager.DefaultConfig(), logger,
-				windowmanager.WithDeprecationObserver(windowManagerSurfaceDeprecationLogger(logger, surfaceWarnings)),
 			)
 			if err != nil {
 				t.Fatal(err)
@@ -798,35 +779,7 @@ func TestWindowManagerWorkspaceConfigRuntime(t *testing.T) {
 			if item.first == http.MethodPost {
 				second = http.MethodPut
 			}
-			loadRetiredConfig := func() {
-				t.Helper()
-				home := testHomePaths(t)
-				writeDaemonWindowManagerConfig(t, home.ConfigFile, `[window_manager]
-raise_on_focus = "ignored"
-new_window_policy = "floating"
-[window_manager.snap]
-edge_band = false
-`)
-				_, err := compozyconfig.LoadForHome(
-					home,
-					compozyconfig.WithWindowManagerWarning(func(key string, translated bool) {
-						windowmanager.WarnSurfaceDeprecation(
-							t.Context(),
-							logger,
-							windowmanager.RetiredConfigDeprecation(key, translated),
-							"config",
-							surfaceWarnings,
-						)
-					}),
-				)
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			if item.toml == "before" {
-				loadRetiredConfig()
-			}
-			for index, method := range []string{item.first, second, item.first} {
+			for _, method := range []string{item.first, second, item.first} {
 				body, err := json.Marshal(map[string]any{
 					"workspace_id": fixture.workspace.ID, "document": json.RawMessage(raw),
 					"expected_revision": revision, "actor": map[string]string{"kind": "cli"},
@@ -856,33 +809,6 @@ edge_band = false
 						t.Fatal(err)
 					}
 					revision = windowmanager.Revision(result.Snapshot.Revision)
-				}
-				if item.toml == "after" && index == 0 {
-					loadRetiredConfig()
-				}
-				lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
-				if len(lines) != 3 {
-					t.Fatalf("daemon logs = %s, want exactly three surface warnings", logs.String())
-				}
-				seen := make(map[string]bool)
-				for _, line := range lines {
-					var entry map[string]any
-					if err := json.Unmarshal([]byte(line), &entry); err != nil {
-						t.Fatal(err)
-					}
-					surface, ok := entry["surface"].(string)
-					replacement, _ := entry["replacement"].(string)
-					actorKind, _ := entry["actor_kind"].(string)
-					if !ok || seen[surface] || entry["msg"] != "window_manager.deprecated_surface_used" ||
-						entry["level"] != "WARN" || replacement == "" || actorKind == "" {
-						t.Fatalf("deprecation log = %#v", entry)
-					}
-					seen[surface] = true
-				}
-				for _, key := range []string{"raise_on_focus", "snap.edge_band", "new_window_policy"} {
-					if !seen["window_manager."+key] {
-						t.Fatalf("missing %s warning: %s", key, logs.String())
-					}
 				}
 			}
 			var effective contract.WindowManagerLayoutDocument
@@ -945,8 +871,7 @@ edge_band = false
 				ExpectedRevision: before.Revision,
 				Payload: windowmanager.OpenWindowCommand{Window: windowmanager.WindowSpec{
 					ID: windowID, App: "terminal", DesktopID: "desktop-default",
-					Route:        windowmanager.RouteIntent{Pathname: "/terminal", Search: windowmanager.RouteSearch{}},
-					FloatingRect: windowmanager.NormalizedRect{X: 0.1, Y: 0.1, Width: 0.5, Height: 0.5},
+					Route: windowmanager.RouteIntent{Pathname: "/terminal", Search: windowmanager.RouteSearch{}},
 				}},
 			})
 			if executeErr != nil {
@@ -2000,7 +1925,7 @@ func TestWindowManagerTabHookTransitions(t *testing.T) {
 		t.Parallel()
 		observed := make(chan hookspkg.WindowManagerPayload, 8)
 		declarations := []hookspkg.HookDecl{}
-		for _, event := range []hookspkg.HookEvent{hookspkg.HookWindowManagerLayoutApplied, hookspkg.HookWindowManagerTabSplit, hookspkg.HookWindowManagerTabUnsplit, hookspkg.HookWindowManagerTabActivated, hookspkg.HookWindowManagerStackActivated, hookspkg.HookWindowManagerStackGrouped, hookspkg.HookWindowManagerStackUngrouped} {
+		for _, event := range []hookspkg.HookEvent{hookspkg.HookWindowManagerLayoutApplied, hookspkg.HookWindowManagerTabSplit, hookspkg.HookWindowManagerTabUnsplit, hookspkg.HookWindowManagerTabActivated} {
 			declarations = append(
 				declarations,
 				hookspkg.HookDecl{
@@ -2092,13 +2017,13 @@ func TestWindowManagerTabHookTransitions(t *testing.T) {
 		}
 		desktop := snapshot.Windows["window-a"].DesktopID
 		arranged := execute(windowmanager.ArrangeLayoutCommand{
-			DesktopID: desktop, WindowIDs: []windowmanager.WindowID{"window-b", "window-a"},
-			Arrangement: windowmanager.ArrangementStack,
+			DesktopID: desktop, WindowIDs: []windowmanager.WindowID{"window-b"},
+			Arrangement: windowmanager.ArrangementHorizontal,
 		}, nil)
 		history := arranged.Snapshot.History.Undo
 		if !arranged.Applied || len(history) == 0 ||
 			history[len(history)-1].CommandID != windowmanager.CommandLayoutArrange {
-			t.Fatalf("stack arrangement lost its originating command: %+v", arranged)
+			t.Fatalf("tab arrangement lost its originating command: %+v", arranged)
 		}
 		execute(
 			windowmanager.MoveWindowCommand{
@@ -2150,7 +2075,7 @@ func TestWindowManagerTabHookTransitions(t *testing.T) {
 			}
 			if payload.Event == hookspkg.HookWindowManagerLayoutApplied &&
 				payload.CommandID != string(windowmanager.CommandLayoutArrange) {
-				t.Fatalf("stack arrangement hook=%+v", payload)
+				t.Fatalf("tab arrangement hook=%+v", payload)
 			}
 			if payload.Actor.ID == "active_coalescer" {
 				coalesced++
@@ -2161,10 +2086,9 @@ func TestWindowManagerTabHookTransitions(t *testing.T) {
 		}
 		if counts[hookspkg.HookWindowManagerTabSplit] != 1 || counts[hookspkg.HookWindowManagerTabUnsplit] != 1 ||
 			counts[hookspkg.HookWindowManagerTabActivated] != 2 ||
-			counts[hookspkg.HookWindowManagerStackActivated] != 2 ||
 			counts[hookspkg.HookWindowManagerLayoutApplied] != 1 ||
-			len(counts) != 5 ||
-			coalesced != 2 {
+			len(counts) != 4 ||
+			coalesced != 1 {
 			t.Fatalf("events=%v coalesced=%d", counts, coalesced)
 		}
 	})

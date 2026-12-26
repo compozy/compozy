@@ -10,9 +10,6 @@ const (
 	HookWindowManagerWindowMoved    HookEvent = "window_manager.window.moved"
 	HookWindowManagerWindowOpened   HookEvent = "window_manager.window.opened"
 	HookWindowManagerWindowClosed   HookEvent = "window_manager.window.closed"
-	HookWindowManagerStackGrouped   HookEvent = "window_manager.stack.grouped"
-	HookWindowManagerStackUngrouped HookEvent = "window_manager.stack.ungrouped"
-	HookWindowManagerStackActivated HookEvent = "window_manager.stack.activated"
 )
 
 func windowManagerHookEventDefinitions() []hookEventDefinition {
@@ -44,30 +41,5 @@ func windowManagerHookEventDefinitions() []hookEventDefinition {
 			family:       HookEventFamilyWindowManager,
 			syncEligible: false,
 		},
-		{event: HookWindowManagerStackGrouped,
-			family:       HookEventFamilyWindowManager,
-			syncEligible: false,
-		},
-		{event: HookWindowManagerStackUngrouped,
-			family:       HookEventFamilyWindowManager,
-			syncEligible: false,
-		},
-		{event: HookWindowManagerStackActivated,
-			family:       HookEventFamilyWindowManager,
-			syncEligible: false,
-		},
-	}
-}
-
-// RetiredWindowManagerEventWarning is removed with the retired events in v0.8.0.
-func RetiredWindowManagerEventWarning(event HookEvent) string {
-	switch event {
-	case HookWindowManagerStackGrouped, HookWindowManagerStackUngrouped:
-		return string(event) + " is retired and never fires; use window_manager.tab.split or " +
-			"window_manager.tab.unsplit for split transitions. It will be deleted in v0.8.0."
-	case HookWindowManagerStackActivated:
-		return "window_manager.stack.activated is deprecated; use window_manager.tab.activated. It will be deleted in v0.8.0."
-	default:
-		return ""
 	}
 }

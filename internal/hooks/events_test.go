@@ -79,9 +79,6 @@ func TestSyncEligibleClassification(t *testing.T) {
 			HookWindowManagerTabSplit:           {},
 			HookWindowManagerTabUnsplit:         {},
 			HookWindowManagerTabActivated:       {},
-			HookWindowManagerStackGrouped:       {},
-			HookWindowManagerStackUngrouped:     {},
-			HookWindowManagerStackActivated:     {},
 			HookWorktreeCreated:                 {},
 			HookWorktreeAdopted:                 {},
 			HookWorktreeRemoved:                 {},
@@ -264,9 +261,6 @@ func TestWindowManagerHookEventsHaveExpectedFamilyAndSyncEligibility(t *testing.
 			HookWindowManagerTabSplit,
 			HookWindowManagerTabUnsplit,
 			HookWindowManagerTabActivated,
-			HookWindowManagerStackGrouped,
-			HookWindowManagerStackUngrouped,
-			HookWindowManagerStackActivated,
 		}
 		seen := make(map[HookEvent]struct{}, len(AllHookEvents()))
 		for _, event := range AllHookEvents() {

@@ -163,8 +163,6 @@ var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 	reflect.TypeFor[contract.SettingsWindowManagerResponse]():          customizeClosedObjectSchema,
 	reflect.TypeFor[contract.SettingsWindowManagerConfigPayload]():     customizeSettingsWindowManagerConfigSchema,
 	reflect.TypeFor[contract.SettingsWindowManagerGapsPayload]():       customizeClosedObjectSchema,
-	reflect.TypeFor[contract.SettingsWindowManagerSnapPayload]():       customizeClosedObjectSchema,
-	reflect.TypeFor[contract.SettingsWindowManagerBindingPayload]():    customizeClosedObjectSchema,
 	reflect.TypeFor[contract.SettingsWindowManagerCommandPayload]():    customizeClosedObjectSchema,
 	reflect.TypeFor[contract.SettingsWindowManagerDefaultPayload]():    customizeClosedObjectSchema,
 	reflect.TypeFor[contract.SettingsWindowManagerDiagnosticPayload](): customizeClosedObjectSchema,

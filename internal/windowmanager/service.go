@@ -25,9 +25,7 @@ type Manager struct {
 	clientObserver         ClientUnregisteredObserver
 	globalShortcutObserver GlobalShortcutFailureObserver
 	workspaceConfig        WorkspaceConfigResolver
-	appDeprecationObserver AppDeprecationObserver
 	registeredApp          func(string) bool
-	deprecationObserver    DeprecationObserver
 	defaultsMu             sync.RWMutex
 
 	mu               sync.Mutex
@@ -110,9 +108,7 @@ func NewService(
 		eventObserver:          resolved.eventObserver,
 		clientObserver:         resolved.clientObserver,
 		workspaceConfig:        resolved.workspaceConfig,
-		appDeprecationObserver: resolved.appDeprecationObserver,
 		registeredApp:          resolved.registeredApp,
-		deprecationObserver:    resolved.deprecationObserver,
 		workspaceLocks:         make(map[WorkspaceID]*workspaceLock),
 		clients:                make(map[WorkspaceID]map[ClientID]ClientView),
 		clientTokens:           make(map[WorkspaceID]map[ClientID][32]byte),
@@ -141,19 +137,15 @@ func (m *Manager) Execute(ctx context.Context, request CommandRequest) (Result, 
 	if err := m.resolveWorkspace(ctx, request.WorkspaceID); err != nil {
 		return Result{}, err
 	}
-	request = m.canonicalCommandApps(ctx, request)
+	request = migrateLayoutCommand(request)
 	commandID, err := validateCommandRequest(request)
 	if err != nil {
 		return Result{}, err
 	}
-	request, deprecations := canonicalCommandSurfaces(request)
+	request.CommandID = commandID
 	if err := m.validateOpenApp(request.Payload); err != nil {
 		return Result{}, err
 	}
-	if m.deprecationObserver != nil {
-		m.deprecationObserver(ctx, request, deprecations)
-	}
-	commandID = request.CommandID
 	lock, err := m.acquireWorkspaceLock(ctx, request.WorkspaceID)
 	if err != nil {
 		return Result{}, err
@@ -196,7 +188,6 @@ func (m *Manager) Execute(ctx context.Context, request CommandRequest) (Result, 
 			newCommandEvent(result.Snapshot, request, commandID, result.Changes),
 		)
 	}
-	result.Deprecations = deprecations
 	return result, nil
 }
 
@@ -205,25 +196,21 @@ func (m *Manager) Preview(ctx context.Context, request CommandRequest) (Preview,
 	if err := m.resolveWorkspace(ctx, request.WorkspaceID); err != nil {
 		return Preview{}, err
 	}
-	request = m.canonicalCommandApps(ctx, request)
-	if _, err := validateCommandRequest(request); err != nil {
+	request = migrateLayoutCommand(request)
+	commandID, err := validateCommandRequest(request)
+	if err != nil {
 		return Preview{}, err
 	}
-	request, deprecations := canonicalCommandSurfaces(request)
+	request.CommandID = commandID
 	if err := m.validateOpenApp(request.Payload); err != nil {
 		return Preview{}, err
 	}
-	if m.deprecationObserver != nil {
-		m.deprecationObserver(ctx, request, deprecations)
-	}
-	commandID := request.CommandID
 	lock, err := m.acquireWorkspaceLock(ctx, request.WorkspaceID)
 	if err != nil {
 		return Preview{}, err
 	}
 	defer m.releaseWorkspaceLock(request.WorkspaceID, lock)
 	preview, err := m.previewLocked(ctx, lock, request, commandID)
-	preview.Deprecations = deprecations
 	return preview, err
 }
 
@@ -275,10 +262,10 @@ func (m *Manager) previewLocked(
 	if err != nil {
 		return Preview{}, err
 	}
-	reduced, err := reduceCommandSurfaces(&working, payload, &reducer{
+	reduced, err := (&reducer{
 		generate: previewGenerate, config: config, focusedWindow: focused,
 		activeDesktop: activeDesktop, activeTabs: clientActiveTabs(client), now: m.now,
-	})
+	}).reduce(&working, payload)
 	if err != nil {
 		return Preview{}, err
 	}

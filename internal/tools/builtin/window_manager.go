@@ -14,7 +14,6 @@ const (
 	windowManagerWindowsTag      = "windows"
 	windowManagerLayoutTag       = "layout"
 	windowManagerTileTag         = "tile"
-	windowManagerStackTag        = "stack"
 	windowManagerTabsTag         = "tabs"
 	windowManagerResizeTag       = "resize"
 )
@@ -85,17 +84,16 @@ var windowManagerToolSpecs = []windowManagerDescriptorSpec{
 	},
 	{
 		id: toolspkg.ToolIDWindowList, nativeName: "window_list", title: "Window List",
-		description: "List v6 windows with tab_id. Deprecated include_minimized is ignored until removal in v0.8.0.",
+		description: "List windows and their tab IDs.",
 		inputSchema: windowManagerWindowListInputSchema, outputSchema: windowManagerReadOutputSchema,
 		risk: toolspkg.RiskRead, readOnly: true, capability: windowManagerReadCapability,
 		tags: []string{windowManagerTag, windowManagerWindowsTag, descriptorKeywordList},
 	},
 	{
-		id:         toolspkg.ToolIDWindowOpen,
-		nativeName: "window_open",
-		title:      "Window Open",
-		description: "Open a window as a tab or split member. Deprecated restore_window_id activates an existing window; " +
-			"floating and floating_rect are retired until removal in v0.8.0.",
+		id:           toolspkg.ToolIDWindowOpen,
+		nativeName:   "window_open",
+		title:        "Window Open",
+		description:  "Open a window as a tab or split member.",
 		inputSchema:  windowManagerWindowOpenInputSchema,
 		outputSchema: windowManagerCommandOutputSchema,
 		risk:         toolspkg.RiskMutating,
@@ -111,24 +109,10 @@ var windowManagerToolSpecs = []windowManagerDescriptorSpec{
 	},
 	{
 		id: toolspkg.ToolIDWindowClose, nativeName: "window_close", title: "Window Close",
-		description: "Close a window or tabs by scope. Deprecated minimize is accepted as a no-op until v0.8.0.",
+		description: "Close a window or tabs by scope.",
 		inputSchema: windowManagerWindowCloseInputSchema, outputSchema: windowManagerCommandOutputSchema,
 		risk: toolspkg.RiskDestructive, destructive: true, capability: windowManagerWriteCapability,
-		tags: []string{windowManagerTag, windowManagerWindowsTag, "close", "minimize"},
-	},
-	{
-		id:         toolspkg.ToolIDWindowGroup,
-		nativeName: "window_group",
-		title:      "Window Group",
-		description: "Deprecated until v0.8.0: make each listed window an adjacent tab after the target. " +
-			"Use window_move with placement tab; insert_index is ignored.",
-		inputSchema:  windowManagerWindowGroupInputSchema,
-		outputSchema: windowManagerCommandOutputSchema,
-		risk:         toolspkg.RiskMutating,
-		capability:   windowManagerWriteCapability,
-		tags: []string{
-			windowManagerTag, windowManagerWindowsTag, "group", windowManagerStackTag, windowManagerTabsTag,
-		},
+		tags: []string{windowManagerTag, windowManagerWindowsTag, "close"},
 	},
 	{
 		id: toolspkg.ToolIDWindowReorder, nativeName: "window_reorder", title: "Window Reorder",
@@ -136,7 +120,7 @@ var windowManagerToolSpecs = []windowManagerDescriptorSpec{
 		inputSchema: windowManagerWindowReorderInputSchema, outputSchema: windowManagerCommandOutputSchema,
 		risk: toolspkg.RiskMutating, capability: windowManagerWriteCapability,
 		tags: []string{
-			windowManagerTag, windowManagerWindowsTag, "reorder", windowManagerStackTag, windowManagerTabsTag,
+			windowManagerTag, windowManagerWindowsTag, "reorder", windowManagerTabsTag,
 		},
 	},
 	{
@@ -145,7 +129,7 @@ var windowManagerToolSpecs = []windowManagerDescriptorSpec{
 		inputSchema: windowManagerWindowActivateInputSchema, outputSchema: windowManagerCommandOutputSchema,
 		risk: toolspkg.RiskMutating, capability: windowManagerWriteCapability,
 		tags: []string{
-			windowManagerTag, windowManagerWindowsTag, "activate", windowManagerStackTag, windowManagerTabsTag,
+			windowManagerTag, windowManagerWindowsTag, "activate", windowManagerTabsTag,
 		},
 	},
 	{
@@ -154,7 +138,7 @@ var windowManagerToolSpecs = []windowManagerDescriptorSpec{
 		inputSchema: windowManagerWindowPinInputSchema, outputSchema: windowManagerCommandOutputSchema,
 		risk: toolspkg.RiskMutating, capability: windowManagerWriteCapability,
 		tags: []string{
-			windowManagerTag, windowManagerWindowsTag, "pin", windowManagerStackTag, windowManagerTabsTag,
+			windowManagerTag, windowManagerWindowsTag, "pin", windowManagerTabsTag,
 		},
 	},
 	{
@@ -172,11 +156,10 @@ var windowManagerToolSpecs = []windowManagerDescriptorSpec{
 		tags: []string{windowManagerTag, windowManagerWindowsTag, "focus", descriptorKeywordClient},
 	},
 	{
-		id:         toolspkg.ToolIDWindowMove,
-		nativeName: "window_move",
-		title:      "Window Move",
-		description: "Move a window or complete tab to a tab or split edge; target_tab_id addresses a tab root. " +
-			"Floating placement and rectangles are deprecated until v0.8.0.",
+		id:           toolspkg.ToolIDWindowMove,
+		nativeName:   "window_move",
+		title:        "Window Move",
+		description:  "Move a window or a complete tab to a tab or split edge. Use target_tab_id to address a tab root.",
 		inputSchema:  windowManagerWindowMoveInputSchema,
 		outputSchema: windowManagerCommandOutputSchema,
 		risk:         toolspkg.RiskMutating,
@@ -184,36 +167,11 @@ var windowManagerToolSpecs = []windowManagerDescriptorSpec{
 		tags:         []string{windowManagerTag, windowManagerWindowsTag, moveToolVerb, windowManagerTileTag},
 	},
 	{
-		id: toolspkg.ToolIDWindowResize, nativeName: "window_resize", title: "Window Resize",
-		description: "Deprecated no-op until v0.8.0. Use layout_resize to resize a split seam.",
-		inputSchema: windowManagerWindowResizeInputSchema, outputSchema: windowManagerCommandOutputSchema,
-		risk: toolspkg.RiskMutating, capability: windowManagerWriteCapability,
-		tags: []string{windowManagerTag, windowManagerWindowsTag, windowManagerResizeTag, windowManagerTileTag},
-	},
-	{
 		id: toolspkg.ToolIDWindowSwap, nativeName: "window_swap", title: "Window Swap",
 		description: "Swap the structural positions of two managed windows.",
 		inputSchema: windowManagerWindowSwapInputSchema, outputSchema: windowManagerCommandOutputSchema,
 		risk: toolspkg.RiskMutating, capability: windowManagerWriteCapability,
 		tags: []string{windowManagerTag, windowManagerWindowsTag, "swap"},
-	},
-	{
-		id:           toolspkg.ToolIDWindowFloat,
-		nativeName:   "window_float",
-		title:        "Window Float",
-		description:  "Deprecated no-op until v0.8.0: floating windows were removed. Use window_move with placement tab.",
-		inputSchema:  windowManagerWindowFloatInputSchema,
-		outputSchema: windowManagerCommandOutputSchema,
-		risk:         toolspkg.RiskMutating,
-		capability:   windowManagerWriteCapability,
-		tags:         []string{windowManagerTag, windowManagerWindowsTag, "floating", windowManagerTileTag},
-	},
-	{
-		id: toolspkg.ToolIDWindowZoom, nativeName: "window_zoom", title: "Window Zoom",
-		description: "Deprecated no-op until v0.8.0: zoom was removed. Use window_move with placement tab.",
-		inputSchema: windowManagerWindowZoomInputSchema, outputSchema: windowManagerCommandOutputSchema,
-		risk: toolspkg.RiskMutating, capability: windowManagerWriteCapability,
-		tags: []string{windowManagerTag, windowManagerWindowsTag, "zoom", "maximize"},
 	},
 	{
 		id: toolspkg.ToolIDLayoutGet, nativeName: "layout_get", title: "Layout Get",
@@ -230,11 +188,10 @@ var windowManagerToolSpecs = []windowManagerDescriptorSpec{
 		tags: []string{windowManagerTag, windowManagerLayoutTag, "preview", "dry run"},
 	},
 	{
-		id:         toolspkg.ToolIDLayoutArrange,
-		nativeName: "layout_arrange",
-		title:      "Layout Arrange",
-		description: "Arrange windows into one split tab. Deprecated stack creates adjacent tabs; " +
-			"frame, group_id and keep_frames are ignored until removal in v0.8.0.",
+		id:           toolspkg.ToolIDLayoutArrange,
+		nativeName:   "layout_arrange",
+		title:        "Layout Arrange",
+		description:  "Arrange windows into one split tab.",
 		inputSchema:  windowManagerLayoutArrangeInputSchema,
 		outputSchema: windowManagerCommandOutputSchema,
 		risk:         toolspkg.RiskMutating,
@@ -249,23 +206,10 @@ var windowManagerToolSpecs = []windowManagerDescriptorSpec{
 		tags: []string{windowManagerTag, windowManagerLayoutTag, windowManagerResizeTag, "split"},
 	},
 	{
-		id: toolspkg.ToolIDLayoutFrameResize, nativeName: "layout_frame_resize", title: "Layout Frame Resize",
-		description: "Deprecated no-op until v0.8.0. Use layout_resize to resize a split seam.",
-		inputSchema: windowManagerLayoutFrameResizeInputSchema, outputSchema: windowManagerCommandOutputSchema,
-		risk: toolspkg.RiskMutating, capability: windowManagerWriteCapability,
-		tags: []string{
-			windowManagerTag,
-			windowManagerLayoutTag,
-			windowManagerResizeTag,
-			"frame",
-			windowManagerTileTag,
-		},
-	},
-	{
 		id:           toolspkg.ToolIDLayoutBalance,
 		nativeName:   "layout_balance",
 		title:        "Layout Balance",
-		description:  "Balance every split in a tab, or one split. group_id is a deprecated alias of tab_id until v0.8.0.",
+		description:  "Balance every split in a tab, or one split.",
 		inputSchema:  windowManagerLayoutBalanceInputSchema,
 		outputSchema: windowManagerCommandOutputSchema,
 		risk:         toolspkg.RiskMutating,

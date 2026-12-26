@@ -158,8 +158,8 @@ func TestWindowManagerWebSocketStream(t *testing.T) {
 			WorkspaceID: "workspace-a", ExpectedRevision: created.Snapshot.Revision,
 			// The first tab of client-a's empty desktop changes its view, so it is repaired.
 			Payload: windowmanager.OpenWindowCommand{Window: windowmanager.WindowSpec{
-				ID: "first", App: "tasks", DesktopID: "desktop-a",
-				Route: windowmanager.RouteIntent{Pathname: "/tasks", Search: windowmanager.RouteSearch{}},
+				ID: "first", App: "settings", DesktopID: "desktop-a",
+				Route: windowmanager.RouteIntent{Pathname: "/settings", Search: windowmanager.RouteSearch{}},
 			}},
 		})
 		if err != nil {
@@ -205,8 +205,8 @@ func TestWindowManagerWebSocketStream(t *testing.T) {
 		if _, err := fixture.manager.Execute(t.Context(), windowmanager.CommandRequest{
 			WorkspaceID: "workspace-a",
 			Payload: windowmanager.OpenWindowCommand{Window: windowmanager.WindowSpec{
-				ID: "focused", App: "tasks",
-				Route: windowmanager.RouteIntent{Pathname: "/tasks", Search: windowmanager.RouteSearch{}},
+				ID: "focused", App: "settings",
+				Route: windowmanager.RouteIntent{Pathname: "/settings", Search: windowmanager.RouteSearch{}},
 			}},
 		}); err != nil {
 			t.Fatalf("Execute(window.open) error = %v", err)
@@ -287,11 +287,10 @@ func TestWindowManagerWebSocketStream(t *testing.T) {
 			result, err := fixture.manager.Execute(t.Context(), windowmanager.CommandRequest{
 				WorkspaceID: "workspace-a", ExpectedRevision: revision,
 				Payload: windowmanager.OpenWindowCommand{Window: windowmanager.WindowSpec{
-					ID: windowID, App: "tasks", DesktopID: "desktop-default",
+					ID: windowID, App: "settings", DesktopID: "desktop-default",
 					Route: windowmanager.RouteIntent{
-						Pathname: "/tasks/" + string(windowID), Search: windowmanager.RouteSearch{},
+						Pathname: "/settings/" + string(windowID), Search: windowmanager.RouteSearch{},
 					},
-					FloatingRect: windowmanager.NormalizedRect{X: 0.1, Y: 0.1, Width: 0.5, Height: 0.5},
 				}},
 			})
 			if err != nil {
@@ -328,19 +327,19 @@ func TestWindowManagerWebSocketStream(t *testing.T) {
 
 		grouped, err := fixture.manager.Execute(t.Context(), windowmanager.CommandRequest{
 			WorkspaceID: "workspace-a", ExpectedRevision: 2,
-			Payload: windowmanager.GroupWindowsCommand{
-				TargetWindowID: "window-a", WindowIDs: []windowmanager.WindowID{"window-b"},
+			Payload: windowmanager.MoveWindowCommand{
+				WindowID: "window-b", DestinationDesktopID: "desktop-default", TargetWindowID: new(windowmanager.WindowID("window-a")), Placement: windowmanager.DropTab,
 			},
 		})
 		if err != nil {
-			t.Fatalf("Execute(window.stack.group) error = %v", err)
+			t.Fatalf("Execute(window.move) error = %v", err)
 		}
 		for _, connection := range connections {
 			var frame contract.WindowManagerEventFrame
 			if readErr := connection.ReadJSON(&frame); readErr != nil {
 				t.Fatalf("ReadJSON(group event) error = %v", readErr)
 			}
-			if frame.Revision != 3 || frame.Event.CommandID != contract.WindowManagerCommandWindowStackGroup {
+			if frame.Revision != 3 || frame.Event.CommandID != contract.WindowManagerCommandWindowMove {
 				t.Fatalf("group event frame = %+v", frame)
 			}
 		}

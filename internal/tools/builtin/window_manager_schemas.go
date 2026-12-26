@@ -8,18 +8,6 @@ const windowManagerClientSchema = `"client_id":{"type":"string","minLength":1}`
 
 const windowManagerOriginSchema = `"origin":{"type":"string","maxLength":256}`
 
-const windowManagerRectSchema = `{
-	"type":"object",
-	"properties":{
-		"x":{"type":"number","minimum":0,"maximum":1},
-		"y":{"type":"number","minimum":0,"maximum":1},
-		"width":{"type":"number","exclusiveMinimum":0,"maximum":1},
-		"height":{"type":"number","exclusiveMinimum":0,"maximum":1}
-	},
-	"required":["x","y","width","height"],
-	"additionalProperties":false
-}`
-
 const windowManagerRouteSchema = `{
 	"type":"object",
 	"properties":{
@@ -119,8 +107,7 @@ const windowManagerWindowListInputSchema = `{
 	"type":"object",
 	"properties":{
 		` + windowManagerWorkspaceSchema + `,
-		"desktop_id":{"type":"string","minLength":1},
-		"include_minimized":{"type":"boolean"}
+		"desktop_id":{"type":"string","minLength":1}
 	},
 	"additionalProperties":false
 }`
@@ -136,18 +123,15 @@ const windowManagerWindowOpenInputSchema = `{
 		"instance_key":{"type":"string","minLength":1,"maxLength":256},
 		"desktop_id":{"type":"string","minLength":1},
 		"route":` + windowManagerRouteSchema + `,
-		"floating_rect":` + windowManagerRectSchema + `,
 		"activate":{"type":"boolean","default":true},
 		"beside_window_id":{"type":"string","minLength":1},
 		"insert_tiled":{"type":"boolean"},
 		"insert_edge":{"type":"string","enum":["left","right","top","bottom"]},
-		"floating":{"type":"boolean"},
 		"stack_target_window_id":{"type":"string","minLength":1},
-		"restore_window_id":{"type":"string","minLength":1},
 		"rebase":` + windowManagerRebaseSchema + `,
 		` + windowManagerOriginSchema + `
 	},
-	"required":["expected_revision"],
+	"required":["expected_revision","app"],
 	"additionalProperties":false
 }`
 
@@ -176,14 +160,11 @@ const windowManagerWindowCloseInputSchema = `{
 		` + windowManagerWorkspaceSchema + `,
 		` + windowManagerRevisionSchema + `,
 		"window_id":{"type":"string","minLength":1},
-		"minimize":{"type":"boolean"},
 		"scope":{"type":"string","enum":["tab","group","others","right","left","all"]},
 		"rebase":` + windowManagerRebaseSchema + `,
 		` + windowManagerOriginSchema + `
 	},
 	"required":["expected_revision","window_id"],
-	"if":{"properties":{"minimize":{"const":true}},"required":["minimize"]},
-	"then":{"not":{"required":["scope"]}},
 	"additionalProperties":false
 }`
 
@@ -211,30 +192,12 @@ const windowManagerWindowMoveInputSchema = `{
 		"destination_desktop_id":{"type":"string","minLength":1},
 		"target_window_id":{"type":"string","minLength":1},
  "target_tab_id":{"type":"string","minLength":1},
-		"placement":{"type":"string","anyOf":[
-			{"type":"string","enum":["tab","floating","before","after","left","right","top","bottom","center"]},
-			{"type":"string","not":{"minLength":1}}
-		]},
-		"floating_rect":` + windowManagerRectSchema + `,
+		"placement":{"type":"string","enum":["tab","before","after","left","right","top","bottom","center"],"default":"tab"},
 		"move_group":{"type":"boolean"},
 		"rebase":` + windowManagerRebaseSchema + `,
 		` + windowManagerOriginSchema + `
 	},
 	"required":["expected_revision","window_id","destination_desktop_id"],
-	"additionalProperties":false
-}`
-
-const windowManagerWindowResizeInputSchema = `{
-	"type":"object",
-	"properties":{
-		` + windowManagerWorkspaceSchema + `,
-		` + windowManagerRevisionSchema + `,
-		"window_id":{"type":"string","minLength":1},
-		"frame":` + windowManagerRectSchema + `,
-		"rebase":` + windowManagerRebaseSchema + `,
-		` + windowManagerOriginSchema + `
-	},
-	"required":["expected_revision","window_id","frame"],
 	"additionalProperties":false
 }`
 
@@ -252,34 +215,6 @@ const windowManagerWindowSwapInputSchema = `{
 	"additionalProperties":false
 }`
 
-const windowManagerWindowFloatInputSchema = `{
-	"type":"object",
-	"properties":{
-		` + windowManagerWorkspaceSchema + `,
-		` + windowManagerRevisionSchema + `,
-		"window_id":{"type":"string","minLength":1},
-		"floating_rect":` + windowManagerRectSchema + `,
-		"rebase":` + windowManagerRebaseSchema + `,
-		` + windowManagerOriginSchema + `
-	},
-	"required":["expected_revision","window_id"],
-	"additionalProperties":false
-}`
-
-const windowManagerWindowZoomInputSchema = `{
-	"type":"object",
-	"properties":{
-		` + windowManagerWorkspaceSchema + `,
-		` + windowManagerRevisionSchema + `,
-		` + windowManagerClientSchema + `,
-		"window_id":{"type":"string","minLength":1},
-		"rebase":` + windowManagerRebaseSchema + `,
-		` + windowManagerOriginSchema + `
-	},
-	"required":["expected_revision","window_id"],
-	"additionalProperties":false
-}`
-
 const windowManagerLayoutPreviewInputSchema = `{
 	"type":"object",
 	"properties":{
@@ -288,11 +223,10 @@ const windowManagerLayoutPreviewInputSchema = `{
 		` + windowManagerClientSchema + `,
 		"command_id":{"type":"string","enum":[
 			"desktop.create","desktop.update","desktop.reorder","desktop.switch","desktop.delete",
-			"window.open","window.navigate","window.close","window.focus","window.move","window.resize",
-			"window.swap","window.toggle_floating",
-			"window.zoom","window.tab.reorder","window.tab.activate","window.stack.group",` +
-	`"window.stack.reorder","window.stack.set_active","window.pin","window.reopen",
-			"layout.arrange","layout.resize","layout.frame_resize","layout.balance","layout.undo","layout.redo"
+			"window.open","window.navigate","window.close","window.focus","window.move",
+			"window.swap",
+			"window.tab.reorder","window.tab.activate","window.pin","window.reopen",
+			"layout.arrange","layout.resize","layout.balance","layout.undo","layout.redo"
 		]},
 		"payload":{"type":"object"},
 		"rebase":` + windowManagerRebaseSchema + `,
@@ -314,11 +248,8 @@ const windowManagerLayoutArrangeInputSchema = `{
 		` + windowManagerRevisionSchema + `,
 		"desktop_id":{"type":"string","minLength":1},
 		"window_ids":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","minLength":1}},
-		"arrangement":{"type":"string","enum":["horizontal","vertical","grid","stack","main_stack"]},
-		"frame":` + windowManagerRectSchema + `,
-		"group_id":{"type":"string","minLength":1},
+		"arrangement":{"type":"string","enum":["horizontal","vertical","grid","main_stack"]},
 		"resource_id":{"type":"string","minLength":1},
-		"keep_frames":{"type":"boolean"},
 		"rebase":` + windowManagerRebaseSchema + `,
 		` + windowManagerOriginSchema + `
 	},
@@ -341,37 +272,12 @@ const windowManagerLayoutResizeInputSchema = `{
 	"additionalProperties":false
 }`
 
-const windowManagerGroupFrameEditSchema = `{
-	"type":"object",
-	"properties":{
-		"group_id":{"type":"string","minLength":1},
-		"frame":` + windowManagerRectSchema + `
-	},
-	"required":["group_id","frame"],
-	"additionalProperties":false
-}`
-
-const windowManagerLayoutFrameResizeInputSchema = `{
-	"type":"object",
-	"properties":{
-		` + windowManagerWorkspaceSchema + `,
-		` + windowManagerRevisionSchema + `,
-		"desktop_id":{"type":"string","minLength":1},
-		"edits":{"type":"array","minItems":1,"items":` + windowManagerGroupFrameEditSchema + `},
-		"rebase":` + windowManagerRebaseSchema + `,
-		` + windowManagerOriginSchema + `
-	},
-	"required":["expected_revision","desktop_id","edits"],
-	"additionalProperties":false
-}`
-
 const windowManagerLayoutBalanceInputSchema = `{
 	"type":"object",
 	"properties":{
 		` + windowManagerWorkspaceSchema + `,
 		` + windowManagerRevisionSchema + `,
 		"tab_id":{"type":"string","minLength":1},
- "group_id":{"type":"string","minLength":1},
 		"split_id":{"type":"string","minLength":1},
 		"rebase":` + windowManagerRebaseSchema + `,
 		` + windowManagerOriginSchema + `

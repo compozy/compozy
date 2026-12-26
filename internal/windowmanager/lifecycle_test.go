@@ -693,19 +693,8 @@ func TestTabsAndSplits(t *testing.T) {
 			}},
 		},
 		{
-			name:    "Should reject an insert edge on a legacy floating open",
-			command: OpenWindowCommand{Window: WindowSpec{InsertTiled: true, Floating: true, InsertEdge: DropBottom}},
-		},
-		{
 			name:    "Should reject an insert edge with an unknown side",
 			command: OpenWindowCommand{Window: WindowSpec{InsertTiled: true, InsertEdge: DropCenter}},
-		},
-		{
-			name: "Should reject an insert edge on a restore",
-			command: OpenWindowCommand{
-				RestoreWindowID: new(WindowID("first")),
-				Window:          WindowSpec{InsertTiled: true, InsertEdge: DropRight},
-			},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -728,74 +717,6 @@ func TestTabsAndSplits(t *testing.T) {
 			}
 		})
 	}
-	t.Run("Should activate the deprecated restore target without a commit", func(t *testing.T) {
-		t.Parallel()
-		e := threeTabs(t)
-		splitTestWindows(t, e, "a", "b")
-		executeTestCommand(t, e.manager, "workspace-a", nil, CreateDesktopCommand{DesktopID: "d2", Name: "Second"})
-		openTestWindow(t, e.manager, "workspace-a", nil, "d", "d2")
-		client := ClientID("caller")
-		registerTestClient(t, e.manager, "workspace-a", client)
-		before := mustSnapshot(t, e.manager, "workspace-a")
-		commitsBefore := len(e.repository.Commits("workspace-a"))
-		request := CommandRequest{
-			WorkspaceID: "workspace-a", ExpectedRevision: before.Revision, ClientID: &client,
-			Payload: OpenWindowCommand{RestoreWindowID: new(WindowID("a"))},
-		}
-		preview, err := e.manager.Preview(t.Context(), request)
-		if err != nil {
-			t.Fatalf("Preview(restore) error=%v", err)
-		}
-		requireWindowSurfaceDeprecation(t, preview.Deprecations, "window.open.restore_window_id")
-		if preview.Changed || !reflect.DeepEqual(preview.Snapshot, before) ||
-			!reflect.DeepEqual(preview.Changes, ChangeSet{}) {
-			t.Fatalf("restore preview=%+v", preview)
-		}
-		r := executeTestCommand(
-			t,
-			e.manager,
-			"workspace-a",
-			&client,
-			request.Payload,
-		)
-		requireWindowSurfaceDeprecation(t, r.Deprecations, "window.open.restore_window_id")
-		if r.Applied || !reflect.DeepEqual(r.Snapshot, before) ||
-			!reflect.DeepEqual(r.Changes, ChangeSet{}) ||
-			r.Client.ActiveTab["desktop-default"] != before.Windows["a"].TabID {
-			t.Fatalf("reuse=%+v", r)
-		}
-		request.Payload = OpenWindowCommand{RestoreWindowID: new(WindowID("missing"))}
-		if _, err := e.manager.Execute(t.Context(), request); !errors.Is(err, ErrWindowNotFound) {
-			t.Fatalf("Execute(missing restore) error=%v", err)
-		}
-		if _, err := e.manager.Preview(t.Context(), request); !errors.Is(err, ErrWindowNotFound) {
-			t.Fatalf("Preview(missing restore) error=%v", err)
-		}
-		for _, target := range []WindowID{"b", "d", "a"} {
-			r = executeTestCommand(
-				t,
-				e.manager,
-				"workspace-a",
-				&client,
-				OpenWindowCommand{RestoreWindowID: new(target)},
-			)
-			window := before.Windows[target]
-			if r.Applied || !reflect.DeepEqual(r.Snapshot, before) ||
-				!reflect.DeepEqual(r.Changes, ChangeSet{}) || r.Client == nil ||
-				r.Client.ActiveDesktopID != window.DesktopID ||
-				r.Client.ActiveTab[window.DesktopID] != window.TabID ||
-				valueOrZero(r.Client.FocusedWindowID) != target {
-				t.Fatalf("restore %s=%+v", target, r)
-			}
-		}
-		executeTestCommand(t, e.manager, "workspace-a", nil, UpdateDesktopCommand{
-			DesktopID: before.Desktops[0].ID, Name: before.Desktops[0].Name,
-		})
-		if !reflect.DeepEqual(mustSnapshot(t, e.manager, "workspace-a"), before) ||
-			len(e.repository.Commits("workspace-a")) != commitsBefore {
-			t.Fatal("restore changed durable state or queued a tab activation")
-		}
-	})
 	t.Run("Should open without client (UT-004)", func(t *testing.T) {
 		t.Parallel()
 		e := threeTabs(t)
@@ -899,49 +820,45 @@ func TestTabsAndSplits(t *testing.T) {
 			t.Fatal("pin lost")
 		}
 	})
-	t.Run("Should activation outside history and alias (UT-010)", func(t *testing.T) {
+	t.Run("Should activate tabs without changing history (UT-010)", func(t *testing.T) {
 		t.Parallel()
 		e := threeTabs(t)
 		before := mustSnapshot(t, e.manager, "workspace-a")
-		for _, command := range []Command{ActivateTabCommand{WindowID: "a"}, SetStackActiveCommand{WindowID: "b"}} {
+		for _, target := range []WindowID{"a", "b"} {
+			command := ActivateTabCommand{WindowID: target}
 			r := executeTestCommand(t, e.manager, "workspace-a", nil, command)
-			if r.Snapshot.Desktops[0].ActiveTabID != r.Snapshot.Windows[map[bool]WindowID{true: "a", false: "b"}[command.CommandID() == CommandWindowTabActivate]].TabID ||
+			if r.Snapshot.Desktops[0].ActiveTabID != r.Snapshot.Windows[target].TabID ||
 				len(r.Snapshot.History.Undo) != len(before.History.Undo) {
 				t.Fatalf("activation=%+v", r)
 			}
 		}
 	})
-	t.Run("Should reorder clamps pin ranges and alias (UT-011)", func(t *testing.T) {
+	t.Run("Should clamp reorders to the pinned or unpinned range (UT-011)", func(t *testing.T) {
 		t.Parallel()
-		for _, alias := range []bool{false, true} {
-			e := threeTabs(t)
-			openTestWindow(t, e.manager, "workspace-a", nil, "d", "desktop-default")
-			for _, id := range []WindowID{"a", "b"} {
-				executeTestCommand(t, e.manager, "workspace-a", nil, PinWindowCommand{WindowID: id, Pinned: true})
+		e := threeTabs(t)
+		openTestWindow(t, e.manager, "workspace-a", nil, "d", "desktop-default")
+		for _, id := range []WindowID{"a", "b"} {
+			executeTestCommand(t, e.manager, "workspace-a", nil, PinWindowCommand{WindowID: id, Pinned: true})
+		}
+		for _, c := range []struct {
+			id    WindowID
+			index int
+			order []WindowID
+		}{
+			{"d", -100, []WindowID{"a", "b", "d", "c"}}, {"a", 100, []WindowID{"b", "a", "d", "c"}},
+			{"d", 100, []WindowID{"b", "a", "c", "d"}}, {"a", -100, []WindowID{"a", "b", "c", "d"}},
+		} {
+			command := ReorderTabCommand{WindowID: c.id, Index: c.index}
+			r := executeTestCommand(t, e.manager, "workspace-a", nil, command)
+			var order []WindowID
+			for i, tab := range r.Snapshot.Desktops[0].Tabs {
+				order = append(order, nodeWindowIDs(tab.Root)[0])
+				if tab.Pinned != (i < 2) {
+					t.Fatalf("pin prefix = %+v", r.Snapshot.Desktops[0].Tabs)
+				}
 			}
-			for _, c := range []struct {
-				id    WindowID
-				index int
-				order []WindowID
-			}{
-				{"d", -100, []WindowID{"a", "b", "d", "c"}}, {"a", 100, []WindowID{"b", "a", "d", "c"}},
-				{"d", 100, []WindowID{"b", "a", "c", "d"}}, {"a", -100, []WindowID{"a", "b", "c", "d"}},
-			} {
-				var command Command = ReorderTabCommand{WindowID: c.id, Index: c.index}
-				if alias {
-					command = ReorderStackCommand{WindowID: c.id, Index: c.index}
-				}
-				r := executeTestCommand(t, e.manager, "workspace-a", nil, command)
-				var order []WindowID
-				for i, tab := range r.Snapshot.Desktops[0].Tabs {
-					order = append(order, nodeWindowIDs(tab.Root)[0])
-					if tab.Pinned != (i < 2) {
-						t.Fatalf("pin prefix = %+v", r.Snapshot.Desktops[0].Tabs)
-					}
-				}
-				if !slices.Equal(order, c.order) {
-					t.Fatalf("alias=%v order=%v want=%v", alias, order, c.order)
-				}
+			if !slices.Equal(order, c.order) {
+				t.Fatalf("order=%v want=%v", order, c.order)
 			}
 		}
 	})
@@ -1703,130 +1620,4 @@ type unreadableConfigResolver struct{}
 
 func (unreadableConfigResolver) ResolveWindowManagerConfig(context.Context, WorkspaceID, Config) (Config, error) {
 	return Config{}, errors.New("project folder is missing")
-}
-
-func TestRetiredWindowCommands(t *testing.T) {
-	t.Run("Should open a floating request as a tab under beside focus policy (UT-058)", func(t *testing.T) {
-		t.Parallel()
-		e := newTestEnvironment(t, besideFocusConfig(), "workspace-a")
-		client := ClientID("caller")
-		registerTestClient(t, e.manager, "workspace-a", client)
-		r := executeTestCommand(t, e.manager, "workspace-a", &client, OpenWindowCommand{Window: WindowSpec{
-			ID: "solo", App: "Test", Route: testRoute("/solo"), Floating: true, InsertTiled: true,
-		}})
-		if len(r.Snapshot.Desktops[0].Tabs) != 1 || tabFor(t, r.Snapshot, "solo").Root.Kind != NodeKindLeaf {
-			t.Fatalf("floating request did not open a tab: %+v", r.Snapshot)
-		}
-	})
-
-	t.Run("Should accept retired commands and fields at the boundary (UT-058)", func(t *testing.T) {
-		t.Parallel()
-		e := threeTabs(t)
-		for _, command := range []Command{ToggleFloatingCommand{WindowID: "a"}, ZoomWindowCommand{WindowID: "a"}, ResizeWindowCommand{WindowID: "a", Frame: fullRect()}, FrameResizeLayoutCommand{}, CloseWindowCommand{WindowID: "a", Minimize: true}} {
-			before := mustSnapshot(t, e.manager, "workspace-a")
-			commitsBefore := len(e.repository.Commits("workspace-a"))
-			surface := string(command.CommandID())
-			if c, ok := command.(CloseWindowCommand); ok && c.Minimize {
-				surface = "window.close.minimize"
-			}
-			preview, err := e.manager.Preview(t.Context(), CommandRequest{
-				WorkspaceID: "workspace-a", ExpectedRevision: before.Revision, Payload: command,
-			})
-			if err != nil {
-				t.Fatalf("Preview(%s) error=%v", command.CommandID(), err)
-			}
-			requireWindowSurfaceDeprecation(t, preview.Deprecations, surface)
-			if preview.Changed || !reflect.DeepEqual(preview.Snapshot, before) ||
-				!reflect.DeepEqual(preview.Changes, ChangeSet{}) {
-				t.Fatalf("retired preview %s=%+v", command.CommandID(), preview)
-			}
-			r := executeTestCommand(t, e.manager, "workspace-a", nil, command)
-			requireWindowSurfaceDeprecation(t, r.Deprecations, surface)
-			if r.Applied || len(r.Deprecations) != 1 || !reflect.DeepEqual(r.Snapshot, before) ||
-				!reflect.DeepEqual(r.Changes, ChangeSet{}) ||
-				len(e.repository.Commits("workspace-a")) != commitsBefore {
-				t.Fatalf("retired %s=%+v", command.CommandID(), r)
-			}
-		}
-		r := executeTestCommand(
-			t,
-			e.manager,
-			"workspace-a",
-			nil,
-			OpenWindowCommand{Window: WindowSpec{ID: "d", App: "Test", Route: testRoute("/d"), Floating: true}},
-		)
-		requireWindowSurfaceDeprecation(t, r.Deprecations, "window.open.window.floating")
-		if tabFor(t, r.Snapshot, "d").Root.Kind != NodeKindLeaf || len(r.Deprecations) != 1 {
-			t.Fatalf("floating=%+v", r)
-		}
-		moveTestWindow(t, e, "b", "a", DropRight)
-		r = executeTestCommand(
-			t,
-			e.manager,
-			"workspace-a",
-			nil,
-			MoveWindowCommand{WindowID: "b", DestinationDesktopID: "desktop-default", Placement: DropFloating},
-		)
-		requireWindowSurfaceDeprecation(t, r.Deprecations, "window.move.placement=floating")
-		if tabFor(t, r.Snapshot, "b").Root.Kind != NodeKindLeaf || len(r.Deprecations) != 1 {
-			t.Fatalf("legacy move=%+v", r)
-		}
-		for _, command := range []Command{ArrangeLayoutCommand{DesktopID: "desktop-default", WindowIDs: []WindowID{"a", "b"}, Arrangement: ArrangementStack}, GroupWindowsCommand{TargetWindowID: "a", WindowIDs: []WindowID{"c", "b"}}} {
-			before := mustSnapshot(t, e.manager, "workspace-a")
-			commitsBefore := len(e.repository.Commits("workspace-a"))
-			preview, err := e.manager.Preview(t.Context(), CommandRequest{
-				WorkspaceID: "workspace-a", ExpectedRevision: before.Revision, Payload: command,
-			})
-			if err != nil {
-				t.Fatalf("Preview(%s) error=%v", command.CommandID(), err)
-			}
-			surface := "layout.arrange.arrangement=stack"
-			if _, grouping := command.(GroupWindowsCommand); grouping {
-				surface = "window.stack.group"
-			}
-			requireWindowSurfaceDeprecation(t, preview.Deprecations, surface)
-			if !preview.Changed || !reflect.DeepEqual(mustSnapshot(t, e.manager, "workspace-a"), before) ||
-				len(e.repository.Commits("workspace-a")) != commitsBefore {
-				t.Fatalf("adjacent preview=%+v", preview)
-			}
-			r = executeTestCommand(t, e.manager, "workspace-a", nil, command)
-			requireWindowSurfaceDeprecation(t, r.Deprecations, surface)
-			commits := e.repository.Commits("workspace-a")
-			if !r.Applied || r.Snapshot.Revision != before.Revision+1 || len(commits) != commitsBefore+1 ||
-				len(r.Snapshot.History.Undo) != len(before.History.Undo)+1 {
-				t.Fatalf("adjacent transaction=%+v commits=%+v", r, commits)
-			}
-			entry := r.Snapshot.History.Undo[len(r.Snapshot.History.Undo)-1]
-			event := commits[len(commits)-1].Event
-			if entry.CommandID != command.CommandID() || event.CommandID != command.CommandID() ||
-				!reflect.DeepEqual(event.Changes, r.Changes) {
-				t.Fatalf("adjacent history=%+v event=%+v changes=%+v", entry, event, r.Changes)
-			}
-
-			d := r.Snapshot.Desktops[0]
-			a := tabHoldingID(d.Tabs, r.Snapshot.Windows["a"].TabID)
-			want := []WindowID{"b"}
-			if _, ok := command.(GroupWindowsCommand); ok {
-				want = []WindowID{"c", "b"}
-			}
-			for i, id := range want {
-				if valueOrZero(d.Tabs[a+i+1].Root.WindowID) != id {
-					t.Fatalf("adjacent=%+v", d)
-				}
-			}
-		}
-	})
-}
-
-func requireWindowSurfaceDeprecation(t *testing.T, deprecations []Deprecation, surface string) {
-	t.Helper()
-	if len(deprecations) != 1 {
-		t.Fatalf("deprecations=%+v", deprecations)
-	}
-	d := deprecations[0]
-	if d.Code != "window_manager_surface_deprecated" || d.Surface != surface || d.RemovalRelease != "v0.8.0" ||
-		d.Replacement == "" ||
-		d.Message == "" {
-		t.Fatalf("deprecation=%+v want surface=%s", d, surface)
-	}
 }

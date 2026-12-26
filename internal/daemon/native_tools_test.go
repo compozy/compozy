@@ -3108,208 +3108,6 @@ func TestDaemonNativeTools(t *testing.T) {
 	})
 
 	// IT-010: the real native gateway preserves deprecated tools with structured guidance.
-	t.Run("Should accept every retired window tool with actionable deprecations [IT-010]", func(t *testing.T) {
-		t.Parallel()
-		manager, err := windowmanager.NewService(
-			windowmanager.NewMemoryRepository(),
-			windowmanager.NewMemoryWorkspaceResolver("workspace-a"),
-			nil,
-			windowmanager.DefaultConfig(),
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := manager.Close(); err != nil {
-				t.Error(err)
-			}
-		})
-		registry := newDaemonNativeRegistry(
-			t,
-			&daemonNativeToolsDeps{
-				Sessions:       nativeTestSessionManager("workspace-a"),
-				WindowManagers: staticWindowManagers{manager: manager},
-				Workspaces:     nativeTestWorkspaceService(t),
-			},
-			nativeApproveAllPolicyInputs(),
-		)
-		scope := toolspkg.Scope{WorkspaceID: "workspace-a", SessionID: "session-a", AgentName: "agent-a"}
-		call := func(id toolspkg.ToolID, input string) windowManagerCommandResult {
-			t.Helper()
-			result, err := registry.Call(
-				t.Context(),
-				scope,
-				toolspkg.CallRequest{ToolID: id, Input: json.RawMessage(input)},
-			)
-			if err != nil {
-				t.Fatalf("%s: %v", id, err)
-			}
-			var payload windowManagerCommandResult
-			if err := json.Unmarshal(result.Structured, &payload); err != nil {
-				t.Fatal(err)
-			}
-			return payload
-		}
-		for _, id := range []string{"window-a", "window-b"} {
-			snapshot, err := manager.Snapshot(t.Context(), "workspace-a")
-			if err != nil {
-				t.Fatal(err)
-			}
-			call(
-				toolspkg.ToolIDWindowOpen,
-				fmt.Sprintf(
-					`{"expected_revision":%d,"window_id":%q,"app":"terminal","route":{"pathname":"/terminal/test","search":{}}}`,
-					snapshot.Revision,
-					id,
-				),
-			)
-		}
-		for _, item := range []struct {
-			id         toolspkg.ToolID
-			fields     string
-			translated bool
-		}{
-			{toolspkg.ToolIDWindowFloat, `"window_id":"window-a"`, false},
-			{toolspkg.ToolIDWindowZoom, `"window_id":"window-a"`, false},
-			{toolspkg.ToolIDWindowResize, `"window_id":"window-a","frame":{"x":0,"y":0,"width":1,"height":1}`, false},
-			{toolspkg.ToolIDLayoutFrameResize, `"desktop_id":"desktop-default","edits":[{"group_id":"unused","frame":{"x":0,"y":0,"width":1,"height":1}}]`, false},
-			{toolspkg.ToolIDWindowGroup, `"target_window_id":"window-a","window_ids":["window-b"]`, true},
-		} {
-			snapshot, err := manager.Snapshot(t.Context(), "workspace-a")
-			if err != nil {
-				t.Fatal(err)
-			}
-			result := call(item.id, fmt.Sprintf(`{"expected_revision":%d,%s}`, snapshot.Revision, item.fields))
-			if result.Applied != item.translated || len(result.Deprecations) != 1 {
-				t.Fatalf("%s result=%+v", item.id, result)
-			}
-			warning := result.Deprecations[0]
-			if warning.Surface != item.id.String() || warning.Replacement == "" || warning.Message == "" ||
-				warning.RemovalRelease != "v0.8.0" {
-				t.Fatalf("%s deprecation=%+v", item.id, warning)
-			}
-			if !item.translated && result.Revision != snapshot.Revision {
-				t.Fatalf("retired %s changed revision", item.id)
-			}
-		}
-		for _, placement := range []string{"", `,"placement":""`} {
-			before, err := manager.Snapshot(t.Context(), "workspace-a")
-			if err != nil {
-				t.Fatal(err)
-			}
-			split := call(toolspkg.ToolIDWindowMove, fmt.Sprintf(
-				`{"expected_revision":%d,"window_id":"window-a","destination_desktop_id":"desktop-default",`+
-					`"target_window_id":"window-b","placement":"right"}`, before.Revision,
-			))
-			if !split.Applied || split.Revision != before.Revision+1 {
-				t.Fatalf("split before empty placement %q result = %+v", placement, split)
-			}
-			result := call(toolspkg.ToolIDWindowMove, fmt.Sprintf(
-				`{"expected_revision":%d,"window_id":"window-a","destination_desktop_id":"desktop-default"%s}`,
-				split.Revision, placement,
-			))
-			after, err := manager.Snapshot(t.Context(), "workspace-a")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !result.Applied || result.Revision != split.Revision+1 || len(result.Deprecations) != 1 ||
-				after.Windows["window-a"].TabID == after.Windows["window-b"].TabID {
-				t.Fatalf("empty placement %q result = %+v", placement, result)
-			}
-			entry := result.Deprecations[0]
-			if entry.Code != "window_manager_surface_deprecated" ||
-				entry.Surface != "compozy__window_move.placement=empty" || entry.Replacement == "" ||
-				entry.RemovalRelease != "v0.8.0" || entry.Message == "" {
-				t.Fatalf("empty placement %q deprecation = %+v", placement, entry)
-			}
-		}
-		snapshot, err := manager.Snapshot(t.Context(), "workspace-a")
-		if err != nil {
-			t.Fatal(err)
-		}
-		wantWindowIDs := make([]windowmanager.WindowID, 0, len(snapshot.Windows))
-		for id := range snapshot.Windows {
-			wantWindowIDs = append(wantWindowIDs, id)
-		}
-		slices.Sort(wantWindowIDs)
-		for _, include := range []bool{false, true} {
-			listed, err := registry.Call(
-				t.Context(),
-				scope,
-				toolspkg.CallRequest{
-					ToolID: toolspkg.ToolIDWindowList,
-					Input:  json.RawMessage(fmt.Sprintf(`{"include_minimized":%v}`, include)),
-				},
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var payload windowManagerWindowsResult
-			if err := json.Unmarshal(listed.Structured, &payload); err != nil {
-				t.Fatal(err)
-			}
-			want := 0
-			if include {
-				want = 1
-			}
-			if len(payload.Windows) != len(snapshot.Windows) || len(payload.Deprecations) != want {
-				t.Fatalf("listed=%+v", payload)
-			}
-			windowIDs := make([]windowmanager.WindowID, 0, len(payload.Windows))
-			for _, window := range payload.Windows {
-				windowIDs = append(windowIDs, window.ID)
-			}
-			slices.Sort(windowIDs)
-			if !slices.Equal(windowIDs, wantWindowIDs) {
-				t.Fatalf("listed windows = %v, want every open window %v", windowIDs, wantWindowIDs)
-			}
-			if include &&
-				(payload.Deprecations[0].Surface != "compozy__window_list.include_minimized" || payload.Deprecations[0].Replacement == "") {
-				t.Fatalf("deprecation=%+v", payload.Deprecations)
-			}
-		}
-		for _, id := range []string{"window.stack.reorder", "window.stack.set_active"} {
-			snapshot, err := manager.Snapshot(t.Context(), "workspace-a")
-			if err != nil {
-				t.Fatal(err)
-			}
-			fields := `"window_id":"window-a"`
-			if id == "window.stack.reorder" {
-				fields += `,"index":0`
-			}
-			preview, err := registry.Call(
-				t.Context(),
-				scope,
-				toolspkg.CallRequest{
-					ToolID: toolspkg.ToolIDLayoutPreview,
-					Input: json.RawMessage(
-						fmt.Sprintf(
-							`{"expected_revision":%d,"command_id":%q,"payload":{%s}}`,
-							snapshot.Revision,
-							id,
-							fields,
-						),
-					),
-				},
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var payload compactPreviewResult
-			if err := json.Unmarshal(preview.Structured, &payload); err != nil {
-				t.Fatal(err)
-			}
-			if len(payload.Deprecations) != 1 || payload.Deprecations[0].Surface != id ||
-				payload.Deprecations[0].Replacement == "" {
-				t.Fatalf("preview=%+v", payload)
-			}
-			after, err := manager.Snapshot(t.Context(), "workspace-a")
-			if err != nil || after.Revision != snapshot.Revision {
-				t.Fatalf("preview mutated revision: %+v err=%v", after, err)
-			}
-		}
-	})
-
 	t.Run("Should execute window manager tools through scoped revisioned state", func(t *testing.T) {
 		t.Parallel()
 
@@ -3431,9 +3229,8 @@ func TestDaemonNativeTools(t *testing.T) {
 		openResult, err := registry.Call(t.Context(), scope, toolspkg.CallRequest{
 			ToolID: toolspkg.ToolIDWindowOpen,
 			Input: json.RawMessage(
-				`{"expected_revision":1,"window_id":"window-tasks","app":"tasks",` +
-					`"desktop_id":"desktop-build","route":{"pathname":"/tasks","search":{}},` +
-					`"floating_rect":{"x":0.1,"y":0.1,"width":0.5,"height":0.5}}`,
+				`{"expected_revision":1,"window_id":"window-tasks","app":"settings",` +
+					`"desktop_id":"desktop-build","route":{"pathname":"/settings","search":{}}}`,
 			),
 		})
 		if err != nil {
@@ -3476,9 +3273,8 @@ func TestDaemonNativeTools(t *testing.T) {
 		secondOpen, err := registry.Call(t.Context(), scope, toolspkg.CallRequest{
 			ToolID: toolspkg.ToolIDWindowOpen,
 			Input: json.RawMessage(
-				`{"expected_revision":3,"window_id":"window-second","app":"tasks",` +
-					`"desktop_id":"desktop-build","route":{"pathname":"/tasks/second","search":{}},` +
-					`"floating_rect":{"x":0.2,"y":0.2,"width":0.4,"height":0.4}}`,
+				`{"expected_revision":3,"window_id":"window-second","app":"settings",` +
+					`"desktop_id":"desktop-build","route":{"pathname":"/settings/second","search":{}}}`,
 			),
 		})
 		if err != nil {
@@ -3493,22 +3289,21 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 
 		groupedResult, err := registry.Call(t.Context(), scope, toolspkg.CallRequest{
-			ToolID: toolspkg.ToolIDWindowGroup,
+			ToolID: toolspkg.ToolIDWindowMove,
 			Input: json.RawMessage(
 				`{"expected_revision":4,"target_window_id":"window-tasks",` +
-					`"window_ids":["window-second"],"insert_index":1}`,
+					`"window_id":"window-second","destination_desktop_id":"desktop-build","placement":"tab"}`,
 			),
 		})
 		if err != nil {
-			t.Fatalf("Registry.Call(window_group) error = %v", err)
+			t.Fatalf("Registry.Call(window_move) error = %v", err)
 		}
 		var grouped windowManagerCommandResult
 		if err := json.Unmarshal(groupedResult.Structured, &grouped); err != nil {
-			t.Fatalf("json.Unmarshal(window_group) error = %v", err)
+			t.Fatalf("json.Unmarshal(window_move) error = %v", err)
 		}
-		if !grouped.Applied || grouped.Revision != 5 || len(grouped.Changes.TabIDs) != 2 ||
-			len(grouped.Changes.StackGrouped) != 0 {
-			t.Fatalf("window_group result = %#v", grouped)
+		if !grouped.Applied || grouped.Revision != 5 || len(grouped.Changes.TabIDs) != 1 {
+			t.Fatalf("window_move result = %#v", grouped)
 		}
 
 		mutations := []struct {
@@ -3626,7 +3421,6 @@ func TestDaemonNativeTools(t *testing.T) {
 			byID[view.Descriptor.ID] = append(byID[view.Descriptor.ID], view)
 		}
 		newIDs := []toolspkg.ToolID{
-			toolspkg.ToolIDWindowGroup,
 			toolspkg.ToolIDWindowReorder,
 			toolspkg.ToolIDWindowActivate,
 			toolspkg.ToolIDWindowPin,
@@ -3720,10 +3514,6 @@ func TestDaemonNativeTools(t *testing.T) {
 			{
 				name: "Should decode structural moves for reducer target validation",
 				raw:  `{"expected_revision":0,"window_id":"window-a","destination_desktop_id":"desktop-b","move_group":true,"placement":"right"}`,
-			},
-			{
-				name: "Should accept retired rectangles",
-				raw:  `{"expected_revision":0,"window_id":"window-a","destination_desktop_id":"desktop-b","move_group":true,"target_window_id":"window-b","floating_rect":{"x":0,"y":0,"width":0.5,"height":0.5}}`,
 			},
 			{
 				name:    "Should reject two target selectors",

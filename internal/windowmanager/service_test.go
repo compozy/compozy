@@ -167,7 +167,6 @@ func TestCommandTransaction(t *testing.T) {
 		})
 	}
 
-	// Invariant: retired public app inputs execute as canonical apps; service transaction suite owns command admission.
 	t.Run("Should reject unregistered apps before execute or preview mutates state", func(t *testing.T) {
 		t.Parallel()
 		e := newTestEnvironmentWithOptions(
@@ -196,49 +195,20 @@ func TestCommandTransaction(t *testing.T) {
 			len(e.repository.Commits("workspace-a")) != 0 {
 			t.Fatal("rejected open changed state")
 		}
-		r := executeTestCommand(
-			t,
-			e.manager,
-			"workspace-a",
-			nil,
-			OpenWindowCommand{Window: WindowSpec{ID: "known", App: "jobs", Route: testRoute("/jobs")}},
-		)
-		if r.Snapshot.Windows["known"].App != "automations" {
-			t.Fatal("retired app alias rejected")
+		for _, app := range []string{"jobs", "triggers"} {
+			request.Payload = OpenWindowCommand{Window: WindowSpec{App: app, Route: testRoute("/" + app)}}
+			if _, err := e.manager.Execute(t.Context(), request); !errors.Is(err, ErrInvalidCommand) {
+				t.Fatalf("execute retired app %q: %v", app, err)
+			}
+			if _, err := e.manager.Preview(t.Context(), request); !errors.Is(err, ErrInvalidCommand) {
+				t.Fatalf("preview retired app %q: %v", app, err)
+			}
+		}
+		if !reflect.DeepEqual(before, mustSnapshot(t, e.manager, "workspace-a")) {
+			t.Fatal("rejected app changed the workspace")
 		}
 	})
 
-	t.Run("Should rewrite retired app commands and report their input source [IT-014]", func(t *testing.T) {
-		t.Parallel()
-		var warnings []string
-		environment := newTestEnvironmentWithOptions(
-			t,
-			DefaultConfig(),
-			[]WorkspaceID{"workspace-a"},
-			WithAppDeprecationObserver(func(_ context.Context, app, replacement, source string) {
-				warnings = append(warnings, app+":"+replacement+":"+source)
-			}),
-		)
-		got := executeTestCommand(
-			t,
-			environment.manager,
-			"workspace-a",
-			nil,
-			OpenWindowCommand{
-				Window: WindowSpec{
-					ID:           "retired",
-					App:          " triggers ",
-					Route:        testRoute("/triggers/rerun-delivery"),
-					FloatingRect: fullRect(),
-				},
-			},
-		)
-		if got.Snapshot.Windows["retired"].App != "automations" ||
-			got.Snapshot.Windows["retired"].Route.Pathname != "/automations/triggers/rerun-delivery" ||
-			!slices.Equal(warnings, []string{"triggers:automations:command"}) {
-			t.Fatalf("result=%+v warnings=%v", got, warnings)
-		}
-	})
 	t.Run("Should generate preview window IDs with the durable window ID shape", func(t *testing.T) {
 		t.Parallel()
 		environment := newTestEnvironment(t, DefaultConfig(), "workspace-a")
@@ -246,9 +216,8 @@ func TestCommandTransaction(t *testing.T) {
 			WorkspaceID:      "workspace-a",
 			ExpectedRevision: 0,
 			Payload: OpenWindowCommand{Window: WindowSpec{
-				App:          "Preview",
-				Route:        testRoute("/preview"),
-				FloatingRect: fullRect(),
+				App:   "Preview",
+				Route: testRoute("/preview"),
 			}},
 		})
 		if err != nil {
@@ -287,10 +256,7 @@ func TestCommandTransaction(t *testing.T) {
 		request := CommandRequest{
 			WorkspaceID:      "workspace-a",
 			ExpectedRevision: snapshot.Revision,
-			Payload: GroupWindowsCommand{
-				TargetWindowID: "window-a",
-				WindowIDs:      []WindowID{"window-b"},
-			},
+			Payload:          ArrangeLayoutCommand{DesktopID: "desktop-default", WindowIDs: []WindowID{"window-b"}, Arrangement: ArrangementHorizontal},
 		}
 
 		baseline := generated.Load()
@@ -310,7 +276,7 @@ func TestCommandTransaction(t *testing.T) {
 		}
 
 		if _, err := environment.manager.Execute(t.Context(), request); err != nil {
-			t.Fatalf("Execute(group) error = %v", err)
+			t.Fatalf("Execute(arrange) error = %v", err)
 		}
 		if calls := generated.Load(); calls != baseline+2 {
 			t.Fatalf("durable ID generator calls after commit = %d, want %d", calls, baseline+2)
@@ -545,14 +511,7 @@ func TestCommandTransaction(t *testing.T) {
 			environment.manager,
 			"workspace-a",
 			&clientID,
-			GroupWindowsCommand{TargetWindowID: "w1", WindowIDs: []WindowID{"w2"}},
-		)
-		executeTestCommand(
-			t,
-			environment.manager,
-			"workspace-a",
-			&clientID,
-			SetStackActiveCommand{WindowID: "w1"},
+			ActivateTabCommand{WindowID: "w1"},
 		)
 		executeTestCommand(
 			t,
@@ -562,13 +521,6 @@ func TestCommandTransaction(t *testing.T) {
 			CloseWindowCommand{WindowID: "w2"},
 		)
 		executeTestCommand(t, environment.manager, "workspace-a", &clientID, ReopenCommand{})
-		executeTestCommand(
-			t,
-			environment.manager,
-			"workspace-a",
-			&clientID,
-			ToggleFloatingCommand{WindowID: "w2"},
-		)
 
 		executeTestCommand(
 			t,
@@ -578,7 +530,7 @@ func TestCommandTransaction(t *testing.T) {
 			MoveWindowCommand{
 				WindowID:             "w1",
 				DestinationDesktopID: "d2",
-				Placement:            DropFloating,
+				Placement:            DropTab,
 			},
 		)
 		executeTestCommand(
@@ -589,9 +541,7 @@ func TestCommandTransaction(t *testing.T) {
 			ArrangeLayoutCommand{
 				DesktopID:   "d2",
 				WindowIDs:   []WindowID{"w1"},
-				Arrangement: ArrangementStack,
-				Frame:       fullRect(),
-				GroupID:     "group-hooks",
+				Arrangement: ArrangementHorizontal,
 			},
 		)
 		document, err := environment.manager.ExportLayout(t.Context(), "workspace-a")
@@ -619,7 +569,6 @@ func TestCommandTransaction(t *testing.T) {
 			CommandDesktopCreate,
 			CommandWindowOpen,
 			CommandWindowOpen,
-			CommandWindowStackGroup,
 			CommandWindowTabActivate,
 			CommandWindowClose,
 			CommandWindowReopen,

@@ -25,10 +25,9 @@ type DeclarationProvider func(context.Context) ([]HookDecl, error)
 
 // Hooks owns the hot-reloadable registry snapshot and typed dispatch surface.
 type Hooks struct {
-	mu                 sync.RWMutex
-	snapshot           map[HookEvent][]*ResolvedHook
-	retiredHooks       []retiredHookRecord
-	deprecatedSurfaces sync.Map
+	mu           sync.RWMutex
+	snapshot     map[HookEvent][]*ResolvedHook
+	retiredHooks []retiredHookRecord
 
 	pool *asyncPool
 

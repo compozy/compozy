@@ -15,7 +15,6 @@ const (
 	windowManagerCLIValidationConflicting  windowManagerCLIValidationKind = "conflicting"
 	windowManagerCLIValidationUnsupported  windowManagerCLIValidationKind = "unsupported"
 	windowManagerCLIValidationInvalidValue windowManagerCLIValidationKind = "invalid_value"
-	windowManagerCLIValidationOutOfBounds  windowManagerCLIValidationKind = "out_of_bounds"
 )
 
 type windowManagerCLIValidationError struct {

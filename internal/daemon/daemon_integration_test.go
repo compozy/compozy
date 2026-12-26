@@ -2081,8 +2081,9 @@ body
 				event  hookspkg.HookEvent
 				output string
 			}{
-				{"window-grouped", hookspkg.HookWindowManagerStackGrouped, windowGroupedOutput},
-				{"window-ungrouped", hookspkg.HookWindowManagerStackUngrouped, windowUngroupedOutput},
+				{"window-grouped", "window_manager.stack.grouped", windowGroupedOutput},
+				{"window-ungrouped", "window_manager.stack.ungrouped", windowUngroupedOutput},
+				{"window-stack-activated", "window_manager.stack.activated", windowStackActivatedOutput},
 			}
 			for _, item := range retiredHooks {
 				entries, err := windowHookDispatcher.Catalog(hookspkg.CatalogFilter{
@@ -2092,7 +2093,7 @@ body
 				if err != nil {
 					t.Fatalf("Catalog(%s) error = %v", item.event, err)
 				}
-				if len(entries) != 1 || entries[0].Name != item.name || entries[0].Source != hookspkg.HookSourceConfig {
+				if len(entries) != 1 || !entries[0].Retired || entries[0].Name != item.name || entries[0].Source != hookspkg.HookSourceConfig {
 					t.Fatalf("Catalog(%s) = %#v, want retained configured hook %q", item.event, entries, item.name)
 				}
 			}
@@ -2139,7 +2140,6 @@ body
 					command: windowmanager.CommandWindowTabActivate,
 					deliveries: []hookDelivery{
 						{hookspkg.HookWindowManagerTabActivated, windowTabActivatedOutput},
-						{hookspkg.HookWindowManagerStackActivated, windowStackActivatedOutput},
 					},
 				},
 			}
@@ -2154,7 +2154,7 @@ body
 					OccurredAt:  time.Date(2026, 7, 30, 12, index, 0, 0, time.UTC),
 				})
 			}
-			waitForCondition(t, "six window-manager script hook deliveries", func() bool {
+			waitForCondition(t, "five window-manager script hook deliveries", func() bool {
 				payload, err := os.ReadFile(windowCountOutput)
 				return err == nil && len(strings.Fields(string(payload))) == deliveryCount
 			})

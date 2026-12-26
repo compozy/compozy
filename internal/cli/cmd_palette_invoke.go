@@ -8,7 +8,6 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cmdpalette"
-	"github.com/compozy/compozy/internal/windowmanager"
 	"github.com/spf13/cobra"
 )
 
@@ -41,10 +40,8 @@ func newCmdPaletteInvokeCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			commandID = canonicalCmdPaletteCommandID(cmd, commandID)
 			command, ok := findCmdPaletteCommand(catalog.Commands, commandID)
-			// Retired IDs stay invocable through v0.7.0, without catalog entries; remove in v0.8.0.
-			if !ok && !windowmanager.RetiredPaletteCommand(commandID) {
+			if !ok {
 				return cmdPaletteCommandNotFoundError(commandID)
 			}
 			invokeArgs, err := parseCmdPaletteArgs(command, rawArgs)
