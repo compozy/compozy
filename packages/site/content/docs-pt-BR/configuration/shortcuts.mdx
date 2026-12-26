@@ -52,7 +52,8 @@ Ao restaurar o padrão, você remove os dois códigos e recupera o atalho padrã
 
 O app e o daemon da v0.8.19 usam códigos físicos para os atalhos salvos.
 Se um deles ainda estiver nessa versão, o editor transmite códigos sem o prefixo.
-O daemon atualizado preserva o prefixo quando o app antigo salva a mesma tecla.
+O daemon atualizado preserva o prefixo quando o app antigo mantém ou amplia a lista de atalhos.
+Uma substituição pela CLI usa a tecla física.
 Atualize ambos antes de adicionar uma alternativa a um atalho que deve acompanhar o layout do teclado.
 
 Na API de configurações, envie `Accept: application/json; shortcuts=layout-v1` em GET e PATCH para ler os prefixos em `config.shortcuts`.

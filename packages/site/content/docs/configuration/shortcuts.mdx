@@ -54,7 +54,8 @@ Command plus Z still undoes a layout change.
 
 The v0.8.19 app and daemon use physical codes for saved shortcuts.
 When you use either version with a newer peer, the editor exchanges plain codes.
-A newer daemon preserves the layout marker when an older app saves the same key.
+A newer daemon preserves the marker when an older app keeps or extends the same binding.
+A replacement from the CLI uses the physical key.
 Update both before you add an alternate to a default that must follow the keyboard layout.
 
 On the Settings API, send `Accept: application/json; shortcuts=layout-v1` on GET and PATCH to read the markers in `config.shortcuts`.

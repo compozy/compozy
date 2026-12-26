@@ -28,12 +28,11 @@ func (b ShortcutBinding) Codes() ShortcutBinding {
 	return codes
 }
 
-// PreserveLayout keeps a copied default when a physical-only client echoes the binding.
+// PreserveLayout restores metadata when a physical-only client echoes the binding or adds
+// an alternate. A replacement, including a CLI bind to a single key, is explicitly physical.
 func (b ShortcutBinding) PreserveLayout(previous ShortcutBinding) {
-	for i, chord := range b {
-		if slices.Contains(previous, layoutShortcutPrefix+chord) {
-			b[i] = layoutShortcutPrefix + chord
-		}
+	if len(b) >= len(previous) && slices.Equal(b[:len(previous)], previous.Codes()) {
+		copy(b, previous)
 	}
 }
 
