@@ -53,7 +53,10 @@ func canonicalSessionOrigin(project string, caps c.ForgeCapabilitiesResponse) st
 }
 
 // A renamed URL needs the provider evidence from the same status request.
-func observedSessionOrigin(request worktree.ForgeStatusRequest, response extensionpkg.ForgeStatusResult) (string, error) {
+func observedSessionOrigin(
+	request worktree.ForgeStatusRequest,
+	response extensionpkg.ForgeStatusResult,
+) (string, error) {
 	if !request.OriginOnly || response.PRNumber == nil {
 		return "", nil
 	}

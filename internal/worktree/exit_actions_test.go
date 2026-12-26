@@ -607,8 +607,10 @@ func TestExitActions(t *testing.T) {
 				Worktree{Path: "/repo", Branch: "feature"}, forkPlan,
 			)
 			commands := invocationCommands(runner.invocations())
-			if !errors.Is(err, ErrSafetyCheckFailed) || step.State != exitStepFailed || step.Output != reasonForkDestination ||
-				step.SHA != "" || step.Upstream != "" ||
+			if !errors.Is(err, ErrSafetyCheckFailed) || step.State != exitStepFailed ||
+				step.Output != reasonForkDestination ||
+				step.SHA != "" ||
+				step.Upstream != "" ||
 				containsCommandPrefix(commands, "push") {
 				t.Fatalf("push = %#v, %v; commands = %#v", step, err, commands)
 			}
@@ -633,7 +635,8 @@ func TestExitActions(t *testing.T) {
 				t.Context(), ExitOperation{}, ExitActionPush,
 				Worktree{Path: "/repo", Branch: "feature"}, forkPlan,
 			)
-			if !errors.Is(err, ErrSafetyCheckFailed) || step.State != exitStepFailed || step.Output != reasonForkReceipt ||
+			if !errors.Is(err, ErrSafetyCheckFailed) || step.State != exitStepFailed ||
+				step.Output != reasonForkReceipt ||
 				step.SHA != "" ||
 				step.Upstream != "" {
 				t.Fatalf("push = %#v, %v", step, err)

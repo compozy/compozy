@@ -1790,7 +1790,12 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 			refreshed, err := reader.RefreshBranch(ctx, key)
 			if err != nil || refreshed.CanonicalOrigin != canonical || refreshed.PullRequest == nil ||
 				refreshed.PullRequest.Title != updatedTitle || len(source.remotes) != 4 {
-				t.Fatalf("refresh with request evidence = %+v, error = %v, requests = %v", refreshed, err, source.remotes)
+				t.Fatalf(
+					"refresh with request evidence = %+v, error = %v, requests = %v",
+					refreshed,
+					err,
+					source.remotes,
+				)
 			}
 			assertRetained := func(label string) {
 				t.Helper()
