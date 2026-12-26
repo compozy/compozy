@@ -69,3 +69,25 @@ Open <http://localhost:3000/d/compozy-daemon>.
   `docker compose down -v` removes it.
 - There is no authentication. Every port binds to 127.0.0.1; do not expose this stack on a network.
 - Any other OTLP client can send to the same collector on `localhost:4317` (gRPC) or `localhost:4318` (HTTP).
+
+## Compare performance across commits
+
+Open **Actions → Runtime benchmarks**. Each pull request selects the Go packages and Web transformations that its changes affect.
+The summary compares medians on the same runner. Timing differences and the search p95 target are informational.
+Missing samples, different workloads and Web checksum errors still fail the job.
+
+The daily run measures all workloads on `main` at 04:23 UTC. Download artifacts from several runs to compare weeks.
+Each runtime artifact contains the commit pair, raw samples and `medians.md`. The search artifact name includes the head commit.
+Daily artifacts expire after 90 days. Pull request artifacts expire after 14 days.
+
+For separate diagnostics, run these commands from `web/` with the repository dependencies and generated messages available.
+
+```bash
+bun run benchmark:home-live
+bun run benchmark:runtime-selector
+bun run benchmark:session-cache
+bun run benchmark:concurrent-sessions .. /absolute/path/to/compozy /absolute/output/directory 32
+```
+
+The first three measure synthetic CPU workloads. The last requires Playwright Chromium and a matching daemon binary.
+It accepts 16 to 64 active sessions. Use the same count on both commits.

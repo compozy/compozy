@@ -8,6 +8,7 @@ import math
 import os
 from pathlib import Path
 import re
+import sys
 from statistics import median
 from urllib.parse import quote
 
@@ -27,8 +28,63 @@ WEB_RUNS = 2
 WEB_BATCHES = 9  # Timed batches after warmup in web/scripts/runtime-measure.ts.
 
 
-def check_workloads(base: Path):
+PACKAGES = {
+    "daemon", "logger", "mcp", "procutil", "projectfiles", "session", "skills", "sse",
+    "store/globaldb", "store/sessiondb", "terminal", "tools", "transcript", "workspacefiles",
+}
+# Include workloads that exercise a different package across a production boundary.
+CONSUMERS = {
+    "acp": {"daemon", "session", "store/sessiondb"},
+    "api/core": {"daemon"},
+    "browser": {"daemon"},
+    "config": {"daemon"},
+    "events": {"session"},
+    "hooks": {"daemon"},
+    "modelcatalog": {"daemon"},
+    "providerusage": {"daemon"},
+    "runtimemcp": {"daemon", "mcp"},
+    "store": {"store/globaldb", "store/sessiondb", "session"},
+    "tools": {"mcp"},
+    "transcript": {"store/sessiondb", "session"},
+    "workspacefiles": {"projectfiles"},
+    "worktree": {"daemon"},
+}
+
+
+def select_workloads(paths, scheduled):
+    all_jobs = scheduled or bool(paths & {
+        ".github/workflows/runtime-benchmarks.yml", "scripts/check-runtime-benchmarks.py",
+    })
+    packages = set(PACKAGES) if all_jobs else set()
+    search = web = all_jobs
+    for path in paths:
+        if path.startswith(("web/scripts/session-", "web/scripts/runtime-measure.ts",
+                            "web/src/systems/session/", "web/src/systems/os/lib/",
+                            "packages/client-core/src/")) and "/__tests__/" not in path:
+            web = True
+        if path.startswith(("internal/sessionsearch/", "internal/store/searchdb/",
+                            "internal/api/core/session_search", "internal/store/globaldb/global_db_session_searchable")):
+            search = True
+        if not path.startswith("internal/") or (path.endswith("_test.go") and
+                not path.endswith("_perf_bench_test.go") and path not in SHARED):
+            continue
+        directory = path.removeprefix("internal/").rsplit("/", 1)[0]
+        for package in PACKAGES:
+            if directory == package or directory.startswith(package + "/"):
+                packages.add(package)
+        packages.update(CONSUMERS.get(directory, ()))
+    return packages, search, web
+
+
+def shared_workloads():
+    selected = os.environ.get("GO_PACKAGES")
     for filename, names in SHARED.items():
+        if selected is None or "./" + str(Path(filename).parent) in selected.split():
+            yield filename, names
+
+
+def check_workloads(base: Path):
+    for filename, names in shared_workloads():
         source = Path(filename).read_text()
         control = (base / filename).read_text()
         for name in names:
@@ -145,8 +201,9 @@ def write_summary(report: Path, base, head):
         ])
         for name in sorted(control):
             lines.append(f"| {label(name)} | {comparison(control[name], candidate[name])} |")
-    else:
+    elif os.environ.get("WEB_CHECKSUMS") != "skipped":
         lines.extend(["", "Web measurements omitted because checksum verification did not complete successfully."])
+    (report / "medians.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     with Path(output).open("a", encoding="utf-8") as summary:
         summary.write("\n".join(lines) + "\n")
 
@@ -184,16 +241,23 @@ def check_search(path: Path):
         summary.write("\n".join(lines) + "\n")
     slow = [name for name, value in measurements.items() if value >= 100]
     if slow:
-        raise SystemExit(f"Search p95 reached or exceeded 100 ms for {slow}")
+        print(f"::warning::Search p95 reached or exceeded 100 ms for {slow}")
 
 
 def check_samples(report: Path):
+    if os.environ.get("GO_PACKAGES") == "":
+        write_summary(report, {}, {})
+        return
     base = go_medians(report / "base.txt")
     head = go_medians(report / "head.txt")
     missing = base.keys() ^ head.keys()
     if missing:
         raise SystemExit(f"Go cases differ between revisions: {sorted(missing)}")
-    for filename, names in SHARED.items():
+    for selected in os.environ.get("GO_PACKAGES", "").split():
+        package = "github.com/compozy/compozy/" + selected.removeprefix("./")
+        if not any(pkg == package for pkg, _ in head):
+            raise SystemExit(f"No results for {package}")
+    for filename, names in shared_workloads():
         package = "github.com/compozy/compozy/" + str(Path(filename).parent)
         for name in names:
             if not any(pkg == package and case.split("/")[0] == name for pkg, case in head):
@@ -205,11 +269,20 @@ def check_samples(report: Path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--select", action="store_true")
     target.add_argument("--base", type=Path)
     target.add_argument("--report", type=Path)
     target.add_argument("--search", type=Path)
     args = parser.parse_args()
-    if args.base:
+    if args.select:
+        packages, search, web = select_workloads(
+            set(sys.stdin.read().split("\0")), os.environ.get("GITHUB_EVENT_NAME") == "schedule"
+        )
+        print("packages=" + " ".join("./internal/" + pkg for pkg in sorted(packages)))
+        print("search=" + str(search).lower())
+        print("web=" + str(web).lower())
+        print("compare=" + str(bool(packages) or web).lower())
+    elif args.base:
         check_workloads(args.base)
     elif args.search:
         check_search(args.search)

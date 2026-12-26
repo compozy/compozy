@@ -6,6 +6,10 @@
         "**/*.css"
     ],
     "scripts": {
+        "benchmark:concurrent-sessions": "bun e2e/scripts/benchmark-concurrent-sessions.ts",
+        "benchmark:home-live": "bun e2e/scripts/benchmark-home-live.ts",
+        "benchmark:runtime-selector": "bun e2e/scripts/benchmark-runtime-selector.tsx",
+        "benchmark:session-cache": "bun e2e/scripts/benchmark-session-cache.ts",
         "codegen": "bun run --cwd .. codegen",
         "codegen-check": "bun run --cwd .. codegen-check",
         "dev": "bun run --cwd .. codegen-dev && bun run dev:raw",
