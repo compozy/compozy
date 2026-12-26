@@ -168,6 +168,9 @@ func (s *CredentialSource) read(ctx context.Context, from time.Time) ([]Event, t
 			}
 		case !row.ReminderAt.IsZero():
 			event.Attempt, event.Seq = 1, row.ReminderAt.UnixMilli()
+			// SQLite stores whole seconds. The last second of the retry window is inclusive.
+			due := row.CreatedAt.Add(credentialReminderDelay)
+			event.retryUntil = due.Add(store.CredentialReminderRetryWindow + time.Second)
 			events = append(events, event)
 			if at := event.deadline(); at.Before(next) {
 				next = at

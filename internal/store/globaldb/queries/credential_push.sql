@@ -1,9 +1,10 @@
 -- name: ScheduleCredentialReminders :exec
 UPDATE credential_requests
-SET reminder_state = 'due', reminder_at = sqlc.arg(now)
-WHERE status = 'pending' AND expires_at > sqlc.arg(now)
+SET reminder_state = CASE WHEN created_at < sqlc.arg(drop_cutoff) THEN 'dropped' ELSE 'due' END,
+    reminder_at = CASE WHEN created_at < sqlc.arg(drop_cutoff) THEN reminder_at ELSE sqlc.narg(now) END
+WHERE status = 'pending' AND expires_at > sqlc.narg(now)
   AND ((reminder_state = 'none' AND created_at <= sqlc.arg(first_cutoff))
-    OR (reminder_state = 'due' AND reminder_at <= sqlc.arg(retry_cutoff)));
+    OR (reminder_state = 'due' AND (created_at < sqlc.arg(drop_cutoff) OR reminder_at <= sqlc.arg(retry_cutoff))));
 
 -- name: ListCredentialPushes :many
 SELECT r.request_id, r.profile_id, r.workspace_id, r.session_id, r.created_at AS created_at, r.expires_at,

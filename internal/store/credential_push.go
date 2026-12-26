@@ -2,6 +2,9 @@ package store
 
 import "time"
 
+// Stop retries before the relay can forget a reminder that it accepted without an acknowledgement.
+const CredentialReminderRetryWindow = 23 * time.Hour
+
 // CredentialPush excludes the subject, the proof and the decision details.
 type CredentialPush struct {
 	RequestID, ProfileID, WorkspaceID, SessionID string

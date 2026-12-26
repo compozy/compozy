@@ -194,10 +194,11 @@ type sentPush struct {
 
 // relayRecorder is the cloud boundary. It records every request, including the ones that fail.
 type relayRecorder struct {
-	mu       sync.Mutex
-	sent     []sentPush
-	failure  error
-	outcomes []remoteproto.PushDeviceOutcome
+	onFirstSend func() error
+	mu          sync.Mutex
+	sent        []sentPush
+	failure     error
+	outcomes    []remoteproto.PushDeviceOutcome
 }
 
 func (r *relayRecorder) Send(
@@ -206,6 +207,9 @@ func (r *relayRecorder) Send(
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.sent = append(r.sent, sentPush{PushRelayRequest: request, at: time.Now()})
+	if len(r.sent) == 1 && r.onFirstSend != nil {
+		return remoteproto.PushRelayResult{}, r.onFirstSend()
+	}
 	if r.failure != nil {
 		return remoteproto.PushRelayResult{}, r.failure
 	}
@@ -313,6 +317,20 @@ func wantEventID(kind, source string) string {
 func TestEmitterTransitions(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should keep a shorter deadline when the relay refuses the alert", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			f.state.ask(pushSession, pushRequest, time.Now())
+			deadline := time.Now().Add(time.Minute)
+			f.state.interactions[0].ExpiresAt = &deadline
+			f.relay.fail(&mobilepush.RelayError{Status: http.StatusBadRequest, Code: "invalid_request"})
+			f.run(t)
+			if sent := f.relay.requests(); len(sent) != 1 || !sent[0].ExpiresAt.Equal(deadline) {
+				t.Fatalf("relay received %d calls for a bounded request", len(sent))
+			}
+		})
+	})
 	t.Run("Should send one alert per request and one resolution for its answer", func(t *testing.T) {
 		t.Parallel()
 		// UT-070, UT-077.
@@ -951,7 +969,7 @@ func (r *credentialRows) CredentialPushes(
 func (r *credentialRows) CredentialPushPhones(
 	_ context.Context,
 	id string,
-	_ time.Time,
+	now time.Time,
 	reminder, resolved bool,
 ) ([]string, error) {
 	r.mu.Lock()
@@ -962,7 +980,7 @@ func (r *credentialRows) CredentialPushPhones(
 	if resolved {
 		return []string{"dev_phone", "dev_other", "dev_unlinked"}, nil
 	}
-	if r.deleted || !r.row.DecidedAt.IsZero() || r.active == "" ||
+	if r.deleted || !now.Before(r.row.ExpiresAt) || !r.row.DecidedAt.IsZero() || r.active == "" ||
 		(reminder && r.reminder != credential.ReminderDue) {
 		return nil, nil
 	}
@@ -999,6 +1017,67 @@ func (r *credentialRows) state() string {
 // The emitter delivers one reminder identity across restarts and withdraws both attempts by request ID.
 func TestCredentialPush(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name                                  string
+		expire, revoke, withdrawal, replayEnd bool
+	}{
+		{name: "read the new approval key before a legacy retry"},
+		{name: "skip a legacy retry after key removal", revoke: true},
+		{name: "skip a legacy retry after request expiry", expire: true},
+		{name: "skip a legacy retry after the replay window", replayEnd: true},
+		{name: "withdraw a legacy alert from linked former approvers", withdrawal: true},
+	} {
+		t.Run("Should "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				f := newPushFixture()
+				created := time.Now()
+				if tc.replayEnd {
+					created = created.Add(-mobilepush.ReplayWindow + time.Second)
+				}
+				rows := f.credentialRequest(created)
+				rows.row.Withdrawal = tc.withdrawal
+				if tc.expire {
+					rows.row.ExpiresAt = time.Now().Add(time.Second)
+				}
+				f.relay.onFirstSend = func() error {
+					rows.mu.Lock()
+					switch {
+					case tc.revoke, tc.withdrawal:
+						rows.active = ""
+					case !tc.expire && !tc.replayEnd:
+						rows.active = "dev_other"
+					}
+					rows.mu.Unlock()
+					time.Sleep(2 * time.Second)
+					return &mobilepush.RelayError{Status: http.StatusBadRequest, Code: "invalid_request"}
+				}
+				f.run(t)
+				time.Sleep(3 * time.Second)
+				synctest.Wait()
+				sent := f.relay.requests()
+				if len(sent) == 0 || !sent[0].ExpiresAt.Equal(created.Add(remoteproto.PushDeliveryLifetime)) {
+					t.Fatal("missing initial delivery deadline")
+				}
+				if tc.expire || tc.revoke || tc.replayEnd {
+					if len(sent) != 1 {
+						t.Fatalf("stale notification reached the relay in %d calls", len(sent))
+					}
+					return
+				}
+				if len(sent) != 2 || sent[1].EventID != sent[0].EventID || !sent[1].ExpiresAt.IsZero() {
+					t.Fatalf("invalid legacy retry in %d calls", len(sent))
+				}
+				if tc.withdrawal {
+					if !sent[1].Silent || sent[1].Kind != remoteproto.PushKindResolved || len(sent[1].Envelopes) != 2 {
+						t.Fatal("missing silent withdrawal for former approvers")
+					}
+				} else if len(sent[1].Envelopes) != 1 || sent[1].Envelopes[0].DeviceID != "dev_other" {
+					t.Fatal("legacy retry used an old approval key")
+				}
+			})
+		})
+	}
 	t.Run("Should log a failed credential read and deliver other alerts during recovery", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -1123,6 +1202,26 @@ func TestCredentialPush(t *testing.T) {
 			})
 		},
 	)
+	t.Run("Should expire a queued reminder even when the next database read fails", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			created := time.Now().Add(-23*time.Hour - 30*time.Minute)
+			rows := f.credentialRequest(created)
+			rows.row.ExpiresAt = created.Add(72 * time.Hour)
+			f.relay.fail(&mobilepush.RelayError{Status: http.StatusServiceUnavailable})
+			emitter, _ := f.run(t)
+			rows.mu.Lock()
+			rows.failRead = true
+			rows.mu.Unlock()
+			f.relay.fail(nil)
+			time.Sleep(6 * time.Second)
+			synctest.Wait()
+			if len(f.relay.requests()) != 1 || emitter.Status(t.Context()).Backlog != 0 {
+				t.Fatal("the queued retry outlived the original reminder window")
+			}
+		})
+	})
 	t.Run("Should renew the window without changing the reminder identity during a long outage", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

@@ -6088,6 +6088,58 @@ func TestSessionAttentionReplay(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for _, tc := range []struct {
+		name    string
+		offline time.Duration
+		renew   bool
+	}{
+		{"Should drop an unacknowledged reminder after a long outage", 26 * time.Hour, false},
+		{"Should drop a renewed reminder after its original window", 23*time.Hour + time.Second, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db, workspace, sessionID, created := subagentFixture(t)
+			ctx := t.Context()
+			q := sqlcgen.New(db.db)
+			const id = "crq_offline"
+			if err := q.AddCredentialRequest(ctx, sqlcgen.AddCredentialRequestParams{
+				RequestID: id, ProfileID: store.DefaultProfileID, WorkspaceID: workspace, SessionID: sessionID,
+				Subject: []byte("{}"), OfferedSeconds: "[]", FieldsJson: "[]", UseDigest: id,
+				CreatedAt: created.Unix(), ExpiresAt: created.Add(72 * time.Hour).Unix(),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			read := func(at time.Time) store.CredentialPush {
+				t.Helper()
+				rows, err := db.CredentialPushes(ctx, store.CredentialPushWindow{
+					Now: at, Since: at.Add(-10 * time.Minute),
+					FirstCutoff: at.Add(-30 * time.Minute), RetryCutoff: at.Add(-10 * time.Minute),
+				})
+				if err != nil || len(rows) != 1 || rows[0].RequestID != id || !rows[0].DecidedAt.IsZero() {
+					t.Fatalf("expected one open request at %v, got %v, %v", at, rows, err)
+				}
+				return rows[0]
+			}
+			due := created.Add(30 * time.Minute)
+			if row := read(due); !row.ReminderAt.Equal(due) {
+				t.Fatal("missing first reminder")
+			}
+			if tc.renew {
+				last := due.Add(23 * time.Hour)
+				if row := read(last); !row.ReminderAt.Equal(last) {
+					t.Fatal("retry window ended too soon")
+				}
+			}
+			at := due.Add(tc.offline)
+			if row := read(at); !row.ReminderAt.IsZero() || row.AwaitingReminder {
+				t.Fatalf("unexpected reminder at %v", at)
+			}
+			row, err := q.CredentialRequestByID(ctx, id)
+			if err != nil || row.Status != credential.RequestPending || row.ReminderState != "dropped" {
+				t.Fatalf("request = %s, reminder = %s, error = %v", row.Status, row.ReminderState, err)
+			}
+		})
+	}
 	t.Run(
 		"Should renew only due credential reminders and preserve settlement during a late acknowledgement",
 		func(t *testing.T) {

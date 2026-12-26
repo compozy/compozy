@@ -1,7 +1,6 @@
 package cloudclient
 
 import (
-	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -295,17 +294,16 @@ func TestCloudBackoffGroups(t *testing.T) {
 	}
 }
 
-// A relay that rejects expires_at must receive the same signed event with only that field omitted.
+// Only the emitter can check the recipients again after the relay rejects a signed event.
 func TestCloudPushRelay(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, kind string
 		lifetime   time.Duration
-		retry      bool
 	}{
-		{"Should retry an alert with the same identity", remoteproto.PushKindNeedsYou, remoteproto.PushDeliveryLifetime, true},
-		{"Should retry a silent withdrawal", remoteproto.PushKindResolved, remoteproto.PushDeliveryLifetime, true},
-		{"Should preserve a shorter deadline", remoteproto.PushKindNeedsYou, time.Minute, false},
+		{"Should return an alert refusal", remoteproto.PushKindNeedsYou, remoteproto.PushDeliveryLifetime},
+		{"Should return a withdrawal refusal", remoteproto.PushKindResolved, remoteproto.PushDeliveryLifetime},
+		{"Should preserve a shorter deadline", remoteproto.PushKindNeedsYou, time.Minute},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -358,31 +356,17 @@ func TestCloudPushRelay(t *testing.T) {
 				); err != nil {
 					t.Errorf("invalid proof on attempt %d", calls)
 				}
-				want := event
-				if calls > 1 {
-					want.ExpiresAt = time.Time{}
-				}
 				var got remoteproto.PushRelayRequest
-				if err := json.Unmarshal(body, &got); err != nil || !reflect.DeepEqual(got, want) {
+				if err := json.Unmarshal(body, &got); err != nil || !reflect.DeepEqual(got, event) {
 					t.Errorf("unexpected notification on attempt %d: %v", calls, err)
 				}
-				if bytes.Contains(body, []byte(`"expires_at"`)) {
-					return &http.Response{StatusCode: http.StatusBadRequest,
-						Body: io.NopCloser(strings.NewReader(`{"code":"invalid_request"}`))}, nil
-				}
-				return &http.Response{StatusCode: http.StatusAccepted,
-					Body: io.NopCloser(strings.NewReader(`{"results":[{"device_id":"phone","state":"queued"}]}`))}, nil
+				return &http.Response{StatusCode: http.StatusBadRequest,
+					Body: io.NopCloser(strings.NewReader(`{"code":"invalid_request"}`))}, nil
 			})
-			result, err := client.RelayPush(t.Context(), "cmp_test", key, event)
-			if !tc.retry {
-				if calls != 1 || FailureCode(err) != "invalid_request" {
-					t.Fatalf("explicit deadline: %d calls, %v", calls, err)
-				}
-				return
-			}
-			if err != nil || calls != 2 || len(result.Results) != 1 ||
-				result.Results[0].State != remoteproto.PushStateQueued {
-				t.Fatalf("relay: %d calls, %+v, %v", calls, result, err)
+			_, err = client.RelayPush(t.Context(), "cmp_test", key, event)
+			failure, ok := errors.AsType[*Failure](err)
+			if calls != 1 || !ok || failure.Status != http.StatusBadRequest || failure.Code != "invalid_request" {
+				t.Fatalf("relay: %d calls, %v", calls, err)
 			}
 		})
 	}

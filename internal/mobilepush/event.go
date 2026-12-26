@@ -35,6 +35,7 @@ const (
 // Event is one push transition. Title and Body hold the full preview; the emitter narrows them per preview mode.
 type Event struct {
 	credential  bool
+	retryUntil  time.Time
 	withdrawal  bool
 	Attempt     int
 	EventID     string
@@ -87,7 +88,11 @@ func (e Event) stamp(computer remoteproto.ComputerID) Event {
 
 // deadline is the last moment the event is worth sending.
 func (e Event) deadline() time.Time {
-	return time.UnixMilli(e.Seq).Add(ReplayWindow)
+	deadline := time.UnixMilli(e.Seq).Add(ReplayWindow)
+	if !e.retryUntil.IsZero() && e.retryUntil.Before(deadline) {
+		return e.retryUntil
+	}
+	return deadline
 }
 
 // EventID hashes the computer, kind, and source identity (Business Rule 26).
