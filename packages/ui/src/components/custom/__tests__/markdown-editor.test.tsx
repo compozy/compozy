@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -26,6 +26,29 @@ describe("MarkdownEditor", () => {
     const box = await screen.findByRole("textbox", { name: "Note" });
     expect(box.querySelector("strong")).toHaveTextContent("review");
     expect(box.querySelectorAll("li")).toHaveLength(2);
+  });
+
+  it("Should focus on mount and leave focus on a field selected before the next frame", () => {
+    vi.useFakeTimers();
+    const { unmount } = render(
+      <>
+        <Harness autoFocus initial="draft" />
+        <input aria-label="Next field" />
+      </>
+    );
+    try {
+      expect(screen.getByRole("textbox", { name: "Note" })).toHaveFocus();
+      const field = screen.getByRole("textbox", { name: "Next field" });
+      act(() => field.focus());
+      act(() => {
+        vi.advanceTimersToNextFrame();
+      });
+      expect(field).toHaveFocus();
+    } finally {
+      unmount();
+      vi.runOnlyPendingTimers();
+      vi.useRealTimers();
+    }
   });
 
   it("Should write a toolbar mark back as Markdown", async () => {

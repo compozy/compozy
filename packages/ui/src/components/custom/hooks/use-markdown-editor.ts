@@ -95,12 +95,22 @@ export function useMarkdownEditor({
       content: value,
       contentType: "markdown",
       editable: !disabled,
-      autofocus: autoFocus ? "end" : false,
       editorProps: { attributes },
       onUpdate: ({ editor: current }) => latest.current.onValueChange(readMarkdown(current)),
     },
     [placeholder]
   );
+
+  // Tiptap defers autofocus to a later frame. Focus the mounted view before the
+  // first paint so it cannot take focus back from the next field.
+  const focusOnMount = React.useRef(autoFocus && !disabled);
+  React.useLayoutEffect(() => {
+    if (!editor || editor.isDestroyed || !focusOnMount.current) return;
+    focusOnMount.current = false;
+    editor.commands.setTextSelection(editor.state.doc.content.size);
+    editor.view.focus();
+    editor.commands.scrollIntoView();
+  }, [editor]);
 
   React.useEffect(() => {
     if (!editor) return;
