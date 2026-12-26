@@ -61,6 +61,7 @@ export function ProjectApprovals({
           ? m.settings_forms_project_hooks({ project }, { locale })
           : m.settings_forms_project_approvals({ project, profile }, { locale })
       }
+      description={items.length ? m.settings_forms_approval_immediate({}, { locale }) : undefined}
       action={
         openAll ? (
           <Button variant="quiet" size="sm" onClick={openAll}>

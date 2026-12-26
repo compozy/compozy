@@ -23,6 +23,7 @@ export function DesktopNotices() {
       <OsUpgradeNotice />
       {notice && values ? (
         <ActionResultBanner
+          className="items-center"
           data-testid="project-approval-notice"
           title={
             isSingular(notice.count, locale)
