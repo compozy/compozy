@@ -262,6 +262,38 @@ func TestPushOutbox(t *testing.T) {
 		},
 	)
 
+	t.Run("Should deliver two credential alerts for one card and deduplicate a renewed reminder", func(t *testing.T) {
+		t.Parallel()
+		f := newOutboxFixture(t)
+		alert := notification(needsYou, "original", f.now.UnixMilli())
+		alert.RequestID = "crq_card"
+		f.relay(t, alert, queued, "")
+		f.deliver(t)
+		f.now = f.now.Add(30 * time.Minute)
+		reminder := notification(needsYou, "reminder", f.now.UnixMilli())
+		reminder.RequestID = alert.RequestID
+		f.relay(t, reminder, queued, "")
+		f.deliver(t)
+		f.now = f.now.Add(11 * time.Minute)
+		reminder.Seq = f.now.UnixMilli()
+		f.relay(t, reminder, accepted, "")
+		f.deliver(t)
+		f.expectSent(t, alert.EventID, reminder.EventID)
+		for _, message := range f.provider.sent {
+			if message.RequestID != alert.RequestID || message.Kind != needsYou {
+				t.Fatalf("wrong card for %s", message.EventID)
+			}
+		}
+		answer := notification(resolved, "resolution", f.now.UnixMilli())
+		answer.RequestID, answer.Silent = alert.RequestID, true
+		f.relay(t, answer, queued, "")
+		f.deliver(t)
+		f.expectSent(t, alert.EventID, reminder.EventID, answer.EventID)
+		late := reminder
+		late.EventID = "late"
+		f.relay(t, late, dropped, remoteproto.PushReasonResolved)
+	})
+
 	t.Run("Should route a reminder without a request and replace an older alert", func(t *testing.T) {
 		t.Parallel()
 		f := newOutboxFixture(t)

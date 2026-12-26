@@ -4,7 +4,7 @@ area: ET
 title: Receive end-to-end encrypted needs-you notifications on real phones
 persona: Iris
 journey: J-operate-from-phone
-expected: "On TestFlight and Play internal testing builds with production APNs and FCM, a needs-you event shows \"{computer} · {session title}\" and the request within 15 seconds on a locked phone, decrypted on the phone. The tap opens the exact card after app lock, from a cold start too. One notification per session updates in place, silently within 30 seconds. A resolved request removes its own notification only. While a desktop window shows the session, the notification waits 30 seconds, and an answer in that time sends nothing. Preferences and per-computer mute apply. The fallback texts show for an unattested phone and for preview `none`. The words of the app follow the language that the user selected in the app. No banner shows when the same session is open. The cloud never stores plaintext."
+expected: "On TestFlight and Play internal testing builds with production APNs and FCM, a needs-you event shows \"{computer} · {session title}\" and the request within 15 seconds on a locked phone, decrypted on the phone. The tap opens the exact card after app lock, from a cold start too. One notification per session updates in place, silently within 30 seconds. A resolved request removes its own notification only. While a desktop window shows the session, permission requests and questions wait 30 seconds. An answer in that time sends nothing. Password requests alert confirmed phones immediately and once more after 30 minutes if still open. Preferences and per-computer mute apply. The fallback texts show for an unattested phone and for preview `none`. The words of the app follow the language that the user selected in the app. No banner shows when the same session is open. The cloud never stores plaintext."
 entry_points: Lock screen and notification center (iOS NSE, Android FirebaseMessagingService); Settings → Notifications; [remote.push]; Android channels Needs you and Finished
 qa_status: untested
 bug_ids:
@@ -125,3 +125,15 @@ starts the app in the background opens no connection. Not walked. They need a ne
 3. Enable **Needs you** and airplane mode. Ask an unbounded question. Leave it pending for 15 minutes.
 4. Restore the network. Check the alert and open the question. Answer it from the phone.
 5. Repeat with a five-minute permission. Verify that the expired request no longer alerts the phone.
+
+### Password requests
+
+1. Enable **Needs you** on two linked phones. Confirm only the first phone for password approvals on the computer.
+2. Keep the session visible on the desktop. Ask the agent to request a test item from 1Password.
+3. Check that only the first phone receives the alert within 15 seconds. Check the computer name, session title and localized text. The preview must omit the password and request ID.
+4. Open the alert. Record the request ID from the relay routing data. Leave the request open and lock the phone.
+5. Restart the daemon after 15 minutes. Check for one reminder 30 minutes after the original request.
+6. Compare the two request IDs in the relay data. Open the reminder. Check that it opens the same card.
+7. Repeat with a new request. Remove the first phone's approval key after the alert. Keep the phone linked.
+8. Deny the request on the computer. Open the phone app. Check that the alert disappears without a new sound.
+9. Request a permission in the same visible session. Answer within 30 seconds. Both phones must stay silent.

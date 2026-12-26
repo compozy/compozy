@@ -192,8 +192,13 @@ a request is answered on another device, the phone removes its notification if t
 app. If not, it removes the notification when you open the app. It also removes the notifications of
 a session when you open that session.
 
-When the session of the request is open in a CompozyOS window, the computer waits 30 seconds before
-it sends the notification. If you answer in that time, your phone stays silent.
+For permission requests and questions, the computer waits 30 seconds if a CompozyOS window shows the session.
+If you answer in that time, your phone stays silent.
+
+For a 1Password request, the computer alerts your phone immediately, even if a window shows the session.
+Only phones that can approve passwords on that computer receive the alert.
+If the request stays open for 30 minutes, the computer sends one reminder.
+Tap either notification to open the same request. The notification never contains a password or a one-time code.
 
 The words of the app in a notification follow the language of the app. The session title and the text
 of the request stay in the language of the session.

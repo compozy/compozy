@@ -240,6 +240,11 @@ assinatura válida da chave push mostra o texto genérico "\{computer\} precisa 
 [`[remote.push]`](/docs/configuration/config-toml#remotepush) desativa as notificações e define a
 prévia.
 
+Para um pedido do 1Password, o computador envia o alerta imediatamente, mesmo com a sessão aberta em uma janela.
+Se o pedido continuar aberto por 30 minutos, o computador envia um único lembrete.
+A cada envio, só os celulares com acesso ao computador e uma chave de aprovação ativa recebem o alerta.
+Quando o pedido termina, o computador retira o alerta em silêncio dos celulares vinculados com chave de aprovação, inclusive com chave revogada.
+
 ### Status do push
 
 `compozy remote status`, `GET /api/remote` e `compozy__remote_status` informam um objeto `push`:
@@ -273,6 +278,8 @@ compozy remote status --json
 Quando o Compozy Cloud não responde, `last_error.code` é `cloud_unreachable` e o computador tenta de
 novo por até 10 minutos. Depois que o daemon reinicia, o computador reenvia os eventos dos últimos
 10 minutos. O Compozy Cloud descarta os eventos repetidos.
+Se um lembrete do 1Password ainda aguarda envio, o computador inicia outro período de 10 minutos com o mesmo ID de evento.
+As tentativas terminam quando o pedido fecha, o serviço aceita ou recusa o lembrete em definitivo ou nenhum celular pode recebê-lo.
 
 ### Envie uma notificação de teste
 

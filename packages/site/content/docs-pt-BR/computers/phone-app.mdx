@@ -197,8 +197,13 @@ anterior. Quando alguém responde ao pedido em outro dispositivo, o celular remo
 sistema acordar o app. Se isso não acontecer, ele remove a notificação quando você abre o app. Ele
 também remove as notificações de uma sessão quando você abre essa sessão.
 
-Quando a sessão do pedido está aberta em uma janela do CompozyOS, o computador espera 30 segundos
-antes de enviar a notificação. Se você responder nesse tempo, o celular fica em silêncio.
+Para pedidos de permissão e perguntas, o computador espera 30 segundos se uma janela do CompozyOS mostra a sessão.
+Se você responder nesse tempo, o celular fica em silêncio.
+
+Para um pedido do 1Password, o computador avisa o celular imediatamente, mesmo com a sessão aberta em uma janela.
+Só os celulares que podem aprovar senhas nesse computador recebem o alerta.
+Se o pedido continuar aberto por 30 minutos, o computador envia um único lembrete.
+Toque no alerta ou no lembrete para abrir o mesmo pedido. A notificação nunca contém a senha ou o código de uso único.
 
 As palavras do app em uma notificação seguem o idioma do app. O título da sessão e o texto do pedido
 continuam no idioma da sessão.

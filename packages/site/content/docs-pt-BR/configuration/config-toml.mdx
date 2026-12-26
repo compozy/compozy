@@ -2470,6 +2470,10 @@ preview = "full"    # "full": título da sessão e pedido; "title": só o títul
   `title` envia só o título da sessão. `none` não envia texto criptografado. O celular então mostra
   "CompozyOS: uma sessão precisa de você", sem o nome do computador.
 
+Nos alertas e lembretes do 1Password, `full` e `title` incluem apenas o nome do computador e o título da sessão.
+O celular mostra o texto da notificação no idioma do app. O ID do pedido nunca aparece na prévia.
+Nos três modos, o celular usa o ID do pedido nos dados de roteamento para abrir o cartão.
+
 As duas chaves são somente globais, como as outras chaves `remote.*`. Defina-as no `config.toml`
 global. Uma mudança entra em vigor sem reiniciar o daemon.
 
