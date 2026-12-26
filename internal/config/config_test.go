@@ -932,6 +932,13 @@ func TestProjectDeclarationConsent(t *testing.T) {
 				t.Fatalf("review command = %q", shown)
 			}
 		}
+		for _, flags := range [][]string{{"-c"}, {"-lc"}, {"-ec"}, {"-ce"}, {"-c", "-e"}} {
+			argv := append([]string{"sh"}, flags...)
+			shown := reviewCommandLine(append(argv, `LABEL=$(id) ./check`))
+			if !strings.Contains(shown, "$(id) ./check") {
+				t.Fatalf("review command with %v = %q", flags, shown)
+			}
+		}
 	})
 	t.Run("Should review deny rules only with an allow rule", func(t *testing.T) {
 		t.Parallel()
