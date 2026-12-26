@@ -707,6 +707,23 @@ func approveAgentDefinitionFixture(t *testing.T, harness *e2etest.RuntimeHarness
 	return filepath.Join(harness.WorkspaceRoot, dir)
 }
 
+func agentDefinitionE2EInfo(
+	t *testing.T,
+	ctx context.Context,
+	harness *e2etest.RuntimeHarness,
+	name string,
+) compozycontract.AgentPayload {
+	t.Helper()
+	var shown compozycontract.AgentPayload
+	if err := harness.CLI.RunJSONInDir(
+		ctx, harness.WorkspaceRoot, &shown,
+		"agent", "info", name, "--workspace", harness.WorkspaceRoot, "-o", "json",
+	); err != nil {
+		t.Fatalf("CLI agent info %s error = %v", name, err)
+	}
+	return shown
+}
+
 type agentDefinitionE2EView struct {
 	Name             string
 	Provider         string
@@ -1050,25 +1067,14 @@ func runDaemonE2EAgentFallbackChain(t *testing.T) {
 	); err != nil {
 		t.Fatalf("CLI agent create --fallback-route error = %v", err)
 	}
-	readSeat := func() compozycontract.AgentPayload {
-		t.Helper()
-		var shown compozycontract.AgentPayload
-		if err := harness.CLI.RunJSONInDir(
-			ctx, harness.WorkspaceRoot, &shown,
-			"agent", "info", "seat-reviewer", "--workspace", harness.WorkspaceRoot, "-o", "json",
-		); err != nil {
-			t.Fatalf("CLI agent info error = %v", err)
-		}
-		return shown
-	}
-	pending := readSeat()
+	pending := agentDefinitionE2EInfo(t, ctx, harness, "seat-reviewer")
 	if len(pending.FallbackChain) != 1 || pending.FallbackChain[0].Provider != seatProvider ||
 		pending.FallbackChain[0].Model != "fallback-title-model" || pending.FallbackChain[0].Command != "" ||
 		pending.FallbackChain[0].CommandFingerprint != "" {
 		t.Fatalf("unapproved fallback_chain = %#v, want provider and model without a command", pending.FallbackChain)
 	}
 	approveAgentDefinitionFixture(t, harness, "seat-reviewer")
-	shown := readSeat()
+	shown := agentDefinitionE2EInfo(t, ctx, harness, "seat-reviewer")
 	if len(shown.FallbackChain) != 1 || shown.FallbackChain[0].CommandFingerprint !=
 		compozyconfig.CommandFingerprint(seatTwo) {
 		t.Fatalf("agent fallback_chain = %#v, want the seat-two route", shown.FallbackChain)

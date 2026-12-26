@@ -164,6 +164,13 @@ func runAutoTitleRoleSingleChainOwnerIntegration(t *testing.T) {
 	if len(created.FallbackChain) != 1 {
 		t.Fatalf("agent fallback_chain = %#v, want the A1 route", created.FallbackChain)
 	}
+	approveAgentDefinitionFixture(t, harness, ownerAgent)
+	active := agentDefinitionE2EInfo(t, ctx, harness, ownerAgent)
+	if active.Command != registration.Command || len(active.FallbackChain) != 1 ||
+		active.FallbackChain[0].Provider != agentProvider || active.FallbackChain[0].Model != agentModel ||
+		active.FallbackChain[0].CommandFingerprint != compozyconfig.CommandFingerprint(registration.Command) {
+		t.Fatal("expected the approved fixture command on both the parent and the agent fallback route")
+	}
 
 	root := createFixtureBackedSession(t, ctx, harness, ownerAgent, "")
 	if _, err := harness.PromptSession(ctx, root.ID, "Implement checkout retry fencing"); err != nil {
