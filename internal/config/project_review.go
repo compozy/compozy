@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -17,16 +18,24 @@ func detail(field, value string) ProjectDeclarationDetail {
 	return ProjectDeclarationDetail{Field: field, Value: redact.String(value)}
 }
 
+// A command argument can contain several shell words, including quoted assignments.
+var commandAssignment = regexp.MustCompile(
+	`(^|[[:space:];&|()])([A-Za-z_][A-Za-z0-9_]*=)(?:'[^']*'|"(?:[^"\\]|\\.)*"|\\.|[^[:space:];&|()'"\\])+`,
+)
+
 // Redact each argument before quoting. Quoting first can hide a sensitive flag from the redactor.
 func reviewCommandLine(argv []string) string {
-	parts := redact.Args(argv)
+	parts := slices.Clone(argv)
 	for i, part := range parts {
-		if isEnvironmentAssignment(part) {
+		script := i > 0 && (argv[i-1] == "-c" || argv[i-1] == "-lc")
+		if !script && isEnvironmentAssignment(part) {
 			name, _, _ := strings.Cut(part, "=")
 			parts[i] = name + "=" + redact.Marker
+			continue
 		}
+		parts[i] = commandAssignment.ReplaceAllString(part, "$1$2"+redact.Marker)
 	}
-	return shellquote.Join(parts...)
+	return shellquote.Join(redact.Args(parts)...)
 }
 
 func reviewLaunchCommand(command string) string {

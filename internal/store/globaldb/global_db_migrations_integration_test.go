@@ -2682,8 +2682,12 @@ func TestUserScopeMigration(t *testing.T) {
 				t.Fatalf("approvals for %s = %v, %v, want %v", id, rows, err, expected)
 			}
 		}
-		if err := db.CompleteUserScopeMigration(ctx, kept); err == nil {
-			t.Fatal("removed a project marked keep_project")
+		if err := db.CompleteUserScopeMigration(
+			ctx,
+			kept,
+		); err == nil ||
+			!strings.Contains(err.Error(), "migration stores for the User scope are not verified") {
+			t.Fatalf("expected unverified migration for keep_project, got %v", err)
 		}
 		if _, err := db.DB().
 			ExecContext(ctx, "CREATE TABLE blocking_reference AS SELECT ? AS workspace_id", moved); err != nil {

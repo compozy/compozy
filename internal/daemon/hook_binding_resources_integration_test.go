@@ -5,6 +5,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -1018,8 +1019,14 @@ func TestProjectConsentUpgrade(t *testing.T) {
 			state.workspaceResolver = r
 			return state
 		}
-		if _, err := start().workspaceResolver.Resolve(ctx, ws.ID); err == nil {
-			t.Fatal("offline resolution succeeded")
+		if _, err := start().workspaceResolver.Resolve(
+			ctx,
+			ws.ID,
+		); !errors.Is(
+			err,
+			workspacepkg.ErrWorkspaceRootMissing,
+		) {
+			t.Fatalf("offline resolution = %v, want ErrWorkspaceRootMissing", err)
 		}
 		for _, profile := range []string{storepkg.DefaultProfileID, team.ID} {
 			if pending, err := db.PendingProjectBackfill(ctx, profile, ws.ID); err != nil || !pending {
