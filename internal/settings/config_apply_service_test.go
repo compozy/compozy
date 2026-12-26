@@ -717,7 +717,8 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 		result, err = service.ApplySection(WithProjectOperator(WithMutationSource(ctx, "uds")), SectionUpdateRequest{
 			Section: SectionRoles, Scope: ScopeWorkspace, WorkspaceID: workspaceID, Roles: &roles,
 		})
-		if err != nil || !result.Applied || !slices.Equal(result.WarningCodes, []string{"project_declaration_approval_failed"}) ||
+		if err != nil || !result.Applied ||
+			!slices.Equal(result.WarningCodes, []string{"project_declaration_approval_failed"}) ||
 			len(result.Warnings) != 1 ||
 			result.Warnings[0] == "" {
 			t.Fatalf("approval warning = %v, %v, err = %v", result.WarningCodes, result.Warnings, err)
