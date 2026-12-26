@@ -898,7 +898,7 @@ Alterar qualquer uma das chaves exige a reinicialização do daemon.
 Defina `desktop.close_behavior` como `quit` (padrão), `ask` ou `tray` em **Configurações → Geral → Avançado**.
 A opção `tray` oculta a janela. A bandeja abre a janela de novo e mostra trabalho e pedidos pendentes.
 Sem bandeja, fechar a janela encerra o app. **Sair** e reinicializações pelo instalador sempre encerram o app.
-Use `compozy config set desktop.close_behavior tray` para alterar a mesma preferência pela CLI.
+Use `compozy config set --scope user desktop.close_behavior tray` para alterar a mesma preferência pela CLI.
 
 Configurações do aplicativo para desktop. A seção pertence à máquina e só vale em `$COMPOZY_HOME/config.toml`. Uma camada de workspace que a define não carrega e retorna `desktop settings are global-only`. Uma camada de perfil a rejeita com `profile_config_key_denied`.
 

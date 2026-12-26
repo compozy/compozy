@@ -981,7 +981,7 @@ Changes to both keys require a daemon restart.
 Set `desktop.close_behavior` to `quit` (default), `ask`, or `tray` in **Settings → General → Advanced**.
 The `tray` option hides the desktop window. The tray opens it again and shows work and pending requests.
 Without a tray, closing the window quits the app. **Quit** and installer restarts always exit.
-Use `compozy config set desktop.close_behavior tray` to change the same preference from the CLI.
+Use `compozy config set --scope user desktop.close_behavior tray` to change the same preference from the CLI.
 
 Settings for the desktop app. The section is machine-only: it is accepted only in
 `$COMPOZY_HOME/config.toml`. A workspace overlay that sets it fails to load with

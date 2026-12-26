@@ -179,5 +179,5 @@ compozy automation jobs update "$job_id" --enabled=true
   />
 </GuideGrid>
 
-Para impedir a suspensão durante um turno, execute `compozy config set daemon.keep_awake working` e reinicie o daemon.
+Para impedir a suspensão durante um turno, execute `compozy config set --scope user daemon.keep_awake working` e reinicie o daemon.
 Use `always` se o computador precisar ficar acordado antes de uma execução agendada. Nenhum modo acorda um computador suspenso.

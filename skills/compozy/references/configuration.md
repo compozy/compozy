@@ -169,7 +169,7 @@ mutation, then restart the daemon.
 ## Desktop close and host sleep
 
 Read `desktop.close_behavior` and `daemon.keep_awake` with `compozy config get <key> -o json`.
-The operator changes these preferences through Settings → General → Advanced or `compozy config set`.
+The operator changes these preferences through Settings → General → Advanced or `compozy config set --scope user <key> <value>`.
 The native `compozy__config_set` tool cannot change them.
 
 - `desktop.close_behavior` accepts `quit` (default), `ask`, or `tray`. Quit stops only the desktop app. Without a tray, close quits the app.

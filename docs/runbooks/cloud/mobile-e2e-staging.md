@@ -96,7 +96,19 @@ Use a separate filesystem with a size limit for the two state directories. Limit
 
 3. The script prints an activation URL. Open it in a browser, select **Google**, and sign in with the `phone@` fixture account. Give the account complimentary Pro before you continue, or run the script again after that.
 4. Make sure that the last output shows `cloud_route.state: ready`.
-5. Install the services.
+5. Test DNS with the service account and the same network filters. Use `cloud.compozy.com` for the store review host.
+
+   ```sh
+   sudo systemd-run --wait --pipe --collect --uid=compozy \
+     -p 'IPAddressDeny=link-local 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 fc00::/7' \
+     -p IPAddressAllow=localhost getent ahosts staging.cloud.compozy.com
+   ```
+
+   If the command fails, correct the resolver configuration before installation.
+   For a private resolver, repeat the test with its exact address in `IPAddressAllow`.
+   Use the same address in the service override.
+
+6. Install the services.
 
    ```sh
    sudo cp infra/demo-computer/compozy-demo*.service infra/demo-computer/compozy-demo*.timer /etc/systemd/system/
@@ -106,7 +118,7 @@ Use a separate filesystem with a size limit for the two state directories. Limit
 
 `compozy-demo.service` runs `demo-seed --live` with the mock agent driver, so no model provider account is necessary. It holds one permission request and one question for E2E-006. A new session replaces each answered request after 3 minutes. The next poll replaces an expired permission request. The driver treats an answer in the last polling interval as an expiry.
 
-Each service start replaces the marked demo projects. It keeps the account link and files outside the seed manifest. Use this service only on a dedicated demo host. Three consecutive failures to read sessions restart the service. A persistent timer schedules the daily reset at 05:30 UTC.
+Each service start replaces the marked demo projects, including an automatic restart after a crash. It keeps the account link and files outside the seed manifest. Use this service only on a dedicated demo host. Three consecutive failures to read sessions restart the service. A persistent timer schedules the daily reset at 05:30 UTC.
 
 E2E-006 answers both requests, so two runs at the same time disturb each other. The flow has only the `ios` tag, because the nightly workflow runs both platforms in parallel. If the flow fails while another run is active, run it again.
 

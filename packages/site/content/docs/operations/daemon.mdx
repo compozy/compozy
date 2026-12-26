@@ -409,6 +409,8 @@ Use the system unit name `compozy.service`. The daemon checks the main PID and r
 Keep `Restart=on-failure`. A requested restart uses a nonzero exit after a clean shutdown so systemd can start the replacement.
 An ordinary stop still exits successfully.
 
+Run the daemon in foreground mode so systemd supervises the process directly.
+
 ```ini
 [Unit]
 Description=CompozyOS daemon
