@@ -100,37 +100,60 @@ func TestSchedulerMissingDeferral(t *testing.T) {
 		clock := clockwork.NewFakeClockAt(time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC))
 		state := newMemorySchedulerStore()
 		dispatcher := newStubScheduleDispatcher()
-		dispatcher.blockNextDispatch()
-		defer dispatcher.releaseBlockedDispatch()
-		scheduler := newTestScheduler(t, dispatcher, WithSchedulerClock(clock), WithSchedulerStore(state))
 		job := testJob(AutomationScopeGlobal, "replacement", "")
 		job.Schedule = &ScheduleSpec{Mode: ScheduleModeEvery, Interval: "1m"}
+		scheduler := newTestScheduler(t, dispatcher, WithSchedulerClock(clock), WithSchedulerStore(state))
 		if _, err := scheduler.Register(t.Context(), job); err != nil {
 			t.Fatal(err)
 		}
-		if err := scheduler.Start(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		waitForTimers(t, clock, 1)
-		clock.Advance(time.Minute)
-		dispatcher.waitForDispatchCount(t, 1, 2*time.Second)
-		oldCtx := dispatcher.contextSnapshot()[0]
-		if err := state.DeleteSchedulerState(t.Context(), job.ID); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := state.GetSchedulerState(oldCtx, job.ID); !errors.Is(err, ErrSchedulerStateNotFound) {
-			t.Fatalf("old loop read = %v, want missing cursor", err)
+
+		// Hold the missing cursor result until Update has canceled the old dispatch.
+		missing, resume := make(chan struct{}), make(chan struct{})
+		release := sync.OnceFunc(func() { close(resume) })
+		dispatcher.dispatchResult = ErrSchedulerStateNotFound
+		dispatcher.onDispatch = func(req DispatchRequest) {
+			if err := state.DeleteSchedulerState(t.Context(), req.Job.ID); err != nil {
+				t.Error(err)
+			}
+			if _, err := state.GetSchedulerState(t.Context(), req.Job.ID); !errors.Is(err, ErrSchedulerStateNotFound) {
+				t.Errorf("old loop read = %v, want missing cursor", err)
+			}
+			close(missing)
+			<-resume
 		}
 
-		// Update wins the scheduler lock after the old loop observes the missing cursor.
+		// Own only the old job loop so the test can join it without stopping the replacement.
+		ctx, cancel := context.WithCancel(t.Context())
+		registration := scheduler.registrations[job.ID]
+		registration.cancel = cancel
+		scheduler.registrations[job.ID] = registration
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			scheduler.runJobLoop(ctx, cancel, job.ID)
+		}()
+		defer func() {
+			cancel()
+			release()
+			waitForAutomationSignal(t, stopped, "the old job loop to stop during cleanup")
+		}()
+		waitForTimers(t, clock, 1)
+		clock.Advance(time.Minute)
+		waitForAutomationSignal(t, missing, "the in-flight dispatch to encounter a missing cursor")
+
 		job.Schedule = &ScheduleSpec{Mode: ScheduleModeEvery, Interval: "5m"}
 		replacement, err := scheduler.Update(t.Context(), job)
 		if err != nil || replacement.NextRun == nil || !replacement.NextRun.Equal(clock.Now().Add(5*time.Minute)) {
 			t.Fatalf("replacement = %+v, error = %v", replacement, err)
 		}
+		oldCtx := dispatcher.contextSnapshot()[0]
 		if !errors.Is(oldCtx.Err(), context.Canceled) {
 			t.Fatal("Update did not cancel the in-flight dispatch")
 		}
+		release()
+		waitForAutomationSignal(t, stopped, "the old loop to process the late result and exit")
+		dispatcher.assertDispatchCount(t, 1)
+		// Also cover cancellation between runJobLoop's context check and the cleanup lock.
 		scheduler.forgetMissingSchedule(oldCtx, job.ID)
 		current, err := scheduler.State(job.ID)
 		if err != nil || !current.Registered || current.NextRun == nil || !current.NextRun.Equal(*replacement.NextRun) {
