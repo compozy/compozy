@@ -96,7 +96,7 @@ func (scan *workspaceScan) scanSkillSource(
 			return fmt.Errorf("workspace: snapshot skill MCP sidecar %q: %w", skillDir, err)
 		}
 		scan.skills = append(scan.skills, skillCandidate{
-			name: name, dir: skillDir, source: root.source, rootOrder: rootOrder,
+			name: name, dir: skillDir, source: root.source, rootOrder: rootOrder, layer: root.layer,
 		})
 	}
 	return nil

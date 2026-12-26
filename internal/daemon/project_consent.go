@@ -79,7 +79,7 @@ func (s *bootState) resolveProjectConsent(ctx context.Context, ws *workspace.Res
 func collectProjectSkills(ws *workspace.ResolvedWorkspace) {
 	for _, path := range ws.Skills {
 		var source skills.SkillSource
-		switch path.Source {
+		switch path.DiscoveryLayer() {
 		case "workspace", "":
 			source = skills.SourceWorkspace
 		case "workspace_profile":
@@ -112,25 +112,20 @@ func projectApprovalRecord(item config.ProjectDeclaration) store.ProjectApproval
 func (s *bootState) ChangeProjectConsent(
 	ctx context.Context,
 	profile, id string,
-	items []config.ProjectDeclaration,
+	item config.ProjectDeclaration,
 	revoke bool,
 ) error {
 	repo, ok := s.registry.(projectConsentStore)
 	if !ok {
 		return errors.New("daemon: project consent store is unavailable")
 	}
+	row := projectApprovalRecord(item)
 	if revoke {
-		if err := repo.DeleteProjectApproval(ctx, profile, id, projectApprovalRecord(items[0])); err != nil {
+		if err := repo.DeleteProjectApproval(ctx, profile, id, row); err != nil {
 			return err
 		}
-	} else {
-		rows := make([]store.ProjectApproval, 0, len(items))
-		for _, item := range items {
-			rows = append(rows, projectApprovalRecord(item))
-		}
-		if err := repo.SaveProjectApprovals(ctx, profile, id, rows, false); err != nil {
-			return err
-		}
+	} else if err := repo.SaveProjectApprovals(ctx, profile, id, []store.ProjectApproval{row}, false); err != nil {
+		return err
 	}
 	s.workspaceResolver.Invalidate(id)
 	if s.hookBindings != nil {
@@ -163,7 +158,11 @@ func (c projectHookCatalog) CatalogForWorkspace(
 	if err != nil {
 		return nil, err
 	}
-	for _, h := range scopeWorkspaceHookDecls(ws.Config.WaitingProjectHooks(), &ws) {
+	for _, raw := range scopeWorkspaceHookDecls(ws.Config.WaitingProjectHooks(), &ws) {
+		h, err := hooks.CanonicalizeHookDecl(raw)
+		if err != nil || !h.EnabledValue() {
+			continue
+		}
 		if filter.Event != "" && filter.Event != h.Event || filter.Source != nil && *filter.Source != h.Source ||
 			filter.Mode != "" &&
 				filter.Mode != h.Mode || filter.AgentName != "" && h.Matcher.AgentName != "" && h.Matcher.AgentName != filter.AgentName {

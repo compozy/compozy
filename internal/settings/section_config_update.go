@@ -446,7 +446,13 @@ func (s *service) updateScopedConfigSectionForProfile(
 		writePath:       target.Path(),
 	}
 	if section == SectionRoles && slices.Contains(changed, "roles.auto_title.fallback_chain") {
-		s.recordProjectConfigWrite(ctx, &result, workspaceRoot, &committed, "role", string(compozyconfig.RoleAutoTitle))
+		result.projectWrite = projectConfigWrite(
+			workspaceRoot,
+			result.writePath,
+			&committed,
+			"role",
+			string(compozyconfig.RoleAutoTitle),
+		)
 	}
 	return result, nil
 }

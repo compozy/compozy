@@ -32,9 +32,10 @@ type projectCandidate struct {
 }
 
 type projectState struct {
-	mode   PermissionMode
-	limits map[string]PermissionMode
-	items  []projectCandidate
+	mode      PermissionMode
+	limits    map[string]PermissionMode
+	items     []projectCandidate
+	baseHooks []hooks.HookDecl
 }
 
 func detail(field, value string) ProjectDeclarationDetail {
@@ -94,19 +95,21 @@ func (c *Config) AddProjectHook(path string, h hooks.HookDecl) {
 }
 
 // Remove this transition in v0.9.0. Only hooks require consent during the transition.
-func waitingProjectActive(d ProjectDeclaration) bool {
+func waitingProjectActive(d ProjectDeclaration, warn bool) bool {
 	if d.Kind == "hook" {
 		return false
 	}
-	slog.Warn(
-		"config: this project declaration requires approval in v0.9.0",
-		"kind",
-		d.Kind,
-		"source",
-		d.Source,
-		"name",
-		d.Name,
-	)
+	if warn {
+		slog.Warn(
+			"config: this project declaration requires approval in v0.9.0",
+			"kind",
+			d.Kind,
+			"source",
+			d.Source,
+			"name",
+			d.Name,
+		)
+	}
 	return true
 }
 
@@ -123,7 +126,7 @@ func (c *Config) ProjectDeclarations(root string) []ProjectDeclaration {
 		d.Details = slices.Clone(d.Details)
 		if d.State == "" {
 			d.State = "waiting"
-			d.Active = waitingProjectActive(d)
+			d.Active = waitingProjectActive(d, false)
 		}
 		result = append(result, d)
 	}
@@ -139,6 +142,7 @@ func (c *Config) ProjectDeclarations(root string) []ProjectDeclaration {
 
 // ApplyProjectApprovals runs once on a fresh workspace snapshot before publication.
 func (c *Config) ApplyProjectApprovals(root string, agents []AgentDef, approved []ProjectDeclaration) {
+	c.project.baseHooks = slices.Clone(c.Hooks.Declarations)
 	grants := make(map[string]ProjectDeclaration, len(approved))
 	for _, d := range approved {
 		grants[ProjectDeclarationID(d.Kind, d.Source, d.Name)] = d
@@ -155,7 +159,7 @@ func (c *Config) ApplyProjectApprovals(root string, agents []AgentDef, approved 
 		grant, ok := grants[d.ID]
 		if !ok || grant.Digest != d.Digest {
 			d.State = "waiting"
-			d.Active = waitingProjectActive(*d)
+			d.Active = waitingProjectActive(*d, true)
 			continue
 		}
 		d.State = "approved"
@@ -245,4 +249,23 @@ func (d ProjectDeclaration) MatchesConfigPath(path []string) bool {
 		}
 	}
 	return false
+}
+
+// WithoutProjectConsent removes the default profile grants before a fallback to project settings.
+// The caller owns the agent slice and the returned config.
+func (c *Config) WithoutProjectConsent(agents []AgentDef) Config {
+	result := CloneConfig(c)
+	if len(c.project.items) == 0 {
+		return result
+	}
+	result.Hooks.Declarations = cloneHookDecls(c.project.baseHooks)
+	for i := range agents {
+		if slices.ContainsFunc(c.project.items, func(item projectCandidate) bool {
+			return item.hook != nil && item.path == agents[i].SourcePath
+		}) {
+			agents[i].Hooks = nil
+		}
+	}
+	result.project = projectState{}
+	return result
 }

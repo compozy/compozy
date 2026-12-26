@@ -150,6 +150,9 @@ func (s *service) updateSection(
 		}
 		return nil
 	})
+	if err == nil {
+		s.recordProjectConfigWrite(ctx, &result)
+	}
 	return s.finalizeSectionUpdate(ctx, result, err)
 }
 
