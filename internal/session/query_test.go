@@ -6155,6 +6155,48 @@ func TestManagerBoardCatalog(t *testing.T) {
 			t.Fatalf("undo=%+v", items)
 		}
 	})
+	t.Run("Should retain nested GitLab namespaces when linking and displaying a merge request", func(t *testing.T) {
+		t.Parallel()
+		const (
+			parent = "gitlab.com/team/platform"
+			repo   = parent + "/pulls/123/project"
+			mr     = "https://" + repo + "/-/merge_requests/7"
+		)
+		for _, raw := range []string{mr, mr + "/diffs?view=parallel#note"} {
+			if n, err := WorkCandidateNumber(raw, repo); err != nil || n != 7 {
+				t.Fatalf("number for %q = %d, error = %v", raw, n, err)
+			}
+			if _, err := WorkCandidateNumber(raw, parent); !errors.Is(err, ErrLinkedWorkRepository) {
+				t.Fatalf("namespace prefix accepted for %q, error = %v", raw, err)
+			}
+		}
+		ctx := t.Context()
+		manager := newWorkspaceSessionReadFixture(t, 1, 1)
+		reader := &linkedCandidateQueryReader{candidate: WorkCandidate{
+			Repository: repo, HeadRepository: repo, Branch: "topic", PRNumber: 7, URL: mr,
+		}}
+		reader.repositories = map[string]string{"ws-read-00": repo}
+		reader.views = map[BranchKey]PullRequestView{
+			{WorkspaceID: "ws-read-00", Branch: "topic", OriginOnly: true}: {
+				Lookup:      PullRequestLookup{State: LookupOK},
+				PullRequest: &PullRequest{Number: 7, URL: mr, State: PullRequestOpen},
+			},
+		}
+		manager.ConfigurePullRequests(reader, manager.sessionCatalog.(*globaldb.GlobalDB))
+		if err := manager.LinkSessionWork(ctx, "sess-read-000", store.SessionWorkLink{PRNumber: 7}, false); err != nil {
+			t.Fatal(err)
+		}
+		info, err := manager.Status(ctx, "sess-read-000")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := manager.SessionLinkedWork(ctx, []*Info{info})
+		view := got[info.ID]
+		if err != nil || !view.DirectOpen || len(view.Items) != 1 || view.Items[0].Repository != repo ||
+			view.Items[0].PullRequest == nil || view.Items[0].PullRequest.URL != mr || view.Items[0].PRNumber != 7 {
+			t.Fatalf("saved merge request = %+v, error = %v", view, err)
+		}
+	})
 	// Invariant: branch status follows the latest manually selected PR; foreign heads cannot be linked.
 	t.Run("Should reject fork PRs and replace the selected branch PR", func(t *testing.T) {
 		t.Parallel()

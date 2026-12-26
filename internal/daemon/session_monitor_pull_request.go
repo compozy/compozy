@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"strings"
 
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/session"
@@ -50,6 +51,16 @@ func (l lateMonitorPullRequests) ReadPullRequest(
 	source := l.source()
 	if source == nil {
 		return monitorpkg.PullRequestObservation{}, errMonitorPullRequestsUnavailable
+	}
+	// Restored monitors skip resolve. Register the checkout for fork discovery, but keep the saved target.
+	if strings.HasPrefix(target.RepoKey, sessionGitHubPrefix) {
+		root, err := source.reader.workspaceRoot(ctx, target.WorkspaceID)
+		if err != nil {
+			return monitorpkg.PullRequestObservation{}, err
+		}
+		if _, err := source.reader.service.WorkspaceRepoKey(ctx, target.WorkspaceID, root); err != nil {
+			return monitorpkg.PullRequestObservation{}, err
+		}
 	}
 	entry, err := source.reader.service.RefreshDue(ctx, worktree.PullRequestKey{
 		WorkspaceID: target.WorkspaceID, RepoKey: target.RepoKey, Branch: target.Branch,

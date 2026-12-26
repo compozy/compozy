@@ -56,6 +56,9 @@ func NormalizeRepoKey(remote string) (string, error) {
 	return strings.ToLower(parsed.Hostname() + "/" + path), nil
 }
 
+// A GitLab namespace can contain a path such as pulls/123 before the merge request delimiter.
+var gitLabMergeRequestPath = regexp.MustCompile(`^(.+?)/-/merge_requests/([0-9]+)(?:/.*)?$`)
+
 var workCandidatePRPath = regexp.MustCompile(
 	`^(.+?)/(?:-/)?(?:pull|pulls|merge_requests|pull-requests)/([0-9]+)(?:/.*)?$`,
 )
@@ -67,7 +70,10 @@ func PullRequestURLIdentity(raw string) (repository string, number int, recogniz
 	if err != nil || (parsed.Scheme != httpsScheme && parsed.Scheme != httpScheme) {
 		return "", 0, false
 	}
-	match := workCandidatePRPath.FindStringSubmatch(parsed.Path)
+	match := gitLabMergeRequestPath.FindStringSubmatch(parsed.Path)
+	if match == nil {
+		match = workCandidatePRPath.FindStringSubmatch(parsed.Path)
+	}
 	if match == nil {
 		return "", 0, false
 	}

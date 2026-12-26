@@ -24,6 +24,7 @@ import (
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
+	monitorpkg "github.com/compozy/compozy/internal/monitor"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -1762,6 +1763,17 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 			if len(source.remotes) != 2 || !slices.Equal(source.remotes[1], wantRemotes) {
 				t.Fatalf("parent remotes = %v, want %v on the second call", source.remotes, wantRemotes)
 			}
+			t.Run("Should include the fork parent on the first restored monitor read", func(t *testing.T) {
+				cold := &sessionMonitorPullRequests{reader: create()}
+				monitor := lateMonitorPullRequests{source: func() *sessionMonitorPullRequests { return cold }}
+				observed, err := monitor.ReadPullRequest(t.Context(), monitorpkg.PullRequestTarget{
+					WorkspaceID: "ws", RepoKey: "github.com/alice/project", Branch: "topic",
+				})
+				if err != nil || observed.Lookup != monitorpkg.PullRequestFound || observed.URL != upstream+pull ||
+					observed.Number != 42 || len(source.remotes) != 3 || !slices.Equal(source.remotes[2], wantRemotes) {
+					t.Fatalf("restored observation = %+v, error = %v, requests = %v", observed, err, source.remotes)
+				}
+			})
 			assertRetained := func(label string) {
 				t.Helper()
 				view, err := reader.RefreshBranch(ctx, key)
@@ -1806,6 +1818,40 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 			if err != nil || current.CanonicalOrigin != "" || current.PullRequest == nil ||
 				current.PullRequest.URL != origin+pull || current.Lookup.Stale {
 				t.Fatalf("later origin observation = %+v, %v", current, err)
+			}
+		})
+	})
+
+	t.Run("Should share one deadline across capabilities and the numbered pull request read", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			git := make(heldGitRunner)
+			close(git)
+			service := worktree.NewPullRequestService(t.Context(), nil, nil, git, nil)
+			t.Cleanup(service.Close)
+			stub := &daemonWorktreeRegistrationStub{registered: workspacepkg.Workspace{ID: "ws", RootDir: "/ws"}}
+			for _, tc := range []struct {
+				delay time.Duration
+				reads int
+			}{{time.Minute, 0}, {10 * time.Second, 1}} {
+				runtime := &candidateDiscoveryStub{wait: func(ctx context.Context) error {
+					select {
+					case <-ctx.Done():
+						return ctx.Err()
+					case <-time.After(tc.delay):
+						return nil
+					}
+				}}
+				adapter := sessionPullRequestAdapter{
+					service: service, resolver: &daemonWorktreeWorkspaceResolver{resolver: stub},
+					runtime: func() extensionRuntime { return runtime },
+				}
+				start := time.Now()
+				_, err := adapter.WorkPR(t.Context(), "ws", 42)
+				if elapsed := time.Since(start); !errors.Is(err, context.DeadlineExceeded) ||
+					elapsed != 15*time.Second || runtime.reads != tc.reads {
+					t.Fatalf("provider delay %s, elapsed %s, reads %d, error %v", tc.delay, elapsed, runtime.reads, err)
+				}
 			}
 		})
 	})
@@ -2193,13 +2239,19 @@ type candidateDiscoveryStub struct {
 	readURL         string
 	caps            extensioncontract.ForgeCapabilitiesResponse
 	remotes         [][]string
+	wait            func(context.Context) error
 }
 
 func (s *candidateDiscoveryStub) ForgeCapabilities(
-	_ context.Context,
+	ctx context.Context,
 	remotes []string,
 ) (extensioncontract.ForgeCapabilitiesResponse, error) {
 	s.remotes = append(s.remotes, remotes)
+	if s.wait != nil {
+		if err := s.wait(ctx); err != nil {
+			return extensioncontract.ForgeCapabilitiesResponse{}, err
+		}
+	}
 	if s.caps.Available {
 		return s.caps, nil
 	}
@@ -2220,11 +2272,16 @@ func (s *candidateDiscoveryStub) ForgeStatus(
 }
 
 func (s *candidateDiscoveryStub) ForgeReadPR(
-	_ context.Context,
+	ctx context.Context,
 	request extensioncontract.ForgePRReadRequest,
 ) (extensioncontract.ForgePRCandidate, error) {
 	s.reads++
 	s.remotes = append(s.remotes, request.RemoteURLs)
+	if s.wait != nil {
+		if err := s.wait(ctx); err != nil {
+			return extensioncontract.ForgePRCandidate{}, err
+		}
+	}
 	return extensioncontract.ForgePRCandidate{
 		URL:    s.readURL,
 		Number: request.Number,

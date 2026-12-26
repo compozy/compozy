@@ -62,9 +62,17 @@ Review regression checks:
   Refresh the saved link with only the parent's status in the branch cache.
   Confirm that the link requests status from the fork and shows its URL, number and checks.
   Verify that the branch chip can still show the parent's PR.
+  Start a branch monitor and restart the daemon. Change a check on the parent PR before any list read.
+  Confirm that the first monitor poll reads the parent PR. Keep the numbered link on the fork.
   Return a parent URL for an origin request. Verify `pr_identity_changed` and the last verified fork facts.
   Check that the parent URL and checks never appear on the numbered link.
 
+- Link a PR by number through HTTP with an empty capability cache.
+  Stall the capability lookup. Confirm that discovery stops after 15 seconds and saves no link.
+  Repeat with ten seconds for capabilities and a stalled PR read. The total limit stays at 15 seconds.
+- Paste `https://gitlab.com/team/platform/pulls/123/project/-/merge_requests/7/diffs` in the picker for that project.
+  Confirm that the picker selects merge request 7. Link it by number and refresh the session.
+  Confirm that the session still shows merge request 7. The `team/platform` project must reject the URL.
 - Display a parent and child on one page. Link a PR to the child. Both rows show the PR once.
   The parent attributes it to the child. Queue input for the child and confirm only the child's pending state changes.
 - Run cached CLI reads on a default-branch, detached-HEAD, or never-settled session in human and

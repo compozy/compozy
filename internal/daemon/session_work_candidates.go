@@ -111,6 +111,8 @@ func (a sessionPullRequestAdapter) WorkPR(
 	if !ok {
 		return session.WorkCandidate{}, errors.New("forge discovery unavailable")
 	}
+	ctx, cancel := context.WithTimeout(ctx, extensionpkg.ForgeDiscoveryTimeout)
+	defer cancel()
 	caps, err := runtime.ForgeCapabilities(ctx, sessionLinkRemotes(repo))
 	if err != nil {
 		return session.WorkCandidate{}, err
