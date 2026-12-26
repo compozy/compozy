@@ -42,7 +42,7 @@ func (d *Daemon) bootHooks(ctx context.Context, state *bootState, cleanup *bootC
 	if hookAwareObserver, ok := state.observer.(interface {
 		AttachHooks(observe.HookCatalogSource)
 	}); ok {
-		hookAwareObserver.AttachHooks(hooks)
+		hookAwareObserver.AttachHooks(projectHookCatalog{Hooks: hooks, state: state})
 	}
 	state.notifier.setRuntime(hooks, state.observer, state.registry)
 	cleanup.add(func(context.Context) error {

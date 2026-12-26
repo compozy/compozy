@@ -64,6 +64,7 @@ import (
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/sessionprocess"
+	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -73,7 +74,6 @@ import (
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	terminaljournal "github.com/compozy/compozy/internal/terminal/journal"
 	"github.com/compozy/compozy/internal/testutil"
-	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/version"
@@ -7245,7 +7245,9 @@ func TestWorkspaceRegistrationRefreshesHookBindings(t *testing.T) {
 		d.newObserver = func(context.Context, RuntimeDeps) (Observer, error) {
 			return &fakeObserver{}, nil
 		}
-		d.httpFactory = func(context.Context, RuntimeDeps) (Server, error) {
+		var settings core.SettingsService
+		d.httpFactory = func(_ context.Context, deps RuntimeDeps) (Server, error) {
+			settings = deps.Settings
 			return &fakeServer{name: "http"}, nil
 		}
 		d.udsFactory = func(context.Context, RuntimeDeps) (Server, error) {
@@ -7276,27 +7278,78 @@ command = "/bin/sh"
 args = ["-c", "printf '{}'"]
 `)
 
-		e2etest.ApproveProjectFiles(t, homePaths, workspaceRoot, ".compozy/config.toml")
 		resolved, err := d.workspaceResolver.ResolveOrRegister(testutil.Context(t), workspaceRoot)
 		if err != nil {
 			t.Fatalf("ResolveOrRegister() error = %v", err)
 		}
 
-		waitForCondition(t, "workspace hook binding refresh", func() bool {
-			entries, catalogErr := hooksRuntime.Catalog(hookspkg.CatalogFilter{
-				WorkspaceID: resolved.ID,
-				Event:       hookspkg.HookSessionPostCreate,
+		ctx := t.Context()
+		operator := settingspkg.WithProjectOperator(ctx)
+		consent, ok := settings.(settingspkg.ProjectDeclarationService)
+		if !ok {
+			t.Fatal("missing consent service")
+		}
+		list := func() []settingspkg.ProjectDeclaration {
+			t.Helper()
+			items, err := consent.ListProjectDeclarations(ctx, resolved.ID, "default")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return items
+		}
+		active := func(name string) bool {
+			t.Helper()
+			entries, err := hooksRuntime.Catalog(hookspkg.CatalogFilter{WorkspaceID: resolved.ID, Event: hookspkg.HookSessionPostCreate})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return slices.ContainsFunc(entries, func(entry hookspkg.CatalogEntry) bool {
+				return entry.Name == name && entry.Source == hookspkg.HookSourceConfig
 			})
-			if catalogErr != nil {
-				t.Fatalf("Catalog() error = %v", catalogErr)
+		}
+		items := list()
+		if len(items) != 1 || items[0].State != "waiting" || items[0].Active || active(items[0].Name) {
+			t.Fatalf("clone = %v", items)
+		}
+		item := items[0]
+		requireCode := func(err error, want string) {
+			t.Helper()
+			got, ok := errors.AsType[*settingspkg.ProjectDeclarationError](err)
+			if !ok || got.Code != want {
+				t.Fatalf("error = %v, want %s", err, want)
 			}
-			for _, entry := range entries {
-				if entry.Name == "workspace-register-hook" && entry.Source == hookspkg.HookSourceConfig {
-					return true
-				}
+		}
+		_, err = consent.ApproveProjectDeclaration(ctx, resolved.ID, "default", item.ID, item.Digest)
+		requireCode(err, "project_declaration_operator_only")
+		_, err = consent.ApproveProjectDeclaration(operator, resolved.ID, "default", "absent", item.Digest)
+		requireCode(err, "project_declaration_not_found")
+		_, err = consent.ApproveProjectDeclaration(operator, resolved.ID, "default", item.ID, "stale")
+		requireCode(err, "project_declaration_changed")
+		approved, err := consent.ApproveProjectDeclaration(operator, resolved.ID, "default", item.ID, item.Digest)
+		if err != nil || approved.State != "approved" || approved.ApprovedAt.IsZero() || !active(item.Name) {
+			t.Fatalf("approved = %v, %v", approved, err)
+		}
+		_, err = consent.RevokeProjectDeclaration(ctx, resolved.ID, "default", item.ID)
+		requireCode(err, "project_declaration_operator_only")
+		revoked, err := consent.RevokeProjectDeclaration(operator, resolved.ID, "default", item.ID)
+		if err != nil || revoked.Active || revoked.State != "waiting" || active(item.Name) {
+			t.Fatalf("revoked = %v, %v", revoked, err)
+		}
+		put := func(ctx context.Context, name string) {
+			t.Helper()
+			_, err := settings.PutCollectionItem(ctx, settingspkg.CollectionItemPutRequest{
+				Collection: settingspkg.CollectionHooks, Scope: settingspkg.ScopeWorkspace, WorkspaceID: resolved.ID, Name: name,
+				Hook: &hookspkg.HookDecl{Event: hookspkg.HookSessionPostCreate, Mode: hookspkg.HookModeSync, Command: "/bin/echo"},
+			})
+			if err != nil {
+				t.Fatal(err)
 			}
-			return false
-		})
+		}
+		put(ctx, "from-agent")
+		put(operator, "from-operator")
+		if items := list(); len(items) != 3 || !active("from-operator") || active("from-agent") || active(item.Name) {
+			t.Fatalf("operator write = %v", items)
+		}
 	})
 }
 

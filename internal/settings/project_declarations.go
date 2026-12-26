@@ -1,25 +1,30 @@
 package settings
 
 import (
+	"cmp"
 	"context"
-	"time"
+	"errors"
+	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/workspace"
 )
 
-type ProjectDeclaration struct {
-	ID         string
-	Kind       string
-	Source     string
-	Name       string
-	Details    []ProjectDeclarationDetail
-	Digest     string
-	State      string
-	Active     bool
-	ApprovedAt time.Time
+type ProjectDeclaration = config.ProjectDeclaration
+type ProjectDeclarationDetail = config.ProjectDeclarationDetail
+
+type ProjectConsentWriter interface {
+	ChangeProjectConsent(ctx context.Context, profileID, workspaceID string, items []ProjectDeclaration, revoke bool) error
 }
 
-type ProjectDeclarationDetail struct{ Field, Value string }
+type projectResolver interface {
+	ResolveRegistration(context.Context, string) (workspace.Workspace, error)
+	ResolveForProfile(context.Context, string, string) (workspace.ResolvedWorkspace, error)
+	Invalidate(string)
+}
 
 type ProjectDeclarationError struct{ Code, Message string }
 
@@ -41,16 +46,6 @@ type ProjectDeclarationService interface {
 	RevokeProjectDeclaration(context.Context, string, string, string) (ProjectDeclaration, error)
 }
 
-func (s *service) ListProjectDeclarations(ctx context.Context, workspaceID, profileName string) ([]ProjectDeclaration, error) {
-	return nil, ErrForbidden
-}
-func (s *service) ApproveProjectDeclaration(ctx context.Context, workspaceID, profileName, id, digest string) (ProjectDeclaration, error) {
-	return ProjectDeclaration{}, ErrForbidden
-}
-func (s *service) RevokeProjectDeclaration(ctx context.Context, workspaceID, profileName, id string) (ProjectDeclaration, error) {
-	return ProjectDeclaration{}, ErrForbidden
-}
-
 type projectOperatorKey struct{}
 
 // WithProjectOperator marks a request after the transport verifies the operator.
@@ -60,4 +55,135 @@ func WithProjectOperator(ctx context.Context) context.Context {
 
 type ProjectAgentRecorder interface {
 	RecordProjectAgentWrite(ctx context.Context, workspaceID, profileName string, before *config.AgentDef, after config.AgentDef) error
+}
+
+var _ ProjectDeclarationService = (*service)(nil)
+var _ ProjectAgentRecorder = (*service)(nil)
+
+func projectOperator(ctx context.Context) bool {
+	operator, _ := ctx.Value(projectOperatorKey{}).(bool)
+	return operator
+}
+
+func (s *service) currentProject(ctx context.Context, workspaceID, profileName string) (workspace.ResolvedWorkspace, error) {
+	r, ok := s.workspaceResolver.(projectResolver)
+	if !ok {
+		return workspace.ResolvedWorkspace{}, unavailableError(errors.New("settings: project resolver is unavailable"))
+	}
+	ws, err := r.ResolveRegistration(ctx, workspaceID)
+	if err != nil {
+		return workspace.ResolvedWorkspace{}, err
+	}
+	r.Invalidate(ws.ID)
+	name := cmp.Or(strings.TrimSpace(profileName), config.DefaultProfileDirName)
+	return r.ResolveForProfile(ctx, ws.ID, name)
+}
+
+func (s *service) ListProjectDeclarations(ctx context.Context, workspaceID, profileName string) ([]ProjectDeclaration, error) {
+	ws, err := s.currentProject(ctx, workspaceID, profileName)
+	if err != nil {
+		return nil, err
+	}
+	return ws.Config.ProjectDeclarations(ws.RootDir), nil
+}
+
+func (s *service) ApproveProjectDeclaration(ctx context.Context, workspaceID, profileName, id, digest string) (ProjectDeclaration, error) {
+	return s.changeProjectDeclaration(ctx, workspaceID, profileName, id, digest, false)
+}
+
+func (s *service) RevokeProjectDeclaration(ctx context.Context, workspaceID, profileName, id string) (ProjectDeclaration, error) {
+	return s.changeProjectDeclaration(ctx, workspaceID, profileName, id, "", true)
+}
+
+func (s *service) changeProjectDeclaration(ctx context.Context, workspaceID, profileName, id, digest string, revoke bool) (ProjectDeclaration, error) {
+	if !projectOperator(ctx) {
+		return ProjectDeclaration{}, &ProjectDeclarationError{Code: "project_declaration_operator_only", Message: "Only the operator can change project consent."}
+	}
+	if s.projectConsent == nil {
+		return ProjectDeclaration{}, unavailableError(errors.New("settings: project consent is unavailable"))
+	}
+	ws, err := s.currentProject(ctx, workspaceID, profileName)
+	if err != nil {
+		return ProjectDeclaration{}, err
+	}
+	items := ws.Config.ProjectDeclarations(ws.RootDir)
+	match := func(d ProjectDeclaration) bool { return d.ID == id }
+	index := slices.IndexFunc(items, match)
+	if index < 0 {
+		return ProjectDeclaration{}, &ProjectDeclarationError{Code: "project_declaration_not_found", Message: "CompozyOS cannot find this declaration."}
+	}
+	item := items[index]
+	if !revoke && item.Digest != digest {
+		return ProjectDeclaration{}, &ProjectDeclarationError{Code: "project_declaration_changed", Message: "The declaration changed. Review it again."}
+	}
+	if err := s.projectConsent.ChangeProjectConsent(ctx, cmp.Or(ws.ProfileID, store.DefaultProfileID), ws.ID, []ProjectDeclaration{item}, revoke); err != nil {
+		return ProjectDeclaration{}, err
+	}
+	current, err := s.ListProjectDeclarations(ctx, ws.ID, profileName)
+	if err != nil {
+		return ProjectDeclaration{}, err
+	}
+	if i := slices.IndexFunc(current, match); i >= 0 {
+		return current[i], nil
+	}
+	return ProjectDeclaration{}, &ProjectDeclarationError{Code: "project_declaration_not_found", Message: "CompozyOS cannot find this declaration."}
+}
+
+func (s *service) RecordProjectAgentWrite(ctx context.Context, workspaceID, profileName string, before *config.AgentDef, after config.AgentDef) error {
+	if !projectOperator(ctx) || workspaceID == "" || s.projectConsent == nil {
+		return nil
+	}
+	ws, err := s.currentProject(ctx, workspaceID, profileName)
+	if err != nil {
+		return err
+	}
+	source, err := filepath.Rel(ws.RootDir, after.SourcePath)
+	if err != nil {
+		return err
+	}
+	source = filepath.ToSlash(source)
+	d, ok := ws.Config.ProjectAgentDeclaration(after)
+	if !ok {
+		return nil
+	}
+	if before != nil {
+		if old, exists := ws.Config.ProjectAgentDeclaration(*before); exists && old.Digest == d.Digest {
+			return nil
+		}
+	}
+	for _, item := range ws.Config.ProjectDeclarations(ws.RootDir) {
+		if item.Source == source && item.Name == d.Name && item.Kind == d.Kind && item.Digest == d.Digest {
+			return s.projectConsent.ChangeProjectConsent(ctx, cmp.Or(ws.ProfileID, store.DefaultProfileID), ws.ID, []ProjectDeclaration{item}, false)
+		}
+	}
+	return nil
+}
+
+func (s *service) recordProjectConfigWrite(ctx context.Context, result *MutationResult, root string, cfg *config.Config, kind, name string) {
+	if !projectOperator(ctx) || s.projectConsent == nil || result.WorkspaceID == "" || root == "" {
+		return
+	}
+	rel, err := filepath.Rel(root, result.writePath)
+	if err == nil {
+		for _, d := range cfg.ProjectDeclarations(root) {
+			if d.Kind != kind || d.Name != name || d.Source != filepath.ToSlash(rel) {
+				continue
+			}
+			profile := store.DefaultProfileID
+			if result.ProfileName != "" && result.ProfileName != config.DefaultProfileDirName {
+				if s.profileResolver == nil {
+					err = ErrNotFound
+				} else {
+					profile, err = s.profileResolver.AvailableProfileID(ctx, result.ProfileName)
+				}
+			}
+			if err == nil {
+				err = s.projectConsent.ChangeProjectConsent(ctx, profile, result.WorkspaceID, []ProjectDeclaration{d}, false)
+			}
+			break
+		}
+	}
+	if err != nil {
+		result.Warnings = append(result.Warnings, "CompozyOS saved the declaration but could not apply consent. Review it again.")
+	}
 }

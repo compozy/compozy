@@ -49,8 +49,5 @@ func CloneAgentDef(agent AgentDef) AgentDef {
 	cloned.SetAccepts(agent.AcceptsValue())
 	cloned.SetSpeed(agent.SpeedValue())
 	cloned.SetACPOptions(agent.ACPOptionsValue())
-	if agent.AgentRuntimeDefaults != nil {
-		cloned.setProjectDigest(agent.projectDigest)
-	}
 	return cloned
 }

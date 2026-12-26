@@ -439,46 +439,36 @@ Review this work.`
 		}
 		return state.agents[0]
 	}
-	assertPending := func() {
-		t.Helper()
-		agent := read()
-		if agent.Command != "" || agent.Permissions != "" || len(agent.Hooks) != 0 ||
-			agent.Prompt != "Review this work." {
-			t.Fatalf("unexpected pending agent %#v", agent)
+	agent := read()
+	if agent.Command != "project-provider" || agent.Permissions != "approve-all" || len(agent.Hooks) != 0 || agent.Prompt != "Review this work." {
+		t.Fatalf("waiting agent = %#v", agent)
+	}
+	grants := cfg.ProjectDeclarations(root)
+	if len(grants) != 2 {
+		t.Fatalf("agent and hook declarations = %v", grants)
+	}
+	for _, source = range []compozyconfig.WorkspaceDiscoverySource{compozyconfig.WorkspaceDiscoverySourceWorkspace, compozyconfig.WorkspaceDiscoverySourceAdditional} {
+		for _, change := range []struct{ from, to, waiting string }{
+			{"Review this work.", "New prompt.", ""}, {"model: first", "model: replacement", ""},
+			{"project-provider", "replacement", "agent"}, {"sample-hook", "changed-hook", "hook"},
+			{"project-route", "new-route", "agent"}, {"env:PROJECT_LABEL", "env:UPDATED", "agent"},
+			{"approve-all", "auto", "agent"}, {"value_id: default", "value_id: auto", "agent"},
+		} {
+			cfg = compozyconfig.DefaultWithHome(newTestHomePaths(t))
+			cfg.Permissions.Mode = compozyconfig.PermissionModeApproveReads
+			writeFile(t, path, strings.Replace(body, change.from, change.to, 1))
+			agents := []compozyconfig.AgentDef{read()}
+			cfg.ApplyProjectApprovals(root, agents, grants)
+			for _, d := range cfg.ProjectDeclarations(root) {
+				if (d.State == "waiting") != (change.waiting == d.Kind) {
+					t.Fatalf("after %q = %+v", change.to, d)
+				}
+			}
+			if (len(agents[0].Hooks) == 0) != (change.waiting == "hook") {
+				t.Fatalf("hooks after %q = %v", change.to, agents[0].Hooks)
+			}
 		}
-		routes := cfg.EffectiveAgentFallbackChain(agent)
-		if len(routes) != 2 || routes[0].Provider != "claude" || routes[0].Model != "first" ||
-			routes[1].Provider != "codex" || routes[1].Model != "second" || routes[0].Command != "" ||
-			len(
-				routes[1].SessionEnv,
-			) != 0 || len(routes[0].ACPOptions) != 1 || routes[0].ACPOptions[0].ID != "thinking" {
-			t.Fatal("unreviewed fallback routes must preserve only routing and non-permission options")
-		}
 	}
-	assertPending()
-	cfg.ProjectApprovals = []compozyconfig.ProjectApproval{
-		{Root: root, File: file, SHA256: compozyconfig.ProjectFileDigest([]byte(body))},
-	}
-	agent := compozyconfig.CloneAgentDef(read())
-	agent.SetACPOptions(nil)
-	agent.SetSpeed("")
-	cfg.RestrictProjectAgent(&agent)
-	if agent.Command != "project-provider" || agent.Permissions != "approve-all" || len(agent.Hooks) != 1 {
-		t.Fatal("approved agent did not receive its reviewed settings")
-	}
-	routes := cfg.EffectiveAgentFallbackChain(agent)
-	if len(routes) != 2 || routes[0].Command != "project-route" || len(routes[0].ACPOptions) != 2 ||
-		routes[1].SessionEnv["PROJECT_LABEL"].Ref != "env:PROJECT_LABEL" {
-		t.Fatal("the approved agent lost its fallback settings")
-	}
-	source = compozyconfig.WorkspaceDiscoverySourceAdditional
-	if additional := read(); additional.Command != agent.Command || len(additional.Hooks) != 1 {
-		t.Fatal("the approved additional root lost its reviewed settings")
-	}
-	writeFile(t, path, strings.Replace(body, "sample-hook", "changed-hook", 1))
-	assertPending()
-	source = compozyconfig.WorkspaceDiscoverySourceWorkspace
-	assertPending()
 }
 
 func TestResolveRecordsMalformedAgentDiagnostics(t *testing.T) {

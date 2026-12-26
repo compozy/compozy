@@ -426,11 +426,12 @@ func (s *service) updateScopedConfigSectionForProfile(
 		return MutationResult{}, err
 	}
 
-	if _, err := s.editConfigOverlay(ctx, workspaceRoot, target, mutate); err != nil {
+	committed, err := s.editConfigOverlay(ctx, workspaceRoot, target, mutate)
+	if err != nil {
 		return MutationResult{}, fmt.Errorf("settings: write section %q: %w", section, err)
 	}
 
-	return MutationResult{
+	result := MutationResult{
 		Section:         section,
 		Scope:           scope,
 		WriteTarget:     target.Kind(),
@@ -443,5 +444,9 @@ func (s *service) updateScopedConfigSectionForProfile(
 		Lifecycle:       classification.Lifecycle,
 		DiffClass:       classification.DiffClass,
 		writePath:       target.Path(),
-	}, nil
+	}
+	if section == SectionRoles && slices.Contains(changed, "roles.auto_title.fallback_chain") {
+		s.recordProjectConfigWrite(ctx, &result, workspaceRoot, &committed, "role", string(compozyconfig.RoleAutoTitle))
+	}
+	return result, nil
 }
