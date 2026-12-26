@@ -161,6 +161,8 @@ func (s *sanitizer) attribute(kv attribute.KeyValue, provider string) (attribute
 	case AttrHTTPStatusCode:
 		value := kv.Value.AsInt64()
 		return kv.Key.Int64(value), kv.Value.Type() == attribute.INT64 && value >= 100 && value <= 599
+	case AttrDBKind:
+		return s.member(kv, databaseKinds.has), true
 	case AttrDBOperation:
 		return s.matching(kv, dbOperationPattern.MatchString)
 	default:

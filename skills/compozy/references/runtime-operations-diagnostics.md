@@ -146,6 +146,21 @@ Check `sample_fraction` for the share of recorded bytes in inspected files. Neve
 Use `--full --kind core` for exact sizes. Other kinds are `telemetry`, `search`, `session` and `workspace`.
 Omit `--kind` for all groups. Full scans can take minutes. Each object has a separate read transaction.
 
+## Slow SQLite statements and requests
+
+Read `observability.slow.statement_threshold` and `observability.slow.request_threshold` with `compozy__config_get`.
+Each duration defaults to `1s`. Zero restores the default. The daemon rejects negative durations.
+Only the operator can change these global keys. Changes require a daemon restart.
+
+Local diagnostics work without OTLP export. Successful slow GET requests appear at `info`, except for event streams.
+Group `slow SQLite statement` warnings by `database` and `statement_id`.
+The log omits SQL and arguments. Each group permits one warning per minute, with 256 groups per minute.
+The statement threshold also identifies slow writes for automatic capture.
+
+With metric export on, compare `compozy.db.read.duration` with changes in `compozy.db.pool.wait.count` and `compozy.db.pool.wait.duration`.
+Read duration includes row iteration until close. The counters measure waits for a connection and cumulative wait seconds.
+Group by `compozy.db.kind` (`core`, `telemetry`, `search`, `session` or `other`).
+
 ## OpenTelemetry Export
 
 `[observability.otel]` exports daemon traces and metrics over OTLP. It is global-only and every key

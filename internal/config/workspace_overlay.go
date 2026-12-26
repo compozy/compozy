@@ -118,6 +118,9 @@ func validateWorkspaceConfigOverlayTracked(path string, overlay *configOverlay, 
 	if overlay.Vault != nil {
 		return fmt.Errorf("workspace config %q: vault key settings are global-only", path)
 	}
+	if overlay.Observability.Slow != nil {
+		return fmt.Errorf("workspace config %q: observability.slow settings are global-only", path)
+	}
 	if overlay.Observability.OTel != nil {
 		return fmt.Errorf("workspace config %q: observability.otel settings are global-only", path)
 	}

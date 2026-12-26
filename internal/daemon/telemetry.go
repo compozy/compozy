@@ -89,6 +89,7 @@ func (s *telemetrySlot) shutdown(ctx context.Context, logger *slog.Logger) {
 	}
 	// Normal stop and boot rollback both end here: no write reports to a runtime that is shutting down.
 	store.SetWriteObserver(nil)
+	stopSlowDiagnostics()
 	s.mu.RLock()
 	runtime := s.runtime
 	s.mu.RUnlock()
@@ -126,6 +127,7 @@ func (d *Daemon) bootTelemetry(ctx context.Context, state *bootState, cleanup *b
 		return fmt.Errorf("daemon: init telemetry: %w", err)
 	}
 	slot.publish(runtime)
+	startSlowDiagnostics(cfg.Observability.Slow, runtime.Status(), state.logger)
 	// Writes record into the global providers Init just installed; like them, the observer is process-wide. Only a
 	// started export gets one, so a daemon that exports nothing adds no work to the write path.
 	if runtime.Status().State == telemetry.StateOK {

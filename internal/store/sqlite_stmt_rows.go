@@ -10,7 +10,7 @@ type cachedSQLiteRows struct {
 	rows   driver.Rows
 	cache  *stmtCacheConn
 	entry  *cachedStmtEntry
-	closed bool
+	timing statementTiming
 }
 
 var (
@@ -27,13 +27,36 @@ func (r *cachedSQLiteRows) Columns() []string { return r.rows.Columns() }
 
 func (r *cachedSQLiteRows) Next(dest []driver.Value) error { return r.rows.Next(dest) }
 
+func (c *stmtCacheConn) queryRows(
+	timing statementTiming, entry *cachedStmtEntry, rows driver.Rows, err error,
+) (driver.Rows, error) {
+	if err != nil {
+		if entry != nil {
+			c.release(entry, true)
+		}
+		c.finishStatement(timing, true)
+		return nil, err
+	}
+	// database/sql serializes driver calls. Nested reads need a separate wrapper until the outer rows close.
+	result := &c.rows
+	if result.rows != nil {
+		result = new(cachedSQLiteRows)
+	}
+	*result = cachedSQLiteRows{rows: rows, cache: c, entry: entry, timing: timing}
+	return result, nil
+}
+
 func (r *cachedSQLiteRows) Close() error {
-	if r.closed {
+	if r.rows == nil {
 		return nil
 	}
-	r.closed = true
 	err := r.rows.Close()
-	r.cache.release(r.entry, err != nil)
+	if r.entry != nil {
+		r.cache.release(r.entry, err != nil)
+	}
+	cache, timing := r.cache, r.timing
+	*r = cachedSQLiteRows{}
+	cache.finishStatement(timing, true)
 	return err
 }
 
