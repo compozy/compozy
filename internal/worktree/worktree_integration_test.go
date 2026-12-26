@@ -1303,6 +1303,62 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("Should preserve an edit when Git reads a clean directory named with one space", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		ctx, root := t.Context(), f.workspace.Root
+		path := filepath.Join(t.TempDir(), "redirected")
+		f.git(root, "worktree", "add", "-b", "redirected", path, "HEAD")
+		path = canonicalComparablePath(path)
+		gitDir := f.git(path, "rev-parse", "--absolute-git-dir")
+		for _, file := range []string{".gitignore", "README.md"} {
+			original, err := os.ReadFile(filepath.Join(path, file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeCloneFixture(t, filepath.Join(gitDir, " "), file, string(original), 0o600)
+		}
+		writeCloneFixture(t, path, "README.md", "saved locally", 0o600)
+		if got := f.git(path, "status", "--porcelain"); !strings.Contains(got, "README.md") {
+			t.Fatalf("missing local edit before redirect: %q", got)
+		}
+		f.git(root, "config", "extensions.worktreeConfig", "true")
+		f.git(path, "config", "--worktree", "core.worktree", " ")
+		raw, _, err := f.runner.Run(ctx, path, "config", "--get", "core.worktree")
+		if err != nil || string(raw) != " \n" {
+			t.Fatalf("core.worktree = %q, %v", raw, err)
+		}
+		if got := f.git(path, "status", "--porcelain"); got != "" {
+			t.Fatalf("redirected status = %q, want a clean copy", got)
+		}
+		item := Worktree{
+			Path:        path,
+			GitDir:      gitDir,
+			Branch:      "redirected",
+			CreatedHead: f.git(root, "rev-parse", "HEAD"),
+		}
+		commonDir := f.git(root, "rev-parse", "--absolute-git-dir")
+		_, err = f.service.cleanCreationGitDir(ctx, commonDir, item)
+		if !errors.Is(err, ErrSafetyCheckFailed) || !errors.Is(err, ErrAdoptionUnreadable) {
+			t.Fatalf("rollback = %v, want a redirect refusal", err)
+		}
+		_, err = f.service.inspectInterruptedCheckout(ctx, f.workspace, item)
+		if !errors.Is(err, ErrSafetyCheckFailed) || !errors.Is(err, ErrAdoptionUnreadable) {
+			t.Fatalf("interrupted checkout = %v, want a redirect refusal", err)
+		}
+		_, err = f.service.Adopt(ctx, testWorktreeProfileID, f.workspace.ID, path)
+		if !errors.Is(err, ErrAdoptionUnreadable) {
+			t.Fatalf("adoption = %v, want an unreadable checkout", err)
+		}
+		_, err = f.service.RemoveDiscovered(ctx, f.workspace.ID, path, RemoveDiscoveredOptions{Force: true})
+		if !errors.Is(err, ErrAdoptionUnreadable) {
+			t.Fatalf("removal = %v, want an unreadable checkout", err)
+		}
+		if body, err := os.ReadFile(filepath.Join(path, "README.md")); err != nil || string(body) != "saved locally" {
+			t.Fatalf("local edit = %q, %v", body, err)
+		}
+	})
+
 	t.Run("Should discover and strictly adopt a real external linked worktree", func(t *testing.T) {
 		fixture.git(fixture.workspace.Root, "branch", "external", "main")
 		externalPath := filepath.Join(t.TempDir(), "external")

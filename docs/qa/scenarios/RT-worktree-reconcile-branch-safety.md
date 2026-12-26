@@ -173,3 +173,4 @@ branch. Delete the symbolic reference `refs/remotes/upstream/HEAD` and repeat. T
 4. Use a disposable checkout whose `core.worktree` points to a different directory. Keep a local edit in the checkout.
 5. Restart the daemon. Verify retry and discard preserve the file, branch and reservation.
 6. Repeat after Git releases the initialization lock. Verify the daemon keeps the pending reservation until the owner corrects the setting.
+7. Repeat with a clean directory named with one space. Verify recovery preserves the edit even when Git reports clean status.

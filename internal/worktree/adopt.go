@@ -210,12 +210,13 @@ func (s *Service) inspectAdoptionCandidate(
 // rejectCoreWorktreeRedirect refuses a checkout whose Git config points its
 // working tree elsewhere, so lifecycle operations never act on another directory.
 func (s *Service) rejectCoreWorktreeRedirect(ctx context.Context, candidate string) error {
-	stdout, stderr, configErr := s.runner.Run(ctx, candidate, "config", "--get", "core.worktree")
-	if configErr == nil && strings.TrimSpace(string(stdout)) != "" {
+	// Git accepts whitespace as a directory name. Only the exit code proves presence.
+	_, stderr, configErr := s.runner.Run(ctx, candidate, "config", "--get", "core.worktree")
+	if configErr == nil {
 		return refusal(ErrAdoptionUnreadable, "core.worktree redirects the checkout")
 	}
 	// Only exit code 1 with no diagnostic proves that the setting is absent.
-	if configErr != nil && (!gitExitedWithCode(configErr, 1) || strings.TrimSpace(string(stderr)) != "") {
+	if !gitExitedWithCode(configErr, 1) || strings.TrimSpace(string(stderr)) != "" {
 		return refusal(ErrAdoptionUnreadable, "core.worktree configuration is unreadable")
 	}
 	return nil

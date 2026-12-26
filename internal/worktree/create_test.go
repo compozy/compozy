@@ -533,6 +533,8 @@ func TestServiceCreate(t *testing.T) {
 		config gitResponse
 	}{
 		{"Should preserve a redirected failed checkout", StateFailed, true, gitResponse{stdout: []byte("/another")}},
+		{"Should keep a failed checkout for a space path", StateFailed, true, gitResponse{stdout: []byte(" \n")}},
+		{"Should keep a pending checkout for an empty setting", StatePending, false, gitResponse{stdout: []byte("\n")}},
 		{"Should keep a redirected pending checkout", StatePending, true, gitResponse{stdout: []byte("/another")}},
 		{"Should refuse to register a redirected checkout", StatePending, false, gitResponse{stdout: []byte("/another")}},
 		{"Should keep a checkout when Git cannot read its config", StatePending, false, gitResponse{err: os.ErrPermission}},
