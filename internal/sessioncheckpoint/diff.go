@@ -184,6 +184,7 @@ func (g gitRepo) committedConflict(
 		"diff-tree",
 		"-r",
 		"--relative",
+		"--ignore-submodules=all",
 		"--no-renames",
 		"--no-ext-diff",
 		"--no-textconv",
