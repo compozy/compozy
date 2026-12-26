@@ -541,6 +541,10 @@ func TestManagerBusyInputQueue(t *testing.T) {
 		if err != nil || turnID == "" || stored.TurnID != turnID {
 			t.Fatalf("entry = %#v, %v; want sent in the live turn %q", stored, err, turnID)
 		}
+		// The turn of a case starts at this time, so a late receipt must keep the time of the dispatch.
+		if dispatched := queueStore.firstSentAt.Load(); stored.SentAt == nil || !stored.SentAt.Equal(*dispatched) {
+			t.Fatalf("sent at = %v, want the dispatch time %v", stored.SentAt, dispatched)
+		}
 		unblock()
 		if err := h.manager.WaitForPromptDrains(t.Context()); err != nil {
 			t.Fatal(err)
@@ -4645,8 +4649,9 @@ func equalIntPointers(left *int, right *int) bool {
 // queueSentFailureStore fails every sent receipt, or only the first failures receipts when set.
 type queueSentFailureStore struct {
 	*globaldb.GlobalDB
-	failures int32
-	attempts atomic.Int32
+	failures    int32
+	attempts    atomic.Int32
+	firstSentAt atomic.Pointer[time.Time]
 }
 
 var _ store.SessionInputQueueStore = (*queueSentFailureStore)(nil)
@@ -4658,6 +4663,7 @@ func (s *queueSentFailureStore) MarkSessionInputSent(context.Context, string, st
 func (s *queueSentFailureStore) MarkSessionInputSentInTurn(
 	ctx context.Context, sessionID, entryID, turnID string, now time.Time,
 ) error {
+	s.firstSentAt.CompareAndSwap(nil, &now)
 	if attempt := s.attempts.Add(1); s.failures == 0 || attempt <= s.failures {
 		return errors.New("sent receipt unavailable")
 	}

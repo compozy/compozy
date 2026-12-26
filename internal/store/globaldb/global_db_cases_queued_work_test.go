@@ -60,7 +60,7 @@ func TestCaseQueuedWork(t *testing.T) {
 			if tc.password {
 				requireWaitingPick(t, db, caseID)
 			}
-			sendWaitingCaseMessage(t, db, caseID, entry, sentAt)
+			sendWaitingCaseMessage(t, db, caseID, &entry, sentAt)
 			if tc.password {
 				requireEndedMessageWait(t, db, caseID, parent, sentAt.Add(time.Minute), true)
 			}
@@ -83,7 +83,7 @@ func TestCaseQueuedWork(t *testing.T) {
 		}
 		insertCasePasswordRequest(t, db, workspace, parent, at.Add(3*time.Minute))
 		sentAt := at.Add(4 * time.Minute)
-		sendWaitingCaseMessage(t, db, caseID, entry, sentAt)
+		sendWaitingCaseMessage(t, db, caseID, &entry, sentAt)
 		requireEndedMessageWait(t, db, caseID, parent, sentAt.Add(time.Minute), false)
 	})
 	for _, tc := range []struct {
@@ -241,7 +241,7 @@ func sendWaitingCaseMessage(
 	t *testing.T,
 	db *GlobalDB,
 	caseID string,
-	entry store.SessionInputQueueEntry,
+	entry *store.SessionInputQueueEntry,
 	sentAt time.Time,
 ) {
 	t.Helper()

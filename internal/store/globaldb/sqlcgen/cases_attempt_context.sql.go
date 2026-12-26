@@ -31,7 +31,7 @@ FROM case_attempts a
 JOIN credential_requests r ON r.session_id = a.session_id AND r.status = 'pending'
 LEFT JOIN case_attempt_turns t ON t.attempt_id = a.id AND t.session_id = a.session_id
 WHERE a.case_id = ? AND (t.attempt_id IS NOT NULL OR a.kind IN ('check', 'delegated'))
-AND r.created_at BETWEEN unixepoch(substr(COALESCE(t.started_at, a.started_at), 1, 19))
+AND r.created_at BETWEEN unixepoch(substr(CASE WHEN a.whole_session = 1 THEN a.started_at ELSE COALESCE(t.started_at, a.started_at) END, 1, 19))
                      AND unixepoch(substr(COALESCE(NULLIF(COALESCE(t.ended_at, a.ended_at), ''), (
                        SELECT MIN(q.sent_at) FROM session_input_queue q
                        WHERE q.session_id = t.session_id AND q.turn_id NOT IN ('', t.turn_id) AND q.sent_at > t.started_at
@@ -40,6 +40,7 @@ AND r.created_at BETWEEN unixepoch(substr(COALESCE(t.started_at, a.started_at), 
 
 // Requests have no turn ID. Their one-second precision cannot distinguish work in the same second.
 // Truncate both UTC bounds before conversion because SQLite can round fractional seconds up.
+// A whole session does no unrelated work, so its interval starts with the attempt.
 // A crash can leave a turn without an end. The next turn from the queue then ends its interval.
 func (q *Queries) ListCaseCredentialSessions(ctx context.Context, caseID string) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, listCaseCredentialSessions, caseID)
