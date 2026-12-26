@@ -81,6 +81,9 @@ func TestCaseQueuedWork(t *testing.T) {
 		if err := db.RecordCaseTurnEnd(ctx, parent, "picked-turn", "completed", "", at.Add(2*time.Minute)); err != nil {
 			t.Fatal(err)
 		}
+		insertCasePasswordRequest(t, db, workspace, parent, at.Add(3*time.Minute))
+		sentAt := at.Add(4 * time.Minute)
+		sendWaitingCaseMessage(t, db, caseID, &entry, sentAt)
 		// A turn that rejected the injection of the message stays in the ledger as its turn.
 		var attemptID string
 		if err := db.DB().QueryRowContext(
@@ -101,9 +104,6 @@ func TestCaseQueuedWork(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		insertCasePasswordRequest(t, db, workspace, parent, at.Add(3*time.Minute))
-		sentAt := at.Add(4 * time.Minute)
-		sendWaitingCaseMessage(t, db, caseID, &entry, sentAt)
 		requireEndedMessageWait(t, db, caseID, parent, sentAt.Add(time.Minute), false)
 	})
 	for _, tc := range []struct {
