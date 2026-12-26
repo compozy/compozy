@@ -50,6 +50,7 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
     Enter text without saving it. Connect a second viewer with read access.
     Have the agent press the button. Select **Take control** during the press.
     Record the owner and epoch before the request, during the wait and after the reply from Chromium.
+    Check that `draining` returns to `false` in the transfer epoch. Use an operator click to read the unsaved text.
     Verify that both viewers stay connected and show the operator in control when the page responds.
     Check that the page keeps its text without a reload. Verify one release and no later agent input.
     Verify that the operator gets the full idle period after recovery. Repeat with 250 ms and with no delay.
@@ -116,6 +117,7 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 4. Repeat without the flag. After 30 seconds, verify that the command returns the loading tab without HTTP 504.
 5. Release the response. Verify one tab, one history entry and one open operation in the journal.
 6. Repeat with a page that sends the document but never completes an image. Verify that the page accepts clicks.
+   Click before the loading notice. Click again 35 seconds after the document starts. Verify that the same tab responds.
 7. Cancel a new desktop tab while the window shows **Connecting…**. Verify that **This tab closed** replaces the message.
 8. Select **Browser**. Verify that the canceled tab is absent. If a saved tab fails to wake, verify that it stays asleep.
 

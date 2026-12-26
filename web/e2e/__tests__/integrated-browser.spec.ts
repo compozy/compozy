@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { X509Certificate } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
+import { setTimeout as delayResponse } from "node:timers/promises";
 import { promisify } from "node:util";
 
 import type { Locator, Page } from "@playwright/test";
@@ -718,6 +719,70 @@ test.describe("Browser of a session", () => {
       await expect(browserStripTab(browser, tabId)).toContainText("Step 2");
     });
 
+    test("returns control and unsaved text after a blocked agent press", async ({
+      appPage,
+      runtime,
+    }) => {
+      const held = createDeferred<string>();
+      site.serve("/hold", held.promise);
+      site.serve(
+        "/draft",
+        browserRowPage(
+          purple,
+          `<button id="press" onmousedown="
+            const request = new XMLHttpRequest();
+            request.open('GET', '/hold', false);
+            request.send();
+          ">Press</button>`,
+          `<button onclick="document.title = document.querySelector('input').value">Read draft</button>`,
+          "<input>"
+        )
+      );
+      const { browser, conversation, subagent, tabId, workspaceId } = await openReviewedSession(
+        appPage,
+        runtime,
+        "/draft"
+      );
+      await conversation.getByRole("button", { name: /^Browser, 1 tab/ }).click();
+      await browserPageOnScreen(browser, purple);
+      const tab = { tab_id: tabId };
+      const control = async () => {
+        const result = await runtime.requestJSON<{
+          control: { owner: string; epoch: number; draining: boolean };
+        }>(`/api/workspaces/${workspaceId}/browsers/${tabId}`);
+        return result.control;
+      };
+      toolOutput(await subagent.call("control", { ...tab, action: "take" }));
+      toolOutput(
+        await subagent.call("act", { ...tab, action: "fill", selector: "input", text: "Draft 42" })
+      );
+      const before = await control();
+      expect(before.owner).toMatch(/^agent:/);
+      const take = browser.getByRole("button", { name: "Take control", exact: true });
+      await expect(take).toBeEnabled();
+      const press = subagent.call("act", { ...tab, action: "click", selector: "#press" });
+      try {
+        await expect.poll(() => site.requests()).toContain("/hold");
+        await take.click();
+        await expect.poll(control).toMatchObject({ epoch: before.epoch + 1, draining: true });
+      } finally {
+        // A synchronous request blocks the renderer during the press, beyond the input deadline.
+        held.resolve(delayResponse(1_500, "released"));
+      }
+      expect((await press).isError).toBe(true);
+      await expect.poll(control).toMatchObject({
+        owner: expect.stringMatching(/^human:/),
+        epoch: before.epoch + 1,
+        draining: false,
+      });
+      await expect(
+        browser.getByRole("status").filter({ hasText: "You have control." })
+      ).toBeVisible();
+      await clickBrowserRow(await browserPageOnScreen(browser, purple), 1);
+      await expect(browserStripTab(browser, tabId)).toContainText("Draft 42");
+      expect(site.requests().filter(path => path === "/draft")).toHaveLength(1);
+    });
+
     // E2E-009
     test("opens links in tabs, blocks a page without a click, and completes a sign-in pop-up", async ({
       appPage,
@@ -952,6 +1017,63 @@ test.describe("Browser of a session", () => {
 
     // Browser quality: the toolbar around a page that the operator uses.
     test.describe("control, load and address", () => {
+      test("opens a tab from Start before the first byte or the last image arrives", async ({
+        appPage,
+        runtime,
+      }) => {
+        const image = createDeferred<string>();
+        const silent = createDeferred<string>();
+        site.serve("/image", image.promise);
+        site.serve("/silent", silent.promise);
+        site.serve(
+          "/partial",
+          browserRowPage(
+            green,
+            `<button onclick="document.title = 'Clicked'">Click</button>`,
+            `<img src="/image" alt="">
+             <script>setTimeout(() => { document.title = "Still here"; }, 35000);</script>`
+          )
+        );
+        await openProject(appPage, runtime);
+        await appPage.goto(runtime.url("/browser"), { waitUntil: "domcontentloaded" });
+        await completeOnboardingIfPrompted(appPage);
+        const browser = appWindow(appPage, "browser");
+        const address = browser.getByRole("combobox", { name: "Address" });
+        const stalled = browser
+          .getByRole("status")
+          .filter({ hasText: `Still loading ${new URL(site.url("/")).host}` });
+        const stop = browser.getByRole("button", { name: "Stop", exact: true }).last();
+        try {
+          await address.fill(site.url("/partial"));
+          await address.press("Enter");
+          const page = await browserPageOnScreen(browser, green);
+          await clickBrowserRow(page, 0);
+          await expect(activeTab(browser)).toContainText("Clicked");
+          await expect(stalled).toBeVisible({ timeout: 20_000 });
+          // The page must stay usable past the former 30-second open deadline.
+          await expect(activeTab(browser)).toContainText("Still here", { timeout: 35_000 });
+          await expect(stalled).toBeVisible();
+          await clickBrowserRow(page, 0);
+          await expect(activeTab(browser)).toContainText("Clicked");
+          await stop.click();
+          await expect(stalled).toHaveCount(0);
+
+          await browser.getByRole("button", { name: "New tab", exact: true }).click();
+          await expect(activeTab(browser)).toHaveCount(0);
+          await address.fill(site.url("/silent"));
+          await address.press("Enter");
+          await expect(stripTabs(browser)).toHaveCount(2);
+          await expect(address).toHaveValue(site.url("/silent"));
+          await expect(stalled).toBeVisible({ timeout: 20_000 });
+          await stop.click();
+          await expect(stalled).toHaveCount(0);
+          await expect(stripTabs(browser)).toHaveCount(2);
+        } finally {
+          image.resolve("");
+          silent.resolve("");
+        }
+      });
+
       test("reloads a streamed receipt without submitting the order again", async ({
         appPage,
         runtime,

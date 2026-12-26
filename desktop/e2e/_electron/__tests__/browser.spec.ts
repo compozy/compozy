@@ -7,7 +7,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 
 import {
   coverProduct,
@@ -1235,10 +1235,7 @@ test.describe("A page that the app hosts", () => {
     await desktopPageOnScreen(product, tab, "/third");
   });
 
-  // E2E-013
-  test("opens a self-signed local site after Trust and open, and does not ask again", async ({
-    launchDesktop,
-  }, testInfo) => {
+  async function startUntrustedSite(testInfo: TestInfo) {
     const keyFile = testInfo.outputPath("site.key");
     const certFile = testInfo.outputPath("site.crt");
     await promisify(execFile)("openssl", [
@@ -1260,6 +1257,37 @@ test.describe("A page that the app hosts", () => {
     ]);
     const cert = await readFile(certFile, "utf8");
     const secure = await startBrowserTestSite({ key: await readFile(keyFile, "utf8"), cert });
+    return { secure, cert };
+  }
+
+  test("reports the same certificate failure on native agent navigation and tab inspection", async ({
+    launchDesktop,
+  }, testInfo) => {
+    const { secure } = await startUntrustedSite(testInfo);
+    try {
+      const { subagent, tabId } = await openSessionPage(launchDesktop, { site, agents }, "/home");
+      const tab = { tab_id: tabId };
+      toolOutput(await subagent.call("control", { ...tab, action: "take" }));
+      const url = secure.url("/secure");
+      const code = "net::ERR_CERT_AUTHORITY_INVALID";
+      const navigation = toolOutput(await subagent.call("navigate", { ...tab, url }));
+      expect(navigation).toMatchObject({ ...tab, url, load_error: code, http_status: 0 });
+      expect(toolOutput(await subagent.call("get", tab))).toMatchObject({
+        ...tab,
+        runtime: "desktop",
+        load_error: { code, url },
+      });
+      expect(secure.requests()).toEqual([]);
+    } finally {
+      await secure.close();
+    }
+  });
+
+  // E2E-013
+  test("opens a self-signed local site after Trust and open, and does not ask again", async ({
+    launchDesktop,
+  }, testInfo) => {
+    const { secure, cert } = await startUntrustedSite(testInfo);
     try {
       const desktop = await launchDesktop({ environment: foreground });
       const { browser, pages, product } = await openWorkspacePages(desktop, site, "/home");
