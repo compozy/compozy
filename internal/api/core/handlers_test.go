@@ -5714,7 +5714,7 @@ func TestBaseHandlersAgentDefinitionMutations(t *testing.T) {
 			fixture.Engine.ServeHTTP(failed, req)
 			wantStatus, wantErr := http.StatusInternalServerError, "catalog unavailable"
 			if scenario == "new sidecar" {
-				wantStatus, wantErr = statusClientClosedRequest, context.Canceled.Error()
+				wantStatus, wantErr = 499, context.Canceled.Error()
 			}
 			if failed.Code != wantStatus || !strings.Contains(failed.Body.String(), wantErr) || syncer.calls != 2 {
 				t.Fatalf("failed update = %d, %s, syncs=%d", failed.Code, failed.Body, syncer.calls)
