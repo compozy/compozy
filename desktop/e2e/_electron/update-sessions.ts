@@ -154,7 +154,8 @@ export async function startUpdateWork(home: string, origin: string): Promise<Upd
       .toContain("Partial work before update.");
   }
   const stopped = sessions.pop()!;
-  await request(origin, `${path(stopped)}/stop`, {});
+  const outcome = await request(origin, `${path(stopped)}/stop`, { wait: true });
+  expect(outcome).toMatchObject({ session_id: stopped.id, state: "stopped", verified: true });
   let child: Subagent | undefined;
   await expect
     .poll(async () => {
