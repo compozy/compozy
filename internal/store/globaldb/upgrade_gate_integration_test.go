@@ -103,11 +103,11 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() {
+		defer func() {
 			if err := upgraded.Close(globalMigrationTestContext(t)); err != nil {
 				t.Error(err)
 			}
-		})
+		}()
 		var owners, hidden int
 		if err := upgraded.db.QueryRowContext(ctx, `SELECT
 			(SELECT COUNT(*) FROM telemetry_deleted_scopes WHERE kind='workspace' AND scope_id='old-project'),
@@ -128,6 +128,11 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if _, err := db.ExecContext(t.Context(), `INSERT INTO extensions
+			(name, version, source, manifest_path, installed_at, checksum)
+			VALUES ('manual', '1.0.0', 'user', '/manual/extension.toml', '2026-12-10T00:00:00Z', 'test')`); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := db.ExecContext(t.Context(), `INSERT INTO extension_profile_enablement
 			(extension_name,profile_id,enabled) VALUES ('manual',?,0)`, store.DefaultProfileID); err != nil {
 			t.Fatal(err)
@@ -140,11 +145,11 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() {
+		defer func() {
 			if err := upgraded.Close(globalMigrationTestContext(t)); err != nil {
 				t.Error(err)
 			}
-		})
+		}()
 		var enabled bool
 		var cause string
 		if err := upgraded.db.QueryRowContext(t.Context(), `SELECT enabled,supervisor_failure_json
