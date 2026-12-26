@@ -34,6 +34,26 @@ func inspectReleaseShims(root, candidate string, paths []string, shims []retired
 	if err != nil {
 		return fmt.Errorf("invalid release candidate %q: %w", candidate, err)
 	}
+	deadlines, problems := inspectShimRegistry(root, release, shims)
+	for _, path := range paths {
+		path = filepath.ToSlash(path)
+		if !isProductionSourcePath(path) || strings.Contains(path, ".stories.") ||
+			strings.Contains(path, ".proto.") ||
+			strings.HasPrefix(path, "web/src/drafts/") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
+		if err != nil {
+			return fmt.Errorf("read shim source %s: %w", path, err)
+		}
+		if !isGeneratedSource(data) {
+			problems = append(problems, unregisteredShimComments(path, data, deadlines)...)
+		}
+	}
+	return errors.Join(problems...)
+}
+
+func inspectShimRegistry(root string, release *semver.Version, shims []retired.Shim) (map[shimDeadline]bool, []error) {
 	deadlines := make(map[shimDeadline]bool)
 	ids := make(map[string]bool)
 	var problems []error
@@ -64,22 +84,7 @@ func inspectReleaseShims(root, candidate string, paths []string, shims []retired
 			}
 		}
 	}
-	for _, path := range paths {
-		path = filepath.ToSlash(path)
-		if !isProductionSourcePath(path) || strings.Contains(path, ".stories.") ||
-			strings.Contains(path, ".proto.") ||
-			strings.HasPrefix(path, "web/src/drafts/") {
-			continue
-		}
-		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
-		if err != nil {
-			return fmt.Errorf("read shim source %s: %w", path, err)
-		}
-		if !isGeneratedSource(data) {
-			problems = append(problems, unregisteredShimComments(path, data, deadlines)...)
-		}
-	}
-	return errors.Join(problems...)
+	return deadlines, problems
 }
 
 func checkShimExpiry(shim retired.Shim, candidate *semver.Version) error {
@@ -105,7 +110,7 @@ func checkShimExpiry(shim retired.Shim, candidate *semver.Version) error {
 
 // Accept the short marker and comments that name the code to remove.
 var removalMarker = regexp.MustCompile(
-	`(?i)\b(?:remove(?:d|s)?(?:[ \t]+[\w,./_-]+){0,12}[ \t]+in|removal(?:[ \t]+in|:))[ \t]+(v[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9-]+(?:\.[a-z0-9-]+)*)?)\b`,
+	`(?i)\b(?:remove(?:d|s)?(?:[ \t]+[\w,./-]+){0,12}[ \t]+in|removal(?:[ \t]+in|:))[ \t]+(v[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9-]+(?:\.[a-z0-9-]+)*)?)\b`,
 )
 
 func unregisteredShimComments(path string, data []byte, deadlines map[shimDeadline]bool) []error {
