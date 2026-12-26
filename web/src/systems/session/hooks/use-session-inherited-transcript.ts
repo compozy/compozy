@@ -56,10 +56,12 @@ export function useSessionInheritedTranscript(
     status = isInheritedTranscriptUnavailable(query.error) ? "unavailable" : "error";
   } else if (expanded) status = "pending";
   let olderStatus: InheritedOlderStatus = query.hasNextPage ? "available" : "exhausted";
-  if (query.isFetchingNextPage) olderStatus = "loading";
-  else if (loaded && query.isFetchNextPageError) {
-    olderStatus = isInheritedTranscriptUnavailable(query.error) ? "unavailable" : "error";
-  }
+  // A failed first-page refetch retains cached rows just like a failed older page.
+  // Any confirmed source loss revokes speech and pagination, regardless of fetch direction.
+  if (loaded && query.isError && isInheritedTranscriptUnavailable(query.error)) {
+    olderStatus = "unavailable";
+  } else if (query.isFetchingNextPage) olderStatus = "loading";
+  else if (loaded && query.isFetchNextPageError) olderStatus = "error";
   const messages = loaded ? threadMessagesForTranscript(query.data, locale) : NO_MESSAGES;
   return {
     status,
