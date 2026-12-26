@@ -106,9 +106,7 @@ The summary compares medians on the same runner. Timing differences are informat
 Missing samples, different workloads and Web checksum errors still fail the job.
 
 The daily run measures all workloads on `main` at 04:23 UTC. Download artifacts from several runs to compare weeks.
-Only the daily comparison saves the weekly Go benchmark cache. Pull requests restore it.
-Both revisions use `-trimpath` so that unchanged packages can use the same cache across checkout directories.
-The summary shows the uncompressed cache size. Check **Actions → Caches** for the compressed size under `runtime-benchmarks`.
+The daily run and pull requests restore the existing Linux `go-build` cache. Neither saves a separate cache.
 Each runtime artifact contains the commit pair, raw samples and `medians.md`. The search artifact name includes the head commit.
 Daily artifacts expire after 90 days. Pull request artifacts expire after 14 days.
 
