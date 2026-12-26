@@ -42,6 +42,7 @@ Use a disposable profile, a test vault and synthetic values. Keep values and tok
 9. Stop the network after the system check. Check that the card reads the result when the connection returns. Check in the history that one approval exists.
 10. Open a read-only view of the session. Check that it has no **Approve** and no **Deny**.
 11. Change the language to Brazilian Portuguese. Repeat the setup and one approval. Check the text with a screen reader.
+12. Select **4 hours** in an open request. Set `credentials.max_grant` to `1h` and restart the daemon. Check that the card changes to **Once** and offers no time above **1 hour**.
 
 ## Desktop app
 

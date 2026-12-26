@@ -85,7 +85,8 @@ function syncItem(
     if (read.status !== "pending") return settledItem(item, read);
     if (item.state.kind === "unknown") return { ...item, state: READY };
   }
-  if (open && open.subject !== item.request.subject && item.state.kind === "ready")
+  // The time choices can change while the subject keeps its bytes.
+  if (open && open !== item.request && item.state.kind === "ready")
     return { ...item, request: open, subject: decodeRequestSubject(open.subject) };
   return item;
 }
