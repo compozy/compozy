@@ -7,6 +7,7 @@ import (
 	"time"
 )
 
+// TaskBlockedPayload is shared by task block and unblock hooks.
 type TaskBlockedPayload struct {
 	Event          HookEvent       `json:"event"`
 	Timestamp      time.Time       `json:"timestamp"`
@@ -32,6 +33,7 @@ type TaskBlockedPayload struct {
 	ClearNote      string          `json:"clear_note,omitempty"`
 }
 
+// TaskContext carries task-level identifiers shared across task lifecycle hooks.
 type TaskContext struct {
 	ProfileID      string `json:"profile_id,omitempty"`
 	TaskID         string `json:"task_id,omitempty"`
@@ -49,6 +51,7 @@ type TaskContext struct {
 	ClaimTokenHash string `json:"claim_token_hash,omitempty"`
 }
 
+// TaskNeedsAttentionPayload is shared by task-level needs-attention lifecycle hooks.
 type TaskNeedsAttentionPayload struct {
 	Event          HookEvent `json:"event"`
 	Timestamp      time.Time `json:"timestamp"`
@@ -71,10 +74,12 @@ type TaskNeedsAttentionPayload struct {
 	At             time.Time `json:"at,omitzero"`
 }
 
+// TaskObservationPatch captures optional labels for committed autonomy lifecycle events.
 type TaskObservationPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
 
+// TaskRecoveredPayload is shared by task-level needs-attention lifecycle hooks.
 type TaskRecoveredPayload struct {
 	Event          HookEvent `json:"event"`
 	Timestamp      time.Time `json:"timestamp"`
@@ -97,6 +102,7 @@ type TaskRecoveredPayload struct {
 	At             time.Time `json:"at,omitzero"`
 }
 
+// TaskStatusChangedPayload is delivered after a task status transition is committed.
 type TaskStatusChangedPayload struct {
 	Event          HookEvent `json:"event"`
 	Timestamp      time.Time `json:"timestamp"`
@@ -118,6 +124,7 @@ type TaskStatusChangedPayload struct {
 	ToStatus       string    `json:"to_status"`
 }
 
+// TaskUnblockedPayload is shared by task block and unblock hooks.
 type TaskUnblockedPayload struct {
 	Event          HookEvent       `json:"event"`
 	Timestamp      time.Time       `json:"timestamp"`
@@ -330,6 +337,7 @@ type ToastEffect struct {
 	Message string `json:"message"`
 }
 
+// Tool is the cold desired-state resource spec for a registry tool.
 type Tool struct {
 	ID                         ToolID           `json:"id"`
 	Backend                    BackendRef       `json:"backend"`
@@ -360,6 +368,7 @@ type Tool struct {
 	SearchHints                []string         `json:"search_hints,omitempty"`
 }
 
+// ToolCallPatch mutates or denies tool invocation inputs.
 type ToolCallPatch struct {
 	Deny       bool            `json:"deny,omitempty"`
 	DenyReason string          `json:"deny_reason,omitempty"`
@@ -368,6 +377,7 @@ type ToolCallPatch struct {
 	ToolInput  json.RawMessage `json:"tool_input,omitempty"`
 }
 
+// ToolCallRef identifies a tool invocation in hook payloads.
 type ToolCallRef struct {
 	ComputerID       string `json:"computer_id,omitempty"`
 	ToolCallID       string `json:"tool_call_id,omitempty"`
@@ -377,6 +387,7 @@ type ToolCallRef struct {
 	PinnedResultView string `json:"pinned_result_view,omitempty"`
 }
 
+// ToolCaller identifies who caused the daemon to invoke an extension tool.
 type ToolCaller struct {
 	Kind      string `json:"kind"`
 	SessionID string `json:"session_id,omitempty"`

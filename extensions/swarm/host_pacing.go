@@ -2,12 +2,10 @@ package swarm
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"sync"
 	"time"
 
-	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
@@ -117,20 +115,8 @@ func runPacedHostRequest[T any](ctx context.Context, h pacedHost, request func()
 }
 
 func hostBackpressure(err error) (time.Duration, bool) {
-	rpc, ok := errors.AsType[*sdk.RPCError](err)
-	if !ok || rpc.Code != extensioncontract.HostAPIRateLimitedCode {
-		return 0, false
-	}
-	var data struct {
-		Code         string `json:"code"`
-		RetryAfterMS *int64 `json:"retry_after_ms"`
-	}
-	if json.Unmarshal(rpc.Data, &data) != nil || data.RetryAfterMS == nil ||
-		(data.Code != "" && data.Code != "rate_limited") {
-		return 0, false
-	}
-	ms := max(int64(1), min(*data.RetryAfterMS, int64((time.Duration(1<<63-1))/time.Millisecond)))
-	return time.Duration(ms) * time.Millisecond, true
+	delay, limited := sdk.RetryAfter(err)
+	return delay, limited && delay > 0
 }
 
 func (h pacedHost) AnnotateSession(

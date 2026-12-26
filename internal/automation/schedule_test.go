@@ -8,12 +8,159 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/jonboulle/clockwork"
 )
+
+func (s *Scheduler) executeScheduledJob(ctx context.Context, jobID string) error {
+	return s.executeScheduleAttempt(ctx, jobID, &scheduleAttempt{})
+}
+
+type suspendedSchedulerClock struct {
+	*clockwork.FakeClock
+	asleep atomic.Int64
+}
+
+func (c *suspendedSchedulerClock) Now() time.Time {
+	return c.FakeClock.Now().Add(time.Duration(c.asleep.Load()))
+}
+
+func TestSchedulerWallTime(t *testing.T) {
+	t.Parallel()
+	t.Run("Should recompute a long delay when only the wall clock advances", func(t *testing.T) {
+		t.Parallel()
+		base := time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC)
+		clock := &suspendedSchedulerClock{FakeClock: clockwork.NewFakeClockAt(base)}
+		dispatcher := newStubScheduleDispatcher()
+		scheduler := newTestScheduler(t, dispatcher, WithSchedulerClock(clock))
+		job := testJob(AutomationScopeGlobal, "sleep-before-fire", "")
+		job.Schedule = &ScheduleSpec{Mode: ScheduleModeEvery, Interval: "1h"}
+		if _, err := scheduler.Register(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+		if err := scheduler.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		waitForTimers(t, clock.FakeClock, 1)
+		clock.asleep.Store(int64(time.Hour - 2*time.Second))
+		clock.Advance(time.Second)
+		waitForTimers(t, clock.FakeClock, 1)
+		dispatcher.assertDispatchCount(t, 0)
+		clock.Advance(time.Second)
+		dispatcher.waitForDispatchCount(t, 1, time.Second)
+		if call := dispatcher.callSnapshot()[0]; call.CatchUp || call.ScheduledAt == nil ||
+			!call.ScheduledAt.Equal(base.Add(time.Hour)) {
+			t.Fatalf("dispatch after wake = %+v, want the on-time fire", call)
+		}
+	})
+}
+
+func TestSchedulerMissingDeferral(t *testing.T) {
+	t.Parallel()
+	t.Run("Should stop a deleted job when a busy dispatch loses its durable cursor", func(t *testing.T) {
+		t.Parallel()
+		base := time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC)
+		clock := clockwork.NewFakeClockAt(base)
+		state := newMemorySchedulerStore()
+		dispatcher := newStubScheduleDispatcher()
+		dispatcher.dispatchResult = ErrConcurrencyLimitReached
+		job := testJob(AutomationScopeGlobal, "removed-while-busy", "")
+		job.Schedule = &ScheduleSpec{Mode: ScheduleModeEvery, Interval: "1m"}
+		dispatcher.onDispatch = func(DispatchRequest) {
+			if err := state.DeleteSchedulerState(t.Context(), job.ID); err != nil {
+				t.Error(err)
+			}
+		}
+		scheduler := newTestScheduler(t, dispatcher, WithSchedulerClock(clock), WithSchedulerStore(state))
+		if _, err := scheduler.Register(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			scheduler.runJobLoop(ctx, cancel, job.ID)
+		}()
+		waitForTimers(t, clock, 1)
+		clock.Advance(time.Minute)
+		waitForAutomationSignal(t, stopped, "the deleted schedule to stop without another timer")
+		dispatcher.assertDispatchCount(t, 1)
+		if _, err := scheduler.State(job.ID); !errors.Is(err, ErrScheduledJobNotFound) {
+			t.Fatalf("State() error = %v, want ErrScheduledJobNotFound", err)
+		}
+	})
+
+	t.Run("Should preserve a replacement registration when an older loop stops", func(t *testing.T) {
+		t.Parallel()
+		clock := clockwork.NewFakeClockAt(time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC))
+		state := newMemorySchedulerStore()
+		dispatcher := newStubScheduleDispatcher()
+		job := testJob(AutomationScopeGlobal, "replacement", "")
+		job.Schedule = &ScheduleSpec{Mode: ScheduleModeEvery, Interval: "1m"}
+		scheduler := newTestScheduler(t, dispatcher, WithSchedulerClock(clock), WithSchedulerStore(state))
+		if _, err := scheduler.Register(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+
+		// Hold the missing cursor result until Update has canceled the old dispatch.
+		missing, resume := make(chan struct{}), make(chan struct{})
+		release := sync.OnceFunc(func() { close(resume) })
+		dispatcher.dispatchResult = ErrSchedulerStateNotFound
+		dispatcher.onDispatch = func(req DispatchRequest) {
+			if err := state.DeleteSchedulerState(t.Context(), req.Job.ID); err != nil {
+				t.Error(err)
+			}
+			if _, err := state.GetSchedulerState(t.Context(), req.Job.ID); !errors.Is(err, ErrSchedulerStateNotFound) {
+				t.Errorf("old loop read = %v, want missing cursor", err)
+			}
+			close(missing)
+			<-resume
+		}
+
+		// Own only the old job loop so the test can join it without stopping the replacement.
+		ctx, cancel := context.WithCancel(t.Context())
+		registration := scheduler.registrations[job.ID]
+		registration.cancel = cancel
+		scheduler.registrations[job.ID] = registration
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			scheduler.runJobLoop(ctx, cancel, job.ID)
+		}()
+		defer func() {
+			cancel()
+			release()
+			waitForAutomationSignal(t, stopped, "the old job loop to stop during cleanup")
+		}()
+		waitForTimers(t, clock, 1)
+		clock.Advance(time.Minute)
+		waitForAutomationSignal(t, missing, "the in-flight dispatch to encounter a missing cursor")
+
+		job.Schedule = &ScheduleSpec{Mode: ScheduleModeEvery, Interval: "5m"}
+		replacement, err := scheduler.Update(t.Context(), job)
+		if err != nil || replacement.NextRun == nil || !replacement.NextRun.Equal(clock.Now().Add(5*time.Minute)) {
+			t.Fatalf("replacement = %+v, error = %v", replacement, err)
+		}
+		oldCtx := dispatcher.contextSnapshot()[0]
+		if !errors.Is(oldCtx.Err(), context.Canceled) {
+			t.Fatal("Update did not cancel the in-flight dispatch")
+		}
+		release()
+		waitForAutomationSignal(t, stopped, "the old loop to process the late result and exit")
+		dispatcher.assertDispatchCount(t, 1)
+		// Also cover cancellation between runJobLoop's context check and the cleanup lock.
+		scheduler.forgetMissingSchedule(oldCtx, job.ID)
+		current, err := scheduler.State(job.ID)
+		if err != nil || !current.Registered || current.NextRun == nil || !current.NextRun.Equal(*replacement.NextRun) {
+			t.Fatalf("replacement changed after stale cleanup: %+v, error = %v", current, err)
+		}
+	})
+}
 
 func TestSchedulerCronStateUsesDeterministicNextRun(t *testing.T) {
 	t.Parallel()

@@ -66,6 +66,19 @@ func FormatWebhookEndpoint(endpointSlug string, webhookID string) (string, error
 
 // SignWebhookPayload calculates the expected HMAC signature for a webhook request payload.
 func SignWebhookPayload(secret string, timestamp time.Time, payload []byte) (string, error) {
+	return signWebhook(secret, timestamp, "", payload)
+}
+
+// SignWebhookDelivery binds a v2 signature to one delivery ID. The byte count
+// keeps IDs that contain dots distinct from the raw request body.
+func SignWebhookDelivery(secret string, timestamp time.Time, id string, payload []byte) (string, error) {
+	if strings.TrimSpace(id) == "" {
+		return "", errors.New("automation: webhook delivery id is required")
+	}
+	return signWebhook(secret, timestamp, strings.TrimSpace(id), payload)
+}
+
+func signWebhook(secret string, timestamp time.Time, id string, payload []byte) (string, error) {
 	trimmedSecret := strings.TrimSpace(secret)
 	if trimmedSecret == "" {
 		return "", ErrWebhookSecretRequired
@@ -74,20 +87,47 @@ func SignWebhookPayload(secret string, timestamp time.Time, payload []byte) (str
 		return "", errors.New("automation: webhook timestamp is required")
 	}
 
+	prefix := webhookSignaturePrefix
+	var message []byte
+	if id == "" {
+		message = webhookSignaturePayload(timestamp, payload)
+	} else {
+		prefix = webhookDeliverySignaturePrefix
+		header := fmt.Sprintf("v2.%d.%d.%s.", timestamp.Unix(), len(id), id)
+		message = append([]byte(header), payload...)
+	}
 	mac := hmac.New(sha256.New, []byte(trimmedSecret))
-	if _, err := mac.Write(webhookSignaturePayload(timestamp, payload)); err != nil {
+	if _, err := mac.Write(message); err != nil {
 		return "", fmt.Errorf("automation: sign webhook payload: %w", err)
 	}
-	return webhookSignaturePrefix + hex.EncodeToString(mac.Sum(nil)), nil
+	return prefix + hex.EncodeToString(mac.Sum(nil)), nil
 }
 
 // ValidateWebhookSignature verifies the provided signature before any trigger dispatch occurs.
 func ValidateWebhookSignature(secret string, timestamp time.Time, payload []byte, signature string) error {
+	if !strings.HasPrefix(strings.TrimSpace(signature), webhookSignaturePrefix) {
+		return ErrWebhookSignatureInvalid
+	}
 	expected, err := SignWebhookPayload(secret, timestamp, payload)
 	if err != nil {
 		return err
 	}
 
+	return compareWebhookSignatures(expected, signature)
+}
+
+func validateWebhookDelivery(secret string, request WebhookRequest) error {
+	if !strings.HasPrefix(strings.TrimSpace(request.Signature), webhookDeliverySignaturePrefix) {
+		return ValidateWebhookSignature(secret, request.Timestamp, request.Payload, request.Signature)
+	}
+	expected, err := SignWebhookDelivery(secret, request.Timestamp, request.DeliveryID, request.Payload)
+	if err != nil {
+		return err
+	}
+	return compareWebhookSignatures(expected, request.Signature)
+}
+
+func compareWebhookSignatures(expected, signature string) error {
 	expectedMAC, err := decodeWebhookSignature(expected)
 	if err != nil {
 		return err

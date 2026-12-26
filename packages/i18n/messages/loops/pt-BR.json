@@ -143,6 +143,8 @@
     "loops_attempt_of_total": "{attempt} de {total}",
     "loops_attempts": "tentativas",
     "loops_attempts_in_total_not_extra_tries_leave_empty": "Total de tentativas, incluindo a primeira. Deixe em branco para manter o padrão.",
+    "loops_budget_between_steps": "O Loop verifica os limites de tempo e tokens entre etapas. A etapa atual pode terminar acima do limite.",
+    "loops_attempts_one": "1 tentativa",
     "loops_attempts_tries": "{attempts} tentativas",
     "loops_audit": "auditoria",
     "loops_auto": "Automático",

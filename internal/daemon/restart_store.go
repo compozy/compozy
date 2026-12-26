@@ -31,10 +31,11 @@ type restartRequestRuntime struct {
 
 func defaultDetachedStart(ctx context.Context, req detachedStartRequest) (restartProcess, error) {
 	return procutil.SpawnDetachedLoggedProcess(ctx, procutil.DetachedLaunchRequest{
-		Binary:  req.binary,
-		Args:    append([]string(nil), req.args...),
-		Sandbox: compozylogger.WithMirrorToStderrEnv(append([]string(nil), req.sandbox...), false),
-		LogPath: req.logPath,
+		DaemonHandoff: true,
+		Binary:        req.binary,
+		Args:          append([]string(nil), req.args...),
+		Sandbox:       compozylogger.WithMirrorToStderrEnv(append([]string(nil), req.sandbox...), false),
+		LogPath:       req.logPath,
 	})
 }
 

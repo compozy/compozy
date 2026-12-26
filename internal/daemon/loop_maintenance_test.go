@@ -389,6 +389,31 @@ func (l *coordinatorQueueLab) Start(
 	return &execution.TerminalState{Status: execution.StatusCompleted}, nil
 }
 
+type parallelGateLab struct {
+	started  chan string
+	release  chan struct{}
+	failures map[string]error
+}
+
+func (l *parallelGateLab) Start(
+	ctx context.Context,
+	fence execution.Fence,
+	_ actorpkg.Context,
+) (*execution.TerminalState, error) {
+	l.started <- fence.ExecutionID
+	if err := l.failures[fence.ExecutionID]; err != nil {
+		return nil, err
+	}
+	if fence.ExecutionID == "slow" {
+		select {
+		case <-l.release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return &execution.TerminalState{Status: execution.StatusCompleted}, nil
+}
+
 // Invariant: a coordinator that follows a slow gate starts with a full lease, and an operator can see
 // which Loop run waits for the gate. Owning layer: daemon coordinator drain.
 func TestLoopCoordinatorBackstopShouldServeRunsBehindASlowGate(t *testing.T) {
@@ -412,6 +437,91 @@ func TestLoopCoordinatorBackstopShouldServeRunsBehindASlowGate(t *testing.T) {
 		}
 	}
 
+	t.Run("Should start an independent run before a slow gate finishes", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			lab, _, source := newLab("slow", "fast")
+			gates := &parallelGateLab{started: make(chan string, 2), release: make(chan struct{})}
+			source.coordinators = gates
+			source.coordinatorConcurrency = 2
+			result := make(chan int, 1)
+			go func() {
+				n, err := source.RunLoopCoordinatorBackstop(t.Context(), lab.now, actorpkg.Context{})
+				if err != nil {
+					t.Error(err)
+				}
+				result <- n
+			}()
+			synctest.Wait()
+			if len(gates.started) != 2 || len(result) != 0 {
+				t.Errorf("started %d runs, finished %d drains", len(gates.started), len(result))
+			}
+			close(gates.release)
+			if n := <-result; n != 2 {
+				t.Fatalf("started %d runs, want 2", n)
+			}
+		})
+	})
+	t.Run("Should refill all available slots before joining a slow gate", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			lab, _, source := newLab("slow", "two", "three", "four", "five", "six", "seven")
+			want := len(lab.queued)
+			gates := &parallelGateLab{started: make(chan string, want), release: make(chan struct{})}
+			source.coordinators = gates
+			source.coordinatorConcurrency = 4
+			result := make(chan int, 1)
+			go func() {
+				n, err := source.RunLoopCoordinatorBackstop(t.Context(), lab.now, actorpkg.Context{})
+				if err != nil {
+					t.Error(err)
+				}
+				result <- n
+			}()
+			synctest.Wait()
+			if got := len(gates.started); got != want || len(result) != 0 || len(lab.queued) != 0 {
+				t.Errorf("started %d of %d, queued %d, finished %d drains", got, want, len(lab.queued), len(result))
+			}
+			close(gates.release)
+			if n := <-result; n != want {
+				t.Fatalf("started %d runs, want %d", n, want)
+			}
+		})
+	})
+	t.Run("Should serve later runs and report all failed starts after a slow gate releases", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			lab, _, source := newLab("slow", "first", "second", "healthy")
+			first, second := errors.New("first start failed"), errors.New("second start failed")
+			gates := &parallelGateLab{
+				started: make(chan string, len(lab.queued)), release: make(chan struct{}),
+				failures: map[string]error{"first": first, "second": second},
+			}
+			source.coordinators = gates
+			source.coordinatorConcurrency = 2
+			result := make(chan int, 1)
+			go func() {
+				n, err := source.RunLoopCoordinatorBackstop(t.Context(), lab.now, actorpkg.Context{})
+				if !errors.Is(err, first) || !errors.Is(err, second) {
+					t.Errorf("drain error = %v, want both failed starts", err)
+				}
+				result <- n
+			}()
+			synctest.Wait()
+			if len(gates.started) != 4 || len(lab.queued) != 0 || len(result) != 0 {
+				t.Errorf(
+					"starts = %d, queued = %d, finished drains = %d",
+					len(gates.started),
+					len(lab.queued),
+					len(result),
+				)
+			}
+			close(gates.release)
+			if n := <-result; n != 2 {
+				t.Fatalf("successful starts = %d, want the slow and healthy runs", n)
+			}
+		})
+	})
 	t.Run("Should claim the next coordinator with a full lease after a gate longer than a lease", func(t *testing.T) {
 		t.Parallel()
 

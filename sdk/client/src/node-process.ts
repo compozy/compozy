@@ -72,13 +72,13 @@ export async function launchError(
   );
 }
 
-export async function terminateLaunch(launch: DaemonLaunch): Promise<void> {
+export async function terminateLaunch(launch: DaemonLaunch, graceMs: number): Promise<void> {
   const { child } = launch;
   if (!child.pid || launch.exited) return;
   await new Promise<void>((resolveExit, reject) => {
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
-    }, 500);
+    }, graceMs);
     child.once("exit", () => {
       clearTimeout(timer);
       resolveExit();

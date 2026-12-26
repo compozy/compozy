@@ -52,8 +52,9 @@ type ConfigSeedOptions struct {
 
 // WorkspaceSeedOptions configures the seeded workspace root.
 type WorkspaceSeedOptions struct {
-	Root  string
-	Files map[string]string
+	ApprovedFiles []string
+	Root          string
+	Files         map[string]string
 }
 
 type configSeedFile struct {
@@ -260,6 +261,36 @@ func SeedWorkspace(t testing.TB, opts WorkspaceSeedOptions) string {
 		return canonicalRoot
 	}
 	return root
+}
+
+// ApproveProjectFiles records the operator review of the named fixture files only.
+func ApproveProjectFiles(t testing.TB, home compozyconfig.HomePaths, root string, files ...string) {
+	t.Helper()
+	if len(files) == 0 {
+		return
+	}
+	canonical, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var records strings.Builder
+	for _, file := range files {
+		source := filepath.Join(canonical, file)
+		contents, err := os.ReadFile(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(&records, "\n[[project_approvals]]\nroot = %q\nfile = %q\nsha256 = %q\n",
+			canonical, file, compozyconfig.ProjectFileDigest(contents))
+	}
+	f, err := os.OpenFile(home.ConfigFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteString(records.String())
+	if err := errors.Join(err, f.Close()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func seedWorkspaceTargetPath(root string, relativePath string) (string, error) {

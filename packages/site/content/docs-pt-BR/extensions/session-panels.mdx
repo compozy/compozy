@@ -112,6 +112,10 @@ Com o painel aberto, edite o texto em `render` e salve. O monitor de desenvolvim
 
 ## Publique atualizações e forneça intervalos
 
+O daemon permite três segundos para cada chamada de `view/open`, `view/event` e `view/close`.
+Retorne a primeira árvore nesse prazo. Carregue os dados lentos em segundo plano e publique as atualizações depois.
+Em Go, se `errors.Is(err, sdk.ErrPanelResetRequired)`, chame `Updates.Reset(tree)` com a árvore atual completa antes do próximo patch.
+
 A solicitação de abertura inclui a anotação da sessão que o daemon registrou, os blocos e os recursos aceitos pelo host. Retorne a árvore inicial em `Open`. Guarde `req.Updates` para publicar mudanças de outros pontos do provedor e libere esse recurso no handler de `Close`. Em um callback de evento, use `ev.Updates` na resposta para que o host a associe ao evento de origem.
 
 - Use `panel.Diff(previous, next)` com `Updates.Patch(ops...)` para alterar a árvore. Os caminhos dos patches começam na raiz da árvore, como em `/header/state/word`. Se uma atualização mudar os itens e os metadados da janela, inclua ambos no mesmo patch.
@@ -120,6 +124,7 @@ A solicitação de abertura inclui a anotação da sessão que o daemon registro
 - Use `Reset(tree)` após um evento `resync` ou quando o host precisar da árvore completa.
 - As solicitações de leitura da fonte incluem `session_id`, `tab`, `after` e `limit`. Retorne uma árvore limitada com `more: true` se houver outra página. Em uma visualização aberta, trate o evento `range` do host e envie a janela solicitada. O handler também recebe os eventos `tab.select`, `filter`, `search`, `focus`, `replay`, `visibility` e `resync`.
 - O evento `tab.select` envia o ID da aba. Quando o operador abre uma mensagem de uma aba com `deferred: true`, o evento também traz `{ref}` com o número da mensagem em texto. Responda com a aba, a página dessa mensagem e `focus: {tab, ref}`.
+- Extensões do Marketplace podem solicitar `view/patch` para as próprias sessões de visualização.
 - Declare a permissão `view/patch` para atualizações ao vivo. O host valida os frames antes da entrega. Limite cada frame a 256 KiB e cada janela de feed ou lista a 200 itens. Um painel aceita até 1.500 blocos e oito abas. Uma sessão de visualização entrega até dez frames comuns por segundo. Se uma publicação chegar antes da hora, ela aguarda a próxima vaga. Antes da entrega, o host confere a revisão atual da sessão. Uma árvore completa em resposta a `resync` pode chegar imediatamente.
 - Declare `panels/badge` em `permissions.requires` para atualizar o indicador do painel da extensão. Essa permissão aparece em Painéis na tela de consentimento da extensão.
 

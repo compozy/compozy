@@ -271,7 +271,7 @@ func (s *Service) sessionWatch(spec Spec) Watch {
 			changes, stop = nil, func() {}
 		}
 		defer stop()
-		deadline := time.Now().Add(spec.Timeout)
+		deadline := time.Now().UTC().Add(spec.Timeout)
 		timeout := time.NewTimer(spec.Timeout)
 		defer timeout.Stop()
 		sweep := time.NewTicker(targetSweepInterval)
@@ -311,7 +311,7 @@ func (s *Service) followTargets(
 		if closed {
 			changes = nil
 		}
-		if timedOut {
+		if timedOut || time.Until(deadline) <= 0 {
 			// The final read may run past the timeout by one read budget at most: a slightly late wake
 			// that reports a settled target correctly beats an on-time one that reports it as working.
 			marked, held, err = reader.read(ctx, targetReadBudget(reader.spec))

@@ -44,6 +44,9 @@ func hookWorkspaceShadowed[P any](decl HookDecl, payload P, match matcherFunc[P]
 }
 
 func matchSessionPreCreate(matcher HookMatcher, payload SessionPreCreatePayload) bool {
+	if payload.RegisteredWorkspaceID != "" {
+		payload.WorkspaceID = payload.RegisteredWorkspaceID
+	}
 	return matcher.MatchesSession(payload.SessionContext)
 }
 

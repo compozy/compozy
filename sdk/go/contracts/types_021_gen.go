@@ -7,20 +7,25 @@ import (
 	"time"
 )
 
+// ResourceGetParams identifies one canonical resource record by kind and id.
 type ResourceGetParams struct {
 	Kind ResourceKind `json:"kind"`
 	ID   string       `json:"id"`
 }
 
+// ResourceKind identifies one canonical desired-state resource family.
 type ResourceKind string
 
+// ResourceOwner identifies the stamped owner for a record.
 type ResourceOwner struct {
 	Kind ResourceOwnerKind `json:"kind"`
 	ID   string            `json:"id"`
 }
 
+// ResourceOwnerKind identifies the stamped ownership family for a record.
 type ResourceOwnerKind string
 
+// ResourceRecord is the generic Host API desired-state shape exposed to extensions.
 type ResourceRecord struct {
 	Kind      ResourceKind    `json:"kind"`
 	ID        string          `json:"id"`
@@ -33,13 +38,16 @@ type ResourceRecord struct {
 	UpdatedAt time.Time       `json:"updated_at"`
 }
 
+// ResourceScope describes the persistence scope for one record.
 type ResourceScope struct {
 	Kind ResourceScopeKind `json:"kind"`
 	ID   string            `json:"id,omitempty"`
 }
 
+// ResourceScopeKind identifies the desired-state visibility scope.
 type ResourceScopeKind string
 
+// ResourceSnapshotRecord carries one snapshot-authored resource definition.
 type ResourceSnapshotRecord struct {
 	Kind  ResourceKind    `json:"kind"`
 	ID    string          `json:"id"`
@@ -47,24 +55,29 @@ type ResourceSnapshotRecord struct {
 	Spec  json.RawMessage `json:"spec"`
 }
 
+// ResourceSource identifies the stamped canonical source for a record.
 type ResourceSource struct {
 	Kind ResourceSourceKind `json:"kind"`
 	ID   string             `json:"id"`
 }
 
+// ResourceSourceKind identifies the stamped source family for a record.
 type ResourceSourceKind string
 
+// ResourcesListParams filters same-source resource visibility for one extension actor.
 type ResourcesListParams struct {
 	Kind  ResourceKind   `json:"kind,omitempty"`
 	Scope *ResourceScope `json:"scope,omitempty"`
 	Limit int            `json:"limit,omitempty"`
 }
 
+// ResourcesSnapshotParams replaces one extension source snapshot.
 type ResourcesSnapshotParams struct {
 	SourceVersion int64                    `json:"source_version"`
 	Records       []ResourceSnapshotRecord `json:"records"`
 }
 
+// ResultTrust classifies how a model must treat a tool result independently of its content.
 type ResultTrust string
 
 type ResultViewContract struct {
@@ -77,6 +90,7 @@ type ResultViews struct {
 	Full    ResultViewContract `json:"full"`
 }
 
+// RetentionHealth captures the operator-visible state of observability retention.
 type RetentionHealth struct {
 	Enabled                  bool       `json:"enabled"`
 	RetentionDays            int        `json:"retention_days"`
@@ -91,14 +105,17 @@ type RetentionHealth struct {
 	DeletedPermissionLogRows int64      `json:"deleted_permission_log_rows"`
 }
 
+// RetryConfig defines retry behavior for a failed automation run.
 type RetryConfig struct {
 	Strategy   RetryStrategy `json:"strategy"`
 	MaxRetries int           `json:"max_retries"`
 	BaseDelay  string        `json:"base_delay"`
 }
 
+// RetryStrategy identifies how failed runs should be retried.
 type RetryStrategy string
 
+// RiskClass classifies the safety posture of a tool.
 type RiskClass string
 
 type Row struct {
@@ -130,6 +147,7 @@ type RowAction struct {
 	Fallback     string            `json:"fallback,omitempty"`
 }
 
+// Run records the execution state of a single automation fire.
 type Run struct {
 	WorkspaceID     *string        `json:"workspace_id,omitempty"`
 	Attribution     string         `json:"attribution"`
@@ -153,6 +171,7 @@ type Run struct {
 	Metadata        map[string]any `json:"metadata,omitempty"`
 }
 
+// RunStatus identifies the current lifecycle state of an automation run.
 type RunStatus string
 
 type RuntimeKind string

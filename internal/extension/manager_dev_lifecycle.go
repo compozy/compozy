@@ -290,7 +290,17 @@ func (m *Manager) Logs(key InstanceKey, cursor ExtensionLogCursor) (ExtensionLog
 			return ExtensionLogSnapshot{}, err
 		}
 	}
-	return m.logRingFor(key).snapshot(cursor), nil
+	ring := m.logRingFor(key)
+	if key.IsGlobal() && m.registry != nil && len(ring.snapshot(ExtensionLogCursor{}).Entries) == 0 {
+		failure, err := m.registry.supervisorFailure(context.Background(), key)
+		if err != nil {
+			return ExtensionLogSnapshot{}, err
+		}
+		if len(failure.Logs) > 0 {
+			return failure.snapshot(cursor), nil
+		}
+	}
+	return ring.snapshot(cursor), nil
 }
 
 func (m *Manager) startDevLinkOnBoot(ctx context.Context, link DevLink) {

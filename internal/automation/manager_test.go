@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/admission"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/session"
@@ -742,6 +743,40 @@ func TestManagerSessionEventRuns(t *testing.T) {
 		})
 		return manager
 	}
+
+	t.Run("Should resume a queued event exactly once after shutdown during a drain", func(t *testing.T) {
+		t.Parallel()
+		h := newManagerHarness(t)
+		var gate admission.Gate
+		gate.Drain()
+		manager := newEventManager(t, h, sessionEventCreated, WithDispatcherOptions(WithDispatcherWorkAdmission(&gate)))
+		result, err := manager.triggerEngineSnapshot().FireSessionCreated(h.ctx, &session.Session{
+			ID: "source", WorkspaceID: h.workspace.ID, Workspace: h.workspace.RootDir, AgentName: "reviewer",
+		})
+		if err != nil || len(result.Runs) != 1 || !isPendingEvent(result.Runs[0]) {
+			t.Fatalf("queued event = %+v, error = %v", result, err)
+		}
+		id := result.Runs[0].ID
+		if run, err := manager.GetRun(h.ctx, id); err != nil || run.Metadata[pendingEventKey] != nil {
+			t.Fatalf("public history exposes a pending envelope: %+v, error = %v", run, err)
+		}
+		if err := manager.Shutdown(h.ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := h.sessions.promptCount(); got != 0 {
+			t.Fatalf("prompts during drain = %d", got)
+		}
+		gate.Undrain()
+		if err := manager.Start(h.ctx); err != nil {
+			t.Fatal(err)
+		}
+		joinOwnedRuns(t, manager)
+		runs := listManagerRuns(t, h, manager)
+		if len(runs) != 1 || runs[0].Status != RunCompleted || runs[0].ID != id || runs[0].StartedAt == nil ||
+			h.sessions.promptCount() != 1 {
+			t.Fatalf("resumed runs = %+v, prompts = %d", runs, h.sessions.promptCount())
+		}
+	})
 
 	for _, tc := range []struct {
 		name  string

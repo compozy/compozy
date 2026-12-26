@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -217,6 +218,45 @@ func TestRuntimeRegistryDispatchValidationAndPolicy(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("Should validate local schema references and constants before dispatch", func(t *testing.T) {
+		t.Parallel()
+		d := validDispatchDescriptor()
+		d.InputSchema = json.RawMessage(
+			`{"type":"object","$defs":{"a/b":{"properties":{"mode":{"const":"raw"}}},"b":{"properties":{"mode":{"const":"text"}}}},"oneOf":[{"$ref":"#/$defs/a~1b"},{"$ref":"#/$defs/b"}]}`,
+		)
+		for _, mode := range []string{"raw", "text"} {
+			if err := validateCallInput(d, json.RawMessage(`{"mode":"`+mode+`"}`)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, input := range []string{`{"mode":"other"}`, `{}`} {
+			if err := validateCallInput(d, json.RawMessage(input)); !errors.Is(err, ErrToolInvalidInput) {
+				t.Fatalf("input %s: %v", input, err)
+			}
+		}
+		d.InputSchema = json.RawMessage(`{"$ref":"#"}`)
+		if err := validateCallInput(d, json.RawMessage(`{}`)); !errors.Is(err, ErrToolInvalidInput) {
+			t.Fatalf("recursive schema: %v", err)
+		}
+	})
+
+	t.Run(
+		"Should retain provider validation for unsupported references and enforce their siblings",
+		func(t *testing.T) {
+			t.Parallel()
+			for _, ref := range []string{"other.json#/x", "https://example.invalid/schema", "#/definitions/missing", "#node"} {
+				d := validDispatchDescriptor()
+				d.InputSchema = json.RawMessage(`{"type":"object","$ref":"` + ref + `","required":["name"]}`)
+				if err := validateCallInput(d, json.RawMessage(`{"name":"alpha"}`)); err != nil {
+					t.Fatalf("accepted input for %s = %v", ref, err)
+				}
+				if err := validateCallInput(d, json.RawMessage(`{}`)); !errors.Is(err, ErrToolInvalidInput) {
+					t.Fatalf("missing required sibling for %s = %v", ref, err)
+				}
+			}
+		},
+	)
 
 	t.Run("Should accept and enforce boolean subschemas", func(t *testing.T) {
 		t.Parallel()
@@ -1594,6 +1634,22 @@ func TestRuntimeRegistryDispatchResultLimitingAndRedaction(t *testing.T) {
 				"started event redacted input fields = %#v, want token redaction",
 				eventSnapshot[0].RedactedInputFields,
 			)
+		}
+	})
+
+	t.Run("Should retain the largest complete UTF-8 preview within the default result budget", func(t *testing.T) {
+		t.Parallel()
+		const limit = 256 << 10
+		text := strings.Repeat("🛠<&", 1<<18)
+		result, err := truncateToolResult(ToolResult{Preview: text, Bytes: int64(len(text))}, limit, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !result.Truncated || result.Bytes > limit || limit-result.Bytes > 12 || len(result.Content) != 1 ||
+			!utf8.ValidString(
+				result.Preview,
+			) || !strings.HasPrefix(text, result.Preview) || result.Content[0].Text != result.Preview {
+			t.Fatalf("invalid truncated result: size %d, preview %d bytes", result.Bytes, len(result.Preview))
 		}
 	})
 

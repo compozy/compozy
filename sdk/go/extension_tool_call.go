@@ -3,7 +3,7 @@ package compozysdk
 import (
 	"context"
 	"encoding/json"
-
+	"errors"
 	"strings"
 )
 
@@ -52,6 +52,9 @@ func (e *Extension) handleToolCall(
 		trustedWorkspace: call.TrustedWorkspace,
 	})
 	if err != nil {
+		if _, remote := errors.AsType[*hostResponseError](err); remote {
+			return ExtensionToolCallResponse{}, toolExecutionError(err, call, registered.sensitiveInputFields)
+		}
 		if rpcErr := ensureRPCErrorIfTyped(err); rpcErr != nil {
 			return ExtensionToolCallResponse{}, rpcErr
 		}

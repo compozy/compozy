@@ -16,8 +16,8 @@ type webhookDeliveryClaim struct {
 	reservedRun  *Run
 }
 
-// claimWebhookDelivery reserves the signed message and then its delivery ID. The signature covers
-// only the time and the body, so the ID alone cannot stop a captured request with a new ID.
+// claimWebhookDelivery reserves both the signed message and its delivery ID.
+// A legacy signature covers the time and the body only.
 func (e *TriggerEngine) claimWebhookDelivery(
 	ctx context.Context,
 	trigger Trigger,

@@ -46,6 +46,20 @@ describe("transcript serializer", () => {
     renderer.close();
   });
 
+  it("reports a failed component to the caller and still renders another snapshot", () => {
+    function Broken(): never {
+      throw new Error("broken card");
+    }
+    expect(() => renderTranscriptSnapshot(<Broken />)).toThrow("broken card");
+    expect(
+      renderTranscriptSnapshot(
+        <Card title="Still here">
+          <Text>ok</Text>
+        </Card>
+      ).root.type
+    ).toBe("card");
+  });
+
   it("renders the snapshot from component props and leaves handler actions out", () => {
     const block = renderTranscriptSnapshot(
       <ComponentPropsContext value={{ run_id: "42" }}>

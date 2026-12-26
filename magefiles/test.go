@@ -260,45 +260,20 @@ func runIntegrationMultiProcess(
 			fmt.Printf("Warning: remove integration sub-shard root %q: %v\n", isoRoot, rmErr)
 		}
 	}()
-	specIndex := make(map[int]int, len(specs))
-	for idx, spec := range specs {
-		specIndex[spec.index] = idx
-	}
-	return runIntegrationSubShards(ctx, specs, func(runCtx context.Context, sub goTestShard) error {
-		return runIntegrationSubShardInvocations(
-			runCtx,
-			isoRoot,
-			sub,
-			processes,
-			goCache,
-			goModCache,
+	run := func(runCtx context.Context, sub goTestShard, invIdx int, invocation goUnitTestInvocation) error {
+		subEnv, err := integrationSubShardEnv(isoRoot, sub, processes, goCache, goModCache)
+		if err != nil {
+			return err
+		}
+		args := goIntegrationInvocationArgsForStamp(
 			jsonFileDir,
+			strconv.Itoa(sub.index),
+			invIdx,
+			invocation,
 			packageLimit,
-			invocationsBySub[specIndex[sub.index]],
 		)
-	})
-}
-
-func runIntegrationSubShardInvocations(
-	ctx context.Context,
-	isoRoot string,
-	sub goTestShard,
-	processes int,
-	goCache string,
-	goModCache string,
-	jsonFileDir string,
-	packageLimit string,
-	invocations []goUnitTestInvocation,
-) error {
-	subEnv, err := integrationSubShardEnv(isoRoot, sub, processes, goCache, goModCache)
-	if err != nil {
-		return err
-	}
-	stamp := strconv.Itoa(sub.index)
-	for invIdx, invocation := range invocations {
-		args := goIntegrationInvocationArgsForStamp(jsonFileDir, stamp, invIdx, invocation, packageLimit)
 		startedAt := time.Now()
-		runErr := runGotestsum(ctx, subEnv, args...)
+		runErr := runGotestsum(runCtx, subEnv, args...)
 		fmt.Printf(
 			"Integration sub-shard %d/%d invocation %d packages=%v wall=%s\n",
 			sub.index+1,
@@ -307,11 +282,9 @@ func runIntegrationSubShardInvocations(
 			invocation.packages,
 			time.Since(startedAt),
 		)
-		if runErr != nil {
-			return runErr
-		}
+		return runErr
 	}
-	return nil
+	return runIntegrationPlan(ctx, specs, invocationsBySub, run)
 }
 
 func precompileIntegrationPackages(ctx context.Context, packages []string) error {

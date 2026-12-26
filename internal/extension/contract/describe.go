@@ -76,6 +76,7 @@ type DescribeResourcePath struct {
 // DescribeHookEvent binds one supported hook event to every profile or one named profile.
 type DescribeHookEvent struct {
 	Event   hookspkg.HookEvent `json:"event"`
+	Handler bool               `json:"handler,omitempty"`
 	Profile string             `json:"profile,omitempty"`
 }
 

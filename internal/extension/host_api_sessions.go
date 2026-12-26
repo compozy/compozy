@@ -12,7 +12,6 @@ import (
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/transcript"
 )
 
 func (h *HostAPIHandler) handleSessionsInputsList(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -269,32 +268,11 @@ func (h *HostAPIHandler) handleSessionsEvents(ctx context.Context, raw json.RawM
 	if err := requireHostAPIPromptProfile(ctx, info); err != nil {
 		return nil, err
 	}
-	events, err := h.sessions.Events(ctx, params.SessionID, store.EventQuery{
-		Type:          strings.TrimSpace(params.Type),
-		Types:         params.Types,
-		AgentName:     strings.TrimSpace(params.AgentName),
-		TurnID:        strings.TrimSpace(params.TurnID),
-		Since:         params.Since,
-		Limit:         params.Limit,
-		AfterSequence: params.Offset,
-		Forward:       params.Forward,
-		TopLevelOnly:  params.TopLevelOnly,
+	return h.sessionEventPage(ctx, params.SessionID, store.EventQuery{
+		Type: strings.TrimSpace(params.Type), Types: params.Types, AgentName: strings.TrimSpace(params.AgentName),
+		TurnID: params.TurnID, Since: params.Since, Limit: params.Limit, AfterSequence: params.Offset,
+		Forward: params.Forward, TopLevelOnly: params.TopLevelOnly,
 	})
-	if err != nil {
-		return nil, err
-	}
-
-	result := make([]hostAPISessionEvent, 0, len(events))
-	for _, event := range events {
-		result = append(result, hostAPISessionEvent{
-			Sequence:  event.Sequence,
-			TurnID:    event.TurnID,
-			Type:      event.Type,
-			Timestamp: event.Timestamp,
-			Data:      decodeJSONValue(transcript.DisplayEventContent(event)),
-		})
-	}
-	return result, nil
 }
 
 func hostAPISideFamily(info *session.Info, byID map[string]*session.Info) bool {

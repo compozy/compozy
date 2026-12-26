@@ -88,6 +88,8 @@
     "agent_editors_discard": "Descartar",
     "agent_editors_instructions": "Instruções",
     "agent_editors_loading_what_it_does": "Carregando as funções do agente",
+    "agent_editors_one_tool_call": "1 chamada de ferramenta",
+    "agent_editors_one_change": "1 alteração",
     "agent_editors_max_tool_calls_tool_calls": "{max_tool_calls} chamadas de ferramenta",
     "agent_editors_max_write_calls_changes": "{max_write_calls} alterações",
     "agent_editors_up_to_value_per_check_in": "Até {value} por check-in",

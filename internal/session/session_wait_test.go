@@ -355,6 +355,27 @@ func TestWaitForBadgeHandlesIdentityConcurrencyAndCancellation(t *testing.T) {
 		awaitWaitRegistrationCount(t, h.manager, session.ID, 0)
 	})
 
+	t.Run("Should report cancellation during the initial status read", func(t *testing.T) {
+		t.Parallel()
+
+		logs := newCaptureLogHandler()
+		h, session, _ := newWaitTestHarness(t, WithLogger(slog.New(logs)))
+		ctx, cancel := context.WithCancel(testutil.Context(t))
+		cancel()
+		got, err := h.manager.WaitForBadge(ctx, WaitRequest{
+			SessionID: session.ID,
+			Until:     []Badge{BadgeWaitingForInput},
+			Timeout:   time.Minute,
+		})
+		if err != nil || got.Outcome != WaitResultCanceled {
+			t.Fatalf("WaitForBadge() = %#v, error = %v", got, err)
+		}
+		if count := waitRegistrationCount(h.manager, session.ID); count != 0 {
+			t.Fatalf("registered waits = %d, want 0", count)
+		}
+		assertWaitCompletionLog(t, logs, WaitResultCanceled)
+	})
+
 	t.Run("Should remove a canceled waiter", func(t *testing.T) {
 		t.Parallel()
 

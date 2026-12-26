@@ -183,6 +183,7 @@ type managedExtension struct {
 	capabilityGrantID     string
 	initialize            *subprocess.InitializeResponse
 	process               processHandle
+	toolCalls             *activeToolCalls
 	runtime               subprocess.InitializeRuntime
 	healthInterval        time.Duration
 	generation            int64

@@ -117,7 +117,7 @@ O nome do evento precisa pertencer a uma dessas famílias. O CompozyOS recusa qu
 
 A origem do evento não espera o gatilho. Uma sessão pode parar, e um hook pode terminar, enquanto o agente do gatilho ainda trabalha.
 
-Um gatilho pode iniciar a si mesmo de novo. Por exemplo, um gatilho em `session.stopped` sem filtro também corresponde à sessão que ele iniciou. O CompozyOS encerra essa cadeia após duas execuções, pois hooks e gatilhos compartilham um limite de [profundidade de disparo](/docs/hooks/declaration). Adicione um filtro para que o gatilho corresponda apenas às sessões desejadas.
+Um gatilho ignora `session.created` e `session.stopped` das sessões que iniciou. Outros gatilhos podem reagir a elas. Hooks e gatilhos compartilham o [limite de profundidade de disparo](/docs/hooks/declaration).
 
 ## Correspondência e filtros
 

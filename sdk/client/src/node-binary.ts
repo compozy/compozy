@@ -3,7 +3,7 @@ import { access, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { delimiter, dirname, join, resolve } from "node:path";
 
-import { CompozyBinaryNotFoundError } from "./errors.js";
+import { CompozyBinaryNotFoundError, CompozyConfigError } from "./errors.js";
 
 async function executable(path: string): Promise<boolean> {
   try {
@@ -15,8 +15,11 @@ async function executable(path: string): Promise<boolean> {
 }
 
 export async function resolveBinary(binaryPath?: string): Promise<string> {
-  for (const candidate of [binaryPath, process.env.COMPOZY_BIN]) {
+  const candidate = binaryPath ?? process.env.COMPOZY_BIN;
+  if (binaryPath !== undefined || candidate) {
     if (candidate && (await executable(candidate))) return resolve(candidate);
+    const source = binaryPath !== undefined ? "binaryPath" : "COMPOZY_BIN";
+    throw new CompozyConfigError(`${source} must name an executable file.`);
   }
   const name = process.platform === "win32" ? "compozy.exe" : "compozy";
   // Node anchors argv[1] to the application entry point even when the caller

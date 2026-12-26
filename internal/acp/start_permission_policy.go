@@ -8,9 +8,10 @@ import (
 
 // StartPermissionPolicy binds the session-owned approval policy to a process launch.
 type StartPermissionPolicy struct {
-	ExecutionPolicy string
-	Rules           []compozyconfig.PermissionRule
-	Denials         *PermissionDenials
+	ExecutionPolicy    string
+	RequireToolGateway bool
+	Rules              []compozyconfig.PermissionRule
+	Denials            *PermissionDenials
 	// ElicitationAsker renders provider questions to the same session operator
 	// that answers this policy's approvals. Nil declines provider questions.
 	ElicitationAsker ElicitationAsker

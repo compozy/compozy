@@ -1,9 +1,8 @@
 /**
  * Next-run calculation for 5-field cron expressions in an IANA time zone.
  *
- * The search is the search of the scheduler in the daemon (`SpecSchedule.Next` of
- * robfig/cron v3), also around a change between summer and winter time: a local time that
- * does not exist is skipped, and a local time that occurs two times runs two times.
+ * The daemon skips missing local times. A fixed hour runs only on the first occurrence
+ * of a repeated local time. A wildcard hour runs on both occurrences.
  */
 
 import { parseCronFields, type ParsedCronFields } from "./schedule-cron";
@@ -185,6 +184,14 @@ function nextCronRun(fields: ParsedCronFields, afterMs: number, timeZone: string
   return null;
 }
 
+/** Compare both offsets at the same wall time. Changes can be shorter than one hour. */
+function repeatsWallTime(instant: number, timeZone: string): boolean {
+  const offset = zoneOffsetMs(instant, timeZone);
+  const previous = zoneOffsetMs(instant - DAY_MS, timeZone);
+  if (previous <= offset) return false;
+  return zoneOffsetMs(instant - (previous - offset), timeZone) === previous;
+}
+
 /**
  * Returns the next `count` runs of a cron expression after `now` in `timeZone`. The list is
  * shorter when the daemon finds no more runs, and empty when the expression is not valid.
@@ -196,13 +203,16 @@ export function computeNextCronRuns(
   const fields = parseCronFields(expr);
   if (!fields) return [];
   const timeZone = resolveSafeTimezone(options.timeZone);
+  const hour = expr.trim().split(/\s+/)[1] ?? "";
+  const fixedHour = !hour.startsWith("*") && hour !== "?";
   const runs: Date[] = [];
   let after = options.now.getTime();
   while (runs.length < options.count) {
     const next = nextCronRun(fields, after, timeZone);
     if (next === null) break;
-    runs.push(new Date(next));
     after = next;
+    if (fixedHour && repeatsWallTime(next, timeZone)) continue;
+    runs.push(new Date(next));
   }
   return runs;
 }

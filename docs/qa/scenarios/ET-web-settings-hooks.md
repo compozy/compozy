@@ -21,3 +21,5 @@ Added by marketplace Task 07. `/settings/hooks-extensions` has no alias or redir
 ### Compact hook review
 
 Open a retired safety hook in a narrow window. Read the complete matcher and command, confirm the safety warning stays visible, then tab to its actions. Repeat with right-to-left reading order.
+
+Create a Loop hook with flat loop_name, loop_run_id and node_id filters. Toggle it twice and restart. Confirm that only matching reservations emit the hook.

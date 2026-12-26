@@ -121,9 +121,50 @@ func (q *Queries) ListAcknowledgedAttention(ctx context.Context, arg ListAcknowl
 	return items, nil
 }
 
+const listSnapshotAutomationFailureGroup = `-- name: ListSnapshotAutomationFailureGroup :many
+SELECT CAST(member.value AS TEXT) AS occurrence_id
+FROM json_each(?1) AS member
+JOIN automation_runs AS run ON run.id = substr(member.value, length('automation-failure:') + 1)
+JOIN automation_runs AS leader ON leader.id = ?2
+WHERE member.value = 'automation-failure:' || run.id
+  AND run.status = 'failed' AND leader.status = 'failed'
+  AND COALESCE(run.profile_id, '') = COALESCE(leader.profile_id, '')
+  AND COALESCE(run.workspace_id, '') = COALESCE(leader.workspace_id, '')
+  AND COALESCE(run.job_id, '') = COALESCE(leader.job_id, '')
+  AND COALESCE(run.trigger_id, '') = COALESCE(leader.trigger_id, '')
+`
+
+type ListSnapshotAutomationFailureGroupParams struct {
+	OccurrenceIds any    `json:"occurrence_ids"`
+	RunID         string `json:"run_id"`
+}
+
+func (q *Queries) ListSnapshotAutomationFailureGroup(ctx context.Context, arg ListSnapshotAutomationFailureGroupParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listSnapshotAutomationFailureGroup, arg.OccurrenceIds, arg.RunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var occurrence_id string
+		if err := rows.Scan(&occurrence_id); err != nil {
+			return nil, err
+		}
+		items = append(items, occurrence_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnreadAutomationFailures = `-- name: ListUnreadAutomationFailures :many
 SELECT CAST('automation-failure:' || run.id AS TEXT) AS occurrence_id,
-       run.id AS run_id, run.job_id, run.trigger_id, run.workspace_id,
+       run.id AS run_id, run.profile_id, run.job_id, run.trigger_id, run.workspace_id,
        CAST(COALESCE(run.ended_at, run.started_at) AS TEXT) AS occurred_at,
        CAST(COALESCE(json_extract(run.metadata_json, '$.failure_streak'), 0) AS INTEGER) AS failure_streak,
        CAST(COALESCE(json_extract(run.metadata_json, '$.paused_job'), 0) AS INTEGER) AS paused_job
@@ -163,6 +204,7 @@ type ListUnreadAutomationFailuresParams struct {
 type ListUnreadAutomationFailuresRow struct {
 	OccurrenceID  string         `json:"occurrence_id"`
 	RunID         string         `json:"run_id"`
+	ProfileID     sql.NullString `json:"profile_id"`
 	JobID         sql.NullString `json:"job_id"`
 	TriggerID     sql.NullString `json:"trigger_id"`
 	WorkspaceID   sql.NullString `json:"workspace_id"`
@@ -190,6 +232,7 @@ func (q *Queries) ListUnreadAutomationFailures(ctx context.Context, arg ListUnre
 		if err := rows.Scan(
 			&i.OccurrenceID,
 			&i.RunID,
+			&i.ProfileID,
 			&i.JobID,
 			&i.TriggerID,
 			&i.WorkspaceID,

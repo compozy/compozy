@@ -686,6 +686,14 @@ func TestSchedulerIntegrationDeferredFire(t *testing.T) {
 					t.Fatal(err)
 				}
 				clock = clockwork.NewFakeClockAt(fireAt.Add(10 * time.Minute))
+				manager := &Manager{store: db, now: clock.Now, logger: slog.Default()}
+				if err := manager.reconcileRuns(ctx); err != nil {
+					t.Fatal(err)
+				}
+				preserved, err := db.GetRun(ctx, originalID)
+				if err != nil || preserved.Status != RunScheduled {
+					t.Fatalf("restart changed the deferred fire: %+v, %v", preserved, err)
+				}
 				dispatcher = newTestDispatcher(t, newRecordingSessionCreator(), db, WithDispatcherNow(clock.Now))
 				location := time.UTC
 				if scenario == "cron zone restart" {
@@ -752,77 +760,149 @@ func TestSchedulerIntegrationDeferredFire(t *testing.T) {
 	}
 }
 
-// Invariant: a busy SQLite claim backs off without advancing or duplicating the scheduled fire.
-func TestSchedulerIntegrationSQLiteContention(t *testing.T) {
-	t.Run("Should back off failed claims and dispatch the original fire once after unlock", func(t *testing.T) {
+// Invariant: a retry cannot erase a prior session or restore a completed attempt.
+func TestSchedulerIntegrationRefusedRetry(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep a failed fire and advance the schedule when admission refuses its retry", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)
 		db := openAutomationIntegrationDB(t, ctx)
-		base := time.Date(2026, time.October, 3, 12, 0, 0, 0, time.UTC)
-		clock := clockwork.NewFakeClockAt(base)
-		creator := newRecordingSessionCreator()
-		dispatcher := newTestDispatcher(t, creator, db, WithDispatcherNow(clock.Now))
-		logCounter := &schedulerFailureLogCounter{}
-		scheduler := newTestScheduler(t, dispatcher, WithSchedulerStore(db), WithSchedulerClock(clock),
-			WithSchedulerLogger(slog.New(slog.NewTextHandler(logCounter, &slog.HandlerOptions{Level: slog.LevelWarn}))))
-		job := testJob(AutomationScopeGlobal, "contended-fire", "")
-		fireAt := base.Add(time.Second)
-		job.Schedule = &ScheduleSpec{Mode: ScheduleModeAt, Time: fireAt.Format(time.RFC3339)}
+		clock := clockwork.NewFakeClockAt(time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC))
+		creator := newRecordingSessionCreator(sessionAttemptPlan{promptErr: errors.New("provider error")})
+		retrying := false
+		dispatcher := newTestDispatcher(t, creator, db, WithDispatcherNow(clock.Now),
+			WithDispatcherSleep(func(context.Context, time.Duration) error {
+				retrying = true
+				return nil
+			}),
+			WithDispatcherLocalExecution(func() error {
+				if retrying {
+					return account.ErrSignInRequired
+				}
+				return nil
+			}))
+		job := testJob(AutomationScopeGlobal, "refused-retry", "")
+		job.Schedule = &ScheduleSpec{Mode: ScheduleModeEvery, Interval: "1m"}
+		job.Retry = RetryConfig{Strategy: RetryStrategyBackoff, MaxRetries: 1, BaseDelay: "1s"}
 		job, err := db.CreateJob(ctx, job)
 		if err != nil {
 			t.Fatal(err)
 		}
+		scheduler := newTestScheduler(t, dispatcher, WithSchedulerStore(db), WithSchedulerClock(clock))
 		if _, err := scheduler.Register(ctx, job); err != nil {
 			t.Fatal(err)
 		}
-		writer, err := db.DB().Conn(ctx)
-		if err != nil {
-			t.Fatal(err)
+		clock.Advance(time.Minute)
+		if err := scheduler.executeScheduledJob(ctx, job.ID); !errors.Is(err, account.ErrSignInRequired) {
+			t.Fatalf("dispatch error = %v, want the admission refusal", err)
 		}
-		locked := true
-		t.Cleanup(func() {
-			if locked {
-				if _, err := writer.ExecContext(context.Background(), "ROLLBACK"); err != nil {
-					t.Error(err)
-				}
-			}
-			if err := writer.Close(); err != nil {
-				t.Error(err)
-			}
-		})
-		if _, err := writer.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-			t.Fatal(err)
+		run, err := db.GetRun(ctx, scheduledRunID(job.ID, clock.Now()))
+		if err != nil || run.Status != RunFailed || run.SessionID == "" || run.EndedAt == nil {
+			t.Fatalf("failed fire after refusal = %+v, %v", run, err)
 		}
-		if err := scheduler.Start(ctx); err != nil {
-			t.Fatal(err)
-		}
-		waitForTimers(t, clock, 1)
-		clock.Advance(time.Second)
-		waitUntil(t, 2*time.Second, time.Millisecond, func() bool { return logCounter.count.Load() >= 1 })
-		waitForTimers(t, clock, 1)
-		if count := logCounter.count.Load(); count != 1 {
-			t.Fatalf("failed claims before backoff = %d", count)
-		}
-		clock.Advance(time.Second)
-		waitUntil(t, 2*time.Second, time.Millisecond, func() bool { return logCounter.count.Load() >= 2 })
-		waitForTimers(t, clock, 1)
-		if count := logCounter.count.Load(); count != 2 {
-			t.Fatalf("failed claims after one retry = %d", count)
-		}
-		if _, err := writer.ExecContext(ctx, "ROLLBACK"); err != nil {
-			t.Fatal(err)
-		}
-		locked = false
-		clock.Advance(2 * time.Second)
-		waitUntil(t, 2*time.Second, time.Millisecond, func() bool { return len(creator.createCalls()) == 1 })
-		runs, err := db.ListRuns(ctx, RunQuery{ReadScope: store.ReadScope{ProfileID: job.ProfileID}, JobID: job.ID})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(runs) != 1 || runs[0].ID != scheduledRunID(job.ID, fireAt) {
-			t.Fatalf("scheduled runs = %#v, want original fire exactly once", runs)
+		state, err := scheduler.State(job.ID)
+		if err != nil || state.NextRun == nil || !state.NextRun.Equal(clock.Now().Add(time.Minute)) {
+			t.Fatalf("schedule after refusal = %+v, %v", state, err)
 		}
 	})
+}
+
+// Invariant: a busy SQLite claim backs off without advancing or duplicating the scheduled fire.
+func TestSchedulerIntegrationSQLiteContention(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []ScheduleMode{ScheduleModeAt, ScheduleModeEvery, ScheduleModeCron} {
+		t.Run(
+			fmt.Sprintf("Should back off failed %s claims and dispatch the original fire once after unlock", mode),
+			func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t)
+				db := openAutomationIntegrationDB(t, ctx)
+				base := time.Date(2026, time.October, 3, 12, 0, 59, 0, time.UTC)
+				clock := clockwork.NewFakeClockAt(base)
+				creator := newRecordingSessionCreator()
+				dispatcher := newTestDispatcher(t, creator, db, WithDispatcherNow(clock.Now))
+				logCounter := &schedulerFailureLogCounter{}
+				scheduler := newTestScheduler(
+					t,
+					dispatcher,
+					WithSchedulerStore(db),
+					WithSchedulerClock(clock),
+					WithSchedulerLogger(
+						slog.New(slog.NewTextHandler(logCounter, &slog.HandlerOptions{Level: slog.LevelWarn})),
+					),
+				)
+				job := testJob(AutomationScopeGlobal, "contended-fire", "")
+				fireAt := base.Add(time.Second)
+				job.Schedule = &ScheduleSpec{Mode: mode}
+				switch mode {
+				case ScheduleModeAt:
+					job.Schedule.Time = fireAt.Format(time.RFC3339)
+				case ScheduleModeCron:
+					job.Schedule.Expr = "* * * * *"
+				case ScheduleModeEvery:
+					job.Schedule.Interval = "1m"
+					fireAt = base.Add(time.Minute)
+				}
+				job, err := db.CreateJob(ctx, job)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := scheduler.Register(ctx, job); err != nil {
+					t.Fatal(err)
+				}
+				writer, err := db.DB().Conn(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				locked := true
+				t.Cleanup(func() {
+					if locked {
+						if _, err := writer.ExecContext(context.Background(), "ROLLBACK"); err != nil {
+							t.Error(err)
+						}
+					}
+					if err := writer.Close(); err != nil {
+						t.Error(err)
+					}
+				})
+				if _, err := writer.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+					t.Fatal(err)
+				}
+				if err := scheduler.Start(ctx); err != nil {
+					t.Fatal(err)
+				}
+				waitForTimers(t, clock, 1)
+				clock.Advance(fireAt.Sub(base))
+				waitUntil(t, 2*time.Second, time.Millisecond, func() bool { return logCounter.count.Load() >= 1 })
+				waitForTimers(t, clock, 1)
+				if count := logCounter.count.Load(); count != 1 {
+					t.Fatalf("failed claims before backoff = %d", count)
+				}
+				clock.Advance(time.Second)
+				waitUntil(t, 2*time.Second, time.Millisecond, func() bool { return logCounter.count.Load() >= 2 })
+				waitForTimers(t, clock, 1)
+				if count := logCounter.count.Load(); count != 2 {
+					t.Fatalf("failed claims after one retry = %d", count)
+				}
+				if _, err := writer.ExecContext(ctx, "ROLLBACK"); err != nil {
+					t.Fatal(err)
+				}
+				locked = false
+				clock.Advance(2 * time.Second)
+				waitUntil(t, 2*time.Second, time.Millisecond, func() bool { return len(creator.createCalls()) == 1 })
+				runs, err := db.ListRuns(
+					ctx,
+					RunQuery{ReadScope: store.ReadScope{ProfileID: job.ProfileID}, JobID: job.ID},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(runs) != 1 || runs[0].ID != scheduledRunID(job.ID, fireAt) {
+					t.Fatalf("scheduled runs = %#v, want original fire exactly once", runs)
+				}
+			},
+		)
+	}
 }
 
 type schedulerFailureLogCounter struct{ count atomic.Int32 }

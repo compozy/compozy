@@ -110,6 +110,9 @@ func shutdownProcessWithTimeout(ctx context.Context, proc processHandle, timeout
 		return nil
 	}
 
+	if budget, ok := proc.(interface{ ShutdownBudget() time.Duration }); ok {
+		timeout = budget.ShutdownBudget()
+	}
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
 

@@ -13,10 +13,7 @@ import (
 
 // GetRuntimeIdentity returns the bounded daemon identity shared by HTTP and UDS.
 func (h *BaseHandlers) GetRuntimeIdentity(c *gin.Context) {
-	httpPort := h.HTTPPortValue()
-	if httpPort <= 0 {
-		httpPort = h.Config.HTTP.Port
-	}
+	httpHost, httpPort := h.Config.HTTP.Endpoint(h.HTTPPortValue())
 	var readiness *contract.DaemonReadinessPayload
 	if reader, ok := h.DrainController.(DaemonReadinessReporter); ok {
 		readiness = reader.DaemonReadiness()
@@ -35,7 +32,7 @@ func (h *BaseHandlers) GetRuntimeIdentity(c *gin.Context) {
 		Daemon: contract.DaemonIdentityPayload{
 			PID:         h.PID(),
 			StartedAt:   h.StartedAt,
-			HTTPHost:    strings.TrimSpace(h.Config.HTTP.Host),
+			HTTPHost:    httpHost,
 			HTTPPort:    httpPort,
 			UserHomeDir: h.daemonUserHomeDir(),
 			OS:          runtime.GOOS,

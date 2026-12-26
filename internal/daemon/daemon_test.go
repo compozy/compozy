@@ -71,6 +71,7 @@ import (
 	"github.com/compozy/compozy/internal/subprocess"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/testutil"
+	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/version"
@@ -1115,6 +1116,36 @@ func setAttachmentCreatedAt(
 		return fmt.Errorf("write attachment metadata: %w", err)
 	}
 	return nil
+}
+
+func TestBootServersKeepsTheSocketWhenHTTPIsDisabled(t *testing.T) {
+	t.Parallel()
+	home := testHomePaths(t)
+	cfg := testConfig(t, home)
+	cfg.HTTP.Enabled = new(false)
+	d := newTestDaemon(t, home, &cfg)
+	d.httpFactory = func(context.Context, RuntimeDeps) (Server, error) {
+		return nil, errors.New("unexpected TCP listener")
+	}
+	uds := &fakeServer{name: "uds"}
+	d.udsFactory = func(context.Context, RuntimeDeps) (Server, error) { return uds, nil }
+	state := &bootState{cfg: cfg, startedAt: time.Now()}
+	cleanup := &bootCleanup{}
+	if err := d.bootServers(t.Context(), state, cleanup); err != nil {
+		t.Fatal(err)
+	}
+	if state.httpServer != nil || state.udsServer != uds || state.info.HTTPHost != "" ||
+		state.info.Port != 0 || state.info.Socket == "" {
+		t.Fatalf("unexpected discovery record: %+v", state.info)
+	}
+	if err := state.info.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	cause := errors.New("later boot step failed")
+	cleanup.run(t.Context(), &cause)
+	if uds.shutdownCallCount() != 1 {
+		t.Fatal("boot cleanup did not stop the socket server")
+	}
 }
 
 func TestBootPublishesOperatingSystemProcessStartTime(t *testing.T) {
@@ -7163,6 +7194,7 @@ command = "/bin/sh"
 args = ["-c", "printf '{}'"]
 `)
 
+		e2etest.ApproveProjectFiles(t, homePaths, workspaceRoot, ".compozy/config.toml")
 		resolved, err := d.workspaceResolver.ResolveOrRegister(testutil.Context(t), workspaceRoot)
 		if err != nil {
 			t.Fatalf("ResolveOrRegister() error = %v", err)

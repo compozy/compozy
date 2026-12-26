@@ -1,7 +1,6 @@
 package github
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -26,6 +25,7 @@ import (
 
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	compozysdk "github.com/compozy/compozy/sdk/go"
+	"github.com/compozy/compozy/sdk/go/extensiontest"
 )
 
 // Canonical suite: GitHub forge credential, HTTP, and pull-request behavior.
@@ -156,17 +156,10 @@ func TestCredentialResolverIT036(t *testing.T) {
 func TestRunProviderForgeProtocolConformanceIT035(t *testing.T) {
 	t.Parallel()
 
-	runtime := newForgeRuntimeHarness(t)
-	initialize := runtime.call(t, 1, "initialize", forgeInitializeParams())
-	if initialize.Error != nil {
-		t.Fatalf("initialize RPC error = %#v", initialize.Error)
-	}
-	var initializeResult struct {
-		ImplementedMethods []string                         `json:"implemented_methods"`
-		SourceKinds        []compozysdk.HeartbeatSourceKind `json:"heartbeat_source_kinds"`
-	}
-	if err := json.Unmarshal(initialize.Result, &initializeResult); err != nil {
-		t.Fatalf("decode initialize result: %v; result=%s", err, initialize.Result)
+	runtime := extensiontest.NewHost(t, RunProvider, extensiontest.HostOptions{})
+	initializeResult, err := runtime.Initialize(t.Context(), forgeInitializeParams())
+	if err != nil {
+		t.Fatal(err)
 	}
 	for _, method := range []string{"forge/capabilities", "forge/status", "forge/pr_create", "heartbeat/source_poll"} {
 		if !slices.Contains(initializeResult.ImplementedMethods, method) {
@@ -174,16 +167,19 @@ func TestRunProviderForgeProtocolConformanceIT035(t *testing.T) {
 		}
 	}
 
-	if len(initializeResult.SourceKinds) != 1 || initializeResult.SourceKinds[0].Kind != "issues" ||
-		initializeResult.SourceKinds[0].Title != "New GitHub issues" {
-		t.Fatalf("source descriptors = %+v", initializeResult.SourceKinds)
+	if len(initializeResult.HeartbeatSourceKinds) != 1 || initializeResult.HeartbeatSourceKinds[0].Kind != "issues" ||
+		initializeResult.HeartbeatSourceKinds[0].Title != "New GitHub issues" {
+		t.Fatalf("source descriptors = %+v", initializeResult.HeartbeatSourceKinds)
 	}
 
-	sourceResponse := runtime.call(t, 3, "heartbeat/source_poll", map[string]any{
+	err = runtime.Call(t.Context(), "heartbeat/source_poll", map[string]any{
 		"kind": "issues", "params": map[string]string{"repo": "invalid"},
-	})
-	if sourceResponse.Error == nil || !strings.Contains(string(sourceResponse.Error.Data), "source_params_invalid") {
-		t.Fatalf("source RPC response = %+v", sourceResponse)
+	}, nil)
+	if rpc, ok := errors.AsType[*compozysdk.RPCError](
+		err,
+	); !ok ||
+		!strings.Contains(string(rpc.Data), "source_params_invalid") {
+		t.Fatalf("source RPC response = %+v", err)
 	}
 
 	for _, test := range []struct {
@@ -210,15 +206,11 @@ func TestRunProviderForgeProtocolConformanceIT035(t *testing.T) {
 		},
 	} {
 		t.Run("Should serve "+test.name+" through the public SDK", func(t *testing.T) {
-			result := runtime.call(t, 2, test.method, test.params)
-			if result.Error != nil {
-				t.Fatalf("%s RPC error = %#v", test.method, result.Error)
-			}
 			var response struct {
 				Cause string `json:"cause"`
 			}
-			if err := json.Unmarshal(result.Result, &response); err != nil {
-				t.Fatalf("decode %s result: %v; result=%s", test.method, err, result.Result)
+			if err := runtime.Call(t.Context(), test.method, test.params, &response); err != nil {
+				t.Fatal(err)
 			}
 			if response.Cause != extensioncontract.ForgeCauseUnsupportedRemote {
 				t.Fatalf(
@@ -232,132 +224,30 @@ func TestRunProviderForgeProtocolConformanceIT035(t *testing.T) {
 	}
 }
 
-type forgeRPCResponse struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      int             `json:"id"`
-	Result  json.RawMessage `json:"result"`
-	Error   *struct {
-		Code    int             `json:"code"`
-		Message string          `json:"message"`
-		Data    json.RawMessage `json:"data"`
-	} `json:"error,omitempty"`
-}
-
-type forgeRuntimeHarness struct {
-	extensionInput   *io.PipeReader
-	daemonWriter     *io.PipeWriter
-	daemonReaderPipe *io.PipeReader
-	daemonReader     *bufio.Reader
-	extensionOutput  *io.PipeWriter
-	cancel           context.CancelFunc
-	done             chan error
-	stderr           *bytes.Buffer
-}
-
-func newForgeRuntimeHarness(t testing.TB) *forgeRuntimeHarness {
-	t.Helper()
-	extensionInput, daemonWriter := io.Pipe()
-	daemonReaderPipe, extensionOutput := io.Pipe()
-	ctx, cancel := context.WithCancel(context.Background())
-	harness := &forgeRuntimeHarness{
-		extensionInput:   extensionInput,
-		daemonWriter:     daemonWriter,
-		daemonReaderPipe: daemonReaderPipe,
-		daemonReader:     bufio.NewReader(daemonReaderPipe),
-		extensionOutput:  extensionOutput,
-		cancel:           cancel,
-		done:             make(chan error, 1),
-		stderr:           &bytes.Buffer{},
-	}
-	go func() {
-		harness.done <- RunProvider(ctx, extensionInput, extensionOutput, harness.stderr)
-	}()
-	t.Cleanup(func() {
-		var cleanupErr error
-		cleanupErr = errors.Join(cleanupErr, daemonWriter.Close())
-		select {
-		case runErr := <-harness.done:
-			cleanupErr = errors.Join(cleanupErr, runErr)
-		case <-time.After(2 * time.Second):
-			cancel()
-			select {
-			case runErr := <-harness.done:
-				cleanupErr = errors.Join(cleanupErr, runErr)
-			case <-time.After(2 * time.Second):
-				cleanupErr = errors.Join(cleanupErr, errors.New("github forge runtime did not stop"))
-			}
-		}
-		cancel()
-		cleanupErr = errors.Join(
-			cleanupErr,
-			extensionInput.Close(),
-			extensionOutput.Close(),
-			daemonReaderPipe.Close(),
-		)
-		if cleanupErr != nil {
-			t.Errorf("close forge runtime: %v; stderr=%s", cleanupErr, harness.stderr.String())
-		}
-	})
-	return harness
-}
-
-func (h *forgeRuntimeHarness) call(t testing.TB, id int, method string, params any) forgeRPCResponse {
-	t.Helper()
-	request, err := json.Marshal(struct {
-		JSONRPC string `json:"jsonrpc"`
-		ID      int    `json:"id"`
-		Method  string `json:"method"`
-		Params  any    `json:"params"`
-	}{JSONRPC: "2.0", ID: id, Method: method, Params: params})
-	if err != nil {
-		t.Fatalf("marshal %s request: %v", method, err)
-	}
-	if _, err := h.daemonWriter.Write(append(request, '\n')); err != nil {
-		t.Fatalf("write %s request: %v", method, err)
-	}
-	line, err := h.daemonReader.ReadBytes('\n')
-	if err != nil {
-		t.Fatalf("read %s response: %v; stderr=%s", method, err, h.stderr.String())
-	}
-	var response forgeRPCResponse
-	if err := json.Unmarshal(bytes.TrimSpace(line), &response); err != nil {
-		t.Fatalf("decode %s RPC response: %v; response=%s stderr=%s", method, err, line, h.stderr.String())
-	}
-	if response.ID != id {
-		t.Fatalf("%s response id = %d, want %d", method, response.ID, id)
-	}
-	return response
-}
-
-func forgeInitializeParams() map[string]any {
-	return map[string]any{
-		"protocol_version":            "1",
-		"supported_protocol_versions": []string{"1"},
-		"compozy_version":             "test",
-		"session_nonce":               "nonce",
-		"extension": map[string]any{
-			"name": Name, "version": "0.1.0", "source_tier": "bundled",
+func forgeInitializeParams() compozysdk.InitializeRequest {
+	return compozysdk.InitializeRequest{
+		ProtocolVersion:           "1",
+		SupportedProtocolVersions: []string{"1"},
+		CompozyVersion:            "test",
+		SessionNonce:              "nonce",
+		Extension:                 compozysdk.InitializeExtension{Name: Name, Version: "0.1.0", SourceTier: "bundled"},
+		Capabilities: compozysdk.InitializeCapabilities{
+			Provides: []string{"forge.provider", "heartbeat.source"},
 		},
-		"capabilities": map[string]any{
-			"provides":                []string{"forge.provider", "heartbeat.source"},
-			"granted_permissions":     []string{},
-			"granted_resource_kinds":  []string{},
-			"granted_resource_scopes": []string{},
-		},
-		"methods": map[string]any{
-			"daemon_requests": []string{"health_check", "shutdown"},
-			"extension_services": []string{
+		Methods: compozysdk.InitializeMethods{
+			DaemonRequests: []string{"health_check", "shutdown"},
+			ExtensionServices: []string{
 				"forge/capabilities",
 				"forge/status",
 				"forge/pr_create",
 				"heartbeat/source_poll",
 			},
 		},
-		"runtime": map[string]any{
-			"health_check_interval_ms": 30000,
-			"health_check_timeout_ms":  5000,
-			"shutdown_timeout_ms":      10000,
-			"default_hook_timeout_ms":  5000,
+		Runtime: compozysdk.InitializeRuntime{
+			HealthCheckIntervalMS: 30000,
+			HealthCheckTimeoutMS:  5000,
+			ShutdownTimeoutMS:     10000,
+			DefaultHookTimeoutMS:  5000,
 		},
 	}
 }

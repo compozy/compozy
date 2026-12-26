@@ -6,6 +6,7 @@ import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 
 import { Extension } from "../extension.js";
+import { ExtensionLifecycle } from "../extension-lifecycle.js";
 import { SDK_INPUTS_MIN_COMPOZY_VERSION, SDK_MIN_COMPOZY_VERSION } from "../extension-contract.js";
 import { describeInputsFloor } from "../extension-describe.js";
 import {
@@ -23,6 +24,7 @@ import {
   NotInitializedError,
   ShutdownInProgressError,
   ToolExecutionError,
+  newToolFailure,
 } from "../errors.js";
 import { panel, panelBlocks } from "../panel-blocks.js";
 import { panelLocale, type PanelSession } from "../session-panel.js";
@@ -99,6 +101,68 @@ function initializeFor(extension: Extension): InitializeRequest {
 }
 
 describe("Extension", () => {
+  it("describes and runs one typed hook without starting the RPC server", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const setExitCode = vi.fn();
+    const ready = vi.fn();
+    const extension = new Extension(
+      { name: "example", version: "1.0.0", subprocess: { command: "node", args: ["index.js"] } },
+      {
+        describeProcess: {
+          argv: ["node", "index.js", "--hook", "prompt.post_assemble"],
+          stdin: input,
+          stdout: output,
+          setExitCode,
+        },
+      }
+    );
+    extension.onReady(ready).hook("prompt.post_assemble", { profile: "finance" }, payload => ({
+      prompt: "Hello " + payload.prompt,
+    }));
+    expect(extension.describe().hook_events).toEqual([
+      { event: "prompt.post_assemble", profile: "finance", handler: true },
+    ]);
+    input.end('{"prompt":"world"}');
+    await extension.start();
+    expect(output.read().toString()).toBe('{"prompt":"Hello world"}\n');
+    expect(ready).not.toHaveBeenCalled();
+    expect(setExitCode).toHaveBeenCalledWith(0);
+  });
+
+  it("rejects an unknown one-shot hook before reading stdin", async () => {
+    const extension = new Extension(
+      { name: "example", version: "1.0.0" },
+      {
+        describeProcess: {
+          argv: ["node", "index.js", "--hook", "unknown"],
+          stdout: new PassThrough(),
+          setExitCode: vi.fn(),
+        },
+      }
+    );
+    await expect(extension.start()).rejects.toThrow("No hook handler");
+  });
+
+  it("selects version 1 when a newer host still advertises it", async () => {
+    const pair = createMockTransportPair();
+    const extension = new Extension(
+      { name: "sample", version: "1.0.0" },
+      { transport: pair.extension }
+    );
+    const started = extension.start();
+    const request = { ...initializeFor(extension), protocol_version: "2" };
+    await expect(
+      pair.host.call("initialize", { ...request, supported_protocol_versions: ["2"] })
+    ).rejects.toMatchObject({
+      data: { reason: "unsupported_protocol_version", supported_protocol_versions: ["1"] },
+    });
+    await expect(
+      pair.host.call("initialize", { ...request, supported_protocol_versions: ["2", "1"] })
+    ).resolves.toMatchObject({ protocol_version: "1" });
+    await started;
+  });
+
   it("start performs initialize handshake first", async () => {
     const pair = createMockTransportPair();
     const extension = new Extension(
@@ -215,6 +279,52 @@ describe("Extension", () => {
     expect(ready).toHaveBeenCalledTimes(1);
   });
 
+  it("starts every ready callback and resolves start while the first waits for shutdown", async () => {
+    const harness = new TestHarness();
+    const extension = new Extension(
+      { name: "background", version: "1.0.0" },
+      { readyMode: "background" }
+    );
+    const nested = vi.fn();
+    const second = vi.fn();
+    const drained = vi.fn();
+    extension.onReady(async (_host, _session, { signal }) => {
+      extension.onReady(nested);
+      await once(signal, "abort");
+      drained();
+    });
+    extension.onReady(second);
+
+    await harness.loadExtension(extension);
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(drained).not.toHaveBeenCalled();
+
+    await harness.call("shutdown", { reason: "disable", deadline_ms: 1000 });
+    expect(nested).toHaveBeenCalledTimes(1);
+    expect(drained).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the host time to observe exit even after a full shutdown drain", async () => {
+    vi.useFakeTimers({ toFake: ["performance", "setTimeout", "clearTimeout"] });
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => {
+      throw new Error("process exit");
+    });
+    try {
+      const lifecycle = new ExtensionLifecycle({});
+      lifecycle.onClose(() => new Promise<void>(() => undefined));
+      const closed = lifecycle.close(500);
+      await vi.advanceTimersByTimeAsync(400);
+      await closed;
+      lifecycle.exitIfBusy();
+      expect(exit).not.toHaveBeenCalled();
+      expect(() => vi.advanceTimersByTime(99)).toThrow("process exit");
+      expect(exit).toHaveBeenCalledTimes(1);
+    } finally {
+      exit.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("rejects initialize when required grants are missing", async () => {
     const pair = createMockTransportPair();
     const extension = new Extension(
@@ -282,6 +392,58 @@ describe("Extension", () => {
     });
   });
 
+  it("aborts ready work and closes once on EOF without a shutdown frame", async () => {
+    const input = new PassThrough();
+    const transport = new StdioTransport({ input, output: new PassThrough() });
+    const stderr = new PassThrough();
+    const extension = new Extension({ name: "eof", version: "1.0.0" }, { transport, stderr });
+    const aborted = vi.fn();
+    const closed = new Promise<void>(resolve => {
+      extension.onClose(() => resolve());
+    });
+    extension.onReady((_host, _session, { signal }) => {
+      signal.addEventListener("abort", aborted);
+    });
+    const started = extension.start();
+    input.write(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: initializeFor(extension),
+      }) + "\n"
+    );
+    await started;
+    input.end();
+    await closed;
+    expect(aborted).toHaveBeenCalledTimes(1);
+    expect(stderr.readableLength).toBe(0);
+  });
+
+  it("drains existing requests before acknowledging shutdown", async () => {
+    const harness = new TestHarness();
+    const extension = new Extension({ name: "example", version: "1.0.0" });
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => {
+      finish = resolve;
+    });
+    const order: string[] = [];
+    extension.handle("work", async () => {
+      await pending;
+      return "completed";
+    });
+    await harness.loadExtension(extension);
+    const work = harness.call("work", {}).then(result => {
+      order.push(String(result));
+    });
+    const stop = harness.call("shutdown", { reason: "disable", deadline_ms: 1000 }).then(() => {
+      order.push("closed");
+    });
+    finish();
+    await Promise.all([work, stop]);
+    expect(order).toEqual(["completed", "closed"]);
+  });
+
   it("rejects new work after shutdown begins", async () => {
     const harness = new TestHarness();
     const extension = new Extension({
@@ -289,10 +451,20 @@ describe("Extension", () => {
       version: "0.1.0",
     });
 
+    const closed = vi.fn();
+    let signal: AbortSignal | undefined;
+    extension
+      .onReady((_host, _session, lifecycle) => {
+        signal = lifecycle.signal;
+      })
+      .onClose(closed);
     await harness.loadExtension(extension);
+    expect(signal?.aborted).toBe(false);
     await expect(harness.call("shutdown", { reason: "test", deadline_ms: 1000 })).resolves.toEqual({
       acknowledged: true,
     });
+    expect(signal?.aborted).toBe(true);
+    expect(closed).toHaveBeenCalledTimes(1);
     await expect(harness.call("health_check", {})).rejects.toBeInstanceOf(ShutdownInProgressError);
   });
 
@@ -1143,6 +1315,48 @@ describe("Extension", () => {
     );
     await pair.host.call("initialize", initializeFor(late));
     await expect(started).resolves.toBeDefined();
+  });
+
+  it("separates host refusals from public tool failures", async () => {
+    const harness = new TestHarness();
+    harness.mockHostAPI("sessions/list", () => {
+      throw new InvalidParamsError("Host unavailable");
+    });
+    const extension = new Extension({
+      name: "example",
+      version: "1.0.0",
+      permissions: { requires: ["sessions/list"] },
+    });
+    const options = { readOnly: true, inputSchema: { type: "object" } };
+    extension.tool("list", options, async ({ host }) => {
+      await host.sessions.list();
+    });
+    extension.tool("wrapped", options, async ({ host }) => {
+      try {
+        await host.sessions.list();
+      } catch (cause) {
+        throw new Error("Could not load sessions", { cause });
+      }
+    });
+    extension.tool("missing", options, () => {
+      throw newToolFailure("tool_not_found", "unknown_record", "Record missing", { id: 42 });
+    });
+    await harness.loadExtension(extension);
+    const call = (handler: string) =>
+      harness.call("tools/call", { handler, tool_id: `ext__example__${handler}`, input: {} });
+    await expect(call("list")).rejects.toMatchObject({
+      code: -32010,
+      data: { host_code: -32602, error: "Host unavailable" },
+    });
+    await expect(call("wrapped")).rejects.toMatchObject({
+      code: -32010,
+      data: { host_code: -32602, error: "Could not load sessions" },
+    });
+    await expect(call("missing")).rejects.toMatchObject({
+      code: -32010,
+      message: "Record missing",
+      data: { code: "tool_not_found", domain_code: "unknown_record", details: { id: 42 } },
+    });
   });
 
   it("redacts sensitive tool input from handler errors", async () => {

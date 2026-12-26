@@ -136,3 +136,13 @@ fixture that negotiates `2025-11-25`, gives an `Mcp-Session-Id` and counts the c
 tool two times from one CompozyOS session. Require the counts 1 and 2. Call it from a second CompozyOS session and
 require 1. Restart the fixture and call it again from the first session: require one successful result with count
 1, and one tool run in the fixture log. Stop the first session and require one `DELETE` for its MCP session.
+
+### Local tools and schema choices
+
+Connect a stdio server for each protocol version `2025-06-18`, `2025-03-26`, and `2024-11-05`.
+List its tools and call one tool for each version. Require an error for an unknown version.
+Keep the inbound protocol list unchanged.
+
+Use a tool with two local `$ref` branches under `oneOf`.
+Give each branch a different `const` for the same required field.
+Check that both choices reach the server. Check that an unknown choice fails before dispatch.

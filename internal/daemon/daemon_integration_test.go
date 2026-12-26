@@ -1991,6 +1991,14 @@ metadata:
 body
 `)
 
+		e2etest.ApproveProjectFiles(
+			t,
+			homePaths,
+			workspaceRoot,
+			".compozy/config.toml",
+			".compozy/agents/coder/AGENT.md",
+			".compozy/skills/local-hook/SKILL.md",
+		)
 		resolvedWorkspace := seedDaemonWorkspace(t, homePaths, workspaceRoot)
 		if resolvedWorkspace.ID == resolvedWorkspace.WorkspaceID {
 			t.Fatal("fixture must distinguish registered and durable workspace identities")
@@ -2239,6 +2247,7 @@ command = "/bin/sh"
 args = [".compozy/hooks/capture-loop-execution.sh", ".compozy/loop-execution-enqueued.json"]
 `)
 
+		e2etest.ApproveProjectFiles(t, homePaths, workspaceRoot, ".compozy/config.toml")
 		resolvedWorkspace := seedDaemonWorkspace(t, homePaths, workspaceRoot)
 
 		d, err := New(

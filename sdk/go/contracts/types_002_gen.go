@@ -4,10 +4,12 @@ package contracts
 
 import "time"
 
+// AgentLifecyclePatch captures optional labels for observation events.
 type AgentLifecyclePatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
 
+// AgentLifecyclePayload is shared by spawned, crashed, and stopped hooks.
 type AgentLifecyclePayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -36,6 +38,7 @@ type AgentLifecyclePayload struct {
 	Error           string    `json:"error,omitempty"`
 }
 
+// AgentPreStartPayload is delivered before an agent process starts.
 type AgentPreStartPayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -67,6 +70,7 @@ type AgentRef struct {
 	Label     string `json:"label"`
 }
 
+// AgentSoulConfigProvenancePayload reports the Soul config subset that shaped a read model.
 type AgentSoulConfigProvenancePayload struct {
 	Digest                 string `json:"digest"`
 	Source                 string `json:"source,omitempty"`
@@ -75,18 +79,21 @@ type AgentSoulConfigProvenancePayload struct {
 	ContextProjectionBytes int64  `json:"context_projection_bytes"`
 }
 
+// AgentSoulDeleteParams removes SOUL.md through the managed authoring service.
 type AgentSoulDeleteParams struct {
 	WorkspaceID    string `json:"workspace_id,omitempty"`
 	AgentName      string `json:"agent_name"`
 	ExpectedDigest string `json:"expected_digest"`
 }
 
+// AgentSoulDeleteRequest removes SOUL.md through the managed authoring service.
 type AgentSoulDeleteRequest struct {
 	WorkspaceID    string `json:"workspace_id,omitempty"`
 	AgentName      string `json:"agent_name"`
 	ExpectedDigest string `json:"expected_digest"`
 }
 
+// AgentSoulFrontmatterPayload is the allowlisted strict SOUL.md metadata projection.
 type AgentSoulFrontmatterPayload struct {
 	Version       string   `json:"version,omitempty"`
 	Role          string   `json:"role,omitempty"`
@@ -97,11 +104,13 @@ type AgentSoulFrontmatterPayload struct {
 	Tags          []string `json:"tags,omitempty"`
 }
 
+// AgentSoulGetParams identifies one workspace-visible Soul read model.
 type AgentSoulGetParams struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	AgentName   string `json:"agent_name"`
 }
 
+// AgentSoulHistoryParams lists managed SOUL.md authoring revisions.
 type AgentSoulHistoryParams struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	AgentName   string `json:"agent_name"`
@@ -109,6 +118,7 @@ type AgentSoulHistoryParams struct {
 	Cursor      string `json:"cursor,omitempty"`
 }
 
+// AgentSoulHistoryRequest lists managed SOUL.md authoring revisions.
 type AgentSoulHistoryRequest struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	AgentName   string `json:"agent_name"`
@@ -116,11 +126,13 @@ type AgentSoulHistoryRequest struct {
 	Cursor      string `json:"cursor,omitempty"`
 }
 
+// AgentSoulHistoryResponse returns bounded SOUL.md authoring history.
 type AgentSoulHistoryResponse struct {
 	Revisions  []AgentSoulRevisionPayload `json:"revisions"`
 	NextCursor string                     `json:"next_cursor,omitempty"`
 }
 
+// AgentSoulMutationAfterPayload is delivered after a managed SOUL.md mutation commits.
 type AgentSoulMutationAfterPayload struct {
 	Event            HookEvent `json:"event"`
 	Timestamp        time.Time `json:"timestamp"`
@@ -145,11 +157,13 @@ type AgentSoulMutationAfterPayload struct {
 	NewDigest        string    `json:"new_digest,omitempty"`
 }
 
+// AgentSoulMutationResponse returns the post-mutation read model and audit row.
 type AgentSoulMutationResponse struct {
 	Soul     AgentSoulPayload         `json:"soul"`
 	Revision AgentSoulRevisionPayload `json:"revision"`
 }
 
+// AgentSoulPayload is the full resolved Soul read model for dedicated inspect/authoring surfaces.
 type AgentSoulPayload struct {
 	AgentName        string                             `json:"agent_name,omitempty"`
 	Enabled          bool                               `json:"enabled"`
@@ -170,6 +184,7 @@ type AgentSoulPayload struct {
 	CreatedAt        *time.Time                         `json:"created_at,omitempty"`
 }
 
+// AgentSoulPutParams creates or replaces SOUL.md through the managed authoring service.
 type AgentSoulPutParams struct {
 	WorkspaceID    string `json:"workspace_id,omitempty"`
 	AgentName      string `json:"agent_name"`
@@ -178,6 +193,7 @@ type AgentSoulPutParams struct {
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }
 
+// AgentSoulPutRequest creates or replaces SOUL.md through the managed authoring service.
 type AgentSoulPutRequest struct {
 	WorkspaceID    string `json:"workspace_id,omitempty"`
 	AgentName      string `json:"agent_name"`
@@ -186,8 +202,10 @@ type AgentSoulPutRequest struct {
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }
 
+// AgentSoulRevisionAction describes one managed SOUL.md authoring mutation.
 type AgentSoulRevisionAction string
 
+// AgentSoulRevisionPayload is a redacted SOUL.md authoring history row.
 type AgentSoulRevisionPayload struct {
 	ID             string                             `json:"id"`
 	AgentName      string                             `json:"agent_name"`
@@ -201,6 +219,7 @@ type AgentSoulRevisionPayload struct {
 	CreatedAt      time.Time                          `json:"created_at"`
 }
 
+// AgentSoulRollbackParams restores a prior SOUL.md revision through the managed authoring service.
 type AgentSoulRollbackParams struct {
 	WorkspaceID    string `json:"workspace_id,omitempty"`
 	AgentName      string `json:"agent_name"`
@@ -209,6 +228,7 @@ type AgentSoulRollbackParams struct {
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }
 
+// AgentSoulRollbackRequest restores a prior SOUL.md revision through the managed authoring service.
 type AgentSoulRollbackRequest struct {
 	WorkspaceID    string `json:"workspace_id,omitempty"`
 	AgentName      string `json:"agent_name"`
@@ -217,6 +237,7 @@ type AgentSoulRollbackRequest struct {
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }
 
+// AgentSoulSectionPayload is the compact, context-safe Soul projection for `/agent/context`.
 type AgentSoulSectionPayload struct {
 	Enabled          bool                     `json:"enabled"`
 	Present          bool                     `json:"present"`
@@ -235,6 +256,7 @@ type AgentSoulSectionPayload struct {
 	MaxBodyBytes     int64                    `json:"max_body_bytes,omitempty"`
 }
 
+// AgentSoulSnapshotResolvedPayload is delivered after Soul snapshot/read-model resolution.
 type AgentSoulSnapshotResolvedPayload struct {
 	Event            HookEvent `json:"event"`
 	Timestamp        time.Time `json:"timestamp"`
@@ -251,6 +273,7 @@ type AgentSoulSnapshotResolvedPayload struct {
 	Reason           string    `json:"reason,omitempty"`
 }
 
+// AgentSoulValidateParams validates a proposed SOUL.md body or the current file.
 type AgentSoulValidateParams struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	AgentName   string `json:"agent_name,omitempty"`

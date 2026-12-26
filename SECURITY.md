@@ -8,7 +8,8 @@ The daemon socket has mode `0600`, so only the account of the daemon can open it
 `localhost:2123` by default, has no such limit and no sign-in. Each process of each account on the host can
 use it as an operator, and can start an agent or a terminal that runs as the daemon user. On a host that
 you share with accounts you do not trust, run CompozyOS in its own virtual machine or container network, or
-limit the port with a host firewall rule. See
+limit the port with a host firewall rule. To close the TCP listener entirely, set `enabled = false`
+under `[http]` in the user config and restart the daemon. The CLI still uses the private socket. See
 [Who can use the HTTP port](https://compozy.com/docs/operations/production#who-can-use-the-http-port).
 
 ## Report a vulnerability

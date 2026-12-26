@@ -5,14 +5,8 @@ import { UNBOUNDED_CAP } from "./loop-catalog";
 import { resolveLoopEffectiveConfig } from "./loop-effective-config";
 
 export const LOOP_CEILINGS = {
-  iterationCap: 100,
-  tokens: "20M",
-  wallClock: "7d",
-  noProgressWindow: 10,
-  gateMaxRevisions: 10,
-  /** Numeric forms of the token/wall-clock ceilings the run-form override grid clamps to. */
-  tokensMax: 20_000_000,
-  wallClockMinutes: 7 * 1_440,
+  noProgressWindow: 30,
+  gateMaxRevisions: 64,
 } as const;
 
 /** Compact token count (`500K`, `20M`, `2.4M`); `off` when budgets are unset. */
@@ -116,17 +110,17 @@ export function buildLoopLimits(
     {
       label: LOOP_LIMIT_LABELS(locale).iteration_cap,
       value: effective.iteration_cap === 0 ? UNBOUNDED_CAP : String(effective.iteration_cap),
-      ceiling: m.loops_up_to_iterationcap({ iterationCap: LOOP_CEILINGS.iterationCap }, { locale }),
+      ceiling: m.loops_no_fixed_limit({}, { locale }),
     },
     {
       label: LOOP_LIMIT_LABELS(locale).budget_tokens,
       value: formatTokenBudget(effective.budget_tokens, locale),
-      ceiling: m.loops_up_to_tokens({ tokens: LOOP_CEILINGS.tokens }, { locale }),
+      ceiling: m.loops_no_fixed_limit({}, { locale }),
     },
     {
       label: LOOP_LIMIT_LABELS(locale).budget_wall_sec,
       value: formatWallClock(effective.budget_wall_sec, locale),
-      ceiling: m.loops_up_to_wallclock({ wallClock: LOOP_CEILINGS.wallClock }, { locale }),
+      ceiling: m.loops_no_fixed_limit({}, { locale }),
     },
     {
       label: LOOP_LIMIT_LABELS(locale).budget_on_exceeded,

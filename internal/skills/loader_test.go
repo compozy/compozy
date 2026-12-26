@@ -864,6 +864,41 @@ func TestSkillHookRetiredMatcherCompatibility(t *testing.T) {
 	}
 }
 
+func TestSkillLoopMatcher(t *testing.T) {
+	t.Parallel()
+	t.Run("Should apply the Loop matcher from skill metadata", func(t *testing.T) {
+		t.Parallel()
+		path := writeSkillFile(t, t.TempDir(), filepath.Join("loop-filter", skillFileName), `---
+name: loop-filter
+description: Observe the release Loop
+metadata:
+  compozy:
+    hooks:
+      - event: loop.execution.enqueued
+        command: /bin/echo
+        matcher:
+          loop_name: "release-*"
+          loop_run_id: run
+          node_id: verify
+---
+Body
+`)
+		skill, err := ParseSkillFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := skill.Hooks[0].Matcher
+		payload := hookspkg.LoopContext{LoopName: "release-api", LoopRunID: "run", NodeID: "verify"}
+		if !m.MatchesLoop(payload) {
+			t.Fatal("skill lost a matching event")
+		}
+		payload.LoopName = "deploy"
+		if m.MatchesLoop(payload) {
+			t.Fatal("skill ignored its Loop name")
+		}
+	})
+}
+
 func TestParseSkillFileParsesHookOptionalFields(t *testing.T) {
 	t.Parallel()
 

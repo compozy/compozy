@@ -211,6 +211,9 @@ export function catchUpPolicyLabel(policy?: AutomationCatchUpPolicy, locale = ge
 /** Durable skip reasons the daemon records on a canceled run's `metadata.reason`. */
 const automationSkipReasonLabelsForLocale = (locale = getLocale()) =>
   ({
+    concurrency_limit: m.automation_event_queue_full({}, { locale }),
+    fire_limit: m.automation_event_fire_limit({}, { locale }),
+    sign_in_required: m.automation_event_sign_in({}, { locale }),
     self_overlap: m.automation_skipped({}, { locale }),
     misfire_grace_exceeded: m.automation_missed({}, { locale }),
     "no inputs": m.automation_no_inputs({}, { locale }),
@@ -218,21 +221,25 @@ const automationSkipReasonLabelsForLocale = (locale = getLocale()) =>
 
 export type AutomationSkipReason = keyof ReturnType<typeof automationSkipReasonLabelsForLocale>;
 
-/**
- * Narrow a run's durable skip evidence to a known scheduler skip reason. The
- * daemon records these reasons only on canceled runs, so a non-canceled run is
- * never treated as a skip. Run metadata is an open map, so `metadata.reason`
- * arrives untyped and is matched defensively against the two reasons recorded.
- */
+/** The history and the last-run summary expose the same durable reason. */
+export function parseAutomationSkipReason(reason: unknown): AutomationSkipReason | undefined {
+  switch (reason) {
+    case "self_overlap":
+    case "misfire_grace_exceeded":
+    case "no inputs":
+    case "concurrency_limit":
+    case "fire_limit":
+    case "sign_in_required":
+      return reason;
+    default:
+      return undefined;
+  }
+}
+
 export function automationRunSkipReason(run: AutomationRun): AutomationSkipReason | null {
-  if (run.status !== "canceled") {
-    return null;
-  }
-  const reason = run.metadata?.reason;
-  if (reason === "self_overlap" || reason === "misfire_grace_exceeded" || reason === "no inputs") {
-    return reason;
-  }
-  return null;
+  return run.status === "canceled"
+    ? (parseAutomationSkipReason(run.metadata?.reason) ?? null)
+    : null;
 }
 
 export function automationSkipReasonLabel(
@@ -285,6 +292,9 @@ export interface AutomationLastRunMeta {
 
 const lastRunSkipTextForLocale = (locale = getLocale()) =>
   ({
+    concurrency_limit: m.automation_event_queue_full_detail({}, { locale }),
+    fire_limit: m.automation_event_fire_limit_detail({}, { locale }),
+    sign_in_required: m.automation_event_sign_in_detail({}, { locale }),
     self_overlap: m.automation_last_run_skipped_the_one_before_was_still({}, { locale }),
     misfire_grace_exceeded: m.automation_last_run_missed_compozyos_was_off_at_the({}, { locale }),
     "no inputs": m.automation_last_run_skipped_the_input_command_found_no({}, { locale }),

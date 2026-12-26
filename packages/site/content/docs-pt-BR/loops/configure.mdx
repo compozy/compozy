@@ -7,6 +7,8 @@ description: "Ajuste as verificações, a aprovação humana, a estratégia de n
 
 ## O que você pode ajustar
 
+Para remover um limite salvo, limpe o campo e salve. Em `PUT /config`, `null` remove uma substituição. Os campos omitidos mantêm os valores.
+
 O painel tem quatro grupos que se aplicam às verificações e aos limites já declarados pelo Loop.
 
 - **Verificações** — ative ou desative cada verificação declarada. Para uma verificação genérica do tipo `command`, defina o comando do projeto a executar, como uma suíte de testes ou um linter. Desativar essa verificação desativa também o campo de comando. Uma etapa de avaliação de aceite por `agent-judge` faz parte da estrutura e não pode ser removida aqui.
@@ -71,6 +73,8 @@ A CLI recusa campos desconhecidos antes de chamar o daemon. Assim, um erro de di
 ## Padrões do ciclo de vida
 
 Os campos `max_active_executions_per_workspace` e `reconcile_interval` ficam na tabela de nível superior `[loops]`, acima das tabelas `[loops.defaults.*]` descritas a seguir.
+
+O daemon pode executar quatro coordenadores de Loop ao mesmo tempo. Cada execução tem no máximo um coordenador ativo. Uma decisão lenta ocupa uma vaga.
 
 ```toml
 [loops]

@@ -1,6 +1,8 @@
 package monitor
 
 import (
+	"github.com/compozy/compozy/internal/retry"
+
 	"context"
 	"errors"
 	"time"
@@ -48,14 +50,10 @@ func (s *Service) logInterrupted(item *entry) {
 
 func (s *Service) observe(ctx context.Context, spec Spec, watch Watch) (Outcome, bool) {
 	if spec.Kind == KindTimer {
-		timer := time.NewTimer(spec.Delay)
-		defer timer.Stop()
-		select {
-		case <-ctx.Done():
+		if err := retry.WaitWallClock(ctx, spec.Delay); err != nil {
 			return Outcome{}, false
-		case <-timer.C:
-			return Outcome{Reason: ReasonTimerElapsed}, true
 		}
+		return Outcome{Reason: ReasonTimerElapsed}, true
 	}
 	outcome, err := watch(ctx)
 	if ctx.Err() != nil || errors.Is(err, errWatchQuiesced) {

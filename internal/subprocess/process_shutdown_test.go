@@ -663,7 +663,7 @@ func newStalledShutdownProcess(t *testing.T, frames io.Writer) *Process {
 		shutdownTimeout: 20 * time.Millisecond,
 		postSignalGrace: 10 * time.Millisecond,
 	}
-	process.transport = newTransport(process, defaultMaxMessageBytes)
+	process.transport = newTransport(process, DefaultMaxMessageBytes)
 	return process
 }
 

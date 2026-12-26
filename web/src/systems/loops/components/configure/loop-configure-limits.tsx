@@ -65,6 +65,7 @@ export function LoopConfigureLimits({
                 id={`loop-configure-limit-input-${field.key}`}
                 data-testid={`loop-configure-limit-input-${field.key}`}
                 type="number"
+                step={field.key === "budget_wall_sec" ? "any" : 1}
                 min={0}
                 max={field.ceiling}
                 className="font-mono text-form-input"
@@ -98,7 +99,11 @@ export function LoopConfigureLimits({
             disabled={disabled}
             value={draft.budgetOnExceeded}
             onChange={event =>
-              onChange({ ...draft, budgetOnExceeded: event.target.value as LoopBudgetPolicy })
+              onChange({
+                ...draft,
+                inheritBudgetPolicy: false,
+                budgetOnExceeded: event.target.value as LoopBudgetPolicy,
+              })
             }
           >
             <NativeSelectOption value="halt">
@@ -111,7 +116,8 @@ export function LoopConfigureLimits({
         </div>
       </div>
       <p className="mt-3 border-t border-line-soft pt-3 text-form-hint text-faint">
-        {m.loops_saved_as_the_default_for_future_runs({}, { locale })}
+        {m.loops_saved_as_the_default_for_future_runs({}, { locale })}{" "}
+        {m.loops_budget_between_steps({}, { locale })}
       </p>
     </div>
   );

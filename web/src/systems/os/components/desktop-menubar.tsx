@@ -383,6 +383,7 @@ function DesktopMenubarChrome({
               }
               sections={attention.sections}
               total={attention.notificationTotal}
+              page={attention.notificationPage}
               pending={attention.acknowledging}
               error={attention.acknowledgementError}
               onAcknowledge={attention.onAcknowledge}

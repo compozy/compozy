@@ -79,6 +79,8 @@ type cancelRequestParams struct {
 
 // StdioTransport is a newline-delimited JSON-RPC 2.0 transport over stdio.
 type StdioTransport struct {
+	initialized     func()
+	stderr          io.Writer
 	input           io.Reader
 	output          io.Writer
 	maxMessageBytes int
@@ -119,6 +121,7 @@ func NewStdioTransport(options StdioTransportOptions) *StdioTransport {
 		maxBytes = DefaultMaxMessageBytes
 	}
 	return &StdioTransport{
+		stderr:          os.Stderr,
 		input:           input,
 		output:          output,
 		maxMessageBytes: maxBytes,
@@ -170,6 +173,9 @@ func (t *StdioTransport) Call(ctx context.Context, method string, params any, re
 	if ctx == nil {
 		return errors.New("transport: context is required")
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	cleanMethod := strings.TrimSpace(method)
 	if cleanMethod == "" {
 		return NewInvalidParamsError("method is required", nil)
@@ -212,29 +218,33 @@ func (t *StdioTransport) Call(ctx context.Context, method string, params any, re
 
 	select {
 	case raw := <-pending.result:
-		if result == nil || len(raw) == 0 {
-			return nil
-		}
-		if err := json.Unmarshal(raw, result); err != nil {
-			return wrapTransportError("transport: decode response", err)
-		}
-		return nil
+		return decodeCallResult(raw, result)
 	case err := <-pending.err:
 		return err
 	case <-ctx.Done():
-		t.removePending(key)
-		t.sendCancel(id)
-		return ctx.Err()
-	case <-t.done:
-		t.removePending(key)
-		t.mu.Lock()
-		err := t.err
-		t.mu.Unlock()
-		if err == nil {
-			err = errors.New("transport closed")
+		if t.removePending(key) {
+			t.sendCancel(id)
+			return ctx.Err()
 		}
+	case <-t.done:
+	}
+	// A response or transport failure already owns this slot. It must deliver exactly one answer.
+	select {
+	case raw := <-pending.result:
+		return decodeCallResult(raw, result)
+	case err := <-pending.err:
 		return err
 	}
+}
+
+func decodeCallResult(raw json.RawMessage, result any) error {
+	if result == nil || len(raw) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(raw, result); err != nil {
+		return wrapTransportError("transport: decode response", err)
+	}
+	return nil
 }
 
 func (t *StdioTransport) start(ctx context.Context) error {
@@ -376,32 +386,41 @@ func (t *StdioTransport) dispatchResponse(
 	}
 }
 
-func (t *StdioTransport) sendResult(id json.RawMessage, result any) {
+type frameSizeError struct{ length, limit int }
+
+func (e *frameSizeError) Error() string { return fmt.Sprintf("message exceeds %d bytes", e.limit) }
+
+func (t *StdioTransport) sendResult(id json.RawMessage, result any) bool {
 	raw, err := json.Marshal(result)
 	if err != nil {
 		t.sendError(id, NewInternalError(err.Error()))
-		return
+		return false
 	}
-	if len(raw) == 0 {
-		raw = json.RawMessage("null")
+	err = t.writeFrame(responseFrame{JSONRPC: JSONRPCVersion, ID: cloneRawMessage(id), Result: raw})
+	if size, ok := errors.AsType[*frameSizeError](err); ok {
+		t.sendError(
+			id,
+			NewInternalError(fmt.Sprintf("The result is %d bytes. The limit is %d bytes.", size.length, size.limit)),
+		)
+		return false
 	}
-	if err := t.writeFrame(responseFrame{
-		JSONRPC: JSONRPCVersion,
-		ID:      cloneRawMessage(id),
-		Result:  raw,
-	}); err != nil {
+	if err != nil {
 		t.fail(err)
+		return false
 	}
+	return true
 }
 
-func (t *StdioTransport) sendError(id json.RawMessage, err *RPCError) {
-	obj := err.object()
-	if writeErr := t.writeFrame(responseFrame{
-		JSONRPC: JSONRPCVersion,
-		ID:      cloneRawMessage(id),
-		Error:   &obj,
-	}); writeErr != nil {
-		t.fail(writeErr)
+func (t *StdioTransport) sendError(id json.RawMessage, rpc *RPCError) {
+	obj := rpc.object()
+	frame := responseFrame{JSONRPC: JSONRPCVersion, ID: cloneRawMessage(id), Error: &obj}
+	err := t.writeFrame(frame)
+	if _, large := errors.AsType[*frameSizeError](err); large {
+		frame.Error = &JSONRPCErrorObject{Code: -32603, Message: "Error exceeds the message limit"}
+		err = t.writeFrame(frame)
+	}
+	if err != nil {
+		t.fail(err)
 	}
 }
 
@@ -411,7 +430,7 @@ func (t *StdioTransport) writeFrame(frame any) error {
 		return wrapTransportError("transport: marshal frame", err)
 	}
 	if len(encoded) > t.maxMessageBytes {
-		return fmt.Errorf("message exceeds %d bytes", t.maxMessageBytes)
+		return &frameSizeError{length: len(encoded), limit: t.maxMessageBytes}
 	}
 	t.writeMu.Lock()
 	defer t.writeMu.Unlock()
@@ -448,10 +467,12 @@ func (t *StdioTransport) fail(err error) {
 	})
 }
 
-func (t *StdioTransport) removePending(key string) {
+func (t *StdioTransport) removePending(key string) bool {
 	t.mu.Lock()
+	defer t.mu.Unlock()
+	_, owned := t.pending[key]
 	delete(t.pending, key)
-	t.mu.Unlock()
+	return owned
 }
 
 func pendingKey(id json.RawMessage) string {

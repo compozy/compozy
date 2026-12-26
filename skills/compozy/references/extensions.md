@@ -520,6 +520,9 @@ input. When a built-in must be removed for good, ask the operator to run the CLI
 
 ## Authoring And Dev Loop
 
+Reserve stdout for JSON-RPC and send logs to stderr. After five consecutive failures, the supervisor disables the affected profile.
+Read the cause and redacted logs before you enable the extension again. A daemon restart preserves the disabled state.
+
 Authoring runs `init` → `build` → `validate` → `dev` → `reload` → `logs` → `publish`. Native tool IDs
 and risk flags live in `references/native-tools-management.md`; what goes in the code lives in
 `references/extension-authoring.md`. CLI parity is

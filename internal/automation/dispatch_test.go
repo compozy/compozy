@@ -1805,6 +1805,37 @@ func TestDispatchRequestValidateRejectsInvalidShapes(t *testing.T) {
 	}
 }
 
+func TestDispatchInternalEventLimit(t *testing.T) {
+	t.Parallel()
+	t.Run("Should record the refused event without counting it as another fire", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		runs := newMemoryRunStore()
+		creator := newRecordingSessionCreator()
+		dispatcher := newTestDispatcher(t, creator, runs)
+		trigger := testEventTrigger(AutomationScopeGlobal, "review", "", sessionEventStopped)
+		trigger.FireLimit.Max = 1
+		req := DispatchRequest{
+			Kind: DispatchKindTrigger, Trigger: &trigger,
+			Envelope: &ActivationEnvelope{
+				Scope: AutomationScopeGlobal, Source: ActivationSourceObserver,
+				Kind: sessionEventStopped, Data: map[string]any{"session_id": "source"},
+			},
+		}
+		if _, err := dispatcher.Dispatch(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+		canceled, err := dispatcher.Dispatch(ctx, req)
+		if _, limited := errors.AsType[*FireLimitError](err); !limited || canceled == nil ||
+			canceled.Status != RunCancelled || canceled.Metadata[SchedulerSkipReasonMetadataKey] != "fire_limit" {
+			t.Fatalf("refused run = %+v, error = %v", canceled, err)
+		}
+		if got := len(creator.promptCalls()); got != 1 {
+			t.Fatalf("prompt calls = %d, want 1", got)
+		}
+	})
+}
+
 func TestDispatchTriggerRendersPromptTemplateAndUsesTriggerMetadata(t *testing.T) {
 	t.Parallel()
 

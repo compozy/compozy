@@ -8,10 +8,13 @@ import (
 )
 
 const (
-	CapabilitySessionSubscriber           = "session.subscriber"
+	// CapabilitySessionSubscriber advertises session change notifications.
+	CapabilitySessionSubscriber = "session.subscriber"
+	// ExtensionServiceMethodSessionsChanged identifies an incoming session change.
 	ExtensionServiceMethodSessionsChanged = "sessions/changed"
 )
 
+// SessionChangedNotification describes a session change for a subscriber.
 type SessionChangedNotification = contracts.SessionChangedNotification
 
 // SessionSubscriber registers a handler for at-most-once session change notifications.

@@ -346,6 +346,7 @@ func prepareRuntimeLayout(t testing.TB, opts *RuntimeHarnessOptions) runtimeLayo
 	}
 	config := SeedConfig(t, homePaths, configSeed)
 	workspaceRoot := SeedWorkspace(t, opts.Workspace)
+	ApproveProjectFiles(t, homePaths, workspaceRoot, opts.Workspace.ApprovedFiles...)
 	artifacts := NewArtifactCollector(t)
 	mockAgents := registerMockAgents(t, homePaths, artifacts, opts.MockAgents)
 

@@ -227,17 +227,10 @@ func (h *BaseHandlers) StreamLoopRunEvents(c *gin.Context) {
 		h.respondProfileReadScopeError(c, err)
 		return
 	}
-	afterSeq, err := parseLastEventID(c.GetHeader("Last-Event-ID"), h.transportName())
-	if err != nil {
-		h.respondError(c, http.StatusBadRequest, fmt.Errorf("%w: %v", looppkg.ErrValidation, err))
+	afterSeq, ok := h.loopEventCursor(c)
+	if !ok {
 		return
 	}
-	querySeq, err := ParseOptionalInt64(c.Query("after_sequence"))
-	if err != nil {
-		h.respondLoopError(c, fmt.Errorf("%w: after_sequence query: %v", looppkg.ErrValidation, err))
-		return
-	}
-	afterSeq = max(afterSeq, querySeq)
 	writer, err := PrepareSSE(c)
 	if err != nil {
 		h.logSSEWriteFailure("loop_events", err)
@@ -253,6 +246,8 @@ func (h *BaseHandlers) StreamLoopRunEvents(c *gin.Context) {
 	currentInterval := pollInterval
 	timer := time.NewTimer(currentInterval)
 	defer timer.Stop()
+	keepAlive := newSSEKeepAlive()
+	defer keepAlive.Stop()
 	for {
 		events, err := service.ListLoopRunEvents(
 			c.Request.Context(),
@@ -287,6 +282,10 @@ func (h *BaseHandlers) StreamLoopRunEvents(c *gin.Context) {
 		}
 		timer.Reset(currentInterval)
 		select {
+		case <-keepAlive.C:
+			if err := WriteSSEComment(writer, sessionStreamKeepAliveComment); err != nil {
+				return
+			}
 		case <-c.Request.Context().Done():
 			return
 		case <-h.StreamDoneChannel():
@@ -371,4 +370,18 @@ func (h *BaseHandlers) respondLoopError(c *gin.Context, err error) {
 		return
 	}
 	h.respondError(c, StatusForLoopError(err), err)
+}
+
+func (h *BaseHandlers) loopEventCursor(c *gin.Context) (int64, bool) {
+	afterSeq, err := parseLastEventID(c.GetHeader("Last-Event-ID"), h.transportName())
+	if err != nil {
+		h.respondError(c, http.StatusBadRequest, fmt.Errorf("%w: %v", looppkg.ErrValidation, err))
+		return 0, false
+	}
+	querySeq, err := ParseOptionalInt64(c.Query("after_sequence"))
+	if err != nil {
+		h.respondLoopError(c, fmt.Errorf("%w: after_sequence query: %v", looppkg.ErrValidation, err))
+		return 0, false
+	}
+	return max(afterSeq, querySeq), true
 }

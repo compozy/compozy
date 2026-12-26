@@ -10,14 +10,17 @@ func (n *hooksNotifier) DispatchLoopExecutionEnqueued(
 	ctx context.Context,
 	payload hooks.LoopExecutionEnqueuedPayload,
 ) (hooks.LoopExecutionEnqueuedPayload, error) {
-	result, err := n.dispatchRuntime(
-		ctx,
-		hooks.HookLoopExecutionEnqueued,
-		payload,
-		hookRuntime.DispatchLoopExecutionEnqueued,
-	)
+	result, err := n.ObserveLoopExecutionEnqueued(ctx, payload)
 	n.notifyLoopExecutionEnqueuedObservers(ctx, result)
 	return result, err
+}
+
+// ObserveLoopExecutionEnqueued delivers public hooks without activating an already scheduled worker twice.
+func (n *hooksNotifier) ObserveLoopExecutionEnqueued(
+	ctx context.Context,
+	payload hooks.LoopExecutionEnqueuedPayload,
+) (hooks.LoopExecutionEnqueuedPayload, error) {
+	return n.dispatchRuntime(ctx, hooks.HookLoopExecutionEnqueued, payload, hookRuntime.DispatchLoopExecutionEnqueued)
 }
 
 func (n *hooksNotifier) DispatchLoopExecutionPreClaim(

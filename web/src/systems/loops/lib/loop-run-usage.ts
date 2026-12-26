@@ -210,9 +210,10 @@ export function usageNote(run: LoopRunRecord, locale = getLocale()): string | nu
   if (run.status === "needs-approval" && escalate) {
     return m.loops_cost_is_an_estimate_tokens_rate_never_a_3({}, { locale });
   }
-  return escalate
+  const policy = escalate
     ? m.loops_cost_is_an_estimate_tokens_rate_never_a_2({}, { locale })
     : m.loops_cost_is_an_estimate_tokens_rate_never_a({}, { locale });
+  return [policy, m.loops_budget_between_steps({}, { locale })].join(" ");
 }
 
 export function usageSnapshotFacts(

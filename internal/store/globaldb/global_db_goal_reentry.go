@@ -198,6 +198,7 @@ func (g *GoalRepo) reserveGoalReentrySuccessor(
 			"successor segment already existed before grant",
 		)
 	}
+	trackLoopReservation(exec, &successor)
 	return successor, nextEpoch, grantID, nil
 }
 

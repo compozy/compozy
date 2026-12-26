@@ -135,6 +135,9 @@ func TestExtensionToolProviderSubprocessIntegration(t *testing.T) {
 		if !errors.Is(err, toolspkg.ErrToolBackendFailed) {
 			t.Fatalf("Registry.Call() error = %v, want ErrToolBackendFailed", err)
 		}
+		if detail, ok := errors.AsType[*toolspkg.ToolError](err); !ok || detail.PublicMessage != "handler failed" {
+			t.Fatalf("Registry.Call() lost the public reason: %#v", detail)
+		}
 	})
 
 	t.Run("Should propagate cancellation to subprocess tool calls", func(t *testing.T) {

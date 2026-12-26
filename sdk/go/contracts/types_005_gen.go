@@ -185,6 +185,7 @@ type BrowserOpenParams struct {
 	ReuseExisting  bool      `json:"reuse_existing,omitempty"`
 }
 
+// BrowserPayload excludes cookies, request headers, console text, login reasons and DOM content.
 type BrowserPayload struct {
 	Event         HookEvent         `json:"event"`
 	Timestamp     time.Time         `json:"timestamp"`
@@ -204,6 +205,7 @@ type BrowserPayload struct {
 	VaultTainted  bool              `json:"vault_tainted,omitempty"`
 }
 
+// BrowserProfileSummary keeps the public schema name when generators inspect the Go type.
 type BrowserProfileSummary struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`

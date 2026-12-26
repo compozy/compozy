@@ -91,7 +91,7 @@ for await (const frame of compozy.events("streamSession", {
 }
 ```
 
-Você deve receber um `transcript_snapshot`, seguido de eventos `transcript_delta` conforme a sessão muda. Salve a sequência consumida e informe `query: { after_sequence }` em uma nova assinatura. O SDK reconecta fluxos de eventos interrompidos e tenta novamente após respostas 5xx usando `Last-Event-ID`. O intervalo começa em 500 ms e dobra até chegar a 8 segundos. Após 20 tentativas consecutivas sem sucesso, o SDK para. Receber um frame zera o contador. Uma resposta 4xx interrompe a operação imediatamente com `CompozyApiError`. Dados de evento malformados geram `CompozyStreamError`. Cancele o sinal para encerrar a assinatura.
+Você deve receber um `transcript_snapshot`, seguido de eventos `transcript_delta` conforme a sessão muda. Salve a sequência consumida e informe `query: { after_sequence }` em uma nova assinatura. O SDK reconecta fluxos de eventos interrompidos e tenta novamente após respostas 5xx usando `Last-Event-ID`. O intervalo começa em 500 ms e dobra até chegar a 8 segundos. Após 20 tentativas consecutivas sem sucesso, o SDK para. Um frame ou uma conexão de pelo menos 30 segundos zera o contador. Uma resposta 4xx interrompe a operação imediatamente com `CompozyApiError`. Dados de evento malformados geram `CompozyStreamError`. Cancele o sinal para encerrar a assinatura.
 
 `events()` também reconecta após um encerramento normal pelo servidor. Use `controller.abort()` quando não quiser mais atualizações, inclusive após um evento `session_stopped`. Caso contrário, o cliente pode assinar novamente uma sessão encerrada. No Go, os fluxos retornam `io.EOF` quando o servidor os fecha.
 
@@ -124,6 +124,7 @@ Instale `@compozy/cli` junto com o cliente. Em seguida, use o ponto de entrada e
 ```ts
 import { Compozy } from "@compozy/client/node";
 
+// O limite é opcional. Sem ele, o cliente aguarda a migração.
 const compozy = await Compozy.start({
   home: "/tmp/my-app-home",
   timeoutMs: 30000,

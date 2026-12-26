@@ -17,7 +17,7 @@ func (discardWriteCloser) Close() error {
 
 func BenchmarkTransportWriteJSONRequest(b *testing.B) {
 	process := &Process{stdin: discardWriteCloser{Writer: io.Discard}}
-	transport := newTransport(process, defaultMaxMessageBytes)
+	transport := newTransport(process, DefaultMaxMessageBytes)
 	request := rpcRequest{
 		JSONRPC: jsonRPCVersion,
 		ID:      json.RawMessage(`42`),

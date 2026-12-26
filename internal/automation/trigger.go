@@ -69,9 +69,10 @@ var (
 )
 
 const (
-	webhookSignaturePrefix = "sha256="
-	sessionEventCreated    = modelpkg.TriggerEventSessionCreated
-	sessionEventStopped    = modelpkg.TriggerEventSessionStopped
+	webhookSignaturePrefix         = "sha256="
+	webhookDeliverySignaturePrefix = "v2="
+	sessionEventCreated            = modelpkg.TriggerEventSessionCreated
+	sessionEventStopped            = modelpkg.TriggerEventSessionStopped
 )
 
 // DefaultWebhookFreshnessWindow is the default accepted clock skew for webhook requests.
@@ -174,6 +175,7 @@ type TriggerEngine struct {
 	localExecution func() error
 	workAdmission  admission.Checker
 	dispatcher     TriggerDispatcher
+	events         *eventAdmission
 	logger         *slog.Logger
 	now            func() time.Time
 

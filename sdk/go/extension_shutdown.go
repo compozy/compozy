@@ -57,6 +57,9 @@ func (e *Extension) handleShutdown(
 	if readyLifecycle != nil {
 		readyLifecycle.stop()
 	}
+	if transport, ok := e.transport.(*StdioTransport); ok {
+		transport.drainHandlers(ctx, deadline)
+	}
 	if handler == nil {
 		return ShutdownResponse{Acknowledged: true}, nil
 	}

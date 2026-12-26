@@ -261,6 +261,45 @@ func TestGlobalDBLoopExecutionLeaseAdversarialFencing(t *testing.T) {
 	})
 }
 
+// An active gate must leave capacity for unrelated Loop runs. Claims still share one global pool.
+func TestGlobalDBCoordinatorPool(t *testing.T) {
+	t.Parallel()
+	t.Run("Should claim independent runs up to the configured capacity", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		now := time.Date(2026, 7, 19, 10, 0, 0, 0, time.UTC)
+		svc := newExecutionServiceForTest(
+			t,
+			db,
+			func() time.Time { return now },
+			execution.WithCoordinatorConcurrency(2),
+		)
+		ws := registerWorkspaceForGlobalTests(t, db, "pooled-coordinators", t.TempDir())
+		for idx, id := range []string{"a", "b", "c"} {
+			run := seedAdversarialLoopRun(ctx, t, db, "run-coord-"+id, ws, store.DefaultProfileID, now)
+			coord := execution.Execution{
+				ID:          "exec-coord-" + id,
+				ProfileID:   store.DefaultProfileID,
+				WorkspaceID: ws,
+				LoopRunID:   string(run.ID),
+				Kind:        execution.KindCoordinator,
+				Status:      execution.StatusQueued,
+				QueuedAt:    now,
+			}
+			seedLoopExecutionForTest(ctx, t, db, &coord)
+			_, err := svc.Claim(
+				ctx,
+				execution.ClaimRequest{Key: coord.Key(), LeaseDuration: time.Minute, At: now},
+				coordinatorActorContextForTest(),
+			)
+			if (idx < 2 && err != nil) || (idx == 2 && !errors.Is(err, execution.ErrActiveCoordinatorLease)) {
+				t.Fatalf("claim %d: %v", idx, err)
+			}
+		}
+	})
+}
+
 func TestGlobalDBLoopExecutionWorkspaceActiveCap(t *testing.T) {
 	t.Parallel()
 

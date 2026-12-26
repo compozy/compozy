@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -18,6 +19,26 @@ import (
 )
 
 func TestDeliverPromptEventStream(t *testing.T) {
+	t.Run("Should keep a quiet turn connected without adding a message", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			writer := &bufferFlusher{}
+			shutdown := make(chan struct{})
+			events := make(chan acp.AgentEvent)
+			time.AfterFunc(41*time.Second, func() { close(shutdown) })
+			core.DeliverPromptEventStream(
+				t.Context(),
+				shutdown,
+				events,
+				func() {},
+				core.NewPromptStreamEncoder(time.Now),
+				writer,
+			)
+			if got := writer.String(); got != ": keepalive\n\n: keepalive\n\n" {
+				t.Fatalf("idle stream = %q", got)
+			}
+		})
+	})
 	t.Run("Should stream provider diagnostics before the terminal error and finish", func(t *testing.T) {
 		t.Parallel()
 		at := time.Date(2026, 9, 5, 12, 0, 0, 0, time.UTC)

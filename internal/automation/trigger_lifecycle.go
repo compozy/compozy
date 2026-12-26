@@ -53,6 +53,25 @@ func (e *TriggerEngine) Shutdown(ctx context.Context) error {
 	return nil
 }
 
+// replaceRegistrations installs the validated indexes from an unpublished projection.
+// The manager serializes publication. The staged engine takes the old indexes for disposal.
+func (e *TriggerEngine) replaceRegistrations(staged *TriggerEngine) {
+	staged.mu.Lock()
+	defer staged.mu.Unlock()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	e.registrations, staged.registrations = staged.registrations, e.registrations
+	e.webhookIndex, staged.webhookIndex = staged.webhookIndex, e.webhookIndex
+	for id := range e.fireLimitHolds {
+		previous := staged.registrations[id]
+		current, registered := e.registrations[id]
+		if !registered || !sameTriggerLimit(&previous.Trigger, &current.Trigger) {
+			delete(e.fireLimitHolds, id)
+		}
+	}
+}
+
 // Register adds a new trigger definition to the runtime.
 func (e *TriggerEngine) Register(registration TriggerRegistration) error {
 	normalized, err := normalizeTriggerRegistration(registration)
@@ -263,12 +282,7 @@ func (e *TriggerEngine) authenticateWebhook(
 	if err != nil {
 		return TriggerRegistration{}, nil, err
 	}
-	if err := ValidateWebhookSignature(
-		webhookSecret,
-		request.Timestamp,
-		request.Payload,
-		request.Signature,
-	); err != nil {
+	if err := validateWebhookDelivery(webhookSecret, request); err != nil {
 		forgetSecret()
 		return TriggerRegistration{}, nil, err
 	}

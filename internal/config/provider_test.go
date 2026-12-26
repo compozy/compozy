@@ -4174,6 +4174,31 @@ func TestResolveAgentAppliesOperatorOverride(t *testing.T) {
 		}
 	})
 
+	t.Run("Should let a project tighten the default without raising a stricter agent level", func(t *testing.T) {
+		t.Parallel()
+		const project = "[agents.overrides.orchestrator]\npermissions = 'approve-reads'\n"
+		const user = "[permissions]\nmode = 'approve-all'\n"
+		for _, layer := range []string{"", "[agents.overrides.orchestrator]\nmodel = 'user-model'\n"} {
+			cfg := loadWithOverrides(t, user+layer, project)
+			for _, authored := range []string{"", "approve-all", "deny-all"} {
+				agent := bundled
+				agent.Permissions = authored
+				want := "approve-reads"
+				if authored == "deny-all" {
+					want = authored
+				}
+				got, err := cfg.ResolveAgent(agent)
+				if err != nil || got.Permissions != want {
+					t.Fatalf("authored %q: permissions = %q, want %q, err = %v", authored, got.Permissions, want, err)
+				}
+			}
+		}
+		cfg := loadWithOverrides(t, user+"[agents.overrides.orchestrator]\npermissions = 'deny-all'\n", project)
+		if got := cfg.ApplyAgentOverride(bundled); got.Permissions != "deny-all" {
+			t.Fatalf("project raised the operator override to %q", got.Permissions)
+		}
+	})
+
 	t.Run("Should merge a workspace layer per field over the global override", func(t *testing.T) {
 		t.Parallel()
 		cfg := loadWithOverrides(t,

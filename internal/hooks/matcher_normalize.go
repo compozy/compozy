@@ -1,6 +1,31 @@
 package hooks
 
-import "strings"
+import (
+	"cmp"
+	"strings"
+)
+
+// HookMatcherInput accepts the documented flat Loop fields and preserves nested declarations.
+type HookMatcherInput struct {
+	HookMatcher `       yaml:",inline"`
+	LoopName    string `yaml:"loop_name,omitempty"   json:"loop_name,omitempty"`
+	LoopRunID   string `yaml:"loop_run_id,omitempty" json:"loop_run_id,omitempty"`
+	NodeID      string `yaml:"node_id,omitempty"     json:"node_id,omitempty"`
+}
+
+// Matcher uses the flat field when both forms specify a value.
+func (i HookMatcherInput) Matcher() HookMatcher {
+	m := i.HookMatcher
+	var a AutonomyMatcher
+	if m.Autonomy != nil {
+		a = *m.Autonomy
+	}
+	a.LoopName = cmp.Or(strings.TrimSpace(i.LoopName), a.LoopName)
+	a.LoopRunID = cmp.Or(strings.TrimSpace(i.LoopRunID), a.LoopRunID)
+	a.NodeID = cmp.Or(strings.TrimSpace(i.NodeID), a.NodeID)
+	m.Autonomy = normalizeAutonomyMatcher(&a)
+	return m
+}
 
 func (m HookMatcher) matchSessionContext(payload SessionContext, includeSessionType bool) bool {
 	if !matchStringField(m.AgentName, payload.AgentName) {
