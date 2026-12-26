@@ -51,6 +51,7 @@ Expect `rewind_fence_conflict` and verify the newer turn continues.
 3. Verify that **Rewind** stays available and the notice does not mention a running turn.
 4. Cancel the preview. Verify that the request and access remain active.
 5. Open the preview again and confirm. Verify that the pending request closes and password access ends.
+6. Repeat after an agent crash with a pending password request. Verify the warning without restarting the session.
 
 ### Confirm file changes
 
