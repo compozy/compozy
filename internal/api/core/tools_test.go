@@ -331,7 +331,7 @@ func TestToolHandlersProjectSelectedProfileCatalog(t *testing.T) {
 			"/tools?workspace_id=ws-owner&view=summary": http.StatusOK,
 			path + "&view=other":                        http.StatusBadRequest,
 		} {
-			request := httptest.NewRequest(http.MethodGet, url, http.NoBody)
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, url, http.NoBody)
 			request.Header.Set("If-None-Match", "W/"+tag)
 			response := httptest.NewRecorder()
 			engine.ServeHTTP(response, request)
