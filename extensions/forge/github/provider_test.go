@@ -1730,11 +1730,17 @@ func TestProviderGraphQL(t *testing.T) {
 						return testCase.detail
 					}
 					total := max(testCase.total, len(testCase.nodes))
-					return fmt.Sprintf(`{"data":{"repository":{"object":{"oid":"head-a","statusCheckRollup":{"contexts":{`+
-						`"totalCount":%d,"checkRunCountsByState":[{"state":%q,"count":%d},{"state":%q,"count":1}],`+
-						`"statusContextCountsByState":[],"nodes":[%s],"pageInfo":{"hasNextPage":%t,"endCursor":"more"}}}}}}}`,
-						total, testCase.conclusions, total-1, graphCheckCancelled,
-						strings.Join(testCase.nodes, ","), total > len(testCase.nodes))
+					return fmt.Sprintf(
+						`{"data":{"repository":{"object":{"oid":"head-a","statusCheckRollup":{"contexts":{`+
+							`"totalCount":%d,"checkRunCountsByState":[{"state":%q,"count":%d},{"state":%q,"count":1}],`+
+							`"statusContextCountsByState":[],"nodes":[%s],"pageInfo":{"hasNextPage":%t,"endCursor":"more"}}}}}}}`,
+						total,
+						testCase.conclusions,
+						total-1,
+						graphCheckCancelled,
+						strings.Join(testCase.nodes, ","),
+						total > len(testCase.nodes),
+					)
 				})
 				defer closeServer()
 				got, err := provider.Status(t.Context(), graphTopicRequest())

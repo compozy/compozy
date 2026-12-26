@@ -361,6 +361,9 @@ func newReferenceHarness(t *testing.T, repoRoot string) *referenceHarness {
 	referenceWriteProviderConfig(t, homePaths, acpmock.ProviderName, command)
 	referenceWriteAgentDef(t, homePaths, "coder", command)
 	harness.workspace = referenceSeedWorkspace(t, homePaths, cfg, filepath.Join(t.TempDir(), "workspace"))
+	// Both registration and daemon startup read the embedded Forge manifest.
+	// The later daemon cleanup runs before the version returns to the suite baseline.
+	t.Cleanup(version.OverrideVersionForTesting("0.7.9"))
 	referenceDisableBundledExtensions(t, homePaths)
 
 	logger := slog.New(slog.NewTextHandler(harness.logBuffer, nil))
@@ -400,8 +403,6 @@ func newReferenceHarness(t *testing.T, repoRoot string) *referenceHarness {
 
 func referenceDisableBundledExtensions(t *testing.T, homePaths compozyconfig.HomePaths) {
 	t.Helper()
-	// This serial harness loads Forge with subprocess inputs before it starts the daemon.
-	defer version.OverrideVersionForTesting("0.7.9")()
 
 	db, err := globaldb.OpenGlobalDB(testutil.Context(t), homePaths.DatabaseFile)
 	if err != nil {
