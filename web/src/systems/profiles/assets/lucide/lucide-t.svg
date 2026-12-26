@@ -752,5 +752,57 @@
     <symbol id="tv-2" viewBox="0 0 24 24">
       <use href="#tv-minimal" />
     </symbol>
+    <symbol id="carets-to-axis-dashed-horizontal" viewBox="0 0 24 24">
+      <path d="M10 12H8" />
+      <path d="M16 12h-2" />
+      <path d="M22 12h-2" />
+      <path d="M4 12H2" />
+      <path d="M7.298 20.288A1 1 0 0 0 8 22h8a1 1 0 0 0 .703-1.712l-3.991-3.99a1 1 0 0 0-1.424-.001z" />
+      <path d="M7.298 3.712A1 1 0 0 1 8 2h8a1 1 0 0 1 .703 1.712l-3.991 3.99a1 1 0 0 1-1.424.001z" />
+    </symbol>
+    <symbol id="carets-to-axis-dashed-vertical" viewBox="0 0 24 24">
+      <path d="M12 14v2" />
+      <path d="M12 20v2" />
+      <path d="M12 2v2" />
+      <path d="M12 8v2" />
+      <path d="M20.288 16.703A1 1 0 0 0 22 16V8a1 1 0 0 0-1.712-.703l-3.99 3.991a1 1 0 0 0-.001 1.424z" />
+      <path d="M3.712 16.703A1 1 0 0 1 2 16V8a1 1 0 0 1 1.712-.703l3.99 3.991a1 1 0 0 1 .001 1.424z" />
+    </symbol>
+    <symbol id="columns-3-cog" viewBox="0 0 24 24">
+      <path d="M10.6 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5.6" />
+      <path d="m14.305 19.53.923-.382" />
+      <path d="M15 3v7.6" />
+      <path d="m15.229 16.852-.924-.383" />
+      <path d="m16.852 15.228-.383-.923" />
+      <path d="m16.852 20.772-.383.924" />
+      <path d="m19.148 15.228.383-.923" />
+      <path d="m19.53 21.696-.382-.924" />
+      <path d="m20.773 16.852.922-.383" />
+      <path d="m20.773 19.148.922.383" />
+      <path d="M9 3v18" />
+      <circle cx="18" cy="18" r="3" />
+    </symbol>
+    <symbol id="square-dashed-text" viewBox="0 0 24 24">
+      <path d="M14 21h1" />
+      <path d="M14 3h1" />
+      <path d="M19 3a2 2 0 0 1 2 2" />
+      <path d="M21 14v1" />
+      <path d="M21 19a2 2 0 0 1-2 2" />
+      <path d="M21 9v1" />
+      <path d="M3 14v1" />
+      <path d="M3 9v1" />
+      <path d="M5 21a2 2 0 0 1-2-2" />
+      <path d="M5 3a2 2 0 0 0-2 2" />
+      <path d="M7 12h10" />
+      <path d="M7 16h6" />
+      <path d="M7 8h8" />
+      <path d="M9 21h1" />
+      <path d="M9 3h1" />
+    </symbol>
+    <symbol id="square-terminal" viewBox="0 0 24 24">
+      <path d="m7 11 2-2-2-2" />
+      <path d="M11 13h4" />
+      <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+    </symbol>
   </defs>
 </svg>

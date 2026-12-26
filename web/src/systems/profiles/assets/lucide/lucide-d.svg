@@ -446,5 +446,26 @@
     <symbol id="dot-square" viewBox="0 0 24 24">
       <use href="#square-dot" />
     </symbol>
+    <symbol id="circle-divide" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="10" />
+      <line x1="8" x2="16" y1="12" y2="12" />
+      <line x1="12" x2="12" y1="16" y2="16" />
+      <line x1="12" x2="12" y1="8" y2="8" />
+    </symbol>
+    <symbol id="cloud-download" viewBox="0 0 24 24">
+      <path d="M12 21v-8" />
+      <path d="M5 16.748A7 7 0 1 1 15.71 9h1.79a4.5 4.5 0 0 1 1.5 8.742" />
+      <path d="m9 18 3 3 3-3" />
+    </symbol>
+    <symbol id="square-divide" viewBox="0 0 24 24">
+      <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+      <line x1="8" x2="16" y1="12" y2="12" />
+      <line x1="12" x2="12" y1="16" y2="16" />
+      <line x1="12" x2="12" y1="8" y2="8" />
+    </symbol>
+    <symbol id="square-dot" viewBox="0 0 24 24">
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <circle cx="12" cy="12" r="1" />
+    </symbol>
   </defs>
 </svg>

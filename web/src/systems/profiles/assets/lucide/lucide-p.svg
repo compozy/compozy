@@ -874,5 +874,128 @@
     <symbol id="palmtree" viewBox="0 0 24 24">
       <use href="#tree-palm" />
     </symbol>
+    <symbol id="chart-pie" viewBox="0 0 24 24">
+      <path d="M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z" />
+      <path d="M21.21 15.89A10 10 0 1 1 8 2.83" />
+    </symbol>
+    <symbol id="circle-letter-p-off" viewBox="0 0 24 24">
+      <path d="M12 12h1a2 2 0 0 0 0-4H9.5a.5.5 0 0 0-.5.5V9" />
+      <path d="M15.652 21.31A10 10 0 0 1 2.691 8.348" />
+      <path d="M22 22 2 2" />
+      <path d="M4.929 4.929a10 10 0 0 1 16.729 4.483 10 10 0 0 1-2.588 9.658" />
+      <path d="M9 14.657V16" />
+    </symbol>
+    <symbol id="circle-letter-p" viewBox="0 0 24 24">
+      <path d="M9 12h4a2 2 0 0 0 0-4H9.5a.5.5 0 0 0-.5.5V16" />
+      <circle cx="12" cy="12" r="10" />
+    </symbol>
+    <symbol id="circle-pause" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="10" />
+      <line x1="10" x2="10" y1="15" y2="9" />
+      <line x1="14" x2="14" y1="15" y2="9" />
+    </symbol>
+    <symbol id="circle-percent" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="10" />
+      <path d="m15 9-6 6" />
+      <path d="M9 9h.01" />
+      <path d="M15 15h.01" />
+    </symbol>
+    <symbol id="circle-play" viewBox="0 0 24 24">
+      <path d="M9 9.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997A1 1 0 0 1 9 14.996z" />
+      <circle cx="12" cy="12" r="10" />
+    </symbol>
+    <symbol id="circle-plus" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="10" />
+      <path d="M8 12h8" />
+      <path d="M12 8v8" />
+    </symbol>
+    <symbol id="circle-power" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 7v4" />
+      <path d="M7.998 9.003a5 5 0 1 0 8-.005" />
+    </symbol>
+    <symbol id="columns-3" viewBox="0 0 24 24">
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <path d="M9 3v18" />
+      <path d="M15 3v18" />
+    </symbol>
+    <symbol id="diamond-percent" viewBox="0 0 24 24">
+      <path d="M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41L13.7 2.71a2.41 2.41 0 0 0-3.41 0Z" />
+      <path d="M9.2 9.2h.01" />
+      <path d="m14.5 9.5-5 5" />
+      <path d="M14.7 14.8h.01" />
+    </symbol>
+    <symbol id="mic-signal" viewBox="0 0 24 24">
+      <path d="M12 17v4" />
+      <path d="M18 11a6 6 0 0 0-3-5.197" />
+      <path d="M2 11a10 10 0 0 1 5-8.662" />
+      <path d="M22 11a10 10 0 0 0-5-8.662" />
+      <path d="M6 11a6 6 0 0 1 3-5.197" />
+      <path d="M9 21h6" />
+      <rect x="10" y="9" width="4" height="8" rx="2" />
+    </symbol>
+    <symbol id="octagon-pause" viewBox="0 0 24 24">
+      <path d="M10 15V9" />
+      <path d="M14 15V9" />
+      <path d="M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586z" />
+    </symbol>
+    <symbol id="rows-3" viewBox="0 0 24 24">
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <path d="M21 9H3" />
+      <path d="M21 15H3" />
+    </symbol>
+    <symbol id="square-letter-p-off" viewBox="0 0 24 24">
+      <path d="M12 12h1a2 2 0 0 0 0-4H9.5a.5.5 0 0 0-.5.5V9" />
+      <path d="M15.343 21H5a2 2 0 0 1-2-2V8.657" />
+      <path d="M22 22 2 2" />
+      <path d="M3.586 3.586A2 2 0 0 1 5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-.586 1.414" />
+      <path d="M9 14.657V16" />
+    </symbol>
+    <symbol id="square-letter-p" viewBox="0 0 24 24">
+      <path d="M9 12h4a2 2 0 0 0 0-4H9.5a.5.5 0 0 0-.5.5V16" />
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+    </symbol>
+    <symbol id="square-pen" viewBox="0 0 24 24">
+      <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+      <path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z" />
+    </symbol>
+    <symbol id="square-percent" viewBox="0 0 24 24">
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <path d="m15 9-6 6" />
+      <path d="M9 9h.01" />
+      <path d="M15 15h.01" />
+    </symbol>
+    <symbol id="square-pi" viewBox="0 0 24 24">
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <path d="M7 7h10" />
+      <path d="M10 7v10" />
+      <path d="M16 17a2 2 0 0 1-2-2V7" />
+    </symbol>
+    <symbol id="square-pilcrow" viewBox="0 0 24 24">
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <path d="M12 12H9.5a2.5 2.5 0 0 1 0-5H17" />
+      <path d="M12 7v10" />
+      <path d="M16 7v10" />
+    </symbol>
+    <symbol id="square-play" viewBox="0 0 24 24">
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <path d="M9 9.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997A1 1 0 0 1 9 14.996z" />
+    </symbol>
+    <symbol id="square-plus" viewBox="0 0 24 24">
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <path d="M8 12h8" />
+      <path d="M12 8v8" />
+    </symbol>
+    <symbol id="square-power" viewBox="0 0 24 24">
+      <path d="M12 7v4" />
+      <path d="M7.998 9.003a5 5 0 1 0 8-.005" />
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+    </symbol>
+    <symbol id="tree-palm" viewBox="0 0 24 24">
+      <path d="M13 8c0-2.76-2.46-5-5.5-5S2 5.24 2 8h2l1-1 1 1h4" />
+      <path d="M13 7.14A5.82 5.82 0 0 1 16.5 6c3.04 0 5.5 2.24 5.5 5h-3l-1-1-1 1h-3" />
+      <path d="M5.89 9.71c-2.15 2.15-2.3 5.47-.35 7.43l4.24-4.25.7-.7.71-.71 2.12-2.12c-1.95-1.96-5.27-1.8-7.42.35" />
+      <path d="M11 15.5c.5 2.5-.17 4.5-1 6.5h4c2-5.5-.5-12-1-14" />
+    </symbol>
   </defs>
 </svg>

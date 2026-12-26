@@ -24,9 +24,11 @@ const current = readCurrent(outputPath);
 const prefix = sprite.slice(0, sprite.indexOf("<symbol"));
 const suffix = sprite.slice(sprite.lastIndexOf("</symbol>") + "</symbol>".length);
 const groups = new Map();
+const byName = new Map();
 for (const [symbol, name] of sprite.matchAll(
   /<symbol\b[^>]*\sid="([a-z0-9-]+)"[^>]*>[\s\S]*?<\/symbol>/g
 )) {
+  byName.set(name, symbol);
   const first = name[0];
   const group = groups.get(first) ?? [];
   group.push(symbol);
@@ -38,7 +40,17 @@ const directory = join(root, "web/src/systems/profiles/assets/lucide");
 const changed = [];
 for (const [letter, symbols] of groups) {
   const path = join(directory, `lucide-${letter}.svg`);
-  const data = prefix + symbols.join("\n    ") + suffix;
+  // A fragment in an external SVG can only use a symbol in that same file.
+  // Set iteration also visits newly added dependencies and deduplicates shared targets.
+  const local = new Set(symbols);
+  for (const symbol of local) {
+    for (const [, target] of symbol.matchAll(/<use\b[^>]*\bhref="#([^"]+)"/g)) {
+      const dependency = byName.get(target);
+      if (!dependency) throw new Error(`Lucide has no symbol for #${target}.`);
+      local.add(dependency);
+    }
+  }
+  const data = prefix + [...local].join("\n    ") + suffix;
   if (readCurrent(path) === data) continue;
   changed.push(path);
   if (args.has("--write")) {

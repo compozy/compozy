@@ -1188,5 +1188,66 @@
     <symbol id="box-select" viewBox="0 0 24 24">
       <use href="#square-dashed" />
     </symbol>
+    <symbol id="chart-bar-big" viewBox="0 0 24 24">
+      <path d="M3 3v16a2 2 0 0 0 2 2h16" />
+      <rect x="7" y="13" width="9" height="4" rx="1" />
+      <rect x="7" y="5" width="12" height="4" rx="1" />
+    </symbol>
+    <symbol id="chart-bar" viewBox="0 0 24 24">
+      <path d="M3 3v16a2 2 0 0 0 2 2h16" />
+      <path d="M7 16h8" />
+      <path d="M7 11h12" />
+      <path d="M7 6h3" />
+    </symbol>
+    <symbol id="chart-column-big" viewBox="0 0 24 24">
+      <path d="M3 3v16a2 2 0 0 0 2 2h16" />
+      <rect x="15" y="5" width="4" height="12" rx="1" />
+      <rect x="7" y="8" width="4" height="9" rx="1" />
+    </symbol>
+    <symbol id="chart-column-increasing" viewBox="0 0 24 24">
+      <path d="M13 17V9" />
+      <path d="M18 17V5" />
+      <path d="M3 3v16a2 2 0 0 0 2 2h16" />
+      <path d="M8 17v-3" />
+    </symbol>
+    <symbol id="chart-column" viewBox="0 0 24 24">
+      <path d="M3 3v16a2 2 0 0 0 2 2h16" />
+      <path d="M18 17V9" />
+      <path d="M13 17V5" />
+      <path d="M8 17v-3" />
+    </symbol>
+    <symbol id="chart-no-axes-column-increasing" viewBox="0 0 24 24">
+      <path d="M5 21v-6" />
+      <path d="M12 21V9" />
+      <path d="M19 21V3" />
+    </symbol>
+    <symbol id="chart-no-axes-column" viewBox="0 0 24 24">
+      <path d="M5 21v-6" />
+      <path d="M12 21V3" />
+      <path d="M19 21V9" />
+    </symbol>
+    <symbol id="letter-b" viewBox="0 0 24 24">
+      <path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8" />
+    </symbol>
+    <symbol id="person-cycling" viewBox="0 0 24 24">
+      <path d="M12 17.5v-2.672a2 2 0 0 0-.586-1.414l-2.006-2.006a.5.5 0 0 1 .053-.754l3.116-2.337a.5.5 0 0 1 .716.123l1.113 1.67a2 2 0 0 0 1.664.89H17" />
+      <circle cx="16" cy="5" r="1" fill="currentColor" />
+      <circle cx="18.5" cy="17.5" r="3.5" />
+      <circle cx="5.5" cy="17.5" r="3.5" />
+    </symbol>
+    <symbol id="square-dashed" viewBox="0 0 24 24">
+      <path d="M5 3a2 2 0 0 0-2 2" />
+      <path d="M19 3a2 2 0 0 1 2 2" />
+      <path d="M21 19a2 2 0 0 1-2 2" />
+      <path d="M5 21a2 2 0 0 1-2-2" />
+      <path d="M9 3h1" />
+      <path d="M9 21h1" />
+      <path d="M14 3h1" />
+      <path d="M14 21h1" />
+      <path d="M3 9v1" />
+      <path d="M21 9v1" />
+      <path d="M3 14v1" />
+      <path d="M21 14v1" />
+    </symbol>
   </defs>
 </svg>
