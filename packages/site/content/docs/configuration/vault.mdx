@@ -176,6 +176,28 @@ The listing supports:
 Session pages include a Vault tab in the inspector. It shows only entries below
 `vault:sessions/<session_id>/` and shortens the display label to the session-local suffix.
 
+### 1Password on the Vault page
+
+Select **1Password** at the top of the Vault page to see the 1Password connection of the current profile
+and the devices that can approve [password requests](/docs/sessions/permissions#password-requests).
+The page shows the vaults, the number of items, and the time of the last check. It never shows the
+service account token or a value.
+
+Select **Set up this device** to let the current browser or app approve:
+
+1. Set up the first device on the computer that runs the agents. It can approve immediately.
+2. For each later device, complete the system check. The device shows a code.
+3. Compare the code on a device that already approves. If no device approves yet, compare it on the
+   computer that runs the agents. Select **Codes match** only if both codes are the same. Select
+   **Not my device** if you did not start the setup.
+
+Open CompozyOS at `localhost` to set up a browser on that computer. An IP address such as `127.0.0.1`
+cannot hold the key. Each port of `localhost` needs its own setup. The browser must keep the key on
+the device. If it cannot, approve on a different device.
+
+Set up the first device soon after you connect 1Password. Until then, a program that runs as your user
+can take the first place.
+
 ## Operational Notes
 
 The default key provider is `file`. It never queries the OS keyring, including during startup or

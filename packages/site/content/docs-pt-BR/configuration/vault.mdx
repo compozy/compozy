@@ -158,6 +158,20 @@ A lista oferece os seguintes recursos.
 
 As páginas de sessão têm uma aba Cofre no inspetor. Ela mostra apenas as entradas abaixo de `vault:sessions/<session_id>/` e abrevia o rótulo para exibir apenas o sufixo local da sessão.
 
+### 1Password na página do cofre
+
+Selecione **1Password** no topo da página do cofre para ver a conexão com o 1Password do perfil atual e os dispositivos que podem aprovar [pedidos de senha](/docs/sessions/permissions#pedidos-de-senha). A página mostra os cofres, o número de itens e o horário da última verificação. Ela nunca mostra o token da conta de serviço nem um valor.
+
+Selecione **Configurar este dispositivo** para permitir que o navegador ou app atual aprove pedidos.
+
+1. Configure o primeiro dispositivo no computador que executa os agentes. Ele já pode aprovar em seguida.
+2. Nos outros dispositivos, conclua a verificação do sistema. O dispositivo mostra um código.
+3. Compare o código em um dispositivo que já aprova. Se nenhum dispositivo aprova ainda, compare no computador que executa os agentes. Selecione **Os códigos são iguais** somente se os dois códigos forem iguais. Selecione **Não é meu dispositivo** se você não iniciou a configuração.
+
+Abra o CompozyOS em `localhost` para configurar um navegador naquele computador. Um endereço IP como `127.0.0.1` não pode guardar a chave. Cada porta de `localhost` precisa de uma configuração própria. O navegador precisa manter a chave no dispositivo. Se ele não puder, aprove em outro dispositivo.
+
+Configure o primeiro dispositivo logo depois de conectar o 1Password. Até lá, um programa executado pelo seu usuário pode ocupar o primeiro lugar.
+
 ## Observações operacionais
 
 O provedor de chaves padrão é `file`. Ele nunca consulta o chaveiro do sistema operacional, nem durante a inicialização ou o diagnóstico. Instalações existentes mantêm o comportamento atual. `COMPOZY_VAULT_KEY` tem prioridade sobre a chave em arquivo. Caso contrário, o CompozyOS cria `$COMPOZY_HOME/vault.key` no primeiro uso. No Unix, o CompozyOS cria o arquivo com permissões `0600` e rejeita permissões de grupo ou de outros usuários ao reabrir a chave. No Windows, os controles de acesso do sistema de arquivos determinam o acesso ao arquivo.

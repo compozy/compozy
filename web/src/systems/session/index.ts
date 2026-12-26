@@ -147,6 +147,7 @@ export {
   isNeedsYouBadge,
   maskedAttentionNote,
   pendingClarifyCount,
+  pendingCredentialCount,
   pendingInteractionReason,
   pendingPermissionCount,
   releaseSessionPresence,

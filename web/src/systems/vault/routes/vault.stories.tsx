@@ -9,6 +9,7 @@ import {
   StorybookWorkspaceSetup,
   appRouteParameters,
 } from "@/storybook/route-story-meta";
+import { runtimeIdentityFixture } from "@/systems/status/mocks/fixtures";
 
 /** Ref seeded by the default vault MSW fixtures — used to force a collision. */
 const EXISTING_REF = "vault:providers/claude/default";
@@ -45,6 +46,22 @@ export const Default: Story = {
 export const Cards: Story = {
   args: {},
   parameters: appRouteParameters("/vault?view=cards"),
+  render: () => <StorybookWorkspaceSetup />,
+};
+
+/** The connection, this device and a device that waits for a confirmation. */
+export const OnePassword: Story = {
+  args: {},
+  parameters: {
+    ...appRouteParameters("/vault?tab=1password"),
+    ...storybookMswParameters({
+      daemon: [
+        compozyApiMock.get("/api/status/identity", () =>
+          HttpResponse.json({ ...runtimeIdentityFixture, capabilities: ["credentials.v1"] })
+        ),
+      ],
+    }),
+  },
   render: () => <StorybookWorkspaceSetup />,
 };
 

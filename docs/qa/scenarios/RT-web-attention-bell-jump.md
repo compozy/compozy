@@ -77,3 +77,9 @@ Confirm that loading and empty states omit Clear all.
 5. Trigger another failure after the bell read. Dismiss the original group before the next refresh.
 6. Verify that the new failure and the other project remain unread.
 7. Verify that all runs remain available in the automation history.
+
+## Devices to confirm
+
+1. Start the setup of a second approval device. Open the bell on the computer that runs the agents.
+2. Check the device name and the code above the other rows. Check that the bell badge counts the device.
+3. Select **Codes match**. Check that the card leaves the bell and that the other rows stay unchanged.

@@ -3,11 +3,14 @@ import { useNavigate } from "@tanstack/react-router";
 
 import type { ListingViewMode } from "@compozy/ui";
 
+import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import { normalizeListingSearchValue } from "@/lib/listing-search";
+import { useCredentialSupport } from "@/systems/credentials";
 import {
   normalizeVaultPrefixForNamespace,
   type VaultNamespaceFilter,
   type VaultRouteSearch,
+  type VaultTab,
 } from "../lib/vault-route-search";
 import type { VaultSecret } from "../types";
 import { useVaultSecrets } from "./use-vault";
@@ -45,6 +48,12 @@ function vaultSearchSetters(updateSearch: VaultSearchUpdater) {
     },
     setPrefix: (next: string) =>
       updateSearch(current => ({ ...current, q: normalizeListingSearchValue(next) })),
+    setTab: (next: VaultTab) =>
+      updateSearch(current => ({
+        ...current,
+        ref: undefined,
+        tab: next === "secrets" ? undefined : next,
+      })),
     setView: (next: ListingViewMode) =>
       updateSearch(current => ({ ...current, view: next === "rows" ? undefined : next })),
   };
@@ -58,6 +67,8 @@ export function useVaultPage(search: VaultRouteSearch = {}) {
   const namespace: VaultNamespaceFilter = search.namespace ?? "all";
   const routeRef = search.ref?.trim() || null;
   const view: ListingViewMode = search.view ?? "rows";
+  const hasOnePassword = useCredentialSupport(LOCAL_COMPUTER_ID);
+  const tab: VaultTab = hasOnePassword ? (search.tab ?? "secrets") : "secrets";
   const pageFlow = useVaultPageFlow();
   const { flow } = pageFlow;
 
@@ -104,6 +115,8 @@ export function useVaultPage(search: VaultRouteSearch = {}) {
     ...inspect,
     ...vaultSearchSetters(updateSearch),
     filter,
+    /** False on a computer without credential approval: Vault is then only the secrets. */
+    hasOnePassword,
     // Typing a prefix keeps the previous rows on screen; a placeholder with none is no answer.
     isLoading: query.isLoading || (query.isPlaceholderData && secrets.length === 0),
     isRefetching: query.isFetching && !query.isLoading && !query.isPlaceholderData,
@@ -114,6 +127,7 @@ export function useVaultPage(search: VaultRouteSearch = {}) {
     selectionError: vaultSelectionError(routeRef, allSecretsQuery, selectedSecret, locale),
     secrets,
     selectedSecret,
+    tab,
     view,
   };
 }
