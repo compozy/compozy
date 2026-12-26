@@ -1,13 +1,19 @@
 package cloudclient
 
 import (
+	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/json/v2"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -284,6 +290,99 @@ func TestCloudBackoffGroups(t *testing.T) {
 			}
 			if !slices.Equal(blocked, tc.blocked) {
 				t.Fatalf("blocked calls = %v, want %v", blocked, tc.blocked)
+			}
+		})
+	}
+}
+
+// A relay that rejects expires_at must receive the same signed event with only that field omitted.
+func TestCloudPushRelay(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, kind string
+		lifetime   time.Duration
+		retry      bool
+	}{
+		{"Should retry an alert with the same identity", remoteproto.PushKindNeedsYou, remoteproto.PushDeliveryLifetime, true},
+		{"Should retry a silent withdrawal", remoteproto.PushKindResolved, remoteproto.PushDeliveryLifetime, true},
+		{"Should preserve a shorter deadline", remoteproto.PushKindNeedsYou, time.Minute, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+			client, err := newClient(true, WithClock(func() time.Time { return now }))
+			if err != nil {
+				t.Fatal(err)
+			}
+			public, key, err := ed25519.GenerateKey(rand.Reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			jwk, err := remoteproto.NewPublicJWK(public)
+			if err != nil {
+				t.Fatal(err)
+			}
+			event := remoteproto.PushRelayRequest{
+				EventID:     "event",
+				Kind:        tc.kind,
+				SessionID:   "session",
+				WorkspaceID: "workspace",
+				RequestID:   "crq_card",
+				GroupKey:    "group",
+				Seq:         now.UnixMilli(),
+				ExpiresAt:   now.Add(tc.lifetime),
+				Envelopes: []remoteproto.PushEnvelope{
+					{DeviceID: "phone"},
+				},
+				Silent: tc.kind == remoteproto.PushKindResolved,
+			}
+			if !event.Silent {
+				event.Envelopes[0].Fallback = remoteproto.PushFallbackNamed
+			}
+			calls := 0
+			client.http.Transport = accountRoundTrip(func(req *http.Request) (*http.Response, error) {
+				calls++
+				defer req.Body.Close()
+				body, err := io.ReadAll(req.Body)
+				if err != nil {
+					return nil, err
+				}
+				proof := req.Header.Get(remoteproto.ComputerProofHeader)
+				if _, err := remoteproto.VerifyComputerProof(
+					proof,
+					jwk,
+					req.Method,
+					req.URL.String(),
+					body,
+					now,
+				); err != nil {
+					t.Errorf("invalid proof on attempt %d", calls)
+				}
+				want := event
+				if calls > 1 {
+					want.ExpiresAt = time.Time{}
+				}
+				var got remoteproto.PushRelayRequest
+				if err := json.Unmarshal(body, &got); err != nil || !reflect.DeepEqual(got, want) {
+					t.Errorf("unexpected notification on attempt %d: %v", calls, err)
+				}
+				if bytes.Contains(body, []byte(`"expires_at"`)) {
+					return &http.Response{StatusCode: http.StatusBadRequest,
+						Body: io.NopCloser(strings.NewReader(`{"code":"invalid_request"}`))}, nil
+				}
+				return &http.Response{StatusCode: http.StatusAccepted,
+					Body: io.NopCloser(strings.NewReader(`{"results":[{"device_id":"phone","state":"queued"}]}`))}, nil
+			})
+			result, err := client.RelayPush(t.Context(), "cmp_test", key, event)
+			if !tc.retry {
+				if calls != 1 || FailureCode(err) != "invalid_request" {
+					t.Fatalf("explicit deadline: %d calls, %v", calls, err)
+				}
+				return
+			}
+			if err != nil || calls != 2 || len(result.Results) != 1 ||
+				result.Results[0].State != remoteproto.PushStateQueued {
+				t.Fatalf("relay: %d calls, %+v, %v", calls, result, err)
 			}
 		})
 	}

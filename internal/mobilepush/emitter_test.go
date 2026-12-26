@@ -1,10 +1,12 @@
 package mobilepush_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"sync"
@@ -836,6 +838,9 @@ func TestSessionEvents(t *testing.T) {
 			info.Attention.LaterReturnedAt = &now
 		}, want: []mobilepush.Kind{mobilepush.KindReminder}},
 		{name: "Should report an unseen settled turn", want: []mobilepush.Kind{mobilepush.KindFinished}},
+		{name: "Should keep a password alert above an unseen turn", change: func(info *store.SessionInfo, _ *store.PendingInteraction) {
+			info.Attention.PendingCredentialCount = 1
+		}},
 		{name: "Should report the request and not the turn that waits for it", ask: true,
 			want: []mobilepush.Kind{mobilepush.KindNeedsYou}},
 		{name: "Should skip a seen turn", change: func(info *store.SessionInfo, _ *store.PendingInteraction) {
@@ -888,6 +893,7 @@ type credentialRows struct {
 	mu        sync.Mutex
 	row       store.CredentialPush
 	active    string
+	failRead  bool
 	failWrite bool
 	deleted   bool
 	reminder  string
@@ -923,6 +929,9 @@ func (r *credentialRows) CredentialPushes(
 ) ([]store.CredentialPush, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.failRead {
+		return nil, errors.New("database is locked")
+	}
 	if r.deleted {
 		return nil, nil
 	}
@@ -990,6 +999,39 @@ func (r *credentialRows) state() string {
 // The emitter delivers one reminder identity across restarts and withdraws both attempts by request ID.
 func TestCredentialPush(t *testing.T) {
 	t.Parallel()
+	t.Run("Should log a failed credential read and deliver other alerts during recovery", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			rows := f.credentialRequest(time.Now().Add(-30*time.Minute + time.Second))
+			var warnings bytes.Buffer
+			logger := slog.New(slog.NewTextHandler(&warnings, &slog.HandlerOptions{Level: slog.LevelWarn}))
+			f.credentials = mobilepush.NewCredentialSource(rows, time.Now, logger)
+			f.run(t)
+			rows.mu.Lock()
+			rows.failRead = true
+			rows.mu.Unlock()
+			time.Sleep(time.Second)
+			synctest.Wait()
+			if warnings.Len() == 0 {
+				t.Fatal("missing warning for the failed credential read")
+			}
+			f.state.finish("sess-2", store.DefaultProfileID, 1, time.Now())
+			f.commit("sess-2")
+			if sent := f.relay.requests(); len(sent) != 1 || sent[0].Kind != remoteproto.PushKindFinished {
+				t.Fatalf("expected a finished notification during the failure, got %d sends", len(sent))
+			}
+			rows.mu.Lock()
+			rows.failRead = false
+			rows.mu.Unlock()
+			time.Sleep(time.Second)
+			synctest.Wait()
+			if sent := f.relay.requests(); len(sent) != 2 || sent[1].RequestID != credentialCard ||
+				rows.state() != reminderSent {
+				t.Fatal("the retry did not deliver the due reminder")
+			}
+		})
+	})
 	t.Run(
 		"Should bypass the watched delay only for credential requests and remind the current approver",
 		func(t *testing.T) {

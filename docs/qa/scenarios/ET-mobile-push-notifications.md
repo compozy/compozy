@@ -137,6 +137,9 @@ starts the app in the background opens no connection. Not walked. They need a ne
 7. Repeat with a new request. After the alert, remove the first phone in **Vault → 1Password → Approval devices**. Keep the phone linked.
 8. Deny the request on the computer. Open the phone app. Check that the alert disappears without a new sound.
 9. Request a permission in the same visible session. Answer within 30 seconds. Both phones must stay silent.
+10. Confirm the first phone again. Leave a completed turn unread and lock the phone.
+11. Request a password in the same session. Restart the daemon while the request is pending.
+12. Check that a turn completion alert does not replace the password alert. Tap the alert and check the request.
 
 ### Password alerts when a session ends
 
