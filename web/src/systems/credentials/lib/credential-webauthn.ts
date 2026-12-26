@@ -87,8 +87,14 @@ export async function createDeviceKey({
 export async function signStatement({
   key,
   ...input
-}: Omit<StatementInput, "keyId"> & { key: CredentialSigningKey }): Promise<CredentialProof> {
-  const statement = await credentialStatementBytes({ ...input, keyId: key.key_id });
+}: Omit<StatementInput, "keyId" | "issuedAt"> & {
+  key: CredentialSigningKey;
+}): Promise<CredentialProof> {
+  const statement = await credentialStatementBytes({
+    ...input,
+    keyId: key.key_id,
+    issuedAt: Math.floor(Date.now() / 1000),
+  });
   const challenge = await sha256(statement);
   const credential = await systemCheck(() =>
     navigator.credentials.get({

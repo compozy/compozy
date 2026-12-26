@@ -12,9 +12,10 @@ export function useTokenForm(send: (token: string) => Promise<SourceChange>, onS
     if (pasted === "" || sending) return;
     setSending(true);
     setProblem(null);
-    const change = await send(pasted);
-    setToken("");
-    setSending(false);
+    const change = await send(pasted).finally(() => {
+      setToken("");
+      setSending(false);
+    });
     if (change.kind === "saved") onSaved?.();
     else setProblem(change);
   };

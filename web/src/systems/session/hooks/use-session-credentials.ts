@@ -141,7 +141,6 @@ export function useSessionCredentials(scope: SessionCredentialScope, enabled: bo
         context,
         target: { purpose: "request", subjectId: item.subject.value.request_id, ...scopeChoice },
         subject: item.subject.bytes,
-        issuedAt: Math.floor(Date.now() / 1000),
       });
       setState(id, "checking", { kind: "sending", decision: "approve" });
       await send(id, () => approveCredentialRequest(computerId, id, proof));

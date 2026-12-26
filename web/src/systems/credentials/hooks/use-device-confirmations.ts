@@ -109,7 +109,6 @@ function useConfirmations(computerIds: readonly ComputerId[]) {
           context,
           target: { purpose: "device", subjectId: subject.value.key_id },
           subject: subject.bytes,
-          issuedAt: Math.floor(Date.now() / 1000),
         });
       }
       return confirmCredentialApprover(computerId, approver.key_id, code, proof);

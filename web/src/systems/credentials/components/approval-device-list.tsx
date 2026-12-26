@@ -50,7 +50,8 @@ export function ApprovalDeviceList({
   const removal = useDeviceRemoval(computerId);
   const [target, setTarget] = useState<CredentialApprover | null>(null);
   const own = ownKeys(device);
-  const rows = (data ?? []).filter(approver => !waiting.includes(approver.key_id));
+  const onCards = new Set(waiting);
+  const rows = (data ?? []).filter(approver => !onCards.has(approver.key_id));
   const active = rows.filter(approver => approver.state === "active");
   const problem = removal.error
     ? failureText(removal.error, m.credentials_remove_failed({}, { locale }))
