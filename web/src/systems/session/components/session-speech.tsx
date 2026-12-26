@@ -7,7 +7,7 @@ import { useSelector } from "@xstate/store-react";
 import { use, type ReactNode } from "react";
 
 import { useSessionSpeechScope, useSpeechHistoryGuard } from "../hooks/use-session-speech-scope";
-import { useInheritedSpeechAccessGuard } from "../hooks/use-inherited-speech";
+import { useSpeechAccessGuard } from "../hooks/use-inherited-speech";
 import { sessionSpeech } from "../lib/session-speech-coordinator";
 import { SpeechContext, SessionSpeechSourceContext } from "../lib/session-speech-context";
 import { SessionRuntimeRenderContext } from "../lib/session-runtime-render-context-value";
@@ -26,15 +26,19 @@ import { SessionSpeechControlsView } from "./session-speech-controls-view";
 export function SessionSpeechScope({
   sessionId,
   workspaceId,
+  readOnly = false,
   children,
 }: {
   sessionId: string;
   workspaceId: string;
+  readOnly?: boolean;
   children: ReactNode;
 }) {
   const runtime = use(SessionRuntimeRenderContext);
   const ownerWorkspaceId = runtime?.sessionId === sessionId ? runtime.workspaceId : workspaceId;
-  const value = useSessionSpeechScope(sessionId, ownerWorkspaceId);
+  const ownerProfileName =
+    runtime?.sessionId === sessionId ? runtime.sessionProfileName : undefined;
+  const value = useSessionSpeechScope(sessionId, ownerWorkspaceId, readOnly, ownerProfileName);
   return (
     <SpeechContext value={value}>
       <SpeechHistoryGuard />
@@ -45,7 +49,7 @@ export function SessionSpeechScope({
 
 function SpeechHistoryGuard() {
   useSpeechHistoryGuard();
-  useInheritedSpeechAccessGuard();
+  useSpeechAccessGuard();
   return null;
 }
 

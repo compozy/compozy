@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { SpeechContext } from "../lib/session-speech-context";
 import { sessionSpeech } from "../lib/session-speech-coordinator";
 import { sameSpeechScope } from "../lib/session-speech-types";
-import { createInheritedSpeechAccessTracker } from "../lib/session-speech-access";
+import { createSpeechAccessGuard } from "../lib/session-speech-access";
 
 export function useStopInheritedSpeech() {
   const context = use(SpeechContext);
@@ -36,21 +36,20 @@ export function useGuardInheritedSpeech(
   return available ? context : null;
 }
 
-/** Query authorization outlives virtualized inherited rows and their local guards. */
-export function useInheritedSpeechAccessGuard() {
+/** Owner and origin authorization outlive virtualized rows and their local guards. */
+export function useSpeechAccessGuard() {
   const scope = use(SpeechContext)?.scope;
   const client = useQueryClient();
   useLayoutEffect(() => {
     if (!scope) return;
-    const access = createInheritedSpeechAccessTracker(client, scope);
+    const accessLost = createSpeechAccessGuard(client, scope);
     const check = () => {
       const key = sessionSpeech.store.getSnapshot().context.key;
-      if (key?.inheritedPath && sameSpeechScope(key, scope) && access.accessLost(key)) {
+      if (key && sameSpeechScope(key, scope) && accessLost(key)) {
         sessionSpeech.stop(key);
       }
     };
     const unsubscribe = client.getQueryCache().subscribe(event => {
-      access.observe(event);
       if (
         event.type === "updated" &&
         (event.action.type === "success" || event.action.type === "error")

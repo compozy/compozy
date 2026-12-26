@@ -394,7 +394,11 @@ export function SessionThread({
             readOnly={readOnly}
             sessionId={sessionId}
           >
-            <SessionSpeechScope sessionId={sessionId} workspaceId={workspaceId ?? ""}>
+            <SessionSpeechScope
+              sessionId={sessionId}
+              workspaceId={workspaceId ?? ""}
+              readOnly={readOnly}
+            >
               {content}
             </SessionSpeechScope>
           </SessionThreadDropPane>

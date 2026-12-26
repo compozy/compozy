@@ -5,6 +5,8 @@ export interface SpeechScope {
   computerId: string;
   workspaceId: string;
   sessionId: string;
+  /** Exact profile lens of the authorized primary by-id read. */
+  profileKey?: string;
 }
 export interface SpeechKey extends SpeechScope {
   messageId: string;
@@ -54,7 +56,8 @@ export function sameSpeechScope(a: SpeechScope | null, b: SpeechScope): boolean 
     a.ownerId === b.ownerId &&
     a.computerId === b.computerId &&
     a.workspaceId === b.workspaceId &&
-    a.sessionId === b.sessionId
+    a.sessionId === b.sessionId &&
+    a.profileKey === b.profileKey
   );
 }
 export function sameSpeechKey(a: SpeechKey | null, b: SpeechKey): boolean {

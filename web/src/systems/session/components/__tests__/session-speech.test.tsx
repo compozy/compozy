@@ -14,9 +14,13 @@ import { prepareSpeechMarkdown } from "../../lib/session-speech-text";
 import { sessionSpeech } from "../../lib/session-speech-coordinator";
 import { SessionApiError } from "../../adapters/session-api-errors";
 import { sessionKeys } from "../../lib/query-keys";
+import { SessionRuntimeRenderContext } from "../../lib/session-runtime-render-context-value";
+import { PROFILE_AGGREGATE } from "@/systems/profiles";
 
-function render(ui: ReactElement) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function render(
+  ui: ReactElement,
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+) {
   const view = renderView(ui, {
     wrapper: ({ children }) => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
@@ -93,9 +97,17 @@ function CachedInheritedResponse({ available }: { available: boolean }) {
   );
 }
 
-function InheritedPane({ available, showRow = true }: { available: boolean; showRow?: boolean }) {
+function InheritedPane({
+  available,
+  showRow = true,
+  readOnly = false,
+}: {
+  available: boolean;
+  showRow?: boolean;
+  readOnly?: boolean;
+}) {
   return (
-    <SessionSpeechScope sessionId="session" workspaceId="workspace">
+    <SessionSpeechScope sessionId="session" workspaceId="workspace" readOnly={readOnly}>
       {showRow ? <CachedInheritedResponse available={available} /> : null}
       <SessionSpeechControls />
     </SessionSpeechScope>
@@ -198,11 +210,51 @@ describe("session read aloud surface", () => {
     }
   );
 
-  it("retains an owner denial across a temporary error until a successful owner reread", async () => {
+  it("revokes cached inherited speech on the primary detail denial for the exact profile and computer", async () => {
     const synth = installSpeech(true);
     const view = render(<InheritedPane available />);
-    const queryKey = sessionKeys.transcript("workspace", "session");
-    const reread = (status: number) =>
+    fireEvent.click(screen.getByTestId("assistant-message-read-aloud"));
+    expect(synth.speak).toHaveBeenCalledOnce();
+    const profileKey = sessionSpeech.store.getSnapshot().context.key?.profileKey ?? "default";
+    const primary = sessionKeys.byId("session", profileKey);
+    const fail = (queryKey: readonly unknown[]) =>
+      act(async () => {
+        view.queryClient.setQueryData(queryKey, { id: "session" });
+        await view.queryClient
+          .fetchQuery({
+            queryKey,
+            queryFn: () => Promise.reject(new SessionApiError("Forbidden", 403)),
+          })
+          .catch(() => undefined);
+      });
+    await fail(sessionKeys.byId("session", "unrelated-profile"));
+    await fail(sessionKeys.forComputer("other-computer").byId("session", profileKey));
+    expect(synth.cancel).not.toHaveBeenCalled();
+    await fail(primary);
+    expect(view.queryClient.getQueryData(primary)).toEqual({ id: "session" });
+    expect(synth.cancel).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId("session-speech-controls")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("assistant-message-read-aloud"));
+    expect(synth.speak).toHaveBeenCalledOnce();
+  });
+
+  it("allows a foreign read-only history after the expected scoped miss, but stops on aggregate denial", async () => {
+    const synth = installSpeech(true);
+    const view = render(
+      <SessionRuntimeRenderContext
+        value={{
+          sessionId: "session",
+          workspaceId: "workspace",
+          sessionProfileName: "foreign-profile",
+          durableMessageIds: new Set(),
+          expiredInteractions: new Map(),
+          resolvedInteractions: new Map(),
+        }}
+      >
+        <InheritedPane available readOnly />
+      </SessionRuntimeRenderContext>
+    );
+    const fail = (queryKey: readonly unknown[], status: number) =>
       act(async () => {
         await view.queryClient
           .fetchQuery({
@@ -211,21 +263,56 @@ describe("session read aloud surface", () => {
           })
           .catch(() => undefined);
       });
+    await fail(sessionKeys.byId("session", "default"), 404);
+    fireEvent.click(screen.getByTestId("assistant-message-read-aloud"));
+    expect(sessionSpeech.store.getSnapshot().context.key?.profileKey).toBe(PROFILE_AGGREGATE);
+    expect(synth.speak).toHaveBeenCalledOnce();
+    await fail(sessionKeys.byId("session", PROFILE_AGGREGATE), 403);
+    expect(synth.cancel).toHaveBeenCalledOnce();
+  });
+
+  it("retains an owner denial across temporary errors, remounts and manual writes until a successful owner reread", async () => {
+    const synth = installSpeech(true);
+    const first = render(<InheritedPane available />);
+    const queryClient = first.queryClient;
+    const queryKey = sessionKeys.transcript("workspace", "session");
+    const reread = (status: number) =>
+      act(async () => {
+        await queryClient
+          .fetchQuery({
+            queryKey,
+            queryFn: () => Promise.reject(new SessionApiError("Read failed", status)),
+          })
+          .catch(() => undefined);
+      });
+    act(() => {
+      queryClient.setQueryData(queryKey, { pages: [], pageParams: [] });
+    });
     fireEvent.click(screen.getByTestId("assistant-message-read-aloud"));
     await reread(403);
     expect(synth.cancel).toHaveBeenCalledOnce();
 
+    first.unmount();
     await reread(503);
+    const second = render(<InheritedPane available />, queryClient);
     fireEvent.click(screen.getByTestId("assistant-message-read-aloud"));
     expect(synth.speak).toHaveBeenCalledOnce();
     expect(screen.queryByTestId("session-speech-controls")).not.toBeInTheDocument();
+    act(() => {
+      queryClient.setQueryData(queryKey, { pages: [], pageParams: [] });
+      queryClient.removeQueries({ queryKey, exact: true });
+    });
+    fireEvent.click(screen.getByTestId("assistant-message-read-aloud"));
+    expect(synth.speak).toHaveBeenCalledOnce();
+    second.unmount();
 
     await act(async () => {
-      await view.queryClient.fetchQuery({
+      await queryClient.fetchQuery({
         queryKey,
         queryFn: async () => ({ pages: [], pageParams: [] }),
       });
     });
+    render(<InheritedPane available />, queryClient);
     expect(synth.speak).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByTestId("assistant-message-read-aloud"));
     expect(synth.speak).toHaveBeenCalledTimes(2);

@@ -2,7 +2,8 @@ import { use, useId, useLayoutEffect, useMemo } from "react";
 import { useSelector } from "@xstate/store-react";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
-import { onAccountScopeEvicted } from "@/lib/computer-scope";
+import { isRemoteComputerId, onAccountScopeEvicted } from "@/lib/computer-scope";
+import { PROFILE_AGGREGATE, useProfileReadScopeParams } from "@/systems/profiles";
 import { useSessionSpeechDevice } from "./use-session-speech-device";
 import { sessionSpeech } from "../lib/session-speech-coordinator";
 import { SpeechContext } from "../lib/session-speech-context";
@@ -15,12 +16,26 @@ import {
 } from "../lib/session-transcript-thread-context-value";
 
 /** Owner lifetime is the pane, not the virtualized message row. */
-export function useSessionSpeechScope(sessionId: string, workspaceId: string) {
+export function useSessionSpeechScope(
+  sessionId: string,
+  workspaceId: string,
+  readOnly: boolean,
+  sessionProfileName?: string
+) {
   const computerId = useCurrentComputerId();
+  const profile = useProfileReadScopeParams();
+  // A foreign read-only session is authorized by the aggregate fallback, not by
+  // the expected scoped 404. Remote session windows always use that aggregate lens.
+  const profileKey =
+    isRemoteComputerId(computerId) ||
+    "all_profiles" in profile ||
+    (readOnly && !!sessionProfileName && sessionProfileName !== profile.profile)
+      ? PROFILE_AGGREGATE
+      : profile.profile.trim();
   const ownerId = useId();
   const scope = useMemo(
-    () => ({ ownerId, computerId, workspaceId, sessionId }),
-    [ownerId, computerId, workspaceId, sessionId]
+    () => ({ ownerId, computerId, workspaceId, sessionId, profileKey }),
+    [ownerId, computerId, workspaceId, sessionId, profileKey]
   );
   const device = useSessionSpeechDevice();
   const value = useMemo(() => ({ scope, device }), [scope, device]);
