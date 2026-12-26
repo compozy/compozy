@@ -568,6 +568,20 @@ func TestCredentialDecisions(t *testing.T) {
 	}
 }
 
+type receiptRetryStore struct {
+	credential.Store
+	failWrite func() error
+}
+
+func (s *receiptRetryStore) CredentialTransaction(
+	ctx context.Context, clock func() time.Time, fn func(credential.Transaction, time.Time) error,
+) error {
+	if s.failWrite != nil {
+		return s.failWrite()
+	}
+	return s.Store.CredentialTransaction(ctx, clock, fn)
+}
+
 func TestCredentialLeases(t *testing.T) {
 	t.Parallel()
 	t.Run("Should give one caller the claim and return it only for a proven failure (IT-005)", func(t *testing.T) {
@@ -720,6 +734,90 @@ func TestCredentialLeases(t *testing.T) {
 			if err != nil || phase == "reading" && (len(g) != 1 || g[0].State != "active") ||
 				phase != "reading" && len(g) != 0 {
 				t.Fatal("grant recovery", err)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name                 string
+		delivery, annotation error
+	}{
+		{"a failed delivery receipt", context.DeadlineExceeded, nil},
+		{"a failed stdin annotation", nil, context.DeadlineExceeded},
+		{"an annotation during a failed retry", context.DeadlineExceeded, context.DeadlineExceeded},
+	} {
+		t.Run("Should record one incomplete stdin use after "+tc.name+" (IT-005)", func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			f := newApprovalFixture(t)
+			u, _ := f.grant(t, "session")
+			u.Bindings[0].Env, u.Bindings[0].Stdin = "", true
+			db := &receiptRetryStore{Store: f.db}
+			var events []string
+			engine := credential.New(credential.Options{
+				AfterCommit: func(_ context.Context, change credential.Change) {
+					if change.Use != nil {
+						events = append(events, change.Use.UseID)
+					}
+				},
+				Store: db,
+				Clock: func() time.Time { return f.now },
+				Acquire: func(context.Context, string, string) (credential.Source, func(), error) {
+					return f, func() {}, nil
+				},
+			})
+			l, err := engine.Lease(ctx, u)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := l.Start(ctx); err != nil {
+				t.Fatal(err)
+			}
+			marker, ok := l.(interface {
+				MarkStdinIncomplete(context.Context, string) error
+			})
+			if !ok {
+				t.Fatal("lease cannot record a late stdin failure")
+			}
+			if tc.delivery != nil {
+				db.failWrite = func() error { return tc.delivery }
+			}
+			receipt := credential.Receipt{Outcome: credential.Delivered, TerminalID: "term"}
+			if err := l.Finish(ctx, receipt); !errors.Is(err, tc.delivery) {
+				t.Fatalf("unexpected receipt result: %v", err)
+			}
+			annotate := func() {
+				t.Helper()
+				db.failWrite = nil
+				if tc.annotation != nil {
+					db.failWrite = func() error { return tc.annotation }
+				}
+				if err := marker.MarkStdinIncomplete(ctx, "term"); !errors.Is(err, tc.annotation) {
+					t.Fatalf("unexpected annotation result: %v", err)
+				}
+			}
+			if tc.delivery != nil && tc.annotation != nil {
+				// Schedule the writer between the worker's dequeue and the failed retry.
+				db.failWrite = func() error {
+					annotate()
+					return tc.delivery
+				}
+				if _, err := engine.Sweep(ctx, false, ""); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				annotate()
+			}
+			db.failWrite = nil
+			if _, err := engine.Sweep(ctx, false, ""); err != nil {
+				t.Fatal(err)
+			}
+			rows, err := f.History(ctx, credential.Filter{Limit: 2})
+			if err != nil || len(rows) != 1 || rows[0].Result != "delivered" ||
+				rows[0].TerminalID != "term" || rows[0].ErrorCode != credential.StdinIncompleteCode {
+				t.Fatalf("missing stdin failure on the delivered use: %v", err)
+			}
+			if len(events) != 1 || events[0] != rows[0].UseID {
+				t.Fatalf("expected one event for the stored use, got %d", len(events))
 			}
 		})
 	}
