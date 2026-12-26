@@ -442,16 +442,3 @@ type SessionHistoryCleanupRun struct {
 type SessionHistoryCleanupRunResponse struct {
 	Run *SessionHistoryCleanupRun `json:"run"`
 }
-
-// SessionHistoryCleanupSelection is a daemon API value.
-type SessionHistoryCleanupSelection struct {
-	Everything bool `json:"everything"`
-	Children   bool `json:"children"`
-	Subagents  bool `json:"subagents"`
-}
-
-// SessionHistoryCleanupStartResponse is a daemon API value.
-type SessionHistoryCleanupStartResponse struct {
-	Plan SessionHistoryCleanupPlan `json:"plan"`
-	Run  SessionHistoryCleanupRun  `json:"run"`
-}
