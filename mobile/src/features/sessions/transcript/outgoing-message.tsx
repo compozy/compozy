@@ -14,6 +14,8 @@ export interface OutgoingPrompt {
   /** Local URIs of the attached images. */
   images: readonly string[];
   status: "sending" | "failed";
+  missingWorktreeId?: string | null;
+  awaitingRepair?: boolean;
 }
 
 /** The user's prompt between the tap on send and its place in the transcript (US-014). */
@@ -55,12 +57,14 @@ export function OutgoingMessage({
               <Text variant="caption" tone="destructive" weight="medium">
                 {m.mobile_transcript_not_sent({}, { locale })}
               </Text>
-              <Button
-                label={m.mobile_transcript_retry({}, { locale })}
-                variant="secondary"
-                size="sm"
-                onPress={() => onRetry(prompt.id)}
-              />
+              {!prompt.awaitingRepair && (
+                <Button
+                  label={m.mobile_transcript_retry({}, { locale })}
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => onRetry(prompt.id)}
+                />
+              )}
             </>
           )}
         </View>

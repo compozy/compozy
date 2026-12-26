@@ -12330,6 +12330,8 @@ export type SessionPayload = {
   workspace_path?: string;
   worktree_binding?: WorktreeBindingAvailability | null;
   worktree_id?: string;
+  worktree_missing?: boolean;
+  worktree_name?: string;
 };
 
 export type SessionPermissionPolicy = {

@@ -162,7 +162,14 @@ Phone reads of a transcript, a turn history, or a session stream omit the bytes 
 
 In a session list for a phone, `available_commands` and the lists of `lineage.permission_policy` are empty, and `runtime.acp_caps` is absent. The read of one session keeps `available_commands`. Every other caller gets the full rows, unless it sends `include_capabilities=false`.
 
-Phone session management covers the default profile only. A phone can rename, pin, archive, fork, delete, move to Later, and label a session, edit, steer, and remove one queued message, select the runtime, and read changes, patches, and usage. These requests are refused:
+Phone session management covers the default profile only. A phone can rename, pin, archive, fork, delete, move to Later, and label a session, edit, steer, and remove one queued message, select the runtime, and read changes, patches, and usage.
+
+If a worktree is missing, the phone can return an idle session to the project folder after confirmation.
+The phone sends `DELETE /api/workspaces/{ws}/sessions/{id}/worktree` with one nonempty `expected_worktree_id` query parameter and no body.
+A changed binding stops the request. The phone cannot bind another worktree with `PUT`.
+On an older computer, open the session there and select **Use project root** in the environment control.
+
+These requests are refused:
 
 | Phone request                                                                                              | Answer                                      |
 | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------- |

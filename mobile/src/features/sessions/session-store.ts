@@ -122,15 +122,27 @@ export class SessionStore {
 
   send = (draft: ComposerDraft, options?: SendOptions) => {
     this.clearFeedback();
-    this.outbox.add(draft, options);
+    this.outbox.add(draft, { ...options, worktreeId: this.currentBinding() });
   };
+
+  private currentBinding() {
+    const { summary } = this.snapshot;
+    return summary ? (summary.worktree_id ?? null) : undefined;
+  }
 
   /** The user writes the next message, so the result of the last one is old. */
   clearFeedback = () => {
     if (this.snapshot.feedback) this.showFeedback(null);
   };
 
-  retryPrompt = (messageId: string) => this.outbox.retry(messageId);
+  retryPrompt = (messageId: string) => this.outbox.retry(messageId, this.currentBinding());
+
+  acceptWorktreeChange(expected: string, updated: SessionSummary, action: "send" | "fork") {
+    const current = this.snapshot.summary?.worktree_id;
+    if (current && current !== expected) return;
+    this.publish({ summary: updated, feedback: null });
+    if (!updated.worktree_id && action === "send") this.outbox.continueInProject(expected);
+  }
 
   loadOlder = async (): Promise<void> => {
     const next = this.olderPage();
@@ -417,6 +429,7 @@ export class SessionStore {
 
   private async fetchSummary(): Promise<void> {
     const queuedBefore = this.outbox.queuedIds();
+    const refusedBefore = this.outbox.worktreeRefusals();
     try {
       const [summary, queue] = await Promise.all([
         this.deps.api.get(this.ref),
@@ -427,12 +440,18 @@ export class SessionStore {
       // These frames are older than the answer, and a stopped session closes its stream.
       this.frames.drain();
       const wasStopped = this.snapshot.summary?.state === "stopped";
+      const restored = this.outbox.syncWorktree(summary, refusedBefore);
       if (queue) {
         this.queue = queue;
         this.outbox.syncQueue(queue, queuedBefore);
         this.queueActions.sync(queue);
       }
-      this.publish({ summary, stopping: this.snapshot.stopping && summary.turn_running });
+      const { feedback, stopping } = this.snapshot;
+      this.publish({
+        summary,
+        stopping: stopping && summary.turn_running,
+        feedback: restored && feedback?.rest === "worktree_missing" ? null : feedback,
+      });
       this.markSeen(summary);
       if (summary.state === "stopped" && !wasStopped) {
         this.closeStream();
@@ -464,6 +483,7 @@ export class SessionStore {
         ? setTimeout(() => this.showFeedback(null), FEEDBACK_MS)
         : null;
     this.publish({ feedback });
+    if (feedback?.rest === "worktree_missing") this.refresh();
   }
 
   private publish(change: Partial<SessionSnapshot> = {}) {

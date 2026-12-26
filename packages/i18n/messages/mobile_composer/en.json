@@ -121,5 +121,15 @@
     "mobile_composer_runtime_try_again": "Try again",
     "mobile_composer_runtime_conflict": "The runtime changed on the computer. This is its selection now.",
     "mobile_composer_runtime_unreachable": "No response from the computer. Check the runtime before you send a message.",
-    "mobile_composer_runtime_widens_permissions": "This change would remove a permission limit of the session. Make it on the computer."
+    "mobile_composer_runtime_widens_permissions": "This change would remove a permission limit of the session. Make it on the computer.",
+    "mobile_composer_worktree_missing": "The worktree folder no longer exists. Your conversation is safe.",
+    "mobile_composer_worktree_named": "The folder for worktree “{name}” no longer exists. Your conversation is safe.",
+    "mobile_composer_worktree_effect": "New changes go to the project folder. This does not restore removed files.",
+    "mobile_composer_worktree_continue": "Continue in the project folder",
+    "mobile_composer_worktree_changing": "Changing folders…",
+    "mobile_composer_worktree_busy": "The session is busy. Try again when it stops.",
+    "mobile_composer_worktree_changed": "The session folder changed. Check the session before you try again.",
+    "mobile_composer_worktree_computer": "On the computer, open this session. Select the folder icon in the composer and choose “Use project root”.",
+    "mobile_composer_worktree_failed": "Could not change the folder. Try again.",
+    "mobile_composer_worktree_fork": "Continue and fork"
 }

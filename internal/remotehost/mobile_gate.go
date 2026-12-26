@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/remoteproto"
@@ -200,6 +201,12 @@ func AdmitMobile(p Principal, method, route string, query url.Values, body []byt
 	if op.Managed || op.Query != nil || op.Method != http.MethodGet {
 		if err := admitMobileNames(slices.Collect(maps.Keys(query)), op.Query, ""); err != nil {
 			return err
+		}
+	}
+	if op.Route == mobileUnbindRoute {
+		values := query[fieldExpectedWorktreeID]
+		if len(values) != 1 || strings.TrimSpace(values[0]) == "" {
+			return &Failure{http.StatusBadRequest, invalidRemoteRequestCode, "Specify one current worktree ID.", nil}
 		}
 	}
 	if op.Fields == nil || op.Upload {

@@ -1,4 +1,5 @@
 import { getLocale, type Locale } from "@compozy/i18n";
+import { mobile_composer_worktree_changing } from "@compozy/i18n/messages/mobile_composer";
 import * as m from "@compozy/i18n/messages/mobile_list";
 import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useSyncExternalStore } from "react";
@@ -33,6 +34,8 @@ function noticeText(notice: SessionNoticeText, locale: Locale): string {
         : m.mobile_list_notice_archived_many({ count: notice.count }, { locale });
     case "later":
       return m.mobile_list_notice_later({}, { locale });
+    case "changingFolder":
+      return mobile_composer_worktree_changing({}, { locale });
     case "forking":
       return m.mobile_list_notice_forking({}, { locale });
     case "started":

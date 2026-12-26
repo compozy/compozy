@@ -79,6 +79,8 @@ export interface SessionActionsApi {
   ): Promise<SessionSummary>;
   resumeFromLater(ref: SessionRef, options?: { withChildren?: boolean }): Promise<SessionSummary>;
 
+  unbindWorktree(ref: SessionRef, expectedWorktreeId: string): Promise<SessionSummary>;
+
   /** Starts a new session from this one, up to `messageId` or to its end. */
   fork(
     ref: SessionRef,

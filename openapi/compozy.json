@@ -45471,6 +45471,12 @@
           },
           "worktree_id": {
             "type": "string"
+          },
+          "worktree_missing": {
+            "type": "boolean"
+          },
+          "worktree_name": {
+            "type": "string"
           }
         },
         "required": [

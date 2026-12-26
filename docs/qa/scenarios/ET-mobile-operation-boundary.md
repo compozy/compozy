@@ -70,6 +70,17 @@ needs a TestFlight build and a Play internal testing build from the release cand
 or production cloud with real APNs and FCM credentials, and the always-on demo computer. Record the
 app build numbers, the CompozyOS version on each computer, and the `cloud-v*` tag in the report.
 
+### Return a session to its project folder
+
+1. Use a phone credential for an idle session in the default profile.
+2. Send `DELETE /api/workspaces/{ws}/sessions/{id}/worktree` with only one nonempty `expected_worktree_id` query parameter and no body.
+3. Check that only a matching binding changes. A stale value returns `session_worktree_conflict`.
+4. Repeat with an absent, blank or repeated value, an extra query parameter and an extra body field. Each request must fail.
+5. Try another workspace, another profile and a `PUT` request. Confirm that no binding changes.
+6. Compare the phone and desktop responses. Only the phone must omit provider capabilities and empty the permission lists.
+
+QA impact 2026-12-26 (#2595). Not walked.
+
 ## Credential approval
 
 1. Read credential requests and grants across two profiles. Verify that session management still uses the default profile.
