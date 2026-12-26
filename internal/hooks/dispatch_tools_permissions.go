@@ -16,7 +16,7 @@ func (h *Hooks) RequiresToolGateway(session SessionContext) bool {
 		})
 	for _, hook := range selected {
 		if hook.Required && !strings.HasPrefix(hook.Matcher.ToolID, "compozy__") &&
-			!strings.HasPrefix(hook.Matcher.ToolID, "mcp__") {
+			!strings.HasPrefix(hook.Matcher.ToolID, "mcp__") && !strings.HasPrefix(hook.Matcher.ToolID, "ext__") {
 			return true
 		}
 	}

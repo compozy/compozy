@@ -1108,16 +1108,15 @@ func TestRequiredToolGatewayScope(t *testing.T) {
 		ExecutorKind: HookExecutorNative,
 		Matcher:      HookMatcher{WorkspaceID: "project-a", AgentName: "coder", ToolID: "Write"},
 	}
-	hooks := newTestHooks(
-		t,
-		WithNativeDeclarations([]HookDecl{decl}),
-		WithExecutorResolver(testExecutorResolver(map[string]Executor{
-			decl.Name: NewTypedNativeExecutor(
-				func(context.Context, RegisteredHook, ToolPreCallPayload) (ToolCallPatch, error) {
-					return ToolCallPatch{Deny: true}, nil
-				}),
-		})),
-	)
+	extension := decl
+	extension.Name = "block-extension"
+	extension.Matcher = HookMatcher{WorkspaceID: "project-b", ToolID: "ext__sample__*"}
+	deny := NewTypedNativeExecutor(
+		func(context.Context, RegisteredHook, ToolPreCallPayload) (ToolCallPatch, error) {
+			return ToolCallPatch{Deny: true}, nil
+		})
+	hooks := newTestHooks(t, WithNativeDeclarations([]HookDecl{decl, extension}),
+		WithExecutorResolver(testExecutorResolver(map[string]Executor{decl.Name: deny, extension.Name: deny})))
 	if err := hooks.Rebuild(t.Context()); err != nil {
 		t.Fatal(err)
 	}
