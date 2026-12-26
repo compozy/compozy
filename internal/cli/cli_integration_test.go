@@ -3703,29 +3703,32 @@ func TestSessionPromptOriginIntegration(t *testing.T) {
 		}
 		// Creation infers the managed caller. Explicit "none" keeps operator behavior.
 		for _, creation := range []struct {
+			name       string
 			args       []string
 			wantParent string
 		}{
-			{wantParent: sender.ID},
-			{args: []string{"--from-session", "none"}},
-			{args: []string{"--from-session", "auto"}, wantParent: sender.ID},
-			{args: []string{"--from-session", target.ID}, wantParent: target.ID},
-			{args: []string{"--parent", target.ID}, wantParent: target.ID},
+			{name: "Should infer the managed caller by default", wantParent: sender.ID},
+			{name: "Should omit the parent for an explicit none", args: []string{"--from-session", "none"}},
+			{name: "Should infer the managed caller for auto", args: []string{"--from-session", "auto"}, wantParent: sender.ID},
+			{name: "Should use the specified source session", args: []string{"--from-session", target.ID}, wantParent: target.ID},
+			{name: "Should honor the explicit parent flag", args: []string{"--parent", target.ID}, wantParent: target.ID},
 		} {
-			args := append(
-				[]string{"session", "new", "--agent", "coder", "--cwd", h.workspace, "-o", "json"},
-				creation.args...)
-			var record SessionRecord
-			if err := json.Unmarshal([]byte(mustExecuteRoot(t, inside, args...)), &record); err != nil {
-				t.Fatalf("json.Unmarshal(session new inside the sender) error = %v", err)
-			}
-			parent := ""
-			if record.Lineage != nil {
-				parent = record.Lineage.ParentSessionID
-			}
-			if parent != creation.wantParent {
-				t.Fatalf("session new %v parent = %q, want %q", creation.args, parent, creation.wantParent)
-			}
+			t.Run(creation.name, func(t *testing.T) {
+				args := append(
+					[]string{"session", "new", "--agent", "coder", "--cwd", h.workspace, "-o", "json"},
+					creation.args...)
+				var record SessionRecord
+				if err := json.Unmarshal([]byte(mustExecuteRoot(t, inside, args...)), &record); err != nil {
+					t.Fatalf("json.Unmarshal(session new inside the sender) error = %v", err)
+				}
+				parent := ""
+				if record.Lineage != nil {
+					parent = record.Lineage.ParentSessionID
+				}
+				if parent != creation.wantParent {
+					t.Fatalf("session new %v parent = %q, want %q", creation.args, parent, creation.wantParent)
+				}
+			})
 		}
 		prompt := func(deps commandDeps, message string, extra ...string) string {
 			t.Helper()
