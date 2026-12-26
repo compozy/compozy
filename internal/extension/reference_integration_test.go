@@ -39,6 +39,7 @@ import (
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
+	"github.com/compozy/compozy/internal/version"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/gin-gonic/gin"
 	"github.com/kballard/go-shellquote"
@@ -399,6 +400,8 @@ func newReferenceHarness(t *testing.T, repoRoot string) *referenceHarness {
 
 func referenceDisableBundledExtensions(t *testing.T, homePaths compozyconfig.HomePaths) {
 	t.Helper()
+	// This serial harness loads Forge with subprocess inputs before it starts the daemon.
+	defer version.OverrideVersionForTesting("0.7.9")()
 
 	db, err := globaldb.OpenGlobalDB(testutil.Context(t), homePaths.DatabaseFile)
 	if err != nil {

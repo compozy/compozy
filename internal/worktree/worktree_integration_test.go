@@ -506,7 +506,8 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 		f.git(item.Path, "branch", "--set-upstream-to=source/release")
 		tracked, err := f.service.ExitPlan(ctx, f.workspace.ID, item.ID)
-		if err != nil || tracked.Base != "release" || tracked.PRPrefill == nil || tracked.PRPrefill.Body != "Parent release" {
+		if err != nil || tracked.Base != "release" || tracked.PRPrefill == nil ||
+			tracked.PRPrefill.Body != "Parent release" {
 			t.Fatalf("tracked parent = %#v, %v", tracked, err)
 		}
 		if action := exitActionRow(t, tracked.Actions, ExitActionOpenPR); !action.Enabled {

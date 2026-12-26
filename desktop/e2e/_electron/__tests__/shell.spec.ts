@@ -406,8 +406,8 @@ async function seedRuntimeUpdateCache(home: string): Promise<void> {
     join(cache, "update-state-stable.json"),
     `${JSON.stringify(
       {
-        latest_version: "0.3.1",
-        release_url: "https://example.test/releases/v0.3.1",
+        latest_version: "0.8.1",
+        release_url: "https://example.test/releases/v0.8.1",
         published_at: now,
         checked_at: now,
         assets: [{ Name: "fixture", DownloadURL: "https://example.test/fixture" }],
@@ -750,7 +750,7 @@ test("an updated app replaces its stale app-owned runtime without deleting home 
   launchDesktop,
 }) => {
   const first = await launchDesktop({
-    prepare: async context => await prepareRuntimeBundle(context, "0.3.0-beta.20"),
+    prepare: async context => await prepareRuntimeBundle(context, "0.8.0-beta.20"),
   });
   await first.product();
   const sentinel = join(first.home, "runtime-coherence-sentinel.txt");
@@ -1632,7 +1632,7 @@ test("E2E-018: the real Settings API projects a journaled runtime swap through r
       replacement = join(context.home, "bin", "compozy-next");
       coordinator = join(context.home, "runtime-update-fixture");
       await Promise.all([
-        buildRuntimeFixture(replacement, "0.3.1"),
+        buildRuntimeFixture(replacement, "0.8.1"),
         buildRuntimeUpdateCoordinator(coordinator),
         seedRuntimeUpdateCache(context.home),
       ]);
@@ -1673,7 +1673,7 @@ test("E2E-018: the real Settings API projects a journaled runtime swap through r
       .poll(async () =>
         Reflect.get(await jsonCommand(desktop, ["version", "-o", "json"]), "Version")
       )
-      .toBe("0.3.1");
+      .toBe("0.8.1");
     const historyRecords = (
       await readFile(join(desktop.home, "logs", "update-history.jsonl"), "utf8")
     )
@@ -1682,7 +1682,7 @@ test("E2E-018: the real Settings API projects a journaled runtime swap through r
       .map(line => JSON.parse(line) as Record<string, unknown>);
     const terminal = historyRecords.at(-1);
     expect(terminal).toMatchObject({ outcome: "updated" });
-    expect(terminal?.runtime).toMatchObject({ phase: "finalized", to_version: "0.3.1" });
+    expect(terminal?.runtime).toMatchObject({ phase: "finalized", to_version: "0.8.1" });
   } finally {
     if (updateProcess && updateProcess.child.exitCode === null) {
       updateProcess.child.kill();

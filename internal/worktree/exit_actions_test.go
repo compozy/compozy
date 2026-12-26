@@ -619,7 +619,11 @@ func TestExitActions(t *testing.T) {
 				}}
 				service := NewService(newMemoryWorktreeStore(), runner)
 				step, err := service.runExitPush(
-					testCase.ctx, ExitOperation{}, ExitActionPush, Worktree{Path: "/repo", Branch: "feature/exit"}, false,
+					testCase.ctx,
+					ExitOperation{},
+					ExitActionPush,
+					Worktree{Path: "/repo", Branch: "feature/exit"},
+					false,
 				)
 				if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(step.Output, "hook output") {
 					t.Fatalf("runExitPush() = %#v, %v, want the deadline and the hook output", step, err)
