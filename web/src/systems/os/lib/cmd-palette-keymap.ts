@@ -29,7 +29,7 @@ export function paletteKeyBindings(registry: PaletteRegistry): readonly PaletteK
   const bindings: PaletteKeyBinding[] = [];
   for (const command of registry.commands) {
     const chords = command.bindings.flatMap(binding => {
-      const parsed = parseShortcutChord(binding, registry.physicalBindings?.has(binding));
+      const parsed = parseShortcutChord(binding, command.physicalBindings?.has(binding));
       return parsed === null ? [] : [parsed];
     });
     if (chords.length === 0) continue;

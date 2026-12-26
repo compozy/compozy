@@ -240,7 +240,11 @@ describe("cmd-palette row actions — entity rows (UT-126)", () => {
   });
 
   it("Should lend a tab's close action the window-close chord from the registry", () => {
-    const closeCommand = command({ chords: ["⌘W"], bindings: ["meta+KeyW"] });
+    const closeCommand = command({
+      chords: ["⌘W"],
+      bindings: ["meta+KeyW"],
+      physicalBindings: new Set(["meta+KeyW"]),
+    });
     const model = paletteRowActions({
       subject: { kind: "tab", tab: TAB },
       registry: registryFixture([closeCommand]),
@@ -249,6 +253,7 @@ describe("cmd-palette row actions — entity rows (UT-126)", () => {
     const close = flattenRowActions(model.sections).find(action => action.id === "tab.close");
     expect(close?.chords).toEqual(["⌘W"]);
     expect(close?.bindings).toEqual(["meta+KeyW"]);
+    expect(close?.physicalBindings?.has("meta+KeyW")).toBe(true);
   });
 });
 

@@ -61,23 +61,16 @@ export function buildPaletteRegistry({
   }
   const primaryModifier = primaryShortcutModifier(platform);
   const commands: ResolvedPaletteCommand[] = [];
-  const physicalBindings = new Set<string>();
   for (const command of catalog.commands) {
     if (command.id === "browser.annotate" && !browserTab) continue;
     if (command.id === "browser.toggle_devtools" && !desktopBrowserTab) continue;
     const availability = resolvePaletteAvailability(command, context, { daemonReachable }, locale);
     if (!availability.visible) continue;
-    // Keep only bindings that belong to this catalog revision and this command.
     const overrides = shortcutOverrides?.[command.id];
-    if (overrides) {
-      const saved = new Set(overrides);
-      for (const chord of command.bindings) {
-        if (saved.has(chord)) physicalBindings.add(chord);
-      }
-    }
     commands.push({
       ...command,
       ...availability,
+      ...(overrides?.length ? { physicalBindings: new Set(overrides) } : {}),
       ...localizeCoreCommand(command, availability, locale),
       chords: command.bindings.flatMap(binding => {
         const label = shortcutLabel(binding, primaryModifier);
@@ -92,7 +85,6 @@ export function buildPaletteRegistry({
       ? commands.filter(command => command.id !== "app.open.browser")
       : commands,
     byId,
-    physicalBindings,
     sources: catalog.sources,
     catalogRevision: catalog.catalogRevision,
     stale,

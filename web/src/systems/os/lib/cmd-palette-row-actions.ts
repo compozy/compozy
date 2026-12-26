@@ -52,6 +52,7 @@ export interface PaletteRowAction {
   readonly chords: readonly string[];
   /** The same chords unformatted, for the capture-phase matcher (US-014.EC-3). */
   readonly bindings: readonly string[];
+  readonly physicalBindings?: ReadonlySet<string>;
   readonly intent: PaletteRowActionIntent;
 }
 
@@ -93,12 +94,12 @@ export interface PaletteRowActionInput {
 const SHORTCUT_SETTINGS_COMMAND_ID = "settings.shortcuts";
 
 /** Display labels and raw chords always come from the same registry entry. */
-function keysFor(
-  registry: PaletteRegistry,
-  commandId: string
-): { chords: readonly string[]; bindings: readonly string[] } {
-  const command = registry.byId.get(commandId);
-  return { chords: command?.chords ?? [], bindings: command?.bindings ?? [] };
+function keysFor(command: ResolvedPaletteCommand | undefined) {
+  return {
+    chords: command?.chords ?? [],
+    bindings: command?.bindings ?? [],
+    ...(command?.physicalBindings ? { physicalBindings: command.physicalBindings } : {}),
+  };
 }
 
 function metaActions(
@@ -174,8 +175,7 @@ function commandModel(
           section,
           primary: true,
           destructive: command.destructive,
-          chords: command.chords,
-          bindings: command.bindings,
+          ...keysFor(command),
           intent: { kind: "run-command", commandId: command.id },
         },
       ],
@@ -229,7 +229,6 @@ function tabModel(
   registry: PaletteRegistry,
   locale: Locale = getLocale()
 ): PaletteRowActionModel {
-  const closeKeys = keysFor(registry, "window.close");
   return {
     key: `tab:${tab.windowId}`,
     title: tab.label,
@@ -259,8 +258,7 @@ function tabModel(
             destructive: false,
             // Closing a tab is reopenable, so it borrows the window-close chord
             // rather than the destructive treatment reserved for real loss.
-            chords: closeKeys.chords,
-            bindings: closeKeys.bindings,
+            ...keysFor(registry.byId.get("window.close")),
             intent: { kind: "close-tab", windowId: tab.windowId },
           },
         ],

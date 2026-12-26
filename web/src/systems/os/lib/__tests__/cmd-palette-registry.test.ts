@@ -84,6 +84,26 @@ describe("cmd-palette registry projection", () => {
     );
   });
 
+  it("Should keep physical keyboard matching local to the command that saved it", () => {
+    const registry = buildPaletteRegistry({
+      ...base,
+      catalog: catalog([
+        { id: "layout.undo", bindings: ["meta+KeyZ"] },
+        { id: "ext.notes.capture", bindings: ["meta+KeyZ"] },
+      ]),
+      shortcutOverrides: { "ext.notes.capture": ["meta+KeyZ"] },
+    });
+    const bindings = paletteKeyBindings(registry);
+    const printedZ = new KeyboardEvent("keydown", { code: "KeyW", key: "z", metaKey: true });
+    const printedW = new KeyboardEvent("keydown", { code: "KeyZ", key: "w", metaKey: true });
+    expect(eligiblePaletteKeyBinding(printedZ, bindings, "meta", "none")?.commandId).toBe(
+      "layout.undo"
+    );
+    expect(eligiblePaletteKeyBinding(printedW, bindings, "meta", "none")?.commandId).toBe(
+      "ext.notes.capture"
+    );
+  });
+
   it("Should localize core commands and preserve English search, aliases and extension metadata", () => {
     const raw = catalog([
       { alias: "my-close" },
