@@ -79,7 +79,7 @@ func (s *Service) saveCheckoutStatus(ctx context.Context, item Worktree, status 
 // collectStatus reads the checkout's Git status without persisting it. A Git
 // read failure is reported through ReadError so callers keep one result shape.
 func (s *Service) collectStatus(ctx context.Context, item Worktree) Status {
-	parsed, stderr, err := s.readCheckoutStatus(ctx, item.Path)
+	parsed, _, stderr, err := s.readCheckoutStatus(ctx, item.Path)
 	if err != nil {
 		return s.statusReadFailure(item, stderr, err)
 	}
@@ -132,21 +132,24 @@ func (s *Service) statusFromSnapshot(ctx context.Context, item Worktree, parsed 
 	}
 }
 
-// readCheckoutStatus names the untracked files mode, because status.showUntrackedFiles=no in the Git
-// configuration of the user hides new files. A removal then deletes them without a warning.
-func (s *Service) readCheckoutStatus(ctx context.Context, path string) (GitStatus, []byte, error) {
+// Use one file count for the status cache and the exit plan. Return the same
+// records to the plan so it can name each file without another Git read.
+func (s *Service) readCheckoutStatus(ctx context.Context, path string) (GitStatus, []byte, []byte, error) {
 	stdout, stderr, err := s.runner.Run(
-		ctx, path, "status", "--porcelain=v2", "--branch", "--untracked-files=normal", "-z",
+		ctx, path, "status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z",
 	)
 	if err != nil {
-		return GitStatus{}, stderr, err
+		return GitStatus{}, nil, stderr, err
+	}
+	if len(stdout) >= maxGitOutputBytes {
+		return GitStatus{}, nil, stderr, errors.New("worktree: Git status exceeds the output limit")
 	}
 	status, err := ParseStatusV2(stdout)
-	return status, nil, err
+	return status, stdout, stderr, err
 }
 
 func (s *Service) readCurrentGitStatus(ctx context.Context, path string) (GitStatus, error) {
-	status, stderr, err := s.readCheckoutStatus(ctx, path)
+	status, _, stderr, err := s.readCheckoutStatus(ctx, path)
 	if err != nil {
 		return GitStatus{}, refusal(ErrStatusUnreadable, exitCommandOutput(nil, stderr, err))
 	}

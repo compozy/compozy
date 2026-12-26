@@ -31,6 +31,61 @@ import (
 func TestWorktreeLifecycleIntegration(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should exclude unregistered local branches only when deriving a branch", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		root := f.workspace.Root
+		head := f.git(root, "rev-parse", "HEAD")
+		var input strings.Builder
+		for i := range len(nameAdjectives) * len(nameNouns) {
+			fmt.Fprintf(&input, "create refs/heads/%s %s\n", availableName(i, nil), head)
+		}
+		if _, stderr, err := f.runner.RunWithInput(t.Context(), root, input.String(), "update-ref", "--stdin"); err != nil {
+			t.Fatalf("prepare local branches: %v, %s", err, stderr)
+		}
+		item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{ProfileID: testWorktreeProfileID})
+		if err != nil || item.Branch != item.Name || !strings.HasSuffix(item.Branch, "-2") {
+			t.Fatalf("unnamed creation = %#v, %v", item, err)
+		}
+		existing := availableName(0, nil)
+		item, err = f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, ExistingBranch: existing,
+		})
+		if err != nil || item.Branch != existing {
+			t.Fatalf("existing branch creation = %#v, %v", item, err)
+		}
+	})
+
+	t.Run("Should count individual untracked files across status and exit plan refreshes", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "Untracked files",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(filepath.Join(item.Path, "newdir"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		files := []string{"newdir/a.txt", "newdir/b.txt"}
+		for _, file := range files {
+			if err := os.WriteFile(filepath.Join(item.Path, file), []byte("draft"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		plan, err := f.service.ExitPlan(t.Context(), f.workspace.ID, item.ID)
+		if err != nil || plan.CommitScope.ChangedFiles != 2 || !slices.Equal(plan.CommitScope.UntrackedFiles, files) {
+			t.Fatalf("exit plan = %#v, %v", plan, err)
+		}
+		for _, refresh := range []bool{false, true, false} {
+			status, err := f.service.Status(t.Context(), f.workspace.ID, item.ID, refresh)
+			if err != nil || status.DirtyFiles == nil || *status.DirtyFiles != 2 {
+				t.Fatalf("status with refresh %t = %#v, %v", refresh, status, err)
+			}
+		}
+	})
+
 	t.Run("Should remove a large real checkout before deleting dependency files", func(t *testing.T) {
 		t.Parallel()
 		f := newRealGitFixture(t)

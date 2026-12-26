@@ -114,6 +114,8 @@ func newCreateTestFixture(t *testing.T, worktreesConfig config.WorktreesConfig) 
 			return gitResponse{stdout: append([]byte(nil), fixture.listOutput...)}
 		case command == "rev-parse --verify HEAD":
 			return gitResponse{stdout: []byte("root-head\n")}
+		case strings.HasPrefix(command, "for-each-ref --count=1 --format=%(refname) refs/heads/"):
+			return gitResponse{}
 		case command == "show-ref --verify --quiet refs/heads/feature/existing":
 			return gitResponse{}
 		case strings.HasPrefix(command, "show-ref --verify --quiet refs/heads/"):
@@ -790,7 +792,7 @@ func TestServiceCreate(t *testing.T) {
 		baseRun := fixture.runner.run
 		fixture.runner.run = func(call gitInvocation) gitResponse {
 			switch strings.Join(call.args, " ") {
-			case "status --porcelain=v2 --branch --untracked-files=normal -z":
+			case "status --porcelain=v2 --branch --untracked-files=all -z":
 				return gitResponse{
 					stdout: []byte("# branch.oid created-head\x00# branch.head canceled-after-ready\x00"),
 				}

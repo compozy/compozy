@@ -1038,7 +1038,7 @@ func TestServiceRemoveAndRecover(t *testing.T) {
 		statusFailure := newRemovalTestFixture(t)
 		baseRun := statusFailure.runner.run
 		statusFailure.runner.run = func(call gitInvocation) gitResponse {
-			if strings.Join(call.args, " ") == "status --porcelain=v2 --branch --untracked-files=normal -z" {
+			if strings.Join(call.args, " ") == "status --porcelain=v2 --branch --untracked-files=all -z" {
 				return gitResponse{stderr: []byte("cannot read index"), err: errors.New("exit 128")}
 			}
 			return baseRun(call)
@@ -1706,7 +1706,7 @@ func newRemovalTestFixture(t *testing.T) *removalTestFixture {
 				return gitResponse{stdout: []byte("someone-else\n")}
 			}
 			return gitResponse{stdout: []byte(fixture.item.Branch + "\n")}
-		case command == "status --porcelain=v2 --branch --untracked-files=normal -z":
+		case command == "status --porcelain=v2 --branch --untracked-files=all -z":
 			status := "# branch.oid head\x00# branch.head " + fixture.item.Branch + "\x00"
 			if fixture.dirty.Load() {
 				status += "? changed.txt\x00"

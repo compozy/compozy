@@ -2,6 +2,7 @@ package worktree
 
 import (
 	"cmp"
+	"context"
 	cryptorand "crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -58,6 +59,34 @@ func discoveredLabel(entry GitWorktree) string {
 		sha = sha[:8]
 	}
 	return SanitizeName("detached-" + sha)
+}
+
+func (s *Service) generateAvailableName(ctx context.Context, workspace Workspace, deriveBranch bool) (string, error) {
+	rows, err := s.store.List(ctx, workspace.ID)
+	if err != nil {
+		return "", fmt.Errorf("worktree: list names: %w", err)
+	}
+	taken := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		taken[row.Name] = true
+		if deriveBranch {
+			taken[row.Branch] = true
+		}
+	}
+	name := GenerateName(func(candidate string) bool {
+		if taken[candidate] || !deriveBranch {
+			return taken[candidate]
+		}
+		// A branch below this prefix also prevents Git from creating the candidate.
+		var refs []byte
+		refs, _, err = s.runner.Run(ctx, workspace.Root,
+			"for-each-ref", "--count=1", "--format=%(refname)", "refs/heads/"+candidate)
+		return err == nil && len(refs) != 0
+	})
+	if err != nil {
+		return "", fmt.Errorf("worktree: check generated branch name: %w", err)
+	}
+	return name, nil
 }
 
 func GenerateName(taken func(string) bool) string {

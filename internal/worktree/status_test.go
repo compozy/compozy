@@ -83,7 +83,7 @@ func TestServiceStatus(t *testing.T) {
 		}
 		runner := &recordingGitRunner{run: func(call gitInvocation) gitResponse {
 			switch strings.Join(call.args, " ") {
-			case "status --porcelain=v2 --branch --untracked-files=normal -z":
+			case "status --porcelain=v2 --branch --untracked-files=all -z":
 				return gitResponse{stdout: []byte("# branch.oid abc\x00# branch.head feature/status\x00" +
 					"# branch.upstream origin/feature/status\x00# branch.ab +1 -0\x00" +
 					"1 M. N... a.txt\x001 .M N... b.txt\x00? c.txt\x00")}
@@ -127,7 +127,7 @@ func TestServiceStatus(t *testing.T) {
 		t.Parallel()
 		item := statusTestWorktree()
 		runner := &recordingGitRunner{run: func(call gitInvocation) gitResponse {
-			if strings.Join(call.args, " ") != "status --porcelain=v2 --branch --untracked-files=normal -z" {
+			if strings.Join(call.args, " ") != "status --porcelain=v2 --branch --untracked-files=all -z" {
 				return gitResponse{err: errors.New("unexpected clean-checkout command")}
 			}
 			return gitResponse{stdout: []byte("# branch.oid abc\x00# branch.head feature/status\x00" +
@@ -200,7 +200,7 @@ func TestServiceStatus(t *testing.T) {
 		}
 		runner := &recordingGitRunner{run: func(call gitInvocation) gitResponse {
 			switch strings.Join(call.args, " ") {
-			case "status --porcelain=v2 --branch --untracked-files=normal -z":
+			case "status --porcelain=v2 --branch --untracked-files=all -z":
 				return gitResponse{stdout: []byte("# branch.oid abc\x00# branch.head feature/status\x00")}
 			case "diff --numstat -z", "diff --cached --numstat -z":
 				return gitResponse{}

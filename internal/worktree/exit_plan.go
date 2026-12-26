@@ -117,19 +117,7 @@ func (s *Service) readExitStatus(ctx context.Context, workspaceID, id string) (*
 	if _, err := s.capability.Check(ctx); err != nil {
 		return nil, ExitCommitScope{}, err
 	}
-	raw, stderr, err := s.runner.Run(
-		ctx,
-		item.Path,
-		"status",
-		"--porcelain=v2",
-		"--branch",
-		"--untracked-files=all",
-		"-z",
-	)
-	var parsed GitStatus
-	if err == nil {
-		parsed, err = ParseStatusV2(raw)
-	}
+	parsed, raw, stderr, err := s.readCheckoutStatus(ctx, item.Path)
 	var status Status
 	if err != nil {
 		status = s.statusReadFailure(*item, stderr, err)
