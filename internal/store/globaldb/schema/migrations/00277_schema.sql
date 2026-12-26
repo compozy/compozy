@@ -120,15 +120,17 @@ CREATE TABLE `credential_uses` (`use_id` text NULL, `grant_id` text NOT NULL, `s
 -- create index "idx_credential_uses_time" to table: "credential_uses"
 CREATE INDEX `idx_credential_uses_time` ON `credential_uses` (`used_at`);
 -- create "credential_withdrawals" table
-CREATE TABLE `credential_withdrawals` (`request_id` text NULL, `profile_id` text NOT NULL, `workspace_id` text NOT NULL, `session_id` text NOT NULL, PRIMARY KEY (`request_id`));
+CREATE TABLE `credential_withdrawals` (`request_id` text NULL, `profile_id` text NOT NULL, `workspace_id` text NOT NULL, `session_id` text NOT NULL, `deleted_at` integer NOT NULL, PRIMARY KEY (`request_id`));
+-- create index "idx_credential_withdrawals_deleted" to table: "credential_withdrawals"
+CREATE INDEX `idx_credential_withdrawals_deleted` ON `credential_withdrawals` (`deleted_at`);
 -- apply declarative trigger "credential_request_deleted" on table "credential_requests"
 -- +goose StatementBegin
 CREATE TRIGGER credential_request_deleted
 BEFORE DELETE ON credential_requests
 WHEN OLD.status = 'pending' OR OLD.decided_at >= unixepoch() - 600
 BEGIN
- INSERT INTO credential_withdrawals(request_id,profile_id,workspace_id,session_id)
- VALUES(OLD.request_id,OLD.profile_id,OLD.workspace_id,OLD.session_id);
+ INSERT INTO credential_withdrawals(request_id,profile_id,workspace_id,session_id,deleted_at)
+ VALUES(OLD.request_id,OLD.profile_id,OLD.workspace_id,OLD.session_id,unixepoch());
 END;
 -- +goose StatementEnd
 -- apply declarative trigger "credential_session_end" on table "sessions"

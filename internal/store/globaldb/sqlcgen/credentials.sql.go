@@ -437,15 +437,17 @@ const credentialMaintenanceDue = `-- name: CredentialMaintenanceDue :one
 SELECT 1 WHERE EXISTS (SELECT 1 FROM credential_uses WHERE used_at<?1 AND result NOT IN ('reading','starting'))
  OR EXISTS (SELECT 1 FROM credential_grants g WHERE g.state IN ('active','claimed') AND g.expires_at<=?2)
  OR EXISTS (SELECT 1 FROM credential_approval_keys k WHERE k.state='pending' AND k.expires_at<=?2)
+ OR EXISTS (SELECT 1 FROM credential_withdrawals WHERE deleted_at < ?3)
 `
 
 type CredentialMaintenanceDueParams struct {
-	Cutoff int64 `json:"cutoff"`
-	Now    int64 `json:"now"`
+	Cutoff           int64 `json:"cutoff"`
+	Now              int64 `json:"now"`
+	WithdrawalCutoff int64 `json:"withdrawal_cutoff"`
 }
 
 func (q *Queries) CredentialMaintenanceDue(ctx context.Context, arg CredentialMaintenanceDueParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, credentialMaintenanceDue, arg.Cutoff, arg.Now)
+	row := q.db.QueryRowContext(ctx, credentialMaintenanceDue, arg.Cutoff, arg.Now, arg.WithdrawalCutoff)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -1456,5 +1458,14 @@ DELETE FROM credential_uses WHERE used_at<? AND result NOT IN ('reading','starti
 
 func (q *Queries) TrimCredentialHistory(ctx context.Context, usedAt int64) error {
 	_, err := q.db.ExecContext(ctx, trimCredentialHistory, usedAt)
+	return err
+}
+
+const trimCredentialWithdrawals = `-- name: TrimCredentialWithdrawals :exec
+DELETE FROM credential_withdrawals WHERE deleted_at < ?1
+`
+
+func (q *Queries) TrimCredentialWithdrawals(ctx context.Context, withdrawalCutoff int64) error {
+	_, err := q.db.ExecContext(ctx, trimCredentialWithdrawals, withdrawalCutoff)
 	return err
 }

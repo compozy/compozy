@@ -1120,6 +1120,34 @@ func TestCredentialPush(t *testing.T) {
 			}
 		})
 	})
+	for _, tc := range []struct {
+		name             string
+		failure          error
+		noPhones, retire bool
+	}{
+		{name: "retire a withdrawal with no linked recipient", noPhones: true, retire: true},
+		{name: "retire a withdrawal after a permanent refusal", failure: &mobilepush.RelayError{Status: http.StatusBadRequest}, retire: true},
+		{name: "retain a withdrawal while the route is off", failure: mobilepush.ErrRouteOff},
+		{name: "retain a withdrawal until access is confirmed", failure: mobilepush.ErrAccessUnconfirmed},
+	} {
+		t.Run("Should "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				f := newPushFixture()
+				rows := f.credentialRequest(time.Now())
+				rows.row.Withdrawal = true
+				if tc.noPhones {
+					f.phones.names = nil
+				}
+				f.relay.fail(tc.failure)
+				_, stop := f.run(t)
+				stop()
+				if rows.deleted != tc.retire || (len(f.relay.requests()) == 0) != tc.noPhones {
+					t.Fatalf("withdrawal retired = %v, sends = %d", rows.deleted, len(f.relay.requests()))
+				}
+			})
+		})
+	}
 	t.Run("Should retry a deletion after restart until the relay accepts the withdrawal", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -1127,12 +1155,22 @@ func TestCredentialPush(t *testing.T) {
 			rows := f.credentialRequest(time.Now())
 			rows.row.Withdrawal = true
 			f.relay.fail(&mobilepush.RelayError{Status: http.StatusServiceUnavailable})
-			_, stop := f.run(t)
+			emitter, stop := f.run(t)
+			// Each sweep has a new timestamp but must leave one delivery until the first retry.
+			for range 2 {
+				time.Sleep(time.Second)
+				f.credentials.Notify()
+				synctest.Wait()
+			}
+			if got := len(f.relay.requests()); got != 1 || emitter.Status(t.Context()).Backlog != 1 {
+				t.Fatalf("duplicate withdrawal before retry: %d sends", got)
+			}
+
 			stop()
 			rows.mu.Lock()
 			lost := rows.deleted
 			rows.mu.Unlock()
-			if lost || len(f.relay.requests()) == 0 {
+			if lost {
 				t.Fatal("failed send consumed the withdrawal")
 			}
 			f.relay.fail(nil)
@@ -1142,7 +1180,7 @@ func TestCredentialPush(t *testing.T) {
 			accepted := rows.deleted
 			rows.mu.Unlock()
 			sent := f.relay.requests()
-			if !accepted || len(sent) < 2 {
+			if !accepted || len(sent) != 2 {
 				t.Fatal("relay acceptance did not retire the withdrawal")
 			}
 			for _, r := range sent {

@@ -240,11 +240,16 @@ func (t *credentialTx) RecoveryDue() (bool, error) {
 	return err == nil, err
 }
 
-const credentialHistoryRetention = 90 * 24 * time.Hour
+const (
+	credentialHistoryRetention = 90 * 24 * time.Hour
+	// Match the maximum request lifetime even when the relay is offline.
+	credentialWithdrawalRetention = 72 * time.Hour
+)
 
 func (t *credentialTx) MaintenanceDue() (bool, error) {
 	_, err := t.q.CredentialMaintenanceDue(t.ctx, sqlcgen.CredentialMaintenanceDueParams{
 		Cutoff: t.now.Add(-credentialHistoryRetention).Unix(), Now: t.now.Unix(),
+		WithdrawalCutoff: t.now.Add(-credentialWithdrawalRetention).Unix(),
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
@@ -258,6 +263,7 @@ func (t *credentialTx) Maintain() error {
 		t.q.ExpireCredentialGrants(t.ctx, now),
 		t.q.ExpireCredentialKeys(t.ctx, now),
 		t.q.TrimCredentialHistory(t.ctx, t.now.Add(-credentialHistoryRetention).Unix()),
+		t.q.TrimCredentialWithdrawals(t.ctx, t.now.Add(-credentialWithdrawalRetention).Unix()),
 	)
 }
 func (g *SessionRepo) CredentialMoveBusy(ctx context.Context, id string) (bool, error) {

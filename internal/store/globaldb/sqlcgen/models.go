@@ -1310,6 +1310,7 @@ type CredentialWithdrawal struct {
 	ProfileID   string `json:"profile_id"`
 	WorkspaceID string `json:"workspace_id"`
 	SessionID   string `json:"session_id"`
+	DeletedAt   int64  `json:"deleted_at"`
 }
 
 type DailyBudgetRecoveryCursor struct {

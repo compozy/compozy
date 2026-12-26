@@ -185,8 +185,17 @@ func (s *CredentialSource) read(ctx context.Context, from time.Time) ([]Event, t
 }
 
 func (e *Emitter) completeCredentialDelivery(ctx context.Context, event Event, err error) {
-	// A cancellation after relay acceptance must not leave a withdrawal pending.
-	if event.withdrawal && err == nil {
+	if !event.withdrawal && !event.credentialReminder() {
+		return
+	}
+	if errors.Is(err, ErrRouteOff) || errors.Is(err, ErrAccessUnconfirmed) {
+		return
+	}
+	if err != nil && !errors.Is(err, errNoRecipients) && retryable(err) {
+		return
+	}
+	// A cancellation after a final result must not leave a withdrawal pending.
+	if event.withdrawal {
 		ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sendTimeout)
 		defer cancel()
 		if ackErr := e.credentials.store.CompleteCredentialWithdrawal(ackCtx, event.RequestID); ackErr != nil {
@@ -202,10 +211,8 @@ func (e *Emitter) completeCredentialDelivery(ctx context.Context, event Event, e
 	if ctx.Err() != nil {
 		return
 	}
-	if event.credentialReminder() && (err == nil || errors.Is(err, errNoRecipients) || !retryable(err)) {
-		completeErr := e.credentials.store.CompleteCredentialReminder(ctx, event.RequestID, e.now())
-		if completeErr != nil && ctx.Err() == nil {
-			e.logger.WarnContext(ctx, "mobilepush: could not record credential reminder", "request_id", event.RequestID)
-		}
+	completeErr := e.credentials.store.CompleteCredentialReminder(ctx, event.RequestID, e.now())
+	if completeErr != nil && ctx.Err() == nil {
+		e.logger.WarnContext(ctx, "mobilepush: could not record credential reminder", "request_id", event.RequestID)
 	}
 }

@@ -130,13 +130,15 @@ CREATE TABLE credential_withdrawals (
   request_id TEXT PRIMARY KEY,
   profile_id TEXT NOT NULL,
   workspace_id TEXT NOT NULL,
-  session_id TEXT NOT NULL
+  session_id TEXT NOT NULL,
+  deleted_at INTEGER NOT NULL
 );
+CREATE INDEX idx_credential_withdrawals_deleted ON credential_withdrawals(deleted_at);
 
 CREATE TRIGGER credential_request_deleted
 BEFORE DELETE ON credential_requests
 WHEN OLD.status = 'pending' OR OLD.decided_at >= unixepoch() - 600
 BEGIN
- INSERT INTO credential_withdrawals(request_id,profile_id,workspace_id,session_id)
- VALUES(OLD.request_id,OLD.profile_id,OLD.workspace_id,OLD.session_id);
+ INSERT INTO credential_withdrawals(request_id,profile_id,workspace_id,session_id,deleted_at)
+ VALUES(OLD.request_id,OLD.profile_id,OLD.workspace_id,OLD.session_id,unixepoch());
 END;
