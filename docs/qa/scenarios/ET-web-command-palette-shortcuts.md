@@ -127,3 +127,6 @@ Find Project picker by name. Confirm the existing shortcut still opens it.
 
 1. Reload with an empty browser cache. Open the command palette from a draft and type immediately.
 2. Confirm that the palette gets the complete search text. Confirm that the draft and terminal stay unchanged.
+
+At 320 px, verify the entire search prompt fits. Check that the dialog still describes all search targets.
+Widen the window. Confirm the full prompt returns and the query stays intact.

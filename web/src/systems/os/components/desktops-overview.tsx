@@ -131,14 +131,14 @@ export function DesktopsOverview({
           className={cn(
             "inset-0 h-full max-h-none w-full max-w-none translate-x-0 translate-y-0 sm:max-w-none",
             // The dialog's overlay is the one scrim; the popup itself stays clear.
-            "flex flex-col gap-5 overflow-y-auto rounded-none bg-transparent px-8 py-7 shadow-none",
+            "flex flex-col gap-5 overflow-y-auto rounded-none bg-transparent px-4 py-7 shadow-none sm:px-8",
             "origin-center transition-[opacity,scale] duration-shell-base ease-spring",
             "data-starting-style:scale-98.5 data-starting-style:opacity-0 motion-reduce:transition-none"
           )}
           style={{ maxHeight: "none" }}
         >
           <TooltipProvider>
-            <header className="flex items-center gap-3">
+            <header className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
               <div className="flex min-w-0 flex-col">
                 <DialogTitle className="text-heading font-medium tracking-tight text-fg">
                   {m.shell_desktops({}, { locale })}
@@ -147,7 +147,7 @@ export function DesktopsOverview({
                   {m.shell_each_desktop_keeps_its_own_tabs({}, { locale })}
                 </p>
               </div>
-              <div className="ml-auto flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
                 {(ready && !empty) || state.status === "loading" ? (
                   <CreateDesktopButton
                     disabled={state.status === "loading" || mutationsDisabled}

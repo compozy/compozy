@@ -58,7 +58,8 @@ function moveCardFocus(event: React.KeyboardEvent<HTMLElement>): void {
   cards[Math.min(cards.length - 1, Math.max(0, target))]?.focus();
 }
 
-const GRID_CLASS = "grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] items-start gap-5 pb-8";
+const GRID_CLASS =
+  "grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] items-start gap-5 pb-8";
 const CARD_FRAME_CLASS = "flex min-w-0 flex-col gap-3 rounded-xl bg-card p-3 shadow-card";
 
 /**

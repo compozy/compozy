@@ -62,3 +62,6 @@ Open the overview with a long desktop name and multiple tabs. Identify the curre
 
 Open the overview while the layout loads. Verify that New desktop stays disabled until the layout is ready.
 Compare split and single-window tabs. Their titles must align. Verify the drop target in both themes.
+
+At 320 px, confirm the complete heading sits above New desktop and Done.
+Check both card edges and both actions in English and Brazilian Portuguese.
