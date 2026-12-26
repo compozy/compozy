@@ -36,6 +36,19 @@ export interface SessionComposer {
   onQuote(text: string): void;
 }
 
+function composerAccess({ summary, stream }: OpenSessionView) {
+  // A stopped session has no stream. Queue actions otherwise need a live connection.
+  const reachable = summary?.state === "stopped" || stream.connection === "live";
+  // The runtime sheet reads the computer directly, even before the first transcript event.
+  const runtime = summary?.runtime;
+  const beforeFirstTurn =
+    stream.connection === "connecting" &&
+    runtime?.status === "unbound" &&
+    !runtime.generation &&
+    !runtime.acp_session_id;
+  return { reachable, canOpenRuntime: Boolean(summary) && (reachable || beforeFirstTurn) };
+}
+
 /**
  * The composer of one open session. The draft lives here and not in the component, so it stays
  * while a permission or a question takes the place of the composer.
@@ -63,15 +76,7 @@ export function useSessionComposer({
   const { summary, queued, stopping, feedback, contextPercent } = view;
   const turnRunning = summary?.turn_running ?? false;
   const runtime = sessionRuntimeProjection(summary?.runtime);
-
-  // An empty transcript can have no events yet. The runtime sheet reads the computer directly.
-  const beforeFirstTurn =
-    summary?.runtime.status === "unbound" &&
-    !summary.runtime.generation &&
-    !summary.runtime.acp_session_id &&
-    view.stream.connection === "connecting";
-  // A stopped session has no stream.
-  const reachable = summary?.state === "stopped" || view.stream.connection === "live";
+  const { reachable, canOpenRuntime } = composerAccess(view);
 
   useEffect(() => {
     store.outbox.takeRefused().forEach(composer.rejoin);
@@ -204,7 +209,7 @@ export function useSessionComposer({
         store.clearFeedback();
       },
       onPickCommand: command => composer.setText(`${commandToken(command)} `),
-      onOpenRuntime: summary && (reachable || beforeFirstTurn) ? openRuntime : undefined,
+      onOpenRuntime: canOpenRuntime ? openRuntime : undefined,
       onQueueAction: queueAction,
       onCancelEdit: composer.endEdit,
       onRemoveQuote: () => composer.setQuote(null),
