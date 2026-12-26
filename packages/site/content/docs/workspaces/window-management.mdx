@@ -483,7 +483,14 @@ and desktop switching do not emit extension hooks.
 | `window_manager.stack.grouped`, `window_manager.stack.ungrouped`, `window_manager.stack.activated` | Subscribe to `window_manager.tab.split`, `window_manager.tab.unsplit`, and `window_manager.tab.activated`, respectively. |
 
 Use `tab_ids`, `tab_split`, and `tab_unsplit` in `changes`. Use `active_tab` in the client and `window_in_split` in the palette.
-Remove `include_minimized` from window lists. Results no longer include `deprecations`.
+Remove `include_minimized` from window lists. Native tool results omit `deprecations`.
+HTTP and UDS command results and previews retain an empty `deprecations` array until v0.8.21.
+
+Send `placement: "tab"` for a separate tab. HTTP and UDS reject an empty or missing `window.move` placement with HTTP 422 (`window_manager_invalid_command`).
+The CLI and `compozy__window_move` default to `tab` when you omit the placement. Both reject an empty value.
+
+The palette no longer accepts `window.minimize`, `window.zoom`, `window.toggle_floating`, `window.merge_all`, `window.tab.detach`, `window.resize`, `layout.frame_resize`, or `window.stack.group`.
+Invoking a removed palette ID returns `command_not_found` (HTTP 404).
 
 Saved layouts in versions 4 and 5 migrate to version 6. Saved shortcuts and hooks for removed commands and events remain inactive.
 The loader ignores `raise_on_focus`, `drag_away_policy`, `group_move_modifier`, `snap`, and the retired `bindings` in `config.toml`.

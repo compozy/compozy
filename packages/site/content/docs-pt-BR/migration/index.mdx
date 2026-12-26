@@ -36,6 +36,20 @@ Se uma sessão não abrir, execute `compozy doctor`. Preserve a pasta inteira da
 Durante uma atualização, o desktop mostra a etapa de atualização de dados enquanto o SQLite reconstrói os índices de telemetria.
 Essa etapa não tem contagem de linhas. O daemon continua a inicialização quando o SQLite termina.
 
+### Registro de atividade após a atualização
+
+A configuração `max_global_bytes` de `[observability]` agora limita os novos resumos de atividade. Antes, ela definia o limite de aviso.
+O padrão é 1 GiB. O daemon conta as páginas ocupadas da telemetria e exclui as reutilizáveis.
+Se o banco já atingiu o limite, o daemon deixa de gravar novos resumos imediatamente.
+Ele também ignora um resumo que excederia o limite. Preserva os registros existentes e continua a registrar os eventos obrigatórios.
+
+**Configurações > Diagnóstico** mostra um aviso quando o uso de vários bancos atinge 80% do limite.
+Esse indicador não informa se o daemon deixou de gravar um resumo.
+
+Para preservar todo o histórico salvo, aumente `max_global_bytes` no `config.toml` do usuário. Reinicie o daemon.
+Com `retention_days = 0`, a limpeza automática fica desativada. Para excluir registros antigos, escolha um período positivo de retenção e reinicie o daemon.
+A próxima limpeza pode liberar páginas. O daemon volta a gravar novos resumos quando há espaço. Ele não recria os resumos omitidos.
+
 <a id="loop-substrate-0-9-0"></a>
 
 <a id="loop-substrate-0-8-5"></a>

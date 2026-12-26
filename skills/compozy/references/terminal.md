@@ -76,7 +76,7 @@ The native terminal close tool remains an explicit termination. Never infer perm
 
 `compozy__terminal_list` lists running terminals in your session by default.
 The tool requires an active prompt run even for project scope. Outside a session, use `compozy terminal list`.
-Use `scope: "project"` and `state: "all"` to include every terminal in the current profile.
+Use `scope: "project"` and `state: "all"` to include every terminal in the current project and profile.
 Set `limit` to restrict the number of rows. Read `omitted` for counts by filter.
 The compact view returns `title_preview` for titles longer than 80 characters.
 Use `result_view: "full"` for complete titles and run details.

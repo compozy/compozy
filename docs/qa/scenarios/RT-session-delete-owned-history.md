@@ -95,10 +95,12 @@ deleting B releases A's lease and does not acquire B's. The canonical presence
 hook suite owns this exact interleaving; the real deletion/rollback re-walk
 confirms the unchanged public lease lifecycle.
 
-## Child sessions — #1130
+## Telemetry rows
 
 Record distinct activity in two sessions. Delete one session and confirm its text disappears from the activity log.
 After a restart, check that the telemetry store has no rows for that session. Confirm that the other session retains its text.
+
+## Child sessions — #1130
 
 Plain delete of a parent keeps its children reachable as top-level rows. `compozy session remove
 <parent> --with-children` removes the tree deepest first, including archived children and subagent

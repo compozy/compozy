@@ -488,17 +488,17 @@ rejects delegation with `capability_denied`.
 
 ## Window Manager Events
 
-| Event                            | Sync       | Payload                              | Patch                           | Fires when                                                                              |
-| -------------------------------- | ---------- | ------------------------------------ | ------------------------------- | --------------------------------------------------------------------------------------- |
-| `window_manager.layout.applied`  | async only | `WindowManagerLayoutAppliedPayload`  | `WindowManagerObservationPatch` | After `layout apply` or `layout arrange` commits.                                       |
-| `window_manager.desktop.created` | async only | `WindowManagerDesktopCreatedPayload` | `WindowManagerObservationPatch` | After `desktop create` commits.                                                         |
-| `window_manager.desktop.deleted` | async only | `WindowManagerDesktopDeletedPayload` | `WindowManagerObservationPatch` | After `desktop delete` commits.                                                         |
-| `window_manager.window.opened`   | async only | `WindowManagerWindowOpenedPayload`   | `WindowManagerObservationPatch` | After `window open` or `window reopen` commits.                                         |
-| `window_manager.window.moved`    | async only | `WindowManagerWindowMovedPayload`    | `WindowManagerObservationPatch` | After `window move` commits (a window or a whole tab moved).                            |
-| `window_manager.window.closed`   | async only | `WindowManagerWindowClosedPayload`   | `WindowManagerObservationPatch` | After `window close` commits, at any scope.                                             |
-| `window_manager.tab.split`       | async only | `WindowManagerTabSplitPayload`       | `WindowManagerObservationPatch` | After a tab goes from one window to several.                                            |
-| `window_manager.tab.unsplit`     | async only | `WindowManagerTabUnsplitPayload`     | `WindowManagerObservationPatch` | After a split tab goes back to one window, or closes.                                   |
-| `window_manager.tab.activated`   | async only | `WindowManagerTabActivatedPayload`   | `WindowManagerObservationPatch` | After a `window.tab.activate` command (or its alias `window.stack.set_active`) commits. |
+| Event                            | Sync       | Payload                              | Patch                           | Fires when                                                   |
+| -------------------------------- | ---------- | ------------------------------------ | ------------------------------- | ------------------------------------------------------------ |
+| `window_manager.layout.applied`  | async only | `WindowManagerLayoutAppliedPayload`  | `WindowManagerObservationPatch` | After `layout apply` or `layout arrange` commits.            |
+| `window_manager.desktop.created` | async only | `WindowManagerDesktopCreatedPayload` | `WindowManagerObservationPatch` | After `desktop create` commits.                              |
+| `window_manager.desktop.deleted` | async only | `WindowManagerDesktopDeletedPayload` | `WindowManagerObservationPatch` | After `desktop delete` commits.                              |
+| `window_manager.window.opened`   | async only | `WindowManagerWindowOpenedPayload`   | `WindowManagerObservationPatch` | After `window open` or `window reopen` commits.              |
+| `window_manager.window.moved`    | async only | `WindowManagerWindowMovedPayload`    | `WindowManagerObservationPatch` | After `window move` commits (a window or a whole tab moved). |
+| `window_manager.window.closed`   | async only | `WindowManagerWindowClosedPayload`   | `WindowManagerObservationPatch` | After `window close` commits, at any scope.                  |
+| `window_manager.tab.split`       | async only | `WindowManagerTabSplitPayload`       | `WindowManagerObservationPatch` | After a tab goes from one window to several.                 |
+| `window_manager.tab.unsplit`     | async only | `WindowManagerTabUnsplitPayload`     | `WindowManagerObservationPatch` | After a split tab goes back to one window, or closes.        |
+| `window_manager.tab.activated`   | async only | `WindowManagerTabActivatedPayload`   | `WindowManagerObservationPatch` | After a `window.tab.activate` command commits.               |
 
 This family is observe-only and fires after the change commits. Every payload has `profile_id` (the
 profile that owns the desktops), `workspace_id`, `revision`, `command_id`, `actor` (`kind`, `id`),

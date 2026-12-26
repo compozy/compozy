@@ -181,7 +181,10 @@ right = 14
 			t.Fatal(err)
 		}
 		if len(got.Shortcuts) != 2 ||
-			!slices.Equal(got.Shortcuts[open], windowmanager.ShortcutBinding{"alt+KeyJ", "alt+KeyT", "control+alt+KeyT"}) ||
+			!slices.Equal(
+				got.Shortcuts[open],
+				windowmanager.ShortcutBinding{"alt+KeyJ", "alt+KeyT", "control+alt+KeyT"},
+			) ||
 			!slices.Equal(got.Shortcuts[view], windowmanager.ShortcutBinding{"alt+KeyV", "control+alt+KeyV"}) {
 			t.Fatalf("local shortcuts = %#v", got.Shortcuts)
 		}

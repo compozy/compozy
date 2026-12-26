@@ -36,6 +36,20 @@ If a session cannot open, run `compozy doctor`. Keep the complete session folder
 During an update, the desktop shows the data upgrade stage while SQLite rebuilds telemetry indexes.
 This step has no row count. The daemon continues startup after SQLite finishes.
 
+### Activity recording after the upgrade
+
+The existing `[observability]` setting `max_global_bytes` now limits new activity summaries. Previously it set a warning threshold.
+The default is 1 GiB. The daemon counts occupied telemetry pages. It excludes reusable pages.
+If the database already meets the limit, the daemon skips new summaries immediately.
+It also skips a summary that would exceed the limit. It preserves existing rows and continues to record required events.
+
+**Settings > Diagnostics** warns at 80% of the limit across several databases.
+That gauge does not indicate whether the daemon skipped a summary.
+
+To keep all saved history, raise `max_global_bytes` in the user `config.toml`. Restart the daemon.
+With `retention_days = 0`, automatic cleanup is off. To allow deletion of older rows, choose a positive retention period and restart.
+The next cleanup can free pages. New summaries resume when they fit. The daemon does not recreate skipped summaries.
+
 <a id="loop-substrate-0-9-0"></a>
 
 <a id="loop-substrate-0-8-5"></a>

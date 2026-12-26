@@ -268,7 +268,14 @@ Operações concluídas emitem os hooks assíncronos `window_manager.layout.appl
 | `window_manager.stack.grouped`, `window_manager.stack.ungrouped`, `window_manager.stack.activated` | Assine `window_manager.tab.split`, `window_manager.tab.unsplit` e `window_manager.tab.activated`, respectivamente.             |
 
 Em `changes`, use `tab_ids`, `tab_split` e `tab_unsplit`. Use `active_tab` no cliente e `window_in_split` na paleta.
-Remova `include_minimized` das listas de janelas. Os resultados não incluem mais `deprecations`.
+Remova `include_minimized` das listas de janelas. As ferramentas nativas omitem `deprecations`.
+Os resultados e as prévias de comandos via HTTP e UDS mantêm o array `deprecations` vazio até a v0.8.21.
+
+Envie `placement: "tab"` para criar uma aba separada. HTTP e UDS rejeitam `placement` vazio ou ausente em `window.move` com HTTP 422 (`window_manager_invalid_command`).
+A CLI e `compozy__window_move` usam `tab` quando você omite o posicionamento. Ambas rejeitam um valor vazio.
+
+A paleta não aceita mais `window.minimize`, `window.zoom`, `window.toggle_floating`, `window.merge_all`, `window.tab.detach`, `window.resize`, `layout.frame_resize` ou `window.stack.group`.
+Ao chamar um ID removido, você recebe `command_not_found` (HTTP 404).
 
 O sistema migra layouts salvos nas versões 4 e 5 para a versão 6. Atalhos e hooks salvos para comandos e eventos removidos ficam inativos.
 O sistema ignora `raise_on_focus`, `drag_away_policy`, `group_move_modifier`, `snap` e as teclas descontinuadas de `bindings` em `config.toml`.

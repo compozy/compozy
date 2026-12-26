@@ -68,7 +68,8 @@ func newSessionSearchCommand(deps commandDeps) *cobra.Command {
 		"With --all, archived sessions (include|only|exclude)")
 	cmd.Flags().StringVar(&flags.later, sessionSearchLaterFlag, string(session.LaterInclude),
 		"With --all, sessions parked in Later (include|only|exclude)")
-	cmd.Flags().StringSliceVar(&flags.badges, "badge", nil, "Filter by exact badge (repeat or comma-separate)")
+	cmd.Flags().StringSliceVar(&flags.badges, "badge", nil,
+		"With --all, filter by exact badge (repeat or comma-separate)")
 	cmd.Flags().StringVar(&flags.match, sessionSearchMatchFlag, string(transcript.SearchMatchLiteral),
 		"How to match the query in one session (literal|words)")
 	cmd.Flags().IntVar(&flags.limit, listLimitField, 200,

@@ -1404,10 +1404,15 @@ func TestSettingsRuntimeSurfaceMCPServerRuntimeStatus(t *testing.T) {
 				t.Helper()
 				target := globalMCPTestTarget(name)
 				definition := compozyconfig.MCPServer{Name: name, Command: "fixture"}
-				status, err := surface.MCPServerRefreshingRuntimeStatus(t.Context(), target, definition, func(probe context.Context) {
-					started <- name
-					<-probe.Done()
-				})
+				status, err := surface.MCPServerRefreshingRuntimeStatus(
+					t.Context(),
+					target,
+					definition,
+					func(probe context.Context) {
+						started <- name
+						<-probe.Done()
+					},
+				)
 				if err != nil || !status.Checking {
 					t.Fatalf("schedule %s = %+v, %v", name, status, err)
 				}
@@ -1439,7 +1444,9 @@ func TestSettingsRuntimeSurfaceMCPServerRuntimeStatus(t *testing.T) {
 				t.Fatalf("shutdown started queued work or retained active probes: %v", errs)
 			}
 			scheduleAfterStop, err := surface.MCPServerRefreshingRuntimeStatus(
-				t.Context(), globalMCPTestTarget("stopped"), compozyconfig.MCPServer{Name: "stopped", Command: "fixture"},
+				t.Context(),
+				globalMCPTestTarget("stopped"),
+				compozyconfig.MCPServer{Name: "stopped", Command: "fixture"},
 				func(context.Context) { t.Error("probe started after shutdown") },
 			)
 			if err != nil || scheduleAfterStop.Checking {
@@ -1475,14 +1482,16 @@ func TestSettingsRuntimeSurfaceMCPServerRuntimeStatus(t *testing.T) {
 			synctest.Wait()
 			now = observed.Add(2 * defaultSettingsMCPStatusMaxAge)
 			status, err = surface.MCPServerRefreshingRuntimeStatus(t.Context(), target, server, probe)
-			if err != nil || !status.Checking || status.ObservedAt != nil || status.State != settingspkg.MCPServerRuntimeStateUnknown {
+			if err != nil || !status.Checking || status.ObservedAt != nil ||
+				status.State != settingspkg.MCPServerRuntimeStateUnknown {
 				t.Fatalf("expired observation = %+v, %v", status, err)
 			}
 			surface.InvalidateMCPServerRuntimeStatus(target)
 			synctest.Wait()
 			now = observed
 			status, err = surface.MCPServerCachedRuntimeStatus(t.Context(), target, server)
-			if err != nil || status.State != settingspkg.MCPServerRuntimeStateUnknown || status.Reason != "not_observed" {
+			if err != nil || status.State != settingspkg.MCPServerRuntimeStateUnknown ||
+				status.Reason != "not_observed" {
 				t.Fatalf("after switch = %+v, %v", status, err)
 			}
 		})
