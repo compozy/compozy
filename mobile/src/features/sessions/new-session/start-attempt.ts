@@ -1,3 +1,5 @@
+import type { PromptSend } from "@compozy/client-core";
+
 import type { KeyValueStore } from "@/data/key-value-store";
 import type { SessionRef } from "@/data/sessions";
 
@@ -10,66 +12,102 @@ interface StartAttempt {
   startedAt: number;
   /** Older apps kept the created session until the first message succeeded. */
   ref?: SessionRef | null;
-  restoreDraft?: boolean;
+}
+
+interface LegacyStart extends StartAttempt {
+  send?: PromptSend;
 }
 
 type AttemptStore = Pick<KeyValueStore, "getString" | "set" | "remove">;
 
-const KEY = "new-session.attempt";
+const KEY = "new-session.attempts";
+const OLD_START = "new-session.attempt";
 const OLD_DRAFT = "new-session.draft";
 /** The computer remembers a creation key for ten minutes. */
 const LIFETIME_MS = 10 * 60_000;
 
-function isRecent(value: unknown): value is StartAttempt {
+function read(store: AttemptStore, key: string): unknown {
+  try {
+    return JSON.parse(store.getString(key) ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+function isAttempt(value: unknown): value is StartAttempt {
   if (!value || typeof value !== "object") return false;
   const { choice, key, startedAt } = value as Partial<StartAttempt>;
   return (
     typeof choice === "string" &&
     typeof key === "string" &&
     key.length > 0 &&
-    typeof startedAt === "number" &&
-    Date.now() - startedAt < LIFETIME_MS
+    typeof startedAt === "number"
   );
+}
+
+function legacyStart(store: AttemptStore): LegacyStart | null {
+  const saved = read(store, OLD_START);
+  return isAttempt(saved) ? saved : null;
+}
+
+const retryKey = (ref: SessionRef) =>
+  `new-session.retry.${JSON.stringify([ref.computerId, ref.workspaceId, ref.sessionId])}`;
+
+/** A previous version could lose the reply after the computer accepted its prompt. */
+export function pendingStartPrompt(store: AttemptStore, ref: SessionRef) {
+  const key = retryKey(ref);
+  const send = read(store, key) as PromptSend | null;
+  if (!send?.messageId || !send.idempotencyKey || typeof send.text !== "string") return null;
+  return { send, clear: () => store.remove(key) };
+}
+
+function recoverDraft(store: AttemptStore, saved: LegacyStart, ref: SessionRef) {
+  const text = store.getString(OLD_DRAFT);
+  const { send } = saved;
+  // The user could edit the global draft or change projects after the failed start.
+  if (!text || !send || text.trim() !== send.text) return;
+  if (saved.ref) {
+    // Only the outbox can reconcile this message with the transcript and retry the same send.
+    if (!send.messageId || !send.idempotencyKey) return;
+    store.set(retryKey(ref), JSON.stringify(send));
+  } else {
+    // Without a session reference the old app had not yet attempted delivery.
+    const draft = createDraftStorage(store, ref);
+    if (draft.read()) return;
+    draft.write(text);
+  }
+  store.remove(OLD_DRAFT);
+}
+
+function recent({ startedAt }: StartAttempt): boolean {
+  return Date.now() - startedAt < LIFETIME_MS;
 }
 
 /** Keep unresolved starts separate when the user changes projects between retries. */
 export function createAttemptStorage(store: AttemptStore) {
-  const read = (): StartAttempt[] => {
-    try {
-      const saved: unknown = JSON.parse(store.getString(KEY) ?? "null");
-      // Earlier versions saved one attempt with a prompt. Never replay that prompt.
-      if (Array.isArray(saved)) return saved.filter(isRecent);
-      if (!isRecent(saved)) return [];
-      const { choice, key, startedAt, ref } = saved;
-      return [{ choice, key, startedAt, ref, restoreDraft: true }];
-    } catch {
-      return [];
-    }
+  const attempts = (): StartAttempt[] => {
+    const saved = read(store, KEY);
+    return Array.isArray(saved) ? saved.filter(isAttempt).filter(recent) : [];
   };
   return {
-    find: (choice: string) => read().find(attempt => attempt.choice === choice),
-    save(attempt: StartAttempt) {
-      const attempts = read();
-      const others = attempts.filter(item => item.choice !== attempt.choice);
-      // Only the old sheet wrote a global draft. Keep its destination through a retry.
-      const restoreDraft = store.getString(OLD_DRAFT) && !others.some(item => item.restoreDraft);
-      store.set(
-        KEY,
-        JSON.stringify([...others, restoreDraft ? { ...attempt, restoreDraft: true } : attempt])
-      );
+    find(choice: string) {
+      const old = legacyStart(store);
+      if (old?.choice === choice && (old.ref || recent(old))) return old;
+      return attempts().find(item => item.choice === choice);
+    },
+    save({ choice, key, startedAt }: StartAttempt) {
+      const others = attempts().filter(item => item.choice !== choice);
+      store.set(KEY, JSON.stringify([...others, { choice, key, startedAt }]));
+      const old = legacyStart(store);
+      if (old?.choice === choice && old.key !== key) store.remove(OLD_START);
     },
     finish(key: string, ref: SessionRef) {
-      const attempts = read();
-      const finished = attempts.find(item => item.key === key);
-      if (!finished) return;
-      const remaining = attempts.filter(item => item.key !== key);
-      const text = finished.restoreDraft && store.getString(OLD_DRAFT);
-      if (text) {
-        const draft = createDraftStorage(store, ref);
-        const existing = draft.read();
-        if (existing !== text) draft.write(existing ? `${existing}\n\n${text}` : text);
-        store.remove(OLD_DRAFT);
+      const old = legacyStart(store);
+      if (old?.key === key) {
+        recoverDraft(store, old, ref);
+        store.remove(OLD_START);
       }
+      const remaining = attempts().filter(item => item.key !== key);
       if (remaining.length) store.set(KEY, JSON.stringify(remaining));
       else store.remove(KEY);
     },

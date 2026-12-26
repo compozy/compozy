@@ -111,16 +111,14 @@ export function useNewSession({ preferredComputerId, onStarted, onFailed }: NewS
     computerId === null ? null : last.projectId(computerId),
   ]);
   const projectId = project?.id ?? null;
+  const projectAnswer = projectId === null ? undefined : answerOf(computerId, projectId);
 
   useEffect(() => {
-    if (computerId && projectId) void load(computerId, projectId);
-  }, [computerId, load, projectId]);
+    if (computerId && projectId && !projectAnswer) void load(computerId, projectId);
+  }, [computerId, load, projectId, projectAnswer]);
 
   // Without a project there is nothing to start, and the global agents of the computer show.
-  const agents = optionList(
-    projectId === null ? computerAnswer : answerOf(computerId, projectId),
-    "agents"
-  );
+  const agents = optionList(projectId === null ? computerAnswer : projectAnswer, "agents");
   const agent = chooseAgent(agents, [
     pickedAgent,
     computerId && projectId ? last.agentName(computerId, projectId) : null,
@@ -185,9 +183,8 @@ export function useNewSession({ preferredComputerId, onStarted, onFailed }: NewS
     },
     onRetryOptions: () => {
       if (!computerId) return;
-      const failed = projects.status === "error" ? undefined : (projectId ?? undefined);
-      forget(computerId, failed);
-      void load(computerId, failed);
+      forget(computerId, projectId ?? undefined);
+      if (!projectId) void load(computerId);
     },
     onStart: () => void start(),
   };

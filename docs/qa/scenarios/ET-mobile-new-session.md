@@ -50,6 +50,7 @@ Walk (E2E-005, US-016):
    The error names the computer. No message was sent.
 7. Remove a project on the computer after you select it on the phone. Tap **Start**.
    Confirm that the app explains the missing choice and refreshes the options. Repeat with an agent.
+   Keep the same project. Confirm that you can select another agent and start the session.
 8. With a real provider, end its login on the computer. Start a session and send the first message.
    When the provider refuses, its error appears with "Sign in on {computer}."
 9. Delay the network. Tap **Start** and close the sheet before the computer answers.
@@ -59,6 +60,10 @@ Walk (E2E-005, US-016):
     The computer still has one new session. Its transcript is empty.
 11. Repeat step 1 with one tap on **Start** on v0.8.17. Confirm that the session opens.
 12. Repeat the sheet and error checks in English and Brazilian Portuguese.
+13. On the previous phone build, interrupt a start after the computer accepts the first message.
+    Upgrade the phone after ten minutes. Start a different project. Its composer stays empty.
+    Select the original choices. The original session opens with one copy of the message.
+    Confirm that the composer does not offer the same text as a draft.
 
 QA impact 2026-12-26: creation and the first message are separate. Added runtime selection,
 missing choices and empty session retention. Not walked.
