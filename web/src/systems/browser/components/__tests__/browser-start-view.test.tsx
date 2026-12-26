@@ -410,7 +410,20 @@ describe("Browser start controller", () => {
     async runtime => {
       vi.stubGlobal("compozyDesktop", { browser: { on: () => () => {} } });
       try {
-        const { open, props } = start("installed", [], undefined, "global", [], undefined, runtime);
+        const { open, props, client } = start(
+          "installed",
+          [],
+          undefined,
+          "global",
+          [],
+          undefined,
+          runtime
+        );
+        const other = browserKeys.tabList({ workspaceId: "ws_b" }, "");
+        const owner = browserKeys.tabList({ workspaceId: "@user" }, "");
+        const data = { pages: [browserTabPageFixture()], pageParams: [""] };
+        client.setQueryData(other, data);
+        client.setQueryData(owner, data);
         await userEvent.type(
           screen.getByRole("combobox", { name: "Address" }),
           "example.org{Enter}"
@@ -418,6 +431,8 @@ describe("Browser start controller", () => {
         await waitFor(() =>
           expect(props.onOpenTab).toHaveBeenCalledExactlyOnceWith("new", "@user")
         );
+        expect(client.getQueryState(other)?.isInvalidated).toBe(false);
+        expect(client.getQueryState(owner)?.isInvalidated).toBe(true);
         expect(open).toHaveBeenCalledExactlyOnceWith(
           expect.objectContaining({ workspaceId: "@user" }),
           expect.objectContaining({ runtime, background: true, reveal: true, reuse_existing: true })

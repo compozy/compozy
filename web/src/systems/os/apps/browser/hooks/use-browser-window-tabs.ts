@@ -9,6 +9,7 @@ import {
   browserTabKey,
   browserTabViewStore,
   cachedBrowserTab,
+  closesWithBrowser,
   isMissingTab,
   nextBrowserTab,
   orderBrowserTabs,
@@ -115,7 +116,11 @@ export function useBrowserWindowTabs({
       const existing = browserHomeWindows(manager.getState().windows, partition, target);
       if (!existing.length) {
         browserWindowsStore.trigger.pageSelected({ windowId });
-        manager.retargetWindow(windowId, browserHomeKey(target), destination);
+        void coordinator.userRetarget(windowId, {
+          app: "browser",
+          instanceKey: browserHomeKey(target),
+          route: destination,
+        });
         return;
       }
     }
@@ -259,20 +264,7 @@ export function useBrowserWindowTabs({
       const active = cachedBrowserTab(client, scope, activeTabId);
       if (active) pages.push(active);
     }
-    const personal = pages.filter(
-      tab =>
-        (!tab.workspace_id || tab.workspace_id === home.workspaceId) &&
-        !tab.home_session_id &&
-        tab.group.key === "operator" &&
-        (!tab.origin || tab.origin.creator_kind === "human") &&
-        !tab.pinned &&
-        !tab.monitor_pinned &&
-        !tab.control.login_req_id &&
-        !tab.control.owner.startsWith("agent:") &&
-        !tab.use.acting?.length &&
-        !tab.use.waiting?.length &&
-        tab.viewer?.can_close !== false
-    );
+    const personal = pages.filter(tab => closesWithBrowser(tab, home.workspaceId));
     if (!personal.length) return;
     commands.closeWithWindow(personal, closed, returnWindow);
     if (personal.length === pages.length) {

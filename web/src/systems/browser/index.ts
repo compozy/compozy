@@ -24,7 +24,11 @@ export {
   useBrowserRecentlyClosed,
   useBrowserUnseen,
 } from "./hooks/use-browser-home";
-export { reopenLastBrowserTab, useBrowserTabCommands } from "./hooks/use-browser-tab-commands";
+export {
+  closesWithBrowser,
+  reopenLastBrowserTab,
+  useBrowserTabCommands,
+} from "./hooks/use-browser-tab-commands";
 export { useBrowserTabs, useBrowserTab } from "./hooks/use-browser-tabs";
 export { useBrowserVaultPolicies } from "./hooks/use-browser-vault-policies";
 export { usePendingBrowserAnnotations } from "./hooks/use-pending-browser-annotations";

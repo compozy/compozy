@@ -62,6 +62,7 @@ const harness = vi.hoisted(() => ({
   close: vi.fn(),
   navigate: vi.fn(),
   retarget: vi.fn(),
+  userRetarget: vi.fn(),
   activate: vi.fn(),
   focusedId: "browser",
   shown: true,
@@ -152,6 +153,7 @@ vi.mock("../../../hooks/use-os-shell", () => ({
     },
     coordinator: {
       userOpen: harness.open,
+      userRetarget: harness.userRetarget,
       userClose: harness.close,
       userActivateWindow: harness.activate,
     },
@@ -515,16 +517,28 @@ describe("Browser window", () => {
     props.onOpenTab("brw_a", "ws_a");
     props.onOpenTab("brw_b", "@user");
     props.onOpenJournal();
-    expect(harness.retarget.mock.calls).toEqual([
+    expect(harness.userRetarget.mock.calls).toEqual([
       [
         "browser",
-        "remote-a:ws_a",
-        { pathname: "/browser/brw_a", search: { workspace: "ws_a", computer: "remote-a" } },
+        {
+          app: "browser",
+          instanceKey: "remote-a:ws_a",
+          route: {
+            pathname: "/browser/brw_a",
+            search: { workspace: "ws_a", computer: "remote-a" },
+          },
+        },
       ],
       [
         "browser",
-        "remote-a:@user",
-        { pathname: "/browser/brw_b", search: { workspace: "@user", computer: "remote-a" } },
+        {
+          app: "browser",
+          instanceKey: "remote-a:@user",
+          route: {
+            pathname: "/browser/brw_b",
+            search: { workspace: "@user", computer: "remote-a" },
+          },
+        },
       ],
     ]);
     expect(harness.open).toHaveBeenCalledExactlyOnceWith({
@@ -544,7 +558,7 @@ describe("Browser window", () => {
       },
     };
     mount("/browser").onOpenTab("brw_a", "ws_a");
-    expect(harness.retarget).not.toHaveBeenCalled();
+    expect(harness.userRetarget).not.toHaveBeenCalled();
     expect(harness.open).toHaveBeenCalledExactlyOnceWith({
       app: "browser",
       route: { pathname: "/browser/brw_a", search: { workspace: "ws_a", computer: "remote-a" } },
@@ -987,11 +1001,20 @@ describe("Closing Browser pages (UT-026)", () => {
   });
 
   async function closeView(another = false) {
-    const window = {
+    const window: OsWindow = {
       id: "browser",
       app: "browser",
       route: { pathname: "/browser/brw_1", search: home },
-    } as OsWindow;
+      instanceKey: "remote-a:ws_a",
+      navStack: [],
+      desktopId: "desktop",
+      tabId: "outer",
+      nodeId: "leaf",
+      pinned: false,
+      inSplit: another,
+      tabActive: true,
+      shown: true,
+    };
     const views: Record<string, OsWindow> = another ? { other: { ...window, id: "other" } } : {};
     const memory = browserWindowCloseMemory({ windows: () => views, partition: () => "ws_a" });
     await memory.guard([window], () => true);
@@ -1599,15 +1622,23 @@ describe("Keys of a Browser window (UT-023)", () => {
       fireEvent.keyDown(document.body, { key: code, code, metaKey: true, altKey: true });
     await waitFor(() => {
       step("ArrowRight");
-      expect(harness.retarget).toHaveBeenLastCalledWith("browser", "remote-a:ws_b", {
-        pathname: "/browser/brw_1",
-        search: { workspace: "ws_b", computer: "remote-a" },
+      expect(harness.userRetarget).toHaveBeenLastCalledWith("browser", {
+        app: "browser",
+        instanceKey: "remote-a:ws_b",
+        route: {
+          pathname: "/browser/brw_1",
+          search: { workspace: "ws_b", computer: "remote-a" },
+        },
       });
     });
     step("ArrowLeft");
-    expect(harness.retarget).toHaveBeenLastCalledWith("browser", "remote-a:@user", {
-      pathname: "/browser/brw_2",
-      search: { workspace: "@user", computer: "remote-a" },
+    expect(harness.userRetarget).toHaveBeenLastCalledWith("browser", {
+      app: "browser",
+      instanceKey: "remote-a:@user",
+      route: {
+        pathname: "/browser/brw_2",
+        search: { workspace: "@user", computer: "remote-a" },
+      },
     });
     expect(harness.open).not.toHaveBeenCalled();
     expect(harness.navigate).not.toHaveBeenCalled();

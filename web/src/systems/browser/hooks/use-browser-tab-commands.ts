@@ -8,7 +8,8 @@ import { normalizeComputerId } from "@/lib/computer-scope";
 import { browserApi } from "../adapters/browser-api";
 import type { BrowserTabUpdate } from "../adapters/browser-home-api";
 import { pageCloses } from "../lib/browser-closing-pages";
-import { orderBrowserTabs } from "../lib/browser-tab-order";
+import { usedByAgent } from "../lib/browser-page-need";
+import { OPERATOR_GROUP, orderBrowserTabs } from "../lib/browser-tab-order";
 import { refreshBrowserCatalog, writeBrowserTab } from "../lib/query-catalog";
 import { browserKeys } from "../lib/query-keys";
 import {
@@ -17,6 +18,21 @@ import {
   browserViewKey,
 } from "../stores/browser-tab-view-store";
 import type { BrowserHomeId, BrowserScope, BrowserTab } from "../types";
+
+/** Only a personal page of the window's own workspace can close with that window. */
+export function closesWithBrowser(tab: BrowserTab, workspaceId: string) {
+  return (
+    (!tab.workspace_id || tab.workspace_id === workspaceId) &&
+    !tab.home_session_id &&
+    tab.group.key === OPERATOR_GROUP &&
+    (!tab.origin || tab.origin.creator_kind === "human") &&
+    !tab.pinned &&
+    !tab.monitor_pinned &&
+    !tab.control.login_req_id &&
+    !usedByAgent(tab) &&
+    tab.viewer?.can_close !== false
+  );
+}
 
 interface TabFailure {
   tab: BrowserTab;

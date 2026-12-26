@@ -32,7 +32,13 @@ import {
   type StreamTraceReport,
 } from "../fixtures/browser-stream-trace";
 import { denyNextKeychainPrompt } from "../fixtures/login-import";
-import { appWindow, sessionWindow, windowID } from "../fixtures/os-navigation";
+import {
+  appWindow,
+  closeAppWindow,
+  openAppWindow,
+  sessionWindow,
+  windowID,
+} from "../fixtures/os-navigation";
 import {
   boxCenter,
   createNamedSessionForAgent,
@@ -1017,6 +1023,36 @@ test.describe("Browser of a session", () => {
 
     // Browser quality: the toolbar around a page that the operator uses.
     test.describe("control, load and address", () => {
+      test("uses one desktop tab for a User page and closes it with its window", async ({
+        appPage,
+      }) => {
+        site.serve("/personal", browserRowPage(green, "Personal page"));
+        await completeOnboardingIfPrompted(appPage);
+        await expect(appPage.locator('[data-slot="os-menubar-workspace"]')).toContainText(
+          "All projects"
+        );
+        const browser = await openAppWindow(appPage, "Browser", "browser");
+        const original = await windowID(browser);
+        const address = browser.getByRole("combobox", { name: "Address" });
+        await address.fill(site.url("/personal"));
+        await address.press("Enter");
+        await browserPageOnScreen(browser, green);
+        expect(await windowID(browser)).toBe(original);
+        await expect(stripTabs(browser)).toHaveCount(1);
+        const id = await stripTabs(browser).getAttribute("data-tab-id");
+        expect(id).toBeTruthy();
+        const closed = appPage.waitForResponse(
+          response =>
+            response.request().method() === "DELETE" &&
+            new URL(response.url()).pathname.endsWith(`/browsers/${id}`)
+        );
+        await closeAppWindow(appPage, browser);
+        expect((await closed).ok()).toBe(true);
+        const reopened = await openAppWindow(appPage, "Browser", "browser");
+        await expect(reopened.getByRole("combobox", { name: "Address" })).toBeEditable();
+        await expect(stripTabs(reopened)).toHaveCount(0);
+      });
+
       test("opens a tab from Start before the first byte or the last image arrives", async ({
         appPage,
         runtime,
