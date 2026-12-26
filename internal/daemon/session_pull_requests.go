@@ -292,14 +292,17 @@ func sessionPullRequestView(entry worktree.PullRequestEntry) session.PullRequest
 		ReviewDecision: review,
 		Mergeable:      mergeable,
 	}
-	pr.ReadyToMerge = pr.State == session.PullRequestOpen && pr.Draft != nil && !*pr.Draft &&
-		(checks.State == session.ChecksPassing || checks.State == session.ChecksNone) &&
-		(review == session.ReviewApproved || review == session.ReviewNone) &&
-		mergeable == session.MergeableYes &&
-		!entry.Stale &&
-		entry.LookupState == "ok"
+	pr.ReadyToMerge = sessionPullRequestReady(pr, &view.Lookup)
 	view.PullRequest = pr
 	return view
+}
+
+func sessionPullRequestReady(pr *session.PullRequest, lookup *session.PullRequestLookup) bool {
+	return lookup.State == session.LookupOK && !lookup.Stale &&
+		pr.State == session.PullRequestOpen && pr.Draft != nil && !*pr.Draft &&
+		(pr.Checks.State == session.ChecksPassing || pr.Checks.State == session.ChecksNone) &&
+		(pr.ReviewDecision == session.ReviewApproved || pr.ReviewDecision == session.ReviewNone) &&
+		pr.Mergeable == session.MergeableYes
 }
 
 type sessionBranchAdapter struct{ runner worktree.GitRunner }

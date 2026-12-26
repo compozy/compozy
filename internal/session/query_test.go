@@ -7620,13 +7620,13 @@ func TestSessionLinkedWorkProjection(t *testing.T) {
 		branch := BranchKey{WorkspaceID: "ws", Branch: "topic"}
 		origin := branch
 		origin.OriginOnly = true
-		reader := &displayPullRequestQueryReader{pullRequestQueryReader: pullRequestQueryReader{
+		reader := &displayPullRequestQueryReader{
 			repositories: map[string]string{"ws": repo},
 			views: map[BranchKey]PullRequestView{
 				branch: {PullRequest: &PullRequest{Number: 42, URL: parentURL, State: PullRequestClosed}},
 				origin: {PullRequest: &PullRequest{Number: 42, URL: originURL, State: PullRequestOpen}},
 			},
-		}}
+		}
 		branches := &linkedWorkQueryStore{
 			links: map[string][]store.SessionWorkLink{
 				"root": {{Repository: repo, Branch: "topic", PRNumber: 42, Provenance: "user"}},
