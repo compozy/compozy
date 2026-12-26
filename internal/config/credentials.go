@@ -34,7 +34,13 @@ func (c CredentialsConfig) validate() error {
 	return nil
 }
 func (c CredentialsConfig) Limits() (time.Duration, time.Duration) {
-	ttl, _ := time.ParseDuration(c.RequestTTL)
-	limit, _ := time.ParseDuration(c.MaxGrant)
-	return ttl, limit
+	return credentialDuration(c.RequestTTL), credentialDuration(c.MaxGrant)
+}
+
+func credentialDuration(value string) time.Duration {
+	d, err := time.ParseDuration(value)
+	if err != nil {
+		return 0
+	}
+	return d
 }

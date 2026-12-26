@@ -49,3 +49,23 @@ func sameMoveDirectory(ctx context.Context, path, root string) bool {
 	second, err := os.Stat(root)
 	return err == nil && os.SameFile(first, second)
 }
+
+func (s *MoveService) checkMoveInteractions(ctx context.Context, info *Info) error {
+	if journal, ok := s.journal.(interface {
+		CredentialMoveBusy(context.Context, string) (bool, error)
+	}); ok {
+		busy, err := journal.CredentialMoveBusy(ctx, info.ID)
+		if err != nil {
+			return err
+		}
+		if busy {
+			return moveError("move_session_busy_interaction")
+		}
+	}
+	if info.PendingCredentialCount > 0 || info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 ||
+		info.PendingPermission ||
+		len(info.PendingInteractions) > 0 {
+		return moveError("move_session_busy_interaction")
+	}
+	return nil
+}

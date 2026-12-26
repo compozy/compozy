@@ -14,6 +14,15 @@ import (
 	"github.com/spf13/cobra"
 )
 
+const (
+	credentialAPIPath    = "/api/credentials/"
+	credentialHistoryKey = "history"
+	credentialListKey    = "list"
+	credentialConfirmKey = "confirm"
+	credentialRemovedKey = "removed"
+	credentialStatusKey  = "status"
+)
+
 type credentialClient interface {
 	doJSON(context.Context, string, string, url.Values, any, any) error
 	doJSONWithWait(context.Context, time.Duration, string, string, url.Values, any, any) error
@@ -68,8 +77,8 @@ func newCredentialCommand(deps commandDeps) *cobra.Command {
 		{root, "deny <request-id>", "Deny a request", cobra.ExactArgs(1), true},
 		{root, "grants", "List active access", cobra.NoArgs, false},
 		{root, "revoke <grant-id>", "Revoke access", cobra.ExactArgs(1), true},
-		{root, "history", "List credential uses", cobra.NoArgs, true},
-		{devices, "list", "List approval devices", cobra.NoArgs, true},
+		{root, credentialHistoryKey, "List credential uses", cobra.NoArgs, true},
+		{devices, credentialListKey, "List approval devices", cobra.NoArgs, true},
 		{devices, "confirm <key-id>", "Confirm the first device on this computer", cobra.ExactArgs(1), true},
 		{devices, "remove <key-id>", "Remove an approval device", cobra.ExactArgs(1), true},
 	} {
@@ -87,64 +96,27 @@ func newCredentialCommand(deps commandDeps) *cobra.Command {
 				if len(args) > 0 {
 					id = url.PathEscape(args[0])
 				}
-				const base = "/api/credentials/"
 				switch cmd.Name() {
-				case "list":
-					var out contract.CredentialApproversResponse
-					if err := client.doJSON(ctx, "GET", base+"approvers", nil, nil, &out); err != nil {
-						return err
-					}
-					var lines []string
-					for _, k := range out.Approvers {
-						code := k.Code
-						if len(code) == 12 {
-							code = code[:4] + "-" + code[4:8] + "-" + code[8:]
-						}
-						lines = append(lines, fmt.Sprintf("%s  %s  %q  %s", k.KeyID, k.State, k.Name, code))
-					}
-					return credentialOutput(cmd, out, lines)
-				case "confirm":
-					if code == "" {
-						return cliErrorf("--code is required")
-					}
-					var out contract.CredentialApproverResponse
-					if err := client.doJSON(
-						ctx,
-						"POST",
-						base+"approvers/"+id+"/confirm",
-						nil,
-						contract.ConfirmCredentialApproverRequest{Code: code},
-						&out,
-					); err != nil {
-						return err
-					}
-					return credentialOutput(
-						cmd,
-						out,
-						[]string{
-							fmt.Sprintf(
-								humanLabel(
-									"%q can approve credential requests. Add a second device in case you lose this one.",
-								),
-								out.Approver.Name,
-							),
-						},
-					)
+				case credentialListKey:
+					return listCredentialApprovers(ctx, cmd, client)
+				case credentialConfirmKey:
+					return confirmCredentialApprover(ctx, cmd, client, id, code)
 				case "remove", "revoke":
 					collection := "grants"
 					if cmd.Name() == "remove" {
 						collection = "approvers"
 					}
-					if err := client.doJSON(ctx, "DELETE", base+collection+"/"+id, nil, nil, nil); err != nil {
+					path := credentialAPIPath + collection + "/" + id
+					if err := client.doJSON(ctx, "DELETE", path, nil, nil, nil); err != nil {
 						return err
 					}
-					return credentialOutput(cmd, map[string]string{"removed": id}, []string{id})
-				case "deny", "cancel", "status":
+					return credentialOutput(cmd, map[string]string{credentialRemovedKey: id}, []string{id})
+				case "deny", "cancel", credentialStatusKey:
 					if id == "" {
-						return credentialLists(cmd, ctx, client, "status", "", "")
+						return credentialLists(ctx, cmd, client, credentialStatusKey, "", "")
 					}
-					method, path := "GET", base+"requests/"+id
-					if cmd.Name() != "status" {
+					method, path := "GET", credentialAPIPath+"requests/"+id
+					if cmd.Name() != credentialStatusKey {
 						method = "POST"
 						path += "/" + cmd.Name()
 					}
@@ -154,14 +126,14 @@ func newCredentialCommand(deps commandDeps) *cobra.Command {
 					}
 					return credentialOutput(cmd, out, []string{credentialRequestLine(out.Request)})
 				default:
-					return credentialLists(cmd, ctx, client, cmd.Name(), session, since)
+					return credentialLists(ctx, cmd, client, cmd.Name(), session, since)
 				}
 			},
 		}
 		switch command.Name() {
-		case "confirm":
+		case credentialConfirmKey:
 			command.Flags().StringVar(&code, "code", "", "Comparison code on the device")
-		case "history":
+		case credentialHistoryKey:
 			command.Flags().StringVar(&session, "session", "", "Session ID")
 			command.Flags().StringVar(&since, "since", "", "Time period, such as 7d")
 		}
@@ -169,19 +141,61 @@ func newCredentialCommand(deps commandDeps) *cobra.Command {
 	}
 	return root
 }
+func listCredentialApprovers(ctx context.Context, cmd *cobra.Command, client credentialClient) error {
+	var out contract.CredentialApproversResponse
+	if err := client.doJSON(ctx, "GET", credentialAPIPath+"approvers", nil, nil, &out); err != nil {
+		return err
+	}
+	var lines []string
+	for _, k := range out.Approvers {
+		code := k.Code
+		if len(code) == 12 {
+			code = code[:4] + "-" + code[4:8] + "-" + code[8:]
+		}
+		lines = append(lines, fmt.Sprintf("%s  %s  %q  %s", k.KeyID, k.State, k.Name, code))
+	}
+	return credentialOutput(cmd, out, lines)
+}
+
+func confirmCredentialApprover(
+	ctx context.Context,
+	cmd *cobra.Command,
+	client credentialClient,
+	id, code string,
+) error {
+	if code == "" {
+		return cliErrorf("--code is required")
+	}
+	var out contract.CredentialApproverResponse
+	if err := client.doJSON(
+		ctx,
+		"POST",
+		credentialAPIPath+"approvers/"+id+"/confirm",
+		nil,
+		contract.ConfirmCredentialApproverRequest{Code: code},
+		&out,
+	); err != nil {
+		return err
+	}
+	return credentialOutput(
+		cmd,
+		out,
+		[]string{
+			fmt.Sprintf(
+				humanLabel(
+					"%q can approve credential requests. Add a second device in case you lose this one.",
+				),
+				out.Approver.Name,
+			),
+		},
+	)
+}
+
 func credentialRequestLine(r contract.CredentialRequest) string {
 	return fmt.Sprintf("%s  %s  %s  %s", r.RequestID, r.SessionID, r.Status, r.ExpiresAt.Format(time.RFC3339))
 }
 
-func credentialLists(
-	cmd *cobra.Command,
-	ctx context.Context,
-	client credentialClient,
-	kind, session, since string,
-) error {
-	data := map[string]any{}
-	var lines []string
-	query := url.Values{}
+func credentialListFilters(query url.Values, session, since string) error {
 	if session != "" {
 		query.Set("session", session)
 	}
@@ -199,33 +213,60 @@ func credentialLists(
 		}
 		query.Set("since", time.Now().Add(-d).UTC().Format(time.RFC3339))
 	}
-	const base = "/api/credentials/"
-	if kind == "status" {
-		rows := []contract.CredentialRequest{}
-		query.Set("status", "pending")
-		for {
-			var page contract.CredentialRequestsResponse
-			if err := client.doJSON(ctx, "GET", base+"requests", query, nil, &page); err != nil {
-				return err
-			}
-			rows = append(rows, page.Requests...)
-			if page.NextCursor == "" {
-				break
-			}
-			query.Set("cursor", page.NextCursor)
+	return nil
+}
+
+func pendingCredentialRequests(
+	ctx context.Context,
+	client credentialClient,
+	query url.Values,
+) ([]contract.CredentialRequest, error) {
+	rows := []contract.CredentialRequest{}
+	query.Set(credentialStatusKey, credential.RequestPending)
+	for {
+		var page contract.CredentialRequestsResponse
+		if err := client.doJSON(ctx, "GET", credentialAPIPath+"requests", query, nil, &page); err != nil {
+			return nil, err
 		}
-		query.Del("cursor")
-		query.Del("status")
+		rows = append(rows, page.Requests...)
+		if page.NextCursor == "" {
+			break
+		}
+		query.Set("cursor", page.NextCursor)
+	}
+	query.Del("cursor")
+	query.Del(credentialStatusKey)
+	return rows, nil
+}
+
+func credentialLists(
+	ctx context.Context,
+	cmd *cobra.Command,
+	client credentialClient,
+	kind, session, since string,
+) error {
+	data := map[string]any{}
+	var lines []string
+	query := url.Values{}
+	if err := credentialListFilters(query, session, since); err != nil {
+		return err
+	}
+
+	if kind == credentialStatusKey {
+		rows, err := pendingCredentialRequests(ctx, client, query)
+		if err != nil {
+			return err
+		}
 		data["requests"] = rows
 		for _, r := range rows {
 			lines = append(lines, credentialRequestLine(r))
 		}
 	}
-	if kind == "history" {
+	if kind == credentialHistoryKey {
 		rows := []contract.CredentialUse{}
 		for {
 			var page contract.CredentialUsesResponse
-			if err := client.doJSON(ctx, "GET", base+"uses", query, nil, &page); err != nil {
+			if err := client.doJSON(ctx, "GET", credentialAPIPath+"uses", query, nil, &page); err != nil {
 				return err
 			}
 			rows = append(rows, page.Uses...)
@@ -236,24 +277,22 @@ func credentialLists(
 		}
 		data["uses"] = rows
 		for _, u := range rows {
-			lines = append(
-				lines,
-				fmt.Sprintf(
-					"%s  %s  %q  %q  %s  %s",
-					u.UsedAt.Format(time.RFC3339),
-					u.SessionID,
-					u.Fields,
-					u.Destination,
-					u.Result,
-					u.ErrorCode,
-				),
+			line := fmt.Sprintf(
+				"%s  %s  %q  %q  %s  %s",
+				u.UsedAt.Format(time.RFC3339),
+				u.SessionID,
+				u.Fields,
+				u.Destination,
+				u.Result,
+				u.ErrorCode,
 			)
+			lines = append(lines, line)
 		}
 	} else {
 		rows := []contract.CredentialGrant{}
 		for {
 			var page contract.CredentialGrantsResponse
-			if err := client.doJSON(ctx, "GET", base+"grants", query, nil, &page); err != nil {
+			if err := client.doJSON(ctx, "GET", credentialAPIPath+"grants", query, nil, &page); err != nil {
 				return err
 			}
 			rows = append(rows, page.Grants...)
@@ -264,21 +303,49 @@ func credentialLists(
 		}
 		data["grants"] = rows
 		for _, g := range rows {
-			lines = append(
-				lines,
-				fmt.Sprintf(
-					"%s  %s  %q  %s  %d  %s",
-					g.GrantID,
-					g.SessionID,
-					g.Fields,
-					g.Scope,
-					g.Uses,
-					g.ExpiresAt.Format(time.RFC3339),
-				),
+			line := fmt.Sprintf(
+				"%s  %s  %q  %s  %d  %s",
+				g.GrantID,
+				g.SessionID,
+				g.Fields,
+				g.Scope,
+				g.Uses,
+				g.ExpiresAt.Format(time.RFC3339),
 			)
+			lines = append(lines, line)
 		}
 	}
 	return credentialOutput(cmd, data, lines)
+}
+
+func bindCredentialRequest(
+	cmd *cobra.Command,
+	req *contract.CreateCredentialRequest,
+	args, bindings []string,
+	stdin string,
+) error {
+	if req.TerminalID != "" {
+		if len(args) != 0 || len(bindings) != 1 || stdin != "" {
+			return credential.ErrBindingInvalid
+		}
+		req.Credentials = []contract.CredentialBinding{{Ref: bindings[0], Prompt: true}}
+	} else {
+		if len(args) == 0 || cmd.ArgsLenAtDash() != 0 {
+			return credential.ErrBindingInvalid
+		}
+		req.Command, req.Args = args[0], args[1:]
+		for _, value := range bindings {
+			key, ref, ok := strings.Cut(value, "=")
+			if !ok || key == "" || ref == "" {
+				return credential.ErrBindingInvalid
+			}
+			req.Credentials = append(req.Credentials, contract.CredentialBinding{Ref: ref, Env: key})
+		}
+		if stdin != "" {
+			req.Credentials = append(req.Credentials, contract.CredentialBinding{Ref: stdin, Stdin: true})
+		}
+	}
+	return nil
 }
 
 func newCredentialRequestCommand(deps commandDeps) *cobra.Command {
@@ -309,26 +376,8 @@ func newCredentialRequestCommand(deps commandDeps) *cobra.Command {
 				return credential.ErrBindingInvalid
 			}
 			req.DurationSeconds = int64(duration / time.Second)
-			if req.TerminalID != "" {
-				if len(args) != 0 || len(bindings) != 1 || stdin != "" {
-					return credential.ErrBindingInvalid
-				}
-				req.Credentials = []contract.CredentialBinding{{Ref: bindings[0], Prompt: true}}
-			} else {
-				if len(args) == 0 || cmd.ArgsLenAtDash() != 0 {
-					return credential.ErrBindingInvalid
-				}
-				req.Command, req.Args = args[0], args[1:]
-				for _, value := range bindings {
-					key, ref, ok := strings.Cut(value, "=")
-					if !ok || key == "" || ref == "" {
-						return credential.ErrBindingInvalid
-					}
-					req.Credentials = append(req.Credentials, contract.CredentialBinding{Ref: ref, Env: key})
-				}
-				if stdin != "" {
-					req.Credentials = append(req.Credentials, contract.CredentialBinding{Ref: stdin, Stdin: true})
-				}
+			if err := bindCredentialRequest(cmd, &req, args, bindings, stdin); err != nil {
+				return err
 			}
 			path := "/api/workspaces/" + url.PathEscape(
 				caller.Session.WorkspaceID,

@@ -36,60 +36,11 @@ func NormalizeUse(u Use) (Use, error) {
 	u.Env = maps.Clone(u.Env)
 	u.Bindings = slices.Clone(u.Bindings)
 	names := make(map[string]bool)
-	switch u.Kind {
-	case "prompt":
-		if u.Terminal == "" || u.Input == "" || len(u.Bindings) != 1 || u.Command != "" || u.Visible ||
-			len(u.Env)+len(u.Args) > 0 ||
-			u.Cwd != "" {
-			return Use{}, ErrBindingInvalid
-		}
-	case "command":
-		if u.Command == "" || !filepath.IsAbs(u.Cwd) || u.Terminal != "" || u.Input != "" {
-			return Use{}, ErrBindingInvalid
-		}
-		cwd, err := filepath.EvalSymlinks(u.Cwd)
-		if err != nil {
-			return Use{}, ErrBindingInvalid
-		}
-		u.Cwd = cwd
-		size := len(u.Command) + len(cwd)
-		for _, a := range u.Args {
-			size += len(a) + 1
-		}
-		for k, v := range u.Env {
-			if names[envKey(k)] {
-				return Use{}, ErrBindingInvalid
-			}
-			names[envKey(k)] = true
-			size += len(k) + len(v) + 2
-		}
-		if size > 4096 {
-			return Use{}, ErrCommandTooLong
-		}
-	default:
-		return Use{}, ErrBindingInvalid
+	if err := normalizeDestination(&u, names); err != nil {
+		return Use{}, err
 	}
-	stdin := false
-	for i, b := range u.Bindings {
-		if b.Field.ItemID == "" || b.Field.VaultID == "" || b.Field.FieldID == "" || b.Prompt != (u.Kind == "prompt") {
-			return Use{}, ErrBindingInvalid
-		}
-		if b.Stdin || b.Prompt {
-			if b.Env != "" || b.Stdin && (b.Prompt || u.Visible) || stdin {
-				return Use{}, ErrBindingInvalid
-			}
-			stdin = b.Stdin
-			continue
-		}
-		k := envKey(b.Env)
-		if !envName.MatchString(k) || names[k] || k == "PATH" || k == "HOME" || k == "SHELL" || k == "BROWSER" ||
-			strings.HasPrefix(k, "LD_") ||
-			strings.HasPrefix(k, "DYLD_") ||
-			strings.HasPrefix(k, "COMPOZY_") {
-			return Use{}, ErrBindingInvalid
-		}
-		names[k] = true
-		u.Bindings[i].Env = k
+	if err := normalizeBindings(&u, names); err != nil {
+		return Use{}, err
 	}
 	slices.SortFunc(u.Bindings, func(a, b Binding) int {
 		if a.Env == "" {
@@ -110,6 +61,74 @@ func NormalizeUse(u Use) (Use, error) {
 		u.Env = nil
 	}
 	return u, nil
+}
+
+func normalizeDestination(u *Use, names map[string]bool) error {
+	switch u.Kind {
+	case UsePrompt:
+		if u.Terminal == "" || u.Input == "" || len(u.Bindings) != 1 || u.Command != "" || u.Visible ||
+			len(u.Env)+len(u.Args) > 0 ||
+			u.Cwd != "" {
+			return ErrBindingInvalid
+		}
+	case UseCommand:
+		if u.Command == "" || !filepath.IsAbs(u.Cwd) || u.Terminal != "" || u.Input != "" {
+			return ErrBindingInvalid
+		}
+		cwd, err := filepath.EvalSymlinks(u.Cwd)
+		if err != nil {
+			return ErrBindingInvalid
+		}
+		u.Cwd = cwd
+		size := len(u.Command) + len(cwd)
+		for _, a := range u.Args {
+			size += len(a) + 1
+		}
+		for k, v := range u.Env {
+			if names[envKey(k)] {
+				return ErrBindingInvalid
+			}
+			names[envKey(k)] = true
+			size += len(k) + len(v) + 2
+		}
+		if size > 4096 {
+			return ErrCommandTooLong
+		}
+	default:
+		return ErrBindingInvalid
+	}
+	return nil
+}
+
+func normalizeBindings(u *Use, names map[string]bool) error {
+	stdin := false
+	for i, b := range u.Bindings {
+		if b.Field.ItemID == "" || b.Field.VaultID == "" || b.Field.FieldID == "" ||
+			b.Prompt != (u.Kind == UsePrompt) {
+			return ErrBindingInvalid
+		}
+		if b.Stdin || b.Prompt {
+			if b.Env != "" || b.Stdin && (b.Prompt || u.Visible) || stdin {
+				return ErrBindingInvalid
+			}
+			stdin = b.Stdin
+			continue
+		}
+		k := envKey(b.Env)
+		if invalidEnvName(k, names) {
+			return ErrBindingInvalid
+		}
+		names[k] = true
+		u.Bindings[i].Env = k
+	}
+	return nil
+}
+
+func invalidEnvName(k string, names map[string]bool) bool {
+	return !envName.MatchString(k) || names[k] || k == "PATH" || k == "HOME" || k == "SHELL" || k == "BROWSER" ||
+		strings.HasPrefix(k, "LD_") ||
+		strings.HasPrefix(k, "DYLD_") ||
+		strings.HasPrefix(k, "COMPOZY_")
 }
 
 func (u Use) Digest() (string, error) {
@@ -147,7 +166,7 @@ func (e *Engine) ResolveUse(
 	}
 	if d.Command != nil {
 		c := d.Command
-		u.Kind, u.Command, u.Args, u.Cwd, u.Env, u.Visible = "command", c.Command, c.Args, c.Cwd, c.Env, c.Visible
+		u.Kind, u.Command, u.Args, u.Cwd, u.Env, u.Visible = UseCommand, c.Command, c.Args, c.Cwd, c.Env, c.Visible
 	} else {
 		if e.opts.Prompt == nil {
 			return Use{}, nil, prompt, ErrPromptMissing
@@ -157,7 +176,7 @@ func (e *Engine) ResolveUse(
 		if err != nil {
 			return Use{}, nil, prompt, err
 		}
-		u.Kind, u.Terminal, u.Input = "prompt", d.TerminalID, prompt.InputRequestID
+		u.Kind, u.Terminal, u.Input = UsePrompt, d.TerminalID, prompt.InputRequestID
 	}
 	revision, err := e.source(ctx, caller)
 	if err != nil {
@@ -201,7 +220,7 @@ func (e *Engine) ResolveUse(
 func selectGrant(grants []Grant, u Use, digest string) (Grant, []Field, error) {
 	mismatch := false
 	for _, g := range grants {
-		if g.SessionID != u.SessionID || g.State != "active" {
+		if g.SessionID != u.SessionID || g.State != GrantActive {
 			continue
 		}
 		fields := make([]Field, 0, len(u.Bindings))
@@ -217,7 +236,7 @@ func selectGrant(grants []Grant, u Use, digest string) (Grant, []Field, error) {
 		if len(fields) != len(u.Bindings) {
 			continue
 		}
-		if g.Scope == "session" || g.Scope == "once" && g.UseDigest == digest {
+		if g.Scope == ScopeSession || g.Scope == ScopeOnce && g.UseDigest == digest {
 			return g, fields, nil
 		}
 		if !slices.ContainsFunc(g.Fields, func(f Field) bool { return !ids[f.ID] }) {

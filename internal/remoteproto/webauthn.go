@@ -29,8 +29,10 @@ type WebAuthnRegistration struct {
 	ClientDataJSON    string `json:"client_data_json"`
 }
 
+const httpsScheme = "https"
+
 func boundedBuffer(s string, limit int) ([]byte, error) {
-	if len(s) == 0 || len(s) > base64URL.EncodedLen(limit) {
+	if s == "" || len(s) > base64URL.EncodedLen(limit) {
 		return nil, ErrCredentialProof
 	}
 	raw, err := decodeBase64URL(s)
@@ -41,11 +43,11 @@ func boundedBuffer(s string, limit int) ([]byte, error) {
 }
 
 func registrationRP(origin, hosted string) string {
-	if hosted != "" && origin == "https://"+hosted {
+	if hosted != "" && origin == httpsScheme+"://"+hosted {
 		return hosted
 	}
 	u, err := url.Parse(origin)
-	if err != nil || u.Hostname() != "localhost" || (u.Scheme != "https" && u.Scheme != "http") {
+	if err != nil || u.Hostname() != "localhost" || (u.Scheme != httpsScheme && u.Scheme != httpScheme) {
 		return ""
 	}
 	base := u.Scheme + "://localhost"

@@ -11,6 +11,44 @@ import (
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
+const (
+	LocalDeviceID = "local"
+
+	RequestPending  = "pending"
+	RequestApproved = "approved"
+	RequestDenied   = "denied"
+	RequestCanceled = "canceled"
+	RequestExpired  = "expired"
+
+	ApproverPending = "pending"
+	ApproverActive  = "active"
+	ApproverRevoked = "revoked"
+	ApproverExpired = "expired"
+
+	GrantActive  = "active"
+	GrantClaimed = "claimed"
+	GrantRevoked = "revoked"
+	GrantExpired = "expired"
+	GrantEnded   = "ended"
+
+	ScopeOnce    = "once"
+	ScopeSession = "session"
+	UseCommand   = "command"
+	UsePrompt    = "prompt"
+	UseReading   = "reading"
+	UseStarting  = "starting"
+
+	AdmissionNever = "never"
+	AdmissionOpen  = "open"
+	ActorSystem    = "system"
+	ActorOperator  = "operator"
+	ActorSession   = "session"
+	WakeSent       = "sent"
+	WakeDropped    = "dropped"
+	ReminderNone   = "none"
+	ReminderDue    = "due"
+)
+
 type Ref string
 type FieldID struct {
 	VaultID   string `json:"vault_id"`
@@ -50,10 +88,15 @@ type AcquireSource func(ctx context.Context, profileID, sourceID string) (Source
 
 type Secret struct{ value string }
 
-func NewSecret(value string) Secret         { return Secret{value: value} }
-func (s Secret) Reveal() string             { return s.value }
-func (Secret) String() string               { return "[REDACTED]" }
-func (Secret) Format(f fmt.State, _ rune)   { _, _ = io.WriteString(f, "[REDACTED]") }
+func NewSecret(value string) Secret { return Secret{value: value} }
+func (s Secret) Reveal() string     { return s.value }
+func (Secret) String() string       { return "[REDACTED]" }
+func (Secret) Format(f fmt.State, _ rune) {
+	// fmt.Formatter cannot return a write error. Never retry with the secret.
+	if _, err := io.WriteString(f, "[REDACTED]"); err != nil {
+		return
+	}
+}
 func (Secret) LogValue() slog.Value         { return slog.StringValue("[REDACTED]") }
 func (Secret) MarshalJSON() ([]byte, error) { return []byte(`"[REDACTED]"`), nil }
 

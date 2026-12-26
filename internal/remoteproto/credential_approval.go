@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const credentialApprovalType = "compozy-credential-approval+jwt"
+const credentialApprovalType = "compozy-credential-approval+jwt" // #nosec G101 -- Public JWS media type.
 const approvalRegistrationType = "compozy-approval-key+jwt"
 
 var (
@@ -139,6 +139,11 @@ func (p ApprovalProof) statement() (CredentialStatement, []byte, error) {
 	default:
 		return st, nil, ErrCredentialProof
 	}
+	return decodeCredentialStatement(body)
+}
+
+func decodeCredentialStatement(body []byte) (CredentialStatement, []byte, error) {
+	var st CredentialStatement
 	var members map[string]any
 	if len(body) > 2048 || json.Unmarshal(body, &st, json.RejectUnknownMembers(true)) != nil ||
 		json.Unmarshal(

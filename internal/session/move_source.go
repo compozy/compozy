@@ -204,21 +204,8 @@ func (s *MoveService) checkSourceEligibility(ctx context.Context, info *Info) er
 		(info.State != StateActive && info.State != StateStopped) {
 		return moveError("move_not_eligible")
 	}
-	if journal, ok := s.journal.(interface {
-		CredentialMoveBusy(context.Context, string) (bool, error)
-	}); ok {
-		busy, err := journal.CredentialMoveBusy(ctx, info.ID)
-		if err != nil {
-			return err
-		}
-		if busy {
-			return moveError("move_session_busy_interaction")
-		}
-	}
-	if info.PendingCredentialCount > 0 || info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 ||
-		info.PendingPermission ||
-		len(info.PendingInteractions) > 0 {
-		return moveError("move_session_busy_interaction")
+	if err := s.checkMoveInteractions(ctx, info); err != nil {
+		return err
 	}
 	stopped, err := s.checkMoveDescendants(ctx, info)
 	if err != nil {

@@ -24,7 +24,7 @@ func (g *SessionRepo) readCredentials(ctx context.Context, fn func(*sqlcgen.Quer
 		return err
 	}
 	defer func() { joinCleanupError(&err, rollbackTx(tx, "credential read")) }()
-	if err = fn(sqlcgen.New(tx)); err != nil {
+	if err := fn(sqlcgen.New(tx)); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -78,16 +78,19 @@ func credentialAffected(n int64, err error) error {
 func (t *credentialTx) Session(id string) (credential.Session, error) {
 	r, err := t.q.CredentialSession(t.ctx, id)
 	return credential.Session{
-		Caller:          credential.Caller{SessionID: id, ProfileID: r.ProfileID, WorkspaceID: r.WorkspaceID},
+		SessionID:       id,
+		ProfileID:       r.ProfileID,
+		WorkspaceID:     r.WorkspaceID,
 		Name:            r.Name.String,
 		Profile:         r.ProfileName,
 		Workspace:       r.WorkspaceName,
 		Agent:           r.AgentName,
 		ParentSessionID: r.ParentSessionID.String,
 		Pending:         r.PendingCredentialCount,
-		Active:          r.State == "active",
+		Active:          r.State == globalDBSessionStateActive,
 		Ended: r.ArchivedAt.Valid ||
-			(r.State == "stopped" && r.StopReason.String != "shutdown" && r.StopReason.String != "agent_crashed"),
+			(r.State == globalDBSessionStateStopped &&
+				r.StopReason.String != "shutdown" && r.StopReason.String != "agent_crashed"),
 	}, credentialFound(
 		err,
 	)
@@ -102,7 +105,7 @@ func (t *credentialTx) SourceID(profile string) (string, error) {
 func (t *credentialTx) Admission() (credential.Admission, error) {
 	a, err := t.q.CredentialAdmissionState(t.ctx)
 	if errors.Is(err, sql.ErrNoRows) {
-		return credential.Admission{State: "never"}, nil
+		return credential.Admission{State: credential.AdmissionNever}, nil
 	}
 	return credential.Admission{AuthorityID: a.AuthorityID, State: a.State, Generation: a.Generation}, err
 }
@@ -135,8 +138,8 @@ func credentialApprover(r sqlcgen.CredentialApprovalKey) credential.Approver {
 func (t *credentialTx) Key(id string) (credential.Approver, error) {
 	k, err := t.q.CredentialKey(t.ctx, id)
 	key := credentialApprover(k)
-	if key.State == "pending" && !t.now.Before(key.ExpiresAt) {
-		key.State = "expired"
+	if key.State == credential.ApproverPending && !t.now.Before(key.ExpiresAt) {
+		key.State = credential.ApproverExpired
 	}
 	return key, credentialFound(err)
 }
@@ -174,7 +177,7 @@ func (t *credentialTx) Register(k credential.Approver) error {
 	})
 }
 func (t *credentialTx) Activate(k credential.Approver, by, jti string) error {
-	if by == "operator" {
+	if by == credential.ActorOperator {
 		if err := credentialAffected(t.q.CloseCredentialAdmission(t.ctx, k.Generation)); err != nil {
 			return err
 		}

@@ -25,6 +25,7 @@ const (
 	terminalTransportServiceUnavailable = "service_unavailable"
 	terminalTransportInternalError      = "internal_error"
 	terminalTransportAPIError           = "api_error"
+	terminalMessageKey                  = "message"
 )
 
 func (h *BaseHandlers) respondTerminalUnavailable(c *gin.Context) {
@@ -37,8 +38,8 @@ func terminalRequestError(err error) error {
 
 func (h *BaseHandlers) respondTerminalError(c *gin.Context, err error) {
 	if typed, ok := errors.AsType[*credential.Error](err); ok {
-		c.AbortWithStatusJSON(FailureStatus(c, typed.Status, err), gin.H{"error": gin.H{
-			"code": typed.Code, "message": terminalpkg.CredentialMessage(typed), "details": typed.Details,
+		c.AbortWithStatusJSON(FailureStatus(c, typed.Status, err), gin.H{handlersErrorKey: gin.H{
+			"code": typed.Code, terminalMessageKey: terminalpkg.CredentialMessage(typed), "details": typed.Details,
 		}})
 		return
 	}

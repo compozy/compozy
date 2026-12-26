@@ -58,8 +58,9 @@ func (h *BaseHandlers) credentialCaller(c *gin.Context, sessionOK bool) (credent
 		return caller, actor, false
 	}
 	p, remote := remotehost.PrincipalFromContext(ctx)
-	if hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) ||
-		strings.TrimSpace(c.GetHeader(agentidentity.HeaderShellSession)) != "" {
+	switch {
+	case hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) ||
+		strings.TrimSpace(c.GetHeader(agentidentity.HeaderShellSession)) != "":
 		if !sessionOK || remote {
 			RespondCredentialError(c, credential.ErrOperatorOnly)
 			return caller, actor, false
@@ -77,14 +78,14 @@ func (h *BaseHandlers) credentialCaller(c *gin.Context, sessionOK bool) (credent
 			return caller, actor, false
 		}
 		caller = credential.Caller{SessionID: s.ID, WorkspaceID: s.WorkspaceID, ProfileID: s.ProfileID}
-	} else if remote {
-		if !p.Scopes[remoteproto.ScopeSessions] || p.DeviceID == "" || p.DeviceID == "local" {
+	case remote:
+		if !p.Scopes[remoteproto.ScopeSessions] || p.DeviceID == "" || p.DeviceID == credential.LocalDeviceID {
 			RespondCredentialError(c, credential.ErrOperatorOnly)
 			return caller, actor, false
 		}
 		actor = credential.Actor{DeviceID: p.DeviceID, Kind: p.Kind}
-	} else {
-		actor = credential.Actor{DeviceID: "local", LocalOperator: true}
+	default:
+		actor = credential.Actor{DeviceID: credential.LocalDeviceID, LocalOperator: true}
 	}
 	if h.Credentials == nil {
 		RespondCredentialError(c, credential.ErrSourceUnavailable)
@@ -95,6 +96,34 @@ func (h *BaseHandlers) credentialCaller(c *gin.Context, sessionOK bool) (credent
 
 type credentialCwdResolver interface {
 	CredentialCwd(context.Context, string, string, string, terminalpkg.Actor) (string, error)
+}
+
+func (h *BaseHandlers) credentialCommand(
+	c *gin.Context,
+	caller credential.Caller,
+	req contract.CreateCredentialRequest,
+) *credential.Command {
+	resolver, ok := h.Terminal.(credentialCwdResolver)
+	if !ok {
+		RespondCredentialError(c, credential.ErrBindingInvalid)
+		return nil
+	}
+	actor, ok := h.terminalActor(c, caller.WorkspaceID, caller.ProfileID, "credential.request")
+	if !ok {
+		return nil
+	}
+	cwd, err := resolver.CredentialCwd(c.Request.Context(), caller.WorkspaceID, req.Worktree, req.Cwd, actor)
+	if err != nil {
+		h.respondTerminalError(c, err)
+		return nil
+	}
+	return &credential.Command{
+		Command: req.Command,
+		Args:    req.Args,
+		Cwd:     cwd,
+		Env:     req.Env,
+		Visible: req.Visible,
+	}
 }
 
 func (h *BaseHandlers) createCredential(c *gin.Context) {
@@ -131,26 +160,9 @@ func (h *BaseHandlers) createCredential(c *gin.Context) {
 		}
 		input.Use.TerminalID = req.TerminalID
 	} else {
-		resolver, ok := h.Terminal.(credentialCwdResolver)
-		if !ok {
-			RespondCredentialError(c, credential.ErrBindingInvalid)
+		input.Use.Command = h.credentialCommand(c, caller, req)
+		if input.Use.Command == nil {
 			return
-		}
-		actor, ok := h.terminalActor(c, caller.WorkspaceID, caller.ProfileID, "credential.request")
-		if !ok {
-			return
-		}
-		cwd, err := resolver.CredentialCwd(c.Request.Context(), caller.WorkspaceID, req.Worktree, req.Cwd, actor)
-		if err != nil {
-			h.respondTerminalError(c, err)
-			return
-		}
-		input.Use.Command = &credential.Command{
-			Command: req.Command,
-			Args:    req.Args,
-			Cwd:     cwd,
-			Env:     req.Env,
-			Visible: req.Visible,
 		}
 	}
 	r, err := h.Credentials.Request(c.Request.Context(), caller, input)
@@ -159,7 +171,10 @@ func (h *BaseHandlers) createCredential(c *gin.Context) {
 		return
 	}
 	if r.RequestID == "" {
-		c.JSON(200, contract.CreateCredentialResponse{Status: "approved", Grant: credentialGrant(r.Grant)})
+		c.JSON(
+			200,
+			contract.CreateCredentialResponse{Status: credential.RequestApproved, Grant: credentialGrant(r.Grant)},
+		)
 		return
 	}
 	status := 200

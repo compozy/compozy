@@ -25,7 +25,7 @@ type SigningContext struct {
 }
 
 func (e *Engine) authorized(ctx context.Context, actor Actor) bool {
-	if actor.DeviceID == "local" {
+	if actor.DeviceID == LocalDeviceID {
 		return actor.LocalOperator
 	}
 	return actor.DeviceID != "" && !actor.LocalOperator && e.opts.Authorized != nil &&
@@ -46,23 +46,24 @@ func (e *Engine) Context(ctx context.Context) (out SigningContext, err error) {
 			return err
 		}
 		for _, k := range keys {
-			if k.Key.DeviceID != "local" && !e.authorized(ctx, Actor{DeviceID: k.Key.DeviceID}) {
+			if k.Key.DeviceID != LocalDeviceID && !e.authorized(ctx, Actor{DeviceID: k.Key.DeviceID}) {
 				continue
 			}
-			if k.State == "active" {
+			if k.State == ApproverActive {
 				out.Active++
 			}
 			out.Keys = append(out.Keys, k)
 		}
 		return nil
 	})
-	return
+	return out, err
 }
 func (e *Engine) Challenge(ctx context.Context, actor Actor, kind remoteproto.DeviceKind) (string, time.Time, error) {
 	if !e.authorized(ctx, actor) {
 		return "", time.Time{}, ErrOperatorOnly
 	}
-	if (kind != remoteproto.DeviceKindBrowser && kind != remoteproto.DeviceKindDesktop && kind != remoteproto.DeviceKindMobile) ||
+	if (kind != remoteproto.DeviceKindBrowser && kind != remoteproto.DeviceKindDesktop &&
+		kind != remoteproto.DeviceKindMobile) ||
 		(kind == remoteproto.DeviceKindMobile) != (actor.Kind == remoteproto.DeviceKindMobile) {
 		return "", time.Time{}, ErrApprovalInvalid
 	}
@@ -70,7 +71,7 @@ func (e *Engine) Challenge(ctx context.Context, actor Actor, kind remoteproto.De
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	if s.State == "never" {
+	if s.State == AdmissionNever {
 		return "", time.Time{}, ErrSourceMissing
 	}
 	var nonce [32]byte
@@ -142,17 +143,17 @@ func replaceSlot(tx Transaction, k Approver, state string) error {
 			if err := tx.RemoveKey(old.Key.KeyID); err != nil {
 				return err
 			}
-		} else if old.State == "pending" {
+		} else if old.State == ApproverPending {
 			pending++
 		}
 	}
-	if state == "pending" && pending >= 10 {
+	if state == ApproverPending && pending >= 10 {
 		return ErrRequestLimit
 	}
 	return nil
 }
 func activate(tx Transaction, k Approver, by, jti string) (Approver, error) {
-	if err := replaceSlot(tx, k, "active"); err != nil {
+	if err := replaceSlot(tx, k, ApproverActive); err != nil {
 		return Approver{}, err
 	}
 	if err := tx.Activate(k, by, jti); err != nil {
@@ -160,6 +161,29 @@ func activate(tx Transaction, k Approver, by, jti string) (Approver, error) {
 	}
 	return tx.Key(k.Key.KeyID)
 }
+func (e *Engine) registrationKey(
+	c challenge,
+	actor Actor,
+	input ApproverInput,
+) (remoteproto.ApprovalKey, error) {
+	r := c.registration
+	var err error
+	var key remoteproto.ApprovalKey
+	switch {
+	case r.Kind == remoteproto.DeviceKindMobile && input.WebAuthn == nil && actor.Kind == r.Kind:
+		key, err = remoteproto.VerifyPhoneRegistration(input.JWS, c.raw, e.opts.Clock())
+	case r.Kind != remoteproto.DeviceKindMobile && input.WebAuthn != nil &&
+		input.JWS == "" && actor.Kind != remoteproto.DeviceKindMobile:
+		key, err = remoteproto.VerifyWebAuthnRegistration(*input.WebAuthn, c.raw, e.opts.HostedName())
+	default:
+		return remoteproto.ApprovalKey{}, ErrApprovalInvalid
+	}
+	if err != nil {
+		return remoteproto.ApprovalKey{}, proofError(err, e.opts.Clock())
+	}
+	return key, nil
+}
+
 func (e *Engine) AddApprover(ctx context.Context, actor Actor, input ApproverInput) (out Approver, err error) {
 	if strings.TrimSpace(input.Name) == "" || len(input.Name) > 256 {
 		return out, ErrApprovalInvalid
@@ -169,17 +193,9 @@ func (e *Engine) AddApprover(ctx context.Context, actor Actor, input ApproverInp
 		return out, err
 	}
 	r := c.registration
-	var key remoteproto.ApprovalKey
-	switch {
-	case r.Kind == remoteproto.DeviceKindMobile && input.WebAuthn == nil && actor.Kind == r.Kind:
-		key, err = remoteproto.VerifyPhoneRegistration(input.JWS, c.raw, e.opts.Clock())
-	case r.Kind != remoteproto.DeviceKindMobile && input.WebAuthn != nil && input.JWS == "" && actor.Kind != remoteproto.DeviceKindMobile:
-		key, err = remoteproto.VerifyWebAuthnRegistration(*input.WebAuthn, c.raw, e.opts.HostedName())
-	default:
-		return out, ErrApprovalInvalid
-	}
+	key, err := e.registrationKey(c, actor, input)
 	if err != nil {
-		return out, proofError(err, e.opts.Clock())
+		return out, err
 	}
 	key.KeyID, key.DeviceID, key.AuthorityID = newID("cak_"), actor.DeviceID, r.AuthorityID
 	err = e.transact(ctx, func(tx Transaction, now time.Time) error {
@@ -197,7 +213,7 @@ func (e *Engine) AddApprover(ctx context.Context, actor Actor, input ApproverInp
 			Key:        key,
 			Name:       input.Name,
 			Kind:       r.Kind,
-			State:      "pending",
+			State:      ApproverPending,
 			Generation: r.Generation,
 			CreatedAt:  now,
 			ExpiresAt:  now.Add(10 * time.Minute),
@@ -210,7 +226,7 @@ func (e *Engine) AddApprover(ctx context.Context, actor Actor, input ApproverInp
 				"device_id":      key.DeviceID,
 				"key_id":         key.KeyID,
 				"device_kind":    k.Kind,
-				"name":           k.Name,
+				subjectName:      k.Name,
 				"key_thumbprint": remoteproto.CredentialDigest(key.PublicKey),
 				"created_at":     now.Unix(),
 				"expires_at":     k.ExpiresAt.Unix(),
@@ -219,19 +235,19 @@ func (e *Engine) AddApprover(ctx context.Context, actor Actor, input ApproverInp
 		if err != nil {
 			return err
 		}
-		if err := replaceSlot(tx, k, "pending"); err != nil {
+		if err := replaceSlot(tx, k, ApproverPending); err != nil {
 			return err
 		}
 		if err := tx.Register(k); err != nil {
 			return err
 		}
 		out = k
-		if actor.LocalOperator && a.State == "open" {
-			out, err = activate(tx, k, "operator", "")
+		if actor.LocalOperator && a.State == AdmissionOpen {
+			out, err = activate(tx, k, ActorOperator, "")
 		}
 		return err
 	})
-	return
+	return out, err
 }
 
 func (e *Engine) authenticate(
@@ -248,7 +264,7 @@ func (e *Engine) authenticate(
 		return empty, ErrApprovalInvalid
 	}
 	k, err := tx.Key(keyID)
-	if err != nil || k.State != "active" || k.Key.DeviceID != actor.DeviceID || !e.authorized(ctx, actor) ||
+	if err != nil || k.State != ApproverActive || k.Key.DeviceID != actor.DeviceID || !e.authorized(ctx, actor) ||
 		(actor.Kind == remoteproto.DeviceKindMobile) != (k.Kind == remoteproto.DeviceKindMobile) {
 		return empty, ErrApproverUnconfirmed
 	}
@@ -267,6 +283,23 @@ func (e *Engine) authenticate(
 	return st, nil
 }
 
+func checkFirstApprover(tx Transaction, actor Actor, a Admission) error {
+	if actor.LocalOperator && actor.DeviceID == LocalDeviceID && a.State == AdmissionOpen {
+		return nil
+	}
+	keys, err := tx.Keys()
+	if err != nil {
+		return err
+	}
+	var names []string
+	for _, key := range keys {
+		if key.State == ApproverActive {
+			names = append(names, key.Name)
+		}
+	}
+	return ErrApproverProofRequired.With(map[string]any{"devices": names})
+}
+
 func (e *Engine) ConfirmApprover(
 	ctx context.Context,
 	actor Actor,
@@ -283,7 +316,7 @@ func (e *Engine) ConfirmApprover(
 		if err != nil {
 			return err
 		}
-		by := "operator"
+		by := ActorOperator
 		var st remoteproto.CredentialStatement
 		if proof != nil {
 			st, err = e.authenticate(ctx, tx, actor, "device", id, *proof, now)
@@ -291,36 +324,26 @@ func (e *Engine) ConfirmApprover(
 				return err
 			}
 			by = "approver:" + st.KeyID
-			if k.State != "pending" && k.ConfirmJTI == st.JTI && k.ConfirmedBy == by {
+			if k.State != ApproverPending && k.ConfirmJTI == st.JTI && k.ConfirmedBy == by {
 				out = k
 				return nil
 			}
-			if k.State == "active" || k.State == "revoked" {
+			if k.State == ApproverActive || k.State == ApproverRevoked {
 				return ErrAlreadyResolved
 			}
 		}
-		if k.State != "pending" || !now.Before(k.ExpiresAt) || k.Generation != a.Generation {
+		if k.State != ApproverPending || !now.Before(k.ExpiresAt) || k.Generation != a.Generation {
 			return ErrChallengeExpired
 		}
 		if code != remoteproto.ComparisonCode(k.Subject) {
 			return ErrCodeMismatch
 		}
-		if !e.authorized(ctx, Actor{DeviceID: k.Key.DeviceID, LocalOperator: k.Key.DeviceID == "local"}) {
+		if !e.authorized(ctx, Actor{DeviceID: k.Key.DeviceID, LocalOperator: k.Key.DeviceID == LocalDeviceID}) {
 			return ErrApproverUnconfirmed
 		}
 		if proof == nil {
-			if !actor.LocalOperator || actor.DeviceID != "local" || a.State != "open" {
-				keys, err := tx.Keys()
-				if err != nil {
-					return err
-				}
-				var names []string
-				for _, key := range keys {
-					if key.State == "active" {
-						names = append(names, key.Name)
-					}
-				}
-				return ErrApproverProofRequired.With(map[string]any{"devices": names})
+			if err := checkFirstApprover(tx, actor, a); err != nil {
+				return err
 			}
 		} else {
 			if err := st.Validate(now, remoteproto.CredentialDigest(k.Subject), nil); err != nil {
@@ -333,7 +356,7 @@ func (e *Engine) ConfirmApprover(
 		out, err = activate(tx, k, by, st.JTI)
 		return err
 	})
-	return
+	return out, err
 }
 
 func (e *Engine) RemoveApprover(ctx context.Context, actor Actor, id string) error {
