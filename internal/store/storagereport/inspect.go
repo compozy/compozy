@@ -37,18 +37,18 @@ func inspect(ctx context.Context, file candidate, kind string, full bool) (sampl
 	// Each statement has its own read transaction so checkpoints can advance between objects.
 	sample.FileBytes = file.size
 	sample.WALBytes = file.wal
-	if err = db.QueryRowContext(ctx, "PRAGMA page_size").Scan(&sample.PageSize); err != nil {
+	if err := db.QueryRowContext(ctx, "PRAGMA page_size").Scan(&sample.PageSize); err != nil {
 		return sample, err
 	}
-	if err = db.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&sample.FreePages); err != nil {
+	if err := db.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&sample.FreePages); err != nil {
 		return sample, err
 	}
 	if kind == sessionKind {
-		if err = sample.readContent(ctx, db, full); err != nil {
+		if err := sample.readContent(ctx, db, full); err != nil {
 			return sample, err
 		}
 	}
-	if err = sample.readObjects(ctx, db, full); err != nil {
+	if err := sample.readObjects(ctx, db, full); err != nil {
 		return sample, err
 	}
 	return sample, nil
@@ -196,7 +196,7 @@ func publicName(name string) string {
 	if names[name] {
 		return name
 	}
-	if match := autoIndex.FindStringSubmatch(name); match != nil && names[match[1]] {
+	if match := autoIndex.FindStringSubmatch(name); len(match) > 1 && names[match[1]] {
 		return name
 	}
 	return "other"

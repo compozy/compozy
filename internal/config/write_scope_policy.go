@@ -35,9 +35,9 @@ func bootConsumedGlobalPath(clean []string) bool {
 		hasPrefix(mcpStdioConfigSegments) ||
 		hasPrefix(sessionAuthRecoverySegments) ||
 		hasPrefix(sessionSpawnSegments) ||
-		hasPrefix([]string{"observability", "pyroscope"}) ||
-		hasPrefix([]string{"observability", "slow"}) ||
-		hasPrefix([]string{"observability", "capture"}) ||
+		hasPrefix([]string{observabilityConfigKey, "pyroscope"}) ||
+		hasPrefix([]string{observabilityConfigKey, "slow"}) ||
+		hasPrefix([]string{observabilityConfigKey, "capture"}) ||
 		hasPrefix(otelConfigSegments)
 }
 

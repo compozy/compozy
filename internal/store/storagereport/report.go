@@ -101,7 +101,7 @@ func Read(ctx context.Context, home string, options Options) (Report, error) {
 		if options.Kind != "" && kind != options.Kind {
 			continue
 		}
-		group := inventory{Database: Database{Kind: kind, Samples: []Sample{}}, full: options.Full}
+		group := inventory{Kind: kind, Samples: []Sample{}, full: options.Full}
 		switch kind {
 		case "core":
 			group.add(core)
