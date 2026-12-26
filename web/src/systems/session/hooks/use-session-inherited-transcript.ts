@@ -1,7 +1,14 @@
 import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { ThreadMessage } from "@assistant-ui/react";
-import { useInfiniteQuery, useQuery, type UseInfiniteQueryResult } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+  type UseInfiniteQueryResult,
+} from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import type { ComputerId } from "@/lib/computer-scope";
 
 import {
   isCachedInheritedTranscriptUnavailable,
@@ -11,6 +18,7 @@ import {
   type SessionInheritedView,
 } from "../lib/session-inherited-transcript";
 import { sessionDetailOptions } from "../lib/query-options";
+import { sessionKeys } from "../lib/query-keys";
 import { sessionOriginKind } from "../lib/session-origin";
 import { threadMessagesForTranscript } from "../lib/session-thread-repository";
 
@@ -58,6 +66,37 @@ function inheritedOlderStatus(
   return query.hasNextPage ? "available" : "exhausted";
 }
 
+/** Disablement alone does not abort a read already underway. Keep shared active reads intact. */
+function useCancelInactiveInheritedRead(
+  workspaceId: string,
+  sessionId: string,
+  computerId: ComputerId,
+  kind: "transcript" | "detail",
+  disabled: boolean
+) {
+  const client = useQueryClient();
+  const enabledRead = useRef<string | null>(null);
+  useEffect(() => {
+    const keys = sessionKeys.forComputer(computerId);
+    const queryKey =
+      kind === "transcript"
+        ? keys.inheritedTranscript(workspaceId, sessionId)
+        : keys.detail(workspaceId, sessionId);
+    const query = client.getQueryCache().find({ queryKey, exact: true });
+    const previous = enabledRead.current;
+    enabledRead.current = !disabled ? (query?.queryHash ?? null) : null;
+    if (
+      disabled &&
+      query &&
+      previous === query.queryHash &&
+      !query.isActive() &&
+      query.state.fetchStatus === "fetching"
+    ) {
+      void client.cancelQueries({ queryKey, exact: true }, { revert: true });
+    }
+  }, [client, computerId, disabled, kind, sessionId, workspaceId]);
+}
+
 /**
  * The inherited block's read: nothing is requested until the operator expands
  * it, then the tail page loads and older pages follow on demand (#1885 C3).
@@ -73,6 +112,13 @@ export function useSessionInheritedTranscript(
     ...sessionInheritedTranscriptOptions(view.workspaceId, view.sessionId, computerId, locale),
     enabled: expanded && view.sessionId !== "",
   });
+  useCancelInactiveInheritedRead(
+    view.workspaceId,
+    view.sessionId,
+    computerId,
+    "transcript",
+    !expanded
+  );
   const loaded = query.data !== undefined && query.data.pages.length > 0;
   let status: SessionInheritedTranscriptStatus = "idle";
   if (loaded) status = "ready";
@@ -113,6 +159,13 @@ export function useSessionInheritedPredecessor(
     retry: false,
     refetchInterval: false,
   });
+  useCancelInactiveInheritedRead(
+    workspaceId,
+    sourceSessionId,
+    computerId,
+    "detail",
+    mode !== "discover"
+  );
   if (mode === "idle") return { status: "idle" } as const;
   if (mode === "discover" && source.isError) {
     return isInheritedTranscriptUnavailable(source.error)

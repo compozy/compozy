@@ -21,6 +21,18 @@ export function useGuardInheritedSpeech(
 ) {
   const context = use(SpeechContext);
   const key = useSelector(sessionSpeech.store, snapshot => snapshot.context.key);
+  const scope = context?.scope;
+  // A whole inherited range can disappear on predecessor-detail denial. Its
+  // lifetime owns source access; ordinary virtualized message rows do not.
+  useLayoutEffect(
+    () => () => {
+      const active = sessionSpeech.store.getSnapshot().context.key;
+      if (scope && active?.sourceSessionId === sourceSessionId && sameSpeechScope(active, scope)) {
+        sessionSpeech.stop(active);
+      }
+    },
+    [scope, sourceSessionId]
+  );
   useLayoutEffect(() => {
     if (
       !context ||

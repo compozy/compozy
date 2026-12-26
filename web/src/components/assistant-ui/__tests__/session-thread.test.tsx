@@ -1620,85 +1620,145 @@ describe("SessionThread transcript states", () => {
       return synth;
     }
 
-    it("Should retain cached predecessor ranges without speech or paging when an outer refresh is denied", async () => {
-      const user = userEvent.setup();
-      const { child, origin } = inheritedChild({ replace_source: true });
-      const parentId = origin.origin.parentSessionId;
-      const firstId = "first-agent-session";
-      const parent = {
-        ...inheritedChild({
-          kind: "continue",
-          replace_source: true,
-          source_session_id: firstId,
-        }).child,
-        id: parentId,
-        lineage: { ...child.lineage!, kind: "continue", parent_session_id: firstId },
-      };
-      const synth = stubInheritedSpeech();
-      const base = createFetchMock();
-      let denied = false;
-      let detailReads = 0;
-      let predecessorReads = 0;
-      const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const pathname = getPathname(input);
-        if (pathname.endsWith(`/sessions/${child.id}/transcript/inherited`)) {
-          return denied
-            ? jsonResponse(
-                {
-                  code: "inherited_transcript_unavailable",
-                  error: "source transcript unavailable",
-                },
-                { status: 404 }
-              )
-            : jsonResponse(
-                inheritedPage([inheritedEntry(12, "assistant", "Latest response.")], null)
-              );
-        }
-        if (pathname.endsWith(`/sessions/${parentId}/transcript/inherited`)) {
-          predecessorReads++;
-          return jsonResponse(
-            inheritedPage([inheritedEntry(8, "assistant", "Earlier response.")], 8)
-          );
-        }
-        if (pathname.endsWith(`/sessions/${parentId}`)) {
-          detailReads++;
-          return jsonResponse({ session: parent });
-        }
-        return base(input, init);
-      });
-      vi.stubGlobal("fetch", fetchMock);
-      const queryClient = createQueryClient();
-      renderThreadState({ status: "success", origin }, queryClient);
-      await user.click(await screen.findByTestId("session-inherited-toggle"));
-      const panel = await screen.findByTestId("session-inherited-panel");
-      const predecessor = await within(panel).findByTestId(`session-inherited-messages-${firstId}`);
-      const readAloud = await within(predecessor).findByTestId("assistant-message-read-aloud");
-      await waitFor(() => expect(readAloud).toBeEnabled());
-      await user.click(readAloud);
-      expect(synth.speak).toHaveBeenCalledOnce();
-      expect(screen.getByTestId("session-speech-controls")).toBeInTheDocument();
-      expect(within(panel).getByTestId(`session-inherited-load-older-${firstId}`)).toBeEnabled();
-
-      denied = true;
-      await act(async () => {
-        await queryClient.invalidateQueries({
-          queryKey: sessionKeys.inheritedTranscript(fixtureWorkspaceId(), child.id),
-          exact: true,
+    it.each(["outer transcript", "predecessor detail"] as const)(
+      "Should revoke predecessor speech when a %s refresh is denied",
+      async deniedRead => {
+        const user = userEvent.setup();
+        const { child, origin } = inheritedChild({ replace_source: true });
+        const parentId = origin.origin.parentSessionId;
+        const firstId = "first-agent-session";
+        const parent = {
+          ...inheritedChild({
+            kind: "continue",
+            replace_source: true,
+            source_session_id: firstId,
+          }).child,
+          id: parentId,
+          lineage: { ...child.lineage!, kind: "continue", parent_session_id: firstId },
+        };
+        const synth = stubInheritedSpeech();
+        const base = createFetchMock();
+        let denied = false;
+        let detailReads = 0;
+        let predecessorReads = 0;
+        let suspendPredecessor = false;
+        let predecessorSignal: AbortSignal | undefined;
+        const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const pathname = getPathname(input);
+          if (pathname.endsWith(`/sessions/${child.id}/transcript/inherited`)) {
+            return denied && deniedRead === "outer transcript"
+              ? jsonResponse(
+                  {
+                    code: "inherited_transcript_unavailable",
+                    error: "source transcript unavailable",
+                  },
+                  { status: 404 }
+                )
+              : jsonResponse(
+                  inheritedPage([inheritedEntry(12, "assistant", "Latest response.")], null)
+                );
+          }
+          if (pathname.endsWith(`/sessions/${parentId}/transcript/inherited`)) {
+            predecessorReads++;
+            if (suspendPredecessor) {
+              const signal = input instanceof Request ? input.signal : init?.signal;
+              if (!signal) throw new Error("Missing transcript abort signal");
+              predecessorSignal = signal;
+              return new Promise<Response>((_, reject) => {
+                const abort = () =>
+                  reject(new DOMException("Transcript read canceled", "AbortError"));
+                if (signal.aborted) abort();
+                else signal.addEventListener("abort", abort, { once: true });
+              });
+            }
+            const url = new URL(
+              typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+              "http://localhost"
+            );
+            return url.searchParams.has("before_sequence")
+              ? jsonResponse(inheritedPage([inheritedEntry(4, "user", "Oldest request.")], 4))
+              : jsonResponse(
+                  inheritedPage([inheritedEntry(8, "assistant", "Earlier response.")], 8)
+                );
+          }
+          if (pathname.endsWith(`/sessions/${parentId}`)) {
+            detailReads++;
+            return denied && deniedRead === "predecessor detail"
+              ? jsonResponse({ error: "source session unavailable" }, { status: 404 })
+              : jsonResponse({ session: parent });
+          }
+          return base(input, init);
         });
-      });
-      expect(await within(panel).findByTestId("session-inherited-unavailable")).toBeInTheDocument();
-      expect(within(panel).getByText("Latest response.")).toBeInTheDocument();
-      expect(within(predecessor).getByText("Earlier response.")).toBeInTheDocument();
-      expect(predecessor).toBeInTheDocument();
-      expect(
-        within(panel).queryByTestId(`session-inherited-load-older-${firstId}`)
-      ).not.toBeInTheDocument();
-      expect(within(panel).queryByTestId("assistant-message-read-aloud")).not.toBeInTheDocument();
-      expect(screen.queryByTestId("session-speech-controls")).not.toBeInTheDocument();
-      expect(synth.cancel).toHaveBeenCalledOnce();
-      expect(detailReads).toBe(1);
-      expect(predecessorReads).toBe(1);
-    });
+        vi.stubGlobal("fetch", fetchMock);
+        const queryClient = createQueryClient();
+        renderThreadState({ status: "success", origin }, queryClient);
+        await user.click(await screen.findByTestId("session-inherited-toggle"));
+        const panel = await screen.findByTestId("session-inherited-panel");
+        const predecessor = await within(panel).findByTestId(
+          `session-inherited-messages-${firstId}`
+        );
+        const readAloud = await within(predecessor).findByTestId("assistant-message-read-aloud");
+        await waitFor(() => expect(readAloud).toBeEnabled());
+        await user.click(readAloud);
+        expect(synth.speak).toHaveBeenCalledOnce();
+        expect(screen.getByTestId("session-speech-controls")).toBeInTheDocument();
+        expect(within(panel).getByTestId(`session-inherited-load-older-${firstId}`)).toBeEnabled();
+
+        let pendingRead: Promise<void> | undefined;
+        if (deniedRead === "outer transcript") {
+          await user.click(within(panel).getByTestId(`session-inherited-load-older-${firstId}`));
+          expect(await within(predecessor).findByText("Oldest request.")).toBeInTheDocument();
+          suspendPredecessor = true;
+          act(() => {
+            pendingRead = queryClient.invalidateQueries({
+              queryKey: sessionKeys.inheritedTranscript(fixtureWorkspaceId(), parentId),
+              exact: true,
+            });
+          });
+          await waitFor(() => expect(predecessorSignal).toBeDefined());
+        }
+        denied = true;
+        await act(async () => {
+          await queryClient.invalidateQueries({
+            queryKey:
+              deniedRead === "outer transcript"
+                ? sessionKeys.inheritedTranscript(fixtureWorkspaceId(), child.id)
+                : sessionKeys.detail(fixtureWorkspaceId(), parentId),
+            exact: true,
+          });
+        });
+        expect(
+          await within(panel).findByTestId("session-inherited-unavailable")
+        ).toBeInTheDocument();
+        expect(within(panel).getByText("Latest response.")).toBeInTheDocument();
+        expect(screen.queryByTestId("session-speech-controls")).not.toBeInTheDocument();
+        expect(synth.cancel).toHaveBeenCalledOnce();
+
+        if (deniedRead === "outer transcript") {
+          await waitFor(() => expect(predecessorSignal?.aborted).toBe(true));
+          await act(async () => {
+            await pendingRead;
+          });
+          expect(within(predecessor).getByText("Earlier response.")).toBeInTheDocument();
+          expect(within(predecessor).getByText("Oldest request.")).toBeInTheDocument();
+          expect(predecessor).toBeInTheDocument();
+          expect(
+            within(panel).queryByTestId("assistant-message-read-aloud")
+          ).not.toBeInTheDocument();
+          expect(detailReads).toBe(1);
+          expect(predecessorReads).toBe(3);
+        } else {
+          expect(predecessor).not.toBeInTheDocument();
+          expect(within(panel).queryByText("Earlier response.")).not.toBeInTheDocument();
+          expect(within(panel).getByTestId("assistant-message-read-aloud")).toBeEnabled();
+          expect(detailReads).toBe(2);
+          expect(predecessorReads).toBe(1);
+        }
+        expect(
+          within(panel).queryByTestId(`session-inherited-load-older-${firstId}`)
+        ).not.toBeInTheDocument();
+      }
+    );
 
     it.each([
       { scenario: "older page", status: 404, older: 10 },
