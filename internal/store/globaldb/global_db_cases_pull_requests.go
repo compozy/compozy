@@ -22,7 +22,7 @@ func recordCasePullRequest(
 	exec globalSQLExecutor,
 	entry worktree.PullRequestEntry,
 	now time.Time,
-) []string {
+) []caseWriteKey {
 	if entry.Facts == nil || entry.Facts.PRURL == "" {
 		return nil
 	}
@@ -39,7 +39,12 @@ func recordCasePullRequest(
 		warnCaseRead(ctx, "case ledger write failed", "transition", caseKindPullRequest, "error", err)
 		return nil
 	}
-	var recorded []string
+	var recorded []caseWriteKey
+	// A repair must prove the outcome at the observation time, which can precede the write.
+	at := now
+	if entry.Facts.FetchedAt != nil {
+		at = *entry.Facts.FetchedAt
+	}
 	source := entry.Key.WorkspaceID + "\n" + entry.Key.RepoKey + "\n" + entry.Key.Branch
 	for index := range rows {
 		row := &rows[index]
@@ -47,13 +52,15 @@ func recordCasePullRequest(
 			continue
 		}
 		caseID := row.CaseID
-		caseSavepoint(ctx, exec, caseKindPullRequest, &caseID, source, now, func() error {
-			if err := writeCasePullRequest(ctx, q, row.ID, row.Evidence, caseID, entry.Facts, now); err != nil {
-				return err
-			}
-			recorded = append(recorded, caseID)
-			return nil
-		})
+		key := caseWriteKey{
+			caseID: caseID, transition: caseKindPullRequest, sourceID: source,
+			attemptID: row.ID, prURL: entry.Facts.PRURL, originOnly: entry.Key.OriginOnly,
+		}
+		if key.savepoint(ctx, exec, &caseID, at, func() error {
+			return writeCasePullRequest(ctx, q, row.ID, row.Evidence, caseID, entry.Facts, at)
+		}) {
+			recorded = append(recorded, key)
+		}
 	}
 	return recorded
 }
@@ -78,8 +85,8 @@ func casePullRequestMatches(row *sqlcgen.ListCasePullRequestAttemptsRow, entry w
 // a numbered session on another branch may have only an origin observation.
 func replayCasePullRequests(
 	ctx context.Context, exec globalSQLExecutor, row sqlcgen.ForgePullRequest, now time.Time,
-) []string {
-	var recorded []string
+) []caseWriteKey {
+	var recorded []caseWriteKey
 	branch, err := pullRequestEntry(row)
 	if err != nil {
 		warnCaseRead(ctx, "case branch observation unavailable", "error", err)
@@ -155,13 +162,9 @@ func writeCasePullRequest(
 	q *sqlcgen.Queries,
 	attemptID, evidence, caseID string,
 	facts *worktree.ForgeStatus,
-	now time.Time,
+	at time.Time,
 ) error {
 	state, strength := casePullRequestState(facts)
-	at := now
-	if facts.FetchedAt != nil {
-		at = *facts.FetchedAt
-	}
 	seen, err := casePullRequestSeen(ctx, q, attemptID, facts.Title, state, facts.PRURL, facts.FetchedAt)
 	if err != nil || seen {
 		return err

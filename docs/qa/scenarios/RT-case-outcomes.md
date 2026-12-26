@@ -40,3 +40,7 @@ and withdrawal. Not walked: a batch with two signals, a stuck session, and an it
 3. Refresh a merged parent PR with the same branch and number. Verify the case still shows the open origin PR.
 4. Repeat on the session branch. Verify a link to another repository or number cannot supply the outcome.
 5. Interrupt a ledger write in a disposable database. Resume maintenance and verify one repaired outcome with the original observation time.
+6. Add a branch attempt and a second numbered attempt to that case. Interrupt all three writes.
+7. Make the origin observation unreadable. Run maintenance twice. Expect one branch outcome and two gaps.
+8. Move one numbered link. Restore the origin observation. Expect only the matching attempt to recover.
+9. Restore the original link. Run maintenance twice. Verify each attempt has its own outcome and no gaps remain.

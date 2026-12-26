@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -119,8 +118,9 @@ func (r *caseRepair) repair(ctx context.Context, fact *sqlcgen.CaseFact) error {
 	if err != nil {
 		return err
 	}
-	if trace.failed[caseMissingWrite{fact.CaseID, detail.Transition, detail.SourceID}] ||
-		!repaired && trace.unreadable {
+	// A moved link can become eligible again. Keep the gap until its outcome exists.
+	if trace.writeFailed(detail.key(fact)) ||
+		!repaired && (trace.unreadable || detail.Transition == caseKindPullRequest) {
 		return nil
 	}
 	return r.closeFact(ctx, fact, !repaired)
@@ -129,8 +129,17 @@ func (r *caseRepair) repair(ctx context.Context, fact *sqlcgen.CaseFact) error {
 type caseMissingDetail struct {
 	Transition      string   `json:"transition"`
 	SourceID        string   `json:"source_id"`
+	OriginOnly      bool     `json:"origin_only,omitzero"`
 	SignalKeys      []string `json:"signal_keys,omitempty"`
 	PriorSubagentID string   `json:"prior_subagent_id,omitempty"`
+}
+
+func (d caseMissingDetail) key(fact *sqlcgen.CaseFact) caseWriteKey {
+	key := caseWriteKey{caseID: fact.CaseID, transition: d.Transition, sourceID: d.SourceID}
+	if d.Transition == caseKindPullRequest {
+		key.attemptID, key.prURL, key.originOnly = fact.AttemptID.String, fact.Url, d.OriginOnly
+	}
+	return key
 }
 
 // replay repeats one missing write and reports whether the ledger now holds it.
@@ -153,7 +162,7 @@ func (r *caseRepair) replay(
 	case caseTransitionDelegation, caseTransitionChildLink:
 		repaired, err = r.delegation(ctx, fact, detail)
 	case caseKindPullRequest:
-		repaired, err = r.pullRequest(ctx, fact, detail.SourceID)
+		repaired, err = r.pullRequest(ctx, fact, detail.key(fact))
 	}
 	// The source row is gone, so there is nothing left to replay.
 	if errors.Is(err, sql.ErrNoRows) {
@@ -286,8 +295,8 @@ func (r *caseRepair) delegation(
 	return false, nil
 }
 
-func (r *caseRepair) pullRequest(ctx context.Context, fact *sqlcgen.CaseFact, sourceID string) (bool, error) {
-	parts := strings.Split(sourceID, "\n")
+func (r *caseRepair) pullRequest(ctx context.Context, fact *sqlcgen.CaseFact, key caseWriteKey) (bool, error) {
+	parts := strings.Split(key.sourceID, "\n")
 	if len(parts) != 3 {
 		return false, nil
 	}
@@ -298,8 +307,26 @@ func (r *caseRepair) pullRequest(ctx context.Context, fact *sqlcgen.CaseFact, so
 	if err != nil {
 		return false, err
 	}
-	recorded := replayCasePullRequests(ctx, r.exec, row, r.now)
-	return slices.Contains(recorded, fact.CaseID), nil
+	for _, written := range replayCasePullRequests(ctx, r.exec, row, r.now) {
+		// Older markers identify the shared branch observation only.
+		if key.attemptID == "" {
+			if written.caseID != key.caseID || written.prURL != row.PrUrl {
+				continue
+			}
+		} else if written != key {
+			continue
+		}
+		outcome, err := r.q.GetLatestCasePullRequestFact(ctx, sqlcgen.GetLatestCasePullRequestFactParams{
+			AttemptID: sql.NullString{String: written.attemptID, Valid: true}, Url: written.prURL,
+		})
+		if err != nil {
+			return false, err
+		}
+		if outcome.CaseID == key.caseID && outcome.At >= fact.At {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func caseReportProposalsComplete(
