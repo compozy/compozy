@@ -12,6 +12,24 @@ database. To copy your data, use [Back up, restore and move](/docs/operations/ba
   the complete home while the daemon is stopped.
 </OperatorNote>
 
+## Inspect storage on a live home
+
+Run `compozy daemon storage` for text or `compozy daemon storage -o json` for structured output.
+The command opens read-only SQLite snapshots. It needs no daemon restart or write lock.
+It reports database and WAL bytes separately for core, telemetry, search, session and workspace databases.
+
+The inventory examines up to 8,192 entries in each of the session and workspace directories.
+It inspects the eight largest databases per group by combined size. Each file has a 750 ms query budget.
+The report has an eight-second budget. Files can change between measurements.
+
+- `sampled` indicates partial coverage. Check `inventory_partial`, `unreadable` and the number of samples before you compare totals.
+- Multiply `free_pages` by `page_size` for reusable space inside a database.
+- Table and index sizes cover up to 1,024 objects and 16,384 pages per file.
+  The symbol ≥ and `lower_bound` identify incomplete sizes.
+- Session samples count the latest 4,096 event rows and stored content bytes by type.
+  Separate blobs and transcript copies have their own table sizes.
+- Unknown names appear as `other`. The report omits paths, session IDs and event text.
+
 ## Find the databases
 
 Set the home path used by the commands below:

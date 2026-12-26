@@ -1,4 +1,5 @@
 {
+    "Report local database sizes and sample session content by event type": "Mostrar tamanhos dos bancos locais e uma amostra do conteúdo das sessões por tipo de evento",
     "Remove the home, sessions and backups. Protect changed, untracked and ignored files in worktrees": "Remover a pasta inicial, sessões e backups. Proteger arquivos alterados, não rastreados e ignorados nas worktrees",
     "Confirm permanent removal of CompozyOS home data": "Confirmar a exclusão permanente dos dados da pasta inicial do CompozyOS",
     "Allow --purge --force to delete worktrees with changed, untracked, ignored or unreadable files": "Permitir que --purge --force exclua worktrees com arquivos alterados, não rastreados, ignorados ou ilegíveis",
