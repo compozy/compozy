@@ -66,17 +66,20 @@ export function setupProblem(cause: unknown): ApprovalProblem | null {
 
 /**
  * Reads a failure after a decision was sent. `read`: only the computer knows the result, because
- * the decision can have arrived, or the request ended first.
+ * the decision can have arrived, or the request ended first. `lost`: no answer says which one.
  */
 export function afterSend(
   cause: unknown
-): { kind: "problem"; problem: ApprovalProblem } | { kind: "read" } {
+): { kind: "problem"; problem: ApprovalProblem } | { kind: "read"; lost: boolean } {
   const { code, status } = toComputerApiError(cause);
   if (status === 0) {
-    return code && NOT_SENT.has(code) ? { kind: "problem", problem: "offline" } : { kind: "read" };
+    return code && NOT_SENT.has(code)
+      ? { kind: "problem", problem: "offline" }
+      : { kind: "read", lost: true };
   }
   const refused = code ? REFUSED[code] : undefined;
   if (refused) return { kind: "problem", problem: refused };
-  const ended = status === 404 || status === 409 || status >= 500;
-  return ended ? { kind: "read" } : { kind: "problem", problem: "failed" };
+  if (status >= 500) return { kind: "read", lost: true };
+  const ended = status === 404 || status === 409;
+  return ended ? { kind: "read", lost: false } : { kind: "problem", problem: "failed" };
 }

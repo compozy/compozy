@@ -14,7 +14,7 @@ import type { ComputerSnapshot } from "@/data/types";
 import { computerListAccess } from "@/features/sessions/list/session-list-model";
 import { pacedRuns } from "@/lib/paced-runs";
 
-import { ApprovalDevice, type ApprovalDeviceDeps } from "./approval-device";
+import { ApprovalDevice, removeEntry, type ApprovalDeviceDeps } from "./approval-device";
 
 type Schemas = components["schemas"];
 
@@ -188,10 +188,8 @@ export function createComputerCredentialsApi(deps: ComputerCredentialsDeps): Cre
       return [...grants.values()];
     },
 
-    async revoke(computerId, grantId) {
-      const path = `/api/credentials/grants/${encodeURIComponent(grantId)}`;
-      await calls.call(computerId, path, { method: "DELETE" });
-    },
+    revoke: (computerId, grantId) =>
+      removeEntry(calls, computerId, `/api/credentials/grants/${encodeURIComponent(grantId)}`),
 
     pendingDevices: computerId => device.pendingDevices(computerId),
     confirmDevice: (computerId, pending, text) => device.confirmDevice(computerId, pending, text),

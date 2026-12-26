@@ -1,15 +1,18 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { decodeBase64Url } from "compozy-bridge/src/approval-key";
 import type { ReactElement } from "react";
+import { Alert } from "react-native";
 
 import PasswordApprovalsRoute from "@/app/(tabs)/settings/password-approvals";
 import { ComputerApiError } from "@/data/api-error";
 import type { CredentialComputer, CredentialRequest, CredentialsApi } from "@/data/credentials";
 import {
   createFixtureCredentials,
+  credentialGrant,
   credentialRequest,
   fixtureApprovingPhone,
   fixtureCredentialComputer,
+  fixtureOperator,
   promptRequest,
   type FixtureCredentialsOptions,
 } from "@/data/fixture-credentials";
@@ -23,6 +26,10 @@ import {
 import { PasswordRow } from "@/features/credentials/password-row";
 import { PasswordSheet } from "@/features/credentials/password-sheet";
 import { usePasswordCards } from "@/features/credentials/use-queue-cards";
+import {
+  createComputerCredentialsApi,
+  type ComputerCredentialsDeps,
+} from "@/platform/credentials/computer-credentials";
 
 import { NeedsYouList } from "../needs-you-list";
 import { MOVED_CARDS_GUARD_MS } from "../needs-you-store";
@@ -259,6 +266,47 @@ describe("UT-010: the password request card", () => {
     expect(approve).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["a denial with a lost answer", { status: 0, code: "timeout" }, "Denied"],
+    [
+      "a denial that came second",
+      { status: 409, code: "credential_already_resolved" },
+      "Denied on the computer",
+    ],
+  ])("Should say who denied after %s", async (_case, failure, result) => {
+    await renderQueue(aws, {
+      deny: async () => {
+        throw new ComputerApiError(failure);
+      },
+      request: async () => ({ ...aws, status: "denied", decided_by: fixtureOperator }),
+    });
+    await passGuard();
+    await press("Deny");
+    expect(screen.getByText(result)).toBeOnTheScreen();
+  });
+
+  it("Should not report a failure when the access ended before the revoke", async () => {
+    const call = async () => {
+      throw new ComputerApiError({ status: 404, code: "credential_not_found" });
+    };
+    const { revoke } = createComputerCredentialsApi({
+      calls: { call },
+    } as unknown as ComputerCredentialsDeps);
+    const used = { ...credentialGrant(aws, "once", { at }), state: "used", uses: 1 };
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    await renderQueue(aws, {
+      revoke,
+      request: async () => ({ ...aws, status: "approved", grant: used }),
+    });
+    await passGuard();
+    await press("Approve");
+    await press("Revoke the access to AWS Production");
+    expect(alert).not.toHaveBeenCalled();
+    expect(screen.getByText("Approved for one use")).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: /^Revoke/ })).toBeNull();
+    alert.mockRestore();
+  });
+
   it("Should offer only Deny for a request of a newer version", async () => {
     const newer = credentialRequest("newer", { v: 2 }, { at });
     await renderQueue(newer);
@@ -328,9 +376,9 @@ describe("UT-010: the password requests of a session", () => {
     expect(screen.getByText("Use AWS Production?")).toBeOnTheScreen();
     await denyElsewhere(api, aws.request_id);
     expect(screen.queryByRole("button", { name: "Review" })).toBeNull();
-    expect(screen.getByText("Denied")).toBeOnTheScreen();
+    expect(screen.getByText("Denied on the computer")).toBeOnTheScreen();
     await wait(8_000);
-    expect(screen.queryByText("Denied")).toBeNull();
+    expect(screen.queryByText("Denied on the computer")).toBeNull();
   });
 });
 

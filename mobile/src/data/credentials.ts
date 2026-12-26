@@ -80,6 +80,7 @@ export interface CredentialsApi {
 
   /** Access that can still be used. */
   grants(computerId: string): Promise<CredentialGrant[]>;
+  /** Also resolves for an access that ended before. */
   revoke(computerId: string, grantId: string): Promise<void>;
 
   /** The other devices that wait for a confirmation. This phone is not one of them. */
