@@ -3,6 +3,8 @@ package settings
 import (
 	"context"
 	"time"
+
+	"github.com/compozy/compozy/internal/config"
 )
 
 type ProjectDeclaration struct {
@@ -47,4 +49,15 @@ func (s *service) ApproveProjectDeclaration(ctx context.Context, workspaceID, pr
 }
 func (s *service) RevokeProjectDeclaration(ctx context.Context, workspaceID, profileName, id string) (ProjectDeclaration, error) {
 	return ProjectDeclaration{}, ErrForbidden
+}
+
+type projectOperatorKey struct{}
+
+// WithProjectOperator marks a request after the transport verifies the operator.
+func WithProjectOperator(ctx context.Context) context.Context {
+	return context.WithValue(ctx, projectOperatorKey{}, true)
+}
+
+type ProjectAgentRecorder interface {
+	RecordProjectAgentWrite(ctx context.Context, workspaceID, profileName string, before *config.AgentDef, after config.AgentDef) error
 }
