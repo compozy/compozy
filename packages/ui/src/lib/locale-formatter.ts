@@ -22,10 +22,10 @@ function currentTimeZone(): string {
  * Each formatter has one entry per supported locale and time zone. A language switch reuses existing
  * entries. A date formatter keeps the zone of its creation, so a new zone needs a new formatter.
  */
-export function localeFormatter<T extends Intl.NumberFormat | Intl.DateTimeFormat, Options>(
-  Formatter: new (locale: Locale, options?: Options) => T,
-  options?: NoInfer<Options>
-) {
+export function localeFormatter<
+  T extends Intl.NumberFormat | Intl.DateTimeFormat | Intl.ListFormat | Intl.PluralRules,
+  Options,
+>(Formatter: new (locale: Locale, options?: Options) => T, options?: NoInfer<Options>) {
   const cache = new Map<string, T>();
   return (locale = getLocale()): T => {
     const key = `${locale} ${currentTimeZone()}`;

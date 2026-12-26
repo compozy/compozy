@@ -46,7 +46,10 @@ export function credentialItemsText(
 
 const DEFAULT_CODE_LABEL = /^one-time (?:password|code)$/i;
 
-export function credentialFieldText(field: CredentialSubjectField, locale: Locale): string {
+export function credentialFieldText(
+  field: { label: string; kind: string },
+  locale: Locale
+): string {
   const label = visibleText(field.label);
   if (field.kind !== "one_time_code") return label;
   const code = m.credentials_one_time_code({}, { locale });
