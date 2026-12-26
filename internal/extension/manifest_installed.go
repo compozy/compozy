@@ -63,10 +63,16 @@ func loadInstalledManifestContent(path string, content []byte) (*Manifest, error
 }
 
 func migrateInstalledResourcePaths(root map[string]any) bool {
-	resources, _ := root[manifestResourcesKey].(map[string]any)
+	resources, ok := root[manifestResourcesKey].(map[string]any)
+	if !ok {
+		return false
+	}
 	changed := false
-	for _, family := range []string{"skills", "loops", "agents", "automation", "layouts"} {
-		entries, _ := resources[family].([]any)
+	for _, family := range []string{manifestSkillsKey, "loops", "agents", "automation", "layouts"} {
+		entries, found := resources[family].([]any)
+		if !found {
+			continue
+		}
 		for index, entry := range entries {
 			if path, ok := entry.(string); ok {
 				entries[index] = map[string]any{"path": path}

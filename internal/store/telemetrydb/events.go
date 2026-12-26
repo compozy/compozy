@@ -31,14 +31,15 @@ func insertWithinActivityLimit(
 	queries *sqlcgen.Queries,
 	summary store.EventSummary,
 ) error {
-	if summary.ActivityMaxBytes <= 0 {
+	limit := summary.ActivityMaxBytes()
+	if limit <= 0 {
 		return insertEventSummary(ctx, queries, summary)
 	}
 	size, err := occupiedTelemetryBytes(ctx, tx)
 	if err != nil {
 		return err
 	}
-	if size >= summary.ActivityMaxBytes {
+	if size >= limit {
 		return nil
 	}
 	if _, err := tx.ExecContext(ctx, "SAVEPOINT optional_activity"); err != nil {
@@ -51,7 +52,7 @@ func insertWithinActivityLimit(
 	if err != nil {
 		return err
 	}
-	if size > summary.ActivityMaxBytes {
+	if size > limit {
 		if _, err := tx.ExecContext(ctx, "ROLLBACK TO optional_activity"); err != nil {
 			return err
 		}

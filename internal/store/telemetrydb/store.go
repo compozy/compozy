@@ -209,7 +209,8 @@ func initializeTelemetryDB(ctx context.Context, db *sql.DB, report func(done boo
 			return err
 		}
 		upgrading = status.Version > 0 &&
-			(prevAutoVacuum != sqliteAutoVacuumIncremental || errors.Is(store.RequireCurrent(ctx, db, stream), store.ErrSchemaBehind))
+			(prevAutoVacuum != sqliteAutoVacuumIncremental ||
+				errors.Is(store.RequireCurrent(ctx, db, stream), store.ErrSchemaBehind))
 		if upgrading {
 			report(false)
 		}

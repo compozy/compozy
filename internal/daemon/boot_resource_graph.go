@@ -76,9 +76,7 @@ func registerDaemonResourceCodecs(registry *resources.CodecRegistry) error {
 	if err := registerDaemonResourceCodec(
 		registry,
 		"window layout",
-		func() (resources.KindCodec[windowmanager.LayoutResource], error) {
-			return windowmanager.NewLayoutResourceCodec()
-		},
+		windowmanager.NewLayoutResourceCodec,
 	); err != nil {
 		return err
 	}

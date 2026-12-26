@@ -11,22 +11,20 @@ import (
 )
 
 type EventSummary struct {
-	// ActivityMaxBytes is a write constraint on optional summaries. Required records leave it zero.
-	ActivityMaxBytes int64 `json:"-"`
-	ID               string
-	ProfileID        string
-	ProfileName      string
-	ProfileColor     string
-	ProfileIcon      string
-	ProfileEmoji     string
-	ProfileArchived  bool
-	SessionID        string
-	WorkspaceID      string
-	Sequence         int64
-	Type             string
-	AgentName        string
-	Provider         string
-	Outcome          string
+	ID              string
+	ProfileID       string
+	ProfileName     string
+	ProfileColor    string
+	ProfileIcon     string
+	ProfileEmoji    string
+	ProfileArchived bool
+	SessionID       string
+	WorkspaceID     string
+	Sequence        int64
+	Type            string
+	AgentName       string
+	Provider        string
+	Outcome         string
 	*EventSummaryContentState
 	EventCorrelation
 	ParentSessionID string
@@ -39,7 +37,8 @@ type EventSummary struct {
 // EventSummaryContentState keeps the optional payload compact while preserving
 // EventSummary's value-oriented Content field for readers.
 type EventSummaryContentState struct {
-	Content json.RawMessage
+	Content          json.RawMessage
+	activityMaxBytes int64
 }
 
 // Validate ensures the summary contains the required identifying fields.

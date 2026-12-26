@@ -61,7 +61,9 @@ const (
 			COUNT(*) FILTER (WHERE type = 'hook.dispatch.complete' AND outcome = 'failure') AS hook_failures
 		FROM telemetry.event_summaries AS e`
 	// One local-time conversion for each minute replaces three conversions for each row.
-	eventSummaryTallyGroup = ` AND NOT EXISTS (SELECT 1 FROM main.telemetry_deleted_sessions ds WHERE ds.session_id = e.session_id)
+	eventSummaryTallyGroup = ` AND NOT EXISTS (
+            SELECT 1 FROM main.telemetry_deleted_sessions ds WHERE ds.session_id = e.session_id
+        )
 		GROUP BY profile_id, workspace_id, substr(timestamp, 1, 16)
 	) GROUP BY 1, 2, 3, 4, 5`
 	eventSummaryTallyFill = eventSummaryTallySelect +

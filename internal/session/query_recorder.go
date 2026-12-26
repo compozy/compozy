@@ -155,13 +155,12 @@ func (g *sessionDatabaseUpgrades) run(
 		candidate := &sessionDatabaseUpgrade{done: make(chan struct{})}
 		value, joined := g.active.LoadOrStore(id, candidate)
 		if !joined {
-			defer close(candidate.done)
-			defer g.active.Delete(id)
-			candidate.err = upgrade(ctx, id)
-			candidate.canceled = candidate.err != nil && ctx.Err() != nil
-			return candidate.err
+			return g.runOwner(ctx, id, candidate, upgrade)
 		}
-		owner := value.(*sessionDatabaseUpgrade)
+		owner, ok := value.(*sessionDatabaseUpgrade)
+		if !ok {
+			return errors.New("session: invalid database upgrade owner")
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -171,6 +170,16 @@ func (g *sessionDatabaseUpgrades) run(
 			}
 		}
 	}
+}
+
+func (g *sessionDatabaseUpgrades) runOwner(
+	ctx context.Context, id string, candidate *sessionDatabaseUpgrade, upgrade func(context.Context, string) error,
+) error {
+	defer close(candidate.done)
+	defer g.active.Delete(id)
+	candidate.err = upgrade(ctx, id)
+	candidate.canceled = candidate.err != nil && ctx.Err() != nil
+	return candidate.err
 }
 
 func (m *Manager) upgradeSessionDatabase(ctx context.Context, id string) error {

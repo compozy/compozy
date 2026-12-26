@@ -3403,7 +3403,6 @@ func TestConfigRenderingAndMutationHelpers(t *testing.T) {
 			}
 		}
 	})
-
 }
 
 func TestManagedModeBlocksConfigMutation(t *testing.T) {

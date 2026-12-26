@@ -17,13 +17,13 @@ const (
 
 // CompatibilityShims lists active translations. Historical removals belong in the release notes.
 func CompatibilityShims() []Shim {
+	return append(publicShims(), savedStateShims()...)
+}
+
+func publicShims() []Shim {
 	public := func(id, removal, replacement string, files ...string) Shim {
 		return Shim{ID: id, Regime: PublicShim, Files: files, Replacement: replacement, Removal: removal}
 	}
-	saved := func(id, replacement string, files ...string) Shim {
-		return Shim{ID: id, Regime: UserStateShim, Files: files, Replacement: replacement}
-	}
-
 	return []Shim{
 		public(
 			"window-result-deprecations",
@@ -84,7 +84,15 @@ func CompatibilityShims() []Shim {
 			"internal/api/spec/settings_update_schema.go", "internal/settings/section_feature_apply.go"),
 		public("prompt-attribution", "v0.10.0", "Retry with the original prompt identity.",
 			"internal/store/globaldb/global_db_session_prompt_admission.go"),
+	}
+}
 
+func savedStateShims() []Shim {
+	saved := func(id, replacement string, files ...string) Shim {
+		return Shim{ID: id, Regime: UserStateShim, Files: files, Replacement: replacement}
+	}
+
+	return []Shim{
 		saved("config-upgrade", "Translate released keys at load time.",
 			"internal/config/merge.go", "internal/config/merge_session.go", "internal/config/shell.go",
 			"internal/config/supervision_compatibility.go", "internal/config/persistence_marketplace.go",

@@ -218,14 +218,14 @@ func TestNormalizeHookDeclClonesMutableFields(t *testing.T) {
 			Matcher: HookMatcher{ToolReadOnly: new(true), CompactionMatcher: &CompactionMatcher{Trigger: "auto"},
 				Autonomy: &AutonomyMatcher{TaskID: "task"}},
 		}
-		copy := source.Clone()
-		if !reflect.DeepEqual(copy, source) {
-			t.Fatalf("clone differs from source: %#v", copy)
+		cloned := source.Clone()
+		if !reflect.DeepEqual(cloned, source) {
+			t.Fatalf("clone differs from source: %#v", cloned)
 		}
-		copy.ShadowedWorkspaces[0], copy.Args[0] = "changed", "other"
-		copy.Env["mode"], copy.SecretEnv["key"], copy.Metadata["owner"] = "text", "other", "changed"
-		*copy.Matcher.ToolReadOnly, *copy.Enabled = false, false
-		copy.Matcher.Trigger, copy.Matcher.Autonomy.TaskID = "forced", "new"
+		cloned.ShadowedWorkspaces[0], cloned.Args[0] = "changed", "other"
+		cloned.Env["mode"], cloned.SecretEnv["key"], cloned.Metadata["owner"] = "text", "other", "changed"
+		*cloned.Matcher.ToolReadOnly, *cloned.Enabled = false, false
+		cloned.Matcher.Trigger, cloned.Matcher.Autonomy.TaskID = "forced", "new"
 		if source.ShadowedWorkspaces[0] != "workspace" || source.Args[0] != "--all" ||
 			source.Env["mode"] != "json" || source.SecretEnv["key"] != "vault-ref" || source.Metadata["owner"] != "agents" ||
 			!*source.Matcher.ToolReadOnly || !*source.Enabled || source.Matcher.Trigger != "auto" || source.Matcher.Autonomy.TaskID != "task" {

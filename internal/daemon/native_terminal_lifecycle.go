@@ -38,12 +38,12 @@ func (n *daemonNativeTools) terminalList(
 	if err != nil {
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
-	input := terminalListInput{Scope: "session", State: "running"}
+	input := terminalListInput{Scope: nativeToolsSessionKey, State: daemonRuntimeStatusRunning}
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	if (input.Scope != "session" && input.Scope != "project") ||
-		(input.State != "running" && input.State != "exited" && input.State != "all") ||
+	if (input.Scope != nativeToolsSessionKey && input.Scope != "project") ||
+		(input.State != daemonRuntimeStatusRunning && input.State != "exited" && input.State != nativeFilterAllValue) ||
 		(input.Limit != nil && *input.Limit < 1) {
 		return toolspkg.ToolResult{}, toolspkg.NewToolError(
 			toolspkg.ErrorCodeInvalidInput,
@@ -85,9 +85,9 @@ func (input terminalListInput) selectTerminals(
 	var selected []terminalpkg.Info
 	for _, item := range items {
 		switch {
-		case input.Scope == "session" && (item.Owner == nil || item.Owner.SessionID != sessionID):
+		case input.Scope == nativeToolsSessionKey && (item.Owner == nil || item.Owner.SessionID != sessionID):
 			omitted.Scope++
-		case input.State != "all" && item.State != input.State:
+		case input.State != nativeFilterAllValue && item.State != input.State:
 			omitted.State++
 		case input.Limit != nil && len(selected) >= *input.Limit:
 			omitted.Limit++
@@ -125,7 +125,7 @@ func terminalListResult(
 			row["title_preview"] = preview
 		}
 		if item.Owner != nil {
-			row["owner"] = map[string]any{"session_id": item.Owner.SessionID}
+			row["owner"] = map[string]any{watchEventsPayloadSessionIDKey: item.Owner.SessionID}
 		}
 		if item.Exit != nil && item.Exit.Code != nil {
 			row["exit"] = map[string]any{"code": *item.Exit.Code}

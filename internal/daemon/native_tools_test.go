@@ -16857,9 +16857,10 @@ func TestNativeSessionProcessPolicies(t *testing.T) {
 					if tc.policy != "" {
 						input["processes"] = tc.policy
 					}
-					if toolID == toolspkg.ToolIDSessionArchive {
+					switch toolID {
+					case toolspkg.ToolIDSessionArchive:
 						input["stop"] = true
-					} else if toolID == toolspkg.ToolIDSessionStop {
+					case toolspkg.ToolIDSessionStop:
 						input["wait"] = !tc.async
 					}
 					encoded, err := json.Marshal(input)

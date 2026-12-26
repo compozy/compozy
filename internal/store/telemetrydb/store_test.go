@@ -36,12 +36,12 @@ func TestTelemetryCleanupOptions(t *testing.T) {
 			t.Fatal(err)
 		}
 		optional := store.EventSummary{
-			ID:               "too-large",
-			Type:             "agent_message",
-			ProfileID:        "a",
-			Timestamp:        time.Now(),
-			ActivityMaxBytes: before + 1,
+			ID:        "too-large",
+			Type:      "agent_message",
+			ProfileID: "a",
+			Timestamp: time.Now(),
 		}
+		optional.SetActivityContent(nil, before+1)
 		optional.SetContent([]byte(`"` + strings.Repeat("x", 1<<20) + `"`))
 		required := store.EventSummary{ID: "keep", Type: "permission", ProfileID: "a", Timestamp: time.Now()}
 		if err := db.Write(

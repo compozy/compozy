@@ -37,8 +37,9 @@ func listToolsOperationSpec() OperationSpec {
 		),
 		Responses: []ResponseSpec{
 			{
-				Status:            200,
-				Description:       "The default projection includes schemas. Use view=summary to get the compact JSON representation.",
+				Status: 200,
+				Description: "The default projection includes schemas. " +
+					"Use view=summary to get the compact JSON representation.",
 				Body:              contract.ToolsResponse{},
 				AdditionalContent: map[string]any{contract.ToolSummaryMediaType: contract.ToolSummariesResponse{}},
 			},
