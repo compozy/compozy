@@ -16,6 +16,14 @@ last_report: docs/qa/reports/2026-09-01-integrated-terminal-review-r2.md
 overlaps: ET-terminal-agent-handoff-input; ET-terminal-journal-fail-closed; RT-secret-redaction-boundary
 ---
 
+## Compare manual input with an approved field (QA-005)
+
+1. Keep a credential request open in another terminal. Repeat the manual hidden answer and visible input checks below.
+2. Confirm that the manual hidden answer retains its length marker and the visible answer retains its text.
+3. Answer a detected hidden prompt with a disposable approved field. Check that the response omits the byte count.
+4. Repeat the replay and recording checks after a delayed echo. Search for the complete value and its encoded forms.
+5. Remove the terminal. Repeat the search in the journal, artifacts, hooks, logs and support bundle.
+
 ## Protect previews, links, and paste (PR #2394)
 
 1. Use a disposable test value in a private request. Inspect the preview response, editor, clipboard, and staged quote.

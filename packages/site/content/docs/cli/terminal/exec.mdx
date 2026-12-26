@@ -14,15 +14,17 @@ compozy terminal exec -- <command> [args...] [flags]
 ### Options
 
 ```
-      --cwd string         Working directory under the workspace
-      --env stringArray    Set an environment variable as K=V
-      --grep string        Keep matching output lines
-  -h, --help               help for exec
-      --tail int           Keep the last N output lines
-      --visible            Run in a watchable interactive terminal
-      --workspace string   Override workspace (ID, name, or path)
-      --worktree string    Managed worktree ID or name in this workspace
-      --yield string       Return control while a longer command continues (default "10s")
+      --credential stringArray         Bind an approved field as NAME=op://vault/item/field
+      --credential-stdin stringArray   Send one approved field to stdin of a hidden command
+      --cwd string                     Working directory under the workspace
+      --env stringArray                Set an environment variable as K=V
+      --grep string                    Keep matching output lines
+  -h, --help                           help for exec
+      --tail int                       Keep the last N output lines
+      --visible                        Run in a watchable interactive terminal
+      --workspace string               Override workspace (ID, name, or path)
+      --worktree string                Managed worktree ID or name in this workspace
+      --yield string                   Return control while a longer command continues (default "10s")
 ```
 
 ### Options inherited from parent commands

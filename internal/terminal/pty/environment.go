@@ -14,6 +14,10 @@ var blockedEnvironmentPrefixes = []string{
 }
 
 func environment(overrides map[string]string, unsetGroups ...[]string) []string {
+	return launchEnvironment(overrides, nil, unsetGroups...)
+}
+
+func launchEnvironment(overrides map[string]string, credentialKeys []string, unsetGroups ...[]string) []string {
 	type environmentValue struct {
 		key   string
 		value string
@@ -39,6 +43,9 @@ func environment(overrides map[string]string, unsetGroups ...[]string) []string 
 	}
 	values[environmentIdentity("TERM")] = environmentValue{key: "TERM", value: "xterm-256color"}
 	values[environmentIdentity("COLORTERM")] = environmentValue{key: "COLORTERM", value: "truecolor"}
+	for _, key := range credentialKeys {
+		values[environmentIdentity(key)] = environmentValue{key: key, value: overrides[key]}
+	}
 	keys := slices.Sorted(maps.Keys(values))
 	result := make([]string, 0, len(keys))
 	for _, key := range keys {

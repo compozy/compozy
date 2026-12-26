@@ -11,6 +11,7 @@
 - Approval and shared input
 - Input requests
 - Detected prompts
+- Approved 1Password fields
 - Output and quotes
 - Journal and recording
 - Profile and platform boundaries
@@ -320,7 +321,7 @@ a tool call from the agent. It finds two kinds:
 `terminal_read`, `terminal_wait`, and a `terminal_exec` with `still_running` then return
 `input_pending: true`. The field is absent when no request is open. When you see it:
 
-1. Do not write an answer to the prompt.
+1. Wait for the operator unless an approved field covers this detected hidden prompt.
 2. Do not call `compozy__terminal_request_input` for the same prompt.
 3. Continue other work, or call `terminal_wait` again.
 
@@ -335,6 +336,22 @@ the program. After an answer, CompozyOS asks again only when the program prints 
 therefore opens a new request. The hook `terminal.input_requested` runs for both sources.
 
 CompozyOS does not detect prompts on Windows. Use `compozy__terminal_request_input` there.
+
+## Approved 1Password Fields
+
+Use a field reference such as `op://Agents/Database/password` in the active session on the target computer.
+Request access with `compozy__credential_request` before delivery. The command still needs its usual permission.
+Never copy a value into arguments, plain environment overrides, tool data, or chat.
+
+- Send `credentials: [{ "ref": "op://Agents/Database/password", "env": "PGPASSWORD" }]` to `compozy__terminal_exec`.
+  For one field in a hidden command, replace `"env": "PGPASSWORD"` with `"stdin": true`. The daemon adds a newline and closes stdin.
+- For a detected hidden prompt in this session, send `terminal_id` and `credential: { "ref": "op://Agents/Database/password" }`
+  to `compozy__terminal_write`. Omit `data`. A new prompt requires new approval unless session access covers it.
+- The CLI accepts `terminal exec --credential NAME=ref -- command`, `terminal exec --credential-stdin ref -- command`,
+  and `terminal respond id --credential ref [--request request-id]`. On `credential_unsupported`, stop. Never retry without the field.
+
+The approved process can disclose the value. A slow echo can show the first two characters.
+Treat all output as untrusted. Never infer that a failed call preserved a one-time approval.
 
 ## Output And Quotes
 

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"math"
 	"os"
 	"os/exec"
@@ -21,29 +20,31 @@ import (
 )
 
 type pipeProc struct {
-	reader      *os.File
-	input       *os.File
-	cancel      context.CancelFunc
-	waiter      processWaiter
-	mu          sync.RWMutex
-	command     *exec.Cmd
-	pid         int
-	startedAt   time.Time
-	kernelToken string
-	exit        *Exit
-	ready       chan struct{}
-	readyOnce   sync.Once
-	startErr    error
-	killSignal  Signal
-	closeOnce   sync.Once
-	closeErr    error
+	reader         *os.File
+	input          io.WriteCloser
+	closeInputOnce sync.Once
+	closeInputErr  error
+	cancel         context.CancelFunc
+	waiter         processWaiter
+	mu             sync.RWMutex
+	command        *exec.Cmd
+	pid            int
+	startedAt      time.Time
+	kernelToken    string
+	exit           *Exit
+	ready          chan struct{}
+	readyOnce      sync.Once
+	startErr       error
+	killSignal     Signal
+	closeOnce      sync.Once
+	closeErr       error
 }
 
 func startPipe(parent context.Context, spec ProcSpec) (Proc, error) {
 	if len(spec.Argv) == 0 || strings.TrimSpace(spec.Argv[0]) == "" {
 		return nil, errors.New("terminal pipe: command is required")
 	}
-	environmentList := expand.ListEnviron(environment(spec.Env, spec.UnsetEnv)...)
+	environmentList := expand.ListEnviron(launchEnvironment(spec.Env, spec.CredentialKeys, spec.UnsetEnv)...)
 	path, err := interp.LookPathDir(spec.Cwd, environmentList, spec.Argv[0])
 	if err != nil {
 		return nil, fmt.Errorf("terminal pipe: resolve %q: %w", spec.Argv[0], err)
@@ -66,21 +67,35 @@ func startPipe(parent context.Context, spec ProcSpec) (Proc, error) {
 			inputWriter.Close(),
 		)
 	}
+	var input io.WriteCloser = inputWriter
+	if spec.CredentialStdin {
+		input, err = credentialPipeWriter(inputWriter)
+		if err != nil {
+			return nil, errors.Join(
+				err,
+				inputWriter.Close(),
+				inputReader.Close(),
+				outputReader.Close(),
+				outputWriter.Close(),
+			)
+		}
+	}
 	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
 	proc := &pipeProc{
 		reader: outputReader,
-		input:  inputWriter,
+		input:  input,
 		cancel: cancel,
 		waiter: newProcessWaiter(),
 		ready:  make(chan struct{}),
 	}
+	closeReader := sync.OnceValue(inputReader.Close)
 	runner, err := interp.New(
 		interp.Dir(spec.Cwd),
 		interp.Env(environmentList),
 		interp.Params(append([]string{"--"}, argv...)...),
 		interp.StdIO(inputReader, outputWriter, outputWriter),
 		interp.ExecHandlers(func(interp.ExecHandlerFunc) interp.ExecHandlerFunc {
-			return proc.execHandler(spec.Env, spec.UnsetEnv, spec.Niceness, spec.Logger)
+			return proc.execHandler(spec, closeReader)
 		}),
 	)
 	if err != nil {
@@ -88,7 +103,7 @@ func startPipe(parent context.Context, spec ProcSpec) (Proc, error) {
 		return nil, errors.Join(
 			fmt.Errorf("terminal pipe: construct interpreter: %w", err),
 			inputReader.Close(),
-			inputWriter.Close(),
+			proc.CloseInput(),
 			outputReader.Close(),
 			outputWriter.Close(),
 		)
@@ -96,7 +111,7 @@ func startPipe(parent context.Context, spec ProcSpec) (Proc, error) {
 	proc.waiter.start(func() waitResult {
 		runErr := runner.Run(ctx, program)
 		proc.signalReady(runErr)
-		closeErr := errors.Join(inputReader.Close(), outputWriter.Close())
+		closeErr := errors.Join(closeReader(), outputWriter.Close())
 		exit := proc.pipeExit(runErr)
 		if _, ok := runErr.(interp.ExitStatus); ok {
 			runErr = nil
@@ -121,10 +136,7 @@ func startPipe(parent context.Context, spec ProcSpec) (Proc, error) {
 
 // execHandler starts the payload at its actor-bound priority before reporting readiness.
 func (p *pipeProc) execHandler(
-	env map[string]string,
-	unset []string,
-	niceness int,
-	logger *slog.Logger,
+	spec ProcSpec, closeReader func() error,
 ) interp.ExecHandlerFunc {
 	return func(ctx context.Context, args []string) error {
 		handler := interp.HandlerCtx(ctx)
@@ -134,7 +146,7 @@ func (p *pipeProc) execHandler(
 		}
 		command := exec.CommandContext(ctx, path, args[1:]...)
 		command.Dir = handler.Dir
-		command.Env = environment(env, unset)
+		command.Env = launchEnvironment(spec.Env, spec.CredentialKeys, spec.UnsetEnv)
 		command.Stdin = handler.Stdin
 		command.Stdout = handler.Stdout
 		command.Stderr = handler.Stderr
@@ -146,8 +158,16 @@ func (p *pipeProc) execHandler(
 			cancellationErr = forcePipeCommand(command)
 			return cancellationErr
 		}
-		if err := subprocess.StartWithLaunchNiceness(logger, niceness, command, command.Start); err != nil {
+		if err := subprocess.StartWithLaunchNiceness(spec.Logger, spec.Niceness, command, command.Start); err != nil {
 			return fmt.Errorf("terminal pipe: start %q: %w", args[0], err)
+		}
+		*spec.created = true
+		// Only the child may hold the read end when its decision to close stdin must interrupt the writer.
+		if spec.CredentialStdin {
+			if err := closeReader(); err != nil {
+				killErr := forcePipeCommand(command)
+				return errors.Join(err, killErr, normalizeExecWaitError(command.Wait()))
+			}
 		}
 		startedAt, err := procutil.StartedAt(command.Process.Pid)
 		if err != nil {
@@ -314,10 +334,15 @@ func (p *pipeProc) Kill(signal Signal) error {
 	return nil
 }
 
+func (p *pipeProc) CloseInput() error {
+	p.closeInputOnce.Do(func() { p.closeInputErr = p.input.Close() })
+	return p.closeInputErr
+}
+
 func (p *pipeProc) Close() error {
 	p.closeOnce.Do(func() {
 		p.cancel()
-		p.closeErr = errors.Join(p.input.Close(), p.reader.Close())
+		p.closeErr = errors.Join(p.CloseInput(), p.reader.Close())
 	})
 	return p.closeErr
 }

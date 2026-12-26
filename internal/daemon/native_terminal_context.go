@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/credential"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -75,6 +76,19 @@ func (n *daemonNativeTools) terminalToolInfos(
 }
 
 func terminalToolError(id toolspkg.ToolID, err error) error {
+	if typed, ok := errors.AsType[*credential.Error](err); ok {
+		message := terminalpkg.CredentialMessage(typed)
+		result := toolspkg.NewToolError(
+			toolspkg.ErrorCode(typed.Code),
+			id,
+			message,
+			typed,
+			toolspkg.ReasonCode(typed.Code),
+		)
+		result.PublicMessage = message
+		result.HTTPStatus = typed.Status
+		return result
+	}
 	if toolErr, ok := errors.AsType[*toolspkg.ToolError](err); ok {
 		return toolErr
 	}

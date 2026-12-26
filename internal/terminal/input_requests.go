@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -80,16 +81,38 @@ func (s *session) AnswerInput(
 	if err := s.authorizeProfile(actor); err != nil {
 		return nil, err
 	}
+	if answer.Credential != nil {
+		if answer.Input != nil {
+			return nil, credential.ErrBindingInvalid
+		}
+		return s.answerCredential(ctx, actor, id, *answer.Credential)
+	}
+	return s.answerInput(ctx, actor, id, answer.Input, nil)
+}
+
+func (s *session) answerInput(
+	ctx context.Context,
+	actor Actor,
+	id InputRequestID,
+	input []byte,
+	delivery *credentialDelivery,
+) (*InputOutcome, error) {
 	pending, err := s.manager.inputs.claim(s, id)
 	if err != nil {
 		return nil, err
 	}
-	characters := utf8.RuneCount(answer.Input)
+	characters := utf8.RuneCount(input)
+	if delivery != nil {
+		characters = 0
+	}
 	s.requireNewOutput()
 	deliveryState, deliveryErr := s.deliverInput(ctx, actor, inputSubmission{
-		content: answer.Input, redact: pending.projection.Redacted, characters: &characters, newline: true,
+		content: input, redact: pending.projection.Redacted, characters: &characters, newline: true,
 		admit: func() error { return s.admitAnswer(pending) },
 	})
+	if delivery != nil && deliveryState.BytesDelivered > 0 {
+		delivery.receipt.Outcome = credential.Delivered
+	}
 	if deliveryErr != nil {
 		if deliveryState.BytesDelivered == 0 {
 			s.allowPresentPrompt()
@@ -109,14 +132,14 @@ func (s *session) AnswerInput(
 		}
 		outcome := inputAnswerOutcome(pending, deliveryState)
 		if !s.manager.inputs.complete(pending, outcome, actor, "") {
-			return nil, inputRequestResolutionLostError()
+			return &outcome, inputRequestResolutionLostError()
 		}
 		s.emitInputProvided(ctx, pending, actor, "answered", outcome.Length, "")
 		return &outcome, deliveryErr
 	}
 	outcome := inputAnswerOutcome(pending, deliveryState)
 	if !s.manager.inputs.complete(pending, outcome, actor, "") {
-		return nil, inputRequestResolutionLostError()
+		return &outcome, inputRequestResolutionLostError()
 	}
 	s.emitInputProvided(ctx, pending, actor, "answered", outcome.Length, "")
 	return &outcome, nil

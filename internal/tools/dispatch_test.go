@@ -2950,3 +2950,19 @@ func TestRuntimeRegistryRouter(t *testing.T) {
 		}
 	})
 }
+
+func TestTerminalCredentialForwarding(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		id    ToolID
+		input string
+	}{
+		{ToolIDTerminalExec, "{\"computer\":\"peer\",\"credentials\":[{\"env\":\"KEY\",\"ref\":\"op://a/b/c\"}]}"},
+		{ToolIDTerminalWrite, "{\"computer\":\"peer\",\"credential\":{\"ref\":\"op://a/b/c\"}}"},
+	} {
+		_, err := splitComputerInput(CallRequest{ToolID: tc.id, Input: json.RawMessage(tc.input)})
+		if failure, ok := errors.AsType[*ToolError](err); !ok || failure.Code != "credential_remote_unsupported" {
+			t.Fatalf("unexpected forwarding decision: %v", err)
+		}
+	}
+}
