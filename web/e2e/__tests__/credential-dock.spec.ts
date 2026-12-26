@@ -30,6 +30,7 @@ test.use({
 
 test("E2E-003: the first device approves a password in the dock and the session continues", async ({
   appPage,
+  browserArtifacts,
   runtime,
 }) => {
   const workspaceDir = runtime.paths?.workspaceDir;
@@ -73,6 +74,7 @@ test("E2E-003: the first device approves a password in the dock and the session 
     await appPage.reload();
     await expect(dock).toContainText("Use Demo?", { timeout: 20_000 });
     await expect(ui.composerTextarea).toBeEditable();
+    await browserArtifacts.captureScreenshot("credential-dock-waiting", appPage);
   });
 
   const second = await appPage.context().newPage();
@@ -87,6 +89,7 @@ test("E2E-003: the first device approves a password in the dock and the session 
     await approve.click();
     await expect(dock).toContainText("Approved for one use");
     await expect(dockOf(second)).toContainText("Approved for one use", { timeout: 10_000 });
+    await browserArtifacts.captureScreenshot("credential-dock-approved", appPage);
     await expect(dock).toHaveCount(0, { timeout: 15_000 });
   });
 

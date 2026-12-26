@@ -1369,6 +1369,16 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Upload credential approval screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: credential-approval-evidence-shard-${{ matrix.shard }}
+          path: .tmp/playwright/test-results/**/credential-*.png
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
+
       - name: Upload Browser stream trace
         if: always()
         uses: actions/upload-artifact@v7

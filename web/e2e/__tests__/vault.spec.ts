@@ -261,6 +261,7 @@ test.describe("Vault → 1Password", () => {
       expect(withoutSpaces(await card.innerText())).toContain(
         withoutSpaces(await code.innerText())
       );
+      await browserArtifacts.captureScreenshot("credential-vault-confirm", appPage);
       await card.getByRole("button", { name: "Codes match" }).click();
       await expect(card).toHaveCount(0);
       await expect(devices.getByText("Can approve", { exact: true })).toHaveCount(2);
@@ -294,7 +295,7 @@ test.describe("Vault → 1Password", () => {
       const grant = access.getByTestId(/^credential-access-/);
       await expect(grant).toContainText("Demo", { timeout: 20_000 });
       await expect(grant).toContainText("1 use");
-      await browserArtifacts.captureScreenshot("vault-1password", appPage);
+      await browserArtifacts.captureScreenshot("credential-vault-access", appPage);
       await grant.getByRole("button", { name: "Revoke Demo" }).click();
       await expect(access).toContainText("Nothing is open now.");
 
