@@ -121,6 +121,11 @@ export function SessionsBoardColumn({
 
   const bodyId = useId();
   const collapsed = collapsible?.collapsed === true;
+  // The drawer can return focus to this fold after the cards unmount.
+  const foldedCurrent =
+    collapsed && currentSessionId
+      ? column.sessions.find(session => sessionOwnerKeyFor(session) === currentSessionId)
+      : undefined;
   const count = column.count;
   const label = regionPrefix ? `${regionPrefix}, ${column.label}` : column.label;
   // A folded column keeps its selected cards, counted as hidden: they leave only the order.
@@ -169,6 +174,9 @@ export function SessionsBoardColumn({
           layout === "lane" && "max-h-96",
           collapsed && "hidden"
         )}
+        data-folded-session={foldedCurrent?.id}
+        data-computer-id={foldedCurrent?.computerId}
+        data-session-row-key={foldedCurrent ? sessionRowKeyFor(foldedCurrent) : undefined}
         data-testid={`${testIdPrefix}-column-body-${column.id}`}
         id={bodyId}
       >
@@ -358,7 +366,7 @@ function SessionsBoardColumnBody({
           {EMPTY_COPY(locale)[column.id]}
         </div>
       ) : (
-        <SessionsBoardCards sessions={column.sessions}>
+        <SessionsBoardCards sessions={column.sessions} currentSessionId={currentSessionId}>
           {session => {
             const computerId = sessionComputerOf(session);
             return (

@@ -39,9 +39,9 @@ interface BoardCard extends SessionWindowSidebarTarget {
 
 type CardLocation = Pick<BoardCard, "id" | "occurrence">;
 
-const CARD_SELECTOR = "[data-session-id]";
+const CARD_SELECTOR = "[data-session-id], [data-folded-session]";
 
-/** A folded column (Done) keeps its cards mounted but out of sight: they are not stepped to. */
+/** A folded column retains the drawer position for focus recovery only. */
 const FOLDED_COLUMN_SELECTOR = '[data-collapsed="true"]';
 
 /** Pointer targets that are controls, so a press on them is never "outside" the drawer. */
@@ -58,7 +58,7 @@ const CLICK_SLOP_PX = 4;
 function boardCards(board: HTMLElement | null, { visible = true } = {}): BoardCard[] {
   if (!board) return [];
   return Array.from(board.querySelectorAll<HTMLElement>(CARD_SELECTOR)).flatMap(element => {
-    const sessionId = element.dataset.sessionId ?? "";
+    const sessionId = element.dataset.sessionId ?? element.dataset.foldedSession ?? "";
     const computerId = element.dataset.computerId;
     if (!sessionId || (visible && element.closest(FOLDED_COLUMN_SELECTOR))) return [];
     const id = sessionOwnerKeyFor({ id: sessionId, computerId });

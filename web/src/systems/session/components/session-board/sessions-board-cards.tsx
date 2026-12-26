@@ -3,10 +3,11 @@ import { useVirtualList } from "@compozy/ui";
 
 import { useSelectedBoardRows } from "../../hooks/use-sessions-board-view-selection";
 import type { SessionBoardPayload } from "../../lib/session-board-contract";
-import { sessionRowKeyFor } from "../../lib/session-row-ref";
+import { sessionOwnerKeyFor, sessionRowKeyFor } from "../../lib/session-row-ref";
 
 interface CardsProps {
   sessions: readonly SessionBoardPayload[];
+  currentSessionId?: string | null;
   children: (session: SessionBoardPayload) => ReactNode;
 }
 
@@ -24,11 +25,39 @@ export function SessionsBoardCards(props: CardsProps) {
   ));
 }
 
-function WindowedCards({ sessions, children }: CardsProps) {
+// Previous and Next read the rendered order. Keep the neighbours and column boundaries reachable.
+function drawerKeys(
+  sessions: CardsProps["sessions"],
+  currentSessionId: CardsProps["currentSessionId"]
+) {
+  const keys = new Set<string>();
+  if (!currentSessionId) return keys;
+  const current = sessions.findIndex(session => sessionOwnerKeyFor(session) === currentSessionId);
+  const indices = [0, sessions.length - 1];
+  if (current >= 0) indices.push(current - 1, current, current + 1);
+  for (const index of indices) {
+    const session = sessions[index];
+    if (session) keys.add(sessionRowKeyFor(session));
+  }
+  return keys;
+}
+
+function initialRows(sessions: CardsProps["sessions"], pinned: ReadonlySet<string>) {
+  const rows = [];
+  for (const [index, session] of sessions.entries()) {
+    if (index < INITIAL_ROWS || pinned.has(sessionRowKeyFor(session))) {
+      rows.push({ index, start: index * ESTIMATED_ROW_PX });
+    }
+  }
+  return rows;
+}
+
+function WindowedCards({ sessions, currentSessionId, children }: CardsProps) {
   const selected = useSelectedBoardRows();
   const [focus, setFocus] = useState<string>();
   const [drag, setDrag] = useState<string>();
-  const pinnedKeys = new Set(selected);
+  const pinnedKeys = drawerKeys(sessions, currentSessionId);
+  for (const key of selected) pinnedKeys.add(key);
   if (focus) pinnedKeys.add(focus);
   if (drag) pinnedKeys.add(drag);
   const { scrollRef, virtualizer, totalSize, virtualItems } = useVirtualList({
@@ -46,13 +75,7 @@ function WindowedCards({ sessions, children }: CardsProps) {
     [scrollRef]
   );
   // Retain a bounded first screen while the column has no measured height.
-  const rows =
-    virtualItems.length > 0
-      ? virtualItems
-      : sessions.slice(0, INITIAL_ROWS).map((_, index) => ({
-          index,
-          start: index * ESTIMATED_ROW_PX,
-        }));
+  const rows = virtualItems.length > 0 ? virtualItems : initialRows(sessions, pinnedKeys);
   return (
     <div
       ref={attach}
