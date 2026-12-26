@@ -321,6 +321,10 @@ func applyCaseSessionStatus(
 		a.StallSince = store.FormatTimestamp(*activity.LastActivityAt)
 	}
 	if !active {
+		// A password request can outlive its turn. Keep the recorded outcome and end time.
+		if session.PendingCredentialCount > 0 && !a.Superseded && !a.NotStarted {
+			a.WaitingOn = caseActorOperator
+		}
 		return
 	}
 	if session.StallState == caseStatusStalled {

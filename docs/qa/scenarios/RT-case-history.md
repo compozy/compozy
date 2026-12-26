@@ -16,6 +16,11 @@ session, reply to wake the caller, and delegate from that reply turn. Confirm al
 retain the recorded turn membership. After the picked turn ends, start unrelated work in the
 main session and confirm the earlier case does not change.
 
+Request a password in a picked turn. After the summary refresh, find the case with `compozy case list --state needs_operator`.
+End the turn before the decision. Check that only the current attempt waits and keeps its result and end time.
+Deny the request without sending a message. After the next refresh, check that the case leaves the filtered list.
+Repeat with a session stop instead of a denial.
+
 Create concurrent attempts, an explicit retry, a refusal without a child session, and a stalled
 session resumed by an outside sender. Confirm separate, retry and resumed relations, one
 historical stall, and no active stall after the resumed attempt settles. A cycle of messages

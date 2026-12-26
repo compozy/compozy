@@ -72,6 +72,9 @@ sessão, o estágio é `worked`. Consulte a referência de [`compozy case`](/doc
 | Encerrado sem resultado registrado | Todo o trabalho terminou e nenhum registro diz como.                                                        |
 | Desconhecido                       | Faltam registros e não dá para decidir o estado.                                                            |
 
+Um pedido de senha pendente mantém o caso em "Precisa de você" após o fim do turno.
+A tentativa atual mostra a espera e mantém o resultado e o horário de término do turno.
+
 Um turno concluído ou uma resposta nunca é um resultado. "Resolvido" vem somente da fonte
 (`status: "resolved"`) ou de você. Um agente não pode informá-lo, e um pull request mesclado aparece
 como Entregue: ele prova que o código mudou, não que o problema acabou. Um pull request em rascunho ou

@@ -793,6 +793,35 @@ func (q *Queries) ListCaseWakeAttempts(ctx context.Context, wakeMessageID sql.Nu
 	return items, nil
 }
 
+const listSessionCredentialCases = `-- name: ListSessionCredentialCases :many
+SELECT DISTINCT a.case_id FROM case_attempts a WHERE a.session_id = ? AND a.session_id <> ''
+AND NOT EXISTS (SELECT 1 FROM session_input_queue w WHERE (w.id = a.admission_id OR w.prompt_admission_id = a.admission_id) AND w.status <> 'sent')
+`
+
+// A password request can outlive a turn. Each case with started work in the session has one current attempt.
+func (q *Queries) ListSessionCredentialCases(ctx context.Context, sessionID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionCredentialCases, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var case_id string
+		if err := rows.Scan(&case_id); err != nil {
+			return nil, err
+		}
+		items = append(items, case_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const reopenCaseAttemptTurn = `-- name: ReopenCaseAttemptTurn :execrows
 UPDATE case_attempt_turns SET ended_at = '', outcome = '' WHERE attempt_id = ? AND turn_id = ? AND outcome = 'unknown'
 `

@@ -35,19 +35,22 @@ func TestCaseQueuedWork(t *testing.T) {
 				t.Fatal(err)
 			}
 			entry := queueCaseMessage(t, db, workspace, parent, "waits", at.Add(time.Minute))
-			requireRunningPick(t, db, caseID)
+			requireWaitingPick(t, db, caseID)
 
 			activity := &store.SessionLivenessMeta{Activity: &store.SessionActivityMeta{TurnID: "picked-turn"}}
 			if err := db.RecordCaseActivity(t.Context(), parent, activity, at.Add(2*time.Minute)); err != nil {
 				t.Fatal(err)
 			}
-			requireRunningPick(t, db, caseID)
+			requireWaitingPick(t, db, caseID)
 
 			sentAt := at.Add(3 * time.Minute)
 			if err := db.RecordCaseTurnEnd(
 				t.Context(), parent, "picked-turn", "completed", "", sentAt,
 			); err != nil {
 				t.Fatal(err)
+			}
+			if tc.pending == "pending_credential_count" {
+				requireWaitingPick(t, db, caseID)
 			}
 			if _, ok, err := db.ClaimNextSessionInput(t.Context(), parent, sentAt); err != nil || !ok {
 				t.Fatalf("claimed=%v err=%v", ok, err)
@@ -62,7 +65,7 @@ func TestCaseQueuedWork(t *testing.T) {
 				t.Fatal(err)
 			}
 			pick, message := &snapshot.Attempts[0], &snapshot.Attempts[1]
-			if !pick.Superseded || pick.Status != "completed" ||
+			if !pick.Superseded || pick.Status != "completed" || pick.WaitingOn != "" ||
 				message.Superseded || message.WaitingOn != "operator" || message.TurnID != "message-turn" {
 				t.Fatalf("sent message did not take over: pick=%+v message=%+v", pick, message)
 			}
@@ -84,7 +87,7 @@ func TestCaseQueuedWork(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		requireRunningPick(t, db, caseID)
+		requireWaitingPick(t, db, caseID)
 	})
 	t.Run(
 		"Should keep a message that the queue sent before an older one replaced by the older one",
@@ -154,8 +157,8 @@ func queueCaseMessage(
 	return entry
 }
 
-// requireRunningPick asks for a case that needs the operator because of the turn that runs, not of the queue.
-func requireRunningPick(t *testing.T, db *GlobalDB, caseID string) {
+// requireWaitingPick asks for a case that needs the operator for the current attempt.
+func requireWaitingPick(t *testing.T, db *GlobalDB, caseID string) {
 	t.Helper()
 	snapshot, err := db.Cases().Load(t.Context(), caseID)
 	if err != nil {

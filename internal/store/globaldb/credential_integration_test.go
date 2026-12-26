@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/cases"
 	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -301,6 +302,65 @@ func TestCredentialStore(t *testing.T) {
 	})
 }
 
+// The case filter must follow a decision even if no hook observes it and no further turn starts.
+func TestCredentialCaseAttention(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		whole, stop bool
+	}{
+		{"Should refresh the case of a completed pick after denial", false, false},
+		{"Should refresh a whole-session case after denial", true, false},
+		{"Should clear the case wait when the session ends without a hook", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db, workspace, id, _ := subagentFixture(t)
+			at := time.Now().UTC().Add(-2 * time.Minute)
+			caseID := seedCaseLifecycleAttempt(t, db, workspace, id, at, tc.whole)
+			if err := db.UpdateSessionState(ctx, store.SessionStateUpdate{ID: id, State: "active", UpdatedAt: at}); err != nil {
+				t.Fatal(err)
+			}
+			service := cases.NewService(db.Cases())
+			assertCredentialCaseState(t, db, service, caseID, "in_progress", "")
+			clock := func() time.Time { return at.Add(time.Second) }
+			if err := db.CredentialTransaction(ctx, clock, func(tx credential.Transaction, now time.Time) error {
+				return tx.Insert(credentialRow(workspace, id, "open", now))
+			}); err != nil {
+				t.Fatal(err)
+			}
+			assertCredentialCaseState(t, db, service, caseID, "needs_operator", "")
+			end := at.Add(time.Minute)
+			if err := db.RecordCaseTurnEnd(ctx, id, "picked-turn", "completed", "", end); err != nil {
+				t.Fatal(err)
+			}
+			assertCredentialCaseState(t, db, service, caseID, "needs_operator", store.FormatTimestamp(end))
+			if tc.stop {
+				if err := db.UpdateSessionState(ctx, store.SessionStateUpdate{
+					ID: id, State: "stopped", StopReasonSet: true, StopReason: new("shutdown"),
+				}); err != nil {
+					t.Fatal(err)
+				}
+				assertCredentialCaseState(t, db, service, caseID, "needs_operator", store.FormatTimestamp(end))
+				if err := db.UpdateSessionState(ctx, store.SessionStateUpdate{
+					ID: id, State: "stopped", StopReasonSet: true, StopReason: new("user_canceled"),
+				}); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := db.CredentialTransaction(ctx, time.Now, func(tx credential.Transaction, _ time.Time) error {
+				_, err := tx.Settle("open", credential.Decision{
+					Status: credential.RequestDenied, Actor: credential.ActorOperator,
+				})
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			assertCredentialCaseState(t, db, service, caseID, "settled", store.FormatTimestamp(end))
+		})
+	}
+}
+
 func TestCredentialSessionDecisions(t *testing.T) {
 	t.Parallel()
 	for _, end := range []string{"stop", "delete"} {
@@ -397,6 +457,28 @@ func TestCredentialSessionDecisions(t *testing.T) {
 				t.Fatalf("wakes: %+v, %v", wakes, err)
 			}
 		})
+	}
+}
+
+func assertCredentialCaseState(t *testing.T, db *GlobalDB, service *cases.Service, id, state, endedAt string) {
+	t.Helper()
+	ctx := t.Context()
+	snapshot, err := db.Cases().Load(ctx, id)
+	if err != nil || len(snapshot.Attempts) != 1 {
+		t.Fatalf("attempts = %d, error = %v", len(snapshot.Attempts), err)
+	}
+	a := snapshot.Attempts[0]
+	waiting := state == "needs_operator"
+	if (a.WaitingOn == "operator") != waiting || a.EndedAt != endedAt || endedAt != "" && a.Status != "completed" {
+		t.Fatalf("status = %s, waiting on = %s, end = %q, want %s at %q", a.Status, a.WaitingOn, a.EndedAt, state, endedAt)
+	}
+	refreshCases(t, service, 100)
+	assertDirtyCases(t, db, 0)
+	page, err := service.List(ctx, cases.Query{Stage: "all", States: []string{state}}, cases.AccessFilter{
+		AllProfiles: true, AllWorkspaces: true,
+	})
+	if err != nil || len(page.Cases) != 1 || page.Cases[0].ID != id || page.Cases[0].NeedsOperator != waiting {
+		t.Fatalf("case %s missing or incorrect under filter %s, count = %d, error = %v", id, state, len(page.Cases), err)
 	}
 }
 

@@ -48,10 +48,10 @@ func (g *SessionRepo) withSessionEndTransaction(
 	})
 }
 
-// Capture only the fields the hook needs, before deletion can cascade to the request.
+// Capture pending requests for case summaries and optional hooks before a deletion can cascade.
 func captureSessionCredentials(ctx context.Context, exec globalSQLExecutor, ids ...string) error {
 	tx, ok := exec.(*outboxSignalExecutor)
-	if !ok || len(ids) == 0 || !tx.signals.observesCredentialDecisions() {
+	if !ok || len(ids) == 0 {
 		return nil
 	}
 	encoded, err := subagentIDsJSON(ids)
@@ -68,8 +68,11 @@ func captureSessionCredentials(ctx context.Context, exec globalSQLExecutor, ids 
 
 // Read the trigger's result under the same writer lock. A repeated stop or a restart
 // can leave the request pending. A deleted request has no row to read.
-func (d *sessionDecisions) collect(ctx context.Context, q *sqlcgen.Queries, now time.Time) error {
-	for _, row := range d.pending {
+func (tx *outboxSignalExecutor) collectSessionDecisions(ctx context.Context, now time.Time) error {
+	q := sqlcgen.New(tx)
+	notify := tx.signals.observesCredentialDecisions()
+	changed := make(map[string]bool)
+	for _, row := range tx.decisions.pending {
 		status, err := q.SessionCredentialDecision(ctx, row.RequestID)
 		if errors.Is(err, sql.ErrNoRows) {
 			status = credential.RequestCanceled
@@ -82,6 +85,13 @@ func (d *sessionDecisions) collect(ctx context.Context, q *sqlcgen.Queries, now 
 		if status == credential.RequestPending {
 			continue
 		}
+		if !changed[row.SessionID] {
+			recordCaseCredentialChange(ctx, tx, row.SessionID, now)
+			changed[row.SessionID] = true
+		}
+		if !notify {
+			continue
+		}
 		request := credential.Request{
 			RequestID: row.RequestID, ProfileID: row.ProfileID, WorkspaceID: row.WorkspaceID,
 			SessionID: row.SessionID, Status: status,
@@ -89,7 +99,7 @@ func (d *sessionDecisions) collect(ctx context.Context, q *sqlcgen.Queries, now 
 		if err := json.Unmarshal([]byte(row.FieldsJson), &request.Fields); err != nil {
 			return err
 		}
-		d.changes = append(d.changes, credential.Change{Request: &request})
+		tx.decisions.changes = append(tx.decisions.changes, credential.Change{Request: &request})
 	}
 	return nil
 }
