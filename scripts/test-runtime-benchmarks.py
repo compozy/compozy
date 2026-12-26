@@ -10,11 +10,33 @@ select = checker["select_workloads"]
 
 class WorkloadSelection(unittest.TestCase):
     def test_production_packages(self):
-        for package in checker["PACKAGES"]:
+        for package in checker["PACKAGES"] - {"daemon"}:
             with self.subTest(package=package):
                 packages, search, web = select({f"internal/{package}/production.go"}, False)
                 self.assertIn(package, packages)
                 self.assertFalse(search or web)
+
+    def test_daemon_entry_points(self):
+        for path in (
+            "internal/daemon/provider_usage_resolver.go",
+            "internal/daemon/hooks_bridge.go",
+            "internal/daemon/runtime_perf_bench_test.go",
+            "internal/daemon/provider_usage_perf_bench_test.go",
+            "internal/api/core/conversions_session_events.go",
+            "sdk/go/transport.go",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(select({path}, False), ({"daemon"}, False, False))
+        self.assertEqual(select({"internal/session/catalog_facets.go"}, False),
+                         ({"session", "daemon"}, False, False))
+
+    def test_unrelated_daemon_and_config_changes(self):
+        self.assertEqual(select({"internal/daemon/telemetry.go", "internal/config/defaults.go"}, False),
+                         (set(), False, False))
+
+    def test_workflow_change(self):
+        self.assertEqual(select({".github/workflows/runtime-benchmarks.yml"}, False),
+                         (checker["PACKAGES"], True, True))
 
     def test_cross_package_and_mixed_changes(self):
         self.assertEqual(select({

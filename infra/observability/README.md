@@ -100,10 +100,15 @@ Keep the internal port at 4040 for Grafana.
 ## Compare performance across commits
 
 Open **Actions → Runtime benchmarks**. Each pull request selects the Go packages and Web transformations that its changes affect.
+The daemon comparison runs for its benchmark files and the measured entry points in `DAEMON_FILES` in `scripts/check-runtime-benchmarks.py`.
+Update that list when a measured function moves. Workflow and checker changes run the full set.
 The summary compares medians on the same runner. Timing differences are informational. The separate search check requires p95 below 100 ms.
 Missing samples, different workloads and Web checksum errors still fail the job.
 
 The daily run measures all workloads on `main` at 04:23 UTC. Download artifacts from several runs to compare weeks.
+Only the daily comparison saves the weekly Go benchmark cache. Pull requests restore it.
+Both revisions use `-trimpath` so that unchanged packages can use the same cache across checkout directories.
+The summary shows the uncompressed cache size. Check **Actions → Caches** for the compressed size under `runtime-benchmarks`.
 Each runtime artifact contains the commit pair, raw samples and `medians.md`. The search artifact name includes the head commit.
 Daily artifacts expire after 90 days. Pull request artifacts expire after 14 days.
 
