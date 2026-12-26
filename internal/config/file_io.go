@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -48,11 +49,12 @@ func readOptionalRegularFileFromDirectory(
 	path string,
 	label string,
 ) ([]byte, bool, error) {
-	content, info, err := readOptionalRegularFileInfoFromDirectory(directory, name, path, label)
+	content, info, err := readOptionalRegularFileInfoFromDirectory(context.Background(), directory, name, path, label)
 	return content, info != nil, err
 }
 
 func readOptionalRegularFileInfoFromDirectory(
+	ctx context.Context,
 	directory *fileutil.Directory,
 	name string,
 	path string,
@@ -63,6 +65,9 @@ func readOptionalRegularFileInfoFromDirectory(
 		return nil, nil, fmt.Errorf("config: %s path is required", label)
 	}
 
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
 	content, info, err := directory.ReadRegularFile(name)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {

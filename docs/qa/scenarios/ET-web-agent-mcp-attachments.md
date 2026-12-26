@@ -34,6 +34,8 @@ overlaps: MS-web-agent-permissions, MS-web-mcp-editor-simple-advanced
 15. Retry with the original digest. Verify the removal succeeds after catalog recovery.
 16. Repeat the failure with an external sidecar edit. Verify the handler preserves the edit and reports the conflict.
 17. Fail catalog reconciliation after the file recovery. Check that each credential in the last published catalog remains available.
+18. Save an external edit before the sidecar write fails. Verify recovery preserves the edit and reports the conflict.
+19. If the recovery target changes again, check the reported recovery file. Keep both versions until you compare them.
 
 Adjacent canary: change an allowed-tool entry and confirm it still saves independently of MCP attachments.
 

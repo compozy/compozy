@@ -5593,6 +5593,7 @@ func TestBaseHandlersCreateAgentEndpoint(t *testing.T) {
 func TestBaseHandlersAgentDefinitionMutations(t *testing.T) {
 	for _, scenario := range []string{
 		"existing sidecar", "new sidecar", "frontmatter only", "concurrent edit", "reconciliation failure",
+		"edit during reconciliation",
 	} {
 		t.Run("Should recover a failed MCP removal during catalog sync with "+scenario, func(t *testing.T) {
 			t.Parallel()
@@ -5615,7 +5616,7 @@ func TestBaseHandlersAgentDefinitionMutations(t *testing.T) {
 				}}
 				remove = append(remove, "private")
 			}
-			_, err := compozyconfig.CreateAgentDefWithMCPServers(path, compozyconfig.AgentDefinitionDraft{
+			_, err := compozyconfig.CreateAgentDefWithMCPServers(t.Context(), path, compozyconfig.AgentDefinitionDraft{
 				Name: "coder", Provider: "codex", Prompt: "Original.",
 				MCPServers: []compozyconfig.MCPServer{{Name: "legacy", Command: "old"}},
 			}, false, prior, nil)
@@ -5679,7 +5680,7 @@ func TestBaseHandlersAgentDefinitionMutations(t *testing.T) {
 			if scenario == "reconciliation failure" {
 				syncer.errs = append(syncer.errs, errors.New("reconciliation failed"))
 			}
-			var external []byte
+			var external, published []byte
 			var catalog compozyconfig.AgentDef
 			syncer.onSync = func(ctx context.Context, call int) {
 				t.Helper()
@@ -5691,6 +5692,9 @@ func TestBaseHandlersAgentDefinitionMutations(t *testing.T) {
 					}
 					// The catalog stores the new spec before a later publication step fails.
 					catalog = changed
+					if scenario == "edit during reconciliation" {
+						published = read(sidecar)
+					}
 					if scenario == "concurrent edit" {
 						// An external editor changes only whitespace. The semantic digest stays the same.
 						external = append(read(sidecar), '\n')
@@ -5711,6 +5715,11 @@ func TestBaseHandlersAgentDefinitionMutations(t *testing.T) {
 					if len(additions) > 0 &&
 						stored[catalog.MCPServers[0].SecretHeaders["Authorization"]] != "new secret" {
 						t.Fatal("catalog referenced a deleted credential during reconciliation")
+					}
+					if scenario == "edit during reconciliation" {
+						if err := os.WriteFile(sidecar, published, 0o600); err != nil {
+							t.Fatal(err)
+						}
 					}
 					if scenario != "reconciliation failure" {
 						recovered, err := compozyconfig.LoadAgentDefFile(path)
@@ -5742,6 +5751,18 @@ func TestBaseHandlersAgentDefinitionMutations(t *testing.T) {
 					t.Fatalf("concurrent edit was not preserved: %s", failed.Body)
 				}
 				return
+			}
+			if scenario == "edit during reconciliation" {
+				if !bytes.Equal(read(sidecar), published) ||
+					!strings.Contains(failed.Body.String(), "agent files changed") {
+					t.Fatalf("missed an edit during reconciliation: %s", failed.Body)
+				}
+				for _, server := range catalog.MCPServers {
+					if server.Name == "added" && stored[server.SecretHeaders["Authorization"]] == "new secret" {
+						return
+					}
+				}
+				t.Fatal("the reconciled catalog lost its live credential")
 			}
 			wantRefs := 1
 			if scenario == "reconciliation failure" {

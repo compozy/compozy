@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -2497,7 +2498,7 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 				SecretHeaders: map[string]string{"Authorization": "vault:mcp/shared/agent-attachments/test"},
 			},
 		}
-		agent, err := CreateAgentDefWithMCPServers(path, draft, true, additions, nil)
+		agent, err := CreateAgentDefWithMCPServers(t.Context(), path, draft, true, additions, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2530,6 +2531,7 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 			t.Fatal("missing target must be broken")
 		}
 		_, err = CreateAgentDefWithMCPServers(
+			t.Context(),
 			path,
 			draft,
 			true,
@@ -2550,28 +2552,30 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 		draft := AgentDefinitionDraft{Name: "agent", Prompt: "Work.", MCPServers: []MCPServer{
 			{Name: "legacy", Command: "local"}, {Name: "keep", Command: "keep"},
 		}}
-		if _, err := CreateAgentDefWithMCPServers(path, draft, false, []MCPServer{
+		if _, err := CreateAgentDefWithMCPServers(t.Context(), path, draft, false, []MCPServer{
 			{Name: "legacy", Command: "override"}, {Name: "gone", Reference: true},
 		}, nil); err != nil {
 			t.Fatal(err)
 		}
 		failure := errors.New("sidecar write failed")
 		failed := false
-		write := func(dir *fileutil.Directory, name, full string, data []byte, overwrite bool) error {
+		write := func(
+			ctx context.Context, dir *fileutil.Directory, name string, data []byte, mode os.FileMode, replace bool,
+		) (os.FileInfo, error) {
 			if !failed && name == MCPJSONName {
 				failed = true
-				return failure
+				return nil, failure
 			}
-			return writePersistedFileInDirectory(dir, name, full, data, overwrite)
+			return writeAgentMCPFile(ctx, dir, name, data, mode, replace)
 		}
 		remove := []string{"legacy", "gone"}
 		if _, err := createAgentDefWithMCPServers(
+			t.Context(),
 			path,
 			draft,
 			true,
 			nil,
 			remove,
-			CreateAgentDefFile,
 			write,
 			nil,
 		); !errors.Is(
@@ -2584,7 +2588,7 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 		if err != nil || len(before.MCPServers) != 3 || len(draft.MCPServers) != 2 {
 			t.Fatalf("failed removal changed the definition = %#v, %v", before, err)
 		}
-		if _, err := CreateAgentDefWithMCPServers(path, draft, true, nil, remove); err != nil {
+		if _, err := CreateAgentDefWithMCPServers(t.Context(), path, draft, true, nil, remove); err != nil {
 			t.Fatal(err)
 		}
 		after, err := LoadAgentDefFile(path)
@@ -2611,18 +2615,23 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 				Name: "remote", Transport: MCPServerTransportHTTP, URL: "https://example.com",
 				SecretHeaders: map[string]string{"Authorization": ref},
 			}}
-			write := func(dir *fileutil.Directory, name, full string, data []byte, overwrite bool) error {
-				modified := append(bytes.Clone(data), '\n')
-				return writePersistedFileInDirectory(dir, name, full, modified, overwrite)
+			write := func(
+				ctx context.Context, dir *fileutil.Directory, name string, data []byte, mode os.FileMode, replace bool,
+			) (os.FileInfo, error) {
+				if name == MCPJSONName {
+					data = append(bytes.Clone(data), '\n')
+				}
+				return writeAgentMCPFile(ctx, dir, name, data, mode, replace)
 			}
 			var update AgentMCPUpdate
 			agent, err := createAgentDefWithMCPServers(
-				path, draft, true, additions, []string{"old"}, CreateAgentDefFile, write, &update,
+				t.Context(),
+				path, draft, true, additions, []string{"old"}, write, &update,
 			)
 			if !errors.Is(err, errAgentMCPFilesChanged) || agent.Name == "" {
 				t.Fatalf("failed binding must signal a committed reference: %#v, %v", agent, err)
 			}
-			if err := update.Restore(); !errors.Is(err, errAgentMCPFilesChanged) {
+			if err := update.Restore(t.Context()); !errors.Is(err, errAgentMCPFilesChanged) {
 				t.Fatalf("restore after failed binding = %v", err)
 			}
 			loaded, err := LoadAgentDefFile(path)
@@ -2631,6 +2640,173 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 			}
 		},
 	)
+
+	for _, scenario := range []string{"definition durability", "sidecar rejection", "sidecar durability", "cancellation"} {
+		t.Run("Should guard recovery after "+scenario, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "agent", AgentDefinitionFileName)
+			draft := AgentDefinitionDraft{
+				Name:       "agent",
+				Prompt:     "Before.",
+				MCPServers: []MCPServer{{Name: "old", Command: "old"}},
+			}
+			if _, err := CreateAgentDefFile(path, draft, false); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			failure := errors.New("publication failed")
+			var edited os.FileInfo
+			var editorBytes []byte
+			write := func(
+				ctx context.Context, dir *fileutil.Directory, name string, data []byte, mode os.FileMode, replace bool,
+			) (os.FileInfo, error) {
+				if name == MCPJSONName && scenario == "sidecar rejection" {
+					editorBytes = append(bytes.Clone(before), '\n')
+					if err := os.WriteFile(path, editorBytes, 0o600); err != nil {
+						t.Fatal(err)
+					}
+					return nil, failure
+				}
+				info, err := writeAgentMCPFile(ctx, dir, name, data, mode, replace)
+				if err != nil {
+					t.Fatal(err)
+				}
+				switch {
+				case name == AgentDefinitionFileName && scenario == "definition durability":
+					// Even a byte-identical replacement belongs to the other writer.
+					editorBytes = bytes.Clone(data)
+					edited, err = dir.AtomicWriteFileWithIdentity(ctx, name, data, mode, true)
+				case name == MCPJSONName && scenario == "sidecar durability":
+					editorBytes = append(bytes.Clone(data), '\n')
+					err = os.WriteFile(filepath.Join(filepath.Dir(path), name), editorBytes, mode)
+				case scenario == "cancellation" && replace:
+					cancel()
+					return info, nil
+				default:
+					return info, nil
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				return info, errors.Join(fileutil.ErrPublishedNotDurable, failure)
+			}
+			agent, err := createAgentDefWithMCPServers(
+				ctx, path, draft, true, []MCPServer{{Name: "new", Reference: true}}, []string{"old"}, write, nil,
+			)
+			if scenario == "cancellation" {
+				if !errors.Is(err, context.Canceled) || agent.Name != "" {
+					t.Fatalf("canceled update = %#v, %v", agent, err)
+				}
+				editorBytes = before
+			} else if !errors.Is(err, failure) || !errors.Is(err, errAgentMCPFilesChanged) {
+				t.Fatalf("publication or conflict error missing: %v", err)
+			}
+			if (agent.Name != "") != (scenario == "sidecar durability") {
+				t.Fatalf("incorrect signal for live credentials: %#v", agent)
+			}
+			target := path
+			if scenario == "sidecar durability" {
+				target = filepath.Join(filepath.Dir(path), MCPJSONName)
+			} else if _, err := os.Lstat(filepath.Join(filepath.Dir(path), MCPJSONName)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("unexpected sidecar: %v", err)
+			}
+			data, current, err := fileutil.ReadRegularFile(target)
+			if err != nil || !bytes.Equal(data, editorBytes) || edited != nil && !os.SameFile(edited, current) {
+				t.Fatalf("recovery replaced authored data at %s: %v", target, err)
+			}
+		})
+	}
+
+	for _, name := range []string{AgentDefinitionFileName, MCPJSONName} {
+		t.Run("Should return the edited file displaced after recovery preflight for "+name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			dir, err := fileutil.OpenDirectoryForMutation(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := dir.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			ctx := t.Context()
+			file := agentMCPFile{name: name}
+			if name == AgentDefinitionFileName {
+				file.before = []byte("original")
+				file.prior, err = dir.AtomicWriteFileWithIdentity(ctx, name, file.before, 0o600, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := file.publish(ctx, dir, []byte("committed"), true, writeAgentMCPFile); err != nil {
+				t.Fatal(err)
+			}
+			if err := file.verify(ctx, dir, name); err != nil {
+				t.Fatal(err)
+			}
+			editor := []byte("external edit")
+			if err := os.WriteFile(filepath.Join(root, name), editor, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := file.revert(ctx, dir, writeAgentMCPFile); !errors.Is(err, errAgentMCPFilesChanged) {
+				t.Fatalf("missing conflict for displaced content: %v", err)
+			}
+			data, info, err := dir.ReadRegularFile(name)
+			if err != nil || !os.SameFile(info, file.committed) || !bytes.Equal(data, editor) {
+				t.Fatalf("recovery lost displaced bytes: %q, %v", data, err)
+			}
+		})
+	}
+
+	t.Run("Should retain both versions when an editor claims a vacant recovery target", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		dir, err := fileutil.OpenDirectoryForMutation(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := dir.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		ctx := t.Context()
+		file := agentMCPFile{name: AgentDefinitionFileName, before: []byte("original")}
+		file.prior, err = dir.AtomicWriteFileWithIdentity(ctx, file.name, file.before, 0o600, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := file.publish(ctx, dir, []byte("committed"), true, writeAgentMCPFile); err != nil {
+			t.Fatal(err)
+		}
+		write := func(
+			ctx context.Context, dir *fileutil.Directory, name string, data []byte, mode os.FileMode, replace bool,
+		) (os.FileInfo, error) {
+			if err := dir.AtomicWriteFile(name, []byte("editor"), mode, false); err != nil {
+				t.Fatal(err)
+			}
+			return writeAgentMCPFile(ctx, dir, name, data, mode, replace)
+		}
+		recoveryErr := file.revert(ctx, dir, write)
+		data, _, err := dir.ReadRegularFile(file.name)
+		if recoveryErr == nil || err != nil || string(data) != "editor" {
+			t.Fatalf("conflicting recovery = %q, %v, %v", data, recoveryErr, err)
+		}
+		retained, err := filepath.Glob(filepath.Join(root, ".compozy-agent-recovery-*"))
+		if err != nil || len(retained) != 1 || !strings.Contains(recoveryErr.Error(), filepath.Base(retained[0])) {
+			t.Fatalf("missing recovery location: %v, %v, %v", retained, err, recoveryErr)
+		}
+		got, err := os.ReadFile(retained[0])
+		if err != nil || string(got) != "committed" {
+			t.Fatalf("retained bytes = %q, %v", got, err)
+		}
+	})
 
 	t.Run("Should reject private and daemon-owned credential refs before changing files", func(t *testing.T) {
 		t.Parallel()
@@ -2670,6 +2846,7 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 		for _, server := range servers {
 			draft.Prompt = "After."
 			if _, err := CreateAgentDefWithMCPServers(
+				t.Context(),
 				path,
 				draft,
 				true,
@@ -2730,34 +2907,27 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 					}
 					draft.Prompt = "After."
 					failure := errors.New("injected post-publication failure")
-					writeDefinition := func(path string, draft AgentDefinitionDraft, overwrite bool) (AgentDef, error) {
-						agent, err := CreateAgentDefFile(path, draft, overwrite)
-						if err != nil {
-							return agent, err
-						}
-						if failDefinition {
-							return AgentDef{}, errors.Join(fileutil.ErrPublishedNotDurable, failure)
-						}
-						return agent, nil
-					}
 					failed := false
-					writeFile := func(dir *fileutil.Directory, name, path string, data []byte, replace bool) error {
-						if err := writePersistedFileInDirectory(dir, name, path, data, replace); err != nil {
-							return err
+					writeFile := func(
+						ctx context.Context, dir *fileutil.Directory, name string, data []byte, mode os.FileMode, replace bool,
+					) (os.FileInfo, error) {
+						info, err := writeAgentMCPFile(ctx, dir, name, data, mode, replace)
+						if err != nil {
+							return info, err
 						}
-						if !failDefinition && name == MCPJSONName && !failed {
+						if !failed && failDefinition == (name == AgentDefinitionFileName) {
 							failed = true
-							return errors.Join(fileutil.ErrPublishedNotDurable, failure)
+							return info, errors.Join(fileutil.ErrPublishedNotDurable, failure)
 						}
-						return nil
+						return info, nil
 					}
 					agent, err := createAgentDefWithMCPServers(
+						t.Context(),
 						path,
 						draft,
 						existing,
 						[]MCPServer{{Name: "new", Command: "new"}},
 						nil,
-						writeDefinition,
 						writeFile,
 						nil,
 					)
@@ -2790,14 +2960,20 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 			}
 			draft.Prompt = "After."
 			failure, recoveryFailure := errors.New("definition published"), errors.New("definition recovery failed")
-			writeDefinition := func(path string, draft AgentDefinitionDraft, overwrite bool) (AgentDef, error) {
-				if _, err := CreateAgentDefFile(path, draft, overwrite); err != nil {
-					return AgentDef{}, err
+			writeFile := func(
+				ctx context.Context, dir *fileutil.Directory, name string, data []byte, mode os.FileMode, replace bool,
+			) (os.FileInfo, error) {
+				if !replace {
+					return nil, recoveryFailure
 				}
-				return AgentDef{}, errors.Join(fileutil.ErrPublishedNotDurable, failure)
+				info, err := writeAgentMCPFile(ctx, dir, name, data, mode, replace)
+				if err != nil {
+					return info, err
+				}
+				return info, errors.Join(fileutil.ErrPublishedNotDurable, failure)
 			}
-			writeFile := func(*fileutil.Directory, string, string, []byte, bool) error { return recoveryFailure }
 			agent, err := createAgentDefWithMCPServers(
+				t.Context(),
 				path,
 				draft,
 				true,
@@ -2812,7 +2988,6 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 					},
 				},
 				nil,
-				writeDefinition,
 				writeFile,
 				nil,
 			)
@@ -2843,21 +3018,25 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 		failure := errors.New("sidecar publication failed")
 		recoveryFailure := errors.New("sidecar recovery failed")
 		failed := false
-		writeFile := func(dir *fileutil.Directory, name, path string, data []byte, replace bool) error {
+		writeFile := func(
+			ctx context.Context, dir *fileutil.Directory, name string, data []byte, mode os.FileMode, replace bool,
+		) (os.FileInfo, error) {
 			if name == MCPJSONName && failed {
-				return recoveryFailure
+				return nil, recoveryFailure
 			}
-			if err := writePersistedFileInDirectory(dir, name, path, data, replace); err != nil {
-				return err
+			info, err := writeAgentMCPFile(ctx, dir, name, data, mode, replace)
+			if err != nil {
+				return info, err
 			}
 			if name == MCPJSONName {
 				failed = true
-				return errors.Join(fileutil.ErrPublishedNotDurable, failure)
+				return info, errors.Join(fileutil.ErrPublishedNotDurable, failure)
 			}
-			return nil
+			return info, nil
 		}
 		ref := "vault:mcp/shared/agent-attachments/retained"
 		agent, err := createAgentDefWithMCPServers(
+			t.Context(),
 			path,
 			draft,
 			true,
@@ -2870,7 +3049,6 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 				},
 			},
 			nil,
-			CreateAgentDefFile,
 			writeFile,
 			nil,
 		)
@@ -2892,6 +3070,7 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 		}
 		draft.Prompt = "After."
 		_, err := CreateAgentDefWithMCPServers(
+			t.Context(),
 			path,
 			draft,
 			true,

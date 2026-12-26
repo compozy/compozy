@@ -84,7 +84,7 @@ func AtomicWritePrivateFile(path string, contents []byte) (err error) {
 	if err := directory.checkPrivateReplacement(name); err != nil {
 		return err
 	}
-	return directory.atomicWriteFile(name, contents, 0o600, true, true, nil)
+	return directory.atomicWriteFile(name, contents, 0o600, true, true, nil, nil)
 }
 
 func (d *Directory) checkPrivateReplacement(name string) (err error) {

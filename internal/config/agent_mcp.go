@@ -1,11 +1,13 @@
 package config
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/vault"
@@ -103,40 +105,35 @@ func prepareAgentMCPSidecar(
 
 // CreateAgentDefWithMCPServers writes an authored definition and its sidecar changes together.
 func CreateAgentDefWithMCPServers(
+	ctx context.Context,
 	path string,
 	draft AgentDefinitionDraft,
 	overwrite bool,
 	additions []MCPServer,
 	removals []string,
 ) (AgentDef, error) {
-	return createAgentDefWithMCPServers(
-		path,
-		draft,
-		overwrite,
-		additions,
-		removals,
-		CreateAgentDefFile,
-		writePersistedFileInDirectory,
-		nil,
-	)
+	return createAgentDefWithMCPServers(ctx, path, draft, overwrite, additions, removals, writeAgentMCPFile, nil)
 }
 
 // A non-empty result on error means credential references may remain on disk.
 func createAgentDefWithMCPServers(
+	ctx context.Context,
 	path string,
 	draft AgentDefinitionDraft,
 	overwrite bool,
 	additions []MCPServer,
 	removals []string,
-	writeDefinition func(string, AgentDefinitionDraft, bool) (AgentDef, error),
-	writeFile func(*fileutil.Directory, string, string, []byte, bool) error,
+	write agentMCPWriter,
 	update *AgentMCPUpdate,
 ) (result AgentDef, err error) {
+	if err := ctx.Err(); err != nil {
+		return AgentDef{}, err
+	}
 	if len(removals) != 0 && !overwrite {
 		return AgentDef{}, fmt.Errorf("%w: use an agent update to remove servers", ErrAgentMCPRemoval)
 	}
 	if len(additions) == 0 && len(removals) == 0 {
-		return writeDefinition(path, draft, overwrite)
+		return createAgentDefFile(ctx, path, draft, overwrite, nil)
 	}
 	if _, _, err := RenderAgentDefinition(draft); err != nil {
 		return AgentDef{}, err
@@ -146,46 +143,54 @@ func createAgentDefWithMCPServers(
 		return AgentDef{}, err
 	}
 	defer func() { err = errors.Join(err, directory.Close()) }()
-	files, err := readAgentMCPFiles(directory, path, name)
-	if err != nil {
+	if update == nil {
+		update = new(AgentMCPUpdate)
+	}
+	if err := update.prepare(ctx, directory, path, name); err != nil {
 		return AgentDef{}, err
+	}
+	return update.commit(ctx, directory, path, draft, overwrite, additions, removals, write)
+}
+
+func (u *AgentMCPUpdate) commit(
+	ctx context.Context, directory *fileutil.Directory, path string, draft AgentDefinitionDraft, overwrite bool,
+	additions []MCPServer, removals []string, write agentMCPWriter,
+) (AgentDef, error) {
+	definition, sidecar := &u.files[0], &u.files[1]
+	if len(removals) > 0 && definition.prior == nil {
+		return AgentDef{}, errAgentMCPFilesChanged
 	}
 	sidecarPath := filepath.Join(filepath.Dir(path), MCPJSONName)
-	rendered, servers, err := prepareAgentMCPSidecar(sidecarPath, files[1].before, &draft, additions, removals)
+	rendered, servers, err := prepareAgentMCPSidecar(sidecarPath, sidecar.before, &draft, additions, removals)
 	if err != nil {
 		return AgentDef{}, err
 	}
-	files[1].after, files[1].written = rendered, files[1].existed || len(additions) > 0
-	if update != nil {
-		if err := update.prepare(directory, path, draft, files); err != nil {
-			return AgentDef{}, err
-		}
-		defer func() {
-			if err == nil {
-				err = update.bind(directory)
-			}
-		}()
+	agent, err := createAgentDefFile(ctx, path, draft, overwrite, func(_ string, contents []byte) error {
+		return definition.publish(ctx, directory, contents, overwrite, write)
+	})
+	if err == nil && (sidecar.prior != nil || len(additions) > 0) {
+		err = sidecar.publish(ctx, directory, rendered, true, write)
 	}
-	agent, err := writeDefinition(path, draft, overwrite)
-	if err != nil {
-		return AgentDef{}, files[0].definitionWriteError(err, directory, path, writeFile)
+	if err == nil {
+		err = u.verify(ctx, directory)
 	}
-	if !files[1].written {
+	if err == nil {
+		agent.MCPServers = OverrideMCPServers(agent.MCPServers, servers)
 		return agent, nil
 	}
-	if err := writeFile(directory, MCPJSONName, sidecarPath, rendered, true); err != nil {
-		restoreErr := errors.Join(
-			files[0].revert(directory, path, writeFile),
-			files[1].revert(directory, sidecarPath, writeFile),
-		)
-		if restoreErr != nil {
-			agent.MCPServers = OverrideMCPServers(agent.MCPServers, servers)
-			return agent, errors.Join(err, restoreErr)
-		}
+	if definition.committed == nil {
 		return AgentDef{}, err
 	}
-	agent.MCPServers = OverrideMCPServers(agent.MCPServers, servers)
-	return agent, nil
+	// Finish local recovery after cancellation, including cancellation between the two writes.
+	recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), agentMCPRecoveryTimeout)
+	defer cancel()
+	sidecarPublished := sidecar.committed != nil
+	restoreErr := u.restore(recovery, directory, write)
+	if restoreErr != nil && sidecarPublished {
+		agent.MCPServers = OverrideMCPServers(agent.MCPServers, servers)
+		return agent, errors.Join(err, restoreErr)
+	}
+	return AgentDef{}, errors.Join(err, restoreErr)
 }
 
 // rejectConfiguredMCPReferences keeps name indirection confined to agent definitions.

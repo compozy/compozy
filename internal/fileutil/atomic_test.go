@@ -2,6 +2,7 @@ package fileutil
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -38,6 +39,46 @@ func TestAtomicWriteFileWritesContentAndPermissions(t *testing.T) {
 		}
 		if got, want := info.Mode().Perm(), os.FileMode(perm); got != want {
 			t.Fatalf("file permissions = %o, want %o", got, want)
+		}
+	})
+	t.Run("Should identify only a published file across replacement and rejected writes", func(t *testing.T) {
+		t.Parallel()
+		dir, err := OpenDirectoryForMutation(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := dir.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		ctx := t.Context()
+		first, err := dir.AtomicWriteFileWithIdentity(ctx, "target", []byte("same"), 0o600, false)
+		if err != nil || first == nil {
+			t.Fatalf("first write = %v, %v", first, err)
+		}
+		if info, err := dir.AtomicWriteFileWithIdentity(ctx, "target", nil, 0o600, false); err == nil || info != nil {
+			t.Fatalf("exclusive write = %v, %v", info, err)
+		}
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		if info, err := dir.AtomicWriteFileWithIdentity(
+			canceled,
+			"target",
+			nil,
+			0o600,
+			true,
+		); !errors.Is(err, context.Canceled) ||
+			info != nil {
+			t.Fatalf("canceled write = %v, %v", info, err)
+		}
+		second, err := dir.AtomicWriteFileWithIdentity(ctx, "target", []byte("same"), 0o600, true)
+		if err != nil || second == nil || os.SameFile(first, second) {
+			t.Fatalf("replacement = %v, %v", second, err)
+		}
+		_, current, err := dir.ReadRegularFile("target")
+		if err != nil || !os.SameFile(second, current) {
+			t.Fatalf("current file = %v, %v", current, err)
 		}
 	})
 }

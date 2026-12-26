@@ -2,12 +2,18 @@ package config
 
 import (
 	"bytes"
+	"context"
+	"crypto/rand"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/compozy/compozy/internal/fileutil"
 )
+
+const agentMCPRecoveryTimeout = 10 * time.Second
 
 // AgentMCPUpdate retains the authored bytes until the catalog publishes a removal.
 type AgentMCPUpdate struct {
@@ -19,113 +25,92 @@ type AgentMCPUpdate struct {
 type agentMCPFile struct {
 	name             string
 	before, after    []byte
-	existed, written bool
-	mode             os.FileMode
-	committed        os.FileInfo
+	prior, committed os.FileInfo
 }
+
+type agentMCPWriter func(context.Context, *fileutil.Directory, string, []byte, os.FileMode, bool) (os.FileInfo, error)
 
 var errAgentMCPFilesChanged = errors.New(
 	"config: agent files changed during publication. Reload the agent before another update",
 )
 
+// Write commits an attachment removal and records both published identities for recovery.
 func (u *AgentMCPUpdate) Write(
+	ctx context.Context,
 	path string,
 	draft AgentDefinitionDraft,
 	additions []MCPServer,
 	removals []string,
 ) (AgentDef, error) {
-	return createAgentDefWithMCPServers(
-		path,
-		draft,
-		true,
-		additions,
-		removals,
-		CreateAgentDefFile,
-		writePersistedFileInDirectory,
-		u,
-	)
+	return createAgentDefWithMCPServers(ctx, path, draft, true, additions, removals, writeAgentMCPFile, u)
 }
 
-func readAgentMCPFiles(dir *fileutil.Directory, path, name string) ([2]agentMCPFile, error) {
-	files := [2]agentMCPFile{{name: name, written: true}, {name: MCPJSONName}}
-	labels := [...]string{"agent definition", "agent MCP sidecar"}
-	for i := range files {
-		file := &files[i]
-		content, info, err := readOptionalRegularFileInfoFromDirectory(
-			dir, file.name, filepath.Join(filepath.Dir(path), file.name), labels[i],
-		)
-		if err != nil {
-			return files, err
-		}
-		if info != nil {
-			file.before, file.existed, file.mode = content, true, info.Mode().Perm()
-		}
-	}
-	return files, nil
+func writeAgentMCPFile(
+	ctx context.Context, dir *fileutil.Directory, name string, data []byte, mode os.FileMode, replace bool,
+) (os.FileInfo, error) {
+	return dir.AtomicWriteFileWithIdentity(ctx, name, data, mode, replace)
 }
 
-func (f agentMCPFile) definitionWriteError(
-	err error,
-	dir *fileutil.Directory,
-	path string,
-	write func(*fileutil.Directory, string, string, []byte, bool) error,
-) error {
-	if !errors.Is(err, fileutil.ErrPublishedNotDurable) {
+func (u *AgentMCPUpdate) prepare(ctx context.Context, dir *fileutil.Directory, path, name string) error {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return errors.Join(err, f.revert(dir, path, write))
-}
-
-func (f agentMCPFile) revert(
-	dir *fileutil.Directory, path string, write func(*fileutil.Directory, string, string, []byte, bool) error,
-) error {
-	if f.existed {
-		return write(dir, f.name, path, f.before, true)
-	}
-	if err := dir.RemoveRegularFile(f.name); !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return nil
-}
-
-func (u *AgentMCPUpdate) prepare(
-	dir *fileutil.Directory,
-	path string,
-	draft AgentDefinitionDraft,
-	files [2]agentMCPFile,
-) error {
-	if !files[0].existed {
-		return errAgentMCPFilesChanged
-	}
-	markdown, _, err := RenderAgentDefinition(draft)
+	info, err := dir.Stat()
 	if err != nil {
 		return err
 	}
-	u.path = filepath.Dir(path)
-	u.files = files
-	u.files[0].after = markdown
-	u.directory, err = dir.Stat()
-	return err
-}
-
-func (u *AgentMCPUpdate) bind(dir *fileutil.Directory) error {
+	*u = AgentMCPUpdate{
+		path:      filepath.Dir(path),
+		directory: info,
+		files:     [2]agentMCPFile{{name: name}, {name: MCPJSONName}},
+	}
+	labels := [...]string{"agent definition", "agent MCP sidecar"}
 	for i := range u.files {
 		file := &u.files[i]
-		if !file.written {
-			continue
+		file.before, file.prior, err = readOptionalRegularFileInfoFromDirectory(
+			ctx, dir, file.name, filepath.Join(u.path, file.name), labels[i],
+		)
+		if err != nil {
+			return err
 		}
-		content, info, err := dir.ReadRegularFile(file.name)
-		if err != nil || !bytes.Equal(content, file.after) {
-			return errors.Join(errAgentMCPFilesChanged, err)
-		}
-		file.committed = info
 	}
 	return nil
 }
 
-// Restore checks both targets before replacing either one. A later author
-// owns a changed file, even if its parsed agent digest is unchanged.
-func (u *AgentMCPUpdate) Restore() (err error) {
+func (f *agentMCPFile) publish(
+	ctx context.Context, dir *fileutil.Directory, contents []byte, overwrite bool, write agentMCPWriter,
+) error {
+	if err := f.verify(ctx, dir, f.name); err != nil {
+		return err
+	}
+	var err error
+	f.after = contents
+	f.committed, err = write(ctx, dir, f.name, contents, privateFileMode, overwrite && f.prior != nil)
+	if err != nil {
+		return fmt.Errorf("config: publish %q: %w", f.name, err)
+	}
+	return nil
+}
+
+// Restore checks both targets before moving either one. A later author owns a
+// changed file, even if its parsed agent digest is unchanged.
+func (u *AgentMCPUpdate) Restore(ctx context.Context) error {
+	return u.withDirectory(ctx, func(dir *fileutil.Directory) error {
+		return u.restore(ctx, dir, writeAgentMCPFile)
+	})
+}
+
+// Verify checks the files again after catalog reconciliation and before Vault cleanup.
+func (u *AgentMCPUpdate) Verify(ctx context.Context) error {
+	return u.withDirectory(ctx, func(dir *fileutil.Directory) error {
+		return u.verify(ctx, dir)
+	})
+}
+
+func (u *AgentMCPUpdate) withDirectory(ctx context.Context, run func(*fileutil.Directory) error) (err error) {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	dir, err := fileutil.OpenDirectoryForMutation(u.path)
 	if err != nil {
 		return err
@@ -135,52 +120,106 @@ func (u *AgentMCPUpdate) Restore() (err error) {
 	if err != nil || !os.SameFile(u.directory, info) {
 		return errors.Join(errAgentMCPFilesChanged, err)
 	}
+	return run(dir)
+}
+
+func (u *AgentMCPUpdate) verify(ctx context.Context, dir *fileutil.Directory) error {
 	for _, file := range u.files {
-		if err := file.verify(dir); err != nil {
-			return err
-		}
-	}
-	for _, file := range u.files {
-		if !file.written ||
-			file.existed && file.mode == file.committed.Mode().Perm() && bytes.Equal(file.before, file.after) {
-			continue
-		}
-		if !file.existed {
-			return file.removeNew(dir)
-		}
-		if err := dir.AtomicWriteFileIf(
-			file.name,
-			file.before,
-			file.mode,
-			func() error { return file.verify(dir) },
-		); err != nil {
+		if err := file.verify(ctx, dir, file.name); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (f agentMCPFile) verify(dir *fileutil.Directory) error {
-	content, info, err := dir.ReadRegularFile(f.name)
-	if !f.written && errors.Is(err, os.ErrNotExist) {
+func (f agentMCPFile) verify(ctx context.Context, dir *fileutil.Directory, name string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	want, data := f.committed, f.after
+	if want == nil {
+		want, data = f.prior, f.before
+	}
+	content, info, err := dir.ReadRegularFile(name)
+	if want == nil && errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	if err != nil || !f.written || f.committed == nil || !os.SameFile(info, f.committed) ||
-		info.Mode().Perm() != f.committed.Mode().Perm() ||
-		!bytes.Equal(content, f.after) {
+	if err != nil || want == nil || !os.SameFile(info, want) || info.Mode().Perm() != want.Mode().Perm() ||
+		!bytes.Equal(content, data) {
 		return errors.Join(errAgentMCPFilesChanged, err)
 	}
 	return nil
 }
 
-func (f agentMCPFile) removeNew(dir *fileutil.Directory) (err error) {
+func (u *AgentMCPUpdate) restore(ctx context.Context, dir *fileutil.Directory, write agentMCPWriter) error {
+	if err := u.verify(ctx, dir); err != nil {
+		return err
+	}
+	for i := range u.files {
+		file := &u.files[i]
+		if file.committed == nil || file.prior != nil && file.prior.Mode().Perm() == file.committed.Mode().Perm() &&
+			bytes.Equal(file.before, file.after) {
+			continue
+		}
+		if err := file.revert(ctx, dir, write); err != nil {
+			return fmt.Errorf("config: recover %q: %w", file.name, err)
+		}
+	}
+	return u.verify(ctx, dir)
+}
+
+// Move the candidate aside and inspect the displaced bytes. A check before a
+// rename alone cannot protect another editor. Only create into a vacant name.
+func (f *agentMCPFile) revert(ctx context.Context, dir *fileutil.Directory, write agentMCPWriter) (err error) {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	source, err := dir.OpenRegularFile(f.name)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, source.Close()) }()
-	if err := f.verify(dir); err != nil {
+	backup := ".compozy-agent-recovery-" + rand.Text()
+	moved, err := dir.MoveRegularFileNoReplace(source, f.name, backup)
+	if !moved {
 		return err
 	}
-	return dir.RemoveBoundRegularFile(source, f.name)
+	discarded := false
+	// Return the displaced file on failure. A competing save keeps its name.
+	// In that case report where the second version remains available.
+	defer func() {
+		if discarded || err == nil {
+			return
+		}
+		recovered, moveErr := dir.MoveRegularFileNoReplace(source, backup, f.name)
+		if !recovered {
+			moveErr = fmt.Errorf("config: inspect retained agent file %q: %w", backup, moveErr)
+		}
+		err = errors.Join(err, moveErr)
+	}()
+	if err != nil {
+		return err
+	}
+	if err := f.verify(ctx, dir, backup); err != nil {
+		return err
+	}
+	restored := agentMCPFile{name: f.name, before: f.before}
+	if f.prior != nil {
+		restored.prior, err = write(ctx, dir, f.name, f.before, f.prior.Mode().Perm(), false)
+		if err != nil {
+			return err
+		}
+	}
+	if err := restored.verify(ctx, dir, f.name); err != nil {
+		return err
+	}
+	if err := f.verify(ctx, dir, backup); err != nil {
+		return err
+	}
+	err = dir.RemoveBoundRegularFile(source, backup)
+	discarded = err == nil || errors.Is(err, fileutil.ErrPublishedNotDurable)
+	if discarded {
+		*f = restored
+	}
+	return err
 }

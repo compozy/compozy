@@ -88,14 +88,15 @@ type agentDefinitionUpdate struct {
 
 // A nil update creates a definition. Only a removal requires recovery after a failed catalog publication.
 func (u *agentDefinitionUpdate) write(
+	ctx context.Context,
 	path string, draft compozyconfig.AgentDefinitionDraft, servers []compozyconfig.MCPServer, removals, minted []string,
 ) (compozyconfig.AgentDef, error) {
 	if len(removals) == 0 {
-		return compozyconfig.CreateAgentDefWithMCPServers(path, draft, u != nil, servers, nil)
+		return compozyconfig.CreateAgentDefWithMCPServers(ctx, path, draft, u != nil, servers, nil)
 	}
 	u.removal = new(compozyconfig.AgentMCPUpdate)
 	u.minted = minted
-	return u.removal.Write(path, draft, servers, removals)
+	return u.removal.Write(ctx, path, draft, servers, removals)
 }
 
 // writeAgentDefinitionWithMCP persists attachment changes and rolls back only uncommitted credentials.
@@ -158,7 +159,7 @@ func writeAgentDefinitionWithMCP(
 	var agent compozyconfig.AgentDef
 	err := commitAgentMCPDefinition(ctx, path, servers, func() error {
 		var writeErr error
-		agent, writeErr = update.write(path, draft, servers, payload.RemoveMCPServers, written)
+		agent, writeErr = update.write(ctx, path, draft, servers, payload.RemoveMCPServers, written)
 		return writeErr
 	}, func() (compozyconfig.AgentDef, error) { return compozyconfig.LoadAgentDefFile(path) }, approval)
 	if err != nil {
@@ -201,20 +202,23 @@ func (h *BaseHandlers) syncUpdatedAgent(ctx context.Context, update *agentDefini
 	if err == nil || update.removal == nil {
 		return err
 	}
-	restoreErr := update.removal.Restore()
+	recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	restoreErr := update.removal.Restore(recovery)
 	if restoreErr != nil {
 		err = errors.Join(err, fmt.Errorf("api: restore agent after catalog failure: %w", restoreErr))
 	}
-	recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
 	if reconcileErr := h.AgentDefinitionSync.Sync(recovery); reconcileErr != nil {
 		return errors.Join(err, fmt.Errorf("api: reconcile catalog after agent update failure: %w", reconcileErr))
 	}
 	// A partial publication can still serve the new references until reconciliation succeeds.
-	if restoreErr == nil {
-		err = errors.Join(err, rollbackAgentMCPRefs(ctx, h.Vault, update.minted))
+	if restoreErr != nil || len(update.minted) == 0 {
+		return err
 	}
-	return err
+	if verifyErr := update.removal.Verify(recovery); verifyErr != nil {
+		return errors.Join(err, fmt.Errorf("api: verify restored agent before credential cleanup: %w", verifyErr))
+	}
+	return errors.Join(err, rollbackAgentMCPRefs(ctx, h.Vault, update.minted))
 }
 
 // RollbackAgentMCPSecretValues removes only credentials minted by a failed create request.
