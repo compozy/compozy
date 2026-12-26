@@ -5,8 +5,10 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -18,6 +20,8 @@ import (
 	compozycontract "github.com/compozy/compozy/internal/api/contract"
 	commandpkg "github.com/compozy/compozy/internal/command"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -133,6 +137,43 @@ func testDaemonE2EExtensionPublishedAgentSessionCommandsAndPrompt(t *testing.T) 
 	}
 	assertSuccessfulExtensionPromptStream(t, skillStream, "skill")
 	assertPersistedExtensionSkillInvocation(t, ctx, harness, active.ID, extensionCommand)
+	assertExtensionAgentDaemonStop(t, ctx, harness)
+}
+
+func assertExtensionAgentDaemonStop(t testing.TB, ctx context.Context, harness *e2etest.RuntimeHarness) {
+	t.Helper()
+	info, err := ReadInfo(harness.HomePaths.DaemonInfo)
+	if err != nil {
+		t.Fatalf("read the daemon identity before shutdown: %v", err)
+	}
+	// Leave the managed session active. Harness cleanup can force termination and would mask a CLI timeout.
+	args := []string{"daemon", "stop"}
+	stdout, stderr, stopErr := harness.CLI.Run(ctx, args...)
+	exited, exitErr := procutil.VerifyProcessExit(info.PID, info.StartedAt)
+	_, infoErr := os.Stat(harness.HomePaths.DaemonInfo)
+	if stopErr == nil && exitErr == nil && exited && errors.Is(infoErr, os.ErrNotExist) {
+		return
+	}
+	stderr = diagnostics.RedactAndBound(stderr, 4096)
+	if _, err := harness.CaptureCLIOutput(
+		"daemon stop", args, diagnostics.RedactAndBound(stdout, 4096), stderr, stopErr,
+	); err != nil {
+		t.Errorf("save the daemon stop result: %v", err)
+	}
+	if log, err := os.ReadFile(harness.HomePaths.LogFile); err != nil {
+		t.Logf("read daemon shutdown steps: %v", err)
+	} else {
+		for line := range strings.SplitSeq(string(log), "\n") {
+			if strings.Contains(line, "daemon: lifecycle step") &&
+				strings.Contains(line, string(compozycontract.DaemonReadinessStopping)) {
+				t.Log(diagnostics.RedactAndBound(line, 1024))
+			}
+		}
+	}
+	t.Fatalf(
+		"daemon stop after extension activity: error=%v stderr=%q pid=%d exited=%t probe=%v daemon info=%v manifest=%s",
+		stopErr, stderr, info.PID, exited, exitErr, infoErr, harness.RuntimeManifestPath(),
+	)
 }
 
 func assertExtensionPromptCatalog(t testing.TB, diagnosticsPath string) {

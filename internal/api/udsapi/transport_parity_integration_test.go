@@ -2294,11 +2294,18 @@ func TestUDSTransportProjectionParityMatchesHTTPAndCLI(t *testing.T) {
 		ConfigSeed: e2etest.ConfigSeedOptions{
 			DefaultAgent: transportUDSAutomationAgent,
 		},
-		MockAgents: []e2etest.MockAgentSpec{{
-			FixturePath:  transportMockFixturePath(t, "automation_task_fixture.json"),
-			FixtureAgent: "automation-runner",
-			AgentName:    transportUDSAutomationAgent,
-		}},
+		MockAgents: []e2etest.MockAgentSpec{
+			{
+				FixturePath:  transportMockFixturePath(t, "automation_task_fixture.json"),
+				FixtureAgent: "automation-runner",
+				AgentName:    transportUDSAutomationAgent,
+			},
+			{
+				FixturePath:  transportMockFixturePath(t, "driver_fault_fixture.json"),
+				FixtureAgent: "faulty",
+				AgentName:    transportUDSFaultyAgent,
+			},
+		},
 	})
 
 	clients, err := runtimeHarness.TransportClients()
@@ -2335,6 +2342,74 @@ func TestUDSTransportProjectionParityMatchesHTTPAndCLI(t *testing.T) {
 	}
 	if got, want := cliRun.TriggerID, trigger.ID; got != want {
 		t.Fatalf("cliRun.TriggerID = %q, want %q", got, want)
+	}
+
+	for _, transport := range []string{"CLI", "HTTP"} {
+		t.Run("Should return one running job over "+transport+" before the agent finishes", func(t *testing.T) {
+			t.Parallel()
+			assertPendingManualJob(t, runtimeHarness, transport)
+		})
+	}
+}
+
+func assertPendingManualJob(t *testing.T, harness *e2etest.RuntimeHarness, transport string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	job, err := harness.CreateAutomationJob(ctx, compozycontract.CreateJobRequest{
+		Scope:       automationpkg.AutomationScopeWorkspace,
+		WorkspaceID: harness.WorkspaceID,
+		Name:        "manual-admission-" + strings.ToLower(transport),
+		AgentName:   transportUDSFaultyAgent,
+		Prompt:      "block until canceled",
+		Enabled:     new(false),
+		Schedule:    automationpkg.ScheduleSpec{Mode: automationpkg.ScheduleModeAt, Time: "2099-01-01T00:00:00Z"},
+	})
+	if err != nil {
+		t.Fatalf("create the manual job: %v", err)
+	}
+
+	// Submit once. Read the history through the other transport before stopping the session.
+	path := "/api/automation/jobs/" + url.PathEscape(job.ID)
+	var receipt compozycontract.RunResponse
+	var history compozycontract.RunsResponse
+	if transport == "CLI" {
+		if err := harness.CLI.RunJSON(ctx, &receipt.Run, "automation", "jobs", "trigger", job.ID, "-o", "json"); err != nil {
+			t.Fatalf("trigger the job through the CLI: %v", err)
+		}
+		err = harness.HTTPJSON(ctx, http.MethodGet, path+"/runs", nil, &history)
+	} else {
+		if err := harness.HTTPJSON(ctx, http.MethodPost, path+"/trigger", nil, &receipt); err != nil {
+			t.Fatalf("trigger the job through HTTP: %v", err)
+		}
+		err = harness.CLI.RunJSON(ctx, &history, "automation", "jobs", "history", job.ID, "-o", "json")
+	}
+	if err != nil {
+		t.Fatalf("read history for job %q: %v", job.ID, err)
+	}
+	run := receipt.Run
+	if run.ID == "" || run.SessionID == "" || run.JobID != job.ID || run.Attempt != 1 ||
+		run.Status != automationpkg.RunRunning || run.EndedAt != nil {
+		t.Fatalf("%s admission receipt = %+v, want the first running attempt for %q", transport, run, job.ID)
+	}
+	if len(history.Runs) != 1 || (history.Page != nil && history.Page.HasMore) {
+		t.Fatalf("job history = %+v, want one run", history)
+	}
+	got := history.Runs[0]
+	if got.ID != run.ID || got.SessionID != run.SessionID || got.JobID != job.ID || got.Attempt != run.Attempt ||
+		got.Status != automationpkg.RunRunning || got.EndedAt != nil {
+		t.Fatalf("job history = %+v, want the pending run from %+v", got, run)
+	}
+	healthPath := transportHarnessSessionPath(t, harness, run.SessionID, "/health")
+	var current compozycontract.SessionHealthResponse
+	if err := harness.UDSJSON(ctx, http.MethodGet, healthPath, nil, &current); err != nil {
+		t.Fatalf("read the pending job session: %v", err)
+	}
+	if current.Health.SessionID != run.SessionID || !current.Health.ActivePrompt {
+		t.Fatalf("session health = %+v, want an active prompt for %s", current.Health, run.SessionID)
+	}
+	if err := harness.StopSession(ctx, run.SessionID); err != nil {
+		t.Fatalf("stop the pending job session: %v", err)
 	}
 }
 
