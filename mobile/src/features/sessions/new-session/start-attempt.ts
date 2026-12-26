@@ -3,6 +3,7 @@ import type { PromptSend } from "@compozy/client-core";
 import type { KeyValueStore } from "@/data/key-value-store";
 import type { SessionRef } from "@/data/sessions";
 
+import type { ComposerStore } from "../composer/composer-store";
 import { createDraftStorage } from "../composer/draft-storage";
 
 interface StartAttempt {
@@ -77,6 +78,25 @@ function recoverDraft(store: AttemptStore, saved: LegacyStart, ref: SessionRef) 
     draft.write(text);
   }
   store.remove(OLD_DRAFT);
+}
+
+/** Only the user can choose a destination for text that has no active start. */
+export function previousDraftAction(
+  store: AttemptStore,
+  composer: Pick<ComposerStore, "getSnapshot" | "restore">
+) {
+  const { text, quote, images, editing } = composer.getSnapshot();
+  if (text || quote || images.length || editing) return undefined;
+  const previous = store.getString(OLD_DRAFT);
+  if (!previous?.trim()) return undefined;
+  const owner = legacyStart(store);
+  if (owner?.send?.text === previous.trim() && (owner.ref || recent(owner))) return undefined;
+  return () => {
+    if (store.getString(OLD_DRAFT) !== previous) return;
+    if (composer.restore({ text: previous, attachments: [], imageUris: [] })) {
+      store.remove(OLD_DRAFT);
+    }
+  };
 }
 
 function recent({ startedAt }: StartAttempt): boolean {

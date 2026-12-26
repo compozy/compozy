@@ -471,7 +471,7 @@ export class SessionStore {
     this.snapshot = {
       ...this.snapshot,
       ...change,
-      outgoing: this.outbox.outgoing(this.queue),
+      outgoing: this.outbox.outgoing(this.queue, change.atStart ?? this.snapshot.atStart),
       queued: this.queueActions.view(this.outbox.queued(this.queue, this.shown)),
     };
     for (const listener of this.listeners) listener();

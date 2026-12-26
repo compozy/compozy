@@ -4,6 +4,7 @@ import { createFixtureSessionsApi } from "@/data/fixture-sessions-source";
 import { fixtureSessionSummary } from "@/data/fixture-sessions";
 import type { SessionsApi, SessionSummary } from "@/data/sessions";
 
+import { composerAccess } from "../../open-session-view";
 import {
   chooseModel,
   chooseProvider,
@@ -100,6 +101,11 @@ describe("RuntimeStore", () => {
       agentName: "release-watch",
       idempotencyKey: "empty",
     });
+    expect(composerAccess(session, "connecting")).toMatchObject({
+      canOpenRuntime: true,
+      reachable: false,
+    });
+    expect(composerAccess(summary(1), "connecting").canOpenRuntime).toBe(false);
     const ref = { ...REF, sessionId: session.id };
     const store = new RuntimeStore(api, ref);
     await store.load();

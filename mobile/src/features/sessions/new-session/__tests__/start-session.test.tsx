@@ -127,8 +127,8 @@ describe("SessionStarter", () => {
     expect(create).not.toHaveBeenCalled();
     const { outbox } = openSession();
     outbox.settle(new Set(["message"]));
-    expect(outbox.outgoing([])).toEqual([]);
-    expect(openSession().outbox.outgoing([])).toEqual([]);
+    expect(outbox.outgoing([], true)).toEqual([]);
+    expect(openSession().outbox.outgoing([], true)).toEqual([]);
     expect(sendPrompt).not.toHaveBeenCalled();
     expect(createDraftStorage(store, oldRef).read()).toBe("");
     expect(store.getString("new-session.draft")).toBeUndefined();
@@ -142,7 +142,9 @@ describe("SessionStarter", () => {
     await expect(openSheet().start(INPUT)).resolves.toEqual(oldRef);
     expect(get).toHaveBeenCalledWith(oldRef);
     expect(keys()).toEqual(["id_1"]);
-    expect(openSession().outbox.outgoing([])).toMatchObject([{ id: "message", status: "failed" }]);
+    expect(openSession().outbox.outgoing([], true)).toMatchObject([
+      { id: "message", status: "failed" },
+    ]);
     const { outbox, deliver } = openSession();
     expect(deliver).not.toHaveBeenCalled();
     outbox.retry("message");
@@ -161,7 +163,7 @@ describe("SessionStarter", () => {
     store.set("new-session.draft", "Another project");
     await openSheet().start(INPUT);
     expect(createDraftStorage(store, oldRef).read()).toBe("");
-    expect(openSession().outbox.outgoing([])).toEqual([]);
+    expect(openSession().outbox.outgoing([], true)).toEqual([]);
     expect(store.getString("new-session.draft")).toBe("Another project");
   });
 

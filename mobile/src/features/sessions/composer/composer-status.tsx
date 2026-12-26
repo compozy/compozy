@@ -4,7 +4,7 @@ import ListPlus from "lucide-react-native/icons/list-plus";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
-import { Elapsed, Icon, Text, useAnnouncement } from "@/components/ui";
+import { Button, Elapsed, Icon, Text, useAnnouncement } from "@/components/ui";
 import { composerNoticeText, type ComposerNotice } from "./composer-notice";
 import { QueuedMessages } from "./queued-messages";
 import type { QueueAction, QueuedPrompt } from "./queued-prompts";
@@ -12,6 +12,7 @@ import { sendFeedbackText, type SendFeedback } from "./send-feedback";
 
 export interface ComposerStatusProps {
   computerName?: string;
+  onRestoreDraft?: () => void;
   turnRunning: boolean;
   stopping: boolean;
   workingSince: string | null;
@@ -26,6 +27,7 @@ export interface ComposerStatusProps {
 /** Everything that the user must know about the turn and the last message, above the field. */
 export function ComposerStatus({
   computerName,
+  onRestoreDraft,
   turnRunning,
   stopping,
   workingSince,
@@ -44,6 +46,14 @@ export function ComposerStatus({
   useAnnouncement(problem);
   return (
     <>
+      {onRestoreDraft && (
+        <Button
+          label={m.mobile_composer_restore_previous_draft({}, { locale })}
+          variant="ghost"
+          size="sm"
+          onPress={onRestoreDraft}
+        />
+      )}
       {(turnRunning || waiting) && (
         <View className="min-h-8 flex-row items-center justify-between gap-3 px-1.5">
           <View className="shrink" accessible={turnRunning}>

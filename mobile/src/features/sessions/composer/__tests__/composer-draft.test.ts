@@ -2,6 +2,7 @@ import type { PromptAttachmentRef } from "@compozy/client-core";
 
 import { createMemoryStore } from "@/data/key-value-store";
 
+import { previousDraftAction } from "../../new-session/start-attempt";
 import { canSendDraft, ComposerStore, draftPrompt, type ComposerDraft } from "../composer-store";
 import { createDraftStorage } from "../draft-storage";
 
@@ -21,6 +22,23 @@ function setup(storage = createMemoryStore(), session = SESSION) {
 }
 
 describe("composer draft", () => {
+  it("Should let the user choose a destination for text from the previous app", () => {
+    const { composer, storage } = setup();
+    storage.set("new-session.draft", "Check the refunds");
+    const restore = previousDraftAction(storage, composer);
+    expect(composer.getSnapshot().text).toBe("");
+    composer.setText("Keep this");
+    restore?.();
+    expect(composer.getSnapshot().text).toBe("Keep this");
+
+    const other = { ...SESSION, sessionId: "ses_other" };
+    const next = setup(storage, other).composer;
+    previousDraftAction(storage, next)?.();
+    expect(setup(storage, other).composer.getSnapshot().text).toBe("Check the refunds");
+    expect(storage.getString("new-session.draft")).toBeUndefined();
+    expect(setup(storage).composer.getSnapshot().text).toBe("Keep this");
+  });
+
   it("Should keep the text of each session until it is sent", () => {
     const { composer, storage } = setup();
     composer.setText("Check the refunds");

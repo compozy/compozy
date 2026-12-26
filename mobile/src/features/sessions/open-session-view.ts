@@ -12,6 +12,24 @@ export interface OpenSessionView extends Omit<SessionSnapshot, "entries"> {
   contextPercent: number | null;
 }
 
+export function composerAccess(
+  summary: OpenSessionView["summary"],
+  connection: OpenSessionView["stream"]["connection"]
+) {
+  // A stopped session has no stream. Queue actions otherwise need a live connection.
+  const reachable = summary?.state === "stopped" || connection === "live";
+  // The runtime sheet reads the computer directly, even before the first transcript event.
+  const runtime = summary?.runtime;
+  const beforeFirstTurn =
+    runtime?.status === "unbound" && !runtime.generation && !runtime.acp_session_id;
+  return {
+    reachable,
+    beforeFirstTurn,
+    canOpenRuntime:
+      Boolean(summary) && (reachable || (beforeFirstTurn && connection === "connecting")),
+  };
+}
+
 function openSessionView({ entries, ...rest }: SessionSnapshot): OpenSessionView {
   return {
     ...rest,

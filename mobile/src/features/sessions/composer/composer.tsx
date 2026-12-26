@@ -26,6 +26,8 @@ export type { ImageSource };
 
 export interface ComposerProps {
   autoFocus?: boolean;
+  onFocus?: () => void;
+  onRestoreDraft?: () => void;
   computerName?: string;
   text: string;
   /** A part of the transcript that goes with the message. */
@@ -80,6 +82,8 @@ const NO_COMMANDS: readonly SlashCommand[] = [];
 /** The message field with what waits above it, and the controls of the session's turn below it. */
 export function Composer({
   autoFocus = false,
+  onFocus,
+  onRestoreDraft,
   computerName,
   text,
   quote = null,
@@ -125,6 +129,7 @@ export function Composer({
   return (
     <View className="gap-2 bg-background px-3 pt-2" style={{ paddingBottom: bottomInset + 8 }}>
       <ComposerStatus
+        onRestoreDraft={onRestoreDraft}
         turnRunning={turnRunning}
         stopping={stopping}
         workingSince={workingSince}
@@ -156,6 +161,7 @@ export function Composer({
         )}
         <MessageField
           autoFocus={autoFocus}
+          onFocus={onFocus}
           text={text}
           hasCommands={commands.length > 0}
           onChangeText={onChangeText}
@@ -219,12 +225,14 @@ function ComposerImages({
 
 function MessageField({
   autoFocus,
+  onFocus,
   text,
   hasCommands,
   onChangeText,
 }: {
   text: string;
   autoFocus: boolean;
+  onFocus?: () => void;
   hasCommands: boolean;
   onChangeText(text: string): void;
 }) {
@@ -234,6 +242,7 @@ function MessageField({
   return (
     <TextInput
       autoFocus={autoFocus}
+      onFocus={onFocus}
       className="max-h-48 min-h-11 px-3.5 pb-1.5 pt-3 font-sans text-body text-foreground"
       value={text}
       onChangeText={onChangeText}

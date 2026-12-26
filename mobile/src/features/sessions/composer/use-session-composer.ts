@@ -10,7 +10,8 @@ import { useDataSource } from "@/data/data-source-context";
 import { sessionRuntimeProjection } from "@/data/session-runtime";
 import type { SessionRef } from "@/data/sessions";
 
-import type { OpenSessionView } from "../open-session-view";
+import { previousDraftAction } from "../new-session/start-attempt";
+import { composerAccess, type OpenSessionView } from "../open-session-view";
 import type { SessionStore } from "../session-store";
 import type { ComposerProps, ImageSource } from "./composer";
 import { MAX_IMAGES } from "./composer-notice";
@@ -34,19 +35,6 @@ export interface SessionComposer {
   props: Omit<ComposerProps, "bottomInset">;
   /** Puts a part of the transcript with the next message. */
   onQuote(text: string): void;
-}
-
-function composerAccess({ summary, stream }: OpenSessionView) {
-  // A stopped session has no stream. Queue actions otherwise need a live connection.
-  const reachable = summary?.state === "stopped" || stream.connection === "live";
-  // The runtime sheet reads the computer directly, even before the first transcript event.
-  const runtime = summary?.runtime;
-  const beforeFirstTurn =
-    stream.connection === "connecting" &&
-    runtime?.status === "unbound" &&
-    !runtime.generation &&
-    !runtime.acp_session_id;
-  return { reachable, canOpenRuntime: Boolean(summary) && (reachable || beforeFirstTurn) };
 }
 
 /**
@@ -76,7 +64,10 @@ export function useSessionComposer({
   const { summary, queued, stopping, feedback, contextPercent } = view;
   const turnRunning = summary?.turn_running ?? false;
   const runtime = sessionRuntimeProjection(summary?.runtime);
-  const { reachable, canOpenRuntime } = composerAccess(view);
+  const { reachable, canOpenRuntime, beforeFirstTurn } = composerAccess(
+    summary,
+    view.stream.connection
+  );
 
   useEffect(() => {
     store.outbox.takeRefused().forEach(composer.rejoin);
@@ -209,6 +200,7 @@ export function useSessionComposer({
         store.clearFeedback();
       },
       onPickCommand: command => composer.setText(`${commandToken(command)} `),
+      onRestoreDraft: beforeFirstTurn ? previousDraftAction(storage, composer) : undefined,
       onOpenRuntime: canOpenRuntime ? openRuntime : undefined,
       onQueueAction: queueAction,
       onCancelEdit: composer.endEdit,

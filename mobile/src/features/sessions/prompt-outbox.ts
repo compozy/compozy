@@ -189,11 +189,15 @@ export class PromptOutbox {
   }
 
   /** The prompts below the transcript: on their way, or not sent. */
-  outgoing(queue: readonly QueuedInput[]): OutgoingPrompt[] {
+  outgoing(queue: readonly QueuedInput[], atStart: boolean): OutgoingPrompt[] {
     const waiting = new Set(queue.map(input => input.message_id));
-    return this.items
-      .filter(({ send }) => send.status !== "queued" && !waiting.has(send.messageId))
-      .map(present);
+    return (
+      this.items
+        // A recovered message can already be on a page the phone has not loaded yet.
+        .filter(item => !item.clearRecovery || atStart)
+        .filter(({ send }) => send.status !== "queued" && !waiting.has(send.messageId))
+        .map(present)
+    );
   }
 
   /** The prompts above the field: the computer's queue, then the ones that it does not list yet. */

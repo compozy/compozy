@@ -62,7 +62,11 @@ function Session({
   return (
     <SessionScreen
       {...screen}
-      composer={{ ...screen.composer, autoFocus: focusComposer }}
+      composer={{
+        ...screen.composer,
+        autoFocus: focusComposer,
+        onFocus: focusComposer ? () => router.setParams({ focus: undefined }) : undefined,
+      }}
       header={{
         ...header,
         // A notification can open the session with no screen below it.

@@ -284,6 +284,14 @@ export const NewSession: Story = {
   },
 };
 
+export const PreviousDraft: Story = {
+  args: {
+    title: "New session",
+    state: ready([]),
+    composer: { ...composer, commands: [], contextPercent: null, onRestoreDraft: noop },
+  },
+};
+
 export const ProviderSignedOut: Story = {
   args: {
     title: "New session",
