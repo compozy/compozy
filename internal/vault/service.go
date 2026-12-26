@@ -200,7 +200,7 @@ func (s *Service) ListMetadata(ctx context.Context, prefix string) ([]Metadata, 
 	}
 	values := make([]Metadata, 0, len(records))
 	for _, record := range records {
-		if strings.HasPrefix(NormalizeRef(record.Ref), credentialPrefix) {
+		if strings.HasPrefix(NormalizeRef(record.Ref), sourceNamespacePrefix) {
 			continue
 		}
 		values = append(values, metadataForRecord(record))

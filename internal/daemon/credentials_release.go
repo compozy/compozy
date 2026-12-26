@@ -5,7 +5,9 @@ package daemon
 import (
 	"context"
 
-	"github.com/compozy/compozy/internal/credential"
+	"github.com/compozy/compozy/internal/credential/onepassword"
 )
 
-func configureCredentialFixture(context.Context, *bootState, *credential.Options) error { return nil }
+func credentialFixtureFactory() (onepassword.OpenClient, func(context.Context, *onepassword.Manager) error) {
+	return nil, nil
+}

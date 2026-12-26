@@ -52,6 +52,8 @@ type daemonRuntimeWorkers struct {
 	credentials           *ownedWorkerGroup
 	sessionMoves          *ownedWorkerGroup
 	sessionStorage        *ownedWorkerGroup
+
+	closeCredentialSources func()
 }
 
 func (w daemonRuntimeWorkers) shutdown(ctx context.Context, errs *[]error) {

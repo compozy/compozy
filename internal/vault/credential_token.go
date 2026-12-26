@@ -6,18 +6,20 @@ import (
 )
 
 const (
-	credentialPrefix    = "vault:credentials/"
-	credentialTokenKind = "onepassword_service_account"
+	sourceNamespacePrefix = "vault:credentials/"
+	sourceRecordKind      = "onepassword_service_account"
 )
 
-var credentialTokenPattern = regexp.MustCompile("^" + credentialPrefix + "[0-7][0-9A-HJKMNP-TV-Z]{25}/onepassword$")
+var credentialTokenPattern = regexp.MustCompile(
+	"^" + sourceNamespacePrefix + "[0-7][0-9A-HJKMNP-TV-Z]{25}/onepassword$",
+)
 
 func IsCredentialTokenRecord(ref, kind string) bool {
-	return kind == credentialTokenKind && credentialTokenPattern.MatchString(ref)
+	return kind == sourceRecordKind && credentialTokenPattern.MatchString(ref)
 }
 
 func CredentialTokenRef(profileID string) (string, error) {
-	ref := credentialPrefix + profileID + "/onepassword"
+	ref := sourceNamespacePrefix + profileID + "/onepassword"
 	if !credentialTokenPattern.MatchString(ref) {
 		return "", ErrUnsupportedSecretRef
 	}
@@ -30,7 +32,7 @@ func (s *Service) PutCredentialToken(ctx context.Context, profileID, token strin
 	if err != nil {
 		return "", err
 	}
-	if _, err := s.putSecret(ctx, ref, credentialTokenKind, token); err != nil {
+	if _, err := s.putSecret(ctx, ref, sourceRecordKind, token); err != nil {
 		return "", err
 	}
 	return ref, nil

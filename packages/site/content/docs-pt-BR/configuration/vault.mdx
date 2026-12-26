@@ -27,6 +27,27 @@ Antes da aprovação, o 1Password envia o item completo ao adapter para identifi
 O adapter retorna apenas nomes, IDs e tipos de campo. Para senhas de uso único, uma leitura aprovada
 retorna o código atual. A chave de configuração permanece privada.
 
+### Gerenciar uma conexão pela CLI
+
+Execute estes comandos como operador no computador que executa a sessão.
+Forneça o token da conta de serviço pela entrada padrão. No macOS, você pode usar a área de transferência.
+
+```sh
+pbpaste | compozy credential source connect --token-stdin
+compozy credential source status --check
+compozy credential list
+compozy credential list "op://Agents/Demo"
+compozy doctor --only runtime.credentials
+```
+
+As listas contêm apenas metadados. O diagnóstico mostra erros de conexão, dispositivos de aprovação ativos e a rota hospedada para aprovações pelo celular.
+Use `compozy credential source status -o json` para ler a revisão. Se a revisão mudou após um timeout, o daemon salvou uma alteração.
+A CLI consulta o status uma vez após um timeout. Ela nunca reenvia o token.
+
+Use `compozy credential source disconnect` para remover o token e encerrar os acessos no perfil selecionado.
+Para recomeçar, execute o comando de conexão localmente com `--reset-approvers` e o token da conexão atual.
+Isso remove todos os dispositivos e conexões e encerra os acessos em todos os perfis. Só o perfil atual se reconecta.
+
 ## Modelo de referências
 
 O CompozyOS aceita duas famílias de referências a segredos.

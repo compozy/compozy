@@ -645,6 +645,41 @@ func connectBridgeProbe(t *testing.T, app probeApp) (*Registry, *connection) {
 func TestTunnelPatientTransport(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should carry an eight-second source check across the bridge (IT-006)", func(t *testing.T) {
+		t.Parallel()
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(8 * time.Second):
+				w.WriteHeader(http.StatusOK)
+			}
+		}))
+		t.Cleanup(server.Close)
+		dialer := &net.Dialer{}
+		transport, patient := tunnelTransports(dialer.DialContext, 5*time.Second, patientHeaderTimeout)
+		link := &tunnel{transport: transport, patient: patient, wait: patient.Clone()}
+		t.Cleanup(transport.CloseIdleConnections)
+		t.Cleanup(patient.CloseIdleConnections)
+		t.Cleanup(link.wait.CloseIdleConnections)
+		req, err := http.NewRequestWithContext(
+			t.Context(),
+			http.MethodPost,
+			server.URL+"/api/credentials/source/check",
+			http.NoBody,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := link.transportFor(req).RoundTrip(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := resp.Body.Close(); err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatal("source check response", err)
+		}
+	})
+
 	t.Run("Should outwait the longest transcription the remote daemon accepts", func(t *testing.T) {
 		t.Parallel()
 		if patientHeaderTimeout <= config.MaxSessionVoiceTimeout {

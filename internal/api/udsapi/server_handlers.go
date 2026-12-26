@@ -121,6 +121,7 @@ func withHandlerServices(cfg *handlerConfig, base *core.BaseHandlerConfig) *core
 	base.MigrationNotices = cfg.migrationNotices
 	base.Computers = cfg.computers
 	base.Credentials = cfg.credentials
+	base.CredentialSources = cfg.credentialSources
 	base.MoveCoordinator = cfg.moveCoordinator
 	base.OnProviderAuthSuccess = cfg.onProviderAuthSuccess
 	base.ProviderAuthVerdicts = cfg.providerAuthVerdicts

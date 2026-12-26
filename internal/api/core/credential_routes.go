@@ -50,6 +50,14 @@ func RespondCredentialError(c *gin.Context, err error) {
 }
 
 func (h *BaseHandlers) credentialCaller(c *gin.Context, sessionOK bool) (credential.Caller, credential.Actor, bool) {
+	return h.credentialScopedCaller(c, sessionOK, remoteproto.ScopeSessions)
+}
+
+func (h *BaseHandlers) credentialScopedCaller(
+	c *gin.Context,
+	sessionOK bool,
+	scope remoteproto.Scope,
+) (credential.Caller, credential.Actor, bool) {
 	var caller credential.Caller
 	var actor credential.Actor
 	ctx := c.Request.Context()
@@ -79,7 +87,7 @@ func (h *BaseHandlers) credentialCaller(c *gin.Context, sessionOK bool) (credent
 		}
 		caller = credential.Caller{SessionID: s.ID, WorkspaceID: s.WorkspaceID, ProfileID: s.ProfileID}
 	case remote:
-		if !p.Scopes[remoteproto.ScopeSessions] || p.DeviceID == "" || p.DeviceID == credential.LocalDeviceID {
+		if !p.Scopes[scope] || p.DeviceID == "" || p.DeviceID == credential.LocalDeviceID {
 			RespondCredentialError(c, credential.ErrOperatorOnly)
 			return caller, actor, false
 		}

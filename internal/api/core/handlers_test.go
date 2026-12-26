@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/credential"
+	"github.com/compozy/compozy/internal/credential/onepassword"
 
 	"github.com/compozy/compozy/internal/apptoken"
 	loggerpkg "github.com/compozy/compozy/internal/logger"
@@ -9862,6 +9863,10 @@ func TestCredentialCallerBoundaries(t *testing.T) {
 				},
 			)
 			core.RegisterCredentialRoutes(fixture.Engine.Group("/api"), fixture.Handlers)
+			sources := onepassword.NewManager(db, nil, nil)
+			t.Cleanup(sources.Close)
+			fixture.Handlers.CredentialSources = sources
+			core.RegisterCredentialSourceRoutes(fixture.Engine.Group("/api"), fixture.Handlers)
 			local := t.Context()
 			app := core.ContextWithAppToken(local, apptoken.Token{})
 			desktop := testutil.RemoteRequestContext(t, remoteproto.ScopeSessions)
@@ -9900,6 +9905,7 @@ func TestCredentialCallerBoundaries(t *testing.T) {
 					t.Errorf("agent %s = %d", tc.path, got)
 				}
 			}
+			assertCredentialSourceCallers(t, call, fixture.Engine)
 			for _, ctx := range []context.Context{local, desktop, phone} {
 				if got := call(ctx, false, "GET", "signing-context"); got != 200 {
 					t.Error("context", got)
@@ -9938,4 +9944,54 @@ func TestCredentialCallerBoundaries(t *testing.T) {
 			}
 		}
 	})
+}
+
+func assertCredentialSourceCallers(
+	t *testing.T,
+	call func(context.Context, bool, string, string) int,
+	router http.Handler,
+) {
+	t.Helper()
+	local := t.Context()
+	app := core.ContextWithAppToken(local, apptoken.Token{})
+	admin := testutil.RemoteRequestContext(t, remoteproto.ScopeAdmin)
+	desktop := testutil.RemoteRequestContext(t, remoteproto.ScopeSessions)
+	phone := testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+	for _, tc := range []struct {
+		method, path    string
+		operator, agent int
+	}{
+		{"GET", "source", 200, 403}, {"PUT", "source", 409, 403}, {"POST", "source/check", 409, 403},
+		{"DELETE", "source", 204, 403}, {"GET", "items", 409, 409}, {"GET", "items/fields?ref=op://v/i", 409, 409},
+	} {
+		for _, ctx := range []context.Context{app, desktop, phone} {
+			if got := call(ctx, false, tc.method, tc.path); got != 403 {
+				t.Errorf("unauthorized %s %s = %d", tc.method, tc.path, got)
+			}
+		}
+		for _, ctx := range []context.Context{local, admin} {
+			if got := call(ctx, false, tc.method, tc.path); got != tc.operator {
+				t.Errorf("operator %s %s = %d", tc.method, tc.path, got)
+			}
+		}
+		if got := call(local, true, tc.method, tc.path); got != tc.agent {
+			t.Errorf("agent %s %s = %d", tc.method, tc.path, got)
+		}
+	}
+	for _, path := range []string{"items?profile=foreign", "items?all_profiles=true", "items/fields?profile=foreign"} {
+		if got := call(local, true, "GET", path); got != 404 {
+			t.Error("foreign profile", got)
+		}
+	}
+	request := httptest.NewRequestWithContext(
+		admin,
+		"PUT",
+		"/api/credentials/source",
+		strings.NewReader(`{"reset_approvers":true}`),
+	)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != 403 {
+		t.Error("remote reset", response.Code)
+	}
 }

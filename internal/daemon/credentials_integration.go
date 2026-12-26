@@ -5,54 +5,44 @@ package daemon
 import (
 	"context"
 	"os"
-	"time"
 
 	"github.com/compozy/compozy/internal/credential"
+	"github.com/compozy/compozy/internal/credential/onepassword"
 	"github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
 // Only an integration daemon with an isolated home can opt into this synthetic source.
-func configureCredentialFixture(ctx context.Context, s *bootState, opts *credential.Options) error {
+func credentialFixtureFactory() (onepassword.OpenClient, func(context.Context, *onepassword.Manager) error) {
 	if os.Getenv("COMPOZY_TEST_CREDENTIAL_SOURCE") != "1" {
-		return nil
+		return nil, nil
 	}
-	db, ok := s.registry.(*globaldb.GlobalDB)
-	if !ok {
-		return credential.ErrSourceMissing
+	const sample = "synthetic-e2e-service-account-token"
+	open := func(_ context.Context, token credential.Secret) (onepassword.Client, error) {
+		if token.Reveal() != sample {
+			return nil, credential.ErrSourceRejected
+		}
+		return credentialFixture{}, nil
 	}
-	source, generation, err := db.CredentialSource(ctx, store.DefaultProfileID)
-	if err != nil {
-		return err
-	}
-	if source.SourceID == "" {
-		now := time.Now()
-		_, err = db.ChangeCredentialSource(
-			ctx,
-			globaldb.CredentialSourceChange{
-				ProfileID:   store.DefaultProfileID,
-				Generation:  generation,
-				AuthorityID: "cau_00000000000000000000000001",
-				Source: &globaldb.CredentialSource{
-					ProfileID:   store.DefaultProfileID,
-					SourceID:    "csr_fixture",
-					VaultsJSON:  `[{"id":"agents","name":"Agents","items":1}]`,
-					ConnectedAt: now,
-					CheckedAt:   now,
-				},
-			},
-		)
-		if err != nil {
+	return open, func(ctx context.Context, sources *onepassword.Manager) error {
+		status, err := sources.Status(ctx, store.DefaultProfileID)
+		if err != nil || status.Revision != "" {
 			return err
 		}
+		_, _, err = sources.Connect(ctx, store.DefaultProfileID, credential.NewSecret(sample), false)
+		return err
 	}
-	opts.Acquire = func(_ context.Context, profile, id string) (credential.Source, func(), error) {
-		if profile != store.DefaultProfileID || id != "csr_fixture" {
-			return nil, nil, credential.ErrSourceMissing
-		}
-		return credentialFixture{}, func() {}, nil
+}
+
+func (credentialFixture) Pin() (credential.Source, func(), error) {
+	return credentialFixture{}, func() {}, nil
+}
+func (credentialFixture) Close() {}
+func (f credentialFixture) Fields(ctx context.Context, ref credential.Ref) ([]credential.Field, error) {
+	field, err := f.Describe(ctx, ref+"/password")
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	return []credential.Field{field}, nil
 }
 
 type credentialFixture struct{}

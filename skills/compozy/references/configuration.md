@@ -152,7 +152,13 @@ Only a person changes the connection, the approval devices, and active access. W
 continue, name the place: **Vault → 1Password** in the web UI of the computer that runs the session.
 A person connects, checks, replaces, or disconnects 1Password there. They also set up and remove approval
 devices, revoke access, and read the history of uses. If no device can approve, **Start again** needs the
-1Password token and removes all approval devices and the connections of all profiles.
+token of the current connection. It removes all approval devices and connections and ends access in every profile.
+
+Use `compozy credential list` to find item references in the session profile.
+Use `compozy credential list "op://vault/item"` to find field references. Neither command returns a value.
+Only the operator can run `compozy credential source status --check` or change the connection.
+If a change times out, compare the revision with `compozy credential source status -o json`.
+Never repeat a token submission. Use `compozy doctor --only runtime.credentials` to diagnose approval setup.
 
 ### Vault Key Provider
 

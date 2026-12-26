@@ -101,6 +101,9 @@ func (d *Daemon) shutdownSessionDependencies(ctx context.Context, targets *shutd
 		})
 	}
 	closing.Wait()
+	if closeSources := targets.runtimeWorkers.closeCredentialSources; closeSources != nil {
+		closeSources()
+	}
 	appendWrappedError(errs, "daemon: close stdio MCP sessions", mcpErr)
 	appendWrappedError(errs, "daemon: close remote MCP sessions", remoteMCPErr)
 	appendWrappedError(errs, "daemon: shutdown browser runtime", browserErr)

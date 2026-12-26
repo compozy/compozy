@@ -12,3 +12,7 @@ func WithSessionMoveCoordinator(coordinator *sessionmove.Coordinator) Option {
 func WithCredentials(engine *credential.Engine) Option {
 	return func(s *Server) { s.credentials = engine }
 }
+
+func WithCredentialSources(sources credential.Connections) Option {
+	return func(s *Server) { s.credentialSources = sources }
+}

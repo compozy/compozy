@@ -118,6 +118,7 @@ type Server struct {
 	remote                core.RemoteHostService
 	computers             core.ComputersService
 	credentials           *credential.Engine
+	credentialSources     credential.Connections
 	moveCoordinator       *sessionmove.Coordinator
 	providerUsage         core.ProviderUsageService
 	providerAdapters      core.ProviderAdapterService
