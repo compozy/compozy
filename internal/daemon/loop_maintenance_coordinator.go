@@ -143,9 +143,10 @@ func (s loopMaintenanceSource) runLoopCoordinatorWorkspace(
 
 // Each drain joins all claims before it releases its context. A gate can block one slot only.
 type coordinatorBatch struct {
-	results chan coordinatorResult
-	pending int
-	started int
+	results  chan coordinatorResult
+	pending  int
+	started  int
+	failures []error
 }
 
 type coordinatorResult struct {
@@ -164,7 +165,11 @@ func (b *coordinatorBatch) waitForSlot(ctx context.Context) error {
 		return ctx.Err()
 	case result := <-b.results:
 		b.pending--
-		return b.record(result)
+		// A failed start belongs to its run. Report it after the remaining claims finish.
+		if err := b.record(result); err != nil {
+			b.failures = append(b.failures, err)
+		}
+		return ctx.Err()
 	}
 }
 
@@ -179,5 +184,5 @@ func (b *coordinatorBatch) join(err error) (int, error) {
 	for range b.pending {
 		err = errors.Join(err, b.record(<-b.results))
 	}
-	return b.started, err
+	return b.started, errors.Join(append(b.failures, err)...)
 }

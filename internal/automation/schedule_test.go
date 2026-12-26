@@ -97,17 +97,44 @@ func TestSchedulerMissingDeferral(t *testing.T) {
 
 	t.Run("Should preserve a replacement registration when an older loop stops", func(t *testing.T) {
 		t.Parallel()
-		scheduler := newTestScheduler(t, newStubScheduleDispatcher())
+		clock := clockwork.NewFakeClockAt(time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC))
+		state := newMemorySchedulerStore()
+		dispatcher := newStubScheduleDispatcher()
+		dispatcher.blockNextDispatch()
+		defer dispatcher.releaseBlockedDispatch()
+		scheduler := newTestScheduler(t, dispatcher, WithSchedulerClock(clock), WithSchedulerStore(state))
 		job := testJob(AutomationScopeGlobal, "replacement", "")
 		job.Schedule = &ScheduleSpec{Mode: ScheduleModeEvery, Interval: "1m"}
 		if _, err := scheduler.Register(t.Context(), job); err != nil {
 			t.Fatal(err)
 		}
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-		scheduler.forgetMissingSchedule(ctx, job.ID)
-		if _, err := scheduler.State(job.ID); err != nil {
-			t.Fatalf("replacement registration missing: %v", err)
+		if err := scheduler.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		waitForTimers(t, clock, 1)
+		clock.Advance(time.Minute)
+		dispatcher.waitForDispatchCount(t, 1, 2*time.Second)
+		oldCtx := dispatcher.contextSnapshot()[0]
+		if err := state.DeleteSchedulerState(t.Context(), job.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := state.GetSchedulerState(oldCtx, job.ID); !errors.Is(err, ErrSchedulerStateNotFound) {
+			t.Fatalf("old loop read = %v, want missing cursor", err)
+		}
+
+		// Update wins the scheduler lock after the old loop observes the missing cursor.
+		job.Schedule = &ScheduleSpec{Mode: ScheduleModeEvery, Interval: "5m"}
+		replacement, err := scheduler.Update(t.Context(), job)
+		if err != nil || replacement.NextRun == nil || !replacement.NextRun.Equal(clock.Now().Add(5*time.Minute)) {
+			t.Fatalf("replacement = %+v, error = %v", replacement, err)
+		}
+		if !errors.Is(oldCtx.Err(), context.Canceled) {
+			t.Fatal("Update did not cancel the in-flight dispatch")
+		}
+		scheduler.forgetMissingSchedule(oldCtx, job.ID)
+		current, err := scheduler.State(job.ID)
+		if err != nil || !current.Registered || current.NextRun == nil || !current.NextRun.Equal(*replacement.NextRun) {
+			t.Fatalf("replacement changed after stale cleanup: %+v, error = %v", current, err)
 		}
 	})
 }
