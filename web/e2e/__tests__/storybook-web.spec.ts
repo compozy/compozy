@@ -5,6 +5,7 @@
 //     publishing cross-component state during render;
 //   - pinned row location lines truncate project folder, then session folder, then project (#2136);
 //   - OS menubar fits 390 px / 320 px viewports without compressing indicators or clipping controls (#2214);
+//   - Marketplace displays the warning for an input available only in the daemon;
 //   - Settings shows the managed provider adapter and its automatic update switch in each language
 //     and theme, and keeps a capture of each for the review.
 // Boundary IN: Web Storybook dev server, preview iframe, Service Worker/MSW, and real Chromium layout.
@@ -396,6 +397,48 @@ test.describe("Web Storybook", () => {
         expect(metrics.names.stacked).toBe(true);
       }
     });
+  });
+
+  test.describe("Marketplace extension setup", () => {
+    for (const locale of ["en", "pt-BR"]) {
+      test(`shows the daemon-only input warning in ${locale}`, async ({ page }, testInfo) => {
+        const server = requireStorybook(storybook);
+        await waitForStoryModule(
+          server,
+          "/src/systems/marketplace/routes/marketplace-detail.stories.tsx",
+          "DetailDaemonEnvironment"
+        );
+        await page.addInitScript(value => localStorage.setItem("compozy.locale", value), locale);
+        const url = storyURL(
+          server.baseURL,
+          "systems-marketplace-routes-marketplacedetail--detail-daemon-environment"
+        );
+        const section = page.getByTestId("marketplace-extension-environment");
+        for (const theme of ["dark", "light"]) {
+          await page.goto(`${url}&globals=theme:${theme}`, { waitUntil: "domcontentloaded" });
+          await expect(section.getByRole("button")).toHaveAttribute("aria-expanded", "true");
+          await expect(section).toContainText("REGION");
+          await expect(section).toContainText(
+            locale === "en"
+              ? "the extension process does not receive it"
+              : "O processo da extensão não recebe esse valor."
+          );
+          await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+          await page.evaluate(() => document.fonts.ready);
+          for (const width of [320, 2560]) {
+            await page.setViewportSize({ width, height: width === 320 ? 800 : 1440 });
+            await section.scrollIntoViewIfNeeded();
+            await expect(section).toBeInViewport();
+            await page.screenshot({
+              animations: "disabled",
+              path: testInfo.outputPath(
+                `language-marketplace-setup-${locale}-${theme}-${width}.png`
+              ),
+            });
+          }
+        }
+      });
+    }
   });
 
   test.describe("Managed provider adapters", () => {
