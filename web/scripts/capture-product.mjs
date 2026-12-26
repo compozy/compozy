@@ -403,29 +403,26 @@ async function sessionReview(theme) {
   await page.setViewportSize(wide);
   await project("checkout-web");
   const win = await session(clarify);
-  const view = win.getByRole("group", { name: "View", exact: true });
-  // The board can retain a drawer from the earlier product scene.
-  await view.getByRole("button", { name: "List" }).click();
+  const rail = win.getByTestId("session-sidebar-toggle");
   const question = win.getByTestId("clarification-dock-question").first();
   await question.waitFor();
+  if ((await rail.getAttribute("aria-pressed")) === "false") await rail.click();
   await win.getByTestId("session-sidebar-totals").waitFor();
   await shot("session", wide);
   await shot("session", phone);
-  await win.getByTestId("session-sidebar-toggle").click();
+  await rail.click();
   const sheet = page.getByRole("dialog", { name: "Sessions" });
   await sheet.getByTestId("session-sidebar-totals").waitFor();
   await shot("session-list", phone);
-  await page.keyboard.press("Escape");
-  await sheet.waitFor({ state: "hidden" });
 
-  await page.setViewportSize(wide);
-  await view.getByRole("button", { name: "Kanban" }).click();
-  const card = win.getByTestId("sessions-board").getByText(clarify, { exact: true }).first();
-  await card.waitFor();
-  await shot("session-board", wide);
+  // The phone exposes the complete view switch in the list sheet.
+  await sheet.getByTestId("session-view-toggle-kanban").click();
+  await sheet.waitFor({ state: "hidden" });
+  const board = win.getByTestId("sessions-board");
+  await board.getByText(clarify, { exact: true }).first().waitFor();
   await shot("session-board", phone);
-  await page.setViewportSize(wide);
-  await card.click();
+  await shot("session-board", wide);
+  await win.getByTestId("session-view-toggle-list").click();
   await question.waitFor();
 }
 
