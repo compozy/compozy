@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/compozy/compozy/internal/credential"
+
 	"github.com/compozy/compozy/internal/sessionpanel"
 
 	"github.com/compozy/compozy/internal/apptoken"
@@ -83,6 +85,7 @@ type handlerConfig struct {
 	account               core.AccountService
 	remote                core.RemoteHostService
 	computers             core.ComputersService
+	credentials           *credential.Engine
 	moveCoordinator       *sessionmove.Coordinator
 	providerUsage         core.ProviderUsageService
 	providerAdapters      core.ProviderAdapterService
@@ -253,6 +256,7 @@ func coreHandlerDependencies(cfg *handlerConfig) *core.BaseHandlerConfig {
 		Account:                cfg.account,
 		Remote:                 cfg.remote,
 		Computers:              cfg.computers,
+		Credentials:            cfg.credentials,
 		MoveCoordinator:        cfg.moveCoordinator,
 		ProviderUsage:          cfg.providerUsage,
 		MarketplaceCatalog:     cfg.marketplaceCatalog,

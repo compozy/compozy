@@ -5,8 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/credential"
 
 	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/agentidentity"
@@ -288,4 +294,128 @@ func TestHeartbeatScriptAgentRejection(t *testing.T) {
 			},
 		)
 	}
+}
+
+type approvalCLIClient struct {
+	*stubClient
+	supported bool
+	request   *contract.CreateCredentialRequest
+}
+
+func (c *approvalCLIClient) doJSON(_ context.Context, method, path string, _ url.Values, _, response any) error {
+	if method != "GET" || path != "/api/status/identity" {
+		return errors.New("unexpected credential operation")
+	}
+	if c.supported {
+		response.(*contract.RuntimeIdentityPayload).Capabilities = []string{contract.CapabilityCredentials}
+	}
+	return nil
+}
+
+func (c *approvalCLIClient) doJSONWithWait(
+	ctx context.Context,
+	wait time.Duration,
+	method, path string,
+	_ url.Values,
+	input, _ any,
+) error {
+	if method != "POST" || path != "/api/workspaces/ws-1/sessions/sess-1/credential-requests" ||
+		clientAgentCredentials(ctx).SessionID != "sess-1" ||
+		wait < 20*time.Second {
+		return errors.New("wrong request context")
+	}
+	c.request = new(input.(contract.CreateCredentialRequest))
+	return credential.ErrApproverMissing
+}
+
+func TestCredentialRequestCommand(t *testing.T) {
+	t.Parallel()
+	t.Run("Should check capabilities and preserve the native use digest (UT-002, IT-014)", func(t *testing.T) {
+		t.Parallel()
+		client := &approvalCLIClient{
+			stubClient: &stubClient{getSessionFn: func(context.Context, string) (SessionRecord, error) {
+				return SessionRecord{
+					ID:          "sess-1",
+					ProfileID:   store.DefaultProfileID,
+					AgentName:   "coder",
+					WorkspaceID: "ws-1",
+					State:       session.StateActive,
+				}, nil
+			}},
+		}
+		deps := newTestDeps(t, client)
+		deps.getenv = func(name string) string {
+			return map[string]string{agentidentity.EnvSessionID: "sess-1", agentidentity.EnvAgent: "coder"}[name]
+		}
+		cwd := t.TempDir()
+		run := func() error {
+			cmd := newCredentialRequestCommand(deps)
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			cmd.SetArgs(
+				[]string{
+					"--purpose",
+					"deploy",
+					"--credential",
+					"TOKEN=op://vault/item/field",
+					"--env",
+					"MODE=test",
+					"--cwd",
+					cwd,
+					"--visible",
+					"--",
+					"deploy",
+					"--dry-run",
+				},
+			)
+			return cmd.ExecuteContext(t.Context())
+		}
+		if err := run(); !errors.Is(err, credential.ErrUnsupported) || client.request != nil {
+			t.Fatal("unsupported daemon received a request", err)
+		}
+		client.supported = true
+		if err := run(); !errors.Is(err, credential.ErrApproverMissing) || client.request == nil {
+			t.Fatal("missing request", err)
+		}
+		r := client.request
+		if len(r.Credentials) != 1 || r.Credentials[0].Ref != "op://vault/item/field" {
+			t.Fatal("wrong field")
+		}
+		id := credential.FieldID{VaultID: "v", ItemID: "i", FieldID: "f"}
+		native := credential.Use{
+			Kind:      "command",
+			SessionID: "sess-1",
+			Command:   "deploy",
+			Cwd:       cwd,
+			Visible:   true,
+			Args:      []string{"--dry-run"},
+			Env:       map[string]string{"MODE": "test"},
+			Bindings:  []credential.Binding{{Field: id, Env: "TOKEN"}},
+		}
+		fromCLI := credential.Use{
+			Kind:      "command",
+			SessionID: "sess-1",
+			Command:   r.Command,
+			Cwd:       r.Cwd,
+			Visible:   r.Visible,
+			Args:      r.Args,
+			Env:       r.Env,
+			Bindings:  []credential.Binding{{Field: id, Env: r.Credentials[0].Env}},
+		}
+		digest := func(u credential.Use) string {
+			t.Helper()
+			normalized, err := credential.NormalizeUse(u)
+			if err != nil {
+				t.Fatal(err)
+			}
+			d, err := normalized.Digest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			return d
+		}
+		if digest(native) != digest(fromCLI) {
+			t.Error("native and CLI approval scopes differ")
+		}
+	})
 }

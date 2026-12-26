@@ -2,10 +2,25 @@ package remotehost_test
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json/v2"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/credential"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/gin-gonic/gin"
 
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
@@ -130,4 +145,249 @@ func assertApprovalReport(
 	remoteOK(t, f.sessions.ApplyApproval(context.WithoutCancel(t.Context()), token))
 	remoteEqual(t, want, report.Result)
 	remoteContains(t, report.ApprovalID, "apr_")
+}
+
+func signCredentialTestProof(t *testing.T, key *ecdsa.PrivateKey, header, body any) string {
+	t.Helper()
+	enc := base64.RawURLEncoding
+	head, err := json.Marshal(header)
+	remoteOK(t, err)
+	claims, err := json.Marshal(body)
+	remoteOK(t, err)
+	input := enc.EncodeToString(head) + "." + enc.EncodeToString(claims)
+	sum := sha256.Sum256([]byte(input))
+	a, b, err := ecdsa.Sign(rand.Reader, key, sum[:])
+	remoteOK(t, err)
+	sig := make([]byte, 64)
+	a.FillBytes(sig[:32])
+	b.FillBytes(sig[32:])
+	return input + "." + enc.EncodeToString(sig)
+}
+func credentialWebInput(t *testing.T, registration, rp, origin string) credential.ApproverInput {
+	t.Helper()
+	enc := base64.RawURLEncoding
+	raw, err := enc.DecodeString(registration)
+	remoteOK(t, err)
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	remoteOK(t, err)
+	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	remoteOK(t, err)
+	client, err := json.Marshal(
+		map[string]string{"type": "webauthn.create", "challenge": remoteproto.CredentialDigest(raw), "origin": origin},
+	)
+	remoteOK(t, err)
+	auth := make([]byte, 71)
+	hash := sha256.Sum256([]byte(rp))
+	copy(auth, hash[:])
+	auth[32] = 69
+	auth[54] = 16
+	rand.Read(auth[55:])
+	return credential.ApproverInput{
+		Name:         "App",
+		Registration: registration,
+		WebAuthn: &remoteproto.WebAuthnRegistration{
+			PublicKey:         enc.EncodeToString(der),
+			Algorithm:         -7,
+			CredentialID:      enc.EncodeToString(auth[55:]),
+			AuthenticatorData: enc.EncodeToString(auth),
+			ClientDataJSON:    enc.EncodeToString(client),
+		},
+	}
+}
+func TestCredentialApprovers(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should bind phone, desktop and browser admission to the current device and link (IT-003)",
+		func(t *testing.T) {
+			t.Parallel()
+			f := newSessionFixture(t, false, nil)
+			f.applyPhone(t)
+			f.hostedLease(t, 1)
+			ctx := t.Context()
+			_, err := f.db.ChangeCredentialSource(
+				ctx,
+				globaldb.CredentialSourceChange{
+					ProfileID:   store.DefaultProfileID,
+					AuthorityID: "authority",
+					Source: &globaldb.CredentialSource{
+						ProfileID:   store.DefaultProfileID,
+						SourceID:    "first",
+						VaultsJSON:  "[]",
+						ConnectedAt: f.clock.Now(),
+						CheckedAt:   f.clock.Now(),
+					},
+				},
+			)
+			remoteOK(t, err)
+			engine := credential.New(
+				credential.Options{
+					Store:      f.db,
+					Clock:      f.clock.Now,
+					Authorized: func(_ context.Context, id remoteproto.DeviceID) bool { return f.sessions.CredentialDeviceAllowed(id) },
+					HostedName: func() string { return "test.example" },
+				},
+			)
+			local := credential.Actor{DeviceID: "local", LocalOperator: true}
+			phone := credential.Actor{DeviceID: "dev_member", Kind: remoteproto.DeviceKindMobile}
+			desktop := credential.Actor{DeviceID: "dev_admin", Kind: remoteproto.DeviceKindDesktop}
+			router := gin.New()
+			core.RegisterCredentialRoutes(
+				router.Group("/api"),
+				core.NewBaseHandlers(&core.BaseHandlerConfig{Credentials: engine, TransportName: "httpapi"}),
+			)
+			for _, tc := range []struct {
+				actor  credential.Actor
+				hosted bool
+			}{{phone, true}, {desktop, true}, {desktop, false}} {
+				id := tc.actor.DeviceID
+				var principal remotehost.Principal
+				if tc.hosted {
+					mint, err := f.sessions.Mint(ctx, f.hostedInput(t, id, remoteproto.ScopeSessions))
+					remoteOK(t, err)
+					principal, err = f.authenticateHosted(t, id, mint)
+					remoteOK(t, err)
+				} else {
+					mint, err := f.sessions.Mint(ctx, f.input(t, id, remoteproto.ScopeSessions))
+					remoteOK(t, err)
+					principal, err = f.authenticate(t, id, mint)
+					remoteOK(t, err)
+				}
+				call, release, err := f.sessions.BeginRequest(ctx, principal, false)
+				remoteOK(t, err)
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(
+					rec,
+					httptest.NewRequestWithContext(call, "GET", "/api/credentials/signing-context", nil),
+				)
+				release()
+				var result contract.CredentialSigningContextResponse
+				remoteOK(t, json.Unmarshal(rec.Body.Bytes(), &result))
+				if rec.Code != 200 || result.DeviceID != string(id) || result.Admission != "open" ||
+					result.AuthorityID != "authority" {
+					t.Error("signing context", rec.Code)
+				}
+			}
+			enc := base64.RawURLEncoding
+			nonce := func() string { var n [16]byte; rand.Read(n[:]); return enc.EncodeToString(n[:]) }
+			registration, _, err := engine.Challenge(ctx, phone, phone.Kind)
+			remoteOK(t, err)
+			raw, err := enc.DecodeString(registration)
+			remoteOK(t, err)
+			key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+			remoteOK(t, err)
+			jwk, err := remoteproto.NewPublicJWK(&key.PublicKey)
+			remoteOK(t, err)
+			token := signCredentialTestProof(
+				t,
+				key,
+				map[string]any{"alg": "ES256", "typ": "compozy-approval-key+jwt", "jwk": jwk},
+				map[string]any{
+					"v":                   1,
+					"registration_digest": remoteproto.CredentialDigest(raw),
+					"iat":                 f.clock.Now().Unix(),
+					"jti":                 nonce(),
+				},
+			)
+			in := credential.ApproverInput{Name: "Phone", Registration: registration, JWS: token}
+			pending, err := engine.AddApprover(ctx, phone, in)
+			remoteOK(t, err)
+			if _, err := engine.AddApprover(ctx, phone, in); err == nil {
+				t.Fatal("registration reused")
+			}
+			phoneKey, err := engine.ConfirmApprover(
+				ctx,
+				local,
+				pending.Key.KeyID,
+				remoteproto.ComparisonCode(pending.Subject),
+				nil,
+			)
+			remoteOK(t, err)
+			if phoneKey.State != "active" {
+				t.Fatal("first admission")
+			}
+			add := func(actor credential.Actor, kind remoteproto.DeviceKind, rp, origin string) credential.Approver {
+				t.Helper()
+				reg, _, err := engine.Challenge(ctx, actor, kind)
+				remoteOK(t, err)
+				k, err := engine.AddApprover(ctx, actor, credentialWebInput(t, reg, rp, origin))
+				remoteOK(t, err)
+				if k.State != "pending" {
+					t.Fatal("second key activated without proof")
+				}
+				return k
+			}
+			confirm := func(k credential.Approver) {
+				t.Helper()
+				code := remoteproto.ComparisonCode(k.Subject)
+				if _, err := engine.ConfirmApprover(ctx, local, k.Key.KeyID, code, nil); err == nil {
+					t.Error("code alone reused admission")
+				}
+				st := remoteproto.CredentialStatement{
+					Version:       1,
+					Purpose:       "device",
+					AuthorityID:   "authority",
+					DeviceID:      phone.DeviceID,
+					SubjectID:     k.Key.KeyID,
+					SubjectDigest: remoteproto.CredentialDigest(k.Subject),
+					IssuedAt:      f.clock.Now().Unix(),
+					JTI:           nonce(),
+					KeyID:         phoneKey.Key.KeyID,
+				}
+				proof := remoteproto.ApprovalProof{
+					JWS: signCredentialTestProof(
+						t,
+						key,
+						map[string]string{"alg": "ES256", "typ": "compozy-credential-approval+jwt", "kid": st.KeyID},
+						st,
+					),
+				}
+				if _, err := engine.ConfirmApprover(ctx, desktop, k.Key.KeyID, code, &proof); err == nil {
+					t.Error("proof from another device")
+				}
+				active, err := engine.ConfirmApprover(ctx, phone, k.Key.KeyID, code, &proof)
+				remoteOK(t, err)
+				if active.State != "active" {
+					t.Error("missing activation")
+				}
+			}
+			app := add(local, remoteproto.DeviceKindDesktop, "localhost", "http://localhost:8123")
+			confirm(app)
+			browser := add(local, remoteproto.DeviceKindBrowser, "localhost", "http://localhost:8123")
+			confirm(browser)
+			confirm(add(local, remoteproto.DeviceKindDesktop, "localhost", "http://localhost:8124"))
+			old, err := engine.LookupKey(ctx, app.Key.KeyID)
+			remoteOK(t, err)
+			if old.State != "revoked" {
+				t.Fatal("old port retained")
+			}
+			confirm(add(desktop, remoteproto.DeviceKindDesktop, "localhost", "https://localhost:9000"))
+			hosted := add(desktop, remoteproto.DeviceKindBrowser, "test.example", "https://test.example")
+			confirm(hosted)
+			remoteOK(t, engine.RemoveApprover(ctx, local, hosted.Key.KeyID))
+			pending = add(desktop, remoteproto.DeviceKindBrowser, "test.example", "https://test.example")
+			f.clock.Advance(10 * time.Minute)
+			if _, err := engine.ConfirmApprover(
+				ctx,
+				local,
+				pending.Key.KeyID,
+				remoteproto.ComparisonCode(pending.Subject),
+				nil,
+			); err == nil {
+				t.Fatal("expired registration")
+			}
+			add(desktop, remoteproto.DeviceKindBrowser, "test.example", "https://test.example")
+			f.snapshot.SecurityEpoch++
+			f.snapshot.Devices[1].DeviceID = "dev_new_link"
+			_, err = f.sessions.ApplySnapshot(ctx, f.snapshot)
+			remoteOK(t, err)
+			signing, err := engine.Context(ctx)
+			remoteOK(t, err)
+			if signing.Active != 3 || signing.State != "done" {
+				t.Error("lost device or wrong slot count", signing.Active)
+			}
+			if _, _, err := engine.Challenge(ctx, phone, phone.Kind); err == nil {
+				t.Error("old link accepted")
+			}
+		},
+	)
 }

@@ -55,6 +55,7 @@ type sessionInfoRow struct {
 	attachedTo             string
 	attachExpiresAt        sql.NullString
 	transcriptEpoch        int64
+	pendingCredentialCount int
 	pendingPermissionCount int
 	pendingClarifyCount    int
 	attentionRevision      int64
@@ -326,6 +327,7 @@ func (row *sessionInfoRow) destinations() []any {
 		&row.activityJSON,
 		&row.attachedTo, &row.attachExpiresAt,
 		&row.transcriptEpoch,
+		&row.pendingCredentialCount,
 		&row.pendingPermissionCount,
 		&row.pendingClarifyCount,
 		&row.attentionRevision,

@@ -169,11 +169,21 @@ type UseRecord struct {
 
 type Service interface {
 	Request(ctx context.Context, caller Caller, input RequestInput) (Request, error)
-	Approve(ctx context.Context, device ApproverDevice, requestID string, proof remoteproto.ApprovalProof) (Request, error)
+	Approve(
+		ctx context.Context,
+		device ApproverDevice,
+		requestID string,
+		proof remoteproto.ApprovalProof,
+	) (Request, error)
 	Deny(ctx context.Context, actor Actor, requestID string) (Request, error)
 	Cancel(ctx context.Context, caller Caller, requestID string) (Request, error)
 	Revoke(ctx context.Context, actor Actor, grantID string) error
 	AddApprover(ctx context.Context, device ApproverDevice, input ApproverInput) (Approver, error)
-	ConfirmApprover(ctx context.Context, actor Actor, keyID, code string, proof *remoteproto.ApprovalProof) (Approver, error)
+	ConfirmApprover(
+		ctx context.Context,
+		actor Actor,
+		keyID, code string,
+		proof *remoteproto.ApprovalProof,
+	) (Approver, error)
 	Lease(ctx context.Context, use Use) (Lease, error)
 }

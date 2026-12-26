@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/credential"
+
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 )
@@ -260,5 +262,153 @@ func TestPermissionInitiatorMigration(t *testing.T) {
 				t.Fatalf("%s attribution = %q/%q", table, kind, actor)
 			}
 		}
+	})
+}
+
+func TestCredentialAttentionMigration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve catalog order and advance attention once per committed change (IT-012)", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00277_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := globalMigrationTestContext(t)
+		now := time.Now().UTC().Truncate(time.Second)
+		stamp := store.FormatTimestamp(now)
+		if _, err := prior.ExecContext(
+			ctx,
+			`INSERT INTO workspaces(id,root_dir,add_dirs,name,created_at,updated_at) VALUES ('cred',?,'[]','test',?,?)`,
+			t.TempDir(),
+			stamp,
+			stamp,
+		); err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range []struct {
+			id, activity        string
+			permission, clarify int
+		}{{"running", `{"turn_id":"turn"}`, 0, 0}, {"auth", "{}", 1, 0}, {"question", "{}", 0, 1}, {"idle", "{}", 0, 0}} {
+			if _, err := prior.ExecContext(
+				ctx,
+				`INSERT INTO sessions(profile_id,id,name,agent_name,workspace_id,session_type,state,created_at,updated_at,activity_json,pending_permission_count,pending_clarify_count) VALUES (?,?,?,'coder','cred','user','active',?,?,?,?,?)`,
+				store.DefaultProfileID,
+				row.id,
+				row.id,
+				stamp,
+				stamp,
+				row.activity,
+				row.permission,
+				row.clarify,
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := bindGlobalMigrationFixtureTelemetry(ctx, prior, path); err != nil {
+			t.Fatal(err)
+		}
+		if err := prior.Close(); err != nil {
+			t.Fatal(err)
+		}
+		db, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		})
+		ctx = globalMigrationTestContext(t)
+		projection := func(id, badge string, rank, band int) {
+			t.Helper()
+			var got string
+			var r, b int
+			if err := db.DB().
+				QueryRowContext(ctx, "SELECT "+sessionCatalogBadgeExpression+","+sessionCatalogAttentionRankExpression+","+sessionCatalogNavigatorBandExpression+" FROM sessions WHERE id=?", id).
+				Scan(&got, &r, &b); err != nil || got != badge || r != rank ||
+				b != band {
+				t.Fatalf("%s: %s %d %d %v", id, got, r, b, err)
+			}
+		}
+		projection("running", "running", 2, 2)
+		projection("idle", "idle", 2, 3)
+		projection("auth", "waiting-for-auth", 0, 0)
+		projection("question", "waiting-for-input", 0, 0)
+		at := now.Add(time.Second)
+		insert := func(id string) error {
+			return db.CredentialTransaction(
+				ctx,
+				func() time.Time { return at },
+				func(tx credential.Transaction, _ time.Time) error {
+					return tx.Insert(credentialRow("cred", "running", id, at))
+				},
+			)
+		}
+		done := make(chan error, 2)
+		for _, id := range []string{"one", "two"} {
+			go func() { done <- insert(id) }()
+		}
+		for range 2 {
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+		}
+		projection("running", "waiting-for-auth", 0, 0)
+		check := func(n int, revision int64) {
+			t.Helper()
+			a, err := db.GetSessionAttention(ctx, "running")
+			if err != nil || a.PendingCredentialCount != n || a.AttentionRevision != revision {
+				t.Fatalf("count %d revision %d: %v", a.PendingCredentialCount, a.AttentionRevision, err)
+			}
+		}
+		check(2, 2)
+		scope := store.ReadScope{ProfileID: store.DefaultProfileID}
+		rows, err := db.SessionStatusRows(ctx, scope)
+		if err != nil || rows["running"] == nil || rows["running"].Attention.PendingCredentialCount != 2 {
+			t.Fatal("summary", err)
+		}
+		for _, order := range []string{"navigator", "attention"} {
+			q := store.SessionCatalogPageQuery{
+				ReadScope:   scope,
+				WorkspaceID: "cred",
+				Archive:     store.SessionArchiveExclude,
+				Later:       store.SessionLaterExclude,
+				Sort:        order,
+				Limit:       1,
+			}
+			page, err := db.PageSessions(ctx, q)
+			if err != nil || len(page.Sessions) == 0 || page.Sessions[0].ID != "running" {
+				t.Fatal(order, err)
+			}
+			q.After = &store.SessionCatalogPosition{
+				ID:            "running",
+				PrimaryAt:     at,
+				SecondaryAt:   now,
+				CreatedAt:     now,
+				NavigatorBand: new(0),
+			}
+			page, err = db.PageSessions(ctx, q)
+			if err != nil || len(page.Sessions) == 0 || page.Sessions[0].ID == "running" {
+				t.Fatal("second page", order, err)
+			}
+		}
+		if _, err := db.MarkSessionSeen(ctx, "running", at); err != nil {
+			t.Fatal(err)
+		}
+		check(2, 2)
+		if _, err := db.DB().
+			ExecContext(ctx, "UPDATE sessions SET state='stopped',stop_reason='user_canceled' WHERE id='running'"); err != nil {
+			t.Fatal(err)
+		}
+		check(0, 3)
+		if err := db.CredentialTransaction(ctx, time.Now, func(tx credential.Transaction, _ time.Time) error {
+			_, err := tx.Settle("one", credential.Decision{Status: "denied"})
+			return err
+		}); err == nil {
+			t.Fatal("second decision succeeded")
+		}
+		check(0, 3)
 	})
 }

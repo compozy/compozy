@@ -25,6 +25,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/credential"
+
 	"github.com/compozy/compozy/internal/apptoken"
 	loggerpkg "github.com/compozy/compozy/internal/logger"
 
@@ -8398,6 +8400,10 @@ func TestDaemonDrainProjectsStatusAndDoctor(t *testing.T) {
 				!reflect.DeepEqual(payload.Daemon.Readiness, controller.DaemonReadiness()) {
 				t.Fatalf("identity readiness=%+v", payload.Daemon.Readiness)
 			}
+			// IT-014. Both transports advertise the credential contract.
+			if !slices.Contains(payload.Capabilities, contract.CapabilityCredentials) {
+				t.Fatal("missing credentials capability")
+			}
 			if payload.Daemon.OS != runtime.GOOS {
 				t.Fatalf("identity daemon.os=%q, want %q", payload.Daemon.OS, runtime.GOOS)
 			}
@@ -9818,4 +9824,118 @@ func (s *sessionMCPSummaryHandlerStub) SessionMCPSummary(context.Context, string
 		return nil, s.summaryErr
 	}
 	return &s.summary, nil
+}
+
+func TestCredentialCallerBoundaries(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should require a current caller and an approval proof on the credential routes (IT-004)",
+		func(t *testing.T) {
+			t.Parallel()
+			info := testutil.NewSessionInfo("session")
+			manager := &testutil.StubSessionManager{
+				StatusFn: func(context.Context, string) (*session.Info, error) { return info, nil },
+				ActivePromptRunFn: func(context.Context, string) (session.PromptRunIdentity, error) {
+					return session.PromptRunIdentity{
+						RunID:       "run",
+						Generation:  1,
+						SessionID:   info.ID,
+						ProfileID:   info.ProfileID,
+						WorkspaceID: info.WorkspaceID,
+					}, nil
+				},
+			}
+			fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+			db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), "compozy.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := db.Close(context.WithoutCancel(t.Context())); err != nil {
+					t.Error(err)
+				}
+			})
+			fixture.Handlers.Credentials = credential.New(
+				credential.Options{
+					Store:      db,
+					Authorized: func(context.Context, remoteproto.DeviceID) bool { return true },
+				},
+			)
+			core.RegisterCredentialRoutes(fixture.Engine.Group("/api"), fixture.Handlers)
+			local := t.Context()
+			app := core.ContextWithAppToken(local, apptoken.Token{})
+			desktop := testutil.RemoteRequestContext(t, remoteproto.ScopeSessions)
+			unscoped := testutil.RemoteRequestContext(t, remoteproto.ScopeTerminal)
+			phone := testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+			call := func(ctx context.Context, agent bool, method, path string) int {
+				t.Helper()
+				req := httptest.NewRequestWithContext(ctx, method, "/api/credentials/"+path, strings.NewReader("{}"))
+				req.Header.Set("Content-Type", "application/json")
+				if agent {
+					req.Header.Set(agentidentity.HeaderSessionID, info.ID)
+					req.Header.Set(agentidentity.HeaderAgent, info.AgentName)
+				}
+				reply := httptest.NewRecorder()
+				fixture.Engine.ServeHTTP(reply, req)
+				return reply.Code
+			}
+			for _, tc := range []struct {
+				method, path string
+				session      bool
+			}{
+				{"GET", "requests", true}, {"GET", "requests/missing", true}, {"GET", "grants", true}, {"GET", "uses", false}, {"POST", "requests/id/approve", false}, {"POST", "requests/id/deny", false}, {"POST", "requests/id/cancel", true}, {"DELETE", "grants/id", false}, {"GET", "signing-context", false}, {"GET", "approvers", false}, {"POST", "approvers/challenges", false}, {"POST", "approvers", false}, {"POST", "approvers/id/confirm", false}, {"DELETE", "approvers/id", false},
+			} {
+				for _, ctx := range []context.Context{app, unscoped} {
+					if code := call(ctx, false, tc.method, tc.path); code != 403 {
+						t.Errorf("unauthorized %s = %d", tc.path, code)
+					}
+				}
+				if got := call(
+					local,
+					true,
+					tc.method,
+					tc.path,
+				); !tc.session && got != 403 ||
+					tc.session && got != 200 && got != 404 {
+					t.Errorf("agent %s = %d", tc.path, got)
+				}
+			}
+			for _, ctx := range []context.Context{local, desktop, phone} {
+				if got := call(ctx, false, "GET", "signing-context"); got != 200 {
+					t.Error("context", got)
+				}
+				if got := call(ctx, false, "POST", "requests/id/approve"); got != 403 {
+					t.Error("unsigned approval", got)
+				}
+				if got := call(ctx, false, "POST", "requests/id/cancel"); got != 400 {
+					t.Error("operator cancellation", got)
+				}
+			}
+			if got := call(local, true, "GET", "requests?session=other"); got != 404 {
+				t.Error("foreign session", got)
+			}
+		},
+	)
+	t.Run("Should preserve an explicit empty input and a zero delivery count (IT-014)", func(t *testing.T) {
+		t.Parallel()
+		var input contract.TerminalAnswerInputRequest
+		if err := json.Unmarshal(
+			[]byte(`{"input":""}`),
+			&input,
+		); err != nil || input.Input == nil || *input.Input != "" ||
+			input.Credential != nil {
+			t.Fatal("empty input", err)
+		}
+		for _, value := range []*int{new(0), nil} {
+			data, err := json.Marshal(
+				contract.TerminalInputAnswerResponse{DeliveredBytes: value, Delivered: value == nil},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Contains(data, []byte(`"delivered_bytes":0`)) != (value != nil) {
+				t.Error("delivery count presence")
+			}
+		}
+	})
 }

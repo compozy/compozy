@@ -11,8 +11,8 @@ import (
 )
 
 const activateCredentialKey = `-- name: ActivateCredentialKey :execrows
-UPDATE credential_approval_keys SET state='active',confirmed_by=?,confirm_jti=?,confirmed_at=?,expires_at=NULL
- WHERE key_id=? AND state='pending' AND expires_at>?6 AND generation=?
+UPDATE credential_approval_keys SET state='active',confirmed_by=?1,confirm_jti=?2,confirmed_at=?3,expires_at=NULL
+ WHERE key_id=?4 AND state='pending' AND expires_at>?5 AND generation=?6
 `
 
 type ActivateCredentialKeyParams struct {
@@ -433,6 +433,24 @@ func (q *Queries) CredentialKeys(ctx context.Context, now sql.NullInt64) ([]Cred
 	return items, nil
 }
 
+const credentialMaintenanceDue = `-- name: CredentialMaintenanceDue :one
+SELECT 1 WHERE EXISTS (SELECT 1 FROM credential_uses WHERE used_at<?1 AND result NOT IN ('reading','starting'))
+ OR EXISTS (SELECT 1 FROM credential_grants g WHERE g.state IN ('active','claimed') AND g.expires_at<=?2)
+ OR EXISTS (SELECT 1 FROM credential_approval_keys k WHERE k.state='pending' AND k.expires_at<=?2)
+`
+
+type CredentialMaintenanceDueParams struct {
+	Cutoff int64 `json:"cutoff"`
+	Now    int64 `json:"now"`
+}
+
+func (q *Queries) CredentialMaintenanceDue(ctx context.Context, arg CredentialMaintenanceDueParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, credentialMaintenanceDue, arg.Cutoff, arg.Now)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const credentialMoveBusy = `-- name: CredentialMoveBusy :one
 SELECT count(*) FROM credential_requests WHERE session_id=? AND (status='pending' OR wake_state='due')
 `
@@ -444,8 +462,20 @@ func (q *Queries) CredentialMoveBusy(ctx context.Context, sessionID string) (int
 	return count, err
 }
 
+const credentialRecoveryDue = `-- name: CredentialRecoveryDue :one
+SELECT 1 WHERE EXISTS (SELECT 1 FROM credential_uses WHERE result IN ('reading','starting'))
+ OR EXISTS (SELECT 1 FROM credential_requests WHERE status='pending' AND input_request_id<>'')
+`
+
+func (q *Queries) CredentialRecoveryDue(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, credentialRecoveryDue)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const credentialRepeat = `-- name: CredentialRepeat :one
-SELECT request_id, profile_id, workspace_id, session_id, status, subject, offered_seconds, subject_digest, fields_json, use_digest, input_request_id, created_at, expires_at, reminder_state, reminder_at, decided_at, decided_by, reason, decision_jti, wake_state FROM credential_requests WHERE session_id=? AND use_digest=?
+SELECT request_id, profile_id, workspace_id, session_id, status, subject, offered_seconds, subject_digest, fields_json, use_digest, input_request_id, created_at, expires_at, reminder_state, reminder_at, decided_at, decided_by, reason, decision_jti, wake_state FROM credential_requests WHERE session_id=?1 AND use_digest=?2
  AND (status='pending' OR (status='denied' AND decided_at>?3))
 ORDER BY status DESC, decided_at DESC LIMIT 1
 `
@@ -517,8 +547,8 @@ func (q *Queries) CredentialRequestByID(ctx context.Context, requestID string) (
 }
 
 const credentialSession = `-- name: CredentialSession :one
-SELECT s.id,s.profile_id,s.workspace_id,s.agent_name,s.name,s.state,s.archived_at,s.parent_session_id,p.name AS profile_name,
- s.pending_credential_count FROM sessions s JOIN profiles p ON s.profile_id=p.id WHERE s.id=?
+SELECT s.id,s.profile_id,s.workspace_id,s.agent_name,s.name,s.state,s.stop_reason,s.archived_at,s.parent_session_id,p.name AS profile_name, CAST(COALESCE((SELECT w.name FROM workspaces w WHERE w.id=s.workspace_id),s.workspace_id) AS TEXT) AS workspace_name,
+ s.pending_credential_count FROM sessions s JOIN profiles p ON s.profile_id=p.id WHERE s.id=? AND NOT EXISTS (SELECT 1 FROM session_replacements WHERE source_session_id=s.id)
 `
 
 type CredentialSessionRow struct {
@@ -528,9 +558,11 @@ type CredentialSessionRow struct {
 	AgentName              string         `json:"agent_name"`
 	Name                   sql.NullString `json:"name"`
 	State                  string         `json:"state"`
+	StopReason             sql.NullString `json:"stop_reason"`
 	ArchivedAt             sql.NullString `json:"archived_at"`
 	ParentSessionID        sql.NullString `json:"parent_session_id"`
 	ProfileName            string         `json:"profile_name"`
+	WorkspaceName          string         `json:"workspace_name"`
 	PendingCredentialCount int64          `json:"pending_credential_count"`
 }
 
@@ -544,9 +576,11 @@ func (q *Queries) CredentialSession(ctx context.Context, id string) (CredentialS
 		&i.AgentName,
 		&i.Name,
 		&i.State,
+		&i.StopReason,
 		&i.ArchivedAt,
 		&i.ParentSessionID,
 		&i.ProfileName,
+		&i.WorkspaceName,
 		&i.PendingCredentialCount,
 	)
 	return i, err
@@ -719,9 +753,9 @@ func (q *Queries) ExpireCredentialKeys(ctx context.Context, now sql.NullInt64) e
 }
 
 const finishCredentialGrant = `-- name: FinishCredentialGrant :exec
-UPDATE credential_grants SET state=CASE WHEN ?3<>'failed' THEN 'used'
- WHEN expires_at<=?4 THEN 'expired' ELSE 'active' END, claimed_use_id=''
- WHERE state='claimed' AND grant_id=? AND claimed_use_id=?
+UPDATE credential_grants SET state=CASE WHEN ?1<>'failed' THEN 'used'
+ WHEN expires_at<=?2 THEN 'expired' ELSE 'active' END, claimed_use_id=''
+ WHERE state='claimed' AND grant_id=?3 AND claimed_use_id=?4
 `
 
 type FinishCredentialGrantParams struct {
@@ -742,8 +776,8 @@ func (q *Queries) FinishCredentialGrant(ctx context.Context, arg FinishCredentia
 }
 
 const finishCredentialUse = `-- name: FinishCredentialUse :one
-UPDATE credential_uses SET result=?4,terminal_id=?,error_code=?
- WHERE use_id=? AND result=?5 RETURNING use_id, grant_id, session_id, fields_json, destination, terminal_id, result, error_code, used_at
+UPDATE credential_uses SET result=?1,terminal_id=?2,error_code=?3
+ WHERE use_id=?4 AND result=?5 RETURNING use_id, grant_id, session_id, fields_json, destination, terminal_id, result, error_code, used_at
 `
 
 type FinishCredentialUseParams struct {
@@ -1044,8 +1078,8 @@ SELECT u.use_id, u.grant_id, u.session_id, u.fields_json, u.destination, u.termi
 JOIN credential_requests r ON r.request_id=g.request_id
 WHERE (?1='' OR r.profile_id=?1)
 AND (?2='' OR u.session_id=?2)
-AND u.used_at>=?3 AND (u.used_at,u.use_id)>(?4,CAST(?5 AS TEXT))
-ORDER BY u.used_at,u.use_id LIMIT ?6
+AND u.used_at>=?3 AND (u.used_at,u.use_id)<(?4,CAST(?5 AS TEXT))
+ORDER BY u.used_at DESC,u.use_id DESC LIMIT ?6
 `
 
 type PageCredentialUsesParams struct {

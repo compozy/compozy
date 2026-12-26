@@ -149,7 +149,7 @@ func BadgeForInfo(info *Info) Badge {
 		StopVerificationFailed: info.StopVerificationFailed,
 		SupervisionAttention:   supervisionNeedsAttention(info.Supervision),
 		Failure:                info.Failure,
-		PendingAuth: info.PendingPermission || info.PendingPermissionCount > 0 ||
+		PendingAuth: info.PendingPermission || (info.PendingCredentialCount > 0 || info.PendingPermissionCount > 0) ||
 			infoFailureNeedsAuth(info.Failure) || infoProviderAuthRecovery(info),
 		PendingClarify:    info.PendingClarifyCount > 0,
 		Stalled:           infoHasDetectedStall(info),
@@ -209,7 +209,7 @@ func BadgeForHealth(info *Info, health heartbeat.SessionHealth) Badge {
 		failure = info.Failure
 	}
 	pendingPermission := info != nil && info.PendingPermission
-	pendingPermissionCount := info != nil && info.PendingPermissionCount > 0
+	pendingPermissionCount := info != nil && (info.PendingCredentialCount > 0 || info.PendingPermissionCount > 0)
 	pendingClarify := info != nil && info.PendingClarifyCount > 0
 	unseen := info != nil && info.LastSettledRevision > info.LastSeenRevision
 	return CanonicalBadge(BadgeInputs{
