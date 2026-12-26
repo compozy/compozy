@@ -60,11 +60,11 @@ func TestWorkspaceConfigApproval(t *testing.T) {
 			client.body.Digest == "" || client.revoke {
 			t.Fatalf("approval = %+v", client.body)
 		}
-		client.body = contract.ProjectDeclarationApprovalRequest{}
 		run(t, deps, "set", "permissions.mode", "approve-all")
 		run(t, deps, "unset", "permissions.mode")
-		if client.body.Digest != "" {
-			t.Fatalf("unexpected approval = %+v", client.body)
+		want := []string{compozyconfig.ProjectDeclarationID("permissions", ".compozy/config.toml", "mode")}
+		if !slices.Equal(client.ids, want) {
+			t.Fatalf("approved declarations = %v, want %v", client.ids, want)
 		}
 	})
 	t.Run("Should leave an unchanged permission increase waiting in the selected profile", func(t *testing.T) {

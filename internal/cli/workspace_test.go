@@ -1050,6 +1050,7 @@ type projectApprovalsTestClient struct {
 	*profileAwareStubClient
 	body   contract.ProjectDeclarationApprovalRequest
 	revoke bool
+	ids    []string
 }
 
 func (c *projectApprovalsTestClient) ListProjectDeclarations(
@@ -1077,6 +1078,7 @@ func (c *projectApprovalsTestClient) ChangeProjectApproval(
 	revoke bool,
 ) (contract.ProjectDeclarationResponse, error) {
 	c.body, c.revoke = body, revoke
+	c.ids = append(c.ids, id)
 	return contract.ProjectDeclarationResponse{
 		Declaration: contract.ProjectDeclarationPayload{ID: id, Active: !revoke},
 	}, nil

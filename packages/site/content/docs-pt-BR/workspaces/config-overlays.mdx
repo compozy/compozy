@@ -24,7 +24,7 @@ Agentes não podem aprovar nem revogar alterações.
 1. Selecione o projeto e o perfil. Abra **Configurações → Geral → Aprovações do projeto** ou selecione **Revisar alterações** no aviso.
 2. Confira o arquivo de origem, o comando, os argumentos e as permissões. Revise os scripts externos separadamente.
 3. Selecione **Permitir** para cada alteração que aceitar. Se a declaração mudar durante a revisão, confira a nova versão.
-4. Selecione **Revogar** para retirar a aprovação. As duas ações têm efeito imediato, sem reiniciar o daemon.
+4. Selecione **Revogar** para retirar a aprovação. As duas ações têm efeito imediato, sem reiniciar o daemon. Um hook que já está na fila ou em execução pode terminar.
 
 **Configurações → Hooks** também mostra o comando de cada hook do projeto. Um hook pendente não pode executar.
 Nesta versão, alterações pendentes em agentes, comandos de provedores, funções e permissões mais amplas continuam em vigor.

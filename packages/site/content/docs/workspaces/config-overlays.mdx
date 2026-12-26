@@ -27,7 +27,7 @@ Agents cannot approve or revoke changes.
 1. Select the project and profile. Open **Settings → General → Project approvals** or select **Review changes** in the notice.
 2. Check each source file, command, argument and permission. Review any external scripts separately.
 3. Select **Allow** for each change you accept. If a declaration changes during review, check the new version first.
-4. Select **Revoke** to withdraw approval. Both actions take effect without a restart.
+4. Select **Revoke** to withdraw approval. Both actions take effect without a restart. A hook that is already queued or running can finish.
 
 **Settings → Hooks** also shows the command for each project hook. A hook that waits for approval cannot run.
 Changes to agents, provider commands, roles and higher permissions stay active during this release while they wait.

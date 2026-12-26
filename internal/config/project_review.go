@@ -29,7 +29,8 @@ const substitutionSeparator = "\x00"
 
 func maskAssignment(match string) string {
 	name, value, _ := strings.Cut(match, "=")
-	// Escaped and single-quoted substitutions are literal values.
+	// Escaped and single-quoted substitutions are literal values. Mask only the text before the first
+	// active substitution. The text after it can contain code that runs.
 	doubleQuoted := false
 	for i := 0; i < len(value); i++ {
 		switch value[i] {
@@ -45,7 +46,14 @@ func maskAssignment(match string) string {
 			}
 		case '`', '$':
 			if value[i] == '`' || strings.HasPrefix(value[i:], "$(") {
-				return name + substitutionSeparator + value
+				prefix := value[:i]
+				if strings.Trim(prefix, `"'`) != "" {
+					prefix = redact.Marker
+					if doubleQuoted {
+						prefix += `"`
+					}
+				}
+				return name + substitutionSeparator + prefix + value[i:]
 			}
 		}
 	}
