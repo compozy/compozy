@@ -3047,6 +3047,8 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionQuestionnaireFields(t, baseline, newComponents)
 		addSessionLabelFields(t, baseline, newComponents)
 		addSessionRewindFields(t, baseline)
+		// #2586: a side chat reports its first message until its agent gets it.
+		addSideFirstMessageField(t, baseline, newComponents)
 		addTranscriptSearchWords(t, baseline, current)
 		// Insert the resume cursor first. It shifts the historical index of limit.
 		addOptionalStreamUpgrades(t, baseline, current)
@@ -6008,6 +6010,16 @@ func addSessionInstanceThreadMainField(t *testing.T, baseline, components map[st
 	if addSchemaPropertiesBySignature(baseline, []string{"id", "agent_name", "attachable", "runtime", "state"}, 0,
 		[]string{"instance_thread_main_session_id"}, source, components) == 0 {
 		t.Fatal("approved instance_thread_main_session_id: no historical session schemas found")
+	}
+}
+
+func addSideFirstMessageField(t *testing.T, baseline, components map[string]any) {
+	t.Helper()
+	source := components["SessionDerivationPayload"].(map[string]any)["properties"].(map[string]any)
+	if addSchemaPropertiesBySignature(baseline,
+		[]string{"kind", "source_session_id", "seed", "first_prompt", "inherited_message_count"}, 0,
+		[]string{"first_message"}, source, components) == 0 {
+		t.Fatal("approved derivation first_message: no historical derivation schemas found")
 	}
 }
 
