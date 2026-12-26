@@ -128,15 +128,17 @@ func TestRecovery(t *testing.T) {
 // These cases own the process-wide request threshold and observer.
 func TestSlowRequestLog(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		threshold time.Duration
-		handler   gin.HandlerFunc
-		slow      bool
+		name          string
+		threshold     time.Duration
+		handler       gin.HandlerFunc
+		slow          bool
+		manualProfile bool
 	}{
-		{"Should promote a slow GET with only its route template", time.Nanosecond, nil, true},
-		{"Should keep a fast GET at debug", time.Hour, nil, false},
-		{"Should exclude a marked event stream", time.Nanosecond, MarkStreamed, false},
-		{"Should exclude an event stream by media type", time.Nanosecond, func(c *gin.Context) { c.Header("Content-Type", "text/event-stream; charset=utf-8") }, false},
+		{"Should promote a slow GET with only its route template", time.Nanosecond, nil, true, false},
+		{"Should log a manual profile without triggering another capture", time.Nanosecond, nil, true, true},
+		{"Should keep a fast GET at debug", time.Hour, nil, false, false},
+		{"Should exclude a marked event stream", time.Nanosecond, MarkStreamed, false, false},
+		{"Should exclude an event stream by media type", time.Nanosecond, func(c *gin.Context) { c.Header("Content-Type", "text/event-stream; charset=utf-8") }, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls int
@@ -156,7 +158,11 @@ func TestSlowRequestLog(t *testing.T) {
 			}
 			engine := gin.New()
 			engine.Use(log.Middleware())
-			engine.GET("/items/:id", func(c *gin.Context) {
+			route, path := "/items/:id", "/items/private-id?key=private-key"
+			if tc.manualProfile {
+				route, path = "/api/daemon/profile/:kind", "/api/daemon/profile/cpu"
+			}
+			engine.GET(route, func(c *gin.Context) {
 				if tc.handler != nil {
 					tc.handler(c)
 				}
@@ -168,7 +174,7 @@ func TestSlowRequestLog(t *testing.T) {
 				httptest.NewRequestWithContext(
 					t.Context(),
 					http.MethodGet,
-					"/items/private-id?key=private-key",
+					path,
 					http.NoBody,
 				),
 			)
@@ -176,8 +182,12 @@ func TestSlowRequestLog(t *testing.T) {
 				t.Fatalf("response = %d %q", rec.Code, rec.Body.String())
 			}
 			if tc.slow {
-				if calls != 1 || !strings.Contains(logs.String(), "level=INFO") ||
-					!strings.Contains(logs.String(), "/items/:id") ||
+				wantCalls := 1
+				if tc.manualProfile {
+					wantCalls = 0
+				}
+				if calls != wantCalls || !strings.Contains(logs.String(), "level=INFO") ||
+					!strings.Contains(logs.String(), route) ||
 					strings.Contains(logs.String(), "private-") {
 					t.Fatalf("calls = %d, log = %q", calls, logs.String())
 				}

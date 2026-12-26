@@ -129,7 +129,7 @@ func (l *RequestLog) write(ctx context.Context, logger *slog.Logger, c *gin.Cont
 	}
 	level := l.level(method, target, status, notes, ctx.Err() != nil)
 	elapsed := time.Since(started)
-	if observeSlowRequest(elapsed, notes, c.Writer.Header()) && method == http.MethodGet &&
+	if observeSlowRequest(elapsed, notes, c.Writer.Header(), route) && method == http.MethodGet &&
 		status >= http.StatusOK && status < http.StatusMultipleChoices && level == slog.LevelDebug {
 		level = slog.LevelInfo
 	}
