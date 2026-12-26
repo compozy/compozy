@@ -45,6 +45,7 @@ type daemonRuntimeWorkers struct {
 	providerAuthStartup   *ownedWorkerGroup
 	mcpDeclarations       *ownedWorkerGroup
 	mcpAuthRenewal        *ownedWorkerGroup
+	mcpStatusRefresh      *ownedWorkerGroup
 	terminalWindows       *ownedWorkerGroup
 	archivedTerminals     *ownedWorkerGroup
 	sessionMoves          *ownedWorkerGroup
@@ -52,6 +53,8 @@ type daemonRuntimeWorkers struct {
 }
 
 func (w daemonRuntimeWorkers) shutdown(ctx context.Context, errs *[]error) {
+	appendWrappedError(errs, "daemon: stop MCP status refresh",
+		stopOwnedWorker(ctx, mcpStatusRefreshLabel, w.mcpStatusRefresh))
 	appendWrappedError(errs, "daemon: stop session storage conversion",
 		stopOwnedWorker(ctx, sessionStorageWorkerLabel, w.sessionStorage))
 	appendWrappedError(

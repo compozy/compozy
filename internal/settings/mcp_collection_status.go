@@ -70,9 +70,9 @@ func (s *service) populateMCPServerStatuses(
 					target,
 					entry.Server,
 					func(probe context.Context) {
-						s.mcpProbeMu.RLock()
-						defer s.mcpProbeMu.RUnlock()
-						if s.mcpProbeGeneration == *refreshGeneration && probe.Err() == nil {
+						// The runtime cancels registered probes when enablement changes.
+						// The snapshot also rejects work registered after the change.
+						if s.mcpProbeSnapshot(false) == *refreshGeneration && probe.Err() == nil {
 							// The runtime owns both the successful observation and failure accounting.
 							_, _ = s.mcpRuntime.MCPServerRuntimeStatus(probe, target, entry.Server)
 						}
@@ -90,6 +90,12 @@ func (s *service) populateMCPServerStatuses(
 		setMCPRuntimeObservation(item, entry.Server, status)
 	}
 	return nil
+}
+
+func (s *service) invalidateMCPRuntimeStatus(target mcpauth.Target) {
+	if runtime, ok := s.mcpRuntime.(MCPRefreshingRuntimeProvider); ok {
+		runtime.InvalidateMCPServerRuntimeStatus(target)
+	}
 }
 
 func setMCPRuntimeObservation(item *MCPServerItem, server compozyconfig.MCPServer, status MCPServerRuntimeStatus) {

@@ -25,6 +25,8 @@ Ramificações, sessões retomadas e sessões filhas também usam o conjunto atu
 ## A descoberta de servidores ocorre em segundo plano
 
 As configurações mostram o último status conhecido de cada servidor durante a verificação em segundo plano.
+Quando você altera a aprovação ou reativa um servidor, as configurações descartam o status anterior.
+Você pode desativar um servidor durante uma verificação em segundo plano. O daemon cancela a verificação.
 Use `compozy mcp list --compozy-only -o json` para aguardar o status atual.
 
 Uma nova sessão pode iniciar enquanto um servidor se conecta ou lista suas ferramentas. O CompozyOS anuncia as ferramentas que já conhece e atualiza o catálogo à medida que cada servidor termina a descoberta. O controle MCP da sessão indica se a descoberta de um servidor está pendente ou falhou.

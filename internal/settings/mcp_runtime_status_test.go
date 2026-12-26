@@ -393,6 +393,62 @@ func TestMCPServerCollectionBoundsRuntimeProbes(t *testing.T) {
 		}
 	})
 
+	t.Run("Should disable a server before its background refresh returns", func(t *testing.T) {
+		t.Parallel()
+		home := testHomePaths(t)
+		writeFile(t, home.ConfigFile, "[[mcp_servers]]\nname = 'echo'\ncommand = 'echo'\n")
+		db, err := openSettingsTestGlobalDB(t.Context(), t, filepath.Join(t.TempDir(), "registry.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		runtime := &refreshingMCPRuntimeProvider{
+			blockingMCPRuntimeProvider: newBlockingMCPRuntimeProvider(),
+		}
+		svc := testService(t, home, Dependencies{
+			MCPRuntime: runtime, ApplyRecords: NewConfigApplyRecordRepository(db.DB(), nil),
+		}).(*service)
+		_, err = svc.ListCollection(t.Context(), CollectionRequest{
+			Collection: CollectionMCPServers, CachedRuntimeStatus: true, RefreshRuntimeStatus: true,
+		})
+		if err != nil || runtime.probe == nil {
+			t.Fatalf("background refresh was not scheduled: %v", err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			runtime.probe(ctx)
+		}()
+		select {
+		case <-runtime.entered:
+		case <-done:
+			t.Fatal("background refresh did not reach the server")
+		}
+		disabled := make(chan error, 1)
+		go func() {
+			_, err := svc.SetMCPServerEnabled(t.Context(), MCPAuthTargetRequest{Scope: ScopeUser, Name: "echo"}, false)
+			disabled <- err
+		}()
+		select {
+		case err := <-disabled:
+			if err != nil || runtime.invalidated != (mcpauth.Target{Scope: mcpauth.ScopeUser, ServerName: "echo"}) {
+				t.Fatalf("disable invalidated %+v, err = %v", runtime.invalidated, err)
+			}
+		case <-time.After(time.Second):
+			cancel()
+			<-done
+			t.Fatalf("disable waited for the background refresh: %v", <-disabled)
+		}
+		cancel()
+		<-done
+		close(runtime.release)
+		runtime.probe(t.Context())
+		if runtime.startedCount() != 1 {
+			t.Fatal("a probe queued before disable still contacted the server")
+		}
+	})
+
 	t.Run("Should probe no more than four configured MCP servers concurrently", func(t *testing.T) {
 		t.Parallel()
 
@@ -1241,6 +1297,23 @@ type fakeMCPRuntimeProvider struct {
 }
 
 var errBlockingMCPRuntime = errors.New("blocking MCP runtime failure")
+
+type refreshingMCPRuntimeProvider struct {
+	*blockingMCPRuntimeProvider
+	probe       func(context.Context)
+	invalidated mcpauth.Target
+}
+
+func (f *refreshingMCPRuntimeProvider) MCPServerRefreshingRuntimeStatus(
+	_ context.Context, _ mcpauth.Target, _ compozyconfig.MCPServer, probe func(context.Context),
+) (MCPServerRuntimeStatus, error) {
+	f.probe = probe
+	return MCPServerRuntimeStatus{Checking: true}, nil
+}
+
+func (f *refreshingMCPRuntimeProvider) InvalidateMCPServerRuntimeStatus(target mcpauth.Target) {
+	f.invalidated = target
+}
 
 type blockingMCPRuntimeProvider struct {
 	entered  chan string

@@ -162,6 +162,7 @@ type MCPCachedRuntimeProvider interface {
 
 // MCPRefreshingRuntimeProvider coalesces stale observations by definition and caller scope.
 type MCPRefreshingRuntimeProvider interface {
+	InvalidateMCPServerRuntimeStatus(mcpauth.Target)
 	MCPServerRefreshingRuntimeStatus(
 		context.Context, mcpauth.Target, compozyconfig.MCPServer, func(context.Context),
 	) (MCPServerRuntimeStatus, error)

@@ -67,6 +67,10 @@ func (s *service) setManualMCPServerEnabled(
 			fmt.Errorf("settings: MCP server %q has no declaration in this file", req.Name),
 		)
 	}
+	runtimeTarget, err := mcpAuthTargetForSource(entry)
+	if err != nil {
+		return MCPServerItem{}, err
+	}
 	if _, err := s.ensureActiveConfigState(ctx); err != nil {
 		return MCPServerItem{}, err
 	}
@@ -102,6 +106,7 @@ func (s *service) setManualMCPServerEnabled(
 		)
 	}
 	s.mcpProbeGeneration++
+	s.invalidateMCPRuntimeStatus(runtimeTarget)
 	if err := s.applyManualMCPEnablement(ctx, req, kind, target.Path()); err != nil {
 		return MCPServerItem{}, err
 	}
@@ -179,6 +184,7 @@ func (s *service) setPublishedMCPServerEnabled(
 		return MCPServerItem{}, found, err
 	}
 	s.mcpProbeGeneration++
+	s.invalidateMCPRuntimeStatus(definition.Target)
 	var item mcpCollectionItem
 	if req.Owner == "" || req.Owner == mcpManualOwner {
 		item = publishedMCPCollectionItem(&definition, req)
@@ -206,6 +212,7 @@ func (s *service) setExtensionMCPServerEnabled(
 		return MCPServerItem{}, err
 	}
 	s.mcpProbeGeneration++
+	s.invalidateMCPRuntimeStatus(definition.Target)
 	item := extensionMCPCollectionItem(&definition)
 	s.enrichMCPEnablementResult(ctx, &item.item, item.entry)
 	return item.item, nil

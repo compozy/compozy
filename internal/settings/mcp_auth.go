@@ -467,6 +467,7 @@ func (s *service) approveMCPAuthBegin(
 			if _, consentErr = s.mcpConsent.ApproveMCP(ctx, consent, req.DefinitionDigest, false); consentErr != nil {
 				return consentErr
 			}
+			s.invalidateMCPRuntimeStatus(target)
 		}
 	}
 	return nil
