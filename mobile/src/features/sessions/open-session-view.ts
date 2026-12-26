@@ -24,7 +24,6 @@ export function composerAccess(
     runtime?.status === "unbound" && !runtime.generation && !runtime.acp_session_id;
   return {
     reachable,
-    beforeFirstTurn,
     canOpenRuntime:
       Boolean(summary) && (reachable || (beforeFirstTurn && connection === "connecting")),
   };

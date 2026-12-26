@@ -60,16 +60,7 @@ Walk (E2E-005, US-016):
     The computer still has one new session. Its transcript is empty.
 11. Repeat step 1 with one tap on **Start** on v0.8.17. Confirm that the session opens.
 12. Repeat the sheet and error checks in English and Brazilian Portuguese.
-13. On the previous phone build, interrupt a start after the computer accepts the first message.
-    Wait for more than one page of transcript entries.
-    Upgrade the phone after ten minutes. Start a different project. Its composer stays empty.
-    Select the original choices. The original session opens with one copy of the message.
-    Check that no retry appears before or after you load the oldest page.
-    Confirm that the composer does not offer the same text as a draft.
-14. On the previous build, type a draft in **New session**. Close the sheet before you start.
-    Upgrade the phone. Start a session. The composer stays empty.
-    Tap **Restore previous draft here**. The text appears only in this composer.
-15. Send a prompt that requires permission. Dismiss the keyboard. Answer the permission request.
+13. Send a prompt that requires permission. Dismiss the keyboard. Answer the permission request.
     Confirm that the keyboard stays closed when the composer returns.
 
 QA impact 2026-12-26: creation and the first message are separate. Added runtime selection,

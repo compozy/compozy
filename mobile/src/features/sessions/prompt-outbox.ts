@@ -36,8 +36,6 @@ export interface SendOptions {
 
 interface OutboxItem {
   send: PromptSend;
-  /** A recovered send keeps its identity in storage until the computer accounts for it. */
-  clearRecovery?: () => void;
   /** Its local images show until the transcript has the message. */
   draft: ComposerDraft;
   takeBack: SendOptions["takeBack"];
@@ -94,23 +92,6 @@ export class PromptOutbox {
   private unsentText = "";
 
   constructor(private readonly deps: PromptOutboxDeps) {}
-
-  /** Wait for transcript or queue confirmation. Only an explicit retry sends the message. */
-  recover({ send, clear }: { send: PromptSend; clear(): void }) {
-    if (this.find(send.messageId)) return;
-    const draft = { text: send.text, attachments: [], imageUris: [] };
-    this.setItems([
-      ...this.items,
-      {
-        send: failPromptSend(send),
-        draft,
-        takeBack: undefined,
-        waiting: false,
-        refused: false,
-        clearRecovery: clear,
-      },
-    ]);
-  }
 
   /** Connects a screen. The returned function disconnects it, and the unsent prompts stay. */
   open(view: PromptOutboxView): () => void {
@@ -189,15 +170,11 @@ export class PromptOutbox {
   }
 
   /** The prompts below the transcript: on their way, or not sent. */
-  outgoing(queue: readonly QueuedInput[], atStart: boolean): OutgoingPrompt[] {
+  outgoing(queue: readonly QueuedInput[]): OutgoingPrompt[] {
     const waiting = new Set(queue.map(input => input.message_id));
-    return (
-      this.items
-        // A recovered message can already be on a page the phone has not loaded yet.
-        .filter(item => !item.clearRecovery || atStart)
-        .filter(({ send }) => send.status !== "queued" && !waiting.has(send.messageId))
-        .map(present)
-    );
+    return this.items
+      .filter(({ send }) => send.status !== "queued" && !waiting.has(send.messageId))
+      .map(present);
   }
 
   /** The prompts above the field: the computer's queue, then the ones that it does not list yet. */
@@ -296,15 +273,8 @@ export class PromptOutbox {
 
   /** Only the typed text goes to the disk. A quote is transcript content (Business Rule 35). */
   private setItems(items: OutboxItem[]) {
-    const recovery = this.items.find(item => item.clearRecovery && isUnsent(item));
     this.items = items;
-    const unsent = items.filter(isUnsent);
-    if (recovery && !unsent.some(item => item.send.messageId === recovery.send.messageId)) {
-      recovery.clearRecovery?.();
-    }
-    const text = joinText(
-      ...unsent.filter(item => !item.clearRecovery).map(({ draft }) => draft.text)
-    );
+    const text = joinText(...items.filter(isUnsent).map(({ draft }) => draft.text));
     if (text === this.unsentText) return;
     this.unsentText = text;
     this.deps.unsent.write(text);

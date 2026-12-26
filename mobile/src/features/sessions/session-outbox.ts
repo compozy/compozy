@@ -3,7 +3,6 @@ import type { SessionRef, SessionsApi } from "@/data/sessions";
 
 import { joinText } from "./composer/composer-store";
 import { createDraftStorage } from "./composer/draft-storage";
-import { pendingStartPrompt } from "./new-session/start-attempt";
 import { PromptOutbox } from "./prompt-outbox";
 
 export interface SessionOutboxDeps {
@@ -26,11 +25,7 @@ export function sessionOutbox(ref: SessionRef, deps: SessionOutboxDeps): PromptO
   outboxes.set(api, known);
   const key = `${ref.computerId}:${ref.sessionId}`;
   const open = known.get(key);
-  const recovery = pendingStartPrompt(storage, ref);
-  if (open) {
-    if (recovery) open.recover(recovery);
-    return open;
-  }
+  if (open) return open;
 
   const unsent = createDraftStorage(storage, ref, "unsent");
   const text = unsent.read();
@@ -46,7 +41,6 @@ export function sessionOutbox(ref: SessionRef, deps: SessionOutboxDeps): PromptO
     discardImage,
     unsent,
   });
-  if (recovery) outbox.recover(recovery);
   known.set(key, outbox);
   return outbox;
 }

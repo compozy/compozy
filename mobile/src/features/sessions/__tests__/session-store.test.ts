@@ -1,9 +1,4 @@
-import {
-  createPromptSend,
-  type PromptSend,
-  type SendPromptResult,
-  type SessionStreamCursor,
-} from "@compozy/client-core";
+import type { PromptSend, SendPromptResult, SessionStreamCursor } from "@compozy/client-core";
 import { AppState, type AppStateStatus, type NativeEventSubscription } from "react-native";
 
 import { ComputerApiError, SUSPENDED_CODE } from "@/data/api-error";
@@ -296,35 +291,6 @@ describe("SessionStore transcript (US-013)", () => {
     await paint();
     expect(seen).toEqual([1]);
     leave();
-    stop();
-  });
-
-  it("Should wait for older pages before offering a recovered prompt for retry", async () => {
-    const { stop: leave, open, api, sent } = setup();
-    leave();
-    const newest = await api.transcript!(REF);
-    const entries = fixtureTranscript([userMessage("first", "Start here")]).map(entry => ({
-      ...entry,
-      sequence: 5,
-      start_sequence: 5,
-    }));
-    api.transcript = async (_ref, query) =>
-      query?.beforeSequence
-        ? { ...newest, entries, has_older: false }
-        : { ...newest, has_older: true, next_before_sequence: 10 };
-    const { store, stop } = open();
-    const clear = jest.fn();
-    store.outbox.recover({ send: createPromptSend({ text: "Start here" }, () => "first"), clear });
-    await advance(0);
-    expect(store.getSnapshot().atStart).toBe(false);
-    expect(store.getSnapshot().outgoing).toEqual([]);
-    expect(clear).not.toHaveBeenCalled();
-
-    await store.loadOlder();
-    expect(store.getSnapshot().atStart).toBe(true);
-    expect(store.getSnapshot().outgoing).toEqual([]);
-    expect(clear).toHaveBeenCalledTimes(1);
-    expect(sent).toEqual([]);
     stop();
   });
 

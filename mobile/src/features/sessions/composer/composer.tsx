@@ -27,7 +27,6 @@ export type { ImageSource };
 export interface ComposerProps {
   autoFocus?: boolean;
   onFocus?: () => void;
-  onRestoreDraft?: () => void;
   computerName?: string;
   text: string;
   /** A part of the transcript that goes with the message. */
@@ -83,7 +82,6 @@ const NO_COMMANDS: readonly SlashCommand[] = [];
 export function Composer({
   autoFocus = false,
   onFocus,
-  onRestoreDraft,
   computerName,
   text,
   quote = null,
@@ -129,7 +127,6 @@ export function Composer({
   return (
     <View className="gap-2 bg-background px-3 pt-2" style={{ paddingBottom: bottomInset + 8 }}>
       <ComposerStatus
-        onRestoreDraft={onRestoreDraft}
         turnRunning={turnRunning}
         stopping={stopping}
         workingSince={workingSince}

@@ -1,4 +1,3 @@
-import { createPromptSend } from "@compozy/client-core";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 import type { ReactNode } from "react";
 
@@ -10,7 +9,6 @@ import { createMemoryStore } from "@/data/key-value-store";
 import type { SessionsApi, SessionSummary } from "@/data/sessions";
 
 import { createDraftStorage } from "../../composer/draft-storage";
-import { sessionOutbox } from "../../session-outbox";
 import { createLastChoices } from "../last-choices";
 import { createAttemptStorage } from "../start-attempt";
 import {
@@ -37,13 +35,12 @@ function setup() {
     async () => fixtureStudioSessions[0]!
   );
   const sendPrompt = jest.fn(async () => ({}) as Awaited<ReturnType<SessionsApi["sendPrompt"]>>);
-  const get = jest.fn(async () => fixtureStudioSessions[0]!);
-  const api = { create, sendPrompt, get };
+  const api = { create, sendPrompt };
   const store = createMemoryStore();
   let id = 0;
   const openSheet = () => new SessionStarter(api, () => `id_${++id}`, createAttemptStorage(store));
   const keys = () => create.mock.calls.map(([, input]) => input.idempotencyKey);
-  return { create, get, store, sendPrompt, openSheet, keys };
+  return { create, store, sendPrompt, openSheet, keys };
 }
 
 describe("SessionStarter", () => {
@@ -90,108 +87,33 @@ describe("SessionStarter", () => {
     }
   });
 
-  const oldRef = { computerId: INPUT.computerId, workspaceId: INPUT.projectId, sessionId: "old" };
-  function oldApp(ref: typeof oldRef | null, startedAt = Date.now()) {
-    const sheet = setup();
-    const ids = ["message", "prompt-key"];
-    const send = createPromptSend({ text: "Old draft" }, () => ids.shift()!);
-    sheet.store.set(
+  it("Should move the test build draft once after creation without replaying the old start", async () => {
+    const { create, keys, openSheet, sendPrompt, store } = setup();
+    store.set("new-session.draft", "Old draft");
+    store.set(
       "new-session.attempt",
       JSON.stringify({
         choice: JSON.stringify([INPUT.computerId, INPUT.projectId, INPUT.agentName]),
         key: "previous",
-        startedAt,
-        ref,
-        send,
+        startedAt: Date.now(),
+        ref: { computerId: INPUT.computerId, workspaceId: INPUT.projectId, sessionId: "old" },
+        send: { text: "Old draft" },
       })
     );
-    sheet.store.set("new-session.draft", "Old draft");
-    const openSession = () => {
-      const { sessions } = createFixtureDataSource({ latencyMs: 0 });
-      const deliver = jest.spyOn(sessions, "sendPrompt").mockImplementation(sheet.sendPrompt);
-      const outbox = sessionOutbox(oldRef, {
-        api: sessions,
-        storage: sheet.store,
-        createId: () => "fresh",
-        discardImage: jest.fn(),
-      });
-      return { outbox, deliver };
-    };
-    return { ...sheet, openSession };
-  }
-
-  it("Should reconcile an accepted prompt without offering it as a new draft", async () => {
-    const { create, get, sendPrompt, openSheet, store, openSession } = oldApp(oldRef);
-    await expect(openSheet().start(INPUT)).resolves.toEqual(oldRef);
-    expect(get).toHaveBeenCalledWith(oldRef);
-    expect(create).not.toHaveBeenCalled();
-    const { outbox } = openSession();
-    outbox.settle(new Set(["message"]));
-    expect(outbox.outgoing([], true)).toEqual([]);
-    expect(openSession().outbox.outgoing([], true)).toEqual([]);
-    expect(sendPrompt).not.toHaveBeenCalled();
-    expect(createDraftStorage(store, oldRef).read()).toBe("");
-    expect(store.getString("new-session.draft")).toBeUndefined();
-  });
-
-  it("Should keep the session and prompt identity after the creation key expires", async () => {
-    const { openSheet, openSession, store, get, keys } = oldApp(oldRef, Date.now() - 600_000);
-    const other = await openSheet().start({ ...INPUT, projectId: "ws_docs" });
-    expect(createDraftStorage(store, other).read()).toBe("");
-    expect(store.getString("new-session.draft")).toBe("Old draft");
-    await expect(openSheet().start(INPUT)).resolves.toEqual(oldRef);
-    expect(get).toHaveBeenCalledWith(oldRef);
-    expect(keys()).toEqual(["id_1"]);
-    expect(openSession().outbox.outgoing([], true)).toMatchObject([
-      { id: "message", status: "failed" },
-    ]);
-    const { outbox, deliver } = openSession();
-    expect(deliver).not.toHaveBeenCalled();
-    outbox.retry("message");
-    expect(deliver).toHaveBeenCalledWith(
-      oldRef,
-      expect.objectContaining({
-        text: "Old draft",
-        messageId: "message",
-        idempotencyKey: "prompt-key",
-      })
-    );
-  });
-
-  it("Should leave a newer global draft unassigned", async () => {
-    const { openSheet, openSession, store } = oldApp(oldRef);
-    store.set("new-session.draft", "Another project");
-    await openSheet().start(INPUT);
-    expect(createDraftStorage(store, oldRef).read()).toBe("");
-    expect(openSession().outbox.outgoing([], true)).toEqual([]);
-    expect(store.getString("new-session.draft")).toBe("Another project");
-  });
-
-  it("Should retry an unanswered old create with its key and no prompt", async () => {
-    const { keys, openSheet, sendPrompt, store } = oldApp(null);
-    const ref = await openSheet().start(INPUT);
-    expect(keys()).toEqual(["previous"]);
-    expect(sendPrompt).not.toHaveBeenCalled();
-    expect(createDraftStorage(store, ref).read()).toBe("Old draft");
-  });
-
-  it("Should rotate an expired key without moving the old draft to another session", async () => {
-    const { keys, openSheet, store } = oldApp(null, Date.now() - 600_000);
-    const ref = await openSheet().start(INPUT);
-    expect(keys()).toEqual(["id_1"]);
-    expect(createDraftStorage(store, ref).read()).toBe("");
-    expect(store.getString("new-session.draft")).toBe("Old draft");
-  });
-
-  it("Should replace an old session only after the computer confirms it is gone", async () => {
-    const { get, openSheet, keys } = oldApp(oldRef);
-    get
-      .mockRejectedValueOnce(NO_ANSWER)
-      .mockRejectedValueOnce(new ComputerApiError({ status: 404 }));
+    create.mockRejectedValueOnce(NO_ANSWER);
     await expect(openSheet().start(INPUT)).rejects.toThrow();
-    expect(keys()).toEqual([]);
-    await openSheet().start(INPUT);
-    expect(keys()).toEqual(["id_1"]);
+    expect(store.getString("new-session.draft")).toBe("Old draft");
+
+    const first = await openSheet().start(INPUT);
+    expect(keys()).toEqual(["id_1", "id_1"]);
+    expect(createDraftStorage(store, first).read()).toBe("Old draft");
+    expect(store.getString("new-session.draft")).toBeUndefined();
+    expect(store.getString("new-session.attempt")).toBeUndefined();
+
+    create.mockResolvedValueOnce({ ...fixtureStudioSessions[0]!, id: "second" });
+    const second = await openSheet().start(INPUT);
+    expect(createDraftStorage(store, second).read()).toBe("");
+    expect(sendPrompt).not.toHaveBeenCalled();
   });
 });
 

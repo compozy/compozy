@@ -10,7 +10,6 @@ import { useDataSource } from "@/data/data-source-context";
 import { sessionRuntimeProjection } from "@/data/session-runtime";
 import type { SessionRef } from "@/data/sessions";
 
-import { previousDraftAction } from "../new-session/start-attempt";
 import { composerAccess, type OpenSessionView } from "../open-session-view";
 import type { SessionStore } from "../session-store";
 import type { ComposerProps, ImageSource } from "./composer";
@@ -64,10 +63,7 @@ export function useSessionComposer({
   const { summary, queued, stopping, feedback, contextPercent } = view;
   const turnRunning = summary?.turn_running ?? false;
   const runtime = sessionRuntimeProjection(summary?.runtime);
-  const { reachable, canOpenRuntime, beforeFirstTurn } = composerAccess(
-    summary,
-    view.stream.connection
-  );
+  const { reachable, canOpenRuntime } = composerAccess(summary, view.stream.connection);
 
   useEffect(() => {
     store.outbox.takeRefused().forEach(composer.rejoin);
@@ -200,7 +196,6 @@ export function useSessionComposer({
         store.clearFeedback();
       },
       onPickCommand: command => composer.setText(`${commandToken(command)} `),
-      onRestoreDraft: beforeFirstTurn ? previousDraftAction(storage, composer) : undefined,
       onOpenRuntime: canOpenRuntime ? openRuntime : undefined,
       onQueueAction: queueAction,
       onCancelEdit: composer.endEdit,

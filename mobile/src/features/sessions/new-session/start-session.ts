@@ -57,31 +57,18 @@ export function chooseAgent(
 /** A retry uses the same creation key even after the user closes the sheet. */
 export class SessionStarter {
   constructor(
-    private readonly api: Pick<SessionsApi, "create" | "get">,
+    private readonly api: Pick<SessionsApi, "create">,
     private readonly createId: () => string,
     private readonly stored: AttemptStorage
   ) {}
 
   async start({ computerId, projectId, agentName }: StartInput): Promise<SessionRef> {
     const choice = JSON.stringify([computerId, projectId, agentName]);
-    const saved = this.stored.find(choice);
-    if (
-      saved?.ref &&
-      saved.ref.computerId === computerId &&
-      saved.ref.workspaceId === projectId &&
-      saved.ref.sessionId
-    ) {
-      try {
-        await this.api.get(saved.ref);
-        this.stored.finish(saved.key, saved.ref);
-        return saved.ref;
-      } catch (cause) {
-        if (toComputerApiError(cause).status !== 404) throw cause;
-        // The session from the old app no longer exists. Its key still names that session.
-      }
-    }
-    const attempt =
-      saved && !saved.ref ? saved : { choice, key: this.createId(), startedAt: Date.now() };
+    const attempt = this.stored.find(choice) ?? {
+      choice,
+      key: this.createId(),
+      startedAt: Date.now(),
+    };
     this.stored.save(attempt);
     const session = await this.api.create(computerId, {
       workspaceId: projectId,
