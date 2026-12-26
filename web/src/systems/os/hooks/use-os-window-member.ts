@@ -29,6 +29,10 @@ export function useOsWindowMember(windowId: string) {
       tabId: window.tabId,
       shown: window.shown,
       inSplit: window.inSplit,
+      canHideTerminal:
+        window.app === "terminal" &&
+        Boolean(window.instanceKey) &&
+        (!window.pinned || window.inSplit),
     };
   }, shallowEqual);
   const focused = useDesktop(state => state.focusedId === windowId);
@@ -66,6 +70,9 @@ export function useOsWindowMember(windowId: string) {
       }
     },
     close: () => void coordinator.userClose(windowId),
+    hideTerminal: win?.canHideTerminal
+      ? () => void coordinator.userClose(windowId, true)
+      : undefined,
     unsplit: () => manager.unsplitWindow(windowId),
   };
 }

@@ -232,6 +232,7 @@
     "shell_window_2": "{title} window",
     "shell_loading_2": "Loading",
     "shell_move_to_new_tab": "Move to new tab",
+    "shell_hide_terminal": "Hide terminal",
     "shell_close_window": "Close window",
     "shell_current": "{name} (current)",
     "shell_folder_not_found": "{label}, Folder not found",

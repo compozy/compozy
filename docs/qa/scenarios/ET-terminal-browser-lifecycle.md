@@ -16,6 +16,15 @@ last_report: docs/qa/reports/2026-09-04-terminal-shared-control.md
 overlaps:
 ---
 
+## Hide and reopen a terminal
+
+1. Run `cat` in a Terminal window. Record its ID and enter a line of text.
+2. Select **Hide terminal** (−). Expect the window to disappear without a close dialog.
+3. Check `compozy terminal list`. The same terminal must still run `cat`.
+4. Select **Reopen closed tab**. Check the ID, previous output and response to a second line.
+5. Repeat with an idle shell. Check that the shell keeps its working directory.
+6. Select **Close window** (×) during `cat`. Expect confirmation. Cancel and check that the command continues.
+
 ## Close only the observed idle prompt (PR #2394)
 
 1. Keep a second viewer attached. Leave Bash, Zsh, or Fish idle after navigation, a focus change, or Ctrl+L.

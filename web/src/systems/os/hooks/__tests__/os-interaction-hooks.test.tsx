@@ -764,25 +764,56 @@ describe("usePaletteTabs", () => {
 });
 
 describe("useOsWindowMember", () => {
-  it("Should retain the app surface on geometry changes and publish member changes", () => {
+  function memberFixture() {
     const shell = createShell();
     const queryClient = new QueryClient();
     queryClient.setQueryData(workspaceKeys.list(), []);
     queryClient.setQueryData(statusKeys.current(), { daemon: {} });
     const ShellProvider = shell.wrapper;
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <ShellProvider>{children}</ShellProvider>
+      </QueryClientProvider>
+    );
+    return { shell, queryClient, wrapper };
+  }
+
+  it("Should hide only an assigned terminal that can leave its tab", () => {
+    const { shell, queryClient, wrapper } = memberFixture();
+    const id = "window:primary";
+    const { result, unmount } = renderHook(() => useOsWindowMember(id), { wrapper });
+    const show = (patch: Partial<OsWindow>) => {
+      act(() => shell.setRuntimeState({ windows: { [id]: windowFixture(id, patch) } }));
+    };
+
+    show({ app: "session", instanceKey: "session-a" });
+    expect(result.current.hideTerminal).toBeUndefined();
+    show({ app: "terminal" });
+    expect(result.current.hideTerminal).toBeUndefined();
+    const terminal = { app: "terminal", instanceKey: "term-a", pinned: true } as const;
+    show(terminal);
+    expect(result.current.hideTerminal).toBeUndefined();
+    show({ ...terminal, inSplit: true });
+    result.current.hideTerminal?.();
+    expect(shell.controller.closeWindow).toHaveBeenCalledExactlyOnceWith(id, true);
+    show({ ...terminal, pinned: false });
+    result.current.hideTerminal?.();
+    expect(shell.controller.closeWindow).toHaveBeenNthCalledWith(2, id, true);
+    result.current.close();
+    expect(shell.controller.closeWindow).toHaveBeenNthCalledWith(3, id, false);
+    unmount();
+    queryClient.clear();
+  });
+
+  it("Should retain the app surface on geometry changes and publish member changes", () => {
+    const { shell, queryClient, wrapper } = memberFixture();
     let renders = 0;
     const { result, unmount } = renderHook(
       () => {
         renders += 1;
         return useOsWindowMember("window:primary");
       },
-      {
-        wrapper: ({ children }) => (
-          <QueryClientProvider client={queryClient}>
-            <ShellProvider>{children}</ShellProvider>
-          </QueryClientProvider>
-        ),
-      }
+      { wrapper }
     );
     const initialRenders = renders;
     const primary = shell.state.windows["window:primary"]!;

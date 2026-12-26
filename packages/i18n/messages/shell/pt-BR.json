@@ -232,6 +232,7 @@
     "shell_window_2": "Janela de {title}",
     "shell_loading_2": "Carregando",
     "shell_move_to_new_tab": "Mover para nova aba",
+    "shell_hide_terminal": "Ocultar terminal",
     "shell_close_window": "Fechar janela",
     "shell_current": "{name} (atual)",
     "shell_folder_not_found": "{label}, pasta não encontrada",

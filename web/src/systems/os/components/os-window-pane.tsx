@@ -61,6 +61,7 @@ export const OsWindowPane = memo(function OsWindowPane({ windowId }: { windowId:
       leading={projectBadgeLead(app, windowBinding.badge, windowId)}
       focused={focused}
       onClose={member.close}
+      onHideTerminal={member.hideTerminal}
       onUnsplit={win.inSplit ? member.unsplit : undefined}
       slotStore={ensureWindowSlotStore(windowId)}
       // The runtime animates in-window drills against this one named body.

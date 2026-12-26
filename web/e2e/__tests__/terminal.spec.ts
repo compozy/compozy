@@ -345,6 +345,49 @@ async function closeAllTabsFrom(page: Page, windowId: string): Promise<void> {
   await page.getByRole("menuitem", { name: "All tabs", exact: true }).click();
 }
 
+test("E2E-020: Hide terminal keeps the command running and restores the same terminal", async ({
+  appPage,
+  runtime,
+  browserArtifacts,
+}) => {
+  assertLaunchRuntime(runtime);
+  const workspace = await runtimeWorkspace(runtime);
+  await ensureProjectWorkspace(appPage, runtime);
+  const terminal = await openAppWindow(appPage, "Terminal", "terminal");
+  const id = await visibleTerminalPaneID(terminal);
+  const tab = tabOfWindow(appPage, await windowID(terminal));
+  await startForegroundWork(appPage, runtime, terminal, workspace.id, id);
+
+  const hide = terminal.getByRole("button", { name: "Hide terminal" });
+  const root = appPage.locator("html");
+  for (const theme of ["dark", "light"]) {
+    if ((await root.getAttribute("data-theme")) !== theme) {
+      await appPage.locator("button[data-resolved-theme]:visible").click();
+    }
+    await expect(root).toHaveAttribute("data-theme", theme);
+    for (const width of [320, 2560]) {
+      await appPage.setViewportSize({ width, height: width === 320 ? 800 : 1440 });
+      await expect(hide).toBeInViewport({ ratio: 1 });
+      await expect(terminal.getByRole("button", { name: "Close window" })).toBeInViewport({
+        ratio: 1,
+      });
+      await browserArtifacts.captureScreenshot(`hide-terminal-${theme}-${width}`, appPage);
+    }
+  }
+
+  await hide.click();
+  await expect(tab).toHaveCount(0);
+  await expect(terminal).toHaveCount(0);
+  await expect(appPage.getByTestId("terminal-close-dialog")).toBeHidden();
+  expect((await terminalActivity(runtime, workspace.id, id)).state).toBe("busy");
+
+  await appPage.keyboard.press("ControlOrMeta+Shift+T");
+  await expect(tab).toBeVisible();
+  await expect(terminal.getByTestId(`terminal-pane-${id}`)).toBeVisible();
+  await interactiveTerminalLog(terminal);
+  expect((await terminalActivity(runtime, workspace.id, id)).state).toBe("busy");
+});
+
 test("E2E-020: an idle prompt closes without a dialog and a changed group stays open", async ({
   appPage,
   runtime,
