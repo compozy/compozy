@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/cdp"
+	"github.com/compozy/compozy/internal/browser/driver"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/browser/wire"
 	"github.com/compozy/compozy/internal/monitor"
@@ -3495,7 +3496,7 @@ func TestBrowserService(t *testing.T) {
 	t.Run("Should refuse an event that takes the queue over its byte limit", func(t *testing.T) {
 		t.Parallel()
 		var q eventQueue
-		for range driverEventCapacity {
+		for range driver.EventCapacity {
 			if !q.add(CDPEvent{Method: cdpFetchRequestPaused}, RuntimeHeadless) {
 				t.Fatal("The queue refused an event below the driver capacity.")
 			}

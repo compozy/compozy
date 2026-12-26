@@ -5,6 +5,7 @@
 - **Latency.** Preload the Start list for its actual owner. Refresh only the affected Browser lists after a page opens.
   The daemon reuses the validated layout only for an identical stored value. It still checks the revision on every write.
   Reconciliation copies changed collections. A layout update counts workspace keys only when it inserts a new key.
+  The desktop and headless drivers now accept the same event burst. An overflow still stops a page before it can lose a required event.
 - **User data.** Close personal pages only after the last window for that Browser closes. Preserve pinned, shared and session pages.
   Keep the existing leave prompt, tab identity, recovery policy and workspace, profile and computer boundaries.
 - **Native tools, hooks, extensions and config.** The existing open, close, wake and window commands retain their contracts.

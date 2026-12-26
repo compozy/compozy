@@ -763,6 +763,29 @@ func TestRelay(t *testing.T) {
 		}
 		must(t, r.Close())
 	})
+	t.Run("Should keep a burst of page requests in order until the subscriber runs", func(t *testing.T) {
+		t.Parallel()
+		r, socket := connect(t, &Hub{})
+		d := attach(t, r, socket)
+		events, err := d.SubscribeEvents(t.Context())
+		must(t, err)
+		methods := []string{"Network.requestWillBeSent", "Network.responseReceived", "Network.loadingFinished"}
+		for range 50 {
+			for _, method := range methods {
+				must(t, send(t, r, &Envelope{Type: "cdp_event", TabID: "tab", DriverGen: 1, Method: method}))
+			}
+		}
+		if got := len(events); got != 50*len(methods) {
+			t.Fatalf("received %d events for 50 page requests", got)
+		}
+		for range 50 {
+			for _, method := range methods {
+				if event := <-events; event.Method != method {
+					t.Fatalf("received %s, want %s", event.Method, method)
+				}
+			}
+		}
+	})
 	t.Run("Should reserve event capacity and isolate a stalled subscriber", func(t *testing.T) {
 		t.Parallel()
 		r, s := connect(t, &Hub{})

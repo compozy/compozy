@@ -10,6 +10,7 @@ import (
 
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/cdp"
+	"github.com/compozy/compozy/internal/browser/driver"
 )
 
 type reply struct {
@@ -331,7 +332,7 @@ func (d *Driver) SubscribeEvents(ctx context.Context) (<-chan browser.CDPEvent, 
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	ch := make(chan browser.CDPEvent, 64)
+	ch := make(chan browser.CDPEvent, driver.EventCapacity)
 	d.events[ch] = context.AfterFunc(ctx, func() {
 		r.mu.Lock()
 		defer r.mu.Unlock()

@@ -1025,7 +1025,7 @@ test.describe("Browser of a session", () => {
     test.describe("control, load and address", () => {
       test("uses one desktop tab for a User page and closes it with its window", async ({
         appPage,
-      }) => {
+      }, testInfo) => {
         site.serve("/personal", browserRowPage(green, "Personal page"));
         await completeOnboardingIfPrompted(appPage);
         await expect(appPage.locator('[data-slot="os-menubar-workspace"]')).toContainText(
@@ -1040,7 +1040,22 @@ test.describe("Browser of a session", () => {
         expect(await windowID(browser)).toBe(original);
         await expect(stripTabs(browser)).toHaveCount(1);
         const id = await stripTabs(browser).getAttribute("data-tab-id");
-        expect(id).toBeTruthy();
+        if (!id) throw new Error("The Browser tab has no ID.");
+        const root = appPage.locator("html");
+        for (const width of [320, 2560]) {
+          await appPage.setViewportSize({ width, height: width === 320 ? 800 : 1440 });
+          for (const theme of ["dark", "light"]) {
+            if ((await root.getAttribute("data-theme")) !== theme)
+              await appPage.locator("button[data-resolved-theme]:visible").click();
+            await expect(root).toHaveAttribute("data-theme", theme);
+            await expect(browserStripTab(browser, id)).toBeVisible();
+            expect(await windowID(browser)).toBe(original);
+            await appPage.screenshot({
+              animations: "disabled",
+              path: testInfo.outputPath(`browser-ui-user-page-${theme}-${width}.png`),
+            });
+          }
+        }
         const closed = appPage.waitForResponse(
           response =>
             response.request().method() === "DELETE" &&

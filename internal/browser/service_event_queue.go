@@ -10,8 +10,6 @@ import (
 const (
 	maxQueuedEvents     = 8192
 	maxQueuedEventBytes = 64 << 20
-	// A driver subscription holds this many events. The byte limit applies only above it.
-	driverEventCapacity = 256
 )
 
 // eventQueue keeps the events of one tab in order while its worker waits for Chromium.
@@ -23,13 +21,13 @@ type eventQueue struct {
 
 // add reports false when the queue is full. The tab must then close, because a lost event can bypass a guard.
 func (q *eventQueue) add(e CDPEvent, runtime RuntimeKind) bool {
-	if driver.DiscardTelemetry(e.Method, len(q.pending), driverEventCapacity) {
+	if driver.DiscardTelemetry(e.Method, len(q.pending), driver.EventCapacity) {
 		q.dropped++
 		driver.LogTelemetryDrop(string(runtime), q.dropped)
 		return true
 	}
 	if len(q.pending) >= maxQueuedEvents ||
-		len(q.pending) >= driverEventCapacity && q.bytes+len(e.Params) > maxQueuedEventBytes {
+		len(q.pending) >= driver.EventCapacity && q.bytes+len(e.Params) > maxQueuedEventBytes {
 		return false
 	}
 	q.pending = append(q.pending, e)

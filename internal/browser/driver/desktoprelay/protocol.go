@@ -405,6 +405,7 @@ func (d *Driver) publishEventLocked(e *Envelope) error {
 		select {
 		case sub <- browser.CDPEvent{SessionID: e.SessionID, Method: e.Method, Params: e.Params}:
 		default:
+			slog.Warn("The desktop Browser event queue is full.", "capacity", cap(sub))
 			d.invalidateLocked()
 			return lost()
 		}

@@ -3,6 +3,9 @@ package driver
 
 import "log/slog"
 
+// EventCapacity keeps one burst of page events while the tab worker handles earlier requests.
+const EventCapacity = 256
+
 // Keep capacity for guard decisions, input fences and document changes.
 // Network start and completion events must stay paired.
 func DiscardTelemetry(method string, queued, capacity int) bool {
