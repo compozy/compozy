@@ -117,6 +117,12 @@ Walk — CLI and native tool:
     With `include_self: true` they are present. Call `compozy__session_search` with `match.session_id` and `match: "words"`:
     the same message is present with `segments`.
 
+Search latency — In the Runtime benchmarks workflow, open the Session search p95 job for the PR head.
+Record the six p95 values in milliseconds. Each value must be below 100 ms.
+Use the `session-search-<head SHA>` artifact for the raw samples.
+The workload uses 20,000 sessions, 250,000 messages and 100 searches per case.
+It covers common terms across the library, the newest project and the oldest project, frequent terms, rare terms and two words.
+
 Owning automated coverage: `internal/searchtext`, `internal/sessionsearch` and `internal/api/core` suites for the language, the
 order and the routes; `internal/cli/session_test.go` and `internal/tools/builtin/builtin_test.go` for the CLI and the tool;
 web `use-os-palette-root.test.tsx`, `session-list.test.tsx` and `use-session-search.test.tsx`; and the "session search" block of

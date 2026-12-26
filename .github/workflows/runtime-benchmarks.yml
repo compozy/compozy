@@ -5,6 +5,10 @@ on:
     paths:
       - ".github/workflows/runtime-benchmarks.yml"
       - "scripts/check-runtime-benchmarks.py"
+      - "internal/sessionsearch/**"
+      - "internal/store/searchdb/**"
+      - "internal/store/globaldb/global_db_session_searchable.go"
+      - "internal/api/core/session_search*.go"
       # Shared benchmark bodies are validated on every run. Unrelated tests in
       # their files should not trigger a comparison against a different API.
       - "internal/daemon/runtime_perf_bench_test.go"
@@ -33,8 +37,77 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  workloads:
+    name: Select runtime workloads
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      search: ${{ steps.paths.outputs.search }}
+      compare: ${{ steps.paths.outputs.compare }}
+    steps:
+      # Compare the PR merge tree with its base parent.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --name-only -z --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/runtime-paths"
+          search=false
+          compare=false
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              .github/workflows/runtime-benchmarks.yml | scripts/check-runtime-benchmarks.py)
+                search=true
+                compare=true
+                ;;
+              internal/sessionsearch/* | internal/store/searchdb/* | internal/api/core/session_search*.go | internal/store/globaldb/global_db_session_searchable.go)
+                search=true
+                ;;
+              internal/*_perf_bench_test.go | web/scripts/runtime-measure.ts | web/scripts/session-*.perf.ts)
+                compare=true
+                ;;
+            esac
+          done < "$RUNNER_TEMP/runtime-paths"
+          printf 'search=%s\ncompare=%s\n' "$search" "$compare" >> "$GITHUB_OUTPUT"
+
+  search:
+    name: Session search p95
+    needs: workloads
+    if: needs.workloads.outputs.search == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: 0
+      GOMAXPROCS: 2
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      - name: Measure the six session search workloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test ./internal/sessionsearch -run '^$' -bench '^BenchmarkSearch$' -benchtime=100x -count=1 |
+            tee "$RUNNER_TEMP/session-search.txt"
+          python3 scripts/check-runtime-benchmarks.py --search "$RUNNER_TEMP/session-search.txt"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: session-search-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/session-search.txt
+          if-no-files-found: error
+          retention-days: 14
+
   compare:
     name: Runtime base and head comparison
+    needs: workloads
+    if: needs.workloads.outputs.compare == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
