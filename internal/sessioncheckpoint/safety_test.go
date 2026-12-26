@@ -865,6 +865,15 @@ exec '%[2]s' "$@"
 			if scratch, err := filepath.Glob(filepath.Join(shadow, "capture-*")); err != nil || len(scratch) > 0 {
 				t.Fatalf("capture files remain: %v, %v", scratch, err)
 			}
+			// Reuse rejects a file whose last change is too recent to rule out another edit in the same tick.
+			testutil.Eventually(t, "the file change time to settle", 5*time.Second, func() bool {
+				info, err := os.Lstat(filepath.Join(f.root, "tracked"))
+				if err != nil {
+					return false
+				}
+				_, changed := fileutil.ChangeIdentity(info)
+				return fileutil.SettledBefore(changed, time.Now())
+			})
 			next := f.capture("")
 			want := "pending"
 			if tc.edit {
