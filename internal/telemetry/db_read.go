@@ -22,6 +22,12 @@ func RegisterDBReadMetrics(
 		return nil, err
 	}
 
+	// Reuse both the attribute set and the variadic option slice on every read.
+	options := make(map[string][]metric.RecordOption, len(databaseKinds))
+	for kind := range databaseKinds {
+		options[kind] = []metric.RecordOption{metric.WithAttributes(AttrDBKind.String(kind))}
+	}
+
 	_, err := meter.RegisterCallback(func(_ context.Context, observer metric.Observer) error {
 		for database, stats := range waits() {
 			attrs := metric.WithAttributes(AttrDBKind.String(database))
@@ -35,6 +41,10 @@ func RegisterDBReadMetrics(
 	}
 
 	return func(database string, elapsed time.Duration) {
-		duration.Record(context.Background(), elapsed.Seconds(), metric.WithAttributes(AttrDBKind.String(database)))
+		opts, ok := options[database]
+		if !ok {
+			opts = options[ValueOther]
+		}
+		duration.Record(context.Background(), elapsed.Seconds(), opts...)
 	}, nil
 }

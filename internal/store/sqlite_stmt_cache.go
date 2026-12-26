@@ -209,7 +209,7 @@ func (c *stmtCacheConn) ExecContext(
 	entry, err := c.resolveEntry(ctx, query)
 	if entry != nil {
 		if stmtExec, ok := entry.stmt.(driver.StmtExecContext); ok {
-			timing := statementTiming{started, entry.id}
+			timing := statementTiming{started, entry.id, entry.key}
 			res, err := stmtExec.ExecContext(ctx, args)
 			c.release(entry, err != nil)
 			c.finishStatement(timing, false)
@@ -217,7 +217,7 @@ func (c *stmtCacheConn) ExecContext(
 		}
 		c.release(entry, true)
 	}
-	defer c.finishStatement(statementTiming{started, statementID(query)}, false)
+	defer c.finishStatement(statementTiming{started, statementID(query), query}, false)
 	if err != nil {
 		return nil, err
 	}
@@ -234,11 +234,11 @@ func (c *stmtCacheConn) QueryContext(
 	if entry != nil {
 		if stmtQuery, ok := entry.stmt.(driver.StmtQueryContext); ok {
 			rows, err := stmtQuery.QueryContext(ctx, args)
-			return c.queryRows(statementTiming{started, entry.id}, entry, rows, err)
+			return c.queryRows(statementTiming{started, entry.id, entry.key}, entry, rows, err)
 		}
 		c.release(entry, true)
 	}
-	timing := statementTiming{started, statementID(query)}
+	timing := statementTiming{started, statementID(query), query}
 	if err != nil {
 		c.finishStatement(timing, true)
 		return nil, err

@@ -300,14 +300,16 @@ O Prometheus troca pontos por sublinhados e acrescenta a unidade. Assim, `compoz
 
 #### SQLite
 
-A duração da leitura inclui o tempo para percorrer as linhas até o fechamento do resultado.
+A medição termina quando o resultado fecha. Ela inclui o tempo que o código que fez a consulta gasta entre as linhas.
+A métrica de leitura exclui os comandos de manutenção `PRAGMA wal_checkpoint`, `PRAGMA optimize` e `PRAGMA incremental_vacuum`.
 Os contadores do pool somam as esperas por uma conexão e os segundos de espera desde o início do processo.
 Compare o aumento desses contadores com a duração das leituras no mesmo intervalo.
 As três métricas usam apenas `compozy.db.kind` com os valores `core`, `telemetry`, `search`, `session` ou `other`.
 
 O log local usa [os limites de lentidão](/docs/configuration/config-toml#observabilityslow) mesmo sem exportação.
 Procure `slow SQLite statement` e agrupe as linhas por `database` e `statement_id`.
-O identificador representa a estrutura do comando. O aviso omite o SQL, os parâmetros e o caminho do arquivo.
+O identificador cobre todo o comando normalizado. Use `statement_shape` para localizar a consulta no código.
+O campo mostra até 400 bytes. O daemon remove comentários e substitui literais, identificadores entre aspas, parâmetros e listas `IN` por `?`.
 O daemon registra até um aviso por grupo a cada minuto, com limite de 256 grupos por minuto.
 
 #### Métricas do runtime

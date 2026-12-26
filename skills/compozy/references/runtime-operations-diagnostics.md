@@ -154,11 +154,14 @@ Only the operator can change these global keys. Changes require a daemon restart
 
 Local diagnostics work without OTLP export. Successful slow GET requests appear at `info`, except for event streams.
 Group `slow SQLite statement` warnings by `database` and `statement_id`.
-The log omits SQL and arguments. Each group permits one warning per minute, with 256 groups per minute.
+Use `statement_shape` to locate the query in the code. It shows up to 400 bytes of normalized SQL.
+The daemon omits comments and masks literals, quoted identifiers, parameters and `IN` lists.
+Each group permits one warning per minute, with 256 groups per minute.
 The statement threshold also identifies slow writes for automatic capture.
 
 With metric export on, compare `compozy.db.read.duration` with changes in `compozy.db.pool.wait.count` and `compozy.db.pool.wait.duration`.
-Read duration includes row iteration until close. The counters measure waits for a connection and cumulative wait seconds.
+Read duration includes the time that the caller spends between rows until the result closes.
+The counters measure waits for a connection and cumulative wait seconds.
 Group by `compozy.db.kind` (`core`, `telemetry`, `search`, `session` or `other`).
 
 ## OpenTelemetry Export

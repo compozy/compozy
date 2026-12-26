@@ -531,20 +531,28 @@ func TestSQLiteStatementObservation(t *testing.T) {
 			}
 		})
 		t.Cleanup(func() { SetSlowStatementThreshold(0); SetSlowObserver(nil); slog.SetDefault(previous) })
+		const query = `-- private-name
+			SELECT ? || 'private-literal' AS "private-column"
+			WHERE 1234512345 IN (1234512345, 6789067890) AND x'CAFEBABE' IS NOT NULL /* private-comment */`
 		for _, value := range []string{"private-one", "private-two"} {
 			var got string
-			if err := db.QueryRowContext(t.Context(), "-- private-name\nSELECT ? || 'private-literal'", value).
+			if err := db.QueryRowContext(t.Context(), query, value).
 				Scan(&got); err != nil ||
 				got != value+"private-literal" {
 				t.Fatalf("query result = %q, error = %v", got, err)
 			}
 		}
 		line := logs.String()
-		if calls != 2 || strings.Count(line, "slow SQLite statement") != 1 || !strings.Contains(line, "statement_id=") ||
-			strings.Contains(line, "private") ||
-			strings.Contains(line, "SELECT") ||
+		if calls != 2 || strings.Count(line, "slow SQLite statement") != 1 ||
+			!strings.Contains(line, "statement_id=") ||
+			!strings.Contains(line, `statement_shape="SELECT ? || ? AS ? WHERE ? IN (?) AND ? IS NOT ?"`) ||
 			len(line) > 256 {
 			t.Fatalf("calls = %d, log = %q", calls, line)
+		}
+		for _, secret := range []string{"private", "1234512345", "6789067890", "cafebabe"} {
+			if strings.Contains(strings.ToLower(line), secret) {
+				t.Fatalf("log disclosed %q: %s", secret, line)
+			}
 		}
 	})
 
@@ -623,6 +631,47 @@ func TestSQLiteStatementIdentity(t *testing.T) {
 		second := statementID("-- another name\nselect value FROM items WHERE id = 2.0e+3 AND text = 'another'")
 		if first != second || first == statementID("SELECT value FROM other") {
 			t.Fatalf("fingerprints = %v, %v", first, second)
+		}
+	})
+	t.Run("Should normalize IN lists and preserve the subquery shape", func(t *testing.T) {
+		t.Parallel()
+		const first = "SELECT id FROM items WHERE id IN (1, abs(2), ')', /* ) */ 3)"
+		const second = "select  id from items WHERE id in(?1)"
+		if statementID(first) != statementID(second) ||
+			statementPreview(first) != "SELECT ID FROM ITEMS WHERE ID IN (?)" {
+			t.Fatalf("list shapes = %q, %q", statementPreview(first), statementPreview(second))
+		}
+		const subquery = "select id from items where id in (select id from other)"
+		if statementID(first) == statementID(subquery) || !strings.Contains(statementPreview(subquery), "FROM OTHER") {
+			t.Fatalf("subquery shape = %q", statementPreview(subquery))
+		}
+	})
+	t.Run("Should mask parameters and cap the preview independently of the full hash", func(t *testing.T) {
+		t.Parallel()
+		const query = "SELECT [private], `private`, $private::item(secret), :name, @value, .34e-3, 0xFF, true"
+		if got := statementPreview(query); got != "SELECT ?, ?, ?, ?, ?, ?, ?, ?" {
+			t.Fatalf("statement shape = %q", got)
+		}
+		if got := statementPreview("PRAGMA key = private"); got != "PRAGMA KEY = ?" {
+			t.Fatalf("pragma shape = %q", got)
+		}
+		prefix := "SELECT " + strings.Repeat("val,", 120)
+		if got := statementPreview(prefix); len(got) != 400 || statementID(prefix+"a") == statementID(prefix+"b") {
+			t.Fatalf("preview bytes = %d, hash must include the suffix", len(got))
+		}
+	})
+	t.Run("Should exclude maintenance pragmas and assignments from read durations", func(t *testing.T) {
+		t.Parallel()
+		for _, query := range []string{
+			"PRAGMA wal_checkpoint(PASSIVE)", "pragma main.OPTIMIZE", "PRAGMA incremental_vacuum(10)",
+			`PRAGMA /* mode */ [main]."wal_checkpoint"`, "PRAGMA cache_size = 128",
+		} {
+			if statementID(query).read {
+				t.Fatalf("%q classified as a read", query)
+			}
+		}
+		if !statementID("PRAGMA main.table_info(items)").read {
+			t.Fatal("schema inspection must count as a read")
 		}
 	})
 	t.Run("Should classify the outer operation after a common table expression", func(t *testing.T) {
