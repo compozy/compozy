@@ -168,6 +168,8 @@ The Git index identifies submodules even if `.gitmodules` is missing. A stale de
 Git can retain a submodule repository after `git submodule deinit` empties its directory.
 CompozyOS checks the history of those repositories in the linked worktree's Git directory.
 Local changes or commits outside the remote-tracking branches block confirmation.
+Ignored files such as `.env` also block confirmation in the worktree and each submodule.
+Run `git status --ignored` in each checkout. Move the ignored files outside the worktree before you try again.
 Push your work in each submodule before removal.
 HTTP and UDS clients receive `409` with `worktree_submodules_require_confirmation`. Repeat the DELETE request with
 `confirm_submodules=true` only after explicit approval of this risk. Omit `force` and `delete_branch`.

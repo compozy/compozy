@@ -125,6 +125,8 @@ O índice do Git identifica os submódulos mesmo sem `.gitmodules`. Uma declara�
 O Git pode manter o repositório de um submódulo depois que `git submodule deinit` esvazia a pasta.
 O CompozyOS verifica o histórico desses repositórios no diretório Git da worktree vinculada.
 Alterações locais ou commits que as branches de rastreamento remoto não contêm impedem a confirmação.
+Arquivos ignorados, como `.env`, também impedem a confirmação na worktree e em cada submódulo.
+Execute `git status --ignored` em cada checkout. Mova os arquivos ignorados para fora da worktree antes de tentar novamente.
 Faça push em cada submódulo antes da remoção.
 Os clientes HTTP e UDS recebem `409` com `worktree_submodules_require_confirmation`. Repita a solicitação DELETE com
 `confirm_submodules=true` somente após a aprovação explícita desse risco. Omita `force` e `delete_branch`.

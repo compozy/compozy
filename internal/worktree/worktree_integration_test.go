@@ -618,7 +618,7 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 
 	t.Run("Should require consent for a populated Git link without a declaration", func(t *testing.T) {
 		t.Parallel()
-		f := newRealGitFixture(t)
+		f := newCleanWorktreeFixture(t)
 		module := newRealGitFixture(t)
 		head := module.git(module.workspace.Root, "rev-parse", "HEAD")
 		root := f.workspace.Root
@@ -678,7 +678,7 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 
 	t.Run("Should limit submodule confirmation to a clean checkout even if Git hides module edits", func(t *testing.T) {
 		t.Parallel()
-		f := newRealGitFixture(t)
+		f := newCleanWorktreeFixture(t)
 		module := newRealGitFixture(t)
 		f.git(f.workspace.Root, "-c", "protocol.file.allow=always", "submodule", "add", module.workspace.Root, "module")
 		f.git(f.workspace.Root, "commit", "-am", "add submodule")
@@ -734,7 +734,7 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 		t.Run("Should scope deinitialized submodule history to the "+location, func(t *testing.T) {
 			t.Parallel()
-			f := newRealGitFixture(t)
+			f := newCleanWorktreeFixture(t)
 			module := newRealGitFixture(t)
 			const allowLocal = "protocol.file.allow=always"
 			root := f.workspace.Root
@@ -792,7 +792,7 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 
 	t.Run("Should protect hidden changes and private history in nested submodules", func(t *testing.T) {
 		t.Parallel()
-		f := newRealGitFixture(t)
+		f := newCleanWorktreeFixture(t)
 		module := newRealGitFixture(t)
 		nested := newRealGitFixture(t)
 		const allowLocal = "protocol.file.allow=always"
@@ -827,6 +827,24 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		assertFileContent(t, draft, "nested draft")
 		if err := os.Remove(draft); err != nil {
 			t.Fatal(err)
+		}
+		for _, checkout := range []string{item.Path, parent, child} {
+			ignored := filepath.Join(checkout, ".env")
+			if err := os.WriteFile(ignored, []byte("keep local settings"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.git(checkout, "check-ignore", "--", ".env"); got != ".env" {
+				t.Fatalf("check-ignore in %q = %q, want .env", checkout, got)
+			}
+			refuse()
+			assertFileContent(t, ignored, "keep local settings")
+			if err := os.Remove(ignored); err != nil {
+				t.Fatal(err)
+			}
+		}
+		clean, err := f.service.confirmCleanSubmodules(t.Context(), *item, removalMode{forceSubmodules: true})
+		if err != nil || !clean {
+			t.Fatalf("nested checkout after saving ignored files = %t, %v, want clean", clean, err)
 		}
 		// Leave the gitlink checkout unchanged. Only a private branch reaches this commit.
 		private := f.git(child, "-c", "user.name=Compozy Integration", "-c", "user.email=integration@compozy.test",
@@ -3997,6 +4015,16 @@ func newRealGitFixture(t *testing.T) *realGitFixture {
 	return newRealGitFixtureWithCommit(t, true)
 }
 
+// Keep the ignored .env and setup marker out of tests that need a clean linked checkout.
+func newCleanWorktreeFixture(t *testing.T) *realGitFixture {
+	t.Helper()
+	f := newRealGitFixture(t)
+	f.settings.CopyList = nil
+	f.settings.SetupCommand = ""
+	f.service.Reconfigure(f.settings, f.worktreesRoot)
+	return f
+}
+
 func newRealGitFixtureWithCommit(t *testing.T, withCommit bool) *realGitFixture {
 	t.Helper()
 	runner, err := NewRealGitRunner(10 * time.Second)
@@ -4778,10 +4806,7 @@ func newCloneIntegrationFixture(t *testing.T) (*realGitFixture, *lockedLogBuffer
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		t.Skip("clone path requires macOS or Linux")
 	}
-	f := newRealGitFixture(t)
-	f.settings.CopyList = nil
-	f.settings.SetupCommand = ""
-	f.service.Reconfigure(f.settings, f.worktreesRoot)
+	f := newCleanWorktreeFixture(t)
 	f.service.cloneFile = copyCloneFixture
 	logs := &lockedLogBuffer{}
 	f.service.logger = slog.New(slog.NewJSONHandler(logs, nil))

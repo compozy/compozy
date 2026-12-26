@@ -739,6 +739,17 @@ func TestServiceRemoveAndRecover(t *testing.T) {
 		assertFailure(service.checkSubmoduleHistory(t.Context(), "checkout-a", "git-b"), "history", "git-b")
 	})
 
+	t.Run("Should refuse a clean submodule status when Git could not read a directory", func(t *testing.T) {
+		t.Parallel()
+		warning := "warning: could not open directory 'local/': Permission denied"
+		runner := &recordingGitRunner{responses: []gitResponse{{stderr: []byte(warning)}}}
+		service := NewService(newMemoryWorktreeStore(), runner)
+		err := service.checkSubmoduleFiles(t.Context(), "checkout-a")
+		if !errors.Is(err, ErrSafetyCheckFailed) || !strings.Contains(err.Error(), "checkout-a") {
+			t.Fatalf("incomplete status = %v, want a safety refusal for checkout-a", err)
+		}
+	})
+
 	t.Run("Should identify which submodule root could not open during removal", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()

@@ -148,15 +148,19 @@ func (s *Service) confirmCleanSubmodules(ctx context.Context, item Worktree, mod
 }
 
 func (s *Service) checkSubmoduleFiles(ctx context.Context, root string) error {
-	stdout, _, err := s.runner.Run(
+	stdout, stderr, err := s.runner.Run(
 		ctx, root, "-c", "status.showUntrackedFiles=all", "status",
-		"--porcelain=v2", "--untracked-files=all", "--ignore-submodules=none", "-z",
+		"--porcelain=v2", "--untracked-files=all", "--ignore-submodules=none", "--ignored=matching", "-z",
 	)
 	if err != nil {
 		return fmt.Errorf("%w: inspect submodule status in %q: %w", ErrSafetyCheckFailed, root, err)
 	}
+	// Git can skip unreadable directories with a warning and still exit successfully.
+	if len(bytes.TrimSpace(stderr)) != 0 {
+		return fmt.Errorf("%w: Git reported a warning during submodule status in %q", ErrSafetyCheckFailed, root)
+	}
 	if len(stdout) != 0 {
-		return refusal(ErrSafetyCheckFailed, "the checkout or a submodule has changes")
+		return refusal(ErrSafetyCheckFailed, "the checkout or a submodule has changes or ignored files")
 	}
 	return nil
 }

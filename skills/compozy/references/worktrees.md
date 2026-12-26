@@ -60,6 +60,8 @@ Get explicit approval for that risk before you select **Force remove** or send `
 Omit `force` and `delete_branch`. The pre-removal hook receives `force: true` and can deny removal.
 CompozyOS checks populated submodules recursively. It also checks repositories the linked worktree retains after submodule deinitialization.
 Changes or commits outside remote-tracking branches block confirmation.
+Ignored files in the worktree or any submodule also block confirmation. Use `git status --ignored` in each checkout.
+Move these files outside the worktree with the owner's approval.
 Preserve that work before you retry.
 
 Creation is asynchronous. Follow the catalog/per-worktree streams or inspect the record while it is

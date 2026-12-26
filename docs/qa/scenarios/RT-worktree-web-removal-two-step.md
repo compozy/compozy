@@ -160,5 +160,10 @@ missing-checkout dialog, and its removal text names no branch.
 25. Stop a session that uses a clean checkout with a populated submodule. Leave the session unarchived.
 26. Confirm submodule removal. Expect HTTP 409 with `worktree_session_bound`. Verify that the checkout remains ready.
 27. Archive the session. Repeat the confirmation. Verify that Git removes the checkout and keeps its branch.
+28. Create another worktree with a nested submodule. Add an ignored `.env` file to the nested checkout.
+29. Use `git check-ignore .env` there. Verify that Git reports `.env`.
+30. Confirm submodule removal. Verify the file contents and the `ready` state. Save the file elsewhere.
+31. Repeat with the ignored file in the parent submodule, then in the worktree root.
+32. Remove the saved copies from the worktree. Confirm that CompozyOS can now remove the clean worktree.
 
 The nested, retained, private-branch and restart cases await a live walk.
