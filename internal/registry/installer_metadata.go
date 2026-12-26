@@ -189,17 +189,7 @@ func locateInstallManifestRoot(
 				mapExtractionAccessError(openErr),
 			)
 		}
-		if closeCurrentOnError {
-			if closeErr := currentParent.Close(); closeErr != nil {
-				if nextCloseErr := next.Close(); nextCloseErr != nil {
-					return nil, "", nil, errors.Join(
-						fmt.Errorf("registry: close superseded extraction parent: %w", closeErr),
-						fmt.Errorf("registry: close extracted child after parent failure: %w", nextCloseErr),
-					)
-				}
-				return nil, "", nil, fmt.Errorf("registry: close superseded extraction parent: %w", closeErr)
-			}
-		}
+		// Only one wrapper directory is allowed. The caller still owns the archive root.
 		currentParent = current
 		currentName = nextName
 		current = next

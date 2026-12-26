@@ -101,6 +101,10 @@ func classifyExtensionError(err error) extensionErrorKind {
 	if _, ok := errors.AsType[*extensionpkg.ManifestDecodeError](err); ok {
 		return extensionErrorUnprocessable
 	}
+	return classifyExtensionSentinel(err)
+}
+
+func classifyExtensionSentinel(err error) extensionErrorKind {
 	switch {
 	case errors.Is(err, extensionpkg.ErrExtensionBuiltinNotRemoved):
 		return extensionErrorBuiltinNotRemoved

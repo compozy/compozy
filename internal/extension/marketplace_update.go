@@ -163,15 +163,7 @@ func updateMarketplaceExtension(
 	if !resolution.hasUpdate {
 		if resolution.versionUnknown {
 			item.LatestVersion = ""
-			item.Warnings = append(item.Warnings, diagnosticspkg.NewItem(diagnosticspkg.ItemSpec{
-				ID:            "extension-update-version-unknown:" + item.Name,
-				Code:          diagnosticcontract.CodeExtensionUpdateVersionUnknown,
-				Category:      diagnosticcontract.CategoryExtension,
-				Title:         "Git version unknown",
-				Message:       "Cannot compare Git versions. Use --version <ref>.",
-				Severity:      diagnosticcontract.SeverityWarn,
-				DataFreshness: diagnosticcontract.FreshnessLive,
-			}, diagnosticspkg.WithSuggestedCommand("compozy extension update "+item.Name+" --version <ref>")))
+			item.Warnings = append(item.Warnings, unknownGitVersionWarning(item.Name))
 		}
 		item.Status = MarketplaceUpdateStatusCurrent
 		return item, nil
@@ -197,6 +189,18 @@ func updateMarketplaceExtension(
 	item.Status = MarketplaceUpdateStatusUpdated
 	item.Warnings = append([]diagnosticcontract.DiagnosticItem(nil), applied.warnings...)
 	return item, nil
+}
+
+func unknownGitVersionWarning(name string) diagnosticcontract.DiagnosticItem {
+	return diagnosticspkg.NewItem(diagnosticspkg.ItemSpec{
+		ID:            "extension-update-version-unknown:" + name,
+		Code:          diagnosticcontract.CodeExtensionUpdateVersionUnknown,
+		Category:      diagnosticcontract.CategoryExtension,
+		Title:         "Git version unknown",
+		Message:       "Cannot compare Git versions. Use --version <ref>.",
+		Severity:      diagnosticcontract.SeverityWarn,
+		DataFreshness: diagnosticcontract.FreshnessLive,
+	}, diagnosticspkg.WithSuggestedCommand("compozy extension update "+name+" --version <ref>"))
 }
 
 func resolveMarketplaceUpdateTrust(
