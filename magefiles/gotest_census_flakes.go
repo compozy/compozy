@@ -155,7 +155,9 @@ func goFailureHint(output string) string {
 	if site == nil {
 		return ""
 	}
-	for _, kind := range []string{"context deadline exceeded", "context canceled", "database is locked", "SQLITE_BUSY", "timed out"} {
+	for _, kind := range []string{
+		"context deadline exceeded", "context canceled", "database is locked", "SQLITE_BUSY", "timed out",
+	} {
 		if strings.Contains(output, kind) {
 			return site[1] + " " + kind
 		}

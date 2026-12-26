@@ -13,7 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -21,6 +21,8 @@ import (
 )
 
 const releaseNoticesFile = "THIRD_PARTY_NOTICES.md"
+
+var noticeLicenseName = regexp.MustCompile("^(LICEN[CS]E|COPYING)")
 
 type noticeModule struct {
 	Path    string
@@ -59,7 +61,15 @@ func ThirdPartyNotices() error {
 		return err
 	}
 	out.WriteString("\n## Go standard library\n\n")
-	if err := appendNoticeFile(&out, filepath.Join(runtime.GOROOT(), "LICENSE")); err != nil {
+	root, err := exec.CommandContext(ctx, "go", "env", "GOROOT").Output()
+	if err != nil {
+		return fmt.Errorf("locate Go standard library: %w", err)
+	}
+	goRoot := strings.TrimSpace(string(root))
+	if !filepath.IsAbs(goRoot) {
+		return errors.New("go env GOROOT must return an absolute path")
+	}
+	if err := appendNoticeFile(&out, filepath.Join(goRoot, "LICENSE")); err != nil {
 		return err
 	}
 	out.Write(data)
@@ -134,8 +144,7 @@ func renderGoNotices(modules map[string]noticeModule) ([]byte, error) {
 			if strings.HasSuffix(file, ".GO") {
 				continue
 			}
-			license := strings.HasPrefix(file, "LICENSE") || strings.HasPrefix(file, "LICENCE") ||
-				strings.HasPrefix(file, "COPYING")
+			license := noticeLicenseName.MatchString(file)
 			if !license && !strings.HasPrefix(file, "NOTICE") && !strings.HasPrefix(file, "COPYRIGHT") {
 				continue
 			}
