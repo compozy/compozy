@@ -19,6 +19,9 @@ func testBlockedOpeningRedirect(t *testing.T) {
 			ctx := t.Context()
 			actor := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "profile", WorkspaceID: "ws", IsOperator: true}
 			m := NewService(&ServiceConfig{PreNavigate: func(_ context.Context, r NavigationRequest, _ bool) error {
+				if r.IsRedirect != (r.URL == redirect) {
+					t.Errorf("Wrong redirect flag for %q: %t", r.URL, r.IsRedirect)
+				}
 				if r.URL == start {
 					return nil
 				}
@@ -36,7 +39,7 @@ func testBlockedOpeningRedirect(t *testing.T) {
 						return nil
 					}
 					if kind == RuntimeDesktop {
-						requireOK(t, binding.Guard(ctx, start, "mainFrame", true))
+						requireOK(t, binding.Guard(ctx, start, "mainFrame", true, false))
 					} else {
 						first := pageEvent{ResourceType: resourceDocument, FrameID: "main"}
 						first.Request.URL = start
@@ -53,11 +56,11 @@ func testBlockedOpeningRedirect(t *testing.T) {
 				t.Fatal("The first hop did not release the loading tab.")
 			}
 			if kind == RuntimeDesktop {
-				requireCode(t, binding.Guard(ctx, redirect, "image", false), ErrorCodeNavigationBlocked)
+				requireCode(t, binding.Guard(ctx, redirect, "image", false, true), ErrorCodeNavigationBlocked)
 				if !tab.snapshot().Loading {
 					t.Fatal("A subresource ended the page load.")
 				}
-				requireCode(t, binding.Guard(ctx, redirect, "mainFrame", true), ErrorCodeNavigationBlocked)
+				requireCode(t, binding.Guard(ctx, redirect, "mainFrame", true, true), ErrorCodeNavigationBlocked)
 				binding.OpeningBlocked(start)
 				binding.LoadFailed(start, -101)
 			} else {
@@ -75,7 +78,7 @@ func testBlockedOpeningRedirect(t *testing.T) {
 			_, err := tab.beginNavigation(ctx)
 			requireOK(t, err)
 			if kind == RuntimeDesktop {
-				requireCode(t, binding.Guard(ctx, redirect, "mainFrame", true), ErrorCodeNavigationBlocked)
+				requireCode(t, binding.Guard(ctx, redirect, "mainFrame", true, true), ErrorCodeNavigationBlocked)
 				binding.LoadFailed(redirect, -20)
 				if current := tab.snapshot(); !current.Loading || current.LoadError != nil {
 					t.Fatalf("A stale failure changed the replacement = %+v", current)

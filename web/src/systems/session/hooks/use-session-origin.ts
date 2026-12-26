@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { isRemoteComputerId } from "@/lib/computer-scope";
 
-import { sessionDetailOptions } from "../lib/query-options";
+import { SESSION_NAME_STALE_TIME_MS, sessionDetailOptions } from "../lib/query-options";
 import { useSessionTitleOf } from "./use-session-display-title";
 import { sessionComputerOf } from "../lib/session-row-ref";
 import {
@@ -36,6 +36,7 @@ export function useSessionOrigin(
   const parentId = session.lineage?.parent_session_id?.trim() ?? "";
   const parentQuery = useQuery({
     ...sessionDetailOptions(workspaceId, parentId, computerId),
+    staleTime: SESSION_NAME_STALE_TIME_MS,
     enabled:
       kind !== null && parentId !== "" && (workspaceId !== "" || isRemoteComputerId(computerId)),
     refetchInterval: false,

@@ -18,6 +18,7 @@ import type { ReactNode } from "react";
 
 import { Button, HelpTip, Marker } from "@compozy/ui";
 
+import { sessionMoveArrivalKey } from "../lib/session-move-arrival";
 import { ComputerPlatformIcon } from "@/systems/computers/components/computer-platform-icon";
 
 import type {
@@ -127,7 +128,7 @@ export function SessionMoveArrivalNotice({
       role="group"
     >
       {attention.map(line => (
-        <ArrivalLine key={line.kind} line={line} target={target} />
+        <ArrivalLine key={sessionMoveArrivalKey(line)} line={line} target={target} />
       ))}
       <Marker icon={<FolderGit2 />}>
         {m.session_moves_working_in({}, { locale })} <b>{cwd}</b>{" "}
@@ -147,7 +148,7 @@ export function SessionMoveArrivalNotice({
         {m.session_moves_ignored_files_such_as_env_did_not({}, { locale })}
       </Marker>
       {rest.map(line => (
-        <ArrivalLine key={line.kind} line={line} target={target} />
+        <ArrivalLine key={sessionMoveArrivalKey(line)} line={line} target={target} />
       ))}
     </div>
   );

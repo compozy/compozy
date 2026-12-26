@@ -40,6 +40,8 @@ function isSealed({ computer_move: move }: SessionSummary): boolean {
 
 /** The verbs that change the session, by the rules of the desktop menu. */
 function changesOf(session: SessionSummary): ReadonlySet<SessionAction> {
+  // Lifecycle actions on the phone are confined to the default profile.
+  if (session.profile_name && session.profile_name !== "default") return new Set();
   const { lineage, state } = session;
   const user = (session.type ?? "user") === "user";
   const subagent = lineage?.spawn_role === "subagent";

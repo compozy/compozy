@@ -16,6 +16,7 @@ export interface Envelope extends Command, NavigationPolicy, SignInAnswer, Certi
   position?: PagePosition;
   ok?: boolean;
   allow?: boolean;
+  is_redirect?: boolean;
   active?: boolean;
   human?: boolean;
   muted?: boolean;

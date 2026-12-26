@@ -101,10 +101,10 @@ export function DesktopCardNameRow({
 }) {
   const locale = useLocale();
   return (
-    <div className="flex min-h-7 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+    <div className="relative flex min-h-7 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
       <GripVertical
         aria-hidden="true"
-        className="-ms-1 size-3.5 shrink-0 cursor-grab text-subtle opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 pointer-coarse:opacity-100"
+        className="absolute start-0 size-3 -translate-x-full cursor-grab text-subtle opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 pointer-coarse:opacity-100"
       />
       <span className="min-w-0 wrap-anywhere font-medium text-fg">{desktop.name}</span>
       <span className="shrink-0 text-meta text-muted-foreground">

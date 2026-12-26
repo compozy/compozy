@@ -38,6 +38,9 @@ Browser Quality · S8 · US-017, US-020 · E2E-009, E2E-012
 15. Select **Close PDF**, then reconnect the tab. Verify that the page stays visible.
 16. Open the PDF again and navigate. Check that the PDF closes with its page.
 17. Click a download link. Verify that the file saves once on your computer and that **Downloads** shows it.
+    - Open the Browser beside a session. Wait for the page to fill its pane. Click the download link once.
+      Verify one request for the file and one saved copy. Let the agent request the same file.
+      Select **Save** for that file. Verify the second copy and exactly two requests to the site.
     - Reconnect the tab. Verify that the file does not save again.
     - On a streamed page, select links to a `.zip`, a `.docx` and a `.csv` file. Use a server that sends no `Content-Disposition` header.
       Verify that each file saves and that the page stays visible.
@@ -119,6 +122,7 @@ Browser Quality · S8 · US-017, US-020 · E2E-009, E2E-012
     - Answer a `prompt()` of the page with a text, then with an empty text, then with **Cancel**.
       Verify that the page receives the text, an empty string and `null`.
     - Repeat the first answer for a `prompt()` in an iframe of the same origin.
+      Click a button inside the frame. Verify that only one dialog opens and the frame receives the answer.
       Use an iframe of the HTML and one that a script adds and reads before it loads. Repeat after the iframe reloads.
 39. Hide the window. Trigger another prompt and reopen the window. Verify that the prompt appears and control stays unchanged.
 

@@ -80,24 +80,44 @@ function sentReplyState(
  * in the loaded transcript, then that reply's outcome.
  */
 export function SessionSentMessageRowView({ row }: { row: SessionSentMessageRow }) {
-  const context = useSessionRuntimeRenderContext();
   const messageId = useAuiState(state => state.message.id);
   // Outside a thread provider (a story, a nested host) no reply is loaded: waiting.
   const index = use(SessionMessageReplyIndexContext);
-  const onOpen = useSessionMessageOpen();
   const part = sessionSentMessagePart(row.part.name, row.part.data);
-  const { target, paused } = useSessionSentTarget({
-    sessionId: part?.targetSessionId ?? "",
-    workspaceId: part?.targetWorkspaceId ?? "",
-    currentWorkspaceId: context?.workspaceId ?? "",
-  });
   if (!part) return null;
   // One card per call: a later message that also holds its part draws it (#742).
   const owner = index.owners.get(sessionSendKey(row.turnId ?? messageId, part.toolCallId));
   if (owner !== undefined && owner.messageId !== messageId) return null;
+  return (
+    <OwnedSentMessage
+      row={row}
+      part={part}
+      text={owner?.text ?? ""}
+      reply={sentReplyState(part, index)}
+    />
+  );
+}
+
+function OwnedSentMessage({
+  row,
+  part,
+  text,
+  reply,
+}: {
+  row: SessionSentMessageRow;
+  part: SessionSentMessagePart;
+  text: string;
+  reply: SessionSentReplyState;
+}) {
+  const context = useSessionRuntimeRenderContext();
+  const onOpen = useSessionMessageOpen();
+  const { target, paused } = useSessionSentTarget({
+    sessionId: part.targetSessionId,
+    workspaceId: part.targetWorkspaceId,
+    currentWorkspaceId: context?.workspaceId ?? "",
+  });
   const tool = row.toolPart;
-  const message = sessionPromptMessageText(tool?.args) || (owner?.text ?? "");
-  const reply = sentReplyState(part, index);
+  const message = sessionPromptMessageText(tool?.args) || text;
   const timestamp = row.timestamp ? Date.parse(row.timestamp) : Number.NaN;
   return (
     <div data-testid="session-sent-message-row" className="flex min-w-0 flex-col">

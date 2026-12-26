@@ -241,10 +241,7 @@ func (h *BaseHandlers) routeSessionInProfileOrError(
 		h.respondError(c, statusForWorkspaceScopedResourceError(err), err)
 		return workspaceScope{}, "", nil, false
 	}
-	if scope.AllUserProfiles {
-		scope.Resolved.ProfileID = info.ProfileID
-	}
-	if scope.Resolved.Scope == workspacepkg.ScopeUser && info.ProfileID != scope.Resolved.ProfileID {
+	if !scope.bindUserSessionProfile(c, info.ProfileID, scopedWithoutSelection) {
 		h.respondError(c, http.StatusNotFound, missing)
 		return workspaceScope{}, "", nil, false
 	}
@@ -259,6 +256,20 @@ func (h *BaseHandlers) routeSessionInProfileOrError(
 	}
 	scope.Profile = profile
 	return scope, sessionID, info, true
+}
+
+// A phone cannot send a profile selector with an answer. For an admitted runtime operation,
+// bind the User workspace to the session owner as for a project. sessionProfileScope still
+// checks the caller, explicit selectors and the read-only use of all_profiles.
+func (s *workspaceScope) bindUserSessionProfile(c *gin.Context, owner string, scoped bool) bool {
+	if s.Resolved.Scope != workspacepkg.ScopeUser {
+		return true
+	}
+	operation, phone := mobileOperation(c)
+	if s.AllUserProfiles || (phone && !operation.Managed && !scoped) {
+		s.Resolved.ProfileID = owner
+	}
+	return s.Resolved.ProfileID == owner
 }
 
 // sessionProfileScope resolves the profile a request for one identified session acts in; the

@@ -270,6 +270,9 @@ describe("SessionDeleteDialog sets", () => {
     expect(
       within(screen.getByTestId("delete-dialog-row-set-1")).getByLabelText("Deleting")
     ).toBeInTheDocument();
+    expect(screen.getByTestId("delete-dialog-row-set-0")).toHaveTextContent("Deleted");
+    expect(screen.getByTestId("delete-dialog-row-set-0")).not.toHaveTextContent("Working");
+    expect(screen.getByTestId("delete-dialog-row-set-1")).toHaveTextContent("Deleting");
     expect(screen.getByTestId("delete-dialog-confirm")).toHaveTextContent("Deleting 2 of 3");
     expect(screen.getByTestId("delete-dialog-cancel")).toBeDisabled();
     expect(screen.getByTestId("delete-dialog-note")).toHaveTextContent(

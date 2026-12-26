@@ -49,6 +49,12 @@ QA impact 2026-12-24 (system notifications):
 - Let a second session ask while the app is in the background, and answer it from another client. Its system notification leaves the notification list of the operating system, also after its toast is gone. A terminal request behaves the same way.
 - Not walked yet. Automated: `system-notification-channel.test.ts`, `use-attention-notifier.test.ts`, `product-bridge-controller.test.ts`.
 
-qa-impact: 2026-12-24 toasts use the interface font that Settings › Appearance selects. They start 8px
-below the menu bar at every width. At 390px, a toast takes the width of the window less 8px on each
+qa-impact: 2026-12-24 toasts use the interface font that Settings › Appearance selects. They start below
+the window header and align with the center of the screen. At 390px, a toast takes the width of the window less 8px on each
 side, and the bell stays visible and can be clicked.
+
+With a notification visible, press Alt+T. Verify that a new tab opens and the toast does not receive focus.
+At 320, 1280 and 2560 px, turn an automation off in each theme. Leave the pointer on the switch.
+Confirm the alert leaves the switch visible and the pointer can reach it.
+Turn it on again while the first notification is visible. Click Run now while the second notification is visible.
+Verify that the run starts and the window controls stay available.

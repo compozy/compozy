@@ -18,7 +18,7 @@ import { Alert, AlertDescription } from "@compozy/ui";
 import { computerQueryKey, type ComputerId } from "@/lib/computer-scope";
 import * as workspaceApi from "@/systems/workspace/adapters/workspace-api";
 import { SessionCreateDialog } from "@/systems/session/components/session-create-dialog";
-import type { ComputerFixture, LocalComputerFixture } from "../../mocks/remote-computers-types";
+import type { ComputerFixture, LocalComputerFixture } from "../../lib/remote-computers-types";
 import { useComputerWorkspaces } from "../../hooks/use-computer-workspaces";
 import { runOnOptions } from "../../lib/computer-view";
 import {

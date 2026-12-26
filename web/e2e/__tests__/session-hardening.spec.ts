@@ -1901,14 +1901,16 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
       "false"
     );
 
-    // Real sidebar resize via handle until normalRoot reaches the true one-pill "Normal +2" state.
+    // The labels can already fit one pill at the default width. Exercise the narrow rail too.
     const handle = sessionWin.getByRole("separator", { name: "Resize sessions sidebar" });
     const marksBtn = sidebar.locator(`#session-label-marks-${normalRoot.id}`);
     for (let step = 0; step < 8; step += 1) {
       const text = (await marksBtn.textContent()) ?? "";
-      if (text.includes("Normal") && text.includes("+2")) break;
+      const width = (await sidebar.boundingBox())?.width;
+      if (width !== undefined && width <= 330 && text.includes("Normal") && text.includes("+2"))
+        break;
       const handleBox = await handle.boundingBox();
-      if (!handleBox) break;
+      if (!handleBox) throw new Error("The sessions sidebar has no resize handle.");
       await appPage.mouse.move(
         handleBox.x + handleBox.width / 2,
         handleBox.y + handleBox.height / 2
@@ -1922,7 +1924,7 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
       await appPage.mouse.up();
     }
     const resizedBox = await sidebar.boundingBox();
-    expect(resizedBox?.width ?? 0).toBeLessThanOrEqual(330);
+    expect(resizedBox?.width).toBeLessThanOrEqual(330);
     await expect(marksBtn).toContainText("Normal");
     await expect(marksBtn).toContainText("+2");
     await expect(marksBtn).not.toContainText("Frontend");

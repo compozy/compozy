@@ -1115,6 +1115,34 @@ describe("keys of the web shell (UT-023)", () => {
     expect(guest.shortcuts()).toEqual([]);
   });
 
+  it("leaves AZERTY undo to the page and routes the actual close and bracket characters", async () => {
+    const guest = await shellGuest();
+    guest.rebind([
+      { ...primary, code: "KeyW", page: false },
+      { ...primary, code: "BracketLeft", page: false },
+    ]);
+    expect(guest.type({ ...press("KeyW"), key: "z" })).toBe(true);
+    expect(guest.type({ ...press("BracketLeft"), key: "@" })).toBe(true);
+    const close = { ...press("KeyZ"), key: "w" };
+    const back = { ...press("BracketRight"), key: "[" };
+    expect(guest.type(close)).toBe(false);
+    expect(guest.type(back)).toBe(false);
+    expect(guest.shortcuts()).toEqual([close, back]);
+  });
+
+  it("routes both physical bracket keys when the Russian layout prints letters", async () => {
+    const guest = await shellGuest();
+    guest.rebind([
+      { ...primary, code: "BracketLeft", page: false },
+      { ...primary, code: "BracketRight", page: false },
+    ]);
+    const back = { ...press("BracketLeft"), key: "х" };
+    const forward = { ...press("BracketRight"), key: "ъ" };
+    expect(guest.type(back)).toBe(false);
+    expect(guest.type(forward)).toBe(false);
+    expect(guest.shortcuts()).toEqual([back, forward]);
+  });
+
   it("runs a page-first key only when the page did not use it", async () => {
     const guest = await shellGuest();
     expect(guest.type(press("KeyK"))).toBe(true);
@@ -1150,6 +1178,21 @@ describe("keys of the web shell (UT-023)", () => {
     guest.driver.setAgentActive(true);
     guest.report(false);
     expect(guest.shortcuts()).toEqual([]);
+  });
+
+  it("keeps custom chords on their saved physical key and leaves native Undo on the page", async () => {
+    const guest = await shellGuest();
+    const native = process.platform === "darwin" ? primary : { ...none, control: true };
+    guest.rebind([
+      palette,
+      { ...primary, code: "KeyJ", physical: true, page: false },
+      { ...native, code: "KeyW", physical: true, page: false },
+    ]);
+    const recorded = { ...press("KeyJ"), key: "k" };
+    expect(guest.type(recorded)).toBe(false);
+    expect(guest.type({ ...press("KeyK"), key: "j" })).toBe(true);
+    expect(guest.type({ ...press("KeyW", native), key: "z" })).toBe(true);
+    expect(guest.shortcuts()).toEqual([recorded]);
   });
 
   it("uses a changed keymap for the next key", async () => {

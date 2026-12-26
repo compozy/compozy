@@ -106,3 +106,10 @@ and reconnects), `use-session-sidebar-state.test.ts` (per-window drawer width), 
 (catalog reread only outside the drawer), `use-session-topbar-slot.test.tsx` (drawer head drops rail
 and view toggles), `session-deeplink-search.test.ts` (`drawer=open` survives the route), E2E-005
 (`web/e2e/__tests__/sessions-board.spec.ts`).
+
+### Large and folded columns
+
+1. Open a session near the end of a column with 80 cards. Scroll the column to the top.
+2. Select **Next session** and **Previous session**. Confirm each action opens the adjacent session.
+3. Collapse the column. Press Escape. Check that focus moves to the expand button.
+4. Repeat the fold and archive the open session. Check that focus moves to a visible card.

@@ -3,7 +3,7 @@ import * as m from "@compozy/i18n/messages/account";
 import type {
   SignInNoticeFixture,
   SignInReauthReason,
-} from "@/systems/computers/mocks/remote-computers-fixtures-sign-in";
+} from "@/systems/account/lib/sign-in-contract";
 
 import type { AccountStatusPayload } from "../adapters/account-api";
 

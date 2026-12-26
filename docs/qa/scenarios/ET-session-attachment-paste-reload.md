@@ -102,3 +102,10 @@ already has text, and into the draft of a new side chat:
 
 Component coverage: `session-thread.test.tsx`, the paste cases of the attachments suite. The
 clipboards of real applications still need a walk.
+
+## Attachment size and recovery
+
+1. Reload a transcript with a large image. Check its space before the download completes.
+2. Load an image without size information. Check that its frame adopts the natural proportions.
+3. Upload a document. Check that the spinner replaces the file extension.
+4. Interrupt the upload. Read the file name and status. Use the retry button with the keyboard.

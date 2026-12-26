@@ -78,10 +78,11 @@ func (e *GitEngine) decorate(
 		}
 		for j, path := range paths[i : i+n] {
 			f := files[path]
+			s.Totals.Files++
 			if !validChange(f) {
+				s.Totals.Partial = true
 				continue
 			}
-			s.Totals.Files++
 			s.Totals.Additions += f.Additions
 			s.Totals.Deletions += f.Deletions
 			s.Totals.Partial = s.Totals.Partial || f.Binary

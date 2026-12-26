@@ -1,6 +1,6 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
-import type { ComputerFixture, ComputerStatus, RemoteScope } from "../mocks/remote-computers-types";
+import type { ComputerFixture, ComputerStatus, RemoteScope } from "../lib/remote-computers-types";
 
 /**
  * How one computer's session-list read went (`model.ts` visual contract).

@@ -59,8 +59,10 @@ Verify that such a key does nothing new.
 **Editing keys**
 
 12. In a text field of the page, use copy, cut, paste, undo and select all. Verify that each one changes only the field.
-    On a streamed page, repeat select all, undo and redo. On a Mac, also use Option+Left, Command+Left and Option+Delete.
+    On a streamed page, repeat copy, cut, paste, select all, undo and redo. On a Mac, also use Option+Left, Command+Left and Option+Delete.
     Verify that each one does the action of your system, also when the page runs on a computer with another system.
+    Copy 20 KiB with a site button. Verify that the local clipboard contains the full text.
+    Copy more than 64 KiB. Verify that a size notice appears and the previous clipboard text stays intact.
     Hold an arrow key. Verify that the cursor continues to move until you release the key.
     Type with the numeric keypad and with the right Shift key. Verify that the page receives the correct text.
 13. In a rich text editor of the page, press Command+B. Verify that the text becomes bold and that the sidebar does not change.
@@ -75,3 +77,9 @@ Verify that such a key does nothing new.
 16. In Settings › Shortcuts, change **Command palette** to Command+J. Do not reload. Click the page of step 7.
 17. Press Command+J and verify the palette. Press Command+K and verify that only the page receives it.
 18. Restore the default shortcut.
+
+## Return to the page after Find
+
+- Focus a text field on a page. Open Find with Command+F or Control+F and press Escape.
+- Type a character. Verify that it appears in the original text field.
+- Open Find from the toolbar. Close it and verify that focus returns to the toolbar.

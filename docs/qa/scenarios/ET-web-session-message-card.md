@@ -159,3 +159,9 @@ Keep the normal preview on one line. Read the complete failure and recovery
 instruction without hovering or scrolling horizontally. A long session ID
 wraps within the card. In a right-to-left transcript, the English error still
 reads left to right. Check that the target link and time remain usable.
+
+## Virtual rows
+
+1. Open a thread with repeated messages from one peer. Delay its detail response.
+2. Scroll the cards out of view and return. Confirm one read continues without cancellation.
+3. Rename the peer. Confirm that the next catalog event updates the visible cards.

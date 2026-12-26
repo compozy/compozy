@@ -111,22 +111,6 @@ const titles = new Map([
   ["browser.annotate", m.shell_core_browser_annotate],
   ["browser.toggle_devtools", m.shell_core_browser_toggle_devtools],
   ["browser.clear_profile", m.shell_core_browser_clear_profile],
-  ["settings.general", m.shell_core_settings_general],
-  ["settings.appearance", m.shell_core_settings_appearance],
-  ["settings.labels", m.shell_core_settings_labels],
-  ["settings.profiles", m.shell_core_settings_profiles],
-  ["settings.layouts", m.shell_core_settings_layouts],
-  ["settings.shortcuts", m.shell_core_settings_shortcuts],
-  ["settings.providers", m.shell_core_settings_providers],
-  ["settings.roles", m.shell_core_settings_roles],
-  ["settings.skills", m.shell_core_settings_skills],
-  ["settings.automation", m.shell_core_settings_automation],
-  ["settings.computers", m.shell_core_settings_computers],
-  ["settings.attention", m.shell_core_settings_attention],
-  ["settings.observability", m.shell_core_settings_observability],
-  ["settings.hooks", m.shell_core_settings_hooks],
-  ["settings.palette", m.shell_core_settings_palette],
-  ["settings.extensions", m.shell_core_settings_extensions],
   ["automation.create.schedule", m.shell_core_automation_create_schedule],
   ["automation.create.event", m.shell_core_automation_create_event],
   ["cases.open", m.shell_core_cases_open],
@@ -167,6 +151,10 @@ const reasons = new Map([
 ]);
 
 function commandTitle(id: string, locale: Locale) {
+  if (id.startsWith("settings.")) {
+    const section = findSettingsSection(id.slice("settings.".length), locale);
+    return section && m.shell_core_settings_section({ section: section.label }, { locale });
+  }
   const fixed = titles.get(id);
   if (fixed) return fixed({}, { locale });
   const delimiter = id.lastIndexOf(".");

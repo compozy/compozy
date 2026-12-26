@@ -4,7 +4,7 @@ import { Activity, ClipboardCheck, GitPullRequest, Lock, Radar } from "@compozy/
 
 import { AgentAvatar } from "@compozy/ui";
 
-import { PROFILE_SPRITE_URL } from "@/systems/profiles";
+import { profileSpriteUrl } from "@/systems/profiles";
 
 import { isDeniedStep } from "../lib/selectors";
 import type { CaseOutcome, Step } from "../types";
@@ -37,7 +37,7 @@ export function AgentFace({ name, label, size }: { name: string; label: string; 
       label={label}
       quietIdle
       size={size}
-      spriteUrl={PROFILE_SPRITE_URL}
+      spriteUrl={profileSpriteUrl}
     />
   );
 }

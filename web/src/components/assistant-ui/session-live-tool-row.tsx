@@ -16,8 +16,7 @@ import { Pill, TranscriptDisclosure } from "@compozy/ui";
 
 import type { SessionLiveToolRow, SessionTimelineToolPart } from "./session-timeline.logic";
 
-const LIVE_TOOL_LINE =
-  "flex min-h-transcript-line min-w-0 items-center gap-1.5 px-1 text-small-body";
+const LIVE_TOOL_LINE = "flex min-h-transcript-line min-w-0 items-center gap-2 px-1 text-small-body";
 const LIVE_TOOL_PREVIEW =
   "min-w-0 truncate rounded-xs bg-hover px-1.5 py-px font-mono text-transcript-body text-muted-foreground";
 
@@ -152,15 +151,11 @@ export function SessionLiveToolRowView({
         hidden={!row.expanded}
         aria-hidden={!row.expanded}
         inert={!row.expanded}
-        className={
-          row.expanded
-            ? "ml-transcript-detail-indent flex min-w-0 flex-col gap-0.5 pt-0.5"
-            : undefined
-        }
+        className={row.expanded ? "session-rail flex min-w-0 flex-col" : undefined}
       >
         {row.expanded
           ? row.entries.map(part => (
-              <div key={part.id} className="min-w-0">
+              <div key={part.id} className="session-rail-step min-w-0">
                 <LiveToolLine part={part} still={still} />
                 {reveal && reveal.partIndex === part.partIndex ? (
                   <DisclosureOwner id={`tool:${part.toolCallId}`}>

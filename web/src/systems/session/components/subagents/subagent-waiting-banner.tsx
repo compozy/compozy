@@ -120,7 +120,7 @@ export function SubagentWaitingBanner({
     >
       <StateGlyph
         state="delegated"
-        className={cn("mt-0.5 self-start", wakePending && !reduced && "animate-pulse")}
+        className={cn(names && "mt-0.5 self-start", wakePending && !reduced && "animate-pulse")}
       />
       <span className="flex min-w-0 flex-1 flex-col gap-px">
         <span id={titleId} className="truncate text-transcript-meta font-medium text-fg-strong">
@@ -139,7 +139,11 @@ export function SubagentWaitingBanner({
         {names}
       </span>
       <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={stop}>
-        {busy ? <StateGlyph size="sm" state="running" /> : <Square aria-hidden="true" />}
+        {busy ? (
+          <StateGlyph size="sm" state="running" />
+        ) : (
+          <Square aria-hidden="true" className="size-3 fill-current" />
+        )}
         {busy
           ? m.session_subagents_stopping({}, { locale })
           : m.session_subagents_stop({}, { locale })}

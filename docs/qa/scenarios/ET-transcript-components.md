@@ -194,3 +194,8 @@ E2E-004 covers the visible card and circuit-breaker notice with
 10. Verify that no revoked image appears. The avatar keeps its initials. The image keeps its alternative text.
 11. Request an image with an app token. Test no Origin, the daemon origin and an allowed app origin.
 12. Confirm that all three requests return 403 before an outbound request starts. Verify that the local renderer still works.
+
+## Live connections
+
+1. Open five live cards in a hosted session. Confirm that each WebSocket has a separate ticket.
+2. Send a prompt. Confirm that the controls remain available and a reconnect uses a new ticket.

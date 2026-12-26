@@ -12269,8 +12269,10 @@ export interface components {
       agent_name?: string;
       badge?: string;
       detail: string;
+      detail_source?: string;
       failure_streak?: number;
       finished: boolean;
+      floating_to_tabs?: number;
       generation: number;
       id: string;
       instance_id?: string;
@@ -12278,13 +12280,16 @@ export interface components {
       kind: string;
       loop_name?: string;
       mcp_auth?: components["schemas"]["MCPAuthNoticePayload"] | null;
+      minimized_to_tabs?: number;
       node_id?: string;
       /** Format: date-time */
       occurred_at: string;
       paused_job?: boolean;
+      pins_dropped?: number;
       redacted: boolean;
       request_kind?: string;
       resource?: string;
+      retired_hook_count?: number;
       run_id?: string;
       session_type?: string;
       source_id: string;
@@ -12450,8 +12455,10 @@ export interface components {
       usage: components["schemas"]["RunUsage"];
     };
     BrowserAnnotationElementDetail: {
+      component_name?: string;
       outer_html?: string;
       selector: string;
+      source?: string;
       tag_name: string;
       text?: string;
     };
@@ -18481,8 +18488,10 @@ export interface components {
       target_ids?: string[];
     };
     MediaDetail: {
+      component_name?: string;
       outer_html?: string;
       selector: string;
+      source?: string;
       tag_name: string;
       text?: string;
     };
@@ -42812,6 +42821,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
+      /** @description WebSocket upgrade; each text message contains one complete SSE frame */
+      101: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Catalog invalidation stream */
       200: {
         headers: {
@@ -43013,6 +43029,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
+      /** @description WebSocket upgrade; each text message contains one complete SSE frame */
+      101: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Session-scoped view frames */
       200: {
         headers: {
@@ -43210,6 +43233,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
+      /** @description WebSocket upgrade; each text message contains one complete SSE frame */
+      101: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Revision-fenced view patch stream */
       200: {
         headers: {
@@ -46051,6 +46081,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
+      /** @description WebSocket upgrade; each text message contains one complete SSE frame */
+      101: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description OK */
       200: {
         headers: {
@@ -57867,6 +57904,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
+      /** @description WebSocket upgrade; each text message contains one complete SSE frame */
+      101: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description component.live.frame and component.live.closed events */
       200: {
         headers: {
@@ -58433,6 +58477,8 @@ export interface operations {
   streamGlobalSession: {
     parameters: {
       query?: {
+        /** @description Resume cursor when Last-Event-ID cannot be set; the header takes precedence */
+        last_event_id?: string;
         /** @description Initial cursor when Last-Event-ID is not supplied */
         after_sequence?: number;
         /** @description Frame mode; transcript is the default and raw preserves persisted event frames */
@@ -58464,6 +58510,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
+      /** @description WebSocket upgrade; each text message contains one complete SSE frame */
+      101: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Session event stream */
       200: {
         headers: {
@@ -60946,6 +60999,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
+      /** @description WebSocket upgrade; each text message contains one complete SSE frame */
+      101: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description SSE stream established */
       200: {
         headers: {
@@ -72655,6 +72715,8 @@ export interface operations {
       query?: {
         /** @description Resume after this sequence */
         after_sequence?: string;
+        /** @description Resume cursor when Last-Event-ID cannot be set; the header takes precedence */
+        last_event_id?: string;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -72674,6 +72736,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
+      /** @description WebSocket upgrade; each text message contains one complete SSE frame */
+      101: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description SSE stream */
       200: {
         headers: {
@@ -82903,6 +82972,8 @@ export interface operations {
   streamSession: {
     parameters: {
       query?: {
+        /** @description Resume cursor when Last-Event-ID cannot be set; the header takes precedence */
+        last_event_id?: string;
         /** @description Initial cursor when Last-Event-ID is not supplied */
         after_sequence?: number;
         /** @description Frame mode; transcript is the default and raw preserves persisted event frames */
@@ -82936,6 +83007,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
+      /** @description WebSocket upgrade; each text message contains one complete SSE frame */
+      101: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Session event stream */
       200: {
         headers: {
@@ -89328,6 +89406,8 @@ export interface operations {
       query?: {
         /** @description Replay events after this durable sequence */
         after_sequence?: number;
+        /** @description Resume cursor when Last-Event-ID cannot be set; the header takes precedence */
+        last_event_id?: string;
       };
       header?: {
         /** @description Resume after this durable sequence */
@@ -89343,6 +89423,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
+      /** @description WebSocket upgrade; each text message contains one complete SSE frame */
+      101: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Canonical worktree event stream */
       200: {
         headers: {

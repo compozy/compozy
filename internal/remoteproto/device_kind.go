@@ -16,6 +16,12 @@ const (
 // operation set. The cloud issues mobile grants only to a computer that reported it.
 const CapabilityMobileGate = "mobile_gate.v1"
 
+// CapabilityMobileCatalog marks a stream that cannot acknowledge operator notices.
+const CapabilityMobileCatalog = "mobile_catalog.v1"
+
+// CapabilityMobileAnswers admits grouped and multiple-choice clarification answers.
+const CapabilityMobileAnswers = "mobile_answers.v1"
+
 func (k DeviceKind) Valid() bool {
 	switch k {
 	case DeviceKindDesktop, DeviceKindCLI, DeviceKindBrowser, DeviceKindMobile:

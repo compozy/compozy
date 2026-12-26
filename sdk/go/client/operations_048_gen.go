@@ -16,11 +16,14 @@ func (c *Client) StreamSession(ctx context.Context, params StreamSessionParams) 
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/stream"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.LastEventIDQuery != nil {
+		query.Set("last_event_id", *params.LastEventIDQuery)
+	}
 	headers := http.Header{}
 	if params.LastEventID != nil {
 		headers.Set("Last-Event-ID", *params.LastEventID)
 	}
-	query := url.Values{}
 	if params.AfterSequence != nil {
 		query.Set("after_sequence", strconv.FormatInt(*params.AfterSequence, 10))
 	}
@@ -318,10 +321,11 @@ func (c *Client) StreamTerminalsAggregate(ctx context.Context, params StreamTerm
 
 // StreamWorktreeParams carries the path, query, and header parameters.
 type StreamWorktreeParams struct {
-	WorkspaceID   string  `url:"workspace_id"`
-	WorktreeID    string  `url:"worktree_id"`
-	AfterSequence *int64  `url:"after_sequence"`
-	LastEventID   *string `url:"Last-Event-ID"`
+	WorkspaceID      string  `url:"workspace_id"`
+	WorktreeID       string  `url:"worktree_id"`
+	AfterSequence    *int64  `url:"after_sequence"`
+	LastEventIDQuery *string `url:"last_event_id"`
+	LastEventID      *string `url:"Last-Event-ID"`
 }
 
 // StreamWorktree Stream durable worktree lifecycle events
@@ -332,6 +336,9 @@ func (c *Client) StreamWorktree(ctx context.Context, params StreamWorktreeParams
 	query := url.Values{}
 	if params.AfterSequence != nil {
 		query.Set("after_sequence", strconv.FormatInt(*params.AfterSequence, 10))
+	}
+	if params.LastEventIDQuery != nil {
+		query.Set("last_event_id", *params.LastEventIDQuery)
 	}
 	headers := http.Header{}
 	if params.LastEventID != nil {
@@ -406,41 +413,4 @@ type SummarizeLoopExecutionsParams struct {
 	Tz            *string   `url:"tz"`
 	Profile       *string   `url:"profile"`
 	AllProfiles   *bool     `url:"all_profiles"`
-}
-
-// SummarizeLoopExecutions Count finished worker and Goal executions by day
-func (c *Client) SummarizeLoopExecutions(ctx context.Context, params SummarizeLoopExecutionsParams) (*Summary, error) {
-	path := "/api/loop-executions/summary"
-	query := url.Values{}
-	if params.AllWorkspaces != nil {
-		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
-	}
-	if params.WorkspaceID != nil {
-		for _, value := range *params.WorkspaceID {
-			query.Add("workspace_id", value)
-		}
-	}
-	if params.EndedSince != nil {
-		query.Set("ended_since", *params.EndedSince)
-	}
-	if params.GroupBy != nil {
-		query.Set("group_by", *params.GroupBy)
-	}
-	if params.Tz != nil {
-		query.Set("tz", *params.Tz)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out Summary
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

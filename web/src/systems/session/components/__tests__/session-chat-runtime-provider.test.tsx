@@ -1877,7 +1877,7 @@ describe("SessionChatRuntimeProvider", () => {
     }
   });
 
-  it("Should suspend the transcript live tail while a prompt stream is active", async () => {
+  it("Should poll questions every second while a prompt stream replaces the transcript", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const promptResponse = openSseResponse([
       'data: {"type":"start","messageId":"control-slot-turn"}\n\n',
@@ -1895,7 +1895,6 @@ describe("SessionChatRuntimeProvider", () => {
     });
     await waitFor(() => expect(sources).toHaveLength(1));
     expect(sources[0]?.closed).toBe(false);
-    const initialClarificationFetches = countClarificationFetches(fetchMock);
 
     await setComposerText("Keep one control connection available");
     await user.click(screen.getByTestId("composer-send-button"));
@@ -1903,8 +1902,13 @@ describe("SessionChatRuntimeProvider", () => {
       expect(countPromptFetches(fetchMock)).toBe(1);
       expect(sources[0]?.closed).toBe(true);
     });
+    const initialClarificationFetches = countClarificationFetches(fetchMock);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_000);
+      await vi.advanceTimersByTimeAsync(999);
+    });
+    expect(countClarificationFetches(fetchMock)).toBe(initialClarificationFetches);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
     });
     await waitFor(() =>
       expect(countClarificationFetches(fetchMock)).toBeGreaterThan(initialClarificationFetches)
@@ -1923,11 +1927,10 @@ describe("SessionChatRuntimeProvider", () => {
   });
 
   // Invariant (Part II POST topology, IT-048 client half): while the prompt POST streams,
-  // the transcript SSE stays closed and a bounded 1s control poll — session detail, queue,
-  // pending decisions — owns control-plane freshness; it stops at settle, when the tail
-  // reopens at the durable cursor with its fences.
+  // the transcript stays closed. A three-second poll refreshes the session and queue.
+  // It stops when the tail reopens at the durable cursor with its fences.
   // Owning layer: runtime extensions. Canonical suite: this file.
-  it("Should run the 1s control poll only for the POST's duration and hand off at settle", async () => {
+  it("Should poll controls every three seconds during the POST and stop when the tail reopens", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const promptResponse = openSseResponse([
       'data: {"type":"start","messageId":"control-poll-turn"}\n\n',
@@ -1953,7 +1956,12 @@ describe("SessionChatRuntimeProvider", () => {
     const queueBefore = countQueueFetches(fetchMock);
     const detailBefore = countSessionDetailFetches(fetchMock);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_000);
+      await vi.advanceTimersByTimeAsync(2_999);
+    });
+    expect(countQueueFetches(fetchMock)).toBe(queueBefore);
+    expect(countSessionDetailFetches(fetchMock)).toBe(detailBefore);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
     });
     await waitFor(() => {
       expect(countQueueFetches(fetchMock)).toBeGreaterThan(queueBefore);
@@ -1980,10 +1988,12 @@ describe("SessionChatRuntimeProvider", () => {
       await vi.advanceTimersByTimeAsync(1_600);
     });
     const queueAfterSettle = countQueueFetches(fetchMock);
+    const questionsAfterSettle = countClarificationFetches(fetchMock);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_200);
+      await vi.advanceTimersByTimeAsync(3_200);
     });
     expect(countQueueFetches(fetchMock)).toBe(queueAfterSettle);
+    expect(countClarificationFetches(fetchMock)).toBe(questionsAfterSettle);
   });
 
   // Invariant (Part II POST topology, IT-046 client half): a prompt POST that never got an

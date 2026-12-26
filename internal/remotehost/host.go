@@ -199,7 +199,7 @@ func NewHost(
 		opts.InstallCloudflared = installCloudflared
 	}
 	if opts.InterfaceAddrs == nil {
-		opts.InterfaceAddrs = net.InterfaceAddrs
+		opts.InterfaceAddrs = directInterfaceAddrs
 	}
 	if opts.Home != "" {
 		home, err := filepath.EvalSymlinks(opts.Home)

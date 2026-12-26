@@ -31,7 +31,41 @@ compozy config get window_manager -o json
 ## Configure a binding
 
 Each action accepts one chord string or an array of chord strings. An empty string or array disables
-the action. A chord uses modifier names followed by one browser `KeyboardEvent.code`.
+the action. A chord uses modifier names followed by a key name from the browser's `KeyboardEvent.code` list.
+Named keys, such as `ArrowLeft`, and keypad keys keep their physical positions.
+
+Saved overrides keep the physical key that you pressed in the shortcut editor.
+For example, on French AZERTY, pressing Z records `KeyW`. It stays on that key after an update.
+
+Default bindings for A–Z and US punctuation use the character that your keyboard layout produces.
+On French AZERTY, the default `meta+KeyZ` uses the key marked Z.
+If you record Command plus W for Undo layout, the editor saves the same code, `meta+KeyZ`.
+The shortcut stays on W until you reset it.
+On Brazilian and Japanese keyboards, `BracketLeft` means `[`. Number shortcuts use the physical number row.
+For letters outside ASCII, shortcuts use the physical key. On a Russian layout, Х and Ъ keep the bracket shortcuts.
+
+### Add an alternate
+
+An alternate keeps the original default on the printed key.
+For example, add another shortcut to Undo layout on AZERTY.
+The editor stores `layout:meta+KeyZ` for the default and a physical code for the new shortcut.
+Command plus Z still undoes a layout change.
+**Reset** removes both codes and restores the current default.
+
+The v0.8.19 app and daemon use physical codes for saved shortcuts.
+When you use either version with a newer peer, the editor exchanges plain codes.
+A newer daemon preserves the marker when an older app keeps or extends the same binding.
+A replacement from the CLI uses the physical key.
+Update both before you add an alternate to a default that must follow the keyboard layout.
+
+On the Settings API, send `Accept: application/json; shortcuts=layout-v1` on GET and PATCH to read the markers in `config.shortcuts`.
+The daemon returns that content type when it supports the format.
+The `effective_shortcuts` map always contains plain codes.
+
+The v0.8.19 daemon cannot read a `layout:` prefix in `config.toml`.
+Before a [rollback](/docs/operations/upgrade-and-rollback), restore the earlier user and project configuration files from your backup.
+
+### Examples
 
 ```toml
 [window_manager.shortcuts]

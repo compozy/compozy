@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ReactNode } from "react";
 import { fn } from "storybook/test";
 
+import { tabControlId } from "../../lib/tab-model";
 import { OsTab, type OsTabProps } from "../os-tab";
 import { STORY_WINDOWS as W, storySessionOf } from "./_tab-fixtures";
 
@@ -35,7 +36,7 @@ function spec(
   options: { note?: string; width?: number; active?: boolean; pinned?: boolean } = {}
 ): Specimen {
   const { note, width, active = false, pinned = false } = options;
-  return { label, note, props: { tabId: members[0]!.id, members, pinned, active, width } };
+  return { label, note, props: { tabId: label, members, pinned, active, width } };
 }
 
 const FOUR = [W.loops, W.terminal, W.files, W.agents];
@@ -106,9 +107,8 @@ function Row({ label, note, children }: { label: string; note?: string; children
         <div className="text-body text-fg">{label}</div>
         {note ? <div className="text-meta text-subtle">{note}</div> : null}
       </div>
-      <div className="flex h-10 items-center rounded-md bg-rail px-1.5" role="tablist">
-        {children}
-      </div>
+      <div role="tablist" aria-label={label} aria-owns={tabControlId(label)} className="sr-only" />
+      <div className="flex h-10 items-center rounded-md bg-rail px-1.5">{children}</div>
     </div>
   );
 }

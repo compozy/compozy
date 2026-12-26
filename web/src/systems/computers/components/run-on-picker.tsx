@@ -16,7 +16,7 @@ import {
   CommandSeparator,
 } from "@compozy/ui";
 
-import type { ComputerFixture, LocalComputerFixture } from "../mocks/remote-computers-fixtures";
+import type { ComputerFixture, LocalComputerFixture } from "../lib/remote-computers-types";
 import { RunOnComputerItem } from "./run-on-picker-item";
 import { handlePickerButtonKeyDown, isTypeAheadKey } from "./run-on-picker-keys";
 import {

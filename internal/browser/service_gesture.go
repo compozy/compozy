@@ -275,9 +275,15 @@ func (t *liveTab) replayPopupsLocked(viewer *Viewer) error {
 	return nil
 }
 
-func (t *liveTab) sendCopy(text string) {
+func (t *liveTab) sendCopy(text string, overflow bool) {
 	cause := t.control.effect(effectCopy, nil)
 	if cause == nil || cause.actor.Kind != ActorHuman {
+		return
+	}
+	if overflow {
+		if err := copyTooLarge(cause.viewer.window); err != nil {
+			slog.Debug("Cannot send the clipboard limit.", fieldTabID, t.id)
+		}
 		return
 	}
 	data, err := json.Marshal(

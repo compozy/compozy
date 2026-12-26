@@ -21,10 +21,10 @@ function preferredUnit(bytes: number): SettingsByteUnit {
   return "MB";
 }
 
-function displayValue(bytes: number, unit: SettingsByteUnit): string {
+function displayValue(bytes: number, unit: SettingsByteUnit, locale: string): string {
   if (bytes <= 0) return "";
   const scaled = bytes / UNIT_FACTOR[unit];
-  return Number.isInteger(scaled) ? String(scaled) : scaled.toFixed(2);
+  return scaled.toLocaleString(locale, { useGrouping: false, maximumFractionDigits: 12 });
 }
 
 export interface SettingsByteFieldProps {
@@ -55,20 +55,23 @@ export function SettingsByteField({
   const locale = useLocale();
 
   const [unit, setUnit] = useState<SettingsByteUnit>(() => preferredUnit(value));
-  const [draft, setDraft] = useState<string>(() => displayValue(value, preferredUnit(value)));
+  const [input, setInput] = useState<string | null>(null);
+  const draft = input ?? displayValue(value, unit, locale);
+  const [invalid, setInvalid] = useState(false);
 
   const commit = (nextDraft: string, nextUnit: SettingsByteUnit) => {
-    const scaled = Number.parseFloat(nextDraft);
+    const normalized = locale === "pt-BR" ? nextDraft.trim().replace(",", ".") : nextDraft.trim();
+    const scaled = /^(?:\d+|\d*\.\d+)$/u.test(normalized) ? Number(normalized) : Number.NaN;
     const bytes = Math.round(scaled * UNIT_FACTOR[nextUnit]);
-    const message =
-      !Number.isFinite(scaled) || scaled < 0
-        ? m.settings_forms_enter_a_byte_size({}, { locale })
-        : bytes < minBytes
-          ? (minBytes === 1 ? m.settings_forms_min_byte_one : m.settings_forms_min_byte_many)(
-              { count: minBytes.toLocaleString(locale) },
-              { locale }
-            )
-          : null;
+    const message = !Number.isSafeInteger(bytes)
+      ? m.settings_forms_enter_a_byte_size({}, { locale })
+      : bytes < minBytes
+        ? (minBytes === 1 ? m.settings_forms_min_byte_one : m.settings_forms_min_byte_many)(
+            { count: minBytes.toLocaleString(locale) },
+            { locale }
+          )
+        : null;
+    setInvalid(message !== null);
     onValidityChange?.(message);
     if (message) return;
     onChange(bytes);
@@ -79,11 +82,12 @@ export function SettingsByteField({
       <div className="flex items-center gap-1.5">
         <Input
           aria-label={label}
+          aria-invalid={invalid || undefined}
           className="h-control-compact w-24 text-right font-mono text-form-input tabular-nums"
           disabled={disabled}
           inputMode="decimal"
           onChange={event => {
-            setDraft(event.target.value);
+            setInput(event.target.value);
             commit(event.target.value, unit);
           }}
           value={draft}

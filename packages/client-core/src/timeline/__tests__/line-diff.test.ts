@@ -8,6 +8,18 @@ import { describe, expect, it } from "vitest";
 
 import { alignLines, fileDiffStatForTool, splitLines } from "../line-diff";
 
+describe("splitLines", () => {
+  it.each<[string, string[]]>([
+    ["", []],
+    ["\n", [""]],
+    ["a\nb\n", ["a", "b"]],
+    ["a\r\nb\r\n", ["a", "b"]],
+    ["a\r\n\r\n", ["a", ""]],
+  ])("Should preserve blank lines without counting a final delimiter in %j", (text, expected) => {
+    expect(splitLines(text)).toEqual(expected);
+  });
+});
+
 describe("alignLines", () => {
   it("Should keep shared lines as context around the replaced one", () => {
     const lines = alignLines(splitLines("a\nold\nc"), splitLines("a\nnew\nc"));
@@ -29,6 +41,21 @@ describe("fileDiffStatForTool", () => {
     expect(fileDiffStatForTool("Write", { file_path: "b.go", content: "a\nb" })).toEqual({
       path: "b.go",
       additions: 2,
+      deletions: 0,
+    });
+  });
+
+  it("Should count a terminated file and the same lines in an edit consistently", () => {
+    expect(fileDiffStatForTool("Write", { file_path: "a.go", content: "a\nb\n" })).toEqual({
+      path: "a.go",
+      additions: 2,
+      deletions: 0,
+    });
+    expect(
+      fileDiffStatForTool("Edit", { file_path: "a.go", old_string: "a\n", new_string: "a\nb\n" })
+    ).toEqual({
+      path: "a.go",
+      additions: 1,
       deletions: 0,
     });
   });

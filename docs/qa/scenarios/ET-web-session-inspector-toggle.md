@@ -44,3 +44,7 @@ Retest with one case, several cases, none, and a case whose origin is not access
 
 2026-12-24 isolated-lab walk (synthetic provider): only the Case section with one case, and its link. See
 `docs/qa/reports/2026-12-24-case-tracking.md`.
+
+## First use
+
+1. Open the inspector before the first session finishes loading. Confirm that the drawer shows the inspector as soon as its code arrives.

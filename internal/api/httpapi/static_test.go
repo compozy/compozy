@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"fmt"
 	"io"
@@ -13,8 +14,10 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -114,6 +117,95 @@ func TestStaticRoutesServeEmbeddedIndexForRootAndDeepLinks(t *testing.T) {
 }
 
 func TestStaticRoutesServeEmbeddedAssets(t *testing.T) {
+	t.Run("Should retry a failed asset read and cache only the successful gzip response", func(t *testing.T) {
+		t.Parallel()
+		cache := &compressedAssets{}
+		const name = "assets/main-ABcd1234.js"
+		if _, err := cache.read(name, iotest.ErrReader(io.ErrUnexpectedEOF)); err == nil {
+			t.Fatal("Expected the first asset read to fail")
+		}
+		const source = "export const result = 42"
+		data, err := cache.read(name, strings.NewReader(source))
+		if err != nil {
+			t.Fatal(err)
+		}
+		reader, err := gzip.NewReader(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reader.Close()
+		decoded, err := io.ReadAll(reader)
+		if err != nil || string(decoded) != source {
+			t.Fatalf("Decoded retry = %q, error = %v", decoded, err)
+		}
+		cached, err := cache.read(name, iotest.ErrReader(io.ErrUnexpectedEOF))
+		if err != nil || !bytes.Equal(data, cached) {
+			t.Fatalf("Expected the successful result to be cached, error = %v", err)
+		}
+	})
+
+	t.Run("Should negotiate gzip only for full requests for immutable hosted assets", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.Mkdir(filepath.Join(dir, "assets"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		const script = "/assets/main-ABcd1234.js"
+		data := strings.Repeat("export function greeting() {}\n", 100)
+		for _, name := range []string{script, "/main.js", "/index.html"} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		app, err := NewHostedAppHandlerFromDir(slog.Default(), time.Now(), "https://cloud.compozy.com", dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fetch := func(method, asset, encoding, byteRange string) *httptest.ResponseRecorder {
+			t.Helper()
+			return performRequestWithHeaders(t, app, method, asset, nil, map[string]string{
+				"Accept-Encoding": encoding, "Range": byteRange,
+			})
+		}
+		resp := fetch(http.MethodGet, script, "br, gzip", "")
+		if resp.Code != http.StatusOK || resp.Header().Get("Vary") != "Accept-Encoding" ||
+			resp.Header().
+				Get("Content-Encoding") !=
+				"gzip" || !strings.Contains(resp.Header().Get("Content-Type"), "javascript") {
+			t.Fatalf("GET compressed script = %d, %v", resp.Code, resp.Header())
+		}
+		length := strconv.Itoa(resp.Body.Len())
+		reader, err := gzip.NewReader(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decoded, err := io.ReadAll(reader)
+		if err != nil || string(decoded) != data {
+			t.Fatalf("Decoded script differs from source, error = %v", err)
+		}
+		if err := reader.Close(); err != nil {
+			t.Fatal(err)
+		}
+		head := fetch(http.MethodHead, script, "gzip", "")
+		if head.Body.Len() != 0 || head.Header().Get("Content-Length") != length ||
+			head.Header().Get("Content-Encoding") != "gzip" {
+			t.Fatalf("HEAD compressed script = %v, body size = %d", head.Header(), head.Body.Len())
+		}
+		plain := fetch(http.MethodGet, script, "gzip;q=0", "")
+		if plain.Header().Get("Content-Encoding") != "" || plain.Header().Get("Vary") != "Accept-Encoding" ||
+			plain.Body.String() != data {
+			t.Fatalf("GET plain script = %v, body size = %d", plain.Header(), plain.Body.Len())
+		}
+		part := fetch(http.MethodGet, script, "gzip", "bytes=2-7")
+		if part.Code != http.StatusPartialContent || part.Header().Get("Content-Encoding") != "" ||
+			part.Body.String() != data[2:8] {
+			t.Fatalf("GET script range = %d, %v, body = %q", part.Code, part.Header(), part.Body.String())
+		}
+		unversioned := fetch(http.MethodGet, "/main.js", "gzip", "")
+		if unversioned.Header().Get("Content-Encoding") != "" || unversioned.Body.String() != data {
+			t.Fatalf("GET unversioned script = %v, body size = %d", unversioned.Header(), unversioned.Body.Len())
+		}
+	})
+
 	t.Setenv(webDistDirEnvVar, "")
 
 	homePaths := newTestHomePaths(t)

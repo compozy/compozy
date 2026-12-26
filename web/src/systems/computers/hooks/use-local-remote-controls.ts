@@ -1,4 +1,5 @@
 import * as m from "@compozy/i18n/messages/computers";
+import { useCurrentWindowLiveDataEnabled } from "@/hooks/use-window-live-data";
 import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -30,7 +31,7 @@ import type {
   AccountDeviceFixture,
   PendingApprovalFixture,
   RemoteScope,
-} from "../mocks/remote-computers-types";
+} from "../lib/remote-computers-types";
 import { useRemoteLink } from "./use-remote-link";
 
 const HOSTED_ROUTE_POLL_INTERVAL_MS = 1_500;
@@ -83,8 +84,9 @@ export function useLocalRemoteControls({
   const hostedRouteEnabled = Boolean(remoteStatusQuery.data?.cloud_route?.enabled);
   const hostedRouteState = remoteStatusQuery.data?.cloud_route?.state;
   const waitsForHostedRoute = signedIn && hostedRouteEnabled && hostedRouteState !== "ready";
+  const live = useCurrentWindowLiveDataEnabled();
   const shouldPollRemoteStatus =
-    remoteEnabled && (waitsForHostedRoute || Boolean(remoteStatusQuery.data?.diagnosis));
+    live && remoteEnabled && (waitsForHostedRoute || Boolean(remoteStatusQuery.data?.diagnosis));
 
   useEffect(() => {
     if (!shouldPollRemoteStatus) return;

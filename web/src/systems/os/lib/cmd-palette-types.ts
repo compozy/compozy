@@ -86,6 +86,8 @@ export interface ResolvedPaletteCommand
   extends CmdPaletteStructuralCommand, CmdPaletteAvailability {
   /** Effective chord labels from the daemon keymap; never a TS literal (BR-6). */
   readonly chords: readonly string[];
+  /** Only this command can treat one of its recorded bindings as a physical key. */
+  readonly physicalBindings?: ReadonlySet<string>;
 }
 
 /**

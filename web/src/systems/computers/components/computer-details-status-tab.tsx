@@ -21,7 +21,7 @@ import {
   writeClipboard,
 } from "@compozy/ui";
 
-import type { ComputerFixture } from "../mocks/remote-computers-fixtures";
+import type { ComputerFixture } from "../lib/remote-computers-types";
 import { buildConnectionCheckSteps } from "../lib/computer-setup-steps";
 import { ComputerLoadMeter } from "./computer-load-meter";
 import { StepProgressList, type StepProgressItem } from "./step-progress-list";

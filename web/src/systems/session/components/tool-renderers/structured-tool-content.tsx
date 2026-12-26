@@ -163,11 +163,7 @@ export function ResultList({ items, steps }: { items: unknown[]; steps: boolean 
           return (
             <li
               key={name + ":" + occurrence}
-              className={
-                steps
-                  ? "session-rail-step flex min-w-0 items-start gap-2 py-0.5 before:left-[13px]! after:left-[13px]!"
-                  : "py-1"
-              }
+              className={steps ? "session-rail-step flex min-w-0 items-start gap-2 py-0.5" : "py-1"}
             >
               {steps ? (
                 <TranscriptToolIcon

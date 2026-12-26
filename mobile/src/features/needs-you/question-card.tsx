@@ -17,13 +17,10 @@ import { Icon, Notice, Text } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { useThemeColor } from "@/theme/use-theme-color";
 
+import { QuestionForm } from "./question-form";
 import { AnswerProblemLine, AskBody, AskCount, OutcomeReceipt } from "./card-parts";
-import {
-  TEXT_ANSWER_CHOICE,
-  questionChoiceId,
-  type NeedsYouEntry,
-  type QuestionAnswer,
-} from "./needs-you-store";
+import { TEXT_ANSWER_CHOICE, questionChoiceId } from "./question-answer";
+import type { NeedsYouEntry, QuestionAnswer } from "./needs-you-store";
 
 export interface QuestionCardProps {
   entry: NeedsYouEntry;
@@ -33,18 +30,29 @@ export interface QuestionCardProps {
   count?: string | null;
   onAnswer?(answer: QuestionAnswer): void;
   /** Stores the text of the field. The card shows it as `entry.draft`. */
-  onDraft?(text: string): void;
+  onDraft?(text: NeedsYouEntry["draft"]): void;
 }
 
 /** M9: the agent's question, its choices, and a text field when it allows text (US-019). */
-export function QuestionCard({
+export function QuestionCard(props: QuestionCardProps) {
+  const { entry } = props;
+  const { interaction } = entry.item;
+  const grouped = Boolean(interaction.questions?.length || interaction.multiple);
+  if (entry.phase.kind !== "settled" && entry.canAnswerSet && grouped) {
+    return <QuestionForm {...props} />;
+  }
+  return <SingleQuestionCard {...props} />;
+}
+
+function SingleQuestionCard({
   entry,
   docked = false,
   count,
   onAnswer,
   onDraft,
 }: QuestionCardProps) {
-  const { phase, item, draft } = entry;
+  const { phase, item } = entry;
+  const draft = typeof entry.draft === "string" ? entry.draft : "";
   const card = questionCardModel(item.interaction);
   const batch = item.interaction.questions ?? [];
   const pending = phase.kind === "checking" || phase.kind === "sending" ? phase.choice : null;
@@ -54,21 +62,7 @@ export function QuestionCard({
   return (
     <View className="gap-2.5">
       <AskBody docked={docked}>
-        <View className="flex-row items-start gap-3 pb-0.5">
-          <Text variant="body" className="min-w-0 flex-1">
-            {card.question}
-          </Text>
-          {count ? (
-            <View className="pt-0.5">
-              <AskCount label={count} />
-            </View>
-          ) : null}
-        </View>
-        {card.description && (
-          <Text variant="callout" tone="muted">
-            {card.description}
-          </Text>
-        )}
+        <QuestionHeading card={card} count={count} />
         {phase.kind !== "settled" && (
           <Answers
             card={card}
@@ -102,6 +96,34 @@ export function QuestionCard({
         </>
       )}
     </View>
+  );
+}
+
+function QuestionHeading({
+  card,
+  count,
+}: {
+  card: QuestionCardModel;
+  count: QuestionCardProps["count"];
+}) {
+  return (
+    <>
+      <View className="flex-row items-start gap-3 pb-0.5">
+        <Text variant="body" className="min-w-0 flex-1">
+          {card.question}
+        </Text>
+        {count ? (
+          <View className="pt-0.5">
+            <AskCount label={count} />
+          </View>
+        ) : null}
+      </View>
+      {card.description && (
+        <Text variant="callout" tone="muted">
+          {card.description}
+        </Text>
+      )}
+    </>
   );
 }
 

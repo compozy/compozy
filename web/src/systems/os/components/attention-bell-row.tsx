@@ -124,8 +124,13 @@ function rowReason(row: OsAttentionRow, locale: Locale = getLocale()): ReactNode
       return (
         <AgentReason agentName={row.agentName} reason={row.reason} workspaceId={row.workspaceId} />
       );
-    case "loop-request":
-      return row.reason ?? `${row.loopName} — ${row.requestKind}`;
+    case "loop-request": {
+      const request =
+        row.requestKind === "review"
+          ? m.shell_loop_review({}, { locale })
+          : m.shell_loop_ask({}, { locale });
+      return row.reason ?? (row.loopName ? `${row.loopName} — ${request}` : request);
+    }
     case "terminal-input":
       return (
         <AgentReason agentName={row.agentName} reason={row.reason} workspaceId={row.workspaceId} />
@@ -133,7 +138,11 @@ function rowReason(row: OsAttentionRow, locale: Locale = getLocale()): ReactNode
     case "loop-node":
       return (
         row.reason ??
-        (row.state === "quarantined" ? m.shell_needs_a_decision({}, { locale }) : row.state)
+        (row.state === "quarantined"
+          ? m.shell_needs_a_decision({}, { locale })
+          : row.state === "waiting"
+            ? m.shell_loop_waiting({}, { locale })
+            : m.shell_loop_attention({}, { locale }))
       );
     case "automation-failure":
     case "operator-notice":
@@ -178,7 +187,7 @@ function rowIsStale(row: OsAttentionRow): boolean {
 
 /** The row's frame: mark, two lines, trailing time. Shared by the live row and its placeholder. */
 const BELL_ROW_CLASS =
-  "grid w-full min-w-0 grid-cols-[--spacing(4.5)_minmax(0,1fr)_auto] items-center gap-2.5 rounded-md px-2.5 py-1.5";
+  "grid w-full min-w-0 grid-cols-[--spacing(4.5)_minmax(0,1fr)_auto] items-start gap-2.5 rounded-md px-2.5 py-1.5";
 
 export interface AttentionBellRowProps {
   row: OsAttentionRow;
@@ -212,7 +221,9 @@ export function AttentionBellRow({ row, onSelect }: AttentionBellRowProps) {
       data-stale={stale ? "true" : undefined}
       onClick={() => onSelect(row)}
     >
-      <RowMark row={row} />
+      <span className="grid h-lh place-items-center text-small-body">
+        <RowMark row={row} />
+      </span>
       <span className="flex min-w-0 flex-col gap-px">
         <span className="line-clamp-2 wrap-anywhere text-small-body font-medium text-fg-strong">
           {row.title}
@@ -226,7 +237,7 @@ export function AttentionBellRow({ row, onSelect }: AttentionBellRowProps) {
           ) : null}
         </span>
       </span>
-      <span className="flex shrink-0 items-center gap-1 text-eyebrow tabular-nums text-subtle">
+      <span className="flex min-h-lh shrink-0 items-center gap-1 text-eyebrow leading-small-body tabular-nums text-subtle">
         {muted ? (
           <Icon
             as={BellOff}
@@ -235,13 +246,15 @@ export function AttentionBellRow({ row, onSelect }: AttentionBellRowProps) {
             aria-label={m.shell_notifications_muted({}, { locale })}
           />
         ) : null}
-        {isSession ? <Time iso={row.changedAt} /> : null}
-        {isTerminalInput ? <Time iso={row.requestedAt} /> : null}
-        {row.kind === "loop-node" && row.changedAt ? <Time iso={row.changedAt} /> : null}
-        {"occurredAt" in row ? <Time iso={row.occurredAt} /> : null}
+        {isSession ? <Time mode="compact" iso={row.changedAt} /> : null}
+        {isTerminalInput ? <Time mode="compact" iso={row.requestedAt} /> : null}
+        {row.kind === "loop-node" && row.changedAt ? (
+          <Time mode="compact" iso={row.changedAt} />
+        ) : null}
+        {"occurredAt" in row ? <Time mode="compact" iso={row.occurredAt} /> : null}
         {isLoopRequest ? (
           <span className="flex flex-col items-end">
-            <Time iso={row.openedAt} />
+            <Time mode="compact" iso={row.openedAt} />
             {row.expiresAt ? (
               <span className="flex items-center gap-0.5 text-destructive">
                 <Icon as={Clock3} size="sm" />
@@ -262,7 +275,7 @@ export function AttentionBellRow({ row, onSelect }: AttentionBellRowProps) {
  */
 export function AttentionBellRowSkeleton() {
   return (
-    <div aria-hidden="true" className="flex min-w-0 animate-skeleton-reveal items-center">
+    <div aria-hidden="true" className="flex min-w-0 animate-skeleton-reveal items-start">
       <div className={BELL_ROW_CLASS}>
         <Skeleton className="size-4.5 rounded-full" />
         <span className="flex min-w-0 flex-col gap-px">

@@ -21,6 +21,7 @@ import { OsPaletteSurfaceBody } from "./os-palette-surface-body";
 
 export interface OsCommandPaletteProps {
   open: boolean;
+  initialQuery?: string;
   onOpenChange: (open: boolean) => void;
   /** The bound dispatch seam; the shell owns the coordinators it closes over. */
   dispatch: ReturnType<typeof useCmdPaletteDispatch>;
@@ -75,6 +76,7 @@ function paletteDialogCopy(
  */
 export function OsCommandPalette({
   client = null,
+  initialQuery,
   open,
   onOpenChange,
   dispatch,
@@ -83,6 +85,7 @@ export function OsCommandPalette({
   const entry = useSelector(cmdPaletteExecutionStore, snapshot => snapshot.context.entry);
   const surface = useOsPaletteSurface({
     open: open && entry?.kind !== "approval",
+    initialQuery,
     onOpenChange,
     dispatch,
   });
@@ -160,6 +163,7 @@ export function PaletteApprovalDialog({
   description?: string;
   destructive: boolean;
   open: boolean;
+  initialQuery?: string;
   onOpenChange: (open: boolean) => void;
 }) {
   const locale = useLocale();

@@ -49,6 +49,7 @@ import {
   releaseCheckoutStalePreview,
   type SessionReleaseCheckoutPreview,
 } from "../../adapters/session-release-checkout-api";
+import { parseSessionMoveArrival } from "../session-move-arrival";
 import type { SessionPayload } from "../../types";
 import { sessionKeys } from "../query-keys";
 import { applySessionMoveEventsToCache } from "../session-move-events";
@@ -1053,5 +1054,31 @@ describe("UT-065: a session.moved event seals the open copy", () => {
       },
     ]);
     expect(events).toEqual([]);
+  });
+});
+
+describe("parseSessionMoveArrival", () => {
+  it("Should keep each watch outcome and both spellings of monitor cancellation", () => {
+    const notice = parseSessionMoveArrival(
+      [
+        "<compozy-environment-change>",
+        "This session moved from MacBook to devbox.",
+        "Watching PR #11 (org/repo) again.",
+        "Watching PR #12 (org/repo) again.",
+        "Couldn't watch PR #13 on devbox.",
+        "Watching PR #12 (org/repo) again.",
+        "Canceled monitor: CI",
+        "Cancelled monitor: build",
+        "</compozy-environment-change>",
+        "Continue here.",
+      ].join("\n")
+    );
+    expect(notice?.rest).toBe("Continue here.");
+    expect(notice?.lines).toEqual([
+      { kind: "pull-request", label: "PR #11", watched: true },
+      { kind: "pull-request", label: "PR #12", watched: true },
+      { kind: "pull-request", label: "PR #13", watched: false },
+      { kind: "monitors-cancelled", names: ["CI", "build"] },
+    ]);
   });
 });

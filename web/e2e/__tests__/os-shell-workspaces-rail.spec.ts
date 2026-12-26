@@ -260,6 +260,29 @@ test("Issue 836: the sessions rail resizes by drag and keyboard, persists, and r
   await expect(sheet).toBeHidden();
 });
 
+test("The empty session pane opens the session list at phone width", async ({
+  appPage,
+  browserArtifacts,
+  runtime,
+}) => {
+  const workspace = await prepareShell(appPage, runtime);
+  const session = await createNamedSession(runtime, workspace.id, "Phone rail target");
+  await appPage.setViewportSize({ width: 390, height: 844 });
+  await appPage.goto(runtime.url("/sessions"), { waitUntil: "domcontentloaded" });
+
+  const empty = appWindow(appPage, "session").getByTestId("session-window-empty");
+  const show = empty.getByRole("button", { name: "Show sessions" });
+  const sheet = appPage.getByRole("dialog", { name: "Sessions", exact: true });
+  await expect(show).toBeVisible();
+  await expect(sheet).toBeHidden();
+  await show.click();
+  await expect(sheet.getByTestId(`session-sidebar-session-${session.id}`)).toBeVisible();
+  await browserArtifacts.captureScreenshot("empty-session-phone-sheet", appPage);
+  await appPage.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await expect(show).toBeVisible();
+});
+
 // Invariant (#1923): the sessions rail is the window's, not the shown session's. Picking a row
 // below the fold swaps only the conversation: the list stays scrolled, and the picked row stays
 // on screen marked current.
@@ -699,7 +722,7 @@ test("operator sees one nested worktree tree across all three workspace-listing 
     // Surface 3 — the overview's vertical worktree menu, always visible for
     // the focused git-backed workspace: same content and same order.
     await appPage.locator('[data-slot="os-menubar-workspace"]').click();
-    await appPage.getByRole("menuitem", { name: /^Workspace picker/ }).click();
+    await appPage.getByRole("menuitem", { name: /^Project picker/ }).click();
     await expect(appPage.getByTestId("os-workspaces-overview")).toBeVisible();
     await expect(appPage.getByTestId("os-workspaces-worktree-menu")).toBeVisible();
     const overviewRows = await appPage

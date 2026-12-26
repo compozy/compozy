@@ -32,6 +32,7 @@ import { createMswFetch } from "@/test/msw-fetch";
 
 import type { ContinueSessionRequest } from "../../adapters/session-derive-api";
 import { SessionDeriveContext } from "../../contexts/session-derive-context-value";
+import { sessionScopedDetailOptions } from "../../lib/query-options";
 import { sessionDeriveTimedOut } from "../../hooks/use-session-derive";
 import {
   resolveSessionContinueRuntime,
@@ -536,6 +537,57 @@ describe("SessionContinueDialog", () => {
 
     await waitFor(() => expect(openInThisWindow).toHaveBeenCalledExactlyOnceWith(child));
     expect(sent[1]?.idempotency_key).toBe(sent[0]?.idempotency_key);
+  });
+
+  it("Should allow Continue when the busy preview cannot refresh the source", async () => {
+    const user = userEvent.setup();
+    const session: SessionPayload = { ...source, state: "active", badge: "running" };
+    const onContinue = vi.fn();
+    const { queryClient } = renderDialog({
+      session,
+      onContinue,
+      preview: { ...derivePreviewFixture, source_turn_in_progress: true },
+      extraHandlers: [
+        http.get("*/api/sessions/:id", () =>
+          HttpResponse.json({ error: "The computer is offline." }, { status: 503 })
+        ),
+      ],
+    });
+    const key = sessionScopedDetailOptions(session.id, { profile: session.profile_name }).queryKey;
+    await waitFor(() => expect(queryClient.getQueryState(key)?.status).toBe("error"));
+    const submit = screen.getByTestId("session-continue-submit");
+    await waitFor(() => expect(submit).toBeEnabled());
+    expect(screen.queryByTestId("session-derive-preview-turn")).not.toBeInTheDocument();
+    await user.click(submit);
+    await waitFor(() => expect(onContinue).toHaveBeenCalledTimes(1));
+  });
+
+  it("Should block source replacement until the active turn ends", async () => {
+    const session: SessionPayload = { ...source, state: "active", badge: "running" };
+    const onContinue = vi.fn();
+    const { queryClient } = renderDialog({
+      session,
+      onContinue,
+      preview: { ...derivePreviewFixture, source_turn_in_progress: true },
+      extraHandlers: [http.get("*/api/sessions/:id", () => HttpResponse.json({ session }))],
+    });
+    const key = sessionScopedDetailOptions(session.id, { profile: session.profile_name }).queryKey;
+    await waitFor(() => expect(queryClient.getQueryData(key)).toMatchObject({ badge: "running" }));
+    expect(screen.getByTestId("session-derive-preview-turn")).toHaveTextContent(
+      /Wait for the current turn/
+    );
+    const submit = screen.getByTestId("session-continue-submit");
+    expect(submit).toBeDisabled();
+    fireEvent.submit(submit.closest("form")!);
+    expect(onContinue).not.toHaveBeenCalled();
+    queryClient.setQueryData(key, {
+      ...session,
+      badge: "idle",
+      activity: undefined,
+      health: undefined,
+    });
+    await waitFor(() => expect(submit).toBeEnabled());
+    expect(screen.queryByTestId("session-derive-preview-turn")).not.toBeInTheDocument();
   });
 
   it("Should state the omitted count and keep Continue enabled for a truncated preview", async () => {

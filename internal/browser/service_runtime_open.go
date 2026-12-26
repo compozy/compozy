@@ -161,7 +161,7 @@ func (m *Manager) tryOpenRuntime(ctx context.Context, t *liveTab, r OpenRequest)
 	}
 	t.profileGeneration = int64(p.Generation)
 	t.createdAfter = p.lastDecision
-	return m.openProfilePage(ctx, t, p, kind, auto, desktop, r.Background)
+	return m.openProfilePage(ctx, t, p, kind, desktop, r.Background)
 }
 
 func (m *Manager) requestedRuntime(ctx context.Context, t *liveTab, r OpenRequest) (RuntimeKind, bool, error) {
@@ -221,22 +221,13 @@ func (cfg *RuntimeConfig) openProfile(ctx context.Context, t *liveTab, r OpenReq
 	return cfg.state.profiles.OpenProfile(ctx, t.owner, r)
 }
 
-// Only a restore can carry a saved runtime that predates the active lease.
-func (t *liveTab) shouldAdoptRuntime(l *ProfileLease, kind RuntimeKind) bool {
-	if t.restore == nil || !operatorOpen(t.owner.Kind, true) || l.key.BrowserProfile == profileAgents {
-		return false
-	}
-	active, _, _ := l.State()
-	return active != "" && kind != active
-}
-
 func (m *Manager) openProfilePage(
-	ctx context.Context, t *liveTab, p ProfileRecord, kind RuntimeKind, auto, desktop, background bool,
+	ctx context.Context, t *liveTab, p ProfileRecord, kind RuntimeKind, desktop, background bool,
 ) (wait <-chan struct{}, openErr error) {
 	s := m.cfg.Runtime.state
-	first := true
+	var leased bool
 	if t.profile.Ephemeral {
-		if auto {
+		if kind == RuntimeAuto {
 			kind = RuntimeHeadless
 			if desktop {
 				kind = RuntimeDesktop
@@ -247,11 +238,8 @@ func (m *Manager) openProfilePage(
 		if err != nil {
 			return nil, err
 		}
-		if t.shouldAdoptRuntime(l, kind) {
-			kind = RuntimeAuto
-			auto = true
-		}
-		kind, wait, err = l.tryAcquire(t.pageKey(), kind, desktop)
+		canAdopt := t.restore != nil && operatorOpen(t.owner.Kind, true) && p.BrowserProfile != profileAgents
+		kind, leased, wait, err = l.tryAcquire(t.pageKey(), kind, desktop, canAdopt)
 		if err != nil {
 			if conflict, ok := errors.AsType[*Error](err); ok && conflict.ActiveRuntime == RuntimeDesktop &&
 				!operatorOpen(t.owner.Kind, t.restore != nil) {
@@ -267,10 +255,8 @@ func (m *Manager) openProfilePage(
 				t.lease = nil
 			}
 		}()
-		_, _, ids := l.State()
-		first = len(ids) == 1
 	}
-	if err := m.reconcileRuntimeChoice(ctx, t, kind, auto && !first); err != nil {
+	if err := m.reconcileRuntimeChoice(ctx, t, kind, leased); err != nil {
 		return nil, err
 	}
 	if err := m.launchProfilePage(ctx, t, p, kind, background); err != nil {

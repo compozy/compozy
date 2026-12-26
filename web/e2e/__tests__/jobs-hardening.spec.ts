@@ -269,6 +269,8 @@ test("operator manages a dynamic job and verifies scheduled execution across dae
       )
     ).toBe(false);
 
+    // The first notice must leave the switch available for an immediate second change.
+    await expect(appPage.getByText(`Turned off ${editedName}.`, { exact: true })).toBeVisible();
     await ui.enableSwitch.click();
     await expect.poll(async () => (await getJob(runtime, created.id)).job.enabled).toBe(true);
     await expect(jobStatus).toHaveText("On");
@@ -276,10 +278,10 @@ test("operator manages a dynamic job and verifies scheduled execution across dae
       .poll(async () => schedulerState(runtime, created.id).then(state => state?.registered))
       .toBe(true);
 
-    // The notices of the switch cover the window actions, and a notice stays while the pointer is on it.
+    await expect(appPage.getByText(`Turned on ${editedName}.`, { exact: true })).toBeVisible();
+    await ui.detailRunNow.click();
     await appPage.mouse.move(0, 0);
     await expect(appPage.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 15_000 });
-    await ui.detailRunNow.click();
     const completedRun = await waitForLatestRun(runtime, created.id, "completed");
     await expect(ui.run(completedRun.id)).toBeVisible();
     await ui.run(completedRun.id).click();

@@ -116,6 +116,8 @@ export function createNativeDataSource(): CompozyDataSource {
   const sessions = createComputerSessionsApi(
     {
       fetchFor: bridgeFetch,
+      reportFailure: computers.reportFailure,
+      canWatchAllProfiles: computers.canWatchAllProfiles,
       dataUriFetchFor: bridgeDataUriFetch,
       openStream: openBridgeStream,
       encodeMultipart,
@@ -164,9 +166,10 @@ export function createNativeDataSource(): CompozyDataSource {
   });
 
   const needsYou = createComputerNeedsYouApi({
+    canAnswerSet: computers.canAnswerSet,
     computers,
     sessions,
-    calls: createComputerCalls(bridgeFetch),
+    calls: createComputerCalls(bridgeFetch, computers.reportFailure),
     account,
   });
   const e2ePush = createE2EPush({

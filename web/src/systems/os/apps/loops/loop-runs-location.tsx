@@ -42,7 +42,7 @@ export function LoopRunsLocation({ search }: { search: LoopRunsRouteSearch }) {
     void navigate({ to: "/loops" });
   };
   // Inventory ages and roster durations tick on one clock.
-  const nowMs = useNowTick(true);
+  const nowMs = useNowTick(route.liveDataEnabled);
   // Query transitions must preserve the focused control and any empty text-chip draft.
   const showToolbar = ready;
 

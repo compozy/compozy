@@ -21,7 +21,7 @@ If the hosted route fails its public TLS handshake and the controller has no wor
 
 When the controller has a tunnel to a computer, it checks the tunnel at regular intervals. One slow answer does not close the connection. The controller closes it after two missed checks in a row when the computer has another route, and after three when it has one route. After a loss, it tries to connect each second for 30 seconds, then less often, up to one time each minute. A new list of routes does not close a connection that works.
 
-A forwarded request returns `computer_offline` only when the controller has no open tunnel to the computer. If the tunnel stays open, the request returns `computer_response_timeout` when the computer does not answer in time. Other failures return `computer_request_failed`. A prompt can wait up to 5 minutes 15 seconds while the computer starts the agent.
+A forwarded request returns `computer_offline` only when the controller has no open tunnel to the computer. If the tunnel stays open, the request returns `computer_response_timeout` when the computer does not answer in time. Other failures return `computer_request_failed`. A prompt can wait up to 5 minutes and 15 seconds while the computer starts the agent. A session wait permits up to 30 minutes plus 15 seconds for the reply. Tools, session starts, archive actions and transcript reads also use the prompt limit of 5 minutes and 15 seconds. The caller can set a shorter deadline.
 
 ## View sessions from linked computers
 
@@ -96,6 +96,9 @@ See [Continue on another computer](/docs/sessions#continue-on-another-computer) 
 ## Use the controller API
 
 Local HTTP and UDS expose the same `/api/computers` registry. Subscribe to `GET /api/computers/stream` for `computer.changed` events. Reconnect with the last event ID. After a `stream_reset`, fetch the registry again.
+
+The web app first requests a WebSocket connection. If a computer only supports server-sent events (SSE), the app uses the same stream over HTTP.
+It keeps that connection while it works. If the stream disconnects, the app tries WebSocket again before it returns to SSE.
 
 Prefix the target API path with `/c/{computer_id}`, for example `GET /c/cmp_7f3k2q9x/api/sessions?all_workspaces=true`. For a session SSE connection, send `Last-Event-ID` when reconnecting. The controller supplies the remote credential, and Loop execution leases stay on the computer that owns them.
 

@@ -5,10 +5,10 @@ import { ShieldCheck } from "@compozy/ui/icons";
 import { useState } from "react";
 
 import {
-  DISPLAYED_REMOTE_SCOPES,
+  displayedRemoteScopes,
   type AccountDeviceFixture,
   type RemoteScope,
-} from "../mocks/remote-computers-types";
+} from "../lib/remote-computers-types";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 
 function LocalDeviceBadges({ admin, thisDevice }: { admin: boolean; thisDevice: boolean }) {
@@ -34,17 +34,21 @@ function LocalDeviceBadges({ admin, thisDevice }: { admin: boolean; thisDevice: 
 function LocalDeviceSummary({
   device,
   grantedCount,
+  scopeCount,
 }: {
   device: AccountDeviceFixture;
   grantedCount: number;
+  scopeCount: number;
 }) {
   const locale = useLocale();
 
   const permissionsSummary =
-    grantedCount === DISPLAYED_REMOTE_SCOPES.length
-      ? m.computers_all_permissions({}, { locale })
+    grantedCount === scopeCount
+      ? device.kind === "mobile"
+        ? m.computers_scope_sessions_label({}, { locale })
+        : m.computers_all_permissions({}, { locale })
       : m.computers_granted_count_of_length_permissions(
-          { granted_count: grantedCount, length: DISPLAYED_REMOTE_SCOPES.length },
+          { granted_count: grantedCount, length: scopeCount },
           { locale }
         );
 
@@ -91,8 +95,13 @@ export function LocalDeviceRow({
   const locale = useLocale();
 
   const [scopesOpen, setScopesOpen] = useState(false);
+  const scopeOptions = displayedRemoteScopes(locale);
   const granted = new Set(device.scopesOnLocal);
-  const grantedCount = DISPLAYED_REMOTE_SCOPES.filter(item => granted.has(item.scope)).length;
+  const displayed =
+    device.kind === "mobile"
+      ? scopeOptions.filter(item => item.scope === "sessions:operate")
+      : scopeOptions;
+  const grantedCount = displayed.filter(item => granted.has(item.scope)).length;
 
   return (
     <div
@@ -100,7 +109,11 @@ export function LocalDeviceRow({
       data-local-device-id={device.id}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <LocalDeviceSummary device={device} grantedCount={grantedCount} />
+        <LocalDeviceSummary
+          device={device}
+          grantedCount={grantedCount}
+          scopeCount={displayed.length}
+        />
 
         <div className="flex shrink-0 items-center gap-2">
           {!device.thisDevice ? (
@@ -130,7 +143,7 @@ export function LocalDeviceRow({
 
       {scopesOpen && !device.thisDevice ? (
         <div className="mt-2.5 grid grid-cols-1 gap-x-5 gap-y-2 border-t border-line-soft pt-2.5 ps-6.5 @xs/device:grid-cols-2 @lg/device:grid-cols-3">
-          {DISPLAYED_REMOTE_SCOPES.map(item => {
+          {displayed.map(item => {
             const checked = granted.has(item.scope);
             const id = `local-scope-${device.id}-${item.scope}`;
             return (

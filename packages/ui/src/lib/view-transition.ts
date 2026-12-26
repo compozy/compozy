@@ -1,4 +1,3 @@
-import { addTransitionType, startTransition } from "react";
 import { flushSync } from "react-dom";
 
 // In-window animation goes through React's `<ViewTransition>`, with the vocabulary below.
@@ -15,12 +14,12 @@ import { flushSync } from "react-dom";
 //   its whole duration, which is costly for large or constantly changing surfaces. That includes
 //   anything given a permanent `viewTransitionName`: it is captured by any activated boundary.
 // - A boundary only animates for updates React treats as transitions (`startTransition`,
-//   `startTypedTransition`, a Suspense reveal, `useDeferredValue`); urgent updates never do.
+//   a Suspense reveal, `useDeferredValue`). Urgent updates never do.
 // - Enter and exit only fire when the `<ViewTransition>` is the first thing the mounting or
 //   unmounting component returns, before any DOM node.
 
 /**
- * Transition types, passed to {@link startTypedTransition} so a boundary can pick its class by
+ * Transition types, passed to React’s `addTransitionType` so a boundary can pick its class by
  * cause. Browsers also expose them as `:active-view-transition-type(...)`.
  */
 export const VIEW_TRANSITION_TYPE = {
@@ -48,38 +47,6 @@ export const VIEW_TRANSITION_CLASS = {
   /** A collection item sinks away as it leaves (`exit`). */
   itemExit: "vt-item-exit",
 } as const;
-
-/**
- * A per-type class map for a boundary that swaps a list and its detail: `drill-in` slides the
- * arriving view in from the end, `drill-out` from the start, and any other cause does not
- * animate. Give it to `enter` and `exit` of keyed boundaries, or to `update` of a persistent one:
- *
- * ```tsx
- * <ViewTransition key={view} default="none" enter={VIEW_TRANSITION_DRILL} exit={VIEW_TRANSITION_DRILL}>
- *   {view === "detail" ? <Detail /> : <List />}
- * </ViewTransition>
- * startTypedTransition(VIEW_TRANSITION_TYPE.drillIn, () => setView("detail"));
- * ```
- */
-export const VIEW_TRANSITION_DRILL = {
-  [VIEW_TRANSITION_TYPE.drillIn]: VIEW_TRANSITION_CLASS.drillIn,
-  [VIEW_TRANSITION_TYPE.drillOut]: VIEW_TRANSITION_CLASS.drillOut,
-  default: "none",
-} as const;
-
-/**
- * Runs `update` as a React transition tagged with `type`, so `<ViewTransition>` boundaries
- * can animate by cause (see {@link VIEW_TRANSITION_DRILL}). Types reset after each commit, and a
- * Suspense reveal that follows does not carry them. Call it from the event that causes the
- * change; the update must set state synchronously (a type added after an `await` is lost).
- * The perf rules above apply to the boundaries that listen.
- */
-export function startTypedTransition(type: string, update: () => void): void {
-  startTransition(() => {
-    addTransitionType(type);
-    update();
-  });
-}
 
 export interface RunViewTransitionOptions {
   /** View-transition types matched by `:active-view-transition-type(...)` rules. */
@@ -114,7 +81,7 @@ function supportsTransitionTypes(): boolean {
  * The pre-React path: it serves the window manager's window-body drill (the `os-window-body`
  * rules in `tokens-runtime.css`) and the callers that still hand-name an element with
  * `viewTransitionName`. New in-window UI uses React's `<ViewTransition>` with
- * `VIEW_TRANSITION_CLASS` and `startTypedTransition` instead.
+ * `VIEW_TRANSITION_CLASS` and `startTransition`.
  */
 export function runViewTransition(
   update: () => void,

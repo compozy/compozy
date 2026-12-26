@@ -452,3 +452,31 @@ html[data-reduce-motion="true"]::view-transition-new(*) {
     animation: none !important;
   }
 }
+
+/* Windows contrast themes remove shadows and replace background colors. */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  [data-highlighted],
+  [aria-selected="true"],
+  [aria-current="true"],
+  [aria-current="page"] {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+
+  [data-slot="switch-thumb"] {
+    border: 2px solid ButtonText;
+  }
+
+  [data-slot="switch"][aria-checked="true"] {
+    outline: 1px solid Highlight;
+  }
+}
+
+@utility z-sheet {
+  z-index: var(--z-sheet);
+}

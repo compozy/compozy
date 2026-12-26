@@ -68,7 +68,7 @@ export function SessionQuestionnairePanelView({ model }: SessionQuestionnairePan
       }
     >
       <div
-        className="divide-y divide-line px-4"
+        className="divide-y divide-line px-4 py-1"
         data-questionnaire=""
         data-testid="session-questions-panel"
       >

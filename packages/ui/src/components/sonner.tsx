@@ -49,6 +49,7 @@ function Toaster({
       }}
     >
       <Sonner
+        hotkey={[]}
         containerAriaLabel={m.ui_notifications({}, { locale })}
         closeButton={closeButton}
         expand={expand || focusExpanded}

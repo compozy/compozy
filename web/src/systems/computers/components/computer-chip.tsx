@@ -16,11 +16,11 @@ import {
 } from "@compozy/ui";
 
 import {
-  DISPLAYED_REMOTE_SCOPES,
+  displayedRemoteScopes,
   type ComputerFixture,
   type ComputerIconKind,
   type ComputerPlatform,
-} from "../mocks/remote-computers-fixtures";
+} from "../lib/remote-computers-types";
 import { ComputerLoadMeter } from "./computer-load-meter";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 import { ComputerStatusChip } from "./computer-status-chip";
@@ -187,6 +187,8 @@ function ComputerChipDetails({
 }: Pick<ComputerChipProps, "computer" | "onOpenDetails" | "onReconnect" | "onUpgrade">) {
   const locale = useLocale();
 
+  const scopeOptions = displayedRemoteScopes(locale);
+  const grantedScopes = new Set(computer.scopes);
   const isOffline = computer.status === "offline";
   const isNeedsPro = computer.status === "needs_pro";
   return (
@@ -227,13 +229,13 @@ function ComputerChipDetails({
               {m.computers_permissions_on_this_device({}, { locale })}
             </span>
             <span className="text-badge text-faint tabular-nums">
-              {DISPLAYED_REMOTE_SCOPES.filter(s => computer.scopes.includes(s.scope)).length}
-              {m.computers_of({}, { locale })} {DISPLAYED_REMOTE_SCOPES.length}
+              {scopeOptions.filter(s => grantedScopes.has(s.scope)).length}
+              {m.computers_of({}, { locale })} {scopeOptions.length}
             </span>
           </div>
           <ul className="grid grid-cols-2 gap-x-3 gap-y-1">
-            {DISPLAYED_REMOTE_SCOPES.map(item => {
-              const granted = computer.scopes.includes(item.scope);
+            {scopeOptions.map(item => {
+              const granted = grantedScopes.has(item.scope);
               return (
                 <li
                   className={cn(

@@ -19,12 +19,14 @@ import {
   DETAILS_INCOMPATIBLE_MANUAL,
   DETAILS_WORKSTATION,
 } from "../../mocks/remote-computers-fixtures-lane-b";
-import type { ComputerFixture } from "../../mocks/remote-computers-types";
+import type { ComputerFixture } from "../../lib/remote-computers-types";
+
+const panelDefaults = { liveUpdateSteps: [], onSignInProvider: vi.fn() };
 
 function connectionCheckText(computer: ComputerFixture, locale: "en" | "pt-BR" = "en"): string {
   const view = render(
     <LocaleProvider locale={locale}>
-      <ComputerDetailsPanel computer={computer} open placement="pane" />
+      <ComputerDetailsPanel {...panelDefaults} computer={computer} open placement="pane" />
     </LocaleProvider>
   );
   const text = screen.getByTestId("computer-details-connection-check").textContent ?? "";
@@ -36,6 +38,7 @@ describe("ComputerDetailsPanel", () => {
   it("hides Update tab for healthy computers and renders pane placement at top-0", () => {
     render(
       <ComputerDetailsPanel
+        {...panelDefaults}
         computer={DETAILS_DEVBOX}
         open
         placement="pane"
@@ -58,6 +61,7 @@ describe("ComputerDetailsPanel", () => {
 
     render(
       <ComputerDetailsPanel
+        {...panelDefaults}
         computer={DETAILS_WORKSTATION}
         onRemoveRoute={onRemoveRoute}
         onRetryConnection={onRetry}
@@ -101,6 +105,33 @@ describe("ComputerDetailsPanel", () => {
     );
   });
 
+  it("edits each browser permission independently", () => {
+    const onToggleScope = vi.fn();
+    const showPermissions = (locale: "en" | "pt-BR") => (
+      <LocaleProvider locale={locale}>
+        <ComputerDetailsPanel
+          {...panelDefaults}
+          computer={{ ...DETAILS_DEVBOX, scopes: ["browsers:read"] }}
+          editablePermissions
+          initialTab="permissions"
+          onToggleScope={onToggleScope}
+          open
+          placement="pane"
+        />
+      </LocaleProvider>
+    );
+    const view = render(showPermissions("en"));
+    expect(screen.getByRole("switch", { name: /View browser pages/ })).toBeChecked();
+    const operate = screen.getByRole("switch", { name: /Control the browser/ });
+    expect(operate).not.toBeChecked();
+    fireEvent.click(operate);
+    expect(onToggleScope).toHaveBeenCalledWith("browsers:operate", true);
+    view.rerender(showPermissions("pt-BR"));
+    expect(screen.getByRole("switch", { name: /Ver páginas do navegador/ })).toBeChecked();
+    expect(screen.getByRole("switch", { name: /Controlar o navegador/ })).not.toBeChecked();
+    expect(screen.getByText("Abrir páginas e interagir com elas")).toBeVisible();
+  });
+
   it("counts one granted permission in the singular", () => {
     const computer: ComputerFixture = { ...DETAILS_DEVBOX, scopes: ["sessions:operate"] };
     expect(connectionCheckText(computer)).toMatch(/Signed in with 1 granted permission$/);
@@ -116,7 +147,14 @@ describe("ComputerDetailsPanel", () => {
       value: { writeText: vi.fn().mockRejectedValue(new Error("denied")) },
     });
     try {
-      render(<ComputerDetailsPanel computer={DETAILS_WORKSTATION} open placement="pane" />);
+      render(
+        <ComputerDetailsPanel
+          {...panelDefaults}
+          computer={DETAILS_WORKSTATION}
+          open
+          placement="pane"
+        />
+      );
       fireEvent.click(screen.getByRole("button", { name: "Copy diagnostics" }));
 
       await waitFor(() => expect(failure).toHaveBeenCalledWith("Couldn't copy the diagnostics."));
@@ -133,6 +171,7 @@ describe("ComputerDetailsPanel", () => {
     const onStartUpdate = vi.fn();
     const { rerender } = render(
       <ComputerDetailsPanel
+        {...panelDefaults}
         computer={DETAILS_GPU_VM}
         initialTab="update"
         liveUpdateState="idle"
@@ -148,6 +187,20 @@ describe("ComputerDetailsPanel", () => {
 
     rerender(
       <ComputerDetailsPanel
+        {...panelDefaults}
+        computer={DETAILS_GPU_VM}
+        initialTab="update"
+        liveUpdateState="running"
+        liveUpdateSteps={[{ id: "install", title: "Install build 912", status: "running" }]}
+        open
+        placement="pane"
+      />
+    );
+    expect(screen.getByText("Install build 912")).toBeInTheDocument();
+
+    rerender(
+      <ComputerDetailsPanel
+        {...panelDefaults}
         computer={DETAILS_GPU_VM}
         initialTab="update"
         liveUpdateState="provenance_failed"
@@ -164,6 +217,7 @@ describe("ComputerDetailsPanel", () => {
     const onCheckVersion = vi.fn();
     rerender(
       <ComputerDetailsPanel
+        {...panelDefaults}
         computer={DETAILS_INCOMPATIBLE_MANUAL}
         initialTab="update"
         onCheckVersion={onCheckVersion}
@@ -263,6 +317,7 @@ describe("ComputerDetailsPanel", () => {
       });
       return (
         <ComputerDetailsPanel
+          {...panelDefaults}
           computer={{ ...devbox, providers: live.providers }}
           initialTab="providers"
           onRetryProviders={live.refetch}
@@ -322,6 +377,7 @@ describe("ComputerDetailsPanel", () => {
     };
     render(
       <ComputerDetailsPanel
+        {...panelDefaults}
         computer={devboxWithoutTerminal}
         initialTab="providers"
         open

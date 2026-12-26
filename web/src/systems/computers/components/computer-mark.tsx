@@ -1,6 +1,6 @@
 import { cn } from "@compozy/ui";
 
-import type { ComputerIconKind, ComputerPlatform } from "../mocks/remote-computers-types";
+import type { ComputerIconKind, ComputerPlatform } from "../lib/remote-computers-types";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 
 export interface ComputerMarkProps {

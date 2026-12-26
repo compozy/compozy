@@ -35,7 +35,11 @@ import {
 } from "../../lib/session-board-card";
 import type { SessionBoardPayload } from "../../lib/session-board-contract";
 import { getSessionDisplayTitle, getUntitledSessionTitle } from "../../lib/session-display-title";
-import { sessionLaterDetails, sessionLaterSpoken } from "../../lib/session-later";
+import { useSessionLaterDetails } from "../../hooks/use-session-later-details";
+import {
+  type SessionLaterDetails as LaterDetails,
+  sessionLaterSpoken,
+} from "../../lib/session-later";
 import { SessionLaterDetails } from "../session-later-details";
 import { SessionListGroupSummary } from "../session-list/session-list-branch-toggle";
 import { SessionListProviderMark } from "../session-list/session-list-provider-mark";
@@ -102,6 +106,7 @@ function sessionBoardCardLabel(
     rollup,
     draft,
     linkedMore,
+    details,
   }: {
     session: SessionBoardPayload;
     groupText: string | undefined;
@@ -112,6 +117,7 @@ function sessionBoardCardLabel(
     rollup: SessionBoardCardRollup | null;
     draft: boolean;
     linkedMore: string | undefined;
+    details: LaterDetails | null;
   },
   locale: Locale
 ): string {
@@ -136,7 +142,7 @@ function sessionBoardCardLabel(
       : null,
     rollup?.needsYou ? m.session_board_a_child_needs_you({}, { locale }) : null,
     draft ? m.session_board_unsent_draft({}, { locale }) : null,
-    sessionLaterSpoken(sessionLaterDetails(session), formatAbsoluteTime, locale),
+    sessionLaterSpoken(details, formatAbsoluteTime, locale),
     // The label does not tick: an absolute time stays true while the visible `Time` advances.
     formatAbsoluteTime(session.updated_at, locale),
   ]
@@ -152,6 +158,7 @@ function buildSessionBoardCardViewModel(
     hideRollup,
     draft,
     linkedMore,
+    details,
   }: {
     session: SessionBoardPayload;
     agent: ReturnType<typeof useAgentIdentityView>;
@@ -159,6 +166,7 @@ function buildSessionBoardCardViewModel(
     hideRollup: boolean;
     draft: boolean;
     linkedMore: string | undefined;
+    details: LaterDetails | null;
   },
   locale: Locale
 ) {
@@ -184,6 +192,7 @@ function buildSessionBoardCardViewModel(
       rollup,
       draft,
       linkedMore,
+      details,
     },
     locale
   );
@@ -230,6 +239,7 @@ export function SessionBoardCardView(props: SessionBoardCardViewProps) {
     workspace: session.workspace_id,
     profile: session.profile_name,
   });
+  const details = useSessionLaterDetails(session);
   if (isAlwaysOnSession(session)) {
     return (
       <SessionBoardAlwaysOnCardView
@@ -249,6 +259,7 @@ export function SessionBoardCardView(props: SessionBoardCardViewProps) {
       hideRollup,
       draft,
       linkedMore,
+      details,
     },
     locale
   );

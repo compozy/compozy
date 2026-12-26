@@ -1,8 +1,9 @@
+import { Separator } from "../separator";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Button } from "../button";
-import { ButtonGroup, ButtonGroupSeparator, ButtonGroupText } from "../button-group";
+import { ButtonGroup, ButtonGroupText } from "../button-group";
 
 describe("ButtonGroup", () => {
   it("Should render children with role=group and horizontal orientation by default", () => {
@@ -22,11 +23,11 @@ describe("ButtonGroup", () => {
     const { container } = render(
       <ButtonGroup>
         <Button>Left</Button>
-        <ButtonGroupSeparator />
+        <Separator orientation="vertical" />
         <Button>Right</Button>
       </ButtonGroup>
     );
-    const separator = container.querySelector('[data-slot="button-group-separator"]');
+    const separator = container.querySelector('[data-slot="separator"]');
     expect(separator).not.toBeNull();
     expect(separator?.getAttribute("data-orientation")).toBe("vertical");
   });

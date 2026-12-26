@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- @license lucide-static v1.89.0 - ISC -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1">
+  <defs>
+    <symbol id="jacket" viewBox="0 0 24 24">
+      <path d="M11 2a3 3 0 0 0-3 3c0 2.6 4 4.4 4 7 0-2.6 4-4.4 4-7a3 3 0 0 0-3-3" />
+      <path d="M12 12v10" />
+      <path d="M18 10v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V10" />
+      <path d="M18 17h-2" />
+      <path d="M18 20h3a1 1 0 0 0 1-1V9a7 7 0 0 0-7-7H9a7 7 0 0 0-7 7v10a1 1 0 0 0 1 1h3" />
+      <path d="M6 17h2" />
+    </symbol>
+    <symbol id="japanese-yen" viewBox="0 0 24 24">
+      <path d="M12 12v8" />
+      <path d="m6 4 6 8 6-8" />
+      <path d="M8 13h8" />
+      <path d="M8 17h8" />
+    </symbol>
+    <symbol id="joystick" viewBox="0 0 24 24">
+      <path d="M21 17a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2z" />
+      <path d="M6 15v-2" />
+      <path d="M12 15V9" />
+      <circle cx="12" cy="6" r="3" />
+    </symbol>
+  </defs>
+</svg>

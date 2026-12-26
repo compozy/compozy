@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useWindowQuery } from "@/hooks/use-window-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { providerKeys } from "@/systems/providers";
 
@@ -12,7 +13,7 @@ import {
 } from "./settings-mutation-helpers";
 
 export function useSettingsProviderAdapters() {
-  return useQuery(settingsProviderAdaptersOptions());
+  return useWindowQuery(settingsProviderAdaptersOptions());
 }
 
 /** Saves the automatic update choice. Each managed adapter reports it, so providers reread too. */

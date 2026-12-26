@@ -1,7 +1,8 @@
+import { useWindowQuery } from "@/hooks/use-window-query";
 import { type Locale, getLocale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/settings_mcp";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useSelector, useStore } from "@xstate/store-react";
 
 import { mcpEditorLogic, type MCPEditorState } from "../stores/mcp-editor-store";
@@ -86,7 +87,7 @@ function useMCPEditor({
   const editor = editorFlow.editor;
 
   const editorOpen = enabled && editor.mode !== "closed";
-  const vaultQuery = useQuery({
+  const vaultQuery = useWindowQuery({
     ...vaultSecretsListOptions({ namespace: "mcp" }),
     enabled: editorOpen,
   });

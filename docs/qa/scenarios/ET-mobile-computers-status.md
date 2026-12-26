@@ -65,3 +65,16 @@ app build numbers, the CompozyOS version on each computer, and the `cloud-v*` ta
 2. Refresh the list. Check that no stale computer shows as online and that the notice names the phone app.
 3. Change the language. Verify the notice in Portuguese and English.
 4. Remove the minimum. Confirm the next refresh restores the list without a new enrollment.
+
+### Access changes after connection
+
+1. Connect a phone and open a session. Confirm that the computer shows **Online**.
+2. Revoke session access on the computer. Refresh the session before the next cloud poll.
+3. Confirm that the computer immediately reports the refusal and no longer shows **Online**.
+4. Restore access and reconnect. Open a deleted session. Its error must not change the computer status.
+
+### Refusal during the first connection
+
+1. Reopen the app while the native connection remains active. Delay the first connection result.
+2. Refuse a session read with `access_unconfirmed`. Confirm that the computer shows the access warning immediately.
+3. Allow the connection to succeed. Confirm that the computer returns to **Online**.

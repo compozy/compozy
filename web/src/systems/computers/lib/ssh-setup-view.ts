@@ -1,10 +1,7 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import type { StepProgressItem } from "../components/step-progress-list";
-import type {
-  AddComputerSshStage,
-  UpdateRunState,
-} from "../mocks/remote-computers-fixtures-lane-b";
+import type { AddComputerSshStage, UpdateRunState } from "./computer-setup-types";
 import type { ComputerSetupStatusPayload } from "../types";
 
 export const SSH_SETUP_STEPS = [

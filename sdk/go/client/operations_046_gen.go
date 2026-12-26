@@ -340,17 +340,18 @@ func (c *Client) StreamComputers(ctx context.Context, params StreamComputersPara
 
 // StreamGlobalSessionParams carries the path, query, and header parameters.
 type StreamGlobalSessionParams struct {
-	SessionID     string  `url:"session_id"`
-	LastEventID   *string `url:"Last-Event-ID"`
-	AfterSequence *int64  `url:"after_sequence"`
-	Frames        *string `url:"frames"`
-	Epoch         *int64  `url:"epoch"`
-	Generation    *int64  `url:"generation"`
-	Limit         *int    `url:"limit"`
-	PartsPatch    *bool   `url:"parts_patch"`
-	ToolImages    *string `url:"tool_images"`
-	Profile       *string `url:"profile"`
-	AllProfiles   *bool   `url:"all_profiles"`
+	SessionID        string  `url:"session_id"`
+	LastEventIDQuery *string `url:"last_event_id"`
+	LastEventID      *string `url:"Last-Event-ID"`
+	AfterSequence    *int64  `url:"after_sequence"`
+	Frames           *string `url:"frames"`
+	Epoch            *int64  `url:"epoch"`
+	Generation       *int64  `url:"generation"`
+	Limit            *int    `url:"limit"`
+	PartsPatch       *bool   `url:"parts_patch"`
+	ToolImages       *string `url:"tool_images"`
+	Profile          *string `url:"profile"`
+	AllProfiles      *bool   `url:"all_profiles"`
 }
 
 // StreamGlobalSessionFrame preserves each response payload; select its variant using the event name or HTTP status.

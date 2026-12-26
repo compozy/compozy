@@ -94,6 +94,7 @@ export function validateCustomSnoozeUntil(
 
 const CLOCK_FORMAT = localeFormatter(Intl.DateTimeFormat, {
   hour: "2-digit",
+  hourCycle: "h23",
   minute: "2-digit",
 });
 
@@ -101,6 +102,7 @@ const DATE_TIME_FORMAT = localeFormatter(Intl.DateTimeFormat, {
   month: "short",
   day: "numeric",
   hour: "2-digit",
+  hourCycle: "h23",
   minute: "2-digit",
 });
 

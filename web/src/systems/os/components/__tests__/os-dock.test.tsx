@@ -258,6 +258,24 @@ describe("OsDock", () => {
     setDockState(desktopState());
   });
 
+  it("Should reveal the active compact launcher without moving keyboard focus", () => {
+    const previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+    const scroll = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+      configurable: true,
+      value: scroll,
+    });
+    onTestFinished(() => {
+      if (previous) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", previous);
+      else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    });
+    const items: OsDockItemData[] = [{ id: "loops", name: "Loops", icon: "loops", active: true }];
+    renderDock(<OsDockTabBar items={items} onSelect={vi.fn()} />);
+    const loops = screen.getByRole("button", { name: "Loops" });
+    expect(scroll.mock.contexts).toContain(loops);
+    expect(loops).not.toHaveFocus();
+  });
+
   // Invariant: dock intent may prepare the requested app before activation, while brief,
   // disabled, and abandoned intent never loads it. The dock owns both pointer and keyboard
   // event timing; canonical query reuse belongs to the route-preloading integration suite.

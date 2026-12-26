@@ -8,7 +8,7 @@ import { toast } from "@compozy/ui";
 import { patchComputer, patchLocalComputer } from "../adapters/computers-api";
 import { computerRegistryKeys } from "../lib/query-keys";
 import { activeLocalSessionsCountOptions } from "../lib/query-options";
-import type { LoadBalancingWeight } from "../mocks/remote-computers-types";
+import type { LoadBalancingWeight } from "../lib/remote-computers-types";
 import type { ComputerListResponse, PatchLocalComputerRequest } from "../types";
 
 /**

@@ -149,6 +149,7 @@ func (h *BaseHandlers) UpdateSettingsWindowManager(c *gin.Context) {
 		h.respondError(c, http.StatusInternalServerError, err)
 		return
 	}
+	projectWindowManagerShortcuts(c, &section)
 	c.JSON(http.StatusOK, contract.SettingsWindowManagerMutationResponse{
 		SettingsWindowManagerResponse: section,
 		Apply:                         SettingsApplyResponseFromResult(result),
@@ -400,11 +401,11 @@ func (h *BaseHandlers) StreamSettingsObservabilityLogTail(c *gin.Context) {
 		}
 	}()
 
-	writer, err := PrepareSSE(c)
-	if err != nil {
-		h.respondError(c, http.StatusInternalServerError, err)
+	writer, closeStream, ok := h.prepareEventStream(c)
+	if !ok {
 		return
 	}
+	defer closeStream()
 
 	reader := bufio.NewReader(file)
 	var partial string

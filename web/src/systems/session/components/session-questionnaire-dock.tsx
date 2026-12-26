@@ -109,7 +109,7 @@ function QuestionnaireDockHeader({ model, countLabel }: SessionQuestionnaireDock
         ) : null}
         {model.deadlineHint ? (
           <Dock.Deadline
-            className="hidden text-subtle @md:inline"
+            className="ms-auto hidden text-meta text-subtle @md:inline"
             data-testid="clarification-dock-deadline"
           >
             {m.composer_times_out({}, { locale })} {model.deadlineHint}
@@ -122,7 +122,7 @@ function QuestionnaireDockHeader({ model, countLabel }: SessionQuestionnaireDock
                 ? m.composer_view_all_questions_in_side_panel({}, { locale })
                 : m.composer_open_question_in_side_panel({}, { locale })
             }
-            className="ml-auto shrink-0"
+            className={cn("ms-auto shrink-0", model.deadlineHint && "@md:ms-0")}
             data-testid="clarification-dock-open-panel"
             onClick={model.openPanel}
             size="sm"
@@ -139,7 +139,7 @@ function QuestionnaireDockHeader({ model, countLabel }: SessionQuestionnaireDock
         <Button
           aria-expanded
           aria-label={m.composer_collapse_questions({}, { locale })}
-          className={cn(!model.canOpenPanel && "ml-auto")}
+          className={cn(!model.canOpenPanel && "ms-auto", model.deadlineHint && "@md:ms-0")}
           data-testid="clarification-dock-toggle"
           onClick={() => model.setCollapsed(true)}
           size="icon-sm"

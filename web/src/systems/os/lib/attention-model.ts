@@ -307,7 +307,7 @@ export interface DeriveAttentionSectionsInput {
 /**
  * Why this row is here, in plain words. The daemon's sanitized pending-interaction
  * title wins; `done` carries the one phrase that explains the marker; anything
- * else falls back to the exact state word rather than inventing a sentence.
+ * else uses the localized state label.
  */
 function rowReason(
   session: SessionPayload,
@@ -317,7 +317,7 @@ function rowReason(
   const pending = pendingInteractionReason(session);
   if (pending !== null) return pending;
   if (badge === "done") return m.shell_commands_finished_while_you_were_away_2({}, { locale });
-  return sessionBadgeSignal(badge, undefined, locale).label;
+  return sessionBadgeSignal(badge, undefined, locale).displayLabel;
 }
 
 function toSessionRow(

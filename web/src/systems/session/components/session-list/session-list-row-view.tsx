@@ -1,3 +1,4 @@
+import { useSessionLaterDetails } from "../../hooks/use-session-later-details";
 import { useLocale } from "@compozy/i18n/react";
 import { sessionSelectionGesture } from "../../lib/session-selection-gesture";
 import { useContext, type HTMLAttributes, type ReactElement, type ReactNode } from "react";
@@ -250,7 +251,8 @@ function sessionRowFrame(
     canAct,
     className: cn(
       alwaysOn ? SESSION_ROW_ALWAYS_ON_FRAME : SESSION_ROW_FRAME,
-      "group/session-row transition-colors hover:bg-surface-2 has-[[data-slot=session-row-target]:focus-visible]:shadow-focus-ring",
+      "[content-visibility:auto] [contain-intrinsic-block-size:auto_44px]",
+      "group/session-row transition-colors hover:bg-surface-2 has-[[data-slot=session-row-target]:focus-visible]:shadow-focus-inset",
       (selected || props.current) && "bg-selected hover:bg-selected",
       (offline || props.contextRow || archivedAgent) && "opacity-70"
     ),
@@ -311,6 +313,7 @@ function SessionListRowBody({
   const location = useSessionRowPlace(session, inheritsProject);
   const activate = (event: React.MouseEvent<HTMLElement>) =>
     activateSessionRow(event, rowKey, selection, onSelect);
+  const details = useSessionLaterDetails(session);
   if (isAlwaysOnSession(session)) {
     return (
       <SessionListAlwaysOnRowBody
@@ -342,6 +345,7 @@ function SessionListRowBody({
   }
   const meta = rowMeta(
     {
+      details,
       session,
       agentLabel: session.agent_name ? agent.label : "",
       runtime,

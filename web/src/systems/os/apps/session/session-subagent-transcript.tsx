@@ -1,3 +1,4 @@
+import { useCurrentWindowLiveDataEnabled } from "../../hooks/use-window-live-data-enabled";
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
 import { AuiConfig, AuiProvider } from "@assistant-ui/react";
@@ -30,6 +31,7 @@ function SubagentTranscript({
   decisions: boolean;
 }) {
   const locale = useLocale();
+  const liveEnabled = useCurrentWindowLiveDataEnabled();
   const childId =
     subagent.origin === "provider_native"
       ? subagent.parent_session_id
@@ -70,7 +72,7 @@ function SubagentTranscript({
         key={childId}
         sessionId={childId}
         workspaceId={workspaceId}
-        liveTailEnabled
+        liveTailEnabled={liveEnabled}
         readOnly
       >
         <SessionNativeSubagentActivity
@@ -86,13 +88,13 @@ function SubagentTranscript({
       key={childId}
       sessionId={childId}
       workspaceId={workspaceId}
-      liveTailEnabled
+      liveTailEnabled={liveEnabled}
       readOnly
     >
       <SessionThread
         readOnly
         canPrompt={false}
-        liveDataEnabled
+        liveDataEnabled={liveEnabled}
         sessionId={childId}
         workspaceId={workspaceId}
         agentName={session.agent_name}
@@ -103,7 +105,11 @@ function SubagentTranscript({
       />
       {decisions ? (
         <div className="shrink-0 px-3 pb-3" data-testid="side-subagent-decision-dock">
-          <SessionDecisionDock enabled sessionId={childId} workspaceId={workspaceId} />
+          <SessionDecisionDock
+            enabled={liveEnabled}
+            sessionId={childId}
+            workspaceId={workspaceId}
+          />
         </div>
       ) : null}
     </SessionChatRuntimeProvider>

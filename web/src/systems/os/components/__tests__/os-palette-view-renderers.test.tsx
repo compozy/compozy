@@ -265,7 +265,7 @@ describe("command palette view renderers", () => {
     await waitFor(() => expect(screen.getByPlaceholderText("Search parent…")).toHaveFocus());
   });
 
-  it("Should keep hostile markdown inert and render metadata [UT-135, UT-136]", () => {
+  it("Should keep hostile markdown inert and render metadata [UT-135, UT-136]", async () => {
     const detail: CmdPaletteViewDetail = {
       markdown: [
         "<script>globalThis.pwned=true</script>",
@@ -276,7 +276,8 @@ describe("command palette view renderers", () => {
     };
     withUI(<PaletteDetailView detail={detail} />);
     expect(document.querySelector("script")).toBeNull();
-    expect(screen.getByText("Safe")).toBeVisible();
+    expect(await screen.findByText("Safe")).toBeVisible();
+    expect(document.querySelector("script")).toBeNull();
     expect(screen.getByText("Ready")).toBeVisible();
     expect(document.querySelector('a[href^="javascript:"]')).toBeNull();
     expect(screen.getByText(/bad \[blocked\]/i)).toBeVisible();

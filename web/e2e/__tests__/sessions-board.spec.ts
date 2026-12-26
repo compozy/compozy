@@ -1082,15 +1082,13 @@ test("E2E-006: Kanban label columns render dynamic buckets, preserve grandchild 
     await appPage.getByTestId("sessions-board-columns-status").click();
     await appPage.keyboard.press("Escape");
     await expect(activeBoardFrame.getByTestId("sessions-board-column-working")).toBeVisible();
-    await expect(column(activeBoardFrame, "done")).toHaveAttribute("data-collapsed", "true");
-    // Separate child card is restored inside Done (`Hide children = false`); expand Done to see it.
-    await expect(activeBoardFrame.getByTestId(`session-board-card-${child}`)).toBeAttached();
-    await column(activeBoardFrame, "done")
-      .getByRole("button", { name: /Expand Done/i })
-      .click();
-    await expect(column(activeBoardFrame, "done")).not.toHaveAttribute("data-collapsed", "true");
-    await expect(activeBoardFrame.getByTestId(`session-board-card-${child}`)).toBeVisible();
-    await expect(activeBoardFrame.getByTestId(`session-board-card-${grandchild}`)).toBeVisible();
+    const doneColumn = column(activeBoardFrame, "done");
+    await expect(doneColumn).toHaveAttribute("data-collapsed", "true");
+    await expect(doneColumn.getByTestId(/^session-board-card-/u)).toHaveCount(0);
+    await doneColumn.getByRole("button", { name: /Expand Done/i }).click();
+    await expect(doneColumn).not.toHaveAttribute("data-collapsed", "true");
+    await expect(doneColumn.getByTestId(`session-board-card-${child}`)).toBeVisible();
+    await expect(doneColumn.getByTestId(`session-board-card-${grandchild}`)).toBeVisible();
 
     // Keyboard activation preserves the child visibility setting.
     await activeBoardFrame.getByTestId("sessions-board-view-options-trigger").click();

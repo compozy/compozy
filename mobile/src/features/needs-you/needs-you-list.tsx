@@ -29,7 +29,7 @@ export interface NeedsYouListProps {
   onRefresh?(): void;
   onDecide?(entry: NeedsYouEntry, decision: string): void;
   onAnswer?(entry: NeedsYouEntry, answer: QuestionAnswer): void;
-  onDraft?(entry: NeedsYouEntry, text: string): void;
+  onDraft?(entry: NeedsYouEntry, text: NeedsYouEntry["draft"]): void;
   onOpenSession?(entry: NeedsYouEntry): void;
 }
 

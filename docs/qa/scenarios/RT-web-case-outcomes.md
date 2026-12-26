@@ -15,8 +15,9 @@ Use synthetic source items. Open a case with a working session and state "Resolv
 the popover names the live work, that a double click records one statement, that the header reads "Stated by
 you", that the focus returns to the button, and that All events shows the note as plain text.
 
-Undo from the toast and confirm that All events keeps both facts. State a result, state another from the CLI,
-then press Undo on the first toast: nothing is withdrawn. Withdraw later with "Withdraw result". Stop the
+Select Undo. Open All events while the withdrawal notice remains visible. Confirm that the log keeps both facts.
+State a result, then state another from the CLI. Select Undo on the first toast. Both statements must stay.
+Withdraw later with "Withdraw result". Stop the
 daemon before confirming and check that the note stays and the popover says the result was not saved. Open a
 case whose origin you cannot access and confirm there is no control. In All profiles, state and undo a result on a case
 of another profile: both writes go to the profile of the case.

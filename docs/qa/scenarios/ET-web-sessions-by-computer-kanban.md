@@ -46,3 +46,12 @@ and scroll to the last column. The board should remain the only horizontal scrol
 QA impact 2026-12-15 (session labels): In Kanban label-column mode, Together displays one shared horizontal row of columns while Separate renders one label-column row per computer band in each computer's own order (refusing cross-band drops). Moving a remote card onto a destination label missing in a compatible Single group prompts "Create {Label} on {computer} and move this session?" (Cancel sends nothing; Confirm creates on the remote owner then assigns with the original root revision and new catalog revision; partial failure retains the created label and offers "Retry assignment"). Offline or unauthorized computers stay read-only. Owning coverage: UT-007 (`sessions-board.test.tsx`), UT-009 (`use-sessions-board-multi-pages.test.tsx`), E2E-006 (`sessions-board.spec.ts`).
 
 Repeat with Needs me in Together and Separate. Verify one Approve and one Decide card on the owning computer. Reject a cross-band drag.
+
+## Board layout and recovery
+
+1. Open the full board at 1440 px. Check that all five columns fit.
+2. Narrow the board. Scroll horizontally and check the last column.
+3. Fold one column. Check that the other columns use the available space.
+4. Fold a computer with two sessions that need attention. Check one attention mark and a count of two.
+5. Interrupt the local read. Check the local error message, then retry.
+6. Repeat in Brazilian Portuguese. Confirm that each error names the correct column or computer.

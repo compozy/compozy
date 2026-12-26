@@ -46,17 +46,19 @@ export function SessionTurnFoldRowView({
       <div
         data-testid={failed ? "turn-fold-failed" : "turn-fold-interrupted"}
         data-cause={row.cause}
-        className="flex min-w-0 flex-col gap-transcript-inline-gap border-b border-line pb-1.5"
+        className="flex min-w-0 flex-col gap-transcript-inline-gap"
       >
         <div className="flex min-w-0 flex-col gap-transcript-inline-gap">{children}</div>
         <div
           data-testid="turn-fold-open-label"
           className={cn(
-            "flex w-fit items-center gap-1.5 px-1 text-transcript-body tabular-nums",
+            "flex w-fit items-start gap-2 px-1 text-transcript-body tabular-nums",
             failed ? "text-destructive" : "text-warning"
           )}
         >
-          <Glyph className="size-3 shrink-0" aria-hidden="true" />
+          <span className="flex h-lh w-5 shrink-0 items-center justify-center">
+            <Glyph className="size-3" aria-hidden="true" />
+          </span>
           <span>{row.label}</span>
         </div>
       </div>

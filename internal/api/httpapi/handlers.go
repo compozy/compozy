@@ -135,6 +135,7 @@ type Handlers struct {
 	*core.BaseHandlers
 	staticFS        fs.FS
 	hostedCloudMeta []byte
+	hostedAssets    *compressedAssets
 	resourceAuth    []gin.HandlerFunc
 	Extensions      ExtensionService
 	boundHost       string

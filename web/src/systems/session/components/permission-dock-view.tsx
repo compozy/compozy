@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 
 import {
   Button,
+  ButtonGroup,
   Dock,
   DropdownMenu,
   DropdownMenuContent,
@@ -179,7 +180,9 @@ function PermissionDockBody({
         </Dock.Pre>
       ) : null}
       {/* The protocol action rides on the dock's data-permission-action; only the resource is shown. */}
-      {!terminalDetail && permission.resource ? (
+      {!terminalDetail &&
+      permission.resource.trim() &&
+      permission.resource.trim() !== subject?.trim() ? (
         <Dock.Meta data-testid="permission-dock-meta">
           <code>{permission.resource}</code>
         </Dock.Meta>
@@ -312,7 +315,7 @@ function PermissionRejectActions({
   }
 
   return (
-    <div className="inline-flex gap-px">
+    <ButtonGroup className="gap-px">
       <Button
         variant="secondary"
         disabled={isSubmitting}
@@ -329,7 +332,7 @@ function PermissionRejectActions({
             render={
               <Button
                 size="icon"
-                variant="quiet"
+                variant="secondary"
                 className="group/reject-menu"
                 disabled={isSubmitting}
                 aria-label={m.transcript_cards_more_decline_options({}, { locale })}
@@ -355,6 +358,6 @@ function PermissionRejectActions({
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}
-    </div>
+    </ButtonGroup>
   );
 }

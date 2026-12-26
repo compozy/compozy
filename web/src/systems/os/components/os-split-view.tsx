@@ -182,7 +182,12 @@ function gapPixels(value: number | undefined): number {
 
 function MemberTitle({ win }: { win: OsWindow }) {
   const { sessionOf } = useSplitView();
-  return <>{useOsWindowTitle(win, sessionOf(win))}</>;
+  const title = useOsWindowTitle(win, sessionOf(win));
+  return (
+    <span className="max-w-[40cqw] truncate" title={title}>
+      {title}
+    </span>
+  );
 }
 
 /** A split that cannot fit shows one member at a time; the switcher picks which. */
@@ -195,14 +200,19 @@ function MemberSwitcher({ collapsed }: { collapsed: CollapsedSplit }) {
   });
   return (
     <div
-      className="flex shrink-0 items-center justify-center border-b border-line bg-sunken px-2"
+      className="@container no-scrollbar flex min-w-0 shrink-0 scroll-px-2 items-center overflow-x-auto overscroll-x-contain border-b border-line bg-sunken px-2"
       data-slot="os-split-member-switcher"
       style={{ height: MEMBER_SWITCHER_PX }}
     >
       <PillGroup
         aria-label={m.shell_windows_in_this_split({}, { locale })}
+        className="mx-auto shrink-0 [&>[data-slot=pill-group-item]]:min-h-6"
         items={items}
         onChange={onShowMember}
+        onFocus={event => {
+          // Tab can focus a partly visible button without scrolling the rest into view.
+          event.target.scrollIntoView({ behavior: "instant", block: "nearest", inline: "nearest" });
+        }}
         size="sm"
         value={collapsed.shownWindowId}
       />

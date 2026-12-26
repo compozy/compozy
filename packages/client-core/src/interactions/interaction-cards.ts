@@ -129,13 +129,11 @@ export interface QuestionSource {
  * The question card (US-019). Free text is allowed when the agent offers no choices, or when it
  * offers choices without `choices_only`.
  *
- * A phone can send only `choice_index` or `text` (`_dx.md` § Mobile Operation Set), so:
+ * On a computer without mobile_answers.v1 the phone can send only `choice_index` or `text`, so:
  * - A `questions` batch needs `answers`, even with one question. A phone cannot answer it.
  * - A multi-select question needs `choice_indices`. A phone can answer it only with free text.
  *
- * `multiple` is on the live clarification (`GET …/clarifications`) and not on the pending
- * interaction. Pass `clarification` when it is loaded: without it, a multi-select question looks
- * like a single choice and the computer refuses the answer with a 400.
+ * Older pending interactions omit `multiple`. Use the live clarification when available.
  */
 export function questionCardModel(
   source: QuestionSource,
@@ -187,4 +185,51 @@ export function questionAnswerBody(
   }
   const text = answer.text.trim();
   return card.allowsFreeText && text.length > 0 ? { text } : null;
+}
+
+/** One step of a request from a computer with mobile_answers.v1. */
+export interface QuestionStep extends QuestionCardModel {
+  readonly multiple: boolean;
+}
+
+export type StepAnswer = { choiceIndex: number } | { choiceIndices: number[] } | { text: string };
+
+export function questionSteps(source: QuestionSource): QuestionStep[] {
+  const items = source.questions?.length ? source.questions : [source];
+  return items.map(item => ({
+    ...questionCardModel({ ...item, session_id: source.session_id, multiple: false }),
+    multiple: item.multiple === true,
+  }));
+}
+
+export function stepAnswerBody(step: QuestionStep, answer?: StepAnswer) {
+  if (!answer) return null;
+  if ("choiceIndices" in answer) {
+    const indices = answer.choiceIndices;
+    if (!step.multiple || indices.length === 0 || new Set(indices).size !== indices.length)
+      return null;
+    if (
+      indices.some(index => !Number.isInteger(index) || index < 0 || index >= step.choices.length)
+    )
+      return null;
+    return { choice_indices: [...indices].sort((a, b) => a - b) };
+  }
+  if ("choiceIndex" in answer && step.multiple) return null;
+  return questionAnswerBody(step, answer);
+}
+
+/** A group of one still uses answers. No partial or mixed answer reaches the transport. */
+export function questionSetBody(
+  source: QuestionSource,
+  answers: readonly (StepAnswer | undefined)[]
+): ClarificationAnswerRequest | null {
+  const steps = questionSteps(source);
+  if (answers.length !== steps.length) return null;
+  const items: NonNullable<ClarificationAnswerRequest["answers"]> = [];
+  for (const [index, step] of steps.entries()) {
+    const body = stepAnswerBody(step, answers[index]);
+    if (!body) return null;
+    items.push(body);
+  }
+  return source.questions?.length ? { answers: items } : (items[0] ?? null);
 }

@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/session_dialogs";
 import { useLocale } from "@compozy/i18n/react";
 import { Pencil } from "@compozy/ui/icons";
 
-import { Button } from "@compozy/ui";
+import { Button, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 import { useSessionRewindMessageAction } from "../hooks/use-session-rewind-message-action";
 
 /**
@@ -18,18 +18,25 @@ export function SessionRewindMessageAction() {
     return null;
   }
 
+  const label = m.session_dialogs_edit_message({}, { locale });
   return (
-    <Button
-      aria-label={m.session_dialogs_edit_message({}, { locale })}
-      data-testid="user-message-rewind"
-      disabled={action.busy}
-      onClick={action.trigger}
-      size="xs"
-      type="button"
-      variant="quiet"
-    >
-      <Pencil aria-hidden="true" />
-      {m.session_dialogs_edit_message({}, { locale })}
-    </Button>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            aria-label={label}
+            data-testid="user-message-rewind"
+            disabled={action.busy}
+            onClick={action.trigger}
+            size="icon-xs"
+            type="button"
+            variant="quiet"
+          />
+        }
+      >
+        <Pencil aria-hidden="true" />
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   );
 }

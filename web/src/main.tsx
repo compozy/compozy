@@ -36,6 +36,11 @@ const router = createRouter({
 // Not a `createRouter` option: there it would track scroll on shell routes, which never restore.
 restoreScrollOutsideShell(router);
 
+// Resolve static code in parallel with the account and profile guards. Only the router can enter the shell.
+if (!/^\/(?:sign-in|design-system)(?:\/|$)/.test(window.location.pathname)) {
+  void router.routesById["/_app"].options.component?.preload?.()?.catch(() => undefined);
+}
+
 declare module "@tanstack/react-router" {
   interface Register {
     router: typeof router;
@@ -75,6 +80,8 @@ if (import.meta.hot)
     disposeChunkReloadGuard();
   });
 
+const toastTop =
+  "calc(var(--height-menubar) + var(--height-tabs-list) + var(--height-window-head) + 1rem)";
 const rootElement = document.getElementById("app");
 if (rootElement && !rootElement.innerHTML) {
   const root = ReactDOM.createRoot(rootElement);
@@ -85,15 +92,14 @@ if (rootElement && !rootElement.innerHTML) {
           <TanStackQueryProvider {...TanStackQueryProviderContext}>
             <RouterProvider router={router} />
           </TanStackQueryProvider>
-          {/* Top-right, 8px clear of the menubar: the shell's floating-chrome
-              region, and the one corner the dock never occupies. Below 600px
-              Sonner reads its own offset, and the toast takes the full width. */}
+          {/* Leave the header and the controls at the end of the first row available. */}
           <ThemeToaster
-            position="top-right"
+            position="top-center"
             visibleToasts={3}
-            offset={{ top: "calc(var(--height-menubar) + 0.5rem)", right: "0.75rem" }}
+            offset={{ top: toastTop }}
             mobileOffset={{
-              top: "calc(var(--height-menubar) + 0.5rem)",
+              // At phone widths the toast spans both ends of the first control row.
+              top: `calc(${toastTop} + var(--height-window-head))`,
               left: "0.5rem",
               right: "0.5rem",
             }}

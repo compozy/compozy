@@ -1,5 +1,6 @@
 import { localeFindings, projectFindings } from "../reactive-locale.mjs";
 import { describe, expect, it } from "vitest";
+import { messageUsage } from "../message-usage.mjs";
 import { additions, copyFindings } from "../localized-copy.mjs";
 
 const inspect = source => copyFindings("web/src/example.tsx", source);
@@ -405,5 +406,62 @@ describe("Indirect locale dependencies", () => {
         return <button onClick={() => label({}, { locale: getLocale() })}>{text}</button>;
       }`)
     ).toEqual([]);
+  });
+});
+
+describe("Message callers", () => {
+  const labels = keys => JSON.stringify(Object.fromEntries(keys.map(key => [key, "Label"])));
+  const use = 'import * as m from "@compozy/i18n/messages/shell";';
+  const stable = (path, text) => ({ path, previous: text, current: text });
+
+  it("Should report existing debt and reject unused additions and the loss of the last caller", () => {
+    const previous = ["shell_orphan", "shell_removed", "shell_kept", "shell_deleted"];
+    const current = ["shell_orphan", "shell_removed", "shell_kept", "shell_new"];
+    const result = messageUsage([
+      {
+        path: "packages/i18n/messages/shell/en.json",
+        previous: labels(previous),
+        current: labels(current),
+      },
+      {
+        path: "web/src/removed.tsx",
+        previous: use + "m.shell_removed();m.shell_kept();",
+        current: "",
+      },
+      stable("web/src/other.tsx", use + "m.shell_kept(); // m.shell_new()"),
+      stable("mobile/src/__tests__/sample.test.tsx", use + "m.shell_removed()"),
+      stable("desktop/src/generated/catalog.ts", use + "m.shell_new()"),
+    ]);
+    expect(result.unused.map(entry => entry.key)).toEqual([
+      "shell_orphan",
+      "shell_removed",
+      "shell_new",
+    ]);
+    expect(result.added.map(entry => entry.key)).toEqual(["shell_removed", "shell_new"]);
+  });
+
+  it("Should keep named imports, native and extension callers and report computed access separately", () => {
+    const result = messageUsage([
+      {
+        path: "packages/i18n/messages/shell/en.json",
+        current: labels(["shell_menu", "shell_state_open"]),
+      },
+      {
+        path: "packages/i18n/messages/native_cloud/en.json",
+        current: labels(["native_cloud_title"]),
+      },
+      { path: "extensions/swarm/messages/swarm/en.json", current: labels(["swarm_title"]) },
+      stable(
+        "desktop/src/menu.ts",
+        'import {shell_menu as menu} from "@compozy/i18n/messages/shell";menu();'
+      ),
+      stable("mobile/src/shell.ts", use + "m[`shell_state_${state}`]();"),
+      stable("internal/cloud/site.html", '{{ .Locale.Text "native_cloud_title" }}'),
+      stable("extensions/swarm/panel.go", 'package swarm\nvar title = locale.text("swarm_title")'),
+    ]);
+    expect(result.messages).toBe(4);
+    expect(result.computed.map(entry => entry.key)).toEqual(["shell_state_open"]);
+    expect(result.added).toEqual([]);
+    expect(result.unused).toEqual([]);
   });
 });

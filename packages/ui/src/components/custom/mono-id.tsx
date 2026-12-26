@@ -11,10 +11,7 @@ import { writeClipboard } from "../../lib/write-clipboard";
 export type MonoIdSize = "default" | "sm";
 
 export interface MonoIdProps extends Omit<React.ComponentProps<"span">, "children"> {
-  /**
-   * Identifier value rendered bare (no Pill chrome). Lowercased by default; set
-   * `preserveCase` for case-sensitive identifiers (e.g. `vault:` references).
-   */
+  /** The identifier to display and copy. */
   value: string;
   /** Renders an inline 12 × 12 copy button next to the identifier, with a 24 × 24 target. */
   copy?: boolean;
@@ -24,12 +21,7 @@ export interface MonoIdProps extends Omit<React.ComponentProps<"span">, "childre
   copyLabel?: string;
   /** Accessible label for the copy button when copied. */
   copiedLabel?: string;
-  /**
-   * Preserve the value's casing in both the rendered text and the copied
-   * string. Default `false` lowercases (generic IDs); set `true` for
-   * case-sensitive identifiers such as `vault:` references, whose bytes must
-   * round-trip exactly.
-   */
+  /** Set this to false only for identifiers that require lowercase text. */
   preserveCase?: boolean;
 }
 
@@ -48,7 +40,7 @@ function MonoId({
   size = "default",
   copyLabel: providedCopyLabel,
   copiedLabel: providedCopiedLabel,
-  preserveCase = false,
+  preserveCase = true,
   className,
   ...props
 }: MonoIdProps) {

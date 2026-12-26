@@ -1,5 +1,5 @@
+import { useWindowQuery } from "@/hooks/use-window-query";
 import { useLocale } from "@compozy/i18n/react";
-import { useQuery } from "@tanstack/react-query";
 import { browserLocation, browserPageTitle } from "../lib/browser-address";
 import { emptyAddressSources, type AddressSources } from "../lib/browser-address-suggestions";
 import { browserGroupName, browserPageTab } from "../lib/browser-tab-groups";
@@ -17,7 +17,7 @@ export function useBrowserPlaces(
   const locale = useLocale();
   const { tabs } = useBrowserHomeTabs(app, tab.home_session_id ?? "", { enabled });
   const servers = useBrowserDevServers(app, enabled);
-  const recent = useQuery({
+  const recent = useWindowQuery({
     ...browserQueries.recentVisits(app),
     enabled: enabled && Boolean(app.workspaceId),
   });

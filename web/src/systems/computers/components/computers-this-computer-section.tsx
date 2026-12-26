@@ -14,7 +14,7 @@ import {
   type LocalComputerFixture,
   type PendingApprovalFixture,
   type RemoteScope,
-} from "../mocks/remote-computers-types";
+} from "../lib/remote-computers-types";
 import { LocalDevicesDisclosure } from "./local-devices-disclosure";
 import { PhoneAppRow } from "./phone-app-row";
 import { ThisComputerNameRow } from "./this-computer-name-row";

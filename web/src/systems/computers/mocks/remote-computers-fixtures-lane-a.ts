@@ -1,3 +1,5 @@
+import { type CreatedAccountTokenFixture } from "@/systems/account/lib/account-token";
+export * from "@/systems/account/lib/account-token";
 /**
  * Lane A (Screen 01 Account) fixture extensions.
  * Imports and extends the shared Remote Computers fixtures without redefining
@@ -165,12 +167,6 @@ export const ACCOUNT_TOKENS: readonly AccountTokenFixture[] = [
     lastUsedLabel: null,
   },
 ];
-
-export interface CreatedAccountTokenFixture {
-  id: string;
-  name: string;
-  token: string;
-}
 
 export const CREATED_ACCOUNT_TOKEN_FIXTURE: CreatedAccountTokenFixture = {
   id: "atk_9w4m2k",

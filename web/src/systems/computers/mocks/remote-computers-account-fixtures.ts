@@ -5,7 +5,7 @@ import {
   type AccountStateFixture,
   type AccountUnaddedComputerFixture,
   type PendingApprovalFixture,
-} from "./remote-computers-types";
+} from "../lib/remote-computers-types";
 
 export const OWNER_NAME = "Pedro Nauck";
 export const OWNER_EMAIL = "pedro@example.com";

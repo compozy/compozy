@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -41,6 +42,7 @@ type tunnel struct {
 	moveTransport *http.Transport
 	// patient serves the few routes whose reply waits on slow work; see WaitsForWork.
 	patient *http.Transport
+	wait    *http.Transport
 	// health serves only the checks, so they never wait for a stream that bridged requests hold.
 	health *http.Transport
 }
@@ -134,6 +136,9 @@ func dialTunnel(
 	// Move peers have a controller-owned deadline that includes the target setup allowance.
 	t.moveTransport = t.transport.Clone()
 	t.moveTransport.ResponseHeaderTimeout = 0
+	// Session waits can last 30 minutes. They still honor an earlier caller deadline.
+	t.wait = t.transport.Clone()
+	t.wait.ResponseHeaderTimeout = 30*time.Minute + 15*time.Second
 	t.health = t.transport.Clone()
 	return t, nil
 }
@@ -166,6 +171,9 @@ func (t *tunnel) transportFor(req *http.Request) *http.Transport {
 		return t.moveTransport
 	}
 	if WaitsForWork(req.Method, req.URL.Path) {
+		if strings.HasSuffix(req.URL.Path, "/wait") && req.Method == http.MethodPost {
+			return t.wait
+		}
 		return t.patient
 	}
 	return t.transport
@@ -176,6 +184,7 @@ func (t *tunnel) close() {
 	t.transport.CloseIdleConnections()
 	t.moveTransport.CloseIdleConnections()
 	t.patient.CloseIdleConnections()
+	t.wait.CloseIdleConnections()
 	t.health.CloseIdleConnections()
 }
 

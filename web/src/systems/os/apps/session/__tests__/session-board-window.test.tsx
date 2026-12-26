@@ -556,6 +556,32 @@ describe("SessionBoardWindow drawer", () => {
     expect(harness.userRetarget).toHaveBeenCalledTimes(1);
   });
 
+  it("Should step through a virtual column and cross its boundary without mounting every card", async () => {
+    const sessions = Array.from({ length: 80 }, (_, i) => card("row-" + i, "working"));
+    harness.board = sessionsBoardViewFixture(
+      {
+        needs_you: empty,
+        working: { sessions, count: sessions.length, hasMore: false },
+        waiting: empty,
+        in_review: empty,
+        done: { sessions: [card("d1", "done")], count: 1, hasMore: false },
+      },
+      { sessions: [], count: 0, hasMore: false }
+    );
+    setRoute("row-60", true);
+    const { rerenderBoard } = renderBoard();
+    const drawer = await screen.findByRole("dialog", { name: "Session row-60" });
+    expect(screen.queryByTestId("session-board-card-row-35")).toBeNull();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Next session" }));
+    expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("row-61"));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Previous session" }));
+    expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("row-59"));
+    setRoute("d1", true);
+    rerenderBoard();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Previous session" }));
+    expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("row-79"));
+  });
+
   it("Should skip the cards of a folded column when stepping", async () => {
     setRoute("w3", true);
     renderBoard();

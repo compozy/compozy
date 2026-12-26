@@ -1,7 +1,7 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Laptop, Link2, Terminal, UserCheck } from "@compozy/ui/icons";
 
 import {
@@ -13,20 +13,15 @@ import {
   EntityDialogBody,
   EntityDialogHeader,
   RadioCardGroup,
-  toast,
   type RadioCardGroupOption,
 } from "@compozy/ui";
 
-import { useAddComputerDialog } from "../hooks/use-add-computer-dialog";
 import type { AddComputerLiveController } from "../hooks/use-live-add-computer";
 import type {
   AccountUnaddedComputerFixture,
   SshHostSuggestionFixture,
-} from "../mocks/remote-computers-fixtures";
-import type {
-  AddComputerMethod,
-  AddComputerSshStage,
-} from "../mocks/remote-computers-fixtures-lane-b";
+} from "../lib/remote-computers-types";
+import type { AddComputerMethod, AddComputerSshStage } from "../lib/computer-setup-types";
 import {
   AddComputerAccountPath,
   AddComputerCommandPath,
@@ -41,27 +36,13 @@ export interface AddComputerDialogProps {
   isFreePlan?: boolean;
   sshSuggestions: readonly SshHostSuggestionFixture[];
   unaddedComputers: readonly AccountUnaddedComputerFixture[];
-  initialMethod?: AddComputerMethod;
-  initialSshStage?: AddComputerSshStage;
-  initialHostDraft?: SshTargetDraft;
   defaultHostPickerOpen?: boolean;
-  /** Shows an already-detected computer in the Link with a command watcher. */
-  initialCommandDetected?: boolean;
-  /** Simulates the post-link phase where Cancel becomes Remove (Rule 19). */
-  linkedCommitReached?: boolean;
-  /** Live controller for production Settings → Computers; omitted in prototype drafts. */
-  live?: AddComputerLiveController;
+  live: AddComputerLiveController;
+  setupNote?: ReactNode;
   onClose?: () => void;
   onUpgrade?: () => void;
   onOpenComputer?: (computerName: string) => void;
 }
-
-const DEFAULT_DRAFT: SshTargetDraft = {
-  host: "staging-box",
-  user: "deploy",
-  port: "22",
-  name: "staging-box",
-};
 
 const ACTIVE_SSH_STAGES = new Set<AddComputerSshStage>([
   "running",
@@ -131,7 +112,6 @@ function buildLiveDialogView(
   sshSuggestions: readonly SshHostSuggestionFixture[],
   cancelConfirmOpen: boolean,
   setCancelConfirmOpen: (open: boolean) => void,
-  setLocalSshStage: ReturnType<typeof useAddComputerDialog>["setSshStage"],
   onClose?: () => void
 ) {
   const target = resolveTarget(live.draft, sshSuggestions);
@@ -154,7 +134,6 @@ function buildLiveDialogView(
     cancelConfirmOpen,
     setCancelConfirmOpen,
     setDraft: live.setDraft,
-    setSshStage: setLocalSshStage,
     onAddAccountComputer: live.onAddAccountComputer,
     onStartSsh: live.onStartSsh,
     onRetry: live.onRetrySetup,
@@ -175,52 +154,6 @@ function buildLiveDialogView(
   };
 }
 
-function buildLocalDialogView(
-  localState: ReturnType<typeof useAddComputerDialog>,
-  initialCommandDetected: boolean,
-  linkedCommitReached: boolean,
-  locale: Locale = getLocale()
-) {
-  const selectMethod = (next: AddComputerMethod) => {
-    localState.setMethod(next);
-    localState.setSshStage("picker");
-  };
-  return {
-    method: localState.method,
-    draft: localState.draft,
-    sshStage: localState.sshStage,
-    isSshProgressView: localState.method === "ssh" && localState.sshStage !== "picker",
-    resolvedLinkedCommit: linkedCommitReached,
-    addedIds: localState.addedIds,
-    commandDetected: initialCommandDetected,
-    targetAddress: localState.targetAddress,
-    hostLabel: localState.hostLabel,
-    pickerBlocked: localState.pickerBlocked,
-    cancelConfirmOpen: localState.cancelConfirmOpen,
-    setCancelConfirmOpen: localState.setCancelConfirmOpen,
-    setDraft: localState.setDraft,
-    setSshStage: localState.setSshStage,
-    onAddAccountComputer: localState.handleAddAccountItem,
-    onStartSsh: localState.handleStartSsh,
-    onRetry: localState.handleRetryFailed,
-    onRemoveLinked: () =>
-      toast.message(
-        m.computers_opens_remove_dialog_for_host_label(
-          { host_label: localState.hostLabel },
-          { locale }
-        )
-      ),
-    selectMethod,
-    switchToCommand: () => selectMethod("command"),
-    handleRequestCancel: localState.handleRequestCancel,
-    handleConfirmCancel: () => {
-      localState.setCancelConfirmOpen(false);
-      localState.setSshStage("picker");
-      toast.message(m.computers_setup_cancelled({}, { locale }));
-    },
-  };
-}
-
 /**
  * Add computer modal (`_uiux.md` U2):
  * - Three mutually exclusive paths via `RadioCardGroup` (SSH, On your account, Link with a command)
@@ -233,39 +166,23 @@ export function AddComputerDialog({
   isFreePlan = false,
   sshSuggestions,
   unaddedComputers,
-  initialMethod = "ssh",
-  initialSshStage = "picker",
-  initialHostDraft = DEFAULT_DRAFT,
   defaultHostPickerOpen = false,
-  initialCommandDetected = false,
-  linkedCommitReached = false,
   live,
+  setupNote,
   onClose,
   onUpgrade,
   onOpenComputer,
 }: AddComputerDialogProps) {
   const locale = useLocale();
 
-  const localState = useAddComputerDialog({
-    isFreePlan,
+  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(live.sshStage === "cancel_confirm");
+  const view = buildLiveDialogView(
+    live,
     sshSuggestions,
-    initialMethod,
-    initialSshStage,
-    initialHostDraft,
-    linkedCommitReached,
-    onClose,
-  });
-  const [liveCancelConfirmOpen, setLiveCancelConfirmOpen] = useState(false);
-  const view = live
-    ? buildLiveDialogView(
-        live,
-        sshSuggestions,
-        liveCancelConfirmOpen,
-        setLiveCancelConfirmOpen,
-        localState.setSshStage,
-        onClose
-      )
-    : buildLocalDialogView(localState, initialCommandDetected, linkedCommitReached, locale);
+    cancelConfirmOpen,
+    setCancelConfirmOpen,
+    onClose
+  );
   const methodOptions = buildMethodOptions(unaddedComputers.length, locale);
 
   return (
@@ -324,12 +241,13 @@ export function AddComputerDialog({
                 hostLabel={view.hostLabel}
                 live={live}
                 onRequestCancel={view.handleRequestCancel}
-                onSetSshStage={view.setSshStage}
                 onSwitchToCommand={view.switchToCommand}
                 sshStage={view.sshStage}
                 targetAddress={view.targetAddress}
               />
             ) : null}
+
+            {view.isSshProgressView ? setupNote : null}
 
             {view.method === "account" ? (
               <AddComputerAccountPath
@@ -346,8 +264,7 @@ export function AddComputerDialog({
               <AddComputerCommandPath
                 accountEmail={accountEmail}
                 addedIds={view.addedIds}
-                detected={view.commandDetected}
-                detectedComputer={live?.detectedCommandComputer}
+                detectedComputer={live.detectedCommandComputer}
                 onAdd={view.onAddAccountComputer}
               />
             ) : null}

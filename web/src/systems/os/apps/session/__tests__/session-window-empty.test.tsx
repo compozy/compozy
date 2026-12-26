@@ -18,6 +18,9 @@ import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 const hostSpy = vi.fn();
 const openSettingsSection = vi.fn();
 let railOpen = true;
+const setOpen = vi.fn((open: boolean) => {
+  railOpen = open;
+});
 let savedRailWidth = 360;
 let renameOpen = false;
 let mockScope: { kind: "project"; workspaceId: string } | { kind: "all" } | null = {
@@ -86,15 +89,21 @@ vi.mock("@/systems/session", async importOriginal => {
   return {
     ...actual,
     useSessionWindowViewState: () => ({ view: "list", setView: vi.fn() }),
-    useSessionSidebarState: () => ({ width: savedRailWidth }),
+    useSessionSidebarState: () => ({ width: savedRailWidth, setOpen }),
     SessionSidebarLayout: ({ sidebar, children }: { sidebar: ReactNode; children: ReactNode }) => (
       <div>
         {sidebar}
         {children}
       </div>
     ),
-    SessionSidebar: ({ onManageComputers }: { onManageComputers?: () => void }) => (
-      <div data-testid="mock-empty-sidebar">
+    SessionSidebar: ({
+      open,
+      onManageComputers,
+    }: {
+      open: boolean;
+      onManageComputers?: () => void;
+    }) => (
+      <div data-testid="mock-empty-sidebar" hidden={!open}>
         <button type="button" onClick={onManageComputers}>
           Manage computers
         </button>
@@ -121,6 +130,7 @@ import { SessionWindowEmpty } from "../session-window-empty";
 describe("SessionWindowEmpty", () => {
   beforeEach(() => {
     hostSpy.mockClear();
+    setOpen.mockClear();
     openSettingsSection.mockClear();
     railOpen = true;
     savedRailWidth = 360;
@@ -217,11 +227,19 @@ describe("SessionWindowEmpty", () => {
     it("Should leave the view controls to the rail in a phone-width window", async () => {
       const user = userEvent.setup();
       measureWindow(600);
-      render(<SessionWindowEmpty windowId="win-empty-phone" />);
+      railOpen = false;
+      const view = render(<SessionWindowEmpty windowId="win-empty-phone" />);
 
       renderHeadStart();
       expect(screen.getByTestId("mock-rail-toggle")).toBeInTheDocument();
       expect(screen.queryByTestId("mock-view-controls")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Pick one from the list/)).not.toBeInTheDocument();
+      expect(screen.getByTestId("mock-empty-sidebar")).not.toBeVisible();
+      await user.click(screen.getByRole("button", { name: "Show sessions" }));
+      expect(setOpen).toHaveBeenCalledWith(true);
+      view.rerender(<SessionWindowEmpty windowId="win-empty-phone" />);
+      expect(screen.getByTestId("mock-empty-sidebar")).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Show sessions" })).not.toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Manage computers" }));
       expect(openSettingsSection).toHaveBeenCalledWith("computers");
     });

@@ -29,7 +29,7 @@ export function ToastFrame({
       data-testid={testId}
       className="relative flex w-full items-start gap-2.5 rounded-lg bg-popover p-3 text-start shadow-pop"
     >
-      {mark}
+      <span className="grid w-8 shrink-0 place-items-center">{mark}</span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5 wrap-anywhere">
         {onActivate ? (
           // The title's stretched overlay makes the whole card the jump without
@@ -45,7 +45,7 @@ export function ToastFrame({
             {title}
           </button>
         ) : (
-          <span className="line-clamp-2 text-small-body font-medium text-fg-strong">{title}</span>
+          <span className="line-clamp-2 text-small-body font-semibold text-fg-strong">{title}</span>
         )}
         {body ? <span className="line-clamp-2 text-small-body text-fg">{body}</span> : null}
         {meta ? (

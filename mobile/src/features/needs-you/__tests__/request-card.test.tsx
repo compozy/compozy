@@ -22,9 +22,12 @@ import { RequestCard, type RequestCardProps } from "../request-card";
 import { storyEntry } from "../story-entries";
 
 /** A card with the text field that its owner keeps. */
-function EditableCard({ onAnswer }: Pick<RequestCardProps, "onAnswer">) {
-  const [draft, setDraft] = useState("");
-  const entry = storyEntry(fixtureRequests.choices, undefined, draft);
+function EditableCard({
+  onAnswer,
+  request = fixtureRequests.choices,
+}: Pick<RequestCardProps, "onAnswer"> & { request?: RequestFixture }) {
+  const [draft, setDraft] = useState<RequestCardProps["entry"]["draft"]>("");
+  const entry = { ...storyEntry(request, undefined, draft), canAnswerSet: true };
   return <RequestCard entry={entry} onAnswer={onAnswer} onDraft={setDraft} />;
 }
 
@@ -114,6 +117,36 @@ describe("RequestCard", () => {
     await fireEvent.changeText(screen.getByLabelText("Your answer"), "Next to the amount");
     await fireEvent.press(screen.getByRole("button", { name: "Send answer" }));
     expect(onAnswer).toHaveBeenLastCalledWith({ text: "Next to the amount" });
+  });
+
+  it("Should retain each step until one final answer", async () => {
+    const onAnswer = jest.fn();
+    await render(<EditableCard request={fixtureRequests.batch} onAnswer={onAnswer} />);
+    await fireEvent.changeText(screen.getByLabelText("Your answer"), "main");
+    await fireEvent.press(screen.getByRole("button", { name: "Next" }));
+    await fireEvent.press(screen.getByRole("radio", { name: "Yes" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByDisplayValue("main")).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole("button", { name: "Next" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Next" }));
+    expect(onAnswer).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByLabelText("Your answer"), "Iris");
+    await fireEvent.press(screen.getByRole("button", { name: "Send answer" }));
+    expect(onAnswer).toHaveBeenCalledWith({
+      answers: [{ text: "main" }, { choiceIndex: 0 }, { text: "Iris" }],
+    });
+  });
+  it("Should send a set of choices in Portuguese", async () => {
+    const onAnswer = jest.fn();
+    await render(
+      <LocaleProvider locale="pt-BR">
+        <EditableCard request={fixtureRequests.multiple} onAnswer={onAnswer} />
+      </LocaleProvider>
+    );
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Serra" }));
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Andes Pay" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Enviar resposta" }));
+    expect(onAnswer).toHaveBeenCalledWith({ answers: [{ choiceIndices: [0, 2] }] });
   });
 
   it.each([
@@ -214,6 +247,7 @@ describe("InteractionSlot", () => {
     const confirm = jest.fn(async () => true);
     const deviceId = "dev_phone";
     const api = createFixtureNeedsYou([], { deviceId, latencyMs: 0 });
+    api.canAnswerSet = computerId => computerId === session.computerId;
     const approve = jest.spyOn(api, "approve");
     const store = new NeedsYouStore({ api, selfDeviceId: deviceId });
     const slot = (open: readonly RequestFixture[]) => (
@@ -232,7 +266,12 @@ describe("InteractionSlot", () => {
       </NeedsYouStoreProvider>
     );
     const view = await render(slot(requests));
-    return { approve, confirm, show: (...open: RequestFixture[]) => view.rerender(slot(open)) };
+    return {
+      store,
+      approve,
+      confirm,
+      show: (...open: RequestFixture[]) => view.rerender(slot(open)),
+    };
   }
 
   let time = 0;
@@ -274,6 +313,18 @@ describe("InteractionSlot", () => {
     expect(screen.getByText("Change a file")).toBeOnTheScreen();
     expect(screen.queryByText("Run a command")).toBeNull();
     expect(screen.getByText("1/2")).toBeOnTheScreen();
+  });
+
+  it("Should keep the grouped form in the transcript after the queue loads and drafts change", async () => {
+    const { store } = await dock(fixtureRequests.batch);
+    await act(async () => {
+      await store.load();
+    });
+    await fireEvent.changeText(screen.getByLabelText("Your answer"), "main");
+    await fireEvent.press(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("radio", { name: "Yes" })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByDisplayValue("main")).toBeOnTheScreen();
   });
 
   it("Should keep the composer under a question that does not stop the agent", async () => {

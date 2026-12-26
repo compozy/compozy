@@ -53,12 +53,12 @@ func (h *BaseHandlers) StreamSession(c *gin.Context) {
 		return
 	}
 
-	writer, err := PrepareSSE(c)
-	if err != nil {
+	writer, closeStream, ok := h.prepareEventStream(c)
+	if !ok {
 		subscription.cancelIfActive()
-		h.respondError(c, http.StatusInternalServerError, err)
 		return
 	}
+	defer closeStream()
 
 	closeTelemetry := h.beginSessionStreamTelemetry(
 		c.Request.Context(),

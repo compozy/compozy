@@ -172,21 +172,26 @@ describe.each(THEMES)("text ladder contrast floor (%s theme)", theme => {
   }
 });
 
-/**
- * A neutral pill lays its tint over the row it sits on, which moves the plate toward the text.
- */
-describe.each(THEMES)("neutral pill contrast floor (%s theme)", theme => {
-  it(`Should hold ≥${AA_TEXT_CONTRAST}:1 for the pill text on its tint over every text surface`, () => {
-    const tint = parseRgbaColor(readToken("color-neutral-tint", theme));
-    if (!tint) throw new Error(`expected an rgba --color-neutral-tint (${theme})`);
-    for (const surface of TEXT_SURFACES) {
-      const plate = compositeOver(tint.rgb, tint.alpha, readHex(surface, theme));
-      const ratio = contrastRatio(readHex("color-neutral-ink", theme), plate);
-      expect(ratio, `neutral pill on --${surface} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(
-        AA_TEXT_CONTRAST
-      );
+// The tint on a selected row reduces the contrast between the plate and its label.
+describe.each(THEMES)("pill contrast floor (%s theme)", theme => {
+  it.each([
+    ["neutral", "color-neutral-ink"],
+    ["info", "color-info"],
+  ])(
+    `Should hold ≥${AA_TEXT_CONTRAST}:1 for %s pill text on its tint over every text surface`,
+    (tone, ink) => {
+      const tint = parseRgbaColor(readToken(`color-${tone}-tint`, theme));
+      if (!tint) throw new Error(`expected an rgba --color-${tone}-tint (${theme})`);
+      for (const surface of TEXT_SURFACES) {
+        const plate = compositeOver(tint.rgb, tint.alpha, readHex(surface, theme));
+        const ratio = contrastRatio(readHex(ink, theme), plate);
+        expect(
+          ratio,
+          `${tone} pill on --${surface} = ${ratio.toFixed(2)}:1`
+        ).toBeGreaterThanOrEqual(AA_TEXT_CONTRAST);
+      }
     }
-  });
+  );
 });
 
 /**

@@ -20,7 +20,7 @@ import {
 import {
   PROFILE_EMOJIBASE_URL,
   PROFILE_IDENTITY_SWATCHES,
-  PROFILE_SPRITE_URL,
+  profileSpriteUrl,
 } from "@/systems/profiles/lib/profile-identity";
 
 import { AgentAvatar } from "../always-on-agents-shared/agent-avatar";
@@ -125,7 +125,7 @@ function SymbolPane({ onPick }: PaneProps) {
       iconsLoading={icons.length === 0}
       onColorChange={next => pick(symbol, next)}
       onSymbolChange={next => pick(next, color)}
-      spriteUrl={PROFILE_SPRITE_URL}
+      spriteUrl={profileSpriteUrl}
       surface={identitySurfaceFor(theme)}
       swatches={PROFILE_IDENTITY_SWATCHES}
       symbol={symbol}

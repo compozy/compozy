@@ -28,7 +28,7 @@ import {
 import {
   PROFILE_EMOJIBASE_URL,
   PROFILE_IDENTITY_SWATCHES,
-  PROFILE_SPRITE_URL,
+  profileSpriteUrl,
 } from "@/systems/profiles/lib/profile-identity";
 import { SessionListBranch } from "@/systems/session/components/session-list/session-list-branch";
 import { SessionListBranchToggle } from "@/systems/session/components/session-list/session-list-branch-toggle";
@@ -203,7 +203,7 @@ function EditorPreview({ appearance }: { appearance: AgentAvatarAppearance }) {
           label="Code implementer"
           quietIdle
           size={size}
-          spriteUrl={PROFILE_SPRITE_URL}
+          spriteUrl={profileSpriteUrl}
         />
       ))}
     </div>
@@ -234,7 +234,7 @@ function AppearanceEditor() {
           onBackgroundChange={next => commit(symbol, color, next)}
           onColorChange={next => commit(symbol, next, background)}
           onSymbolChange={next => commit(next, color, background)}
-          spriteUrl={PROFILE_SPRITE_URL}
+          spriteUrl={profileSpriteUrl}
           surface={identitySurfaceFor(theme)}
           swatches={PROFILE_IDENTITY_SWATCHES}
           symbol={symbol}

@@ -187,8 +187,9 @@ grace expires. Verify the first new event is accepted and the saved tab asks
 for the full tab payload. Pause a view DELETE, toggle the panel back open and
 release the DELETE. Verify the new view stays open. Rotate the credential
 while the panel remains open. Trigger a visibility event and verify that the
-event route returns 403 with `error: "session_forbidden"`. Verify the panel
-reopens automatically and a fresh event returns 202. Open the same session
+event route returns 403 with `error: "session_forbidden"`. Verify that the
+client finishes registration and closes the previous view with the new credential.
+Confirm that the panel reopens with a new view ID and a fresh event returns 202. Open the same session
 in two split windows and open the panel in both. Switch tabs in both windows.
 Verify each click sends one event and closing one panel leaves the other
 window's stream and controls active. From All profiles, open the
@@ -218,3 +219,10 @@ annotated lead there. Use this computer as the controller.
 5. Close the panel. Verify the remote daemon closes the view. Disconnect the
    stream without a close and verify the remote daemon expires the view after
    its grace period.
+
+## Live connections
+
+1. Open a panel through the computer bridge. Hide its tab and confirm that the panel stream closes.
+2. Return to the tab. Confirm that the same panel opens with current rows and a fresh stream token.
+3. Open a project panel from All projects. Check for a view frame on the WebSocket for that panel.
+4. Replace the project attachment. Trigger a visibility event and verify that the new view receives a fresh frame.

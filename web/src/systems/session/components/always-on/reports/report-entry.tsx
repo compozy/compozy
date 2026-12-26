@@ -23,7 +23,7 @@ import {
 } from "@compozy/ui";
 
 import { formatSnoozedUntilLabel } from "@/systems/agent/lib/proposal-snooze";
-import { PROFILE_SPRITE_URL } from "@/systems/profiles/lib/profile-identity";
+import { profileSpriteUrl } from "@/systems/profiles/lib/profile-identity";
 
 import type { ActiveProposalDisposition } from "../../../lib/session-report";
 import type { ReportAgent } from "../../../lib/session-report-identity";
@@ -57,7 +57,7 @@ function Face({
       provider={agent.provider}
       quietIdle
       size={size}
-      spriteUrl={PROFILE_SPRITE_URL}
+      spriteUrl={profileSpriteUrl}
       state={state}
     />
   );
@@ -427,7 +427,7 @@ export function SettledAsk({
           provider={agent.provider}
           quietIdle
           size={32}
-          spriteUrl={PROFILE_SPRITE_URL}
+          spriteUrl={profileSpriteUrl}
           surfaceClassName="ring-card"
         />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">

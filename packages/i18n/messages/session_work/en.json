@@ -126,7 +126,7 @@
     "session_work_checked": "Checked ",
     "session_work_worktree_details": "Worktree details",
     "session_work_worktree_name_is_missing_resolve": "Worktree {name} is missing — resolve",
-    "session_work_worktree_name_is_state_open_its_context": "Worktree {name} is {state} — open its context",
+    "session_work_worktree_name_is_state_open_its_context": "Worktree {name} — {state}. Open its context",
     "session_work_worktree_name_open_its_context": "Worktree {name} — open its context",
     "session_work_missing": " · missing",
     "session_work_resolve": "Resolve…",
@@ -196,5 +196,10 @@
     "session_work_terminal_create_failed": "Could not create a terminal",
     "session_work_terminal_open_failed": "Could not open the terminal",
     "session_work_terminal_stop_failed": "Could not stop the terminal",
-    "session_work_terminal_close_idle_failed": "Could not close the idle terminals"
+    "session_work_terminal_close_idle_failed": "Could not close the idle terminals",
+    "session_work_binding_pending": "Creating worktree",
+    "session_work_binding_discovered": "Worktree discovered",
+    "session_work_binding_missing": "Worktree missing",
+    "session_work_binding_error": "Worktree unreadable",
+    "session_work_binding_failed": "Worktree creation failed"
 }

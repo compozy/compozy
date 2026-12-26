@@ -31,6 +31,7 @@ not children and are not parked with it.
 4. Expect: both leave the default session list, the Kanban columns, and the project counts; the
    sidebar Later toggle shows the count and the Later view lists the session with its reason,
    return date, and parked time; the board Later bar lists it per project and in All projects.
+5. Search for the parked session outside the Later view. Check the Later note and the spoken reason.
 
 ## Keep browsing the Later and Archived views (#1706)
 
@@ -105,3 +106,8 @@ on Back from Later, with its child sessions. Hold the daemon's answer and check 
 the change: the thread returns to its place and the error toast says why. Move to Later offers no
 Undo, because Back from Later is the way back. Automated owners: `use-session-actions.test.tsx` and
 `session-list.test.tsx`. Live walk pending.
+
+## First use
+
+1. Open a parked session with a Markdown note. Confirm that the note remains readable until the parser loads.
+2. Confirm that the visible and spoken labels both use the parsed plain text.

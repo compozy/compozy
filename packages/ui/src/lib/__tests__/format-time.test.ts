@@ -62,6 +62,12 @@ describe("formatRelativeTime", () => {
 });
 
 describe("formatAbsoluteTime", () => {
+  it.each(["en", "pt-BR"] as const)("Should start the day at 00:00 in %s", locale => {
+    expect(formatAbsoluteTime(new Date(2026, 8, 17, 0, 0).toISOString(), locale)).toContain(
+      "00:00"
+    );
+  });
+
   it("Should render a locale-aware absolute timestamp", () => {
     expect(formatAbsoluteTime(new Date(NOW).toISOString())).toMatch(/2026/);
   });

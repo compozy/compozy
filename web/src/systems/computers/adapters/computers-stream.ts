@@ -21,6 +21,9 @@ function unwrapComputerEventData(raw: string): ComputerChangePayload {
   }
 }
 
+// Setup prompts cannot replay after a terminal closure. Share the active source only.
+const setupStreams = new Map<string, { source: EventSource; users: number }>();
+
 export function openComputersStream(
   handlers: ComputersStreamHandlers,
   options: { url?: string } = {}
@@ -28,7 +31,15 @@ export function openComputersStream(
   if (typeof EventSource === "undefined") {
     return () => undefined;
   }
-  const source = new EventSource(options.url ?? "/api/computers/stream");
+  const url = options.url ?? "/api/computers/stream";
+  const current = setupStreams.get(url);
+  const lease =
+    current && current.source.readyState !== EventSource.CLOSED
+      ? current
+      : { source: new EventSource(url), users: 0 };
+  lease.users++;
+  setupStreams.set(url, lease);
+  const source = lease.source;
   const onChanged = (event: MessageEvent<string>) => {
     handlers.onComputerChanged?.(unwrapComputerEventData(event.data));
   };
@@ -45,12 +56,19 @@ export function openComputersStream(
   source.addEventListener("computer.setup", onSetup);
   source.addEventListener("stream_reset", onReset);
   source.addEventListener("error", onError);
+  let stopped = false;
   return () => {
+    if (stopped) return;
+    stopped = true;
     source.removeEventListener("computer.changed", onChanged);
     source.removeEventListener("computer.setup", onSetup);
     source.removeEventListener("stream_reset", onReset);
     source.removeEventListener("error", onError);
-    source.close();
+    if (--lease.users === 0) {
+      source.close();
+      // A new subscriber can replace a closed source before its last owner leaves.
+      if (setupStreams.get(url) === lease) setupStreams.delete(url);
+    }
   };
 }
 

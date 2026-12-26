@@ -32,6 +32,7 @@ import {
 import { SessionListRowView } from "@/systems/session/components/session-list/session-list-row-view";
 import { useKeyboardFocusToken } from "@/systems/session/hooks/use-keyboard-focus-token";
 import { useSessionDisplayTitle } from "@/systems/session/hooks/use-session-display-title";
+import { useSessionLaterDetails } from "@/systems/session/hooks/use-session-later-details";
 import { sessionBadgeSignal } from "@/systems/session/lib/session-badge";
 import { sessionWaitingOn } from "@/systems/session/lib/session-pull-request";
 import { rowMeta } from "@/systems/session/lib/session-row-meta";
@@ -91,7 +92,9 @@ function AnnotatedRowShell({
     workspace: pinnedSession.workspace_id,
     profile: pinnedSession.profile_name,
   });
+  const details = useSessionLaterDetails(pinnedSession);
   const meta = rowMeta({
+    details,
     session: pinnedSession,
     agentLabel: pinnedSession.agent_name ? agent.label : "",
     runtime,

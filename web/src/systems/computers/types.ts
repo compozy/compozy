@@ -35,3 +35,22 @@ export type RemoteDevicePatchRequest = components["schemas"]["RemoteDevicePatchR
 export type RemoteLinkRequest = components["schemas"]["RemoteLinkRequest"];
 export type RemoteLinkResponse = components["schemas"]["RemoteLinkResponse"];
 export type RemoteApprovalPayload = components["schemas"]["Approval"];
+
+export type {
+  AccountDeviceFixture,
+  AccountPlan,
+  AccountProvider,
+  AccountSessionSource,
+  AccountStateFixture,
+  AccountSubscriptionSource,
+  AccountTokenFixture,
+  ApprovalState,
+  ComputerFixture,
+  ComputerIconKind,
+  ComputerPlatform,
+  ComputerStatus,
+  DeviceKind,
+  LocalComputerFixture,
+  PendingApprovalFixture,
+  RemoteScope,
+} from "./lib/remote-computers-types";

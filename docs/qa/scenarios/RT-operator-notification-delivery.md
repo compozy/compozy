@@ -40,3 +40,6 @@ workspace-muted, so `muted_workspace` never applies. Project-session mutes are u
 Focused coverage: `TestPublishOperatorNotification` with the real SQLite attention repository.
 
 QA 2026-11-18, PR #1820: targeted real-daemon CLI and Chromium journeys passed. Confirmed offline notice recovery after daemon restart, sanitized content, sender-session navigation and read receipts after refresh. The CLI runtime journey confirmed no-client, delivered and rate limiting. Coverage, fixture-provider use and limits are recorded in docs/qa/reports/2026-11-18-attention-pr1820.md.
+
+- Close desktop and web clients. Keep the phone session list open and send a notice.
+  Check for `no-client`. Open the desktop app and confirm that the bell shows the notice.

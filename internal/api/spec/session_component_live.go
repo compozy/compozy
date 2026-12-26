@@ -68,6 +68,7 @@ func streamSessionComponentLiveOperation(viewPath string, view []ParameterSpec) 
 		Summary:    "Stream live transcript component frames",
 		Parameters: append(slices.Clone(view), queryParam("token", "Opaque stream token", true)),
 		Responses: []ResponseSpec{
+			{Status: 101, Description: specEventStreamUpgrade},
 			{
 				Status: http.StatusOK, Description: "component.live.frame and component.live.closed events",
 				ContentType: specContentTypeEventStream,

@@ -50,3 +50,8 @@ Confirm that neither window shows the Sessions sheet and that the composer accep
 the sidebar toggle in one window. Confirm that the sheet opens in that window only and that Escape
 closes it. Owner: `Issue 836` in `web/e2e/__tests__/os-shell-workspaces-rail.spec.ts`. Not walked;
 verify in the next QA cycle.
+
+## First use
+
+1. Toggle the sidebar while the transcript streams. Confirm that text wraps once and the saved width survives.
+2. Enable reduced motion. Confirm that the sidebar reaches its final size without animation.

@@ -231,11 +231,11 @@ func (h *BaseHandlers) StreamLoopRunEvents(c *gin.Context) {
 	if !ok {
 		return
 	}
-	writer, err := PrepareSSE(c)
-	if err != nil {
-		h.logSSEWriteFailure("loop_events", err)
+	writer, closeStream, ok := h.prepareEventStream(c)
+	if !ok {
 		return
 	}
+	defer closeStream()
 
 	pollInterval := h.PollInterval
 	if pollInterval <= 0 {
@@ -373,7 +373,7 @@ func (h *BaseHandlers) respondLoopError(c *gin.Context, err error) {
 }
 
 func (h *BaseHandlers) loopEventCursor(c *gin.Context) (int64, bool) {
-	afterSeq, err := parseLastEventID(c.GetHeader("Last-Event-ID"), h.transportName())
+	afterSeq, err := parseLastEventID(eventStreamCursor(c), h.transportName())
 	if err != nil {
 		h.respondError(c, http.StatusBadRequest, fmt.Errorf("%w: %v", looppkg.ErrValidation, err))
 		return 0, false

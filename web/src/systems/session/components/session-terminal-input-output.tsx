@@ -8,7 +8,7 @@ import type { SessionTerminalInputScope } from "../hooks/use-session-terminal-in
 
 /** The emulator arrives only when the person asks for the screen. */
 const SessionTerminalBlock = lazy(async () => {
-  const { SessionTerminalBlock: Block } = await import("@/systems/terminal");
+  const { SessionTerminalBlock: Block } = await import("@/systems/terminal/session-block");
   return { default: Block };
 });
 

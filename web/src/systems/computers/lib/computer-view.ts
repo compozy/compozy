@@ -1,20 +1,20 @@
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import { ComputersApiError } from "../adapters/computers-api";
-import type {
-  AccountUnaddedComputerFixture,
-  ComputerAttentionReasonFixture,
-  ComputerFixture,
-  ComputerIconKind,
-  ComputerPlatform,
-  ComputerRouteFixture,
-  ComputerRouteKind,
-  ComputerStatus,
-  HostedRouteState,
-  LocalComputerFixture,
-  RemoteScope,
-  SshHostSuggestionFixture,
-} from "../mocks/remote-computers-types";
+import {
+  isRemoteScope,
+  type AccountUnaddedComputerFixture,
+  type ComputerAttentionReasonFixture,
+  type ComputerFixture,
+  type ComputerIconKind,
+  type ComputerPlatform,
+  type ComputerRouteFixture,
+  type ComputerRouteKind,
+  type ComputerStatus,
+  type HostedRouteState,
+  type LocalComputerFixture,
+  type SshHostSuggestionFixture,
+} from "../lib/remote-computers-types";
 import type {
   AvailableComputerPayload,
   ComputerPayload,
@@ -50,16 +50,6 @@ const KNOWN_STATUSES: ReadonlySet<ComputerStatus> = new Set([
   "needs_pro",
   "incompatible",
   "disabled",
-]);
-
-const KNOWN_SCOPES: ReadonlySet<RemoteScope> = new Set([
-  "sessions:operate",
-  "terminal:operate",
-  "files:read",
-  "files:write",
-  "tasks:operate",
-  "settings:write",
-  "remote:admin",
 ]);
 
 export function isComputersCloudUnreachableError(error: unknown): boolean {
@@ -189,9 +179,7 @@ export function toComputerView(
         lastError: null,
       })
     : null;
-  const scopes = computer.scopes.filter((scope): scope is RemoteScope =>
-    KNOWN_SCOPES.has(scope as RemoteScope)
-  );
+  const scopes = computer.scopes.filter(isRemoteScope);
   const sshRoute = routes.find(route => route.kind === "ssh");
   const cloudRoute = routes.find(route => route.kind === "cloud");
 

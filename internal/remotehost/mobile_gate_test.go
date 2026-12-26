@@ -66,6 +66,24 @@ func TestAdmitMobile(t *testing.T) {
 		}
 	})
 
+	t.Run("Should restrict each grouped answer to the fields of a single answer", func(t *testing.T) {
+		t.Parallel()
+		for _, body := range []string{
+			`{"answers":[{"text":"ok"},{"cancel":true}]}`, `{"answers":[{"answers":[]}]}`,
+			`{"answers":[{"text":"one","text":"two"}]}`, `{"answers":[null]}`, `{"answers":null}`, `{"answers":{}}`,
+		} {
+			if err := AdmitMobile(
+				phone,
+				http.MethodPost,
+				session+"/clarifications/:request_id/answer",
+				nil,
+				[]byte(body),
+			); err == nil {
+				t.Fatalf("AdmitMobile(%s) accepted an invalid grouped answer", body)
+			}
+		}
+	})
+
 	t.Run("Should refuse fields outside the operation allowlist", func(t *testing.T) {
 		t.Parallel()
 		// UT-011.
@@ -278,6 +296,9 @@ func mobileGateBody(op MobileOperation) []byte {
 		value := `"value"`
 		if nested := op.Nested[field]; len(nested) > 0 {
 			value = `{"` + strings.Join(nested, `":"value","`) + `":"value"}`
+		}
+		if field == "answers" {
+			value = `[{"choice_index":0},{"text":"release"},{"choice_indices":[0,2]}]`
 		}
 		if field == "attachments" {
 			value = `[{"id":"att_1","kind":"image"}]`

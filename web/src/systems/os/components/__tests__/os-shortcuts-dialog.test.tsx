@@ -23,7 +23,7 @@ import { OsShortcutsDialog } from "../os-shortcuts-dialog";
 const CHEATSHEET_REGISTRY = paletteRegistryFixture([
   resolvedPaletteCommand({
     id: "workspace.picker",
-    title: "Workspace picker",
+    title: "Project picker",
     section: "Workspaces",
     availability_exempt: true,
   }),
@@ -111,7 +111,7 @@ describe("OsShortcutsDialog", () => {
 
     expect(screen.getByText("Projects")).toBeVisible();
     expect(screen.getByTestId("os-shortcut-row-workspace.picker")).toHaveTextContent(
-      "Workspace picker"
+      "Project picker"
     );
     expect(screen.getByTestId("os-shortcut-row-workspace.picker")).toHaveTextContent("⌘⌃O");
     expect(screen.getByTestId("os-shortcut-local-composer.focus")).toHaveTextContent(

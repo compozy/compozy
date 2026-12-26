@@ -3322,6 +3322,14 @@ describe("SessionList Later", () => {
     expect(screen.queryByTestId("session-sidebar-later-count")).not.toBeInTheDocument();
   });
 
+  it("Should show the Later note and announce its reason outside the Later list", () => {
+    renderList({ sessions: [parked] });
+
+    const target = screen.getByTestId("session-sidebar-session-parked");
+    expect(within(target.parentElement!).getByText("Later")).toBeInTheDocument();
+    expect(target).toHaveAccessibleName(/In Later, Waiting on the vendor/);
+  });
+
   it("Should show a parked row's reason, return date and waiting messages", () => {
     renderList({ sessions: [parked], view: { ...view, shelf: "later" } });
 
@@ -3341,7 +3349,7 @@ describe("SessionList Later", () => {
   });
 
   // #1086: reasons are Markdown; the one-line row reads them as plain text.
-  it("Should read a Markdown reason as one plain line", () => {
+  it("Should read a Markdown reason as one plain line", async () => {
     const markdown = {
       ...parked,
       later: {
@@ -3361,7 +3369,7 @@ describe("SessionList Later", () => {
     // their label; nested block markers and underscore emphasis drop.
     const plain =
       "Waiting on the vendor · rerun make **gate** · see spec *now* · check docs at d **go** · run fix_this · step · owner · gate · me · AT&T a&amp;b &amp; &copy; &copy first · second";
-    expect(reason.textContent).toBe(plain);
+    await waitFor(() => expect(reason.textContent).toBe(plain));
     // Table rows keep their cells on one line of the title.
     expect(reason).toHaveAttribute(
       "title",
@@ -6884,6 +6892,34 @@ describe("SessionList breadth and Group by", () => {
 
     update([], grouped({ totals: { needsYou: 0, working: 0, idle: 0 } }));
     expect(screen.queryByTestId("session-sidebar-totals")).not.toBeInTheDocument();
+  });
+
+  it("Should keep the session count and its label in agreement across language changes", () => {
+    const previous = getLocalePreference();
+    try {
+      setLocalePreference("en");
+      const { update } = renderList({
+        sessions: [],
+        view: grouped({ totals: { needsYou: 2, working: 0, idle: 1 } }),
+      });
+      expect(screen.getByTestId("session-sidebar-totals-needsYou")).toHaveTextContent("2 need you");
+      const idle = screen.getByTestId("session-sidebar-totals-idle");
+      expect(idle).toHaveTextContent(/^1 idle$/u);
+      act(() => setLocalePreference("pt-BR"));
+      expect(idle).toHaveTextContent(/^1 ociosa$/u);
+      expect(screen.getByTestId("session-sidebar-totals-needsYou")).toHaveTextContent(
+        "2 precisam de você"
+      );
+      update([], grouped({ totals: { needsYou: 1, working: 0, idle: 1_200 } }));
+      expect(screen.getByTestId("session-sidebar-totals-needsYou")).toHaveTextContent(
+        "1 precisa de você"
+      );
+      expect(screen.getByTestId("session-sidebar-totals-idle")).toHaveTextContent(
+        /^1\.200 ociosas$/u
+      );
+    } finally {
+      act(() => setLocalePreference(previous));
+    }
   });
 
   // Invariant: a text keeps only the groups that hold a match, counts those matches in the header,

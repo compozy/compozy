@@ -38,6 +38,7 @@ import {
   SESSIONS_BOARD_COLUMN_BODY,
   SESSIONS_BOARD_COLUMN_COUNT,
   SESSIONS_BOARD_COLUMN_FRAME,
+  SESSIONS_BOARD_FILL_COLUMN,
   SESSIONS_BOARD_COLUMN_HEADER,
   SESSIONS_BOARD_COLUMN_TITLE,
 } from "./sessions-board-frame";
@@ -86,7 +87,7 @@ function boardLabelColumnFrameClassName(collapsed: boolean, hoverPlan: BoardLabe
   return cn(
     SESSIONS_BOARD_COLUMN_FRAME,
     "transition-colors",
-    collapsed ? "w-11 items-center py-2" : "w-76 min-w-72",
+    collapsed ? "w-11 flex-none items-center py-2" : SESSIONS_BOARD_FILL_COLUMN,
     hoverPlan &&
       hoverPlan.kind !== "noop" &&
       (hoverPlan.kind === "refuse"

@@ -71,3 +71,20 @@ Then clear the composer, type a text in window A, and send it from window B afte
 it. The composer of window A becomes empty and stays empty after a reload. In a browser that keeps
 pages for Back, leave the page, change the draft in the other window and go back. The composer shows
 the newer draft.
+
+## Concurrent drafts
+
+1. Open two sessions in separate windows of the same browser profile.
+2. Type different messages in both windows before either draft reaches storage.
+3. Reload both windows. Each composer must retain its exact message.
+4. Send one message. Use Back in the other window. Only the unsent draft must remain.
+5. Repeat with drafts from the previous release. Confirm that both survive the first reload.
+
+## Short and busy sessions
+
+1. Compare the first picker with the draft text before and after loading. Switch agents and inspect the note beside the picker.
+2. Open the @ menu. Check that empty groups keep their own compact messages.
+3. Fill the queue. Check the count, the full indicator and the action buttons in a narrow window.
+4. Edit one queued message. Check both field margins and the position of rows without actions.
+5. Disconnect after a send starts. Compare the unconfirmed message in English and Portuguese. Only the outcome uses emphasis.
+6. Check that a browser network error shows the localized explanation. Retry the same message once.

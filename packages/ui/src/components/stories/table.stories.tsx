@@ -5,7 +5,6 @@ import {
   TableBody,
   TableCaption,
   TableCell,
-  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
@@ -63,12 +62,12 @@ export const Default: Story = {
           </TableRow>
         ))}
       </TableBody>
-      <TableFooter>
+      <tfoot>
         <TableRow>
           <TableCell colSpan={3}>Total</TableCell>
           <TableCell className="text-right tabular-nums">8m 59s</TableCell>
         </TableRow>
-      </TableFooter>
+      </tfoot>
     </Table>
   ),
 };

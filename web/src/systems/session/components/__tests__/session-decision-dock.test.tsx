@@ -311,6 +311,27 @@ describe("SessionDecisionDock", () => {
     expect(screen.getByTestId("permission-reject-once")).toBeInTheDocument();
   });
 
+  it("Should show a file resource once", () => {
+    renderDock({
+      messages: [
+        permissionMessage("req-path", {
+          title: "Read",
+          action: "read",
+          resource: "hardening.txt",
+          raw: {},
+        }),
+      ],
+    });
+    expect(screen.getByTestId("permission-dock-subject")).toHaveTextContent("hardening.txt");
+    expect(screen.queryByTestId("permission-dock-meta")).not.toBeInTheDocument();
+  });
+
+  it("Should show a distinct resource below a command", () => {
+    renderDock({ messages: [permissionMessage("req-path", { resource: "/tmp/test" })] });
+    expect(screen.getByTestId("permission-dock-subject")).toHaveTextContent("rm -rf /tmp/test");
+    expect(screen.getByTestId("permission-dock-meta")).toHaveTextContent("/tmp/test");
+  });
+
   it("Should dock a live permission before the durable transcript catches up", () => {
     const livePermission = permissionMessage("req-live");
     const partialTranscript = {

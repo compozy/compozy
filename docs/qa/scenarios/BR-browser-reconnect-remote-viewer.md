@@ -38,6 +38,8 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
    - Check that the decode queue stays below 100 ms. Stop scrolling. Check for one sharp picture and no repeated updates.
    - Repeat with a second 2× viewer on a fast link. Its pictures must stay sharp throughout the scroll.
    - On the slow link, check the pointer, cursor, select menu and annotation positions. Save a full-size screenshot.
+   - Move the pointer over a static page. Select **Annotate**. Enter a comment and select a page element.
+     Verify that the panel keeps the comment and shows one selected element. Cancel and repeat on the normal link.
 10. Revoke the remote session. Confirm immediate disconnection and no further input.
 11. Repeat with an older host or restricted device. Verify missing scope returns `remote_scope_denied`.
 12. Attach a 1× viewer and a 2× viewer. Check each canvas against its CSS size times its display density.

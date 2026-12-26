@@ -1,6 +1,7 @@
+import { useWindowQuery } from "@/hooks/use-window-query";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useBrowserCloseFailure } from "./use-browser-close-failure";
 import { useBrowserTabCommands } from "./use-browser-tab-commands";
@@ -38,7 +39,7 @@ export function useStartController(props: BrowserWindowAppProps & { visible?: bo
   );
   const profiles = useBrowserProfiles(props, !props.readOnly);
   const servers = useBrowserDevServers(props, !props.readOnly);
-  const recent = useQuery({
+  const recent = useWindowQuery({
     ...browserQueries.recentVisits(props),
     enabled: Boolean(props.workspaceId) && !props.readOnly,
   });

@@ -51,10 +51,7 @@ export function SessionSidebarLayout({
         elementRef={layout.groupRef}
         orientation="horizontal"
         disabled={!layout.open}
-        className={cn(
-          SESSION_SIDEBAR_SPLIT_FRAME,
-          "data-toggling:*:data-panel:transition-[flex-grow] data-toggling:*:data-panel:duration-shell-slow motion-reduce:*:data-panel:transition-none"
-        )}
+        className={SESSION_SIDEBAR_SPLIT_FRAME}
         onLayoutChanged={layout.onLayoutChanged}
         onDoubleClick={layout.onDoubleClick}
       >

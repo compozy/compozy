@@ -147,13 +147,13 @@ func sessionNotificationQueryItems(
 			if title == "" {
 				title = info.ID
 			}
-			reason := string(badge)
+			reason, detailSource := string(badge), "badge"
 			if info.LaterReturnedAt != nil {
-				reason = session.LaterReturnReason
+				reason, detailSource = session.LaterReturnReason, "later_return"
 			}
 			for _, interaction := range info.PendingInteractions {
 				if interaction.Status == store.PendingInteractionStatusPending && interaction.Title != "" {
-					reason = interaction.Title
+					reason, detailSource = interaction.Title, "interaction"
 					break
 				}
 			}
@@ -162,10 +162,18 @@ func sessionNotificationQueryItems(
 					"session", info.ProfileID, info.WorkspaceID, info.ID, string(badge),
 					strconv.FormatInt(sessionNotificationRevision(info), 10),
 				),
-				Kind: "session", SourceID: info.ID, WorkspaceID: info.WorkspaceID, Title: title,
-				Detail: reason, Badge: string(badge), AgentName: info.AgentName, OccurredAt: at,
-				SessionType: string(info.Type), InstanceID: info.InstanceID,
-				Finished: class == session.AttentionFinished,
+				Kind:         "session",
+				SourceID:     info.ID,
+				WorkspaceID:  info.WorkspaceID,
+				Title:        title,
+				Detail:       reason,
+				DetailSource: detailSource,
+				Badge:        string(badge),
+				AgentName:    info.AgentName,
+				OccurredAt:   at,
+				SessionType:  string(info.Type),
+				InstanceID:   info.InstanceID,
+				Finished:     class == session.AttentionFinished,
 			})
 		}
 		if !page.HasMore {

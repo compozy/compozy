@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/session_board";
 import { useLocale } from "@compozy/i18n/react";
-import { CircleSlash } from "@compozy/ui/icons";
+import { TriangleAlert } from "@compozy/ui/icons";
 
 import { Button } from "@compozy/ui";
 
@@ -73,7 +73,7 @@ export function SessionsBoardLanesFailure({ onRetry }: { onRetry?: () => void })
       data-testid="sessions-board-lanes-error"
       role="alert"
     >
-      <CircleSlash aria-hidden="true" className="size-4 text-subtle" />
+      <TriangleAlert aria-hidden="true" className="size-4 text-warning" />
       <span>{m.session_board_couldnt_load_sessions({}, { locale })}</span>
       {onRetry ? (
         <Button onClick={onRetry} size="sm" type="button" variant="secondary">

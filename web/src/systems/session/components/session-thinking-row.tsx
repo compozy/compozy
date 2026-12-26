@@ -96,8 +96,13 @@ function QuietFor({
 }
 
 function Dots({ reducedMotion }: { reducedMotion: boolean }) {
-  if (reducedMotion) return null;
-  return <TypingDots className="session-working-dots gap-transcript-meta-gap [&>span]:bg-faint" />;
+  return (
+    <span className="flex w-5 shrink-0 justify-center" aria-hidden="true">
+      {reducedMotion ? null : (
+        <TypingDots className="session-working-dots gap-transcript-meta-gap [&>span]:bg-faint" />
+      )}
+    </span>
+  );
 }
 
 /**
@@ -250,9 +255,11 @@ function SessionStatusLine({
           data-testid="session-stopped-row"
           data-status="stopped"
           data-stopped-by={status.byYou ? "you" : "daemon"}
-          className={ROW_CLASS}
+          className={cn(ROW_CLASS, "items-start")}
         >
-          <StateGlyph size="sm" state="stopped" />
+          <span className="flex h-lh w-5 shrink-0 items-center justify-center">
+            <StateGlyph size="sm" state="stopped" />
+          </span>
           <span>
             {status.byYou
               ? m.transcript_stopped_by_you_after({}, { locale })
@@ -273,9 +280,11 @@ function SessionStatusLine({
           role="status"
           data-testid="session-failed-row"
           data-status="failed"
-          className={ROW_CLASS}
+          className={cn(ROW_CLASS, "items-start")}
         >
-          <StateGlyph size="sm" state="failed" />
+          <span className="flex h-lh w-5 shrink-0 items-center justify-center">
+            <StateGlyph size="sm" state="failed" />
+          </span>
           <span>
             {m.transcript_failed_after({}, { locale })}{" "}
             <span className="font-medium">{status.duration}</span>
@@ -333,10 +342,12 @@ export function SessionThinkingRow({
   if (stopping) {
     return (
       <div role="status" data-testid="session-stopping-row" className={ROW_CLASS}>
-        <LoaderCircle
-          aria-hidden="true"
-          className={cn("size-3", !reducedMotion && liveDataEnabled && "animate-spin")}
-        />
+        <span className="flex w-5 shrink-0 justify-center">
+          <LoaderCircle
+            aria-hidden="true"
+            className={cn("size-3", !reducedMotion && liveDataEnabled && "animate-spin")}
+          />
+        </span>
         <span>{m.transcript_stopping({}, { locale })}</span>
       </div>
     );
@@ -347,7 +358,7 @@ export function SessionThinkingRow({
         role="status"
         data-testid="session-stop-completion-row"
         data-status="completed"
-        className={cn(ROW_CLASS, "text-faint")}
+        className={cn(ROW_CLASS, "ps-transcript-detail-indent text-faint")}
       >
         <span>
           {m.transcript_completed({}, { locale })}

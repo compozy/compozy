@@ -75,6 +75,21 @@ function renderDialog(overrides: Partial<SessionMoveToComputerDialogViewProps> =
 }
 
 describe("UT-062: move dialog view", () => {
+  it("Should lock the destination profile during submission", () => {
+    renderDialog({
+      pending: true,
+      profile: {
+        value: "dev",
+        options: [
+          { id: "dev", name: "Development" },
+          { id: "qa", name: "QA" },
+        ],
+        onChange: vi.fn(),
+      },
+    });
+    expect(screen.getByRole("combobox", { name: /Profile on/ })).toBeDisabled();
+  });
+
   it("Should submit a selectable computer", () => {
     const { onSubmit } = renderDialog();
     fireEvent.click(screen.getByTestId("session-move-submit"));
@@ -213,6 +228,7 @@ describe("UT-064: SessionMovedBanner", () => {
     renderBanner({ target: { ...devbox, status: "offline" } });
     const banner = screen.getByTestId("session-moved-banner");
     expect(banner).toHaveTextContent("devbox is offline.");
+    expect(banner.textContent?.match(/offline/gi)).toHaveLength(1);
     expect(within(banner).getByRole("button", { name: "Open on devbox" })).toBeDisabled();
     expect(within(banner).getByRole("button", { name: "Fork" })).toBeEnabled();
   });

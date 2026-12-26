@@ -7,6 +7,7 @@ import { Button, cn } from "@compozy/ui";
 import {
   toWorktreeDisplayState,
   WorktreeStateChip,
+  worktreeStateLabel,
   type WorktreeChipState,
   type WorktreePayload,
 } from "@/systems/workspace";
@@ -29,12 +30,19 @@ const CHIP_CLASS =
   "inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-pill bg-surface-2 px-2.5 text-badge font-medium text-muted-foreground [&_svg]:size-3 [&_svg]:text-subtle hover:bg-selected hover:text-fg";
 
 const COMPACT_SIGNAL = {
-  pending: { icon: Hourglass, tone: "text-warning" },
-  missing: { icon: FolderXIcon, tone: "text-warning" },
-  error: { icon: FolderXIcon, tone: "text-destructive" },
-  failed: { icon: FolderXIcon, tone: "text-destructive" },
-  discovered: { icon: FolderGit2Icon, tone: "text-muted-foreground" },
-} satisfies Record<WorktreeChipState, { icon: typeof FolderGit2Icon; tone: string }>;
+  pending: { label: m.session_work_binding_pending, icon: Hourglass, tone: "text-warning" },
+  missing: { label: m.session_work_binding_missing, icon: FolderXIcon, tone: "text-warning" },
+  error: { label: m.session_work_binding_error, icon: FolderXIcon, tone: "text-destructive" },
+  failed: { label: m.session_work_binding_failed, icon: FolderXIcon, tone: "text-destructive" },
+  discovered: {
+    label: m.session_work_binding_discovered,
+    icon: FolderGit2Icon,
+    tone: "text-muted-foreground",
+  },
+} satisfies Record<
+  WorktreeChipState,
+  { label: typeof m.session_work_binding_pending; icon: typeof FolderGit2Icon; tone: string }
+>;
 
 interface CompactBindingChipProps {
   name: string;
@@ -63,7 +71,10 @@ function CompactSessionWorktreeBindingChip({
       aria-label={
         missing
           ? m.session_work_worktree_name_is_missing_resolve({ name }, { locale })
-          : m.session_work_worktree_name_is_state_open_its_context({ name, state }, { locale })
+          : m.session_work_worktree_name_is_state_open_its_context(
+              { name, state: worktreeStateLabel(state, locale) },
+              { locale }
+            )
       }
       className={cn("h-6.5 shrink-0 gap-1.5 rounded-md px-2 text-eyebrow", signal.tone)}
       data-compact="true"
@@ -76,7 +87,7 @@ function CompactSessionWorktreeBindingChip({
       variant="quiet"
     >
       <Icon aria-hidden="true" className="size-3.5" />
-      {m.session_work_worktree({}, { locale })} {state}
+      {signal.label({}, { locale })}
     </Button>
   );
 }

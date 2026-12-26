@@ -38,13 +38,20 @@ function NoteRow({ note }: { note: Note }) {
   );
 }
 
-function FeedDemo({ listElement }: { listElement?: "ol" }) {
+function FeedDemo({
+  listElement,
+  pinnedKeys,
+}: {
+  listElement?: "ol";
+  pinnedKeys?: ReadonlySet<string>;
+}) {
   const [items, setItems] = useState(() => notes(100, 300));
   const list = useVirtualList({
     items,
     getKey: note => note.id,
     estimateSize: note => (Number(note.id.slice(1)) % 3 === 0 ? 64 : 44),
     initialScroll: "end",
+    pinnedKeys,
   });
   const first = Number(items[0]?.id.slice(1) ?? 0);
   const last = Number(items.at(-1)?.id.slice(1) ?? 0);
@@ -152,5 +159,16 @@ export const JumpToKey: Story = {
     await waitFor(() =>
       expect(canvas.getByText("Note 150: a longer entry", { exact: false })).toBeVisible()
     );
+  },
+};
+
+export const RetainedNote: Story = {
+  tags: ["play-fn"],
+  render: () => <FeedDemo pinnedKeys={new Set(["n100"])} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(canvas.getByText("Note 299")).toBeInTheDocument());
+    await expect(canvas.getByText("Note 100")).toBeInTheDocument();
+    await expect(canvas.queryByText("Note 101")).not.toBeInTheDocument();
   },
 };

@@ -179,6 +179,7 @@ var (
 				queryParam("stream_epoch", "Stream epoch required when after is greater than zero", false),
 			),
 			Responses: []ResponseSpec{
+				{Status: 101, Description: specEventStreamUpgrade},
 				{
 					Status: 200, Description: "Revision-fenced view patch stream",
 					Body: contract.CmdPaletteViewPatch{}, ContentType: specContentTypeEventStream,
@@ -218,6 +219,7 @@ var (
 				queryParam("token", "Opaque session stream token", true),
 			},
 			Responses: []ResponseSpec{
+				{Status: 101, Description: specEventStreamUpgrade},
 				{
 					Status: 200, Description: "Session-scoped view frames",
 					Body: contract.ViewFrame{}, ContentType: specContentTypeEventStream,
@@ -265,6 +267,7 @@ var (
 			Tags: []string{specCmdPaletteKey}, Transports: cmdPaletteTransports,
 			Parameters: withProfileScope(queryParam("workspace", "Workspace id, name, or path", true)),
 			Responses: []ResponseSpec{
+				{Status: 101, Description: specEventStreamUpgrade},
 				{
 					Status: 200, Description: "Catalog invalidation stream",
 					Body: contract.CmdPaletteCatalogChangedEvent{}, ContentType: specContentTypeEventStream,

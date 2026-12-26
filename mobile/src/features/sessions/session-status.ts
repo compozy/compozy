@@ -100,6 +100,22 @@ export function sessionTitle(session: SessionSummary, locale: Locale): string {
   return resolveSessionTitle(session) ?? untitledSession(locale);
 }
 
+/** Identify a request even when projects share a name across profiles. */
+export function sessionPlace(
+  session: {
+    readonly workspace_id?: string | null;
+    readonly workspace_name?: string | null;
+    readonly profile_name?: string | null;
+  },
+  locale: Locale
+): string | null {
+  const profile = session.profile_name;
+  return (
+    [projectName(session, locale), profile !== "default" && profile].filter(Boolean).join(" · ") ||
+    null
+  );
+}
+
 /** The project of a session, or null while the phone does not know its name. */
 export function projectName(
   session: { readonly workspace_id?: string | null; readonly workspace_name?: string | null },

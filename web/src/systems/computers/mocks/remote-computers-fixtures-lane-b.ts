@@ -1,4 +1,4 @@
-import * as m from "@compozy/i18n/messages/computers";
+export * from "../lib/computer-setup-types";
 /**
  * Lane B fixtures extending the canonical shared Remote Computers fixtures
  * for Screen 03 (Add computer, U2) and Screen 04 (Computer details, U7).
@@ -12,21 +12,6 @@ import {
   type ComputerFixture,
   type ComputerRouteFixture,
 } from "./remote-computers-fixtures";
-
-export type AddComputerMethod = "ssh" | "account" | "command";
-
-export type AddComputerSshStage =
-  | "picker"
-  | "running"
-  | "trust_host"
-  | "host_key_changed"
-  | "password"
-  | "agent_secret"
-  | "plan_limit"
-  | "failed"
-  | "cancel_confirm"
-  | "unsupported"
-  | "done";
 
 export const SSH_HOST_TRUST_FIXTURE = {
   alias: "staging-box",
@@ -61,19 +46,13 @@ export const SSH_SECRET_PROMPT_FIXTURE = {
 } as const;
 
 export const SSH_DOWNLOAD_FAILURE_FIXTURE = {
-  get errorMessage() {
-    return m.computers_ssh_download_failed();
-  },
+  errorMessage: "Couldn't download CompozyOS on staging-box",
   outputLine: "curl: (6) Could not resolve host: releases.compozy.com",
 } as const;
 
 export const SSH_LINGER_NOTE_FIXTURE = {
-  get summary() {
-    return m.computers_ssh_linger_summary();
-  },
-  get detail() {
-    return m.computers_ssh_linger_detail();
-  },
+  summary: "Runs only while you're logged in on staging-box",
+  detail: "Enable Linux user lingering so agents keep running after SSH closes.",
   command: "sudo loginctl enable-linger deploy",
 } as const;
 
@@ -292,5 +271,3 @@ export const DETAILS_LONG_VOLUME: ComputerFixture = {
   scopes: ALL_REMOTE_SCOPES,
   hostedUrl: "eu-central-prod-runner-04-9x2k.compozy.run",
 };
-
-export type UpdateRunState = "idle" | "running" | "provenance_failed" | "done";

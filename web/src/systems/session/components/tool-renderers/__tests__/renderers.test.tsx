@@ -166,6 +166,21 @@ describe("WriteContent", () => {
     expect(diffLines()).toEqual([["add", "hello world"]]);
   });
 
+  it("shows only the written lines when a file ends in a newline", () => {
+    render(
+      <WriteContent
+        message={makeMessage({
+          toolName: "Write",
+          toolInput: { file_path: "/out.txt", content: "hello\r\nworld\r\n" },
+        })}
+      />
+    );
+    expect(diffLines()).toEqual([
+      ["add", "hello"],
+      ["add", "world"],
+    ]);
+  });
+
   it("collapses long content to its first lines until the reader opens the rest", () => {
     const longContent = Array.from({ length: 40 }, (_, index) => `line ${index + 1}`).join("\n");
     render(
@@ -295,6 +310,7 @@ describe("SearchContent", () => {
       />
     );
     expect(screen.getByText("No matches")).toBeInTheDocument();
+    expect(screen.queryByText(/0 (files|matches)/)).not.toBeInTheDocument();
   });
 });
 

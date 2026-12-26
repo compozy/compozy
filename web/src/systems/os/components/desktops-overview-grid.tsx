@@ -58,7 +58,8 @@ function moveCardFocus(event: React.KeyboardEvent<HTMLElement>): void {
   cards[Math.min(cards.length - 1, Math.max(0, target))]?.focus();
 }
 
-const GRID_CLASS = "grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] items-start gap-5 pb-8";
+const GRID_CLASS =
+  "grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] items-start gap-5 pb-8";
 const CARD_FRAME_CLASS = "flex min-w-0 flex-col gap-3 rounded-xl bg-card p-3 shadow-card";
 
 /**
@@ -180,9 +181,17 @@ export function DesktopsOverviewSkeleton() {
       {LOADING_DESKTOP_CARDS.map(card => (
         <div aria-hidden="true" className={CARD_FRAME_CLASS} key={card}>
           <Skeleton className="w-full rounded-lg" style={{ aspectRatio: DEFAULT_ASPECT }} />
-          <span className="flex min-h-5 min-w-0 items-center gap-2 px-1 pr-9">
+          <span className="flex min-h-7 min-w-0 items-center gap-2 pr-9">
             <SkeletonText className="w-32 font-medium" />
           </span>
+          <div className="flex flex-col gap-0.5">
+            {["first", "second"].map(row => (
+              <span key={row} className="flex h-7 items-center gap-2 px-1">
+                <Skeleton className="h-5 w-8 rounded-xxs" />
+                <SkeletonText className="w-24" />
+              </span>
+            ))}
+          </div>
         </div>
       ))}
     </SkeletonRegion>

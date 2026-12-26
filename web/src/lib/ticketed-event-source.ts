@@ -20,7 +20,7 @@ export interface StreamEventSource {
 }
 
 interface StreamEventSourceOptions {
-  /** Keep document-wide streams out of the browser's HTTP/1.1 request pool. */
+  /** Prefer WebSocket framing. A peer can still serve only the original SSE route. */
   transport?: "websocket";
   /** Resume a new connection from the last durable SSE event ID. */
   resumeWithLastEventId?: boolean;
@@ -34,15 +34,12 @@ const RECONNECT_STABLE_MS = RECONNECT_MAX_MS;
 /**
  * Opens a live event stream for the page's own origin.
  *
- * On a local same-origin session this is a native `EventSource` with its native
- * reconnect behaviour. On a hosted browser session the ticket is single-use, so
- * native reconnect would replay a spent credential and be rejected: the facade
- * closes the socket on error and reopens it with a freshly minted ticket
- * instead. Consumers see the same `open` / `error` sequence either way.
- * Document-wide streams opt into WebSocket framing and use this same ticket,
- * cursor, and backoff lifecycle on local and remote listeners. A WebSocket can
- * stay open after its peer is gone, so the heartbeats of the daemon prove that
- * it is alive, and a wake ends a pending wait at once.
+ * Local SSE-only streams use the browser's native retry. Hosted streams need
+ * a fresh ticket on each attempt. Consumers receive open and error events.
+ * Document-wide streams prefer WebSockets to keep HTTP/1.1 connections free.
+ * A failed upgrade uses SSE until that connection fails. Both transports
+ * share cursor and retry state. Only WebSocket heartbeats start the silence
+ * timer. A wake ends a pending reconnect wait.
  */
 export function createStreamEventSource(
   url: string,
@@ -69,6 +66,7 @@ class TicketedEventSource implements StreamEventSource {
   private controller: AbortController | null = null;
   private readonly lifetime = new AbortController();
   private readonly silence = createStreamSilence(() => this.dropSilentNative());
+  private transport: "upgrade" | "websocket" | "sse-fallback" | "sse";
   private attempt = 0;
   private closed = false;
   private lastEventId = "";
@@ -77,6 +75,8 @@ class TicketedEventSource implements StreamEventSource {
     private readonly url: string,
     private readonly options: StreamEventSourceOptions
   ) {
+    this.transport =
+      options.transport === "websocket" && typeof WebSocket !== "undefined" ? "upgrade" : "sse";
     listenForWake(() => this.wake(), this.lifetime.signal);
     void this.connect();
   }
@@ -112,6 +112,8 @@ class TicketedEventSource implements StreamEventSource {
     const existing = this.forwarders.get(type);
     if (existing) return existing;
     const forwarder: EventListener = event => {
+      // Keep negotiation internal. A fallback reports its error before it detaches listeners.
+      if (type === "error" && (this.canUseSse() || this.transport === "sse-fallback")) return;
       this.observeEventId(event);
       this.dispatch(type, event);
     };
@@ -133,12 +135,8 @@ class TicketedEventSource implements StreamEventSource {
 
   private async connect(): Promise<void> {
     if (this.closed) return;
-    if (
-      this.options.transport === "websocket"
-        ? typeof WebSocket === "undefined" || typeof window === "undefined"
-        : typeof EventSource === "undefined"
-    )
-      return;
+    const socket = this.transport === "upgrade" || this.transport === "websocket";
+    if (socket ? typeof window === "undefined" : typeof EventSource === "undefined") return;
     const controller = new AbortController();
     this.controller = controller;
     let authorizedUrl: string;
@@ -148,7 +146,7 @@ class TicketedEventSource implements StreamEventSource {
           ? appendEventCursor(
               this.url,
               this.lastEventId,
-              this.options.transport === "websocket" ? "last_event_id" : "after_sequence"
+              socket ? "last_event_id" : "after_sequence"
             )
           : this.url;
       if (isHostedBrowserMode()) {
@@ -166,10 +164,9 @@ class TicketedEventSource implements StreamEventSource {
     }
     if (this.closed || controller.signal.aborted) return;
 
-    const native =
-      this.options.transport === "websocket"
-        ? new WebSocketEventSource(authorizedUrl)
-        : new EventSource(authorizedUrl);
+    const native = socket
+      ? new WebSocketEventSource(authorizedUrl)
+      : new EventSource(authorizedUrl);
     this.native = native;
     this.attachedTypes = new Set();
     native.onmessage = event => {
@@ -177,14 +174,29 @@ class TicketedEventSource implements StreamEventSource {
       this.onmessage?.(event);
     };
     native.onopen = event => {
+      if (socket) this.transport = "websocket";
       this.scheduleStableReset(native);
       this.onopen?.(event);
     };
     native.onerror = event => {
+      if (this.canUseSse()) {
+        // A previous release can respond with HTTP 200 instead of 101. Reopen
+        // from the original URL so hosted listeners always mint a fresh ticket.
+        this.transport = "sse-fallback";
+        this.teardownNative();
+        void this.connect();
+        return;
+      }
+      if (this.transport === "sse-fallback") this.dispatch("error", event);
       this.onerror?.(event);
       this.handleNativeError(native);
     };
-    if (native instanceof WebSocketEventSource) native.onframe = this.silence.noteFrame;
+    if (native instanceof WebSocketEventSource) {
+      native.onframe = heartbeat => {
+        this.transport = "websocket";
+        this.silence.noteFrame(heartbeat);
+      };
+    }
     native.addEventListener("sign_in_required", this.onSignInRequiredFrame);
     for (const type of this.listeners.keys()) {
       this.attachedTypes.add(type);
@@ -192,11 +204,18 @@ class TicketedEventSource implements StreamEventSource {
     }
   }
 
+  private canUseSse(): boolean {
+    return (
+      this.transport === "upgrade" &&
+      this.native instanceof WebSocketEventSource &&
+      !this.native.closedForAccess &&
+      typeof EventSource !== "undefined"
+    );
+  }
+
   /**
-   * A local stream keeps the browser's own retry. A remote stream cannot: the
-   * ticket in the current URL has already been consumed, so the socket is torn
-   * down and reopened with a new one. WebSockets also reconnect here because
-   * they have no native retry loop.
+   * Only a local SSE-only stream keeps the browser's own retry.
+   * A fallback reconnect retries the upgrade. A remote reconnect needs a fresh ticket.
    */
   private handleNativeError(native: StreamEventSource & { readonly url: string }): void {
     if (this.closed || this.native !== native) return;
@@ -204,7 +223,7 @@ class TicketedEventSource implements StreamEventSource {
       this.close();
       return;
     }
-    if (this.options.transport !== "websocket" && !isTicketedUrl(native.url)) return;
+    if (this.transport === "sse" && !isTicketedUrl(native.url)) return;
     this.teardownNative();
     this.scheduleReconnect();
   }
@@ -236,6 +255,7 @@ class TicketedEventSource implements StreamEventSource {
 
   private scheduleReconnect(): void {
     if (this.closed || this.reconnectTimer !== null) return;
+    if (this.transport === "sse-fallback") this.transport = "upgrade";
     const delay = Math.min(
       RECONNECT_MAX_MS,
       RECONNECT_BASE_MS * 2 ** Math.min(this.attempt, RECONNECT_MAX_EXPONENT)

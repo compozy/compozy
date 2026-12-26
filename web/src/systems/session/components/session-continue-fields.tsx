@@ -68,6 +68,7 @@ export function SessionContinueFields({ model, runtimeOptions }: SessionContinue
             {m.session_dialogs_runtime({}, { locale })}
           </FieldLabel>
           <RuntimeSelector
+            variant="field"
             ariaLabelledby="session-continue-runtime-label"
             disabled={disabled || runtimeOptions.providers.length === 0}
             loading={runtimeOptions.loading}

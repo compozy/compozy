@@ -91,3 +91,9 @@ func remoteRouteComputer(route RouteIntent) (string, error) {
 	}
 	return computer, nil
 }
+
+// Remote reports whether another computer owns this route's bindings.
+func (route RouteIntent) Remote() bool {
+	computer, err := remoteRouteComputer(route)
+	return err == nil && computer != ""
+}

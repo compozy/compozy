@@ -38,6 +38,8 @@ Walk (E2E-006, US-017–US-019, US-008.AC-2, Business Rule 24):
    - Open a session with two pending requests. The request is in the place of the composer and shows
      "1/2". Answer it. The second one shows. Answer that one. The composer returns with the draft
      that it had.
+   - Request permission to write a file with one line and a final newline. Compare the preview with the desktop transcript.
+     Both show one line. Repeat with two final newlines. Both show one additional blank line.
    - Request a command longer than the card. **Show full command** opens all of it.
    - Request a tool of an MCP server and a notebook edit. Each card shows all the arguments, not only
      the name of the tool or the path.
@@ -74,3 +76,21 @@ or production cloud with real APNs and FCM credentials, and the always-on demo c
 app build numbers, the CompozyOS version on each computer, and the `cloud-v*` tag in the report.
 The UI parity round of the same date replaced the inline transcript cards with the request dock and
 added **More choices**. On 2026-12-22 the card changed to show the complete input of each tool.
+
+### A second profile
+
+1. Create a pending question in a second profile. Open the app from its icon.
+2. Check the badge and the question. Check the profile name beside the project.
+3. Open the session from the card. Check its transcript and profile name.
+4. Confirm that the menu hides lifecycle actions. Answer the question and check the result on the computer.
+5. Repeat from the notification. Group the session list by profile and find the session.
+6. Repeat in **All projects** in the second profile. Answer a question and approve a permission.
+7. Confirm that each response reaches only the original session. Check that management actions stay hidden.
+
+### Grouped and multiple-choice requests
+
+1. Ask for a group with a text question, a single choice, and a multiple-choice question.
+2. Enter text, select one option, and mark two checkboxes. Return to the queue and reopen the card.
+3. Use **Back** to review the saved answers. Send once. Confirm one ordered answer on the computer.
+4. Repeat with a group of one and a separate multiple-choice request in the session dock.
+5. Connect an older computer without `mobile_answers.v1`. Check that the card directs you to that computer.

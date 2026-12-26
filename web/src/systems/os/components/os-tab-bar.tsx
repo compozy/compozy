@@ -12,6 +12,7 @@ import { shallowEqual } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
 import { Fragment, memo, type PointerEvent } from "react";
 
+import { observeEdgeFade } from "@/lib/edge-fade";
 import { cn } from "@/lib/utils";
 import type { SessionPayload } from "@/systems/session";
 
@@ -25,6 +26,7 @@ import {
 import { useOsTabDragStart } from "../hooks/use-os-tab-drag";
 import { useTabBarRoving, type TabRovingHandlers } from "../hooks/use-tab-bar-roving";
 import type { OsWindow } from "../lib/os-types";
+import { tabControlId } from "../lib/tab-model";
 import { windowSessionLookup } from "../lib/window-session";
 import { osTabDragStore, type TabDragState } from "../stores/os-tab-drag-store";
 import { useOsWindowTitle } from "../hooks/use-os-window-title";
@@ -238,18 +240,21 @@ export function OsTabBarView({
       <div
         className={cn("flex h-10 min-w-0 items-center gap-1 bg-rail pr-2 pl-1.5", className)}
         data-slot="os-tab-bar"
-        // The bar box, not the `contents` tablist: strip, New tab and the overflow list live here.
         data-testid="os-tab-bar"
       >
-        <div
-          ref={stripRef}
-          className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
-          data-slot="os-tab-strip"
-        >
+        <div ref={stripRef} className="flex min-w-0 flex-1 items-center gap-1">
+          {bar.tabs.length > 0 ? (
+            <div
+              aria-label={m.shell_tabs_2({}, { locale })}
+              aria-owns={bar.tabs.map(model => tabControlId(model.tab.id)).join(" ")}
+              className="sr-only"
+              role="tablist"
+            />
+          ) : null}
           <div
-            aria-label={m.shell_tabs_2({}, { locale })}
-            className="contents"
-            role="tablist"
+            ref={observeEdgeFade}
+            data-slot="os-tab-strip"
+            className="no-scrollbar flex min-w-0 scroll-px-6 items-center gap-1 overflow-x-auto py-1"
             {...tablistProps}
           >
             {bar.tabs.map((model, index) => (

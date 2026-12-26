@@ -147,7 +147,7 @@ async function openSessionCreate(page: Page, agentName = worktreeSessionAgent) {
 
 async function openOverviewMenu(page: Page, workspaceId: string) {
   await openWorkspaceMenu(page);
-  await page.getByRole("menuitem", { name: /^Workspace picker/ }).click();
+  await page.getByRole("menuitem", { name: /^Project picker/ }).click();
   await expect(page.getByTestId("os-workspaces-overview")).toBeVisible();
   // The focused tile anchors the always-visible vertical worktree menu.
   const workspaceTile = page.getByTestId(`os-workspace-tile-${workspaceId}`);

@@ -7,6 +7,7 @@
     "exports": {
         ".": "./src/locale.ts",
         "./react": "./src/react.ts",
+        "./keyboard-layout": "./src/keyboard-layout.ts",
         "./messages/*": "./generated/*.js"
     },
     "scripts": {

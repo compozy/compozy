@@ -10,8 +10,7 @@ const meta: Meta<typeof MonoId> = {
     layout: "centered",
     docs: {
       description: {
-        component:
-          "Bare lowercase mono identifier (no Pill chrome) wave-2. Replaces 30+ inline `font-mono lowercase tracking-0` tuples; supersedes `<Pill mono>` for identifier contexts.",
+        component: "Shows and copies the original identifier, including uppercase letters.",
       },
     },
   },

@@ -130,9 +130,12 @@ func (c *SessionControl) conflict(ctx context.Context, owner Actor, err error) e
 		hold := c.lockHolds()
 		timeout := c.humanTimeout()
 		c.mu.Unlock()
-		result := failure(ErrorCodeControlHuman, fmt.Sprintf(
-			"The operator has control of this tab. Control ends after %s without input. "+
-				"Call browser_wait with control_available, then take a new snapshot.", timeout))
+		release := fmt.Sprintf("Control ends after %s without input.", timeout)
+		if hold != "" {
+			release = "The inactivity timer cannot release control while the operator has an action open."
+		}
+		result := failure(ErrorCodeControlHuman, "The operator has control of this tab. "+release+
+			" Call browser_wait with control_available, then take a new snapshot.")
 		result.HeldBy = hold
 		if hold == "" {
 			result.ReleaseAfterSeconds = int(timeout.Seconds())

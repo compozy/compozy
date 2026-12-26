@@ -1,4 +1,12 @@
-import { type MouseEvent, type RefObject, useEffect, useRef, useState } from "react";
+import { useReducedMotionConfig } from "motion/react";
+import {
+  type MouseEvent,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { type Layout, usePanelRef } from "@compozy/ui";
 
@@ -11,9 +19,6 @@ import { useSessionSidebarState } from "./use-session-sidebar-state";
 
 /** Layout key of the rail panel inside its group. */
 export const SESSION_SIDEBAR_PANEL_ID = "sessions-rail";
-
-/** Outlasts `--duration-shell-slow` so a toggle that never transitions still settles. */
-const TOGGLE_SETTLE_MS = 400;
 
 /** Half the panel library's fine-pointer resize target: where a drag on the handle starts. */
 const HANDLE_HIT_SLOP_PX = 5;
@@ -46,22 +51,23 @@ function isHandleDoubleClick(handle: HTMLDivElement | null, event: MouseEvent): 
   return Math.abs(event.clientX - (rect.left + rect.width / 2)) <= slop;
 }
 
-/**
- * Animate panel growth for one open/close toggle only. Drags, keyboard steps
- * and window resizes must track the pointer and frame, so the transition is
- * scoped to the toggle and dropped once the panels settle.
- */
-function animateToggle(group: HTMLDivElement | null): void {
-  if (group === null) return;
-  group.dataset.toggling = "";
-  const settle = (event?: TransitionEvent) => {
-    if (event !== undefined && (event.target as Element | null)?.parentElement !== group) return;
-    window.clearTimeout(timer);
-    group.removeEventListener("transitionend", settle);
-    delete group.dataset.toggling;
+// Commit the new widths once. Animate only the distance between the two left edges.
+function slidePanels(group: HTMLDivElement | null, delta: number) {
+  if (!group || !delta) return;
+  const panels = group.querySelectorAll<HTMLElement>(":scope > [data-panel]");
+  const animations: Animation[] = [];
+  for (const panel of panels) {
+    if (typeof panel.animate !== "function") continue;
+    animations.push(
+      panel.animate([{ transform: `translateX(${delta}px)` }, { transform: "translateX(0)" }], {
+        duration: 160,
+        easing: "ease-out",
+      })
+    );
+  }
+  return () => {
+    for (const animation of animations) animation.cancel();
   };
-  const timer = window.setTimeout(settle, TOGGLE_SETTLE_MS);
-  group.addEventListener("transitionend", settle);
 }
 
 /**
@@ -110,6 +116,7 @@ function useCloseRailOnPhoneEntry(
 export function useSessionSidebarLayout() {
   const { open: visible, setOpen, width, setWidth, resetWidth } = useSessionSidebarState();
   const panelRef = usePanelRef();
+  const reduced = useReducedMotionConfig();
   const groupRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<HTMLDivElement>(null);
   const phone = useSessionWindowPhone(groupRef);
@@ -122,22 +129,22 @@ export function useSessionSidebarLayout() {
 
   // The topbar toggle and ⌘B drive `open`; the panel follows. A width saved
   // elsewhere (another tab, or a reset there) moves an already-open rail too.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const panel = panelRef.current;
     if (panel === null) return;
     if (panel.isCollapsed() === open) {
-      animateToggle(groupRef.current);
+      const delta = open ? -width : panel.getSize().inPixels;
       if (open) {
         panel.resize(width);
       } else {
         panel.collapse();
       }
-      return;
+      return reduced || phone ? undefined : slidePanels(groupRef.current, delta);
     }
     if (open && Math.abs(panel.getSize().inPixels - width) >= 1) {
       panel.resize(width);
     }
-  }, [open, width, panelRef]);
+  }, [open, width, panelRef, phone, reduced]);
 
   return {
     open,

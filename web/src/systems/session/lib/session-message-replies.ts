@@ -37,7 +37,14 @@ export interface SessionSentCardOwner {
   text: string;
 }
 
+interface MessagePeer {
+  workspaceId: string;
+  sessionId: string;
+}
+
 export interface SessionMessageReplyIndex {
+  /** Distinct label reads that belong to this loaded thread. */
+  peers: ReadonlyMap<string, MessagePeer>;
   /** How the reply to each watch ended, by watch id. */
   outcomes: ReadonlyMap<string, SessionReplyOutcome>;
   /**
@@ -62,6 +69,7 @@ export function sessionReplyKey(peerSessionId: string, messageId: string): strin
 
 /** What one message adds to the index. Most messages add nothing and share `NO_FACTS`. */
 interface MessageFacts {
+  peers: readonly MessagePeer[];
   reply: { watchId: string; outcome: SessionReplyOutcome } | null;
   /** The "Sent to" parts in this message, by `sessionSendKey`. */
   sendKeys: readonly string[];
@@ -74,6 +82,7 @@ interface MessageFacts {
 }
 
 const NO_FACTS: MessageFacts = {
+  peers: [],
   reply: null,
   sendKeys: [],
   texts: [],
@@ -93,7 +102,8 @@ function partName(part: Record<string, unknown>): string | null {
 }
 
 function sendFacts(
-  message: ReplyIndexMessage
+  message: ReplyIndexMessage,
+  peers: MessagePeer[]
 ): Pick<MessageFacts, "sendKeys" | "texts" | "sentKeys"> {
   const sendKeys: string[] = [];
   const texts: [string, string][] = [];
@@ -111,6 +121,7 @@ function sendFacts(
     if (partName(part) !== SESSION_MESSAGE_PART_NAME) continue;
     const sent = sessionSentMessagePart(SESSION_MESSAGE_PART_NAME, part.data);
     if (!sent) continue;
+    peers.push({ sessionId: sent.targetSessionId, workspaceId: sent.targetWorkspaceId });
     if (sent.toolCallId !== "")
       sendKeys.push(sessionSendKey(partTurnId(part, message.id), sent.toolCallId));
     if (message.role === "assistant" && sent.messageId)
@@ -119,9 +130,10 @@ function sendFacts(
   return { sendKeys, texts, sentKeys };
 }
 
-function receivedFacts(message: ReplyIndexMessage): MessageFacts["received"] {
+function receivedFacts(message: ReplyIndexMessage, peers: MessagePeer[]): MessageFacts["received"] {
   const origin = message.role === "user" ? sessionMessageOrigin(message.metadata) : null;
   if (!origin || typeof message.id !== "string") return null;
+  peers.push({ sessionId: origin.sessionId, workspaceId: origin.workspaceId });
   const custom = sessionMessageMetadata(message.metadata);
   const authoredId = custom ? stringField(custom, "message_id")?.trim() : undefined;
   return {
@@ -134,10 +146,24 @@ function messageFacts(message: ReplyIndexMessage): MessageFacts {
   const cached = factsByMessage.get(message);
   if (cached) return cached;
   const reply = sessionReplyMeta(message.metadata);
-  const received = receivedFacts(message);
-  const { sendKeys, texts, sentKeys } = sendFacts(message);
-  const empty = !reply && !received && sendKeys.length + texts.length + sentKeys.length === 0;
-  const facts = empty ? NO_FACTS : { reply, sendKeys, texts, sentKeys, received };
+  const peers: MessagePeer[] = [];
+  const received = receivedFacts(message, peers);
+  const { sendKeys, texts, sentKeys } = sendFacts(message, peers);
+  const synthetic = sessionMessageMetadata(message.metadata)?.synthetic;
+  if (isRecord(synthetic)) {
+    const sessionId = stringField(synthetic, "child_session_id")?.trim();
+    if (sessionId)
+      peers.push({
+        sessionId,
+        workspaceId: stringField(synthetic, "child_workspace_id")?.trim() ?? "",
+      });
+  }
+  const empty =
+    peers.length === 0 &&
+    !reply &&
+    !received &&
+    sendKeys.length + texts.length + sentKeys.length === 0;
+  const facts = empty ? NO_FACTS : { peers, reply, sendKeys, texts, sentKeys, received };
   factsByMessage.set(message, facts);
   return facts;
 }
@@ -146,6 +172,7 @@ const indexes = new WeakMap<object, SessionMessageReplyIndex>();
 // Each "Sent to" card reads the index, so a delta to another message must keep its identity.
 const stableIndex = createThreadStableValue<SessionMessageReplyIndex>(
   (held, next) =>
+    sameEntries(held.peers, next.peers, shallowEqual) &&
     sameEntries(held.outcomes, next.outcomes) &&
     sameEntries(held.owners, next.owners, shallowEqual) &&
     sameEntries(held.sentByMessageId, next.sentByMessageId) &&
@@ -160,6 +187,7 @@ export function sessionMessageReplyIndex(
 ): SessionMessageReplyIndex {
   const cached = indexes.get(messages);
   if (cached) return cached;
+  const peers = new Map<string, MessagePeer>();
   const outcomes = new Map<string, SessionReplyOutcome>();
   const texts = new Map<string, string>();
   const drawnBy = new Map<string, string>();
@@ -169,6 +197,8 @@ export function sessionMessageReplyIndex(
   for (const message of messages) {
     const facts = messageFacts(message);
     if (facts === NO_FACTS) continue;
+    for (const peer of facts.peers)
+      peers.set(sessionReplyKey(peer.workspaceId, peer.sessionId), peer);
     const messageId = message.id ?? "";
     if (facts.reply) outcomes.set(facts.reply.watchId, facts.reply.outcome);
     for (const [key, text] of facts.texts) texts.set(key, text);
@@ -183,6 +213,7 @@ export function sessionMessageReplyIndex(
     owners.set(key, { messageId, text: texts.get(key) ?? "" });
   }
   const index = stableIndex(messages, {
+    peers,
     outcomes,
     owners,
     sentByMessageId,

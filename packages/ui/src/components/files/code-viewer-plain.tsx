@@ -67,7 +67,7 @@ function CodeViewerPlainText({ text, lineCount, targetLine, wrap }: CodeViewerPl
             )}
           >
             <span
-              className="me-0.5 box-content shrink-0 ps-[2ch] pe-[1ch] text-right text-indicator tabular-nums select-none"
+              className="me-0.5 box-content shrink-0 ps-[2ch] pe-[1ch] text-right text-subtle tabular-nums select-none"
               style={{ width: numberWidth }}
             >
               {number}

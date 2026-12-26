@@ -5,6 +5,7 @@ import { useDeferredComponent } from "@/hooks/use-deferred-component";
 /** Renders nothing until its chunk arrives. `load` warms the chunk before the first render. */
 export interface DeferredComponent<Props extends object> extends FunctionComponent<Props> {
   load: () => Promise<ComponentType<Props>>;
+  loaded: () => ComponentType<Props> | null;
 }
 
 /**
@@ -37,5 +38,5 @@ export function deferComponent<Props extends object>(
     const { component: Component } = useDeferredComponent(source);
     return Component === null ? null : createElement(Component, props);
   }
-  return Object.assign(Deferred, { load });
+  return Object.assign(Deferred, source);
 }

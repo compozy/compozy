@@ -16,6 +16,7 @@ import {
 } from "@/lib/api-client";
 
 import {
+  LAYOUT_SHORTCUT_MEDIA_TYPE,
   parseSettingsWindowManagerSection,
   type WindowManagerSettingsSection,
 } from "../lib/window-manager-settings-section";
@@ -139,6 +140,7 @@ export async function fetchWindowManagerSettings(
   signal?: AbortSignal
 ): Promise<WindowManagerSettingsSection> {
   const { data, error, response } = await apiClient.GET("/api/settings/window-manager", {
+    headers: { Accept: LAYOUT_SHORTCUT_MEDIA_TYPE },
     params: { query: scopeQuery(scope) },
     signal,
   });
@@ -149,7 +151,10 @@ export async function fetchWindowManagerSettings(
   if (apiRequestFailed(response, error)) {
     throw settingsError(response, error, fallback);
   }
-  return parseSettingsWindowManagerSection(requireResponseData(data, response, fallback));
+  return parseSettingsWindowManagerSection(
+    requireResponseData(data, response, fallback),
+    response.headers.get("content-type")
+  );
 }
 
 /** Canonical saved bindings and their separate runtime application outcome. */
@@ -176,6 +181,7 @@ export async function updateWindowManagerBindings(
   signal?: AbortSignal
 ): Promise<WindowManagerBindingsResult> {
   const { data, error, response } = await apiClient.PATCH("/api/settings/window-manager", {
+    headers: { Accept: LAYOUT_SHORTCUT_MEDIA_TYPE },
     body: {
       shortcuts: shortcutsBody(update.shortcuts),
       global_shortcuts:
@@ -198,7 +204,7 @@ export async function updateWindowManagerBindings(
   }
   const { apply, ...section } = requireResponseData(data, response, fallback);
   const result = {
-    section: parseSettingsWindowManagerSection(section),
+    section: parseSettingsWindowManagerSection(section, response.headers.get("content-type")),
     apply: parseWindowManagerSettingsApply(apply),
   };
   if (windowManagerApplyFailed(result.apply)) throw new WindowManagerBindingsApplyError(result);

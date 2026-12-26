@@ -148,7 +148,12 @@ test.describe("an open alert", () => {
     await appPage.getByRole("button", { name: "Undo" }).click();
     await expect(win.getByRole("button", { name: "State result" })).toBeVisible();
 
-    await win.getByRole("button", { name: "All events" }).click();
+    const notice = appPage.locator("[data-sonner-toast]").filter({ hasText: "Result withdrawn" });
+    const allEvents = win.getByRole("button", { name: "All events" });
+    await expect(notice).toBeVisible();
+    await allEvents.click();
+    await expect(allEvents).toHaveAttribute("aria-pressed", "true");
+    await expect(notice).toBeVisible();
     await expect(win.getByText("Result withdrawn").first()).toBeVisible();
     await expect(win.getByText("Restarted the gateway").first()).toBeVisible();
   });

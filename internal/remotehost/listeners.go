@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -229,4 +230,50 @@ func (r *listenerRun) close() {
 	r.cancel()
 	_ = r.server.Close()
 	<-r.done
+}
+
+func directInterfaceAddrs() ([]net.Addr, error) {
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		return nil, err
+	}
+	var addresses []net.Addr
+	for _, network := range interfaces {
+		if !directInterface(network) {
+			continue
+		}
+		addrs, err := network.Addrs()
+		if err != nil {
+			return nil, err
+		}
+		addresses = append(addresses, addrs...)
+	}
+	return addresses, nil
+}
+
+// Explicit addresses bypass discovery. Do not exclude point-to-point VPN interfaces.
+func directInterface(network net.Interface) bool {
+	if network.Flags&net.FlagUp == 0 || network.Flags&net.FlagLoopback != 0 {
+		return false
+	}
+	name := strings.ToLower(network.Name)
+	// A Hyper-V external switch can carry the host LAN. Its name also starts with the Linux veth prefix.
+	if strings.HasPrefix(name, "vethernet (") {
+		switch name {
+		case "vethernet (default switch)", "vethernet (wsl)", "vethernet (wsl (hyper-v firewall))",
+			"vethernet (nat)", "vethernet (dockernat)":
+			return false
+		default:
+			return true
+		}
+	}
+	for _, prefix := range []string{
+		"docker", "veth", "virbr", "vmnet", "vboxnet", "vbox host-only", "vmware network adapter",
+		"bridge100", "bridge101", "lxcbr", "podman", "cni", "flannel", "br-",
+	} {
+		if strings.HasPrefix(name, prefix) {
+			return false
+		}
+	}
+	return true
 }

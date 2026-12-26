@@ -7,7 +7,16 @@ import {
   clearSessionTerminalQuote,
   peekSessionTerminalQuote,
 } from "../../lib/session-terminal-quote";
-import { SESSION_DRAFTS_STORAGE_KEY, sessionStore } from "../session-store";
+import { DRAFT_KEY_PREFIX, SESSION_DRAFTS_STORAGE_KEY } from "../session-draft-storage";
+import { sessionStore } from "../session-store";
+
+function storedDrafts(): Record<string, string | null> {
+  return Object.fromEntries(
+    Object.keys(window.localStorage)
+      .filter(key => key.startsWith(DRAFT_KEY_PREFIX))
+      .map(key => [key.slice(DRAFT_KEY_PREFIX.length), window.localStorage.getItem(key)])
+  );
+}
 
 const { mockNotifyUser } = vi.hoisted(() => ({ mockNotifyUser: vi.fn() }));
 
@@ -54,10 +63,8 @@ describe("session store", () => {
     });
 
     window.dispatchEvent(new Event("pagehide"));
-    expect(JSON.parse(window.localStorage.getItem(SESSION_DRAFTS_STORAGE_KEY) ?? "{}")).toEqual({
-      drafts: { "session-persisted": "Revisão 😊 antes   do lançamento" },
-      version: 1,
-    });
+    expect(storedDrafts()).toEqual({ "session-persisted": "Revisão 😊 antes   do lançamento" });
+    expect(window.localStorage.getItem(SESSION_DRAFTS_STORAGE_KEY)).toBeNull();
 
     sessionStore.trigger.allDraftsDiscarded();
     const storedValue = JSON.stringify({
@@ -83,6 +90,8 @@ describe("session store", () => {
     expect(sessionStore.getSnapshot().context.drafts).toEqual({
       "session-persisted": "Revisão 😊 antes   do lançamento",
     });
+    expect(storedDrafts()).toEqual({ "session-persisted": "Revisão 😊 antes   do lançamento" });
+    expect(window.localStorage.getItem(SESSION_DRAFTS_STORAGE_KEY)).toBeNull();
     expect(sessionStore.getSnapshot().context.firstPrompts.unsafe).toBeUndefined();
     expect(sessionStore.getSnapshot().context.goalFeedback.unsafe).toBeUndefined();
   });
@@ -90,14 +99,16 @@ describe("session store", () => {
   describe("draft writes", () => {
     const type = (sessionId: string, text: string) =>
       sessionStore.trigger.composerDraftChanged({ sessionId, text });
-    const storedDrafts = () =>
-      JSON.parse(window.localStorage.getItem(SESSION_DRAFTS_STORAGE_KEY) ?? '{"drafts":{}}').drafts;
-    // Storage changes before this window receives the event, so a test can deliver it later.
+    // Change the other window's slots before delivery of the first storage event.
     const storeFromAnotherWindow = (drafts: Record<string, string>) => {
-      const newValue = JSON.stringify({ drafts, version: 1 });
-      window.localStorage.setItem(SESSION_DRAFTS_STORAGE_KEY, newValue);
-      const event = new StorageEvent("storage", { key: SESSION_DRAFTS_STORAGE_KEY, newValue });
-      return () => window.dispatchEvent(event);
+      const keys = new Set([...Object.keys(storedDrafts()), ...Object.keys(drafts)]);
+      for (const id of keys) {
+        const key = DRAFT_KEY_PREFIX + id;
+        if (drafts[id]) window.localStorage.setItem(key, drafts[id]);
+        else window.localStorage.removeItem(key);
+      }
+      const key = DRAFT_KEY_PREFIX + [...keys][0];
+      return () => window.dispatchEvent(new StorageEvent("storage", { key }));
     };
     const writeFromAnotherWindow = (drafts: Record<string, string>) =>
       storeFromAnotherWindow(drafts)();
@@ -175,6 +186,36 @@ describe("session store", () => {
       expect(sessionStore.getSnapshot().context.drafts).toEqual({
         "session-b": "from the other window",
       });
+    });
+
+    it("Should keep concurrent writes to different sessions even when a window sees stale storage", () => {
+      type("session-a", "written here");
+      const deliver = storeFromAnotherWindow({ "session-b": "written there" });
+      const read = vi.spyOn(Storage.prototype, "key").mockReturnValue(null);
+      vi.advanceTimersByTime(300);
+      read.mockRestore();
+      const both = { "session-a": "written here", "session-b": "written there" };
+      expect(storedDrafts()).toEqual(both);
+      deliver();
+      expect(sessionStore.getSnapshot().context.drafts).toEqual(both);
+    });
+
+    it("Should preserve newer drafts and resume an interrupted migration without losing other sessions", () => {
+      const legacy = JSON.stringify({ version: 1, drafts: { a: "older", b: "recover me" } });
+      window.localStorage.setItem(SESSION_DRAFTS_STORAGE_KEY, legacy);
+      window.localStorage.setItem(DRAFT_KEY_PREFIX + "a", "newer");
+      const write = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+        throw new DOMException("Full", "QuotaExceededError");
+      });
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      expect(window.localStorage.getItem(SESSION_DRAFTS_STORAGE_KEY)).toBe(legacy);
+      expect(sessionStore.getSnapshot().context.drafts).toEqual({ a: "newer", b: "recover me" });
+      expect(error).toHaveBeenCalledOnce();
+      write.mockRestore();
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      expect(window.localStorage.getItem(SESSION_DRAFTS_STORAGE_KEY)).toBeNull();
+      expect(storedDrafts()).toEqual({ a: "newer", b: "recover me" });
     });
 
     it("Should write only its own changes over a value whose storage event has not arrived", () => {

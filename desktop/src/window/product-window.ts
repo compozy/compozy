@@ -12,7 +12,7 @@ import { RecoveryPrompt, type ReopenCause } from "./recovery-prompt";
 import { ShellRoutes } from "./shell-routes";
 import {
   requestProductFocus,
-  presentProduct,
+  presentLoadedProduct,
   prepareUnloadPrompt,
   type WindowPresentation,
 } from "./window-presentation";
@@ -72,7 +72,7 @@ export class ProductWindow {
     presentation: () => WindowPresentation;
     links: DeepLinkQueue;
     theme: Pick<WindowTheme, "backgroundColor" | "dark" | "track">;
-    /** Runs each time a new window shows the product: once per `create()` and per recovery. */
+    /** Publishes the product state once per window, including a replacement after a renderer crash. */
     onReady: () => Promise<void>;
     openLogs: () => Promise<unknown>;
     onQuit: () => void;
@@ -97,16 +97,24 @@ export class ProductWindow {
    * Opens the product window. It stays hidden until its page is ready. A page that fails or misses
    * its deadline destroys the window and rejects, so the boot window can show the cause.
    */
-  async create(): Promise<void> {
+  async create(signal: AbortSignal): Promise<void> {
     if (this.current()) return;
-    await this.#open(this.#origin, await readWindowState(this.#windowStatePath));
+    await this.#open(this.#origin, await readWindowState(this.#windowStatePath), signal);
   }
 
-  async #open(url: string, saved: StoredWindowState | null): Promise<void> {
+  async #open(url: string, saved: StoredWindowState | null, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return;
     const view = this.#build(saved);
     this.#view = view;
     try {
       await loadFirstPage(view, url);
+      await presentLoadedProduct(view, this.#replaced, {
+        current: () => this.#view === view && !signal?.aborted,
+        presentation: this.#presentation,
+        publish: this.#onReady,
+        onError: this.#onError,
+      });
+      this.#navigatePending();
     } catch (error) {
       if (this.#view === view) this.#view = null;
       if (!view.window.isDestroyed()) view.window.destroy();
@@ -309,12 +317,7 @@ export class ProductWindow {
       window.webContents.setZoomLevel(this.#zoomLevel);
       this.#prompt.dismiss();
       this.#scheduleSave();
-      if (!view.ready) {
-        view.ready = true;
-        presentProduct(view, this.#replaced, this.#presentation());
-        void this.#onReady().catch(this.#onError);
-      }
-      this.#navigatePending();
+      if (view.ready) this.#navigatePending();
     });
     window.webContents.on("will-prevent-unload", event => {
       prepareUnloadPrompt(window);

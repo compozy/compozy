@@ -24,7 +24,7 @@ import {
   type HostedPeerPayload,
 } from "../adapters/hosted-browser-api";
 import { normalizeHostedScopes } from "./hosted-browser-view";
-import type { RemoteScope } from "../mocks/remote-computers-types";
+import type { RemoteScope } from "../lib/remote-computers-types";
 
 const CALLBACK_PATH = "/remote/v1/browser/callback";
 

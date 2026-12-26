@@ -216,6 +216,7 @@ type SectionUpdateRequest struct {
 	Automation                     *AutomationSettings
 	WindowManager                  *compozyconfig.WindowManagerConfig
 	WindowManagerPreserveShortcuts bool
+	WindowManagerPlainShortcuts    bool
 	WindowManagerShortcuts         *map[string]windowmanager.ShortcutBinding
 	WindowManagerGlobalShortcuts   *map[string]string
 	WindowManagerAliases           *map[string]string

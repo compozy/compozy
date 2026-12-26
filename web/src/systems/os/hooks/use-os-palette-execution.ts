@@ -240,8 +240,9 @@ export function useOsPaletteExecution({
     if (event.repeat) return;
     const primaryModifier = primaryShortcutModifier(navigator.platform);
     if (mode === "search") {
-      for (const binding of registry.byId.get(PANEL_TOGGLE_COMMAND_ID)?.bindings ?? []) {
-        const chord = parseShortcutChord(binding);
+      const toggle = registry.byId.get(PANEL_TOGGLE_COMMAND_ID);
+      for (const binding of toggle?.bindings ?? []) {
+        const chord = parseShortcutChord(binding, toggle?.physicalBindings?.has(binding));
         if (chord === null || !shortcutMatches(event, chord, primaryModifier)) continue;
         event.preventDefault();
         // Stops the shell's own listener from reading this as "close the palette".
@@ -256,7 +257,7 @@ export function useOsPaletteExecution({
     // the palette — that is what the capture phase buys (US-014.EC-3).
     for (const action of flattenRowActions(model.sections)) {
       for (const binding of action.bindings) {
-        const chord = parseShortcutChord(binding);
+        const chord = parseShortcutChord(binding, action.physicalBindings?.has(binding));
         if (chord === null || !shortcutMatches(event, chord, primaryModifier)) continue;
         event.preventDefault();
         event.stopPropagation();

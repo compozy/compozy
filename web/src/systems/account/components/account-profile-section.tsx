@@ -17,7 +17,7 @@ import type {
   AccountDeviceFixture,
   AccountProvider,
   AccountStateFixture,
-} from "@/systems/computers/mocks/remote-computers-types";
+} from "@/systems/computers/types";
 import { SettingRow } from "@/systems/settings/components/setting-row";
 import { SettingsGroup } from "@/systems/settings/components/settings-group";
 

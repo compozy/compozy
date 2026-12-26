@@ -3,21 +3,12 @@ import * as m from "@compozy/i18n/messages/computers";
 import { hostedComputerNameFromHostname } from "@/lib/hosted-browser-auth";
 
 import type { HostedPeerPayload } from "../adapters/hosted-browser-api";
-import type {
-  ComputerFixture,
-  HostedPeerFixture,
-  RemoteScope,
-} from "../mocks/remote-computers-types";
-
-const KNOWN_SCOPES: ReadonlySet<RemoteScope> = new Set([
-  "sessions:operate",
-  "terminal:operate",
-  "files:read",
-  "files:write",
-  "tasks:operate",
-  "settings:write",
-  "remote:admin",
-]);
+import {
+  isRemoteScope,
+  type ComputerFixture,
+  type HostedPeerFixture,
+  type RemoteScope,
+} from "../lib/remote-computers-types";
 
 export const DEFAULT_HOSTED_SCOPES: readonly RemoteScope[] = [
   "sessions:operate",
@@ -31,7 +22,7 @@ export const DEFAULT_HOSTED_SCOPES: readonly RemoteScope[] = [
 /** Normalizes wire scope strings into known `RemoteScope` entries. */
 export function normalizeHostedScopes(scopes?: readonly string[] | null): RemoteScope[] {
   if (!scopes || scopes.length === 0) return [...DEFAULT_HOSTED_SCOPES];
-  return scopes.filter((scope): scope is RemoteScope => KNOWN_SCOPES.has(scope as RemoteScope));
+  return scopes.filter(isRemoteScope);
 }
 
 /** True when `scopes` includes the requested remote scope. */

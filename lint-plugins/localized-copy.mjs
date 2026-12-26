@@ -189,12 +189,12 @@ export function additions(previous, current) {
   });
 }
 
-function git(args, input) {
+export function git(args, input) {
   return execFileSync("git", args, { input, maxBuffer: 32 * 1024 * 1024 });
 }
 
 // Read each batch with one Git process. Git counts blob bytes, including multibyte UTF-8 text.
-function previousSources(paths) {
+export function previousSources(paths) {
   const data = git(["cat-file", "--batch"], paths.map(path => "HEAD^1:" + path + "\n").join(""));
   let offset = 0;
   return paths.map(() => {

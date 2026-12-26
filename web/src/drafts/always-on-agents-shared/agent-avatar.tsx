@@ -3,7 +3,7 @@ import { MotionConfig } from "motion/react";
 
 import { AgentAvatar as UiAgentAvatar, type AgentAvatarProps } from "@compozy/ui";
 
-import { PROFILE_SPRITE_URL } from "@/systems/profiles/lib/profile-identity";
+import { profileSpriteUrl } from "@/systems/profiles/lib/profile-identity";
 
 interface DraftAgentAvatarProps extends AgentAvatarProps {
   /** Holds the working pose still, the way reduced motion does. */
@@ -11,7 +11,7 @@ interface DraftAgentAvatarProps extends AgentAvatarProps {
 }
 
 function DraftAgentAvatar({ still = false, ...props }: DraftAgentAvatarProps) {
-  const mark = <UiAgentAvatar spriteUrl={PROFILE_SPRITE_URL} {...props} />;
+  const mark = <UiAgentAvatar spriteUrl={profileSpriteUrl} {...props} />;
   return still ? <MotionConfig reducedMotion="always">{mark}</MotionConfig> : mark;
 }
 

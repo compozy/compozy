@@ -10,7 +10,6 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
@@ -78,10 +77,6 @@ function MenubarGroup({ ...props }: React.ComponentProps<typeof DropdownMenuGrou
   return <DropdownMenuGroup data-slot="menubar-group" {...props} />;
 }
 
-function MenubarLabel({ ...props }: React.ComponentProps<typeof DropdownMenuLabel>) {
-  return <DropdownMenuLabel data-slot="menubar-label" {...props} />;
-}
-
 function MenubarItem({ ...props }: React.ComponentProps<typeof DropdownMenuItem>) {
   return <DropdownMenuItem data-slot="menubar-item" {...props} />;
 }
@@ -124,7 +119,6 @@ export {
   MenubarContent,
   MenubarGroup,
   MenubarItem,
-  MenubarLabel,
   MenubarMenu,
   MenubarRadioGroup,
   MenubarRadioItem,

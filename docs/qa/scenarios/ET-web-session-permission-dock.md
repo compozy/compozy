@@ -129,3 +129,18 @@ In a 320px pane with all four decisions enabled, inspect a long subject with the
    The work group shows one visible receipt with the call. The automatic approval audit contains no copy.
 4. Repeat without a matching ID. Keep the manual receipt visible separately. Never assign it to a neighboring call.
 5. Reconnect and reload in `en` and `pt-BR`. Check localized pills, receipt text and accessible names against the same decisions.
+
+## File and command subjects
+
+1. Request file access. Check that the dock displays the path once.
+2. Request permission for a command with a separate resource. Check that both remain visible.
+3. Open the decline menu from its grouped button. Check that both decline decisions remain available.
+
+### Decisions during a prompt stream
+
+1. Send a prompt that requests a permission and then a clarification. Keep the session visible.
+2. Confirm that the permission appears when its prompt frame arrives. Answer it.
+3. Check the network log. The Web requests pending clarifications once a second while the prompt streams.
+4. Confirm that the dock shows the question on the next response. Answer the question.
+5. Confirm that session detail and queue requests keep their three-second interval during the stream.
+6. After the prompt ends, confirm that the transcript resumes and the periodic clarification requests stop.

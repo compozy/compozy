@@ -725,6 +725,10 @@ shows an error in its place, and the other blocks stay live. When the extension 
 keeps its last tree and reconnects. If the extension does not come back, the panel shows an error
 band with **Retry** above the dimmed tree. The session itself keeps running.
 
+If the desktop registration expires, the app registers again.
+It closes the previous panel view with the new credential before it opens a new view.
+The panel keeps the selected tab.
+
 The host draws the confirmation for an action with `confirm`. An action runs one time per press. A
 denied tool shows the action as unavailable with the reason. After `action_stale`, the panel loads
 the current tree and the action shows "This changed. Try again."

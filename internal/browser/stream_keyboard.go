@@ -70,6 +70,14 @@ func primaryEditCommand(code string, primary, shift int) string {
 		if shift == 0 {
 			return editSelectAll
 		}
+	case "KeyC":
+		if shift == 0 {
+			return inputCopy
+		}
+	case "KeyX":
+		if shift == 0 {
+			return "cut"
+		}
 	case "KeyZ":
 		if shift != 0 {
 			return "redo"

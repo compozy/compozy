@@ -71,6 +71,7 @@ describe("RuntimeActivityNotice", () => {
     // Progress is a neutral marker — no signal tone, no tinted card.
     expect(notice).toHaveAttribute("data-tone", "neutral");
     expect(screen.getByText("Still working")).toBeInTheDocument();
+    expect(notice).toHaveTextContent("Still working · for 11m · Running…");
     expect(screen.getByTestId("runtime-activity-detail")).toHaveTextContent("Running…");
     const meta = screen.getByTestId("runtime-activity-meta");
     // One plain duration; idle time belongs to the status row.

@@ -28,6 +28,7 @@ export interface OsPaletteSurfaceModel {
 }
 
 export interface UseOsPaletteSurfaceOptions {
+  initialQuery?: string;
   readonly open: boolean;
   onOpenChange(open: boolean): void;
   readonly dispatch: CmdPaletteDispatch;
@@ -54,6 +55,7 @@ interface PaletteSurfaceSelection {
  * ordering the Escape ladder.
  */
 export function useOsPaletteSurface({
+  initialQuery = "",
   open,
   onOpenChange,
   dispatch,
@@ -62,6 +64,7 @@ export function useOsPaletteSurface({
   const contentRef = useRef<HTMLDivElement>(null);
   const pending = useSelector(cmdPaletteExecutionStore, snapshot => snapshot.context.pending);
   const root = useOsPaletteRoot({
+    initialQuery,
     open,
     onOpenChange,
     dispatch: (command, query, navigate) =>

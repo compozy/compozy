@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- @license lucide-static v1.89.0 - ISC -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1">
+  <defs>
+    <symbol id="x-line-top" viewBox="0 0 24 24">
+      <path d="M18 4H6" />
+      <path d="M18 8 6 20" />
+      <path d="m6 8 12 12" />
+    </symbol>
+    <symbol id="x" viewBox="0 0 24 24">
+      <path d="M18 6 6 18" />
+      <path d="m6 6 12 12" />
+    </symbol>
+    <symbol id="x-circle" viewBox="0 0 24 24">
+      <use href="#circle-x" />
+    </symbol>
+    <symbol id="x-octagon" viewBox="0 0 24 24">
+      <use href="#octagon-x" />
+    </symbol>
+    <symbol id="x-square" viewBox="0 0 24 24">
+      <use href="#square-x" />
+    </symbol>
+    <symbol id="circle-x" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="10" />
+      <path d="m15 9-6 6" />
+      <path d="m9 9 6 6" />
+    </symbol>
+    <symbol id="octagon-x" viewBox="0 0 24 24">
+      <path d="m15 9-6 6" />
+      <path d="M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586z" />
+      <path d="m9 9 6 6" />
+    </symbol>
+    <symbol id="square-x" viewBox="0 0 24 24">
+      <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+      <path d="m15 9-6 6" />
+      <path d="m9 9 6 6" />
+    </symbol>
+  </defs>
+</svg>

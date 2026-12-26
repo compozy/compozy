@@ -372,5 +372,10 @@
     "workspace_leftover_many": "{count} leftover files",
     "workspace_unpushed_one": "1 unpushed commit",
     "workspace_unpushed_many": "{count} unpushed commits",
-    "workspace_per_run": "per-run"
+    "workspace_per_run": "per-run",
+    "workspace_worktree_state_pending": "Creating",
+    "workspace_worktree_state_discovered": "Discovered",
+    "workspace_worktree_state_missing": "Missing",
+    "workspace_worktree_state_error": "Unreadable",
+    "workspace_worktree_state_failed": "Failed"
 }

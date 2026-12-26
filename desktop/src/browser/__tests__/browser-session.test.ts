@@ -357,6 +357,19 @@ describe("Electron partition handlers", () => {
     expect(await intercept(request)).toBe(true);
   });
 
+  it("marks only the next hop of the redirected request", async () => {
+    const { partition, intercept, guest, guestPolicy } = attachedSession();
+    const request = { id: 1, url: a, resourceType: "mainFrame", webContentsId: guest.id };
+    const [redirect] = partition.webRequest.onBeforeRedirect.mock.calls[0]!;
+    redirect(request);
+    await intercept({ ...request, id: 2 });
+    expect(guestPolicy.check).toHaveBeenLastCalledWith(a, "mainFrame", true, policy, false);
+    await intercept(request);
+    expect(guestPolicy.check).toHaveBeenLastCalledWith(a, "mainFrame", true, policy, true);
+    await intercept(request);
+    expect(guestPolicy.check).toHaveBeenLastCalledWith(a, "mainFrame", true, policy, false);
+  });
+
   it("cancels unowned requests, rejected checks and requests whose guest disappears", async () => {
     const { intercept, guest, guestPolicy } = attachedSession();
     const request = { url: a, resourceType: "mainFrame" };
@@ -366,10 +379,10 @@ describe("Electron partition handlers", () => {
     expect(await intercept({ ...owned, url: origin })).toBe(true);
     expect(guestPolicy.check).not.toHaveBeenCalled();
     expect(await intercept(owned)).toBe(false);
-    expect(guestPolicy.check).toHaveBeenCalledWith(a, "mainFrame", true, policy);
+    expect(guestPolicy.check).toHaveBeenCalledWith(a, "mainFrame", true, policy, false);
     guestPolicy.check.mockResolvedValueOnce(false);
     expect(await intercept({ ...owned, resourceType: "image" })).toBe(true);
-    expect(guestPolicy.check).toHaveBeenLastCalledWith(a, "image", false, policy);
+    expect(guestPolicy.check).toHaveBeenLastCalledWith(a, "image", false, policy, false);
     vi.spyOn(guestPolicy.guard, "allows").mockRejectedValueOnce(new Error("disconnected"));
     expect(await intercept(owned)).toBe(true);
     const late = intercept(owned);
@@ -381,7 +394,13 @@ describe("Electron partition handlers", () => {
     const { intercept, guest, guestPolicy } = attachedSession();
     const worker = { url: a + "/sw.js", resourceType: "script", initiatorOrigin: a };
     expect(await intercept(worker)).toBe(false);
-    expect(guestPolicy.check).toHaveBeenCalledExactlyOnceWith(worker.url, "script", false, policy);
+    expect(guestPolicy.check).toHaveBeenCalledExactlyOnceWith(
+      worker.url,
+      "script",
+      false,
+      policy,
+      false
+    );
     guestPolicy.check.mockResolvedValueOnce(false);
     expect(await intercept(worker)).toBe(true);
     guestPolicy.check.mockClear();

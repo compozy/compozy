@@ -16,6 +16,9 @@ Use um ID de workspace ou um caminho absoluto registrado no computador de destin
 
 O CompozyOS usa seus aliases, chaves, agente e hosts intermediários do SSH. O controlador reserva uma vaga na conta e verifica a versão antes de contatar o destino. Quando solicitado, confirme a impressão digital da chave do host. Você também pode informar com `--trust-host-fingerprint` uma impressão digital que verificou por outro meio. Para responder a pedidos de senha ou código de uso único, use o app ou execute `compozy computer setup answer <setup_id>` em um terminal.
 
+Mantenha **Configurações → Computadores** aberto quando um agente iniciar a configuração via SSH.
+A aba pode ficar em segundo plano. Volte para responder ao pedido de senha ou código em até dois minutos.
+
 Um controlador no macOS ou no Linux pede a senha uma única vez em cada configuração. Um controlador no Windows pode pedir a senha de novo a cada comando. O CompozyOS não armazena a senha.
 
 A configuração inicia um serviço do usuário pelo systemd ou pelo launchd. O comando de prompt remoto retorna assim que o host aceita o prompt. As sessões continuam no host após a desconexão do controlador. Use `compozy session history <session_id> --computer devbox` para ler a resposta. No Linux, se o status indicar `linger_off`, execute o comando `sudo loginctl enable-linger <user>` exibido no diagnóstico. Isso mantém o serviço em execução após o logout.

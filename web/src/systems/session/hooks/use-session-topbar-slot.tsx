@@ -18,7 +18,7 @@ import {
   useAgentInstances,
 } from "@/systems/agent";
 import { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
-import { PROFILE_SPRITE_URL } from "@/systems/profiles";
+import { profileSpriteUrl } from "@/systems/profiles";
 import {
   WorkspaceBadge,
   toWorktreeDisplayState,
@@ -325,7 +325,7 @@ function useSessionTitleSlot(
         label={instance.label}
         quietIdle
         size={20}
-        spriteUrl={PROFILE_SPRITE_URL}
+        spriteUrl={profileSpriteUrl}
         state={agentInstanceAvatarState(instance)}
       />
     ) : (

@@ -1,29 +1,14 @@
-import { type Locale, getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 import { CheckCircle2, Sparkles, TriangleAlert } from "@compozy/ui/icons";
 
-import {
-  ActionResultBanner,
-  Alert,
-  AlertDescription,
-  AlertTitle,
-  Button,
-  CodeBlock,
-  toast,
-} from "@compozy/ui";
+import { ActionResultBanner, Alert, AlertDescription, AlertTitle, Button } from "@compozy/ui";
 
 import type { AddComputerLiveController } from "../hooks/use-live-add-computer";
 import { buildLiveSshSetupSteps } from "../lib/ssh-setup-view";
-import { buildSshSetupSteps } from "../lib/computer-setup-steps";
-import {
-  SSH_HOST_KEY_CHANGED_FIXTURE,
-  SSH_HOST_TRUST_FIXTURE,
-  SSH_LINGER_NOTE_FIXTURE,
-  SSH_SECRET_PROMPT_FIXTURE,
-  type AddComputerSshStage,
-} from "../mocks/remote-computers-fixtures-lane-b";
+import type { AddComputerSshStage } from "../lib/computer-setup-types";
 import { AddComputerHostKeyCard, AddComputerSecretCard } from "./add-computer-ssh-prompt";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 import { StepProgressList } from "./step-progress-list";
@@ -33,22 +18,16 @@ export interface AddComputerSshProgressViewProps {
   hostLabel: string;
   targetAddress: string;
   accountEmail: string;
-  live?: AddComputerLiveController;
-  onSetSshStage: (stage: AddComputerSshStage) => void;
+  live: AddComputerLiveController;
   onSwitchToCommand: () => void;
   onRequestCancel: () => void;
 }
 
-function renderTrustPrompt(
-  {
-    sshStage,
-    hostLabel,
-    live,
-    onSetSshStage,
-  }: Pick<AddComputerSshProgressViewProps, "sshStage" | "hostLabel" | "live" | "onSetSshStage">,
-  locale: Locale = getLocale()
-): ReactNode | undefined {
-  if (live?.hostKeyPrompt) {
+function renderTrustPrompt({
+  hostLabel,
+  live,
+}: Pick<AddComputerSshProgressViewProps, "hostLabel" | "live">): ReactNode | undefined {
+  if (live.hostKeyPrompt) {
     const prompt = live.hostKeyPrompt;
     return (
       <AddComputerHostKeyCard
@@ -65,46 +44,6 @@ function renderTrustPrompt(
       />
     );
   }
-  if (sshStage === "host_key_changed") {
-    return (
-      <AddComputerHostKeyCard
-        fingerprint={SSH_HOST_KEY_CHANGED_FIXTURE.observedFingerprint}
-        hostLabel={hostLabel}
-        keyType={SSH_HOST_KEY_CHANGED_FIXTURE.keyType}
-        mode="changed"
-        pinEntry={SSH_HOST_KEY_CHANGED_FIXTURE.pinEntry}
-        previousFingerprint={SSH_HOST_KEY_CHANGED_FIXTURE.pinnedFingerprint}
-        recoveryCommand={SSH_HOST_KEY_CHANGED_FIXTURE.recoveryCommand}
-        target={SSH_HOST_KEY_CHANGED_FIXTURE.target}
-        verifyCommand={SSH_HOST_KEY_CHANGED_FIXTURE.verifyCommand}
-      />
-    );
-  }
-  if (sshStage === "trust_host") {
-    return (
-      <AddComputerHostKeyCard
-        fingerprint={SSH_HOST_TRUST_FIXTURE.fingerprint}
-        hostLabel={hostLabel}
-        keyType={SSH_HOST_TRUST_FIXTURE.keyType}
-        mode="trust"
-        onDecline={() => {
-          onSetSshStage("picker");
-          toast.message(m.computers_setup_cancelled_host_key_was_not_trusted({}, { locale }));
-        }}
-        onTrust={() => {
-          onSetSshStage("running");
-          toast.success(
-            m.computers_trusted_host_label_and_continued_setup(
-              { host_label: hostLabel },
-              { locale }
-            )
-          );
-        }}
-        target={SSH_HOST_TRUST_FIXTURE.target}
-        verifyCommand={SSH_HOST_TRUST_FIXTURE.verifyCommand}
-      />
-    );
-  }
   return undefined;
 }
 
@@ -114,39 +53,21 @@ function renderSecretPrompt(
     sshStage,
     targetAddress,
     live,
-    onSetSshStage,
     onRequestCancel,
   }: Pick<
     AddComputerSshProgressViewProps,
-    "sshStage" | "targetAddress" | "live" | "onSetSshStage" | "onRequestCancel"
+    "sshStage" | "targetAddress" | "live" | "onRequestCancel"
   >
 ): ReactNode | undefined {
   if (sshStage !== "password" && sshStage !== "agent_secret") return undefined;
-  const agentSessionTitle = live
-    ? live.isAgentInitiated
-      ? m.computers_agent_setup({}, { locale })
-      : null
-    : sshStage === "agent_secret"
-      ? SSH_SECRET_PROMPT_FIXTURE.agentSessionTitle
-      : null;
-
   return (
     <AddComputerSecretCard
-      agentSessionTitle={agentSessionTitle}
-      countdownSeconds={
-        live ? live.secretCountdownSeconds : SSH_SECRET_PROMPT_FIXTURE.countdownSeconds
-      }
-      errorMessage={live?.secretError}
+      agentSessionTitle={live.isAgentInitiated ? m.computers_agent_setup({}, { locale }) : null}
+      countdownSeconds={live.secretCountdownSeconds}
+      errorMessage={live.secretError}
       onCancel={onRequestCancel}
-      onRetry={live ? live.onRetrySetup : () => onSetSshStage("running")}
-      onSubmit={
-        live
-          ? live.onSubmitSecret
-          : () => {
-              onSetSshStage("running");
-              toast.success(m.computers_authenticated_with_ssh({}, { locale }));
-            }
-      }
+      onRetry={live.onRetrySetup}
+      onSubmit={live.onSubmitSecret}
       target={targetAddress}
     />
   );
@@ -155,11 +76,9 @@ function renderSecretPrompt(
 function SshDoneSummary({
   hostLabel,
   targetAddress,
-  showDraftLingerNote,
 }: {
   hostLabel: string;
   targetAddress: string;
-  showDraftLingerNote: boolean;
 }) {
   const locale = useLocale();
 
@@ -174,22 +93,6 @@ function SshDoneSummary({
         title={m.computers_host_label_is_ready({ host_label: hostLabel }, { locale })}
         tone="success"
       />
-      {showDraftLingerNote ? (
-        <Alert variant="info">
-          <TriangleAlert aria-hidden="true" />
-          <AlertTitle>{SSH_LINGER_NOTE_FIXTURE.summary}</AlertTitle>
-          <AlertDescription className="flex flex-col gap-2">
-            <span>{SSH_LINGER_NOTE_FIXTURE.detail}</span>
-            <CodeBlock
-              code={SSH_LINGER_NOTE_FIXTURE.command}
-              copyable
-              density="compact"
-              language="bash"
-              showPrompt
-            />
-          </AlertDescription>
-        </Alert>
-      ) : null}
     </div>
   );
 }
@@ -206,18 +109,16 @@ export function AddComputerSshProgressView({
   targetAddress,
   accountEmail,
   live,
-  onSetSshStage,
   onSwitchToCommand,
   onRequestCancel,
 }: AddComputerSshProgressViewProps) {
   const locale = useLocale();
 
-  const trustPromptNode = renderTrustPrompt({ sshStage, hostLabel, live, onSetSshStage }, locale);
+  const trustPromptNode = renderTrustPrompt({ hostLabel, live });
   const secretPromptNode = renderSecretPrompt(locale, {
     sshStage,
     targetAddress,
     live,
-    onSetSshStage,
     onRequestCancel,
   });
   const planLimitPromptNode =
@@ -257,7 +158,7 @@ export function AddComputerSshProgressView({
     ) : undefined;
 
   const steps =
-    live?.setupStatus != null
+    live.setupStatus != null
       ? buildLiveSshSetupSteps(
           {
             status: live.setupStatus,
@@ -271,18 +172,7 @@ export function AddComputerSshProgressView({
           },
           locale
         )
-      : buildSshSetupSteps(
-          {
-            stage: sshStage,
-            hostLabel,
-            targetAddress,
-            trustPromptNode,
-            secretPromptNode,
-            planLimitPromptNode,
-            unsupportedPromptNode,
-          },
-          locale
-        );
+      : null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -297,25 +187,20 @@ export function AddComputerSshProgressView({
           </div>
         </div>
         {CHANGE_HOST_STAGES.has(sshStage) ? (
-          <Button
-            onClick={() => (live ? live.onBackToPicker() : onSetSshStage("picker"))}
-            size="xs"
-            type="button"
-            variant="ghost"
-          >
+          <Button onClick={live.onBackToPicker} size="xs" type="button" variant="ghost">
             {m.computers_change_host({}, { locale })}
           </Button>
         ) : null}
       </div>
 
-      <StepProgressList data-testid="add-computer-ssh-steps" steps={steps} />
+      {steps ? (
+        <StepProgressList data-testid="add-computer-ssh-steps" steps={steps} />
+      ) : (
+        (trustPromptNode ?? secretPromptNode ?? planLimitPromptNode ?? unsupportedPromptNode)
+      )}
 
       {sshStage === "done" ? (
-        <SshDoneSummary
-          hostLabel={hostLabel}
-          showDraftLingerNote={!live}
-          targetAddress={targetAddress}
-        />
+        <SshDoneSummary hostLabel={hostLabel} targetAddress={targetAddress} />
       ) : null}
     </div>
   );

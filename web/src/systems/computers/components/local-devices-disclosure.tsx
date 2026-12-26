@@ -7,7 +7,7 @@ import type {
   AccountDeviceFixture,
   PendingApprovalFixture,
   RemoteScope,
-} from "../mocks/remote-computers-types";
+} from "../lib/remote-computers-types";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 import { KeyFingerprint } from "./key-fingerprint";
 import { LocalDeviceRow } from "./local-device-row";

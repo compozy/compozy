@@ -4,10 +4,7 @@ import { useContext } from "react";
 
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import { uncountedComputerNames, useComputers, type ComputerRead } from "@/systems/computers";
-import type {
-  ComputerFixture,
-  LocalComputerFixture,
-} from "@/systems/computers/mocks/remote-computers-types";
+import type { ComputerFixture, LocalComputerFixture } from "@/systems/computers/types";
 import {
   profilesListOptions,
   useProfilePerProfileScope,

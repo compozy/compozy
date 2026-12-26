@@ -349,6 +349,25 @@ async function togglePanel(scope: Page | Locator, id: string): Promise<void> {
   await (await panelRow(scope, id)).click();
 }
 
+/** Observe each server replay before the click can open the socket. Never record the stream token. */
+function observePanelReplays(page: Page) {
+  const views = new Set<string>();
+  page.on("websocket", socket => {
+    const match = /^\/api\/cmd-palette\/view-sessions\/([^/]+)\/stream$/u.exec(
+      new URL(socket.url()).pathname
+    );
+    if (!match?.[1]) return;
+    const view = decodeURIComponent(match[1]);
+    socket.on("framereceived", ({ payload }) => {
+      if (typeof payload !== "string") return;
+      if (/^event: cmd_palette\.view\.frame$/mu.test(payload) && /^data: /mu.test(payload)) {
+        views.add(view);
+      }
+    });
+  });
+  return (view: string) => expect.poll(() => views.has(view)).toBe(true);
+}
+
 /** The panel's share of the split, so windows of one size compare without pixel rounding. */
 async function panelShare(surface: Locator): Promise<number> {
   const split = await surface.getByTestId("session-window-split").boundingBox();
@@ -533,6 +552,7 @@ test("E2E-004: an extension panel trades the right region with Review, keeps its
       );
     });
 
+    const expectPanelReplay = observePanelReplays(page);
     const panelOpenPath = `/api/workspaces/${workspace.id}/sessions/${sessionId}/panels/${panelId}/open`;
     const workspaceRegistrationPath = `/api/workspaces/${workspace.id}/window-manager/clients`;
     const isPanelOpen = (response: Response) =>
@@ -569,17 +589,11 @@ test("E2E-004: an extension panel trades the right region with Review, keeps its
       await expect(catalog).toBeHidden();
       const globalSlot = page.getByTestId("session-extension-panel-slot");
       const firstOpen = page.waitForResponse(isPanelOpen);
-      const streamOpened = page.waitForResponse(
-        response =>
-          /^\/api\/cmd-palette\/view-sessions\/[^/]+\/stream$/.test(
-            new URL(response.url()).pathname
-          ) && response.status() === 200
-      );
       await togglePanel(page, panelId);
       const firstResponse = await firstOpen;
       expect(firstResponse.status()).toBe(201);
       expect(firstResponse.request().headers()["x-compozy-client-workspace"]).toBe("global");
-      await streamOpened;
+      await expectPanelReplay((await firstResponse.json()).view_session);
       await expect(globalSlot.getByText("Details body")).toBeVisible();
 
       await togglePanel(page, panelId);
@@ -650,16 +664,11 @@ test("E2E-004: an extension panel trades the right region with Review, keeps its
           candidate.status() === 201 &&
           candidate.request().postDataJSON().host_id === hostId
       );
-      const recoveredStream = page.waitForResponse(async candidate => {
-        const path = new URL(candidate.url()).pathname;
-        if (candidate.status() !== 200 || !path.endsWith("/stream")) return false;
-        const { view_session: view } = await (await repaired).json();
-        return path === `/api/cmd-palette/view-sessions/${view}/stream`;
-      });
       await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
       expect(await (await refusedEvent).json()).toMatchObject({ error: "session_forbidden" });
       const fresh = (await (await repaired).json()).view_session;
-      await recoveredStream;
+      expect(fresh).not.toBe(issued);
+      await expectPanelReplay(fresh);
       const accepted = page.waitForResponse(
         candidate =>
           isVisibility(candidate) && candidate.url().includes(fresh) && candidate.status() === 202

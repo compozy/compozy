@@ -81,3 +81,12 @@ remain forbidden; presentation changes must never require resetting user state.
 Targeted evidence: `docs/qa/reports/2026-10-28-default-profile-startup.md`.
 
 QA impact 2026-12-24: the search field of the Emojis tab and its clear button are not walked.
+
+## Local assets
+
+1. Open a profile with a saved icon. Confirm that only its initial letter group loads.
+2. Change the icon to another group. Confirm that the selected icon survives a reload.
+3. Open the emoji picker offline in English and Portuguese. Select a skin tone and confirm that it persists.
+
+Open a stored profile with the Lucide icon `area-chart`. Confirm the chart appears before the icon picker opens.
+Repeat with `x-circle` and `verified` in separate page loads. Confirm each glyph appears in the switcher and settings.

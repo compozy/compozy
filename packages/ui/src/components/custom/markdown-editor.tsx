@@ -86,6 +86,7 @@ export function MarkdownEditor({
     attributes: markdownEditorAttributes({
       id,
       className: cn(CONTENT_CLASS, contentClassName),
+      readOnly: disabled,
       ariaInvalid,
       ariaDescribedBy,
       ariaLabelledBy,
@@ -100,7 +101,7 @@ export function MarkdownEditor({
         "flex w-full min-w-0 flex-col rounded-md border border-line bg-canvas transition-colors hover:border-line-strong focus-within:border-line-strong focus-within:shadow-focus-ring",
         ariaInvalid &&
           "border-destructive hover:border-destructive focus-within:border-destructive",
-        disabled && "pointer-events-none border-line-soft bg-sunken text-disabled",
+        disabled && "border-line-soft bg-sunken select-text",
         className
       )}
       data-disabled={disabled || undefined}

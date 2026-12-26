@@ -13,13 +13,13 @@ const filesRoutePrefix = "/files/"
 
 func routeBindsWorkspace(route RouteIntent, binding string) bool {
 	var value string
-	return json.Unmarshal(route.Search["workspace"], &value) == nil && value == binding
+	return !route.Remote() && json.Unmarshal(route.Search["workspace"], &value) == nil && value == binding
 }
 
 // routeOpensWorkspaceFiles reports a Files app route whose window exists only for the project.
 func routeOpensWorkspaceFiles(route RouteIntent, binding string) bool {
 	rest, ok := strings.CutPrefix(route.Pathname, filesRoutePrefix)
-	if !ok {
+	if !ok || route.Remote() {
 		return false
 	}
 	segment, _, _ := strings.Cut(rest, "/")

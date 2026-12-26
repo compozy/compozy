@@ -27,10 +27,7 @@ import {
   Switch,
 } from "@compozy/ui";
 
-import {
-  type ComputerFixture,
-  type ComputerRouteFixture,
-} from "../mocks/remote-computers-fixtures";
+import { type ComputerFixture, type ComputerRouteFixture } from "../lib/remote-computers-types";
 import { ComputerLoadMeter } from "./computer-load-meter";
 import { ComputerPermissionsPanel } from "./computer-permissions-panel";
 import { ComputerPlatformIcon } from "./computer-platform-icon";

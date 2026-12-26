@@ -1,3 +1,9 @@
+import {
+  isOwnCharacter,
+  isPrimaryEditingKey,
+  shortcutKeyCode,
+} from "@compozy/i18n/keyboard-layout";
+
 /**
  * Which surface owns the focused keystroke.
  *
@@ -31,8 +37,6 @@ const CARET_CODES: ReadonlySet<string> = new Set([
   "Delete",
 ]);
 
-/** Editing chords every text control owns: select all and clipboard. */
-const TEXT_EDITING_CODES: ReadonlySet<string> = new Set(["KeyA", "KeyC", "KeyV", "KeyX"]);
 /** Bold, italic and underline. A page says itself whether it used them. */
 const TEXT_FORMAT_CODES: ReadonlySet<string> = new Set(["KeyB", "KeyI", "KeyU"]);
 
@@ -56,40 +60,16 @@ export function shortcutSurface(target: EventTarget | null): ShortcutSurface {
 
 /** Undo/redo, select all, clipboard, formatting and caret moves stay with the text control. */
 function isNativeTextChord(event: ShortcutKeyEvent, apple: boolean, formats: boolean): boolean {
+  const code = shortcutKeyCode(event.code, event.key, event.altKey);
   const primary = apple ? event.metaKey : event.ctrlKey;
   const secondary = apple ? event.ctrlKey : event.metaKey;
   if (primary && !secondary && !event.altKey) {
-    if (event.code === "KeyZ") return true;
-    // Ctrl+Y is redo on Windows and Linux.
-    if (!apple && !event.shiftKey && event.code === "KeyY") return true;
-    if (!event.shiftKey && TEXT_EDITING_CODES.has(event.code)) return true;
-    if (formats && !event.shiftKey && TEXT_FORMAT_CODES.has(event.code)) return true;
+    if (isPrimaryEditingKey(code, event.shiftKey, apple)) return true;
+    if (formats && !event.shiftKey && TEXT_FORMAT_CODES.has(code)) return true;
   }
   if (!CARET_CODES.has(event.code)) return false;
   if (apple) return !event.ctrlKey && event.altKey !== event.metaKey;
   return event.ctrlKey && !event.altKey && !event.metaKey;
-}
-
-/** The US characters of the punctuation keys, unshifted and shifted. */
-const PUNCTUATION_CHARACTERS: Readonly<Record<string, string>> = {
-  Backquote: "`~",
-  Minus: "-_",
-  Equal: "=+",
-  BracketLeft: "[{",
-  BracketRight: "]}",
-  Backslash: "\\|",
-  Semicolon: ";:",
-  Quote: "'\"",
-  Comma: ",<",
-  Period: ".>",
-  Slash: "/?",
-};
-
-/** Whether `key` is the character the physical key prints by itself. */
-function isOwnCharacter(code: string, key: string): boolean {
-  if (code.startsWith("Key")) return key.toLowerCase() === code.slice(3).toLowerCase();
-  if (code.startsWith("Digit")) return key === code.slice(5);
-  return PUNCTUATION_CHARACTERS[code]?.includes(key) ?? false;
 }
 
 /**
@@ -113,7 +93,11 @@ function isOptionTyping(event: ShortcutKeyEvent): boolean {
  */
 function isShellControlChord(event: ShortcutKeyEvent): boolean {
   return (
-    event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.code !== "KeyK"
+    event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    !event.shiftKey &&
+    shortcutKeyCode(event.code, event.key, event.altKey) !== "KeyK"
   );
 }
 

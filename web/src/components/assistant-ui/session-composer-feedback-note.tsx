@@ -142,11 +142,10 @@ function replayedView(outcome: SessionSendOutcome, locale: Locale): FeedbackNote
 }
 
 function splitSentence(sentence: string): Pick<FeedbackNoteView, "lead" | "rest"> {
-  const separator = sentence.indexOf(" — ");
-  return {
-    lead: separator > 0 ? sentence.slice(0, separator) : sentence,
-    rest: separator > 0 ? sentence.slice(separator) : "",
-  };
+  const separator = sentence.search(/ — |\. /);
+  if (separator <= 0) return { lead: sentence, rest: "" };
+  const end = sentence[separator] === "." ? separator + 1 : separator;
+  return { lead: sentence.slice(0, end), rest: sentence.slice(end) };
 }
 
 function feedbackView(feedback: ComposerFeedback, locale: Locale): FeedbackNoteView {
@@ -174,13 +173,11 @@ function feedbackView(feedback: ComposerFeedback, locale: Locale): FeedbackNoteV
     };
   }
   const sentence = describeSessionBusyInputRefusal(feedback.refusal, locale);
-  const separator = sentence.indexOf(" — ");
   // A disconnect is the client refusing before any request left: info, no code suffix.
   const disconnected = feedback.refusal.code === "disconnected";
   return {
     Glyph: disconnected ? WifiOff : TriangleAlert,
-    lead: separator > 0 ? sentence.slice(0, separator) : sentence,
-    rest: separator > 0 ? sentence.slice(separator) : "",
+    ...splitSentence(sentence),
     suffix:
       feedback.refusal.code === "not_delivered" || disconnected ? null : feedback.refusal.code,
     tone: disconnected ? "info" : "warning",

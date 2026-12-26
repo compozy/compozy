@@ -676,7 +676,8 @@ func TestTunnelPatientTransport(t *testing.T) {
 			return dialer.DialContext(ctx, network, server.Listener.Addr().String())
 		}
 		transport, patient := tunnelTransports(dial, 50*time.Millisecond, 5*time.Second)
-		link := &tunnel{transport: transport, patient: patient}
+		link := &tunnel{transport: transport, patient: patient, wait: patient.Clone()}
+		t.Cleanup(link.wait.CloseIdleConnections)
 		t.Cleanup(func() {
 			transport.CloseIdleConnections()
 			patient.CloseIdleConnections()
@@ -695,6 +696,13 @@ func TestTunnelPatientTransport(t *testing.T) {
 		}{
 			{method: http.MethodPost, path: voiceTranscriptionPath, patient: true},
 			{method: http.MethodPost, path: "/api/workspaces/ws_one/sessions/sess_one/prompt", patient: true},
+			{method: http.MethodPost, path: "/api/tools/compozy__session_create/invoke", patient: true},
+			{method: http.MethodPost, path: "/api/workspaces/ws_one/sessions/sess_one/wait", patient: true},
+			{method: http.MethodPost, path: "/api/workspaces/ws_one/sessions/sess_one/continue", patient: true},
+			{method: http.MethodGet, path: "/api/sessions", patient: true},
+			{method: http.MethodGet, path: "/api/workspaces/ws_one/sessions/sess_one/transcript", patient: true},
+			{method: http.MethodGet, path: "/api/sessions/catalog-stream"},
+			{method: http.MethodGet, path: "/api/tools/compozy__session_create/invoke"},
 			{method: http.MethodGet, path: "/api/voice"},
 			{method: http.MethodPost, path: "/api/workspaces/ws_one/sessions/sess_one/prompt/cancel"},
 		} {

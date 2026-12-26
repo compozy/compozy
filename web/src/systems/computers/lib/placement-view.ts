@@ -2,12 +2,12 @@ import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import type { RunOnTarget } from "../components/run-on-picker";
 import {
-  LOAD_BALANCING_WEIGHT_OPTIONS,
+  loadBalancingWeightOptions,
   type ComputerFixture,
   type ComputerLoadFixture,
   type LoadBalancingWeight,
   type LocalComputerFixture,
-} from "../mocks/remote-computers-types";
+} from "../lib/remote-computers-types";
 import type { HostResourcesResponse } from "../types";
 
 /** Resource samples older than 15 s count as unsampled (Business Rule 16, US-015.EC-1). */
@@ -35,7 +35,7 @@ export function loadBalancingWeightLabel(
   locale: Locale = getLocale()
 ): string {
   return (
-    LOAD_BALANCING_WEIGHT_OPTIONS.find(option => option.value === weight)?.label ??
+    loadBalancingWeightOptions(locale).find(option => option.value === weight)?.label ??
     m.computers_normal({}, { locale })
   );
 }

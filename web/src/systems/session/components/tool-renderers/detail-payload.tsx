@@ -92,11 +92,7 @@ export function DetailPayload({
   const model = expanded ? truncatePayload(text, { maxLines, expanded }) : preview;
   return (
     <div className="flex min-h-0 min-w-0 flex-col gap-1" data-testid="detail-payload">
-      {/* The row body bounds the whole payload at 256px (`tool-call-row-body`, a
-          flex column): the output is the one child allowed to shrink, so it scrolls
-          inside whatever height is left and the strip below it — counts, Show all,
-          Download — stays in view instead of being clipped past the body's edge
-          (task_07 VC-08). Show all renders every line in the same box. */}
+      {/* DetailPre scrolls. The counts and actions remain outside that scroll area. */}
       <DetailPre {...props} className={cn("min-h-0 shrink", className)}>
         {model.text}
       </DetailPre>

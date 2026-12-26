@@ -17,16 +17,6 @@ export {
   type StreamMarkdownSlot,
   type StreamMarkdownSlots,
 } from "../components/custom/markdown-slots";
-export { DescriptionCard, type DescriptionCardProps } from "../components/custom/description-card";
-export {
-  RUN_STATUS_LABEL,
-  RUN_STATUS_TONE,
-  RunCard,
-  type RunCardProps,
-  type RunCardStatus,
-  type RunCardWarning,
-  type RunCardWarningTone,
-} from "../components/custom/run-card";
 export { AgentAvatar, type AgentAvatarProps } from "../components/custom/agent-avatar";
 export { AGENT_AVATAR_STATE_LABEL, agentAvatarStateLabels } from "../lib/agent-avatar";
 export type {
@@ -63,7 +53,6 @@ export { Marker, MarkerMeta, type MarkerProps, type MarkerTone } from "../compon
 export { Receipt, type ReceiptProps, type ReceiptTone } from "../components/custom/receipt";
 export {
   ChoiceFree,
-  ChoiceFreeBar,
   ChoiceFreeTextarea,
   ChoiceHint,
   ChoiceKey,

@@ -2971,6 +2971,61 @@ func TestUpdateSettingsSectionHandlersDelegateValidPayloads(t *testing.T) {
 		}
 	})
 
+	t.Run("Should expose layout markers only to clients that can read them", func(t *testing.T) {
+		t.Parallel()
+		const path = "/api/settings/window-manager"
+		const media = "application/json; shortcuts=layout-v1"
+		const undo = "layout.undo"
+		for _, accept := range []string{"application/json", media} {
+			t.Run(accept, func(t *testing.T) {
+				t.Parallel()
+				stored := windowmanager.ShortcutBinding{"layout:meta+KeyZ", "control+alt+KeyU"}
+				plain := windowmanager.ShortcutBinding{"meta+KeyZ", "control+alt+KeyU"}
+				want := plain
+				if accept == media {
+					want = stored
+				}
+				service := &stubSettingsService{
+					GetSectionFn: func(_ context.Context, req settingspkg.SectionRequest) (settingspkg.SectionEnvelope, error) {
+						config := compozyconfig.DefaultWindowManagerConfig()
+						config.Shortcuts[undo] = stored
+						return settingspkg.SectionEnvelope{
+							Section: req.Section, Scope: settingspkg.ScopeUser,
+							WindowManager: &settingspkg.WindowManagerSection{Config: config},
+						}, nil
+					},
+					ApplySectionFn: func(_ context.Context, req settingspkg.SectionUpdateRequest) (settingspkg.ApplyResult, error) {
+						if req.WindowManagerPlainShortcuts != (accept != media) ||
+							req.WindowManagerShortcuts == nil || !slices.Equal((*req.WindowManagerShortcuts)[undo], want) {
+							t.Fatalf("wrong window manager update: %#v", req)
+						}
+						return settingspkg.ApplyResult{Section: req.Section, Scope: req.Scope, Applied: true}, nil
+					},
+				}
+				fixture := newSettingsHandlerFixture(t, "api-core-http", service, nil)
+				var body []byte
+				for _, method := range []string{http.MethodGet, http.MethodPatch} {
+					response := testutil.PerformRequestWithHeaders(
+						t,
+						fixture.Engine,
+						method,
+						path,
+						body,
+						map[string]string{"Accept": accept},
+					)
+					var result contract.SettingsWindowManagerResponse
+					decodeJSON(t, response.Body.Bytes(), &result)
+					if response.Code != http.StatusOK || !slices.Equal(result.Config.Shortcuts[undo], want) ||
+						!slices.Equal(result.EffectiveShortcuts[undo], plain) ||
+						(response.Header().Get("Content-Type") == media) != (accept == media) {
+						t.Fatalf("%s %s = %d, %s", method, accept, response.Code, response.Body.String())
+					}
+					body = mustJSON(t, contract.UpdateSettingsWindowManagerRequest{Shortcuts: &result.Config.Shortcuts})
+				}
+			})
+		}
+	})
+
 	emptyMutedWorkspaces := []string{}
 
 	tests := []struct {

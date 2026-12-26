@@ -2,11 +2,12 @@ import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import { StateGlyph } from "@compozy/ui";
 
-import { DISPLAYED_REMOTE_SCOPES, type ComputerFixture } from "../mocks/remote-computers-fixtures";
+import { displayedRemoteScopes, type ComputerFixture } from "../lib/remote-computers-types";
 
 export function ComputerPermissionsPanel({ computer }: { computer: ComputerFixture }) {
   const locale = useLocale();
 
+  const scopeOptions = displayedRemoteScopes(locale);
   const granted = new Set(computer.scopes);
   return (
     <div
@@ -14,7 +15,7 @@ export function ComputerPermissionsPanel({ computer }: { computer: ComputerFixtu
       data-slot="computer-permissions-disclosure"
     >
       <div className="grid grid-cols-1 gap-x-6 gap-y-2 @lg/computer:grid-cols-2 @3xl/computer:grid-cols-3">
-        {DISPLAYED_REMOTE_SCOPES.map(item => {
+        {scopeOptions.map(item => {
           const allowed = granted.has(item.scope);
           return (
             <div className="flex items-center gap-2 text-meta" key={item.scope}>

@@ -1,3 +1,4 @@
+import { useCurrentWindowLiveDataEnabled } from "../../../hooks/use-window-live-data-enabled";
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
 import { createAtom } from "@xstate/store";
@@ -41,6 +42,7 @@ export function useSessionWindowPanels({
   computerId: ComputerId;
 }) {
   const locale = useLocale();
+  const liveEnabled = useCurrentWindowLiveDataEnabled();
   const shell = use(OsShellContext);
   const desktopProfile = use(DeskProfileContext);
   const remote = isRemoteComputerId(computerId);
@@ -72,6 +74,7 @@ export function useSessionWindowPanels({
     profile: session.profile_name || undefined,
     computerId: remote ? computerId : undefined,
     enabled: workspaceId !== "",
+    liveEnabled,
     attachment: remote
       ? REMOTE_PANEL_ATTACHMENT
       : {

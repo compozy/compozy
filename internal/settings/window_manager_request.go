@@ -29,6 +29,11 @@ func mergeWindowManagerRequest(
 	if req.WindowManagerShortcuts != nil {
 		desired.Shortcuts = windowmanager.CloneShortcutMap(*req.WindowManagerShortcuts)
 	}
+	if req.WindowManagerPlainShortcuts {
+		for command, binding := range desired.Shortcuts {
+			binding.PreserveLayout(current.Shortcuts[command])
+		}
+	}
 	if req.WindowManagerGlobalShortcuts != nil {
 		desired.GlobalShortcuts = windowmanager.CloneGlobalShortcutMap(
 			*req.WindowManagerGlobalShortcuts,

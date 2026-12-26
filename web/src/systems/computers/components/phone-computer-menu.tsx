@@ -6,7 +6,7 @@ import { Button, cn, Pill, Sheet, SheetContent, SheetTitle, StatusDot } from "@c
 
 import { inlineMessage } from "@/lib/inline-message";
 
-import type { HostedPeerFixture } from "../mocks/remote-computers-fixtures";
+import type { HostedPeerFixture } from "../lib/remote-computers-types";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 
 export interface PhoneComputerMenuProps {

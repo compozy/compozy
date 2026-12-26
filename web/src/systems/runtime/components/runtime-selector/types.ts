@@ -57,7 +57,7 @@ export interface RuntimeSelectorValue {
 }
 
 /** `composer` removes trigger chrome while preserving runtime identity. */
-export type RuntimeSelectorVariant = "default" | "small" | "compact" | "composer";
+export type RuntimeSelectorVariant = "default" | "small" | "compact" | "composer" | "field";
 
 export type RuntimeAvailability = "live" | "stale" | "unavailable";
 export type RuntimeReasoningSource = "acp" | "catalog";

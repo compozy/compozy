@@ -6,7 +6,6 @@ export {
   type LocaleFlagSize,
 } from "../components/custom/locale-flag";
 export { MonoId, type MonoIdProps, type MonoIdSize } from "../components/custom/mono-id";
-export { QrCode, type QrCodeProps, type QrCodeSize } from "../components/custom/qr-code";
 export { Time, type TimeMode, type TimeProps } from "../components/custom/time";
 export { Disclosure, type DisclosureProps } from "../components/custom/disclosure";
 export {
@@ -49,7 +48,6 @@ export { isImeKey } from "../lib/ime-key";
 export { LaneTabs, type LaneTabsItem, type LaneTabsProps } from "../components/custom/lane-tabs";
 export {
   Avatar,
-  AvatarBadge,
   AvatarFallback,
   AvatarGroup,
   AvatarGroupCount,
@@ -57,7 +55,7 @@ export {
   type AvatarShape,
   type AvatarSize,
 } from "../components/avatar";
-export { ButtonGroup, ButtonGroupSeparator, ButtonGroupText } from "../components/button-group";
+export { ButtonGroup, ButtonGroupText } from "../components/button-group";
 export { SplitButton } from "../components/custom/split-button";
 export {
   DeleteButton,
@@ -75,7 +73,6 @@ export {
   FieldHeader,
   FieldLabel,
   FieldLegend,
-  FieldSeparator,
   FieldSet,
   FieldTitle,
 } from "../components/field";
@@ -92,18 +89,13 @@ export {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemFooter,
   ItemGroup,
-  ItemHeader,
   ItemMedia,
-  ItemSelectionIndicator,
-  ItemSeparator,
   ItemTitle,
   type ItemAs,
   type ItemIndicator,
   type ItemIndicatorTone,
   type ItemProps,
-  type ItemSelectionIndicatorProps,
 } from "../components/item";
 export {
   NativeSelect,
@@ -130,7 +122,6 @@ export {
   type ToastId,
   type ToastOptions,
 } from "../components/sonner-toast";
-export { DirectionProvider, useDirection } from "../components/direction";
 export { SymbolPicker, type SymbolPickerProps } from "../components/custom/symbol-picker";
 export { SpriteIcon, type SpriteIconProps } from "../components/custom/sprite-icon";
 export { ColorPicker, type ColorPickerProps } from "../components/custom/color-picker";
@@ -153,10 +144,8 @@ export {
 } from "@compozy/client-core/identity";
 export {
   runViewTransition,
-  startTypedTransition,
   viewTransitionName,
   VIEW_TRANSITION_CLASS,
-  VIEW_TRANSITION_DRILL,
   VIEW_TRANSITION_TYPE,
   type RunViewTransitionOptions,
 } from "../lib/view-transition";

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { baseLocale, locales } from "../../src/locales.ts";
 import { byLocale, readDomain } from "../catalog.ts";
+import { partitionMessages } from "../shell-catalogs.ts";
 import { generate } from "../generate.ts";
 import { wordingProblems } from "../terms.ts";
 
@@ -32,6 +33,40 @@ function fixture() {
 }
 
 describe("Paraglide domain generation", () => {
+  it("Should give the shell only shared messages and keep both languages callable", async () => {
+    const { messages, out, run } = fixture();
+    for (const locale of locales) {
+      writeFileSync(
+        join(messages, "first", locale + ".json"),
+        JSON.stringify({
+          first_shell: locale === baseLocale ? "Open {name}" : "Abrir {name}",
+          first_detail: locale === baseLocale ? "Full details" : "Detalhes completos",
+        })
+      );
+    }
+    await run();
+    const code = readFileSync(join(out, "first.js"), "utf8");
+    const split = partitionMessages("first", code, new Set(["first_shell"]));
+    expect(split).not.toBeNull();
+    if (!split) throw new Error("Missing shell partition.");
+    expect(split.shared).not.toContain("first_detail");
+    expect(split.feature).not.toContain("function first_shell");
+    const core = join(out, "first_core.js");
+    // The fixture lives outside the workspace. Both calls select an explicit locale.
+    const runtime = "./locale.js";
+    writeFileSync(join(out, "locale.js"), 'export const getLocale = () => "en";');
+    writeFileSync(core, split.shared.replace("@compozy/i18n", runtime));
+    const path = join(out, "first.js");
+    writeFileSync(
+      path,
+      split.feature.replace(split.id, "./first_core.js").replace("@compozy/i18n", runtime)
+    );
+    const module = await import(/* @vite-ignore */ path);
+    expect(module.first_shell({ name: "Alpha" }, { locale: "en" })).toBe("Open Alpha");
+    expect(module.first_shell({ name: "Alpha" }, { locale: "pt-BR" })).toBe("Abrir Alpha");
+    expect(module.first_detail({}, { locale: "pt-BR" })).toBe("Detalhes completos");
+  });
+
   it.each([
     ["empty translations", '{"first_label": " "}'],
     ["missing messages", '{"first_other": "Valor"}'],

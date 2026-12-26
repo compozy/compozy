@@ -21,7 +21,7 @@ import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 
 import { computerScopeName } from "../lib/computer-scope-name";
 
-import type { ComputerFixture, LocalComputerFixture } from "../mocks/remote-computers-types";
+import type { ComputerFixture, LocalComputerFixture } from "../lib/remote-computers-types";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 import { RunOnComputerItem } from "./run-on-picker-item";
 import { handlePickerButtonKeyDown } from "./run-on-picker-keys";

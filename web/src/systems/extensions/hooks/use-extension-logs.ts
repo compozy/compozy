@@ -54,7 +54,7 @@ export interface ExtensionLogsModel {
 }
 
 function defaultEventSourceFactory(url: string): ExtensionLogEventSource {
-  return createStreamEventSource(url);
+  return createStreamEventSource(url, { transport: "websocket" });
 }
 
 function extensionLogError(error: unknown, fallback: string): Error {

@@ -22,6 +22,18 @@ var settingsDestinations = []settingsDestination{
 		Icon:     "palette",
 		Keywords: []string{"theme", "dark mode", "light mode", "wallpaper", "motion"},
 	},
+	{
+		Slug:     coreAppTerminal,
+		Title:    "Terminal",
+		Icon:     coreIconTerminal,
+		Keywords: []string{"shell", "scrollback", "recording", "cursor"},
+	},
+	{
+		Slug:     "browser",
+		Title:    "Browser",
+		Icon:     coreIconGlobe,
+		Keywords: []string{"logins", "downloads", "cookies", "history"},
+	},
 	{Slug: "labels", Title: "Labels", Icon: "tag", Keywords: []string{"session labels", "groups"}},
 	{Slug: coreProfilesKey, Title: "Profiles", Icon: "users", Keywords: []string{"identity", "context", "switch"}},
 	{
@@ -37,7 +49,14 @@ var settingsDestinations = []settingsDestination{
 		Keywords: []string{coreIconKeyboard, "keymap", "keybindings", "hotkeys", "aliases"},
 	},
 	{Slug: "providers", Title: "Providers", Icon: "cpu", Keywords: []string{"models", "auth", "codex", "claude"}},
+	{
+		Slug:     "provider-usage",
+		Title:    "Provider usage",
+		Icon:     "gauge",
+		Keywords: []string{"quota", "limits", "subscription"},
+	},
 	{Slug: "roles", Title: "Roles", Icon: coreIconRoute, Keywords: []string{"coordinator", "routing", "model"}},
+	{Slug: "mcp", Title: "MCP servers", Icon: "cable", Keywords: []string{"tools", "connections", "transport"}},
 	{Slug: "skills", Title: "Skills", Icon: "wrench", Keywords: []string{"registry", coreAppMarketplace, "install"}},
 	{
 		Slug:     "automation",
@@ -51,15 +70,27 @@ var settingsDestinations = []settingsDestination{
 		Icon:     coreIconMonitor,
 		Keywords: []string{"remote access", "SSH", "devices"},
 	},
-	{Slug: "attention", Title: "Attention", Icon: "bell", Keywords: []string{"notifications", "sound", "mute"}},
+	{
+		Slug:     "account",
+		Title:    "Account",
+		Icon:     "user-round",
+		Keywords: []string{"sign in", "plan", "billing", "devices"},
+	},
+	{Slug: "attention", Title: "Notifications", Icon: "bell", Keywords: []string{"attention", "sound", "mute"}},
 	{
 		Slug:     "observability",
-		Title:    "Observability",
+		Title:    "Diagnostics",
 		Icon:     coreIconActivity,
-		Keywords: []string{"logs", "capture", "support bundle"},
+		Keywords: []string{"observability", "logs", "capture", "support bundle"},
 	},
 	{Slug: "hooks", Title: "Hooks", Icon: coreKeywordWebhook, Keywords: []string{"lifecycle", "events", "presets"}},
 	{Slug: "palette", Title: "Palette", Icon: coreIconCommand, Keywords: []string{"commands", "shortcuts", "search"}},
+	{
+		Slug:     coreAppMarketplace,
+		Title:    "Marketplace",
+		Icon:     "store",
+		Keywords: []string{"sources", "registries", "catalog"},
+	},
 	{Slug: coreAppExtensions, Title: "Extensions", Icon: "puzzle", Keywords: []string{"policy", "registry", "trust"}},
 }
 

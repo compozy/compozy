@@ -252,5 +252,6 @@
     "session_status_match": "match",
     "session_status_matches": "matches",
     "session_status_session_2": "session",
-    "session_status_sessions": "sessions"
+    "session_status_sessions": "sessions",
+    "session_status_one_check_passed": "1 check passed"
 }

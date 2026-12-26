@@ -1,10 +1,17 @@
+import {
+  isOwnCharacter,
+  isPrimaryEditingKey,
+  shortcutKeyCode,
+} from "@compozy/i18n/keyboard-layout";
 import type { WebContents } from "electron";
 
 type Modifiers = Record<"alt" | "control" | "meta" | "shift", boolean>;
 
 /** One key that the web shell uses, with the modifiers of this platform. */
 export interface BrowserChord extends Modifiers {
-  /** The physical key of a shell command. */
+  /** Operator overrides retain their physical code across layout changes. */
+  physical?: boolean;
+  /** The canonical key of a shell command. */
   code?: string;
   /** The character of a Browser key, for example `l` for the address. */
   key?: string;
@@ -41,6 +48,8 @@ function validChord(value: unknown): value is BrowserChord {
   const chord = value as Record<string, unknown>;
   return (
     typeof chord.page === "boolean" &&
+    (chord.physical === undefined ||
+      (typeof chord.physical === "boolean" && shortText(chord.code))) &&
     hasModifiers(chord) &&
     // A key alone is text. The page always gets it.
     (chord.alt === true || chord.control === true || chord.meta === true) &&
@@ -52,34 +61,17 @@ export function validBrowserKeymap(value: unknown): value is BrowserChord[] {
   return Array.isArray(value) && value.length <= chordLimit && value.every(validChord);
 }
 
-const punctuation: Readonly<Record<string, string>> = {
-  Backquote: "`~",
-  Minus: "-_",
-  Equal: "=+",
-  BracketLeft: "[{",
-  BracketRight: "]}",
-  Backslash: "\\|",
-  Semicolon: ";:",
-  Quote: "'\"",
-  Comma: ",<",
-  Period: ".>",
-  Slash: "/?",
-};
-
-function ownCharacter({ code, key }: Electron.Input): boolean {
-  if (code.startsWith("Key")) return key.toLowerCase() === code.slice(3).toLowerCase();
-  if (code.startsWith("Digit")) return key === code.slice(5);
-  return punctuation[code]?.includes(key) ?? false;
-}
-
 // Option on a Mac and AltGr on other systems type characters. The web shell has the same rule.
 function typesCharacter(input: Electron.Input): boolean {
   if (!input.alt || input.meta) return false;
   if (process.platform === "darwin") {
     if (input.control) return false;
-    return input.key === "Dead" || (/^[\x21-\x7e]$/u.test(input.key) && !ownCharacter(input));
+    return (
+      input.key === "Dead" ||
+      (/^[\x21-\x7e]$/u.test(input.key) && !isOwnCharacter(input.code, input.key))
+    );
   }
-  return input.control && input.key.length === 1 && !ownCharacter(input);
+  return input.control && input.key.length === 1 && !isOwnCharacter(input.code, input.key);
 }
 
 /** The chord of a key event. Composition and typed characters have none. */
@@ -89,11 +81,21 @@ export function matchBrowserChord(
 ): BrowserChord | undefined {
   if (input.isComposing || typesCharacter(input)) return undefined;
   const key = input.key.toLowerCase();
-  return keymap.find(
-    chord =>
-      modifierNames.every(name => chord[name] === input[name]) &&
-      (chord.code === undefined ? chord.key === key : chord.code === input.code)
-  );
+  const code = shortcutKeyCode(input.code, input.key, input.alt);
+  const apple = process.platform === "darwin";
+  const primary = apple ? input.meta && !input.control : input.control && !input.meta;
+  // A physical override can coincide with a native editing key on a different layout.
+  if (primary && !input.alt && isPrimaryEditingKey(code, input.shift, apple)) return undefined;
+  let fallback: BrowserChord | undefined;
+  for (const chord of keymap) {
+    if (!modifierNames.every(name => chord[name] === input[name])) continue;
+    if (chord.physical) {
+      if (chord.code === input.code) return chord;
+    } else if (chord.code === undefined ? chord.key === key : chord.code === code) {
+      fallback ??= chord;
+    }
+  }
+  return fallback;
 }
 
 // The keymap belongs to the product page. It stays when the relay connects again.

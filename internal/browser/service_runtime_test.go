@@ -2222,7 +2222,7 @@ func TestServiceRuntime(t *testing.T) {
 		desktop.onAttach = func(_ context.Context, tab DesktopTab) { guest = tab }
 		_, err := m.Open(ctx, owner, OpenRequest{Reveal: true, Runtime: RuntimeDesktop})
 		requireOK(t, err)
-		request := func() error { return guest.Guard(ctx, "https://example.test/page", resourceDocument, true) }
+		request := func() error { return guest.Guard(ctx, "https://example.test/page", resourceDocument, true, false) }
 		requireOK(t, request())
 		disabled.Store(true)
 		requireCode(t, request(), ErrorCodeDisabled)
@@ -3499,14 +3499,40 @@ func TestServiceRuntime(t *testing.T) {
 		if len(desktop.pages) != 2 {
 			t.Fatal("The remote GET created a desktop guest.")
 		}
-		headlessTab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
-		requireOK(t, err)
-		requireOK(t, m.Close(ctx, a, headlessTab.TabID))
-		m.cfg.Runtime.Remote = nil
+		old, release := holdHeadlessStop(ctx, t, m, a)
+		// The restore worker checks locality inside the profile open gate. Keep
+		// the last driver in cleanup until that worker has made its first decision.
+		state := m.cfg.Runtime.state
+		var first sync.Once
+		var waited atomic.Bool
+		m.cfg.Runtime.Remote = func(context.Context) bool {
+			state.mu.Lock()
+			done := state.opening[old.lease.key]
+			state.mu.Unlock()
+			if done != nil {
+				first.Do(func() {
+					m.cleanup.Go(func() {
+						<-done
+						old.lease.mu.Lock()
+						waited.Store(old.lease.runtimeChanged != nil)
+						old.lease.mu.Unlock()
+						release()
+					})
+				})
+			}
+			return false
+		}
 		local, err := m.Get(ctx, a, saved.TabID)
 		requireOK(t, err)
-		if local.Runtime != RuntimeDesktop || len(desktop.pages) != 3 {
-			t.Fatal("The local viewer could not restore the saved desktop guest.")
+		if !waited.Load() || local.Runtime != RuntimeDesktop || len(desktop.pages) != 3 {
+			t.Fatalf("Local restore waited=%t, runtime=%s, guests=%d", waited.Load(), local.Runtime, len(desktop.pages))
+		}
+		db, _, err := m.storage(ctx, a)
+		requireOK(t, err)
+		row, err := db.GetBrowserTab(ctx, a.ProfileID, saved.TabID)
+		requireOK(t, err)
+		if row.RequestedRuntime != string(RuntimeDesktop) {
+			t.Fatalf("The closing headless driver replaced the saved runtime with %q.", row.RequestedRuntime)
 		}
 		m.cfg.Runtime.Remote = func(context.Context) bool { return true }
 		_, err = m.Get(ctx, a, auto.TabID)

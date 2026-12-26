@@ -8,10 +8,22 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { useState, type ComponentType } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createDeferred } from "@/test/event-recorder";
 import { deferComponent, type DeferredComponent } from "@/lib/defer-component";
 
+import { DesktopCommandPaletteHost } from "../desktop-shell-overlays";
 import { OsWindowErrorBoundary } from "../os-window-error-boundary";
 import { ShellOverlayBoundary } from "../shell-overlay-boundary";
+
+const paletteReady = createDeferred<void>();
+vi.mock("../os-command-palette", async () => {
+  await paletteReady.promise;
+  return {
+    OsCommandPalette: ({ initialQuery }: { initialQuery: string }) => (
+      <output>{initialQuery}</output>
+    ),
+  };
+});
 
 const chunkError = () =>
   new TypeError("Failed to fetch dynamically imported module: http://localhost/assets/about.js");
@@ -70,6 +82,30 @@ describe("OsWindowErrorBoundary", () => {
 });
 
 describe("ShellOverlayBoundary", () => {
+  it("Should hold the first palette keys away from the draft while the chunk loads", async () => {
+    const draft = vi.fn();
+    const dispatch = {
+      run: vi.fn(),
+      runById: vi.fn(),
+      executeClientOp: vi.fn(),
+      setPinned: vi.fn(),
+    };
+    render(
+      <>
+        <input aria-label="Draft" onKeyDown={draft} />
+        <DesktopCommandPaletteHost open onOpenChange={vi.fn()} dispatch={dispatch} />
+      </>
+    );
+    const input = screen.getByLabelText("Draft");
+    input.focus();
+    for (const key of ["l", "e", "Backspace", "o"]) {
+      expect(fireEvent.keyDown(input, { key })).toBe(false);
+    }
+    expect(draft).not.toHaveBeenCalled();
+    paletteReady.resolve();
+    expect(await screen.findByText("lo")).toBeInTheDocument();
+  });
+
   interface AboutProps {
     open: boolean;
   }

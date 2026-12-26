@@ -1,3 +1,4 @@
+import { useCurrentWindowLiveDataEnabled } from "../../hooks/use-window-live-data-enabled";
 import { AuiConfig, AuiProvider } from "@assistant-ui/react";
 import { useSelector } from "@xstate/store-react";
 import { use } from "react";
@@ -46,14 +47,15 @@ function SessionSideThreadContent({
   workspaceId,
   store,
   readOnly,
-}: Omit<SessionSideThreadProps, "onSendToMain">) {
+  liveEnabled,
+}: Omit<SessionSideThreadProps, "onSendToMain"> & { liveEnabled: boolean }) {
   const promptRuntime = useSessionPromptRuntimeContext();
   const controls = useSessionPageControls(side.id, side, {
     getRuntimeSnapshot: () => getSessionPromptRuntimeSnapshot(promptRuntime),
-    liveDataEnabled: true,
+    liveDataEnabled: liveEnabled,
     workspaceId: side.workspace_id,
   });
-  const commands = useSessionCommands(workspaceId, side.id, { enabled: !readOnly });
+  const commands = useSessionCommands(workspaceId, side.id, { enabled: liveEnabled && !readOnly });
   // The switch replaces this side chat with one on the new agent; its tab follows (ADR-002).
   const agentSwitch = useSessionComposerAgentSwitch({
     session: side,
@@ -68,7 +70,7 @@ function SessionSideThreadContent({
   );
   return (
     <SessionThread
-      liveDataEnabled
+      liveDataEnabled={liveEnabled}
       sessionId={side.id}
       workspaceId={workspaceId}
       agentName={side.agent_name}
@@ -130,6 +132,7 @@ function SessionSideThreadContent({
  * subagents open inside the panel (S5); ⌘/Ctrl still opens a delegated one in a new window.
  */
 export function SessionSideThread({ onSendToMain, ...props }: SessionSideThreadProps) {
+  const liveEnabled = useCurrentWindowLiveDataEnabled();
   const { side, store } = props;
   const drawer = use(SubagentDrawerContext);
   return (
@@ -158,9 +161,9 @@ export function SessionSideThread({ onSendToMain, ...props }: SessionSideThreadP
                 session={side}
                 sessionId={side.id}
                 workspaceId={props.workspaceId}
-                liveTailEnabled
+                liveTailEnabled={liveEnabled}
               >
-                <SessionSideThreadContent {...props} />
+                <SessionSideThreadContent {...props} liveEnabled={liveEnabled} />
               </SessionChatRuntimeProvider>
             </SessionPromptRuntimeProvider>
           </SessionSideSendToMainContext>

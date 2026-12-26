@@ -1,8 +1,8 @@
+import type { ReactNode } from "react";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
-import { useState } from "react";
-import { CheckCircle2, ExternalLink, RefreshCw, Terminal, TriangleAlert } from "@compozy/ui/icons";
+import { CheckCircle2, RefreshCw, Terminal, TriangleAlert } from "@compozy/ui/icons";
 
 import {
   ActionResultBanner,
@@ -11,7 +11,6 @@ import {
   AlertTitle,
   Button,
   CodeBlock,
-  CopyIconButton,
   ListingRow,
   SkeletonRows,
   StatusCard,
@@ -23,12 +22,8 @@ import { ProviderLogo } from "@/systems/settings/components/provider-logo";
 import { ProviderStatusLabel } from "@/systems/settings/components/provider-status-label";
 
 import { providerLoginCommand } from "../lib/provider-view";
-import type {
-  ComputerFixture,
-  ComputerProviderAuthFixture,
-} from "../mocks/remote-computers-fixtures";
-import { buildSshUpdateSteps } from "../lib/computer-setup-steps";
-import type { UpdateRunState } from "../mocks/remote-computers-fixtures-lane-b";
+import type { ComputerFixture, ComputerProviderAuthFixture } from "../lib/remote-computers-types";
+import type { UpdateRunState } from "../lib/computer-setup-types";
 import { StepProgressList, type StepProgressItem } from "./step-progress-list";
 
 const PROVIDER_STATUS_VIEW = (
@@ -60,8 +55,7 @@ const PROVIDER_STATUS_VIEW = (
 export interface ComputerDetailsProvidersTabProps {
   computerName: string;
   providers: readonly ComputerProviderAuthFixture[];
-  /** Optional provider id already showing the inline remote sign-in terminal preview. */
-  initialSignInProviderId?: ComputerProviderAuthFixture["id"] | null;
+  providerContent?: ReactNode;
   providersLoading?: boolean;
   providersError?: Error | null;
   onRetryProviders?: () => void;
@@ -69,14 +63,14 @@ export interface ComputerDetailsProvidersTabProps {
   canOperateTerminal?: boolean;
   signingInProviderId?: string | null;
   /** Launches a live remote terminal on `<computer>` running the provider's login command. */
-  onSignInProvider?: (provider: ComputerProviderAuthFixture, command: string) => void;
+  onSignInProvider: (provider: ComputerProviderAuthFixture, command: string) => void;
 }
 
 /** Provider sign-in readiness scoped to `<name>` with `Sign in on <name>` remote terminal launch (US-013). */
 export function ComputerDetailsProvidersTab({
   computerName,
   providers,
-  initialSignInProviderId = null,
+  providerContent,
   providersLoading = false,
   providersError = null,
   onRetryProviders,
@@ -86,20 +80,8 @@ export function ComputerDetailsProvidersTab({
 }: ComputerDetailsProvidersTabProps) {
   const locale = useLocale();
 
-  const [activeSignInId, setActiveSignInId] = useState<ComputerProviderAuthFixture["id"] | null>(
-    initialSignInProviderId
-  );
-
-  const activeProvider = providers.find(item => item.id === activeSignInId) ?? null;
-
-  const triggerSignIn = (provider: ComputerProviderAuthFixture) => {
-    const command = providerLoginCommand(provider);
-    if (onSignInProvider) {
-      onSignInProvider(provider, command);
-      return;
-    }
-    setActiveSignInId(provider.id);
-  };
+  const triggerSignIn = (provider: ComputerProviderAuthFixture) =>
+    onSignInProvider(provider, providerLoginCommand(provider));
 
   return (
     <div className="flex flex-col gap-4" data-slot="computer-details-providers-tab">
@@ -219,72 +201,16 @@ export function ComputerDetailsProvidersTab({
         </div>
       )}
 
-      {activeProvider && !onSignInProvider ? (
-        <StatusCard
-          className="border border-line bg-sunken/70 p-3.5 shadow-none"
-          data-slot="remote-provider-signin-terminal"
-          tone="neutral"
-        >
-          <StatusCard.Header
-            label={m.computers_remote_terminal_on_computer_name(
-              { computer_name: computerName },
-              { locale }
-            )}
-          >
-            <Button
-              className="ml-auto"
-              onClick={() => setActiveSignInId(null)}
-              size="xs"
-              type="button"
-              variant="ghost"
-            >
-              {m.computers_close({}, { locale })}
-            </Button>
-          </StatusCard.Header>
-          <StatusCard.Body className="flex flex-col gap-2.5">
-            <CodeBlock
-              code={m.computers_sign_in_example(
-                {
-                  command: providerLoginCommand(activeProvider),
-                  url: "https://auth.openai.com/device?code=K7M2-9QP4",
-                  computer: computerName,
-                },
-                { locale }
-              )}
-              copyable={false}
-              density="compact"
-            />
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                onClick={() =>
-                  toast.message(m.computers_opened_sign_in_link_in_your_browser({}, { locale }))
-                }
-                size="xs"
-                type="button"
-                variant="secondary"
-              >
-                <ExternalLink aria-hidden="true" />
-                {m.computers_open_browser({}, { locale })}
-              </Button>
-              <CopyIconButton
-                copiedLabel={m.computers_sign_in_link_copied({}, { locale })}
-                copiedToastLabel={m.computers_sign_in_link_copied({}, { locale })}
-                copyLabel={m.computers_copy_sign_in_link({}, { locale })}
-                value="https://auth.openai.com/device?code=K7M2-9QP4"
-              />
-            </div>
-          </StatusCard.Body>
-        </StatusCard>
-      ) : null}
+      {providerContent}
     </div>
   );
 }
 
 export interface ComputerDetailsUpdateTabProps {
   computer: ComputerFixture;
-  initialUpdateState?: UpdateRunState;
+
   liveUpdateState?: UpdateRunState;
-  liveUpdateSteps?: readonly StepProgressItem[];
+  liveUpdateSteps: readonly StepProgressItem[];
   onStartUpdate?: () => void;
   onCheckVersion?: () => void;
 }
@@ -296,7 +222,7 @@ export interface ComputerDetailsUpdateTabProps {
  */
 export function ComputerDetailsUpdateTab({
   computer,
-  initialUpdateState = "idle",
+
   liveUpdateState,
   liveUpdateSteps,
   onStartUpdate,
@@ -304,9 +230,8 @@ export function ComputerDetailsUpdateTab({
 }: ComputerDetailsUpdateTabProps) {
   const locale = useLocale();
 
-  const [localUpdateState, setLocalUpdateState] = useState<UpdateRunState>(initialUpdateState);
-  const updateState = liveUpdateState ?? localUpdateState;
-  const steps = liveUpdateSteps ?? buildSshUpdateSteps(updateState, computer.name, locale);
+  const updateState = liveUpdateState ?? "idle";
+  const steps = liveUpdateSteps;
 
   if (computer.originKind !== "ssh") {
     return (
@@ -371,18 +296,7 @@ export function ComputerDetailsUpdateTab({
         </StatusCard.Body>
         {updateState === "idle" || updateState === "provenance_failed" ? (
           <StatusCard.Footer>
-            <Button
-              onClick={() => {
-                if (onStartUpdate) {
-                  onStartUpdate();
-                } else {
-                  setLocalUpdateState("running");
-                  toast.message(m.computers_updating_name({ name: computer.name }, { locale }));
-                }
-              }}
-              size="sm"
-              type="button"
-            >
+            <Button onClick={onStartUpdate} disabled={!onStartUpdate} size="sm" type="button">
               <RefreshCw aria-hidden="true" />
               {m.computers_update_9({}, { locale })}
               {computer.name}

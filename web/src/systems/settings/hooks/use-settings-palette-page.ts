@@ -1,6 +1,7 @@
+import { useWindowQuery } from "@/hooks/use-window-query";
 import * as m from "@compozy/i18n/messages/settings_forms";
 import { useLocale } from "@compozy/i18n/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { notifyUser } from "@/lib/user-feedback";
 import { cmdPaletteKeys, resetCmdPalettePersonalization } from "@/systems/os";
@@ -87,7 +88,7 @@ export function useSettingsPalettePage(): SettingsPalettePageModel {
         ? { scope: "workspace", workspace_id: workspace.activeWorkspaceId }
         : { scope: "user" };
   const needsWorkspace = destination === "default";
-  const query = useQuery({
+  const query = useWindowQuery({
     ...settingsCmdPaletteOptions(filter),
     enabled: !needsWorkspace || settled,
   });

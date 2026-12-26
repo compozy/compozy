@@ -7,7 +7,10 @@
 // Boundary OUT: predicate semantics (availability suite), hydration, dispatch.
 import { describe, expect, it } from "vitest";
 
+import { SETTINGS_SECTIONS, findSettingsSection } from "@/systems/settings/lib/sections";
 import { commandMatchesQuery } from "../cmd-palette-sections";
+import { eligiblePaletteKeyBinding, paletteKeyBindings } from "../cmd-palette-keymap";
+import { browserDesktopKeymap } from "../browser-shell-key";
 import { buildPaletteRegistry, EMPTY_PALETTE_REGISTRY } from "../cmd-palette-registry";
 import type { CmdPaletteStructuralCatalog } from "../cmd-palette-types";
 
@@ -49,6 +52,79 @@ const context = {
 const base = { context, daemonReachable: true, stale: false, platform: "MacIntel" };
 
 describe("cmd-palette registry projection", () => {
+  it("Should keep a saved physical shortcut ahead of a moved default without taking native Undo", () => {
+    const commands = catalog([
+      { id: "layout.undo", bindings: ["meta+KeyZ"] },
+      { id: "window.close", bindings: ["meta+KeyW"] },
+    ]);
+    const registry = buildPaletteRegistry({
+      ...base,
+      catalog: commands,
+      shortcutOverrides: { "window.close": ["meta+KeyW"] },
+    });
+    const bindings = paletteKeyBindings(registry);
+    const azerty = new KeyboardEvent("keydown", { code: "KeyW", key: "z", metaKey: true });
+    const moved = new KeyboardEvent("keydown", { code: "KeyZ", key: "w", metaKey: true });
+    expect(eligiblePaletteKeyBinding(azerty, bindings, "meta", "none")?.commandId).toBe(
+      "window.close"
+    );
+    expect(eligiblePaletteKeyBinding(azerty, bindings, "meta", "text")).toBeNull();
+    expect(eligiblePaletteKeyBinding(azerty, bindings, "meta", "page")).toBeNull();
+    expect(eligiblePaletteKeyBinding(moved, bindings, "meta", "none")).toBeNull();
+    expect(browserDesktopKeymap(bindings, "meta")).toContainEqual(
+      expect.objectContaining({ code: "KeyW", physical: true })
+    );
+
+    const defaults = paletteKeyBindings(buildPaletteRegistry({ ...base, catalog: commands }));
+    expect(eligiblePaletteKeyBinding(azerty, defaults, "meta", "none")?.commandId).toBe(
+      "layout.undo"
+    );
+    expect(eligiblePaletteKeyBinding(moved, defaults, "meta", "none")?.commandId).toBe(
+      "window.close"
+    );
+  });
+
+  it("Should keep the printed Undo key when a physical alternate was saved on AZERTY", () => {
+    const id = "layout.undo";
+    const registry = buildPaletteRegistry({
+      ...base,
+      catalog: catalog([{ id, bindings: ["meta+KeyZ", "meta+KeyQ"] }]),
+      shortcutOverrides: { [id]: ["layout:meta+KeyZ", "meta+KeyQ"] },
+    });
+    const bindings = paletteKeyBindings(registry);
+    const run = (code: string, key: string) =>
+      eligiblePaletteKeyBinding(
+        new KeyboardEvent("keydown", { code, key, metaKey: true }),
+        bindings,
+        "meta",
+        "none"
+      )?.commandId;
+    expect(run("KeyW", "z")).toBe(id);
+    expect(run("KeyZ", "w")).toBeUndefined();
+    expect(run("KeyQ", "a")).toBe(id);
+    expect(run("KeyA", "q")).toBeUndefined();
+  });
+
+  it("Should keep physical keyboard matching local to the command that saved it", () => {
+    const registry = buildPaletteRegistry({
+      ...base,
+      catalog: catalog([
+        { id: "layout.undo", bindings: ["meta+KeyZ"] },
+        { id: "ext.notes.capture", bindings: ["meta+KeyZ"] },
+      ]),
+      shortcutOverrides: { "ext.notes.capture": ["meta+KeyZ"] },
+    });
+    const bindings = paletteKeyBindings(registry);
+    const printedZ = new KeyboardEvent("keydown", { code: "KeyW", key: "z", metaKey: true });
+    const printedW = new KeyboardEvent("keydown", { code: "KeyZ", key: "w", metaKey: true });
+    expect(eligiblePaletteKeyBinding(printedZ, bindings, "meta", "none")?.commandId).toBe(
+      "layout.undo"
+    );
+    expect(eligiblePaletteKeyBinding(printedW, bindings, "meta", "none")?.commandId).toBe(
+      "ext.notes.capture"
+    );
+  });
+
   it("Should localize core commands and preserve English search, aliases and extension metadata", () => {
     const raw = catalog([
       { alias: "my-close" },
@@ -76,6 +152,24 @@ describe("cmd-palette registry projection", () => {
     const en = buildPaletteRegistry({ ...base, catalog: raw, locale: "en" });
     expect(en.byId.get("window.close")?.title).toBe("Close window");
     expect(en.byId.get("profile.delete")?.arguments[0]?.placeholder).toBe("Profile name");
+  });
+
+  it("Should use every translated Settings page name and retain English search terms", () => {
+    const english = SETTINGS_SECTIONS;
+    const raw = catalog(
+      english.map(({ slug, label }) => ({
+        id: `settings.${slug}`,
+        title: `Settings → ${label}`,
+        section: "Settings",
+      }))
+    );
+    const registry = buildPaletteRegistry({ ...base, catalog: raw, locale: "pt-BR" });
+    for (const { slug, label: englishLabel } of english) {
+      const label = findSettingsSection(slug, "pt-BR")?.label;
+      const command = registry.byId.get(`settings.${slug}`);
+      expect(command?.title).toBe(`Configurações → ${label}`);
+      expect(command?.keywords).toContain(`Settings → ${englishLabel}`);
+    }
   });
 
   it("Should format every chord from the daemon keymap", () => {

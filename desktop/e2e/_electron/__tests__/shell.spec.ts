@@ -8,7 +8,9 @@ import {
   mkdtemp,
   readFile,
   realpath,
+  rename,
   rm,
+  rmdir,
   stat,
   utimes,
   writeFile,
@@ -896,6 +898,55 @@ test("E2E-006: a product page that does not load shows its cause, and Try again 
   await desktop.boot.getByRole("button", { name: "Try again" }).click();
   await expect((await desktop.product()).getByTestId("os-desktop")).toBeVisible();
   await expect.poll(windows).toBe(1);
+});
+
+// A failed handoff must leave one retryable boot window. A successful retry must start the runtime monitor.
+test("E2E-006: retry after a failed product publication restores the runtime monitor", async ({
+  launchDesktop,
+}) => {
+  let gate = "";
+  const desktop = await launchDesktop({
+    prepare: async ({ home, environment }) => {
+      gate = join(home, "publish-product-ready");
+      environment.COMPOZY_DESKTOP_E2E_READY_FILE = gate;
+    },
+  });
+  const path = join(desktop.home, "app.json");
+  const saved = join(desktop.home, "saved-app.json");
+  const record = async () => JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
+  const windows = async () =>
+    await desktop.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
+  await expect(async () => {
+    expect(await record()).toMatchObject({
+      state: "starting",
+      stage: "ready",
+      diagnostic_report: { runtime_version: expect.any(String) },
+    });
+  }).toPass({ timeout: 30_000 });
+
+  // A directory blocks both atomic renames, even when the runner has permission to write the home.
+  await rename(path, saved);
+  await mkdir(path);
+  await writeFile(gate, "ready\n", { flag: "wx", mode: 0o600 });
+  const retry = desktop.boot.getByRole("button", { name: "Try again" });
+  await expect(retry).toBeVisible();
+  expect(await windows()).toBe(1);
+  await expect(async () => {
+    const log = await readFile(join(desktop.home, "logs", "desktop.log"), "utf8");
+    expect(log).toContain("publish bootstrap failure");
+  }).toPass({ timeout: 20_000 });
+  await rmdir(path);
+  await rename(saved, path);
+  await retry.click();
+  await expect((await desktop.product()).getByTestId("os-desktop")).toBeVisible();
+  await expect.poll(windows).toBe(1);
+  expect(await record()).toMatchObject({
+    state: "product",
+    diagnostic_report: { current_error: null },
+  });
+
+  await desktop.cli(["daemon", "stop"]);
+  await expect.poll(async () => (await record()).state).toBe("disconnected");
 });
 
 test("a page that failed to load during a runtime restart returns with the runtime", async ({

@@ -273,7 +273,10 @@ function checksDetail({ checks }: SessionPullRequest, locale: Locale): PullReque
     case "passing":
       return {
         ...line,
-        text: m.session_status_all_passed_checks_passed({ passed: checks.passed }, { locale }),
+        text:
+          checks.passed === 1
+            ? m.session_status_one_check_passed({}, { locale })
+            : m.session_status_all_passed_checks_passed({ passed: checks.passed }, { locale }),
         mark: "check",
       };
     case "none":

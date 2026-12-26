@@ -129,15 +129,13 @@ function SessionQueueHeader({
               { locale }
             )
           : null}
+        {full ? (
+          <>
+            {" · "}
+            <span data-testid="composer-queue-full">{m.composer_full({}, { locale })}</span>
+          </>
+        ) : null}
       </span>
-      {full ? (
-        <>
-          <span aria-hidden="true" className="text-faint">
-            ·
-          </span>
-          <span data-testid="composer-queue-full">{m.composer_full({}, { locale })}</span>
-        </>
-      ) : null}
       <span className="flex-1" />
       {onClearRequested ? (
         <Button

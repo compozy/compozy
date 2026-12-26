@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { X509Certificate } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
+import { setTimeout as delayResponse } from "node:timers/promises";
 import { promisify } from "node:util";
 
 import type { Locator, Page } from "@playwright/test";
@@ -718,6 +719,70 @@ test.describe("Browser of a session", () => {
       await expect(browserStripTab(browser, tabId)).toContainText("Step 2");
     });
 
+    test("returns control and unsaved text after a blocked agent press", async ({
+      appPage,
+      runtime,
+    }) => {
+      const held = createDeferred<string>();
+      site.serve("/hold", held.promise);
+      site.serve(
+        "/draft",
+        browserRowPage(
+          purple,
+          `<button id="press" onmousedown="
+            const request = new XMLHttpRequest();
+            request.open('GET', '/hold', false);
+            request.send();
+          ">Press</button>`,
+          `<button onclick="document.title = document.querySelector('input').value">Read draft</button>`,
+          "<input>"
+        )
+      );
+      const { browser, conversation, subagent, tabId, workspaceId } = await openReviewedSession(
+        appPage,
+        runtime,
+        "/draft"
+      );
+      await conversation.getByRole("button", { name: /^Browser, 1 tab/ }).click();
+      await browserPageOnScreen(browser, purple);
+      const tab = { tab_id: tabId };
+      const control = async () => {
+        const result = await runtime.requestJSON<{
+          control: { owner: string; epoch: number; draining: boolean };
+        }>(`/api/workspaces/${workspaceId}/browsers/${tabId}`);
+        return result.control;
+      };
+      toolOutput(await subagent.call("control", { ...tab, action: "take" }));
+      toolOutput(
+        await subagent.call("act", { ...tab, action: "fill", selector: "input", text: "Draft 42" })
+      );
+      const before = await control();
+      expect(before.owner).toMatch(/^agent:/);
+      const take = browser.getByRole("button", { name: "Take control", exact: true });
+      await expect(take).toBeEnabled();
+      const press = subagent.call("act", { ...tab, action: "click", selector: "#press" });
+      try {
+        await expect.poll(() => site.requests()).toContain("/hold");
+        await take.click();
+        await expect.poll(control).toMatchObject({ epoch: before.epoch + 1, draining: true });
+      } finally {
+        // A synchronous request blocks the renderer during the press, beyond the input deadline.
+        held.resolve(delayResponse(1_500, "released"));
+      }
+      expect((await press).isError).toBe(true);
+      await expect.poll(control).toMatchObject({
+        owner: expect.stringMatching(/^human:/),
+        epoch: before.epoch + 1,
+        draining: false,
+      });
+      await expect(
+        browser.getByRole("status").filter({ hasText: "You have control." })
+      ).toBeVisible();
+      await clickBrowserRow(await browserPageOnScreen(browser, purple), 1);
+      await expect(browserStripTab(browser, tabId)).toContainText("Draft 42");
+      expect(site.requests().filter(path => path === "/draft")).toHaveLength(1);
+    });
+
     // E2E-009
     test("opens links in tabs, blocks a page without a click, and completes a sign-in pop-up", async ({
       appPage,
@@ -836,6 +901,7 @@ test.describe("Browser of a session", () => {
       await browserStripTab(browser, own).getByRole("tab").click();
       const page = await browserPageOnScreen(browser, blue);
       await expectSaved(() => clickBrowserRow(page, 0));
+      expect(site.requests().filter(path => path === "/invoice.csv")).toHaveLength(1);
       await downloads.click();
       await expect(list).toContainText("invoice.csv");
       await expect(save).toHaveCount(0);
@@ -855,6 +921,8 @@ test.describe("Browser of a session", () => {
       expect(savedFiles).toBe(1);
       await expectSaved(() => save.click());
       await expect(save).toHaveCount(0);
+      expect(savedFiles).toBe(2);
+      expect(site.requests().filter(path => path === "/invoice.csv")).toHaveLength(2);
     });
 
     // E2E-015
@@ -949,6 +1017,106 @@ test.describe("Browser of a session", () => {
 
     // Browser quality: the toolbar around a page that the operator uses.
     test.describe("control, load and address", () => {
+      test("opens a tab from Start before the first byte or the last image arrives", async ({
+        appPage,
+        runtime,
+      }) => {
+        const image = createDeferred<string>();
+        const silent = createDeferred<string>();
+        site.serve("/image", image.promise);
+        site.serve("/silent", silent.promise);
+        site.serve(
+          "/partial",
+          browserRowPage(
+            green,
+            `<button onclick="document.title = 'Clicked'">Click</button>`,
+            `<img src="/image" alt="">
+             <script>setTimeout(() => { document.title = "Still here"; }, 35000);</script>`
+          )
+        );
+        await openProject(appPage, runtime);
+        await appPage.goto(runtime.url("/browser"), { waitUntil: "domcontentloaded" });
+        await completeOnboardingIfPrompted(appPage);
+        const browser = appWindow(appPage, "browser");
+        const address = browser.getByRole("combobox", { name: "Address" });
+        const stalled = browser
+          .getByRole("status")
+          .filter({ hasText: `Still loading ${new URL(site.url("/")).host}` });
+        const stop = browser.getByRole("button", { name: "Stop", exact: true }).last();
+        try {
+          await address.fill(site.url("/partial"));
+          await address.press("Enter");
+          const page = await browserPageOnScreen(browser, green);
+          await clickBrowserRow(page, 0);
+          await expect(activeTab(browser)).toContainText("Clicked");
+          await expect(stalled).toBeVisible({ timeout: 20_000 });
+          // The page must stay usable past the former 30-second open deadline.
+          await expect(activeTab(browser)).toContainText("Still here", { timeout: 35_000 });
+          await expect(stalled).toBeVisible();
+          await clickBrowserRow(page, 0);
+          await expect(activeTab(browser)).toContainText("Clicked");
+          await stop.click();
+          await expect(stalled).toHaveCount(0);
+
+          await browser.getByRole("button", { name: "New tab", exact: true }).click();
+          await expect(activeTab(browser)).toHaveCount(0);
+          await address.fill(site.url("/silent"));
+          await address.press("Enter");
+          await expect(stripTabs(browser)).toHaveCount(2);
+          await expect(address).toHaveValue(site.url("/silent"));
+          await expect(stalled).toBeVisible({ timeout: 20_000 });
+          await stop.click();
+          await expect(stalled).toHaveCount(0);
+          await expect(stripTabs(browser)).toHaveCount(2);
+        } finally {
+          image.resolve("");
+          silent.resolve("");
+        }
+      });
+
+      test("reloads a streamed receipt without submitting the order again", async ({
+        appPage,
+        runtime,
+      }) => {
+        const requests: { method: string | undefined; bytes: number }[] = [];
+        site.serve(
+          "/order",
+          browserRowPage(
+            blue,
+            `<form method="post" action="/receipt">
+              <input type="hidden" name="item" value="milk"><button>Order</button>
+            </form>`
+          )
+        );
+        site.serve("/receipt", (_, request) => {
+          requests.push({
+            method: request.method,
+            bytes: Number(request.headers["content-length"] ?? 0),
+          });
+          return browserRowPage(
+            request.method === "POST" ? green : purple,
+            "<p>Order received</p>"
+          );
+        });
+        const workspaceId = await openProject(appPage, runtime);
+        const tabId = await openOperatorPage(runtime, workspaceId, "/order");
+        const browser = await showWorkspacePage(appPage, runtime, tabId);
+        const address = browser.getByRole("combobox", { name: "Address" });
+        const form = await browserPageOnScreen(browser, blue);
+        await expect(address).toHaveValue(site.url("/order"));
+
+        await clickBrowserRow(form, 0);
+        await browserPageOnScreen(browser, green);
+        await expect(address).toHaveValue(site.url("/receipt"));
+        const order = { method: "POST", bytes: "item=milk".length };
+        expect(requests).toEqual([order]);
+
+        await browser.getByRole("button", { name: "Reload", exact: true }).click();
+        await browserPageOnScreen(browser, purple);
+        await expect(address).toHaveValue(site.url("/receipt"));
+        expect(requests).toEqual([order, { method: "GET", bytes: 0 }]);
+      });
+
       // E2E-004
       test("keeps a page with an endless request usable, and Stop ends the load", async ({
         appPage,
@@ -970,6 +1138,9 @@ test.describe("Browser of a session", () => {
         const browser = await showWorkspacePage(appPage, runtime, tabId);
         await browserPageOnScreen(browser, blue);
         const address = browser.getByRole("combobox", { name: "Address" });
+        const back = browser.getByRole("button", { name: "Back", exact: true });
+        await expect(address).toHaveValue(site.url("/home"));
+        await expect(back).toBeDisabled();
         await address.fill(site.url("/slow"));
         await address.press("Enter");
 
@@ -986,6 +1157,11 @@ test.describe("Browser of a session", () => {
         await expect(browser.getByRole("button", { name: "Reload", exact: true })).toBeEnabled();
         await browserPageOnScreen(browser, green);
         endless.resolve("");
+        await expect(back).toBeEnabled();
+        await back.click();
+        await browserPageOnScreen(browser, blue);
+        await expect(address).toHaveValue(site.url("/home"));
+        await expect(back).toBeDisabled();
       });
 
       // E2E-005
@@ -1427,6 +1603,7 @@ test.describe("Streamed browser scale", () => {
 
 // These cases measure and use a real stream. The title also selects them for the density 2 project.
 test.describe("Streamed browser scale and motion", () => {
+  const blue = "#1d4ed8";
   const green = "#15803d";
   let site: BrowserTestSite;
 
@@ -1504,7 +1681,6 @@ test.describe("Streamed browser scale and motion", () => {
   // E2E-002 of Browser Quality (US-003.EC-4).
   test("keeps the last picture while the stream connects again", async ({ appPage, runtime }) => {
     const { show } = await projectBrowsers(appPage, runtime);
-    const blue = "#1d4ed8";
     const paint = `document.body.style.background='${blue}'`;
     site.serve("/lost", browserRowPage(green, `<button onclick="${paint}">Blue</button>`));
     let dropStream: (() => Promise<void>) | undefined;
@@ -1606,6 +1782,38 @@ test.describe("Streamed browser scale and motion", () => {
         );
       })
       .toBe(true);
+  });
+
+  test("keeps annotation tools open after the pointer leaves the page on each link", async ({
+    appPage,
+    runtime,
+  }) => {
+    const { show } = await projectBrowsers(appPage, runtime);
+    await installStreamTrace(appPage);
+    // A frame from the preceding tab must not satisfy the next page's color check.
+    for (const [name, color, conditions] of [
+      ["local", green, {}],
+      ["link-120ms-20mbit", blue, { latencyMs: 60, megabitsPerSecond: 20 }],
+    ] as const) {
+      await test.step(name, async () => {
+        const path = `/${name}`;
+        site.serve(path, browserRowPage(color, '<button style="height:90vh">Review</button>'));
+        await setStreamConditions(appPage, conditions);
+        await show(path);
+        const browser = appWindow(appPage, "browser");
+        const page = await browserPageOnScreen(browser, color);
+        await page.hover();
+        await browser.getByRole("button", { name: "Annotate", exact: true }).click();
+        const tools = appPage.getByRole("complementary", { name: "Annotation tools" });
+        const comment = tools.getByRole("textbox", { name: "Comment", exact: true });
+        await comment.fill("Check the total");
+        await browser.getByRole("img", { name: "Visual annotation" }).click();
+        await expect(tools).toContainText("1 element");
+        await expect(comment).toHaveValue("Check the total");
+        await tools.getByRole("button", { name: "Cancel annotation", exact: true }).click();
+        await expect(tools).toHaveCount(0);
+      });
+    }
   });
 
   // E2E-014 of Browser Quality. The times are a report, because CI runners share their CPU.

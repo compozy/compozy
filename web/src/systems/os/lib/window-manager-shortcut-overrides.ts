@@ -4,7 +4,10 @@
  */
 import { type Locale, getLocale } from "@compozy/i18n";
 import {
+  coveringShortcutFamily,
+  LAYOUT_SHORTCUT_PREFIX,
   parseEffectiveChords,
+  shortcutCode,
   parseShortcutChord,
   parseShortcutRange,
   SHORTCUT_RANGE_FAMILIES,
@@ -14,6 +17,22 @@ import {
   type ShortcutMap,
 } from "./window-manager-shortcuts";
 import { withoutRetiredShortcuts } from "./window-manager-retired-shortcuts";
+import type { WindowManagerSettingsSection } from "./window-manager-settings-section";
+
+/** Preserve the keyboard layout of an inherited default across subsequent edits and reloads. */
+export function appendShortcutAlternate(
+  section: WindowManagerSettingsSection,
+  commandId: string,
+  chord: string
+): ShortcutBinding {
+  const { shortcuts, shortcutDefaults, effectiveShortcuts } = section.config;
+  const stored = shortcuts[commandId];
+  const inherited = effectiveShortcuts[commandId] ?? shortcutDefaults[commandId] ?? [];
+  const followLayout = section.layoutShortcuts && !coveringShortcutFamily(commandId, shortcuts);
+  const current =
+    stored ?? (followLayout ? inherited.map(code => LAYOUT_SHORTCUT_PREFIX + code) : inherited);
+  return current.some(member => shortcutCode(member) === chord) ? current : [...current, chord];
+}
 
 /**
  * Each override as member bindings. Entries run in id order, so a family range
@@ -27,7 +46,7 @@ export function expandShortcutOverrides(overrides: ShortcutMap): Record<string, 
     const family = SHORTCUT_RANGE_FAMILIES.find(candidate => candidate.action === actionId);
     if (!family) {
       expanded[actionId] = binding.flatMap(member => {
-        const parsed = parseShortcutChord(member);
+        const parsed = parseShortcutChord(shortcutCode(member));
         return parsed ? [parsed.canonical] : [];
       });
       continue;

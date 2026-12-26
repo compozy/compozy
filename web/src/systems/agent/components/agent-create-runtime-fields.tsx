@@ -108,7 +108,7 @@ export function AgentCreateRuntimeFields({
         ) : null}
         <RuntimeSelector
           ariaLabelledby="agent-create-runtime-label"
-          className="w-full justify-start bg-card shadow-card [&>svg:last-child]:ml-auto"
+          variant="field"
           disabled={providersLoading || providerOptions.length === 0}
           loading={modelCatalogLoading}
           models={runtimeModels}

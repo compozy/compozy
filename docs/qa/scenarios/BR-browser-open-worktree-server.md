@@ -53,6 +53,8 @@ Browser Quality · S12 · US-015, US-022 · E2E-013
 19. Open a name that does not exist, a page without a network and an address that a hook blocks.
     Verify a different icon and title for each one. The blocked page shows **Go back** and no **Retry**.
 20. Open an HTTPS server on `localhost` with a self-signed certificate, on a streamed page and on **This computer**.
+    - As an agent, navigate from a working native page to this server before you trust its certificate.
+      Compare the error code and address in `compozy__browser_navigate` and `compozy__browser_get`. Verify that navigation reports HTTP status zero.
     - Start with a new Incognito tab. Verify that the first request shows the certificate error.
     - Compare the fingerprint with the certificate file. Select **Trust and open**. Verify that the page loads.
     - Repeat after the agent that opened the tab releases control. Verify that the agent does not regain control.

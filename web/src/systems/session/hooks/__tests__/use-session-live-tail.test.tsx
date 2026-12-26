@@ -1564,7 +1564,16 @@ describe("useSessionLiveTail", () => {
     );
     const { result, sources, queryClient, waitForSource } = renderLiveTail();
     await waitFor(() => expect(result.current.messages).toHaveLength(1));
-    const read = vi.fn(async () => "servers");
+    let release!: () => void;
+    const firstRead = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const aborted = vi.fn();
+    const read = vi.fn(async ({ signal }: { signal: AbortSignal }) => {
+      signal.addEventListener("abort", aborted, { once: true });
+      await firstRead;
+      return "servers";
+    });
     const observer = new QueryObserver(queryClient, {
       queryKey: sessionKeys.mcp(WORKSPACE_ID, SESSION_ID),
       queryFn: read,
@@ -1606,6 +1615,13 @@ describe("useSessionLiveTail", () => {
     emitTurn(sources[0], 2, [first]);
     await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
     emitTurn(sources[0], 3, [first]);
+    await waitFor(() =>
+      expect(JSON.stringify(result.current.messages.at(-1))).toContain("Answer 3")
+    );
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(aborted).not.toHaveBeenCalled();
+    release();
+    await waitFor(() => expect(observer.getCurrentResult().isFetching).toBe(false));
     emitTurn(sources[0], 4, [first, second]);
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
 

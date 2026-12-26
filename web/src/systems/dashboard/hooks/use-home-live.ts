@@ -57,7 +57,7 @@ function activityFilterFor(workspaceId: string, lensKey: string): HomeActivityFi
 }
 
 function defaultEventSourceFactory(url: string): HomeLiveEventSource {
-  return createStreamEventSource(url);
+  return createStreamEventSource(url, { transport: "websocket" });
 }
 
 type QueryClient = ReturnType<typeof useQueryClient>;

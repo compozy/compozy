@@ -25,6 +25,11 @@ import { sessionSelectionLogic, type SessionSelectionStore } from "./use-session
 /** Stands in for the store on a board rendered without a selection (prototypes, menus-off tests). */
 const DETACHED_SELECTION = sessionSelectionLogic.createStore();
 
+export function useSelectedBoardRows() {
+  const store = use(SessionsBoardSelectionStoreContext);
+  return useSelector(store ?? DETACHED_SELECTION, snapshot => snapshot.context.selectedIds);
+}
+
 /**
  * Shift-click ranges inside the card's own column, in its on-screen order. An
  * anchor in another column starts a new range at the clicked card, as an anchor

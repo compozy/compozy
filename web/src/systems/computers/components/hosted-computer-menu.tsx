@@ -5,7 +5,7 @@ import { ChevronDown } from "@compozy/ui/icons";
 
 import { cn, Popover, PopoverContent, PopoverTrigger, Spinner, StatusDot } from "@compozy/ui";
 
-import type { ComputerFixture, HostedPeerFixture } from "../mocks/remote-computers-fixtures";
+import type { ComputerFixture, HostedPeerFixture } from "../lib/remote-computers-types";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 import { PhoneComputerMenu } from "./phone-computer-menu";
 

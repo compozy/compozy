@@ -22,7 +22,7 @@ const CHEVRON_CLASS =
 /**
  * The transcript's disclosure trigger: a controlled toggle whose body the
  * caller renders (and points at with `aria-controls`). `row` is the tool/work
- * line — the kind glyph rests in the 18px well and hands its place to a
+ * line — the kind glyph rests in the 20px well and hands its place to a
  * chevron on hover, focus, or open, so the line never grows a trailing
  * control; `turn` is the quiet turn-fold sentence with a leading chevron. Use
  * `Disclosure` instead when the fold should own its own panel.
@@ -50,7 +50,7 @@ export function TranscriptDisclosure({
         "group/disclosure min-w-0 max-w-full",
         turn
           ? "-ms-0.5 inline-flex items-center gap-1 rounded-xs px-1 py-px text-transcript-body text-subtle tabular-nums"
-          : "inline-flex min-h-transcript-line w-fit items-center gap-transcript-inline-gap rounded-md px-1 text-start text-small-body text-subtle",
+          : "inline-flex min-h-transcript-line w-fit items-center gap-2 rounded-md px-1 text-start text-small-body text-subtle",
         !reduced && "transition-colors duration-base ease-out",
         turn ? "hover:text-fg" : "hover:text-muted-foreground",
         "focus-visible:shadow-focus-ring focus-visible:outline-none",

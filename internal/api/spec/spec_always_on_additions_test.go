@@ -176,6 +176,9 @@ var alwaysOnHardeningAdditions = []struct {
 	// Session catalog stream notifications carry the permission request they announce.
 	{"#/paths/~1api~1sessions~1catalog-stream", []string{"action", "kind", "resource"}},
 	// #2141: the attention bell can carry the repair target of an ended MCP OAuth grant.
+	{"#/components/schemas/AttentionNotificationPayload", []string{
+		"detail_source", "retired_hook_count", "floating_to_tabs", "minimized_to_tabs", "pins_dropped",
+	}},
 	{"#/components/schemas/AttentionNotificationPayload", []string{"mcp_auth"}},
 	// The attention bell can name and open the subject of a notice that has no session.
 	{"#/components/schemas/AttentionNotificationPayload", []string{"action", "resource"}},

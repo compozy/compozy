@@ -38,7 +38,8 @@ export function rangeLabel(range: JournalRange, locale: Locale = getLocale()) {
     new Date(date).toLocaleString(locale, {
       month: "short",
       day: "numeric",
-      hour: "numeric",
+      hour: "2-digit",
+      hourCycle: "h23",
       minute: "2-digit",
     });
   return [

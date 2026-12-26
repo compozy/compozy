@@ -5,8 +5,7 @@ import {
   needsYouItemKey,
   permissionCardModel,
   permissionDecisionBody,
-  questionAnswerBody,
-  questionCardModel,
+  type StepAnswer,
   QUESTION_INTERACTION_KIND,
   type InteractionAnswerResult,
   type InteractionReader,
@@ -20,6 +19,7 @@ import { isSuspended, toComputerApiError } from "@/data/api-error";
 import { CONNECTING_COMPUTER_STATUS, type NeedsYouApi, type RequestTarget } from "@/data/needs-you";
 
 import { problemOf, refusedState, type AnswerProblem } from "./answer-refusal";
+import { prepareQuestionAnswer } from "./question-answer";
 import { byAge, withLastKnown } from "./request-queue";
 
 /** `watch` reports each change. This slow poll covers a change that it missed. */
@@ -39,7 +39,11 @@ export type AnswerPhase =
   /** `answer` is the decision or the text that this phone sent. Null when it did not win. */
   | { kind: "settled"; state: InteractionState; answer: string | null };
 
-export type QuestionAnswer = { choiceIndex: number } | { text: string };
+export type QuestionDraft = { step: number; answers: (StepAnswer | undefined)[] };
+export type QuestionAnswer =
+  | { choiceIndex: number }
+  | { text: string }
+  | Pick<QuestionDraft, "answers">;
 
 /** A request with its transcript details and the state of its answer. */
 export interface NeedsYouEntry {
@@ -47,7 +51,8 @@ export interface NeedsYouEntry {
   permission: PermissionRequest | null;
   phase: AnswerPhase;
   /** Text of the answer field. It stays while the text is sent and after a failure. */
-  draft: string;
+  draft: string | QuestionDraft;
+  canAnswerSet?: boolean;
 }
 
 interface NamedComputer {
@@ -65,7 +70,8 @@ export interface NeedsYouSnapshot {
   touched: readonly NeedsYouEntry[];
   phases: ReadonlyMap<string, AnswerPhase>;
   /** Unsent answer texts by request. */
-  drafts: ReadonlyMap<string, string>;
+  drafts: ReadonlyMap<string, NeedsYouEntry["draft"]>;
+  canAnswerSet?: NeedsYouApi["canAnswerSet"];
   offlineComputers: readonly NamedComputer[];
   /** Online computers whose last read failed. Their requests are the last known ones. */
   unreadComputers: readonly NamedComputer[];
@@ -85,16 +91,9 @@ export type RequestLookup =
 /** Runs the biometric check when one is due. False stops the answer. */
 export type ConfirmAnswer = () => Promise<boolean>;
 
-export const TEXT_ANSWER_CHOICE = "text";
-
 const IDLE: AnswerPhase = { kind: "idle", problem: null };
 /** The computer refused the answer because the request changed first. */
 const HTTP_CONFLICT = 409;
-
-/** The ID of a question choice in `AnswerPhase.choice`. */
-export function questionChoiceId(index: number): string {
-  return `choice:${index}`;
-}
 
 export function requestTarget(item: NeedsYouItem): RequestTarget {
   return {
@@ -138,7 +137,7 @@ export class NeedsYouStore {
   private readonly listeners = new Set<() => void>();
   private readonly now: () => number;
   private readonly phases = new Map<string, AnswerPhase>();
-  private readonly drafts = new Map<string, string>();
+  private readonly drafts = new Map<string, NeedsYouEntry["draft"]>();
   /** Requests with an answer from this phone. They stay visible after they leave the queue. */
   private readonly touched = new Map<string, NeedsYouEntry>();
   private readonly dismissed = new Set<string>();
@@ -169,6 +168,7 @@ export class NeedsYouStore {
 
   constructor(private readonly deps: NeedsYouStoreDeps) {
     this.now = deps.now ?? Date.now;
+    this.snapshot.canAnswerSet = deps.api.canAnswerSet;
   }
 
   subscribe = (listener: () => void) => {
@@ -187,7 +187,7 @@ export class NeedsYouStore {
   }
 
   /** Keeps the text of the answer field. The queue and the transcript show the same text. */
-  setDraft = (entry: NeedsYouEntry, text: string) => {
+  setDraft = (entry: NeedsYouEntry, text: NeedsYouEntry["draft"]) => {
     this.drafts.set(entry.item.key, text);
     this.publish();
   };
@@ -231,20 +231,15 @@ export class NeedsYouStore {
     );
   }
 
-  /** Answers a question with one choice or one text (US-019). */
+  /** Only a complete answer reaches the biometric check and the computer. */
   answer(
     entry: NeedsYouEntry,
     answer: QuestionAnswer,
     confirm: ConfirmAnswer
   ): Promise<AnswerPhase> {
-    const card = questionCardModel(entry.item.interaction);
-    const body = questionAnswerBody(card, answer);
-    if (!body) return Promise.resolve(this.phaseOf(entry.item.key));
-    const byChoice = "choiceIndex" in answer;
-    const choice = byChoice ? questionChoiceId(answer.choiceIndex) : TEXT_ANSWER_CHOICE;
-    const text = byChoice
-      ? (card.choices.find(option => option.index === answer.choiceIndex)?.label ?? null)
-      : answer.text.trim();
+    const prepared = prepareQuestionAnswer(entry, answer);
+    if (!prepared) return Promise.resolve(this.phaseOf(entry.item.key));
+    const { body, choice, text } = prepared;
     return this.send(entry, choice, text, confirm, target => this.deps.api.answer(target, body));
   }
 
@@ -270,7 +265,15 @@ export class NeedsYouStore {
           interaction,
         };
         const answer = answerStateOf(this.snapshot, key);
-        return { status: "found", entry: { item, permission, ...answer } };
+        return {
+          status: "found",
+          entry: {
+            item,
+            permission,
+            ...answer,
+            canAnswerSet: this.deps.api.canAnswerSet?.(target.computerId),
+          },
+        };
       }
       const question = record.read.kind === QUESTION_INTERACTION_KIND;
       return { status: "outcome", state, question };
@@ -434,6 +437,7 @@ export class NeedsYouStore {
   private withAnswer = (entry: NeedsYouEntry): NeedsYouEntry => ({
     ...entry,
     phase: this.phaseOf(entry.item.key),
+    canAnswerSet: this.deps.api.canAnswerSet?.(entry.item.computerId),
     draft: this.drafts.get(entry.item.key) ?? "",
   });
 

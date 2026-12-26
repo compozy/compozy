@@ -9,7 +9,7 @@ import {
   cn,
 } from "@compozy/ui";
 
-import { SESSION_LIST_BAR_CLASS } from "../../lib/session-list-bar-class";
+import { SESSION_LIST_TOOLBAR_CLASS } from "../../lib/session-list-bar-class";
 import { SESSION_SIDEBAR_MIN_WIDTH } from "../../lib/session-sidebar-width";
 import {
   SESSION_BRANCH_FRAME,
@@ -41,7 +41,7 @@ function pick<T>(widths: readonly T[], position: number): T {
   return widths[position % widths.length];
 }
 
-/** A placeholder for a title, location and runtime. A branch shares the location line. */
+/** A placeholder for a title, location and runtime. A branch shares the location or runtime line. */
 function SessionRowSkeleton({
   position,
   branch = false,
@@ -51,6 +51,13 @@ function SessionRowSkeleton({
   branch?: boolean;
   showLocation?: boolean;
 }) {
+  const count = branch ? (
+    <span
+      className={cn(SESSION_ROW_TRAILING_FRAME, !showLocation && "@max-[224px]/row:order-first")}
+    >
+      <Skeleton className="h-5 w-10 rounded-pill" />
+    </span>
+  ) : null;
   return (
     <div aria-hidden="true" data-slot="session-list-row-skeleton" className={SESSION_ROW_FRAME}>
       <span className={SESSION_ROW_TARGET_FRAME}>
@@ -65,26 +72,26 @@ function SessionRowSkeleton({
         </span>
       </span>
       <span className={cn(SESSION_ROW_DETAILS_FRAME, "flex flex-col")}>
-        {showLocation || branch ? (
+        {showLocation ? (
           <span className="flex items-center gap-2">
-            {showLocation ? (
-              <span className={SESSION_ROW_LOCATION_FRAME}>
-                <Skeleton className="size-4 shrink-0 rounded-xs" />
-                <SkeletonText className={pick(AGENT_WIDTHS, position + 1)} />
-              </span>
-            ) : null}
-            {branch ? (
-              <span className={SESSION_ROW_TRAILING_FRAME}>
-                <Skeleton className="h-5 w-10 rounded-pill" />
-              </span>
-            ) : null}
+            <span className={SESSION_ROW_LOCATION_FRAME}>
+              <Skeleton className="size-4 shrink-0 rounded-xs" />
+              <SkeletonText className={pick(AGENT_WIDTHS, position + 1)} />
+            </span>
+            {count}
           </span>
         ) : null}
-        <span className="flex min-w-0">
+        <span
+          className={cn(
+            "flex min-w-0",
+            branch && !showLocation && "@max-[224px]/row:flex-col @max-[224px]/row:gap-1"
+          )}
+        >
           <span className={SESSION_ROW_WHO_FRAME}>
             <Skeleton className="size-4 shrink-0 rounded-xs" />
             <SkeletonText className={pick(AGENT_WIDTHS, position)} />
           </span>
+          {!showLocation ? count : null}
         </span>
       </span>
     </div>
@@ -213,11 +220,17 @@ function SessionSubagentRowSkeleton({ position }: { position: number }) {
   return (
     <TreeBranchNode aria-hidden="true" className={SESSION_BRANCH_NODE_FRAME}>
       <div className={SUBAGENT_ROW_FRAME}>
-        <span className="flex justify-center">
+        <span className="flex h-5 items-center justify-center self-start">
           <Skeleton className="size-2 rounded-full" />
         </span>
-        <SkeletonText className={pick(TITLE_WIDTHS, position)} />
-        <span className="text-eyebrow">
+        <span className="flex min-w-0 flex-col gap-1">
+          <SkeletonText className={cn("leading-5", pick(TITLE_WIDTHS, position))} />
+          <span className="flex min-w-0 items-center gap-1.5 text-eyebrow">
+            <Skeleton className="size-4 shrink-0 rounded-xs" />
+            <SkeletonText className={pick(AGENT_WIDTHS, position)} />
+          </span>
+        </span>
+        <span className="self-start text-eyebrow leading-5">
           <SkeletonText className="w-6" />
         </span>
       </div>
@@ -252,14 +265,20 @@ export function SessionSidebarSkeleton() {
       className="flex h-full w-full flex-col overflow-hidden bg-sunken"
     >
       <div
-        className="flex h-full w-full flex-col pt-1.5"
+        className="@container/sessions flex h-full w-full flex-col pt-1.5"
         style={{ minWidth: SESSION_SIDEBAR_MIN_WIDTH }}
       >
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className={SESSION_LIST_BAR_CLASS}>
-            <Skeleton className="h-button-sm w-20 rounded-md" />
-            <Skeleton className="ml-auto size-button-icon-sm shrink-0 rounded-md" />
-            <Skeleton className="size-button-icon-sm shrink-0 rounded-md" />
+          <div className={SESSION_LIST_TOOLBAR_CLASS}>
+            {ROW_POSITIONS.slice(0, 8).map(index => (
+              <Skeleton
+                key={index}
+                className={cn(
+                  "size-button-icon-sm shrink-0 rounded-md @max-[225px]/sessions:size-6",
+                  index === 4 && "ms-auto"
+                )}
+              />
+            ))}
           </div>
           <div className="px-3 pb-1.5">
             <Skeleton className="h-search w-full rounded-md" />

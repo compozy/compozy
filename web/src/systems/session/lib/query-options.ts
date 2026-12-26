@@ -45,6 +45,8 @@ import { mirrorSessionDetailToScoped, mirrorSessionScopedToDetail } from "./sess
 import { withSessionComputer, withSessionsComputer } from "./session-row-ref";
 
 export const SESSION_DETAIL_STALE_TIME_MS = 2_000;
+// A catalog change still invalidates a cached title immediately.
+export const SESSION_NAME_STALE_TIME_MS = 60_000;
 export const SESSION_OWNER_STALE_TIME_MS = 30_000;
 
 /**

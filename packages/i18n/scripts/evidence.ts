@@ -128,6 +128,9 @@ async function measure(temp: string) {
     clientTransforms: bundle.transforms,
     startupBytes: bundle.startupBytes,
     startupGzipBytes: bundle.startupGzipBytes,
+    shellBytes: bundle.shellBytes,
+    shellGzipBytes: bundle.shellGzipBytes,
+    shellFiles: bundle.shellFiles,
   };
   writeFileSync(join(evidence, "i18n-generation.json"), JSON.stringify(metrics, null, 2));
   const summary =

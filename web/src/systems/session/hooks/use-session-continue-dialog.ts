@@ -1,6 +1,9 @@
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { hasActivePrompt } from "../lib/session-running";
+import { sessionScopedDetailOptions } from "../lib/query-options";
 
 import type { RuntimeSpeed } from "@/lib/api-contract";
 import { isRemoteComputerId } from "@/lib/computer-scope";
@@ -57,6 +60,40 @@ export interface UseSessionContinueDialogInput {
   placement: SessionDerivePlacementHandlers;
 }
 
+function useContinueSourceTurn(
+  source: SessionPayload,
+  open: boolean,
+  replaceSource: boolean,
+  preview: ReturnType<typeof useSessionDerivePreview>
+) {
+  // The measurement only informs Continue; when it failed or timed out the request still goes.
+  // The host keeps the original source snapshot. Follow only the source that the preview reported as busy.
+  const busyPreview = replaceSource && preview.preview?.source_turn_in_progress === true;
+  const liveSource = useQuery({
+    ...sessionScopedDetailOptions(
+      source.id,
+      { profile: source.profile_name },
+      {
+        enabled: open && busyPreview,
+        computerId: source.computerId,
+      }
+    ),
+    staleTime: 0,
+    select: hasActivePrompt,
+  });
+  // Wait for a fresh read. If that read fails, the daemon still checks the turn on submit.
+  const waitingForTurn =
+    busyPreview &&
+    (!liveSource.isFetchedAfterMount || (!liveSource.isError && liveSource.data === true));
+  return {
+    waitingForTurn,
+    previewView:
+      busyPreview && !waitingForTurn && "turnInProgress" in preview.view
+        ? { ...preview.view, turnInProgress: false }
+        : preview.view,
+  };
+}
+
 /**
  * Continue-dialog state: agent (defaulted), an explicit runtime XOR a declared
  * route, an optional first message, the measured
@@ -111,8 +148,13 @@ export function useSessionContinueDialog({
     locale
   );
   const isSubmitting = mutation.isPending;
-  // The measurement only informs Continue; when it failed or timed out the request still goes.
-  const canSubmit = !isSubmitting && preview.settled && agent !== undefined;
+  const { waitingForTurn, previewView } = useContinueSourceTurn(
+    source,
+    open,
+    replaceSource,
+    preview
+  );
+  const canSubmit = !isSubmitting && !waitingForTurn && preview.settled && agent !== undefined;
 
   const selectAgent = (next: string) => {
     setChosenAgent(next);
@@ -174,7 +216,8 @@ export function useSessionContinueDialog({
     onRouteChange: setRoute,
     message,
     onMessageChange: setMessage,
-    previewView: preview.view,
+    previewView,
+    waitingForTurn,
     retryPreview: preview.retry,
     submitError: (runtimeValidationRequested ? selection.error : null) ?? submitError,
     isSubmitting,

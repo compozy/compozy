@@ -28,7 +28,7 @@ import { cn } from "../../lib/utils";
 import { useDocumentTheme } from "./hooks/use-document-theme";
 import { KindIcon } from "./kind-icon";
 import { providerKindIconRegistry } from "./kind-icon-registry";
-import { SpriteIcon } from "./sprite-icon";
+import { SpriteIcon, type SpriteIconProps } from "./sprite-icon";
 import { StatusDot, type StatusDotTone } from "./status-dot";
 
 /** The accompanying signal: `unknown` makes no claim and `needs-you` wears its own mark. */
@@ -58,7 +58,7 @@ export interface AgentAvatarProps extends Omit<React.ComponentProps<"span">, "ch
   /** Surface the badges cut into, so their outline matches what sits behind them. */
   surfaceClassName?: string;
   /** The Lucide sprite an `icon` appearance reads from. */
-  spriteUrl?: string;
+  spriteUrl?: SpriteIconProps["spriteUrl"];
 }
 
 function GeneratedMark({
@@ -108,7 +108,7 @@ function SymbolMark({
 }: {
   appearance: Exclude<AgentAvatarAppearance, { avatar: "generated" }>;
   size: number;
-  spriteUrl?: string;
+  spriteUrl?: SpriteIconProps["spriteUrl"];
 }) {
   const theme = useDocumentTheme();
   const color = appearance.color ?? FALLBACK_SYMBOL_COLOR;

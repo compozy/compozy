@@ -25,7 +25,7 @@ export interface SearchInputProps extends Omit<
 
 /**
  * Compact toolbar search — `--height-search` (26px) is level with the `sm`
- * toolbar buttons and the PillGroup / RouteNav segments. Eyebrow type + leading-none keep icon and text centered
+ * toolbar buttons and the PillGroup segments. Eyebrow type + leading-none keep icon and text centered
  * without clipping. Focus strengthens the border and draws the 2 px ring.
  *
  * The native search cancel glyph is suppressed (it paints browser blue/white,

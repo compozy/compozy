@@ -77,3 +77,8 @@ The paired Chromium job measures main-thread time during pagination and live upd
 
 
 QA impact 2026-12-15 (session labels): Kanban label columns maintain isolated per-column infinite pagination buffers (`Load more`) keyed by `label_bucket` and `label_catalog_revision`, ignore stale responses after reorder/reconnect, and show read-only archived label columns only when matching roots exist. Owning coverage: UT-009 (`use-sessions-board-multi-pages.test.tsx`), E2E-006 (`sessions-board.spec.ts`).
+
+## Large columns
+
+1. Load three pages in one column. Scroll to the last card and confirm that older cards leave the DOM.
+2. Fold the column. Confirm that all of its cards leave the DOM and its count stays visible.

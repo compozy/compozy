@@ -9,7 +9,7 @@ import { isQuestion } from "./request-entry";
 interface RequestActions {
   onDecide?(decision: string): void;
   onAnswer?(answer: QuestionAnswer): void;
-  onDraft?(text: string): void;
+  onDraft?(text: NeedsYouEntry["draft"]): void;
 }
 
 export interface RequestCardProps extends RequestActions {
