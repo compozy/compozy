@@ -21,6 +21,7 @@ import type { SendFeedback } from "./send-feedback";
 import { SendModeMenu } from "./send-mode-menu";
 import { openCommands, type SlashCommand } from "./slash-commands";
 import { SlashMenu } from "./slash-menu";
+import { WorktreeNotice, type WorktreeNoticeProps } from "./worktree-notice";
 
 export type { ImageSource };
 
@@ -36,6 +37,7 @@ export interface ComposerProps {
   notice?: ComposerNotice | null;
   /** What the computer did with the last message. */
   feedback?: SendFeedback | null;
+  worktree?: WorktreeNoticeProps;
   /** Messages that wait for the running turn. */
   queued?: readonly QueuedPrompt[];
   /** A turn runs, so a queued message can join it. */
@@ -88,6 +90,7 @@ export function Composer({
   images,
   notice = null,
   feedback = null,
+  worktree,
   queued = NO_QUEUED,
   canSteer = false,
   editing = false,
@@ -126,6 +129,7 @@ export function Composer({
 
   return (
     <View className="gap-2 bg-background px-3 pt-2" style={{ paddingBottom: bottomInset + 8 }}>
+      {worktree && <WorktreeNotice {...worktree} />}
       <ComposerStatus
         turnRunning={turnRunning}
         stopping={stopping}

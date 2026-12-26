@@ -28,3 +28,14 @@ retain their existing contracts. New worktree creation must reach ready before a
 session can bind. Targeted runtime evidence is recorded in [the binding report](../reports/2026-10-28-issue-992-session-binding.md);
 current-head browser/CI results and review dispositions are recorded in [PR #1002](https://github.com/compozy/compozy/pull/1002).
 Historical passes do not validate the added path.
+
+### Return to the project after removal
+
+1. Remove the worktree of a stopped, unarchived session. Repeat with a checkout deleted outside CompozyOS.
+2. Read session detail. Confirm `worktree_missing`, the original binding and the registered name. Check that an unrelated lookup failure sets no missing flag.
+3. On Web, attempt send, resume and fork separately. Verify that each refusal preserves history and shows no internal error.
+4. Select the missing worktree in the session header. Cancel and check that the binding remains.
+5. Confirm **Use project root**. Repeat the original operation. Check the project directory, the session identity and the transcript.
+6. With Claude and Codex, record native resume or bounded replay separately from transcript continuity. Check the directory change notice.
+
+QA impact 2026-12-26 (#2595). Not walked.
