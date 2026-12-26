@@ -446,9 +446,3 @@ type SessionHistoryCleanupStartResponse struct {
 	Plan SessionHistoryCleanupPlan `json:"plan"`
 	Run  SessionHistoryCleanupRun  `json:"run"`
 }
-
-// SessionHistoryCleanupWorkspace is a daemon API value.
-type SessionHistoryCleanupWorkspace struct {
-	WorkspaceID string `json:"workspace_id"`
-	Total       int    `json:"total"`
-}
