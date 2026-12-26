@@ -61,27 +61,18 @@ func (o *configOverlay) restrictProjectSettings(cfg *Config) error {
 		provider.SteerCapability = nil
 		provider.MCPServers = nil
 		provider.Enabled = nil
-		details := executionDetails(provider.SessionEnv)
-		if provider.Command != nil {
-			details = append(details, detail("command", CommandFingerprint(*provider.Command)))
-		}
-		if provider.BaseURL != nil {
-			details = append(details, detail("base_url", "configured"))
-		}
-		if provider.AuthMode != nil {
-			details = append(details, detail("auth_mode", string(*provider.AuthMode)))
-		}
-		if provider.EnvPolicy != nil {
-			details = append(details, detail("env_policy", string(*provider.EnvPolicy)))
-		}
 		if len(provider.CredentialSlots) > 0 {
 			provider.CredentialSlots = slices.Clone(provider.CredentialSlots)
 			slices.SortFunc(provider.CredentialSlots, func(a, b providerCredentialOverlay) int {
 				return strings.Compare(projectDigest(a), projectDigest(b))
 			})
-			details = append(details, detail("credential_slots", "configured"))
 		}
-		cfg.addProjectValue(o.projectSource, "provider", CanonicalProviderName(name), provider, details...)
+		cfg.addProjectValue(
+			o.projectSource,
+			"provider",
+			CanonicalProviderName(name),
+			provider,
+			providerDetails(provider)...)
 	}
 	return nil
 }
@@ -146,9 +137,10 @@ func routeDetails(routes []RoleFallback) []ProjectDeclarationDetail {
 	for _, r := range routes {
 		details = append(details, detail("fallback_chain", r.Provider))
 		if r.Command != "" {
-			details = append(details, detail("command", CommandFingerprint(r.Command)))
+			details = append(details, detail("command", reviewLaunchCommand(r.Command)))
 		}
 		details = append(details, executionDetails(r.SessionEnv)...)
+		details = append(details, optionDetails(r.ACPOptions)...)
 	}
 	return details
 }
@@ -222,17 +214,15 @@ func (c *Config) ProjectAgentDeclaration(agent AgentDef) (ProjectDeclaration, bo
 	}
 	details := executionDetails(agent.SessionEnv)
 	if agent.Command != "" {
-		details = append(details, detail("command", CommandFingerprint(agent.Command)))
+		details = append(details, detail("command", reviewLaunchCommand(agent.Command)))
 	}
 	if mode != "" {
 		details = append(details, detail("permissions", string(mode)))
 	}
-	if len(allows) > 0 {
-		details = append(details, detail("permission_rules", "allow"))
+	for _, rule := range allows {
+		details = append(details, detail("permission_rules", strings.TrimSpace("allow "+rule.Kind+" "+rule.Path)))
 	}
-	if len(options) > 0 {
-		details = append(details, detail("acp_options", "permissions"))
-	}
+	details = append(details, optionDetails(options)...)
 	if agent.WorkspaceAccess != "" {
 		details = append(details, detail("workspace_access", agent.WorkspaceAccess))
 	}

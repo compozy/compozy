@@ -590,7 +590,7 @@ func TestProjectHookDigest(t *testing.T) {
 		Source:  hookspkg.HookSourceConfig,
 		Event:   hookspkg.HookSessionPostCreate,
 		Command: "script",
-		Args:    []string{"a", "b"},
+		Args:    []string{"check", "two words", "--token", "private-argument", "last"},
 		Env:     map[string]string{"TOKEN": "secret-value"},
 	}
 	original := ProjectHookDigest(h)
@@ -600,13 +600,22 @@ func TestProjectHookDigest(t *testing.T) {
 	var cfg Config
 	root := t.TempDir()
 	cfg.AddProjectHook(workspaceConfigFile(root), h)
+	shown := make(map[string]string)
 	for _, d := range cfg.ProjectDeclarations(root)[0].Details {
-		if strings.Contains(d.Value, "secret-value") {
-			t.Fatal("environment value in review details")
+		if strings.Contains(d.Value, "secret-value") || strings.Contains(d.Value, "private-argument") {
+			t.Fatal("secret in review details")
 		}
+		shown[d.Field] = d.Value
+	}
+	argv, err := SplitCommand(shown["command"])
+	if err != nil || len(argv) != 6 || argv[0] != "script" || argv[1] != "check" ||
+		argv[2] != "two words" || argv[3] != "--token" || !strings.Contains(argv[4], "REDACTED") ||
+		argv[5] != "last" || shown["env"] != "TOKEN" || shown["args"] != "" {
+		t.Fatalf("review command = %q, env = %q, err = %v", argv, shown["env"], err)
 	}
 	for _, mutate := range []func(*hookspkg.HookDecl){
 		func(h *hookspkg.HookDecl) { h.Args[1] = "new" },
+		func(h *hookspkg.HookDecl) { h.Args[3] = "replacement-secret" },
 		func(h *hookspkg.HookDecl) { h.Command = "other" },
 		func(h *hookspkg.HookDecl) { h.Env["TOKEN"] = "new" },
 		func(h *hookspkg.HookDecl) { h.Matcher.AgentName = "other" },
