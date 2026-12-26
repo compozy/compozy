@@ -2731,6 +2731,56 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 		},
 	)
 
+	for _, tc := range []struct {
+		scenario, remove, peer, remaining string
+		existingSidecar                   bool
+	}{
+		{"an edited definition", "side", AgentDefinitionFileName, "front", true},
+		{"an edited sidecar", "front", MCPJSONName, "other", true},
+		{"a new sidecar", "front", MCPJSONName, "other", false},
+	} {
+		t.Run("Should keep a server detached after catalog failure with "+tc.scenario, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			root := filepath.Join(t.TempDir(), "agent")
+			path := filepath.Join(root, AgentDefinitionFileName)
+			draft := interruptedAgentDraft()
+			var additions []MCPServer
+			if tc.existingSidecar {
+				additions = []MCPServer{{Name: "side", Reference: true}}
+			}
+			if _, err := CreateAgentDefWithMCPServers(ctx, path, draft, false, additions, nil); err != nil {
+				t.Fatal(err)
+			}
+			var update AgentMCPUpdate
+			if _, err := update.Write(ctx, path, draft, nil, []string{tc.remove}); err != nil {
+				t.Fatal(err)
+			}
+			peer := filepath.Join(root, tc.peer)
+			edited := []byte(`{"mcpServers":{"other":{"command":"other"}}}`)
+			if tc.peer == AgentDefinitionFileName {
+				before, err := os.ReadFile(peer)
+				if err != nil {
+					t.Fatal(err)
+				}
+				edited = append(before, '\n')
+			}
+			if err := os.WriteFile(peer, edited, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := update.Restore(ctx); !errors.Is(err, errAgentMCPFilesChanged) {
+				t.Fatalf("restore after edit = %v", err)
+			}
+			if got, err := os.ReadFile(peer); err != nil || !bytes.Equal(got, edited) {
+				t.Fatalf("editor save = %q, %v", got, err)
+			}
+			agent, err := LoadAgentDefFile(path)
+			if err != nil || len(agent.MCPServers) != 1 || agent.MCPServers[0].Name != tc.remaining {
+				t.Fatalf("active servers = %#v, %v", agent.MCPServers, err)
+			}
+		})
+	}
+
 	for _, scenario := range []string{"definition durability", "sidecar rejection", "sidecar durability", "cancellation"} {
 		t.Run("Should guard recovery after "+scenario, func(t *testing.T) {
 			t.Parallel()

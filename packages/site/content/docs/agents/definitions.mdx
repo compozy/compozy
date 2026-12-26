@@ -364,6 +364,8 @@ Keep this record out of version control. CompozyOS removes it after recovery.
 When you remove an MCP server, CompozyOS keeps the original of each file the removal changes.
 These private files stay in the agent directory as `.compozy-agent-before-removal-AGENT.md-*` or `.compozy-agent-before-removal-mcp.json-*`.
 If another editor saves to the same path during publication, CompozyOS preserves that save and reports a conflict.
+If catalog publication fails, CompozyOS checks both files before it restores a server.
+An edit to either file stops the restore. Reload the agent and check its active servers.
 
 If a failed save requires recovery, CompozyOS can retain a hidden `.compozy-agent-recovery-*` file beside `AGENT.md` or `mcp.json`.
 An editor with the file open can still write to the retained file.

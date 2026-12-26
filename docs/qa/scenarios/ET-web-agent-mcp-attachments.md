@@ -48,6 +48,9 @@ overlaps: MS-web-agent-permissions, MS-web-mcp-editor-simple-advanced
 29. Save a competing version before restart. Confirm discovery preserves that save. Delete it and confirm historical files never restore it.
 30. Break the capability catalog after approval and before the agent reload. Verify the response preserves the read error.
 31. Repair the catalog before reconciliation. Verify both attachments return, then retry with the original digest.
+32. Remove only a sidecar server. Edit `AGENT.md` before catalog publication fails.
+33. Verify the conflict preserves the edit and keeps the server detached.
+34. Remove only a frontmatter server. Repeat with an edited sidecar, then with a new sidecar.
 
 Adjacent canary: change an allowed-tool entry and confirm it still saves independently of MCP attachments.
 

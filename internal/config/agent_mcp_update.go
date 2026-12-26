@@ -21,6 +21,7 @@ type AgentMCPUpdate struct {
 	path            string
 	directory       os.FileInfo
 	files           [2]agentMCPFile
+	writesComplete  bool
 }
 
 type agentMCPFile struct {
@@ -182,8 +183,6 @@ func (f agentMCPFile) verify(ctx context.Context, dir *fileutil.Directory, name 
 }
 
 func (u *AgentMCPUpdate) restore(ctx context.Context, dir *fileutil.Directory, write agentMCPWriter) error {
-	// A rejected write did not take ownership of its target. Preserve any
-	// concurrent save there and recover only the files we actually published.
 	var recoveryErr error
 	for i := range u.files {
 		file := &u.files[i]
@@ -192,10 +191,13 @@ func (u *AgentMCPUpdate) restore(ctx context.Context, dir *fileutil.Directory, w
 		}
 	}
 	for _, file := range u.files {
-		if file.committed != nil {
-			if err := file.verify(ctx, dir, file.name); err != nil {
-				return errors.Join(recoveryErr, err)
-			}
+		// A rejected write never owned its target. After publication, both
+		// paths describe the update, including an unchanged or absent peer.
+		if !u.writesComplete && file.committed == nil {
+			continue
+		}
+		if err := file.verify(ctx, dir, file.name); err != nil {
+			return errors.Join(recoveryErr, err)
 		}
 	}
 	for i := range u.files {

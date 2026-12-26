@@ -183,6 +183,7 @@ func (u *AgentMCPUpdate) commit(
 		err = publish(sidecar, ctx, directory, rendered, true, write)
 	}
 	if err == nil {
+		u.writesComplete = true
 		err = u.verifyPublication(ctx, directory)
 	}
 	if err == nil {
