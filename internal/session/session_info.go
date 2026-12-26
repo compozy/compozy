@@ -37,10 +37,7 @@ func (s *Session) LiveInfo() (*Info, bool) {
 func (s *Session) infoLocked() *Info {
 	acpCaps, acpCapsKnown := s.capabilitiesSnapshotLocked()
 	leaderKernelToken, pendingPermission := s.runtimeSignalsLocked()
-	resolution := speedpkg.CloneResolution(s.SpeedResolution)
-	if acpCaps.SpeedResolution != nil {
-		resolution = s.speedResolutionForCapsLocked(acpCaps)
-	}
+	resolution := s.reportedSpeedResolutionLocked(acpCaps)
 
 	return &Info{
 		ActiveTurnID:  s.currentTurnID,
@@ -314,10 +311,7 @@ func (s *Session) hydrateLiveDetails(info *Info) {
 	}
 	s.mu.RLock()
 	acpCaps, acpCapsKnown := s.capabilitiesSnapshotLocked()
-	resolution := speedpkg.CloneResolution(s.SpeedResolution)
-	if acpCaps.SpeedResolution != nil {
-		resolution = s.speedResolutionForCapsLocked(acpCaps)
-	}
+	resolution := s.reportedSpeedResolutionLocked(acpCaps)
 	busyInput := s.busyInputStateLocked(acpCaps)
 	effectivePerms := reportedPermissionMode(s.EffectivePermissions, acpCaps.PermissionModeDegraded)
 	commands := s.advertisedCommandsViewLocked()
