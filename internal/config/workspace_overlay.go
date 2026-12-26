@@ -81,22 +81,7 @@ func validateWorkspaceConfigOverlayTracked(path string, overlay *configOverlay, 
 	if overlay == nil {
 		return nil
 	}
-	for name, provider := range overlay.Providers {
-		if provider.ReviewerMode != nil {
-			slog.Warn(
-				"workspace reviewer_mode ignored; configure it globally or in a profile",
-				"provider",
-				name,
-				"path",
-				path,
-			)
-			if warned != nil {
-				*warned = true
-			}
-			provider.ReviewerMode = nil
-			overlay.Providers[name] = provider
-		}
-	}
+	ignoreWorkspaceReviewerModes(path, overlay, warned)
 	if overlay.HTTP.Enabled != nil {
 		return fmt.Errorf("workspace config %q: http.enabled is global-only", path)
 	}
@@ -144,6 +129,25 @@ func validateWorkspaceConfigOverlayTracked(path string, overlay *configOverlay, 
 		)
 	}
 	return nil
+}
+
+func ignoreWorkspaceReviewerModes(path string, overlay *configOverlay, warned *bool) {
+	for name, provider := range overlay.Providers {
+		if provider.ReviewerMode != nil {
+			slog.Warn(
+				"workspace reviewer_mode ignored; configure it globally or in a profile",
+				"provider",
+				name,
+				"path",
+				path,
+			)
+			if warned != nil {
+				*warned = true
+			}
+			provider.ReviewerMode = nil
+			overlay.Providers[name] = provider
+		}
+	}
 }
 
 func applyWorkspaceConfigWrite(
