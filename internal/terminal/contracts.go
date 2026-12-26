@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/store"
 	terminalwire "github.com/compozy/compozy/internal/terminal/wire"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -73,6 +74,7 @@ type OpenRequest struct {
 }
 
 type ExecRequest struct {
+	Credentials  []credential.FieldBinding
 	Worktree     string
 	WS           string
 	Command      string
@@ -259,7 +261,8 @@ const (
 )
 
 type InputAnswer struct {
-	Input []byte
+	Credential *credential.Ref
+	Input      []byte
 }
 
 // PendingInputRequest is the profile-scoped public projection of one unresolved prompt.

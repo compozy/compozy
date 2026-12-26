@@ -39,9 +39,32 @@ export function pendingPermissionCount(session: SessionPayload): number {
   return countOfKind(session, "permission");
 }
 
+/** The credential requests of the session and its subagents that wait for an approval. */
+export function pendingCredentialCount(
+  session: Pick<SessionPayload, "pending_credential_count">
+): number {
+  return session.pending_credential_count ?? 0;
+}
+
+/**
+ * The words for `waiting-for-auth` when only a password holds the session. A permission request
+ * has the same badge and comes first.
+ */
+export function credentialAttentionLabel(
+  session: SessionPayload,
+  badge: string,
+  locale: Locale
+): string | null {
+  if (badge !== "waiting-for-auth" || pendingCredentialCount(session) === 0) return null;
+  return pendingPermissionCount(session) > 0
+    ? null
+    : m.transcript_status_waiting_for_password_approval({}, { locale });
+}
+
 /**
  * The reason line for a needs-you session: the newest pending interaction's
- * sanitized title. Returns null when the daemon reports no pending content, so
+ * sanitized title. A password approval comes after a permission and before a question, as its
+ * badge does. Returns null when the daemon reports no pending content, so
  * callers fall back to the state word instead of guessing.
  */
 export function pendingInteractionReason(
@@ -49,6 +72,8 @@ export function pendingInteractionReason(
   locale: Locale = getLocale()
 ): string | null {
   const rows = pendingInteractions(session).filter(interactionBlocksAgent);
+  if (pendingCredentialCount(session) > 0 && !rows.some(row => row.kind === "permission"))
+    return m.transcript_status_waiting_for_password_approval({}, { locale });
   if (rows.length === 0) return null;
   const preferred =
     rows.find(interaction => interaction.kind === "permission") ?? rows[rows.length - 1] ?? rows[0];

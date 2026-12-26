@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import { useSessionBrowserComposer } from "@/systems/session/hooks/use-session-browser-composer";
 import { SessionBrowserAnnotationRail } from "@/systems/session/components/session-browser-annotation-chip";
 import { SessionGoalHeaderContainer } from "@/systems/session/components/goal/session-goal-header-container";
+import { SessionCredentialDock } from "@/systems/session/components/session-credential-dock";
 import { SessionGoalCommandErrorNotice } from "@/systems/session/components/goal/session-goal-command-error-notice";
 
 import { SessionComposer, type SessionComposerProps } from "./session-composer";
@@ -242,6 +243,15 @@ export function SessionThread({
   const emptyState = renderEmptyState
     ? renderEmptyState({ prefillPrompt: thread.composer.replaceComposer })
     : undefined;
+  const credentialDock = (
+    <SessionCredentialDock
+      canAnswer={!readOnly}
+      enabled={liveDataEnabled}
+      key={sessionId}
+      sessionId={sessionId}
+      workspaceId={workspaceId ?? ""}
+    />
+  );
   const content = (
     <ThreadPrimitive.Root
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
@@ -298,7 +308,9 @@ export function SessionThread({
                       reducedMotion={thread.reducedMotion}
                     />
                   </ThreadContentRail>
-                  {readOnly ? null : (
+                  {readOnly ? (
+                    <ThreadContentRail inset={contentInset}>{credentialDock}</ThreadContentRail>
+                  ) : (
                     <SessionComposer
                       sessionId={sessionId}
                       quoteSlot={
@@ -323,7 +335,10 @@ export function SessionThread({
                         />
                       }
                       editorBanner={
-                        <SessionSubagentBanner parentTurnRunning={thread.runtimeRunning} />
+                        <>
+                          {credentialDock}
+                          <SessionSubagentBanner parentTurnRunning={thread.runtimeRunning} />
+                        </>
                       }
                       canPrompt={thread.lifecycleCanPrompt}
                       onCancelPrompt={thread.handleCancelPrompt}

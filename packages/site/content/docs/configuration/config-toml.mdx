@@ -3247,6 +3247,10 @@ preview = "full"    # "full": session title and request; "title": session title 
   `title` sends the session title only. `none` sends no encrypted text. The phone then shows
   "CompozyOS: a session needs you", without the computer name.
 
+For 1Password alerts and reminders, `full` and `title` include only the computer name and session title.
+The phone supplies the notification text in the app language. The request ID never appears in the preview.
+The phone uses the request ID in the routing data to open the card in all three modes.
+
 Both keys are global-only, like the other `remote.*` keys. Set them in the global `config.toml`. A
 change applies without a daemon restart.
 

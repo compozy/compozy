@@ -13,6 +13,7 @@ import type {
   SessionPendingInteraction,
 } from "../../types";
 import {
+  credentialAttentionLabel,
   expiredInteractionsByRequest,
   interactionExpiredByRestart,
   pendingInteractionReason,
@@ -122,6 +123,30 @@ describe("pendingInteractionReason with optional questions", () => {
   it("Should keep optional questions out of the needs-you reason", () => {
     const optional = interaction({ kind: "clarify", title: "Which branch?", mode: "nonblocking" });
     expect(pendingInteractionReason(sessionWith([optional]))).toBeNull();
+  });
+});
+
+// Invariant: a password that waits for an approval names itself, after a permission and before a
+// question, as the badge of the session does.
+describe("pendingInteractionReason with a password request", () => {
+  const waiting = (interactions: SessionPendingInteraction[]) => ({
+    ...sessionWith(interactions),
+    pending_credential_count: 1,
+  });
+
+  it("Should name the password approval before a question", () => {
+    const text = "Waiting for a password approval";
+    const question = interaction({ kind: "clarify", title: "Which branch?" });
+    expect(pendingInteractionReason(waiting([]))).toBe(text);
+    expect(pendingInteractionReason(waiting([question]))).toBe(text);
+    expect(credentialAttentionLabel(waiting([]), "waiting-for-auth", "en")).toBe(text);
+  });
+
+  it("Should let a permission speak first", () => {
+    const permission = interaction({ kind: "permission", title: "Edit files" });
+    expect(pendingInteractionReason(waiting([permission]))).toBe("Edit files");
+    expect(credentialAttentionLabel(waiting([permission]), "waiting-for-auth", "en")).toBeNull();
+    expect(credentialAttentionLabel(sessionWith([]), "waiting-for-auth", "en")).toBeNull();
   });
 });
 

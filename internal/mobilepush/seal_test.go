@@ -194,6 +194,46 @@ func TestEmitterPreview(t *testing.T) {
 		})
 	}
 
+	t.Run("Should show the session title and keep the credential request ID in routing only", func(t *testing.T) {
+		t.Parallel()
+		private, key := newPhoneKey(t)
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			f.settings.Preview = config.PushPreviewFull
+			f.phones.recipients[0].PushKey = &key
+			f.credentialRequest(time.Now())
+			f.run(t)
+			time.Sleep(30 * time.Minute)
+			synctest.Wait()
+			sent := f.relay.requests()
+			if len(sent) != 2 {
+				t.Fatalf("received %d alerts, want 2", len(sent))
+			}
+			for _, request := range sent {
+				if len(request.Envelopes) != 1 {
+					t.Fatalf("recipients = %d", len(request.Envelopes))
+				}
+				_, plain, err := openJWE(t, request.Envelopes[0].JWE, private)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var got remoteproto.PushPayload
+				if err := json.Unmarshal(plain, &got); err != nil {
+					t.Fatal(err)
+				}
+				want := remoteproto.PushPayload{
+					V:     remoteproto.PushPayloadVersion,
+					Title: "Studio · Fix login",
+					Body:  "",
+					TS:    request.Seq / 1000,
+				}
+				if got != want || request.RequestID != credentialCard {
+					t.Fatal("unexpected credential preview or routing ID")
+				}
+			}
+		})
+	})
+
 	t.Run("Should keep the sealed text under the relay limit", func(t *testing.T) {
 		t.Parallel()
 		private, key := newPhoneKey(t)

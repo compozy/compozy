@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,6 +44,7 @@ import (
 	commandpkg "github.com/compozy/compozy/internal/command"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/config/lifecycle"
+	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/diagnosticcontract"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/events"
@@ -67,8 +70,11 @@ import (
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb"
+	"github.com/compozy/compozy/internal/store/workspacedb"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
+	terminaljournal "github.com/compozy/compozy/internal/terminal/journal"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/toolruntime"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	builtintools "github.com/compozy/compozy/internal/tools/builtin"
 	"github.com/compozy/compozy/internal/transcript"
@@ -19618,4 +19624,475 @@ func TestNativeSessionToolDisplayPages(t *testing.T) {
 		!bytes.Contains(result.Structured, []byte("unknown")) {
 		t.Fatalf("orphan = %s, %v", result.Structured, err)
 	}
+}
+
+// IT-007, IT-009. Only the lease boundary is synthetic. Use the native adapter and the actual terminal readers.
+const (
+	probeEnv    = "probe_Fruit-892!"
+	probeInput  = "probe_City-615!"
+	probePrompt = "probe_River-927!"
+)
+
+type credentialProbe struct {
+	manager  *terminalpkg.Service
+	root     string
+	claims   int
+	rejected bool
+}
+
+func (p *credentialProbe) Resolve(_ context.Context, id string) (workspacepkg.ResolvedWorkspace, error) {
+	return workspacepkg.ResolvedWorkspace{ID: id, WorkspaceID: id, RootDir: p.root}, nil
+}
+
+func (p *credentialProbe) ResolveUse(
+	ctx context.Context,
+	c credential.Caller,
+	d credential.Destination,
+	fields []credential.FieldBinding,
+) (credential.Use, []credential.Field, credential.Prompt, error) {
+	u := credential.Use{SessionID: c.SessionID, Terminal: d.TerminalID}
+	var prompt credential.Prompt
+	if d.TerminalID != "" {
+		var err error
+		prompt, err = p.manager.CredentialPrompt(ctx, c, d.TerminalID)
+		if err != nil {
+			return u, nil, prompt, err
+		}
+		u.Input = prompt.InputRequestID
+	}
+	for _, f := range fields {
+		u.Bindings = append(u.Bindings, credential.Binding{Env: f.Env, Stdin: f.Stdin, Prompt: f.Prompt})
+	}
+	return u, nil, prompt, nil
+}
+func (p *credentialProbe) Lease(_ context.Context, u credential.Use) (credential.Lease, error) {
+	p.claims++
+	if p.rejected {
+		return nil, credential.ErrApprovalRequired
+	}
+	var l probeLease
+	for _, b := range u.Bindings {
+		v := probeEnv
+		if b.Stdin {
+			v = probeInput
+		} else if b.Prompt {
+			v = probePrompt
+		}
+		l = append(l, credential.BoundSecret{Binding: b, Value: credential.NewSecret(v)})
+	}
+	return l, nil
+}
+
+type probeLease []credential.BoundSecret
+
+func (l probeLease) Values() []credential.BoundSecret               { return l }
+func (probeLease) Start(context.Context) error                      { return nil }
+func (probeLease) Finish(context.Context, credential.Receipt) error { return nil }
+
+func assertTerminalCredentialAbsent(t testing.TB, name string, b []byte) {
+	t.Helper()
+	if len(b) == 0 {
+		t.Fatalf("no evidence for %s", name)
+	}
+	for _, v := range []string{probeEnv, probeInput, probePrompt} {
+		raw := []byte(v)
+		for _, needle := range []string{v, hex.EncodeToString(raw), strings.ToUpper(hex.EncodeToString(raw)), base64.RawStdEncoding.EncodeToString(raw), base64.RawURLEncoding.EncodeToString(raw)} {
+			if bytes.Contains(b, []byte(needle)) {
+				t.Fatalf("credential in %s", name)
+			}
+		}
+	}
+}
+
+func TestNativeTerminalCredentialDelivery(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires a POSIX shell and termios")
+	}
+	runTerminalCredentialProbe(t)
+}
+
+func runTerminalCredentialProbe(t *testing.T) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	home, root := t.TempDir(), t.TempDir()
+	identity, err := workspacepkg.EnsureIdentity(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := identity.WorkspaceID
+	pool, err := workspacedb.NewPool(home, func(context.Context, string) (workspacedb.ResolvedRoot, error) {
+		return workspacedb.ResolvedRoot{RootDir: root, WorkspaceID: ws}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := pool.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	logFile, err := os.CreateTemp(home, "terminal-log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := logFile.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	logger := slog.New(slog.NewJSONHandler(logFile, nil))
+	journal, err := terminaljournal.New(ctx, terminaljournal.Options{Databases: pool, HomeDir: home, Logger: logger})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &credentialProbe{root: root}
+	processes := toolruntime.NewMemoryStore()
+	m, err := terminalpkg.NewManager(
+		terminalpkg.WithJournal(journal),
+		terminalpkg.WithWorkspaceResolver(p),
+		terminalpkg.WithCredentialLeaser(p),
+		terminalpkg.WithLogger(logger),
+		terminalpkg.WithProcessRegistry(toolruntime.NewRegistry(processes)),
+		terminalpkg.WithEnvironmentProvider(
+			func(context.Context, string, terminalpkg.Actor) (terminalpkg.LaunchEnvironment, error) {
+				return terminalpkg.LaunchEnvironment{Values: map[string]string{"KEY": "project-default"}}, nil
+			},
+		),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.manager = m
+	defer func() {
+		if err := m.Shutdown(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	if err := m.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	scope := toolspkg.Scope{
+		WorkspaceID: ws,
+		ProfileID:   "profile-a",
+		SessionID:   "session-a",
+		RunID:       "run-a",
+		Generation:  4,
+		AgentName:   "agent-a",
+	}
+	readScope := store.ReadScope{ProfileID: scope.ProfileID}
+	adapter := &daemonNativeTools{deps: &daemonNativeToolsDeps{
+		Terminals: func() terminalpkg.Manager { return m },
+		Sessions: &apitest.StubSessionManager{
+			StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+				return &session.Info{ID: id, AgentName: scope.AgentName, RuntimeGeneration: scope.Generation}, nil
+			},
+			ActivePromptRunFn: func(_ context.Context, id string) (session.PromptRunIdentity, error) {
+				return session.PromptRunIdentity{
+					WorkspaceID: ws,
+					ProfileID:   scope.ProfileID,
+					SessionID:   id,
+					RunID:       scope.RunID,
+					Generation:  scope.Generation,
+				}, nil
+			},
+		},
+	}}
+	encode := func(value any) []byte {
+		b, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	request := func(id toolspkg.ToolID, input any) toolspkg.CallRequest {
+		return toolspkg.CallRequest{
+			ToolID:          id,
+			SessionID:       scope.SessionID,
+			RunID:           scope.RunID,
+			AgentName:       scope.AgentName,
+			Generation:      scope.Generation,
+			Input:           encode(input),
+			ApprovalGranted: true,
+		}
+	}
+	bindings := []contract.CredentialBinding{
+		{Ref: "op://sample/login/key", Env: "KEY"},
+		{Ref: "op://sample/login/code", Stdin: true},
+	}
+	command := func(script string, visible bool, limit, yield int, fields []contract.CredentialBinding) toolspkg.CallRequest {
+		body := map[string]any{
+			"command": "/bin/sh",
+			"args":    []string{"-c", script},
+			"visible": visible,
+		}
+		if yield > 0 {
+			body["yield_ms"] = yield
+		}
+		if limit > 0 {
+			body["output"] = map[string]int{"max_bytes": limit}
+		}
+		if fields != nil {
+			body["credentials"] = fields
+		}
+		return request(toolspkg.ToolIDTerminalExec, body)
+	}
+	nullFields := request(
+		toolspkg.ToolIDTerminalExec,
+		map[string]any{"command": "touch", "args": []string{"started"}, "credentials": nil},
+	)
+	if _, err := adapter.terminalExec(ctx, scope, nullFields); err == nil {
+		t.Fatal("null credential list launched a command")
+	}
+	denied := command("touch started", false, 0, 0, bindings)
+	denied.ApprovalGranted = false
+	_, err = adapter.terminalExec(ctx, scope, denied)
+	if e, ok := errors.AsType[*toolspkg.ToolError](
+		err,
+	); !ok || e.Code != toolspkg.ErrorCodeApprovalRequired ||
+		p.claims != 0 {
+		t.Fatal("lease before terminal permission")
+	}
+	denied.ApprovalGranted = true
+	p.rejected = true
+	if _, err := adapter.terminalExec(ctx, scope, denied); err == nil || p.claims != 1 {
+		t.Fatal("ignored lease refusal")
+	}
+	p.rejected = false
+	bad := command(
+		"touch started",
+		false,
+		0,
+		0,
+		[]contract.CredentialBinding{{Env: "BROWSER", Ref: "op://sample/login/key"}},
+	)
+	if _, err := adapter.terminalExec(ctx, scope, bad); err == nil || p.claims != 1 {
+		t.Fatal("accepted BROWSER")
+	}
+	if _, err := os.Stat(filepath.Join(root, "started")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("a refused command started")
+	}
+	run := func(req toolspkg.CallRequest) terminalpkg.ExecResult {
+		t.Helper()
+		result, err := adapter.terminalExec(ctx, scope, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertTerminalCredentialAbsent(t, "native tool result", encode(result))
+		var out terminalpkg.ExecResult
+		if err := json.Unmarshal(result.Structured, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	script := "IFS= read -r value || exit 3; if IFS= read -r more; then exit 4; fi; printf '%s|%s\\n' \"$KEY\" \"$value\""
+	out := run(command(script, false, 0, 0, bindings))
+	if out.ExitCode == nil || *out.ExitCode != 0 || !strings.Contains(out.Output, "[REDACTED]|[REDACTED]") {
+		t.Fatal("missing environment, line or EOF")
+	}
+	early := run(command("exit 7", false, 0, 0, bindings[1:]))
+	if early.ExitCode == nil || *early.ExitCode != 7 {
+		t.Fatal("stdin changed the exit status")
+	}
+	spill := run(command(script, false, 8, 0, bindings))
+	if spill.Spill == nil {
+		t.Fatal("missing output artifact")
+	}
+	read := func(name string, r io.ReadCloser) {
+		b, err := io.ReadAll(r)
+		if err := errors.Join(err, r.Close()); err != nil {
+			t.Fatal(err)
+		}
+		assertTerminalCredentialAbsent(t, name, b)
+		if !bytes.Contains(b, []byte("[REDACTED]")) {
+			t.Fatalf("missing mask in %s", name)
+		}
+	}
+	artifact, err := journal.Artifact(ctx, ws, readScope, spill.Spill.ArtifactID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read("artifact", artifact)
+	human := terminalpkg.Actor{Kind: terminalpkg.ActorKindHuman, ID: "operator", ProfileID: scope.ProfileID}
+	get := func(out terminalpkg.ExecResult) terminalpkg.Handle {
+		if !out.StillRunning || out.TerminalID == nil {
+			t.Fatal("command did not yield")
+		}
+		h, err := m.Handle(ctx, ws, scope.ProfileID, *out.TerminalID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	release := func(h terminalpkg.Handle) {
+		if err := m.Release(ctx, ws, scope.ProfileID, h.Info().ID, human); err != nil {
+			t.Fatal(err)
+		}
+	}
+	late := get(run(command("sleep 1; printf '%s\\n' \"$KEY\"", false, 0, 250, bindings[:1])))
+	if _, err := late.Wait(ctx, terminalpkg.WaitCondition{Until: "exit"}); err != nil {
+		t.Fatal(err)
+	}
+	tail, err := late.Screen(ctx, terminalpkg.ReadOptions{View: "tail"})
+	if err != nil || !strings.Contains(tail.Content, "[REDACTED]") {
+		t.Fatal("filter did not survive the yield")
+	}
+	assertTerminalCredentialAbsent(t, "late tail", encode(tail))
+	release(late)
+	idle := get(run(command("exec sleep 60", false, 0, 250, bindings[1:])))
+	release(idle)
+	prompt := make(chan struct{}, 2)
+	m.Observe(func(_ context.Context, e terminalpkg.Event) {
+		if e.Kind == terminalpkg.EventKindInputRequested && e.Detail != nil && e.Detail.Redacted {
+			prompt <- struct{}{}
+		}
+	})
+	hook := observeCredentialInputHook(t, m, logger)
+	h := get(
+		run(
+			command(
+				"stty -echo; printf 'Password: '; IFS= read -r input; stty echo; sleep 0.1; printf '\\n%s\\ncomplete\\n' \"$input\"; read -r end",
+				true,
+				0,
+				250,
+				nil,
+			),
+		),
+	)
+	select {
+	case <-prompt:
+	case <-ctx.Done():
+		t.Fatal("missing detected prompt")
+	}
+	attach := func() terminalpkg.Subscription {
+		sub, err := h.Attach(ctx, terminalpkg.AttachOptions{Actor: human})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sub
+	}
+	inspect := func(name string, sub terminalpkg.Subscription) {
+		defer func() {
+			if err := sub.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		var b bytes.Buffer
+		for !strings.Contains(b.String(), "complete") {
+			select {
+			case frame, ok := <-sub.Frames():
+				if !ok {
+					t.Fatal("early stream end")
+				}
+				b.Write(frame.Payload)
+			case <-ctx.Done():
+				t.Fatal("missing late output")
+			}
+		}
+		assertTerminalCredentialAbsent(t, name, b.Bytes())
+		if !strings.Contains(b.String(), "[REDACTED]") {
+			t.Fatalf("missing mask in %s", name)
+		}
+	}
+	live := attach()
+	rec, err := h.StartRecording(ctx, human)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := adapter.terminalWrite(
+		ctx,
+		scope,
+		request(
+			toolspkg.ToolIDTerminalWrite,
+			map[string]any{
+				"terminal_id": h.Info().ID,
+				"credential":  contract.CredentialRef{Ref: "op://sample/login/password"},
+			},
+		),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertTerminalCredentialAbsent(t, "write result", encode(result))
+	inspect("stream", live)
+	inspect("replay", attach())
+	screen, err := h.Screen(ctx, terminalpkg.ReadOptions{View: "screen"})
+	if err != nil || !strings.Contains(screen.Content, "[REDACTED]") {
+		t.Fatal("missing emulator mask")
+	}
+	assertTerminalCredentialAbsent(t, "emulator", encode(screen))
+	if _, err := h.StopRecording(ctx, human); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case payload := <-hook:
+		assertTerminalCredentialAbsent(t, "input hook", payload)
+	case <-ctx.Done():
+		t.Fatal("missing input hook")
+	}
+	release(h)
+	_, recording, err := journal.Recording(ctx, ws, readScope, rec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read("recording after removal", recording)
+	page, err := journal.Query(ctx, ws, readScope, terminalpkg.Query{Limit: 20})
+	if err != nil || len(page.Entries) == 0 {
+		t.Fatalf("journal: %v", err)
+	}
+	assertTerminalCredentialAbsent(t, "journal", encode(page))
+	records, err := processes.ListProcessRecords(ctx, toolruntime.ProcessQuery{})
+	if err != nil || len(records) < 5 {
+		t.Fatalf("process records: %v", err)
+	}
+	assertTerminalCredentialAbsent(t, "process records", encode(records))
+	if err := m.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := filepath.WalkDir(home, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || !entry.Type().IsRegular() {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err == nil && len(b) > 0 {
+			assertTerminalCredentialAbsent(t, "database and logs after removal", b)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out.Output + tail.Content + screen.Content
+}
+
+func observeCredentialInputHook(t *testing.T, m *terminalpkg.Service, logger *slog.Logger) <-chan []byte {
+	t.Helper()
+	seen := make(chan []byte, 4)
+	decl := hookspkg.HookDecl{
+		Name:          "terminal-credential-observer",
+		HookPlacement: &hookspkg.HookPlacement{ProfileID: "profile-a"},
+		Event:         hookspkg.HookTerminalInputProvided,
+		Mode:          hookspkg.HookModeAsync,
+		ExecutorKind:  hookspkg.HookExecutorNative,
+	}
+	hooks := hookspkg.NewHooks(
+		hookspkg.WithNativeDeclarations([]hookspkg.HookDecl{decl}),
+		hookspkg.WithExecutorResolver(func(hookspkg.HookDecl) (hookspkg.Executor, error) {
+			return hookspkg.NewNativeExecutor(
+				func(_ context.Context, _ hookspkg.RegisteredHook, payload []byte) ([]byte, error) {
+					seen <- bytes.Clone(payload)
+					return []byte("{}"), nil
+				},
+			), nil
+		}),
+	)
+	t.Cleanup(hooks.Close)
+	if err := hooks.Rebuild(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	attachTerminalHookBridge(m, hooks, logger)
+	return seen
 }

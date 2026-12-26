@@ -6,6 +6,7 @@ import type { AgentInstanceRef } from "@/systems/agent";
 
 import type { SessionPayload } from "../types";
 import { needsYouCountLabel } from "./session-needs-you-count";
+import { pendingCredentialCount } from "./session-pending-interactions";
 
 export type SessionInstanceSummaryPayload = NonNullable<SessionPayload["instance_summary"]>;
 
@@ -77,16 +78,24 @@ function isAttentionPause(summary: SessionInstanceSummaryPayload): boolean {
   );
 }
 
+type WaitingAsks = Pick<SessionPayload, "pending_interactions" | "pending_credential_count">;
+type AlwaysOnSessionFields = keyof WaitingAsks | "archived_at" | "badge" | "board_column";
+
+/** Questions, permissions and passwords that wait for the person. */
+function pendingAskCount(session: WaitingAsks): number {
+  return (session.pending_interactions?.length ?? 0) + pendingCredentialCount(session);
+}
+
 /** Total actionable attention items for the compact end-slot pill / Kanban badge. */
 export function alwaysOnAttentionCount(
-  session: Pick<SessionPayload, "pending_interactions">,
+  session: WaitingAsks,
   summary: SessionInstanceSummaryPayload
 ): number {
   return (
     summary.pending_proposals_count +
     summary.pending_skill_reviews_count +
     summary.unread_failures_count +
-    (session.pending_interactions?.length ?? 0)
+    pendingAskCount(session)
   );
 }
 
@@ -111,7 +120,7 @@ export function formatNextCheckLabel(
 }
 
 export function alwaysOnAvatarState(
-  session: Pick<SessionPayload, "archived_at" | "badge" | "board_column" | "pending_interactions">,
+  session: Pick<SessionPayload, AlwaysOnSessionFields>,
   summary: SessionInstanceSummaryPayload
 ): AgentAvatarState {
   if (session.archived_at !== null || summary.state === "archived") return "paused";
@@ -120,7 +129,7 @@ export function alwaysOnAvatarState(
   const pendingProposalsOrReviews =
     summary.pending_proposals_count > 0 ||
     summary.pending_skill_reviews_count > 0 ||
-    (session.pending_interactions?.length ?? 0) > 0;
+    pendingAskCount(session) > 0;
   if (pendingProposalsOrReviews) return "needs-you";
   if (session.badge === "failed" || summary.unread_failures_count > 0) return "failed";
   if (session.board_column === "needs_you" || session.badge === "needs-attention") {
@@ -131,7 +140,7 @@ export function alwaysOnAvatarState(
 }
 
 export function alwaysOnLine2(
-  session: Pick<SessionPayload, "archived_at" | "badge" | "board_column" | "pending_interactions">,
+  session: Pick<SessionPayload, AlwaysOnSessionFields>,
   summary: SessionInstanceSummaryPayload,
   now?: Date,
   locale: Locale = getLocale()
@@ -171,10 +180,10 @@ export function alwaysOnLine2(
       tone: "warning",
     };
   }
-  const pendingInteractions = session.pending_interactions?.length ?? 0;
-  if (pendingInteractions > 0) {
+  const pendingAsks = pendingAskCount(session);
+  if (pendingAsks > 0) {
     return {
-      text: needsYouCountLabel(pendingInteractions, locale),
+      text: needsYouCountLabel(pendingAsks, locale),
       tone: "warning",
     };
   }
@@ -232,7 +241,7 @@ export function alwaysOnLine2(
 
 /** Complete pure view model for an always-on row in the Session List. */
 export function alwaysOnRowSummary(
-  session: Pick<SessionPayload, "archived_at" | "badge" | "board_column" | "pending_interactions">,
+  session: Pick<SessionPayload, AlwaysOnSessionFields>,
   summary: SessionInstanceSummaryPayload,
   now?: Date,
   locale: Locale = getLocale()
@@ -251,7 +260,7 @@ export function alwaysOnRowSummary(
 
 /** Single concise status pill for the always-on Kanban board card (`_uiux.md` S2). */
 export function alwaysOnBoardStatusPill(
-  session: Pick<SessionPayload, "archived_at" | "badge" | "board_column" | "pending_interactions">,
+  session: Pick<SessionPayload, AlwaysOnSessionFields>,
   summary: SessionInstanceSummaryPayload,
   locale: Locale = getLocale()
 ): AlwaysOnBoardStatusView {

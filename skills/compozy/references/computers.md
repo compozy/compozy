@@ -176,6 +176,12 @@ Phone session management covers the default profile only. A phone can rename, pi
 
 A permission request or a question sends a push at once. When a visible client window holds the presence of the session, the push waits 30 seconds, and an answer in that time sends nothing.
 
+For a password request, the computer sends an immediate `needs_you` alert only to eligible phones with an active approval key.
+After 30 minutes without an answer, the computer sends one reminder for the same request.
+If the relay stays unavailable for more than 10 minutes, the computer retries the reminder while the request remains open.
+Both alerts carry the same `crq_` request ID. Read the card with `GET /api/credentials/requests/{id}`.
+When the request closes, a silent `resolved` event clears the alert on linked phones, including phones with a revoked approval key.
+
 ### Push status
 
 `compozy remote status --json`, `GET /api/remote`, and `compozy__remote_status` return a `push` object: `enabled`, `preview`, `recipients` (phones notified now), `unattested` (phones without a valid push key attestation; they get the generic text), `backlog` (events held for retry), `last_event_at`, and `last_error` (`null` or `{code, message, at}`; `cloud_unreachable` means the computer retries for up to 10 minutes).

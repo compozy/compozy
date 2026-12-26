@@ -33,6 +33,7 @@ import (
 	automationpkg "github.com/compozy/compozy/internal/automation"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/credential"
 	compozydaemon "github.com/compozy/compozy/internal/daemon"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/heartbeat"
@@ -968,6 +969,43 @@ func TestTerminalAgentHTTPClientShouldHonorBoundaryContract(t *testing.T) {
 				return err
 			},
 		},
+
+		{
+			name:     "Should treat an absent identity endpoint as unsupported",
+			method:   http.MethodGet,
+			path:     "/api/status/identity",
+			query:    "profile=work+profile",
+			status:   http.StatusNotFound,
+			response: "not found",
+			invoke: func(ctx context.Context, client *daemonClient) error {
+				supported, err := client.terminalCredentialCapability(ctx)
+				if supported {
+					return errors.New("unexpected credential support")
+				}
+				return err
+			},
+		},
+		{
+			name:   "Should read credential support from the target identity",
+			method: http.MethodGet, path: "/api/status/identity", query: "profile=work+profile", status: http.StatusOK,
+			response: "{\"capabilities\":[\"credentials.v1\"]}",
+			invoke: func(ctx context.Context, client *daemonClient) error {
+				supported, err := client.terminalCredentialCapability(ctx)
+				if err == nil && !supported {
+					return errors.New("missing credential support")
+				}
+				return err
+			},
+		},
+		{
+			name:   "Should send only the reference to the answer endpoint",
+			method: http.MethodPost, path: basePath + "/term%20%2Fa/input-requests/request%20%2Fa/answer",
+			query: "profile=work+profile", body: "{\"credential\":{\"ref\":\"op://a/b/c\"}}", status: http.StatusOK,
+			response: "{\"delivered\":true,\"redacted\":true}",
+			invoke: func(ctx context.Context, client *daemonClient) error {
+				return client.answerTerminalCredential(ctx, workspaceID, terminalID, requestID, "op://a/b/c")
+			},
+		},
 		{
 			name:   "Should answer an escaped terminal input request",
 			method: http.MethodPost, path: basePath + "/term%20%2Fa/input-requests/request%20%2Fa/answer",
@@ -1141,6 +1179,9 @@ func assertTerminalJSONParity(t *testing.T, stdout string, want any) {
 }
 
 type terminalAgentCommandClient struct {
+	credentialSupport             bool
+	capabilityCalls, pendingCalls int
+	credentialAnswer              string
 	DaemonClient
 	terminal      contract.TerminalInfoPayload
 	attaches      int
@@ -1225,6 +1266,7 @@ func (c *terminalAgentCommandClient) ListTerminalInputRequests(
 	_ TerminalInputRequestQuery,
 ) (TerminalInputRequests, error) {
 	selection, ok := ctx.Value(profileReadSelectionContextKey{}).(profileReadSelection)
+	c.pendingCalls++
 	c.inputAllProfiles = ok && selection.AllProfiles
 	if c.noInputRequests {
 		return TerminalInputRequests{}, nil
@@ -3917,5 +3959,64 @@ func TestSessionToolPageIntegration(t *testing.T) {
 				t.Fatalf("%v missing %s in %s", args, field, output)
 			}
 		}
+	}
+}
+
+func (c *terminalAgentCommandClient) terminalCredentialCapability(context.Context) (bool, error) {
+	c.capabilityCalls++
+	return c.credentialSupport, nil
+}
+func (c *terminalAgentCommandClient) answerTerminalCredential(_ context.Context, _, _, id, ref string) error {
+	c.credentialAnswer = id + " " + ref
+	return nil
+}
+
+// IT-007, IT-008. A missing capability must stop the command before prompt lookup or stdin.
+func TestTerminalCredentialCommands(t *testing.T) {
+	const ref = "op://vault/login/password"
+	for _, tc := range []struct {
+		name      string
+		supported bool
+		args      []string
+	}{
+		{"Should stop an unsupported exec", false, []string{"exec", "--credential-stdin", ref, "tool"}},
+		{"Should stop an unsupported answer", false, []string{"respond", "--credential", ref, "term-a"}},
+		{"Should send both exec bindings", true, []string{"exec", "--credential", "KEY=" + ref, "--credential-stdin", "op://vault/login/otp", "tool"}},
+		{"Should answer only the selected request", true, []string{"respond", "--credential", ref, "--request", "input-a", "term-a"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &terminalAgentCommandClient{
+				DaemonClient:      newDefaultProfileTestClient(&stubClient{}),
+				credentialSupport: tc.supported,
+			}
+			root := newRootCommand(newTestDeps(t, client))
+			in := strings.NewReader("untouched")
+			root.SetIn(in)
+			root.SetOut(io.Discard)
+			root.SetErr(io.Discard)
+			root.SetArgs(append([]string{"terminal", tc.args[0], "--workspace", "workspace-a"}, tc.args[1:]...))
+			err := root.ExecuteContext(t.Context())
+			if client.capabilityCalls != 1 || client.pendingCalls != 0 || in.Len() != len("untouched") {
+				t.Fatal("unexpected lookup or stdin read")
+			}
+			if !tc.supported {
+				if !errors.Is(err, credential.ErrUnsupported) ||
+					client.exec.Workspace != "" ||
+					client.credentialAnswer != "" {
+					t.Fatalf("unsupported call: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.args[0] == "respond" {
+				if client.credentialAnswer != "input-a "+ref {
+					t.Fatal("wrong answer")
+				}
+			} else if fields := client.exec.Request.Credentials; len(fields) != 2 || fields[0].Env != "KEY" || fields[0].Ref != ref || !fields[1].Stdin {
+				t.Fatal("incorrect exec fields")
+			}
+		})
 	}
 }

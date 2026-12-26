@@ -34,6 +34,8 @@ const (
 
 // Event is one push transition. Title and Body hold the full preview; the emitter narrows them per preview mode.
 type Event struct {
+	credential  bool
+	Attempt     int
 	EventID     string
 	ExpiresAt   time.Time
 	Kind        Kind
@@ -55,10 +57,15 @@ func (e Event) alert() bool {
 	return e.Kind == KindNeedsYou || e.Kind == KindFinished || e.Kind == KindReminder
 }
 
+func (e Event) credentialReminder() bool { return e.credential && e.Attempt == 1 }
+
 // sourceID names the durable transition: the request, the reminder, or the settled turn.
 func (e Event) sourceID() string {
 	if e.Kind == KindReminder {
 		return e.SessionID + "#" + strconv.FormatInt(e.Seq, 10)
+	}
+	if e.credentialReminder() {
+		return e.RequestID + "#1"
 	}
 	if e.RequestID != "" {
 		return e.RequestID

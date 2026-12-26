@@ -12,6 +12,8 @@ import (
 )
 
 type session struct {
+	secrets            atomic.Pointer[credentialFilter]
+	stdin              *credentialDelivery
 	manager            *Service
 	ctx                context.Context
 	cancel             context.CancelFunc

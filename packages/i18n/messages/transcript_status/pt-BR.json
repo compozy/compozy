@@ -264,5 +264,6 @@
     "transcript_status_once": " uma vez",
     "transcript_status_opening": "abertura de ",
     "transcript_status_waiting_one": "{things} em espera",
-    "transcript_status_waiting_many": "{things} em espera"
+    "transcript_status_waiting_many": "{things} em espera",
+    "transcript_status_waiting_for_password_approval": "Aguardando a aprovação de uma senha"
 }

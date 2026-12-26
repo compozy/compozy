@@ -75,5 +75,7 @@
     "vault_anything_that_uses": "Anything that uses ",
     "vault_stops_working": " stops working.",
     "vault_cancel": "Cancel",
-    "vault_delete_secret_9": "Delete secret"
+    "vault_delete_secret_9": "Delete secret",
+    "vault_tabs": "Parts of Vault",
+    "vault_tab_secrets": "Secrets"
 }

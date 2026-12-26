@@ -1,19 +1,40 @@
 package daemon
 
 import (
+	jsonv2 "encoding/json/v2"
+
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/credential"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 )
 
+// An explicit null must never downgrade a credential command to a plain command.
+type terminalBindings []credential.FieldBinding
+
+func (fields *terminalBindings) UnmarshalJSON(data []byte) error {
+	var refs []contract.CredentialBinding
+	if err := jsonv2.Unmarshal(data, &refs, jsonv2.RejectUnknownMembers(true)); err != nil || len(refs) == 0 {
+		return credential.ErrBindingInvalid
+	}
+	for _, ref := range refs {
+		*fields = append(
+			*fields,
+			credential.FieldBinding{Ref: credential.Ref(ref.Ref), Env: ref.Env, Stdin: ref.Stdin, Prompt: ref.Prompt},
+		)
+	}
+	return nil
+}
+
 type terminalExecInput struct {
-	Worktree string                  `json:"worktree,omitempty"`
-	Command  string                  `json:"command"`
-	Args     []string                `json:"args,omitempty"`
-	Cwd      string                  `json:"cwd,omitempty"`
-	Env      map[string]string       `json:"env,omitempty"`
-	YieldMS  int                     `json:"yield_ms,omitzero"`
-	Visible  bool                    `json:"visible,omitzero"`
-	Output   terminalpkg.OutputShape `json:"output,omitzero"`
+	Credentials terminalBindings        `json:"credentials,omitempty"`
+	Worktree    string                  `json:"worktree,omitempty"`
+	Command     string                  `json:"command"`
+	Args        []string                `json:"args,omitempty"`
+	Cwd         string                  `json:"cwd,omitempty"`
+	Env         map[string]string       `json:"env,omitempty"`
+	YieldMS     int                     `json:"yield_ms,omitzero"`
+	Visible     bool                    `json:"visible,omitzero"`
+	Output      terminalpkg.OutputShape `json:"output,omitzero"`
 }
 
 type terminalOpenInput struct {
@@ -30,8 +51,9 @@ type terminalIDInput struct {
 }
 
 type terminalWriteInput struct {
-	TerminalID string `json:"terminal_id"`
-	Data       string `json:"data,omitempty"`
+	TerminalID string                  `json:"terminal_id"`
+	Credential *contract.CredentialRef `json:"credential,omitzero"`
+	Data       *string                 `json:"data,omitempty"`
 }
 
 type terminalReadInput struct {

@@ -107,7 +107,7 @@ func (s *StoreSource) sessionEvents(ctx context.Context, id string, from time.Ti
 func SessionEvents(info *store.SessionInfo, interactions []store.PendingInteraction, from time.Time) []Event {
 	base := Event{
 		ProfileID: cmp.Or(info.ProfileID, store.DefaultProfileID), SessionID: info.ID, WorkspaceID: info.WorkspaceID,
-		Title: sessionTitle(info),
+		Title: sessionTitle(info.Name, info.AgentName),
 	}
 	var events []Event
 	pending := false
@@ -177,8 +177,8 @@ func finishedEvent(base Event, info *store.SessionInfo, pending bool, from time.
 	return base, true
 }
 
-func sessionTitle(info *store.SessionInfo) string {
-	return truncate(cmp.Or(info.Name, info.AgentName, "Session"), store.PendingInteractionTitleMaxBytes)
+func sessionTitle(name, agentName string) string {
+	return truncate(cmp.Or(name, agentName, "Session"), store.PendingInteractionTitleMaxBytes)
 }
 
 // requestText is the decrypted body of a needs_you alert: the request itself, never a transcript excerpt.

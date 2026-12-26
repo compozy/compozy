@@ -70,6 +70,9 @@ func (m *Service) prepareEnvironment(
 }
 
 func (s *session) releaseEnvironment() {
+	if filter := s.secrets.Load(); filter != nil {
+		filter.close()
+	}
 	if s.environmentRelease != nil {
 		s.environmentRelease()
 	}

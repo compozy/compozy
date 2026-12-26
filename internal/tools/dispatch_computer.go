@@ -110,10 +110,28 @@ func splitComputerInput(req CallRequest) (CallRequest, error) {
 		return req, invalidInputError(req.ToolID, "computer must be a name or ID", err)
 	}
 	req.ForwardComputer = strings.TrimSpace(req.ForwardComputer)
+	if req.ForwardComputer != "local" {
+		if err := remoteCredentialError(req.ToolID, args); err != nil {
+			return req, err
+		}
+	}
 	delete(args, computerArgument)
 	stripped, err := jsonv2.Marshal(args, jsonv2.Deterministic(true))
 	req.Input = stripped
 	return req, err
+}
+
+func remoteCredentialError(id ToolID, args map[string]jsontext.Value) error {
+	if (id == ToolIDTerminalExec && args["credentials"] != nil) ||
+		(id == ToolIDTerminalWrite && args["credential"] != nil) {
+		return computerCallError(
+			id,
+			"credential_remote_unsupported",
+			"Run the session on the computer that needs the credential.",
+			http.StatusBadRequest,
+		)
+	}
+	return nil
 }
 
 func hasSSHSecretAnswer(args map[string]jsontext.Value) bool {
@@ -219,6 +237,15 @@ func (r *RuntimeRegistry) authorizeDispatchInput(
 ) error {
 	if req.ForwardComputer == "" {
 		return r.authorizeBoundCallInput(ctx, scope, desc, req)
+	}
+	if req.ToolID == ToolIDTerminalExec || req.ToolID == ToolIDTerminalWrite {
+		var args map[string]jsontext.Value
+		if err := jsonv2.Unmarshal(req.Input, &args); err != nil {
+			return invalidInputError(req.ToolID, "expected an unambiguous JSON object", err)
+		}
+		if err := remoteCredentialError(req.ToolID, args); err != nil {
+			return err
+		}
 	}
 	inner, err := splitComputerInput(req)
 	if err != nil {

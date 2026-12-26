@@ -6,7 +6,7 @@ import { formatAbsoluteTime } from "@compozy/ui";
 
 import type { sessionBadgeSignal } from "./session-badge";
 import { type SessionLaterDetails, sessionLaterSpoken } from "./session-later";
-import { maskedAttentionNote } from "./session-pending-interactions";
+import { credentialAttentionLabel, maskedAttentionNote } from "./session-pending-interactions";
 import { sessionAttentionReason, type SessionAttentionReason } from "./session-attention-reason";
 import type { SessionPayload } from "../types";
 import { sessionMovedTargetName } from "./session-move-state";
@@ -57,7 +57,8 @@ export function rowMeta(
 ): RowMeta {
   const attention: string[] = [];
   // The mark carries the state; the word speaks up whenever the glyph is shared.
-  if (signal.speaks) attention.push(signal.displayLabel);
+  if (signal.speaks)
+    attention.push(credentialAttentionLabel(session, signal.label, locale) ?? signal.displayLabel);
   const reason = sessionAttentionReason(session, signal.label, locale);
   if (reason !== null) attention.push(reason.summary);
   const masked = maskedAttentionNote(session, signal.label, locale);

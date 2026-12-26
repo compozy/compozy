@@ -61,6 +61,12 @@ func (e *terminalTransportError) TerminalErrorEnvelope() contract.TerminalErrorR
 }
 
 func (format OutputFormat) renderTerminalExecutionError(err error) (string, bool) {
+	if api, ok := errors.AsType[*terminalAPIError](err); ok && format == OutputHuman {
+		detail := api.payload.Error
+		if strings.HasPrefix(detail.Code, "credential_") {
+			return format.label(humanErrorPrefix) + detail.Code + " — " + humanLabel(detail.Message), true
+		}
+	}
 	if transport, ok := errors.AsType[*terminalTransportError](err); ok && format == OutputHuman && usePortuguese() {
 		if text, found := portugueseOutput()[transport.message]; found && err.Error() == transport.message {
 			return format.label(humanErrorPrefix) + text, true

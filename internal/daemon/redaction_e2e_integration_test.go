@@ -4,11 +4,13 @@ package daemon
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -358,4 +360,96 @@ func querySQLiteText(path string, query string, args ...any) (string, error) {
 		return "", fmt.Errorf("close sqlite query %q: %w", path, err)
 	}
 	return strings.Join(values, "\n"), nil
+}
+
+// IT-009. Use the terminal result after removal, when the dynamic redaction registration has ended.
+func TestDaemonE2ETerminalCredentialBoundaries(t *testing.T) {
+	t.Parallel()
+	acpmock.RequireDriver(t)
+	evidence := runTerminalCredentialProbe(t)
+	fixture, err := os.ReadFile(mockFixturePath(t, "redaction_fixture.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture = bytes.Replace(fixture, []byte("\"user_text\""), []byte("\"user_text_contains\""), 1)
+	path := filepath.Join(t.TempDir(), "probe.json")
+	if err := os.WriteFile(path, fixture, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const agent = "redaction-probe"
+	harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{{
+		FixturePath: path, FixtureAgent: agent, AgentName: agent,
+	}}})
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	sess := createFixtureBackedSession(t, ctx, harness, agent, "terminal-credential-boundary")
+	stream, err := harness.PromptSessionHTTP(ctx, sess.ID, "emit redaction evidence\n"+evidence)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertTerminalCredentialAbsent(t, "session stream", []byte(joinedSSEPayload(stream)))
+	records, err := acpmock.ReadDiagnostics(harness.MockAgents[agent].DiagnosticsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prompts strings.Builder
+	for _, r := range acpmock.PromptDiagnostics(records) {
+		prompts.WriteString(r.Prompt)
+	}
+	transcript, err := harness.SessionTranscript(ctx, sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(transcript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, b := range map[string][]byte{"mock provider input": []byte(prompts.String()), "transcript": payload} {
+		assertTerminalCredentialAbsent(t, name, b)
+		if !bytes.Contains(b, []byte("[REDACTED]|[REDACTED]")) {
+			t.Fatalf("missing terminal evidence in %s", name)
+		}
+	}
+	rows, err := querySQLiteText(
+		filepath.Join(harness.HomePaths.SessionsDir, sess.ID, store.SessionDatabaseName),
+		"SELECT content FROM events ORDER BY sequence",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertTerminalCredentialAbsent(t, "session database", []byte(rows))
+	logData, err := os.ReadFile(harness.HomePaths.LogFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertTerminalCredentialAbsent(t, "daemon logs", logData)
+	bundle := filepath.Join(t.TempDir(), "support.tar.gz")
+	if _, _, err := harness.CLI.RunInDir(
+		ctx,
+		harness.WorkspaceRoot,
+		"support",
+		"bundle",
+		"--yes",
+		"--output",
+		bundle,
+		"--json",
+	); err != nil {
+		t.Fatal(err)
+	}
+	archive, err := os.ReadFile(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := gzip.NewReader(bytes.NewReader(archive))
+	if err != nil {
+		t.Fatal(err)
+	}
+	contents, err := io.ReadAll(reader)
+	if err := errors.Join(err, reader.Close()); err != nil {
+		t.Fatal(err)
+	}
+	assertTerminalCredentialAbsent(t, "support bundle", contents)
+	for _, value := range []string{probeInput, probePrompt, probeEnv} {
+		assertNoSecretInTree(t, harness.HomePaths.HomeDir, value, "terminal credential")
+	}
 }
