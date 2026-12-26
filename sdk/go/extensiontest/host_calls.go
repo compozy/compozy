@@ -54,7 +54,7 @@ func (h *Host) accept(ctx context.Context, request sdk.JSONRPCRequestEnvelope) {
 	case !h.ready:
 		err = sdk.NewNotInitializedError()
 	case !slices.Contains(h.permissions, method):
-		err = sdk.NewCapabilityDeniedError(map[string]any{"method": method})
+		err = sdk.NewCapabilityDeniedError(map[string]any{methodField: method})
 	case request.Method == "view/patch":
 		err = h.limits[1].allow(h.now())
 	default:
@@ -86,12 +86,9 @@ func (h *Host) accept(ctx context.Context, request sdk.JSONRPCRequestEnvelope) {
 			return
 		}
 		if err == nil {
-			if writeErr := h.write(
-				map[string]any{"jsonrpc": "2.0", "id": request.ID, "result": result},
-			); writeErr == nil {
+			err = h.write(map[string]any{"jsonrpc": sdk.JSONRPCVersion, "id": request.ID, "result": result})
+			if err == nil {
 				return
-			} else {
-				err = writeErr
 			}
 		}
 		rpc, ok := errors.AsType[*sdk.RPCError](err)
@@ -99,14 +96,11 @@ func (h *Host) accept(ctx context.Context, request sdk.JSONRPCRequestEnvelope) {
 			rpc = sdk.NewInternalError(err.Error())
 		}
 		reply := sdk.JSONRPCErrorObject{Code: rpc.Code, Message: rpc.Message, Data: rpc.Data}
-		if err := h.write(map[string]any{"jsonrpc": "2.0", "id": request.ID, "error": reply}); err != nil {
-			_ = h.write(
-				map[string]any{
-					"jsonrpc": "2.0",
-					"id":      request.ID,
-					"error":   sdk.JSONRPCErrorObject{Code: -32603, Message: "Error exceeds the message limit"},
-				},
-			)
+		if err := h.write(map[string]any{"jsonrpc": sdk.JSONRPCVersion, "id": request.ID, "error": reply}); err != nil {
+			h.writeOrClose(map[string]any{
+				"jsonrpc": sdk.JSONRPCVersion, "id": request.ID,
+				"error": sdk.JSONRPCErrorObject{Code: -32603, Message: "Error exceeds the message limit"},
+			})
 		}
 	}()
 }

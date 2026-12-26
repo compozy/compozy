@@ -35,9 +35,12 @@ func (t *StdioTransport) dispatchNotification(ctx context.Context, request JSONR
 		go func() {
 			returned := false
 			defer t.recoverHandler(ctx, nil, &returned)
-			// Notifications have no response slot. SDK service handlers report their own errors.
-			_, _ = handler(ctx, request.Params, request)
+			// A notification has no response slot. Keep the handler's private error off the wire.
+			_, err := handler(ctx, request.Params, request)
 			returned = true
+			if err != nil && ctx.Err() == nil && t.stderr != nil {
+				fmt.Fprintln(t.stderr, "The extension could not handle a notification.")
+			}
 		}()
 	}
 }

@@ -235,7 +235,8 @@ func NewToolFailure(category, code, message string, details map[string]any) *RPC
 // HostAPIRateLimitedCode identifies a Host API rate limit.
 const HostAPIRateLimitedCode = -32002
 
-// RetryAfter returns the host delay and whether the request reached a rate limit. Zero means the host supplied no delay.
+// RetryAfter returns the delay and whether the host applied a rate limit.
+// Zero means that the host supplied no delay.
 func RetryAfter(err error) (time.Duration, bool) {
 	rpc, ok := errors.AsType[*RPCError](err)
 	if !ok || (rpc.Code != HostAPIRateLimitedCode && rpc.Code != 429) {

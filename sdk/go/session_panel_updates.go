@@ -12,7 +12,7 @@ import (
 )
 
 // ErrPanelResetRequired means that the next update must use Reset with a full panel.
-var ErrPanelResetRequired = errors.New("The panel revision is unknown. Call Reset with a complete panel.")
+var ErrPanelResetRequired = errors.New("panel revision unknown, call Reset with a complete panel")
 
 // PanelSession publishes an update to one open view session. Declare view/patch
 // in the extension's permissions before publishing updates.

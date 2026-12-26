@@ -17,6 +17,8 @@ import (
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
+const methodField = "method"
+
 // Runner starts an extension with the given stdin, stdout and stderr.
 type Runner func(context.Context, io.Reader, io.Writer, io.Writer) error
 
@@ -164,7 +166,8 @@ func (h *Host) Call(ctx context.Context, method string, params, result any) erro
 	pending := &call{method: method, result: result, done: make(chan error, 1)}
 	h.pending[id] = pending
 	h.mu.Unlock()
-	if err := h.write(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params}); err != nil {
+	request := map[string]any{"jsonrpc": sdk.JSONRPCVersion, "id": id, methodField: method, "params": params}
+	if err := h.write(request); err != nil {
 		h.mu.Lock()
 		delete(h.pending, id)
 		h.mu.Unlock()
@@ -199,7 +202,16 @@ func (h *Host) cancel(id int, err error) {
 		return
 	}
 	pending.done <- err
-	_ = h.write(map[string]any{"jsonrpc": "2.0", "method": "$/cancelRequest", "params": map[string]int{"id": id}})
+	h.writeOrClose(map[string]any{
+		"jsonrpc": sdk.JSONRPCVersion, methodField: "$/cancelRequest", "params": map[string]int{"id": id},
+	})
+}
+
+// A failed final reply or cancellation must unblock a peer that is waiting on its input.
+func (h *Host) writeOrClose(value any) {
+	if err := h.write(value); err != nil {
+		_ = h.input.CloseWithError(err)
+	}
 }
 
 func (h *Host) write(value any) error {
@@ -235,7 +247,7 @@ func (h *Host) read(ctx context.Context, reader *io.PipeReader) {
 	for scanner.Scan() {
 		line := scanner.Bytes()
 		var request sdk.JSONRPCRequestEnvelope
-		if err := json.Unmarshal(line, &request); err != nil || request.JSONRPC != "2.0" {
+		if err := json.Unmarshal(line, &request); err != nil || request.JSONRPC != sdk.JSONRPCVersion {
 			h.err = errors.New("invalid extension response")
 			return
 		}
