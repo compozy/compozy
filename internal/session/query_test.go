@@ -6182,7 +6182,22 @@ func TestManagerBoardCatalog(t *testing.T) {
 		) {
 			t.Fatalf("fork error=%v", err)
 		}
+		reader.candidate.HeadRepository = reader.candidate.Repository
+		reader.candidate.URL = "https://example.com/parent/b/pull/17"
+		byNumber := store.SessionWorkLink{PRNumber: link.PRNumber}
+		if err := manager.LinkSessionWork(t.Context(), "sess-read-000", byNumber, false); !errors.Is(err, ErrLinkedWorkRepository) {
+			t.Fatalf("accepted same-head PR from another base: %v", err)
+		}
+		reader.candidate.URL = "https://example.com/a/b/pull/18"
+		if err := manager.LinkSessionWork(t.Context(), "sess-read-000", byNumber, false); !errors.Is(err, ErrLinkedWorkInvalid) {
+			t.Fatalf("accepted a different PR number in the URL: %v", err)
+		}
+		got, err := catalog.SessionWorkLinks(t.Context(), []string{"sess-read-000"})
+		if err != nil || len(got["sess-read-000"]) != 0 {
+			t.Fatalf("rejected number changed links = %+v, error = %v", got, err)
+		}
 		reader.candidate.HeadRepository = ""
+		reader.candidate.URL = ""
 		if err := manager.LinkSessionWork(t.Context(), "sess-read-000", link, false); err != nil {
 			t.Fatal(err)
 		}
@@ -6191,7 +6206,7 @@ func TestManagerBoardCatalog(t *testing.T) {
 		if err := manager.LinkSessionWork(t.Context(), "sess-read-000", link, false); err != nil {
 			t.Fatal(err)
 		}
-		got, err := catalog.SessionWorkLinks(t.Context(), []string{"sess-read-000"})
+		got, err = catalog.SessionWorkLinks(t.Context(), []string{"sess-read-000"})
 		if err != nil || len(got["sess-read-000"]) != 1 || got["sess-read-000"][0].PRNumber != 18 {
 			t.Fatalf("links=%+v err=%v", got, err)
 		}
@@ -7575,6 +7590,19 @@ func TestSessionLinkedWorkProjection(t *testing.T) {
 		if view.Summary.Total != 1 || !view.DirectOpen || view.Items[0].SourceSessionID != "" || reader.calls != 1 {
 			t.Fatalf("projection=%+v reads=%d", view, reader.calls)
 		}
+		reader.views = map[BranchKey]PullRequestView{
+			{WorkspaceID: "ws", Branch: "direct"}: {
+				PullRequest: &PullRequest{Number: 42, State: PullRequestOpen, URL: "https://example.com/parent/b/pull/42"},
+				Lookup:      PullRequestLookup{State: LookupOK},
+			},
+		}
+		got, err = manager.SessionLinkedWork(t.Context(), infos)
+		view = got["root"]
+		if err != nil || view.DirectOpen || view.Summary.Total != 1 ||
+			view.Items[0].PullRequest != nil || view.Items[0].Lookup.Cause != "pr_identity_changed" {
+			t.Fatalf("wrong base for saved PR = %+v, error = %v", view, err)
+		}
+		reader.views = nil
 		branches.links["root"][0].Unlinked = true
 		got, err = manager.SessionLinkedWork(t.Context(), infos)
 		if err != nil {

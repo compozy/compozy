@@ -293,7 +293,8 @@ func (r linkedWorkReads) linkView(
 	if derivedDefault {
 		view = PullRequestView{Lookup: PullRequestLookup{State: LookupOK}}
 	}
-	if link.PRNumber > 0 && view.PullRequest != nil && view.PullRequest.Number != link.PRNumber {
+	if pr := view.PullRequest; link.PRNumber > 0 && pr != nil &&
+		(pr.Number != link.PRNumber || ValidateWorkPR(link.Repository, link.PRNumber, pr.URL) != nil) {
 		view = PullRequestView{
 			Lookup: PullRequestLookup{State: LookupError, Cause: "pr_identity_changed", Stale: true},
 		}

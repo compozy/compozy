@@ -1600,6 +1600,68 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 		}
 	})
 
+	t.Run("Should bind session discovery and numbered reads to the fork origin", func(t *testing.T) {
+		t.Parallel()
+		const (
+			origin   = "https://github.com/alice/project"
+			upstream = "https://github.com/acme/project"
+			pull     = "/pull/42"
+		)
+		runner, err := worktree.NewRealGitRunner(0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		root := t.TempDir()
+		for _, args := range [][]string{
+			{"init", "--initial-branch=main"},
+			{"remote", "add", "origin", origin + ".git"},
+			{"remote", "add", "upstream", upstream + ".git"},
+		} {
+			if _, _, err := runner.Run(t.Context(), root, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		paths := testHomePaths(t)
+		resolver := &daemonWorktreeWorkspaceResolver{homePaths: paths, resolver: &daemonWorktreeResolverStub{
+			resolved: workspacepkg.ResolvedWorkspace{ID: "ws", RootDir: root, Config: config.DefaultWithHome(paths)},
+		}}
+		service := worktree.NewPullRequestService(t.Context(), nil, nil, runner, nil)
+		t.Cleanup(service.Close)
+		runtime := &candidateDiscoveryStub{readURL: origin + pull}
+		adapter := sessionPullRequestAdapter{
+			service: service, resolver: resolver, runner: runner, runtime: func() extensionRuntime { return runtime },
+		}
+		ctx := t.Context()
+		got, err := adapter.WorkCandidates(ctx, "ws", origin+pull, "pull_requests", 1, 20)
+		if err != nil || len(got.Items) != 1 || got.Items[0].URL != origin+pull ||
+			got.Items[0].Repository != "github.com/alice/project" {
+			t.Fatalf("fork result = %+v, error = %v", got, err)
+		}
+		saved, err := adapter.WorkPR(ctx, "ws", 42)
+		if err != nil || saved.URL != origin+pull || len(runtime.remotes) != 4 {
+			t.Fatalf("save lookup = %+v, error = %v, requests = %v", saved, err, runtime.remotes)
+		}
+		for _, remotes := range runtime.remotes {
+			if !slices.Equal(remotes, []string{origin + ".git"}) {
+				t.Fatalf("session request selected a different base: %v", remotes)
+			}
+		}
+		if _, err := adapter.WorkCandidates(ctx, "ws", upstream+pull, "", 1, 20); !errors.Is(
+			err, session.ErrLinkedWorkRepository,
+		) || len(runtime.remotes) != 4 {
+			t.Fatalf("upstream URL error = %v, requests = %v", err, runtime.remotes)
+		}
+		runtime.readURL = upstream + pull
+		if _, err := adapter.WorkPR(ctx, "ws", 42); !errors.Is(err, session.ErrLinkedWorkRepository) {
+			t.Fatalf("save accepted provider result from another base: %v", err)
+		}
+		runtime.items = []extensioncontract.ForgePRCandidate{{Number: 42, URL: upstream + pull, Branch: "topic"}}
+		runtime.readErr = errors.New("read unavailable")
+		if _, err := adapter.WorkCandidates(ctx, "ws", "#42", "", 1, 20); !errors.Is(err, session.ErrLinkedWorkRepository) {
+			t.Fatalf("fallback accepted another base: %v", err)
+		}
+	})
+
 	// Invariant: exact PR identities resolve independently of text search in this repository.
 	for _, tc := range []struct {
 		name, query string
@@ -1977,12 +2039,15 @@ type candidateDiscoveryStub struct {
 	readErr         error
 	searchErr       error
 	reads, searches int
+	readURL         string
+	remotes         [][]string
 }
 
-func (*candidateDiscoveryStub) ForgeCapabilities(
-	context.Context,
-	[]string,
+func (s *candidateDiscoveryStub) ForgeCapabilities(
+	_ context.Context,
+	remotes []string,
 ) (extensioncontract.ForgeCapabilitiesResponse, error) {
+	s.remotes = append(s.remotes, remotes)
 	return extensioncontract.ForgeCapabilitiesResponse{Available: true, SupportsPRDiscovery: true}, nil
 }
 
@@ -1991,7 +2056,9 @@ func (s *candidateDiscoveryStub) ForgeReadPR(
 	request extensioncontract.ForgePRReadRequest,
 ) (extensioncontract.ForgePRCandidate, error) {
 	s.reads++
+	s.remotes = append(s.remotes, request.RemoteURLs)
 	return extensioncontract.ForgePRCandidate{
+		URL:    s.readURL,
 		Number: request.Number,
 		Branch: "topic",
 		Title:  "Resolved PR",
@@ -2000,9 +2067,10 @@ func (s *candidateDiscoveryStub) ForgeReadPR(
 }
 
 func (s *candidateDiscoveryStub) ForgeSearchPRs(
-	context.Context,
-	extensioncontract.ForgePRSearchRequest,
+	_ context.Context,
+	request extensioncontract.ForgePRSearchRequest,
 ) (extensioncontract.ForgePRSearchResponse, error) {
+	s.remotes = append(s.remotes, request.RemoteURLs)
 	s.searches++
 	return extensioncontract.ForgePRSearchResponse{Items: s.items}, s.searchErr
 }

@@ -21,7 +21,9 @@ const (
 	LinkProvenanceAgent   = "agent"
 )
 
-var ErrLinkedWorkRepository = errors.New("linked work belongs to another repository")
+var ErrLinkedWorkRepository = errors.New(
+	"linked work belongs to another repository. Select work from the current project",
+)
 var ErrLinkedWorkForkUnsupported = errors.New("pull requests from another head repository cannot be linked")
 var ErrLinkedWorkInvalid = errors.New("linked work requires a branch and repository")
 
@@ -86,7 +88,7 @@ func (m *Manager) LinkSessionWork(
 		return err
 	}
 	link.Branch = strings.TrimSpace(link.Branch)
-	if link.Branch == "" || link.PRNumber < 0 {
+	if link.Branch == "" {
 		return ErrLinkedWorkInvalid
 	}
 	if link.Provenance == "" {

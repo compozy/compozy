@@ -478,7 +478,7 @@
     "daemon_errors_subagent_later_follows_parent": "A subagent moves to Later with its parent session.",
     "daemon_errors_subagent_pin_follows_parent": "You cannot pin a subagent. Pin its parent session.",
     "daemon_errors_session_link_invalid": "Select a branch and a repository to link.",
-    "daemon_errors_session_link_repository_mismatch": "This work belongs to another repository.",
+    "daemon_errors_session_link_repository_mismatch": "This work belongs to another repository. Select work from the current project.",
     "daemon_errors_session_link_fork_unsupported": "You cannot link a pull request from a fork.",
     "daemon_errors_session_link_failed": "Could not link this work to the session.",
     "daemon_errors_session_labels_unavailable": "Labels are unavailable. Try again.",

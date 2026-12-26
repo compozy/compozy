@@ -3,8 +3,13 @@ package session
 import (
 	"context"
 	"errors"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
 
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 type WorkCandidate struct {
@@ -52,6 +57,9 @@ func (m *Manager) resolveWorkNumber(ctx context.Context, info *Info, link *store
 	if link.PRNumber == 0 {
 		return nil
 	}
+	if link.PRNumber < 0 {
+		return ErrLinkedWorkInvalid
+	}
 	m.mu.RLock()
 	reader, ok := m.pullRequestReader.(WorkCandidateReader)
 	m.mu.RUnlock()
@@ -68,9 +76,62 @@ func (m *Manager) resolveWorkNumber(ctx context.Context, info *Info, link *store
 	if candidate.Repository != link.Repository {
 		return ErrLinkedWorkRepository
 	}
-	if link.Branch != "" && link.Branch != candidate.Branch {
+	if err := ValidateWorkPR(link.Repository, link.PRNumber, candidate.URL); err != nil {
+		return err
+	}
+	if candidate.PRNumber != link.PRNumber || link.Branch != "" && link.Branch != candidate.Branch {
 		return ErrLinkedWorkInvalid
 	}
 	link.Branch = candidate.Branch
+	return nil
+}
+
+var workCandidatePRPath = regexp.MustCompile(
+	`^(.+?)/(?:-/)?(?:pull|pulls|merge_requests|pull-requests)/([0-9]+)(?:/.*)?$`,
+)
+
+// WorkCandidateNumber binds a pasted pull request URL to the project that owns the link.
+func WorkCandidateNumber(query, repository string) (int, error) {
+	query = strings.TrimSpace(query)
+	if number, err := strconv.Atoi(strings.TrimPrefix(query, "#")); err == nil && number > 0 {
+		return number, nil
+	}
+	return workURLNumber(query, repository)
+}
+
+func workURLNumber(query, repository string) (int, error) {
+	parsed, err := url.Parse(query)
+	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") {
+		return 0, nil
+	}
+	match := workCandidatePRPath.FindStringSubmatch(parsed.Path)
+	if match == nil {
+		return 0, nil
+	}
+	parsed.Path, parsed.RawPath, parsed.RawQuery, parsed.Fragment = match[1], "", "", ""
+	repo, err := worktree.NormalizeRepoKey(parsed.String())
+	if err != nil || repo != repository {
+		return 0, ErrLinkedWorkRepository
+	}
+	number, err := strconv.Atoi(match[2])
+	if err != nil || number < 1 {
+		return 0, ErrLinkedWorkInvalid
+	}
+	return number, nil
+}
+
+// ValidateWorkPR checks the base repository independently of the head branch.
+// Other forges can return links outside the URL formats the picker understands.
+func ValidateWorkPR(repository string, number int, rawURL string) error {
+	resolved, err := workURLNumber(rawURL, repository)
+	if err != nil {
+		return err
+	}
+	if resolved == 0 && strings.HasPrefix(repository, "github.com/") {
+		return ErrLinkedWorkRepository
+	}
+	if number <= 0 || resolved != 0 && resolved != number {
+		return ErrLinkedWorkInvalid
+	}
 	return nil
 }

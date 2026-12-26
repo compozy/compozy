@@ -41,6 +41,13 @@ claim that walk passed.
 
 Review regression checks:
 
+- Configure a GitHub fork as `origin` and its parent as `upstream`.
+  Use PRs with the same number and head branch in both repositories.
+  Paste the fork URL and link the result. Confirm the fork URL and PR number.
+  Repeat the search by number. Paste the parent URL and confirm the picker directs you to that project.
+  Refresh the saved link with only the parent's status in the branch cache.
+  Confirm the link retains its original number and reports `pr_identity_changed` without the parent's URL or checks.
+
 - Display a parent and child on one page. Link a PR to the child. Both rows show the PR once.
   The parent attributes it to the child. Queue input for the child and confirm only the child's pending state changes.
 - Run cached CLI reads on a default-branch, detached-HEAD, or never-settled session in human and
