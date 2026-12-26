@@ -20,8 +20,10 @@ func (clientPerformanceGate) AdmitNewWork() error { return account.ErrSignInRequ
 func TestClientPerformanceHandler(t *testing.T) {
 	t.Parallel()
 	const path = "/api/client-performance"
-	const timing = `{"kind":"interaction","route":"/session/$id","source":"keyboard","duration_ms":300,"script_ms":100,"layout_ms":15}`
-	const frame = `{"kind":"long_frame","route":"/","source":"user-callback","duration_ms":100,"script_ms":12,"layout_ms":0}`
+	const timing = `{"kind":"interaction","route":"/session/$id","source":"keyboard",
+		"duration_ms":300,"script_ms":100,"layout_ms":15}`
+	const frame = `{"kind":"long_frame","route":"/","source":"user-callback",
+		"duration_ms":100,"script_ms":12,"layout_ms":0}`
 	const web = `{"timings":[` + timing + "," + frame + `]}`
 	const desktop = `{"processes":[{"process_type":"gpu","cpu_percent":0,"memory_bytes":1234}]}`
 	router := func(t *testing.T, logs *bytes.Buffer) http.Handler {
@@ -36,35 +38,17 @@ func TestClientPerformanceHandler(t *testing.T) {
 		var logs bytes.Buffer
 		engine := router(t, &logs)
 		for range 6 {
-			if r := performRequest(
-				t,
-				engine,
-				http.MethodPost,
-				path,
-				[]byte(web),
-			); r.Code != http.StatusNoContent ||
-				r.Body.Len() != 0 {
+			r := performRequest(t, engine, http.MethodPost, path, []byte(web))
+			if r.Code != http.StatusNoContent || r.Body.Len() != 0 {
 				t.Fatalf("web response = %d %s", r.Code, r.Body)
 			}
 		}
-		if r := performRequest(
-			t,
-			engine,
-			http.MethodPost,
-			path,
-			[]byte(web),
-		); r.Code != http.StatusTooManyRequests ||
-			!strings.Contains(r.Body.String(), "rate_limited") {
+		r := performRequest(t, engine, http.MethodPost, path, []byte(web))
+		if r.Code != http.StatusTooManyRequests || !strings.Contains(r.Body.String(), "rate_limited") {
 			t.Fatalf("web limit = %d %s", r.Code, r.Body)
 		}
-		if r := performRequest(
-			t,
-			engine,
-			http.MethodPost,
-			path,
-			[]byte(desktop),
-		); r.Code != http.StatusNoContent ||
-			r.Body.Len() != 0 {
+		r = performRequest(t, engine, http.MethodPost, path, []byte(desktop))
+		if r.Code != http.StatusNoContent || r.Body.Len() != 0 {
 			t.Fatalf("desktop response = %d %s", r.Code, r.Body)
 		}
 		output := logs.String()
@@ -114,6 +98,7 @@ func TestClientPerformanceHandler(t *testing.T) {
 			strings.Replace(desktop, "1234", "null", 1),
 			strings.Replace(desktop, ":0", ":-1", 1),
 			strings.Replace(desktop, `"cpu_percent":0,`, "", 1),
+			strings.TrimSuffix(web, "}") + `,"processes":null}`,
 			strings.TrimSuffix(web, "}") + "," + strings.TrimPrefix(desktop, "{"),
 		} {
 			r := performRequest(t, engine, http.MethodPost, path, []byte(body))

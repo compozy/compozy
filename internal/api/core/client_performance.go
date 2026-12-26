@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"io"
@@ -27,7 +28,7 @@ func (h *BaseHandlers) ClientPerformanceHandler() gin.HandlerFunc {
 			return
 		}
 		if err != nil || c.ContentType() != gin.MIMEJSON ||
-			json.Unmarshal(data, &batch, json.RejectUnknownMembers(true)) != nil || !validPerformanceBatch(batch) {
+			!decodePerformanceBatch(data, &batch) {
 			c.JSON(
 				http.StatusBadRequest,
 				contract.ErrorPayload{Code: "invalid_request", Error: "Invalid client performance batch."},
@@ -47,22 +48,9 @@ func (h *BaseHandlers) ClientPerformanceHandler() gin.HandlerFunc {
 		}
 		ctx := c.Request.Context()
 		for _, sample := range batch.Timings {
-			h.Logger.InfoContext(
-				ctx,
-				"client timing",
-				"kind",
-				sample.Kind,
-				"route",
-				sample.Route,
-				"source",
-				sample.Source,
-				"duration_ms",
-				sample.DurationMS,
-				"script_ms",
-				*sample.ScriptMS,
-				"layout_ms",
-				*sample.LayoutMS,
-			)
+			h.Logger.InfoContext(ctx, "client timing", "kind", sample.Kind,
+				"route", sample.Route, "source", sample.Source, "duration_ms", sample.DurationMS,
+				"script_ms", *sample.ScriptMS, "layout_ms", *sample.LayoutMS)
 			telemetry.RecordClientTiming(
 				ctx,
 				sample.Kind,
@@ -80,12 +68,19 @@ func (h *BaseHandlers) ClientPerformanceHandler() gin.HandlerFunc {
 	}
 }
 
-func validPerformanceBatch(batch contract.ClientPerformanceRequest) bool {
-	if (batch.Timings == nil) == (batch.Processes == nil) {
+func decodePerformanceBatch(data []byte, batch *contract.ClientPerformanceRequest) bool {
+	// Count keys before decoding slices. An extra null field still violates the one-family contract.
+	var fields map[string]jsontext.Value
+	if json.Unmarshal(data, &fields) != nil || len(fields) != 1 {
 		return false
 	}
-	if batch.Processes != nil {
-		return validDesktopSamples(batch.Processes)
+	strict := json.RejectUnknownMembers(true)
+	if raw, ok := fields["processes"]; ok {
+		return json.Unmarshal(raw, &batch.Processes, strict) == nil && validDesktopSamples(batch.Processes)
+	}
+	raw, ok := fields["timings"]
+	if !ok || json.Unmarshal(raw, &batch.Timings, strict) != nil {
+		return false
 	}
 	if len(batch.Timings) == 0 || len(batch.Timings) > contract.MaxClientTimings {
 		return false

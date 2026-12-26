@@ -19,17 +19,19 @@ func TestClientPerformanceExport(t *testing.T) {
 		telemetry.RecordDesktopProcess(ctx, "renderer", 1.5, 1024)
 		telemetry.RecordDesktopProcess(ctx, "renderer", 2, 4096)
 		_, exported := metrics.collect(t)
-		for name, want := range map[string]float64{telemetry.MetricClientInteractionDuration: 0.25, telemetry.MetricClientLongFrameDuration: 0.5, telemetry.MetricDesktopProcessCPU: 3.5} {
+		for name, want := range map[string]float64{
+			telemetry.MetricClientInteractionDuration: 0.25,
+			telemetry.MetricClientLongFrameDuration:   0.5,
+			telemetry.MetricDesktopProcessCPU:         3.5,
+		} {
 			data, ok := findMetric(t, exported, name).Data.(metricdata.Histogram[float64])
 			if !ok || len(data.DataPoints) != 1 || data.DataPoints[0].Sum != want {
 				t.Fatalf("%s = %+v, want sum %v", name, data, want)
 			}
 			point := data.DataPoints[0]
 			if name == telemetry.MetricDesktopProcessCPU {
-				if got, _ := point.Attributes.Value(
-					telemetry.AttrDesktopProcessType,
-				); got.AsString() != "renderer" ||
-					point.Count != 2 {
+				got, _ := point.Attributes.Value(telemetry.AttrDesktopProcessType)
+				if got.AsString() != "renderer" || point.Count != 2 {
 					t.Fatalf("CPU point = %+v", point)
 				}
 			} else if point.Attributes.Len() != 2 {
