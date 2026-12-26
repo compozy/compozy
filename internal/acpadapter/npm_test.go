@@ -238,6 +238,83 @@ func TestLaunchEnvironment(t *testing.T) {
 			t.Fatalf("user proxy=%q", got)
 		}
 	})
+	t.Run("Should locate the global npmrc from the selected user prefix", func(t *testing.T) {
+		t.Parallel()
+		user, empty := filepath.Join(t.TempDir(), "custom-npmrc"), t.TempDir()
+		userPrefix, envPrefix := t.TempDir(), t.TempDir()
+		override := filepath.Join(t.TempDir(), "override")
+		for file, value := range map[string]string{
+			user: "prefix=${ADAPTER_ROOT}\n",
+			filepath.Join(userPrefix, "etc", "npmrc"): "proxy=http://user-prefix.example\n",
+			filepath.Join(envPrefix, "etc", "npmrc"):  "proxy=http://env-prefix.example\n",
+			override:                                  "proxy=http://override.example\n",
+		} {
+			if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte(value), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		baseEnv := []string{"ADAPTER_ROOT=" + userPrefix, "npm_config_userconfig=" + user}
+		for _, tc := range []struct {
+			name     string
+			settings []string
+			want     string
+		}{
+			{"Should use the user prefix", nil, "http://user-prefix.example"},
+			{"Should prefer the environment prefix", []string{"NPM_CONFIG_PREFIX=" + envPrefix}, "http://env-prefix.example"},
+			{
+				"Should prefer the explicit global file",
+				[]string{"NPM_CONFIG_PREFIX=" + envPrefix, "npm_config_globalconfig=" + override},
+				"http://override.example",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				env := LaunchEnvironment(append(slices.Clone(baseEnv), tc.settings...), empty)
+				if got, _ := subprocess.LookupEnv(env, "npm_config_proxy"); got != tc.want {
+					t.Fatalf("proxy = %q, want %q", got, tc.want)
+				}
+				if len(tc.settings) == 0 {
+					if _, ok := subprocess.LookupEnv(env, "npm_config_prefix"); ok {
+						t.Error("the user prefix reached the adapter")
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("Should clear lower priority npm settings with null or an empty value", func(t *testing.T) {
+		t.Parallel()
+		global := filepath.Join(t.TempDir(), "global")
+		user := filepath.Join(t.TempDir(), "user")
+		projectDir := t.TempDir()
+		for file, value := range map[string]string{
+			global:                              "proxy=http://global.example\nhttps-proxy=http://secure.example\nnode-options=--no-warnings\n",
+			user:                                "proxy=null\n",
+			filepath.Join(projectDir, ".npmrc"): "node-options=\n",
+		} {
+			if err := os.WriteFile(file, []byte(value), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		overrides := []string{"npm_config_globalconfig=" + global, "npm_config_userconfig=" + user}
+		env := LaunchEnvironment(overrides, projectDir)
+		for _, name := range []string{"npm_config_proxy", "NODE_OPTIONS"} {
+			if value, ok := subprocess.LookupEnv(env, name); ok {
+				t.Errorf("%s = %q, want no export", name, value)
+			}
+		}
+		if got, _ := subprocess.LookupEnv(env, "npm_config_https_proxy"); got != "http://secure.example" {
+			t.Fatalf("unrelated global proxy = %q", got)
+		}
+		env = LaunchEnvironment(append(slices.Clone(overrides), "NODE_OPTIONS=--trace-warnings"), projectDir)
+		if got, _ := subprocess.LookupEnv(env, "NODE_OPTIONS"); got != "--trace-warnings" {
+			t.Fatalf("caller NODE_OPTIONS = %q", got)
+		}
+	})
+
 	t.Run("Should keep a proxy setting of the caller", func(t *testing.T) {
 		t.Parallel()
 		env := LaunchEnvironment(append(slices.Clone(base), "npm_config_proxy=http://caller.example"), cwd)

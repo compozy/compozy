@@ -3,7 +3,9 @@ package acpadapter
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -75,11 +77,11 @@ func npmEnvironment(env []string, key string) string {
 	return ""
 }
 
-func npmGlobalConfig(env []string, cwd string) string {
+func npmGlobalConfig(env []string, cwd, userPrefix string) string {
 	if file := npmEnvironment(env, "globalconfig"); file != "" {
 		return file
 	}
-	prefix := npmEnvironment(env, "prefix")
+	prefix := cmp.Or(npmEnvironment(env, "prefix"), userPrefix)
 	if prefix == "" {
 		if node, err := subprocess.ResolveExecutable("node", env, cwd); err == nil {
 			prefix = filepath.Dir(node)
@@ -106,37 +108,46 @@ func npmFileSettings(env []string, cwd string) map[string]string {
 			user = filepath.Join(home, ".npmrc")
 		}
 	}
+	// Read the user prefix before the global file. The project file cannot change this path.
+	settings := readNPMSettings(env, user)
+	found := readNPMSettings(env, npmGlobalConfig(env, cwd, settings["prefix"]))
+	maps.Copy(found, settings)
+	maps.Copy(found, readNPMSettings(env, filepath.Join(cwd, ".npmrc")))
+	return found
+}
+
+func readNPMSettings(env []string, file string) map[string]string {
 	found := make(map[string]string)
-	for _, file := range []string{npmGlobalConfig(env, cwd), user, filepath.Join(cwd, ".npmrc")} {
-		if !filepath.IsAbs(file) {
+	if !filepath.IsAbs(file) {
+		return found
+	}
+	info, err := os.Stat(file)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > npmConfigLimit {
+		return found
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return found
+	}
+	lines := bufio.NewScanner(bytes.NewReader(data))
+	lines.Buffer(nil, npmConfigLimit+1)
+	for lines.Scan() {
+		key, value, ok := strings.Cut(lines.Text(), "=")
+		key = strings.TrimSpace(key)
+		if _, known := npmExports[key]; !ok || (!known && key != "prefix") {
 			continue
 		}
-		info, err := os.Stat(file)
-		if err != nil || !info.Mode().IsRegular() || info.Size() > npmConfigLimit {
-			continue
-		}
-		data, err := os.ReadFile(file)
-		if err != nil {
-			continue
-		}
-		lines := bufio.NewScanner(bytes.NewReader(data))
-		for lines.Scan() {
-			key, value, ok := strings.Cut(lines.Text(), "=")
-			key = strings.TrimSpace(key)
-			if _, known := npmExports[key]; !ok || !known {
-				continue
+		value = npmReference.ReplaceAllStringFunc(npmFileValue(value), func(reference string) string {
+			if resolved, ok := subprocess.LookupEnv(env, reference[2:len(reference)-1]); ok {
+				return resolved
 			}
-			value = npmFileValue(value)
-			value = npmReference.ReplaceAllStringFunc(value, func(reference string) string {
-				if resolved, ok := subprocess.LookupEnv(env, reference[2:len(reference)-1]); ok {
-					return resolved
-				}
-				return reference
-			})
-			if value != "" && value != "null" {
-				found[key] = value
-			}
+			return reference
+		})
+		// A blank setting clears the value in a lower-priority file.
+		if value == "null" {
+			value = ""
 		}
+		found[key] = value
 	}
 	return found
 }

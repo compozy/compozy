@@ -907,6 +907,10 @@ then starts the installed version directly, without npm.
   version.
 - **Recovery.** If the active version does not start, CompozyOS starts the previous one.
 
+A managed adapter reads npm proxy settings and `node-options` from the global, user, and project files, in that order.
+The user `prefix` selects `<prefix>/etc/npmrc`. The environment can override it with `npm_config_prefix` or `npm_config_globalconfig`.
+Use `proxy=null` or an empty `node-options=` in a later file to clear an earlier value.
+
 A provider with your own `command` has no managed adapter. This is also true for the built-in command
 with a pinned version, an extra argument, or an npm or Node setting such as `npm_config_registry=…`
 before it. CompozyOS runs these commands unchanged. A prefix that only selects an account, such as

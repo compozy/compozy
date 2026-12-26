@@ -558,6 +558,10 @@ Claude, Codex, Qwen Code e os providers que usam o harness do Pi precisam de um 
 - **Sessões em execução.** A sessão mantém sua versão até terminar. Só as novas sessões usam a versão alterada.
 - **Recuperação.** Se a versão ativa não iniciar, o CompozyOS inicia a anterior.
 
+O adaptador gerenciado lê o proxy do npm e `node-options` nos arquivos global, do usuário e do projeto, nessa ordem.
+O `prefix` do usuário seleciona `<prefix>/etc/npmrc`. As variáveis `npm_config_prefix` e `npm_config_globalconfig` têm prioridade sobre essa configuração.
+Use `proxy=null` ou `node-options=` sem valor em um arquivo posterior para remover um valor anterior.
+
 Um provider com `command` próprio não tem adaptador gerenciado. O mesmo vale para o comando integrado com versão fixa, argumento extra ou configuração do npm ou do Node antes dele, como `npm_config_registry=…`. O CompozyOS executa esses comandos sem alterações. Um prefixo que só seleciona a conta, como `CLAUDE_CONFIG_DIR=…`, mantém o adaptador gerenciado.
 
 ```bash
