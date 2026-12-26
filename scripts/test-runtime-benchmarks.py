@@ -34,6 +34,10 @@ class WorkloadSelection(unittest.TestCase):
         self.assertEqual(select({"internal/daemon/telemetry.go", "internal/config/defaults.go"}, False),
                          (set(), False, False))
 
+    def test_transcript_selects_only_codec_and_consumers(self):
+        self.assertEqual(select({"internal/transcript/agent_event_codec.go"}, False),
+                         ({"transcript", "session", "store/sessiondb"}, False, False))
+
     def test_workflow_change(self):
         self.assertEqual(select({".github/workflows/runtime-benchmarks.yml"}, False),
                          (checker["PACKAGES"], True, True))
