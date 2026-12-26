@@ -383,6 +383,40 @@ async function automationNotices(theme) {
   }
 }
 
+async function sessionReview(theme) {
+  const wide = { width: 2560, height: 1440 };
+  const phone = { width: 320, height: 800 };
+  const shot = async (name, viewport) => {
+    await page.setViewportSize(viewport);
+    await frame("qa", `${name}-${theme}-${viewport.width}`, viewport.height, page, true);
+  };
+  await page.setViewportSize(wide);
+  await project("checkout-web");
+  const win = await session(clarify);
+  const question = win.getByTestId("clarification-dock-question").first();
+  await question.waitFor();
+  await win.getByTestId("session-sidebar-totals").waitFor();
+  await shot("session", wide);
+  await shot("session", phone);
+  await win.getByTestId("session-sidebar-toggle").click();
+  const sheet = page.getByRole("dialog", { name: "Sessions" });
+  await sheet.getByTestId("session-sidebar-totals").waitFor();
+  await shot("session-list", phone);
+  await page.keyboard.press("Escape");
+  await sheet.waitFor({ state: "hidden" });
+
+  await page.setViewportSize(wide);
+  const view = win.getByRole("group", { name: "View", exact: true });
+  await view.getByRole("button", { name: "Kanban" }).click();
+  const card = win.getByTestId("sessions-board").getByText(clarify, { exact: true }).first();
+  await card.waitFor();
+  await shot("session-board", wide);
+  await shot("session-board", phone);
+  await page.setViewportSize(wide);
+  await card.click();
+  await question.waitFor();
+}
+
 try {
   await page.goto(origin);
   await page.getByTestId("os-desktop").waitFor();
@@ -392,6 +426,7 @@ try {
   await scene("shell", shellReview);
   for (const theme of ["light", "dark"]) {
     await scene(`automation-notices-${theme}`, () => automationNotices(theme));
+    await scene(`session-${theme}`, () => sessionReview(theme));
   }
 } finally {
   await browser.close();
