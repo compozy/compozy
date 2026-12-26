@@ -1694,18 +1694,27 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 				t.Fatalf("rename at save = %+v, error = %v", candidate, err)
 			}
 			request := worktree.ForgeStatusRequest{RemoteURLs: []string{origin + ".git"}, OriginOnly: true}
-			response := extensioncontract.ForgeStatusResponse{
-				Provider: "github", PRNumber: new(42), PRState: new("open"), PRURL: runtime.readURL,
+			response := extensionpkg.ForgeStatusResult{
+				ForgeStatusResponse: extensioncontract.ForgeStatusResponse{
+					Provider: "github", PRNumber: new(42), PRState: new("open"), PRURL: runtime.readURL,
+				},
+				OriginCapabilities: runtime.caps,
 			}
 			calls := len(runtime.remotes)
-			if got, err := observedSessionOrigin(ctx, runtime, request, response); err != nil ||
-				got != canonical || len(runtime.remotes) != calls {
-				t.Fatalf("cached rename = %q, %v, provider requests = %d", got, err, len(runtime.remotes)-calls)
-			}
 			runtime.caps.HeadOwner = "alice"
-			if got, err := observedSessionOrigin(ctx, runtime, request, response); got != "" ||
+			if got, err := observedSessionOrigin(request, response); err != nil ||
+				got != canonical || len(runtime.remotes) != calls {
+				t.Fatalf("observed rename = %q, %v, provider requests = %d", got, err, len(runtime.remotes)-calls)
+			}
+			response.OriginCapabilities = runtime.caps
+			if got, err := observedSessionOrigin(request, response); got != "" ||
 				!errors.Is(err, session.ErrLinkedWorkRepository) {
 				t.Fatalf("a parent became a rename = %q, %v", got, err)
+			}
+			response.OriginCapabilities = extensioncontract.ForgeCapabilitiesResponse{}
+			if got, err := observedSessionOrigin(request, response); got != "" ||
+				!errors.Is(err, session.ErrLinkedWorkRepository) {
+				t.Fatalf("rename without evidence = %q, %v", got, err)
 			}
 			if _, err := adapter.WorkPR(ctx, "ws", 42); !errors.Is(err, session.ErrLinkedWorkRepository) {
 				t.Fatalf("saved a PR from a parent: %v", err)
@@ -1728,16 +1737,16 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 			}
 			const canonical = "github.com/alice/renamed"
 			const renamedURL = "https://" + canonical + pull
-			source := &candidateDiscoveryStub{
-				caps: extensioncontract.ForgeCapabilitiesResponse{
+			source := &candidateDiscoveryStub{status: extensionpkg.ForgeStatusResult{
+				OriginCapabilities: extensioncontract.ForgeCapabilitiesResponse{
 					Provider: "github", Served: true, Available: true,
 					ServedRemote: "https://" + canonical, BaseRepository: "alice/renamed",
 				},
-				status: extensioncontract.ForgeStatusResponse{
+				ForgeStatusResponse: extensioncontract.ForgeStatusResponse{
 					Provider: "github", PRNumber: new(42), PRState: new("open"), PRURL: renamedURL,
 					Checks: &extensioncontract.ForgeChecks{State: "passing", Passed: 3},
 				},
-			}
+			}}
 			create := func() sessionPullRequestAdapter {
 				provider := daemonExtensionForgeProvider{runtime: func() extensionRuntime { return source }}
 				service := worktree.NewPullRequestService(ctx, db.Worktrees, provider, runner, nil)
@@ -1774,6 +1783,15 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 					t.Fatalf("restored observation = %+v, error = %v, requests = %v", observed, err, source.remotes)
 				}
 			})
+			// The status response carries its own evidence. No separate capability lookup is available.
+			const updatedTitle = "Renamed project update"
+			source.status.PRURL = renamedURL
+			source.status.Title = updatedTitle
+			refreshed, err := reader.RefreshBranch(ctx, key)
+			if err != nil || refreshed.CanonicalOrigin != canonical || refreshed.PullRequest == nil ||
+				refreshed.PullRequest.Title != updatedTitle || len(source.remotes) != 4 {
+				t.Fatalf("refresh with request evidence = %+v, error = %v, requests = %v", refreshed, err, source.remotes)
+			}
 			assertRetained := func(label string) {
 				t.Helper()
 				view, err := reader.RefreshBranch(ctx, key)
@@ -1791,7 +1809,8 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 					if saved.CanonicalOrigin != canonical || saved.PullRequest == nil || !saved.Lookup.Stale {
 						t.Fatalf("%s: cached origin = %+v", label, saved)
 					}
-					if saved.PullRequest.URL != renamedURL || saved.PullRequest.Checks.Passed != 3 {
+					if saved.PullRequest.URL != renamedURL || saved.PullRequest.Title != updatedTitle ||
+						saved.PullRequest.Checks.Passed != 3 {
 						t.Fatalf("%s: cached origin PR = %+v", label, saved.PullRequest)
 					}
 					if other.PullRequest == nil || other.PullRequest.URL != upstream+pull {
@@ -1802,17 +1821,19 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 					}
 				}
 			}
-			source.caps = extensioncontract.ForgeCapabilitiesResponse{}
+			source.status.OriginCapabilities = extensioncontract.ForgeCapabilitiesResponse{}
 			source.statusErr = errors.New("offline")
 			assertRetained("expired capabilities")
 			source = &candidateDiscoveryStub{statusErr: errors.New("provider restarted")}
 			reader = create()
 			assertRetained("new provider and cache service")
 			source.statusErr = nil
-			source.status = extensioncontract.ForgeStatusResponse{
+			source.status.ForgeStatusResponse = extensioncontract.ForgeStatusResponse{
 				Provider: "github", PRNumber: new(42), PRState: new("open"), PRURL: upstream + pull,
 			}
 			assertRetained("wrong parent response")
+			source.status.PRURL = renamedURL
+			assertRetained("rename without request evidence")
 			source.status.PRURL = origin + pull
 			current, err := reader.RefreshBranch(ctx, key)
 			if err != nil || current.CanonicalOrigin != "" || current.PullRequest == nil ||
@@ -2230,7 +2251,7 @@ func (f *fakeTerminalWorktreeUsage) AcquireUsage(context.Context, string, string
 type candidateDiscoveryStub struct {
 	extensionRuntime
 	extensionpkg.ForgeRuntime
-	status          extensioncontract.ForgeStatusResponse
+	status          extensionpkg.ForgeStatusResult
 	statusErr       error
 	items           []extensioncontract.ForgePRCandidate
 	readErr         error
@@ -2258,15 +2279,9 @@ func (s *candidateDiscoveryStub) ForgeCapabilities(
 	return extensioncontract.ForgeCapabilitiesResponse{Available: true, SupportsPRDiscovery: true}, nil
 }
 
-func (s *candidateDiscoveryStub) CachedForgeOrigin(
-	_ context.Context, remote string,
-) (extensioncontract.ForgeCapabilitiesResponse, bool) {
-	return s.caps, remote == "https://github.com/alice/project.git"
-}
-
 func (s *candidateDiscoveryStub) ForgeStatus(
 	_ context.Context, request extensioncontract.ForgeStatusRequest,
-) (extensioncontract.ForgeStatusResponse, error) {
+) (extensionpkg.ForgeStatusResult, error) {
 	s.remotes = append(s.remotes, request.RemoteURLs)
 	return s.status, s.statusErr
 }

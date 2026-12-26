@@ -850,6 +850,20 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 		}
 	})
 
+	t.Run("Should identify a failed origin write and preserve the SQLite constraint", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		err := db.Worktrees.SavePullRequest(t.Context(), worktreepkg.PullRequestEntry{
+			Key: worktreepkg.PullRequestKey{
+				WorkspaceID: "missing", RepoKey: "github.com/alice/project", Branch: "topic", OriginOnly: true,
+			},
+			LookupState: "ok",
+		})
+		if !isSQLiteForeignKeyConstraint(err) || !strings.Contains(err.Error(), "store: upsert origin observation:") {
+			t.Fatalf("missing workspace origin write = %v, want a wrapped foreign key constraint", err)
+		}
+	})
+
 	t.Run("Should retain a verified origin observation independently of the parent branch", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)

@@ -123,7 +123,7 @@ func writeOriginObservation(
 		WorkspaceID: entry.Key.WorkspaceID, RepoKey: entry.Key.RepoKey,
 		Branch: entry.Key.Branch, OriginObservation: nullableString(new(string(data))),
 	}); err != nil {
-		return err
+		return fmt.Errorf("store: upsert origin observation: %w", err)
 	}
 	recordCasePullRequest(ctx, tx, entry, now)
 	return nil

@@ -363,17 +363,25 @@ func TestManagerForgeQuota(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if caps, ok := manager.CachedForgeOrigin(t.Context(), remotes[0]); !ok || caps.Provider != "github" {
+		cached := func(remote string) (extensioncontract.ForgeCapabilitiesResponse, bool) {
+			t.Helper()
+			_, generation, err := manager.forgeProviderNames(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			return manager.forgeQuota.cachedCapabilities(forgeCapabilitiesKey(generation, []string{remote}), now)
+		}
+		if caps, ok := cached(remotes[0]); !ok || caps.Provider != "github" {
 			t.Fatalf("missing cached origin: %+v", caps)
 		}
-		if _, ok := manager.CachedForgeOrigin(t.Context(), remotes[0]+"-other"); ok {
+		if _, ok := cached(remotes[0] + "-other"); ok {
 			t.Fatal("a different project received the cached origin")
 		}
 		if capabilityCalls.Load() != 1 {
 			t.Fatalf("five status reads asked capabilities %d times, want 1", capabilityCalls.Load())
 		}
 		now = now.Add(forgeCapabilitiesTTL)
-		if _, ok := manager.CachedForgeOrigin(t.Context(), remotes[0]); ok {
+		if _, ok := cached(remotes[0]); ok {
 			t.Fatal("expired provider confirmation survived")
 		}
 		if _, err := manager.ForgeStatus(t.Context(), request); err != nil || capabilityCalls.Load() != 2 {
@@ -382,7 +390,7 @@ func TestManagerForgeQuota(t *testing.T) {
 		manager.mu.Lock()
 		manager.extensions["github-provider"].lastStartedAt = time.Unix(2, 0)
 		manager.mu.Unlock()
-		if _, ok := manager.CachedForgeOrigin(t.Context(), remotes[0]); ok {
+		if _, ok := cached(remotes[0]); ok {
 			t.Fatal("the previous provider generation confirmed the repository")
 		}
 		if _, err := manager.ForgeStatus(t.Context(), request); err != nil || capabilityCalls.Load() != 3 {
@@ -390,17 +398,70 @@ func TestManagerForgeQuota(t *testing.T) {
 		}
 	})
 
+	t.Run("Should retain the selected rename when capabilities expire during the status call", func(t *testing.T) {
+		t.Parallel()
+		manager := NewManager(nil)
+		now := time.Unix(1_800_000_000, 0).UTC()
+		manager.now = func() time.Time { return now }
+		calls := 0
+		process := newFakeProcess(5206)
+		process.callFn = func(_ context.Context, method string, _ any, result any) error {
+			if method == string(extensionprotocol.ExtensionServiceMethodForgeCapabilities) {
+				calls++
+				caps := availableForgeCapabilities()
+				caps.BaseRepository = "acme/renamed"
+				if calls > 1 {
+					caps.BaseRepository = "acme/later"
+				}
+				caps.ServedRemote = "https://github.com/" + caps.BaseRepository
+				*result.(*extensioncontract.ForgeCapabilitiesResponse) = caps
+				return nil
+			}
+			now = now.Add(2 * time.Second)
+			*result.(*extensioncontract.ForgeStatusResponse) = extensioncontract.ForgeStatusResponse{
+				Provider: "github", FetchedAt: now, PRNumber: new(42), PRState: new("open"),
+				Merged: new(false), PRURL: "https://github.com/acme/renamed/pull/42",
+			}
+			return nil
+		}
+		installForgeTestProvider(manager, "github-provider", process, time.Unix(1, 0))
+		if _, err := manager.ForgeCapabilities(t.Context(), remotes); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(forgeCapabilitiesTTL - time.Second)
+		status, err := manager.ForgeStatus(t.Context(), request)
+		if err != nil || calls != 1 || status.OriginCapabilities.Winner != "github-provider" ||
+			status.OriginCapabilities.BaseRepository != "acme/renamed" ||
+			status.PRURL != "https://github.com/acme/renamed/pull/42" {
+			t.Fatalf("status across expiry = %+v, calls = %d, error = %v", status, calls, err)
+		}
+		next, err := manager.ForgeCapabilities(t.Context(), remotes)
+		if err != nil || calls != 2 || next.BaseRepository != "acme/later" ||
+			status.OriginCapabilities.BaseRepository != "acme/renamed" {
+			t.Fatalf("next capabilities = %+v, previous status = %+v, error = %v", next, status, err)
+		}
+	})
+
 	t.Run("Should reject fork parents and inconsistent cached origins", func(t *testing.T) {
 		t.Parallel()
 		manager := NewManager(nil)
 		const origin = "https://github.com/alice/old.git"
+		const parent = "https://github.com/parent/repo.git"
+		const fork = "https://github.com/alice/fork.git"
 		process := newFakeProcess(5205)
-		process.callFn = func(_ context.Context, _ string, params, result any) error {
+		process.callFn = func(_ context.Context, method string, params, result any) error {
+			if method == string(extensionprotocol.ExtensionServiceMethodForgeStatus) {
+				*result.(*extensioncontract.ForgeStatusResponse) = extensioncontract.ForgeStatusResponse{
+					Provider: "github", FetchedAt: time.Unix(1, 0),
+				}
+				return nil
+			}
 			caps := availableForgeCapabilities()
 			caps.BaseRepository = "alice/new"
 			caps.ServedRemote = "https://github.com/alice/new"
-			switch params.(extensioncontract.ForgeCapabilitiesRequest).RemoteURLs[1] {
-			case "https://github.com/parent/repo.git":
+			urls := params.(extensioncontract.ForgeCapabilitiesRequest).RemoteURLs
+			switch urls[len(urls)-1] {
+			case parent, fork:
 				caps.HeadOwner = "alice"
 				caps.BaseRepository = "parent/repo"
 				caps.ServedRemote = "https://github.com/parent/repo"
@@ -416,16 +477,23 @@ func TestManagerForgeQuota(t *testing.T) {
 			remote string
 			found  bool
 		}{
-			{"https://github.com/parent/repo.git", false},
+			{parent, false},
 			{"https://github.com/candidate/repo.git", true},
 			{"https://github.com/other/repo.git", false},
 		} {
 			if _, err := manager.ForgeCapabilities(t.Context(), []string{origin, tc.remote}); err != nil {
 				t.Fatal(err)
 			}
-			caps, ok := manager.CachedForgeOrigin(t.Context(), origin)
-			if ok != tc.found || ok && caps.BaseRepository != "alice/new" {
-				t.Fatalf("origin for %q = %+v, found = %v", tc.remote, caps, ok)
+			target := origin
+			if tc.remote == parent {
+				target = fork
+			}
+			result, err := manager.ForgeStatus(t.Context(), extensioncontract.ForgeStatusRequest{
+				RemoteURLs: []string{target}, Branch: "topic",
+			})
+			caps := result.OriginCapabilities
+			if err != nil || caps.Available != tc.found || tc.found && caps.BaseRepository != "alice/new" {
+				t.Fatalf("origin for %q = %+v, error = %v", tc.remote, caps, err)
 			}
 		}
 	})

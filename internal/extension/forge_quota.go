@@ -74,36 +74,37 @@ func (q *forgeQuota) storeCapabilities(
 	}
 }
 
-// CachedForgeOrigin reads the current provider's answer for the first remote without
-// a provider call. Different candidate sets must agree. A parent is never an alias.
-func (m *Manager) CachedForgeOrigin(
-	ctx context.Context, origin string,
-) (extensioncontract.ForgeCapabilitiesResponse, bool) {
-	var found extensioncontract.ForgeCapabilitiesResponse
-	_, generation, err := m.forgeProviderNames(ctx)
-	if err != nil || origin == "" || strings.ContainsAny(origin, "\r\n") {
-		return found, false
+// statusOrigin binds rename evidence to the selected provider before the status RPC.
+// Other live candidate sets may contradict that selection but cannot supply a missing origin.
+func (q *forgeQuota) statusOrigin(
+	key string,
+	remotes []string,
+	selected extensioncontract.ForgeCapabilitiesResponse,
+	now time.Time,
+) extensioncontract.ForgeCapabilitiesResponse {
+	if len(remotes) != 1 || strings.ContainsAny(remotes[0], "\r\n") || selected.HeadOwner != "" {
+		return extensioncontract.ForgeCapabilitiesResponse{}
 	}
-	key := forgeCapabilitiesKey(generation, []string{origin})
-	now := m.now()
-	q := &m.forgeQuota
+	// An unchanged remote cannot be a rename. Avoid scanning the cache for ordinary status reads.
+	if strings.TrimSuffix(remotes[0], ".git") == strings.TrimSuffix(selected.ServedRemote, ".git") {
+		return extensioncontract.ForgeCapabilitiesResponse{}
+	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	for k, entry := range q.capabilities {
-		if k != key && !strings.HasPrefix(k, key+"\n") {
+		if !strings.HasPrefix(k, key+"\n") || !now.Before(entry.until) {
 			continue
 		}
 		v := entry.response
-		if !now.Before(entry.until) || !v.Available || !v.Served || v.HeadOwner != "" {
+		if !v.Available || !v.Served || v.HeadOwner != "" {
 			continue
 		}
-		if found.Available && (v.Winner != found.Winner || v.Provider != found.Provider ||
-			v.ServedRemote != found.ServedRemote || v.BaseRepository != found.BaseRepository) {
-			return extensioncontract.ForgeCapabilitiesResponse{}, false
+		if v.Winner != selected.Winner || v.Provider != selected.Provider ||
+			v.ServedRemote != selected.ServedRemote || v.BaseRepository != selected.BaseRepository {
+			return extensioncontract.ForgeCapabilitiesResponse{}
 		}
-		found = v
 	}
-	return cloneForgeCapabilities(found), found.Available
+	return selected
 }
 
 // limitedUntil reports the reset time while provider is rate-limited.

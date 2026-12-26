@@ -26,11 +26,18 @@ const (
 
 type ForgeRuntime interface {
 	ForgeCapabilities(context.Context, []string) (extensioncontract.ForgeCapabilitiesResponse, error)
-	ForgeStatus(context.Context, extensioncontract.ForgeStatusRequest) (extensioncontract.ForgeStatusResponse, error)
+	ForgeStatus(context.Context, extensioncontract.ForgeStatusRequest) (ForgeStatusResult, error)
 	ForgeCreatePR(
 		context.Context,
 		extensioncontract.ForgePRCreateRequest,
 	) (extensioncontract.ForgePRCreateResponse, error)
+}
+
+// ForgeStatusResult pairs the provider reply with the origin selected for this call.
+// The extension cannot supply this evidence in its RPC response.
+type ForgeStatusResult struct {
+	extensioncontract.ForgeStatusResponse
+	OriginCapabilities extensioncontract.ForgeCapabilitiesResponse `json:"-"`
 }
 
 type ForgeProviderError struct {
@@ -66,33 +73,35 @@ func (m *Manager) ForgeCapabilities(
 	ctx context.Context,
 	remoteURLs []string,
 ) (extensioncontract.ForgeCapabilitiesResponse, error) {
-	return m.forgeCapabilities(ctx, remoteURLs, false)
+	response, _, err := m.forgeCapabilities(ctx, remoteURLs, false)
+	return response, err
 }
 
 // forgeCapabilities permits writes to reuse known capabilities during a read quota hold.
 // A cache miss still obeys the hold because discovering capabilities is itself a read.
+// The key identifies the remote set and provider generation that selected the response.
 func (m *Manager) forgeCapabilities(
 	ctx context.Context, remoteURLs []string, allowLimitedCached bool,
-) (extensioncontract.ForgeCapabilitiesResponse, error) {
+) (extensioncontract.ForgeCapabilitiesResponse, string, error) {
 	remotes, err := normalizeForgeRemoteURLs(remoteURLs)
 	if err != nil {
-		return extensioncontract.ForgeCapabilitiesResponse{}, err
+		return extensioncontract.ForgeCapabilitiesResponse{}, "", err
 	}
 	names, generation, err := m.forgeProviderNames(ctx)
 	if err != nil {
-		return extensioncontract.ForgeCapabilitiesResponse{}, err
+		return extensioncontract.ForgeCapabilitiesResponse{}, "", err
 	}
 	key := forgeCapabilitiesKey(generation, remotes)
 	release, err := m.forgeQuota.acquireCapabilities(ctx, key)
 	if err != nil {
-		return extensioncontract.ForgeCapabilitiesResponse{}, err
+		return extensioncontract.ForgeCapabilitiesResponse{}, "", err
 	}
 	defer release()
 	if cached, ok := m.forgeQuota.cachedCapabilities(key, m.now()); ok {
 		// A limited winner falls through to the provider loop, which reports the limit, so callers such
 		// as the exit plan do not offer forge actions the provider would refuse.
 		if _, limited := m.forgeQuota.limitedUntil(cached.Winner, m.now()); allowLimitedCached || !limited {
-			return cached, nil
+			return cached, key, nil
 		}
 	}
 	var providerErrors error
@@ -127,7 +136,7 @@ func (m *Manager) forgeCapabilities(
 		response.Winner = resolvedName
 		response.TemplatePaths = slices.Clone(response.TemplatePaths)
 		if err := validateForgeCapabilitiesResponse(response); err != nil {
-			return response, err
+			return response, "", err
 		}
 		switch {
 		case response.Cause == extensioncontract.ForgeCauseRateLimited:
@@ -135,46 +144,47 @@ func (m *Manager) forgeCapabilities(
 		case response.Available:
 			m.forgeQuota.storeCapabilities(key, response, m.now())
 		}
-		return response, nil
+		return response, key, nil
 	}
 	if providerErrors != nil {
-		return extensioncontract.ForgeCapabilitiesResponse{}, providerErrors
+		return extensioncontract.ForgeCapabilitiesResponse{}, "", providerErrors
 	}
 	unsupported := extensioncontract.ForgeCapabilitiesResponse{
 		Cause: extensioncontract.ForgeCauseUnsupportedRemote,
 	}
 	m.forgeQuota.storeCapabilities(key, unsupported, m.now())
-	return unsupported, nil
+	return unsupported, key, nil
 }
 
 func (m *Manager) ForgeStatus(
 	ctx context.Context,
 	request extensioncontract.ForgeStatusRequest,
-) (extensioncontract.ForgeStatusResponse, error) {
+) (ForgeStatusResult, error) {
 	remotes, err := normalizeForgeRemoteURLs(request.RemoteURLs)
 	if err != nil {
-		return extensioncontract.ForgeStatusResponse{}, err
+		return ForgeStatusResult{}, err
 	}
 	request.RemoteURLs = remotes
 	if strings.TrimSpace(request.Branch) == "" {
-		return extensioncontract.ForgeStatusResponse{}, errors.New("extension: forge branch is required")
+		return ForgeStatusResult{}, errors.New("extension: forge branch is required")
 	}
-	capabilities, err := m.ForgeCapabilities(ctx, request.RemoteURLs)
+	capabilities, key, err := m.forgeCapabilities(ctx, request.RemoteURLs, false)
 	if err != nil {
-		return extensioncontract.ForgeStatusResponse{}, err
+		return ForgeStatusResult{}, err
 	}
 	if err := requireAvailableForgeProvider(capabilities); err != nil {
-		return extensioncontract.ForgeStatusResponse{}, err
+		return ForgeStatusResult{}, err
 	}
 	if until, limited := m.forgeQuota.limitedUntil(capabilities.Winner, m.now()); limited {
-		return extensioncontract.ForgeStatusResponse{}, forgeRateLimitedError(until)
+		return ForgeStatusResult{}, forgeRateLimitedError(until)
 	}
 	process, name, err := m.extensionServiceProcess(
 		ctx, capabilities.Winner, extensionprotocol.ExtensionServiceMethodForgeStatus,
 	)
 	if err != nil {
-		return extensioncontract.ForgeStatusResponse{}, err
+		return ForgeStatusResult{}, err
 	}
+	origin := m.forgeQuota.statusOrigin(key, remotes, capabilities, m.now())
 	var response extensioncontract.ForgeStatusResponse
 	if err := process.Call(
 		ctx,
@@ -182,14 +192,14 @@ func (m *Manager) ForgeStatus(
 		request,
 		&response,
 	); err != nil {
-		return extensioncontract.ForgeStatusResponse{}, fmt.Errorf("extension: forge status via %q: %w", name, err)
+		return ForgeStatusResult{}, fmt.Errorf("extension: forge status via %q: %w", name, err)
 	}
 	if response.Provider == "" {
 		response.Provider = name
 	}
 	if response.Cause != "" {
 		if response.Cause == extensioncontract.ForgeCauseRateLimited {
-			return extensioncontract.ForgeStatusResponse{}, forgeRateLimitedError(
+			return ForgeStatusResult{}, forgeRateLimitedError(
 				m.forgeQuota.limit(capabilities.Winner, response.RetryAfter, m.now()),
 			)
 		}
@@ -197,12 +207,12 @@ func (m *Manager) ForgeStatus(
 		if typed, ok := errors.AsType[*ForgeProviderError](failure); ok {
 			typed.RetryAfter = response.RetryAfter
 		}
-		return extensioncontract.ForgeStatusResponse{}, failure
+		return ForgeStatusResult{}, failure
 	}
 	if err := validateForgeStatusResponse(response); err != nil {
-		return extensioncontract.ForgeStatusResponse{}, fmt.Errorf("extension: forge status via %q: %w", name, err)
+		return ForgeStatusResult{}, fmt.Errorf("extension: forge status via %q: %w", name, err)
 	}
-	return response, nil
+	return ForgeStatusResult{ForgeStatusResponse: response, OriginCapabilities: origin}, nil
 }
 
 func (m *Manager) ForgeCreatePR(
@@ -220,7 +230,7 @@ func (m *Manager) ForgeCreatePR(
 			"extension: forge head, base, and title are required",
 		)
 	}
-	capabilities, err := m.forgeCapabilities(ctx, request.RemoteURLs, true)
+	capabilities, _, err := m.forgeCapabilities(ctx, request.RemoteURLs, true)
 	if err != nil {
 		return extensioncontract.ForgePRCreateResponse{}, err
 	}

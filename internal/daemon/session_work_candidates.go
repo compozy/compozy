@@ -52,14 +52,8 @@ func canonicalSessionOrigin(project string, caps c.ForgeCapabilitiesResponse) st
 	return key
 }
 
-// Capture rename evidence with the successful observation. A failed or expired
-// capability lookup cannot authorize a different URL for an earlier observation.
-func observedSessionOrigin(
-	ctx context.Context,
-	runtime extensionpkg.ForgeRuntime,
-	request worktree.ForgeStatusRequest,
-	response c.ForgeStatusResponse,
-) (string, error) {
+// A renamed URL needs the provider evidence from the same status request.
+func observedSessionOrigin(request worktree.ForgeStatusRequest, response extensionpkg.ForgeStatusResult) (string, error) {
 	if !request.OriginOnly || response.PRNumber == nil {
 		return "", nil
 	}
@@ -73,15 +67,9 @@ func observedSessionOrigin(
 	if err := session.ValidateWorkPR(project, *response.PRNumber, response.PRURL); err == nil {
 		return "", nil
 	}
-	cache, ok := runtime.(interface {
-		CachedForgeOrigin(context.Context, string) (c.ForgeCapabilitiesResponse, bool)
-	})
-	if !ok || response.Provider != sessionGitHubProvider {
-		return "", session.ErrLinkedWorkRepository
-	}
-	caps, ok := cache.CachedForgeOrigin(ctx, request.RemoteURLs[0])
-	canonical := canonicalSessionOrigin(project, caps)
-	if !ok || canonical == "" || session.ValidateWorkPR(canonical, *response.PRNumber, response.PRURL) != nil {
+	canonical := canonicalSessionOrigin(project, response.OriginCapabilities)
+	if response.Provider != sessionGitHubProvider || canonical == "" ||
+		session.ValidateWorkPR(canonical, *response.PRNumber, response.PRURL) != nil {
 		return "", session.ErrLinkedWorkRepository
 	}
 	return canonical, nil

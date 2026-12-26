@@ -61,7 +61,7 @@ func (p daemonExtensionForgeProvider) Status(
 	if err != nil {
 		return nil, mapForgeRuntimeError(err)
 	}
-	canonical, err := observedSessionOrigin(ctx, runtime, request, response)
+	canonical, err := observedSessionOrigin(request, response)
 	if err != nil {
 		return nil, worktree.NewForgeFailure(worktree.ErrForge, "pr_identity_changed", err)
 	}
