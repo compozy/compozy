@@ -1,0 +1,16 @@
+---
+title: Review project changes in Settings
+type: highlight
+---
+
+Open **Settings → General → Project approvals** to inspect each change and its source.
+Allow or revoke it without a restart. **Settings → Hooks** also shows which commands need approval.
+
+Existing projects keep working. The first upgrade approves their current declarations once.
+New clones need review. Saving a declaration in CompozyOS approves the change you made.
+
+Waiting hooks cannot run. Other waiting values for agents, permissions, providers and roles stay active for this release.
+**From v0.9.0, those values also need approval before they take effect.**
+
+In User scope, Accept edits and Auto-review allow routine home folder edits.
+Credentials, shell startup files, autostart entries and the CompozyOS home still require approval.

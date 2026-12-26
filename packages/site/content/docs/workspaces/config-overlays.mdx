@@ -17,41 +17,38 @@ comes with it.
   workspace resolver does during session start and workspace detail resolution.
 </OperatorNote>
 
-## Approve a project file
+## Review project changes
 
-A project can tighten `permissions.mode` or an agent’s permission level without approval. Review each file before you allow project hooks,
-higher permissions, provider commands, authentication settings, or agent execution settings.
-This includes project profile files, `AGENT.md`, and `SKILL.md`.
-Review `command`, `session_env`, and permission options on each agent and role fallback route.
-Without approval, each route keeps its provider and model and inherits the launch settings.
-Unapproved settings stay in the source file.
-The daemon omits them from active settings and logs the source path. Existing projects also need review.
+When you open a clone, CompozyOS shows how many changes need approval. You can continue your session.
+The first upgrade approves existing projects once. When you save a declaration in CompozyOS, that save approves the change.
+Agents cannot approve or revoke changes.
 
-1. Review the declaration, its arguments, and any scripts it calls.
-2. Calculate the SHA-256 digest of the reviewed file.
+1. Select the project and profile. Open **Settings → General → Project approvals** or select **Review changes** in the notice.
+2. Check each source file, command, argument and permission. Review any external scripts separately.
+3. Select **Allow** for each change you accept. If a declaration changes during review, check the new version first.
+4. Select **Revoke** to withdraw approval. Both actions take effect without a restart.
+
+**Settings → Hooks** also shows the command for each project hook. A hook that waits for approval cannot run.
+Changes to agents, provider commands, roles and higher permissions stay active during this release while they wait.
+From v0.9.0, those changes also require approval before they take effect.
+A project can still restrict permissions without approval.
+
+A change to one declaration leaves other approvals in the same file intact.
+Review project profiles, `AGENT.md`, and `SKILL.md` where applicable.
+For agent and role fallback routes, check `command`, `session_env`, and permission options.
+
+Use the declaration ID from the first command. Replace `PROJECT` and `ID` with the corresponding values.
 
 ```sh
-cd /Users/you/src/checkout-api
-shasum -a 256 .compozy/config.toml
+compozy workspace approvals list --workspace PROJECT -o json
+compozy workspace approvals allow ID --workspace PROJECT
+compozy workspace approvals revoke ID --workspace PROJECT
+compozy hooks list --workspace PROJECT
 ```
 
-3. Add this entry to the user file, `$COMPOZY_HOME/config.toml`. Replace the placeholder with the full digest.
+Pass `--digest` to `allow` to approve only the version you reviewed in the list.
+The list reports `state` and `active` separately. A waiting value can still be active during this release.
 
-```toml
-[[project_approvals]]
-root = "/Users/you/src/checkout-api"
-file = ".compozy/config.toml"
-sha256 = "<64 hexadecimal characters>"
-```
-
-4. Restart the daemon. Use `compozy hooks list --workspace <id>` to confirm the active hooks.
-
-Use the root that contains the declaration, including for additional projects.
-For other skill directories, set `file` to the relative path of the reviewed `SKILL.md`.
-Two paths to the same root share the approval for that relative file.
-Use one entry per file. File changes and copies at another path need a new review and digest.
-Delete the entry and restart the daemon to revoke approval.
-The digest covers the declaration file only. Review external commands separately.
 Only user and personal profile settings can grant marketplace hook or extension trust.
 [Project MCP servers](/docs/mcp/project-servers) retain their own approval process.
 

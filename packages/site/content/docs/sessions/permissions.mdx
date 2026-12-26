@@ -182,7 +182,9 @@ at the other.
 
 Each tool applies its own access policy after a level or rule permits a request.
 
-When the session root is your home folder, `approve-edits` and `auto` ask before ACP edits unless an explicit rule applies. CompozyOS refuses direct ACP writes there. Set `user_scope.work_dir` to a dedicated folder to allow automatic edits inside it.
+In **User** scope, **Accept edits** (`approve-edits`) and **Auto-review** (`auto`) allow ordinary ACP edits in your home folder.
+They ask before edits to sensitive locations, including credentials, shell startup files, autostart entries and the CompozyOS home.
+CompozyOS blocks direct ACP writes to these locations.
 
 ## Workspace boundaries
 
