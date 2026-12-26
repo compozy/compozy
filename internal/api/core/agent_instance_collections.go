@@ -9,7 +9,6 @@ import (
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	profilepkg "github.com/compozy/compozy/internal/profile"
-	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/gin-gonic/gin"
 )
 
@@ -212,13 +211,10 @@ func (h *BaseHandlers) ResolveInstanceWorkspace(ctx context.Context, ref string)
 	if ref == "" || ref == userScopeWorkspaceRef {
 		return "", nil
 	}
-	resolved, err := h.Workspaces.Resolve(ctx, ref)
-	if workspacepkg.IsRootUnavailable(err) {
-		// The stored agents and their history stay readable without the folder.
-		registered, getErr := h.Workspaces.Get(ctx, ref)
-		return registered.ID, getErr
-	}
-	return resolved.ID, err
+	// A filter of stored rows needs only the registration. Resolve can write the identity and the root of
+	// the workspace, and it fails without the folder.
+	registered, err := h.Workspaces.Get(ctx, ref)
+	return registered.ID, err
 }
 
 func (h *BaseHandlers) agentInstanceListQuery(
