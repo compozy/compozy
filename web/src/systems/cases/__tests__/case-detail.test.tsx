@@ -679,6 +679,11 @@ describe("exchange of one step (US-004, US-005, US-006)", () => {
       link: { from: "", sender: { title: "", session: null } },
       text: "Resumed after a message.",
     },
+    {
+      name: "a sender whose attempt is not loaded",
+      link: { from: "attempt-not-loaded" },
+      text: "Resumed after a message.",
+    },
   ])("Should tell a resume after a message of $name", async ({ link, text }) => {
     const asker = attemptFixture({
       id: "attempt-asker",

@@ -5,7 +5,7 @@ import { attemptStatusOf, type Attempt, type AttemptStatus, type Case } from "..
 import { agentText } from "./labels";
 import { allRows, findRow, isDeniedStep } from "./selectors";
 
-/** `from` is null when the message is recorded and its sender has no name the reader can see. */
+/** `from` is null when the message is recorded and its sender has no name to show. */
 export interface ResumeMessage {
   from: string | null;
 }
@@ -19,7 +19,9 @@ export function resumeMessage(data: Case, attempt: Attempt, locale: Locale): Res
     return { from: sender.session?.title || sender.title || sender.session?.agent_name || null };
   }
   const row = findRow(data, link.from);
-  if (!row || row.attempt.session?.session_id === attempt.session?.session_id) return null;
+  // The page can leave out the row of the sender. The message is still on record.
+  if (!row) return { from: null };
+  if (row.attempt.session?.session_id === attempt.session?.session_id) return null;
   if (isDeniedStep(row.step)) return { from: null };
   return { from: row.attempt.session?.title || agentText(row.step, locale) };
 }
