@@ -67,14 +67,15 @@ func (s *Service) detectPRTemplate(
 	return body
 }
 
-// Follow template locations and their descendants. Git supplies each actual
-// spelling, so mixed-case locations work without scanning unrelated subtrees.
+// Follow explicit locations first. If no explicit template matches, a directory-only
+// listing can find fallback locations below the subtrees that the first pass skipped.
 func (s *Service) loadPRTemplate(
 	ctx context.Context, worktreePath, base string, templatePaths []string,
 ) (string, error) {
 	groups := prTemplatePathGroups(templatePaths)
 	dirs, entries := prTemplateTargets(groups)
 	var directoryCandidates []string
+	var skippedTrees, explicit bool
 	visited := make(map[string]bool)
 	args := []string{"ls-tree", "-z", base}
 	for len(args) > 0 {
@@ -86,14 +87,19 @@ func (s *Service) loadPRTemplate(
 				return errors.New("worktree: invalid Git tree entry")
 			}
 			lower := strings.ToLower(name)
-			if fields[1] == "tree" && !visited[name] && (dirs[lower] || inPRTemplateDirectory(lower)) {
-				visited[name] = true
-				children = append(children, name+"/")
+			if fields[1] == "tree" && !visited[name] {
+				if dirs[lower] || inPRTemplateDirectory(lower) {
+					visited[name] = true
+					children = append(children, name+"/")
+				} else {
+					skippedTrees = true
+				}
 			}
 			if fields[1] != "blob" || (fields[0] != "100644" && fields[0] != "100755") {
 				return nil
 			}
 			if _, wanted := entries[lower]; wanted {
+				explicit = true
 				entries[lower] = name
 			}
 			if len(directoryCandidates) < 2 && isPRTemplateDirectoryCandidate(lower) {
@@ -103,6 +109,14 @@ func (s *Service) loadPRTemplate(
 		}
 		if err := s.readGitRecords(ctx, worktreePath, visit, args...); err != nil {
 			return "", err
+		}
+		if len(children) == 0 && skippedTrees && !explicit && len(directoryCandidates) < 2 {
+			fallback, err := s.unvisitedPRTemplateDirectories(ctx, worktreePath, base, visited)
+			if err != nil {
+				return "", err
+			}
+			children = fallback
+			skippedTrees = false
 		}
 		if len(children) == 0 {
 			break
@@ -114,6 +128,27 @@ func (s *Service) loadPRTemplate(
 		return "", nil
 	}
 	return s.readPRTemplateBlob(ctx, worktreePath, base, name)
+}
+
+func (s *Service) unvisitedPRTemplateDirectories(
+	ctx context.Context, worktreePath, base string, visited map[string]bool,
+) ([]string, error) {
+	var result []string
+	visit := func(raw []byte) error {
+		name := string(raw)
+		if visited[name] || !strings.EqualFold(path.Base(name), "pull_request_template") {
+			return nil
+		}
+		// The targeted traversal visits every descendant of each selected directory.
+		if !inPRTemplateDirectory(strings.ToLower(path.Dir(name))) {
+			result = append(result, name+"/")
+		}
+		return nil
+	}
+	if err := s.readGitRecords(ctx, worktreePath, visit, "ls-tree", "-r", "-d", "-z", "--name-only", base); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 func prTemplateTargets(groups [][]string) (map[string]bool, map[string]string) {

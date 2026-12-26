@@ -98,6 +98,25 @@ func TestPRTemplateDetection(t *testing.T) {
 		})
 	}
 
+	t.Run("Should count unseen fallback directories without revisiting the known template", func(t *testing.T) {
+		t.Parallel()
+		runner := &recordingGitRunner{responses: []gitResponse{
+			{stdout: []byte("040000 tree abc\tPULL_REQUEST_TEMPLATE\x00040000 tree def\tteam\x00")},
+			{stdout: []byte("100644 blob abc\tPULL_REQUEST_TEMPLATE/default.md\x00")},
+			{stdout: []byte("PULL_REQUEST_TEMPLATE\x00team\x00team/Pull_Request_Template\x00")},
+			{stdout: []byte("100644 blob def\tteam/Pull_Request_Template/other.txt\x00")},
+		}}
+		service := NewService(newMemoryWorktreeStore(), runner)
+		if got := service.detectPRTemplate(t.Context(), "/repo", "main", nil); got != "" {
+			t.Fatalf("ambiguous fallback template = %q, want abstention", got)
+		}
+		calls := runner.invocations()
+		if len(calls) != 4 || strings.Join(calls[2].args, " ") != "ls-tree -r -d -z --name-only main" ||
+			strings.Join(calls[3].args, " ") != "--literal-pathspecs ls-tree -z main -- team/Pull_Request_Template/" {
+			t.Fatalf("fallback reads = %+v", calls)
+		}
+	})
+
 	t.Run("Should abstain when one priority level is ambiguous", func(t *testing.T) {
 		t.Parallel()
 		runner := &recordingGitRunner{responses: []gitResponse{{stdout: []byte(

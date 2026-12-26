@@ -92,6 +92,29 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("Should find a fallback template below intermediate folders and reject ambiguous choices", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		root := f.workspace.Root
+		first := ".github/team/PULL_REQUEST_TEMPLATE/review.md"
+		second := "teams/design/Pull_Request_Template/nested/review.txt"
+		writeCloneFixture(t, root, first, "Review the change.\n", 0o644)
+		f.git(root, "add", first)
+		f.git(root, "commit", "-m", "add the team template")
+		if got := f.service.detectPRTemplate(t.Context(), root, "HEAD", nil); got != "Review the change." {
+			t.Fatalf("team template = %q", got)
+		}
+		writeCloneFixture(t, root, second, "Design review.\n", 0o644)
+		f.git(root, "add", second)
+		f.git(root, "commit", "-m", "add another template")
+		if got := f.service.detectPRTemplate(t.Context(), root, "HEAD", nil); got != "" {
+			t.Fatalf("ambiguous template = %q, want abstention", got)
+		}
+		if got := f.service.detectPRTemplate(t.Context(), root, "HEAD", []string{second}); got != "Design review." {
+			t.Fatalf("explicit template = %q", got)
+		}
+	})
+
 	t.Run("Should read a template beyond the Git output buffer", func(t *testing.T) {
 		t.Parallel()
 		f := newRealGitFixture(t)

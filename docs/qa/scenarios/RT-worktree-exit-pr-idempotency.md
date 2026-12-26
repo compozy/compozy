@@ -26,4 +26,7 @@ reason of GitHub and no credential.
 
 Use a base tree whose root listing exceeds 1 MiB. Put the only template at `.github/PULL_REQUEST_TEMPLATE/nested/review.md`.
 Confirm that the PR dialog contains its text. Add a second template beside the nested directory.
-Confirm that the dialog leaves the body empty. Live walk pending.
+Confirm that the dialog leaves the body empty.
+Use `.github/team/PULL_REQUEST_TEMPLATE/review.md` as the only template. Verify that the dialog uses it.
+Add another template at `teams/design/Pull_Request_Template/nested/review.txt`. Expect an empty body unless the provider selects one explicitly.
+Live walk pending.
