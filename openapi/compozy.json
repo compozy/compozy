@@ -41650,6 +41650,19 @@
             "nullable": true,
             "type": "integer"
           },
+          "first_message": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionFirstMessagePayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "first_prompt": {
             "type": "string"
           },
@@ -42276,6 +42289,20 @@
           "entries",
           "truncated"
         ],
+        "type": "object"
+      },
+      "SessionFirstMessagePayload": {
+        "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/PromptAttachmentRef"
+            },
+            "type": "array"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "SessionFolderPayload": {

@@ -8793,3 +8793,19 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
   Brazilian Portuguese.
 - **Docs and official skill.** The Cases page, the CLI reference and `native-tools-cases.md` change.
 - **QA.** `RT-case-lanes`, `RT-web-case-path`, `RT-case-history` and `RT-case-native-reads` gain steps.
+
+## Side chat send and delivery — 2026-12-26
+
+- **HTTP, UDS and SDKs (SD-013).** `POST .../sides` answers when the first message is admitted. Before, it waited for the start of the agent.
+  `derivation` of a session gains the optional `first_message` (`text`, `attachments`), present on a side chat until its agent gets that
+  message. The change is additive. A failed start is now a state of the side chat and not an error of the POST.
+- **CLI and native tools.** `compozy session side open` and `compozy__session_side_open` answer earlier. Their output keeps its shape.
+- **User state.** No new field and no migration. A daemon start sends an admitted message that the agent did not get. It does not send one
+  that a person stopped or that failed.
+- **Config, extensibility and hooks.** No change.
+- **Workspace and profile isolation.** No new access. `first_message` is in the session payload and follows its access. Inventory rows omit it.
+- **Web.** A sent question moves from the composer to the conversation at once, and the composer takes the next message. A failed open offers
+  Edit and Retry. A question that the agent did not get offers Send again. The catalog stream rereads a side chat at most one time per second.
+  Text uses English and Brazilian Portuguese.
+- **Docs and official skill.** The Side Chats page in both languages, `COPY.md`, and the side chat references of `skills/compozy` change.
+- **QA.** `ET-web-side-chat` gains the send, failure, undelivered and restart steps. They are not walked.

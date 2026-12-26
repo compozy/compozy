@@ -19,9 +19,6 @@ func (m *Manager) admitDeriveFirstMessage(ctx context.Context, spec deriveSpec, 
 	if !hasFirstPromptContent(spec.message, spec.firstAttachments) {
 		return nil
 	}
-	if spec.kind == store.LineageKindSide {
-		return m.sendDeriveFirstMessage(context.WithoutCancel(ctx), spec, childID, nil)
-	}
 	run, start := m.acquireDeriveFirstPromptRun(childID)
 	if start {
 		m.startTrackedPromptTask(func() { m.runDeriveFirstPrompt(ctx, spec, childID, run) })
@@ -96,28 +93,39 @@ func (m *Manager) runDeriveFirstPrompt(
 		close(run.ready)
 		return
 	}
-	if err != nil && !errors.Is(err, context.Canceled) &&
-		!m.deriveFirstMessageDispatched(execution, childID, deriveFirstAdmissionKey(spec.key)) {
-		m.recordDeriveFirstPromptFailure(spec, childID, err)
+	if err == nil || m.deriveFirstMessageDispatched(execution, childID, deriveFirstAdmissionKey(spec.key)) {
+		return
+	}
+	side, canceled := spec.kind == store.LineageKindSide, errors.Is(err, context.Canceled)
+	// The stop of a side can land before its agent start, and then no start is canceled.
+	canceled = canceled || side && (errors.Is(err, ErrSessionNotActive) || errors.Is(err, ErrDaemonShuttingDown))
+	switch {
+	case side && errors.Is(err, store.ErrSessionPromptDispatchIndeterminate):
+		// The transcript marker of the dropped message already explains this failure.
+		m.recordDeriveFirstPromptFailure(spec, childID, err, "")
+	case !canceled:
+		m.recordDeriveFirstPromptFailure(spec, childID, err, ErrDeriveFirstPromptFailed.Error())
+	case side && m.fallbackLifecycleContext().Err() == nil && !m.daemonShuttingDown():
+		// A stopped daemon sends the question of a side again at the next start. A person who
+		// stopped the side before the agent got the question decided against that.
+		m.recordDeriveFirstPromptFailure(spec, childID, err, "")
 	}
 }
 
 func (m *Manager) sendDeriveFirstMessage(ctx context.Context, spec deriveSpec, childID string, ready func()) error {
-	if ready != nil {
-		meta, err := m.readSessionMetaReadOnly(ctx, childID)
-		if err != nil {
-			return err
-		}
-		if meta.Derivation != nil && meta.Derivation.FirstPrompt.Failed {
-			return ErrDeriveFirstPromptFailed
-		}
-		ctx = context.WithValue(ctx, deriveFirstPromptReadyKey{}, deriveFirstPromptReady{
-			childID: childID, admissionKey: deriveFirstAdmissionKey(spec.key), acknowledge: sync.OnceFunc(ready),
-		})
+	meta, err := m.readSessionMetaReadOnly(ctx, childID)
+	if err != nil {
+		return err
 	}
+	if meta.Derivation != nil && meta.Derivation.FirstPrompt.Failed {
+		return ErrDeriveFirstPromptFailed
+	}
+	ctx = context.WithValue(ctx, deriveFirstPromptReadyKey{}, deriveFirstPromptReady{
+		childID: childID, admissionKey: deriveFirstAdmissionKey(spec.key), acknowledge: sync.OnceFunc(ready),
+	})
 	deliveryCtx, cancelDelivery := context.WithCancel(ctx)
 	defer cancelDelivery()
-	_, err := m.SendPrompt(ctx, childID, SendPromptOpts{
+	_, err = m.SendPrompt(ctx, childID, SendPromptOpts{
 		Message:         spec.message,
 		Attachments:     attachmentMetaFromStore(spec.firstAttachments),
 		MessageID:       deriveFirstMessageID(spec.workspaceID, spec.key),
@@ -139,9 +147,11 @@ func (m *Manager) markDeriveFirstPromptAdmitted(spec deriveSpec, childID string)
 	}
 }
 
-func (m *Manager) recordDeriveFirstPromptFailure(spec deriveSpec, childID string, err error) {
+// recordDeriveFirstPromptFailure keeps an undelivered first message out of every later replay. An
+// empty runtimeFailure leaves the runtime healthy.
+func (m *Manager) recordDeriveFirstPromptFailure(spec deriveSpec, childID string, err error, runtimeFailure string) {
 	child, ok := m.Get(childID)
-	if !ok || !child.markDeriveFirstPromptFailed(deriveFirstAdmissionKey(spec.key)) {
+	if !ok || !child.markDeriveFirstPromptFailed(deriveFirstAdmissionKey(spec.key), runtimeFailure) {
 		return
 	}
 	m.sessionLogger(child).

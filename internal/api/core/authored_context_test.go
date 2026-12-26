@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -740,11 +741,13 @@ func TestSessionStatusCarriesLineage(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name           string
-		lineage        *store.SessionLineage
-		derivation     *store.SessionDerivation
-		wantKind       any
-		wantDerivation bool
+		name             string
+		lineage          *store.SessionLineage
+		derivation       *store.SessionDerivation
+		firstPending     bool
+		wantKind         any
+		wantDerivation   bool
+		wantFirstMessage any
 	}{
 		{name: "Should omit lineage for a root session"},
 		{
@@ -772,6 +775,30 @@ func TestSessionStatusCarriesLineage(t *testing.T) {
 			wantKind:       string(store.LineageKindContinue),
 			wantDerivation: true,
 		},
+		{
+			name:    "Should carry the first message of a side chat before its agent gets it",
+			lineage: &store.SessionLineage{ParentSessionID: "sess-parent", Kind: store.LineageKindSide},
+			derivation: &store.SessionDerivation{
+				Kind: store.LineageKindSide, SourceSessionID: "sess-parent",
+				Seed:        store.SessionDerivationSeedReplay,
+				FirstPrompt: store.SessionFirstPrompt{Message: "Explain env:PATH and vault:deploy/key"},
+			},
+			firstPending:     true,
+			wantKind:         string(store.LineageKindSide),
+			wantDerivation:   true,
+			wantFirstMessage: map[string]any{"text": "Explain env:PATH and vault:deploy/key"},
+		},
+		{
+			name:    "Should omit the first message of a side chat after its agent got it",
+			lineage: &store.SessionLineage{ParentSessionID: "sess-parent", Kind: store.LineageKindSide},
+			derivation: &store.SessionDerivation{
+				Kind: store.LineageKindSide, SourceSessionID: "sess-parent",
+				Seed:        store.SessionDerivationSeedReplay,
+				FirstPrompt: store.SessionFirstPrompt{Message: "Why is this safe?"},
+			},
+			wantKind:       string(store.LineageKindSide),
+			wantDerivation: true,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -781,7 +808,7 @@ func TestSessionStatusCarriesLineage(t *testing.T) {
 					return &session.Info{
 						ID: id, WorkspaceID: "ws-registry", ProfileID: store.DefaultProfileID,
 						AgentName: "coder", State: session.StateActive,
-						Lineage: tc.lineage, Derivation: tc.derivation,
+						Lineage: tc.lineage, Derivation: tc.derivation, FirstMessagePending: tc.firstPending,
 					}, nil
 				},
 			}
@@ -823,8 +850,12 @@ func TestSessionStatusCarriesLineage(t *testing.T) {
 			} else if !hasLineage || lineage["kind"] != tc.wantKind {
 				t.Fatalf("lineage = %#v, want kind %v", payload["lineage"], tc.wantKind)
 			}
-			if _, hasDerivation := payload["derivation"]; hasDerivation != tc.wantDerivation {
+			derivation, hasDerivation := payload["derivation"].(map[string]any)
+			if hasDerivation != tc.wantDerivation {
 				t.Fatalf("derivation present = %t, want %t", hasDerivation, tc.wantDerivation)
+			}
+			if got := derivation["first_message"]; !reflect.DeepEqual(got, tc.wantFirstMessage) {
+				t.Fatalf("derivation.first_message = %#v, want %#v", got, tc.wantFirstMessage)
 			}
 		})
 	}

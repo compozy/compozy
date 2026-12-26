@@ -119,18 +119,19 @@ type SessionConversationRewindResponse struct {
 
 // SessionDerivationPayload is a daemon API value.
 type SessionDerivationPayload struct {
-	ForkedFromMoved       bool        `json:"forked_from_moved,omitzero"`
-	Kind                  LineageKind `json:"kind"`
-	SourceSessionID       string      `json:"source_session_id"`
-	ReplaceSource         bool        `json:"replace_source,omitempty"`
-	Seed                  string      `json:"seed"`
-	NativeState           string      `json:"native_state,omitempty"`
-	NativeForkError       string      `json:"native_fork_error,omitempty"`
-	FirstPrompt           string      `json:"first_prompt"`
-	InheritedMessageCount *int        `json:"inherited_message_count,omitzero"`
-	ReplayMessageCount    *int        `json:"replay_message_count,omitzero"`
-	ReplayOmittedCount    *int        `json:"replay_omitted_count,omitzero"`
-	CopyOmittedCount      *int        `json:"copy_omitted_count,omitzero"`
+	ForkedFromMoved       bool                        `json:"forked_from_moved,omitzero"`
+	Kind                  LineageKind                 `json:"kind"`
+	SourceSessionID       string                      `json:"source_session_id"`
+	ReplaceSource         bool                        `json:"replace_source,omitempty"`
+	Seed                  string                      `json:"seed"`
+	NativeState           string                      `json:"native_state,omitempty"`
+	NativeForkError       string                      `json:"native_fork_error,omitempty"`
+	FirstPrompt           string                      `json:"first_prompt"`
+	FirstMessage          *SessionFirstMessagePayload `json:"first_message,omitzero"`
+	InheritedMessageCount *int                        `json:"inherited_message_count,omitzero"`
+	ReplayMessageCount    *int                        `json:"replay_message_count,omitzero"`
+	ReplayOmittedCount    *int                        `json:"replay_omitted_count,omitzero"`
+	CopyOmittedCount      *int                        `json:"copy_omitted_count,omitzero"`
 }
 
 // SessionDeriveCutPayload is a daemon API value.
@@ -275,6 +276,12 @@ type SessionFileKind string
 type SessionFilesResponse struct {
 	Entries   []SessionFileEntryPayload `json:"entries"`
 	Truncated bool                      `json:"truncated"`
+}
+
+// SessionFirstMessagePayload is a daemon API value.
+type SessionFirstMessagePayload struct {
+	Text        string                `json:"text,omitempty"`
+	Attachments []PromptAttachmentRef `json:"attachments,omitempty"`
 }
 
 // SessionFolderPayload is a daemon API value.
