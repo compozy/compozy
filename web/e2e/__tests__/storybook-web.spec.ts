@@ -506,10 +506,17 @@ test.describe("Web Storybook", () => {
           await expect(action).toBeEnabled();
         }
         await capture("update-available");
+        const packageName = adapter.getByText("@agentclientprotocol/claude-agent-acp", {
+          exact: true,
+        });
         for (const width of [320, 2560]) {
           await page.setViewportSize({ width, height: 900 });
           await hint.scrollIntoViewIfNeeded();
           await expect(hint).toBeInViewport({ ratio: 1 });
+          await expect(packageName).toBeInViewport({ ratio: 1 });
+          expect(await packageName.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(
+            true
+          );
           await capture(`sign-in-${width}`);
         }
         await page.setViewportSize({ width: 1440, height: 900 });

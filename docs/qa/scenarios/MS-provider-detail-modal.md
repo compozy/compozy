@@ -83,6 +83,7 @@ QA 2026-11-07 (issue #1326): walked in an isolated lab — see `docs/qa/reports/
 Use an isolated QA home and a provider whose adapter CompozyOS installs.
 
 1. Open the provider Overview. The Adapter section shows the package, the state, the installed version, and the last check. The available version appears only when it differs from the installed version.
+   At 320 and 2560 px, verify the complete package name and versions in both themes and languages.
 2. Select **Check for updates**. The last check changes. When a newer release exists, the state is "Update available" and an "Update to" button shows its version.
 3. Select the update button. The state changes to "Installing", then to "Up to date", without a page reload. The running sessions continue.
 4. Select **Roll back to** the previous version. The installed version changes, and the section says that automatic updates wait.
