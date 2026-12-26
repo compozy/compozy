@@ -419,6 +419,23 @@ func TestConfigOfflineProfile(t *testing.T) {
 			strings.Contains(string(data), "codex") {
 			t.Fatalf("global file = %q, %v", data, err)
 		}
+		for _, setting := range [][2]string{{"desktop.close_behavior", "tray"}, {"daemon.keep_awake", "working"}} {
+			_, _, err := executeRootCommand(t, deps, "config", "set", "--scope", "user", setting[0], setting[1])
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		cfg, err := compozyconfig.LoadGlobalConfig(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Desktop.CloseBehavior != "tray" || cfg.Daemon.KeepAwake != "working" {
+			t.Fatalf("user preferences = %q, %q", cfg.Desktop.CloseBehavior, cfg.Daemon.KeepAwake)
+		}
+		after, err := os.ReadFile(filepath.Join(home.ProfilesDir, "marketing", "config.toml"))
+		if err != nil || !bytes.Equal(after, data) {
+			t.Fatalf("user settings changed the remembered profile: %q, %v", after, err)
+		}
 	})
 }
 

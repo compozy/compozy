@@ -809,7 +809,7 @@ local_load_balancing_weight = 50
 
 ## `[daemon]`
 
-Defina `daemon.keep_awake` como `off` (padrão), `working` ou `always`. Reinicie o daemon depois de alterar a preferência.
+Use a configuração do usuário para esta preferência. Defina `daemon.keep_awake` como `off` (padrão), `working` ou `always`. Reinicie o daemon depois de alterar a preferência.
 O modo `working` impede a suspensão por inatividade durante turnos dos agentes, inclusive em Loops e automações.
 O pedido termina 15 segundos depois do último turno. O modo `always` mantém o pedido enquanto o daemon roda.
 A tela pode apagar. Fechar a tampa do notebook ou forçar a suspensão ainda pode suspender o computador.

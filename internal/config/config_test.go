@@ -449,6 +449,15 @@ func TestDaemonKeepAwake(t *testing.T) {
 	if err := ValidateKeepAwake("never"); err == nil {
 		t.Fatal("Accepted an unknown wake behavior.")
 	}
+	for _, scope := range []WriteScope{WriteScopeWorkspace, WriteScopeProfile} {
+		if err := ValidateConfigWriteScope(scope, []string{"daemon", "keep_awake"}); err == nil {
+			t.Fatalf("accepted a host sleep policy in %s scope", scope)
+		}
+	}
+	_, err := loadWorkspaceConfigOverlayBytes([]byte("[daemon]\nkeep_awake = \"always\"\n"), "workspace.toml")
+	if err == nil || !strings.Contains(err.Error(), "daemon.keep_awake is global-only") {
+		t.Fatalf("workspace sleep policy = %v, want a global-only error", err)
+	}
 }
 
 func TestDaemonMemoryReportIntervalDefaultsAndValidation(t *testing.T) {

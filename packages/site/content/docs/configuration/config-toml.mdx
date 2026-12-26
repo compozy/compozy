@@ -847,7 +847,7 @@ local_load_balancing_weight = 50
 
 ## `[daemon]`
 
-Set `daemon.keep_awake` to `off` (default), `working`, or `always`. Restart the daemon after a change.
+Use the home config for this setting. Set `daemon.keep_awake` to `off` (default), `working`, or `always`. Restart the daemon after a change.
 The `working` mode prevents idle sleep during agent turns, including turns from Loops and automations.
 It releases the request 15 seconds after the last turn. The `always` mode keeps the request while the daemon runs.
 The display can turn off. Closing a laptop lid or forcing sleep can still suspend the computer.

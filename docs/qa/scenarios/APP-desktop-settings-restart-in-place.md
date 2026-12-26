@@ -90,6 +90,8 @@ QA impact 2026-12-24 (a window always shows the product or an action, walk pendi
 
 ## Idle sleep
 
+- Select a non-default profile. Run `compozy config set --scope user daemon.keep_awake working` with the daemon stopped.
+- Check that the home config contains the new preference and that the profile config stays unchanged.
 - Set **Keep computer awake** to **While agents work** in **General → Advanced**. Restart the daemon.
 - Start two agent turns. Check `compozy daemon status -o json` for `keep_awake_active: true`.
 - Stop one turn. Verify that the assertion remains active. End the other. Verify release after 15 seconds.
