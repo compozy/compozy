@@ -178,6 +178,20 @@ As páginas de sessão têm uma aba Cofre no inspetor. Ela mostra apenas as entr
 
 Selecione **1Password** no topo da página do cofre para ver a conexão com o 1Password do perfil atual e os dispositivos que podem aprovar [pedidos de senha](/docs/sessions/permissions#pedidos-de-senha). A página mostra os cofres, o número de itens e o horário da última verificação. Ela nunca mostra o token da conta de serviço nem um valor.
 
+#### Conectar e desconectar
+
+Sem uma conexão, a página mostra os comandos `op` que criam o cofre e uma conta de serviço só de leitura. Cole o token da conta de serviço e selecione **Conectar**. O CompozyOS verifica o token com o 1Password antes de salvar a conexão. A página não guarda o token depois da resposta.
+
+- **Verificar agora** lê o 1Password novamente.
+- **Substituir token** verifica o novo token primeiro. O acesso ativo e os pedidos abertos continuam para os itens que o novo token pode ler. Se o 1Password recusar o token, a conexão antiga continua.
+- **Desconectar** termina o acesso ativo e fecha os pedidos abertos do perfil. Os dispositivos de aprovação continuam.
+
+A página mostra um aviso se o token também puder alterar o cofre. Substitua por um token só de leitura. Se nenhuma resposta chegar, o CompozyOS nunca envia o token de novo. Verifique a conexão primeiro.
+
+Uma página que abre outro computador só pode mudar a conexão se tiver o direito de gerenciar esse computador. Se não tiver, mude a conexão no próprio computador.
+
+#### Dispositivos de aprovação
+
 Selecione **Configurar este dispositivo** para permitir que o navegador ou app atual aprove pedidos.
 
 1. Configure o primeiro dispositivo no computador que executa os agentes. Ele já pode aprovar em seguida.
@@ -189,6 +203,16 @@ Abra o CompozyOS em `localhost` para configurar um navegador naquele computador.
 O app CompozyOS no Mac precisa do Secure Enclave, presente nos Macs com chip da Apple e nos modelos Intel com chip T2. Sem Touch ID, o macOS pede a senha do Mac ou o Apple Watch. Um app que você mesmo compilou não pode guardar a chave.
 
 Configure o primeiro dispositivo logo depois de conectar o 1Password. Até lá, um programa executado pelo seu usuário pode ocupar o primeiro lugar.
+
+**Dispositivos de aprovação** lista cada celular, app e navegador que pode aprovar, e também os que aguardam confirmação. Configure um segundo dispositivo para poder aprovar se você perder o primeiro. Selecione **Remover** para um dispositivo deixar de aprovar. O acesso que ele aprovou continua ativo até o tempo acabar ou até você revogar.
+
+Se nenhum dispositivo puder aprovar, selecione **Começar de novo** no computador que executa os agentes e cole o token do 1Password. Isso remove todos os dispositivos de aprovação e as conexões com o 1Password de todos os perfis. Também termina todo o acesso ativo e fecha os pedidos abertos. Depois, configure o primeiro dispositivo de novo.
+
+#### Acesso e histórico
+
+**Ativo** lista os campos que os agentes do perfil podem usar agora, a sessão, o número de usos e o tempo que resta. Selecione **Revogar** para terminar um acesso antes do tempo.
+
+**Histórico** lista cada uso dos últimos 90 dias, com os campos, o comando ou prompt, a sessão, o dispositivo que aprovou e o resultado. O histórico nunca contém um valor.
 
 ## Observações operacionais
 

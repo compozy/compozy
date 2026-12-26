@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import type { Page } from "@playwright/test";
 
+import { addSystemCheck, localhostURL } from "../fixtures/credential-devices";
 import { sessionWindow } from "../fixtures/os-navigation";
 import { sessionWindowSelectors } from "../fixtures/selectors";
 import { expect, test } from "../fixtures/test";
@@ -27,34 +28,13 @@ test.use({
   },
 });
 
-/** A platform authenticator that confirms the person at once, as Touch ID does after a touch. */
-async function addSystemCheck(page: Page): Promise<void> {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("WebAuthn.enable");
-  await cdp.send("WebAuthn.addVirtualAuthenticator", {
-    options: {
-      protocol: "ctap2",
-      transport: "internal",
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
-}
-
 test("E2E-003: the first device approves a password in the dock and the session continues", async ({
   appPage,
   runtime,
 }) => {
   const workspaceDir = runtime.paths?.workspaceDir;
   if (!workspaceDir) throw new Error("credential E2E requires an isolated runtime");
-  // Keys exist for localhost, not for the loopback address that the fixtures open.
-  const url = (pathname: string) => {
-    const address = new URL(runtime.url(pathname));
-    address.hostname = "localhost";
-    return address.href;
-  };
+  const url = (pathname: string) => localhostURL(runtime, pathname);
   const workspace = await runtime.resolveWorkspace(workspaceDir);
   await completeOnboardingIfPrompted(appPage);
   await addSystemCheck(appPage);

@@ -36,4 +36,22 @@ Record only the outcome, IDs, counts, and error codes.
 15. Disconnect the profile. Confirm that a second profile keeps its connection and access.
 16. Delete the disposable profile. Create a profile with the same name. Confirm that it has no connection.
 
+## Vault page
+
+1. Open **Vault → 1Password** without a connection. Check the four steps. Copy each command and run it.
+2. Paste a wrong token. Check that the page shows the reason and empties the field.
+3. Connect with the correct token. Check the network log: only the request that connects has the token, in its body.
+4. Stop the network after you send a replacement. Check that the page sends the token only one time. Check that it tells you to check the connection.
+5. Select **Check now** while the computer is offline. Check the warning. Restore the network and repeat.
+6. Set up two devices. Check **This device**, the kind, the last use and the hint about a second device.
+7. Leave the page open. Start a setup on another device. Check that the new device and its code appear in 10 seconds.
+8. Remove one device, then the last one. Check the note about the last device before you confirm.
+9. Select **Start again**. Check the list of effects. Use a wrong token first and check that nothing changed. Then use the correct token and set up the first device.
+10. Approve a request for 4 hours and let the agent use it two times. Check the fields, the session, the count of uses and the time in **Active**.
+11. Select **Revoke**. Check that the next use fails. Check both uses, their destination, the device and the result in **History**.
+12. Make more than 50 uses. Select **Show more** with the keyboard. Check that no use is missing or repeated.
+13. Open the Vault of this computer from a hosted browser that cannot manage it. Check that the page names the computer and offers no change of the connection.
+14. Switch the profile. Check that the connection, the access and the history change and that the devices stay.
+15. Repeat steps 1, 6 and 10 in Brazilian Portuguese, in a narrow window and with a screen reader.
+
 Use the terminal delivery scenario for 30 consecutive code reads, the hidden prompt, and the AWS login.
