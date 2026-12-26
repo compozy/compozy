@@ -217,7 +217,6 @@ func scanSensitive(method HostAPIMethod, value any, path, recordKind string) (st
 
 const snapshotMCPNamespace = "mcp"
 
-// Only resource fields that the host decodes as secret references can carry sensitive environment names.
 func snapshotText(record map[string]any, key string) string {
 	if text, ok := record[key].(string); ok {
 		return text
@@ -225,6 +224,7 @@ func snapshotText(record map[string]any, key string) string {
 	return ""
 }
 
+// Only resource fields that the host decodes as secret references can carry sensitive environment names.
 func snapshotEnvNamespace(kind, path, key string) string {
 	const spec = "$.records[].spec"
 	if key == "SecretEnv" {
