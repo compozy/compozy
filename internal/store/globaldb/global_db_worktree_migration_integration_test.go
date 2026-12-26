@@ -328,9 +328,14 @@ func TestGlobalDBWorktreeStorePRIdentityMigration(t *testing.T) {
 			t.Fatalf("legacy count=%d %v", count, err)
 		}
 		key := worktreepkg.PullRequestKey{WorkspaceID: "ws-pr", RepoKey: "github.com/acme/repo", Branch: "topic"}
-		rows, err := upgraded.Worktrees.ReadPullRequests(ctx, []worktreepkg.PullRequestKey{key})
+		origin := key
+		origin.OriginOnly = true
+		rows, err := upgraded.Worktrees.ReadPullRequests(ctx, []worktreepkg.PullRequestKey{key, origin})
 		if err != nil {
 			t.Fatal(err)
+		}
+		if _, exists := rows[origin]; exists {
+			t.Fatal("the upgrade treated a historical branch observation as a verified origin")
 		}
 		facts := rows[key].Facts
 		if facts == nil || facts.PRNumber == nil || *facts.PRNumber != 8 || facts.Merged == nil || !*facts.Merged {

@@ -11,7 +11,9 @@
   No hook event, native tool ID or existing catalog field changes its meaning.
   Session links keep the project origin and PR number. The picker and native tools reject a different base.
   A branch lookup can still use a confirmed parent. Its results cannot replace a saved PR from the fork.
-  The picker accepts both URLs after a GitHub rename. Cached reads require current confirmation from the same provider generation.
+  The picker accepts both URLs after a GitHub rename. A successful origin lookup stores its verified rename with the PR facts.
+  SQLite keeps the optional origin observation beside the branch status. Historical branch rows keep their original meaning.
+  Failed refreshes preserve the last origin observation across capability expiry and restarts. They cannot make a PR ready to merge.
   Worktree exit pauses on another branch. The plan reports an unavailable parent comparison until the selected ref resolves to a commit.
 - **Web, skill and documentation.** Align the agent editor, Marketplace, official skill, guides and references in English and Brazilian Portuguese.
   The QA records distinguish implementation evidence from a completed scenario. CI covers the catalog, provider fixtures, commands and Browser flows.

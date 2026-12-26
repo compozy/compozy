@@ -71,6 +71,7 @@ Focused evidence: the GitHub forge provider suite. The walk is pending.
 
 In a fork with a confirmed parent, verify that the branch chip can show the parent request.
 Verify that numbered session links and picker results use the fork, even when the parent has the same PR number.
+Refresh both views. Verify that neither replaces the other repository's URL, state or checks.
 Confirm that Open PR names the contributor and target repository before submission.
 Remove the parent remote in a second workspace. Confirm that PR discovery there stays in the fork.
 Check access denial, missing or expired login, SSO, and repository visibility messages in both languages.

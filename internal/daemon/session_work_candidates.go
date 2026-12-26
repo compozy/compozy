@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	extensionpkg "github.com/compozy/compozy/internal/extension"
 	c "github.com/compozy/compozy/internal/extension/contract"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/worktree"
@@ -51,29 +52,39 @@ func canonicalSessionOrigin(project string, caps c.ForgeCapabilitiesResponse) st
 	return key
 }
 
-// Cached session reads must not start network or Git requests to resolve a rename.
-func (a sessionPullRequestAdapter) projectPullRequest(
+// Capture rename evidence with the successful observation. A failed or expired
+// capability lookup cannot authorize a different URL for an earlier observation.
+func observedSessionOrigin(
 	ctx context.Context,
-	entry worktree.PullRequestEntry,
-) session.PullRequestView {
-	view := sessionPullRequestView(entry)
-	pr := view.PullRequest
-	project := entry.Key.RepoKey
-	if pr == nil || a.runtime == nil || pr.Provider != sessionGitHubProvider ||
-		!strings.HasPrefix(project, sessionGitHubPrefix) ||
-		strings.HasPrefix(strings.ToLower(pr.URL), "https://"+project+"/") {
-		return view
+	runtime extensionpkg.ForgeRuntime,
+	request worktree.ForgeStatusRequest,
+	response c.ForgeStatusResponse,
+) (string, error) {
+	if !request.OriginOnly || response.PRNumber == nil {
+		return "", nil
 	}
-	cache, ok := a.runtime().(interface {
+	if len(request.RemoteURLs) != 1 {
+		return "", session.ErrLinkedWorkRepository
+	}
+	project, err := worktree.NormalizeRepoKey(request.RemoteURLs[0])
+	if err != nil {
+		return "", err
+	}
+	if err := session.ValidateWorkPR(project, *response.PRNumber, response.PRURL); err == nil {
+		return "", nil
+	}
+	cache, ok := runtime.(interface {
 		CachedForgeOrigin(context.Context, string) (c.ForgeCapabilitiesResponse, bool)
 	})
-	if !ok {
-		return view
+	if !ok || response.Provider != sessionGitHubProvider {
+		return "", session.ErrLinkedWorkRepository
 	}
-	if caps, ok := cache.CachedForgeOrigin(ctx, sessionLinkRemotes(project)[0]); ok {
-		view.CanonicalOrigin = canonicalSessionOrigin(project, caps)
+	caps, ok := cache.CachedForgeOrigin(ctx, request.RemoteURLs[0])
+	canonical := canonicalSessionOrigin(project, caps)
+	if !ok || canonical == "" || session.ValidateWorkPR(canonical, *response.PRNumber, response.PRURL) != nil {
+		return "", session.ErrLinkedWorkRepository
 	}
-	return view
+	return canonical, nil
 }
 
 type sessionPRTarget struct {

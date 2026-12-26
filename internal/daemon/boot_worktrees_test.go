@@ -1692,26 +1692,19 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 				candidate.Repository != "github.com/alice/project" {
 				t.Fatalf("rename at save = %+v, error = %v", candidate, err)
 			}
-			entry := worktree.PullRequestEntry{
-				Key: worktree.PullRequestKey{RepoKey: "github.com/alice/project"},
-				Facts: &worktree.ForgeStatus{
-					Provider: "github",
-					PRNumber: new(42),
-					PRState:  new("open"),
-					PRURL:    runtime.readURL,
-				},
+			request := worktree.ForgeStatusRequest{RemoteURLs: []string{origin + ".git"}, OriginOnly: true}
+			response := extensioncontract.ForgeStatusResponse{
+				Provider: "github", PRNumber: new(42), PRState: new("open"), PRURL: runtime.readURL,
 			}
 			calls := len(runtime.remotes)
-			if view := adapter.projectPullRequest(
-				ctx,
-				entry,
-			); view.CanonicalOrigin != canonical ||
-				len(runtime.remotes) != calls {
-				t.Fatalf("cached rename = %+v, provider requests = %d", view, len(runtime.remotes)-calls)
+			if got, err := observedSessionOrigin(ctx, runtime, request, response); err != nil ||
+				got != canonical || len(runtime.remotes) != calls {
+				t.Fatalf("cached rename = %q, %v, provider requests = %d", got, err, len(runtime.remotes)-calls)
 			}
 			runtime.caps.HeadOwner = "alice"
-			if view := adapter.projectPullRequest(ctx, entry); view.CanonicalOrigin != "" {
-				t.Fatalf("a parent became a rename = %+v", view)
+			if got, err := observedSessionOrigin(ctx, runtime, request, response); got != "" ||
+				!errors.Is(err, session.ErrLinkedWorkRepository) {
+				t.Fatalf("a parent became a rename = %q, %v", got, err)
 			}
 			if _, err := adapter.WorkPR(ctx, "ws", 42); !errors.Is(err, session.ErrLinkedWorkRepository) {
 				t.Fatalf("saved a PR from a parent: %v", err)
@@ -1720,6 +1713,89 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 			runtime.caps.BaseRepository = "unrelated/repo"
 			if _, err := adapter.WorkPR(ctx, "ws", 42); !errors.Is(err, session.ErrLinkedWorkRepository) {
 				t.Fatalf("accepted inconsistent rename evidence: %v", err)
+			}
+		})
+
+		t.Run("Should retain origin facts across expiry and restart when refresh fails", func(t *testing.T) {
+			ctx := t.Context()
+			db := openDaemonTestGlobalDB(t)
+			now := time.Now().UTC()
+			if err := db.InsertWorkspace(ctx, workspacepkg.Workspace{
+				ID: "ws", Name: "Fork", RootDir: root, CreatedAt: now, UpdatedAt: now,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			const canonical = "github.com/alice/renamed"
+			const renamedURL = "https://" + canonical + pull
+			source := &candidateDiscoveryStub{
+				caps: extensioncontract.ForgeCapabilitiesResponse{
+					Provider: "github", Served: true, Available: true,
+					ServedRemote: "https://" + canonical, BaseRepository: "alice/renamed",
+				},
+				status: extensioncontract.ForgeStatusResponse{
+					Provider: "github", PRNumber: new(42), PRState: new("open"), PRURL: renamedURL,
+					Checks: &extensioncontract.ForgeChecks{State: "passing", Passed: 3},
+				},
+			}
+			create := func() sessionPullRequestAdapter {
+				provider := daemonExtensionForgeProvider{runtime: func() extensionRuntime { return source }}
+				service := worktree.NewPullRequestService(ctx, db.Worktrees, provider, runner, nil)
+				t.Cleanup(service.Close)
+				return sessionPullRequestAdapter{service: service, resolver: resolver}
+			}
+			reader := create()
+			key := session.BranchKey{WorkspaceID: "ws", Branch: "topic", OriginOnly: true}
+			first, err := reader.RefreshBranch(ctx, key)
+			if err != nil || first.CanonicalOrigin != canonical || first.PullRequest == nil ||
+				first.PullRequest.URL != renamedURL || len(source.remotes) != 1 ||
+				!slices.Equal(source.remotes[0], []string{origin + ".git"}) {
+				t.Fatalf("numbered lookup = %+v, %v, remotes = %v", first, err, source.remotes)
+			}
+			branch := key
+			branch.OriginOnly = false
+			source.status.PRURL = upstream + pull
+			parent, err := reader.RefreshBranch(ctx, branch)
+			if err != nil || parent.PullRequest == nil || parent.PullRequest.URL != upstream+pull ||
+				len(source.remotes) != 2 || !slices.Equal(source.remotes[1], []string{origin + ".git", upstream + ".git"}) {
+				t.Fatalf("parent lookup = %+v, %v, remotes = %v", parent, err, source.remotes)
+			}
+			assertRetained := func(label string) {
+				t.Helper()
+				view, err := reader.RefreshBranch(ctx, key)
+				if err == nil || view.CanonicalOrigin != canonical || view.Lookup.State != session.LookupError ||
+					!view.Lookup.Stale || view.PullRequest == nil || view.PullRequest.URL != renamedURL ||
+					view.PullRequest.ReadyToMerge || view.PullRequest.Checks.Passed != 3 {
+					t.Fatalf("%s: failed refresh = %+v, %v", label, view, err)
+				}
+				calls := len(source.remotes)
+				keys := []session.BranchKey{key, branch}
+				for _, views := range []map[session.BranchKey]session.PullRequestView{
+					reader.PullRequests(ctx, keys), reader.PullRequestsWithRefresh(ctx, keys, nil),
+				} {
+					saved, other := views[key], views[branch]
+					if saved.CanonicalOrigin != canonical || saved.PullRequest == nil || saved.PullRequest.URL != renamedURL ||
+						!saved.Lookup.Stale || saved.PullRequest.Checks.Passed != 3 ||
+						other.PullRequest == nil || other.PullRequest.URL != upstream+pull || len(source.remotes) != calls {
+						t.Fatalf("%s: cached projections = %+v, requests = %v", label, views, source.remotes)
+					}
+				}
+			}
+			source.caps = extensioncontract.ForgeCapabilitiesResponse{}
+			source.statusErr = errors.New("offline")
+			assertRetained("expired capabilities")
+			source = &candidateDiscoveryStub{statusErr: errors.New("provider restarted")}
+			reader = create()
+			assertRetained("new provider and cache service")
+			source.statusErr = nil
+			source.status = extensioncontract.ForgeStatusResponse{
+				Provider: "github", PRNumber: new(42), PRState: new("open"), PRURL: upstream + pull,
+			}
+			assertRetained("wrong parent response")
+			source.status.PRURL = origin + pull
+			current, err := reader.RefreshBranch(ctx, key)
+			if err != nil || current.CanonicalOrigin != "" || current.PullRequest == nil ||
+				current.PullRequest.URL != origin+pull || current.Lookup.Stale {
+				t.Fatalf("later origin observation = %+v, %v", current, err)
 			}
 		})
 	})
@@ -2097,6 +2173,9 @@ func (f *fakeTerminalWorktreeUsage) AcquireUsage(context.Context, string, string
 
 type candidateDiscoveryStub struct {
 	extensionRuntime
+	extensionpkg.ForgeRuntime
+	status          extensioncontract.ForgeStatusResponse
+	statusErr       error
 	items           []extensioncontract.ForgePRCandidate
 	readErr         error
 	searchErr       error
@@ -2121,6 +2200,13 @@ func (s *candidateDiscoveryStub) CachedForgeOrigin(
 	_ context.Context, remote string,
 ) (extensioncontract.ForgeCapabilitiesResponse, bool) {
 	return s.caps, remote == "https://github.com/alice/project.git"
+}
+
+func (s *candidateDiscoveryStub) ForgeStatus(
+	_ context.Context, request extensioncontract.ForgeStatusRequest,
+) (extensioncontract.ForgeStatusResponse, error) {
+	s.remotes = append(s.remotes, request.RemoteURLs)
+	return s.status, s.statusErr
 }
 
 func (s *candidateDiscoveryStub) ForgeReadPR(

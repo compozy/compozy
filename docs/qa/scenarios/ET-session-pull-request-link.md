@@ -44,6 +44,10 @@ Review regression checks:
 - Link a GitHub PR. Rename the repository on GitHub and retain the old `origin`.
   Refresh the PR. Confirm the new URL, the original project key and the same PR number and checks.
   Paste each URL into the picker. Confirm both select the same PR.
+  Wait for the ten-minute capability cache to expire. Interrupt provider access and refresh the saved link.
+  Verify that the last confirmed URL and checks remain visible with a stale lookup.
+  Restart the provider and daemon. Repeat the failed refresh. Verify the same saved key, URL, number and checks.
+  Restore provider access. Check that a successful refresh replaces the old observation and clears the error.
   Repeat with an unrelated project or a confirmed fork parent. Neither can replace the saved PR.
 
 - Load a PR and its checks through GraphQL. Return HTTP 404 for the optional review query.
@@ -56,7 +60,10 @@ Review regression checks:
   Paste the fork URL and link the result. Confirm the fork URL and PR number.
   Repeat the search by number. Paste the parent URL and confirm the picker directs you to that project.
   Refresh the saved link with only the parent's status in the branch cache.
-  Confirm the link retains its original number and reports `pr_identity_changed` without the parent's URL or checks.
+  Confirm that the link requests status from the fork and shows its URL, number and checks.
+  Verify that the branch chip can still show the parent's PR.
+  Return a parent URL for an origin request. Verify `pr_identity_changed` and the last verified fork facts.
+  Check that the parent URL and checks never appear on the numbered link.
 
 - Display a parent and child on one page. Link a PR to the child. Both rows show the PR once.
   The parent attributes it to the child. Queue input for the child and confirm only the child's pending state changes.

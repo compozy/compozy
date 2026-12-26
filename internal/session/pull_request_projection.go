@@ -69,7 +69,7 @@ func (m *Manager) SessionPullRequests(ctx context.Context, infos []*Info) (map[s
 		}
 		branch := snapshots[info.ID]
 		if branch != "" {
-			key := BranchKey{info.WorkspaceID, branch}
+			key := BranchKey{WorkspaceID: info.WorkspaceID, Branch: branch}
 			if !seen[key] {
 				seen[key] = true
 				keys = append(keys, key)
@@ -95,10 +95,10 @@ func (m *Manager) SessionPullRequests(ctx context.Context, infos []*Info) (map[s
 			continue
 		}
 		branch := snapshots[info.ID]
-		if branch != "" && !defaults[BranchKey{info.WorkspaceID, branch}] {
+		if branch != "" && !defaults[BranchKey{WorkspaceID: info.WorkspaceID, Branch: branch}] {
 			out[info.ID] = PullRequestProjection{
 				Branch:          branch,
-				PullRequestView: views[BranchKey{info.WorkspaceID, branch}],
+				PullRequestView: views[BranchKey{WorkspaceID: info.WorkspaceID, Branch: branch}],
 			}
 		}
 	}
@@ -123,7 +123,7 @@ func (m *Manager) RefreshSessionPullRequest(ctx context.Context, info *Info) (Pu
 	if filter, ok := reader.(interface {
 		DefaultBranches(context.Context, []BranchKey) map[BranchKey]bool
 	}); ok {
-		key := BranchKey{info.WorkspaceID, branch}
+		key := BranchKey{WorkspaceID: info.WorkspaceID, Branch: branch}
 		if filter.DefaultBranches(ctx, []BranchKey{key})[key] {
 			return PullRequestProjection{}, nil
 		}
@@ -134,7 +134,7 @@ func (m *Manager) RefreshSessionPullRequest(ctx context.Context, info *Info) (Pu
 	if !ok {
 		return PullRequestProjection{Branch: branch}, nil
 	}
-	view, err := refresher.RefreshBranch(ctx, BranchKey{info.WorkspaceID, branch})
+	view, err := refresher.RefreshBranch(ctx, BranchKey{WorkspaceID: info.WorkspaceID, Branch: branch})
 	return PullRequestProjection{Branch: branch, PullRequestView: view}, err
 }
 

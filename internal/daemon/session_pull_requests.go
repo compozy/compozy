@@ -60,6 +60,12 @@ func (a sessionPullRequestAdapter) workspaceRoot(ctx context.Context, workspaceI
 	return resolved.Root, err
 }
 
+func sessionPullRequestKey(key session.BranchKey, repo string) worktree.PullRequestKey {
+	return worktree.PullRequestKey{
+		WorkspaceID: key.WorkspaceID, RepoKey: repo, Branch: key.Branch, OriginOnly: key.OriginOnly,
+	}
+}
+
 func (a sessionPullRequestAdapter) PullRequests(
 	ctx context.Context,
 	keys []session.BranchKey,
@@ -97,7 +103,7 @@ func (a sessionPullRequestAdapter) PullRequestsWithRefresh(
 			}
 			continue
 		}
-		prKey := worktree.PullRequestKey{WorkspaceID: key.WorkspaceID, RepoKey: repo, Branch: key.Branch}
+		prKey := sessionPullRequestKey(key, repo)
 		resolved[key] = prKey
 		if refreshKeys[key] {
 			readList = append(readList, prKey)
@@ -120,7 +126,7 @@ func (a sessionPullRequestAdapter) PullRequestsWithRefresh(
 		if !ok {
 			entry = worktree.PullRequestEntry{LookupState: hookAgentEventsPendingKey, Stale: true}
 		}
-		out[branch] = a.projectPullRequest(ctx, entry)
+		out[branch] = sessionPullRequestView(entry)
 	}
 	return out
 }
@@ -146,7 +152,7 @@ func (a sessionPullRequestAdapter) pullRequests(
 			}
 			continue
 		}
-		resolved[key] = worktree.PullRequestKey{WorkspaceID: key.WorkspaceID, RepoKey: repo, Branch: key.Branch}
+		resolved[key] = sessionPullRequestKey(key, repo)
 	}
 	cacheKeys := make([]worktree.PullRequestKey, 0, len(resolved))
 	for _, key := range resolved {
@@ -162,7 +168,7 @@ func (a sessionPullRequestAdapter) pullRequests(
 		if !ok {
 			entry = worktree.PullRequestEntry{LookupState: hookAgentEventsPendingKey, Stale: true}
 		}
-		out[branch] = a.projectPullRequest(ctx, entry)
+		out[branch] = sessionPullRequestView(entry)
 	}
 	return out
 }
@@ -222,9 +228,9 @@ func (a sessionPullRequestAdapter) RefreshBranch(
 	}
 	entry, err := a.service.Refresh(
 		ctx,
-		worktree.PullRequestKey{WorkspaceID: key.WorkspaceID, RepoKey: repo, Branch: key.Branch},
+		sessionPullRequestKey(key, repo),
 	)
-	return a.projectPullRequest(ctx, entry), err
+	return sessionPullRequestView(entry), err
 }
 
 func sessionPullRequestView(entry worktree.PullRequestEntry) session.PullRequestView {
@@ -245,6 +251,10 @@ func sessionPullRequestView(entry worktree.PullRequestEntry) session.PullRequest
 	facts := entry.Facts
 	if facts == nil {
 		return view
+	}
+	if entry.Key.OriginOnly {
+		view.CanonicalOrigin = facts.CanonicalOrigin
+		view.Lookup.Stale = view.Lookup.Stale || view.Lookup.State == session.LookupError
 	}
 	if facts.FetchedAt != nil {
 		view.Lookup.ObservedAt = *facts.FetchedAt
