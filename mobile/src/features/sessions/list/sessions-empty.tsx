@@ -87,30 +87,48 @@ export function SessionsEmpty({
       />
     );
   }
-  // Automation runs only add sessions. Rows on other computers cannot explain an empty selection.
+  // Automation runs only add sessions.
   const count = filterCount(filter) - Number(filter.automation);
-  const onlyComputer = count === 1 && facetChoice(filter, "computer").values.length > 0;
   if (!state.computers.some(entry => entry.live)) {
-    if (
-      count > 0 &&
-      filteredComputers(state.computers, filter).some(entry => entry.sessions.length > 0)
-    ) {
-      return <NoMatch filtered onClearFilter={onClearFilter} />;
-    }
     return (
-      <ComputersEmpty
-        title={m.mobile_list_no_computer_online({}, { locale })}
-        description={m.mobile_list_sessions_show_when({}, { locale })}
+      <OfflineSessions
+        computers={filteredComputers(state.computers, filter)}
+        filtered={count > 0}
+        onClearFilter={onClearFilter}
         onShowComputers={onShowComputers}
       />
     );
   }
+  const onlyComputer = count === 1 && facetChoice(filter, "computer").values.length > 0;
   if (search.trim() !== "" || (count > 0 && !onlyComputer)) {
     return <NoMatch filtered={count > 0} onClearFilter={onClearFilter} />;
   }
   const stale = onlyComputer ? staleComputer(state.computers, filter, now, locale) : null;
   if (stale) return <ComputersEmpty {...stale} onShowComputers={onShowComputers} />;
   return <NoSessionYet onlyComputer={onlyComputer} onNewSession={onNewSession} />;
+}
+
+/** Only cached rows on the selected computers can explain a filter mismatch while offline. */
+function OfflineSessions({
+  computers,
+  filtered,
+  onClearFilter,
+  onShowComputers,
+}: Pick<SessionsEmptyProps, "onClearFilter" | "onShowComputers"> & {
+  computers: readonly ComputerSessions[];
+  filtered: boolean;
+}) {
+  const locale = useLocale();
+  if (filtered && computers.some(entry => entry.sessions.length > 0)) {
+    return <NoMatch filtered onClearFilter={onClearFilter} />;
+  }
+  return (
+    <ComputersEmpty
+      title={m.mobile_list_no_computer_online({}, { locale })}
+      description={m.mobile_list_sessions_show_when({}, { locale })}
+      onShowComputers={onShowComputers}
+    />
+  );
 }
 
 /** The one chosen computer, when it does not answer now. */
