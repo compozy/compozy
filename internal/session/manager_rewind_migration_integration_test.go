@@ -6,9 +6,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"errors"
 	"fmt"
+	"path/filepath"
 	"testing"
 
+	"github.com/compozy/compozy/internal/config"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb"
@@ -19,6 +22,8 @@ import (
 // Owner: session manager. Each entry point needs its own pending receipt because both reconcile it.
 func TestManagerRewindMigration(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should inspect old receipts before the first background upgrade [IT-004]", testBootRewindRecovery)
 
 	t.Run(
 		"Should preserve an interrupted rewind when the first read upgrades its history [IT-004]",
@@ -116,7 +121,87 @@ func TestManagerRewindMigration(t *testing.T) {
 	})
 }
 
+type rewindHistoryFixture struct {
+	version                                  int64
+	completed, foreignOwner, missingReceipts bool
+}
+
+// Boot has no watermark on the first upgrade. A clear history must keep its old schema.
+// A pending cut must finish before ordinary session reads can trigger a migration.
+func testBootRewindRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		fixture rewindHistoryFixture
+	}{
+		{"before receipt support", rewindHistoryFixture{version: 5}},
+		{"empty receipt table", rewindHistoryFixture{version: 6}},
+		{"audited legacy cuts", rewindHistoryFixture{version: 13, completed: true}},
+		{"finalized cuts", rewindHistoryFixture{version: 14, completed: true}},
+		{"interrupted legacy cut", rewindHistoryFixture{version: 13}},
+		{"unfinalized cut", rewindHistoryFixture{version: 14}},
+		{"foreign owner", rewindHistoryFixture{version: 13, foreignOwner: true}},
+		{"unreadable receipts", rewindHistoryFixture{version: 14, missingReceipts: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := tc.fixture
+			h, id := rewindHistoryHarness(t, f, WithSessionCheckpoints(CheckpointDependencies{
+				Config: config.DefaultSessionCheckpointsConfig(),
+			}))
+			ctx := t.Context()
+			visited := false
+			filter, err := h.manager.RecoverCheckpointRewinds(ctx, func(candidate string) bool {
+				visited = visited || candidate == id
+				return false
+			})
+			if !visited || filter == nil {
+				t.Fatalf("boot missed history %q, visited=%t, error=%v", id, visited, err)
+			}
+			if f.foreignOwner || f.missingReceipts {
+				if err == nil || !filter.blocks(ctx, id) {
+					t.Fatalf("boot did not block unreadable history, error=%v", err)
+				}
+				if f.foreignOwner && !errors.Is(err, sessiondb.ErrSessionDBOwnerMismatch) {
+					t.Fatalf("foreign owner error = %v", err)
+				}
+			} else if err != nil || filter.blocks(ctx, id) {
+				t.Fatalf("boot blocked readable history, error=%v", err)
+			} else if f.version >= 13 && !f.completed {
+				if _, active := h.manager.Get(id); !active {
+					t.Fatal("boot did not resume the interrupted rewind")
+				}
+				requireLegacyRewindRecovered(t, h, id)
+				return
+			}
+			requireOriginalRewindVersion(t, h, id, f.version)
+		})
+	}
+}
+
+func requireOriginalRewindVersion(t *testing.T, h *harness, id string, version int64) {
+	t.Helper()
+	path := store.SessionDBFile(filepath.Join(h.homePaths.SessionsDir, id))
+	db, err := store.OpenSQLiteReadPool(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	status, err := store.Status(t.Context(), db, sessiondb.MigrationStream())
+	if err != nil || status.Version != version {
+		t.Fatalf("boot changed history at version %d, got %+v, error=%v", version, status, err)
+	}
+}
+
 func legacyRewindHarness(t *testing.T) (*harness, string) {
+	t.Helper()
+	return rewindHistoryHarness(t, rewindHistoryFixture{version: 13})
+}
+
+func rewindHistoryHarness(t *testing.T, f rewindHistoryFixture, extra ...Option) (*harness, string) {
 	t.Helper()
 	ctx := t.Context()
 	epochs := newFakeTranscriptEpochStore()
@@ -132,9 +217,9 @@ func legacyRewindHarness(t *testing.T) (*harness, string) {
 		t.Fatal(err)
 	}
 	path := store.SessionDBFile(t.TempDir())
-	seedRewindVersion13(t, path, s.ID, s.WorkspaceID)
+	f.seed(t, path, s.ID, s.WorkspaceID)
 	substituteManagerSessionDBFamily(t, s.DBPath(), path)
-	h.manager = newManagerWithHarness(t, h, WithTranscriptEpochStore(epochs))
+	h.manager = newManagerWithHarness(t, h, append([]Option{WithTranscriptEpochStore(epochs)}, extra...)...)
 	return h, s.ID
 }
 
@@ -206,15 +291,16 @@ func version13RewindHash(id, message string, epoch, generation, sequence int64) 
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(payload)))
 }
 
-func seedRewindVersion13(t *testing.T, path, id, workspaceID string) {
+func (f rewindHistoryFixture) seed(t *testing.T, path, id, workspaceID string) {
 	t.Helper()
 	ctx := t.Context()
+	version := min(f.version, 13)
 	db, err := store.OpenSQLiteDatabase(ctx, path, func(ctx context.Context, db *sql.DB) error {
 		stepper, err := store.NewMigrationStepper(ctx, db, sessiondb.MigrationStream())
 		if err != nil {
 			return err
 		}
-		_, err = stepper.UpTo(ctx, 13)
+		_, err = stepper.UpTo(ctx, version)
 		return err
 	})
 	if err != nil {
@@ -226,7 +312,7 @@ func seedRewindVersion13(t *testing.T, path, id, workspaceID string) {
 		}
 	}()
 	status, err := store.Status(ctx, db, sessiondb.MigrationStream())
-	if err != nil || status.Version != 13 {
+	if err != nil || status.Version != version {
 		t.Fatalf("legacy schema = %+v, %v", status, err)
 	}
 	insert := func(query string, args ...any) {
@@ -235,7 +321,13 @@ func seedRewindVersion13(t *testing.T, path, id, workspaceID string) {
 			t.Fatal(err)
 		}
 	}
+	if f.foreignOwner {
+		workspaceID = "ws-foreign"
+	}
 	insert(`INSERT INTO session_db_owner (singleton,session_id,workspace_id) VALUES (1,?,?)`, id, workspaceID)
+	if version < 13 {
+		return
+	}
 	insert(`INSERT INTO transcript_projection_state (singleton,projection_version,generation)
 		VALUES (1,?,2)`, transcript.ProjectionVersion)
 	insert(`INSERT INTO events (id,sequence,turn_id,type,agent_name,content,archived,timestamp,transcript_entry_key)
@@ -252,4 +344,21 @@ func seedRewindVersion13(t *testing.T, path, id, workspaceID string) {
 		VALUES ('completed',?,'old',1,1,1,1,0,1,'first','2026-12-01T10:01:00Z'),
 		       ('interrupted',?,'later',3,3,1,2,0,2,'second','2026-12-01T10:03:00Z')`,
 		version13RewindHash(id, "old", 0, 0, 1), version13RewindHash(id, "later", 1, 1, 3))
+	if f.completed {
+		insert(`INSERT INTO events (id,sequence,turn_id,type,agent_name,content,archived,timestamp,transcript_entry_key)
+			VALUES ('rewind:interrupted',4,'t2',?,'coder','{}',1,'2026-12-01T10:04:00Z','')`,
+			eventspkg.SessionConversationRewound)
+	}
+	if f.version > version {
+		stepper, err := store.NewMigrationStepper(ctx, db, sessiondb.MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := stepper.UpTo(ctx, f.version); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f.missingReceipts {
+		insert(`DROP TABLE conversation_rewind_receipts`)
+	}
 }

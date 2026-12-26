@@ -464,6 +464,36 @@ func (q *Queries) GetTranscriptUserAnchor(ctx context.Context, messageID sql.Nul
 	return i, err
 }
 
+const hasUnauditedRewind = `-- name: HasUnauditedRewind :one
+SELECT EXISTS (
+    SELECT 1 FROM conversation_rewind_receipts AS receipt
+    WHERE NOT EXISTS (
+        SELECT 1 FROM events
+        WHERE events.id = 'rewind:' || receipt.idempotency_key
+    )
+)
+`
+
+func (q *Queries) HasUnauditedRewind(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasUnauditedRewind)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const hasUnfinalizedRewind = `-- name: HasUnfinalizedRewind :one
+SELECT EXISTS (
+    SELECT 1 FROM conversation_rewind_receipts WHERE finalized = 0
+)
+`
+
+func (q *Queries) HasUnfinalizedRewind(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasUnfinalizedRewind)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const initializeTranscriptProjectionState = `-- name: InitializeTranscriptProjectionState :exec
 INSERT OR IGNORE INTO transcript_projection_state (
     singleton, projection_version, generation, active_entry_key

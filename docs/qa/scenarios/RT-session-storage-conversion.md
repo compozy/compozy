@@ -46,6 +46,8 @@ several small ones, all with long tool output. The worker starts two minutes aft
 ## Before conversion
 
 Complete step 1 first. Start the new build on a separate copy of the stopped home.
+Before the worker starts, inspect a stopped history without a pending rewind. Confirm that it retains its original schema.
+For an older history with an interrupted rewind, verify that startup completes the rewind and records one audit event.
 Open one stopped session immediately after startup. Read events and history concurrently.
 Confirm that both calls preserve the original events, including pending rewind receipts.
 Check a separate older database with a different owner. Confirm that the daemon refuses access and leaves the files unchanged.

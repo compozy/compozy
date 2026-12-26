@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/sessiondb"
 )
 
 // CheckpointResumeFilter applies to one boot. A zero value permits all sessions.
@@ -250,6 +251,21 @@ func (m *Manager) RecoverCheckpointRewinds(
 }
 
 func (m *Manager) recoverSessionRewind(ctx context.Context, id string, writers *CheckpointResumeFilter) error {
+	// A normal history read can migrate the schema or rebuild the transcript.
+	// Inspect only the receipt while the move and conversation guards cover this session.
+	target, err := m.resolveRecorderOpenTarget(ctx, id, true)
+	if errors.Is(err, ErrSessionNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if stored := target.stored; stored != nil {
+		pending, err := sessiondb.NeedsRewindRecovery(ctx, stored.owner, stored.dbPath)
+		if err != nil || !pending {
+			return err
+		}
+	}
 	if writers.blocks(ctx, id) {
 		// Hold the session only when a rewind receipt still waits for recovery.
 		_, pending, err := m.pendingRewind(ctx, id)
@@ -258,6 +274,6 @@ func (m *Manager) recoverSessionRewind(ctx context.Context, id string, writers *
 		}
 		return err
 	}
-	_, err := m.reconcilePendingRewind(ctx, id)
+	_, err = m.reconcilePendingRewind(ctx, id)
 	return err
 }
