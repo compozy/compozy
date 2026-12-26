@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -298,13 +299,17 @@ func TestHeartbeatScriptAgentRejection(t *testing.T) {
 
 type approvalCLIClient struct {
 	*stubClient
-	supported bool
-	request   *contract.CreateCredentialRequest
+	supported   bool
+	identityErr error
+	request     *contract.CreateCredentialRequest
 }
 
 func (c *approvalCLIClient) doJSON(_ context.Context, method, path string, _ url.Values, _, response any) error {
 	if method != "GET" || path != "/api/status/identity" {
 		return errors.New("unexpected credential operation")
+	}
+	if c.identityErr != nil {
+		return c.identityErr
 	}
 	if c.supported {
 		response.(*contract.RuntimeIdentityPayload).Capabilities = []string{contract.CapabilityCredentials}
@@ -326,6 +331,37 @@ func (c *approvalCLIClient) doJSONWithWait(
 	}
 	c.request = new(input.(contract.CreateCredentialRequest))
 	return credential.ErrApproverMissing
+}
+
+func TestCredentialIdentityErrors(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		err         error
+		unsupported bool
+	}{
+		{"report a missing identity route", &daemonAPIError{statusCode: http.StatusNotFound}, true},
+		{"report a nested identity 404", &terminalAPIError{statusCode: http.StatusNotFound}, true},
+		{"preserve an identity refusal", &daemonAPIError{statusCode: http.StatusForbidden}, false},
+		{"preserve a server failure", &terminalAPIError{statusCode: http.StatusInternalServerError}, false},
+		{"preserve an identity timeout", context.DeadlineExceeded, false},
+	} {
+		t.Run("Should "+tc.name+" on credential status", func(t *testing.T) {
+			t.Parallel()
+			client := &approvalCLIClient{stubClient: &stubClient{}, identityErr: tc.err}
+			cmd := newCredentialCommand(newTestDeps(t, client))
+			cmd.SetArgs([]string{credentialStatusKey})
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			want := tc.err
+			if tc.unsupported {
+				want = credential.ErrUnsupported
+			}
+			if err := cmd.ExecuteContext(t.Context()); !errors.Is(err, want) {
+				t.Fatalf("credential status returned %v, want %v", err, want)
+			}
+		})
+	}
 }
 
 func TestCredentialRequestCommand(t *testing.T) {

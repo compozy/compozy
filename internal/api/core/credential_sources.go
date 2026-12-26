@@ -70,7 +70,8 @@ func (h *BaseHandlers) sourceProfile(c *gin.Context, id string) (string, bool) {
 func sourcePayload(s credential.Connection) contract.CredentialSource {
 	out := contract.CredentialSource{
 		Revision: s.Revision, Kind: "onepassword", ConnectedAt: s.ConnectedAt, CheckedAt: s.CheckedAt,
-		LastErrorCode: s.LastErrorCode, Vaults: make([]contract.CredentialVault, len(s.Vaults)),
+		LastReadAt: credentialDate(s.LastReadAt), LastErrorCode: s.LastErrorCode,
+		Vaults: make([]contract.CredentialVault, len(s.Vaults)),
 	}
 	for i, v := range s.Vaults {
 		out.Vaults[i] = contract.CredentialVault(v)

@@ -39,6 +39,7 @@ func connection(row globaldb.CredentialSource) (credential.Connection, error) {
 		Revision:      row.SourceID,
 		ConnectedAt:   row.ConnectedAt,
 		CheckedAt:     row.CheckedAt,
+		LastReadAt:    row.LastReadAt,
 		LastErrorCode: row.LastErrorCode,
 	}
 	for _, v := range rows {
@@ -101,6 +102,7 @@ func (m *Manager) Check(ctx context.Context, profile string) (out credential.Con
 	if checkErr != nil {
 		row.LastErrorCode = credential.ErrorCode(checkErr)
 	} else {
+		row.LastReadAt = row.CheckedAt
 		row.VaultsJSON, err = encodeVaults(info.Vaults)
 		if err != nil {
 			return out, credential.ErrSourceUnavailable
@@ -165,6 +167,7 @@ func (m *Manager) Connect(
 		VaultsJSON:  vaults,
 		ConnectedAt: now,
 		CheckedAt:   now,
+		LastReadAt:  now,
 	}
 	in := globaldb.CredentialSourceChange{
 		ProfileID:        profile,
@@ -184,6 +187,7 @@ func (m *Manager) Connect(
 		SourceInfo:  info,
 		ConnectedAt: now,
 		CheckedAt:   now,
+		LastReadAt:  now,
 	}, changes, nil
 }
 

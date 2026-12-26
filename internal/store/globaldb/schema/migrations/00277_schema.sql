@@ -76,7 +76,7 @@ CREATE INDEX idx_sessions_profile_workspace_catalog_navigator
  WHEN state = 'active' AND last_settled_revision > last_seen_revision THEN 1
  ELSE 3 END), COALESCE(attention_changed_at, updated_at) DESC, id ASC);
 -- create "credential_sources" table
-CREATE TABLE `credential_sources` (`profile_id` text NULL, `source_id` text NOT NULL, `kind` text NOT NULL, `token_ref` text NOT NULL, `vaults_json` text NOT NULL, `last_error_code` text NOT NULL DEFAULT '', `connected_at` integer NOT NULL, `checked_at` integer NOT NULL, PRIMARY KEY (`profile_id`), CONSTRAINT `0` FOREIGN KEY (`profile_id`) REFERENCES `profiles` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (kind = 'onepassword'), CHECK (json_valid(vaults_json)));
+CREATE TABLE `credential_sources` (`profile_id` text NULL, `source_id` text NOT NULL, `kind` text NOT NULL, `token_ref` text NOT NULL, `vaults_json` text NOT NULL, `last_error_code` text NOT NULL DEFAULT '', `connected_at` integer NOT NULL, `checked_at` integer NOT NULL, `last_read_at` integer NULL, PRIMARY KEY (`profile_id`), CONSTRAINT `0` FOREIGN KEY (`profile_id`) REFERENCES `profiles` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (kind = 'onepassword'), CHECK (json_valid(vaults_json)));
 -- create index "credential_sources_source_id" to table: "credential_sources"
 CREATE UNIQUE INDEX `credential_sources_source_id` ON `credential_sources` (`source_id`);
 -- create "credential_admission" table

@@ -5634,6 +5634,7 @@ func (parityCredentialSource) Fields(_ context.Context, ref credential.Ref) ([]c
 }
 
 type sourceTransport struct {
+	db     *globaldb.GlobalDB
 	client *http.Client
 	base   string
 }
@@ -5707,7 +5708,7 @@ func sourceTransports(t *testing.T, failed *atomic.Bool) []sourceTransport {
 			t.Error(err)
 		}
 	})
-	return []sourceTransport{{server.Client(), server.URL}, {newUnixClient(t, socket), "http://unix"}}
+	return []sourceTransport{{db, server.Client(), server.URL}, {db, newUnixClient(t, socket), "http://unix"}}
 }
 
 func TestUDSCredentialSourceMatchesHTTP(t *testing.T) {
@@ -5740,6 +5741,9 @@ func TestUDSCredentialSourceMatchesHTTP(t *testing.T) {
 					!slices.Contains(saved.Warnings, "write_permission") {
 					t.Fatal("missing revision or warning")
 				}
+				if saved.Source.LastReadAt == nil || !saved.Source.LastReadAt.Equal(saved.Source.CheckedAt) {
+					t.Fatal("connection did not return its successful read time")
+				}
 				for _, tc := range []struct{ suffix, code string }{
 					{"rejected", "credential_source_rejected"}, {"empty", "credential_source_no_vault"},
 				} {
@@ -5768,8 +5772,22 @@ func TestUDSCredentialSourceMatchesHTTP(t *testing.T) {
 func assertSourceCatalog(t *testing.T, s sourceTransport, failed *atomic.Bool) {
 	t.Helper()
 	const path = "/api/credentials/source"
+	lastRead := time.Unix(123, 0).UTC()
+	if _, err := s.db.DB().ExecContext(t.Context(),
+		"UPDATE credential_sources SET checked_at = ?, last_read_at = ?", lastRead.Unix(), lastRead.Unix(),
+	); err != nil {
+		t.Fatal(err)
+	}
 	failed.Store(true)
 	s.call(t, "POST", path+"/check", "{}", 429)
+	var status compozycontract.CredentialSourceResponse
+	if err := json.Unmarshal(s.call(t, "GET", path, "", 200), &status); err != nil || status.Source == nil {
+		t.Fatal("missing source after a failed check", err)
+	}
+	source := status.Source
+	if !source.CheckedAt.After(lastRead) || source.LastReadAt == nil || !source.LastReadAt.Equal(lastRead) {
+		t.Fatal("a failed check must advance only the attempt time")
+	}
 	for _, url := range []string{path, "/api/doctor?only=runtime.credentials"} {
 		data := s.call(t, "GET", url, "", 200)
 		if !bytes.Contains(data, []byte("credential_source_rate_limited")) {
@@ -5777,7 +5795,7 @@ func assertSourceCatalog(t *testing.T, s sourceTransport, failed *atomic.Bool) {
 		}
 	}
 	failed.Store(false)
-	s.call(t, "POST", path+"/check", "", 200)
+	assertSourceCheckRecovery(t, s, path)
 	for _, tc := range []struct{ url, want string }{
 		{"/api/credentials/items", "op://v/i"},
 		{"/api/credentials/items/fields?ref=op://v/i", "op://v/i/s/f"},
@@ -5793,5 +5811,32 @@ func assertSourceCatalog(t *testing.T, s sourceTransport, failed *atomic.Bool) {
 	}
 	for _, ns := range []string{"unknown", "credentials"} {
 		s.call(t, "GET", "/api/vault/secrets?namespace="+ns, "", 400)
+	}
+}
+
+func assertSourceCheckRecovery(t *testing.T, s sourceTransport, path string) {
+	t.Helper()
+	if _, err := s.db.DB().ExecContext(t.Context(), "UPDATE credential_sources SET last_read_at = NULL"); err != nil {
+		t.Fatal(err)
+	}
+	var unknown struct {
+		Source map[string]json.RawMessage `json:"source"`
+	}
+	if err := json.Unmarshal(s.call(t, "GET", path, "", 200), &unknown); err != nil ||
+		string(unknown.Source["last_read_at"]) != "null" {
+		t.Fatal("an unknown read time must be null", err)
+	}
+	var checked compozycontract.CheckCredentialSourceResponse
+	if err := json.Unmarshal(s.call(t, "POST", path+"/check", "", 200), &checked); err != nil {
+		t.Fatal(err)
+	}
+	if checked.Source.LastReadAt == nil || !checked.Source.LastReadAt.Equal(checked.Source.CheckedAt) {
+		t.Fatal("successful check did not update the read time")
+	}
+	var refreshed compozycontract.CredentialSourceResponse
+	if err := json.Unmarshal(s.call(t, "GET", path, "", 200), &refreshed); err != nil ||
+		refreshed.Source == nil || refreshed.Source.LastReadAt == nil ||
+		!refreshed.Source.LastReadAt.Equal(checked.Source.CheckedAt) || refreshed.Source.LastErrorCode != "" {
+		t.Fatal("successful check did not persist the read time and clear the error", err)
 	}
 }

@@ -587,7 +587,7 @@ func (q *Queries) CredentialSession(ctx context.Context, id string) (CredentialS
 }
 
 const credentialSourceByProfile = `-- name: CredentialSourceByProfile :one
-SELECT profile_id, source_id, kind, token_ref, vaults_json, last_error_code, connected_at, checked_at FROM credential_sources WHERE profile_id=?
+SELECT profile_id, source_id, kind, token_ref, vaults_json, last_error_code, connected_at, checked_at, last_read_at FROM credential_sources WHERE profile_id=?
 `
 
 func (q *Queries) CredentialSourceByProfile(ctx context.Context, profileID string) (CredentialSource, error) {
@@ -602,12 +602,13 @@ func (q *Queries) CredentialSourceByProfile(ctx context.Context, profileID strin
 		&i.LastErrorCode,
 		&i.ConnectedAt,
 		&i.CheckedAt,
+		&i.LastReadAt,
 	)
 	return i, err
 }
 
 const credentialSources = `-- name: CredentialSources :many
-SELECT profile_id, source_id, kind, token_ref, vaults_json, last_error_code, connected_at, checked_at FROM credential_sources ORDER BY profile_id
+SELECT profile_id, source_id, kind, token_ref, vaults_json, last_error_code, connected_at, checked_at, last_read_at FROM credential_sources ORDER BY profile_id
 `
 
 func (q *Queries) CredentialSources(ctx context.Context) ([]CredentialSource, error) {
@@ -628,6 +629,7 @@ func (q *Queries) CredentialSources(ctx context.Context) ([]CredentialSource, er
 			&i.LastErrorCode,
 			&i.ConnectedAt,
 			&i.CheckedAt,
+			&i.LastReadAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1194,6 +1196,21 @@ func (q *Queries) RecentCredentialRequests(ctx context.Context, arg RecentCreden
 	return items, nil
 }
 
+const recordCredentialCheckFailure = `-- name: RecordCredentialCheckFailure :exec
+UPDATE credential_sources SET checked_at=?,last_error_code=? WHERE profile_id=?
+`
+
+type RecordCredentialCheckFailureParams struct {
+	CheckedAt     int64  `json:"checked_at"`
+	LastErrorCode string `json:"last_error_code"`
+	ProfileID     string `json:"profile_id"`
+}
+
+func (q *Queries) RecordCredentialCheckFailure(ctx context.Context, arg RecordCredentialCheckFailureParams) error {
+	_, err := q.db.ExecContext(ctx, recordCredentialCheckFailure, arg.CheckedAt, arg.LastErrorCode, arg.ProfileID)
+	return err
+}
+
 const removeCredentialSource = `-- name: RemoveCredentialSource :exec
 DELETE FROM credential_sources WHERE profile_id=?
 `
@@ -1230,20 +1247,23 @@ func (q *Queries) RevokeCredentialKey(ctx context.Context, arg RevokeCredentialK
 }
 
 const saveCredentialSource = `-- name: SaveCredentialSource :exec
-INSERT INTO credential_sources(profile_id,source_id,kind,token_ref,vaults_json,connected_at,checked_at,last_error_code)
-VALUES (?,?,'onepassword',?,?,?,?,?)
+INSERT INTO credential_sources(
+ profile_id,source_id,kind,token_ref,vaults_json,connected_at,checked_at,last_read_at,last_error_code
+) VALUES (?,?,'onepassword',?,?,?,?,?,?)
 ON CONFLICT(profile_id) DO UPDATE SET source_id=excluded.source_id,token_ref=excluded.token_ref,
- vaults_json=excluded.vaults_json,connected_at=excluded.connected_at,checked_at=excluded.checked_at,last_error_code=excluded.last_error_code
+ vaults_json=excluded.vaults_json,connected_at=excluded.connected_at,checked_at=excluded.checked_at,
+ last_read_at=excluded.last_read_at,last_error_code=excluded.last_error_code
 `
 
 type SaveCredentialSourceParams struct {
-	ProfileID     string `json:"profile_id"`
-	SourceID      string `json:"source_id"`
-	TokenRef      string `json:"token_ref"`
-	VaultsJson    string `json:"vaults_json"`
-	ConnectedAt   int64  `json:"connected_at"`
-	CheckedAt     int64  `json:"checked_at"`
-	LastErrorCode string `json:"last_error_code"`
+	ProfileID     string        `json:"profile_id"`
+	SourceID      string        `json:"source_id"`
+	TokenRef      string        `json:"token_ref"`
+	VaultsJson    string        `json:"vaults_json"`
+	ConnectedAt   int64         `json:"connected_at"`
+	CheckedAt     int64         `json:"checked_at"`
+	LastReadAt    sql.NullInt64 `json:"last_read_at"`
+	LastErrorCode string        `json:"last_error_code"`
 }
 
 func (q *Queries) SaveCredentialSource(ctx context.Context, arg SaveCredentialSourceParams) error {
@@ -1254,6 +1274,7 @@ func (q *Queries) SaveCredentialSource(ctx context.Context, arg SaveCredentialSo
 		arg.VaultsJson,
 		arg.ConnectedAt,
 		arg.CheckedAt,
+		arg.LastReadAt,
 		arg.LastErrorCode,
 	)
 	return err

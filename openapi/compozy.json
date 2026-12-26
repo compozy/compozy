@@ -13940,6 +13940,11 @@
           "last_error_code": {
             "type": "string"
           },
+          "last_read_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
           "revision": {
             "type": "string"
           },
@@ -13955,6 +13960,7 @@
           "connected_at",
           "kind",
           "last_error_code",
+          "last_read_at",
           "revision",
           "vaults"
         ],

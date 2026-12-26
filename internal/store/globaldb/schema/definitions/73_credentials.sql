@@ -6,7 +6,8 @@ CREATE TABLE credential_sources (
   vaults_json TEXT NOT NULL CHECK (json_valid(vaults_json)),
   last_error_code TEXT NOT NULL DEFAULT '',
   connected_at INTEGER NOT NULL,
-  checked_at INTEGER NOT NULL
+  checked_at INTEGER NOT NULL,
+  last_read_at INTEGER
 );
 
 CREATE TABLE credential_admission (

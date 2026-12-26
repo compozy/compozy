@@ -9,8 +9,8 @@ import (
 type Connection struct {
 	Revision string
 	SourceInfo
-	ConnectedAt, CheckedAt time.Time
-	LastErrorCode          string
+	ConnectedAt, CheckedAt, LastReadAt time.Time
+	LastErrorCode                      string
 }
 
 type Connections interface {

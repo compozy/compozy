@@ -437,6 +437,7 @@ type CredentialSource struct {
 	Vaults        []CredentialVault `json:"vaults"`
 	ConnectedAt   time.Time         `json:"connected_at"`
 	CheckedAt     time.Time         `json:"checked_at"`
+	LastReadAt    *time.Time        `json:"last_read_at"`
 	LastErrorCode string            `json:"last_error_code"`
 }
 

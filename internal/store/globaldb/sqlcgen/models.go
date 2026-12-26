@@ -1282,14 +1282,15 @@ type CredentialRequest struct {
 }
 
 type CredentialSource struct {
-	ProfileID     string `json:"profile_id"`
-	SourceID      string `json:"source_id"`
-	Kind          string `json:"kind"`
-	TokenRef      string `json:"token_ref"`
-	VaultsJson    string `json:"vaults_json"`
-	LastErrorCode string `json:"last_error_code"`
-	ConnectedAt   int64  `json:"connected_at"`
-	CheckedAt     int64  `json:"checked_at"`
+	ProfileID     string        `json:"profile_id"`
+	SourceID      string        `json:"source_id"`
+	Kind          string        `json:"kind"`
+	TokenRef      string        `json:"token_ref"`
+	VaultsJson    string        `json:"vaults_json"`
+	LastErrorCode string        `json:"last_error_code"`
+	ConnectedAt   int64         `json:"connected_at"`
+	CheckedAt     int64         `json:"checked_at"`
+	LastReadAt    sql.NullInt64 `json:"last_read_at"`
 }
 
 type CredentialUse struct {

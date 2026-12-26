@@ -14764,6 +14764,8 @@ export interface components {
       connected_at: string;
       kind: string;
       last_error_code: string;
+      /** Format: date-time */
+      last_read_at: string | null;
       revision: string;
       vaults: components["schemas"]["CredentialVault"][];
     };
