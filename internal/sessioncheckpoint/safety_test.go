@@ -17,6 +17,40 @@ import (
 func TestRestoreExclusions(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should exclude ignored ancestors only within the selected directory chain", func(t *testing.T) {
+		t.Parallel()
+		c := checkout{scope: "src/sub"}
+		files := inventory{entries: make(map[string]treeEntry)}
+		raw := []byte("!! src/\x00!! src/sub/\x00?? src/sub/local\x00")
+		if _, _, err := c.statusPaths(raw, &files); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := files.entries["local"]; !ok || len(files.entries) != 1 {
+			t.Fatalf("scoped entries = %+v", files.entries)
+		}
+		for _, record := range []string{"!! sr/", "!! src/sibling/", "!! src", "?? src/"} {
+			if _, _, err := c.statusPaths([]byte(record), &files); !errors.Is(err, ErrSkippedPathConflict) {
+				t.Fatalf("out-of-scope record %q = %v", record, err)
+			}
+		}
+	})
+
+	t.Run("Should capture tracked files under an ignored ancestor without its untracked contents", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("src/sub/keep", "tracked")
+		f.commit()
+		f.write(".gitignore", "src/\n")
+		f.write("src/sub/private", "ignored")
+		f.write("src/sub/keep", "updated")
+		base := f.capture("src/sub")
+		dir := f.store.shadow(base.CheckoutRoot).dir
+		if f.git(dir, "ls-tree", "-r", "--name-only", base.TreeOID) != "keep" ||
+			f.git(dir, "show", base.RefName+":keep") != "updated" {
+			t.Fatalf("scoped capture lost tracked bytes or included an ignored path: %+v", base)
+		}
+	})
+
 	t.Run("Should stop an untracked file that grows after inventory at the byte limit", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)

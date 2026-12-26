@@ -57,7 +57,9 @@ func (c checkout) statusPaths(raw []byte, files *inventory) (map[string]bool, ma
 		}
 		name := record[3:]
 		if c.scope != "." {
-			if record[:2] == "!!" && strings.TrimSuffix(name, "/") == c.scope {
+			// Git can collapse an ignored subtree to an ancestor directory.
+			if record[:2] == "!!" && (strings.TrimSuffix(name, "/") == c.scope ||
+				strings.HasSuffix(name, "/") && strings.HasPrefix(c.scope, name)) {
 				continue
 			}
 			var ok bool

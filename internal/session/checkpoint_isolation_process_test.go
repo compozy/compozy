@@ -19,7 +19,10 @@ func TestCheckoutProcessIsolation(t *testing.T) {
 
 	t.Run("Should ignore an unrelated process in the parent directory only", func(t *testing.T) {
 		t.Parallel()
-		root := t.TempDir()
+		root, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
 		writer := store.CheckoutWriter{SessionID: "source", CheckoutRoot: root}
 		processes := []sessionprocess.Process{{CWD: filepath.Dir(root)}}
 		if _, hidden := checkoutProcessOwners(
