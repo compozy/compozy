@@ -28,7 +28,7 @@ func TestDaemonIdleSleep(t *testing.T) {
 			active := &atomic.Bool{}
 			activity := &testPromptActivity{changes: make(chan struct{}, 1)}
 			starts, stops := 0, 0
-			hold := func() (<-chan error, func() error, error) {
+			hold := func(context.Context) (<-chan error, func() error, error) {
 				starts++
 				return make(chan error), func() error { stops++; return nil }, nil
 			}
@@ -75,7 +75,7 @@ func TestDaemonIdleSleep(t *testing.T) {
 			owner := idleInhibitor{
 				active: active,
 				logger: discardLogger(),
-				hold: func() (<-chan error, func() error, error) {
+				hold: func(context.Context) (<-chan error, func() error, error) {
 					attempts++
 					if attempts == 1 {
 						return nil, nil, errors.New("unavailable")

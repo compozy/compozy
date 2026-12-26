@@ -1,6 +1,7 @@
 package procutil
 
 import (
+	"context"
 	"errors"
 	"runtime"
 
@@ -10,7 +11,10 @@ import (
 var setThreadExecutionState = windows.NewLazySystemDLL("kernel32.dll").NewProc("SetThreadExecutionState")
 
 // HoldIdleSleep keeps the Windows assertion on one thread for its complete lifetime.
-func HoldIdleSleep() (<-chan error, func() error, error) {
+func HoldIdleSleep(ctx context.Context) (<-chan error, func() error, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
 	const continuous = 0x80000000
 	const systemRequired = 0x00000001
 	started, done := make(chan error), make(chan error, 1)

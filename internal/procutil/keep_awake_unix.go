@@ -3,28 +3,30 @@
 package procutil
 
 import (
+	"context"
 	"errors"
-	"os"
 	"os/exec"
 	"runtime"
-	"strconv"
 )
 
 // HoldIdleSleep starts one system idle inhibitor. It never asks the display to stay on.
-func HoldIdleSleep() (<-chan error, func() error, error) {
+func HoldIdleSleep(ctx context.Context) (<-chan error, func() error, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "darwin":
-		cmd = exec.Command("/usr/bin/caffeinate", "-i", "-w", strconv.Itoa(os.Getpid()))
+		cmd = exec.CommandContext(ctx, "/usr/bin/caffeinate", "-i", "/bin/cat")
 	case "linux":
-		// The helper and its child share an owned group. EOF also releases the inhibitor on daemon exit.
-		cmd = exec.Command("systemd-inhibit", "--what=idle", "--mode=block", "--who=CompozyOS",
+		cmd = exec.CommandContext(ctx, "systemd-inhibit", "--what=idle", "--mode=block", "--who=CompozyOS",
 			"--why=CompozyOS requested idle sleep prevention", "/bin/cat")
-		if _, err := cmd.StdinPipe(); err != nil {
-			return nil, nil, err
-		}
 	default:
 		return nil, nil, errors.New("idle sleep prevention is unavailable")
+	}
+	// The parent owns the pipe. Even an abrupt daemon exit sends EOF to cat and releases the assertion.
+	if _, err := cmd.StdinPipe(); err != nil {
+		return nil, nil, err
 	}
 	done, err := StartParentOwnedCommand(cmd)
 	if err != nil {

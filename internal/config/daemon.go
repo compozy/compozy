@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// KeepAwake modes control idle sleep without changing the display timeout.
+const (
+	KeepAwakeOff     = "off"
+	KeepAwakeWorking = "working"
+	KeepAwakeAlways  = "always"
+)
+
 const (
 	defaultDaemonProviderReloadTimeout = 5 * time.Second
 	defaultDaemonMCPReloadTimeout      = 10 * time.Second
@@ -48,7 +55,7 @@ type DaemonReloadTimeoutsConfig struct {
 
 func defaultDaemonConfig(homePaths HomePaths) DaemonConfig {
 	return DaemonConfig{
-		KeepAwake:                           "off",
+		KeepAwake:                           KeepAwakeOff,
 		ShutdownGrace:                       30 * time.Second,
 		Socket:                              homePaths.DaemonSocket,
 		MemoryReportInterval:                DefaultDaemonMemoryReportInterval,
@@ -126,7 +133,7 @@ func validateDaemonReloadTimeout(path string, value time.Duration, maxDuration t
 // ValidateKeepAwake accepts an omitted mode from older clients.
 func ValidateKeepAwake(mode string) error {
 	switch mode {
-	case "", "off", "working", "always":
+	case "", KeepAwakeOff, KeepAwakeWorking, KeepAwakeAlways:
 		return nil
 	default:
 		return ValidationError{Path: "daemon.keep_awake", Message: "must be off, working, or always"}

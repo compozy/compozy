@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/procutil"
 )
 
@@ -17,7 +18,7 @@ type promptActivitySource interface {
 
 type idleInhibitor struct {
 	active *atomic.Bool
-	hold   func() (<-chan error, func() error, error)
+	hold   func(context.Context) (<-chan error, func() error, error)
 	logger *slog.Logger
 }
 
@@ -26,11 +27,11 @@ func (d *Daemon) KeepAwakeActive() bool { return d.keepAwakeActive.Load() }
 
 func (d *Daemon) bootKeepAwake(ctx context.Context, state *bootState, cleanup *bootCleanup) {
 	mode := state.cfg.Daemon.KeepAwake
-	if mode != "always" && mode != "working" {
+	if mode != compozyconfig.KeepAwakeAlways && mode != compozyconfig.KeepAwakeWorking {
 		return
 	}
 	source, ok := state.sessions.(promptActivitySource)
-	if mode == "working" && !ok {
+	if mode == compozyconfig.KeepAwakeWorking && !ok {
 		return
 	}
 	work, cancel := context.WithCancel(ctx)
@@ -62,8 +63,8 @@ func (i idleInhibitor) run(ctx context.Context, mode string, source promptActivi
 	}
 	defer stop()
 	for ctx.Err() == nil {
-		requested := mode == "always"
-		if mode == "working" {
+		requested := mode == compozyconfig.KeepAwakeAlways
+		if mode == compozyconfig.KeepAwakeWorking {
 			var count int
 			count, changed = source.PromptActivity()
 			requested = count > 0
@@ -72,7 +73,7 @@ func (i idleInhibitor) run(ctx context.Context, mode string, source promptActivi
 			expiry = nil
 			if release == nil && retry == nil {
 				var err error
-				done, release, err = i.hold()
+				done, release, err = i.hold(ctx)
 				if err != nil {
 					i.logger.WarnContext(ctx, "Cannot prevent idle sleep.", "error", err)
 					retry = time.After(time.Minute)

@@ -45,13 +45,7 @@ func diffGeneralSettings(cfg *compozyconfig.Config, desired GeneralSettings) []s
 	if cfg.HTTP.Port != desired.HTTP.Port {
 		changed = append(changed, "http.port")
 	}
-	if desired.Daemon.KeepAwake != "" && cfg.Daemon.KeepAwake != desired.Daemon.KeepAwake {
-		changed = append(changed, "daemon.keep_awake")
-	}
-	if desired.Desktop != nil && desired.Desktop.CloseBehavior != "" &&
-		cfg.Desktop.CloseBehavior != desired.Desktop.CloseBehavior {
-		changed = append(changed, "desktop.close_behavior")
-	}
+	changed = append(changed, diffBackgroundSettings(cfg, desired)...)
 	if cfg.Daemon.Socket != desired.Daemon.Socket {
 		changed = append(changed, "daemon.socket")
 	}
@@ -76,6 +70,18 @@ func diffGeneralSettings(cfg *compozyconfig.Config, desired GeneralSettings) []s
 	}
 	changed = append(changed, diffBrowserSettings(cfg.Browser, desired.Browser)...)
 	changed = append(changed, diffVoiceSettings(cfg.Session.Voice, desired.Voice)...)
+	return changed
+}
+
+func diffBackgroundSettings(cfg *compozyconfig.Config, desired GeneralSettings) []string {
+	var changed []string
+	if desired.Daemon.KeepAwake != "" && cfg.Daemon.KeepAwake != desired.Daemon.KeepAwake {
+		changed = append(changed, "daemon.keep_awake")
+	}
+	if desired.Desktop != nil && desired.Desktop.CloseBehavior != "" &&
+		cfg.Desktop.CloseBehavior != desired.Desktop.CloseBehavior {
+		changed = append(changed, "desktop.close_behavior")
+	}
 	return changed
 }
 
