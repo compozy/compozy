@@ -40,7 +40,13 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		for i := range len(nameAdjectives) * len(nameNouns) {
 			fmt.Fprintf(&input, "create refs/heads/%s %s\n", availableName(i, nil), head)
 		}
-		if _, stderr, err := f.runner.RunWithInput(t.Context(), root, input.String(), "update-ref", "--stdin"); err != nil {
+		if _, stderr, err := f.runner.RunWithInput(
+			t.Context(),
+			root,
+			input.String(),
+			"update-ref",
+			"--stdin",
+		); err != nil {
 			t.Fatalf("prepare local branches: %v, %s", err, stderr)
 		}
 		item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{ProfileID: testWorktreeProfileID})

@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"reflect"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -23,21 +25,16 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 		return nil
 	}
 	next := *snap
-	level, err := compozylogger.ParseLevel(next.Log.Level)
-	if err != nil {
-		return []settingspkg.ApplyFailure{configApplyFailure("log", "Invalid log level", err)}
-	}
 	previous, err := a.previousActiveConfig(ctx)
 	if err != nil {
-		return []settingspkg.ApplyFailure{
-			configApplyFailure(
-				"active_config",
-				"Active config snapshot unavailable",
-				err,
-			),
-		}
+		failure := configApplyFailure("active_config", "Active config snapshot unavailable", err)
+		return []settingspkg.ApplyFailure{failure}
 	}
 
+	level, failure := a.logLevelForApply(previous.Log.Level, next.Log.Level)
+	if failure != nil {
+		return []settingspkg.ApplyFailure{*failure}
+	}
 	failures := a.applyRuntimeDependencies(ctx, &previous, &next)
 	if len(failures) > 0 {
 		return a.rollbackRuntimeDependencies(ctx, &previous, &next, failures)
@@ -97,6 +94,23 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 	a.state.signalMCPCatalogRefresh()
 	a.recoverHeartbeatConfig(ctx, &previous, &next)
 	return nil
+}
+
+func (a daemonSettingsRuntimeApplier) logLevelForApply(previous, next string) (slog.Level, *settingspkg.ApplyFailure) {
+	level, err := compozylogger.ParseLevel(next)
+	if err != nil {
+		failure := configApplyFailure("log", "Invalid log level", err)
+		return 0, &failure
+	}
+	if a.state.logLevel == nil {
+		current, err := compozylogger.ParseLevel(previous)
+		if err != nil || current != level {
+			failure := configApplyFailure("log", "Log level change unavailable",
+				errors.New("the injected logger does not support live level changes"))
+			return 0, &failure
+		}
+	}
+	return level, nil
 }
 
 func (a daemonSettingsRuntimeApplier) refreshProviderSettings(

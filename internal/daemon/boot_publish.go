@@ -8,6 +8,7 @@ func (d *Daemon) publishBootState(state *bootState) {
 
 	d.config = *state.currentConfig()
 	d.logger = state.logger
+	d.loggerOwned = state.logLevel != nil
 	d.closeLogger = state.closeLogger
 	d.booting = false
 	d.daemonRuntimeState = daemonRuntimeState{

@@ -32,7 +32,8 @@ func (d *Daemon) bootConfig(state *bootState, cleanup *bootCleanup) (err error) 
 	}
 	logger := d.logger
 	closeLogger := d.closeLogger
-	if logger == nil {
+	// A previous boot closed the owned writer. Give this boot its own level and close function.
+	if logger == nil || d.loggerOwned {
 		state.logLevel = new(slog.LevelVar)
 		logger, closeLogger, err = compozylogger.New(
 			compozylogger.WithLevelVar(state.logLevel),
