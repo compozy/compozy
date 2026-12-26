@@ -256,7 +256,7 @@ describe("parseWindowManagerStreamFrame", () => {
 });
 
 describe("parseWindowManagerCommandResult", () => {
-  it("Should read tab changes and reject retired command results", () => {
+  it("Should read tab changes with or without warnings and reject retired change fields", () => {
     const response = {
       snapshot: snapshotFrame().snapshot,
       applied: true,
@@ -265,7 +265,21 @@ describe("parseWindowManagerCommandResult", () => {
     const result = parseWindowManagerCommandResult(response);
     expect(result.changes.tabSplit).toEqual(["tab:test"]);
     expect(result.snapshot.version).toBe(6);
-    expect(() => parseWindowManagerCommandResult({ ...response, deprecations: [] })).toThrow();
+    expect(parseWindowManagerCommandResult({ ...response, deprecations: [] })).toEqual(result);
+    expect(
+      parseWindowManagerCommandResult({
+        ...response,
+        deprecations: [
+          {
+            code: "window_manager_surface_deprecated",
+            surface: "window.stack.group",
+            removal_release: "v0.8.0",
+            message: "Use window.move.",
+          },
+        ],
+      })
+    ).toEqual(result);
+    expect(() => parseWindowManagerCommandResult({ ...response, deprecations: [{}] })).toThrow();
     expect(() =>
       parseWindowManagerCommandResult({ ...response, changes: { group_ids: ["old"] } })
     ).toThrow();

@@ -314,6 +314,18 @@ export const windowManagerCommandResultSchema = z
     applied: z.boolean(),
     changes: changeSetSchema,
     diagnostics: z.array(diagnosticSchema).optional(),
+    // Remove in v0.8.21. Older daemons include command warnings in the response.
+    deprecations: z
+      .array(
+        z.object({
+          code: z.string(),
+          surface: z.string(),
+          replacement: z.string().optional(),
+          removal_release: z.string(),
+          message: z.string(),
+        })
+      )
+      .optional(),
     client: windowManagerClientViewSchema.optional(),
     rebased_from: safeRevisionSchema.optional(),
   })

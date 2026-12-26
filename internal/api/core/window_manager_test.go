@@ -1553,7 +1553,7 @@ func TestWindowManagerRegistrationContext(t *testing.T) {
 		}
 		input.GlobalShortcuts[0].IntendedChord = "mutated"
 		if got.GlobalShortcuts[0].IntendedChord != windowmanager.DefaultGlobalSummonChord {
-			t.Fatal("registration context previewResponse the caller shortcut slice")
+			t.Fatal("registration context aliased the caller shortcut slice")
 		}
 	})
 }
