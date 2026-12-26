@@ -911,6 +911,23 @@ event = "session.post_create"
 command = "sample-hook"
 `
 	const file = ".compozy/config.toml"
+	t.Run("Should match only the complete agent override path", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct{ kind, field string }{
+			{"permissions", "permissions"}, {"role", "fallback_chain"},
+		} {
+			d := ProjectDeclaration{Kind: tc.kind, Source: file, Name: "agents.coder"}
+			path := []string{"agents", "overrides", "coder", tc.field}
+			for n := range len(path) {
+				if d.MatchesConfigPath(path[:n]) {
+					t.Fatalf("%s matched incomplete path %v", tc.kind, path[:n])
+				}
+			}
+			if !d.MatchesConfigPath(path) || d.MatchesConfigPath([]string{"agents", "overrides", "other", tc.field}) {
+				t.Fatalf("%s did not match only the selected agent", tc.kind)
+			}
+		}
+	})
 	root := t.TempDir()
 	writeFile(t, home.ConfigFile, user)
 	load := func(body string) Config {

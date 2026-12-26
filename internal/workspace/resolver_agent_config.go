@@ -106,7 +106,8 @@ func (r *Resolver) resolveAgentConfig(
 	r.mu.Lock()
 	r.evictExpiredLocked(now)
 	cached = r.agentConfigCache[cacheKey]
-	if cached != nil && cached.resolved.ProfileID == profileID && sameWorkspaceRuntimeInputs(cached.resolved.Workspace, ws) &&
+	if cached != nil && cached.resolved.ProfileID == profileID &&
+		sameWorkspaceRuntimeInputs(cached.resolved.Workspace, ws) &&
 		generation == r.agentConfigGeneration &&
 		filesnap.Equal(cached.snapshots, scan.snapshots) {
 		cached.setLastAccess(now)
@@ -124,19 +125,8 @@ func (r *Resolver) resolveAgentConfig(
 		return ResolvedAgentConfig{}, err
 	}
 	resolved.WorkspaceID, resolved.ProfileID = workspaceID, profileID
-	if r.projectConsent != nil && ws.ID != "" {
-		snapshot := ResolvedWorkspace{
-			Workspace:   ws,
-			WorkspaceID: workspaceID,
-			ProfileName: profileName,
-			ProfileID:   profileID,
-			Config:      resolved.Config,
-			Agents:      resolved.Agents,
-		}
-		if err := r.projectConsent(ctx, &snapshot, false); err != nil {
-			return ResolvedAgentConfig{}, err
-		}
-		resolved.Config = snapshot.Config
+	if err := r.applyAgentConfigConsent(ctx, &resolved); err != nil {
+		return ResolvedAgentConfig{}, err
 	}
 	r.mu.Lock()
 	r.evictExpiredLocked(now)
@@ -152,6 +142,26 @@ func (r *Resolver) resolveAgentConfig(
 	}
 	r.mu.Unlock()
 	return resolved, nil
+}
+
+func (r *Resolver) applyAgentConfigConsent(ctx context.Context, resolved *ResolvedAgentConfig) error {
+	if r.projectConsent == nil || resolved.ID == "" {
+		return nil
+	}
+	snapshot := ResolvedWorkspace{
+		Workspace:   resolved.Workspace,
+		WorkspaceID: resolved.WorkspaceID,
+		ProfileName: resolved.ProfileName,
+		ProfileID:   resolved.ProfileID,
+		Config:      resolved.Config,
+		Agents:      resolved.Agents,
+	}
+	if err := r.projectConsent(ctx, &snapshot, false); err != nil {
+		return err
+	}
+	resolved.Config = snapshot.Config
+	resolved.Agents = snapshot.Agents
+	return nil
 }
 
 // agentConfigFreshLocked applies the snapshot and idle bounds while the resolver mutex is held.

@@ -28,7 +28,7 @@ func (o *configOverlay) restrictProjectSettings(cfg *Config) error {
 	o.Hooks = hooksOverlay{}
 	cfg.capturePermissionLimits()
 	if mode := o.Permissions.Mode; mode != nil && mode.Rank() > cfg.project.mode.Rank() {
-		cfg.addProjectValue(o.projectSource, "permissions", "mode", *mode, detail("mode", string(*mode)))
+		cfg.addProjectValue(o.projectSource, projectPermissionsKey, "mode", *mode, detail("mode", string(*mode)))
 	}
 	cfg.collectRoutes(o.projectSource, string(RoleAutoTitle), o.Roles.AutoTitle.FallbackChain)
 	for name, override := range o.Agents.Overrides {
@@ -41,10 +41,10 @@ func (o *configOverlay) restrictProjectSettings(cfg *Config) error {
 		if mode.Rank() > cfg.project.permissionLimit(name).Rank() {
 			cfg.addProjectValue(
 				o.projectSource,
-				"permissions",
+				projectPermissionsKey,
 				"agents."+name,
 				mode,
-				detail("permissions", string(mode)),
+				detail(projectPermissionsKey, string(mode)),
 			)
 		} else {
 			override.permissionsCeiling = current.Permissions == "" || current.permissionsCeiling
@@ -153,8 +153,8 @@ func executionDetails(env SessionEnv) []ProjectDeclarationDetail {
 }
 
 func (c *Config) collectProjectHooks(path string, overlay hooksOverlay) error {
-	for _, raw := range overlay.Declarations {
-		h, err := raw.toHookDecl(hooks.HookSourceConfig, "")
+	for i := range overlay.Declarations {
+		h, err := overlay.Declarations[i].toHookDecl(hooks.HookSourceConfig, "")
 		if err != nil {
 			return err
 		}
@@ -217,7 +217,7 @@ func (c *Config) ProjectAgentDeclaration(agent AgentDef) (ProjectDeclaration, bo
 		details = append(details, detail("command", reviewLaunchCommand(agent.Command)))
 	}
 	if mode != "" {
-		details = append(details, detail("permissions", string(mode)))
+		details = append(details, detail(projectPermissionsKey, string(mode)))
 	}
 	for _, rule := range allows {
 		details = append(details, detail("permission_rules", strings.TrimSpace("allow "+rule.Kind+" "+rule.Path)))
@@ -238,5 +238,10 @@ func (c *Config) ProjectAgentDeclaration(agent AgentDef) (ProjectDeclaration, bo
 		Options                                   []ACPOptionSelection
 		Routes                                    []RoleFallback
 	}{agent.Command, agent.WorkspaceAccess, agent.SessionApproval, agent.SessionEnv, mode, allows, options, routes}
-	return ProjectDeclaration{Kind: "agent", Name: agent.Name, Digest: projectDigest(value), Details: details}, true
+	return ProjectDeclaration{
+		Kind:    string(AgentResourceKind),
+		Name:    agent.Name,
+		Digest:  projectDigest(value),
+		Details: details,
+	}, true
 }

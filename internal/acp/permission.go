@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	acpsdk "github.com/coder/acp-go-sdk"
@@ -249,10 +250,8 @@ func (p permissionPolicy) levelDecision(kind *acpsdk.ToolKind, paths []string) (
 		}
 		// An edit is approved only when every target location passed containment.
 		if kind != nil && *kind == acpsdk.ToolKindEdit && len(paths) > 0 {
-			for _, path := range paths {
-				if p.sensitiveHomeEdit(path) {
-					return decisionPending, true
-				}
+			if slices.ContainsFunc(paths, p.sensitiveHomeEdit) {
+				return decisionPending, true
 			}
 			return decisionAllowOnce, false
 		}

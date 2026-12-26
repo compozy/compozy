@@ -26,12 +26,14 @@ type projectResolver interface {
 	Invalidate(string)
 }
 
+const projectDeclarationNotFound = "project_declaration_not_found"
+
 type ProjectDeclarationError struct{ Code, Message string }
 
 func (e *ProjectDeclarationError) Error() string { return e.Message }
 func (e *ProjectDeclarationError) Unwrap() error {
 	switch e.Code {
-	case "project_declaration_not_found":
+	case projectDeclarationNotFound:
 		return ErrNotFound
 	case "project_declaration_operator_only":
 		return ErrForbidden
@@ -63,8 +65,8 @@ type ProjectAgentRecorder interface {
 }
 
 func projectOperator(ctx context.Context) bool {
-	operator, _ := ctx.Value(projectOperatorKey{}).(bool)
-	return operator
+	operator, ok := ctx.Value(projectOperatorKey{}).(bool)
+	return ok && operator
 }
 
 func (s *service) currentProject(
@@ -132,7 +134,7 @@ func (s *service) changeProjectDeclaration(
 	index := slices.IndexFunc(items, match)
 	if index < 0 {
 		return ProjectDeclaration{}, &ProjectDeclarationError{
-			Code:    "project_declaration_not_found",
+			Code:    projectDeclarationNotFound,
 			Message: "CompozyOS cannot find this declaration.",
 		}
 	}
@@ -165,7 +167,7 @@ func (s *service) changeProjectDeclaration(
 		return current[i], nil
 	}
 	return ProjectDeclaration{}, &ProjectDeclarationError{
-		Code:    "project_declaration_not_found",
+		Code:    projectDeclarationNotFound,
 		Message: "CompozyOS cannot find this declaration.",
 	}
 }
