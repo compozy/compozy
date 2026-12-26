@@ -384,6 +384,46 @@ func TestCreateAcceptedLogicalRuntimeLifecycle(t *testing.T) {
 		}
 	})
 
+	// A phone saves its selection on the session. The prompt cannot carry a runtime override.
+	t.Run("Should bind the saved phone selection on the first prompt without a runtime", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t).harness
+		ctx := t.Context()
+		created, err := h.manager.CreateAccepted(ctx, new(CreateAcceptedOpts{
+			Session: CreateOpts{AgentName: "coder", Workspace: h.workspaceID},
+		}))
+		if err != nil {
+			t.Fatalf("CreateAccepted() error = %v", err)
+		}
+		t.Cleanup(func() { reportSessionStop(t, h, created.ID) })
+
+		want := RuntimeSelection{Provider: "codex", Model: "gpt-6-astra", ReasoningEffort: "high", Speed: "fast"}
+		saved, err := h.manager.SetRestrictedRuntimeSelection(ctx, created.ID, want, created.RuntimeSelectionRevision)
+		if err != nil {
+			t.Fatalf("SetRestrictedRuntimeSelection() error = %v", err)
+		}
+		if saved.RuntimeStatus != RuntimeStatusUnbound || saved.SelectedRuntime == nil ||
+			saved.Provider == want.Provider || len(h.driver.startCalls) != 0 {
+			t.Fatalf("session before the first message = %+v, want a saved change without a process", saved)
+		}
+		result, err := h.manager.SendPrompt(ctx, created.ID, SendPromptOpts{
+			Message: "Review the report", MessageID: "first", IdempotencyKey: "first-send",
+		})
+		if err != nil {
+			t.Fatalf("SendPrompt() error = %v", err)
+		}
+		collectEvents(t, result.Events)
+		if len(h.driver.startCalls) != 1 {
+			t.Fatalf("driver start calls = %d, want 1", len(h.driver.startCalls))
+		}
+		start := h.driver.startCalls[0]
+		if start.ProviderName != want.Provider || start.PreferredModel != want.Model ||
+			start.ReasoningEffort != want.ReasoningEffort || start.Speed != want.Speed {
+			t.Fatalf("first bind = %s/%s/%s/%s, want %+v",
+				start.ProviderName, start.PreferredModel, start.ReasoningEffort, start.Speed, want)
+		}
+	})
+
 	t.Run("Should resume an unbound logical session without starting ACP", func(t *testing.T) {
 		t.Parallel()
 

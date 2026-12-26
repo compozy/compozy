@@ -635,6 +635,63 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 			t.Fatalf("ACP prompt calls after failed replacement = %#v, want none", calls)
 		}
 	})
+	t.Run("Should own the process that a failed replacement left beside the bound one", func(t *testing.T) {
+		t.Parallel()
+
+		h := newHarness(t)
+		session := createSession(t, h)
+		workspace, err := h.resolver.Resolve(t.Context(), h.workspaceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		provider := workspace.Config.Providers["codex"]
+		provider.Command = "replacement-route"
+		workspace.Config.Providers["codex"] = provider
+		h.resolver.upsert(&workspace)
+
+		survivor := newFakeProcess("coder", "replacement-route", h.workspace, "acp-surviving-replacement")
+		refuse := func(proc *fakeProcess) error {
+			if proc == survivor && !isProcessDone(proc.handle) {
+				return errors.New("fixture process refused to stop")
+			}
+			proc.exit()
+			return nil
+		}
+		h.driver.mu.Lock()
+		h.driver.startHook = func(acp.StartOpts, int) (*fakeProcess, error) {
+			return survivor, fmt.Errorf("%w: fixture process stayed", acp.ErrStartCleanupFailed)
+		}
+		h.driver.stopHook, h.driver.killHook = refuse, refuse
+		h.driver.mu.Unlock()
+
+		opts := SendPromptOpts{Message: "switch the provider", Runtime: &RuntimeSelection{Provider: "codex"}}
+		if _, err := h.manager.SendPrompt(testutil.Context(t), session.ID, opts); !errors.Is(
+			err, acp.ErrStartCleanupFailed,
+		) {
+			t.Fatalf("SendPrompt() = %v, want the failed cleanup", err)
+		}
+		if _, err := h.manager.SendPrompt(testutil.Context(t), session.ID, opts); !errors.Is(
+			err, ErrStopVerificationFailed,
+		) {
+			t.Fatalf("next SendPrompt() = %v, want a refusal while the process runs", err)
+		}
+		h.driver.mu.Lock()
+		starts := len(h.driver.startCalls)
+		h.driver.mu.Unlock()
+		if starts != 2 {
+			t.Fatalf("agent starts = %d, want no start beside the running process", starts)
+		}
+		if err := h.manager.Stop(testutil.Context(t), session.ID); !errors.Is(err, ErrStopVerificationFailed) {
+			t.Fatalf("Stop() = %v, want the running process to keep it unverified", err)
+		}
+		survivor.exit()
+		if err := h.manager.Stop(testutil.Context(t), session.ID); err != nil {
+			t.Fatalf("Stop() after the exit = %v", err)
+		}
+		if got := session.Info().State; got != StateStopped {
+			t.Fatalf("state = %s, want stopped", got)
+		}
+	})
 }
 
 func TestCreateWithInvalidProviderFailsBeforePersistenceAndLogs(t *testing.T) {

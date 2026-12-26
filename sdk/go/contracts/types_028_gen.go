@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+type TabViewer struct {
+	CanDrive bool `json:"can_drive"`
+	Driving  bool `json:"driving"`
+	CanClose bool `json:"can_close"`
+}
+
+// TargetKind identifies which runtime primitive an automation delegates to.
+type TargetKind string
+
 // TaskBlockedPayload is shared by task block and unblock hooks.
 type TaskBlockedPayload struct {
 	Event          HookEvent       `json:"event"`
@@ -375,20 +384,4 @@ type ToolCallPatch struct {
 	ToolID     *string         `json:"tool_id,omitempty"`
 	ReadOnly   *bool           `json:"read_only,omitempty"`
 	ToolInput  json.RawMessage `json:"tool_input,omitempty"`
-}
-
-// ToolCallRef identifies a tool invocation in hook payloads.
-type ToolCallRef struct {
-	ComputerID       string `json:"computer_id,omitempty"`
-	ToolCallID       string `json:"tool_call_id,omitempty"`
-	ToolID           string `json:"tool_id,omitempty"`
-	ReadOnly         bool   `json:"read_only,omitempty"`
-	HasResultViews   bool   `json:"has_result_views,omitempty"`
-	PinnedResultView string `json:"pinned_result_view,omitempty"`
-}
-
-// ToolCaller identifies who caused the daemon to invoke an extension tool.
-type ToolCaller struct {
-	Kind      string `json:"kind"`
-	SessionID string `json:"session_id,omitempty"`
 }

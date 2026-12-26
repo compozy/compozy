@@ -251,6 +251,6 @@ export interface SessionsApi extends SessionActionsApi {
    * they are the global agents.
    */
   options(computerId: string, workspaceId?: string): Promise<SessionOptions>;
-  /** Creates a session with the project's and the agent's defaults. The prompt goes after it. */
+  /** Creates an empty session with the project and agent defaults. */
   create(computerId: string, input: NewSessionInput): Promise<SessionSummary>;
 }

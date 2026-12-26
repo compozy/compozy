@@ -11301,6 +11301,7 @@ export type SessionConversationRewindResponse = {
 
 export type SessionDerivationPayload = {
   copy_omitted_count?: number | null;
+  first_message?: SessionFirstMessagePayload | null;
   first_prompt: string;
   forked_from_moved?: boolean;
   inherited_message_count?: number | null;
@@ -11473,6 +11474,11 @@ export type SessionFileEntryPayload = {
 export type SessionFilesResponse = {
   entries: Array<SessionFileEntryPayload>;
   truncated: boolean;
+};
+
+export type SessionFirstMessagePayload = {
+  attachments?: Array<PromptAttachmentRef>;
+  text?: string;
 };
 
 export type SessionFolderPayload = {

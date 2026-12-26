@@ -21,7 +21,8 @@ type ProviderPreStarter interface {
 	PreStart(context.Context, compozyconfig.ProviderConfig, *authproviders.ProbeEnv) authproviders.PreStartReport
 }
 
-// Start launches a subprocess, completes ACP initialization, and creates or resumes a session.
+// Start launches a subprocess, completes ACP initialization, and creates or resumes a session. A failed
+// start returns a process only when its cleanup could not stop it.
 func (d *Driver) Start(ctx context.Context, opts StartOpts) (process *AgentProcess, startErr error) {
 	if ctx == nil {
 		return nil, errors.New("acp: context is required")
@@ -71,7 +72,7 @@ func (d *Driver) Start(ctx context.Context, opts StartOpts) (process *AgentProce
 		startErr = d.cleanupFailedStart(process, err)
 		if !errors.Is(err, errSessionNewTimeout) || ctx.Err() != nil || attempt+1 == attempts ||
 			!d.failedStartProcessExited(process) {
-			return nil, startErr
+			return survivingProcess(process, startErr), startErr
 		}
 		trace.logger.Warn("acp: retry session/new on a fresh process", "attempt", attempt+2)
 	}

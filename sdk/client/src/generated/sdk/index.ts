@@ -4537,6 +4537,7 @@ export type {
   SessionFailurePayload,
   SessionFileEntryPayload,
   SessionFilesResponse,
+  SessionFirstMessagePayload,
   SessionFolderPayload,
   SessionFolderResponse,
   SessionFoldersResponse,

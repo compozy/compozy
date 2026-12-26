@@ -21,8 +21,3 @@ export function createDraftStorage(
 ): DraftStorage {
   return storageAt(store, `composer.${kind}.${computerId}.${sessionId}`);
 }
-
-/** The prompt of a session that did not start yet, for every computer. */
-export function createNewSessionDraft(store: TextStore): DraftStorage {
-  return storageAt(store, "new-session.draft");
-}

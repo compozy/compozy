@@ -11,6 +11,7 @@ import type { QueueAction, QueuedPrompt } from "./queued-prompts";
 import { sendFeedbackText, type SendFeedback } from "./send-feedback";
 
 export interface ComposerStatusProps {
+  computerName?: string;
   turnRunning: boolean;
   stopping: boolean;
   workingSince: string | null;
@@ -24,6 +25,7 @@ export interface ComposerStatusProps {
 
 /** Everything that the user must know about the turn and the last message, above the field. */
 export function ComposerStatus({
+  computerName,
   turnRunning,
   stopping,
   workingSince,
@@ -36,7 +38,7 @@ export function ComposerStatus({
   const locale = useLocale();
   const [open, setOpen] = useState(true);
   const waiting = queued.length > 0;
-  const outcome = feedback && sendFeedbackText(feedback, locale);
+  const outcome = feedback && sendFeedbackText(feedback, locale, computerName);
   const problem = notice && composerNoticeText(notice, locale);
   useAnnouncement(outcome && `${outcome.lead}. ${outcome.rest}`);
   useAnnouncement(problem);

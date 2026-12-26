@@ -275,5 +275,14 @@ type ProfileLensID string
 
 type PromptAdmissionState string
 
-// PromptDelivery describes when the daemon will submit accepted input.
-type PromptDelivery string
+// PromptAttachmentRef is one provider-neutral attachment on a prompt request.
+type PromptAttachmentRef struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	MIMEType string `json:"mime_type"`
+	Bytes    int64  `json:"bytes"`
+	SHA256   string `json:"sha256"`
+	Kind     string `json:"kind"`
+	Width    int    `json:"width"`
+	Height   int    `json:"height"`
+}

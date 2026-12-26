@@ -2,6 +2,7 @@ import { createPromptSend } from "@compozy/client-core";
 
 import { createComputerSessionsApi, type ComputerTransport } from "../computer-sessions";
 import { fixtureLabelCatalog } from "../fixture-session-details";
+import { sessionRuntimeProjection } from "../session-runtime";
 
 const REF = { computerId: "cmp_studio", workspaceId: "ws_platform", sessionId: "ses_replay" };
 const SESSION = "/api/workspaces/ws_platform/sessions/ses_replay";
@@ -239,6 +240,67 @@ describe("createComputerSessionsApi", () => {
     await api.clearRuntime(REF, 5);
     expect(sent(`DELETE ${SESSION}/runtime`)[0]!.url.search).toBe("?expected_revision=5");
   });
+
+  it("Should use the v0.8.19 runtime route before the first message and keep the prompt free of overrides", async () => {
+    const lastKnown = { provider: "claude", model: "claude-opus-5-6", reasoning_effort: "medium" };
+    const runtime = { status: "unbound", selection_revision: 0, last_known: lastKnown };
+    const created = { ...session, runtime };
+    const selected = {
+      provider: "codex",
+      model: "gpt-6-astra",
+      reasoning_effort: "high",
+      speed: "fast" as const,
+    };
+    const saved = { ...created, runtime: { ...runtime, selection_revision: 1, selected } };
+    const { api, sent } = setup({
+      "POST /api/sessions": { status: 201, body: { session: created } },
+      [`PUT ${SESSION}/runtime`]: { body: { session: saved } },
+      [`POST ${SESSION}/prompt`]: { status: 202, body: { prompt: { message_id: "first" } } },
+    });
+    const empty = await api.create(REF.computerId, {
+      workspaceId: REF.workspaceId,
+      agentName: "coder",
+      idempotencyKey: "create",
+    });
+    expect(sent("GET /api/workspaces")).toHaveLength(0);
+    expect(sessionRuntimeProjection(empty.runtime).current).toEqual(lastKnown);
+    expect(sent(`POST ${SESSION}/prompt`)).toHaveLength(0);
+    const next = await api.setRuntime(REF, selected, empty.runtime.selection_revision);
+    expect(sent(`PUT ${SESSION}/runtime`)[0]!.body).toEqual({
+      expected_revision: 0,
+      runtime: selected,
+    });
+    expect(sessionRuntimeProjection(next.runtime).current).toEqual(selected);
+    await api.sendPrompt(
+      REF,
+      createPromptSend({ text: "Review the report" }, () => "first")
+    );
+    expect(sent(`POST ${SESSION}/prompt`)[0]!.body).toEqual({
+      message: "Review the report",
+      message_id: "first",
+      idempotency_key: "first",
+    });
+  });
+
+  it.each(["workspace", "agent_name"])(
+    "Should not retry a refused %s without a creation key",
+    async field => {
+      const { api, sent } = setup({
+        "POST /api/sessions": {
+          status: 403,
+          body: { code: "field_not_allowed_for_device_kind", field },
+        },
+      });
+      await expect(
+        api.create(REF.computerId, {
+          workspaceId: REF.workspaceId,
+          agentName: "coder",
+          idempotencyKey: "create",
+        })
+      ).rejects.toMatchObject({ field });
+      expect(sent("POST /api/sessions")).toHaveLength(1);
+    }
+  );
 
   it("Should start a session on an older computer, which refuses the key", async () => {
     let refused = false;
