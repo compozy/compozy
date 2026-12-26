@@ -27,6 +27,16 @@ function kindLabel(kind: string, locale: Locale) {
   }
 }
 
+// A fallback chain can use the same provider and command more than once.
+function keyedDetails(details: readonly { field: string; value: string }[]) {
+  const occurrences = new Map<string, number>();
+  return details.map(detail => {
+    const occurrence = occurrences.get(detail.field) ?? 0;
+    occurrences.set(detail.field, occurrence + 1);
+    return { ...detail, key: JSON.stringify([detail.field, occurrence]) };
+  });
+}
+
 export function renderProjectApprovals(
   review: ReturnType<typeof useProjectApprovals>,
   locale: Locale,
@@ -109,10 +119,10 @@ export function renderProjectApprovals(
             description={
               <div className="flex flex-col gap-1">
                 <span>{item.source}</span>
-                {item.details.map(({ field, value }) => (
+                {keyedDetails(item.details).map(({ key, field, value }) => (
                   <code
                     className="min-w-0 font-mono whitespace-pre-wrap wrap-anywhere text-fg"
-                    key={field + value}
+                    key={key}
                   >
                     {field} = {value}
                   </code>
