@@ -451,6 +451,11 @@ func ReadPurgeWorktreePaths(ctx context.Context, path string) ([]string, error) 
 	if err != nil {
 		return nil, err
 	}
+	// Homes from before migration 62 have no registry. The caller still scans both placement roots.
+	exists, err := userScopeMigrationTableExists(ctx, db, "worktrees")
+	if err != nil || !exists {
+		return nil, errors.Join(err, db.Close())
+	}
 	paths, readErr := sqlcgen.New(db).ListPurgeWorktreePaths(ctx)
 	return paths, errors.Join(readErr, db.Close())
 }

@@ -237,6 +237,37 @@ func newPurgeCheckout(t *testing.T, relative string) (commandDeps, compozyconfig
 func TestUninstallProtectsManagedWorktrees(t *testing.T) {
 	t.Parallel()
 	defaultPath := filepath.Join("worktrees", "project", "draft")
+	t.Run("Should inspect local files before the worktree registry existed", func(t *testing.T) {
+		t.Parallel()
+		deps, home, path := newPurgeCheckout(t, defaultPath)
+		seedLegacyCLIDatabase(t, home.DatabaseFile)
+		draft := filepath.Join(path, "draft.txt")
+		writeFile(t, draft, "work")
+		_, _, err := executeRootCommand(t, deps, "uninstall", "--purge", "--force")
+		assertErrorContains(t, err, "draft")
+		if data, err := os.ReadFile(draft); err != nil || string(data) != "work" {
+			t.Fatalf("legacy draft = %q, %v", data, err)
+		}
+		if err := os.Rename(draft, filepath.Join(t.TempDir(), "rescued.txt")); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := executeRootCommand(t, deps, "uninstall", "--purge", "--force"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(home.HomeDir); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("purged legacy home: %v", err)
+		}
+	})
+	t.Run("Should refuse a purge when the registry database cannot be read", func(t *testing.T) {
+		t.Parallel()
+		deps, home, _ := newPurgeCheckout(t, defaultPath)
+		writeFile(t, home.DatabaseFile, "broken database")
+		_, _, err := executeRootCommand(t, deps, "uninstall", "--purge", "--force")
+		assertErrorContains(t, err, "inspect worktree folder")
+		if data, err := os.ReadFile(home.DatabaseFile); err != nil || string(data) != "broken database" {
+			t.Fatalf("damaged database = %q, %v", data, err)
+		}
+	})
 	t.Run("Should inspect a placement symlink whose target is in the home", func(t *testing.T) {
 		t.Parallel()
 		deps, home, path := newPurgeCheckout(t, filepath.Join("previous", "project", "draft"))

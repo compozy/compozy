@@ -39,6 +39,8 @@ is not in the page.
    again, and open an old session.
 9. Leave an untracked file in a managed worktree. Run `compozy uninstall --purge --force`.
    Verify refusal and compare the file with the original. Save it outside the test home.
+   Repeat in a test home from before the worktree registry. Verify refusal until you move the file.
+   Verify that an unreadable database blocks the purge.
    Repeat with a registered custom checkout inside the home. Change the placement folder and verify refusal again.
    Repeat with an ignored `.env` file that an agent writes during shutdown. The service registration and the file stay intact.
    Repeat with `--discard-worktrees`. The test home disappears and the source projects stay intact.
