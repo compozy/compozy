@@ -40,7 +40,7 @@ func (s *bootState) resolveProjectConsent(ctx context.Context, ws *workspace.Res
 		}
 		if _, err := s.workspaceResolver.ResolveForProfile(ctx, ws.ID, name); err != nil {
 			return fmt.Errorf(
-				"daemon: resolve profile for backfill for profile %q workspace %q: %w",
+				"daemon: resolve backfill for profile %q workspace %q: %w",
 				profile,
 				ws.ID,
 				err,
@@ -87,7 +87,7 @@ func (s *bootState) resolveProjectConsent(ctx context.Context, ws *workspace.Res
 func collectProjectSkills(ctx context.Context, ws *workspace.ResolvedWorkspace) error {
 	for _, path := range ws.Skills {
 		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("daemon: delete approval %q for profile %q workspace %q: %w", item.ID, profile, id, err)
+			return err
 		}
 		var source skills.SkillSource
 		switch path.DiscoveryLayer() {
@@ -134,10 +134,10 @@ func (s *bootState) ChangeProjectConsent(
 	row := projectApprovalRecord(item)
 	if revoke {
 		if err := repo.DeleteProjectApproval(ctx, profile, id, row); err != nil {
-			return fmt.Errorf("daemon: save approval %q for profile %q workspace %q: %w", item.ID, profile, id, err)
+			return fmt.Errorf("daemon: delete approval %q for profile %q workspace %q: %w", item.ID, profile, id, err)
 		}
 	} else if err := repo.SaveProjectApprovals(ctx, profile, id, []store.ProjectApproval{row}, false); err != nil {
-		return err
+		return fmt.Errorf("daemon: save approval %q for profile %q workspace %q: %w", item.ID, profile, id, err)
 	}
 	s.workspaceResolver.Invalidate(id)
 	if s.hookBindings != nil {
