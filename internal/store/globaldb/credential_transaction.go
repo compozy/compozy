@@ -18,6 +18,29 @@ type credentialTx struct {
 	now time.Time
 }
 
+func (g *SessionRepo) readCredentials(ctx context.Context, fn func(*sqlcgen.Queries) error) (err error) {
+	tx, err := g.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer func() { joinCleanupError(&err, rollbackTx(tx, "credential read")) }()
+	if err = fn(sqlcgen.New(tx)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (g *SessionRepo) CredentialRead(
+	ctx context.Context,
+	clock func() time.Time,
+	fn func(credential.Reader, time.Time) error,
+) error {
+	return g.readCredentials(ctx, func(q *sqlcgen.Queries) error {
+		now := clock().UTC()
+		return fn(&credentialTx{ctx, q, now}, now)
+	})
+}
+
 func (g *SessionRepo) CredentialTransaction(
 	ctx context.Context,
 	clock func() time.Time,
@@ -111,7 +134,11 @@ func credentialApprover(r sqlcgen.CredentialApprovalKey) credential.Approver {
 }
 func (t *credentialTx) Key(id string) (credential.Approver, error) {
 	k, err := t.q.CredentialKey(t.ctx, id)
-	return credentialApprover(k), credentialFound(err)
+	key := credentialApprover(k)
+	if key.State == "pending" && !t.now.Before(key.ExpiresAt) {
+		key.State = "expired"
+	}
+	return key, credentialFound(err)
 }
 func (t *credentialTx) Keys() ([]credential.Approver, error) {
 	rows, err := t.q.CredentialKeys(t.ctx, credentialTimestamp(t.now))
@@ -202,12 +229,32 @@ func (t *credentialTx) NextExpiry() (time.Time, error) {
 	}
 	return time.Unix(at, 0), err
 }
+func (t *credentialTx) RecoveryDue() (bool, error) {
+	_, err := t.q.CredentialRecoveryDue(t.ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+const credentialHistoryRetention = 90 * 24 * time.Hour
+
+func (t *credentialTx) MaintenanceDue() (bool, error) {
+	_, err := t.q.CredentialMaintenanceDue(t.ctx, sqlcgen.CredentialMaintenanceDueParams{
+		Cutoff: t.now.Add(-credentialHistoryRetention).Unix(), Now: t.now.Unix(),
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func (t *credentialTx) Maintain() error {
 	now := credentialTimestamp(t.now)
 	return errors.Join(
 		t.q.ExpireCredentialGrants(t.ctx, now),
 		t.q.ExpireCredentialKeys(t.ctx, now),
-		t.q.TrimCredentialHistory(t.ctx, t.now.Add(-90*24*time.Hour).Unix()),
+		t.q.TrimCredentialHistory(t.ctx, t.now.Add(-credentialHistoryRetention).Unix()),
 	)
 }
 func (g *SessionRepo) CredentialMoveBusy(ctx context.Context, id string) (bool, error) {

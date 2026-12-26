@@ -75,7 +75,7 @@ func NormalizeUse(u Use) (Use, error) {
 			return Use{}, ErrBindingInvalid
 		}
 		if b.Stdin || b.Prompt {
-			if b.Env != "" || b.Stdin && b.Prompt || stdin {
+			if b.Env != "" || b.Stdin && (b.Prompt || u.Visible) || stdin {
 				return Use{}, ErrBindingInvalid
 			}
 			stdin = b.Stdin
@@ -121,7 +121,7 @@ func (u Use) Digest() (string, error) {
 }
 func (e *Engine) source(ctx context.Context, caller Caller) (string, error) {
 	var revision string
-	err := e.transact(ctx, func(tx Transaction, _ time.Time) error {
+	err := e.read(ctx, func(tx Reader, _ time.Time) error {
 		s, err := tx.Session(caller.SessionID)
 		if err != nil || !s.Active || s.Ended || s.Caller != caller {
 			return ErrSessionRequired

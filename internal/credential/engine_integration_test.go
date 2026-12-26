@@ -248,6 +248,62 @@ func (f *approvalFixture) stop(ctx context.Context) error {
 }
 func TestCredentialDecisions(t *testing.T) {
 	t.Parallel()
+	t.Run("Should read committed requests while a decision holds the writer (IT-002)", func(t *testing.T) {
+		t.Parallel()
+		f := newApprovalFixture(t)
+		r := f.request(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		err := f.db.CredentialTransaction(
+			ctx,
+			func() time.Time { return f.now },
+			func(tx credential.Transaction, _ time.Time) error {
+				if _, err := tx.Settle(
+					r.RequestID,
+					credential.Decision{Status: "denied", Actor: "operator"},
+				); err != nil {
+					return err
+				}
+				filter := credential.Filter{Session: "s", Limit: 10}
+				rows, _, err := f.List(ctx, filter)
+				if err != nil {
+					return err
+				}
+				if len(rows) != 1 || rows[0].RequestID != r.RequestID {
+					return errors.New("pending page saw an uncommitted decision")
+				}
+				if row, err := f.Engine.Read(ctx, r.RequestID, f.caller); err != nil || row.Status != "pending" {
+					return fmt.Errorf("read pending request: %s, %v", row.Status, err)
+				}
+				if _, err := f.Context(ctx); err != nil {
+					return err
+				}
+				if _, err := f.LookupKey(ctx, "key"); err != nil {
+					return err
+				}
+				if _, err := f.Grants(ctx, filter); err != nil {
+					return err
+				}
+				if _, err := f.History(ctx, filter); err != nil {
+					return err
+				}
+				if _, _, err := f.db.CredentialSource(ctx, f.caller.ProfileID); err != nil {
+					return err
+				}
+				if _, _, _, err := f.ResolveUse(ctx, f.caller, f.input.Use, f.input.Fields); err != nil {
+					return err
+				}
+				_, err = f.Sweep(ctx, false, "")
+				return err
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if row, err := f.Engine.Read(ctx, r.RequestID, f.caller); err != nil || row.Status != "denied" {
+			t.Fatal("missing committed decision", err)
+		}
+	})
 	t.Run("Should commit the decision with the grant and wake and authenticate retries (IT-002)", func(t *testing.T) {
 		t.Parallel()
 		f := newApprovalFixture(t)
@@ -289,6 +345,31 @@ func TestCredentialDecisions(t *testing.T) {
 		wakes, err := f.db.DueCredentialWakes(ctx)
 		if err != nil || len(wakes) != 1 || wakes[0].RequestID != r.RequestID {
 			t.Fatal("wake", err)
+		}
+	})
+	t.Run("Should settle expired requests before returning detail and list results (IT-002)", func(t *testing.T) {
+		t.Parallel()
+		f := newApprovalFixture(t)
+		ctx := t.Context()
+		first := f.request(t)
+		f.input.Use.Command.Args = []string{"other"}
+		second := f.request(t)
+		f.now = first.ExpiresAt
+		row, err := f.Engine.Read(ctx, first.RequestID, f.caller)
+		if err != nil || row.Status != "expired" {
+			t.Fatal("detail expiry", err)
+		}
+		rows, recent, err := f.List(ctx, credential.Filter{Session: "s", Limit: 10})
+		if err != nil || len(rows) != 0 || len(recent) != 2 {
+			t.Fatal("list expiry", err)
+		}
+		row, err = f.Engine.Read(ctx, second.RequestID, f.caller)
+		if err != nil || row.Status != "expired" || row.WakeState != "due" {
+			t.Fatal("missing wake", err)
+		}
+		attention, err := f.db.GetSessionAttention(ctx, "s")
+		if err != nil || attention.PendingCredentialCount != 0 || attention.AttentionRevision != 4 {
+			t.Fatal("expiry revisions", err)
 		}
 	})
 	t.Run("Should expire unattended requests at the deadline and reject late denial (IT-002)", func(t *testing.T) {

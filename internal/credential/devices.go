@@ -35,7 +35,7 @@ func (e *Engine) Context(ctx context.Context) (out SigningContext, err error) {
 	out.ComputerName = e.opts.ComputerName()
 	_, maxGrant := e.opts.Limits()
 	out.MaxGrantSeconds = int64(maxGrant / time.Second)
-	err = e.transact(ctx, func(tx Transaction, now time.Time) error {
+	err = e.read(ctx, func(tx Reader, now time.Time) error {
 		out.ServerTime = now.Unix()
 		out.Admission, err = tx.Admission()
 		if err != nil {

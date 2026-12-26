@@ -192,12 +192,30 @@ func TestCredentialStore(t *testing.T) {
 		}
 		for _, days := range []int{89, 91} {
 			at := now.Add(time.Duration(days) * 24 * time.Hour)
-			if err := db.CredentialTransaction(
+			if err := db.CredentialRead(
 				ctx,
 				func() time.Time { return at },
-				func(tx credential.Transaction, _ time.Time) error { return tx.Maintain() },
+				func(tx credential.Reader, _ time.Time) error {
+					due, err := tx.MaintenanceDue()
+					if err != nil {
+						return err
+					}
+					if due != (days == 91) {
+						return errors.New("wrong maintenance deadline")
+					}
+					return nil
+				},
 			); err != nil {
 				t.Fatal(err)
+			}
+			if days == 91 {
+				if err := db.CredentialTransaction(
+					ctx,
+					func() time.Time { return at },
+					func(tx credential.Transaction, _ time.Time) error { return tx.Maintain() },
+				); err != nil {
+					t.Fatal(err)
+				}
 			}
 			rows, err := engine.History(ctx, credential.Filter{Limit: 10})
 			if err != nil || (len(rows) == 1) != (days == 89) {

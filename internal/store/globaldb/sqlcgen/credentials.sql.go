@@ -433,6 +433,24 @@ func (q *Queries) CredentialKeys(ctx context.Context, now sql.NullInt64) ([]Cred
 	return items, nil
 }
 
+const credentialMaintenanceDue = `-- name: CredentialMaintenanceDue :one
+SELECT 1 WHERE EXISTS (SELECT 1 FROM credential_uses WHERE used_at<?1 AND result NOT IN ('reading','starting'))
+ OR EXISTS (SELECT 1 FROM credential_grants g WHERE g.state IN ('active','claimed') AND g.expires_at<=?2)
+ OR EXISTS (SELECT 1 FROM credential_approval_keys k WHERE k.state='pending' AND k.expires_at<=?2)
+`
+
+type CredentialMaintenanceDueParams struct {
+	Cutoff int64 `json:"cutoff"`
+	Now    int64 `json:"now"`
+}
+
+func (q *Queries) CredentialMaintenanceDue(ctx context.Context, arg CredentialMaintenanceDueParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, credentialMaintenanceDue, arg.Cutoff, arg.Now)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const credentialMoveBusy = `-- name: CredentialMoveBusy :one
 SELECT count(*) FROM credential_requests WHERE session_id=? AND (status='pending' OR wake_state='due')
 `
@@ -442,6 +460,18 @@ func (q *Queries) CredentialMoveBusy(ctx context.Context, sessionID string) (int
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const credentialRecoveryDue = `-- name: CredentialRecoveryDue :one
+SELECT 1 WHERE EXISTS (SELECT 1 FROM credential_uses WHERE result IN ('reading','starting'))
+ OR EXISTS (SELECT 1 FROM credential_requests WHERE status='pending' AND input_request_id<>'')
+`
+
+func (q *Queries) CredentialRecoveryDue(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, credentialRecoveryDue)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const credentialRepeat = `-- name: CredentialRepeat :one

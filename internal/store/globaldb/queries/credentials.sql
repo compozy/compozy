@@ -184,3 +184,12 @@ WHERE (sqlc.arg(profile)='' OR r.profile_id=sqlc.arg(profile))
 AND (sqlc.arg(session)='' OR u.session_id=sqlc.arg(session))
 AND u.used_at>=sqlc.arg(since) AND (u.used_at,u.use_id)<(sqlc.arg(stamp),CAST(sqlc.arg(cursor) AS TEXT))
 ORDER BY u.used_at DESC,u.use_id DESC LIMIT sqlc.arg(page_size);
+
+-- name: CredentialRecoveryDue :one
+SELECT 1 WHERE EXISTS (SELECT 1 FROM credential_uses WHERE result IN ('reading','starting'))
+ OR EXISTS (SELECT 1 FROM credential_requests WHERE status='pending' AND input_request_id<>'');
+
+-- name: CredentialMaintenanceDue :one
+SELECT 1 WHERE EXISTS (SELECT 1 FROM credential_uses WHERE used_at<sqlc.arg(cutoff) AND result NOT IN ('reading','starting'))
+ OR EXISTS (SELECT 1 FROM credential_grants g WHERE g.state IN ('active','claimed') AND g.expires_at<=sqlc.arg(now))
+ OR EXISTS (SELECT 1 FROM credential_approval_keys k WHERE k.state='pending' AND k.expires_at<=sqlc.arg(now));

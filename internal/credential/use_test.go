@@ -41,6 +41,15 @@ func TestCredentialUse(t *testing.T) {
 				t.Error("accepted invalid bindings")
 			}
 		}
+		for _, visible := range []bool{false, true} {
+			cmd := base(t)
+			cmd.Visible = visible
+			cmd.Bindings = []Binding{{Field: field, Stdin: true}}
+			_, err := NormalizeUse(cmd)
+			if visible && err != ErrBindingInvalid || !visible && err != nil {
+				t.Errorf("stdin with visible=%v: %v", visible, err)
+			}
+		}
 		u.Bindings = nil
 		for i := range 9 {
 			u.Bindings = append(u.Bindings, Binding{Field: field, Env: string(rune('A' + i))})
@@ -90,6 +99,12 @@ func TestCredentialUse(t *testing.T) {
 		}
 		u := base(t)
 		u.Bindings = append(u.Bindings, Binding{Field: other, Stdin: true})
+		hidden := base(t)
+		visible := hidden
+		visible.Visible = true
+		if digest(hidden) == digest(visible) {
+			t.Error("visible and hidden commands matched")
+		}
 		d := digest(u)
 		v := u
 		v.Args = []string{}
@@ -100,7 +115,7 @@ func TestCredentialUse(t *testing.T) {
 			t.Fatal("equivalent uses differ")
 		}
 		for _, change := range []func(*Use){
-			func(v *Use) { v.Args = []string{"arg"} }, func(v *Use) { v.Env = map[string]string{"A": "v"} }, func(v *Use) { v.Visible = true }, func(v *Use) { v.Cwd = t.TempDir() }, func(v *Use) { v.Bindings[0].Env = "NEW" },
+			func(v *Use) { v.Args = []string{"arg"} }, func(v *Use) { v.Env = map[string]string{"A": "v"} }, func(v *Use) { v.Cwd = t.TempDir() }, func(v *Use) { v.Bindings[0].Env = "NEW" },
 		} {
 			v = u
 			v.Bindings = slices.Clone(u.Bindings)

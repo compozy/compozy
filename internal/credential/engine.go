@@ -45,6 +45,10 @@ func newID(prefix string) string {
 	rand.Read(b[:])
 	return prefix + base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b[:])
 }
+func (e *Engine) read(ctx context.Context, fn func(Reader, time.Time) error) error {
+	return e.opts.Store.CredentialRead(ctx, e.opts.Clock, fn)
+}
+
 func (e *Engine) transact(ctx context.Context, fn func(Transaction, time.Time) error) error {
 	return e.opts.Store.CredentialTransaction(ctx, e.opts.Clock, fn)
 }
@@ -81,6 +85,33 @@ func (e *Engine) Sweep(ctx context.Context, boot bool, input string) (time.Time,
 		e.retry(ctx)
 	}
 	var next time.Time
+	var due bool
+	err := e.read(ctx, func(tx Reader, now time.Time) error {
+		var err error
+		next, err = tx.NextExpiry()
+		if err != nil {
+			return err
+		}
+		switch {
+		case input != "":
+			rows, err := tx.Open("", input, 0)
+			due = len(rows) > 0
+			return err
+		case !next.IsZero() && !now.Before(next):
+			due = true
+		case boot:
+			due, err = tx.RecoveryDue()
+		}
+		return err
+	})
+	if err != nil || !due {
+		return next, err
+	}
+	return e.settleDue(ctx, boot, input)
+}
+
+func (e *Engine) settleDue(ctx context.Context, boot bool, input string) (time.Time, error) {
+	var next time.Time
 	var changes []Change
 	err := e.transact(ctx, func(tx Transaction, now time.Time) error {
 		if boot {
@@ -110,9 +141,6 @@ func (e *Engine) Sweep(ctx context.Context, boot bool, input string) (time.Time,
 			}
 			changes = append(changes, Change{Request: &r})
 		}
-		if err := tx.Maintain(); err != nil {
-			return err
-		}
 		next, err = tx.NextExpiry()
 		return err
 	})
@@ -131,8 +159,22 @@ func (e *Engine) PromptClosed(ctx context.Context, input string) error {
 	return err
 }
 
+func (e *Engine) maintain(ctx context.Context) error {
+	var due bool
+	err := e.read(ctx, func(tx Reader, _ time.Time) error {
+		var err error
+		due, err = tx.MaintenanceDue()
+		return err
+	})
+	if err != nil || !due {
+		return err
+	}
+	return e.transact(ctx, func(tx Transaction, _ time.Time) error { return tx.Maintain() })
+}
+
 // Run is owned and joined by the daemon. Boot recovery must finish before it accepts leases.
 func (e *Engine) Run(ctx context.Context) {
+	var maintenanceAt time.Time
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	for {
@@ -143,6 +185,11 @@ func (e *Engine) Run(ctx context.Context) {
 		case <-e.notify:
 		}
 		next, err := e.Sweep(ctx, false, "")
+		now := e.opts.Clock()
+		if !now.Before(maintenanceAt) {
+			maintenanceAt = now.Add(time.Hour)
+			err = errors.Join(err, e.maintain(ctx))
+		}
 		delay := 30 * time.Second
 		if err != nil {
 			if !errors.Is(err, context.Canceled) {
@@ -156,17 +203,29 @@ func (e *Engine) Run(ctx context.Context) {
 }
 func (e *Engine) Read(ctx context.Context, id string, caller Caller) (Request, error) {
 	var row Request
-	var changed bool
-	err := e.transact(ctx, func(tx Transaction, now time.Time) error {
-		var err error
-		row, err = tx.Request(id)
+	var due bool
+	load := func(tx Reader, now time.Time) error {
+		r, err := tx.Request(id)
 		if err != nil {
 			return err
 		}
-		if !visible(row, caller) {
+		if !visible(r, caller) {
 			return ErrNotFound
 		}
-		if row.Status == "pending" && !now.Before(row.ExpiresAt) {
+		row = r
+		due = r.Status == "pending" && !now.Before(r.ExpiresAt)
+		return nil
+	}
+	err := e.read(ctx, load)
+	if err != nil || !due {
+		return row, err
+	}
+	var changed bool
+	err = e.transact(ctx, func(tx Transaction, now time.Time) error {
+		if err := load(tx, now); err != nil {
+			return err
+		}
+		if due {
 			row, err = tx.Settle(id, Decision{Status: "expired", Actor: "system"})
 			changed = err == nil
 		}
@@ -185,27 +244,42 @@ func (e *Engine) List(ctx context.Context, f Filter) (rows, recent []Request, er
 	if f.Status == "" {
 		f.Status = "pending"
 	}
-	if _, err = e.Sweep(ctx, false, ""); err != nil {
-		return
-	}
-	err = e.transact(ctx, func(tx Transaction, _ time.Time) error {
+	page := func(tx Reader, _ time.Time) error {
+		var err error
 		rows, err = tx.Requests(f, false)
 		if err == nil && f.Cursor == "" {
 			recent, err = tx.Requests(f, true)
 		}
 		return err
+	}
+	var due bool
+	err = e.read(ctx, func(tx Reader, now time.Time) error {
+		next, err := tx.NextExpiry()
+		if err != nil {
+			return err
+		}
+		due = !next.IsZero() && !now.Before(next)
+		if due {
+			return nil
+		}
+		return page(tx, now)
 	})
+	if err == nil && due {
+		if _, err = e.settleDue(ctx, false, ""); err == nil {
+			err = e.read(ctx, page)
+		}
+	}
 	return
 }
 func (e *Engine) Grants(ctx context.Context, f Filter) (rows []Grant, err error) {
-	err = e.transact(ctx, func(tx Transaction, _ time.Time) error { rows, err = tx.Grants(f); return err })
+	err = e.read(ctx, func(tx Reader, _ time.Time) error { rows, err = tx.Grants(f); return err })
 	return
 }
 func (e *Engine) History(ctx context.Context, f Filter) (rows []UseRecord, err error) {
-	err = e.transact(ctx, func(tx Transaction, _ time.Time) error { rows, err = tx.Uses(f); return err })
+	err = e.read(ctx, func(tx Reader, _ time.Time) error { rows, err = tx.Uses(f); return err })
 	return
 }
 func (e *Engine) LookupKey(ctx context.Context, id string) (key Approver, err error) {
-	err = e.transact(ctx, func(tx Transaction, _ time.Time) error { key, err = tx.Key(id); return err })
+	err = e.read(ctx, func(tx Reader, _ time.Time) error { key, err = tx.Key(id); return err })
 	return
 }

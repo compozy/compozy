@@ -178,6 +178,9 @@ func (t *credentialTx) grant(g sqlcgen.CredentialGrant) (credential.Grant, error
 		CreatedAt:    time.Unix(g.CreatedAt, 0).UTC(),
 		ExpiresAt:    time.Unix(g.ExpiresAt, 0).UTC(),
 	}
+	if (grant.State == "active" || grant.State == "claimed") && !t.now.Before(grant.ExpiresAt) {
+		grant.State = "expired"
+	}
 	if err := json.Unmarshal([]byte(g.FieldsJson), &grant.Fields); err != nil {
 		return grant, err
 	}

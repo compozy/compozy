@@ -32,8 +32,7 @@ func (g *GlobalDB) CredentialSource(
 	ctx context.Context,
 	profile string,
 ) (source CredentialSource, generation int64, err error) {
-	err = g.SessionRepo.withImmediateTransaction(ctx, "read credential source", func(exec globalSQLExecutor) error {
-		q := sqlcgen.New(exec)
+	err = g.SessionRepo.readCredentials(ctx, func(q *sqlcgen.Queries) error {
 		a, err := q.CredentialAdmissionState(ctx)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err

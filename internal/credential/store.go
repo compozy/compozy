@@ -28,20 +28,31 @@ type Change struct {
 	Use     *UseRecord
 }
 
-// Transaction methods use a single timestamp and the same global writer.
-type Transaction interface {
+// Reader pins a read snapshot and a single clock value.
+type Reader interface {
 	Session(string) (Session, error)
 	SourceID(string) (string, error)
 	Admission() (Admission, error)
 	Keys() ([]Approver, error)
 	Key(string) (Approver, error)
+	Request(string) (Request, error)
+	Open(string, string, int64) ([]Request, error)
+	NextExpiry() (time.Time, error)
+	Requests(Filter, bool) ([]Request, error)
+	Grants(Filter) ([]Grant, error)
+	Uses(Filter) ([]UseRecord, error)
+	RecoveryDue() (bool, error)
+	MaintenanceDue() (bool, error)
+}
+
+// Transaction rechecks admission and expiry under the global writer.
+type Transaction interface {
+	Reader
 	Register(Approver) error
 	Activate(Approver, string, string) error
 	RemoveKey(string) error
 	Touch(string) error
-	Request(string) (Request, error)
 	Repeat(string, string) (Request, error)
-	Open(string, string, int64) ([]Request, error)
 	Insert(Request) error
 	Settle(string, Decision) (Request, error)
 	Active(string, string) ([]Grant, error)
@@ -53,13 +64,10 @@ type Transaction interface {
 	Finish(string, string, Receipt) error
 	Recover() error
 	Maintain() error
-	NextExpiry() (time.Time, error)
-	Requests(Filter, bool) ([]Request, error)
-	Grants(Filter) ([]Grant, error)
-	Uses(Filter) ([]UseRecord, error)
 }
 
 type Store interface {
+	CredentialRead(context.Context, func() time.Time, func(Reader, time.Time) error) error
 	CredentialTransaction(context.Context, func() time.Time, func(Transaction, time.Time) error) error
 }
 
