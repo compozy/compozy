@@ -317,6 +317,9 @@ func TestGlobalDBWorktreeStorePRIdentityMigration(t *testing.T) {
 				},
 			)
 		}
+		if err := bindGlobalMigrationFixtureTelemetry(ctx, prior, path); err != nil {
+			t.Fatal(err)
+		}
 		if err := prior.Close(); err != nil {
 			t.Fatal(err)
 		}
@@ -489,6 +492,9 @@ func TestGlobalDBWorktreeStoreChildBaseMigration(t *testing.T) {
 			base_ref, created_head, created_branch, extension_owner, created_at, updated_at
 		) VALUES ('wt-child', ?, ?, 'child', 'member', ?, 'pending', 'branch', 'manual', ?, ?, 1, 'swarm', ?, ?)`,
 			store.DefaultProfileID, workspace, checkout, head, head, timestamp, timestamp); err != nil {
+			t.Fatal(err)
+		}
+		if err := bindGlobalMigrationFixtureTelemetry(ctx, prior, path); err != nil {
 			t.Fatal(err)
 		}
 		if err := prior.Close(); err != nil {
