@@ -58,6 +58,7 @@ type FileChange struct {
 	Insertions  int              `json:"insertions,omitempty"`
 	Deletions   int              `json:"deletions,omitempty"`
 	currentTree string
+	targetOID   string
 }
 
 type DiffStats struct {

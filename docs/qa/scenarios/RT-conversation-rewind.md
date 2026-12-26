@@ -62,6 +62,9 @@ Expect `rewind_fence_conflict` and verify the newer turn continues.
 3. Stop and archive the first session. Keep an unrelated terminal open in the parent directory.
 4. Send another prompt and preview its checkpoint. Expect file restore to be available.
 5. Start a process in a checkout subdirectory. Verify that preview refuses restore and hides external process details.
+6. Stop that process. Keep a background process from the target session in the parent directory. Expect a hidden conflict.
+7. Stop that process. In a disposable checkout, edit a restored file while the daemon restores the remaining files.
+8. Expect `rewind_recovery_incomplete`, the external edit, the original conversation and the safety snapshot. Inspect the checkout before recovery.
 
 ### Capture files in difficult repositories
 

@@ -200,7 +200,7 @@ func (m *Manager) commitCheckpointRewind(
 	if !opts.RestoreFiles {
 		execCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 		defer cancel()
-		return m.commitConversationRewind(execCtx, id, cut)
+		return m.commitConversationRewind(execCtx, id, cut, nil)
 	}
 	var zero store.ConversationRewindResult
 	cp, err := m.checkpoint(ctx, id, cut.MessageID)
@@ -289,7 +289,12 @@ func (m *Manager) applyRewindPlan(
 		m.logRewindFailure(ctx, &row, "verify_checkout", err)
 		return zero, m.requireCheckoutInspection(execCtx, &row)
 	}
-	stored, err := m.commitConversationRewind(execCtx, info.ID, cut)
+	stored, err := m.commitConversationRewind(execCtx, info.ID, cut, &plan)
+	if errors.Is(err, ErrRewindRecoveryIncomplete) {
+		// A concurrent edit makes an automatic rollback unsafe. Keep the safety pin.
+		m.logRewindFailure(ctx, &row, "verify_restored_paths", err)
+		return zero, m.requireCheckoutInspection(execCtx, &row)
+	}
 	recoveryCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer stop()
 	if errors.Is(err, ErrRewindOutcomeUnknown) {

@@ -43,7 +43,9 @@ func (m *Manager) checkCheckoutIsolation(
 	processes, unknown := m.checkoutProcesses(ctx, scope, target)
 	hidden = hidden || unknown || missing
 	for id, overlaps := range processes {
-		if _, known := owners[id]; overlaps && (!known || id == sid) {
+		// Only the active leader and its attached tools can pass the preflight.
+		// A retained process still belongs to the target after it changes directory.
+		if _, known := owners[id]; id == sid || (overlaps && !known) {
 			hidden = true
 		}
 	}

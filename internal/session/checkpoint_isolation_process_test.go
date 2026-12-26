@@ -49,6 +49,31 @@ func TestCheckoutProcessIsolation(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("Should distinguish an unrelated parent process from a retained target process", func(t *testing.T) {
+		t.Parallel()
+		h := newIsolationHarness(t)
+		initIsolationCheckout(t, h.workspace)
+		target := createSession(t, h.harness)
+		var process sessionprocess.Process
+		process.CWD = filepath.Dir(target.CWD)
+		h.manager.checkpoints.liveProcesses = func(context.Context) (sessionprocess.Snapshot, error) {
+			return sessionprocess.Snapshot{Supported: true, Processes: []sessionprocess.Process{process}}, nil
+		}
+		opts := checkoutRewindRequest(t, h.harness, target)
+		process.Owner.SessionID = target.ID
+		preview := checkpointPreviewFor(t, h.manager, target.ID, opts.MessageID)
+		if preview.FileRestoreEligible || !preview.HasHiddenConflicts || len(preview.ConflictingSessions) != 0 {
+			t.Fatalf("retained parent process preview = %+v", preview)
+		}
+		_, err := h.manager.RewindConversation(t.Context(), target.ID, opts)
+		refusal, ok := errors.AsType[*RewindError](err)
+		if !ok || refusal.Code != "rewind_shared_workspace" || target.Info().State != StateActive {
+			t.Fatalf("retained parent process did not block before stop: %v", err)
+		}
+		requireCheckpointFile(t, target.CWD, "after-checkpoint.txt", "new work")
+	})
+
 	t.Run("Should retain the process scan failure in the daemon log only", func(t *testing.T) {
 		t.Parallel()
 		var log strings.Builder

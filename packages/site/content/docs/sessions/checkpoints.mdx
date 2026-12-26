@@ -113,7 +113,11 @@ It records the end of the turn in the background. The next turn waits for that r
 - The current directory must match the original checkout. Another session can block restoration
   in the same directory, a parent or a subdirectory. This includes earlier writers and processes
   that still run after a session was archived. An idle archived session alone does not block restore.
+  A background process from the target session blocks restore even if it changes directories.
   An unrelated process in a parent directory does not block restore.
+- Stop external programs that can edit the checkout, including programs that run from a parent directory.
+  The daemon checks each restored path again before it changes the conversation. External programs can still write during restoration.
+  If that check fails, the daemon preserves the conversation and the safety snapshot. Inspect the checkout before you retry.
 - If another session can write to the same checkout during capture, CompozyOS skips the file snapshot.
   The checkpoint reports `shared_workspace`. You can still rewind the conversation. Use a separate worktree for concurrent edits.
 - User scope (`@user`), non-Git directories and missing Git support allow conversation rewind only.

@@ -250,6 +250,39 @@ func TestRestoreExclusions(t *testing.T) {
 
 func TestConditionalApply(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should detect a restored file edit or a recreated deletion before the cut", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("changed", "old")
+		f.write("missing", "original")
+		f.commit()
+		base := f.capture("")
+		defer f.lock(base)()
+		f.write("changed", "new")
+		f.write("added", "added")
+		f.remove("missing")
+		plan := f.plan(base)
+		f.restore(plan)
+		if err := plan.VerifyRestoredPaths(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"added", "changed", "missing"} {
+			f.write(name, "editor")
+			if err := plan.VerifyRestoredPaths(t.Context()); !errors.Is(err, ErrPreimageChanged) {
+				t.Fatalf("verify edit of %q = %v", name, err)
+			}
+			if f.read(name) != "editor" {
+				t.Fatalf("verification replaced an edit of %q", name)
+			}
+			if name == "added" {
+				f.remove(name)
+			} else if name == "changed" {
+				f.write(name, "old")
+			}
+		}
+	})
+
 	t.Run("Should refuse changed permissions and canceled creation after opening the parent", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
