@@ -30,5 +30,6 @@ func (e *AssetSelectionError) Error() string {
 	if len(e.archives) == 0 {
 		return "This release has no .tar.gz assets. Use --version to select another release."
 	}
-	return "Multiple .tar.gz assets found. Select one with --asset from " + strings.Join(e.archives, ", ")
+	return "Multiple .tar.gz assets match. Repeat the original command for this package only. " +
+		"Add --asset <archive>. Choose from " + strings.Join(e.archives, ", ")
 }

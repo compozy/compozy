@@ -42,6 +42,7 @@ type Client struct {
 }
 
 var _ registry.Source = (*Client)(nil)
+var _ registry.VersionSource = (*Client)(nil)
 
 // NewClient constructs a git registry source.
 func NewClient(opts ...Option) *Client {
@@ -138,27 +139,41 @@ func (c *Client) Info(_ context.Context, slug string) (*registry.Detail, error) 
 	}, nil
 }
 
-// LatestVersion reads tags through the same pinned destination as a clone.
-func (c *Client) LatestVersion(ctx context.Context, slug string) (string, error) {
+// LatestVersion returns the semantic tag and its commit from the same remote listing.
+func (c *Client) LatestVersion(ctx context.Context, slug string) (string, string, error) {
 	repository, executable, addresses, err := c.repositoryTarget(ctx, slug)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	ctx, cancel := context.WithTimeout(ctx, gitStallLimit)
 	defer cancel()
-	args := append(repositoryArgs(repository, addresses), "ls-remote", "--tags", "--refs", "--", repository.raw)
+	args := append(repositoryArgs(repository, addresses), "ls-remote", "--tags", "--", repository.raw)
 	output, err := c.output(ctx, executable, args...)
 	if err != nil {
-		return "", fmt.Errorf("gitsrc: read release tags: %w", err)
+		return "", "", fmt.Errorf("gitsrc: read release tags: %w", err)
 	}
-	var latest string
+	var latest, commit string
 	for line := range strings.SplitSeq(output, "\n") {
-		_, tag, ok := strings.Cut(line, "\trefs/tags/")
+		hash, tag, ok := strings.Cut(line, "\trefs/tags/")
 		if ok && registry.VersionIsNewer(latest, tag) {
-			latest = tag
+			latest, commit = tag, hash
 		}
 	}
-	return latest, nil
+	if latest == "" {
+		return "", "", nil
+	}
+	// Annotated tags have a second entry with the commit behind the tag object.
+	peeled := "\trefs/tags/" + latest + "^{}"
+	for line := range strings.SplitSeq(output, "\n") {
+		if hash, ok := strings.CutSuffix(line, peeled); ok {
+			commit = hash
+			break
+		}
+	}
+	if !registry.IsGitCommit(commit) {
+		return "", "", errors.New("gitsrc: invalid release tag commit")
+	}
+	return latest, commit, nil
 }
 
 func (c *Client) repositoryTarget(ctx context.Context, slug string) (repositoryRef, string, []netip.Addr, error) {
@@ -186,7 +201,15 @@ func (c *Client) Download(
 	slug string,
 	opts registry.DownloadOpts,
 ) (_ *registry.DownloadResult, err error) {
-	checkout, err := c.cloneRepository(ctx, slug, strings.TrimSpace(opts.Version))
+	var checkout *Checkout
+	if opts.GitCommit != "" {
+		if !registry.IsGitCommit(opts.GitCommit) {
+			return nil, errors.New("gitsrc: invalid release tag commit")
+		}
+		checkout, err = c.Checkout(ctx, slug, opts.GitCommit)
+	} else {
+		checkout, err = c.cloneRepository(ctx, slug, strings.TrimSpace(opts.Version))
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -1,10 +1,18 @@
 package registry
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/Masterminds/semver/v3"
 )
+
+var gitCommitPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+
+// IsGitCommit reports whether a ref names a full Git object ID.
+func IsGitCommit(ref string) bool {
+	return gitCommitPattern.MatchString(ref)
+}
 
 // VersionIsNewer reports whether latest is a valid semantic version newer than
 // current. Invalid version strings never produce an update signal.

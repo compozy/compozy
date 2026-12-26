@@ -92,7 +92,7 @@ func marketplaceUpdateFailureDiagnostic(name string, cause error) *diagnosticcon
 	command := "compozy extension status " + strings.TrimSpace(name)
 	if selection, ok := errors.AsType[*registrypkg.AssetSelectionError](cause); ok {
 		message = selection.Error()
-		command = "compozy extension update " + strings.TrimSpace(name) + " --asset <archive>"
+		command = ""
 	}
 	item := diagnosticspkg.NewItem(diagnosticspkg.ItemSpec{
 		ID:            "extension-update-failed:" + strings.TrimSpace(name),
@@ -310,6 +310,7 @@ func installMarketplaceUpdateArchive(
 	result, err := registrypkg.NewInstaller(resolution.downloader).
 		Install(ctx, resolution.slug, registrypkg.DownloadOpts{
 			Version:         strings.TrimSpace(resolution.latestVersion),
+			GitCommit:       resolution.gitCommit,
 			ExpectedSHA256:  resolution.expectedDigest,
 			Asset:           resolution.asset,
 			PreviousAsset:   resolution.previousAsset,

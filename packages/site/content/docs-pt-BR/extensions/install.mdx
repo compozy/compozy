@@ -259,11 +259,15 @@ compozy extension update --all --scope workspace --workspace my-project --profil
 Os seletores indicam o conjunto de entradas e o vínculo existente. As atualizações não criam vínculos nem aplicam novos padrões de escopo do manifesto. Todos os vínculos compartilham a versão do pacote. A atualização preserva cada vínculo e sua data de criação. Os valores e as credenciais das outras combinações de perfil e workspace permanecem iguais.
 
 As atualizações do GitHub reutilizam o arquivo selecionado, inclusive a plataforma quando a versão no nome do arquivo muda.
-Se houver vários arquivos possíveis, escolha um com `compozy extension update hello --asset hello-darwin-arm64.tar.gz`.
+Se houver vários arquivos possíveis, repita o comando original para uma extensão com `--asset hello-darwin-arm64.tar.gz`.
+Mantenha a mesma versão, o workspace, o perfil e as opções de consentimento.
 Use `--asset` sem `--version` para trocar o arquivo quando a versão instalada já for a mais recente.
 A CLI, HTTP, UDS e a ferramenta nativa aceitam `asset` para uma única extensão por nome.
 
-As atualizações do Git comparam tags semânticas. Para uma branch, um commit ou um repositório sem tags semânticas, a consulta informa `extension_update_version_unknown`.
+As atualizações automáticas do Git comparam tags semânticas e verificam o commit selecionado antes da instalação.
+Uma branch com o mesmo nome não muda a seleção.
+Sem uma tag semântica para comparar, a consulta informa `extension_update_version_unknown`.
+Repetir `--version HEAD` ou o nome da mesma branch mantém o aviso. Um ID de commit completo idêntico dispensa a atualização.
 Use `compozy extension update hello --version <ref>` para escolher a revisão.
 Em redes DNS64, os downloads públicos aceitam destinos IPv4 públicos em `64:ff9b::/96`.
 

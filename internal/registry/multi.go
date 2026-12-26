@@ -179,7 +179,7 @@ func (m *MultiRegistry) Download(ctx context.Context, slug string, opts Download
 
 // VersionSource resolves semantic tags only when a client explicitly requests an update check.
 type VersionSource interface {
-	LatestVersion(context.Context, string) (string, error)
+	LatestVersion(context.Context, string) (version string, gitCommit string, err error)
 }
 
 // CheckUpdate compares the local version against the latest version available
@@ -192,10 +192,11 @@ func (m *MultiRegistry) CheckUpdate(ctx context.Context, slug string, currentVer
 	if detail == nil {
 		return nil, NewPackageNotFoundError(slug)
 	}
+	var gitCommit string
 	latestVersion := strings.TrimSpace(detail.Version)
 	source := firstNonEmpty(strings.TrimSpace(detail.Source), sourceName(resolved, sourceIndex(m.sources, resolved)))
 	if versions, ok := resolved.(VersionSource); ok && VersionIsNewer("", currentVersion) {
-		latestVersion, err = versions.LatestVersion(ctx, strings.TrimSpace(slug))
+		latestVersion, gitCommit, err = versions.LatestVersion(ctx, strings.TrimSpace(slug))
 		if err != nil {
 			return nil, err
 		}
@@ -205,6 +206,7 @@ func (m *MultiRegistry) CheckUpdate(ctx context.Context, slug string, currentVer
 		Slug:           strings.TrimSpace(slug),
 		CurrentVersion: strings.TrimSpace(currentVersion),
 		LatestVersion:  latestVersion,
+		GitCommit:      gitCommit,
 		HasUpdate:      VersionIsNewer(currentVersion, latestVersion),
 		Source:         source,
 	}, nil

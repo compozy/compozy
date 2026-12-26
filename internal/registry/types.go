@@ -39,10 +39,12 @@ type DownloadOpts struct {
 	// PreviousAsset and PreviousVersion allow a source to preserve the platform across a release update.
 	PreviousAsset   string
 	PreviousVersion string
-	Version         string
-	Asset           string
-	MaxArchiveSize  int64
-	ExpectedSHA256  string
+	// GitCommit pins the tree of the selected tag without changing its version label.
+	GitCommit      string
+	Version        string
+	Asset          string
+	MaxArchiveSize int64
+	ExpectedSHA256 string
 }
 
 // DownloadResult is the structured download response returned by a source.
@@ -78,6 +80,7 @@ type UpdateInfo struct {
 	Slug           string `json:"slug"`
 	CurrentVersion string `json:"current_version"`
 	LatestVersion  string `json:"latest_version"`
+	GitCommit      string `json:"-"`
 	HasUpdate      bool   `json:"has_update"`
 	Source         string `json:"source"`
 }

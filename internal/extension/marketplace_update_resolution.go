@@ -20,6 +20,7 @@ type marketplaceUpdateResolution struct {
 	slug            string
 	expectedDigest  string
 	latestVersion   string
+	gitCommit       string
 	hasUpdate       bool
 	registryName    string
 	closeDownloader func() error
@@ -73,15 +74,16 @@ func resolveMarketplaceUpdate(
 		downloader: multi, trust: trust, registryName: registryName, closeDownloader: multi.Close, slug: slug,
 		asset: asset, previousAsset: info.Provenance.Asset, previousVersion: currentVersion,
 	}
+	if registryName == extensionRegistrySourceGit && !registrypkg.VersionIsNewer("", currentVersion) &&
+		(requestedVersion == "" || (requestedVersion == currentVersion && !registrypkg.IsGitCommit(currentVersion))) {
+		resolution.versionUnknown = true
+		return resolution, nil
+	}
 	assetChanged := asset != "" && asset != resolution.previousAsset
 	if requestedVersion != "" {
 		// A user can select a branch or commit even when the repository has no release tags.
 		resolution.latestVersion = requestedVersion
 		resolution.hasUpdate = requestedVersion != currentVersion || assetChanged
-		return resolution, nil
-	}
-	if registryName == extensionRegistrySourceGit && !registrypkg.VersionIsNewer("", currentVersion) {
-		resolution.versionUnknown = true
 		return resolution, nil
 	}
 	updateInfo, err := multi.CheckUpdate(ctx, slug, currentVersion)
@@ -90,6 +92,7 @@ func resolveMarketplaceUpdate(
 	}
 	resolution.hasUpdate = updateInfo.HasUpdate || assetChanged
 	resolution.latestVersion = updateInfo.LatestVersion
+	resolution.gitCommit = updateInfo.GitCommit
 	if assetChanged && !updateInfo.HasUpdate {
 		// Replacing an archive alone must not downgrade a pinned release.
 		resolution.latestVersion = currentVersion

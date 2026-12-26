@@ -132,10 +132,16 @@ checks; local QA is prohibited in release mode and main CI verification is pendi
 ## Direct source updates
 
 1. Install a specific GitHub archive. Change the version in the filename. Update and verify the same platform in provenance.
-2. Publish several unmatched fixture archives. Verify that the error lists choices. Select one with `--asset`.
-3. On the same release, choose another archive with only `--asset`. Verify the new choice in provenance.
-4. Check a tagged Git fixture with a newer semantic tag. Repeat with a branch and verify `extension_update_version_unknown`.
-5. Choose a revision with `--version`. Verify that a batch that includes a failure still updates the other targets.
+2. Publish several unmatched fixture archives on an earlier release. Select that release with `--version`.
+3. Verify that the error lists choices. Repeat the original command with `--asset`. Verify the requested release and scope.
+4. On the latest release, choose another archive with only `--asset`. Verify the new choice in provenance.
+5. Give a new semantic tag and a branch the same name. Use a different commit for each.
+6. Update automatically. Verify the tag contents and version. Select a different branch explicitly and verify its contents.
+7. Check the branch with `--check`. Verify the `extension_update_version_unknown` warning.
+8. Install an unpinned Git source. Run an update with `--version HEAD`, with and without `--check`.
+9. Verify `extension_update_version_unknown` and an empty latest version in both results.
+10. Select an installed full commit ID again. Verify that the update makes no changes and emits no warning.
+11. Verify that a batch with a failure still updates the other targets.
 
 ## Built packages in source archives
 
