@@ -230,7 +230,8 @@ or `compozy__session_side_list` (`include_archived`). HTTP/UDS use POST/GET
 committed failure carries `child_session_id`. The answer comes when the first message is admitted, before
 the agent starts. Until the agent gets that message, the session payload has `derivation.first_message`
 (`text`, `attachments`) and the transcript has no entry for it. With no prompt in progress, the agent did
-not get it: send it again with `session prompt`. A human prompt `/side q` or `/btw q` instead returns
+not get it: send it again with `session prompt`. The next message that the agent gets, this one or another
+one, ends `derivation.first_message`. A human prompt `/side q` or `/btw q` instead returns
 `prompt.status: "side_opened"`, `delivery: "none"`, and `side: {session_id, seed, source_turn_in_progress}`.
 
 Omitted agent and runtime inherit the source agent, effective runtime, and route. A different agent

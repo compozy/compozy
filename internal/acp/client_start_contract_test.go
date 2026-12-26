@@ -3352,7 +3352,9 @@ func TestCleanupFailedStartReturnsJoinedErrorWhenStopFails(t *testing.T) {
 			errors.New("load failed"),
 		)
 		err := driver.cleanupFailedStart(proc, startErr)
-		assertACPErrorContains(t, err, "stop failed while cleaning up failed start")
+		if !errors.Is(err, ErrStartCleanupFailed) {
+			t.Fatalf("cleanupFailedStart() error = %v, want ErrStartCleanupFailed", err)
+		}
 		if !errors.Is(err, ErrLoadSessionFailed) {
 			t.Fatalf("cleanupFailedStart() error = %v, want ErrLoadSessionFailed", err)
 		}

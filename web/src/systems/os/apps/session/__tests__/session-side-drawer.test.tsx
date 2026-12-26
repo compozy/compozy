@@ -649,6 +649,24 @@ describe("Side chat opening", () => {
     expect(drafts()).toHaveLength(0);
   });
 
+  it("Should keep a question for the main composer when its open fails after the window closed", async () => {
+    let fail: (error: Error) => void = () => {};
+    mocks.openSessionSide.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      })
+    );
+    const { unmount } = renderWindow();
+    await sidesLoaded();
+    await submitFromMain("/btw what now?");
+    unmount();
+    expect(waitingText(MAIN_ID)).toEqual([]);
+
+    await act(async () => fail(new Error("network down")));
+
+    expect(waitingText(MAIN_ID)).toEqual(["/side what now?"]);
+  });
+
   // The request may still open its side chat: the draft stays until it settles.
   it("Should offer no discard while a question is on its way, and discard it once it failed", async () => {
     let fail: (error: Error) => void = () => {};

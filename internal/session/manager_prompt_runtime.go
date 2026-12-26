@@ -326,8 +326,8 @@ func (m *Manager) restorePromptRuntimeSnapshot(
 	cause error,
 ) error {
 	failure := cause.Error()
-	if errors.Is(cause, context.Canceled) {
-		failure = "" // A canceled start says nothing about the runtime.
+	if errors.Is(cause, context.Canceled) && !errors.Is(cause, acp.ErrStartCleanupFailed) {
+		failure = "" // A canceled start says nothing about the runtime, unless its process stays.
 	}
 	session.restoreRuntimeBinding(snapshot, failure, m.now())
 	cleanupCtx, cancel := m.lifecycleCleanupContext()

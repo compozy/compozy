@@ -781,12 +781,12 @@ func TestSessionStatusCarriesLineage(t *testing.T) {
 			derivation: &store.SessionDerivation{
 				Kind: store.LineageKindSide, SourceSessionID: "sess-parent",
 				Seed:        store.SessionDerivationSeedReplay,
-				FirstPrompt: store.SessionFirstPrompt{Message: "Why is this safe?"},
+				FirstPrompt: store.SessionFirstPrompt{Message: "Explain env:PATH and vault:deploy/key"},
 			},
 			firstPending:     true,
 			wantKind:         string(store.LineageKindSide),
 			wantDerivation:   true,
-			wantFirstMessage: map[string]any{"text": "Why is this safe?"},
+			wantFirstMessage: map[string]any{"text": "Explain env:PATH and vault:deploy/key"},
 		},
 		{
 			name:    "Should omit the first message of a side chat after its agent got it",

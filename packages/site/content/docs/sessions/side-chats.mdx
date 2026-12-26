@@ -158,7 +158,8 @@ after creation includes `child_session_id` so the committed side chat can still 
 POST answers when the first message is admitted, before the agent starts. Until the agent gets that
 message, the side chat's session has `derivation.first_message` with `text` and `attachments`, and its
 transcript has no entry for it. If the session has no prompt in progress, the agent did not get the
-message. After a daemon restart, CompozyOS sends an admitted message again, unless a person stopped the
+message. The next message that the agent gets, this one or another one, ends `first_message`, so send
+this message first if you still want an answer. After a daemon restart, CompozyOS sends an admitted message again, unless a person stopped the
 side chat or its agent failed.
 
 Each list item has `id`, `name`, `agent_name`, `state`, `badge`, `prompting`, `has_failure`,

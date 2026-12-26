@@ -272,7 +272,8 @@ function DraftComposerSurface({
               testId="side-composer-action-row"
             >
               <AttachButton disabled={locked} onAttach={model.onAttach} />
-              <SessionVoiceButton disabled={disabled} />
+              {/* The side chat replaces this composer, and a dictation can't move with it. */}
+              <SessionVoiceButton disabled={locked} />
               <SessionComposerMCP session={parent} />
               <SessionSideComposerShortcuts
                 commands={commands}

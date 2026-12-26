@@ -3374,8 +3374,13 @@ describe("SessionThread transcript states", () => {
     expect(screen.queryByRole("button", { name: "Fork from here" })).not.toBeInTheDocument();
   });
 
-  function sideQuestion(props: { running: boolean; canSend?: boolean; failure?: string }) {
-    const { running, canSend = true, failure } = props;
+  function sideQuestion(props: {
+    running: boolean;
+    canSend?: boolean;
+    failure?: string;
+    state?: SessionPayload["state"];
+  }) {
+    const { running, canSend = true, failure, state = primarySessionFixture.state } = props;
     return (
       <SessionSideFirstQuestion
         canSend={canSend}
@@ -3397,6 +3402,7 @@ describe("SessionThread transcript states", () => {
         running={running}
         side={{
           ...primarySessionFixture,
+          state,
           runtime: { ...primarySessionFixture.runtime, ...(failure ? { failure } : {}) },
         }}
         workspaceId={fixtureWorkspaceId()}
@@ -3452,6 +3458,17 @@ describe("SessionThread transcript states", () => {
     expect(promptCalls[0]).toContain("att-1");
     expect(screen.queryByTestId("side-chat-question-notice")).not.toBeInTheDocument();
     expect(screen.getByTestId("session-sent-message")).toHaveTextContent("what is this repo?");
+  });
+
+  it("Should not call a side chat's question undelivered while its session starts", async () => {
+    renderThreadState({
+      status: "success",
+      sideChat: true,
+      undeliveredMessage: sideQuestion({ running: false, canSend: false, state: "starting" }),
+    });
+
+    expect(await screen.findByTestId("session-sent-message")).toBeVisible();
+    expect(screen.queryByTestId("side-chat-question-notice")).not.toBeInTheDocument();
   });
 
   it("Should offer no way to send a side chat's question again to a viewer", async () => {

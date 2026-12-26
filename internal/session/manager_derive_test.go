@@ -5194,7 +5194,7 @@ func TestOpenSideFirstMessageDelivery(t *testing.T) {
 		settle(t, h)
 		failed := status(t, h, child.ID)
 		requireUndelivered(t, failed, opts.Message)
-		if failed.Prompting || failed.RuntimeFailure == "" {
+		if failed.Prompting || !strings.Contains(failed.RuntimeFailure, "side agent fixture failed") {
 			t.Fatalf("failed side = prompting %t, failure %q", failed.Prompting, failed.RuntimeFailure)
 		}
 	})
@@ -5226,6 +5226,26 @@ func TestOpenSideFirstMessageDelivery(t *testing.T) {
 		sendDeriveChildPrompt(t, h, child.ID, opts.Message, "asked-again", "asked-again-key")
 		if message, pending := status(t, h, child.ID).UndeliveredFirstMessage(); pending {
 			t.Fatalf("question still reported after a new send: %+v", message)
+		}
+	})
+
+	t.Run("Should report a process that stayed after a person stopped the agent start", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		opts := h.sideOpts(h.newDeriveSource(t), "delivery-cleanup-failed")
+		starting := make(chan struct{}, 1)
+		h.driver.startContextHook = func(ctx context.Context, _ acp.StartOpts, _ int) (*fakeProcess, error) {
+			starting <- struct{}{}
+			<-ctx.Done()
+			return nil, errors.Join(ctx.Err(), fmt.Errorf("%w: fixture process stayed", acp.ErrStartCleanupFailed))
+		}
+		child := open(t, h, opts, starting)
+		if _, err := h.manager.CancelPrompt(t.Context(), child.ID); err != nil {
+			t.Fatal(err)
+		}
+		settle(t, h)
+		if got := status(t, h, child.ID).RuntimeFailure; !strings.Contains(got, "fixture process stayed") {
+			t.Fatalf("runtime failure = %q, want the failed cleanup", got)
 		}
 	})
 

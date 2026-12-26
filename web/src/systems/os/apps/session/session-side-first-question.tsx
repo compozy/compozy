@@ -37,6 +37,7 @@ export function SessionSideFirstQuestion({
   const [resend, setResend] = useState<Resend>("none");
   // The new turn is visible: its end decides the notice again.
   if (running && resend === "accepted") setResend("none");
+  const waiting = running || side.state === "starting" || resend !== "none";
   const text = message.text ?? "";
   const attachments = message.attachments ?? [];
   const sendDetachedPrompt = runtime?.sendDetachedPrompt;
@@ -68,7 +69,7 @@ export function SessionSideFirstQuestion({
       }))}
       computerId={side.computerId}
       notice={
-        running || resend !== "none" ? null : (
+        waiting ? null : (
           <SessionSideQuestionNotice
             actions={
               canSend && sendDetachedPrompt ? (
