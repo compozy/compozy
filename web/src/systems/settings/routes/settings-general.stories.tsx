@@ -392,6 +392,14 @@ export const ProjectApprovals: Story = {
   render: () => <StorybookWorkspaceSetup />,
 };
 
+export const LongCommand: Story = {
+  parameters: {
+    ...appRouteParameters("/settings/general"),
+    ...storybookMswParameters({ settings: projectApprovalHandlers("long") }),
+  },
+  render: () => <StorybookWorkspaceSetup />,
+};
+
 export const ApprovalsLoading: Story = {
   parameters: {
     ...appRouteParameters("/settings/general"),

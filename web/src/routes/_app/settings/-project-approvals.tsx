@@ -110,7 +110,10 @@ export function renderProjectApprovals(
               <div className="flex flex-col gap-1">
                 <span>{item.source}</span>
                 {item.details.map(({ field, value }) => (
-                  <code className="whitespace-pre-wrap wrap-anywhere text-fg" key={field + value}>
+                  <code
+                    className="min-w-0 font-mono whitespace-pre-wrap wrap-anywhere text-fg"
+                    key={field + value}
+                  >
                     {field} = {value}
                   </code>
                 ))}
