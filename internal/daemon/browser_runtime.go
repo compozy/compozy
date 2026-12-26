@@ -161,13 +161,15 @@ func (p *browserDesktopPage) Call(
 	method string,
 	params, result any,
 ) error {
+	// An agent can claim a free tab without advancing its epoch. A snapshot starts with
+	// an observation. Publish the writer before this first command so the guest can draw.
+	if epoch == 0 && method == "Runtime.evaluate" {
+		epoch = p.epoch.Load()
+	}
 	if epoch > 0 {
 		if _, err := p.binding.syncWriter(ctx, p.Driver); err != nil {
 			return err
 		}
-	}
-	if epoch == 0 && method == "Runtime.evaluate" {
-		epoch = p.epoch.Load()
 	}
 	err := p.Driver.Call(ctx, sid, epoch, method, params, result)
 	// Chromium aborts a document navigation when interception returns a 204.
