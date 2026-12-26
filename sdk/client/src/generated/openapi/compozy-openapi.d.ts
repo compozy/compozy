@@ -15128,6 +15128,7 @@ export interface components {
     ExtensionProvenancePayload: {
       allow_unverified: boolean;
       archive_digest_sha256?: string;
+      asset?: string;
       catalog_entry_id?: string;
       checksum_sha256: string;
       checksum_verified: boolean;

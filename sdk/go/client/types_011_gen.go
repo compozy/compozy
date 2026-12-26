@@ -230,6 +230,7 @@ type ExtensionPlacementPayload struct {
 
 // ExtensionProvenancePayload is a daemon API value.
 type ExtensionProvenancePayload struct {
+	Asset               string                       `json:"asset,omitempty"`
 	SourceName          string                       `json:"source_name,omitempty"`
 	SourceRef           string                       `json:"source_ref,omitempty"`
 	EntryID             string                       `json:"entry_id,omitempty"`

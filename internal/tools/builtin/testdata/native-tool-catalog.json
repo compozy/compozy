@@ -1931,7 +1931,7 @@
     "read_only": false,
     "destructive": false,
     "open_world": false,
-    "input_schema_digest": "b6144cadaa478e602d15350e7fb2040c2e645a046665a6a95c00788c6f2d5411",
+    "input_schema_digest": "8de983ab24558ad27a64b1c8031da6400e73a043859a43fce9a653d5a52c2873",
     "output_schema_digest": "3354ff3c6159df3c84e1e99f8c7ae84f0c9145f842c00f4f689338a37e8c2f70",
     "result_contract": "single",
     "single_result_reason": "minimal"

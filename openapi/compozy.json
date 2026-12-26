@@ -16113,6 +16113,9 @@
           "archive_digest_sha256": {
             "type": "string"
           },
+          "asset": {
+            "type": "string"
+          },
           "catalog_entry_id": {
             "type": "string"
           },
