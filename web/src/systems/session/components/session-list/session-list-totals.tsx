@@ -5,31 +5,39 @@ import { StateGlyph, type StateGlyphState } from "@compozy/ui";
 
 import type { SessionListTotals as Totals } from "../../hooks/use-session-list-view";
 
-const TOTALS = (
-  locale: Locale
-): readonly { key: keyof Totals; label: string; glyph: StateGlyphState }[] => [
-  {
-    key: "needsYou",
-    get label() {
-      return m.session_sidebar_needs_you_2({}, { locale });
+function sessionTotals(
+  locale: Locale,
+  totals: Totals
+): readonly {
+  key: keyof Totals;
+  label: string;
+  glyph: StateGlyphState;
+}[] {
+  const rules = new Intl.PluralRules(locale);
+  return [
+    {
+      key: "needsYou",
+      label:
+        rules.select(totals.needsYou) === "one"
+          ? m.session_sidebar_needs_you_one({}, { locale })
+          : m.session_sidebar_needs_you_other({}, { locale }),
+      glyph: "attention",
     },
-    glyph: "attention",
-  },
-  {
-    key: "working",
-    get label() {
-      return m.session_sidebar_working({}, { locale });
+    {
+      key: "working",
+      label: m.session_sidebar_working({}, { locale }),
+      glyph: "running",
     },
-    glyph: "running",
-  },
-  {
-    key: "idle",
-    get label() {
-      return m.session_sidebar_idle({}, { locale });
+    {
+      key: "idle",
+      label:
+        rules.select(totals.idle) === "one"
+          ? m.session_sidebar_idle_one({}, { locale })
+          : m.session_sidebar_idle_other({}, { locale }),
+      glyph: "idle",
     },
-    glyph: "idle",
-  },
-];
+  ];
+}
 
 /**
  * The quiet footer under a session list: how many sessions in the list's whole
@@ -48,7 +56,7 @@ export function SessionListTotals({
 }) {
   const locale = useLocale();
 
-  const shown = totals ? TOTALS(locale).filter(item => totals[item.key] > 0) : [];
+  const shown = totals ? sessionTotals(locale, totals).filter(item => totals[item.key] > 0) : [];
   const hasUncounted = (uncountedNames?.length ?? 0) > 0;
   if (shown.length === 0 && !hasUncounted) return null;
   return (
@@ -68,7 +76,7 @@ export function SessionListTotals({
               <StateGlyph size="sm" state={item.glyph} still />
               <span>
                 <span className="font-mono text-muted-foreground tabular-nums">
-                  {totals[item.key]}
+                  {totals[item.key].toLocaleString(locale)}
                 </span>{" "}
                 {item.label}
               </span>

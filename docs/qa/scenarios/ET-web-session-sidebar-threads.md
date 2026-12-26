@@ -369,3 +369,6 @@ QA impact 2026-12-15 (session labels): Labeled root rows render inline `SessionL
 path, the computer, the date and the reason. Hover a row whose title does not fit, an always-on row, a subagent row, a
 card of the sessions board and an always-on card. Each one shows its complete title. With Português (Brasil), the tooltip
 of a session on a computer that is off ends the computer name with `(offline)`. Status stays `untested`.
+
+In Brazilian Portuguese, check that the footer shows **1 ociosa** and **2 ociosas**. Switch the language without closing the list.
+In English, check **1 needs you** and **2 need you**. Confirm that zero totals remain hidden.

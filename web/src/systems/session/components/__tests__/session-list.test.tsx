@@ -6894,6 +6894,34 @@ describe("SessionList breadth and Group by", () => {
     expect(screen.queryByTestId("session-sidebar-totals")).not.toBeInTheDocument();
   });
 
+  it("Should keep the session count and its label in agreement across language changes", () => {
+    const previous = getLocalePreference();
+    try {
+      setLocalePreference("en");
+      const { update } = renderList({
+        sessions: [],
+        view: grouped({ totals: { needsYou: 2, working: 0, idle: 1 } }),
+      });
+      expect(screen.getByTestId("session-sidebar-totals-needsYou")).toHaveTextContent("2 need you");
+      const idle = screen.getByTestId("session-sidebar-totals-idle");
+      expect(idle).toHaveTextContent(/^1 idle$/u);
+      act(() => setLocalePreference("pt-BR"));
+      expect(idle).toHaveTextContent(/^1 ociosa$/u);
+      expect(screen.getByTestId("session-sidebar-totals-needsYou")).toHaveTextContent(
+        "2 precisam de você"
+      );
+      update([], grouped({ totals: { needsYou: 1, working: 0, idle: 1_200 } }));
+      expect(screen.getByTestId("session-sidebar-totals-needsYou")).toHaveTextContent(
+        "1 precisa de você"
+      );
+      expect(screen.getByTestId("session-sidebar-totals-idle")).toHaveTextContent(
+        /^1\.200 ociosas$/u
+      );
+    } finally {
+      act(() => setLocalePreference(previous));
+    }
+  });
+
   // Invariant: a text keeps only the groups that hold a match, counts those matches in the header,
   // and marks the archived and the Later rows that it finds.
   it("Should keep the groups that match a text and mark their archived and Later rows", async () => {

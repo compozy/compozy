@@ -69,7 +69,7 @@
                 "pt-BR": ["requer*", "pendência"]
             },
             "allow": {
-                "pt-BR": ["session_sidebar_always_on_crew_needs_you", "session_sidebar_needs_you_2"]
+                "pt-BR": ["session_sidebar_always_on_crew_needs_you"]
             }
         },
         {
