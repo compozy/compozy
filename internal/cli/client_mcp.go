@@ -34,6 +34,14 @@ type SettingsMCPAuthExchangeRequest = contract.SettingsMCPAuthExchangeRequest
 // SettingsMCPAuthStatusRecord is the redacted daemon OAuth status.
 type SettingsMCPAuthStatusRecord = contract.SettingsMCPAuthStatusPayload
 
+// MCPServerStatusMode selects whether the server list waits for tool discovery.
+type MCPServerStatusMode string
+
+const (
+	MCPServerStatusLive   MCPServerStatusMode = "live"
+	MCPServerStatusCached MCPServerStatusMode = "cached"
+)
+
 // MCPSettingsClient exposes settings-owned MCP management.
 type MCPSettingsClient interface {
 	ListSettingsMCPServers(
@@ -41,6 +49,7 @@ type MCPSettingsClient interface {
 		scope contract.SettingsLayeredScopeKind,
 		workspaceID string,
 		profile string,
+		status MCPServerStatusMode,
 	) (contract.SettingsMCPServersResponse, error)
 	GetSettingsMCPAuthStatus(ctx context.Context, target SettingsMCPAuthTarget) (SettingsMCPAuthStatusRecord, error)
 	BeginSettingsMCPAuth(
@@ -61,8 +70,10 @@ func (c *daemonClient) ListSettingsMCPServers(
 	scope contract.SettingsLayeredScopeKind,
 	workspaceID string,
 	profile string,
+	status MCPServerStatusMode,
 ) (contract.SettingsMCPServersResponse, error) {
 	query := url.Values{}
+	query.Set("status", string(status))
 	query.Set("scope", strings.TrimSpace(string(scope)))
 	if normalized := strings.TrimSpace(workspaceID); normalized != "" {
 		query.Set("workspace_id", normalized)

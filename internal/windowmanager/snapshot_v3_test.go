@@ -657,6 +657,68 @@ func TestMigrateSnapshotV4(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should restore automation routes and shortcuts from live closed and undo states", func(t *testing.T) {
+		t.Parallel()
+		saved := retainedReferenceSnapshot()
+		window := saved.Windows["w1"]
+		window.App = "jobs"
+		window.Route = testRoute("/jobs/morning")
+		window.NavStack = []RouteIntent{testRoute("/triggers/previous")}
+		saved.Windows[window.ID] = window
+		active := saved.Windows["w2"]
+		active.App = "automations"
+		active.Route = testRoute("/automations")
+		active.NavStack = []RouteIntent{testRoute("/jobs/nightly")}
+		saved.Windows[active.ID] = active
+		closed := &saved.ClosedEntries[0].Windows[0]
+		closed.App = "automations"
+		closed.Route = testRoute("/triggers/deploy")
+		saved.Overrides = WorkspaceConfig{
+			NewWindowPolicy: new(NewWindowPolicy("floating")),
+			RaiseOnFocus:    new(true),
+			Snap:            &SnapConfig{},
+			Shortcuts: map[string]ShortcutBinding{
+				"app.open.jobs":            {"alt+KeyY"},
+				"palette.view.automations": {},
+				"palette.view.triggers":    {"alt+KeyV"},
+			},
+		}
+		entry := HistoryEntry{Before: snapshotState(saved), After: snapshotState(saved)}
+		saved.History = History{Undo: []HistoryEntry{entry}, Redo: []HistoryEntry{entry}}
+		got, _, err := DecodeSnapshot(encodeFixture(t, saved))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, state := range []State{
+			snapshotState(got), got.History.Undo[0].Before, got.History.Undo[0].After,
+			got.History.Redo[0].Before, got.History.Redo[0].After,
+		} {
+			w := state.Windows["w1"]
+			live := state.Windows["w2"]
+			if w.App != "automations" || w.Route.Pathname != "/automations/jobs/morning" ||
+				len(w.NavStack) != 1 || w.NavStack[0].Pathname != "/automations/triggers/previous" ||
+				live.App != "automations" || live.Route.Pathname != "/automations" ||
+				len(live.NavStack) != 1 || live.NavStack[0].Pathname != "/automations/jobs/nightly" ||
+				len(state.ClosedEntries) != 1 || len(state.ClosedEntries[0].Windows) != 1 ||
+				state.ClosedEntries[0].Windows[0].App != "automations" ||
+				state.ClosedEntries[0].Windows[0].Route.Pathname != "/automations/triggers/deploy" {
+				t.Fatalf("saved automation routes = %+v", state)
+			}
+			cfg := state.Overrides
+			if cfg.RaiseOnFocus != nil || cfg.Snap != nil || valueOrZero(cfg.NewWindowPolicy) != NewWindowTab ||
+				!slices.Equal(cfg.Shortcuts["app.open.automations"], ShortcutBinding{"alt+KeyY"}) {
+				t.Fatalf("saved automation overrides = %+v", cfg)
+			}
+			if current, ok := cfg.Shortcuts["palette.view.automations"]; !ok || len(current) != 0 ||
+				!slices.Equal(cfg.Shortcuts["palette.view.triggers"], ShortcutBinding{"alt+KeyV"}) {
+				t.Fatalf("saved unbound view and inactive shortcut = %+v", cfg.Shortcuts)
+			}
+		}
+		again, _, err := DecodeSnapshot(encodeFixture(t, got))
+		if err != nil || !reflect.DeepEqual(again, got) {
+			t.Fatalf("second decode = %+v, %v", again, err)
+		}
+	})
 	t.Run("Should reject non-v4 bytes at the v4 boundary", func(t *testing.T) {
 		t.Parallel()
 		if _, err := MigrateSnapshotV4([]byte(`{"version":5}`)); err == nil {

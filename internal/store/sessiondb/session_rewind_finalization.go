@@ -17,6 +17,41 @@ type rewindFinalization struct {
 	maxSequence int64
 }
 
+// NeedsRewindRecovery checks an owned history before a writer can upgrade it.
+// Only this probe reads receipt data from an earlier schema. It never lends the reader.
+func NeedsRewindRecovery(
+	ctx context.Context, owner store.SessionDBOwner, path string,
+) (pending bool, retErr error) {
+	reader, err := openSessionDBReadOnlyWithRetry(
+		ctx, owner, path, openReadOnlyForInspection, store.IsSQLiteBusy, newReadOnlyOpenConfig(nil),
+	)
+	if err != nil {
+		return false, err
+	}
+	defer func() { retErr = errors.Join(retErr, reader.Close(ctx)) }()
+	status, err := store.Status(ctx, reader.db, MigrationStream())
+	if err != nil {
+		return false, err
+	}
+	if status.Version <= 0 || status.Version != int64(status.AppliedCount) {
+		return false, fmt.Errorf("store: incomplete session migration history at version %d", status.Version)
+	}
+	const (
+		receiptsVersion     = 6
+		finalizationVersion = 14
+	)
+	queries := sqlcgen.New(reader.db)
+	switch {
+	case status.Version < receiptsVersion:
+		return false, nil
+	case status.Version < finalizationVersion:
+		// Migration 14 treats the matching audit event as proof of completion.
+		return queries.HasUnauditedRewind(ctx)
+	default:
+		return queries.HasUnfinalizedRewind(ctx)
+	}
+}
+
 func (s *SessionDB) PendingRewind(ctx context.Context) (store.ConversationRewindResult, bool, error) {
 	if s == nil || ctx == nil {
 		return store.ConversationRewindResult{}, false, errors.New(

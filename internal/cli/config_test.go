@@ -60,7 +60,7 @@ func TestConfigCommandsMutateValidateAndInspectTempHome(t *testing.T) {
 		}
 	})
 
-	t.Run("Should warn once and ignore every retired window-manager mutation", func(t *testing.T) {
+	t.Run("Should reject retired window-manager mutations before changing the file", func(t *testing.T) {
 		t.Parallel()
 		for _, key := range []string{
 			"raise_on_focus", "drag_away_policy", "group_move_modifier", "snap.edge_band", "snap.corner_reach",
@@ -96,20 +96,8 @@ func TestConfigCommandsMutateValidateAndInspectTempHome(t *testing.T) {
 					"-o",
 					"json",
 				)
-				if err != nil {
-					t.Fatal(err)
-				}
-				var record configSetRecord
-				if err := json.Unmarshal([]byte(out), &record); err != nil {
-					t.Fatal(err)
-				}
-				if record.Path != "window_manager."+key || record.Applied || record.RestartRequired ||
-					record.ApplyRecordID != "" {
-					t.Fatalf("ignored mutation receipt = %#v", record)
-				}
-				warning := windowmanager.RetiredConfigWarning(key, false)
-				if strings.TrimSpace(stderr) != warning {
-					t.Fatalf("stderr = %q, want one warning %q", stderr, warning)
+				if err == nil {
+					t.Fatalf("retired mutation accepted: %s, %s", out, stderr)
 				}
 				after, err := os.ReadFile(home.ConfigFile)
 				if err != nil {
@@ -121,7 +109,7 @@ func TestConfigCommandsMutateValidateAndInspectTempHome(t *testing.T) {
 			})
 		}
 	})
-	t.Run("Should translate the retired floating policy before writing", func(t *testing.T) {
+	t.Run("Should reject a new floating policy before writing", func(t *testing.T) {
 		t.Parallel()
 		deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
 		out, stderr, err := executeRootCommand(
@@ -136,30 +124,10 @@ func TestConfigCommandsMutateValidateAndInspectTempHome(t *testing.T) {
 			"-o",
 			"json",
 		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var record configSetRecord
-		if err := json.Unmarshal([]byte(out), &record); err != nil {
-			t.Fatal(err)
-		}
-		if record.Value != "tab" ||
-			strings.TrimSpace(stderr) != windowmanager.RetiredConfigWarning("new_window_policy", true) {
-			t.Fatalf("translation = %#v, stderr = %q", record, stderr)
-		}
-		home, err := deps.resolveHome()
-		if err != nil {
-			t.Fatal(err)
-		}
-		cfg, err := compozyconfig.LoadGlobalConfig(home)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if cfg.WindowManager.NewWindowPolicy != compozyconfig.WindowNewPolicyTab {
-			t.Fatalf("stored policy = %s", cfg.WindowManager.NewWindowPolicy)
+		if err == nil {
+			t.Fatalf("retired policy accepted: %s, %s", out, stderr)
 		}
 	})
-
 	t.Run("Should persist reference-only session environment declarations", func(t *testing.T) {
 		t.Parallel()
 		deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
@@ -337,8 +305,8 @@ func TestConfigCommandsMutateValidateAndInspectTempHome(t *testing.T) {
 			"set",
 			"window_manager.snap.repeat_ratios",
 			`[0.5,0.75,0.25]`,
-		); err != nil {
-			t.Fatalf("config set window manager ratios error = %v", err)
+		); err == nil {
+			t.Fatal("config set accepted removed window manager ratios")
 		}
 		if _, _, err := executeRootCommand(
 			t,
@@ -3209,10 +3177,9 @@ func TestConfigRenderingAndMutationHelpers(t *testing.T) {
 				wantAllowed: true,
 			},
 			{
-				name:        "Should allow window manager integer behavior",
+				name:        "Should reject the retired window manager edge band",
 				path:        "window_manager.snap.edge_band",
-				wantKind:    configSetInt,
-				wantAllowed: true,
+				wantAllowed: false,
 			},
 			{
 				name:        "Should allow the window manager navigation stack limit",
@@ -3227,10 +3194,8 @@ func TestConfigRenderingAndMutationHelpers(t *testing.T) {
 				wantAllowed: true,
 			},
 			{
-				name:        "Should allow window manager ratio arrays",
-				path:        "window_manager.snap.repeat_ratios",
-				wantKind:    configSetFloatSlice,
-				wantAllowed: true,
+				name: "Should reject retired window manager ratio arrays",
+				path: "window_manager.snap.repeat_ratios",
 			},
 			{
 				name:        "Should allow window manager shortcut entries",
@@ -3443,21 +3408,6 @@ func TestConfigRenderingAndMutationHelpers(t *testing.T) {
 			if _, err := parseConfigSetValue(configSetUint64, invalid); err == nil {
 				t.Fatalf("parseConfigSetValue(%q) error = nil, want bounds error", invalid)
 			}
-		}
-	})
-
-	t.Run("Should parse float slice values", func(t *testing.T) {
-		t.Parallel()
-
-		values, err := parseFloatSliceValue(`[0.5,0.666667,0.333333]`)
-		if err != nil {
-			t.Fatalf("parseFloatSliceValue(valid) error = %v", err)
-		}
-		if len(values) != 3 || values[0] != 0.5 || values[1] != 0.666667 || values[2] != 0.333333 {
-			t.Fatalf("parseFloatSliceValue(valid) = %#v, want canonical ratios", values)
-		}
-		if _, err := parseFloatSliceValue(`[0.5,"invalid"]`); err == nil {
-			t.Fatal("parseFloatSliceValue(invalid) error = nil, want error")
 		}
 	})
 }
@@ -3847,25 +3797,6 @@ func TestConfigScopeLanguage(t *testing.T) {
 		if !ok || !strings.Contains(got, "\"agents.stays_on.active\" foi removida. Use \"agents.always_on.active\"") ||
 			!strings.Contains(err.Error(), "removed config key") {
 			t.Fatalf("key migration = %q, machine = %v", got, err)
-		}
-	})
-	t.Run("Should localize retired key warnings only in human mode", func(t *testing.T) {
-		t.Setenv("COMPOZY_LANG", cliPortuguese)
-		const key = "raise_on_focus"
-		for _, format := range []string{"human", "json"} {
-			deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
-			_, stderr, err := executeRootCommand(t, deps, "config", "set", "window_manager."+key,
-				"true", "--scope", "user", "-o", format)
-			if err != nil {
-				t.Fatal(err)
-			}
-			want := windowmanager.RetiredConfigWarning(key, false)
-			if format == "human" {
-				want = "o sistema ignora a chave descontinuada window_manager.raise_on_focus"
-			}
-			if !strings.Contains(stderr, want) {
-				t.Fatalf("%s warning = %q, want %q", format, stderr, want)
-			}
 		}
 	})
 }

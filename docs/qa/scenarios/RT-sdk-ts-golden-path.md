@@ -30,3 +30,11 @@ checks these real HTTP boundaries as well as allowed catalog and live-stream rev
 Run a prompt that emits no event for more than five minutes. Confirm that the first subsequent delta arrives once.
 Keep the events subscription idle across 20 reconnects. Confirm that the next event arrives without a retry error.
 Send a session attachment with a profile and runtime selection. Verify the profile and attachment on the resulting turn.
+
+## Operator tool list
+
+1. Use an operator connection for the following calls. App tokens cannot list operator tools.
+2. Call `client.tools.listTools()` and read `tools[0].descriptor.input_schema` for a registered tool.
+3. Add a workspace filter. Confirm that the default view and `view: "full"` still include schemas.
+4. Use `view: "summary"`. Confirm that the client infers `ToolSummariesResponse` and the descriptor omits the schema.
+5. Pass a variable that accepts either view. Confirm that TypeScript requires a check before schema access.

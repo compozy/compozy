@@ -7,15 +7,6 @@ import (
 	"time"
 )
 
-// HeartbeatAuthorityPayload is a daemon API value.
-type HeartbeatAuthorityPayload struct {
-	ReadOnlyTools map[string][]string `json:"read_only_tools,omitempty"`
-	Actions       []ActionDecl        `json:"actions"`
-	Digest        string              `json:"digest"`
-	Status        string              `json:"status"`
-	CheckIns      CheckInsPolicy      `json:"check_ins"`
-}
-
 // HeartbeatConfigProvenancePayload is a daemon API value.
 type HeartbeatConfigProvenancePayload struct {
 	Digest string                       `json:"digest"`
@@ -447,4 +438,13 @@ type Identity struct {
 type IgnoredMoveEntry struct {
 	Path  string
 	Bytes int64
+}
+
+// IgnoredMoveInventory is a daemon API value.
+type IgnoredMoveInventory struct {
+	Entries            []IgnoredMoveEntry
+	Count              int
+	Bytes              int64
+	BytesPartial       bool
+	RegenerablePresent []string
 }

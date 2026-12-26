@@ -1398,17 +1398,22 @@ func TestSessionNewRejectsRelativeCWD(t *testing.T) {
 func TestSessionFilterLanguage(t *testing.T) {
 	t.Run("Should retain rejected tokens, accepted values and the badge exit status", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
-		deps := newWorkspaceTestDeps(t, &stubClient{})
-		_, _, err := executeRootCommand(t, deps, "session", "list", "--badge", "not-a-badge")
-		if !errors.Is(err, session.ErrBadgeFilterInvalid) || cliExitCodeForError(err) != 65 {
-			t.Fatalf("badge failure = %v", err)
-		}
-		if text, ok := renderHumanExecutionError(
-			err,
-		); !ok || !strings.Contains(text, "indicador de sessão desconhecido") ||
-			!strings.Contains(text, "not-a-badge") ||
-			!strings.Contains(text, string(session.BadgeRunning)) {
-			t.Fatalf("localized badge failure = %q", text)
+		for _, args := range [][]string{
+			{"session", "list", "--badge", "not-a-badge"},
+			{"session", "search", "--all", "example", "--badge", "not-a-badge"},
+		} {
+			deps := newWorkspaceTestDeps(t, &stubClient{})
+			_, _, err := executeRootCommand(t, deps, args...)
+			if !errors.Is(err, session.ErrBadgeFilterInvalid) || cliExitCodeForError(err) != 65 {
+				t.Fatalf("%v badge failure = %v", args, err)
+			}
+			if text, ok := renderHumanExecutionError(
+				err,
+			); !ok || !strings.Contains(text, "indicador de sessão desconhecido") ||
+				!strings.Contains(text, "not-a-badge") ||
+				!strings.Contains(text, string(session.BadgeRunning)) {
+				t.Fatalf("%v localized badge failure = %q", args, text)
+			}
 		}
 	})
 
@@ -5066,7 +5071,7 @@ func TestSessionPromptBusyInputActions(t *testing.T) {
 			"sess-1",
 			"prefer small patch",
 			"--steer", "--attachment", " screen.png ",
-			"--expected-turn-id",
+			"--expected-turn",
 			"turn-1",
 		)
 		if err != nil {
@@ -5115,7 +5120,7 @@ func TestSessionPromptBusyInputActions(t *testing.T) {
 		{
 			name: "Should reject runtime selection with steer",
 			args: []string{
-				"session", "prompt", "sess-1", "hello", "--steer", "--expected-turn-id", "turn-1", "--provider", "codex",
+				"session", "prompt", "sess-1", "hello", "--steer", "--expected-turn", "turn-1", "--provider", "codex",
 			},
 		},
 	} {
@@ -5364,7 +5369,7 @@ func TestSessionInputCommands(t *testing.T) {
 			"sess-1",
 			"queue-1",
 			"Prefer the smaller patch.",
-			"--expected-turn-id",
+			"--expected-turn",
 			"turn-1",
 			"-o",
 			"json",
@@ -6039,6 +6044,11 @@ func TestSessionNavigationCommands(t *testing.T) {
 				want: SessionSearchAllQuery{Archive: "include", Later: "include", Limit: 20},
 			},
 			{
+				name: "multiple badges",
+				args: []string{"--badge", "idle,running", "--badge", "failed"},
+				want: SessionSearchAllQuery{Archive: "include", Later: "include", Badge: "idle,running,failed", Limit: 20},
+			},
+			{
 				name: "selected scope",
 				args: []string{"--workspace", "ws-a", "--archive", "exclude", "--later", "only", "--limit", "50"},
 				want: SessionSearchAllQuery{Workspace: "ws-a", Archive: "exclude", Later: "only", Limit: 50},
@@ -6059,7 +6069,7 @@ func TestSessionNavigationCommands(t *testing.T) {
 				},
 			})
 			tc.want.Text = "flaky playwright"
-			if tc.name == "defaults" {
+			if tc.name == "defaults" || tc.name == "multiple badges" {
 				current, err := deps.getwd()
 				if err != nil {
 					t.Fatal(err)

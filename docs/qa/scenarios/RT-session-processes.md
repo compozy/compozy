@@ -37,6 +37,9 @@ SIGTERM, and open a native terminal in one of them. Archive the session with chi
 The terminal closes first. The background processes must then end together after one grace period of
 three seconds, not one for each session. The background process of an unrelated session must survive.
 The audit must hold one `session.processes.terminated` event for each process.
+Delete a session and select termination. Read the event in the original workspace and profile.
+Confirm the process ID, start time, attribution and outcome. Verify that no deleted session ID or error text remains.
+Check the session history and a different profile. Neither must expose that event.
 `TestTerminateSessions` owns the shared grace period and the isolation of the other session.
 
 Exercise stop, archive, and delete policy choices in the Web dialogs. Verify independent API reads

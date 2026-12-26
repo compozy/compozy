@@ -21,10 +21,9 @@ type windowManagerDesktopsResult struct {
 }
 
 type windowManagerWindowsResult struct {
-	Deprecations []windowmanager.Deprecation `json:"deprecations"`
-	WorkspaceID  windowmanager.WorkspaceID   `json:"workspace_id"`
-	Revision     windowmanager.Revision      `json:"revision"`
-	Windows      []windowmanager.Window      `json:"windows"`
+	WorkspaceID windowmanager.WorkspaceID `json:"workspace_id"`
+	Revision    windowmanager.Revision    `json:"revision"`
+	Windows     []windowmanager.Window    `json:"windows"`
 }
 
 type windowManagerClientsResult struct {
@@ -54,27 +53,25 @@ type windowManagerValidationResult struct {
 }
 
 type windowManagerCommandResult struct {
-	Deprecations []windowmanager.Deprecation `json:"deprecations"`
-	WorkspaceID  windowmanager.WorkspaceID   `json:"workspace_id"`
-	CommandID    windowmanager.CommandID     `json:"command_id"`
-	Revision     windowmanager.Revision      `json:"revision"`
-	Applied      bool                        `json:"applied"`
-	Changes      windowmanager.ChangeSet     `json:"changes"`
-	Diagnostics  []windowmanager.Diagnostic  `json:"diagnostics"`
-	Client       *windowmanager.ClientView   `json:"client,omitzero"`
-	RebasedFrom  *windowmanager.Revision     `json:"rebased_from,omitzero"`
+	WorkspaceID windowmanager.WorkspaceID  `json:"workspace_id"`
+	CommandID   windowmanager.CommandID    `json:"command_id"`
+	Revision    windowmanager.Revision     `json:"revision"`
+	Applied     bool                       `json:"applied"`
+	Changes     windowmanager.ChangeSet    `json:"changes"`
+	Diagnostics []windowmanager.Diagnostic `json:"diagnostics"`
+	Client      *windowmanager.ClientView  `json:"client,omitzero"`
+	RebasedFrom *windowmanager.Revision    `json:"rebased_from,omitzero"`
 }
 
 type windowManagerPreviewResult struct {
-	Deprecations []windowmanager.Deprecation `json:"deprecations"`
-	WorkspaceID  windowmanager.WorkspaceID   `json:"workspace_id"`
-	CommandID    windowmanager.CommandID     `json:"command_id"`
-	Revision     windowmanager.Revision      `json:"revision"`
-	Changed      bool                        `json:"changed"`
-	Changes      windowmanager.ChangeSet     `json:"changes"`
-	Diagnostics  []windowmanager.Diagnostic  `json:"diagnostics"`
-	Client       *windowmanager.ClientView   `json:"client,omitzero"`
-	Snapshot     windowmanager.Snapshot      `json:"snapshot"`
+	WorkspaceID windowmanager.WorkspaceID  `json:"workspace_id"`
+	CommandID   windowmanager.CommandID    `json:"command_id"`
+	Revision    windowmanager.Revision     `json:"revision"`
+	Changed     bool                       `json:"changed"`
+	Changes     windowmanager.ChangeSet    `json:"changes"`
+	Diagnostics []windowmanager.Diagnostic `json:"diagnostics"`
+	Client      *windowmanager.ClientView  `json:"client,omitzero"`
+	Snapshot    windowmanager.Snapshot     `json:"snapshot"`
 }
 
 func newWindowManagerCommandResult(
@@ -82,15 +79,14 @@ func newWindowManagerCommandResult(
 	result *windowmanager.Result,
 ) windowManagerCommandResult {
 	return windowManagerCommandResult{
-		Deprecations: append([]windowmanager.Deprecation{}, result.Deprecations...),
-		WorkspaceID:  result.Snapshot.WorkspaceID,
-		CommandID:    commandID,
-		Revision:     result.Snapshot.Revision,
-		Applied:      result.Applied,
-		Changes:      result.Changes,
-		Diagnostics:  append([]windowmanager.Diagnostic{}, result.Diagnostics...),
-		Client:       result.Client,
-		RebasedFrom:  result.RebasedFrom,
+		WorkspaceID: result.Snapshot.WorkspaceID,
+		CommandID:   commandID,
+		Revision:    result.Snapshot.Revision,
+		Applied:     result.Applied,
+		Changes:     result.Changes,
+		Diagnostics: append([]windowmanager.Diagnostic{}, result.Diagnostics...),
+		Client:      result.Client,
+		RebasedFrom: result.RebasedFrom,
 	}
 }
 
@@ -99,22 +95,20 @@ func newWindowManagerPreviewResult(
 	preview *windowmanager.Preview,
 ) windowManagerPreviewResult {
 	return windowManagerPreviewResult{
-		Deprecations: append([]windowmanager.Deprecation{}, preview.Deprecations...),
-		WorkspaceID:  preview.Snapshot.WorkspaceID,
-		CommandID:    commandID,
-		Revision:     preview.Snapshot.Revision,
-		Changed:      preview.Changed,
-		Changes:      preview.Changes,
-		Diagnostics:  append([]windowmanager.Diagnostic{}, preview.Diagnostics...),
-		Client:       preview.Client,
-		Snapshot:     preview.Snapshot,
+		WorkspaceID: preview.Snapshot.WorkspaceID,
+		CommandID:   commandID,
+		Revision:    preview.Snapshot.Revision,
+		Changed:     preview.Changed,
+		Changes:     preview.Changes,
+		Diagnostics: append([]windowmanager.Diagnostic{}, preview.Diagnostics...),
+		Client:      preview.Client,
+		Snapshot:    preview.Snapshot,
 	}
 }
 
 func windowManagerSortedWindows(
 	snapshot windowmanager.Snapshot,
 	desktopID windowmanager.DesktopID,
-	_ bool,
 ) []windowmanager.Window {
 	windows := make([]windowmanager.Window, 0, len(snapshot.Windows))
 	for _, window := range snapshot.Windows {

@@ -6,7 +6,7 @@ func isCatalogIcon(slug string) bool {
 	return config.HasLucideIcon(slug)
 }
 
-// Remove in v0.5.0 after migrating persisted pre-1.61 Lucide names.
+// Keep this mapping for saved pre-1.61 Lucide names.
 func canonicalIcon(slug string) string {
 	switch slug {
 	case "album":

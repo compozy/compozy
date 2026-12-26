@@ -13,9 +13,10 @@ import type {
 
 export interface OsPaletteSessionChipsProps {
   filterId: PaletteSessionFilterId;
-  /** The filters the list has something for (`paletteSessionFilterChoices`). */
+  /** Browse offers populated states. Text search offers every state. */
   filters: readonly PaletteSessionFilter[];
-  counts: PaletteSessionFilterCounts | undefined;
+  counts: Partial<PaletteSessionFilterCounts> | undefined;
+  lowerBound?: boolean;
   onFilterChange: (filterId: PaletteSessionFilterId) => void;
   archived?: boolean;
   /** Absent while a search runs: it includes the archived sessions. */
@@ -35,6 +36,7 @@ export function OsPaletteSessionChips({
   filterId,
   filters,
   counts,
+  lowerBound,
   onFilterChange,
   archived = false,
   onArchivedChange,
@@ -48,7 +50,11 @@ export function OsPaletteSessionChips({
         className="flex min-w-0 flex-1 flex-wrap gap-1"
       >
         {filters.map(filter => {
-          const count = counts?.[filter.id].toLocaleString(locale);
+          const value = counts?.[filter.id];
+          const count =
+            value === undefined
+              ? undefined
+              : value.toLocaleString(locale) + (lowerBound ? "+" : "");
           const label = filter.label(locale);
           const active = filter.id === filterId;
           return (

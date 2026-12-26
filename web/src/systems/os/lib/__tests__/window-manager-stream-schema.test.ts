@@ -1,7 +1,7 @@
 // Suite: window-manager wire schemas
 // Invariant: strict event parsing recognizes window.navigate and client presentation frames only
 // when the frame revision matches the client revision; v6 frames carry tabs and the client's
-// active tab, while retired v5 fields and command IDs the daemon still sends are tolerated.
+// active tab. The stream accepts only commands in the current contract.
 // Owning layer: the Web window-manager wire decoder.
 import { describe, expect, it } from "vitest";
 
@@ -42,13 +42,9 @@ function clientFrame(frameRevision: number, presentationRevision: number) {
       active_desktop_id: "desktop:main",
       focus_order: [],
       active_tab: { "desktop:main": "tab:main" },
-      // Retired fields the daemon still sends through v0.7.0.
-      stack_active: {},
       palette_context: {
         window_focused: false,
         window_in_split: false,
-        window_floating: false,
-        window_stacked: false,
         desktop_window_count: 0,
         scope_global: false,
         shell_desktop: false,
@@ -113,11 +109,14 @@ describe("parseWindowManagerStreamFrame", () => {
     });
   });
 
-  it("Should accept retired v5 command IDs on events the daemon still records", () => {
-    expect(parseWindowManagerStreamFrame(eventFrame("window.stack.group"))).toMatchObject({
-      type: "event",
-      event: { commandId: "window.stack.group" },
-    });
+  it.each([
+    "window.stack.group",
+    "window.stack.reorder",
+    "window.resize",
+    "window.zoom",
+    "layout.frame_resize",
+  ])("Should reject a retired command in a live event (%s)", command => {
+    expect(() => parseWindowManagerStreamFrame(eventFrame(command))).toThrow();
   });
 
   it("Should parse a v6 snapshot into tabs with the desktop's default tab", () => {
@@ -257,15 +256,33 @@ describe("parseWindowManagerStreamFrame", () => {
 });
 
 describe("parseWindowManagerCommandResult", () => {
-  it("Should default omitted deprecations to an empty list", () => {
-    const result = parseWindowManagerCommandResult({
+  it("Should read tab changes with or without warnings and reject retired change fields", () => {
+    const response = {
       snapshot: snapshotFrame().snapshot,
       applied: true,
-      changes: {},
-    });
-
-    expect(result.deprecations).toEqual([]);
+      changes: { tab_split: ["tab:test"] },
+    };
+    const result = parseWindowManagerCommandResult(response);
+    expect(result.changes.tabSplit).toEqual(["tab:test"]);
     expect(result.snapshot.version).toBe(6);
+    expect(parseWindowManagerCommandResult({ ...response, deprecations: [] })).toEqual(result);
+    expect(
+      parseWindowManagerCommandResult({
+        ...response,
+        deprecations: [
+          {
+            code: "window_manager_surface_deprecated",
+            surface: "window.stack.group",
+            removal_release: "v0.8.0",
+            message: "Use window.move.",
+          },
+        ],
+      })
+    ).toEqual(result);
+    expect(() => parseWindowManagerCommandResult({ ...response, deprecations: [{}] })).toThrow();
+    expect(() =>
+      parseWindowManagerCommandResult({ ...response, changes: { group_ids: ["old"] } })
+    ).toThrow();
   });
 });
 

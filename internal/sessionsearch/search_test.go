@@ -240,6 +240,9 @@ func TestSearchGroups(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Search() error = %v", err)
 		}
+		if result.Index.TotalSessions != 2 || result.Index.IndexedSessions != 2 {
+			t.Fatalf("index progress = %+v, want only the two permitted sessions", result.Index)
+		}
 		if got := messageRows(&result); !slices.Equal(got, []string{"sess-other"}) {
 			t.Fatalf("message rows = %v, want no row of the caller", got)
 		}
@@ -267,6 +270,9 @@ func TestSearchGroups(t *testing.T) {
 			var titles []string
 			for index := range result.Sessions {
 				titles = append(titles, result.Sessions[index].SessionID)
+			}
+			if result.Index.TotalSessions != int64(len(scope)) || result.Index.IndexedSessions != int64(len(scope)) {
+				t.Fatalf("Search(%q) index progress = %+v, want all permitted sessions", tc.text, result.Index)
 			}
 			if len(result.Filters) != 1 || result.Filters[0].Status != tc.status || !slices.Equal(titles, tc.titles) ||
 				!slices.Equal(messageRows(&result), tc.messages) {

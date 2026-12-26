@@ -58,6 +58,13 @@ O conjunto de ferramentas `compozy__terminal` contém os seguintes itens.
 
 Antes da primeira chamada, localize `compozy__tool_info` para obter o descritor e o esquema exatos. As operações de leitura e espera apenas observam o terminal. As operações de abertura, execução, digitação, envio de sinais e fechamento seguem as políticas declaradas de alteração e aprovação.
 
+Por padrão, `compozy__terminal_list` lista os terminais em execução na sua sessão.
+A ferramenta exige um prompt em execução mesmo no escopo do projeto. Fora de uma sessão, use `compozy terminal list`.
+Use `scope: "project"` e `state: "all"` para incluir todos os terminais do projeto e do perfil atuais.
+Use `limit` para restringir as linhas. Consulte `omitted` para ver a contagem por filtro.
+A versão compacta retorna `title_preview` para títulos com mais de 80 caracteres.
+Use `result_view: "full"` para ver os títulos completos e os detalhes de execução.
+
 ## Diretório da worktree da sessão
 
 Quando uma sessão está vinculada a uma worktree gerenciada, as operações `open` e `exec` do terminal usam essa worktree por padrão. Os pipes ACP iniciados por agentes seguem o mesmo vínculo. Os pipes do sistema mantêm as raízes preparadas para eles. A worktree deve pertencer ao perfil da sessão. O daemon resolve valores relativos de `cwd` dentro dela. Após resolver links simbólicos, caminhos absolutos devem permanecer na mesma worktree pronta. O checkout pai, as demais worktrees e os `add_dirs` do workspace não ampliam esse limite de inicialização. O daemon determina o vínculo pela sessão e pela execução ativas. Quem faz a chamada não pode fornecer outra raiz de execução. Em `terminal_open`, especificar uma `worktree` diferente da vinculada resulta em `invalid_cwd`. Uma sessão sem worktree pode passar `worktree` para `terminal_open` e iniciar em uma worktree pronta do seu workspace e perfil. Nos demais casos, sessões sem worktree e terminais iniciados por pessoas seguem as regras de diretório do workspace. A validação restringe o diretório inicial, sem criar uma sandbox no sistema de arquivos nem mudar o acesso compartilhado ao terminal.

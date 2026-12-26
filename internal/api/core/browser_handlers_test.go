@@ -120,18 +120,12 @@ func TestBrowserHandlers(t *testing.T) {
 		stub := new(clearProfileStub)
 		h.Browser = stub
 		router := gin.New()
-		const path = "/workspaces/:workspace_id/browser-profiles/:id/clear"
-		router.GET(path+"-preview", h.BrowserOperation("profile-clear"))
-		router.POST(path, h.BrowserOperation("profile-clear"))
 		router.GET("/browser-profiles/:id/clear-preview", h.BrowserOperation("profile-clear"))
 		router.POST("/browser-profiles/:id/clear", h.BrowserOperation("profile-clear"))
-		const target = "/workspaces/ws/browser-profiles/work/clear"
 		for i, tc := range []struct {
 			method, path string
 			cleared      bool
 		}{
-			{http.MethodGet, target + "-preview", false},
-			{http.MethodPost, target, true},
 			{http.MethodGet, "/browser-profiles/work/clear-preview", false},
 			{http.MethodPost, "/browser-profiles/work/clear", true},
 		} {
@@ -139,12 +133,7 @@ func TestBrowserHandlers(t *testing.T) {
 			router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, http.NoBody))
 			deprecation := rec.Header().Get("Deprecation")
 			warning := rec.Header().Get("Warning")
-			if i < 2 {
-				want := "/api" + strings.TrimPrefix(tc.path, "/workspaces/ws")
-				if deprecation != "true" || !strings.Contains(warning, want+" ") {
-					t.Fatalf("deprecation headers for %s: %v", tc.path, rec.Header())
-				}
-			} else if deprecation != "" || warning != "" {
+			if deprecation != "" || warning != "" {
 				t.Fatalf("unexpected deprecation headers for %s: %v", tc.path, rec.Header())
 			}
 			var result browser.ProfileClearResult

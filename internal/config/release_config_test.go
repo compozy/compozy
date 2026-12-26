@@ -542,6 +542,100 @@ func TestReleaseTemplatesStayAlignedWithPublicInstallMethods(t *testing.T) {
 	})
 }
 
+// The workflow on the default branch must bind a label request to one live PR.
+// Execute its shell step with GitHub metadata only, including the empty PR list on fork runs.
+func TestFullCIRequests(t *testing.T) {
+	t.Parallel()
+
+	root := findRepoRootForReleaseConfigTest(t)
+	signal := readYAMLMap(t, root, ".github/workflows/ci-full.yml")
+	worker := readYAMLMap(t, root, ".github/workflows/ci-full-rerun.yml")
+	trigger := mapAt(t, mapAt(t, signal, "on"), "pull_request")
+	if !slices.Equal(stringsFromSlice(t, sliceAt(t, trigger, "types"), "request events"), []string{"labeled"}) ||
+		len(mapAt(t, signal, "permissions")) != 0 {
+		t.Fatal("only an unprivileged label event can request a repeat")
+	}
+	const guard = "github.event.label.name == 'ci:full'"
+	const prefix = "Full CI for PR "
+	assertEqualString(t, "request guard", stringAt(t, mapAt(t, mapAt(t, signal, "jobs"), "request"), "if"), guard)
+	assertEqualString(t, "request title", stringAt(t, signal, "run-name"),
+		"${{ "+guard+" && format('"+prefix+"{0}', github.event.number) || 'Ignore label' }}")
+	listener := mapAt(t, mapAt(t, worker, "on"), "workflow_run")
+	if !slices.Equal(stringsFromSlice(t, sliceAt(t, listener, "workflows"), "source workflows"),
+		[]string{stringAt(t, signal, "name")}) {
+		t.Fatal("the repeat must observe the label workflow only")
+	}
+	job := mapAt(t, mapAt(t, worker, "jobs"), "request")
+	group := stringAt(t, mapAt(t, job, "concurrency"), "group")
+	assertContainsText(t, "label isolation", group, "github.event.workflow_run.display_title || github.run_id")
+	if len(sliceAt(t, job, "steps")) != 1 {
+		t.Fatal("the repeat must use one metadata step without checkout or artifact download")
+	}
+	run := stringAt(t, firstMapAt(t, job, "steps"), "run")
+	assertNotContainsText(t, "shell interpolation", run, "${{")
+	const gh = `
+gh() {
+  case "$*" in
+    "api repos/org/project/actions/runs/11")
+      jq -n '{event:"pull_request", path:".github/workflows/ci-full.yml", conclusion:"success", display_title:env.TITLE}
+        | if env.CASE == "other workflow" then .path = ".github/workflows/other.yml" else . end' ;;
+    "api repos/org/project/pulls/7")
+      jq -n --arg phase "$(cat calls)" '
+        {state:"open", head:{repo:{id:42}, ref:"feature", sha:"abc"}, labels:[{name:"ci:full"}]}
+        | if env.CASE == "wrong project" then .head.repo.id = 41
+          elif env.CASE == "wrong branch" then .head.ref = "other"
+          elif env.CASE == "closed PR" then .state = "closed"
+          elif env.CASE == "head changed" and $phase == "watch" then .head.sha = "def"
+          elif env.CASE == "label removed" and $phase == "watch" then .labels = []
+          else . end' ;;
+    "api repos/org/project/actions/workflows/ci.yml/runs?event=pull_request&head_sha=abc")
+      jq -n 'def candidate: {id:12, event:"pull_request", head_repository:{id:42}, head_branch:"feature",
+        head_sha:"abc", pull_requests:(if env.CASE == "fork" then [] else [{number:7}] end)};
+        {workflow_runs:[
+          (candidate | .id=13 | .head_repository.id=43),
+          (candidate | .id=14 | .head_branch="other"),
+          (candidate | .id=15 | .pull_requests=[{number:8}]),
+          (candidate | .id=16 | .event="push"),
+          (candidate | .id=17 | .head_sha="def"),
+          (if env.CASE == "no matching run" then empty else (candidate | .id=10), candidate end)
+        ]}' ;;
+    "run watch 12 --interval 60") echo watch >> calls ;;
+    "run rerun 12") echo rerun >> calls ;;
+    *) echo "Unexpected GitHub call: $*" >&2; return 1 ;;
+  esac
+}
+`
+	for _, tc := range []struct{ name, title, calls string }{
+		{"same repository", prefix + "7", "watch\nrerun\n"},
+		{"fork", prefix + "7", "watch\nrerun\n"},
+		{"other label while ci:full is present", "Ignore label", ""},
+		{"invalid PR number", prefix + "7/other", ""},
+		{"other workflow", prefix + "7", ""},
+		{"wrong project", prefix + "7", ""},
+		{"wrong branch", prefix + "7", ""},
+		{"closed PR", prefix + "7", ""},
+		{"head changed", prefix + "7", "watch\n"},
+		{"label removed", prefix + "7", "watch\n"},
+		{"no matching run", prefix + "7", ""},
+	} {
+		t.Run("Should select the current CI run for "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "calls"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(t.Context(), "bash", "-c", gh+run)
+			cmd.Dir = dir
+			cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "GH_REPO=org/project", "REQUEST_ID=11",
+				"HEAD_SHA=abc", "HEAD_REPO_ID=42", "HEAD_REF=feature", "TITLE=" + tc.title, "CASE=" + tc.name}
+			if output, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("request failed: %v\n%s", err, output)
+			}
+			assertEqualString(t, "CI actions", readTextFile(t, dir, "calls"), tc.calls)
+		})
+	}
+}
+
 func TestReleaseWorkflowConsumesExplicitPlan(t *testing.T) {
 	t.Parallel()
 

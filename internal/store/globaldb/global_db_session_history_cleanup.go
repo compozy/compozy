@@ -127,40 +127,45 @@ func (g *SessionRepo) DeleteArchivedSession(ctx context.Context, target store.Ar
 		return errors.New("store: archived session delete requires a session id and profile id")
 	}
 	deletedAt := g.now()
-	return g.withImmediateTransaction(ctx, "delete archived session", func(exec globalSQLExecutor) error {
-		queries := sqlcgen.New(exec)
-		if err := guardSessionReplacement(ctx, queries, sessionID, true); err != nil {
-			return err
-		}
-		main, err := queries.IsInstanceMainSession(ctx, sql.NullString{String: sessionID, Valid: true})
-		if err != nil {
-			return err
-		}
-		if main {
-			return store.ErrSessionIsInstanceMain
-		}
-		// The delete clears child_session_id through ON DELETE SET NULL.
-		if err := queries.StopDeletedSubagentChildActivity(ctx, sqlcgen.StopDeletedSubagentChildActivityParams{
-			ChildID: sql.NullString{String: sessionID, Valid: true}, Now: store.FormatTimestamp(deletedAt),
-		}); err != nil {
-			return fmt.Errorf("store: stop deleted subagent child activity %q: %w", sessionID, err)
-		}
-		affected, err := queries.DeleteArchivedSession(ctx, sqlcgen.DeleteArchivedSessionParams{
-			ID:          sessionID,
-			WorkspaceID: strings.TrimSpace(target.WorkspaceID),
-			ProfileID:   profileID,
-		})
-		if err != nil {
-			return fmt.Errorf("store: delete archived session %q: %w", sessionID, err)
-		}
-		if affected == 0 {
-			return archivedSessionDeleteRefusal(ctx, queries, target)
-		}
-		if err := queries.DeleteFinishedToolProcessesBySession(ctx, sessionID); err != nil {
-			return fmt.Errorf("store: delete process records of archived session %q: %w", sessionID, err)
-		}
-		return markDerivationChildDeleted(ctx, queries, sessionID, deletedAt)
-	})
+	return g.withSessionDeleteTransaction(
+		ctx,
+		"delete archived session",
+		[]string{sessionID},
+		func(exec globalSQLExecutor) error {
+			queries := sqlcgen.New(exec)
+			if err := guardSessionReplacement(ctx, queries, sessionID, true); err != nil {
+				return err
+			}
+			main, err := queries.IsInstanceMainSession(ctx, sql.NullString{String: sessionID, Valid: true})
+			if err != nil {
+				return err
+			}
+			if main {
+				return store.ErrSessionIsInstanceMain
+			}
+			// The delete clears child_session_id through ON DELETE SET NULL.
+			if err := queries.StopDeletedSubagentChildActivity(ctx, sqlcgen.StopDeletedSubagentChildActivityParams{
+				ChildID: sql.NullString{String: sessionID, Valid: true}, Now: store.FormatTimestamp(deletedAt),
+			}); err != nil {
+				return fmt.Errorf("store: stop deleted subagent child activity %q: %w", sessionID, err)
+			}
+			affected, err := queries.DeleteArchivedSession(ctx, sqlcgen.DeleteArchivedSessionParams{
+				ID:          sessionID,
+				WorkspaceID: strings.TrimSpace(target.WorkspaceID),
+				ProfileID:   profileID,
+			})
+			if err != nil {
+				return fmt.Errorf("store: delete archived session %q: %w", sessionID, err)
+			}
+			if affected == 0 {
+				return archivedSessionDeleteRefusal(ctx, queries, target)
+			}
+			if err := queries.DeleteFinishedToolProcessesBySession(ctx, sessionID); err != nil {
+				return fmt.Errorf("store: delete process records of archived session %q: %w", sessionID, err)
+			}
+			return markSessionDeleted(ctx, queries, sessionID, deletedAt)
+		},
+	)
 }
 
 // archivedSessionDeleteRefusal tells a session that is gone from one that is no

@@ -1,21 +1,5 @@
 package builtin
 
-const windowManagerWindowGroupInputSchema = `{
-	"type":"object",
-	"properties":{
-		` + windowManagerWorkspaceSchema + `,
-		` + windowManagerRevisionSchema + `,
-		` + windowManagerClientSchema + `,
-		"target_window_id":{"type":"string","minLength":1},
-		"window_ids":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","minLength":1}},
-		"insert_index":{"type":"integer","minimum":0},
-		"rebase":` + windowManagerRebaseSchema + `,
-		` + windowManagerOriginSchema + `
-	},
-	"required":["expected_revision","target_window_id","window_ids"],
-	"additionalProperties":false
-}`
-
 const windowManagerWindowReorderInputSchema = `{
 	"type":"object",
 	"properties":{

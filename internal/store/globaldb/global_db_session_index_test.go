@@ -133,6 +133,52 @@ func TestListSessionsWorkspaceStateIndex(t *testing.T) {
 }
 
 func TestPageSessionsVisibilityExclusion(t *testing.T) {
+	t.Run("Should filter the full search population by badge before the result limit", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		workspace := registerWorkspaceForGlobalTests(t, db, "search", filepath.Join(t.TempDir(), "workspace"))
+		now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+		for index := range 52 {
+			info := sessionInfoForWorkspaceStateIndexTest(
+				fmt.Sprintf("needle-%02d", index), workspace, "active", now.Add(time.Duration(index)*time.Hour),
+			)
+			if index == 0 {
+				info.State = "starting"
+			}
+			if err := db.RegisterSession(ctx, &info); err != nil {
+				t.Fatal(err)
+			}
+		}
+		population, err := db.SearchableSessions(ctx, store.SessionCatalogPageQuery{
+			ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, WorkspaceID: workspace,
+			Sort: "attention", Limit: 50, Badges: []string{"running"}, Search: "needle",
+			InstanceSignals: store.SessionInstanceSignals{"other": {
+				InstanceID: "other", ProfileID: store.DefaultProfileID, WorkspaceID: workspace,
+				AgentName: "coder", Column: "working",
+			}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var matches []string
+		for _, row := range population.Sessions {
+			if row.Permitted {
+				matches = append(matches, row.ID)
+				if !row.TitleMatch {
+					t.Fatalf("missing title match for %q", row.ID)
+				}
+			}
+		}
+		if len(population.Sessions) != 52 || !slices.Equal(matches, []string{"needle-00"}) {
+			t.Fatalf(
+				"population = %d, permitted = %v, want the oldest of 52 sessions",
+				len(population.Sessions),
+				matches,
+			)
+		}
+	})
+
 	// Invariant: replacements are the only rows counted and paged for a switched conversation.
 	// Owner: store catalog population. Suite: TestPageSessionsVisibilityExclusion.
 	t.Run("Should exclude replaced sources from pages and facets", func(t *testing.T) {

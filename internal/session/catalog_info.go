@@ -14,10 +14,11 @@ func activeCatalogMatch(row *store.SessionInfo, activeByID map[string]*Info) *In
 	if active := activeByID[strings.TrimSpace(row.ID)]; active != nil {
 		return active
 	}
-	return sessionInfoFromCatalog(row)
+	return InfoFromCatalog(row)
 }
 
-func sessionInfoFromCatalog(info *store.SessionInfo) *Info {
+// InfoFromCatalog projects a stored session into the live catalog view.
+func InfoFromCatalog(info *store.SessionInfo) *Info {
 	attention := info.AttentionSnapshot()
 	result := &Info{
 		CatalogInstance: info.CatalogInstance,

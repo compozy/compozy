@@ -108,7 +108,7 @@ func (registry localExtensionRegistry) localExtensionRecord(
 		},
 	}
 	var daemonEnv []string
-	if manifest, err := extensionpkg.LoadManifest(filepath.Dir(info.ManifestPath)); err == nil {
+	if manifest, err := extensionpkg.LoadInstalledManifest(info); err == nil {
 		ext.Manifest = manifest
 		if len(manifest.RequiresEnv) > 0 {
 			state, err := registry.localInputState(ctx, info.Name, profile.ID)

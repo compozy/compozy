@@ -2,10 +2,10 @@ package config
 
 import "github.com/compozy/compozy/internal/windowmanager"
 
-// WindowNewPolicyFloating is translated only at public boundaries until v0.8.0.
+// WindowNewPolicyFloating identifies a saved setting that now opens a tab.
 const WindowNewPolicyFloating = "floating"
 
-// Retired window-manager keys are accepted with any value until v0.8.0.
+// Retired window-manager keys remain valid in saved configurations.
 // WithWindowManagerWarning routes compatibility warnings to the caller's output.
 func WithWindowManagerWarning(warn func(string, bool)) LoadOption {
 	return func(options *loadOptions) { options.windowManagerWarning = warn }

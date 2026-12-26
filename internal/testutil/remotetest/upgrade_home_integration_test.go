@@ -3,8 +3,10 @@
 package remotetest
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -19,6 +21,36 @@ import (
 // Owning layer: remotetest legacy upgrade fixture.
 func TestOpenLegacyGlobalDB(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should reject a damaged seed with an intact SQLite header", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		filename := filepath.Join(t.TempDir(), store.GlobalDatabaseName)
+		db, err := sql.Open("sqlite", filename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = db.ExecContext(ctx, "CREATE TABLE seed(id INTEGER PRIMARY KEY)")
+		if closeErr := db.Close(); closeErr != nil || err != nil {
+			t.Fatalf("create seed: %v, close: %v", err, closeErr)
+		}
+		data, err := os.ReadFile(filename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(data, readLegacyGlobalTemplate(ctx, filename)) {
+			t.Fatal("readLegacyGlobalTemplate rejected a complete seed")
+		}
+		// Corrupt the root page of the table without changing the file length
+		// or the database header on the first page.
+		data[len(data)/2] = 0
+		if err := os.WriteFile(filename, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if readLegacyGlobalTemplate(ctx, filename) != nil {
+			t.Fatal("readLegacyGlobalTemplate accepted a corrupt table")
+		}
+	})
 
 	t.Run("Should clone isolated legacy databases with unique telemetry identities", func(t *testing.T) {
 		t.Parallel()

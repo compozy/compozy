@@ -84,7 +84,7 @@ func (r *windowManagerRepository) reconcileLoadedSnapshot(
 // New Tabs that releases up to v0.7.4 seeded into every empty desktop (#1799). The retirement runs
 // once per stored aggregate: its durable marker is written with the first load or commit after the
 // upgrade, so a New Tab someone opens later on an empty desktop is never mistaken for a seeded one.
-// Remove the marker and RetireEmptyDesktopPlaceholders in v0.9.0.
+// Keep this marker for saved layouts from any supported release.
 func (r *windowManagerRepository) emptyDesktopsPending(
 	ctx context.Context,
 	workspaceID windowmanager.WorkspaceID,

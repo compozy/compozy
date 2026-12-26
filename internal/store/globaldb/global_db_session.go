@@ -346,6 +346,18 @@ func (g *SessionRepo) registerSession(
 		return err
 	}
 	queries := sqlcgen.New(exec)
+	if deleted, err := queries.HasDeletedSessionTelemetry(ctx, session.ID); err != nil {
+		return err
+	} else if deleted != 0 {
+		if err := queries.ClearCompletedSessionTelemetryDeletion(ctx, session.ID); err != nil {
+			return err
+		}
+		if pending, err := queries.HasDeletedSessionTelemetry(ctx, session.ID); err != nil {
+			return err
+		} else if pending != 0 {
+			return fmt.Errorf("store: session %q still has pending telemetry cleanup", session.ID)
+		}
+	}
 	affected, err := queries.UpsertSession(ctx, params)
 	if err != nil {
 		err = mapSessionAnnotationConstraint(err)

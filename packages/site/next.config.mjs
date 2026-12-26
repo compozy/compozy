@@ -78,6 +78,9 @@ const publishedMoves = [
   ["/docs/cli/mcp/authorize/", "/docs/cli/mcp/"],
   ["/docs/cli/loop/:command(kill|stop)/", "/docs/cli/loop/cancel/"],
   ["/docs/cli/loop/node/kill/", "/docs/cli/loop/node/cancel/"],
+  ["/docs/cli/window/:command(float|group|zoom)/", "/docs/cli/window/move/"],
+  ["/docs/cli/window/resize/", "/docs/cli/layout/resize/"],
+  ["/docs/cli/layout/frame-resize/", "/docs/cli/layout/resize/"],
   ["/docs/cli/app/update/", "/docs/cli/update/"],
   ["/docs/cli/extension/preview/", "/docs/cli/extension/"],
   [

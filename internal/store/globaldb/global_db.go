@@ -38,7 +38,7 @@ func OpenGlobalDB(ctx context.Context, path string, options ...OpenOption) (*Glo
 		closeErr := db.Close()
 		return nil, errors.Join(err, closeErr)
 	}
-	telemetry, err := telemetrydb.Open(ctx, telemetrydb.Path(path))
+	telemetry, err := openTelemetryWithProgress(ctx, telemetrydb.Path(path), config.migrationProgress)
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}

@@ -41,7 +41,7 @@ extension-provided MCP servers retain their existing behavior.
 
 ## Session-Scoped Tools
 
-Session-scoped native tools (`compozy__monitor_create`, `compozy__monitor_list`, `compozy__monitor_cancel`, `compozy__notify`, and `compozy__agent_memory_*`) resolve the caller session from dispatch scope, never from input. Without one, `tool_info`/`tool_list` report `unavailable` with reason `session_required` and `callable: false`, and invocation retains `tool_invalid_input` / `schema_invalid` in v0.8.7 with `operator_cause: session_id is required`; in v0.8.8 the public error changes to `tool_denied` / `session_required`. Pass `--session <id>` or call from a session; do not add a `session_id` input field.
+Session-scoped native tools (`compozy__monitor_create`, `compozy__monitor_list`, `compozy__monitor_cancel`, `compozy__notify`, and `compozy__agent_memory_*`) resolve the caller session from dispatch scope, never from input. Without one, `tool_info`/`tool_list` report `unavailable` with reason `session_required` and `callable: false`, and invocation returns `tool_denied` with reason `session_required`. Pass `--session <id>` or call from a session; do not add a `session_id` input field.
 
 ## Hosted Tool Descriptions
 

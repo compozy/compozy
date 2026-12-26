@@ -30,12 +30,11 @@ func nativeResultViewFixturesLayout(t *testing.T) []nativeResultViewFixture {
 	}
 	p := windowManagerSnapshotResult{WorkspaceID: "ws", Revision: 4, Snapshot: s}
 	preview := windowManagerPreviewResult{
-		Deprecations: []windowmanager.Deprecation{windowmanager.SurfaceDeprecation("window.zoom")},
-		WorkspaceID:  "ws",
-		Revision:     4,
-		CommandID:    "layout.arrange",
-		Snapshot:     s,
-		Changes:      windowmanager.ChangeSet{WindowIDs: []windowmanager.WindowID{"win"}},
+		WorkspaceID: "ws",
+		Revision:    4,
+		CommandID:   "layout.arrange",
+		Snapshot:    s,
+		Changes:     windowmanager.ChangeSet{WindowIDs: []windowmanager.WindowID{"win"}},
 		Diagnostics: []windowmanager.Diagnostic{
 			{Code: "invalid_topology", Path: "desktops.0", Message: "Cannot arrange"},
 			{Code: "missing_window", Path: "windows.win", Message: "Window unavailable"},
@@ -66,8 +65,6 @@ func nativeResultViewFixturesLayout(t *testing.T) []nativeResultViewFixture {
 			Result: func(v toolspkg.ResultView) (toolspkg.ToolResult, error) { return layoutPreviewViews.result(v, preview) },
 			MustKeep: []string{
 				"command_id",
-				"deprecations.0.replacement",
-				"deprecations.0.removal_release",
 				"changed",
 				"changes.window_ids.0",
 				"diagnostics.0.code",

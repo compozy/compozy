@@ -91,16 +91,13 @@ func (s *ViewportState) unlockUpdate() {
 	s.writer.Unlock()
 }
 
-// The event subscriber must keep draining while a display change is pending.
+// Every revision change holds writer, even while Fill releases mu for an ACK.
+// Drain frames during a change. A concurrent reader must not discard the last frame on a still page.
 func (s *ViewportState) castRevision() (uint64, bool) {
 	if !s.writer.TryLock() {
 		return 0, false
 	}
 	defer s.writer.Unlock()
-	if !s.mu.TryLock() {
-		return 0, false
-	}
-	defer s.mu.Unlock()
 	return s.revision, true
 }
 

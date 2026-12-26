@@ -66,6 +66,13 @@ func (o windowManagerOverlay) Apply(dst *WindowManagerConfig) {
 	if o.GlobalShortcuts != nil {
 		dst.GlobalShortcuts = windowmanager.CloneGlobalShortcutMap(o.GlobalShortcuts)
 	}
+	if o.Shortcuts != nil || o.GlobalShortcuts != nil {
+		var inactive []string
+		dst.Shortcuts, inactive = windowmanager.MigrateSavedAutomationShortcuts(dst.Shortcuts, dst.GlobalShortcuts)
+		for _, id := range inactive {
+			dst.warnRetiredKey(`global_shortcuts."`+id+`"`, false)
+		}
+	}
 }
 
 func (o windowManagerGapsOverlay) Apply(dst *WindowManagerGapsConfig) {

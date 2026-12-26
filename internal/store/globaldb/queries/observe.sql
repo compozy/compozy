@@ -100,7 +100,8 @@ ON CONFLICT(session_id, agent_name) DO UPDATE SET
 -- name: GetTelemetryWriteOwner :one
 SELECT state,
  CAST(EXISTS(SELECT 1 FROM profile_lifecycle_ops WHERE profile_id = profiles.id AND status <> 'done') AS INTEGER) AS unavailable,
- CAST(EXISTS(SELECT 1 FROM telemetry_deleted_scopes WHERE kind = 'workspace' AND scope_id = sqlc.arg(workspace_id)) AS INTEGER) AS workspace_deleted
+ CAST(EXISTS(SELECT 1 FROM telemetry_deleted_scopes WHERE kind = 'workspace' AND scope_id = sqlc.arg(workspace_id)) AS INTEGER) AS workspace_deleted,
+ CAST(EXISTS(SELECT 1 FROM telemetry_deleted_sessions WHERE session_id = sqlc.arg(session_id)) AS INTEGER) AS session_deleted
 FROM profiles WHERE profiles.id = sqlc.arg(profile_id);
 
 -- name: ListTelemetryDeletedScopes :many
@@ -111,3 +112,27 @@ DELETE FROM telemetry_deleted_scopes WHERE kind = 'workspace' AND scope_id = ?;
 
 -- name: HasWorkspaceTelemetryTombstone :one
 SELECT CAST(EXISTS(SELECT 1 FROM telemetry_deleted_scopes WHERE kind = 'workspace' AND scope_id = ?) AS INTEGER);
+
+-- name: MarkSessionTelemetryDeleted :exec
+INSERT INTO telemetry_deleted_sessions(session_id, pending) VALUES (?, 1)
+ON CONFLICT(session_id) DO UPDATE SET pending = 1;
+
+-- name: DeleteSessionSummaryOutbox :exec
+DELETE FROM event_summary_outbox WHERE session_id = ?;
+
+-- name: HasDeletedSessionTelemetry :one
+SELECT CAST(EXISTS(SELECT 1 FROM telemetry_deleted_sessions WHERE session_id = ?) AS INTEGER);
+
+-- name: SessionTelemetryPurgePending :one
+SELECT CAST(EXISTS(SELECT 1 FROM telemetry_deleted_sessions WHERE session_id = ? AND pending = 1) AS INTEGER);
+
+-- name: ListPendingSessionTelemetry :many
+SELECT session_id FROM telemetry_deleted_sessions
+WHERE pending = 1 AND session_id > sqlc.arg(after_id)
+ORDER BY session_id LIMIT sqlc.arg(batch_size);
+
+-- name: CompleteSessionTelemetryDeletion :exec
+UPDATE telemetry_deleted_sessions SET pending = 0 WHERE session_id = ?;
+
+-- name: ClearCompletedSessionTelemetryDeletion :exec
+DELETE FROM telemetry_deleted_sessions WHERE session_id = ? AND pending = 0;

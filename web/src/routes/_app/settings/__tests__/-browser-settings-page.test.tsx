@@ -62,7 +62,7 @@ const ref = "vault:browser/checkout";
 const profilePath = "/api/browser-profiles";
 const policiesPath = "/api/browser-vault-policies";
 const profile = (id: string) => ({ id, name: id, kind: "persistent", cookie_count: 0 });
-const clearPreview: OperationResponse<"browserProfileClearPreview", 200> = {
+const clearPreview: OperationResponse<"browserProfileClearPreviewForProfile", 200> = {
   id: "default",
   affected_tabs: 0,
   closed_tabs: 0,
@@ -131,7 +131,7 @@ function renderPage({
     ...Array.from({ length: named }, (_, i) => profile("qa-" + i)),
   ];
   let policyReads = 0;
-  let policies: OperationResponse<"browserVaultPolicies", 200>["policies"] = [];
+  let policies: OperationResponse<"browserVaultPoliciesForProfile", 200>["policies"] = [];
   let config = {
     ...settingsGeneralSectionFixture.config,
     browser: { ...browser, cookie_import_enabled: !disabled },
@@ -165,14 +165,14 @@ function renderPage({
       }
       return Response.json({
         profiles: [...profiles, { ...profile("incognito"), kind: "ephemeral", name: "Incognito" }],
-      } satisfies OperationResponse<"browserProfiles", 200>);
+      } satisfies OperationResponse<"browserProfilesForProfile", 200>);
     }
     if (path === policiesPath) {
       if (method === "GET" && ++policyReads === 1 && policyOutage)
         return Response.json({ code: "unavailable" }, { status: 503 });
       if (viewer) return Response.json({ code: "remote_scope_denied" }, { status: 403 });
       if (method === "PUT") {
-        const policy: OperationResponse<"browserVaultPut", 200> = {
+        const policy: OperationResponse<"browserVaultPutForProfile", 200> = {
           ref: body.ref,
           allowed_origins: body.allowed_origins,
           workspace_id: "ws-one",
@@ -184,7 +184,7 @@ function renderPage({
       if (method === "DELETE") {
         policies = [];
         return Response.json({ deleted: true, ref } satisfies OperationResponse<
-          "browserVaultDelete",
+          "browserVaultDeleteForProfile",
           200
         >);
       }

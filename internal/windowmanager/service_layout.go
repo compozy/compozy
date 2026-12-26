@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 )
 
 // ExportLayout returns a history-free declarative document.
@@ -31,16 +30,11 @@ func (m *Manager) ValidateLayout(
 	if err := m.resolveWorkspace(ctx, workspaceID); err != nil {
 		return Validation{}, err
 	}
-	if m.deprecationObserver != nil {
-		m.deprecationObserver(ctx, CommandRequest{
-			WorkspaceID: workspaceID, CommandID: CommandLayoutReplace, Actor: Actor{Kind: "config"},
-		}, slices.Clone(document.InputDeprecations))
-	}
 	defaults, err := m.resolveWorkspaceDefaults(ctx, workspaceID)
 	if err != nil {
 		return Validation{}, err
 	}
-	document = canonicalLayoutApps(ctx, document, m.appDeprecationObserver, "command")
+	document = migrateLayoutApps(document)
 	validation, err := validateLayoutDocument(defaults, workspaceID, document)
 	if err == nil && validation.Valid {
 		validation.Document = &document

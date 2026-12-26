@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -128,28 +127,6 @@ func (h *BaseHandlers) browserArtifact(c *gin.Context, actor browser.Actor) {
 	c.DataFromReader(http.StatusOK, artifact.Bytes, artifact.MIMEType, artifact.Body, nil)
 }
 
-func browserProfileReplacement(c *gin.Context, op string) string {
-	if strings.HasPrefix(op, "vault-") {
-		return "/api/browser-vault-policies"
-	}
-	if op == "recent-visits" {
-		return "/api/browser-journal/recent-visits"
-	}
-	path := "/api/browser-profiles"
-	if id := c.Param("id"); id != "" {
-		path += "/" + url.PathEscape(id)
-	}
-	switch op {
-	case "profile-clear":
-		if c.Request.Method == http.MethodGet {
-			return path + "/clear-preview"
-		}
-		return path + "/clear"
-	default:
-		return path
-	}
-}
-
 func validateBrowserTicket(ctx context.Context, raw []byte) error {
 	var ticket browser.TicketRequest
 	if err := json.Unmarshal(raw, &ticket); err != nil {
@@ -171,12 +148,6 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 		if strings.HasPrefix(op, "all-") && c.Query("all_workspaces") != trueValue {
 			browserError(c, browserDenied(browser.ErrorCodeInvalidRequest))
 			return
-		}
-		if c.Param("workspace_id") != "" && browser.ProfileOperation(op) {
-			// Remove the workspace aliases in v0.8.15.
-			replacement := browserProfileReplacement(c, op)
-			c.Header("Deprecation", trueValue)
-			c.Header("Warning", `299 CompozyOS "Use `+replacement+` without a workspace before v0.8.15."`)
 		}
 		actor, err := h.browserActor(c, op)
 		if err != nil {

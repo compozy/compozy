@@ -179,6 +179,20 @@ WHERE singleton = 1;
 SELECT * FROM conversation_rewind_receipts
 WHERE idempotency_key = sqlc.arg(idempotency_key);
 
+-- name: HasUnauditedRewind :one
+SELECT EXISTS (
+    SELECT 1 FROM conversation_rewind_receipts AS receipt
+    WHERE NOT EXISTS (
+        SELECT 1 FROM events
+        WHERE events.id = 'rewind:' || receipt.idempotency_key
+    )
+);
+
+-- name: HasUnfinalizedRewind :one
+SELECT EXISTS (
+    SELECT 1 FROM conversation_rewind_receipts WHERE finalized = 0
+);
+
 -- name: GetPendingConversationRewind :one
 SELECT * FROM conversation_rewind_receipts
 WHERE finalized = 0

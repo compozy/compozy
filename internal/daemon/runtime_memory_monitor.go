@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -40,6 +41,7 @@ type runtimeMemoryMonitorOptions struct {
 	residentMemory residentMemoryCollector
 	newTicker      func(time.Duration) runtimeMemoryTicker
 	report         func(doctor.RuntimeMemorySnapshot)
+	releaseMemory  func()
 }
 
 type runtimeMemoryMonitor struct {
@@ -53,6 +55,8 @@ type runtimeMemoryMonitor struct {
 	cancel   context.CancelFunc
 	done     chan struct{}
 	started  bool
+	// Only the monitor loop changes the pressure window.
+	pressureAt, lastRelease time.Time
 }
 
 var _ doctor.RuntimeMemorySnapshotSource = (*runtimeMemoryMonitor)(nil)
@@ -66,6 +70,7 @@ func newRuntimeMemoryMonitor(
 	opts := runtimeMemoryMonitorOptions{
 		now:            time.Now,
 		residentMemory: collectResidentMemory,
+		releaseMemory:  debug.FreeOSMemory,
 		newTicker: func(interval time.Duration) runtimeMemoryTicker {
 			return wallClockMemoryTicker{Ticker: time.NewTicker(interval)}
 		},
@@ -171,6 +176,9 @@ func (m *runtimeMemoryMonitor) capture(phase string, active bool) {
 	var memoryStats runtime.MemStats
 	runtime.ReadMemStats(&memoryStats)
 	now := m.opts.now().UTC()
+	if phase == runtimeMemoryPhasePeriodic && m.releaseIdleMemory(now, &memoryStats) {
+		runtime.ReadMemStats(&memoryStats)
+	}
 	resident, residentErr := m.opts.residentMemory()
 	snapshot := doctor.RuntimeMemorySnapshot{
 		Enabled:                 true,
@@ -196,6 +204,27 @@ func (m *runtimeMemoryMonitor) capture(phase string, active bool) {
 	m.snapshot = snapshot
 	m.mu.Unlock()
 	m.opts.report(snapshot)
+}
+
+// FreeOSMemory forces a collection. Use it only when the normal scavenger has left a large
+// reusable heap idle across samples for at least one minute. RSS includes non-Go mappings.
+func (m *runtimeMemoryMonitor) releaseIdleMemory(now time.Time, stats *runtime.MemStats) bool {
+	const minimumIdle = 256 << 20
+	if stats.HeapIdle <= stats.HeapReleased || stats.HeapIdle-stats.HeapReleased < max(minimumIdle, stats.HeapInuse/2) {
+		m.pressureAt = time.Time{}
+		return false
+	}
+	if m.pressureAt.IsZero() || now.Before(m.pressureAt) {
+		m.pressureAt = now
+		return false
+	}
+	if now.Sub(m.pressureAt) < time.Minute || (!m.lastRelease.IsZero() && now.Sub(m.lastRelease) < 5*time.Minute) {
+		return false
+	}
+	m.pressureAt, m.lastRelease = time.Time{}, now
+	m.opts.releaseMemory()
+	m.logger.Info("[memory] requested idle heap release", "idle_unreleased_bytes", stats.HeapIdle-stats.HeapReleased)
+	return true
 }
 
 func (m *runtimeMemoryMonitor) logSnapshot(snapshot doctor.RuntimeMemorySnapshot) {

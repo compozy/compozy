@@ -10,6 +10,57 @@ import (
 	"github.com/compozy/compozy/internal/store/telemetrydb/sqlcgen"
 )
 
+// Occupied pages include committed WAL changes. Free pages can serve new rows immediately.
+// The file length alone cannot distinguish live data from reusable pages.
+func occupiedTelemetryBytes(ctx context.Context, tx *store.WriteTx) (int64, error) {
+	var size int64
+	// dynamic-sql: the SQLite page inventory is a virtual table outside the sqlc schema.
+	err := tx.QueryRowContext(ctx, `SELECT (page_count - freelist_count) * page_size
+		FROM pragma_page_count, pragma_freelist_count, pragma_page_size`).Scan(&size)
+	if err != nil {
+		return 0, fmt.Errorf("store: measure telemetry pages: %w", err)
+	}
+	return size, nil
+}
+
+// Check the actual page allocation inside the serialized writer. An index split can cost
+// more than the row. Undo only that optional insert and retain required rows in the batch.
+func insertWithinActivityLimit(
+	ctx context.Context,
+	tx *store.WriteTx,
+	queries *sqlcgen.Queries,
+	summary store.EventSummary,
+) error {
+	limit := summary.ActivityMaxBytes()
+	if limit <= 0 {
+		return insertEventSummary(ctx, queries, summary)
+	}
+	size, err := occupiedTelemetryBytes(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if size >= limit {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, "SAVEPOINT optional_activity"); err != nil {
+		return err
+	}
+	if err := insertEventSummary(ctx, queries, summary); err != nil {
+		return err
+	}
+	size, err = occupiedTelemetryBytes(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if size > limit {
+		if _, err := tx.ExecContext(ctx, "ROLLBACK TO optional_activity"); err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, "RELEASE optional_activity")
+	return err
+}
+
 func insertEventSummary(ctx context.Context, queries *sqlcgen.Queries, summary store.EventSummary) error {
 	if err := queries.InsertEventSummary(ctx, eventSummaryParams(summary)); err != nil {
 		return fmt.Errorf("store: insert event summary: %w", err)
@@ -34,12 +85,24 @@ func eventSummaryParams(summary store.EventSummary) sqlcgen.InsertEventSummaryPa
 	}
 }
 
-func (s *Store) WriteOutbox(ctx context.Context, summaries []store.EventSummary) []error {
+func (s *Store) WriteOutbox(
+	ctx context.Context,
+	summaries []store.EventSummary,
+	deleted func(context.Context, string) (int64, error),
+) []error {
 	operations := make([]store.BackgroundWriteOperation, 0, len(summaries))
 	for _, summary := range summaries {
 		operations = append(operations, store.BackgroundWriteOperation{
 			Name: "deliver durable lifecycle event",
 			Run: func(ctx context.Context, tx *store.WriteTx) error {
+				// Check after admission to the serialized writer. A deletion that starts
+				// later must purge this transaction before it acknowledges cleanup.
+				if deleted != nil && summary.SessionID != "" {
+					gone, err := deleted(ctx, summary.SessionID)
+					if err != nil || gone != 0 {
+						return err
+					}
+				}
 				queries := sqlcgen.New(tx)
 				params := eventSummaryParams(summary)
 				inserted, err := queries.InsertEventSummaryIfAbsent(

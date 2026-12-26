@@ -43,23 +43,20 @@ func WindowManagerInsertEdges() []string {
 }
 
 type WindowManagerWindowSpecPayload struct {
-	BesideWindowID      *windowmanager.WindowID      `json:"beside_window_id,omitzero"`
-	ID                  windowmanager.WindowID       `json:"id,omitempty"`
-	App                 string                       `json:"app"`
-	InstanceKey         *string                      `json:"instance_key,omitzero"`
-	Route               windowmanager.RouteIntent    `json:"route"`
-	DesktopID           windowmanager.DesktopID      `json:"desktop_id"`
-	FloatingRect        windowmanager.NormalizedRect `json:"floating_rect,omitzero"          deprecated:"true"`
-	InsertTiled         bool                         `json:"insert_tiled,omitempty"`
-	InsertEdge          WindowManagerInsertEdge      `json:"insert_edge,omitempty"`
-	Floating            bool                         `json:"floating,omitzero"               deprecated:"true"`
-	StackTargetWindowID *windowmanager.WindowID      `json:"stack_target_window_id,omitzero"`
+	BesideWindowID      *windowmanager.WindowID   `json:"beside_window_id,omitzero"`
+	ID                  windowmanager.WindowID    `json:"id,omitempty"`
+	App                 string                    `json:"app"`
+	InstanceKey         *string                   `json:"instance_key,omitzero"`
+	Route               windowmanager.RouteIntent `json:"route"`
+	DesktopID           windowmanager.DesktopID   `json:"desktop_id"`
+	InsertTiled         bool                      `json:"insert_tiled,omitempty"`
+	InsertEdge          WindowManagerInsertEdge   `json:"insert_edge,omitempty"`
+	StackTargetWindowID *windowmanager.WindowID   `json:"stack_target_window_id,omitzero"`
 }
 
 type WindowManagerOpenWindowPayload struct {
-	Activate        *bool                          `json:"activate,omitempty"`
-	Window          WindowManagerWindowSpecPayload `json:"window"`
-	RestoreWindowID *windowmanager.WindowID        `json:"restore_window_id,omitzero" deprecated:"true"`
+	Activate *bool                          `json:"activate,omitempty"`
+	Window   WindowManagerWindowSpecPayload `json:"window"`
 }
 
 type WindowManagerNavigateWindowPayload struct {
@@ -71,14 +68,7 @@ type WindowManagerNavigateWindowPayload struct {
 
 type WindowManagerCloseWindowPayload struct {
 	WindowID windowmanager.WindowID   `json:"window_id"`
-	Minimize bool                     `json:"minimize,omitzero" deprecated:"true"`
 	Scope    windowmanager.CloseScope `json:"scope,omitempty"`
-}
-
-type WindowManagerGroupWindowsPayload struct {
-	TargetWindowID windowmanager.WindowID   `json:"target_window_id"`
-	WindowIDs      []windowmanager.WindowID `json:"window_ids"`
-	InsertIndex    *int                     `json:"insert_index,omitzero" deprecated:"true"`
 }
 
 type WindowManagerReorderStackPayload struct {
@@ -103,18 +93,12 @@ type WindowManagerFocusWindowPayload struct {
 }
 
 type WindowManagerMoveWindowPayload struct {
-	TargetTabID          *windowmanager.TabID          `json:"target_tab_id,omitzero"`
-	WindowID             windowmanager.WindowID        `json:"window_id"`
-	DestinationDesktopID windowmanager.DesktopID       `json:"destination_desktop_id"`
-	TargetWindowID       *windowmanager.WindowID       `json:"target_window_id,omitzero"`
-	Placement            windowmanager.DropPlacement   `json:"placement"`
-	FloatingRect         *windowmanager.NormalizedRect `json:"floating_rect,omitzero"    deprecated:"true"`
-	MoveGroup            bool                          `json:"move_group"`
-}
-
-type WindowManagerResizeWindowPayload struct {
-	WindowID windowmanager.WindowID       `json:"window_id"`
-	Frame    windowmanager.NormalizedRect `json:"frame,omitzero" deprecated:"true"`
+	TargetTabID          *windowmanager.TabID        `json:"target_tab_id,omitzero"`
+	WindowID             windowmanager.WindowID      `json:"window_id"`
+	DestinationDesktopID windowmanager.DesktopID     `json:"destination_desktop_id"`
+	TargetWindowID       *windowmanager.WindowID     `json:"target_window_id,omitzero"`
+	Placement            windowmanager.DropPlacement `json:"placement"`
+	MoveGroup            bool                        `json:"move_group"`
 }
 
 type WindowManagerSwapWindowsPayload struct {
@@ -122,24 +106,11 @@ type WindowManagerSwapWindowsPayload struct {
 	SecondWindowID windowmanager.WindowID `json:"second_window_id"`
 }
 
-type WindowManagerToggleFloatingPayload struct {
-	WindowID     windowmanager.WindowID        `json:"window_id"`
-	FloatingRect *windowmanager.NormalizedRect `json:"floating_rect,omitzero" deprecated:"true"`
-}
-
-type WindowManagerZoomWindowPayload struct {
-	WindowID windowmanager.WindowID `json:"window_id"`
-}
-
 type WindowManagerArrangeLayoutPayload struct {
-	DesktopID   windowmanager.DesktopID      `json:"desktop_id"`
-	WindowIDs   []windowmanager.WindowID     `json:"window_ids"`
-	Arrangement windowmanager.Arrangement    `json:"arrangement"`
-	Frame       windowmanager.NormalizedRect `json:"frame,omitzero"        deprecated:"true"`
-	GroupID     windowmanager.GroupID        `json:"group_id,omitzero"     deprecated:"true"`
-	ResourceID  string                       `json:"resource_id,omitempty"`
-	// KeepFrames is accepted through v0.7 and ignored by the compatibility boundary.
-	KeepFrames bool `json:"keep_frames,omitzero" deprecated:"true"`
+	DesktopID   windowmanager.DesktopID   `json:"desktop_id"`
+	WindowIDs   []windowmanager.WindowID  `json:"window_ids"`
+	Arrangement windowmanager.Arrangement `json:"arrangement"`
+	ResourceID  string                    `json:"resource_id,omitempty"`
 }
 
 type WindowManagerResizeLayoutPayload struct {
@@ -148,20 +119,9 @@ type WindowManagerResizeLayoutPayload struct {
 	Delta         float64              `json:"delta"`
 }
 
-type WindowManagerGroupFrameEditPayload struct {
-	GroupID windowmanager.GroupID        `json:"group_id,omitzero" deprecated:"true"`
-	Frame   windowmanager.NormalizedRect `json:"frame,omitzero"    deprecated:"true"`
-}
-
-type WindowManagerFrameResizeLayoutPayload struct {
-	DesktopID windowmanager.DesktopID              `json:"desktop_id"`
-	Edits     []WindowManagerGroupFrameEditPayload `json:"edits"`
-}
-
 type WindowManagerBalanceLayoutPayload struct {
-	TabID   *windowmanager.TabID   `json:"tab_id,omitzero"`
-	GroupID *windowmanager.GroupID `json:"group_id,omitzero" deprecated:"true"`
-	SplitID *windowmanager.NodeID  `json:"split_id,omitzero"`
+	TabID   *windowmanager.TabID  `json:"tab_id,omitzero"`
+	SplitID *windowmanager.NodeID `json:"split_id,omitzero"`
 }
 
 type WindowManagerUndoLayoutPayload struct{}
@@ -226,17 +186,14 @@ func decodeOpenWindowPayload(raw json.RawMessage) (windowmanager.Command, error)
 		InstanceKey:         payload.Window.InstanceKey,
 		Route:               payload.Window.Route,
 		DesktopID:           payload.Window.DesktopID,
-		FloatingRect:        payload.Window.FloatingRect,
 		InsertTiled:         payload.Window.InsertTiled,
 		InsertEdge:          windowmanager.DropPlacement(payload.Window.InsertEdge),
-		Floating:            payload.Window.Floating,
 		StackTargetWindowID: payload.Window.StackTargetWindowID,
 		BesideWindowID:      payload.Window.BesideWindowID,
 	}
 	return windowmanager.OpenWindowCommand{
-		Window:          spec,
-		Activate:        payload.Activate,
-		RestoreWindowID: payload.RestoreWindowID,
+		Window:   spec,
+		Activate: payload.Activate,
 	}, nil
 }
 
@@ -263,34 +220,8 @@ func decodeCloseWindowPayload(raw json.RawMessage) (windowmanager.Command, error
 		payload.Scope = windowmanager.CloseScopeTab
 	}
 	return windowmanager.CloseWindowCommand{
-		WindowID: payload.WindowID, Minimize: payload.Minimize, Scope: payload.Scope,
+		WindowID: payload.WindowID, Scope: payload.Scope,
 	}, nil
-}
-
-func decodeGroupWindowsPayload(raw json.RawMessage) (windowmanager.Command, error) {
-	var payload WindowManagerGroupWindowsPayload
-	if err := decodeStrictContractJSON(raw, &payload); err != nil {
-		return nil, err
-	}
-	return windowmanager.GroupWindowsCommand{
-		TargetWindowID: payload.TargetWindowID, WindowIDs: payload.WindowIDs, InsertIndex: payload.InsertIndex,
-	}, nil
-}
-
-func decodeReorderStackPayload(raw json.RawMessage) (windowmanager.Command, error) {
-	var payload WindowManagerReorderStackPayload
-	if err := decodeStrictContractJSON(raw, &payload); err != nil {
-		return nil, err
-	}
-	return windowmanager.ReorderStackCommand{WindowID: payload.WindowID, Index: payload.Index}, nil
-}
-
-func decodeSetStackActivePayload(raw json.RawMessage) (windowmanager.Command, error) {
-	var payload WindowManagerSetStackActivePayload
-	if err := decodeStrictContractJSON(raw, &payload); err != nil {
-		return nil, err
-	}
-	return windowmanager.SetStackActiveCommand{WindowID: payload.WindowID}, nil
 }
 
 func decodePinWindowPayload(raw json.RawMessage) (windowmanager.Command, error) {
@@ -326,18 +257,9 @@ func decodeMoveWindowPayload(raw json.RawMessage) (windowmanager.Command, error)
 		WindowID:             payload.WindowID,
 		DestinationDesktopID: payload.DestinationDesktopID,
 		TargetWindowID:       payload.TargetWindowID, TargetTabID: payload.TargetTabID,
-		Placement:    payload.Placement,
-		FloatingRect: payload.FloatingRect,
-		MoveGroup:    payload.MoveGroup,
+		Placement: payload.Placement,
+		MoveGroup: payload.MoveGroup,
 	}, nil
-}
-
-func decodeResizeWindowPayload(raw json.RawMessage) (windowmanager.Command, error) {
-	var payload WindowManagerResizeWindowPayload
-	if err := decodeStrictContractJSON(raw, &payload); err != nil {
-		return nil, err
-	}
-	return windowmanager.ResizeWindowCommand{WindowID: payload.WindowID, Frame: payload.Frame}, nil
 }
 
 func decodeSwapWindowsPayload(raw json.RawMessage) (windowmanager.Command, error) {
@@ -351,22 +273,6 @@ func decodeSwapWindowsPayload(raw json.RawMessage) (windowmanager.Command, error
 	}, nil
 }
 
-func decodeToggleFloatingPayload(raw json.RawMessage) (windowmanager.Command, error) {
-	var payload WindowManagerToggleFloatingPayload
-	if err := decodeStrictContractJSON(raw, &payload); err != nil {
-		return nil, err
-	}
-	return windowmanager.ToggleFloatingCommand{WindowID: payload.WindowID, FloatingRect: payload.FloatingRect}, nil
-}
-
-func decodeZoomWindowPayload(raw json.RawMessage) (windowmanager.Command, error) {
-	var payload WindowManagerZoomWindowPayload
-	if err := decodeStrictContractJSON(raw, &payload); err != nil {
-		return nil, err
-	}
-	return windowmanager.ZoomWindowCommand{WindowID: payload.WindowID}, nil
-}
-
 func decodeArrangeLayoutPayload(raw json.RawMessage) (windowmanager.Command, error) {
 	var payload WindowManagerArrangeLayoutPayload
 	if err := decodeStrictContractJSON(raw, &payload); err != nil {
@@ -376,10 +282,7 @@ func decodeArrangeLayoutPayload(raw json.RawMessage) (windowmanager.Command, err
 		DesktopID:   payload.DesktopID,
 		WindowIDs:   payload.WindowIDs,
 		Arrangement: payload.Arrangement,
-		Frame:       payload.Frame,
-		GroupID:     payload.GroupID,
 		ResourceID:  payload.ResourceID,
-		KeepFrames:  payload.KeepFrames,
 	}, nil
 }
 
@@ -395,18 +298,6 @@ func decodeResizeLayoutPayload(raw json.RawMessage) (windowmanager.Command, erro
 	}, nil
 }
 
-func decodeFrameResizeLayoutPayload(raw json.RawMessage) (windowmanager.Command, error) {
-	var payload WindowManagerFrameResizeLayoutPayload
-	if err := decodeStrictContractJSON(raw, &payload); err != nil {
-		return nil, err
-	}
-	edits := make([]windowmanager.GroupFrameEdit, 0, len(payload.Edits))
-	for _, edit := range payload.Edits {
-		edits = append(edits, windowmanager.GroupFrameEdit{GroupID: edit.GroupID, Frame: edit.Frame})
-	}
-	return windowmanager.FrameResizeLayoutCommand{DesktopID: payload.DesktopID, Edits: edits}, nil
-}
-
 func decodeBalanceLayoutPayload(raw json.RawMessage) (windowmanager.Command, error) {
 	var payload WindowManagerBalanceLayoutPayload
 	if err := decodeStrictContractJSON(raw, &payload); err != nil {
@@ -414,7 +305,6 @@ func decodeBalanceLayoutPayload(raw json.RawMessage) (windowmanager.Command, err
 	}
 	return windowmanager.BalanceLayoutCommand{
 		TabID:   payload.TabID,
-		GroupID: payload.GroupID,
 		SplitID: payload.SplitID,
 	}, nil
 }

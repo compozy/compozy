@@ -3,10 +3,7 @@ package cli
 import (
 	"strings"
 
-	"github.com/compozy/compozy/internal/cmdpalette"
-	"github.com/compozy/compozy/internal/cmdpalette/corecmds"
 	compozyconfig "github.com/compozy/compozy/internal/config"
-	"github.com/compozy/compozy/internal/windowmanager"
 	"github.com/spf13/cobra"
 )
 
@@ -123,32 +120,6 @@ func requiredCmdPaletteID(value string, noun string) (string, error) {
 		return "", withCommandExitCode(2, &cliContextError{label: "cli: " + noun + " is required"})
 	}
 	return trimmed, nil
-}
-
-// canonicalCmdPaletteCommandID resolves a retired palette command ID to its
-// replacement with a stderr warning naming the alias removal release.
-func canonicalCmdPaletteCommandID(cmd *cobra.Command, id string) string {
-	if windowmanager.RetiredPaletteCommand(id) {
-		entry := windowmanager.SurfaceDeprecation(id)
-		cmd.PrintErrf(
-			commandLabel(cmd, "warning: command %q is deprecated; %s Remove before %s.\n"),
-			id,
-			commandLabel(cmd, entry.Message),
-			entry.RemovalRelease,
-		)
-		return id
-	}
-	replacement, retired := corecmds.RetiredCommandID(cmdpalette.CommandID(id))
-	if !retired {
-		return id
-	}
-	cmd.PrintErrf(
-		commandLabel(cmd, "warning: command %q is deprecated and will be removed in %s; use %q\n"),
-		id,
-		corecmds.RetiredCommandRemovalRelease(cmdpalette.CommandID(id)),
-		replacement,
-	)
-	return string(replacement)
 }
 
 func requiredCmdPaletteAlias(value string) (string, error) {

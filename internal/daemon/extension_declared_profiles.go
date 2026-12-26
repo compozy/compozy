@@ -30,7 +30,7 @@ func reconcileDeclaredExtensionProfiles(
 		if manifestPath == "" {
 			continue
 		}
-		manifest, err := extensionpkg.LoadManifest(extensionpkg.PackageRootFromManifest(manifestPath))
+		manifest, err := extensionpkg.LoadInstalledManifest(&installed[infoIndex])
 		if err != nil {
 			logger.Warn(
 				"daemon: skip declared profiles from invalid extension",

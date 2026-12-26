@@ -1778,6 +1778,17 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 
 				listTools := operationFor(t, doc, "/api/tools", "GET")
 				assertTagsContain(t, listTools, "tools")
+				assertParameter(t, listTools, "view", openapi3.ParameterInQuery, false)
+				assertEnumValues(t, parameterSchema(t, listTools, "view", openapi3.ParameterInQuery), "summary", "full")
+				assertResponseStatus(t, listTools, http.StatusNotModified)
+				summary := responseSchema(t, listTools, http.StatusOK, contract.ToolSummaryMediaType)
+				assertRequired(t, summary, "tools", "count", "total", "has_more")
+				summaryItem := propertySchema(t, summary, "tools").Items.Value
+				assertRequired(t, summaryItem, "descriptor", "availability", "decision")
+				descriptor := propertySchema(t, summaryItem, "descriptor")
+				assertRequired(t, descriptor, "tool_id", "backend", "access", "check_in_writable", "source")
+				assertPropertyAbsent(t, descriptor, "input_schema")
+				assertPropertyAbsent(t, descriptor, "output_schema")
 				assertParameter(t, listTools, "workspace_id", openapi3.ParameterInQuery, false)
 				profileScopedOperations := []struct {
 					path   string
@@ -2663,7 +2674,9 @@ func TestDocumentSchemaComponents(t *testing.T) {
 			}
 		}
 		baseline := readSchemaBaseline(t)
-		for name := range baseline["components"].(map[string]any)["schemas"].(map[string]any) {
+		components := baseline["components"].(map[string]any)["schemas"].(map[string]any)
+		removeRetiredWindowManagerComponents(t, components)
+		for name := range components {
 			if doc.Components.Schemas[name] == nil {
 				t.Errorf("removed existing component %s", name)
 			}
@@ -2795,10 +2808,10 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSettingsMCPHeaderPresence(t, baseline)
 		addSettingsHTTPEnabled(t, baseline)
 		addMCPFailureClass(t, baseline)
-		deprecateRetiredWindowManagerSettings(t, baseline)
+		removeRetiredWindowManagerSettings(t, baseline)
 		correctSessionTimeoutRemovalRelease(t, baseline)
 		deprecateObservabilityTranscriptSettings(t, baseline)
-		deprecateRetiredWindowManagerWireFields(t, baseline)
+		removeRetiredWindowManagerWireFields(t, baseline)
 		addWindowManagerValidationDocument(t, baseline)
 		addWindowManagerTabHookSchemas(t, baseline)
 		if addSessionLinkedWorkSchemas(baseline) == 0 {
@@ -3050,6 +3063,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addTerminalBackgroundCleanup(t, baseline)
 		addMobileAppSchemas(t, baseline)
 		addToolReadAgentNotFoundBody(t, baseline)
+		addToolAndMCPReadParameters(t, baseline)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(
@@ -3553,8 +3567,7 @@ func addOTelStatusSchema(t *testing.T, baseline map[string]any) {
 func readSchemaBaseline(t *testing.T) map[string]any {
 	t.Helper()
 	baseline := readSchemaBaselineFile(t, "testdata/openapi-pre-components.json.gz")
-	// window-tabs-split ADR-004 approves the v6 output break. Requests remain
-	// decodable, while this versioned fixture freezes the replacement contract.
+	// Window-manager ADR-004 freezes the replacement contract before the scheduled removals.
 	v6 := readSchemaBaselineFile(t, "testdata/window-manager-v6.json.gz")
 	paths := baseline["paths"].(map[string]any)
 	maps.Copy(paths, v6["paths"].(map[string]any))
@@ -6143,6 +6156,16 @@ func addSessionCatalogCapabilitiesParameter(t *testing.T, baseline, current map[
 			t.Fatalf("%s: include_capabilities parameter = %#v, want %#v", path, actual, want)
 		}
 		if path == "/api/sessions/search" {
+			badge := slices.IndexFunc(parameters, named("badge"))
+			if badge < 0 {
+				t.Fatal("session search lacks the badge query parameter")
+			}
+			filter := maps.Clone(parameters[badge].(map[string]any))
+			delete(filter, "description")
+			expected := map[string]any{"in": "query", "name": "badge", "schema": map[string]any{"type": "string"}}
+			if !reflect.DeepEqual(filter, expected) {
+				t.Fatalf("badge parameter = %#v, want %#v", filter, expected)
+			}
 			continue
 		}
 		operation := nodeAt(t, baseline, "paths", path, "get")
@@ -6380,13 +6403,43 @@ func addMissingWorkspaceDiagnosticsSchemas(t *testing.T, baseline map[string]any
 	}
 }
 
+func addToolAndMCPReadParameters(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	responses := nodeAt(t, baseline, "paths", "/api/tools", "get", "responses")
+	badRequest := nodeAt(t, responses, "400", "content", "application/json")
+	toolError := nodeAt(t, responses, "500", "content", "application/json", "schema")
+	badRequest["schema"] = map[string]any{"oneOf": []any{badRequest["schema"], toolError}}
+	for _, spec := range []struct {
+		path, name string
+		values     []any
+		first      bool
+	}{
+		{"/api/tools", "view", []any{"summary", "full"}, true},
+		{"/api/settings/mcp-servers", "status", []any{"cached", "live"}, false},
+	} {
+		op := nodeAt(t, baseline, "paths", spec.path, "get")
+		parameters := op["parameters"].([]any)
+		index := len(parameters)
+		if spec.first {
+			index = 0
+		}
+		op["parameters"] = slices.Insert(parameters, index, any(map[string]any{
+			"in": "query", "name": spec.name, "schema": map[string]any{"type": "string", "enum": spec.values},
+		}))
+	}
+}
+
 func addSessionProcessPolicyParameters(t *testing.T, baseline map[string]any) {
 	t.Helper()
 	paths := baseline["paths"].(map[string]any)
 	prefix := "/api/workspaces/{workspace_id}/sessions/{session_id}"
 
 	stop := paths[prefix+"/stop"].(map[string]any)["post"].(map[string]any)
+	delete(stop["responses"].(map[string]any), "204")
+	stop["requestBody"].(map[string]any)["required"] = true
 	body := stop["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)
+	body["schema"].(map[string]any)["required"] = []any{"wait"}
+	body["schema"].(map[string]any)["properties"].(map[string]any)["wait"] = map[string]any{"type": "boolean"}
 	body["schema"].(map[string]any)["properties"].(map[string]any)["processes"] = map[string]any{
 		"type": "string",
 		"enum": []any{"keep", "terminate"},
@@ -7631,6 +7684,15 @@ func addWindowManagerTabHookSchemas(t *testing.T, baseline map[string]any) {
 		switch node := value.(type) {
 		case map[string]any:
 			if values, ok := node["enum"].([]any); ok {
+				values = slices.DeleteFunc(values, func(value any) bool {
+					switch value {
+					case "window_manager.stack.grouped",
+						"window_manager.stack.ungrouped",
+						"window_manager.stack.activated":
+						return true
+					}
+					return false
+				})
 				if index := slices.Index(values, any("window_manager.layout.applied")); index >= 0 {
 					node["enum"] = slices.Insert(
 						values,

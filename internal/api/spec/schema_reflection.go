@@ -208,10 +208,11 @@ func schemaRefForParameter(spec ParameterSpec) *openapi3.SchemaRef {
 }
 
 func schemaCustomizer(_ string, t reflect.Type, tag reflect.StructTag, schema *openapi3.Schema) error {
-	if tag.Get("deprecated") == "true" {
+	if release := tag.Get("deprecated"); release != "" && release != "false" {
 		schema.Deprecated = true
-		schema.Description = "Deprecated: retained for compatibility; removed in v0.8.0. " +
-			"See the window-manager deprecation matrix for its replacement."
+		if release != "true" {
+			schema.Description = "Scheduled for removal in " + release + "."
+		}
 	}
 	if t.Kind() == reflect.Uint64 {
 		schema.Format = "uint64"

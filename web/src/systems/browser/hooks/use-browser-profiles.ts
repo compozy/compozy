@@ -12,7 +12,7 @@ export function useBrowserProfiles(scope: BrowserProfileScope, enabled = true) {
   });
   const onSuccess = () => client.invalidateQueries({ queryKey: browserKeys.profile(scope) });
   const create = useMutation({
-    mutationFn: (input: OperationRequestBody<"browserProfileCreate">) =>
+    mutationFn: (input: OperationRequestBody<"browserProfileCreateForProfile">) =>
       browserApi.createProfile(scope, input),
     onSuccess,
   });

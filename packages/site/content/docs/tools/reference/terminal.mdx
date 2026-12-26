@@ -35,11 +35,11 @@ Run one command in the CompozyOS integrated terminal: the executable in command,
 
 **Terminal List**
 
-List terminals visible to the acting profile, including interactive availability and originating run provenance. Check it before opening a new terminal.
+List running terminals in this session. Set scope to project and state to all for all terminals in this project and profile. Use limit to restrict rows. Read omitted for counts by filter. Returns the compact result; pass result_view &#34;full&#34; for the complete record.
 
 - Risk · `read`
 - Approval · automatic
-- Inputs · None
+- Inputs · `limit`, `result_view`, `scope`, `state`
 - CLI · `compozy tool info compozy__terminal_list`
 
 ## `compozy__terminal_open`

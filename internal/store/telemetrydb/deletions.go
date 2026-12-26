@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// ScopeDeletion names a profile or a workspace without a row up to HeadSequence.
+// ScopeDeletion names a profile, workspace or session without a row up to HeadSequence.
 type ScopeDeletion struct {
 	Kind         string
 	ID           string

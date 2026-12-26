@@ -32,7 +32,7 @@ The exit code describes the command. Check the cleanup result separately.
 - `background_processes_stopped: true` means that CompozyOS forced the remaining processes to stop.
 - `background_cleanup_failed: true` means that processes can still run, even with exit code 0.
 
-The flags appear in exec and wait results and in the exit record for list and close.
+The flags appear in exec and wait results, the close exit record and full terminal list entries.
 Use `compozy terminal kill <id> -o json` to read the exit record from the CLI.
 A repeated wait or close reports the recorded result. It does not retry cleanup.
 Older daemons can omit both flags. Run long jobs in the foreground. Use `terminal_open` for an interactive shell.
@@ -90,7 +90,16 @@ The native terminal close tool remains an explicit termination. Never infer perm
 
 ## Session Owner And Foreground Program
 
-`terminal_list` and the CLI return two optional fields for each terminal:
+`compozy__terminal_list` lists running terminals in your session by default.
+The tool requires an active prompt run even for project scope. Outside a session, use `compozy terminal list`.
+Use `scope: "project"` and `state: "all"` to include every terminal in the current project and profile.
+Set `limit` to restrict the number of rows. Read `omitted` for counts by filter.
+The compact view returns `title_preview` for titles longer than 80 characters.
+Use `result_view: "full"` for complete titles and run details.
+To inspect background cleanup after exit, use `state: "exited"` and `result_view: "full"`.
+The compact view includes only the exit code when available.
+
+The full view and the CLI return two optional fields for each terminal:
 
 - `owner` names the session that opened the terminal. `home_session_id` is its topmost parent session.
   `opened_by` is `agent` or `human`. The owner stays after the run ends, and `bound_run` does not.

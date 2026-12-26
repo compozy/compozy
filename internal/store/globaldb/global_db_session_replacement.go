@@ -396,53 +396,58 @@ func (g *SessionRepo) DeleteOwnedSideChainTx(
 		return err
 	}
 	at := g.now()
-	return g.withImmediateTransaction(ctx, "delete side chain", func(exec globalSQLExecutor) error {
-		chain, err := readOwnedSideChain(ctx, exec, expected.WorkspaceID, expected.OwnerID)
-		if err != nil {
-			return err
-		}
-		if !chain.Equal(expected) {
-			return store.ErrSessionSideFamilyChanged
-		}
-		q := sqlcgen.New(exec)
-		ids := slices.Concat(chain.Subagents, chain.Helpers)
-		slices.Reverse(ids)
-		ids = append(ids, chain.Predecessors...)
-		ids = append(ids, chain.OwnerID)
-		for _, id := range ids {
-			row, err := sessionInWorkspace(ctx, exec, chain.WorkspaceID, id)
+	return g.withSessionDeleteTransaction(
+		ctx,
+		"delete side chain",
+		expected.MemberIDs(),
+		func(exec globalSQLExecutor) error {
+			chain, err := readOwnedSideChain(ctx, exec, expected.WorkspaceID, expected.OwnerID)
 			if err != nil {
 				return err
 			}
-			if archivedOnly && id == chain.OwnerID && row.ArchivedAt == nil {
-				return store.ErrSessionNotArchived
+			if !chain.Equal(expected) {
+				return store.ErrSessionSideFamilyChanged
 			}
-			main, err := q.IsInstanceMainSession(ctx, sql.NullString{String: id, Valid: true})
-			if err != nil {
-				return err
+			q := sqlcgen.New(exec)
+			ids := slices.Concat(chain.Subagents, chain.Helpers)
+			slices.Reverse(ids)
+			ids = append(ids, chain.Predecessors...)
+			ids = append(ids, chain.OwnerID)
+			for _, id := range ids {
+				row, err := sessionInWorkspace(ctx, exec, chain.WorkspaceID, id)
+				if err != nil {
+					return err
+				}
+				if archivedOnly && id == chain.OwnerID && row.ArchivedAt == nil {
+					return store.ErrSessionNotArchived
+				}
+				main, err := q.IsInstanceMainSession(ctx, sql.NullString{String: id, Valid: true})
+				if err != nil {
+					return err
+				}
+				if main {
+					return store.ErrSessionIsInstanceMain
+				}
+				if row.State != globalDBSessionStateStopped {
+					return store.ErrSessionNotReplaceable
+				}
+				if err := q.StopDeletedSubagentChildActivity(ctx, sqlcgen.StopDeletedSubagentChildActivityParams{
+					ChildID: sql.NullString{String: id, Valid: true}, Now: store.FormatTimestamp(at),
+				}); err != nil {
+					return err
+				}
+				n, err := q.DeleteSession(ctx, id)
+				if err != nil {
+					return err
+				}
+				if n != 1 {
+					return store.ErrSessionNotFound
+				}
+				if err := markSessionDeleted(ctx, q, id, at); err != nil {
+					return err
+				}
 			}
-			if main {
-				return store.ErrSessionIsInstanceMain
-			}
-			if row.State != globalDBSessionStateStopped {
-				return store.ErrSessionNotReplaceable
-			}
-			if err := q.StopDeletedSubagentChildActivity(ctx, sqlcgen.StopDeletedSubagentChildActivityParams{
-				ChildID: sql.NullString{String: id, Valid: true}, Now: store.FormatTimestamp(at),
-			}); err != nil {
-				return err
-			}
-			n, err := q.DeleteSession(ctx, id)
-			if err != nil {
-				return err
-			}
-			if n != 1 {
-				return store.ErrSessionNotFound
-			}
-			if err := markDerivationChildDeleted(ctx, q, id, at); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+			return nil
+		},
+	)
 }

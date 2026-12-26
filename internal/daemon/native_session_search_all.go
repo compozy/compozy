@@ -21,6 +21,7 @@ type sessionSearchAllInput struct {
 	Query       string `json:"q"`
 	Workspace   string `json:"workspace,omitempty"`
 	Archive     string `json:"archive,omitempty"`
+	Badge       string `json:"badge,omitempty"`
 	IncludeSelf bool   `json:"include_self,omitzero"`
 	Limit       int    `json:"limit,omitzero"`
 }
@@ -51,7 +52,12 @@ func (n *daemonNativeTools) sessionSearchAll(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	badges, err := session.ParseBadgeFilters([]string{input.Badge})
+	if err != nil {
+		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
+	}
 	query := session.ListQuery{
+		Badges:    badges,
 		ReadScope: readScope, WorkspaceID: workspaceID,
 		Archive: store.SessionArchiveFilter(strings.TrimSpace(input.Archive)),
 	}

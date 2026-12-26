@@ -8,33 +8,43 @@ package sqlcgen
 import (
 	"context"
 	"database/sql"
+	"strings"
 )
 
 const clearExpiredTerminalRecordingLinks = `-- name: ClearExpiredTerminalRecordingLinks :exec
 UPDATE terminal_commands
 SET recording_id = NULL
-WHERE recording_id IN (
-  SELECT id FROM terminal_recordings WHERE expires_at <= ?1
-)
+WHERE recording_id IN (/*SLICE:recording_ids*/?)
 `
 
-func (q *Queries) ClearExpiredTerminalRecordingLinks(ctx context.Context, expiresAt int64) error {
-	_, err := q.db.ExecContext(ctx, clearExpiredTerminalRecordingLinks, expiresAt)
+func (q *Queries) ClearExpiredTerminalRecordingLinks(ctx context.Context, recordingIds []sql.NullString) error {
+	query := clearExpiredTerminalRecordingLinks
+	var queryParams []any
+	if len(recordingIds) > 0 {
+		for _, v := range recordingIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:recording_ids*/?", strings.Repeat(",?", len(recordingIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:recording_ids*/?", "NULL", 1)
+	}
+	_, err := q.db.ExecContext(ctx, query, queryParams...)
 	return err
 }
 
 const countOtherTerminalArtifactPathRefs = `-- name: CountOtherTerminalArtifactPathRefs :one
 SELECT COUNT(*) FROM terminal_artifacts
-WHERE path = ?1 AND id <> ?2
+WHERE path IN (?1, ?2) AND id <> ?3
 `
 
 type CountOtherTerminalArtifactPathRefsParams struct {
-	Path string `json:"path"`
-	ID   string `json:"id"`
+	Path      string `json:"path"`
+	AliasPath string `json:"alias_path"`
+	ID        string `json:"id"`
 }
 
 func (q *Queries) CountOtherTerminalArtifactPathRefs(ctx context.Context, arg CountOtherTerminalArtifactPathRefsParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countOtherTerminalArtifactPathRefs, arg.Path, arg.ID)
+	row := q.db.QueryRowContext(ctx, countOtherTerminalArtifactPathRefs, arg.Path, arg.AliasPath, arg.ID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -42,16 +52,17 @@ func (q *Queries) CountOtherTerminalArtifactPathRefs(ctx context.Context, arg Co
 
 const countOtherTerminalRecordingPathRefs = `-- name: CountOtherTerminalRecordingPathRefs :one
 SELECT COUNT(*) FROM terminal_recordings
-WHERE path = ?1 AND id <> ?2
+WHERE path IN (?1, ?2) AND id <> ?3
 `
 
 type CountOtherTerminalRecordingPathRefsParams struct {
-	Path string `json:"path"`
-	ID   string `json:"id"`
+	Path      string `json:"path"`
+	AliasPath string `json:"alias_path"`
+	ID        string `json:"id"`
 }
 
 func (q *Queries) CountOtherTerminalRecordingPathRefs(ctx context.Context, arg CountOtherTerminalRecordingPathRefsParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countOtherTerminalRecordingPathRefs, arg.Path, arg.ID)
+	row := q.db.QueryRowContext(ctx, countOtherTerminalRecordingPathRefs, arg.Path, arg.AliasPath, arg.ID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -280,18 +291,34 @@ func (q *Queries) InsertTerminalRecording(ctx context.Context, arg InsertTermina
 }
 
 const listExpiredTerminalArtifacts = `-- name: ListExpiredTerminalArtifacts :many
-SELECT id, path FROM terminal_artifacts
+SELECT id, path, expires_at FROM terminal_artifacts
 WHERE expires_at <= ?1
-ORDER BY id
+  AND (expires_at > ?2
+    OR (expires_at = ?2 AND id > ?3)
+    OR ?2 IS NULL)
+ORDER BY expires_at, id LIMIT ?4
 `
 
-type ListExpiredTerminalArtifactsRow struct {
-	ID   string `json:"id"`
-	Path string `json:"path"`
+type ListExpiredTerminalArtifactsParams struct {
+	ExpiresAt      int64         `json:"expires_at"`
+	AfterExpiresAt sql.NullInt64 `json:"after_expires_at"`
+	AfterID        string        `json:"after_id"`
+	BatchSize      int64         `json:"batch_size"`
 }
 
-func (q *Queries) ListExpiredTerminalArtifacts(ctx context.Context, expiresAt int64) ([]ListExpiredTerminalArtifactsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listExpiredTerminalArtifacts, expiresAt)
+type ListExpiredTerminalArtifactsRow struct {
+	ID        string `json:"id"`
+	Path      string `json:"path"`
+	ExpiresAt int64  `json:"expires_at"`
+}
+
+func (q *Queries) ListExpiredTerminalArtifacts(ctx context.Context, arg ListExpiredTerminalArtifactsParams) ([]ListExpiredTerminalArtifactsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listExpiredTerminalArtifacts,
+		arg.ExpiresAt,
+		arg.AfterExpiresAt,
+		arg.AfterID,
+		arg.BatchSize,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -299,7 +326,7 @@ func (q *Queries) ListExpiredTerminalArtifacts(ctx context.Context, expiresAt in
 	items := []ListExpiredTerminalArtifactsRow{}
 	for rows.Next() {
 		var i ListExpiredTerminalArtifactsRow
-		if err := rows.Scan(&i.ID, &i.Path); err != nil {
+		if err := rows.Scan(&i.ID, &i.Path, &i.ExpiresAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -314,18 +341,34 @@ func (q *Queries) ListExpiredTerminalArtifacts(ctx context.Context, expiresAt in
 }
 
 const listExpiredTerminalRecordings = `-- name: ListExpiredTerminalRecordings :many
-SELECT id, path FROM terminal_recordings
+SELECT id, path, expires_at FROM terminal_recordings
 WHERE expires_at <= ?1
-ORDER BY id
+  AND (expires_at > ?2
+    OR (expires_at = ?2 AND id > ?3)
+    OR ?2 IS NULL)
+ORDER BY expires_at, id LIMIT ?4
 `
 
-type ListExpiredTerminalRecordingsRow struct {
-	ID   string `json:"id"`
-	Path string `json:"path"`
+type ListExpiredTerminalRecordingsParams struct {
+	ExpiresAt      int64         `json:"expires_at"`
+	AfterExpiresAt sql.NullInt64 `json:"after_expires_at"`
+	AfterID        string        `json:"after_id"`
+	BatchSize      int64         `json:"batch_size"`
 }
 
-func (q *Queries) ListExpiredTerminalRecordings(ctx context.Context, expiresAt int64) ([]ListExpiredTerminalRecordingsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listExpiredTerminalRecordings, expiresAt)
+type ListExpiredTerminalRecordingsRow struct {
+	ID        string `json:"id"`
+	Path      string `json:"path"`
+	ExpiresAt int64  `json:"expires_at"`
+}
+
+func (q *Queries) ListExpiredTerminalRecordings(ctx context.Context, arg ListExpiredTerminalRecordingsParams) ([]ListExpiredTerminalRecordingsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listExpiredTerminalRecordings,
+		arg.ExpiresAt,
+		arg.AfterExpiresAt,
+		arg.AfterID,
+		arg.BatchSize,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -333,7 +376,7 @@ func (q *Queries) ListExpiredTerminalRecordings(ctx context.Context, expiresAt i
 	items := []ListExpiredTerminalRecordingsRow{}
 	for rows.Next() {
 		var i ListExpiredTerminalRecordingsRow
-		if err := rows.Scan(&i.ID, &i.Path); err != nil {
+		if err := rows.Scan(&i.ID, &i.Path, &i.ExpiresAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

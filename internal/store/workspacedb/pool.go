@@ -75,6 +75,22 @@ func NewPool(homeDir string, resolveRoot RootResolver) (*Pool, error) {
 	}, nil
 }
 
+// Exists reports whether maintenance can visit an existing database without seeding a new workspace.
+func (p *Pool) Exists(workspaceID string) (bool, error) {
+	path, err := workspaceDatabasePath(p.homeDir, workspaceID)
+	if err != nil {
+		return false, err
+	}
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return info.Mode().IsRegular(), nil
+}
+
 // Open returns the shared database for workspaceID, opening it on first use.
 func (p *Pool) Open(ctx context.Context, workspaceID string) (*DB, error) {
 	if p == nil {
@@ -177,32 +193,6 @@ func (p *Pool) finishOpening(
 	opening.err = openErr
 	close(opening.done)
 	p.mu.Unlock()
-}
-
-// CloseWorkspace closes and forgets one workspace handle.
-func (p *Pool) CloseWorkspace(ctx context.Context, workspaceID string) error {
-	if p == nil {
-		return nil
-	}
-	workspaceID, err := normalizeWorkspaceID(workspaceID)
-	if err != nil {
-		return err
-	}
-	if err := p.waitForWorkspaceOpening(ctx, workspaceID); err != nil {
-		return err
-	}
-	p.mu.Lock()
-	if _, removing := p.removing[workspaceID]; removing {
-		p.mu.Unlock()
-		return workspaceRemovalPendingError(workspaceID)
-	}
-	db := p.entries[workspaceID]
-	delete(p.entries, workspaceID)
-	p.mu.Unlock()
-	if db == nil {
-		return nil
-	}
-	return db.Close(ctx)
 }
 
 // Close closes every open workspace database exactly once.

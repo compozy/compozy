@@ -11,7 +11,12 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb"
+	"github.com/compozy/compozy/internal/transcript"
 )
+
+// Increase bootSessionCheckVersion when UpgradeSessionDatabase or boot repair changes its checks.
+// A build that changes neither the checks nor the schema or projection can reuse the same proof.
+const bootSessionCheckVersion = 1
 
 const bootSessionWatermarkFile = "boot-session-watermarks.json"
 
@@ -36,7 +41,7 @@ type bootSessionWatermark struct {
 
 // bootSessionWatermarks carries proofs from the previous boot and collects this boot's. A proof
 // is only ever written after the work it stands for succeeded, and only ever honored when the
-// session's files, the running build, and its embedded schema head all still match; a file whose
+// session's files, verification rules, projection and embedded schema head all match. A file whose
 // identity cannot be established, and everything else, takes the full path. A nil receiver disables the optimization.
 type bootSessionWatermarks struct {
 	path        string
@@ -62,13 +67,8 @@ func loadBootSessionWatermarks(
 		logger.Warn("daemon: boot session watermarks disabled", "error", err)
 		return nil
 	}
-	binary, err := store.BootWatermarkBinary()
-	if err != nil {
-		logger.Warn("daemon: boot session watermarks disabled", "error", err)
-		return nil
-	}
 	path := filepath.Join(homeDir, bootSessionWatermarkFile)
-	profile := fmt.Sprintf("%s|%s", binary, head)
+	profile := bootSessionProfile(bootSessionCheckVersion, transcript.ProjectionVersion, head)
 	return &bootSessionWatermarks{
 		path:        path,
 		profile:     profile,
@@ -76,6 +76,10 @@ func loadBootSessionWatermarks(
 		previous:    store.ReadBootWatermarks[bootSessionWatermark](path, profile),
 		next:        make(map[string]bootSessionWatermark),
 	}
+}
+
+func bootSessionProfile(checkVersion, projectionVersion int, head string) string {
+	return fmt.Sprintf("session-check:%d|projection:%d|%s", checkVersion, projectionVersion, head)
 }
 
 func (w *bootSessionWatermarks) stamp(sessionID string) (store.SessionFilesStamp, bool) {
@@ -92,16 +96,16 @@ func (w *bootSessionWatermarks) verified(sessionID string) bool {
 	if w == nil {
 		return false
 	}
+	proof, ok := w.previous[sessionID]
+	if !ok || !proof.Verified {
+		return false
+	}
 	stamp, found := w.stamp(sessionID)
-	if !found {
+	if !found || !proof.Files.Equal(stamp) {
 		return false
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	proof, ok := w.previous[sessionID]
-	if !ok || !proof.Verified || !proof.Files.Equal(stamp) {
-		return false
-	}
 	w.next[sessionID] = proof
 	return true
 }

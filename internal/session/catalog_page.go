@@ -479,7 +479,7 @@ func (m *Manager) projectSessionCatalogPage(
 			infos = append(infos, active)
 			continue
 		}
-		infos = append(infos, sessionInfoFromCatalog(stored))
+		infos = append(infos, InfoFromCatalog(stored))
 	}
 	return infos
 }

@@ -17,7 +17,10 @@ type EngineStatus = OperationResponse<"browserStatus", 200>;
 type InstallResult =
   | OperationResponse<"browserInstall", 200>
   | OperationResponse<"browserInstall", 202>;
-export type BrowserProfile = OperationResponse<"browserProfiles", 200>["profiles"][number];
+export type BrowserProfile = OperationResponse<
+  "browserProfilesForProfile",
+  200
+>["profiles"][number];
 export type GeneralSettings = OperationResponse<"getSettingsGeneral", 200>;
 type UpdateGeneral = OperationRequestBody<"updateSettingsGeneral">;
 
@@ -109,23 +112,26 @@ export function browserSettingsApi(scope: BrowserScope) {
     profiles: queryOptions({
       queryKey: browserKeys.profiles(scope),
       queryFn: ({ signal }) =>
-        call<OperationResponse<"browserProfiles", 200>>(profiles, { signal }),
+        call<OperationResponse<"browserProfilesForProfile", 200>>(profiles, { signal }),
       retry: false,
     }),
     createProfile(name: string) {
-      const body: OperationRequestBody<"browserProfileCreate"> = { id: name, name };
-      return call<OperationResponse<"browserProfileCreate", 200>>(profiles, {
+      const body: OperationRequestBody<"browserProfileCreateForProfile"> = { id: name, name };
+      return call<OperationResponse<"browserProfileCreateForProfile", 200>>(profiles, {
         method: "POST",
         body: JSON.stringify(body),
       });
     },
     clearProfile(id: string) {
-      return call<OperationResponse<"browserProfileClear", 200>>(profilePath(id) + "/clear", {
-        method: "POST",
-      });
+      return call<OperationResponse<"browserProfileClearForProfile", 200>>(
+        profilePath(id) + "/clear",
+        {
+          method: "POST",
+        }
+      );
     },
     deleteProfile(id: string) {
-      return call<OperationResponse<"browserProfileDelete", 200>>(profilePath(id), {
+      return call<OperationResponse<"browserProfileDeleteForProfile", 200>>(profilePath(id), {
         method: "DELETE",
       });
     },
@@ -147,17 +153,17 @@ export function browserSettingsApi(scope: BrowserScope) {
     policies: queryOptions({
       queryKey: browserKeys.policies(scope),
       queryFn: ({ signal }) =>
-        call<OperationResponse<"browserVaultPolicies", 200>>(policies, { signal }),
+        call<OperationResponse<"browserVaultPoliciesForProfile", 200>>(policies, { signal }),
       retry: false,
     }),
-    putPolicy(body: OperationRequestBody<"browserVaultPut">) {
-      return call<OperationResponse<"browserVaultPut", 200>>(policies, {
+    putPolicy(body: OperationRequestBody<"browserVaultPutForProfile">) {
+      return call<OperationResponse<"browserVaultPutForProfile", 200>>(policies, {
         method: "PUT",
         body: JSON.stringify(body),
       });
     },
     deletePolicy(ref: string) {
-      return call<OperationResponse<"browserVaultDelete", 200>>(
+      return call<OperationResponse<"browserVaultDeleteForProfile", 200>>(
         policies,
         { method: "DELETE" },
         { ref }

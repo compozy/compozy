@@ -12,7 +12,7 @@ import * as m from "@compozy/i18n/messages/shell_commands";
  * the `idle` badge and everything else in the band stays reachable under All —
  * the same deal Herdr's `i` filter makes.
  */
-import { toSessionBadge, type SessionPayload } from "@/systems/session";
+import { SESSION_BADGES, toSessionBadge, type SessionPayload } from "@/systems/session";
 
 import { attentionBand } from "./attention-order";
 
@@ -76,6 +76,13 @@ export const PALETTE_SESSION_FILTER_LIST: readonly PaletteSessionFilter[] =
 
 export function paletteSessionFilter(id: PaletteSessionFilterId): PaletteSessionFilter {
   return PALETTE_SESSION_FILTERS[id];
+}
+
+/** Use the same badge dictionary for the daemon query and for older linked computers. */
+export function paletteSearchBadge(id: PaletteSessionFilterId, locale: Locale) {
+  if (id === "all") return undefined;
+  const filter = paletteSessionFilter(id);
+  return SESSION_BADGES.filter(badge => filter.matches({ badge }, locale)).join(",");
 }
 
 export type PaletteSessionFilterCounts = Record<PaletteSessionFilterId, number>;

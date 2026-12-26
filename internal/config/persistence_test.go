@@ -1970,7 +1970,7 @@ func assertPrivatePathMode(t *testing.T, path string, want os.FileMode) {
 }
 
 // Invariant: the retired memory and compaction settings v0.6.0 still accepted move losslessly into
-// an inactive comment archive while live settings keep their bytes (#1618; shim removal: v0.7.0).
+// an inactive comment archive while live settings keep their bytes (#1618; permanent migration).
 // Owner: persisted config boundary migration.
 func TestArchiveRetiredMemorySettings(t *testing.T) {
 	t.Parallel()
@@ -2643,7 +2643,7 @@ func TestEditConfigOverlayUnsetAlwaysOnAlias(t *testing.T) {
 }
 
 // Invariant: loading persisted user settings moves [agents.stays_on] into [agents.always_on] once
-// and archives conflicts (#1618; shim removal: v0.7.0). Owner: persisted config boundary migration.
+// and archives conflicts (#1618; permanent migration). Owner: persisted config boundary migration.
 func TestPersistedAgentKindConfigMigration(t *testing.T) {
 	t.Parallel()
 	for _, body := range []string{

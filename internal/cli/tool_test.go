@@ -27,12 +27,33 @@ import (
 func TestToolCommandsRenderJSON(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should request the small projection for a human tool table", func(t *testing.T) {
+		t.Parallel()
+		client := &stubClient{listToolsFn: func(_ context.Context, query ToolQuery) (ToolsResponseRecord, error) {
+			if !query.Summary {
+				t.Fatal("the human tool list requested full schemas")
+			}
+			return sampleToolsResponse(), nil
+		}}
+		if _, _, err := executeRootCommand(
+			t,
+			newWorkspaceTestDeps(t, client),
+			"tool",
+			"list",
+			"-o",
+			string(OutputHuman),
+		); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("Should render tool list json with scoped query", func(t *testing.T) {
 		t.Parallel()
 
 		client := &stubClient{
 			listToolsFn: func(_ context.Context, query ToolQuery) (ToolsResponseRecord, error) {
-				if query.WorkspaceID != "ws-1" || query.SessionID != "sess-1" || query.AgentName != "coder" {
+				if query.Summary || query.WorkspaceID != "ws-1" || query.SessionID != "sess-1" ||
+					query.AgentName != "coder" {
 					t.Fatalf("ListTools query = %#v, want scoped query", query)
 				}
 				return sampleToolsResponse(), nil

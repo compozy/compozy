@@ -5,7 +5,6 @@ import toolspkg "github.com/compozy/compozy/internal/tools"
 var singleResultTerminal = map[toolspkg.ToolID]SingleResultReason{
 	toolspkg.ToolIDTerminalClose:        SingleResultMinimal,
 	toolspkg.ToolIDTerminalExec:         SingleResultContent,
-	toolspkg.ToolIDTerminalList:         SingleResultMinimal,
 	toolspkg.ToolIDTerminalOpen:         SingleResultMinimal,
 	toolspkg.ToolIDTerminalRead:         SingleResultContent,
 	toolspkg.ToolIDTerminalRequestInput: SingleResultMinimal,

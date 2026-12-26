@@ -212,7 +212,7 @@ const sessionSpawnOutputSchema = `{
 }`
 
 const sessionStopInputSchema = `{
- "type":"object","required":["session_id"],
+ "type":"object","required":["session_id","wait"],
  "properties":{"session_id":{"type":"string","minLength":1},"wait":{"type":"boolean"},"processes":` + sessionProcessPolicySchema + `},
  "additionalProperties":false
 }`
@@ -221,11 +221,10 @@ const sessionStopOutputSchema = `{
  "type":"object","required":["session_id","state"],
  "properties":{
   "session_id":{"type":"string"},"state":{"enum":["stopping","stopped"]},
-  "status":{"type":"string"},"outcome":{"const":"already-stopped"},
+  "status":{"type":"string"},
   "verified":{"type":"boolean"},"escalated":{"type":"boolean"},
   "stop_cause":{"type":"string"},"phase":{"enum":["cooperative","forced","killed"]},
-  "stopped_after":{"type":"string"},"attention":{"const":"stop_verification_failed"},
-  "deprecation":{"type":"string"}
+  "stopped_after":{"type":"string"},"attention":{"const":"stop_verification_failed"}
  },
  "additionalProperties":false
 }`

@@ -197,7 +197,6 @@ describe("terminal creation scope", () => {
           applied: true,
           client: null,
           diagnostics: [],
-          deprecations: [],
           rebasedFrom: null,
           changes: {
             desktopIds: [],

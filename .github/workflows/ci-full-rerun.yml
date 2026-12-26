@@ -1,0 +1,63 @@
+name: Repeat full CI
+
+on:
+  workflow_run:
+    workflows: [Request full CI]
+    types: [completed]
+
+# This workflow runs on the default branch. Only read GitHub metadata.
+# Never fetch PR code, caches, logs or artifacts with these permissions.
+permissions:
+  actions: write
+  checks: read
+  pull-requests: read
+
+jobs:
+  request:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+    concurrency:
+      # Separate other label events from pending requests, even on the same commit.
+      group: ci-full-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.display_title || github.run_id }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Repeat CI for the current head with the live label
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          REQUEST_ID: ${{ github.event.workflow_run.id }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_REPO_ID: ${{ github.event.workflow_run.head_repository.id }}
+          HEAD_REF: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          # The webhook can omit path and display_title. Read both from the run.
+          number=$(gh api "repos/$GH_REPO/actions/runs/$REQUEST_ID" |
+            jq -r 'select(.path == ".github/workflows/ci-full.yml" and .event == "pull_request" and .conclusion == "success")
+              | .display_title | capture("^Full CI for PR (?<number>[1-9][0-9]*)$").number')
+          if [[ -z "$number" || -z "$HEAD_REPO_ID" || -z "$HEAD_REF" ]]; then exit 0; fi
+
+          require_current_request() {
+            local eligible
+            eligible=$(gh api "repos/$GH_REPO/pulls/$number" |
+              jq -r '.state == "open" and (.head.repo.id | tostring) == env.HEAD_REPO_ID and
+                .head.ref == env.HEAD_REF and .head.sha == env.HEAD_SHA and any(.labels[]; .name == "ci:full")')
+            if [[ "$eligible" != true ]]; then exit 0; fi
+          }
+
+          require_current_request
+          run=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$HEAD_SHA" |
+            jq -r --argjson number "$number" '[.workflow_runs[] | select(
+              .event == "pull_request" and .head_sha == env.HEAD_SHA and
+              (.head_repository.id | tostring) == env.HEAD_REPO_ID and .head_branch == env.HEAD_REF and
+              ((.pull_requests | length) == 0 or any(.pull_requests[]; .number == $number))
+            )] | max_by(.id) | .id // empty')
+          if [[ -z "$run" ]]; then
+            # The initial CI run reads live labels when it starts.
+            echo "This head has no CI run yet."
+            exit 0
+          fi
+          gh run watch "$run" --interval 60 >/dev/null
+          require_current_request
+          gh run rerun "$run"

@@ -1140,10 +1140,13 @@ func TestBuiltinResultViewSchemaPaths(t *testing.T) {
 				t.Fatal(err)
 			}
 			switch descriptor.ID.String() {
+			case "compozy__terminal_list":
+				requireResultViewPath(t, root, view, "terminals", "id")
+				requireResultViewPath(t, root, view, "omitted", "scope")
 			case "compozy__session_checkpoints":
-				requireCheckpointViewPath(t, root, view, "checkpoints", "message_id")
+				requireResultViewPath(t, root, view, "checkpoints", "message_id")
 			case "compozy__session_rewind_preview":
-				requireCheckpointViewPath(t, root, view, "recovery_checkout_root")
+				requireResultViewPath(t, root, view, "recovery_checkout_root")
 			}
 			var walk func(map[string]any, []string, int)
 			walk = func(schema map[string]any, path []string, depth int) {
@@ -1218,13 +1221,13 @@ func TestBuiltinResultViewSchemaPaths(t *testing.T) {
 			walk(root, nil, 0)
 		}
 	}
-	if count != 97 {
+	if count != 98 {
 		t.Fatalf("view-bearing tools = %d", count)
 	}
 	t.Logf("tools=%d paths=%d forms=%v", count, paths, forms)
 }
 
-func requireCheckpointViewPath(t *testing.T, root map[string]any, view string, path ...string) {
+func requireResultViewPath(t *testing.T, root map[string]any, view string, path ...string) {
 	t.Helper()
 	node := refs.NodeSchema{
 		Output: refs.Schema(root), ResultViewOutput: true, OutputJSONSchema: true,

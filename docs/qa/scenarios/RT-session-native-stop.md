@@ -32,8 +32,9 @@ QA impact 2026-09-05 sessions-stability: verify explicit wait:false accepts with
 wait:true returns verified/escalated/phase/cause/elapsed truth across native, CLI, HTTP and UDS.
 An exhausted unverified kill must return stopping + stop_verification_failed, never stopped.
 Confirm a repeated completed stop does not restart a ladder, self/foreign targets remain denied,
-and the default CLI session resource retains its established fields. Exercise the v0.4 compatibility
-requests without wait (HTTP204/native legacy shape plus warning). Final real walk remains pending.
+and the default CLI session resource retains its established fields.
+Omit `wait` on HTTP, UDS and the native tool. Repeat with `wait: null`.
+Expect HTTP 400 or a native tool input error. Confirm that the target keeps running.
 
 Stop a session, delete its history, then repeat the stop request twice. Both requests must report
 the missing session instead of replaying the old successful stop. A failed deletion that retains

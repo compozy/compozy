@@ -18,7 +18,7 @@ overlaps: ET-layout-editor-shortcut-recorder; MS-window-shortcut-arrays-ranges; 
 
 story: As an operator who bound keys to minimize, zoom or corner tiling, I can see that those bindings no longer do anything and clear them in one click.
 
-scope: US-018 EC-1 of spec `window-tabs-split`. The list of retired IDs is mirrored in the web (`lib/window-manager-retired-shortcuts.ts`) and the daemon (`internal/windowmanager/retired_shortcuts.go`); both are removed in v0.8.0.
+scope: US-018 EC-1 of spec `window-tabs-split`. The list of retired IDs is mirrored in the web (`lib/window-manager-retired-shortcuts.ts`) and the daemon (`internal/windowmanager/retired_shortcuts.go`); both stay available for saved bindings. New commands cannot invoke these actions.
 
 qa-impact: 2026-11-13 window-tabs-split S10. New scenario. Walk: preconditions — an isolated lab
 with the daemon running, a project with two tabs, no shortcut overrides. 1) In the user

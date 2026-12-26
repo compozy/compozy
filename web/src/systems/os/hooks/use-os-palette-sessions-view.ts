@@ -21,7 +21,7 @@ import {
 } from "@/systems/session";
 import { destinationCopy, useActiveWorkspace, type DataScope } from "@/systems/workspace";
 
-import type { PaletteSessionFilterId } from "../lib/palette-session-filters";
+import { paletteSearchBadge, type PaletteSessionFilterId } from "../lib/palette-session-filters";
 import { paletteSessionRowValue } from "../lib/palette-session-row-value";
 import {
   projectPaletteListResults,
@@ -242,7 +242,8 @@ export function useOsPaletteSessionsView({
   const wanted = canSearchSessions(asked) ? asked : "";
   const text = useDebouncedValue(wanted);
   const browse = useSessionsBrowse(dataScope, text === "");
-  const search = withLinkedSearchScope(useSessionSearch({ ...reach, text }), linked);
+  const badge = paletteSearchBadge(browse.filterId, locale);
+  const search = withLinkedSearchScope(useSessionSearch({ ...reach, text, badge }), linked);
   const answered = useAnsweredText(text, search);
 
   const projection: ProjectPaletteSessionsOptions = { ...naming, query: answered };

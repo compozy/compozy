@@ -3158,6 +3158,11 @@ type TelemetryDeletedScope struct {
 	ScopeID string `json:"scope_id"`
 }
 
+type TelemetryDeletedSession struct {
+	SessionID string `json:"session_id"`
+	Pending   int64  `json:"pending"`
+}
+
 type TokenStat struct {
 	CacheReadTokens  sql.NullInt64   `json:"cache_read_tokens"`
 	CacheWriteTokens sql.NullInt64   `json:"cache_write_tokens"`

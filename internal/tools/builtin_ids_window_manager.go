@@ -24,8 +24,6 @@ const (
 	ToolIDWindowNavigate ToolID = "compozy__window_navigate"
 	// ToolIDWindowClose closes or minimizes a managed window.
 	ToolIDWindowClose ToolID = "compozy__window_close"
-	// ToolIDWindowGroup groups windows into one ordered stack.
-	ToolIDWindowGroup ToolID = "compozy__window_group"
 	// ToolIDWindowReorder reorders one member within its stack.
 	ToolIDWindowReorder ToolID = "compozy__window_reorder"
 	// ToolIDWindowActivate durably activates one stacked window.
@@ -38,14 +36,8 @@ const (
 	ToolIDWindowFocus ToolID = "compozy__window_focus"
 	// ToolIDWindowMove moves a managed window.
 	ToolIDWindowMove ToolID = "compozy__window_move"
-	// ToolIDWindowResize resizes a window frame, detaching split members into islands.
-	ToolIDWindowResize ToolID = "compozy__window_resize"
 	// ToolIDWindowSwap swaps two managed windows.
 	ToolIDWindowSwap ToolID = "compozy__window_swap"
-	// ToolIDWindowFloat toggles one managed window's floating state.
-	ToolIDWindowFloat ToolID = "compozy__window_float"
-	// ToolIDWindowZoom toggles one managed window's focus desktop.
-	ToolIDWindowZoom ToolID = "compozy__window_zoom"
 	// ToolIDLayoutGet reads the authoritative topology snapshot.
 	ToolIDLayoutGet ToolID = "compozy__layout_get"
 	// ToolIDLayoutPreview previews one semantic layout command.
@@ -54,8 +46,6 @@ const (
 	ToolIDLayoutArrange ToolID = "compozy__layout_arrange"
 	// ToolIDLayoutResize resizes a split boundary.
 	ToolIDLayoutResize ToolID = "compozy__layout_resize"
-	// ToolIDLayoutFrameResize atomically rewrites adjacent island frames.
-	ToolIDLayoutFrameResize ToolID = "compozy__layout_frame_resize"
 	// ToolIDLayoutBalance balances a group or split.
 	ToolIDLayoutBalance ToolID = "compozy__layout_balance"
 	// ToolIDLayoutUndo reverts the latest durable topology command.

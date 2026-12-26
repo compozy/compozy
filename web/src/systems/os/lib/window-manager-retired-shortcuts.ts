@@ -1,12 +1,6 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
-/**
- * Shortcut IDs the window manager retired with tabs and splits. A stored
- * binding to one still loads and does nothing (US-018.EC-1); the daemon skips
- * them (`internal/windowmanager/retired_shortcuts.go`) but its settings payload
- * does not say which IDs are retired, so the web keeps this one list to resolve
- * and mark them. Remove in v0.8.0, together with the daemon's acceptance of these IDs.
- */
+/** Saved bindings for these IDs have no action. Keep their labels so Settings can remove them. */
 const RETIRED_SHORTCUT_TITLES = (locale: Locale): Readonly<Record<string, string>> => ({
   get "window.minimize"() {
     return m.shell_commands_minimize_window({}, { locale });

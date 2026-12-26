@@ -3,34 +3,27 @@ package windowmanager
 type CommandID string
 
 const (
-	CommandDesktopCreate        CommandID = "desktop.create"
-	CommandDesktopUpdate        CommandID = "desktop.update"
-	CommandDesktopReorder       CommandID = "desktop.reorder"
-	CommandDesktopSwitch        CommandID = "desktop.switch"
-	CommandDesktopDelete        CommandID = "desktop.delete"
-	CommandWindowOpen           CommandID = "window.open"
-	CommandWindowNavigate       CommandID = "window.navigate"
-	CommandWindowClose          CommandID = "window.close"
-	CommandWindowFocus          CommandID = "window.focus"
-	CommandWindowMove           CommandID = "window.move"
-	CommandWindowResize         CommandID = "window.resize"
-	CommandWindowSwap           CommandID = "window.swap"
-	CommandWindowToggleFloating CommandID = "window.toggle_floating"
-	CommandWindowZoom           CommandID = "window.zoom"
-	CommandWindowStackGroup     CommandID = "window.stack.group"
-	CommandWindowStackReorder   CommandID = "window.stack.reorder"
-	CommandWindowStackSetActive CommandID = "window.stack.set_active"
-	CommandWindowTabReorder     CommandID = "window.tab.reorder"
-	CommandWindowTabActivate    CommandID = "window.tab.activate"
-	CommandWindowPin            CommandID = "window.pin"
-	CommandWindowReopen         CommandID = "window.reopen"
-	CommandLayoutArrange        CommandID = "layout.arrange"
-	CommandLayoutResize         CommandID = "layout.resize"
-	CommandLayoutFrameResize    CommandID = "layout.frame_resize"
-	CommandLayoutBalance        CommandID = "layout.balance"
-	CommandLayoutUndo           CommandID = "layout.undo"
-	CommandLayoutRedo           CommandID = "layout.redo"
-	CommandLayoutReplace        CommandID = "layout.replace"
+	CommandDesktopCreate     CommandID = "desktop.create"
+	CommandDesktopUpdate     CommandID = "desktop.update"
+	CommandDesktopReorder    CommandID = "desktop.reorder"
+	CommandDesktopSwitch     CommandID = "desktop.switch"
+	CommandDesktopDelete     CommandID = "desktop.delete"
+	CommandWindowOpen        CommandID = "window.open"
+	CommandWindowNavigate    CommandID = "window.navigate"
+	CommandWindowClose       CommandID = "window.close"
+	CommandWindowFocus       CommandID = "window.focus"
+	CommandWindowMove        CommandID = "window.move"
+	CommandWindowSwap        CommandID = "window.swap"
+	CommandWindowTabReorder  CommandID = "window.tab.reorder"
+	CommandWindowTabActivate CommandID = "window.tab.activate"
+	CommandWindowPin         CommandID = "window.pin"
+	CommandWindowReopen      CommandID = "window.reopen"
+	CommandLayoutArrange     CommandID = "layout.arrange"
+	CommandLayoutResize      CommandID = "layout.resize"
+	CommandLayoutBalance     CommandID = "layout.balance"
+	CommandLayoutUndo        CommandID = "layout.undo"
+	CommandLayoutRedo        CommandID = "layout.redo"
+	CommandLayoutReplace     CommandID = "layout.replace"
 )
 
 // Command is one typed semantic mutation payload.
@@ -95,19 +88,16 @@ type DeleteDesktopCommand struct {
 func (DeleteDesktopCommand) CommandID() CommandID { return CommandDesktopDelete }
 
 type WindowSpec struct {
-	ID           WindowID       `json:"id,omitempty"`
-	App          string         `json:"app"`
-	InstanceKey  *string        `json:"instance_key,omitzero"`
-	Route        RouteIntent    `json:"route"`
-	DesktopID    DesktopID      `json:"desktop_id"`
-	FloatingRect NormalizedRect `json:"floating_rect"`
-	InsertTiled  bool           `json:"insert_tiled,omitzero"`
+	ID          WindowID    `json:"id,omitempty"`
+	App         string      `json:"app"`
+	InstanceKey *string     `json:"instance_key,omitzero"`
+	Route       RouteIntent `json:"route"`
+	DesktopID   DesktopID   `json:"desktop_id"`
+	InsertTiled bool        `json:"insert_tiled,omitzero"`
 	// InsertEdge places a tiled open on this side of its anchor (default right).
 	// It requires InsertTiled and excludes a stack target.
-	InsertEdge DropPlacement `json:"insert_edge,omitzero"`
-	// Floating is retained through v0.7 and opens a tab at the compatibility boundary.
-	Floating            bool      `json:"floating,omitzero"`
-	StackTargetWindowID *WindowID `json:"stack_target_window_id,omitzero"`
+	InsertEdge          DropPlacement `json:"insert_edge,omitzero"`
+	StackTargetWindowID *WindowID     `json:"stack_target_window_id,omitzero"`
 	// BesideWindowID anchors a tiled open (beside_focus, tab, or InsertTiled)
 	// to this window instead of the client's focus. Daemon-originated opens
 	// have no client focus; they name the window the new one belongs next to.
@@ -115,10 +105,9 @@ type WindowSpec struct {
 }
 
 type OpenWindowCommand struct {
-	policy          NewWindowPolicy
-	Window          WindowSpec
-	RestoreWindowID *WindowID
-	Activate        *bool
+	policy   NewWindowPolicy
+	Window   WindowSpec
+	Activate *bool
 }
 
 func (OpenWindowCommand) CommandID() CommandID { return CommandWindowOpen }
@@ -137,10 +126,8 @@ type NavigateWindowCommand struct {
 
 func (NavigateWindowCommand) CommandID() CommandID { return CommandWindowNavigate }
 
-// CloseWindowCommand retains retired request fields through v0.7.0.
 type CloseWindowCommand struct {
 	WindowID WindowID   `json:"window_id"`
-	Minimize bool       `json:"minimize,omitzero"`
 	Scope    CloseScope `json:"scope,omitempty"`
 }
 
@@ -164,27 +151,6 @@ const (
 	CloseScopeLeft   CloseScope = "left"
 	CloseScopeAll    CloseScope = "all"
 )
-
-type GroupWindowsCommand struct {
-	TargetWindowID WindowID   `json:"target_window_id"`
-	WindowIDs      []WindowID `json:"window_ids"`
-	InsertIndex    *int       `json:"insert_index,omitzero"`
-}
-
-func (GroupWindowsCommand) CommandID() CommandID { return CommandWindowStackGroup }
-
-type ReorderStackCommand struct {
-	WindowID WindowID `json:"window_id"`
-	Index    int      `json:"index"`
-}
-
-func (ReorderStackCommand) CommandID() CommandID { return CommandWindowStackReorder }
-
-type SetStackActiveCommand struct {
-	WindowID WindowID `json:"window_id"`
-}
-
-func (SetStackActiveCommand) CommandID() CommandID { return CommandWindowStackSetActive }
 
 type PinWindowCommand struct {
 	WindowID WindowID `json:"window_id"`
@@ -216,15 +182,14 @@ func (FocusWindowCommand) CommandID() CommandID { return CommandWindowFocus }
 type DropPlacement string
 
 const (
-	DropTab      DropPlacement = "tab"
-	DropFloating DropPlacement = "floating"
-	DropBefore   DropPlacement = "before"
-	DropAfter    DropPlacement = "after"
-	DropLeft     DropPlacement = "left"
-	DropRight    DropPlacement = "right"
-	DropTop      DropPlacement = "top"
-	DropBottom   DropPlacement = "bottom"
-	DropCenter   DropPlacement = "center"
+	DropTab    DropPlacement = "tab"
+	DropBefore DropPlacement = "before"
+	DropAfter  DropPlacement = "after"
+	DropLeft   DropPlacement = "left"
+	DropRight  DropPlacement = "right"
+	DropTop    DropPlacement = "top"
+	DropBottom DropPlacement = "bottom"
+	DropCenter DropPlacement = "center"
 )
 
 type MoveWindowCommand struct {
@@ -233,19 +198,10 @@ type MoveWindowCommand struct {
 	TargetWindowID       *WindowID
 	TargetTabID          *TabID
 	Placement            DropPlacement
-	FloatingRect         *NormalizedRect
 	MoveGroup            bool
 }
 
 func (MoveWindowCommand) CommandID() CommandID { return CommandWindowMove }
-
-// ResizeWindowCommand is a deprecated no-op accepted through v0.7.
-type ResizeWindowCommand struct {
-	WindowID WindowID
-	Frame    NormalizedRect
-}
-
-func (ResizeWindowCommand) CommandID() CommandID { return CommandWindowResize }
 
 type SwapWindowsCommand struct {
 	FirstWindowID  WindowID
@@ -254,24 +210,12 @@ type SwapWindowsCommand struct {
 
 func (SwapWindowsCommand) CommandID() CommandID { return CommandWindowSwap }
 
-type ToggleFloatingCommand struct {
-	WindowID     WindowID
-	FloatingRect *NormalizedRect
-}
-
-func (ToggleFloatingCommand) CommandID() CommandID { return CommandWindowToggleFloating }
-
-type ZoomWindowCommand struct{ WindowID WindowID }
-
-func (ZoomWindowCommand) CommandID() CommandID { return CommandWindowZoom }
-
 type Arrangement string
 
 const (
 	ArrangementHorizontal Arrangement = "horizontal"
 	ArrangementVertical   Arrangement = "vertical"
 	ArrangementGrid       Arrangement = "grid"
-	ArrangementStack      Arrangement = "stack"
 	// ArrangementMainStack gives the first participant the main column and
 	// splits the remaining participants vertically in the side column.
 	ArrangementMainStack Arrangement = "main_stack"
@@ -281,11 +225,7 @@ type ArrangeLayoutCommand struct {
 	DesktopID   DesktopID
 	WindowIDs   []WindowID
 	Arrangement Arrangement
-	Frame       NormalizedRect
-	GroupID     GroupID
 	ResourceID  string
-	// KeepFrames is ignored at the compatibility boundary through v0.7.
-	KeepFrames bool
 }
 
 func (ArrangeLayoutCommand) CommandID() CommandID { return CommandLayoutArrange }
@@ -298,23 +238,8 @@ type ResizeLayoutCommand struct {
 
 func (ResizeLayoutCommand) CommandID() CommandID { return CommandLayoutResize }
 
-// GroupFrameEdit assigns one group frame inside an atomic multi-group resize.
-type GroupFrameEdit struct {
-	GroupID GroupID
-	Frame   NormalizedRect
-}
-
-// FrameResizeLayoutCommand is a deprecated no-op accepted through v0.7.
-type FrameResizeLayoutCommand struct {
-	DesktopID DesktopID
-	Edits     []GroupFrameEdit
-}
-
-func (FrameResizeLayoutCommand) CommandID() CommandID { return CommandLayoutFrameResize }
-
 type BalanceLayoutCommand struct {
 	TabID   *TabID
-	GroupID *GroupID
 	SplitID *NodeID
 }
 
@@ -334,46 +259,32 @@ func (ReplaceLayoutCommand) CommandID() CommandID { return CommandLayoutReplace 
 
 // ChangeSet names the entities affected by one command.
 type ChangeSet struct {
-	TabIDs         []TabID     `json:"tab_ids,omitempty"`
-	TabSplit       []TabID     `json:"tab_split,omitempty"`
-	TabUnsplit     []TabID     `json:"tab_unsplit,omitempty"`
-	DesktopIDs     []DesktopID `json:"desktop_ids,omitempty"`
-	WindowIDs      []WindowID  `json:"window_ids,omitempty"`
-	GroupIDs       []GroupID   `json:"group_ids,omitempty"       deprecated:"true"`
-	NodeIDs        []NodeID    `json:"node_ids,omitempty"`
-	ClientIDs      []ClientID  `json:"client_ids,omitempty"`
-	StackGrouped   []NodeID    `json:"stack_grouped,omitempty"   deprecated:"true"`
-	StackUngrouped []NodeID    `json:"stack_ungrouped,omitempty" deprecated:"true"`
+	TabIDs     []TabID     `json:"tab_ids,omitempty"`
+	TabSplit   []TabID     `json:"tab_split,omitempty"`
+	TabUnsplit []TabID     `json:"tab_unsplit,omitempty"`
+	DesktopIDs []DesktopID `json:"desktop_ids,omitempty"`
+	WindowIDs  []WindowID  `json:"window_ids,omitempty"`
+	NodeIDs    []NodeID    `json:"node_ids,omitempty"`
+	ClientIDs  []ClientID  `json:"client_ids,omitempty"`
 }
 
 // Result reports one applied or no-op command.
 type Result struct {
-	Deprecations []Deprecation `json:"deprecations"`
-	Snapshot     Snapshot      `json:"snapshot"`
-	Applied      bool          `json:"applied"`
-	Changes      ChangeSet     `json:"changes"`
-	Diagnostics  []Diagnostic  `json:"diagnostics,omitempty"`
-	Client       *ClientView   `json:"client,omitzero"`
-	RebasedFrom  *Revision     `json:"rebased_from,omitzero"`
+	Snapshot    Snapshot     `json:"snapshot"`
+	Applied     bool         `json:"applied"`
+	Changes     ChangeSet    `json:"changes"`
+	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
+	Client      *ClientView  `json:"client,omitzero"`
+	RebasedFrom *Revision    `json:"rebased_from,omitzero"`
 }
 
 // Preview reports a validated proposal without a durable write.
 type Preview struct {
-	Deprecations []Deprecation `json:"deprecations"`
-	Snapshot     Snapshot      `json:"snapshot"`
-	Changed      bool          `json:"changed"`
-	Changes      ChangeSet     `json:"changes"`
-	Diagnostics  []Diagnostic  `json:"diagnostics,omitempty"`
-	Client       *ClientView   `json:"client,omitzero"`
-}
-
-// Public app aliases are removed in v0.5.0.
-func (spec WindowSpec) canonicalApp() WindowSpec {
-	if replacement, retired := RetiredApp(spec.App); retired {
-		spec.Route = RewriteRetiredAppRoute(spec.App, spec.Route)
-		spec.App = replacement
-	}
-	return spec
+	Snapshot    Snapshot     `json:"snapshot"`
+	Changed     bool         `json:"changed"`
+	Changes     ChangeSet    `json:"changes"`
+	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
+	Client      *ClientView  `json:"client,omitzero"`
 }
 
 type ReorderTabCommand struct {

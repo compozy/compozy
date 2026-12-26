@@ -297,7 +297,7 @@ function ProfileSettings({
 }: {
   api: BrowserSettingsApi;
   scope: BrowserScope;
-  profiles: UseQueryResult<OperationResponse<"browserProfiles", 200>>;
+  profiles: UseQueryResult<OperationResponse<"browserProfilesForProfile", 200>>;
   preferences: ReturnType<typeof useBrowserPreferences>;
   denied: boolean;
 }) {

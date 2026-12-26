@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -1350,6 +1351,217 @@ func TestSettingsRuntimeSurfaceMCPServerRuntimeStatus(t *testing.T) {
 
 	// Invariant: passive MCP status never probes and only reuses fresh observations of the same identity.
 	// Owner: daemon Settings runtime; canonical suite: MCPServerRuntimeStatus.
+	t.Run("Should share a background probe after the first reader disconnects", func(t *testing.T) {
+		t.Parallel()
+		surface := &settingsRuntimeSurface{digestKey: []byte("test installation key")}
+		surface.mcpStatusCache.start(t.Context())
+		target := globalMCPTestTarget("docs")
+		definition := compozyconfig.MCPServer{
+			Name: "docs", Transport: compozyconfig.MCPServerTransportHTTP, URL: "https://example.com/mcp",
+		}
+		entered := make(chan struct{}, 2)
+		release := make(chan struct{})
+		done := make(chan error, 2)
+		var calls atomic.Int64
+		probe := func(ctx context.Context) {
+			calls.Add(1)
+			entered <- struct{}{}
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+			done <- ctx.Err()
+		}
+		first, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		for index, reader := range []context.Context{first, t.Context()} {
+			status, err := surface.MCPServerRefreshingRuntimeStatus(reader, target, definition, probe)
+			if err != nil || !status.Checking || status.ObservedAt != nil {
+				t.Fatalf("reader %d = %+v, %v", index, status, err)
+			}
+			if index == 0 {
+				<-entered
+				cancel()
+			}
+		}
+		close(release)
+		if err := <-done; err != nil || calls.Load() != 1 {
+			t.Fatalf("probes = %d, error = %v", calls.Load(), err)
+		}
+	})
+
+	t.Run("Should bound background discovery and discard queued work after an identity change", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			surface := &settingsRuntimeSurface{
+				digestKey:         []byte("test installation key"),
+				mcpAuthGeneration: mcpauth.NewMutationGeneration(),
+			}
+			workers := daemonRuntimeWorkers{mcpStatusRefresh: surface.mcpStatusCache.start(t.Context())}
+			const limit = settingspkg.MaxConcurrentMCPRuntimeProbes
+			started := make(chan string, limit+2)
+			schedule := func(name string) {
+				t.Helper()
+				target := globalMCPTestTarget(name)
+				definition := compozyconfig.MCPServer{Name: name, Command: "fixture"}
+				status, err := surface.MCPServerRefreshingRuntimeStatus(
+					t.Context(),
+					target,
+					definition,
+					func(probe context.Context) {
+						started <- name
+						<-probe.Done()
+					},
+				)
+				if err != nil || !status.Checking {
+					t.Fatalf("schedule %s = %+v, %v", name, status, err)
+				}
+				synctest.Wait()
+			}
+			for i := range limit {
+				schedule(fmt.Sprintf("docs-%d", i))
+			}
+			schedule("old-auth")
+			schedule("next")
+			if got := len(started); got != limit {
+				t.Fatalf("concurrent probes = %d, want %d", got, limit)
+			}
+			for range limit {
+				<-started
+			}
+			if _, err := surface.mcpAuthGeneration.Advance(globalMCPTestTarget("old-auth")); err != nil {
+				t.Fatal(err)
+			}
+			surface.InvalidateMCPServerRuntimeStatus(globalMCPTestTarget("docs-0"))
+			synctest.Wait()
+			if len(started) != 1 || <-started != "next" {
+				t.Fatal("a queued probe used old credentials or the next probe did not start")
+			}
+			schedule("pending-shutdown")
+			var errs []error
+			workers.shutdown(t.Context(), &errs)
+			if len(errs) > 0 || len(started) != 0 || len(surface.mcpStatusCache.refreshing) != 0 {
+				t.Fatalf("shutdown started queued work or retained active probes: %v", errs)
+			}
+			scheduleAfterStop, err := surface.MCPServerRefreshingRuntimeStatus(
+				t.Context(),
+				globalMCPTestTarget("stopped"),
+				compozyconfig.MCPServer{Name: "stopped", Command: "fixture"},
+				func(context.Context) { t.Error("probe started after shutdown") },
+			)
+			if err != nil || scheduleAfterStop.Checking {
+				t.Fatalf("after shutdown = %+v, %v", scheduleAfterStop, err)
+			}
+		})
+	})
+
+	t.Run("Should discard old observations after two intervals or a server switch", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			surface := &settingsRuntimeSurface{digestKey: []byte("test installation key")}
+			cache := &surface.mcpStatusCache
+			cache.start(t.Context())
+			target := globalMCPTestTarget("docs")
+			server := compozyconfig.MCPServer{Name: "docs", Command: "fixture"}
+			key, err := surface.mcpStatusKey(t.Context(), target, server)
+			if err != nil {
+				t.Fatal(err)
+			}
+			observed := time.Now()
+			cache.entries = map[settingsMCPStatusKey]settingsMCPStatusEntry{
+				key: {status: readyMCPRuntimeStatus(2, "test"), observedAt: observed},
+			}
+			probe := func(ctx context.Context) { <-ctx.Done() }
+			now := observed.Add(defaultSettingsMCPStatusMaxAge)
+			surface.now = func() time.Time { return now }
+			status, err := surface.MCPServerRefreshingRuntimeStatus(t.Context(), target, server, probe)
+			if err != nil || !status.Checking || status.ObservedAt == nil || !status.ObservedAt.Equal(observed) ||
+				status.State != settingspkg.MCPServerRuntimeStateReady {
+				t.Fatalf("first stale interval = %+v, %v", status, err)
+			}
+			synctest.Wait()
+			now = observed.Add(2 * defaultSettingsMCPStatusMaxAge)
+			status, err = surface.MCPServerRefreshingRuntimeStatus(t.Context(), target, server, probe)
+			if err != nil || !status.Checking || status.ObservedAt != nil ||
+				status.State != settingspkg.MCPServerRuntimeStateUnknown {
+				t.Fatalf("expired observation = %+v, %v", status, err)
+			}
+			surface.InvalidateMCPServerRuntimeStatus(target)
+			synctest.Wait()
+			now = observed
+			status, err = surface.MCPServerCachedRuntimeStatus(t.Context(), target, server)
+			if err != nil || status.State != settingspkg.MCPServerRuntimeStateUnknown ||
+				status.Reason != "not_observed" {
+				t.Fatalf("after switch = %+v, %v", status, err)
+			}
+		})
+	})
+
+	for _, tc := range []struct {
+		name       string
+		invalidate string
+		want       settingspkg.MCPServerRuntimeState
+	}{
+		{"Should reject an in-flight live observation after invalidation of the same server", "docs", settingspkg.MCPServerRuntimeStateUnknown},
+		{"Should retain an in-flight live observation after invalidation of another server", "other", settingspkg.MCPServerRuntimeStateReady},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			started, resume := make(chan struct{}), make(chan struct{})
+			pause := sync.OnceFunc(func() {
+				close(started)
+				<-resume
+			})
+			release := sync.OnceFunc(func() { close(resume) })
+			defer release()
+			handler := mcp.NewStreamableHTTPHandler(
+				func(*http.Request) *mcp.Server { return newSettingsMCPTestServer() },
+				&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: true},
+			)
+			endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				pause()
+				handler.ServeHTTP(w, r)
+			}))
+			t.Cleanup(endpoint.Close)
+			target := globalMCPTestTarget("docs")
+			definition := compozyconfig.MCPServer{
+				Name:      "docs",
+				Transport: compozyconfig.MCPServerTransportHTTP,
+				URL:       endpoint.URL,
+			}
+			surface := &settingsRuntimeSurface{digestKey: []byte("test installation key")}
+			type result struct {
+				status settingspkg.MCPServerRuntimeStatus
+				err    error
+			}
+			done := make(chan result, 1)
+			go func() {
+				status, err := surface.CheckMCPServerRuntime(t.Context(), target, definition)
+				done <- result{status, err}
+			}()
+			select {
+			case <-started:
+			case early := <-done:
+				t.Fatalf("live probe ended before discovery: %+v", early)
+			}
+			surface.InvalidateMCPServerRuntimeStatus(globalMCPTestTarget(tc.invalidate))
+			release()
+			if live := <-done; live.err != nil || live.status.State != settingspkg.MCPServerRuntimeStateReady {
+				t.Fatalf("live probe = %+v", live)
+			}
+			cached, err := surface.MCPServerCachedRuntimeStatus(t.Context(), target, definition)
+			if err != nil || cached.State != tc.want {
+				t.Fatalf("cached status = %+v, error = %v, want %s", cached, err, tc.want)
+			}
+			if _, err := surface.MCPServerRuntimeStatus(t.Context(), target, definition); err != nil {
+				t.Fatal(err)
+			}
+			cached, err = surface.MCPServerCachedRuntimeStatus(t.Context(), target, definition)
+			if err != nil || cached.State != settingspkg.MCPServerRuntimeStateReady || cached.ObservedAt == nil {
+				t.Fatalf("new observation = %+v, error = %v", cached, err)
+			}
+		})
+	}
 	t.Run("Should reuse bounded observations without network and invalidate changed identities", func(t *testing.T) {
 		t.Parallel()
 		var requests atomic.Int64
@@ -1394,6 +1606,12 @@ func TestSettingsRuntimeSurfaceMCPServerRuntimeStatus(t *testing.T) {
 			t.Fatalf("explicit status=%+v, %v", status, err)
 		}
 		passive(settingspkg.MCPServerRuntimeStateReady)
+		cached, err := surface.MCPServerRefreshingRuntimeStatus(t.Context(), target, definition, func(context.Context) {
+			t.Error("a fresh observation must not start a probe")
+		})
+		if err != nil || cached.Checking || cached.ObservedAt == nil || !cached.ObservedAt.Equal(now) {
+			t.Fatalf("cached observation = %+v, %v", cached, err)
+		}
 		observation := health.Begin(health.ResolveKey(runtime))
 		health.RecordFailure(observation, errors.New("live discovery failed"))
 		passive(settingspkg.MCPServerRuntimeStateRuntimeUnavailable)
@@ -1455,9 +1673,21 @@ func TestSettingsRuntimeSurfaceMCPServerRuntimeStatus(t *testing.T) {
 		if err != nil || status.State != settingspkg.MCPServerRuntimeStateUnknown {
 			t.Fatalf("approved passive status=%+v, %v", status, err)
 		}
+		key, err := surface.mcpStatusKey(t.Context(), target, req.Server)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if _, err := consent.ApproveMCP(t.Context(), req, "", true); err != nil {
 			t.Fatal(err)
 		}
+		// A queued refresh can receive a worker slot only after approval has changed.
+		surface.mcpStatusCache.start(t.Context())
+		surface.mcpStatusCache.workers = make(chan struct{}, 1)
+		ctx, cancel := context.WithCancel(surface.mcpStatusCache.lifetime)
+		defer cancel()
+		surface.refreshMCPStatus(ctx, key, req.Server, func(context.Context) {
+			t.Fatal("refresh ran after approval was revoked")
+		}, &settingsMCPStatusRefresh{cancel: cancel})
 		status, err = surface.MCPServerCachedRuntimeStatus(t.Context(), target, req.Server)
 		if err != nil || status.State != mcpWaitingApproval {
 			t.Fatalf("revoked=%+v, %v", status, err)

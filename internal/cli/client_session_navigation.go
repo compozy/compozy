@@ -41,6 +41,7 @@ type SessionSearchAllQuery struct {
 	Workspace string
 	Archive   string
 	Later     string
+	Badge     string
 	Limit     int
 }
 
@@ -57,6 +58,7 @@ func (c *daemonClient) SearchSessions(
 	setTrimmedValue(values, cliWorkspaceIDKey, query.Workspace)
 	setTrimmedValue(values, sessionSearchArchiveFlag, query.Archive)
 	setTrimmedValue(values, sessionSearchLaterFlag, query.Later)
+	setTrimmedValue(values, "badge", query.Badge)
 	err := c.doJSON(ctx, http.MethodGet, "/api/sessions/search", values, nil, &result)
 	return result, err
 }

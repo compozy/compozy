@@ -52,6 +52,7 @@ type ToolApprovalRecord = contract.ToolApprovalPayload
 
 // ToolQuery captures operator scope filters for registry and toolset commands.
 type ToolQuery struct {
+	Summary     bool
 	WorkspaceID string
 	SessionID   string
 	AgentName   string
@@ -135,7 +136,11 @@ func (e *toolAPIError) PartialToolResult() *toolspkg.ToolResult {
 
 func (c *daemonClient) ListTools(ctx context.Context, query ToolQuery) (ToolsResponseRecord, error) {
 	var response ToolsResponseRecord
-	if err := c.doJSON(ctx, http.MethodGet, "/api/tools", toolValues(query), nil, &response); err != nil {
+	values := toolValues(query)
+	if query.Summary {
+		values.Set("view", "summary")
+	}
+	if err := c.doJSON(ctx, http.MethodGet, "/api/tools", values, nil, &response); err != nil {
 		return ToolsResponseRecord{}, err
 	}
 	return response, nil

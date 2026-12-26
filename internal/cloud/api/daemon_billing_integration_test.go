@@ -73,14 +73,8 @@ func TestDaemonBilling(t *testing.T) {
 			const computer remoteproto.ComputerID = "cmp_lifecycle"
 			computerKey := f.db.SeedControlComputer(t, accountID, computer, f.clock.Now())
 			link := remotetest.AuthenticateControl(t, f.replica, computer, computerKey)
-			if initial := readLifecycleLease(
-				t,
-				f,
-				link,
-			); !slices.Contains(
-				initial.AllowedRoutes,
-				remoteproto.RouteCloud,
-			) {
+			initial := readLifecycleLease(t, f, link, 0)
+			if !slices.Contains(initial.AllowedRoutes, remoteproto.RouteCloud) {
 				t.Fatalf("the linked computer did not receive the Pro lease: %+v", initial)
 			}
 
@@ -106,7 +100,11 @@ func TestDaemonBilling(t *testing.T) {
 					f.clock.Advance(2 * time.Minute)
 				}
 			}
-			if lease := readLifecycleLease(t, f, link); len(lease.AllowedRoutes) != 0 {
+			lease := readLifecycleLease(t, f, link, initial.SecurityEpoch)
+			if lease.Sequence <= initial.Sequence {
+				t.Fatalf("deletion lease sequence %d did not advance past %d", lease.Sequence, initial.Sequence)
+			}
+			if len(lease.AllowedRoutes) != 0 {
 				t.Fatalf("deleting account still received an access lease: %+v", lease)
 			}
 			stripe.FailDeletion(false)
@@ -423,13 +421,20 @@ func readHostedBilling(ctx context.Context, client *http.Client, method, target 
 	return authReply{Response: result, body: raw}, errors.Join(err, result.Body.Close())
 }
 
-func readLifecycleLease(t *testing.T, f authFixture, link *websocket.Conn) remoteproto.EntitlementLease {
+func readLifecycleLease(
+	t *testing.T, f authFixture, link *websocket.Conn, previousEpoch uint64,
+) remoteproto.EntitlementLease {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
+	acknowledged := previousEpoch
 	for {
 		message := remotetest.ReadControlMessage(t, link, time.Until(deadline))
 		switch message.Type {
 		case remoteproto.ControlSnapshot:
+			if message.SecurityEpoch <= acknowledged {
+				t.Fatalf("snapshot epoch %d did not advance past %d", message.SecurityEpoch, acknowledged)
+			}
+			acknowledged = message.SecurityEpoch
 			remotetest.SendControl(
 				t,
 				link,
@@ -448,6 +453,14 @@ func readLifecycleLease(t *testing.T, f authFixture, link *websocket.Conn) remot
 			lease, err := verifier.VerifyLease(t.Context(), token, f.clock.Now())
 			if err != nil {
 				t.Fatal(err)
+			}
+			if lease.SecurityEpoch != acknowledged || message.SecurityEpoch != acknowledged {
+				t.Fatalf("lease epoch %d, frame epoch %d, acknowledged epoch %d",
+					lease.SecurityEpoch, message.SecurityEpoch, acknowledged)
+			}
+			// A computer-change event can queue another signed lease before the deletion snapshot.
+			if acknowledged == previousEpoch {
+				continue
 			}
 			return lease
 		}

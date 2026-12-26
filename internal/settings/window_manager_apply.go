@@ -7,7 +7,7 @@ import (
 )
 
 // windowManagerWriteBase is what a window-manager write is measured against. A user-scope write
-// has no inherited layer and stores the whole section. A project-scope write stores only its
+// has no inherited layer and preserves unchanged shortcut tables. A project-scope write stores only its
 // delta: scalar and gap keys that differ from what the project inherits without its own layer,
 // and the keymap, global shortcuts and aliases only when the request changes them.
 type windowManagerWriteBase struct {
@@ -56,12 +56,15 @@ func applyWindowManagerSettings(
 	}
 	project := base.inherited != nil
 	current := base.current.WindowManager
-	if !project || !sameWindowManagerMap(current.Shortcuts, settings.Shortcuts) {
+	localChanged := !sameWindowManagerMap(current.Shortcuts, settings.Shortcuts)
+	globalChanged := !sameWindowManagerMap(current.GlobalShortcuts, settings.GlobalShortcuts)
+	// Saved global chords can also contribute local bindings. Leave both tables intact on a behavior change.
+	if localChanged || (!project && globalChanged) {
 		if err := writeWindowManagerShortcuts(editor, settings); err != nil {
 			return err
 		}
 	}
-	if !project || !sameWindowManagerMap(current.GlobalShortcuts, settings.GlobalShortcuts) {
+	if globalChanged || (!project && localChanged) {
 		globalValues := make(map[string]any, len(settings.GlobalShortcuts))
 		for commandID, chord := range settings.GlobalShortcuts {
 			globalValues[commandID] = chord

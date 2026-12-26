@@ -1,3 +1,4 @@
+import type { ToolSummariesResponse } from "@compozy/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { expectFetchRequest, mockJsonResponse } from "@/test/fetch-test-utils";
@@ -11,6 +12,7 @@ import {
   fetchAgentHeartbeat,
   fetchAgentHeartbeatHistory,
   fetchAgentHeartbeatStatus,
+  fetchAgentTools,
   putAgentHeartbeat,
   rollbackAgentHeartbeat,
   validateAgentHeartbeat,
@@ -73,6 +75,51 @@ afterEach(() => {
 });
 
 describe("agent-heartbeat-api", () => {
+  it("maps tool summaries without full schemas or policy details", async () => {
+    const summary = {
+      count: 1,
+      total: 1,
+      has_more: false,
+      tools: [
+        {
+          descriptor: {
+            tool_id: "mcp__mail__send",
+            display_title: "Send mail",
+            access: "write",
+            check_in_writable: true,
+            source: { kind: "mcp", owner: "mail" },
+            backend: { kind: "mcp", mcp_server: "mail" },
+          },
+          decision: { callable: true },
+          availability: {
+            authorized: true,
+            available: true,
+            conflicted: false,
+            enabled: true,
+            executable: true,
+            registered: true,
+          },
+        },
+      ],
+    } satisfies ToolSummariesResponse;
+    mockJsonResponse(summary, {
+      headers: { "Content-Type": "application/vnd.compozy.tool-summary+json" },
+    });
+    await expect(fetchAgentTools("coder", "ws_alpha", undefined, "design")).resolves.toEqual([
+      {
+        tool_id: "mcp__mail__send",
+        title: "Send mail",
+        access: "write",
+        check_in_writable: true,
+        backend: "mcp",
+        server: "mail",
+      },
+    ]);
+    await expectFetchRequest({
+      path: "/api/tools?view=summary&agent_name=coder&workspace_id=ws_alpha&profile=design",
+    });
+  });
+
   it.each([undefined, "open-design"])(
     "Should fetch heartbeat with workspace_id and profile %s",
     async profile => {

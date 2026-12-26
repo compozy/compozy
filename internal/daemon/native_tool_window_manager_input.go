@@ -84,25 +84,21 @@ type windowManagerDesktopDeleteInput struct {
 }
 
 type windowManagerWindowListInput struct {
-	WorkspaceID      string `json:"workspace,omitempty"`
-	DesktopID        string `json:"desktop_id,omitempty"`
-	IncludeMinimized bool   `json:"include_minimized,omitzero"`
+	WorkspaceID string `json:"workspace,omitempty"`
+	DesktopID   string `json:"desktop_id,omitempty"`
 }
 
 type windowManagerWindowOpenPayload struct {
-	Activate            *bool                         `json:"activate,omitempty"`
-	BesideWindowID      string                        `json:"beside_window_id,omitempty"`
-	WindowID            string                        `json:"window_id,omitempty"`
-	App                 string                        `json:"app,omitempty"`
-	InstanceKey         string                        `json:"instance_key,omitempty"`
-	DesktopID           string                        `json:"desktop_id,omitempty"`
-	Route               *windowmanager.RouteIntent    `json:"route,omitzero"`
-	FloatingRect        *windowmanager.NormalizedRect `json:"floating_rect,omitzero"`
-	InsertTiled         bool                          `json:"insert_tiled,omitzero"`
-	InsertEdge          string                        `json:"insert_edge,omitempty"`
-	Floating            bool                          `json:"floating,omitzero"`
-	StackTargetWindowID string                        `json:"stack_target_window_id,omitempty"`
-	RestoreWindowID     string                        `json:"restore_window_id,omitempty"`
+	Activate            *bool                      `json:"activate,omitempty"`
+	BesideWindowID      string                     `json:"beside_window_id,omitempty"`
+	WindowID            string                     `json:"window_id,omitempty"`
+	App                 string                     `json:"app,omitempty"`
+	InstanceKey         string                     `json:"instance_key,omitempty"`
+	DesktopID           string                     `json:"desktop_id,omitempty"`
+	Route               *windowmanager.RouteIntent `json:"route,omitzero"`
+	InsertTiled         bool                       `json:"insert_tiled,omitzero"`
+	InsertEdge          string                     `json:"insert_edge,omitempty"`
+	StackTargetWindowID string                     `json:"stack_target_window_id,omitempty"`
 }
 
 type windowManagerWindowNavigatePayload struct {
@@ -123,24 +119,12 @@ type windowManagerWindowOpenInput struct {
 
 type windowManagerWindowClosePayload struct {
 	WindowID string `json:"window_id"`
-	Minimize bool   `json:"minimize,omitzero"`
 	Scope    string `json:"scope,omitempty"`
 }
 
 type windowManagerWindowCloseInput struct {
 	windowManagerMutationInput
 	windowManagerWindowClosePayload
-}
-
-type windowManagerWindowGroupPayload struct {
-	TargetWindowID string   `json:"target_window_id"`
-	WindowIDs      []string `json:"window_ids"`
-	InsertIndex    *int     `json:"insert_index,omitzero"`
-}
-
-type windowManagerWindowGroupInput struct {
-	windowManagerMutationInput
-	windowManagerWindowGroupPayload
 }
 
 type windowManagerWindowReorderPayload struct {
@@ -190,13 +174,12 @@ type windowManagerWindowFocusInput struct {
 }
 
 type windowManagerWindowMovePayload struct {
-	TargetTabID          string                        `json:"target_tab_id,omitempty"`
-	WindowID             string                        `json:"window_id"`
-	DestinationDesktopID string                        `json:"destination_desktop_id"`
-	TargetWindowID       string                        `json:"target_window_id,omitempty"`
-	Placement            string                        `json:"placement,omitempty"`
-	FloatingRect         *windowmanager.NormalizedRect `json:"floating_rect,omitzero"`
-	MoveGroup            bool                          `json:"move_group,omitzero"`
+	TargetTabID          string  `json:"target_tab_id,omitempty"`
+	WindowID             string  `json:"window_id"`
+	DestinationDesktopID string  `json:"destination_desktop_id"`
+	TargetWindowID       string  `json:"target_window_id,omitempty"`
+	Placement            *string `json:"placement,omitempty"`
+	MoveGroup            bool    `json:"move_group,omitzero"`
 }
 
 func (payload windowManagerWindowMovePayload) validate() error {
@@ -211,16 +194,6 @@ type windowManagerWindowMoveInput struct {
 	windowManagerWindowMovePayload
 }
 
-type windowManagerWindowResizePayload struct {
-	WindowID string                       `json:"window_id"`
-	Frame    windowmanager.NormalizedRect `json:"frame"`
-}
-
-type windowManagerWindowResizeInput struct {
-	windowManagerMutationInput
-	windowManagerWindowResizePayload
-}
-
 type windowManagerWindowSwapPayload struct {
 	FirstWindowID  string `json:"first_window_id"`
 	SecondWindowID string `json:"second_window_id"`
@@ -231,25 +204,6 @@ type windowManagerWindowSwapInput struct {
 	windowManagerWindowSwapPayload
 }
 
-type windowManagerWindowFloatPayload struct {
-	WindowID     string                        `json:"window_id"`
-	FloatingRect *windowmanager.NormalizedRect `json:"floating_rect,omitzero"`
-}
-
-type windowManagerWindowFloatInput struct {
-	windowManagerMutationInput
-	windowManagerWindowFloatPayload
-}
-
-type windowManagerWindowZoomPayload struct {
-	WindowID string `json:"window_id"`
-}
-
-type windowManagerWindowZoomInput struct {
-	windowManagerMutationInput
-	windowManagerWindowZoomPayload
-}
-
 type windowManagerLayoutPreviewInput struct {
 	windowManagerMutationInput
 	CommandID windowmanager.CommandID `json:"command_id"`
@@ -257,13 +211,10 @@ type windowManagerLayoutPreviewInput struct {
 }
 
 type windowManagerLayoutArrangePayload struct {
-	DesktopID   string                        `json:"desktop_id"`
-	WindowIDs   []string                      `json:"window_ids"`
-	Arrangement string                        `json:"arrangement"`
-	Frame       *windowmanager.NormalizedRect `json:"frame,omitzero"`
-	GroupID     string                        `json:"group_id,omitempty"`
-	ResourceID  string                        `json:"resource_id,omitempty"`
-	KeepFrames  bool                          `json:"keep_frames,omitzero"`
+	DesktopID   string   `json:"desktop_id"`
+	WindowIDs   []string `json:"window_ids"`
+	Arrangement string   `json:"arrangement"`
+	ResourceID  string   `json:"resource_id,omitempty"`
 }
 
 type windowManagerLayoutArrangeInput struct {
@@ -282,24 +233,8 @@ type windowManagerLayoutResizeInput struct {
 	windowManagerLayoutResizePayload
 }
 
-type windowManagerGroupFrameEditPayload struct {
-	GroupID string                       `json:"group_id"`
-	Frame   windowmanager.NormalizedRect `json:"frame"`
-}
-
-type windowManagerLayoutFrameResizePayload struct {
-	DesktopID string                               `json:"desktop_id"`
-	Edits     []windowManagerGroupFrameEditPayload `json:"edits"`
-}
-
-type windowManagerLayoutFrameResizeInput struct {
-	windowManagerMutationInput
-	windowManagerLayoutFrameResizePayload
-}
-
 type windowManagerLayoutBalancePayload struct {
 	TabID   string `json:"tab_id,omitempty"`
-	GroupID string `json:"group_id,omitempty"`
 	SplitID string `json:"split_id,omitempty"`
 }
 

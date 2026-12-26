@@ -111,7 +111,6 @@ func cloneRouteSearch(search RouteSearch) RouteSearch {
 func cloneClientView(view ClientView) ClientView {
 	view.FocusedWindowID = clonePointer(view.FocusedWindowID)
 	view.FocusOrder = append([]WindowID(nil), view.FocusOrder...)
-	view.StackActive = cloneStackActive(view.StackActive)
 	view.ActiveTab = maps.Clone(view.ActiveTab)
 	view.GlobalShortcuts = CloneGlobalShortcutRegistrations(view.GlobalShortcuts)
 	if view.PaletteContext.DestinationIntent != nil {
@@ -119,15 +118,6 @@ func cloneClientView(view ClientView) ClientView {
 		view.PaletteContext.DestinationIntent = &destination
 	}
 	return view
-}
-
-func cloneStackActive(values map[NodeID]WindowID) map[NodeID]WindowID {
-	if values == nil {
-		return nil
-	}
-	cloned := make(map[NodeID]WindowID, len(values))
-	maps.Copy(cloned, values)
-	return cloned
 }
 
 func cloneHistory(history History) History {
@@ -198,11 +188,8 @@ func cloneChangeSet(changes ChangeSet) ChangeSet {
 	changes.TabUnsplit = append([]TabID(nil), changes.TabUnsplit...)
 	changes.DesktopIDs = append([]DesktopID(nil), changes.DesktopIDs...)
 	changes.WindowIDs = append([]WindowID(nil), changes.WindowIDs...)
-	changes.GroupIDs = append([]GroupID(nil), changes.GroupIDs...)
 	changes.NodeIDs = append([]NodeID(nil), changes.NodeIDs...)
 	changes.ClientIDs = append([]ClientID(nil), changes.ClientIDs...)
-	changes.StackGrouped = append([]NodeID(nil), changes.StackGrouped...)
-	changes.StackUngrouped = append([]NodeID(nil), changes.StackUngrouped...)
 	return changes
 }
 

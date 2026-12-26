@@ -16,6 +16,8 @@ import type {
   CreateSessionData,
   CreateSessionResponse,
   SessionPayload,
+  ToolSummariesResponse,
+  ToolsResponse,
 } from "../generated/sdk/types.gen.js";
 import type { SseOperationId } from "../events.js";
 import type { UIMessageChunk } from "../prompt.js";
@@ -169,6 +171,70 @@ describe("connect and generated resources", () => {
     await expect(client.loops.listLoopExecutionsAggregate()).rejects.toBeInstanceOf(
       CompozyUnavailableError
     );
+  });
+
+  it("preserves the full descriptor for default, filtered and explicit full tool lists", async () => {
+    const schema = { type: "object", properties: {} };
+    const { client, requests } = await connected(() =>
+      Response.json({
+        tools: [{ descriptor: { input_schema: schema } }],
+        count: 1,
+        total: 1,
+        has_more: false,
+      })
+    );
+    const defaults = await client.tools.listTools();
+    const filtered = await client.tools.listTools({ query: { workspace_id: "workspace" } });
+    const full = await client.tools.listTools({ query: { view: "full" } });
+    expectTypeOf(defaults).toEqualTypeOf<ToolsResponse>();
+    expectTypeOf(filtered).toEqualTypeOf<ToolsResponse>();
+    expectTypeOf(full).toEqualTypeOf<ToolsResponse>();
+    expect(defaults.tools[0]?.descriptor.input_schema).toEqual(schema);
+    expect(filtered).toEqual(defaults);
+    expect(full).toEqual(defaults);
+    expect(new URL(requests[0]!.url).searchParams.has("view")).toBe(false);
+    expect(new URL(requests[1]!.url).searchParams.get("workspace_id")).toBe("workspace");
+    expect(new URL(requests[2]!.url).searchParams.get("view")).toBe("full");
+  });
+
+  it("narrows a summary view and preserves the union for dynamic tool lists", async () => {
+    const summary = {
+      tools: [],
+      count: 0,
+      total: 0,
+      has_more: false,
+    } satisfies ToolSummariesResponse;
+    const { client, requests } = await connected(() =>
+      Response.json(summary, {
+        headers: { "Content-Type": "application/vnd.compozy.tool-summary+json" },
+      })
+    );
+    const result = await client.tools.listTools({ query: { view: "summary" } });
+    expectTypeOf(result).toEqualTypeOf<ToolSummariesResponse>();
+    const readView = (view: "full" | "summary") => client.tools.listTools({ query: { view } });
+    const dynamic = await readView("summary");
+    expectTypeOf(dynamic).toEqualTypeOf<ToolsResponse | ToolSummariesResponse>();
+    expectTypeOf<OperationResponse<"listTools", 200>>().toEqualTypeOf<
+      ToolsResponse | ToolSummariesResponse
+    >();
+    expect(new URL(requests[0]!.url).searchParams.get("view")).toBe("summary");
+    expect(result).toEqual(summary);
+    expect(dynamic).toEqual(summary);
+  });
+
+  it("preserves the generated nonthrowing option for each list view", async () => {
+    const { client } = await connected(() =>
+      Response.json({ error: "not_found" }, { status: 404 })
+    );
+    const defaults = await client.tools.listTools({ throwOnError: false });
+    const summary = await client.tools.listTools({
+      query: { view: "summary" },
+      throwOnError: false,
+    });
+    expectTypeOf(defaults).toEqualTypeOf<ToolsResponse | undefined>();
+    expectTypeOf(summary).toEqualTypeOf<ToolSummariesResponse | undefined>();
+    expect(defaults).toBeUndefined();
+    expect(summary).toBeUndefined();
   });
 
   it("preserves generated operation names, request typing, and OpenAPI response helpers", async () => {

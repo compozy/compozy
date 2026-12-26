@@ -1559,13 +1559,11 @@ func TestWorkspaceMCPConsent(t *testing.T) {
 			ProfileID:     store.DefaultProfileID,
 			ResourceID:    "workspace-server",
 		}
-		if err := requireMCPSourceConsent(
-			t.Context(),
-			state,
-			source,
-		); err == nil ||
-			!strings.Contains(err.Error(), "was removed from CompozyOS") {
-			t.Fatalf("removed error=%v", err)
+		removed, err := mcpSourceAdmission(t.Context(), state, toolspkg.Scope{
+			ProfileID: source.ProfileID, WorkspaceID: source.WorkspaceID,
+		}, source)
+		if err != nil || removed.Admitted {
+			t.Fatalf("removed source admission=%+v, err=%v", removed, err)
 		}
 		restored, err := consent.MCPConsent(t.Context(), req)
 		if err != nil || !restored.Admitted {

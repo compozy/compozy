@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -207,6 +208,30 @@ func TestValidateHookDeclRejectsIllegalAutonomyMatcherField(t *testing.T) {
 
 func TestNormalizeHookDeclClonesMutableFields(t *testing.T) {
 	t.Parallel()
+	t.Run("Should clone placement, fields and every reference in a matcher", func(t *testing.T) {
+		t.Parallel()
+		source := HookDecl{
+			Name: "publish", Event: HookToolPreCall, Command: "report", Args: []string{"--all"},
+			HookPlacement: &HookPlacement{ProfileID: "p", ShadowedWorkspaces: []string{"workspace"}},
+			Env:           map[string]string{"mode": "json"}, SecretEnv: map[string]string{"key": "vault-ref"},
+			Metadata: map[string]string{"owner": "agents"}, Enabled: new(true),
+			Matcher: HookMatcher{ToolReadOnly: new(true), CompactionMatcher: &CompactionMatcher{Trigger: "auto"},
+				Autonomy: &AutonomyMatcher{TaskID: "task"}},
+		}
+		cloned := source.Clone()
+		if !reflect.DeepEqual(cloned, source) {
+			t.Fatalf("clone differs from source: %#v", cloned)
+		}
+		cloned.ShadowedWorkspaces[0], cloned.Args[0] = "changed", "other"
+		cloned.Env["mode"], cloned.SecretEnv["key"], cloned.Metadata["owner"] = "text", "other", "changed"
+		*cloned.Matcher.ToolReadOnly, *cloned.Enabled = false, false
+		cloned.Matcher.Trigger, cloned.Matcher.Autonomy.TaskID = "forced", "new"
+		if source.ShadowedWorkspaces[0] != "workspace" || source.Args[0] != "--all" ||
+			source.Env["mode"] != "json" || source.SecretEnv["key"] != "vault-ref" || source.Metadata["owner"] != "agents" ||
+			!*source.Matcher.ToolReadOnly || !*source.Enabled || source.Matcher.Trigger != "auto" || source.Matcher.Autonomy.TaskID != "task" {
+			t.Fatalf("clone changed its source: %#v", source)
+		}
+	})
 	t.Run("Should isolate mutable declaration and placement fields", func(t *testing.T) {
 		t.Parallel()
 		env := map[string]string{"A": "1"}

@@ -94,20 +94,12 @@ export const settingsWindowManagerSectionFixture: SettingsWindowManagerSection =
     focus_policy: "click_directional",
     focus_wrap: true,
     focus_follows_pointer: false,
-    // Retired keys, at the fixed values the daemon serves until v0.8.0: the
-    // generated payload still requires them; the client parser drops them and
-    // no domain config or save holds them.
-    raise_on_focus: false,
-    drag_away_policy: "window",
-    group_move_modifier: "none",
     swap_modifier: "shift",
     history_limit: 100,
     nav_stack_limit: 50,
     closed_entry_limit: 20,
     desktop_transition: "slide",
     gaps: { inner: 0, top: 0, right: 0, bottom: 0, left: 0 },
-    snap: { edge_band: 0, corner_reach: 0, exit_slack: 0, repeat_ratios: [] },
-    bindings: { top_center: "none", bottom_center: "none" },
     shortcuts: { "window.tab.new": ["meta+Digit3"] },
     global_shortcuts: { "palette.summon.global": "meta+shift+Space" },
   },

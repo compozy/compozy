@@ -2312,6 +2312,52 @@ func TestManagerRecoveryAndReservation(t *testing.T) {
 		}
 	})
 
+	t.Run("Should accept new telemetry but reject changed files after the delete preview", func(t *testing.T) {
+		t.Parallel()
+		manager, db, _ := newTestManager(t)
+		ctx := t.Context()
+		profile, err := manager.Create(ctx, CreateInput{Name: "telemetry-race"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan, err := manager.PrepareDelete(ctx, profile.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.WriteEventSummary(ctx, store.EventSummary{
+			ID: "after-preview", ProfileID: profile.ID, Type: "settings.changed", Timestamp: time.Now(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		updated, err := manager.PrepareDelete(ctx, profile.Name)
+		if err != nil || updated.Removed.EventSummaries != plan.Removed.EventSummaries+1 ||
+			updated.Revision != plan.Revision {
+			t.Fatalf("telemetry changed the plan revision: plan = %+v, updated = %+v, err = %v", plan, updated, err)
+		}
+		dir := filepath.Join(manager.profileDir(profile.Name), "agents")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "new.md"), []byte("agent"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := manager.Delete(ctx, profile.Name, plan.Revision); !errors.Is(err, ErrPlanStale) {
+			t.Fatalf("delete after file change = %v", err)
+		}
+		current, err := manager.PrepareDelete(ctx, profile.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.WriteEventSummary(ctx, store.EventSummary{
+			ID: "after-final-preview", ProfileID: profile.ID, Type: "settings.changed", Timestamp: time.Now(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		result, err := manager.Delete(ctx, profile.Name, current.Revision)
+		if err != nil || result.Removed.EventSummaries != current.Removed.EventSummaries+1 {
+			t.Fatalf("delete = %+v, err = %v", result, err)
+		}
+	})
 	t.Run("Should retry telemetry removal before completing profile deletion", func(t *testing.T) {
 		t.Parallel()
 		manager, db, home := newTestManager(t)

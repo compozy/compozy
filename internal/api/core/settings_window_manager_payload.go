@@ -121,9 +121,6 @@ func settingsWindowManagerConfigPayload(
 		FocusPolicy:         contract.SettingsWindowFocusPolicy(cfg.FocusPolicy),
 		FocusWrap:           cfg.FocusWrap,
 		FocusFollowsPointer: cfg.FocusFollowsPointer,
-		RaiseOnFocus:        false,
-		DragAwayPolicy:      contract.SettingsWindowDragAwayPolicyWindow,
-		GroupMoveModifier:   contract.SettingsWindowDragModifierNone,
 		SwapModifier:        contract.SettingsWindowDragModifier(cfg.SwapModifier),
 		HistoryLimit:        cfg.HistoryLimit,
 		NavStackLimit:       cfg.NavStackLimit,
@@ -135,11 +132,6 @@ func settingsWindowManagerConfigPayload(
 			Right:  cfg.Gaps.Right,
 			Bottom: cfg.Gaps.Bottom,
 			Left:   cfg.Gaps.Left,
-		},
-		// Neutral wire values keep v0.6 readers compatible until v0.8.0.
-		Snap: contract.SettingsWindowManagerSnapPayload{RepeatRatios: []float64{}},
-		Bindings: contract.SettingsWindowManagerBindingPayload{
-			TopCenter: contract.SettingsWindowBindingActionNone, BottomCenter: contract.SettingsWindowBindingActionNone,
 		},
 		Shortcuts:       requiredWindowManagerShortcutsPayload(cfg.Shortcuts),
 		GlobalShortcuts: windowmanager.CloneGlobalShortcutMap(cfg.GlobalShortcuts),
@@ -181,10 +173,6 @@ func windowManagerConfigFromPayload(
 		},
 		Shortcuts:       windowmanager.CloneShortcutMap(payload.Shortcuts),
 		GlobalShortcuts: windowmanager.CloneGlobalShortcutMap(payload.GlobalShortcuts),
-	}
-	if value.NewWindowPolicy == compozyconfig.WindowNewPolicyFloating {
-		windowmanager.WarnRetiredConfigKey("new_window_policy", true)
-		value.NewWindowPolicy = compozyconfig.WindowNewPolicyTab
 	}
 	if err := value.Validate(); err != nil {
 		return compozyconfig.WindowManagerConfig{}, NewSettingsValidationError(err)

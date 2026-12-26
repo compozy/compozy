@@ -73,25 +73,31 @@ FROM terminal_recordings
 WHERE id = sqlc.arg(id);
 
 -- name: ListExpiredTerminalArtifacts :many
-SELECT id, path FROM terminal_artifacts
+SELECT id, path, expires_at FROM terminal_artifacts
 WHERE expires_at <= sqlc.arg(expires_at)
-ORDER BY id;
+  AND (expires_at > sqlc.narg(after_expires_at)
+    OR (expires_at = sqlc.narg(after_expires_at) AND id > sqlc.arg(after_id))
+    OR sqlc.narg(after_expires_at) IS NULL)
+ORDER BY expires_at, id LIMIT sqlc.arg(batch_size);
 
 -- name: CountOtherTerminalArtifactPathRefs :one
 SELECT COUNT(*) FROM terminal_artifacts
-WHERE path = sqlc.arg(path) AND id <> sqlc.arg(id);
+WHERE path IN (sqlc.arg(path), sqlc.arg(alias_path)) AND id <> sqlc.arg(id);
 
 -- name: DeleteTerminalArtifact :exec
 DELETE FROM terminal_artifacts WHERE id = sqlc.arg(id);
 
 -- name: ListExpiredTerminalRecordings :many
-SELECT id, path FROM terminal_recordings
+SELECT id, path, expires_at FROM terminal_recordings
 WHERE expires_at <= sqlc.arg(expires_at)
-ORDER BY id;
+  AND (expires_at > sqlc.narg(after_expires_at)
+    OR (expires_at = sqlc.narg(after_expires_at) AND id > sqlc.arg(after_id))
+    OR sqlc.narg(after_expires_at) IS NULL)
+ORDER BY expires_at, id LIMIT sqlc.arg(batch_size);
 
 -- name: CountOtherTerminalRecordingPathRefs :one
 SELECT COUNT(*) FROM terminal_recordings
-WHERE path = sqlc.arg(path) AND id <> sqlc.arg(id);
+WHERE path IN (sqlc.arg(path), sqlc.arg(alias_path)) AND id <> sqlc.arg(id);
 
 -- name: DeleteTerminalRecording :exec
 DELETE FROM terminal_recordings WHERE id = sqlc.arg(id);
@@ -99,6 +105,4 @@ DELETE FROM terminal_recordings WHERE id = sqlc.arg(id);
 -- name: ClearExpiredTerminalRecordingLinks :exec
 UPDATE terminal_commands
 SET recording_id = NULL
-WHERE recording_id IN (
-  SELECT id FROM terminal_recordings WHERE expires_at <= sqlc.arg(expires_at)
-);
+WHERE recording_id IN (sqlc.slice(recording_ids));

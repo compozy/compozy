@@ -5785,23 +5785,6 @@
         ],
         "type": "object"
       },
-      "BindingsConfig": {
-        "deprecated": true,
-        "description": "Deprecated: accepted and ignored; remove before v0.8.0.",
-        "properties": {
-          "bottom_center": {
-            "type": "string"
-          },
-          "top_center": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "bottom_center",
-          "top_center"
-        ],
-        "type": "object"
-      },
       "Block": {
         "properties": {
           "block": {
@@ -8342,38 +8325,8 @@
             },
             "type": "array"
           },
-          "group_ids": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "items": {
-              "deprecated": true,
-              "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-              "type": "string"
-            },
-            "type": "array"
-          },
           "node_ids": {
             "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "stack_grouped": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "items": {
-              "deprecated": true,
-              "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "stack_ungrouped": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "items": {
-              "deprecated": true,
-              "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
               "type": "string"
             },
             "type": "array"
@@ -11888,16 +11841,6 @@
             "minimum": 0,
             "type": "integer"
           },
-          "stack_active": {
-            "additionalProperties": {
-              "deprecated": true,
-              "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-              "type": "string"
-            },
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "type": "object"
-          },
           "workspace_id": {
             "type": "string"
           }
@@ -11913,7 +11856,6 @@
           "kind",
           "palette_context",
           "presentation_revision",
-          "stack_active",
           "workspace_id"
         ],
         "type": "object"
@@ -11957,20 +11899,13 @@
               "window.close",
               "window.focus",
               "window.move",
-              "window.resize",
               "window.swap",
-              "window.toggle_floating",
-              "window.zoom",
-              "window.stack.group",
-              "window.stack.reorder",
-              "window.stack.set_active",
               "window.pin",
               "window.reopen",
               "window.tab.reorder",
               "window.tab.activate",
               "layout.arrange",
               "layout.resize",
-              "layout.frame_resize",
               "layout.balance",
               "layout.undo",
               "layout.redo",
@@ -12307,6 +12242,7 @@
             ]
           },
           "deprecations": {
+            "deprecated": true,
             "items": {
               "$ref": "#/components/schemas/Deprecation"
             },
@@ -12352,6 +12288,7 @@
             ]
           },
           "deprecations": {
+            "deprecated": true,
             "items": {
               "$ref": "#/components/schemas/Deprecation"
             },
@@ -29291,35 +29228,6 @@
         },
         "required": [
           "tokens"
-        ],
-        "type": "object"
-      },
-      "NormalizedRect": {
-        "deprecated": true,
-        "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-        "properties": {
-          "height": {
-            "format": "double",
-            "type": "number"
-          },
-          "width": {
-            "format": "double",
-            "type": "number"
-          },
-          "x": {
-            "format": "double",
-            "type": "number"
-          },
-          "y": {
-            "format": "double",
-            "type": "number"
-          }
-        },
-        "required": [
-          "height",
-          "width",
-          "x",
-          "y"
         ],
         "type": "object"
       },
@@ -48326,9 +48234,6 @@
               "window_manager.window.moved",
               "window_manager.window.opened",
               "window_manager.window.closed",
-              "window_manager.stack.grouped",
-              "window_manager.stack.ungrouped",
-              "window_manager.stack.activated",
               "worktree.pre_create",
               "worktree.pre_remove",
               "worktree.created",
@@ -49374,6 +49279,9 @@
       },
       "SettingsMCPServerRuntimeStatusPayload": {
         "properties": {
+          "checking": {
+            "type": "boolean"
+          },
           "configured": {
             "type": "boolean"
           },
@@ -49385,6 +49293,11 @@
           },
           "initialized": {
             "type": "boolean"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
           },
           "probe": {
             "type": "string"
@@ -52278,34 +52191,6 @@
         ],
         "type": "object"
       },
-      "SettingsWindowManagerBindingPayload": {
-        "additionalProperties": false,
-        "deprecated": true,
-        "description": "Deprecated: accepted and ignored; remove before v0.8.0.",
-        "properties": {
-          "bottom_center": {
-            "enum": [
-              "none",
-              "reserved",
-              "zoom"
-            ],
-            "type": "string"
-          },
-          "top_center": {
-            "enum": [
-              "none",
-              "reserved",
-              "zoom"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "bottom_center",
-          "top_center"
-        ],
-        "type": "object"
-      },
       "SettingsWindowManagerCommandPayload": {
         "additionalProperties": false,
         "properties": {
@@ -52333,15 +52218,6 @@
       "SettingsWindowManagerConfigPayload": {
         "additionalProperties": false,
         "properties": {
-          "bindings": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/SettingsWindowManagerBindingPayload"
-              }
-            ],
-            "deprecated": true,
-            "description": "Deprecated: accepted and ignored; remove before v0.8.0."
-          },
           "closed_entry_limit": {
             "type": "integer"
           },
@@ -52350,15 +52226,6 @@
               "slide",
               "crossfade",
               "instant"
-            ],
-            "type": "string"
-          },
-          "drag_away_policy": {
-            "deprecated": true,
-            "description": "Deprecated: accepted and ignored; remove before v0.8.0.",
-            "enum": [
-              "window",
-              "group"
             ],
             "type": "string"
           },
@@ -52384,18 +52251,6 @@
             },
             "type": "object"
           },
-          "group_move_modifier": {
-            "deprecated": true,
-            "description": "Deprecated: accepted and ignored; remove before v0.8.0.",
-            "enum": [
-              "alt",
-              "control",
-              "meta",
-              "shift",
-              "none"
-            ],
-            "type": "string"
-          },
           "history_limit": {
             "type": "integer"
           },
@@ -52403,18 +52258,11 @@
             "type": "integer"
           },
           "new_window_policy": {
-            "description": "Deprecated value \"floating\": translated to \"tab\"; removed in v0.8.0.",
             "enum": [
-              "floating",
               "beside_focus",
               "tab"
             ],
             "type": "string"
-          },
-          "raise_on_focus": {
-            "deprecated": true,
-            "description": "Deprecated: accepted and ignored; remove before v0.8.0.",
-            "type": "boolean"
           },
           "shortcuts": {
             "additionalProperties": {
@@ -52439,15 +52287,6 @@
             ],
             "type": "string"
           },
-          "snap": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/SettingsWindowManagerSnapPayload"
-              }
-            ],
-            "deprecated": true,
-            "description": "Deprecated: accepted and ignored; remove before v0.8.0."
-          },
           "swap_modifier": {
             "enum": [
               "alt",
@@ -52460,23 +52299,18 @@
           }
         },
         "required": [
-          "bindings",
           "closed_entry_limit",
           "desktop_transition",
-          "drag_away_policy",
           "focus_follows_pointer",
           "focus_policy",
           "focus_wrap",
           "gaps",
           "global_shortcuts",
-          "group_move_modifier",
           "history_limit",
           "nav_stack_limit",
           "new_window_policy",
-          "raise_on_focus",
           "shortcuts",
           "small_viewport_policy",
-          "snap",
           "swap_modifier"
         ],
         "type": "object"
@@ -52840,36 +52674,6 @@
           "global_shortcuts",
           "scope",
           "section"
-        ],
-        "type": "object"
-      },
-      "SettingsWindowManagerSnapPayload": {
-        "additionalProperties": false,
-        "deprecated": true,
-        "description": "Deprecated: accepted and ignored; remove before v0.8.0.",
-        "properties": {
-          "corner_reach": {
-            "type": "integer"
-          },
-          "edge_band": {
-            "type": "integer"
-          },
-          "exit_slack": {
-            "type": "integer"
-          },
-          "repeat_ratios": {
-            "items": {
-              "format": "double",
-              "type": "number"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "corner_reach",
-          "edge_band",
-          "exit_slack",
-          "repeat_ratios"
         ],
         "type": "object"
       },
@@ -53530,38 +53334,6 @@
         },
         "required": [
           "skills"
-        ],
-        "type": "object"
-      },
-      "SnapConfig": {
-        "deprecated": true,
-        "description": "Deprecated: accepted and ignored; remove before v0.8.0.",
-        "properties": {
-          "corner_reach": {
-            "format": "double",
-            "type": "number"
-          },
-          "edge_band": {
-            "format": "double",
-            "type": "number"
-          },
-          "exit_slack": {
-            "format": "double",
-            "type": "number"
-          },
-          "repeat_ratios": {
-            "items": {
-              "format": "double",
-              "type": "number"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "corner_reach",
-          "edge_band",
-          "exit_slack",
-          "repeat_ratios"
         ],
         "type": "object"
       },
@@ -54239,10 +54011,12 @@
             "type": "string"
           },
           "wait": {
-            "nullable": true,
             "type": "boolean"
           }
         },
+        "required": [
+          "wait"
+        ],
         "type": "object"
       },
       "StopWhenSpec": {
@@ -58496,6 +58270,186 @@
         ],
         "type": "object"
       },
+      "ToolSummariesResponse": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/ToolSummary"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "has_more",
+          "tools",
+          "total"
+        ],
+        "type": "object"
+      },
+      "ToolSummary": {
+        "properties": {
+          "availability": {
+            "$ref": "#/components/schemas/ToolAvailabilityPayload"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/ToolSummaryDecision"
+          },
+          "descriptor": {
+            "$ref": "#/components/schemas/ToolSummaryDescriptor"
+          }
+        },
+        "required": [
+          "availability",
+          "decision",
+          "descriptor"
+        ],
+        "type": "object"
+      },
+      "ToolSummaryDecision": {
+        "properties": {
+          "callable": {
+            "type": "boolean"
+          },
+          "reason_codes": {
+            "items": {
+              "enum": [
+                "approval_canceled",
+                "approval_rejected",
+                "approval_required",
+                "approval_timed_out",
+                "approval_token_expired",
+                "approval_token_mismatch",
+                "approval_token_missing",
+                "approval_token_replayed",
+                "approval_unreachable",
+                "backend_not_executable",
+                "backend_unhealthy",
+                "call_canceled",
+                "call_timed_out",
+                "config_path_not_found",
+                "conflicted_id",
+                "conflicted_sanitized_name",
+                "dependency_missing",
+                "extension_capability_missing",
+                "extension_inactive",
+                "extension_runtime_mismatch",
+                "generation_fenced",
+                "handler_missing",
+                "hook_denied",
+                "id_empty",
+                "id_empty_segment",
+                "id_invalid_format",
+                "id_too_long",
+                "input_request_already_answered",
+                "input_request_limit_reached",
+                "input_request_not_found",
+                "input_request_requires_hidden_input",
+                "input_request_superseded",
+                "invalid_cwd",
+                "journal_unavailable",
+                "loop_source_immutable",
+                "loop_version_conflict",
+                "mcp_auth_expired",
+                "mcp_auth_invalid",
+                "mcp_auth_refresh_failed",
+                "mcp_auth_required",
+                "mcp_auth_unconfigured",
+                "mcp_unreachable",
+                "policy_denied",
+                "profile_archived",
+                "profile_selection_conflict",
+                "profile_session_conflict",
+                "profile_unavailable",
+                "recording_already_started",
+                "recording_not_active",
+                "recording_unavailable",
+                "reserved_conflict",
+                "reserved_namespace",
+                "result_budget_exceeded",
+                "result_persistence_failed",
+                "runtime_descriptor_mismatch",
+                "runtime_descriptor_missing",
+                "schema_invalid",
+                "secret_metadata",
+                "session_denied",
+                "session_required",
+                "skill_definition_invalid",
+                "skill_resource_not_found",
+                "slow_consumer",
+                "source_disabled",
+                "spawn_budget_exhausted",
+                "subscriber_limit_reached",
+                "terminal_activity_changed",
+                "terminal_exited",
+                "terminal_expired",
+                "terminal_interactive_unavailable",
+                "terminal_limit_reached",
+                "terminal_not_found",
+                "terminal_not_interactive",
+                "terminal_requires_workspace",
+                "ticket_expired",
+                "ticket_invalid",
+                "timeout_out_of_range",
+                "tool_artifact_corrupt",
+                "tool_artifact_not_found",
+                "tool_unknown",
+                "toolset_cycle",
+                "toolset_unknown",
+                "visibility_denied",
+                "worktree_missing",
+                "worktree_not_found",
+                "worktree_not_ready"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "callable"
+        ],
+        "type": "object"
+      },
+      "ToolSummaryDescriptor": {
+        "properties": {
+          "access": {
+            "type": "string"
+          },
+          "backend": {
+            "$ref": "#/components/schemas/ToolBackendRefPayload"
+          },
+          "check_in_writable": {
+            "type": "boolean"
+          },
+          "display_title": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ToolSourceRefPayload"
+          },
+          "tool_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "access",
+          "backend",
+          "check_in_writable",
+          "source",
+          "tool_id"
+        ],
+        "type": "object"
+      },
       "ToolsResponse": {
         "properties": {
           "count": {
@@ -60898,31 +60852,16 @@
         "additionalProperties": false,
         "properties": {
           "arrangement": {
-            "description": "Deprecated value \"stack\": translated to adjacent tabs; removed in v0.8.0.",
             "enum": [
               "horizontal",
               "vertical",
               "grid",
-              "stack",
               "main_stack"
             ],
             "type": "string"
           },
           "desktop_id": {
             "type": "string"
-          },
-          "frame": {
-            "$ref": "#/components/schemas/NormalizedRect"
-          },
-          "group_id": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "type": "string"
-          },
-          "keep_frames": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "type": "boolean"
           },
           "resource_id": {
             "type": "string"
@@ -60944,12 +60883,6 @@
       "WindowManagerBalanceLayoutPayload": {
         "additionalProperties": false,
         "properties": {
-          "group_id": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "nullable": true,
-            "type": "string"
-          },
           "split_id": {
             "nullable": true,
             "type": "string"
@@ -61107,16 +61040,6 @@
             "minimum": 0,
             "type": "integer"
           },
-          "stack_active": {
-            "additionalProperties": {
-              "deprecated": true,
-              "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-              "type": "string"
-            },
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "type": "object"
-          },
           "workspace_id": {
             "type": "string"
           }
@@ -61132,7 +61055,6 @@
           "kind",
           "palette_context",
           "presentation_revision",
-          "stack_active",
           "workspace_id"
         ],
         "type": "object"
@@ -61159,11 +61081,6 @@
       "WindowManagerCloseWindowPayload": {
         "additionalProperties": false,
         "properties": {
-          "minimize": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "type": "boolean"
-          },
           "scope": {
             "enum": [
               "tab",
@@ -61634,168 +61551,6 @@
               },
               "command_id": {
                 "enum": [
-                  "window.stack.group"
-                ],
-                "type": "string"
-              },
-              "expected_revision": {
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": "integer"
-              },
-              "origin": {
-                "type": "string"
-              },
-              "payload": {
-                "$ref": "#/components/schemas/WindowManagerGroupWindowsPayload"
-              },
-              "rebase": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/WindowManagerRebaseGuard"
-                  },
-                  {
-                    "enum": [
-                      null
-                    ],
-                    "nullable": true
-                  }
-                ]
-              },
-              "workspace_id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "actor",
-              "command_id",
-              "expected_revision",
-              "origin",
-              "payload",
-              "workspace_id"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "actor": {
-                "$ref": "#/components/schemas/WindowManagerActor"
-              },
-              "client_id": {
-                "nullable": true,
-                "type": "string"
-              },
-              "command_id": {
-                "enum": [
-                  "window.stack.reorder"
-                ],
-                "type": "string"
-              },
-              "expected_revision": {
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": "integer"
-              },
-              "origin": {
-                "type": "string"
-              },
-              "payload": {
-                "$ref": "#/components/schemas/WindowManagerReorderStackPayload"
-              },
-              "rebase": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/WindowManagerRebaseGuard"
-                  },
-                  {
-                    "enum": [
-                      null
-                    ],
-                    "nullable": true
-                  }
-                ]
-              },
-              "workspace_id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "actor",
-              "command_id",
-              "expected_revision",
-              "origin",
-              "payload",
-              "workspace_id"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "actor": {
-                "$ref": "#/components/schemas/WindowManagerActor"
-              },
-              "client_id": {
-                "nullable": true,
-                "type": "string"
-              },
-              "command_id": {
-                "enum": [
-                  "window.stack.set_active"
-                ],
-                "type": "string"
-              },
-              "expected_revision": {
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": "integer"
-              },
-              "origin": {
-                "type": "string"
-              },
-              "payload": {
-                "$ref": "#/components/schemas/WindowManagerSetStackActivePayload"
-              },
-              "rebase": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/WindowManagerRebaseGuard"
-                  },
-                  {
-                    "enum": [
-                      null
-                    ],
-                    "nullable": true
-                  }
-                ]
-              },
-              "workspace_id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "actor",
-              "command_id",
-              "expected_revision",
-              "origin",
-              "payload",
-              "workspace_id"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "actor": {
-                "$ref": "#/components/schemas/WindowManagerActor"
-              },
-              "client_id": {
-                "nullable": true,
-                "type": "string"
-              },
-              "command_id": {
-                "enum": [
                   "window.tab.reorder"
                 ],
                 "type": "string"
@@ -61809,7 +61564,7 @@
                 "type": "string"
               },
               "payload": {
-                "$ref": "#/components/schemas/WindowManagerReorderStackPayload"
+                "$ref": "#/components/schemas/WindowManagerReorderTabPayload"
               },
               "rebase": {
                 "oneOf": [
@@ -61863,115 +61618,7 @@
                 "type": "string"
               },
               "payload": {
-                "$ref": "#/components/schemas/WindowManagerSetStackActivePayload"
-              },
-              "rebase": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/WindowManagerRebaseGuard"
-                  },
-                  {
-                    "enum": [
-                      null
-                    ],
-                    "nullable": true
-                  }
-                ]
-              },
-              "workspace_id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "actor",
-              "command_id",
-              "expected_revision",
-              "origin",
-              "payload",
-              "workspace_id"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "actor": {
-                "$ref": "#/components/schemas/WindowManagerActor"
-              },
-              "client_id": {
-                "nullable": true,
-                "type": "string"
-              },
-              "command_id": {
-                "enum": [
-                  "window.resize"
-                ],
-                "type": "string"
-              },
-              "expected_revision": {
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": "integer"
-              },
-              "origin": {
-                "type": "string"
-              },
-              "payload": {
-                "$ref": "#/components/schemas/WindowManagerResizeWindowPayload"
-              },
-              "rebase": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/WindowManagerRebaseGuard"
-                  },
-                  {
-                    "enum": [
-                      null
-                    ],
-                    "nullable": true
-                  }
-                ]
-              },
-              "workspace_id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "actor",
-              "command_id",
-              "expected_revision",
-              "origin",
-              "payload",
-              "workspace_id"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "actor": {
-                "$ref": "#/components/schemas/WindowManagerActor"
-              },
-              "client_id": {
-                "nullable": true,
-                "type": "string"
-              },
-              "command_id": {
-                "enum": [
-                  "layout.frame_resize"
-                ],
-                "type": "string"
-              },
-              "expected_revision": {
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": "integer"
-              },
-              "origin": {
-                "type": "string"
-              },
-              "payload": {
-                "$ref": "#/components/schemas/WindowManagerFrameResizeLayoutPayload"
+                "$ref": "#/components/schemas/WindowManagerActivateTabPayload"
               },
               "rebase": {
                 "oneOf": [
@@ -62242,114 +61889,6 @@
               },
               "payload": {
                 "$ref": "#/components/schemas/WindowManagerSwapWindowsPayload"
-              },
-              "rebase": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/WindowManagerRebaseGuard"
-                  },
-                  {
-                    "enum": [
-                      null
-                    ],
-                    "nullable": true
-                  }
-                ]
-              },
-              "workspace_id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "actor",
-              "command_id",
-              "expected_revision",
-              "origin",
-              "payload",
-              "workspace_id"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "actor": {
-                "$ref": "#/components/schemas/WindowManagerActor"
-              },
-              "client_id": {
-                "nullable": true,
-                "type": "string"
-              },
-              "command_id": {
-                "enum": [
-                  "window.toggle_floating"
-                ],
-                "type": "string"
-              },
-              "expected_revision": {
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": "integer"
-              },
-              "origin": {
-                "type": "string"
-              },
-              "payload": {
-                "$ref": "#/components/schemas/WindowManagerToggleFloatingPayload"
-              },
-              "rebase": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/WindowManagerRebaseGuard"
-                  },
-                  {
-                    "enum": [
-                      null
-                    ],
-                    "nullable": true
-                  }
-                ]
-              },
-              "workspace_id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "actor",
-              "command_id",
-              "expected_revision",
-              "origin",
-              "payload",
-              "workspace_id"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "actor": {
-                "$ref": "#/components/schemas/WindowManagerActor"
-              },
-              "client_id": {
-                "nullable": true,
-                "type": "string"
-              },
-              "command_id": {
-                "enum": [
-                  "window.zoom"
-                ],
-                "type": "string"
-              },
-              "expected_revision": {
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": "integer"
-              },
-              "origin": {
-                "type": "string"
-              },
-              "payload": {
-                "$ref": "#/components/schemas/WindowManagerZoomWindowPayload"
               },
               "rebase": {
                 "oneOf": [
@@ -62865,20 +62404,13 @@
               "window.close",
               "window.focus",
               "window.move",
-              "window.resize",
               "window.swap",
-              "window.toggle_floating",
-              "window.zoom",
-              "window.stack.group",
-              "window.stack.reorder",
-              "window.stack.set_active",
               "window.pin",
               "window.reopen",
               "window.tab.reorder",
               "window.tab.activate",
               "layout.arrange",
               "layout.resize",
-              "layout.frame_resize",
               "layout.balance",
               "layout.undo",
               "layout.redo",
@@ -62958,63 +62490,6 @@
             "type": "string"
           }
         },
-        "type": "object"
-      },
-      "WindowManagerFrameResizeLayoutPayload": {
-        "additionalProperties": false,
-        "properties": {
-          "desktop_id": {
-            "type": "string"
-          },
-          "edits": {
-            "items": {
-              "$ref": "#/components/schemas/WindowManagerGroupFrameEditPayload"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "desktop_id",
-          "edits"
-        ],
-        "type": "object"
-      },
-      "WindowManagerGroupFrameEditPayload": {
-        "properties": {
-          "frame": {
-            "$ref": "#/components/schemas/NormalizedRect"
-          },
-          "group_id": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "WindowManagerGroupWindowsPayload": {
-        "additionalProperties": false,
-        "properties": {
-          "insert_index": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "nullable": true,
-            "type": "integer"
-          },
-          "target_window_id": {
-            "type": "string"
-          },
-          "window_ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "target_window_id",
-          "window_ids"
-        ],
         "type": "object"
       },
       "WindowManagerHeartbeatFrame": {
@@ -63234,27 +62709,12 @@
           "destination_desktop_id": {
             "type": "string"
           },
-          "floating_rect": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/NormalizedRect"
-              },
-              {
-                "enum": [
-                  null
-                ],
-                "nullable": true
-              }
-            ]
-          },
           "move_group": {
             "type": "boolean"
           },
           "placement": {
-            "description": "Deprecated value \"floating\": translated to \"tab\"; removed in v0.8.0.",
             "enum": [
               "tab",
-              "floating",
               "before",
               "after",
               "left",
@@ -63356,12 +62816,6 @@
             "nullable": true,
             "type": "boolean"
           },
-          "restore_window_id": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "nullable": true,
-            "type": "string"
-          },
           "window": {
             "$ref": "#/components/schemas/WindowManagerWindowSpecPayload"
           }
@@ -63398,20 +62852,10 @@
           "shell_desktop": {
             "type": "boolean"
           },
-          "window_floating": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "type": "boolean"
-          },
           "window_focused": {
             "type": "boolean"
           },
           "window_in_split": {
-            "type": "boolean"
-          },
-          "window_stacked": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
             "type": "boolean"
           },
           "workspace_trusted": {
@@ -63422,10 +62866,8 @@
           "desktop_window_count",
           "scope_global",
           "shell_desktop",
-          "window_floating",
           "window_focused",
           "window_in_split",
-          "window_stacked",
           "workspace_trusted"
         ],
         "type": "object"
@@ -63469,6 +62911,7 @@
             ]
           },
           "deprecations": {
+            "deprecated": true,
             "items": {
               "$ref": "#/components/schemas/Deprecation"
             },
@@ -63543,22 +62986,6 @@
         ],
         "type": "object"
       },
-      "WindowManagerReorderStackPayload": {
-        "additionalProperties": false,
-        "properties": {
-          "index": {
-            "type": "integer"
-          },
-          "window_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "index",
-          "window_id"
-        ],
-        "type": "object"
-      },
       "WindowManagerReorderTabPayload": {
         "additionalProperties": false,
         "properties": {
@@ -63608,21 +63035,6 @@
         ],
         "type": "object"
       },
-      "WindowManagerResizeWindowPayload": {
-        "additionalProperties": false,
-        "properties": {
-          "frame": {
-            "$ref": "#/components/schemas/NormalizedRect"
-          },
-          "window_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "window_id"
-        ],
-        "type": "object"
-      },
       "WindowManagerResult": {
         "additionalProperties": false,
         "properties": {
@@ -63646,6 +63058,7 @@
             ]
           },
           "deprecations": {
+            "deprecated": true,
             "items": {
               "$ref": "#/components/schemas/Deprecation"
             },
@@ -63671,18 +63084,6 @@
           "changes",
           "deprecations",
           "snapshot"
-        ],
-        "type": "object"
-      },
-      "WindowManagerSetStackActivePayload": {
-        "additionalProperties": false,
-        "properties": {
-          "window_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "window_id"
         ],
         "type": "object"
       },
@@ -63840,31 +63241,6 @@
         ],
         "type": "object"
       },
-      "WindowManagerToggleFloatingPayload": {
-        "additionalProperties": false,
-        "properties": {
-          "floating_rect": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/NormalizedRect"
-              },
-              {
-                "enum": [
-                  null
-                ],
-                "nullable": true
-              }
-            ]
-          },
-          "window_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "window_id"
-        ],
-        "type": "object"
-      },
       "WindowManagerUndoLayoutPayload": {
         "additionalProperties": false
       },
@@ -63934,14 +63310,6 @@
           "desktop_id": {
             "type": "string"
           },
-          "floating": {
-            "deprecated": true,
-            "description": "Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.",
-            "type": "boolean"
-          },
-          "floating_rect": {
-            "$ref": "#/components/schemas/NormalizedRect"
-          },
           "id": {
             "type": "string"
           },
@@ -63973,18 +63341,6 @@
           "app",
           "desktop_id",
           "route"
-        ],
-        "type": "object"
-      },
-      "WindowManagerZoomWindowPayload": {
-        "additionalProperties": false,
-        "properties": {
-          "window_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "window_id"
         ],
         "type": "object"
       },
@@ -64137,32 +63493,11 @@
       },
       "WorkspaceConfig": {
         "properties": {
-          "bindings": {
-            "deprecated": true,
-            "description": "Deprecated: accepted and ignored; remove before v0.8.0.",
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/BindingsConfig"
-              },
-              {
-                "enum": [
-                  null
-                ],
-                "nullable": true
-              }
-            ]
-          },
           "closed_entry_limit": {
             "nullable": true,
             "type": "integer"
           },
           "desktop_transition": {
-            "nullable": true,
-            "type": "string"
-          },
-          "drag_away_policy": {
-            "deprecated": true,
-            "description": "Deprecated: accepted and ignored; remove before v0.8.0.",
             "nullable": true,
             "type": "string"
           },
@@ -64191,12 +63526,6 @@
               }
             ]
           },
-          "group_move_modifier": {
-            "deprecated": true,
-            "description": "Deprecated: accepted and ignored; remove before v0.8.0.",
-            "nullable": true,
-            "type": "string"
-          },
           "history_limit": {
             "nullable": true,
             "type": "integer"
@@ -64206,15 +63535,8 @@
             "type": "integer"
           },
           "new_window_policy": {
-            "description": "Deprecated value \"floating\": translated to \"tab\"; removed in v0.8.0.",
             "nullable": true,
             "type": "string"
-          },
-          "raise_on_focus": {
-            "deprecated": true,
-            "description": "Deprecated: accepted and ignored; remove before v0.8.0.",
-            "nullable": true,
-            "type": "boolean"
           },
           "shortcuts": {
             "additionalProperties": {
@@ -64235,21 +63557,6 @@
           "small_viewport_policy": {
             "nullable": true,
             "type": "string"
-          },
-          "snap": {
-            "deprecated": true,
-            "description": "Deprecated: accepted and ignored; remove before v0.8.0.",
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SnapConfig"
-              },
-              {
-                "enum": [
-                  null
-                ],
-                "nullable": true
-              }
-            ]
           },
           "swap_modifier": {
             "nullable": true,
@@ -89905,9 +89212,6 @@
                 "window_manager.window.moved",
                 "window_manager.window.opened",
                 "window_manager.window.closed",
-                "window_manager.stack.grouped",
-                "window_manager.stack.ungrouped",
-                "window_manager.stack.activated",
                 "worktree.pre_create",
                 "worktree.pre_remove",
                 "worktree.created",
@@ -104909,6 +104213,14 @@
             }
           },
           {
+            "description": "Filter by comma-separated exact session badges before each group limit",
+            "in": "query",
+            "name": "badge",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Workspace id or path",
             "in": "query",
             "name": "workspace_id",
@@ -109502,6 +108814,18 @@
             "in": "query",
             "name": "profile",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read cached status with background refresh or wait for a live probe (default)",
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "enum": [
+                "cached",
+                "live"
+              ],
               "type": "string"
             }
           }
@@ -114826,6 +114150,18 @@
         "operationId": "listTools",
         "parameters": [
           {
+            "description": "Use summary for pickers and tables. The default is full.",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "enum": [
+                "summary",
+                "full"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Effective workspace id",
             "in": "query",
             "name": "workspace_id",
@@ -114873,19 +114209,34 @@
                 "schema": {
                   "$ref": "#/components/schemas/ToolsResponse"
                 }
+              },
+              "application/vnd.compozy.tool-summary+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolSummariesResponse"
+                }
               }
             },
-            "description": "OK"
+            "description": "The default projection includes schemas. Use view=summary to get the compact JSON representation."
+          },
+          "304": {
+            "description": "The visible registry projection has not changed"
           },
           "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ProfileErrorPayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolErrorResponse"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Invalid profile selection"
+            "description": "Invalid view or profile selection"
           },
           "404": {
             "content": {
@@ -119609,141 +118960,6 @@
         ]
       }
     },
-    "/api/workspaces/{workspace_id}/browser-journal/recent-visits": {
-      "get": {
-        "operationId": "browserRecentVisits",
-        "parameters": [
-          {
-            "description": "Browser resource identifier",
-            "in": "path",
-            "name": "workspace_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Act as this profile by name",
-            "in": "query",
-            "name": "profile",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecentVisits"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "504": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          }
-        },
-        "summary": "List up to 32 recent visits (deprecated, remove in v0.8.15)",
-        "tags": [
-          "workspaces"
-        ],
-        "x-compozy-app-access": "denied",
-        "x-compozy-transports": [
-          "http",
-          "uds"
-        ]
-      }
-    },
     "/api/workspaces/{workspace_id}/browser-login-requests": {
       "get": {
         "operationId": "browserLoginList",
@@ -119878,717 +119094,6 @@
           }
         },
         "summary": "List pending sign-in requests",
-        "tags": [
-          "workspaces"
-        ],
-        "x-compozy-app-access": "denied",
-        "x-compozy-transports": [
-          "http",
-          "uds"
-        ]
-      }
-    },
-    "/api/workspaces/{workspace_id}/browser-profiles": {
-      "get": {
-        "operationId": "browserProfiles",
-        "parameters": [
-          {
-            "description": "Browser resource identifier",
-            "in": "path",
-            "name": "workspace_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Act as this profile by name",
-            "in": "query",
-            "name": "profile",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserProfilesResult"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "504": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          }
-        },
-        "summary": "Browser profiles (deprecated, remove in v0.8.15)",
-        "tags": [
-          "workspaces"
-        ],
-        "x-compozy-app-access": "allowed",
-        "x-compozy-transports": [
-          "http",
-          "uds"
-        ]
-      },
-      "post": {
-        "operationId": "browserProfileCreate",
-        "parameters": [
-          {
-            "description": "Browser resource identifier",
-            "in": "path",
-            "name": "workspace_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Act as this profile by name",
-            "in": "query",
-            "name": "profile",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BrowserCreateProfileRequest"
-              }
-            }
-          },
-          "description": "JSON request body",
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserProfileSummary"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "504": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          }
-        },
-        "summary": "Browser profile create (deprecated, remove in v0.8.15)",
-        "tags": [
-          "workspaces"
-        ],
-        "x-compozy-app-access": "denied",
-        "x-compozy-transports": [
-          "http",
-          "uds"
-        ]
-      }
-    },
-    "/api/workspaces/{workspace_id}/browser-profiles/{id}": {
-      "delete": {
-        "operationId": "browserProfileDelete",
-        "parameters": [
-          {
-            "description": "Browser resource identifier",
-            "in": "path",
-            "name": "workspace_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Browser resource identifier",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Act as this profile by name",
-            "in": "query",
-            "name": "profile",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserClearedProfile"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "504": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          }
-        },
-        "summary": "Browser profile delete (deprecated, remove in v0.8.15)",
-        "tags": [
-          "workspaces"
-        ],
-        "x-compozy-app-access": "denied",
-        "x-compozy-transports": [
-          "http",
-          "uds"
-        ]
-      }
-    },
-    "/api/workspaces/{workspace_id}/browser-profiles/{id}/clear": {
-      "post": {
-        "operationId": "browserProfileClear",
-        "parameters": [
-          {
-            "description": "Browser resource identifier",
-            "in": "path",
-            "name": "workspace_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Browser resource identifier",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Act as this profile by name",
-            "in": "query",
-            "name": "profile",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserClearedProfile"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "504": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          }
-        },
-        "summary": "Browser profile clear (deprecated, remove in v0.8.15)",
-        "tags": [
-          "workspaces"
-        ],
-        "x-compozy-app-access": "denied",
-        "x-compozy-transports": [
-          "http",
-          "uds"
-        ]
-      }
-    },
-    "/api/workspaces/{workspace_id}/browser-profiles/{id}/clear-preview": {
-      "get": {
-        "operationId": "browserProfileClearPreview",
-        "parameters": [
-          {
-            "description": "Browser resource identifier",
-            "in": "path",
-            "name": "workspace_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Browser resource identifier",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Act as this profile by name",
-            "in": "query",
-            "name": "profile",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProfileClearResult"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "504": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          }
-        },
-        "summary": "Preview a browser profile clear (deprecated, remove in v0.8.15)",
         "tags": [
           "workspaces"
         ],
@@ -121184,427 +119689,6 @@
           "workspaces"
         ],
         "x-compozy-app-access": "allowed",
-        "x-compozy-transports": [
-          "http",
-          "uds"
-        ]
-      }
-    },
-    "/api/workspaces/{workspace_id}/browser-vault-policies": {
-      "delete": {
-        "operationId": "browserVaultDelete",
-        "parameters": [
-          {
-            "description": "Browser resource identifier",
-            "in": "path",
-            "name": "workspace_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Vault reference",
-            "in": "query",
-            "name": "ref",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Act as this profile by name",
-            "in": "query",
-            "name": "profile",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserVaultDeleted"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "504": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          }
-        },
-        "summary": "Browser vault delete (deprecated, remove in v0.8.15)",
-        "tags": [
-          "workspaces"
-        ],
-        "x-compozy-app-access": "denied",
-        "x-compozy-transports": [
-          "http",
-          "uds"
-        ]
-      },
-      "get": {
-        "operationId": "browserVaultPolicies",
-        "parameters": [
-          {
-            "description": "Browser resource identifier",
-            "in": "path",
-            "name": "workspace_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Act as this profile by name",
-            "in": "query",
-            "name": "profile",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserVaultPolicies"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "504": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          }
-        },
-        "summary": "Browser vault policies (deprecated, remove in v0.8.15)",
-        "tags": [
-          "workspaces"
-        ],
-        "x-compozy-app-access": "denied",
-        "x-compozy-transports": [
-          "http",
-          "uds"
-        ]
-      },
-      "put": {
-        "operationId": "browserVaultPut",
-        "parameters": [
-          {
-            "description": "Browser resource identifier",
-            "in": "path",
-            "name": "workspace_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Act as this profile by name",
-            "in": "query",
-            "name": "profile",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetVaultPolicyRequest"
-              }
-            }
-          },
-          "description": "JSON request body",
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VaultBrowserPolicy"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          },
-          "504": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "Browser operation failed"
-          }
-        },
-        "summary": "Browser vault put (deprecated, remove in v0.8.15)",
-        "tags": [
-          "workspaces"
-        ],
-        "x-compozy-app-access": "denied",
         "x-compozy-transports": [
           "http",
           "uds"
@@ -127972,9 +126056,6 @@
                 "window_manager.window.moved",
                 "window_manager.window.opened",
                 "window_manager.window.closed",
-                "window_manager.stack.grouped",
-                "window_manager.stack.ungrouped",
-                "window_manager.stack.activated",
                 "worktree.pre_create",
                 "worktree.pre_remove",
                 "worktree.created",
@@ -145266,7 +143347,8 @@
               }
             }
           },
-          "description": "JSON request body"
+          "description": "JSON request body",
+          "required": true
         },
         "responses": {
           "200": {
@@ -145288,9 +143370,6 @@
               }
             },
             "description": "Stop accepted"
-          },
-          "204": {
-            "description": "No Content"
           },
           "400": {
             "content": {

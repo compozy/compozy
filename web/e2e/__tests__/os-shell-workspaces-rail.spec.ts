@@ -7,6 +7,7 @@ import {
 } from "../fixtures/os-navigation";
 import {
   executeWindowManagerCommand,
+  importSavedWindows,
   openFixtureWindows,
   openSessionWindowInAuthority,
   osShellRuntimeOptions,
@@ -55,21 +56,14 @@ test("E2E-003 / E2E-005 / IT-057: retired /tasks routes redirect to /sessions, d
     await expect.poll(() => new URL(appPage.url()).pathname).toBe("/sessions");
 
     const retiredID = "e2e-retired-tasks-window";
-    await executeWindowManagerCommand(runtime, workspace.id, {
-      commandId: "window.open",
-      payload: {
-        window: {
-          id: retiredID,
-          app: "tasks",
-          route: { pathname: "/tasks/task-123", search: {} },
-          desktop_id: "desktop-default",
-        },
-      },
-    });
+    const layout = await importSavedWindows(runtime, workspace.id, [
+      { id: retiredID, app: "tasks", route: { pathname: "/tasks/task-123", search: {} } },
+    ]);
     await expect
       .poll(async () => (await windowManagerSnapshot(runtime, workspace.id)).windows[retiredID])
       .toMatchObject({
         app: "session",
+        tab_id: layout.windows[retiredID]?.tab_id,
         route: { pathname: "/sessions", search: {} },
       });
   });

@@ -19,6 +19,9 @@ import (
 )
 
 const (
+	// SessionSearchFiltersHeader advertises the filters that a remote search accepts.
+	SessionSearchFiltersHeader = "X-Compozy-Session-Search-Filters"
+
 	archiveKey     = "archive"
 	profileKey     = "profile"
 	allProfilesKey = "all_profiles"
@@ -35,7 +38,7 @@ var errSessionSearchCatalogMissing = errors.New("api: searchable session catalog
 // sessionSearchParams are the parameters of a search. The search refuses the other parameters of the
 // session list, because it cannot apply them.
 var sessionSearchParams = []string{
-	"q", limitKey, archiveKey, "later",
+	"q", limitKey, archiveKey, "later", "badge",
 	workspaceIDKey, "all_workspaces", "workspace_ids", "workspace_match",
 	profileKey, allProfilesKey,
 	"agent", "agents", "agents_match", "model", "model_match", "kind", "kind_match",
@@ -215,6 +218,7 @@ func (h *BaseHandlers) SearchSessions(c *gin.Context) {
 	}
 	// The rows need more reads after the search, and a removal can complete during them.
 	h.SessionSearchIndex.DropRemoved(&answer.Result)
+	c.Header(SessionSearchFiltersHeader, "badge")
 	c.JSON(http.StatusOK, sessionSearchResponse(&answer.Result, rows))
 }
 

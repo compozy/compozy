@@ -34,7 +34,12 @@ A operação de parada aceita `processes: "keep" | "terminate"` no corpo JSON ju
 
 Operadores podem consultar `GET /api/processes?all_workspaces=true&all_profiles=true&orphaned=true` e encerrar os processos identificados na lista, cada um com sua árvore, por `POST /api/processes/terminate` com um array `targets`. Cada grupo de sessão contém `trees` como na lista da sessão. Essa rota funciona mesmo quando a sessão original já não existe e não aceita `all`. A observação mantém os vínculos com o perfil e o workspace. O sistema nunca retorna o ambiente bruto dos processos.
 
-O resultado informa `terminated`, `already_exited`, `identity_mismatch`, `failed` ou `unproven` para cada alvo. Apenas os dois primeiros comprovam a conclusão. Cada membro verificado do grupo recebe um sinal individual pelo PID. Isso exclui processos que entraram no grupo após a inspeção. Uma solicitação bem-sucedida pode incluir um resultado sem confirmação. Inspecione cada linha. O evento persistente de auditoria é `session.processes.terminated`. Se a gravação da auditoria falhar, o sistema informa a falha após tentar encerrar os demais alvos selecionados. Se a inspeção inicial tiver uma falha transitória, o sistema registra o erro e tenta de novo. Isso não impede a inicialização do daemon nem expõe observações salvas sem verificação.
+O resultado informa `terminated`, `already_exited`, `identity_mismatch`, `failed` ou `unproven` para cada alvo. Apenas os dois primeiros comprovam a conclusão. Cada membro verificado do grupo recebe um sinal individual pelo PID. Isso exclui processos que entraram no grupo após a inspeção. Uma solicitação bem-sucedida pode incluir um resultado sem confirmação. Inspecione cada linha. O evento persistente de auditoria é `session.processes.terminated`.
+
+Se a exclusão terminar antes do encerramento dos processos, a auditoria usa o escopo original do workspace e do perfil.
+Ela registra a identidade do processo, a origem do vínculo e o resultado. Omite o ID da sessão excluída e o texto de erro.
+
+Se a gravação da auditoria falhar, o sistema informa a falha após tentar encerrar os demais alvos selecionados. Se a inspeção inicial tiver uma falha transitória, o sistema registra o erro e tenta de novo. Isso não impede a inicialização do daemon nem expõe observações salvas sem verificação.
 
 ## Atribuição e comportamento após reiniciar
 

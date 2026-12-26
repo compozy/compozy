@@ -46,13 +46,6 @@ func browserClientForOperation(deps commandDeps, op string) (browserTransport, e
 }
 
 func warnBrowserDeprecation(cmd *cobra.Command, spec browserCommandSpec) {
-	if spec.profileScoped() && cmd.Flags().Changed(workspaceFlagName) {
-		warning := commandLabel(
-			cmd,
-			"--workspace is deprecated. Omit it before v0.8.15. Browser data belongs to the CompozyOS profile.",
-		)
-		cmd.PrintErrln(warning)
-	}
 	if browserRetiredImport(spec.op) {
 		cmd.PrintErrln(commandLabel(cmd, browserRetiredImportWarning))
 	}

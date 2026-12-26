@@ -26,6 +26,18 @@ previous release, so each session database is at the older schema and projection
 real long-running home also works. The lab needs the desktop app built from the previous release
 and the app built from this change, both pointing at the lab home.
 
+Include both sessions interrupted during shutdown and completed sessions with settled files.
+Use enough interrupted sessions to exercise the long upgrade and the stall case.
+The fixed total counts verified histories, reused proofs, and histories assigned to the background worker.
+Confirm that the daemon reports nonzero `deferred_sessions` and `opened_sessions` in separate categories.
+Read a deferred session before the worker processes it. Compare its events and transcript with the previous release.
+After background maintenance, install a different build with the same migration heads and verification rules.
+Confirm that unchanged, settled histories need no database open. Change one session and repeat the restart.
+
+For a separate run, use a telemetry database at schema 00005 with enough history to rebuild its indexes.
+Confirm the desktop shows the data upgrade stage without a row count while SQLite rebuilds the indexes.
+After a successful upgrade, restart again and confirm that the same stage does not repeat for telemetry.
+
 Walk:
 
 1. Launch the new app over the seeded home. The boot window opens at 880 × 540. It reads
@@ -52,8 +64,8 @@ Walk:
    error layout with the Upgrade data step failed.
 7. The upgrade ends in the product window. `compozy app status -o json` validates against the
    schema, and every seeded session opens with its transcript.
-8. Restart the same build once more without touching any session (wait a few seconds after the product
-   opens, so the daemon saves the proofs of the upgraded files). `daemon: retained session databases
+8. Let the worker finish the queued histories and save its proofs. Restart once to refresh changed catalog rows.
+   Restart the same build again without changing a session. `daemon: retained session databases
    ready` in the daemon log reports `unchanged_sessions` equal to the retained session count and
    `opened_sessions` 0, and `observe: session reconcile complete` reports `read_sessions` 0. Prompt
    one session, restart again, and only that session is opened and read. Pin and archive a session,

@@ -3615,7 +3615,7 @@ describe("RoutingCoordinator", () => {
     // Invariant (#1653): the guard asks exactly when the edited resource would go: a route naming
     // the page the window shows (a search it does not read, a legacy path resolving to the page)
     // keeps it, another page or the catalog replaces it, a route outside the shell layout takes
-    // every window, and the shell's legacy redirects land elsewhere.
+    // every window, and a route into another app keeps the editor.
     it.each([
       ["keep", "/agents/coder/what-it-does", { ordered: "1" }, "/_app/agents/$name/$page", false],
       ["keep", "/agents/coder/what-it-does", { panel: "tools" }, "/_app/agents/$name/$page", false],
@@ -3630,7 +3630,7 @@ describe("RoutingCoordinator", () => {
       ["replace", "/agents/coder/memory", {}, "/_app/agents/$name/$page", true],
       ["replace", "/agents", {}, "/_app/agents/", true],
       ["replace", "/design-system", {}, "/design-system", true],
-      ["keep", "/jobs", {}, "/_app/jobs", false],
+      ["keep", "/automations", {}, "/_app/automations", false],
     ] as const)(
       "Should %s a dirty agent page for %s [#1653]",
       (_verb, pathname, search, routeId, replaces) => {

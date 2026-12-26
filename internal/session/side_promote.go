@@ -222,7 +222,7 @@ func (m *Manager) finishSidePromotion(record *store.SidePromotionRecord) {
 			continue
 		}
 		visible[row.ID] = true
-		m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, sessionInfoFromCatalog(row)))
+		m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, InfoFromCatalog(row)))
 	}
 }
 

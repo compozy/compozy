@@ -73,7 +73,7 @@ func (g *repoBase) deliverEventSummaryBatch(ctx context.Context, summaries []sto
 	if len(summaries) == 0 {
 		return nil
 	}
-	results := g.telemetry.WriteOutbox(ctx, summaries)
+	results := g.telemetry.WriteOutbox(ctx, summaries, g.readQueries.HasDeletedSessionTelemetry)
 	ids := make([]string, 0, len(summaries))
 	for i, summary := range summaries {
 		if results[i] == nil {

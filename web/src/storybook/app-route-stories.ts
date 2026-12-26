@@ -139,35 +139,6 @@ export const appRouteStories = [
     title: "systems/automation/routes/AutomationDetail",
     storyName: "TriggerDetail",
   },
-  // Shim: the four legacy redirect stories go with the `/jobs*` and `/triggers*` stubs in v0.5.0.
-  {
-    system: "automation",
-    routePath: "/jobs",
-    storybookPath: "/jobs?enabled=true",
-    title: "systems/automation/routes/Automations",
-    storyName: "LegacyJobsRedirect",
-  },
-  {
-    system: "automation",
-    routePath: "/jobs/$jobId",
-    storybookPath: "/jobs/morning-digest",
-    title: "systems/automation/routes/Automations",
-    storyName: "LegacyJobDetailRedirect",
-  },
-  {
-    system: "automation",
-    routePath: "/triggers",
-    storybookPath: "/triggers?event=session.stopped",
-    title: "systems/automation/routes/Automations",
-    storyName: "LegacyTriggersRedirect",
-  },
-  {
-    system: "automation",
-    routePath: "/triggers/$triggerId",
-    storybookPath: "/triggers/rerun-delivery",
-    title: "systems/automation/routes/Automations",
-    storyName: "LegacyTriggerDetailRedirect",
-  },
   {
     system: "session",
     routePath: "/session/$id",

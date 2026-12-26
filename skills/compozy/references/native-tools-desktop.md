@@ -60,9 +60,6 @@ for mutations. Resolve descriptors, pass the workspace, and use the current revi
 - Layouts: `compozy__layout_get`, `compozy__layout_preview`, `compozy__layout_arrange`,
   `compozy__layout_resize`, `compozy__layout_balance`, `compozy__layout_undo`, `compozy__layout_redo`,
   `compozy__layout_export`, `compozy__layout_validate`, `compozy__layout_apply`.
-- Retired until v0.8.0 (never call; each answers `applied: false` or a translation plus
-  `deprecations[]` naming the replacement): `compozy__window_float`, `compozy__window_zoom`,
-  `compozy__window_resize`, `compozy__layout_frame_resize`, `compozy__window_group`.
 
 For operator calls, these descriptors accept `workspace: "global"` before registry normalization,
 selecting the acting profile's reserved All projects partition. Every agent identity, including
@@ -83,8 +80,7 @@ root edge of the tab; `placement: "tab"` makes it its own tab; `move_group` move
 (`left`/`right`/`top`/`bottom`, default right); `window_navigate` accepts `mode`
 (`replace`/`push`/`pop`, and `pop` forbids `route`); `window_close` accepts `scope`
 (`tab`/`group`/`others`/`right`/`left`/`all`); `layout_balance` takes `tab_id` or `split_id`.
-Results carry `changes.tab_ids`, `tab_split`, `tab_unsplit` and, when a retired input was used,
-`deprecations[]`. `compozy__layout_get` includes `migration` while the layout-upgrade notice is
+Results carry `changes.tab_ids`, `tab_split`, and `tab_unsplit`. `compozy__layout_get` includes `migration` while the layout-upgrade notice is
 unacknowledged. A successful conversion is a `layout-upgrade` bell notification ("Your windows are
 now tabs"); reading it or clearing its captured bell snapshot durably acknowledges the conversion
 and refreshes connected clients' snapshots. The bell includes all source profiles in registered

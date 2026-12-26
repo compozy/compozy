@@ -5,8 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"strings"
 	"time"
 
@@ -455,35 +453,9 @@ func cloneHookDecls(src []hookspkg.HookDecl) []hookspkg.HookDecl {
 
 	cloned := make([]hookspkg.HookDecl, len(src))
 	for i, decl := range src {
-		cloned[i] = cloneHookDecl(decl)
+		cloned[i] = decl.Clone()
 	}
 
-	return cloned
-}
-
-func cloneHookDecl(src hookspkg.HookDecl) hookspkg.HookDecl {
-	cloned := src
-	cloned.HookPlacement = src.ClonePlacement()
-	cloned.Args = slices.Clone(src.Args)
-	cloned.Env = maps.Clone(src.Env)
-	cloned.SecretEnv = maps.Clone(src.SecretEnv)
-	cloned.Metadata = maps.Clone(src.Metadata)
-	cloned.Enabled = cloneBoolPtr(src.Enabled)
-	cloned.Matcher = cloneHookMatcher(src.Matcher)
-	return cloned
-}
-
-func cloneHookMatcher(src hookspkg.HookMatcher) hookspkg.HookMatcher {
-	cloned := src
-	if src.CompactionMatcher != nil {
-		cloned.CompactionMatcher = new(*src.CompactionMatcher)
-	}
-	if src.Autonomy != nil {
-		cloned.Autonomy = new(*src.Autonomy)
-	}
-	if src.ToolReadOnly != nil {
-		cloned.ToolReadOnly = new(*src.ToolReadOnly)
-	}
 	return cloned
 }
 

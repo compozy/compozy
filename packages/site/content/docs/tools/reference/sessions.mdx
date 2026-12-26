@@ -332,7 +332,7 @@ Read one metadata-only session health row and wake eligibility through the manag
 
 **Session History**
 
-Read one bounded page of grouped turn history for one runtime session: the newest 10 turns by default; continue to older turns with page.next_before_sequence, or page forward from after_sequence. To read an agent&#39;s answer without tool payloads, pass type=agent_message and limit=1. Keep the same type filter while paging; limit counts matching turns, not bytes.
+Read the newest 10 turns by default. A byte limit can reduce the page size. Read older turns with page.next_before_sequence or newer turns with after_sequence. Use type=agent_message and limit=1 for the latest answer. Keep the same filters between pages. Pass page.partial_turn fields to session_events to read the rest of a large turn.
 
 - Risk · `read`
 - Approval · automatic
@@ -688,7 +688,7 @@ Search the titles and the messages of every session of one project, also archive
 
 - Risk · `read`
 - Approval · automatic
-- Inputs · `all_profiles`, `archive`, `include_self`, `limit`, `profile`, **`q`**, `workspace`
+- Inputs · `all_profiles`, `archive`, `badge`, `include_self`, `limit`, `profile`, **`q`**, `workspace`
 - CLI · `compozy tool info compozy__session_search_all`
 
 ## `compozy__session_spawn`
@@ -721,7 +721,7 @@ Stop one session other than the caller, subject to workspace access policy.
 
 - Risk · `destructive`
 - Approval · required
-- Inputs · `processes`, **`session_id`**, `wait`
+- Inputs · `processes`, **`session_id`**, **`wait`**
 - CLI · `compozy tool info compozy__session_stop`
 
 ## `compozy__session_unarchive`

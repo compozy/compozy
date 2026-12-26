@@ -184,7 +184,6 @@ func TestCmdPaletteDaemonIntegration(t *testing.T) {
 					Pathname: "/sessions/session-a",
 					Search:   windowmanager.RouteSearch{},
 				},
-				FloatingRect: windowmanager.NormalizedRect{X: 0.1, Y: 0.1, Width: 0.5, Height: 0.5},
 			}},
 		}); err != nil {
 			t.Fatalf("Execute(window.open) error = %v", err)

@@ -74,12 +74,6 @@ func (d *Daemon) bootWindowManager(
 		state.logger,
 		windowmanager.WithLifecycleContext(ctx),
 		windowmanager.WithRegisteredApps(corecmds.RegisteredApp),
-		windowmanager.WithAppDeprecationObserver(
-			windowManagerAppDeprecationLogger(state.logger, &deprecatedWindowApps),
-		),
-		windowmanager.WithDeprecationObserver(
-			windowManagerSurfaceDeprecationLogger(state.logger, nil),
-		),
 		windowmanager.WithClientUnregisteredObserver(closeCmdPaletteClientViews(state)),
 		windowmanager.WithGlobalShortcutFailureObserver(notifyGlobalHotkeyRegistrationFailure(state)),
 		windowmanager.WithWorkspaceConfigResolver(

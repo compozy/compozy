@@ -188,7 +188,7 @@ while IFS= read -r file; do
     remaining="$(kind_scan "Rule A" "(?:path\[1\] == \"stays_on\")(*SKIP)(*F)|${rule_a_pattern}" -- "$file")"
     [[ -n "$remaining" ]] || continue
   fi
-  # One shim generation restored by #1618; remove with the persisted-kind migration files in v0.7.0.
+  # Keep the persisted-kind migration restored by #1618 for upgrades from older homes.
   migration_tokens=""
   case "$rel" in
     internal/config/agent_persisted_kind.go)

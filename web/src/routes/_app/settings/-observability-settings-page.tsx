@@ -259,10 +259,10 @@ function StorageLimitsSection({ draft, setDraft }: DraftSectionProps) {
       <SettingsFieldRow
         data-testid="settings-page-observability-max-global"
         label={m.web_routes_storage_limit({}, { locale })}
-        description={m.web_routes_a_warning_level_only_nothing_is_deleted({}, { locale })}
+        description={m.web_routes_activity_limit_description({}, { locale })}
         help={
           <span className="inline-flex flex-wrap items-center gap-1.5">
-            {m.web_routes_this_page_shows_a_warning_from_80_percent({}, { locale })}
+            {m.web_routes_activity_limit_help({}, { locale })}
             <SettingsProvChip>observability.max_global_bytes</SettingsProvChip>
           </span>
         }

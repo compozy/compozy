@@ -53,25 +53,3 @@ func RegisteredApp(id string) bool {
 	}
 	return false
 }
-
-// RetiredCommandID translates public aliases during their named removal window.
-func RetiredCommandID(id cmdpalette.CommandID) (cmdpalette.CommandID, bool) {
-	if replacement, retired := windowmanager.CommandAlias(string(id)); retired {
-		return cmdpalette.CommandID(replacement), true
-	}
-	switch id {
-	case "app.open.jobs", "app.open.triggers":
-		return "app.open.automations", true
-	case "palette.view.jobs", "palette.view.triggers":
-		return "palette.view.automations", true
-	default:
-		return id, false
-	}
-}
-
-func RetiredCommandRemovalRelease(id cmdpalette.CommandID) string {
-	if id == "window.stack.reorder" || id == "window.stack.set_active" {
-		return "v0.8.0"
-	}
-	return "v0.5.0"
-}

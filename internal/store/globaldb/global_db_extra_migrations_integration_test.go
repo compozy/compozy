@@ -100,6 +100,51 @@ func TestGlobalDBEventSummarySequenceMigration(t *testing.T) {
 // Invariant: relocation preserves every persisted value and the cursor high-water
 // mark across a failed acknowledgement. Owner: global migration/open suite.
 func TestGlobalDBTelemetryRelocation(t *testing.T) {
+	seedPreviousTelemetry := func(t *testing.T, path string) {
+		t.Helper()
+		ctx := t.Context()
+		db, err := store.OpenSQLiteDatabase(ctx, path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, "PRAGMA auto_vacuum = INCREMENTAL"); err != nil {
+			t.Fatal(err)
+		}
+		stepper, err := store.NewMigrationStepper(ctx, db, telemetrydb.MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := stepper.UpTo(ctx, 5); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Run("Should report a telemetry index upgrade once and stay quiet at head", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		path := filepath.Join(t.TempDir(), "telemetry.db")
+		seedPreviousTelemetry(t, path)
+		var stages []MigrationProgress
+		for range 2 {
+			ledger, err := openTelemetryWithProgress(
+				ctx,
+				path,
+				func(p MigrationProgress) { stages = append(stages, p) },
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := ledger.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(stages) != 2 || stages[0] != (MigrationProgress{Stage: MigrationStageDatabaseUpgrade}) ||
+			stages[1] != (MigrationProgress{Stage: MigrationStageDatabaseUpgrade, Done: true}) {
+			t.Fatalf("telemetry upgrade progress = %+v", stages)
+		}
+	})
 	t.Parallel()
 	// Fresh bootstrap and cross-file recovery share this migration/open owner.
 	for _, stage := range []string{"before sibling creation", "after sibling binding", "with a foreign sibling"} {
@@ -305,6 +350,7 @@ func TestGlobalDBTelemetryRelocation(t *testing.T) {
 			(2,'b',?,'settings.changed','2026-11-03T19:00:00Z')`, store.DefaultProfileID, store.DefaultProfileID); err != nil {
 			t.Fatal(err)
 		}
+		seedPreviousTelemetry(t, telemetrydb.Path(path))
 		var reported []MigrationProgress
 		var versionAtDone int64
 		if err := applyTelemetryRelocation(ctx, source, path, 185, func(progress MigrationProgress) {

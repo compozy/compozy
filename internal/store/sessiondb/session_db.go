@@ -128,13 +128,16 @@ func OpenSessionDBWithComponentRecovery(
 		return nil, errors.Join(err, db.Close())
 	}
 	readDB.SetMaxOpenConns(4)
-	readDB.SetMaxIdleConns(4)
+	// A burst can use four readers. Keep at most one warm page cache after the burst.
+	readDB.SetMaxIdleConns(1)
+	readDB.SetConnMaxIdleTime(time.Minute)
 	checkpointDB, err := openGuardedSessionSQLite(ctx, normalizedOwner, path, false)
 	if err != nil {
 		return nil, errors.Join(err, readDB.Close(), db.Close())
 	}
 	checkpointDB.SetMaxOpenConns(1)
 	checkpointDB.SetMaxIdleConns(1)
+	checkpointDB.SetConnMaxIdleTime(time.Minute)
 
 	sessionDB := &SessionDB{
 		db:             db,

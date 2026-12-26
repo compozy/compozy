@@ -7,15 +7,6 @@ import (
 	"time"
 )
 
-// IgnoredMoveInventory is a daemon API value.
-type IgnoredMoveInventory struct {
-	Entries            []IgnoredMoveEntry
-	Count              int
-	Bytes              int64
-	BytesPartial       bool
-	RegenerablePresent []string
-}
-
 // Image is a daemon API value.
 type Image struct {
 	URL   string `json:"url,omitempty"`

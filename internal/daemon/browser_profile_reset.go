@@ -10,7 +10,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-// Remove the v0.8.12 and v0.8.13 workspace reset in v0.8.15.
+// Keep this migration for homes with v0.8.12 or v0.8.13 browser storage.
 func (d *Daemon) resetBrowserProfiles(ctx context.Context, s *bootState, options *browser.ServiceConfig) {
 	r := options.Runtime
 	if r.Catalog == nil || s.profiles == nil || s.workspaceResolver == nil {

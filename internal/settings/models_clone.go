@@ -6,8 +6,6 @@ import (
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 
-	hookspkg "github.com/compozy/compozy/internal/hooks"
-
 	"github.com/compozy/compozy/internal/resources"
 )
 
@@ -45,20 +43,7 @@ func cloneProviderItem(value *ProviderItem) ProviderItem {
 func cloneHookItem(value *HookItem) HookItem {
 	cloned := *value
 	cloned.SourceMetadata = cloneSourceMetadata(cloned.SourceMetadata)
-	cloned.Declaration = cloneHookDecl(cloned.Declaration)
-	return cloned
-}
-
-func cloneHookDecl(value hookspkg.HookDecl) hookspkg.HookDecl {
-	cloned := value
-	cloned.HookPlacement = value.ClonePlacement()
-	cloned.Args = append([]string(nil), value.Args...)
-	cloned.Env = cloneStringMap(value.Env)
-	cloned.SecretEnv = cloneStringMap(value.SecretEnv)
-	cloned.Metadata = cloneStringMap(value.Metadata)
-	if value.Matcher.ToolReadOnly != nil {
-		cloned.Matcher.ToolReadOnly = new(*value.Matcher.ToolReadOnly)
-	}
+	cloned.Declaration = cloned.Declaration.Clone()
 	return cloned
 }
 

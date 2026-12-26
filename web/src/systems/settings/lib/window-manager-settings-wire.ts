@@ -1,11 +1,6 @@
 import type { WindowManagerConfig } from "@/systems/os";
 
-/**
- * Serialize the behavior Settings edits, including zero gaps and global
- * shortcuts. Retired keys (`raise_on_focus`, `drag_away_policy`,
- * `group_move_modifier`, `snap.*`, `bindings.*`; `_spec.md` §Config Lifecycle)
- * are left out on purpose: Settings never writes a retired value back.
- */
+/** Serialize the current settings, including zero gaps and global shortcuts. */
 export function windowManagerSettingsConfigToWire(config: WindowManagerConfig) {
   return {
     new_window_policy: config.newWindowPolicy,

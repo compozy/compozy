@@ -21,14 +21,14 @@ func (s *service) buildMCPServerItems(
 	workspaceID string,
 	profileName string,
 	resolved *workspacepkg.ResolvedWorkspace,
-	skipRuntimeStatus, cachedRuntimeStatus bool,
+	skipRuntimeStatus, cachedRuntimeStatus, refreshRuntimeStatus bool,
 ) ([]MCPServerItem, error) {
 	root := ""
 	if resolved != nil {
 		root = resolved.RootDir
 	}
 
-	generation := s.mcpProbeSnapshot(skipRuntimeStatus || cachedRuntimeStatus)
+	generation := s.mcpProbeSnapshot(skipRuntimeStatus || cachedRuntimeStatus && !refreshRuntimeStatus)
 	sources, err := s.loadMCPSources(workspaceID, root, scope, profileName)
 	if err != nil {
 		return nil, err
@@ -63,6 +63,11 @@ func (s *service) buildMCPServerItems(
 	)
 	if err != nil {
 		return nil, err
+	}
+	if refreshRuntimeStatus && cachedRuntimeStatus && !skipRuntimeStatus {
+		for index := range items {
+			items[index].refreshGeneration = &generation
+		}
 	}
 	if err := s.populateMCPCollectionStatuses(
 		ctx,

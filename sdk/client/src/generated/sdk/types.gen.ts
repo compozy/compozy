@@ -1569,16 +1569,6 @@ export type BindSessionWorktreeRequest = {
   worktree: string;
 };
 
-/**
- * Deprecated: accepted and ignored; remove before v0.8.0.
- *
- * @deprecated
- */
-export type BindingsConfig = {
-  bottom_center: string;
-  top_center: string;
-};
-
 export type Block = {
   block: string;
   footer?: string;
@@ -2225,25 +2215,7 @@ export type ChangePatchPayload = {
 export type ChangeSet = {
   client_ids?: Array<string>;
   desktop_ids?: Array<string>;
-  /**
-   * Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-   *
-   * @deprecated
-   */
-  group_ids?: Array<string>;
   node_ids?: Array<string>;
-  /**
-   * Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-   *
-   * @deprecated
-   */
-  stack_grouped?: Array<string>;
-  /**
-   * Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-   *
-   * @deprecated
-   */
-  stack_ungrouped?: Array<string>;
   tab_ids?: Array<string>;
   tab_split?: Array<string>;
   tab_unsplit?: Array<string>;
@@ -3107,14 +3079,6 @@ export type ContractWindowManagerClientView = {
   kind: string;
   palette_context: WindowManagerPaletteContext;
   presentation_revision: number;
-  /**
-   * Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-   *
-   * @deprecated
-   */
-  stack_active: {
-    [key: string]: string;
-  };
   workspace_id: string;
 };
 
@@ -3137,20 +3101,13 @@ export type ContractWindowManagerCommandRequest = {
     | "window.close"
     | "window.focus"
     | "window.move"
-    | "window.resize"
     | "window.swap"
-    | "window.toggle_floating"
-    | "window.zoom"
-    | "window.stack.group"
-    | "window.stack.reorder"
-    | "window.stack.set_active"
     | "window.pin"
     | "window.reopen"
     | "window.tab.reorder"
     | "window.tab.activate"
     | "layout.arrange"
     | "layout.resize"
-    | "layout.frame_resize"
     | "layout.balance"
     | "layout.undo"
     | "layout.redo"
@@ -3230,6 +3187,9 @@ export type ContractWindowManagerPreview = {
   changed: boolean;
   changes: ChangeSet;
   client?: ContractWindowManagerClientView | null;
+  /**
+   * @deprecated
+   */
   deprecations: Array<Deprecation>;
   diagnostics?: Array<Diagnostic>;
   snapshot: ContractWindowManagerSnapshot;
@@ -3239,6 +3199,9 @@ export type ContractWindowManagerResult = {
   applied: boolean;
   changes: ChangeSet;
   client?: ContractWindowManagerClientView | null;
+  /**
+   * @deprecated
+   */
   deprecations: Array<Deprecation>;
   diagnostics?: Array<Diagnostic>;
   rebased_from?: number;
@@ -13122,9 +13085,6 @@ export type SettingsHookDeclarationPayload = {
     | "window_manager.window.moved"
     | "window_manager.window.opened"
     | "window_manager.window.closed"
-    | "window_manager.stack.grouped"
-    | "window_manager.stack.ungrouped"
-    | "window_manager.stack.activated"
     | "worktree.pre_create"
     | "worktree.pre_remove"
     | "worktree.created"
@@ -13442,10 +13402,12 @@ export type SettingsMCPServerResponse = {
 };
 
 export type SettingsMCPServerRuntimeStatusPayload = {
+  checking?: boolean;
   configured: boolean;
   diagnostic?: string;
   failure_class?: string;
   initialized: boolean;
+  observed_at?: string | null;
   probe: string;
   protocol_version?: string;
   reason?: string;
@@ -14329,16 +14291,6 @@ export type SettingsVoicePayload = {
   timeout: string;
 };
 
-/**
- * Deprecated: accepted and ignored; remove before v0.8.0.
- *
- * @deprecated
- */
-export type SettingsWindowManagerBindingPayload = {
-  bottom_center: "none" | "reserved" | "zoom";
-  top_center: "none" | "reserved" | "zoom";
-};
-
 export type SettingsWindowManagerCommandPayload = {
   id: string;
   section: string;
@@ -14347,20 +14299,8 @@ export type SettingsWindowManagerCommandPayload = {
 };
 
 export type SettingsWindowManagerConfigPayload = {
-  /**
-   * Deprecated: accepted and ignored; remove before v0.8.0.
-   *
-   * @deprecated
-   */
-  bindings: SettingsWindowManagerBindingPayload;
   closed_entry_limit: number;
   desktop_transition: "slide" | "crossfade" | "instant";
-  /**
-   * Deprecated: accepted and ignored; remove before v0.8.0.
-   *
-   * @deprecated
-   */
-  drag_away_policy: "window" | "group";
   focus_follows_pointer: boolean;
   focus_policy: "click_directional" | "directional";
   focus_wrap: boolean;
@@ -14368,34 +14308,13 @@ export type SettingsWindowManagerConfigPayload = {
   global_shortcuts: {
     [key: string]: string;
   };
-  /**
-   * Deprecated: accepted and ignored; remove before v0.8.0.
-   *
-   * @deprecated
-   */
-  group_move_modifier: "alt" | "control" | "meta" | "shift" | "none";
   history_limit: number;
   nav_stack_limit: number;
-  /**
-   * Deprecated value "floating": translated to "tab"; removed in v0.8.0.
-   */
-  new_window_policy: "floating" | "beside_focus" | "tab";
-  /**
-   * Deprecated: accepted and ignored; remove before v0.8.0.
-   *
-   * @deprecated
-   */
-  raise_on_focus: boolean;
+  new_window_policy: "beside_focus" | "tab";
   shortcuts: {
     [key: string]: string | Array<string>;
   };
   small_viewport_policy: "stack" | "reject";
-  /**
-   * Deprecated: accepted and ignored; remove before v0.8.0.
-   *
-   * @deprecated
-   */
-  snap: SettingsWindowManagerSnapPayload;
   swap_modifier: "alt" | "control" | "meta" | "shift" | "none";
 };
 
@@ -14500,18 +14419,6 @@ export type SettingsWindowManagerResponse = {
     | "hooks-extensions"
     | "marketplace";
   workspace_id?: string;
-};
-
-/**
- * Deprecated: accepted and ignored; remove before v0.8.0.
- *
- * @deprecated
- */
-export type SettingsWindowManagerSnapPayload = {
-  corner_reach: number;
-  edge_band: number;
-  exit_slack: number;
-  repeat_ratios: Array<number>;
 };
 
 export type SideRuntimeOverrideInput = {
@@ -14705,18 +14612,6 @@ export type SkillsResponse = {
   skills: Array<SkillPayload>;
 };
 
-/**
- * Deprecated: accepted and ignored; remove before v0.8.0.
- *
- * @deprecated
- */
-export type SnapConfig = {
-  corner_reach: number;
-  edge_band: number;
-  exit_slack: number;
-  repeat_ratios: Array<number>;
-};
-
 export type Snapshot = {
   config_files: Array<string>;
   display_name: string;
@@ -14898,7 +14793,7 @@ export type StepProgress = {
 
 export type StopSessionRequest = {
   processes?: "keep" | "terminate";
-  wait?: boolean | null;
+  wait: boolean;
 };
 
 export type StopWhenSpec =
@@ -16419,6 +16314,120 @@ export type ToolSourceRefPayload = {
   workspace_id?: string;
 };
 
+export type ToolSummariesResponse = {
+  count: number;
+  has_more: boolean;
+  tools: Array<ToolSummary>;
+  total: number;
+};
+
+export type ToolSummary = {
+  availability: ToolAvailabilityPayload;
+  decision: ToolSummaryDecision;
+  descriptor: ToolSummaryDescriptor;
+};
+
+export type ToolSummaryDecision = {
+  callable: boolean;
+  reason_codes?: Array<
+    | "approval_canceled"
+    | "approval_rejected"
+    | "approval_required"
+    | "approval_timed_out"
+    | "approval_token_expired"
+    | "approval_token_mismatch"
+    | "approval_token_missing"
+    | "approval_token_replayed"
+    | "approval_unreachable"
+    | "backend_not_executable"
+    | "backend_unhealthy"
+    | "call_canceled"
+    | "call_timed_out"
+    | "config_path_not_found"
+    | "conflicted_id"
+    | "conflicted_sanitized_name"
+    | "dependency_missing"
+    | "extension_capability_missing"
+    | "extension_inactive"
+    | "extension_runtime_mismatch"
+    | "generation_fenced"
+    | "handler_missing"
+    | "hook_denied"
+    | "id_empty"
+    | "id_empty_segment"
+    | "id_invalid_format"
+    | "id_too_long"
+    | "input_request_already_answered"
+    | "input_request_limit_reached"
+    | "input_request_not_found"
+    | "input_request_requires_hidden_input"
+    | "input_request_superseded"
+    | "invalid_cwd"
+    | "journal_unavailable"
+    | "loop_source_immutable"
+    | "loop_version_conflict"
+    | "mcp_auth_expired"
+    | "mcp_auth_invalid"
+    | "mcp_auth_refresh_failed"
+    | "mcp_auth_required"
+    | "mcp_auth_unconfigured"
+    | "mcp_unreachable"
+    | "policy_denied"
+    | "profile_archived"
+    | "profile_selection_conflict"
+    | "profile_session_conflict"
+    | "profile_unavailable"
+    | "recording_already_started"
+    | "recording_not_active"
+    | "recording_unavailable"
+    | "reserved_conflict"
+    | "reserved_namespace"
+    | "result_budget_exceeded"
+    | "result_persistence_failed"
+    | "runtime_descriptor_mismatch"
+    | "runtime_descriptor_missing"
+    | "schema_invalid"
+    | "secret_metadata"
+    | "session_denied"
+    | "session_required"
+    | "skill_definition_invalid"
+    | "skill_resource_not_found"
+    | "slow_consumer"
+    | "source_disabled"
+    | "spawn_budget_exhausted"
+    | "subscriber_limit_reached"
+    | "terminal_activity_changed"
+    | "terminal_exited"
+    | "terminal_expired"
+    | "terminal_interactive_unavailable"
+    | "terminal_limit_reached"
+    | "terminal_not_found"
+    | "terminal_not_interactive"
+    | "terminal_requires_workspace"
+    | "ticket_expired"
+    | "ticket_invalid"
+    | "timeout_out_of_range"
+    | "tool_artifact_corrupt"
+    | "tool_artifact_not_found"
+    | "tool_unknown"
+    | "toolset_cycle"
+    | "toolset_unknown"
+    | "visibility_denied"
+    | "worktree_missing"
+    | "worktree_not_found"
+    | "worktree_not_ready"
+  >;
+};
+
+export type ToolSummaryDescriptor = {
+  access: string;
+  backend: ToolBackendRefPayload;
+  check_in_writable: boolean;
+  display_title?: string;
+  source: ToolSourceRefPayload;
+  tool_id: string;
+};
+
 export type ToolsResponse = {
   count: number;
   has_more: boolean;
@@ -17125,20 +17134,8 @@ export type WindowManagerPaletteContext = {
   focused_session_state?: string;
   scope_global: boolean;
   shell_desktop: boolean;
-  /**
-   * Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-   *
-   * @deprecated
-   */
-  window_floating: boolean;
   window_focused: boolean;
   window_in_split: boolean;
-  /**
-   * Deprecated: retained for compatibility; removed in v0.8.0. See the window-manager deprecation matrix for its replacement.
-   *
-   * @deprecated
-   */
-  window_stacked: boolean;
   workspace_trusted: boolean;
 };
 
@@ -17209,52 +17206,19 @@ export type WorkspaceAttentionSummaryPayload = {
 };
 
 export type WorkspaceConfig = {
-  /**
-   * Deprecated: accepted and ignored; remove before v0.8.0.
-   *
-   * @deprecated
-   */
-  bindings?: BindingsConfig | null;
   closed_entry_limit?: number | null;
   desktop_transition?: string | null;
-  /**
-   * Deprecated: accepted and ignored; remove before v0.8.0.
-   *
-   * @deprecated
-   */
-  drag_away_policy?: string | null;
   focus_follows_pointer?: boolean | null;
   focus_policy?: string | null;
   focus_wrap?: boolean | null;
   gaps?: GapsConfig | null;
-  /**
-   * Deprecated: accepted and ignored; remove before v0.8.0.
-   *
-   * @deprecated
-   */
-  group_move_modifier?: string | null;
   history_limit?: number | null;
   nav_stack_limit?: number | null;
-  /**
-   * Deprecated value "floating": translated to "tab"; removed in v0.8.0.
-   */
   new_window_policy?: string | null;
-  /**
-   * Deprecated: accepted and ignored; remove before v0.8.0.
-   *
-   * @deprecated
-   */
-  raise_on_focus?: boolean | null;
   shortcuts?: {
     [key: string]: string | Array<string>;
   };
   small_viewport_policy?: string | null;
-  /**
-   * Deprecated: accepted and ignored; remove before v0.8.0.
-   *
-   * @deprecated
-   */
-  snap?: SnapConfig | null;
   swap_modifier?: string | null;
 };
 
@@ -29981,9 +29945,6 @@ export type GetHookCatalogData = {
       | "window_manager.window.moved"
       | "window_manager.window.opened"
       | "window_manager.window.closed"
-      | "window_manager.stack.grouped"
-      | "window_manager.stack.ungrouped"
-      | "window_manager.stack.activated"
       | "worktree.pre_create"
       | "worktree.pre_remove"
       | "worktree.created"
@@ -37381,6 +37342,10 @@ export type SearchSessionsData = {
      */
     later?: "include" | "only" | "exclude";
     /**
+     * Filter by comma-separated exact session badges before each group limit
+     */
+    badge?: string;
+    /**
      * Workspace id or path
      */
     workspace_id?: string;
@@ -39662,6 +39627,10 @@ export type ListSettingsMCPServersData = {
      * Select the profile layer
      */
     profile?: string;
+    /**
+     * Read cached status with background refresh or wait for a live probe (default)
+     */
+    status?: "cached" | "live";
   };
   url: "/api/settings/mcp-servers";
 };
@@ -42409,6 +42378,10 @@ export type ListToolsData = {
   path?: never;
   query?: {
     /**
+     * Use summary for pickers and tables. The default is full.
+     */
+    view?: "summary" | "full";
+    /**
      * Effective workspace id
      */
     workspace_id?: string;
@@ -42434,9 +42407,9 @@ export type ListToolsData = {
 
 export type ListToolsErrors = {
   /**
-   * Invalid profile selection
+   * Invalid view or profile selection
    */
-  400: ProfileErrorPayload;
+  400: ProfileErrorPayload | ToolErrorResponse;
   /**
    * Agent or profile not found
    */
@@ -42459,9 +42432,9 @@ export type ListToolsError = ListToolsErrors[keyof ListToolsErrors];
 
 export type ListToolsResponses = {
   /**
-   * OK
+   * The default projection includes schemas. Use view=summary to get the compact JSON representation.
    */
-  200: ToolsResponse;
+  200: ToolsResponse | ToolSummariesResponse;
 };
 
 export type ListToolsResponse = ListToolsResponses[keyof ListToolsResponses];
@@ -44883,74 +44856,6 @@ export type BrowserJournalFacetsResponses = {
 export type BrowserJournalFacetsResponse =
   BrowserJournalFacetsResponses[keyof BrowserJournalFacetsResponses];
 
-export type BrowserRecentVisitsData = {
-  body?: never;
-  path: {
-    /**
-     * Browser resource identifier
-     */
-    workspace_id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/workspaces/{workspace_id}/browser-journal/recent-visits";
-};
-
-export type BrowserRecentVisitsErrors = {
-  /**
-   * Browser operation failed
-   */
-  400: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  403: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  404: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  409: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  413: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  422: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  500: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  503: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  504: BrowserError;
-};
-
-export type BrowserRecentVisitsError = BrowserRecentVisitsErrors[keyof BrowserRecentVisitsErrors];
-
-export type BrowserRecentVisitsResponses = {
-  /**
-   * OK
-   */
-  200: RecentVisits;
-};
-
-export type BrowserRecentVisitsResponse =
-  BrowserRecentVisitsResponses[keyof BrowserRecentVisitsResponses];
-
 export type BrowserLoginListData = {
   body?: never;
   path: {
@@ -45021,363 +44926,6 @@ export type BrowserLoginListResponses = {
 };
 
 export type BrowserLoginListResponse = BrowserLoginListResponses[keyof BrowserLoginListResponses];
-
-export type BrowserProfilesData = {
-  body?: never;
-  path: {
-    /**
-     * Browser resource identifier
-     */
-    workspace_id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/workspaces/{workspace_id}/browser-profiles";
-};
-
-export type BrowserProfilesErrors = {
-  /**
-   * Browser operation failed
-   */
-  400: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  403: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  404: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  409: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  413: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  422: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  500: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  503: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  504: BrowserError;
-};
-
-export type BrowserProfilesError = BrowserProfilesErrors[keyof BrowserProfilesErrors];
-
-export type BrowserProfilesResponses = {
-  /**
-   * OK
-   */
-  200: BrowserProfilesResult;
-};
-
-export type BrowserProfilesResponse = BrowserProfilesResponses[keyof BrowserProfilesResponses];
-
-export type BrowserProfileCreateData = {
-  /**
-   * JSON request body
-   */
-  body: BrowserCreateProfileRequest;
-  path: {
-    /**
-     * Browser resource identifier
-     */
-    workspace_id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/workspaces/{workspace_id}/browser-profiles";
-};
-
-export type BrowserProfileCreateErrors = {
-  /**
-   * Browser operation failed
-   */
-  400: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  403: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  404: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  409: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  413: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  422: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  500: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  503: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  504: BrowserError;
-};
-
-export type BrowserProfileCreateError =
-  BrowserProfileCreateErrors[keyof BrowserProfileCreateErrors];
-
-export type BrowserProfileCreateResponses = {
-  /**
-   * OK
-   */
-  200: BrowserProfileSummary;
-};
-
-export type BrowserProfileCreateResponse =
-  BrowserProfileCreateResponses[keyof BrowserProfileCreateResponses];
-
-export type BrowserProfileDeleteData = {
-  body?: never;
-  path: {
-    /**
-     * Browser resource identifier
-     */
-    workspace_id: string;
-    /**
-     * Browser resource identifier
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/workspaces/{workspace_id}/browser-profiles/{id}";
-};
-
-export type BrowserProfileDeleteErrors = {
-  /**
-   * Browser operation failed
-   */
-  400: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  403: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  404: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  409: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  413: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  422: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  500: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  503: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  504: BrowserError;
-};
-
-export type BrowserProfileDeleteError =
-  BrowserProfileDeleteErrors[keyof BrowserProfileDeleteErrors];
-
-export type BrowserProfileDeleteResponses = {
-  /**
-   * OK
-   */
-  200: BrowserClearedProfile;
-};
-
-export type BrowserProfileDeleteResponse =
-  BrowserProfileDeleteResponses[keyof BrowserProfileDeleteResponses];
-
-export type BrowserProfileClearData = {
-  body?: never;
-  path: {
-    /**
-     * Browser resource identifier
-     */
-    workspace_id: string;
-    /**
-     * Browser resource identifier
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/workspaces/{workspace_id}/browser-profiles/{id}/clear";
-};
-
-export type BrowserProfileClearErrors = {
-  /**
-   * Browser operation failed
-   */
-  400: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  403: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  404: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  409: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  413: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  422: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  500: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  503: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  504: BrowserError;
-};
-
-export type BrowserProfileClearError = BrowserProfileClearErrors[keyof BrowserProfileClearErrors];
-
-export type BrowserProfileClearResponses = {
-  /**
-   * OK
-   */
-  200: BrowserClearedProfile;
-};
-
-export type BrowserProfileClearResponse =
-  BrowserProfileClearResponses[keyof BrowserProfileClearResponses];
-
-export type BrowserProfileClearPreviewData = {
-  body?: never;
-  path: {
-    /**
-     * Browser resource identifier
-     */
-    workspace_id: string;
-    /**
-     * Browser resource identifier
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/workspaces/{workspace_id}/browser-profiles/{id}/clear-preview";
-};
-
-export type BrowserProfileClearPreviewErrors = {
-  /**
-   * Browser operation failed
-   */
-  400: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  403: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  404: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  409: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  413: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  422: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  500: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  503: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  504: BrowserError;
-};
-
-export type BrowserProfileClearPreviewError =
-  BrowserProfileClearPreviewErrors[keyof BrowserProfileClearPreviewErrors];
-
-export type BrowserProfileClearPreviewResponses = {
-  /**
-   * OK
-   */
-  200: ProfileClearResult;
-};
-
-export type BrowserProfileClearPreviewResponse =
-  BrowserProfileClearPreviewResponses[keyof BrowserProfileClearPreviewResponses];
 
 export type BrowserCookieBatchData = {
   /**
@@ -45667,217 +45215,6 @@ export type BrowserServersResponses = {
 };
 
 export type BrowserServersResponse = BrowserServersResponses[keyof BrowserServersResponses];
-
-export type BrowserVaultDeleteData = {
-  body?: never;
-  path: {
-    /**
-     * Browser resource identifier
-     */
-    workspace_id: string;
-  };
-  query: {
-    /**
-     * Vault reference
-     */
-    ref: string;
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/workspaces/{workspace_id}/browser-vault-policies";
-};
-
-export type BrowserVaultDeleteErrors = {
-  /**
-   * Browser operation failed
-   */
-  400: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  403: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  404: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  409: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  413: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  422: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  500: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  503: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  504: BrowserError;
-};
-
-export type BrowserVaultDeleteError = BrowserVaultDeleteErrors[keyof BrowserVaultDeleteErrors];
-
-export type BrowserVaultDeleteResponses = {
-  /**
-   * OK
-   */
-  200: BrowserVaultDeleted;
-};
-
-export type BrowserVaultDeleteResponse =
-  BrowserVaultDeleteResponses[keyof BrowserVaultDeleteResponses];
-
-export type BrowserVaultPoliciesData = {
-  body?: never;
-  path: {
-    /**
-     * Browser resource identifier
-     */
-    workspace_id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/workspaces/{workspace_id}/browser-vault-policies";
-};
-
-export type BrowserVaultPoliciesErrors = {
-  /**
-   * Browser operation failed
-   */
-  400: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  403: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  404: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  409: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  413: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  422: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  500: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  503: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  504: BrowserError;
-};
-
-export type BrowserVaultPoliciesError =
-  BrowserVaultPoliciesErrors[keyof BrowserVaultPoliciesErrors];
-
-export type BrowserVaultPoliciesResponses = {
-  /**
-   * OK
-   */
-  200: BrowserVaultPolicies;
-};
-
-export type BrowserVaultPoliciesResponse =
-  BrowserVaultPoliciesResponses[keyof BrowserVaultPoliciesResponses];
-
-export type BrowserVaultPutData = {
-  /**
-   * JSON request body
-   */
-  body: SetVaultPolicyRequest;
-  path: {
-    /**
-     * Browser resource identifier
-     */
-    workspace_id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/workspaces/{workspace_id}/browser-vault-policies";
-};
-
-export type BrowserVaultPutErrors = {
-  /**
-   * Browser operation failed
-   */
-  400: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  403: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  404: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  409: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  413: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  422: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  500: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  503: BrowserError;
-  /**
-   * Browser operation failed
-   */
-  504: BrowserError;
-};
-
-export type BrowserVaultPutError = BrowserVaultPutErrors[keyof BrowserVaultPutErrors];
-
-export type BrowserVaultPutResponses = {
-  /**
-   * OK
-   */
-  200: VaultBrowserPolicy;
-};
-
-export type BrowserVaultPutResponse = BrowserVaultPutResponses[keyof BrowserVaultPutResponses];
 
 export type BrowserListData = {
   body?: never;
@@ -48955,9 +48292,6 @@ export type GetHookRunsData = {
       | "window_manager.window.moved"
       | "window_manager.window.opened"
       | "window_manager.window.closed"
-      | "window_manager.stack.grouped"
-      | "window_manager.stack.ungrouped"
-      | "window_manager.stack.activated"
       | "worktree.pre_create"
       | "worktree.pre_remove"
       | "worktree.created"
@@ -57729,7 +57063,7 @@ export type StopSessionData = {
   /**
    * JSON request body
    */
-  body?: StopSessionRequest;
+  body: StopSessionRequest;
   path: {
     /**
      * Workspace id
@@ -57783,10 +57117,6 @@ export type StopSessionResponses = {
    * Stop accepted
    */
   202: SessionStopPayload;
-  /**
-   * No Content
-   */
-  204: void;
 };
 
 export type StopSessionResponse = StopSessionResponses[keyof StopSessionResponses];

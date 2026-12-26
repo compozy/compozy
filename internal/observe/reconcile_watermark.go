@@ -5,12 +5,17 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 )
+
+// Increase reconcileCheckVersion when session metadata interpretation or catalog repair changes.
+const reconcileCheckVersion = 1
 
 const reconcileWatermarkFile = "session-reconcile-watermarks.json"
 
@@ -22,7 +27,7 @@ type reconcileWatermark struct {
 }
 
 // reconcileWatermarks lets Reconcile leave a session unread while its files and its catalog row
-// are both identical to what the last reconcile by this same executable saw. Any difference, a
+// are both identical to what the last reconcile with the same checks saw. Any difference, a
 // missing proof, or a missing catalog row sends the session down the full path. A nil receiver
 // disables the optimization.
 type reconcileWatermarks struct {
@@ -47,7 +52,7 @@ func (o *Observer) loadReconcileWatermarks(ctx context.Context) *reconcileWaterm
 	if _, ok := o.registry.(store.SessionChangeReconciler); !ok {
 		return nil
 	}
-	binary, err := store.BootWatermarkBinary()
+	head, err := store.MigrationStreamHead(globaldb.MigrationStream())
 	if err != nil {
 		o.logger.Warn("observe: session reconcile watermarks disabled", "error", err)
 		return nil
@@ -58,13 +63,14 @@ func (o *Observer) loadReconcileWatermarks(ctx context.Context) *reconcileWaterm
 		return nil
 	}
 	path := filepath.Join(homeDir, reconcileWatermarkFile)
+	profile := fmt.Sprintf("catalog-check:%d|%s", reconcileCheckVersion, head)
 	return &reconcileWatermarks{
 		path:        path,
-		profile:     binary,
+		profile:     profile,
 		sessionsDir: sessionsDir,
 		rows:        rows,
 		wrote:       make(map[string]string),
-		previous:    store.ReadBootWatermarks[reconcileWatermark](path, binary),
+		previous:    store.ReadBootWatermarks[reconcileWatermark](path, profile),
 		next:        make(map[string]reconcileWatermark),
 		read:        make(map[string]store.SessionFilesStamp),
 	}

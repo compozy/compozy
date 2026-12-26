@@ -55,18 +55,30 @@ func parseSettingsCollectionRequest(
 		return settingspkg.CollectionRequest{}, err
 	}
 	owner := ""
+	cached := false
 	if collection == settingspkg.CollectionMCPServers {
+		switch c.DefaultQuery("status", "live") {
+		case "cached":
+			cached = true
+		case "live":
+		default:
+			return settingspkg.CollectionRequest{}, NewSettingsValidationError(
+				errors.New("use status=cached or status=live"),
+			)
+		}
 		owner = strings.TrimSpace(c.Query("owner"))
 		if err := vault.ValidateMCPOwner(owner); err != nil {
 			return settingspkg.CollectionRequest{}, NewSettingsValidationError(err)
 		}
 	}
 	return settingspkg.CollectionRequest{
-		Collection:  collection,
-		Owner:       owner,
-		Scope:       scope,
-		WorkspaceID: workspaceID,
-		ProfileName: profileName,
+		Collection:           collection,
+		CachedRuntimeStatus:  cached,
+		RefreshRuntimeStatus: cached,
+		Owner:                owner,
+		Scope:                scope,
+		WorkspaceID:          workspaceID,
+		ProfileName:          profileName,
 	}, nil
 }
 

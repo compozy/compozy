@@ -2,6 +2,7 @@ package cli
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
@@ -23,6 +24,7 @@ type sessionSearchFlags struct {
 	allWorkspaces bool
 	archive       string
 	later         string
+	badges        []string
 	match         string
 	limit         int
 }
@@ -66,6 +68,8 @@ func newSessionSearchCommand(deps commandDeps) *cobra.Command {
 		"With --all, archived sessions (include|only|exclude)")
 	cmd.Flags().StringVar(&flags.later, sessionSearchLaterFlag, string(session.LaterInclude),
 		"With --all, sessions parked in Later (include|only|exclude)")
+	cmd.Flags().StringSliceVar(&flags.badges, "badge", nil,
+		"With --all, filter by exact badge (repeat or comma-separate)")
 	cmd.Flags().StringVar(&flags.match, sessionSearchMatchFlag, string(transcript.SearchMatchLiteral),
 		"How to match the query in one session (literal|words)")
 	cmd.Flags().IntVar(&flags.limit, listLimitField, 200,
@@ -103,6 +107,9 @@ func (flags *sessionSearchFlags) validate(cmd *cobra.Command) error {
 				))
 			}
 		}
+		if _, err := session.ParseBadgeFilters(flags.badges); err != nil {
+			return withCommandExitCode(65, err)
+		}
 		if cmd.Flags().Changed(listLimitField) && (flags.limit < 1 || flags.limit > sessionsearch.MaxLimit) {
 			return withCommandExitCode(2, cliErrorf("cli: --limit must be from 1 to 50 with --all"))
 		}
@@ -110,7 +117,7 @@ func (flags *sessionSearchFlags) validate(cmd *cobra.Command) error {
 	}
 	for _, name := range []string{
 		workspaceFlagName, allWorkspacesFlagName, allProfilesFlagName,
-		sessionSearchArchiveFlag, sessionSearchLaterFlag,
+		sessionSearchArchiveFlag, sessionSearchLaterFlag, "badge",
 	} {
 		if cmd.Flags().Changed(name) {
 			return withCommandExitCode(2, cliErrorf("cli: --%s requires --all", name))
@@ -143,7 +150,8 @@ func runSessionSearchAll(cmd *cobra.Command, deps commandDeps, flags *sessionSea
 		return err
 	}
 	query := SessionSearchAllQuery{
-		Text: text, Archive: flags.archive, Later: flags.later, Limit: sessionsearch.DefaultLimit,
+		Badge: strings.Join(flags.badges, ","),
+		Text:  text, Archive: flags.archive, Later: flags.later, Limit: sessionsearch.DefaultLimit,
 	}
 	if cmd.Flags().Changed(listLimitField) {
 		query.Limit = flags.limit

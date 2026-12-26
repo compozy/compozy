@@ -9,7 +9,9 @@ The exit code describes the command. Check the cleanup result separately.
 - `background_processes_stopped: true` means that CompozyOS forced the remaining processes to stop.
 - `background_cleanup_failed: true` means that processes can still run, even with exit code 0.
 
-The flags appear in exec and wait results and in the exit record for list and close.
+The flags appear in exec and wait results and in the exit records for close and the HTTP terminal list.
+For `compozy__terminal_list`, use `state: "exited"` and `result_view: "full"` to read the flags.
+The compact view includes only the exit code when available.
 Use `compozy terminal kill <id> -o json` to read the exit record from the CLI.
 A repeated wait or close reports the recorded result. It does not retry cleanup.
 Older daemons can omit both flags. Run long jobs in the foreground. Use `terminal_open` for an interactive shell.

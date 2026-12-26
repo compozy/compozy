@@ -24,13 +24,6 @@ func settingsWindowManagerPayloadFromConfig(
 			Inner: cfg.Gaps.Inner, Top: cfg.Gaps.Top, Right: cfg.Gaps.Right,
 			Bottom: cfg.Gaps.Bottom, Left: cfg.Gaps.Left,
 		},
-		// Retained wire placeholders for v0.6 readers; removed in v0.8.0.
-		DragAwayPolicy:    contract.SettingsWindowDragAwayPolicyWindow,
-		GroupMoveModifier: contract.SettingsWindowDragModifierNone,
-		Snap:              contract.SettingsWindowManagerSnapPayload{RepeatRatios: []float64{}},
-		Bindings: contract.SettingsWindowManagerBindingPayload{
-			TopCenter: contract.SettingsWindowBindingActionNone, BottomCenter: contract.SettingsWindowBindingActionNone,
-		},
 		Shortcuts:       windowmanager.CloneShortcutMap(cfg.Shortcuts),
 		GlobalShortcuts: windowmanager.CloneGlobalShortcutMap(cfg.GlobalShortcuts),
 	}

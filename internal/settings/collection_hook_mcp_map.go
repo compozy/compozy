@@ -12,7 +12,7 @@ import (
 )
 
 func normalizeHookDeclaration(name string, declaration hookspkg.HookDecl) (hookspkg.HookDecl, error) {
-	normalized := cloneHookDecl(declaration)
+	normalized := declaration.Clone()
 	normalized.Name = strings.TrimSpace(normalized.Name)
 	if normalized.Name == "" {
 		normalized.Name = name

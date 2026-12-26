@@ -257,9 +257,6 @@ func runConfigSetCommand(
 	if err := requireOperatorForPermissionMutation(deps, path); err != nil {
 		return err
 	}
-	if handled, err := ignoreRetiredWindowManagerConfigSet(cmd, target, path, args[1], redacted); handled {
-		return err
-	}
 	if err := prepareConfigMutationTarget(target, path); err != nil {
 		return err
 	}
@@ -268,8 +265,7 @@ func runConfigSetCommand(
 	if err != nil {
 		return err
 	}
-	value = translateRetiredWindowManagerConfigSetValue(cmd, path, value)
-	if err := validateSkillSourceConfigValue(target.Scope(), path, value); err != nil {
+	if err := validateConfigSetValue(target.Scope(), path, value); err != nil {
 		return err
 	}
 	if isMarketplaceSourceEnabledPath(path) {
@@ -316,6 +312,14 @@ func runConfigSetCommand(
 		record = *reloadRecord
 	}
 	return writeCommandOutput(cmd, configSetBundle(record))
+}
+
+func validateConfigSetValue(scope compozyconfig.WriteScope, path []string, value any) error {
+	if len(path) == 2 && path[0] == configWindowManagerKey && path[1] == "new_window_policy" &&
+		value == compozyconfig.WindowNewPolicyFloating {
+		return cliErrorf("cli: use tab or beside_focus for window_manager.new_window_policy")
+	}
+	return validateSkillSourceConfigValue(scope, path, value)
 }
 
 func validateSkillSourceConfigValue(scope compozyconfig.WriteScope, path []string, value any) error {

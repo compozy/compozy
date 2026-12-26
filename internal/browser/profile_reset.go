@@ -14,7 +14,7 @@ import (
 	"github.com/compozy/compozy/internal/store/workspacedb"
 )
 
-// ResetLegacyProfiles retires only the old storage identities. Remove in v0.8.15.
+// ResetLegacyProfiles retires only the old storage identities. Keep this migration for upgrades from older homes.
 func (cfg *ServiceConfig) ResetLegacyProfiles(ctx context.Context, profile, storage string) error {
 	catalog := cfg.Runtime.Catalog
 	done, err := catalog.ResetDone(ctx, profile, storage)

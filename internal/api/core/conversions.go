@@ -130,68 +130,6 @@ func populateSessionRuntimePayload(payload *contract.SessionPayload, info *sessi
 	}
 }
 
-// SessionPayloadFromStoreInfo converts the persisted session index row into the shared payload.
-func SessionPayloadFromStoreInfo(info *store.SessionInfo, spawnMaxChildren int) contract.SessionPayload {
-	state := session.State(strings.TrimSpace(info.State))
-	attention := info.AttentionSnapshot()
-	converted := &session.Info{
-		EffectiveWorkspaceAccess: info.EffectiveWorkspaceAccess,
-		ID:                       strings.TrimSpace(info.ID),
-		ProfileID:                strings.TrimSpace(info.ProfileID),
-		Name:                     strings.TrimSpace(info.Name),
-		AgentName:                strings.TrimSpace(info.AgentName),
-		RuntimeStatus:            info.RuntimeStatus,
-		RuntimeTransition:        info.RuntimeTransition,
-		RuntimeFailure:           strings.TrimSpace(info.RuntimeFailure),
-		RuntimeGeneration:        info.RuntimeGeneration,
-		RuntimeRecovery:          info.RuntimeRecoveryValue(),
-		Provider:                 strings.TrimSpace(info.Provider),
-		Model:                    strings.TrimSpace(info.Model),
-		ReasoningEffort:          strings.TrimSpace(info.ReasoningEffort),
-		Speed:                    info.Speed,
-		ACPOptions:               session.ACPOptionSelectionsFromStore(info.ACPOptionsValue()),
-		SpeedResolution:          speedpkg.CloneResolution(info.SpeedResolution),
-		SelectedRuntime:          runtimeSelectionFromStoreInfo(info.SelectedRuntime),
-		RuntimeSelectionRevision: info.RuntimeSelectionRevision,
-		WorkspaceID:              strings.TrimSpace(info.WorkspaceID),
-		WorktreeID:               strings.TrimSpace(info.WorktreeID),
-		Type:                     session.Type(strings.TrimSpace(info.SessionType)),
-		State:                    state,
-		StopActor:                info.StopActor,
-		StopSeq:                  info.StopSeq,
-		StopReason:               info.StopReason,
-		StopDetail:               strings.TrimSpace(info.StopDetail),
-		StopEscalated:            info.StopEscalated,
-		StopVerificationFailed:   info.StopVerificationFailed,
-		Failure:                  store.CloneSessionFailure(info.Failure),
-		ACPSessionID:             stringPointerValue(info.ACPSessionID),
-		Lineage:                  store.NormalizeSessionLineage(info.ID, info.Lineage),
-		Annotation:               info.Annotation,
-		Liveness:                 store.CloneSessionLivenessMeta(info.Liveness),
-		SoulSnapshotID:           strings.TrimSpace(info.SoulSnapshotID),
-		SoulDigest:               strings.TrimSpace(info.SoulDigest),
-		ParentSoulDigest:         strings.TrimSpace(info.ParentSoulDigest),
-		AttachedTo:               strings.TrimSpace(info.AttachedToValue()),
-		AttachExpiresAt:          cloneTimePtr(info.AttachExpiresAtValue()),
-		TranscriptEpoch:          info.TranscriptEpoch,
-		PendingPermissionCount:   attention.PendingPermissionCount,
-		PendingClarifyCount:      attention.PendingClarifyCount,
-		AttentionRevision:        attention.AttentionRevision,
-		LastSettledRevision:      attention.LastSettledRevision,
-		LastSeenRevision:         attention.LastSeenRevision,
-		LastSeenAt:               cloneTimePtr(attention.LastSeenAt),
-		AttentionChangedAt:       cloneTimePtr(attention.AttentionChangedAt),
-		FailureSeenAt:            cloneTimePtr(attention.FailureSeenAt),
-		ArchivedAt:               cloneTimePtr(info.ArchivedAt),
-		PinnedAt:                 cloneTimePtr(info.PinnedAt),
-		Later:                    store.CloneSessionLater(info.LaterState()),
-		LaterReturnedAt:          cloneTimePtr(info.LaterReturnedAtValue()),
-		CreatedAt:                info.CreatedAt,
-		UpdatedAt:                info.UpdatedAt,
-	}
-	return SessionPayloadFromInfo(converted, spawnMaxChildren)
-}
-
 // PendingInteractionPayloadsFromStore converts canonical records into sanitized wire payloads.
 func PendingInteractionPayloadsFromStore(values []store.PendingInteraction) []contract.PendingInteractionPayload {
 	result := make([]contract.PendingInteractionPayload, 0, len(values))
@@ -283,20 +221,6 @@ func sessionRuntimeRecoveryPayload(value *store.SessionRuntimeRecovery) *contrac
 	}
 }
 
-func runtimeSelectionFromStoreInfo(selection *store.SessionRuntimeSelection) *session.RuntimeSelection {
-	if selection == nil {
-		return nil
-	}
-	normalized := store.NormalizeSessionRuntimeSelection(selection)
-	return &session.RuntimeSelection{
-		Provider:        normalized.Provider,
-		Model:           normalized.Model,
-		ReasoningEffort: normalized.ReasoningEffort,
-		Speed:           normalized.Speed,
-		ACPOptions:      session.ACPOptionSelectionsFromStore(normalized.ACPOptions),
-	}
-}
-
 func visibleSessionInfosInternal(infos []*session.Info) []*session.Info {
 	visible := make([]*session.Info, 0, len(infos))
 	for _, info := range infos {
@@ -311,13 +235,6 @@ func visibleSessionInfosInternal(infos []*session.Info) []*session.Info {
 func isInternalSessionInfo(lineage *store.SessionLineage) bool {
 	normalized := store.NormalizeSessionLineage("", lineage)
 	return normalized.Kind == store.LineageKindSide || session.IsInternalSpawnRole(normalized.SpawnRole)
-}
-
-func stringPointerValue(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return strings.TrimSpace(*value)
 }
 
 // RuntimeActivityPayloadFromSessionMeta converts persisted session activity metadata into the shared payload.

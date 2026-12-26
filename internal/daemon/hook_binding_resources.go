@@ -151,7 +151,7 @@ func (c *hookBindingCodec) ValidateAndCanonicalizeRaw(
 }
 
 func newHookBindingCodecSpec(decl hookspkg.HookDecl) hookBindingCodecSpec {
-	cloned := cloneDaemonHookDecl(decl)
+	cloned := decl.Clone()
 	return hookBindingCodecSpec{
 		ProfileID:          cloned.PlacementProfileID(),
 		ShadowedWorkspaces: cloned.PlacementWorkspaces(),
@@ -176,7 +176,7 @@ func newHookBindingCodecSpec(decl hookspkg.HookDecl) hookBindingCodecSpec {
 }
 
 func (s *hookBindingCodecSpec) hookDecl() hookspkg.HookDecl {
-	return cloneDaemonHookDecl(hookspkg.HookDecl{
+	return hookspkg.HookDecl{
 		HookPlacement: &hookspkg.HookPlacement{ProfileID: s.ProfileID, ShadowedWorkspaces: s.ShadowedWorkspaces},
 		Name:          s.Name,
 		Event:         s.Event,
@@ -195,7 +195,7 @@ func (s *hookBindingCodecSpec) hookDecl() hookspkg.HookDecl {
 		SecretEnv:     s.SecretEnv,
 		Metadata:      s.Metadata,
 		SkillSource:   s.SkillSource,
-	})
+	}.Clone()
 }
 
 func newHookBindingStore(
@@ -252,7 +252,7 @@ func canonicalizeHookBindingDecl(spec hookspkg.HookDecl) (hookspkg.HookDecl, err
 	if err := hookspkg.ValidateLoadedHookDecl(spec); err != nil {
 		return hookspkg.HookDecl{}, err
 	}
-	normalized := cloneDaemonHookDecl(spec)
+	normalized := spec.Clone()
 	normalized.Name = strings.TrimSpace(normalized.Name)
 	normalized.Command = strings.TrimSpace(normalized.Command)
 	normalized.WorkingDir = strings.TrimSpace(normalized.WorkingDir)
@@ -292,7 +292,7 @@ func (p *hookBindingProjector) Build(
 		if record.Version > revision {
 			revision = record.Version
 		}
-		decls = append(decls, cloneDaemonHookDecl(record.Spec))
+		decls = append(decls, record.Spec.Clone())
 	}
 
 	state, err := p.runtime.BuildBindingState(decls)

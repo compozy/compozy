@@ -13,34 +13,27 @@ import (
 type WindowManagerCommandID string
 
 const (
-	WindowManagerCommandDesktopCreate        WindowManagerCommandID = "desktop.create"
-	WindowManagerCommandDesktopUpdate        WindowManagerCommandID = "desktop.update"
-	WindowManagerCommandDesktopReorder       WindowManagerCommandID = "desktop.reorder"
-	WindowManagerCommandDesktopSwitch        WindowManagerCommandID = "desktop.switch"
-	WindowManagerCommandDesktopDelete        WindowManagerCommandID = "desktop.delete"
-	WindowManagerCommandWindowOpen           WindowManagerCommandID = "window.open"
-	WindowManagerCommandWindowNavigate       WindowManagerCommandID = "window.navigate"
-	WindowManagerCommandWindowClose          WindowManagerCommandID = "window.close"
-	WindowManagerCommandWindowFocus          WindowManagerCommandID = "window.focus"
-	WindowManagerCommandWindowMove           WindowManagerCommandID = "window.move"
-	WindowManagerCommandWindowResize         WindowManagerCommandID = "window.resize"
-	WindowManagerCommandWindowSwap           WindowManagerCommandID = "window.swap"
-	WindowManagerCommandWindowToggleFloating WindowManagerCommandID = "window.toggle_floating"
-	WindowManagerCommandWindowZoom           WindowManagerCommandID = "window.zoom"
-	WindowManagerCommandWindowStackGroup     WindowManagerCommandID = "window.stack.group"
-	WindowManagerCommandWindowStackReorder   WindowManagerCommandID = "window.stack.reorder"
-	WindowManagerCommandWindowStackSetActive WindowManagerCommandID = "window.stack.set_active"
-	WindowManagerCommandWindowTabReorder     WindowManagerCommandID = "window.tab.reorder"
-	WindowManagerCommandWindowTabActivate    WindowManagerCommandID = "window.tab.activate"
-	WindowManagerCommandWindowPin            WindowManagerCommandID = "window.pin"
-	WindowManagerCommandWindowReopen         WindowManagerCommandID = "window.reopen"
-	WindowManagerCommandLayoutArrange        WindowManagerCommandID = "layout.arrange"
-	WindowManagerCommandLayoutResize         WindowManagerCommandID = "layout.resize"
-	WindowManagerCommandLayoutFrameResize    WindowManagerCommandID = "layout.frame_resize"
-	WindowManagerCommandLayoutBalance        WindowManagerCommandID = "layout.balance"
-	WindowManagerCommandLayoutUndo           WindowManagerCommandID = "layout.undo"
-	WindowManagerCommandLayoutRedo           WindowManagerCommandID = "layout.redo"
-	WindowManagerCommandLayoutReplace        WindowManagerCommandID = "layout.replace"
+	WindowManagerCommandDesktopCreate     WindowManagerCommandID = "desktop.create"
+	WindowManagerCommandDesktopUpdate     WindowManagerCommandID = "desktop.update"
+	WindowManagerCommandDesktopReorder    WindowManagerCommandID = "desktop.reorder"
+	WindowManagerCommandDesktopSwitch     WindowManagerCommandID = "desktop.switch"
+	WindowManagerCommandDesktopDelete     WindowManagerCommandID = "desktop.delete"
+	WindowManagerCommandWindowOpen        WindowManagerCommandID = "window.open"
+	WindowManagerCommandWindowNavigate    WindowManagerCommandID = "window.navigate"
+	WindowManagerCommandWindowClose       WindowManagerCommandID = "window.close"
+	WindowManagerCommandWindowFocus       WindowManagerCommandID = "window.focus"
+	WindowManagerCommandWindowMove        WindowManagerCommandID = "window.move"
+	WindowManagerCommandWindowSwap        WindowManagerCommandID = "window.swap"
+	WindowManagerCommandWindowTabReorder  WindowManagerCommandID = "window.tab.reorder"
+	WindowManagerCommandWindowTabActivate WindowManagerCommandID = "window.tab.activate"
+	WindowManagerCommandWindowPin         WindowManagerCommandID = "window.pin"
+	WindowManagerCommandWindowReopen      WindowManagerCommandID = "window.reopen"
+	WindowManagerCommandLayoutArrange     WindowManagerCommandID = "layout.arrange"
+	WindowManagerCommandLayoutResize      WindowManagerCommandID = "layout.resize"
+	WindowManagerCommandLayoutBalance     WindowManagerCommandID = "layout.balance"
+	WindowManagerCommandLayoutUndo        WindowManagerCommandID = "layout.undo"
+	WindowManagerCommandLayoutRedo        WindowManagerCommandID = "layout.redo"
+	WindowManagerCommandLayoutReplace     WindowManagerCommandID = "layout.replace"
 )
 
 // WindowManagerCommandIDValues returns every supported semantic command id.
@@ -56,13 +49,7 @@ func WindowManagerCommandIDValues() []string {
 		string(WindowManagerCommandWindowClose),
 		string(WindowManagerCommandWindowFocus),
 		string(WindowManagerCommandWindowMove),
-		string(WindowManagerCommandWindowResize),
 		string(WindowManagerCommandWindowSwap),
-		string(WindowManagerCommandWindowToggleFloating),
-		string(WindowManagerCommandWindowZoom),
-		string(WindowManagerCommandWindowStackGroup),
-		string(WindowManagerCommandWindowStackReorder),
-		string(WindowManagerCommandWindowStackSetActive),
 		string(WindowManagerCommandWindowPin),
 		string(
 			WindowManagerCommandWindowReopen,
@@ -71,7 +58,6 @@ func WindowManagerCommandIDValues() []string {
 		string(WindowManagerCommandWindowTabActivate),
 		string(WindowManagerCommandLayoutArrange),
 		string(WindowManagerCommandLayoutResize),
-		string(WindowManagerCommandLayoutFrameResize),
 		string(WindowManagerCommandLayoutBalance),
 		string(WindowManagerCommandLayoutUndo),
 		string(WindowManagerCommandLayoutRedo),
@@ -193,20 +179,13 @@ func decodeKnownWindowManagerCommandPayload(
 		WindowManagerCommandWindowClose,
 		WindowManagerCommandWindowFocus,
 		WindowManagerCommandWindowMove,
-		WindowManagerCommandWindowResize,
 		WindowManagerCommandWindowSwap,
-		WindowManagerCommandWindowToggleFloating,
-		WindowManagerCommandWindowZoom,
-		WindowManagerCommandWindowStackGroup,
-		WindowManagerCommandWindowStackReorder,
-		WindowManagerCommandWindowStackSetActive,
 		WindowManagerCommandWindowPin,
 		WindowManagerCommandWindowReopen:
 		command, err := decodeWindowCommandPayload(commandID, raw)
 		return command, true, err
 	case WindowManagerCommandLayoutArrange,
 		WindowManagerCommandLayoutResize,
-		WindowManagerCommandLayoutFrameResize,
 		WindowManagerCommandLayoutBalance,
 		WindowManagerCommandLayoutUndo,
 		WindowManagerCommandLayoutRedo,
@@ -269,20 +248,8 @@ func decodeWindowCommandPayload(
 		return decodeFocusWindowPayload(raw)
 	case WindowManagerCommandWindowMove:
 		return decodeMoveWindowPayload(raw)
-	case WindowManagerCommandWindowResize:
-		return decodeResizeWindowPayload(raw)
 	case WindowManagerCommandWindowSwap:
 		return decodeSwapWindowsPayload(raw)
-	case WindowManagerCommandWindowToggleFloating:
-		return decodeToggleFloatingPayload(raw)
-	case WindowManagerCommandWindowZoom:
-		return decodeZoomWindowPayload(raw)
-	case WindowManagerCommandWindowStackGroup:
-		return decodeGroupWindowsPayload(raw)
-	case WindowManagerCommandWindowStackReorder:
-		return decodeReorderStackPayload(raw)
-	case WindowManagerCommandWindowStackSetActive:
-		return decodeSetStackActivePayload(raw)
 	case WindowManagerCommandWindowPin:
 		return decodePinWindowPayload(raw)
 	case WindowManagerCommandWindowReopen:
@@ -305,8 +272,6 @@ func decodeLayoutCommandPayload(
 		return decodeArrangeLayoutPayload(raw)
 	case WindowManagerCommandLayoutResize:
 		return decodeResizeLayoutPayload(raw)
-	case WindowManagerCommandLayoutFrameResize:
-		return decodeFrameResizeLayoutPayload(raw)
 	case WindowManagerCommandLayoutBalance:
 		return decodeBalanceLayoutPayload(raw)
 	case WindowManagerCommandLayoutUndo:

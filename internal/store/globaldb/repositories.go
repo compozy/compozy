@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -24,15 +25,17 @@ type repoBase struct {
 	queries     *sqlcgen.Queries
 	readQueries *sqlcgen.Queries
 	// readStatements is owned and closed by GlobalDB; nil reads go unprepared.
-	readStatements *readStatementCache
-	background     *store.BackgroundWriter
-	telemetry      *telemetrydb.Store
-	healthBuffer   *sessionHealthBuffer
-	path           string
-	now            func() time.Time
-	closed         *atomic.Int32
-	executions     *LoopExecutionRepo
-	sessions       *SessionRepo
+	readStatements    *readStatementCache
+	background        *store.BackgroundWriter
+	telemetry         *telemetrydb.Store
+	sessionPurgeMu    sync.Mutex
+	sessionPurgeAfter string
+	healthBuffer      *sessionHealthBuffer
+	path              string
+	now               func() time.Time
+	closed            *atomic.Int32
+	executions        *LoopExecutionRepo
+	sessions          *SessionRepo
 
 	outboxSignals       *outboxSignalHub
 	summaryPublications eventSummaryPublications

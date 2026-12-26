@@ -226,15 +226,10 @@ export function windowManagerClientFixture(
     focused_window_id: focusedWindowId,
     focus_order: [focusedWindowId],
     active_tab: { [windowManagerStoryDesktopId]: windowManagerStoryTabId },
-    // Retired through v0.7; the daemon still sends it empty.
-    stack_active: {},
     global_shortcuts: [],
     palette_context: {
       window_focused: true,
       window_in_split: false,
-      // Retired through v0.7; the daemon still sends them false.
-      window_floating: false,
-      window_stacked: false,
       desktop_window_count: 1,
       scope_global: false,
       shell_desktop: false,

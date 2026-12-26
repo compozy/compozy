@@ -643,8 +643,11 @@ func TestMCPAuthStatusAndLogoutHonorWorkspaceIdentity(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			client := &stubClient{listSettingsMCPServersFn: func(
-				_ context.Context, _ contract.SettingsLayeredScopeKind, _, _ string,
+				_ context.Context, _ contract.SettingsLayeredScopeKind, _, _ string, mode MCPServerStatusMode,
 			) (contract.SettingsMCPServersResponse, error) {
+				if mode != MCPServerStatusCached {
+					t.Fatalf("auth status requested %q discovery", mode)
+				}
 				servers := make([]contract.SettingsMCPServerItemPayload, 0, 2)
 				for _, owner := range []string{"manual", "extension:linear"} {
 					status := mcpAuthStatus("linear", "user", "", false, nil)
@@ -680,7 +683,7 @@ func TestMCPAuthStatusAndLogoutHonorWorkspaceIdentity(t *testing.T) {
 	t.Run("Should reject a malformed owner before listing auth statuses", func(t *testing.T) {
 		t.Parallel()
 		client := &stubClient{listSettingsMCPServersFn: func(
-			_ context.Context, _ contract.SettingsLayeredScopeKind, _, _ string,
+			_ context.Context, _ contract.SettingsLayeredScopeKind, _, _ string, _ MCPServerStatusMode,
 		) (contract.SettingsMCPServersResponse, error) {
 			t.Fatal("malformed owner reached the daemon listing")
 			return contract.SettingsMCPServersResponse{}, nil
@@ -1082,7 +1085,10 @@ func TestMCPAllowCommand(t *testing.T) {
 					getWorkspaceFn: func(context.Context, string) (WorkspaceDetailRecord, error) {
 						return WorkspaceDetailRecord{Workspace: WorkspaceRecord{ID: "ws-project", Name: "project"}}, nil
 					},
-					listSettingsMCPServersFn: func(_ context.Context, scope contract.SettingsLayeredScopeKind, workspace, profile string) (contract.SettingsMCPServersResponse, error) {
+					listSettingsMCPServersFn: func(_ context.Context, scope contract.SettingsLayeredScopeKind, workspace, profile string, mode MCPServerStatusMode) (contract.SettingsMCPServersResponse, error) {
+						if mode != MCPServerStatusCached {
+							t.Fatalf("approval requested %q discovery", mode)
+						}
 						if scope != contract.SettingsLayeredScopeProfile || workspace != "ws-project" ||
 							profile != "default" {
 							t.Fatalf("listing identity=%s %s %s", scope, workspace, profile)

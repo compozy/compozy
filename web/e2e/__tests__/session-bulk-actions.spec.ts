@@ -62,9 +62,11 @@ for (const profile of ["default", "work"]) {
     for (const id of ids.slice(0, 2)) {
       const base = `/api/workspaces/${workspace.id}/sessions/${id}`;
       const stopResponse = await appPage.request.post(
-        runtime.url(`${base}/stop?profile=${profile}`)
+        runtime.url(`${base}/stop?profile=${profile}`),
+        { data: { wait: true } }
       );
-      expect(stopResponse.status(), await stopResponse.text()).toBe(204);
+      expect(stopResponse.status(), await stopResponse.text()).toBe(200);
+      expect(await stopResponse.json()).toMatchObject({ session_id: id, verified: true });
       await expect
         .poll(async () => {
           const payload = await runtime.requestJSON<{ session: { state: string } }>(

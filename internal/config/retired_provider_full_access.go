@@ -15,7 +15,7 @@ import (
 // v0.6.0 accepted the key as a warning-only no-op and never rewrote the file, so v0.6.1 turned a
 // documented no-op into a startup failure. The key has no behavior to preserve: loaders drop it,
 // and persisted files are rewritten without it after a backup of the original.
-// Remove this file, its call sites and their tests in v0.7.0.
+// Keep this loader permanently.
 const (
 	retiredProviderFullAccessKey = "provider_full_access"
 	// RetiredConfigKeysBackupSuffix names the sibling file that keeps the original bytes of a
@@ -24,7 +24,7 @@ const (
 
 	retiredProviderFullAccessWarning = "permissions.provider_full_access is retired and has no effect: " +
 		"permissions.mode selects the provider mode; the key is ignored and is removed from config files " +
-		"when they can be rewritten (support for ignoring it ends in v0.7.0)"
+		"when they can be rewritten"
 )
 
 var warnRetiredProviderFullAccess = sync.OnceFunc(func() { slog.Warn(retiredProviderFullAccessWarning) })

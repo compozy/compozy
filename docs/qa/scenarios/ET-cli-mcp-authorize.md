@@ -99,3 +99,10 @@ Use a controlled OAuth server. Run `compozy mcp auth login <name> --scope worksp
 Repeat with `status` and `logout` in place of `login`.
 Compare each complete redacted record with the corresponding daemon response. Status returns an array.
 Reject extra fields such as `resolution_source`. Keep the same workspace and definition owner throughout.
+
+## Status during tool discovery
+
+1. Pause tool discovery for one local test server.
+2. Run `compozy mcp auth status -o json` without a server name. Verify that it returns before discovery resumes.
+3. Inspect the read request for `compozy mcp allow` without a digest. Verify that it requests `status=cached`.
+4. Run `compozy mcp list --compozy-only -o json`. Resume discovery and verify the live tool count.

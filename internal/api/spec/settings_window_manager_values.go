@@ -15,21 +15,16 @@ func withSettingsWindowManagerSchemaEnumValues(
 		settingsWindowSmallViewportPolicyValues()
 	values[reflect.TypeFor[contract.SettingsWindowFocusPolicy]()] =
 		settingsWindowFocusPolicyValues()
-	values[reflect.TypeFor[contract.SettingsWindowDragAwayPolicy]()] =
-		settingsWindowDragAwayPolicyValues()
 	values[reflect.TypeFor[contract.SettingsWindowDragModifier]()] =
 		settingsWindowDragModifierValues()
 	values[reflect.TypeFor[contract.SettingsWindowDesktopTransition]()] =
 		settingsWindowDesktopTransitionValues()
-	values[reflect.TypeFor[contract.SettingsWindowBindingAction]()] =
-		settingsWindowBindingActionValues()
 	values[reflect.TypeFor[contract.WindowManagerInsertEdge]()] = contract.WindowManagerInsertEdges()
 	return values
 }
 
 func settingsWindowNewPolicyValues() []string {
 	return []string{
-		string(contract.SettingsWindowNewPolicyFloating),
 		string(contract.SettingsWindowNewPolicyBesideFocus),
 		string(contract.SettingsWindowNewPolicyTab),
 	}
@@ -49,13 +44,6 @@ func settingsWindowFocusPolicyValues() []string {
 	}
 }
 
-func settingsWindowDragAwayPolicyValues() []string {
-	return []string{
-		string(contract.SettingsWindowDragAwayPolicyWindow),
-		string(contract.SettingsWindowDragAwayPolicyGroup),
-	}
-}
-
 func settingsWindowDragModifierValues() []string {
 	return []string{
 		string(contract.SettingsWindowDragModifierAlt),
@@ -71,13 +59,5 @@ func settingsWindowDesktopTransitionValues() []string {
 		string(contract.SettingsWindowDesktopTransitionSlide),
 		string(contract.SettingsWindowDesktopTransitionCrossfade),
 		string(contract.SettingsWindowDesktopTransitionInstant),
-	}
-}
-
-func settingsWindowBindingActionValues() []string {
-	return []string{
-		string(contract.SettingsWindowBindingActionNone),
-		string(contract.SettingsWindowBindingActionReserved),
-		string(contract.SettingsWindowBindingActionZoom),
 	}
 }

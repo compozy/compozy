@@ -245,7 +245,16 @@ func TestBaseHandlersSearchSessions(t *testing.T) {
 			WorkspaceID: "ws-a", State: session.StateStopped,
 		}}}
 		f := newSearchFixture(t, service, catalog)
-		recorder := performRequest(t, f.Engine, http.MethodGet, "/search?q=needle&all_workspaces=true", nil)
+		recorder := performRequest(
+			t,
+			f.Engine,
+			http.MethodGet,
+			"/search?q=needle&all_workspaces=true&badge=running,idle",
+			nil,
+		)
+		if recorder.Header().Get("X-Compozy-Session-Search-Filters") != "badge" {
+			t.Fatal("search did not advertise the badge filter")
+		}
 		if recorder.Code != http.StatusOK || len(service.searches) != 1 {
 			t.Fatalf("status = %d, searches = %d, body = %s", recorder.Code, len(service.searches), recorder.Body)
 		}
@@ -269,6 +278,9 @@ func TestBaseHandlersSearchSessions(t *testing.T) {
 		}
 		for index := range catalog.queries {
 			query := &catalog.queries[index]
+			if !slices.Equal(query.Badges, []session.Badge{session.BadgeIdle, session.BadgeRunning}) {
+				t.Fatalf("query %d badges = %v, want idle and running", index, query.Badges)
+			}
 			if query.ReadScope.ProfileID != store.DefaultProfileID || !query.AllWorkspaces ||
 				query.Archive != session.ArchiveInclude || query.Later != session.LaterInclude {
 				t.Fatalf("query %d = %+v, want one scope with every shelf", index, *query)

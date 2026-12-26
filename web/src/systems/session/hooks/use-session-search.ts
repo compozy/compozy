@@ -102,6 +102,7 @@ export type SessionSearchScope = SessionListFilters | readonly SessionListFilter
 export interface UseSessionSearchOptions {
   /** The text to search. Send the settled text of the field. Empty searches nothing. */
   readonly text: string;
+  readonly badge?: string;
   readonly local: SessionSearchScope;
   readonly remote: ((computer: ComputerPayload) => SessionSearchScope) | null;
 }
@@ -158,6 +159,7 @@ function scopeRequests(text: string, scope: SessionSearchScope): SessionSearchRe
  */
 export function useSessionSearch({
   text,
+  badge,
   local,
   remote,
 }: UseSessionSearchOptions): SessionSearchResults {
@@ -166,11 +168,14 @@ export function useSessionSearch({
   const searching = text.trim() !== "";
   const computers = useComputers({ enabled: searching && remote !== null, passive: true });
   useRemoteSessionEviction(computers.enabledComputers, denialStore);
-  const sources = searching
+  const scoped = searching
     ? searchSources(text, local, remote, computers.enabledComputers, id =>
         Boolean(denialStore?.isDenied(id))
       )
     : [];
+  const sources = badge
+    ? scoped.map(source => ({ ...source, request: { ...source.request, badge } }))
+    : scoped;
   const queries = useQueries(
     {
       queries: sources.map(source => ({

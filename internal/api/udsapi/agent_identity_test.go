@@ -3,6 +3,7 @@ package udsapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -91,8 +92,17 @@ func TestAgentMeRejectsInvalidCallerIdentity(t *testing.T) {
 				agentidentity.HeaderSessionID: "sess-1",
 				agentidentity.HeaderAgent:     "coder",
 			},
-			statusErr:  context.DeadlineExceeded,
+			statusErr:  errors.New("catalog unavailable"),
 			wantStatus: http.StatusServiceUnavailable,
+		},
+		{
+			name: "Should report a lookup deadline as a gateway timeout",
+			headers: map[string]string{
+				agentidentity.HeaderSessionID: "sess-1",
+				agentidentity.HeaderAgent:     "coder",
+			},
+			statusErr:  context.DeadlineExceeded,
+			wantStatus: http.StatusGatewayTimeout,
 		},
 	}
 

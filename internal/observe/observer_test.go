@@ -488,6 +488,47 @@ func TestEventSummaryStream(t *testing.T) {
 func TestObservabilityConfigStopsActivityRecord(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should pause only new activity at the telemetry limit and resume when space returns", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		sess := newSession("sess-activity-limit", session.StateActive, h.workspace, h.now)
+		h.observeSessionCreated(t, sess)
+		setLimit := func(limit int64) {
+			WithObservabilityConfig(compozyconfig.ObservabilityConfig{Enabled: true, MaxGlobalBytes: limit})(h.observer)
+		}
+		setLimit(1 << 30)
+		h.recordEvent(t, sess.ID, acp.EventTypeAgentMessage, h.now, "before limit")
+		setLimit(1)
+		h.recordEvent(t, sess.ID, acp.EventTypeAgentMessage, h.now.Add(time.Second), "over limit")
+		total := int64(21)
+		h.recordUsage(t, sess.ID, &acp.TokenUsage{TurnID: "limited", TotalTokens: &total})
+		if stat := h.singleTokenStat(t, sess.ID); stat.TotalTokens == nil || *stat.TotalTokens != total {
+			t.Fatalf("required usage = %+v", stat)
+		}
+		setLimit(1 << 30)
+		h.recordEvent(t, sess.ID, acp.EventTypeAgentMessage, h.now.Add(2*time.Second), "after limit")
+		events, err := h.observer.QueryEvents(t.Context(), store.EventSummaryQuery{
+			ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, SessionID: sess.ID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var messages []string
+		var outcomes int
+		for _, event := range events {
+			switch event.Type {
+			case acp.EventTypeAgentMessage:
+				messages = append(messages, event.Summary)
+			case acp.EventTypeDone:
+				outcomes++
+			}
+		}
+		if outcomes != 1 || len(messages) != 2 || !slices.Contains(messages, "before limit") ||
+			!slices.Contains(messages, "after limit") {
+			t.Fatalf("messages = %q, outcomes = %d", messages, outcomes)
+		}
+	})
+
 	t.Run("Should keep outcomes, permissions and usage totals when the activity record is off", func(t *testing.T) {
 		t.Parallel()
 

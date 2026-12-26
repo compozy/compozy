@@ -176,7 +176,7 @@ func normalizeErrorStatus(status int, err error, maskInternalErrors bool) normal
 		maskInternalErrors = false
 	}
 	switch {
-	case status == http.StatusInternalServerError && errors.Is(err, workspacepkg.ErrWorkspaceRootMissing):
+	case status >= http.StatusInternalServerError && errors.Is(err, workspacepkg.ErrWorkspaceRootMissing):
 		status = http.StatusGone
 	case requestTimedOut(status, err):
 		status = http.StatusGatewayTimeout

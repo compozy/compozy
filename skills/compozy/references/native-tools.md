@@ -94,6 +94,9 @@ inspection, SOUL refresh, scheduler controls, archived Task export, config reloa
 
 ## Tool Families
 
+Use `compozy__window_move` with `placement: "tab"` for separate tabs. Use `compozy__layout_resize` for a split.
+See [Window management](window-management.md#retired-surfaces) for the removed window commands.
+
 | File                                           | Read it before you                                                                                                                           |
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `references/native-tools-discovery.md`         | find a tool in a long catalog, read an input or result schema, or act on an error code. It has catalog mode, search pages and the Pi bridge. |

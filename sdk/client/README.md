@@ -33,6 +33,11 @@ Set `timeoutMs` to limit this wait. An invalid explicit binary path stops startu
 A stream that stays open for 30 seconds resets the reconnect count even without data.
 Use `attachments`, `browserAnnotations`, `runtime`, `inReplyTo`, `profile`, and `supersede` for scoped prompts.
 
+With operator access, `client.tools.listTools()` returns `ToolsResponse` with full descriptors, including `input_schema`.
+Filters without a view and `view: "full"` preserve that type.
+`client.tools.listTools({ query: { view: "summary" } })` returns `ToolSummariesResponse` without tool schemas.
+If the view comes from a variable that permits both values, check for `input_schema` before reading it.
+
 Use `promptResponse()` in a server route to forward the AI SDK UI message stream unchanged. Read
 other SSE operations through `events(operationId, options)`, which reconnects with `Last-Event-ID`
 after network or server failures. Client errors stop immediately; 20 consecutive failures stop the

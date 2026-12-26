@@ -180,8 +180,7 @@ An unreadable or incompatible receipt blocks recovery instead of discarding the 
 resume, clear, session deletion and workspace removal remain blocked until that persistence succeeds. A recovered session
 whose process exit is still unverified cannot be deleted; retry stop before deleting it.
 HTTP/UDS `POST .../sessions/<id>/stop` and `compozy__session_stop` accept `wait:false` (acceptance)
-or `wait:true` (settled outcome). Always send the explicit boolean. Omitted `wait` retains the old
-synchronous shape with a deprecation warning through v0.4, removed in v0.5.0. Native stop still requires
+or `wait:true` (settled outcome). Always send the explicit boolean. A request without `wait` fails before the session changes. Native stop still requires
 a same-workspace target other than the caller and follows the existing approval policy.
 
 Ledger cleanup failures after verified stop are retained as redacted

@@ -2,6 +2,14 @@
 
 Read `references/runtime-operations.md` first. It has the safety rules and the list of families.
 
+## Native history pages
+
+`compozy__session_history` limits both matching turns and encoded bytes. Keep filters unchanged between requests.
+Use `page.next_before_sequence` for older turns and `page.next_after_sequence` for newer turns.
+For `page.partial_turn`, pass its `turn_id` and `after_sequence` to `compozy__session_events` with the same filters.
+Use that cursor even when `has_more` is false or `after_sequence` is zero.
+This cursor continues the current turn. The other cursors continue with separate turns.
+
 ## Session event store ownership
 
 Each `events.db` is bound to one exact session and workspace. Session reads and writes through CLI,
@@ -51,6 +59,9 @@ Read tool output through `compozy session events`, `history` or the HTTP/UDS rou
 `events.db`, a row with `content_encoding = 1` holds `compozy-blob:v1:<sha256>` references to the
 `content_blobs` table in place of long tool literals. Public reads restore the original bytes. A missing or
 damaged blob gives a notice in that value only, and the daemon log names the blob.
+
+A first read of a stopped session can upgrade an older history before background maintenance starts.
+Use `compozy doctor` to inspect any failure. Preserve the session folder and all database sidecars.
 
 The daemon converts stopped sessions from earlier releases to this format in the background, and then
 makes their `events.db` files smaller. This maintenance has no command or setting, and it gives way when a
@@ -139,6 +150,10 @@ Search has these limits:
 - `file:` does not find a file that only a shell command changed. Use `cmd:` for the command.
 - The index has no tool output, tool input or reasoning. Search one session with `match: "literal"` for them.
 - A message is searchable after it is complete. A fork has only its own messages, not the messages of its source.
+
+Use `badge: "running"` to find working sessions before the result limit.
+The HTTP and UDS parameter is `badge`. The CLI option is `--badge`.
+Separate several exact badges with commas. A session can match any selected badge.
 
 The CLI twin is `compozy session search --all "<query>" -o json`. It searches the current project.
 `--workspace <ref>` selects another project, `--all-workspaces` selects all projects, and `--all-profiles` reads all
