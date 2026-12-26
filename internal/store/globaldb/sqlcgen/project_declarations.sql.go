@@ -50,6 +50,24 @@ func (q *Queries) DeleteProjectApproval(ctx context.Context, arg DeleteProjectAp
 	return err
 }
 
+const deleteWorkspaceProjectApprovals = `-- name: DeleteWorkspaceProjectApprovals :exec
+DELETE FROM project_declaration_approvals WHERE workspace_id = ?
+`
+
+func (q *Queries) DeleteWorkspaceProjectApprovals(ctx context.Context, workspaceID string) error {
+	_, err := q.db.ExecContext(ctx, deleteWorkspaceProjectApprovals, workspaceID)
+	return err
+}
+
+const deleteWorkspaceProjectBackfills = `-- name: DeleteWorkspaceProjectBackfills :exec
+DELETE FROM project_declaration_backfills WHERE workspace_id = ?
+`
+
+func (q *Queries) DeleteWorkspaceProjectBackfills(ctx context.Context, workspaceID string) error {
+	_, err := q.db.ExecContext(ctx, deleteWorkspaceProjectBackfills, workspaceID)
+	return err
+}
+
 const listProjectApprovals = `-- name: ListProjectApprovals :many
 SELECT profile_id, workspace_id, kind, source, name, digest, approved_at FROM project_declaration_approvals WHERE profile_id = ? AND workspace_id = ?
 `

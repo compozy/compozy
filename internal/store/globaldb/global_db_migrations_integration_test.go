@@ -2624,6 +2624,88 @@ func TestUserScopeMigration(t *testing.T) {
 			t.Fatalf("remaining=%d err=%v", remaining, err)
 		}
 	})
+	t.Run("Should remove project consent only for a completed move to User scope", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00277_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		approval := store.ProjectApproval{
+			Kind: "hook", Source: ".compozy/config.toml", Name: "review", Digest: "original",
+			ApprovedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		}
+		seed := func(disposition string) string {
+			t.Helper()
+			root := t.TempDir()
+			id := registerPrefixWorkspace(t, prior, disposition, root)
+			insertPrefixRow(t, prior, "user_scope_migrations", map[string]any{
+				"source_workspace_id": id, "source_root": root, "disposition": disposition,
+				"profile_ids": "[]", "sql_done_at": store.FormatTimestamp(approval.ApprovedAt),
+				"journal_state": "verified", "layout_state": "verified",
+			})
+			return id
+		}
+		moved, kept := seed("migrate"), seed("keep_project")
+		if err := errors.Join(bindGlobalMigrationFixtureTelemetry(ctx, prior, path), prior.Close()); err != nil {
+			t.Fatal(err)
+		}
+		db, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { closeGlobalDBForTest(t, db) })
+		for _, id := range []string{moved, kept} {
+			if err := db.SaveProjectApprovals(
+				ctx,
+				store.DefaultProfileID,
+				id,
+				[]store.ProjectApproval{approval},
+				false,
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		assertConsent := func(id string, want bool) {
+			t.Helper()
+			pending, err := db.PendingProjectBackfill(ctx, store.DefaultProfileID, id)
+			if err != nil || pending != want {
+				t.Fatalf("pending backfill for %s = %v, %v, want %v", id, pending, err, want)
+			}
+			var expected []store.ProjectApproval
+			if want {
+				expected = []store.ProjectApproval{approval}
+			}
+			rows, err := db.ListProjectApprovals(ctx, store.DefaultProfileID, id)
+			if err != nil || !slices.Equal(rows, expected) {
+				t.Fatalf("approvals for %s = %v, %v, want %v", id, rows, err, expected)
+			}
+		}
+		if err := db.CompleteUserScopeMigration(ctx, kept); err == nil {
+			t.Fatal("removed a project marked keep_project")
+		}
+		if _, err := db.DB().
+			ExecContext(ctx, "CREATE TABLE blocking_reference AS SELECT ? AS workspace_id", moved); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.CompleteUserScopeMigration(
+			ctx,
+			moved,
+		); err == nil ||
+			!strings.Contains(err.Error(), "blocking_reference") {
+			t.Fatalf("expected another reference to block completion, got %v", err)
+		}
+		assertConsent(moved, true)
+		if _, err := db.DB().ExecContext(ctx, "DELETE FROM blocking_reference"); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.CompleteUserScopeMigration(ctx, moved); err != nil {
+			t.Fatal(err)
+		}
+		assertConsent(moved, false)
+		assertConsent(kept, true)
+	})
 	t.Run("Should account for every workspace reference in the migration inventory", func(t *testing.T) {
 		t.Parallel()
 		g, err := OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), GlobalDatabaseName))

@@ -58,6 +58,9 @@ var userScopeMigrationInventory = []string{
 	"mcp_auth_grant_rejections",
 	"mcp_auth_tokens",
 	"mcp_server_approvals",
+	// Only a verified move to User scope removes project approvals and pending backfills.
+	"project_declaration_approvals",
+	"project_declaration_backfills",
 	"mcp_oauth_registrations",
 	"model_catalog_execution_contexts",
 	"notification_cursors",
