@@ -80,3 +80,13 @@ func (s *Scheduler) refreshClaimedSchedule(ctx context.Context, previous Schedul
 	}
 	return nil
 }
+
+// The durable cursor was removed while this loop was dispatching. Updates
+// cancel the old loop under the same lock, so it cannot erase a replacement.
+func (s *Scheduler) forgetMissingSchedule(ctx context.Context, jobID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if registration, ok := s.registrations[jobID]; ok && ctx.Err() == nil {
+		s.unregisterLocked(jobID, &registration)
+	}
+}

@@ -59,6 +59,59 @@ func TestSchedulerWallTime(t *testing.T) {
 	})
 }
 
+func TestSchedulerMissingDeferral(t *testing.T) {
+	t.Parallel()
+	t.Run("Should stop a deleted job when a busy dispatch loses its durable cursor", func(t *testing.T) {
+		t.Parallel()
+		base := time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC)
+		clock := clockwork.NewFakeClockAt(base)
+		state := newMemorySchedulerStore()
+		dispatcher := newStubScheduleDispatcher()
+		dispatcher.dispatchResult = ErrConcurrencyLimitReached
+		job := testJob(AutomationScopeGlobal, "removed-while-busy", "")
+		job.Schedule = &ScheduleSpec{Mode: ScheduleModeEvery, Interval: "1m"}
+		dispatcher.onDispatch = func(DispatchRequest) {
+			if err := state.DeleteSchedulerState(t.Context(), job.ID); err != nil {
+				t.Error(err)
+			}
+		}
+		scheduler := newTestScheduler(t, dispatcher, WithSchedulerClock(clock), WithSchedulerStore(state))
+		if _, err := scheduler.Register(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			scheduler.runJobLoop(ctx, cancel, job.ID)
+		}()
+		waitForTimers(t, clock, 1)
+		clock.Advance(time.Minute)
+		waitForAutomationSignal(t, stopped, "the deleted schedule to stop without another timer")
+		dispatcher.assertDispatchCount(t, 1)
+		if _, err := scheduler.State(job.ID); !errors.Is(err, ErrScheduledJobNotFound) {
+			t.Fatalf("State() error = %v, want ErrScheduledJobNotFound", err)
+		}
+	})
+
+	t.Run("Should preserve a replacement registration when an older loop stops", func(t *testing.T) {
+		t.Parallel()
+		scheduler := newTestScheduler(t, newStubScheduleDispatcher())
+		job := testJob(AutomationScopeGlobal, "replacement", "")
+		job.Schedule = &ScheduleSpec{Mode: ScheduleModeEvery, Interval: "1m"}
+		if _, err := scheduler.Register(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		scheduler.forgetMissingSchedule(ctx, job.ID)
+		if _, err := scheduler.State(job.ID); err != nil {
+			t.Fatalf("replacement registration missing: %v", err)
+		}
+	})
+}
+
 func TestSchedulerCronStateUsesDeterministicNextRun(t *testing.T) {
 	t.Parallel()
 

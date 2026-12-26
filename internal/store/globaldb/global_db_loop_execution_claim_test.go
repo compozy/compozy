@@ -728,6 +728,10 @@ func TestGlobalDBLoopExecutionInvariantsAndLateArrivals(t *testing.T) {
 			seedAdversarialLoopRun(ctx, t, db, id, ws, owner, now)
 		}
 		seedAdversarialLoopRun(ctx, t, db, "other", ws, store.DefaultProfileID, now)
+		var notifications []string
+		db.SetLoopReservationCommitSignal(func(_ context.Context, exec *execution.Execution) {
+			notifications = append(notifications, exec.LoopRunID)
+		})
 		if _, err := db.DB().ExecContext(ctx, `
 			CREATE TRIGGER refuse_one_loop BEFORE INSERT ON loop_executions
 			WHEN NEW.loop_run_id = 'bad' BEGIN SELECT RAISE(ABORT, 'bad run'); END`); err != nil {
@@ -745,6 +749,13 @@ func TestGlobalDBLoopExecutionInvariantsAndLateArrivals(t *testing.T) {
 		created, err := db.ReconcileLoopCoordinatorsOnBoot(ctx, coordinatorActorContextForTest().Origin, now)
 		if err != nil || len(created) != 1 || created[0].LoopRunID != "other" {
 			t.Fatalf("boot recovery = %v, %v, want only the other profile", created, err)
+		}
+		again, err := db.ReconcileLoopCoordinatorsOnBoot(ctx, coordinatorActorContextForTest().Origin, now)
+		if err != nil || len(again) != 0 {
+			t.Fatalf("repeated boot recovery = %v, %v, want no new reservations", again, err)
+		}
+		if len(notifications) != 2 || notifications[0] != "healthy" || notifications[1] != "other" {
+			t.Fatalf("commit notifications = %v, want one per committed execution", notifications)
 		}
 	})
 

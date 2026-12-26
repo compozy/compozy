@@ -51,6 +51,11 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 	runtimeCtx, runtimeCancel := context.WithCancel(context.WithoutCancel(ctx))
 
+	workers := &sync.WaitGroup{}
+	triggerEngine.events = &eventAdmission{
+		ctx: runtimeCtx, workers: workers, engine: triggerEngine, dispatcher: m.dispatcher,
+		queues: make(map[string]*triggerQueue),
+	}
 	if err := m.startRuntimes(ctx, scheduler, triggerEngine, jobs, triggers); err != nil {
 		return errors.Join(err, m.shutdownStartupRuntime(ctx, runtimeCancel, scheduler, triggerEngine))
 	}
@@ -58,14 +63,10 @@ func (m *Manager) Start(ctx context.Context) error {
 	m.running = true
 	m.runtimeCtx = runtimeCtx
 	m.runtimeCancel = runtimeCancel
-	m.ownedRuns = &sync.WaitGroup{}
+	m.ownedRuns = workers
 	m.scheduler = scheduler
 	m.triggers = triggerEngine
 	m.lastSync = syncStats
-	triggerEngine.events = &eventAdmission{
-		ctx: runtimeCtx, workers: m.ownedRuns, engine: triggerEngine, dispatcher: m.dispatcher,
-		queues: make(map[string]*triggerQueue),
-	}
 	for _, run := range pending {
 		triggerEngine.events.start(runtimeCtx, run)
 	}

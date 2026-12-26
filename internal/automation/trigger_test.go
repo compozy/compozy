@@ -192,11 +192,11 @@ func TestWebhookDeliverySignature(t *testing.T) {
 		t.Parallel()
 		const secret = "test-key"
 		mac := hmac.New(sha256.New, []byte(secret))
-		if _, err := mac.Write([]byte(`v2.1234567890.8.build.42.{"message":"hello"}`)); err != nil {
+		if _, err := mac.Write([]byte(`v2.1234567890.8.café.42.{"message":"hello"}`)); err != nil {
 			t.Fatal(err)
 		}
 		want := "v2=" + hex.EncodeToString(mac.Sum(nil))
-		got, err := SignWebhookDelivery(secret, time.Unix(1234567890, 0), "build.42", []byte(`{"message":"hello"}`))
+		got, err := SignWebhookDelivery(secret, time.Unix(1234567890, 0), "café.42", []byte(`{"message":"hello"}`))
 		if err != nil || got != want {
 			t.Fatalf("signature = %q, want %q, error = %v", got, want, err)
 		}

@@ -458,6 +458,32 @@ func TestLoopCoordinatorBackstopShouldServeRunsBehindASlowGate(t *testing.T) {
 			}
 		})
 	})
+	t.Run("Should refill all available slots before joining a slow gate", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			lab, _, source := newLab("slow", "two", "three", "four", "five", "six", "seven")
+			want := len(lab.queued)
+			gates := &parallelGateLab{started: make(chan string, want), release: make(chan struct{})}
+			source.coordinators = gates
+			source.coordinatorConcurrency = 4
+			result := make(chan int, 1)
+			go func() {
+				n, err := source.RunLoopCoordinatorBackstop(t.Context(), lab.now, actorpkg.Context{})
+				if err != nil {
+					t.Error(err)
+				}
+				result <- n
+			}()
+			synctest.Wait()
+			if got := len(gates.started); got != want || len(result) != 0 || len(lab.queued) != 0 {
+				t.Errorf("started %d of %d, queued %d, finished %d drains", got, want, len(lab.queued), len(result))
+			}
+			close(gates.release)
+			if n := <-result; n != want {
+				t.Fatalf("started %d runs, want %d", n, want)
+			}
+		})
+	})
 	t.Run("Should claim the next coordinator with a full lease after a gate longer than a lease", func(t *testing.T) {
 		t.Parallel()
 

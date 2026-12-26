@@ -182,7 +182,8 @@ Este exemplo envia um payload de deploy a um webhook de workspace. Ele usa `open
 body='{"action":"deploy","branch":"main","repository":"checkout-api","sha":"abc123"}'
 timestamp="$(date -u +%s)"
 delivery_id="deploy-$(openssl rand -hex 16)"
-signature="v2=$(printf 'v2.%s.%s.%s.%s' "$timestamp" "${#delivery_id}" "$delivery_id" "$body" | openssl dgst -sha256 -hmac "$COMPOZY_DEPLOY_WEBHOOK_SECRET" -hex | awk '{print $2}')"
+delivery_bytes="$(printf '%s' "$delivery_id" | wc -c | tr -d '[:space:]')"
+signature="v2=$(printf 'v2.%s.%s.%s.%s' "$timestamp" "$delivery_bytes" "$delivery_id" "$body" | openssl dgst -sha256 -hmac "$COMPOZY_DEPLOY_WEBHOOK_SECRET" -hex | awk '{print $2}')"
 
 curl -sS -X POST "http://localhost:2123/api/webhooks/workspaces/ws_123/deploy--wbh_abc123" \
   -H "Content-Type: application/json" \
@@ -228,7 +229,8 @@ jobs:
 
           timestamp=$(date -u +%s)
           delivery_id="deploy-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          signature="v2=$(printf 'v2.%s.%s.%s.%s' "$timestamp" "${#delivery_id}" "$delivery_id" "$body" | openssl dgst -sha256 -hmac "$COMPOZY_WEBHOOK_SECRET" -hex | awk '{print $2}')"
+          delivery_bytes="$(printf '%s' "$delivery_id" | wc -c | tr -d '[:space:]')"
+          signature="v2=$(printf 'v2.%s.%s.%s.%s' "$timestamp" "$delivery_bytes" "$delivery_id" "$body" | openssl dgst -sha256 -hmac "$COMPOZY_WEBHOOK_SECRET" -hex | awk '{print $2}')"
 
           curl -sS -X POST "$COMPOZY_WEBHOOK_URL" \
             -H "Content-Type: application/json" \

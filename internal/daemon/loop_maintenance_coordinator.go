@@ -64,9 +64,6 @@ func (s loopMaintenanceSource) RunLoopCoordinatorBackstop(
 		batch.results = make(chan coordinatorResult, s.coordinatorConcurrency)
 	}
 	for _, workspaceID := range workspaces {
-		if batch.full() {
-			break
-		}
 		runErr := s.runLoopCoordinatorWorkspace(
 			ctx,
 			queue,
@@ -96,8 +93,8 @@ func (s loopMaintenanceSource) runLoopCoordinatorWorkspace(
 	claimActor := principal
 	claimActor.Actor.Ref = loopCoordinatorActorRef
 	for range defaultLoopCoordinatorBackstopLimit {
-		if batch.full() {
-			return nil
+		if err := batch.waitForSlot(ctx); err != nil {
+			return err
 		}
 		candidate, err := queue.NextQueuedLoopCoordinator(ctx, scope)
 		if errors.Is(err, execution.ErrNoClaimableExecution) {
@@ -156,8 +153,19 @@ type coordinatorResult struct {
 	err     error
 }
 
-func (b *coordinatorBatch) full() bool {
-	return b.results != nil && b.pending == cap(b.results)
+// Wait before reading the next candidate when all slots are busy. The first completion
+// makes room even when another coordinator is still inside a slow gate.
+func (b *coordinatorBatch) waitForSlot(ctx context.Context) error {
+	if b.results == nil || b.pending < cap(b.results) {
+		return ctx.Err()
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case result := <-b.results:
+		b.pending--
+		return b.record(result)
+	}
 }
 
 func (b *coordinatorBatch) record(result coordinatorResult) error {

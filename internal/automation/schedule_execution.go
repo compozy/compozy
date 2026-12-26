@@ -76,11 +76,12 @@ func (s *Scheduler) runJobLoop(ctx context.Context, cancel context.CancelFunc, j
 		if !ok {
 			return
 		}
-		if schedulerDueAt(registration.state) == nil {
+		next := schedulerDueAt(registration.state)
+		if next == nil {
 			return
 		}
 
-		due := *schedulerDueAt(registration.state)
+		due := *next
 		if deadline := registration.definition.ExpiresAt; deadline != nil && deadline.Before(due) {
 			due = *deadline
 		}
@@ -107,6 +108,10 @@ func (s *Scheduler) runJobLoop(ctx context.Context, cancel context.CancelFunc, j
 
 		if err := s.executeScheduleAttempt(ctx, jobID, &attempt); err != nil {
 			if ctx.Err() != nil {
+				return
+			}
+			if errors.Is(err, ErrSchedulerStateNotFound) {
+				s.forgetMissingSchedule(ctx, jobID)
 				return
 			}
 			if errors.Is(err, account.ErrSignInRequired) && s.waitForSignIn != nil {
@@ -158,7 +163,8 @@ func (s *Scheduler) executeScheduleAttempt(ctx context.Context, jobID string, at
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrScheduledJobNotFound, jobID)
 	}
-	if schedulerDueAt(registration.state) == nil {
+	due := schedulerDueAt(registration.state)
+	if due == nil {
 		return nil
 	}
 
@@ -167,8 +173,8 @@ func (s *Scheduler) executeScheduleAttempt(ctx context.Context, jobID string, at
 	if isJobExpired(job, claimedAt) {
 		return s.expireRegistration(ctx, job, claimedAt)
 	}
-	if due := *schedulerDueAt(registration.state); !attempt.due.Equal(due) {
-		*attempt = scheduleAttempt{due: due, firstAt: claimedAt}
+	if !attempt.due.Equal(*due) {
+		*attempt = scheduleAttempt{due: *due, firstAt: claimedAt}
 	}
 	claimed, err := s.claimScheduledJob(ctx, &registration, claimedAt, attempt.firstAt)
 	if err != nil {
