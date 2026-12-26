@@ -39,6 +39,9 @@ func (o observabilityOverlay) Apply(dst *ObservabilityConfig) {
 	if o.Slow != nil {
 		o.Slow.apply(&dst.Slow)
 	}
+	if o.Capture != nil {
+		o.Capture.apply(&dst.Capture)
+	}
 	if o.OTel != nil {
 		o.OTel.Apply(&dst.OTel)
 	}

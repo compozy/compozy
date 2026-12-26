@@ -380,6 +380,47 @@ SQLite reports these bytes when a connection returns to use. Other SQLite alloca
 Use `compozy daemon profile goroutineleak --file leaks.pprof` to save a local snapshot.
 Use `go tool pprof -tags cpu.pprof` to inspect fixed `operation` labels on background work.
 
+#### Automatic captures
+
+Automatic capture is off by default. The flight recorder runs only when observability and automatic capture are both on.
+Edit the global `config.toml` and restart the daemon. This example enables capture and shows the other defaults.
+
+```toml
+[observability.capture]
+enabled = true
+cpu_percent = 80
+sustained = "10s"
+seconds = 10
+heap = false
+cooldown = "5m"
+max_count = 5
+max_bytes = 268435456
+```
+
+The daemon checks process CPU every second. One fully occupied core equals 100%.
+Each interval must reach `cpu_percent` for the entire `sustained` window.
+Slow requests and slow writes use the thresholds in `[observability.slow]`.
+Capture works without OTLP. With metrics on, `compozy.profile.captures` counts attempts by `compozy.outcome`.
+
+The daemon saves a ZIP file with mode 0600 under `$COMPOZY_HOME/captures`.
+It includes the recent execution trace and a CPU profile for the next `seconds` (1–120).
+Set `heap = true` to include a heap snapshot.
+The recorder targets the `sustained` window with a 32 MiB memory target. High activity can shorten the window.
+The daemon ignores new triggers during capture and for `cooldown` after each attempt.
+It removes the oldest archives to meet both limits and rejects a single archive larger than `max_bytes`.
+
+List the local archives or request a separate trace over the local socket.
+
+```bash
+compozy daemon profile list -o json
+compozy daemon profile trace --seconds 5 --file execution.trace
+go tool trace execution.trace
+```
+
+Manual traces work with automatic capture off. A trace larger than 64 MiB fails. Use a shorter duration.
+The daemon removes source file paths from profiles and keeps only function names in the trace string table.
+Local profiles can contain session IDs. Review the files before you share them.
+
 #### MCP projection observations
 
 `compozy.mcp.projection.observations` is a counter with unit `{observation}`. It records one cache decision each time a refresh evaluates an observation. The `compozy.mcp.projection.loop` attribute identifies `hosted_stream` or `session_summary`.

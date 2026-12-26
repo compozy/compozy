@@ -331,3 +331,18 @@ Status: not run. Use an isolated lab.
 7. Inspect `compozy.db.read.duration`, `compozy.db.pool.wait.count` and `compozy.db.pool.wait.duration` at the collector.
 8. Confirm that only `compozy.db.kind` identifies the database. Both wait counters can stay at zero without contention.
 9. Remove the two lab thresholds and restart the lab daemon.
+
+## Runtime metrics and automatic captures
+
+Walk status is pending. Use an isolated daemon and local collector.
+
+1. Leave automatic capture off. Confirm that the daemon creates no capture directory.
+2. Run `compozy daemon profile trace --seconds 5 --file execution.trace`. Open the file with `go tool trace execution.trace`.
+3. Collect `goroutineleak` and CPU profiles. Check both with `go tool pprof`.
+4. Run a busy session. Count non-runtime CPU samples that have an owner. Record the fraction and compare it with 80%.
+5. Enable automatic capture and heap snapshots. Set `max_count = 2` and `cooldown = "10s"`. Restart the lab daemon.
+6. Trigger a slow write, a slow request and sustained CPU use in separate windows. Repeat one trigger during cooldown.
+7. Run `compozy daemon profile list -o json`. Verify the two newest archives and the total byte limit.
+8. Check mode 0600 and inspect the CPU, trace and heap files. Confirm that no private paths or prompt canaries appear.
+9. Confirm Go memory, GC, goroutine and scheduling metrics, SQLite page cache bytes and capture outcomes in the collector.
+10. Disable automatic capture. Restart the lab daemon and confirm that slow operations create no new archives.

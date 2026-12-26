@@ -2043,10 +2043,10 @@ Consulte [Perfis locais de CPU](/docs/operations/telemetry-export#perfis-locais-
 Defina os limites no arquivo global `config.toml`. Reinicie o daemon após a alteração.
 Os logs locais funcionam mesmo com a exportação do OpenTelemetry desativada.
 
-| Campo                 | Tipo    | Padrão | Efeito no limite ou acima dele |
-| --------------------- | ------- | ------ | ------------------------------ |
+| Campo                 | Tipo    | Padrão | Efeito no limite ou acima dele                                                                          |
+| --------------------- | ------- | ------ | ------------------------------------------------------------------------------------------------------- |
 | `statement_threshold` | duração | `"1s"` | O daemon registra um aviso para o comando SQL. O mesmo limite identifica gravações lentas para captura. |
-| `request_threshold`   | duração | `"1s"` | O daemon registra requisições GET bem-sucedidas em `info`. O limite exclui streams de eventos. |
+| `request_threshold`   | duração | `"1s"` | O daemon registra requisições GET bem-sucedidas em `info`. O limite exclui streams de eventos.          |
 
 Use uma duração como `"500ms"` ou `"2s"`. O valor `"0s"` restaura o padrão.
 O daemon rejeita valores negativos. Apenas o operador pode alterar os limites.
