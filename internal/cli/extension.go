@@ -49,11 +49,6 @@ type preparedExtensionInstall struct {
 	Checksum string
 }
 
-type localExtensionRegistry interface {
-	extensionpkg.LifecycleRegistry
-	Enable(name string) error
-}
-
 func newExtensionCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   extensionExtensionKey,

@@ -65,6 +65,9 @@ Steps:
    and re-enable it with `-o json`. Enable succeeds and the subprocess starts with the stored
    inputs. Another profile without those inputs still gets `extension_inputs_required` on enable.
    Unbind a required input so the workspace runtime reports an error, then verify disable succeeds.
+9. Bind `REGION` for the global installation in one profile. Export it in the shell and stop the daemon.
+   Run `compozy extension list --profile <name> -o json` for that profile and another profile without the binding.
+   Only the second profile lists `REGION` in `daemon_env`. Neither command shows the value or a Vault reference.
 
 Pass: values never appear in output, logs, events, SSE or transcripts; the installed version,
 attachments and enablement never change.

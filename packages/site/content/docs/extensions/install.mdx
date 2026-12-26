@@ -538,6 +538,10 @@ For example, status reports `REGION` for the input `region`. Setup keeps the inp
 An allowed `subprocess.env` template that passes the variable under its own name prevents that warning.
 Enablement remains available during the transition. Use `compozy extension secrets set` to bind a value to the extension.
 
+With the daemon stopped, `compozy extension list -o json` checks global installations for the selected profile.
+The CLI compares the shell environment with saved inputs and active bindings. It lists only unbound names in `daemon_env`.
+Start the daemon to check Vault values or inspect a workspace.
+
 Bind required values through the instance-scoped Vault flow described in
 [Extension secret bindings](/docs/extensions/secrets). Bindings survive an update of the same managed
 instance, while stale bindings remain visible but are never injected when the new manifest stops

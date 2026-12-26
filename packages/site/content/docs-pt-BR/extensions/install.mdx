@@ -370,6 +370,10 @@ Por exemplo, o status mostra `REGION` para a entrada `region`. A configuração 
 O aviso não aparece quando um template permitido em `subprocess.env` passa a variável com o mesmo nome.
 A ativação continua disponível durante a transição. Use `compozy extension secrets set` para vincular um valor à extensão.
 
+Com o daemon parado, `compozy extension list -o json` consulta as instalações globais do perfil selecionado.
+A CLI compara as variáveis do shell com as entradas salvas e os vínculos ativos. Só os nomes sem vínculo aparecem em `daemon_env`.
+Inicie o daemon para verificar os valores do Vault ou inspecionar um workspace.
+
 Vincule os valores obrigatórios pelo fluxo do Vault para a instância descrito em [Vínculos de secrets das extensões](/docs/extensions/secrets). Os vínculos permanecem após uma atualização da mesma instância gerenciada. Se o novo manifesto deixar de declarar um nome, o vínculo antigo continuará visível, mas o CompozyOS não injetará o valor.
 
 ## Declare entradas dos servidores do pacote

@@ -586,6 +586,10 @@ CLI `list` and `status` read the published global instance by default. Pass
 including a dev overlay. The CLI resolves names and paths to the stable workspace registration ID before
 calling the existing scoped HTTP/UDS read.
 
+With the daemon stopped, `compozy extension list -o json` checks global installations for the selected profile.
+It omits saved inputs and active bindings from `daemon_env`. It uses the shell environment for unbound names.
+Start the daemon to inspect a workspace or verify Vault values.
+
 ## Dev Overlay Versus Published Install
 
 A dev link is a side-table overlay, not an install. It never mutates or displaces the published row,

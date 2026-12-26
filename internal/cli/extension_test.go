@@ -22,8 +22,13 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	compozydaemon "github.com/compozy/compozy/internal/daemon"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
+	"github.com/compozy/compozy/internal/extensionenv"
+	"github.com/compozy/compozy/internal/extensioninput"
+	"github.com/compozy/compozy/internal/profile"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/vault"
 )
 
 type extensionFixtureOptions struct {
@@ -905,6 +910,147 @@ func TestExtensionInstallAndRemoveOfflinePreservesSourceDirectory(t *testing.T) 
 	}
 }
 
+// The offline CLI must distinguish saved inputs from shell-only names in each profile.
+func TestExtensionListOfflineInputBindings(t *testing.T) {
+	t.Parallel()
+
+	deps, homePaths := newExtensionLocalDeps(t, &stubClient{})
+	opts := extensionFixtureOptions{requiresEnv: []string{"REGION", "ZONE", "UNBOUND_TOKEN", "BARE_TOKEN"}}
+	deps.getenv = func(key string) string {
+		if slices.Contains(opts.requiresEnv, key) {
+			return "shell-private-value"
+		}
+		return ""
+	}
+	const name = "input-ext"
+	dir := writeExtensionFixture(t, name, opts)
+	writeExtensionManifest(t, filepath.Join(dir, "extension.toml"), extensionFixtureManifest(name, opts)+`
+[[inputs]]
+id = "region"
+prompt = "Region"
+type = "string"
+required = true
+binding = { type = "env", name = "REGION" }
+
+[[inputs]]
+id = "zone"
+prompt = "Zone"
+type = "string"
+required = true
+binding = { type = "env", name = "ZONE" }
+
+[resources.mcp_servers.geo]
+command = "geo"
+env = { REGION = "region", ZONE = "zone" }
+`)
+	installExtensionFixture(t, homePaths, dir)
+	workspaceDir := writeExtensionFixture(t, "workspace-ext", extensionFixtureOptions{})
+	installExtensionFixture(
+		t,
+		homePaths,
+		workspaceDir,
+		extensionpkg.WithInstallScope(extensionpkg.InstallationScope{WorkspaceID: "ws-1"}),
+	)
+	seedOfflineExtensionInputs(t, deps, name)
+
+	for _, tc := range []struct {
+		profile string
+		flags   []string
+		want    []string
+	}{
+		{"default", nil, []string{"UNBOUND_TOKEN"}},
+		{"work", []string{"--profile", "work"}, []string{"REGION", "UNBOUND_TOKEN", "ZONE"}},
+	} {
+		args := append([]string{"extension", "list", "-o", "json"}, tc.flags...)
+		stdout, stderr, err := executeRootCommand(t, deps, args...)
+		if err != nil {
+			t.Fatalf("list for %s failed: %v", tc.profile, err)
+		}
+		for _, private := range []string{"shell-private-value", "stored-private-value", "vault:"} {
+			if strings.Contains(stdout+stderr, private) {
+				t.Fatal("extension list exposed an input value or Vault reference")
+			}
+		}
+		var items []ExtensionRecord
+		if err := json.Unmarshal([]byte(stdout), &items); err != nil {
+			t.Fatalf("decode extension list: %v", err)
+		}
+		if len(items) != 1 || items[0].Name != name || items[0].Profile != tc.profile ||
+			items[0].Enabled != (tc.profile == "default") {
+			t.Fatalf("expected one extension with the selected profile and enablement for %s", tc.profile)
+		}
+		if got := items[0]; !slices.Equal(got.DaemonEnv, tc.want) || len(got.MissingEnv) != 0 {
+			t.Fatalf(
+				"%s daemon_env = %q, want %q, missing_env = %q, want none",
+				tc.profile,
+				got.DaemonEnv,
+				tc.want,
+				got.MissingEnv,
+			)
+		}
+	}
+}
+
+func seedOfflineExtensionInputs(t *testing.T, deps commandDeps, name string) {
+	t.Helper()
+	ctx := t.Context()
+	_, err := withLocalExtensionRegistry(
+		ctx,
+		deps,
+		func(runtime *runtimeContext, registry localExtensionRegistry) (bool, error) {
+			db := registry.db
+			profiles, err := profile.NewManager(profile.WithStore(db), profile.WithHomePaths(runtime.HomePaths))
+			if err != nil {
+				return false, err
+			}
+			work, err := profiles.Create(ctx, profile.CreateInput{Name: "work"})
+			if err != nil {
+				return false, err
+			}
+			if err := registry.SetEnabledForProfile(name, work.ID, false); err != nil {
+				return false, err
+			}
+			for _, binding := range []extensionenv.Binding{
+				{
+					ExtensionName: name, ProfileID: store.DefaultProfileID, EnvName: "REGION", InputID: "region",
+					SecretRef: vault.ExtensionProfileSecretRef(name, store.DefaultProfileID, "", "REGION"), Kind: extensionenv.BindingKind,
+				},
+				{
+					ExtensionName: name, EnvName: "BARE_TOKEN",
+					SecretRef: vault.ExtensionSecretRef(name, "", "BARE_TOKEN"), Kind: extensionenv.BindingKind,
+				},
+				{
+					ExtensionName: name, ProfileID: store.DefaultProfileID, EnvName: "UNBOUND_TOKEN", Inactive: true,
+					SecretRef: vault.ExtensionProfileSecretRef(name, store.DefaultProfileID, "", "UNBOUND_TOKEN"), Kind: extensionenv.BindingKind,
+				},
+				{
+					ExtensionName: name, WorkspaceID: "ws-1", EnvName: "UNBOUND_TOKEN",
+					SecretRef: vault.ExtensionSecretRef(name, "ws-1", "UNBOUND_TOKEN"), Kind: extensionenv.BindingKind,
+				},
+			} {
+				if err := db.PutEnvBinding(ctx, binding); err != nil {
+					return false, err
+				}
+			}
+			instance := extensioninput.Instance{Extension: name, ProfileID: store.DefaultProfileID}
+			return true, db.ExtensionInputs.Apply(ctx, instance, []extensioninput.Mutation{
+				{
+					InputID: "zone",
+					After: &extensioninput.Record{
+						Type:      "string",
+						Value:     json.RawMessage(`"stored-private-value"`),
+						Active:    true,
+						UpdatedAt: fixedTestNow,
+					},
+				},
+			})
+		},
+	)
+	if err != nil {
+		t.Fatalf("seed offline extension inputs: %v", err)
+	}
+}
+
 func TestExtensionListFormatsOffline(t *testing.T) {
 	t.Parallel()
 
@@ -1379,11 +1525,24 @@ GITHUB_PAT = "{{env:GITHUB_PAT}}"
 			if name != "env-ext" {
 				t.Fatalf("ExtensionStatus() name = %q, want env-ext", name)
 			}
-			return localExtensionRecord(
+			return withLocalExtensionRegistry(
 				t.Context(),
-				getInstalledExtension(t, homePaths, "env-ext"),
-				deps.now,
-				deps.getenv,
+				deps,
+				func(_ *runtimeContext, registry localExtensionRegistry) (ExtensionRecord, error) {
+					info, err := registry.Get(name)
+					if err != nil {
+						return ExtensionRecord{}, err
+					}
+					return registry.localExtensionRecord(
+						t.Context(),
+						info,
+						deps.now,
+						deps.getenv,
+						extensionpkg.ProfileLens{
+							ID: store.DefaultProfileID, Name: configDefaultKey,
+						},
+					)
+				},
 			)
 		},
 	}
@@ -2114,7 +2273,12 @@ func writeExtensionManifest(t *testing.T, path string, content string) {
 	}
 }
 
-func installExtensionFixture(t *testing.T, homePaths compozyconfig.HomePaths, dir string) {
+func installExtensionFixture(
+	t *testing.T,
+	homePaths compozyconfig.HomePaths,
+	dir string,
+	opts ...extensionpkg.InstallOption,
+) {
 	t.Helper()
 
 	registry, cleanup := openExtensionRegistry(t, homePaths)
@@ -2128,7 +2292,7 @@ func installExtensionFixture(t *testing.T, homePaths compozyconfig.HomePaths, di
 	if err != nil {
 		t.Fatalf("ComputeDirectoryChecksum(%q) error = %v", dir, err)
 	}
-	if err := registry.Install(manifest, dir, checksum); err != nil {
+	if err := registry.Install(manifest, dir, checksum, opts...); err != nil {
 		t.Fatalf("registry.Install(%q) error = %v", dir, err)
 	}
 }
