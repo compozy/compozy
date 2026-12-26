@@ -15,7 +15,7 @@ func (c *checkpointServices) baselineBudget(root string, now time.Time, configur
 	c.captureMu.Lock()
 	defer c.captureMu.Unlock()
 	if now.Before(c.slowUntil[root]) {
-		return min(configured, checkpointProbeBudget)
+		return min(configured, c.probeBudget)
 	}
 	delete(c.slowUntil, root)
 	return configured
@@ -39,6 +39,6 @@ func (c *checkpointServices) recordCapture(root string, now time.Time, reason st
 				delete(c.slowUntil, path)
 			}
 		}
-		c.slowUntil[root] = now.Add(checkpointProbeWindow)
+		c.slowUntil[root] = now.Add(c.probeWindow)
 	}
 }

@@ -23,7 +23,11 @@ const (
 )
 
 type CheckpointDependencies struct {
-	Config        config.SessionCheckpointsConfig
+	Config config.SessionCheckpointsConfig
+	// ProbeBudget caps each baseline after a timeout. Nonpositive values use 500 ms.
+	ProbeBudget time.Duration
+	// ProbeWindow sets how long the checkout uses the reduced budget. Nonpositive values use 30 seconds.
+	ProbeWindow   time.Duration
 	Reservations  CheckoutReservationRegistry
 	History       store.CheckoutHistory
 	Recovery      store.CheckoutRecoveryRepository
@@ -31,9 +35,11 @@ type CheckpointDependencies struct {
 }
 
 type checkpointServices struct {
-	captureMu sync.Mutex
-	capturing map[string]int
-	slowUntil map[string]time.Time
+	probeBudget time.Duration
+	probeWindow time.Duration
+	captureMu   sync.Mutex
+	capturing   map[string]int
+	slowUntil   map[string]time.Time
 	// settling holds the ended turns whose files are not on record yet.
 	settling map[*turnCheckpoint]chan struct{}
 	sweep    *sessioncheckpoint.RefOwners
@@ -48,12 +54,25 @@ type checkpointServices struct {
 }
 
 func WithSessionCheckpoints(d CheckpointDependencies) Option {
+	if d.ProbeBudget <= 0 {
+		d.ProbeBudget = checkpointProbeBudget
+	}
+	if d.ProbeWindow <= 0 {
+		d.ProbeWindow = checkpointProbeWindow
+	}
 	return func(m *Manager) {
 		if d.Reservations == nil {
 			d.Reservations = NewCheckoutReservationRegistry()
 		}
-		m.checkpoints = &checkpointServices{shadow: sessioncheckpoint.NewStore(m.homePaths.CheckpointsDir),
-			reservations: d.Reservations, history: d.History, recovery: d.Recovery, liveProcesses: d.LiveProcesses}
+		m.checkpoints = &checkpointServices{
+			shadow:        sessioncheckpoint.NewStore(m.homePaths.CheckpointsDir),
+			probeBudget:   d.ProbeBudget,
+			probeWindow:   d.ProbeWindow,
+			reservations:  d.Reservations,
+			history:       d.History,
+			recovery:      d.Recovery,
+			liveProcesses: d.LiveProcesses,
+		}
 		m.checkpoints.settings.Store(&d.Config)
 	}
 }

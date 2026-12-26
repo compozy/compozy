@@ -217,7 +217,9 @@ func TestCheckpointCaptureBoundaries(t *testing.T) {
 
 	t.Run("Should shorten only the affected checkout budget until success or a new full probe", func(t *testing.T) {
 		t.Parallel()
-		var services checkpointServices
+		m := &Manager{}
+		WithSessionCheckpoints(CheckpointDependencies{})(m)
+		services := m.checkpoints
 		now := time.Now()
 		const full = 5 * time.Second
 		assertBudget := func(root string, at time.Time, want time.Duration) {
@@ -234,6 +236,25 @@ func TestCheckpointCaptureBoundaries(t *testing.T) {
 		services.recordCapture("slow", now, "capture_timeout")
 		services.recordCapture("slow", now, "")
 		assertBudget("slow", now, full)
+	})
+
+	t.Run("Should honor the checkpoint probe options without extending the configured timeout", func(t *testing.T) {
+		t.Parallel()
+		const budget = 350 * time.Millisecond
+		const window = 6 * time.Second
+		m := &Manager{}
+		WithSessionCheckpoints(CheckpointDependencies{ProbeBudget: budget, ProbeWindow: window})(m)
+		now := time.Now()
+		m.checkpoints.recordCapture("slow", now, "capture_timeout")
+		if got := m.checkpoints.baselineBudget("slow", now, time.Second); got != budget {
+			t.Fatalf("custom probe budget = %s", got)
+		}
+		if got := m.checkpoints.baselineBudget("slow", now, budget/2); got != budget/2 {
+			t.Fatalf("probe extended the configured capture timeout to %s", got)
+		}
+		if got := m.checkpoints.baselineBudget("slow", now.Add(window), time.Second); got != time.Second {
+			t.Fatalf("probe budget remained active after the window: %s", got)
+		}
 	})
 
 	t.Run("Should dispatch after a lock timeout and persist the degraded state", func(t *testing.T) {
