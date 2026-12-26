@@ -74,8 +74,7 @@ func resolveMarketplaceUpdate(
 		downloader: multi, trust: trust, registryName: registryName, closeDownloader: multi.Close, slug: slug,
 		asset: asset, previousAsset: info.Provenance.Asset, previousVersion: currentVersion,
 	}
-	if registryName == extensionRegistrySourceGit && !registrypkg.VersionIsNewer("", currentVersion) &&
-		(requestedVersion == "" || (requestedVersion == currentVersion && !registrypkg.IsGitCommit(currentVersion))) {
+	if unresolvedGitVersion(registryName, currentVersion, requestedVersion) {
 		resolution.versionUnknown = true
 		return resolution, nil
 	}
@@ -99,6 +98,14 @@ func resolveMarketplaceUpdate(
 	}
 	resolution.versionUnknown = registryName == extensionRegistrySourceGit && updateInfo.LatestVersion == ""
 	return resolution, nil
+}
+
+// An unchanged symbolic ref does not identify the installed commit.
+func unresolvedGitVersion(registry, current, requested string) bool {
+	if registry != extensionRegistrySourceGit || registrypkg.VersionIsNewer("", current) {
+		return false
+	}
+	return requested == "" || (requested == current && !registrypkg.IsGitCommit(current))
 }
 
 func resolvePluginMarketplaceUpdate(

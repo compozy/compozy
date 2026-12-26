@@ -137,11 +137,13 @@ func TestClientCheckout(t *testing.T) {
 				WithCheckoutTempDir(t.TempDir()),
 				withRepositoryResolver(&staticRepositoryResolver{addresses: publicRepositoryAddresses()}),
 				WithRunner(func(ctx context.Context, executable string, args ...string) error {
-					return runGitCommand(ctx, executable, fixtureArgs(args)...)
+					localArgs := fixtureArgs(args)
+					return runGitCommand(ctx, executable, localArgs...)
 				}),
 			)
 			client.output = func(ctx context.Context, executable string, args ...string) (string, error) {
-				return runGitOutput(ctx, executable, fixtureArgs(args)...)
+				localArgs := fixtureArgs(args)
+				return runGitOutput(ctx, executable, localArgs...)
 			}
 			const version = "v1.1.0"
 			runFixture("-C", source, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
