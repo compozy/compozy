@@ -18,7 +18,7 @@ func startCredentialEngine(ctx context.Context, state *bootState, cleanup *bootC
 	var requested sync.Map
 	afterCommit := opts.AfterCommit
 	opts.AfterCommit = func(ctx context.Context, c credential.Change) {
-		if r := c.Request; r != nil && r.InputRequestID != "" && r.Status == "pending" {
+		if r := c.Request; r != nil && r.InputRequestID != "" && r.Status == credential.RequestPending {
 			requested.Store(r.InputRequestID, struct{}{})
 		} else if r != nil && r.Reason == "prompt_closed" {
 			requested.Delete(r.InputRequestID)
@@ -72,14 +72,13 @@ func startCredentialEngine(ctx context.Context, state *bootState, cleanup *bootC
 func shutdownTerminalCredentials(ctx context.Context, terminals *terminal.Service, worker *ownedWorkerGroup) error {
 	var err error
 	if terminals != nil {
-		err = terminals.Shutdown(ctx)
-		// Shutdown can return at the caller deadline while its drain continues.
-		terminals.WaitCredentialDeliveries()
+		err = errors.Join(terminals.Shutdown(ctx), terminals.WaitCredentialDeliveries(ctx))
 	}
 	if worker == nil {
 		return err
 	}
-	join, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	// The terminals can spend the caller deadline. The worker still gets a short join.
+	join, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 	defer cancel()
 	return errors.Join(err, stopOwnedWorker(join, "credentials", worker))
 }

@@ -3,6 +3,7 @@ package terminal
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -44,8 +45,19 @@ func WithCredentialLeaser(leaser CredentialLeaser) Option {
 }
 
 // WaitCredentialDeliveries joins receipts after Shutdown has stopped admission.
-func (m *Service) WaitCredentialDeliveries() {
-	m.credentialUses.Wait()
+// The next boot settles a receipt that is still open when ctx ends.
+func (m *Service) WaitCredentialDeliveries(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		m.credentialUses.Wait()
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("terminal: wait for credential deliveries: %w", ctx.Err())
+	}
 }
 
 type credentialDelivery struct {

@@ -296,8 +296,8 @@ func (t *credentialTx) Finish(id, previous string, r credential.Receipt) error {
 		},
 	)
 	// The process can have a durable receipt before its stdin writer fails.
-	if errors.Is(err, sql.ErrNoRows) && previous == "starting" && r.Outcome == credential.Delivered &&
-		r.ErrorCode == "credential_stdin_incomplete" {
+	if errors.Is(err, sql.ErrNoRows) && previous == credential.UseStarting && r.Outcome == credential.Delivered &&
+		r.ErrorCode == credential.StdinIncompleteCode {
 		return t.q.MarkCredentialStdinIncomplete(t.ctx, id)
 	}
 	if err != nil {
