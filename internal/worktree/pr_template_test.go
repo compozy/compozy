@@ -56,6 +56,48 @@ func TestPRTemplateDetection(t *testing.T) {
 		}
 	})
 
+	t.Run("Should retry incomplete listings at the same commit", func(t *testing.T) {
+		t.Parallel()
+		oid := strings.Repeat("b", 40)
+		runner := &recordingGitRunner{responses: []gitResponse{
+			{stdout: make([]byte, maxGitOutputBytes)},
+			{stdout: []byte("100644 blob abc\tpull_request_template.md\x00")},
+			{stdout: []byte("Recovered template")},
+		}}
+		service := NewService(newMemoryWorktreeStore(), runner)
+		if got := service.detectPRTemplate(t.Context(), "/repo", oid, nil); got != "" {
+			t.Fatalf("incomplete template = %q", got)
+		}
+		if got := service.detectPRTemplate(t.Context(), "/repo", oid, nil); got != "Recovered template" {
+			t.Fatalf("retry template = %q", got)
+		}
+	})
+
+	for _, tc := range []struct {
+		name, extra, want string
+	}{
+		{"read the only nested template", "", "Nested review"},
+		{"reject a direct and a nested choice", "100644 blob def\t.github/PULL_REQUEST_TEMPLATE/direct.md\x00", ""},
+	} {
+		t.Run("Should "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			runner := &recordingGitRunner{responses: []gitResponse{
+				{stdout: []byte("040000 tree abc\t.github\x00")},
+				{stdout: []byte("040000 tree abc\t.github/PULL_REQUEST_TEMPLATE\x00")},
+				{stdout: []byte("040000 tree abc\t.github/PULL_REQUEST_TEMPLATE/nested\x00" + tc.extra)},
+				{stdout: []byte("100644 blob def\t.github/PULL_REQUEST_TEMPLATE/nested/review.md\x00")},
+				{stdout: []byte("Nested review")},
+			}}
+			service := NewService(newMemoryWorktreeStore(), runner)
+			if got := service.detectPRTemplate(t.Context(), "/repo", "main", nil); got != tc.want {
+				t.Fatalf("template = %q, want %q", got, tc.want)
+			}
+			if tc.want == "" && len(runner.invocations()) != 4 {
+				t.Fatal("ambiguous discovery must inspect the subtree without reading a blob")
+			}
+		})
+	}
+
 	t.Run("Should abstain when one priority level is ambiguous", func(t *testing.T) {
 		t.Parallel()
 		runner := &recordingGitRunner{responses: []gitResponse{{stdout: []byte(

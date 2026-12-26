@@ -92,6 +92,25 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("Should read a template beyond the Git output buffer", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		root := f.workspace.Root
+		blob := f.git(root, "rev-parse", "HEAD:README.md")
+		var input strings.Builder
+		for index := 0; input.Len() < maxGitOutputBytes; index++ {
+			fmt.Fprintf(&input, "100644 blob %s\ta%06d-%s\x00", blob, index, strings.Repeat("a", 140))
+		}
+		fmt.Fprintf(&input, "100644 blob %s\tpull_request_template.md\x00", blob)
+		tree, stderr, err := f.runner.RunWithInput(t.Context(), root, input.String(), "mktree", "-z")
+		if err != nil {
+			t.Fatalf("make large tree: %v, %s", err, stderr)
+		}
+		if body := f.service.detectPRTemplate(t.Context(), root, strings.TrimSpace(string(tree)), nil); body != "initial" {
+			t.Fatalf("large tree template = %q", body)
+		}
+	})
+
 	t.Run("Should remove a large real checkout before deleting dependency files", func(t *testing.T) {
 		t.Parallel()
 		f := newRealGitFixture(t)

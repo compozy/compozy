@@ -3,6 +3,7 @@ package worktree
 import (
 	"bytes"
 	"context"
+	"errors"
 	"path"
 	"strings"
 	"sync"
@@ -66,48 +67,51 @@ func (s *Service) detectPRTemplate(
 	return body
 }
 
-// Read only direct children of template locations. The tree supplies the spelling
-// of each directory, so a mixed-case template remains visible on every platform.
+// Follow template locations and their descendants. Git supplies each actual
+// spelling, so mixed-case locations work without scanning unrelated subtrees.
 func (s *Service) loadPRTemplate(
 	ctx context.Context, worktreePath, base string, templatePaths []string,
 ) (string, error) {
 	groups := prTemplatePathGroups(templatePaths)
 	dirs := map[string]bool{".github": true, "docs": true}
+	entries := make(map[string]string)
 	for _, group := range groups {
 		for _, name := range group {
+			entries[name] = ""
 			for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
 				dirs[dir] = true
 			}
 		}
 	}
-	entries := make(map[string]string)
 	var directoryCandidates []string
 	visited := make(map[string]bool)
 	args := []string{"ls-tree", "-z", base}
 	for len(args) > 0 {
-		stdout, _, err := s.runner.Run(ctx, worktreePath, args...)
-		if err != nil || len(stdout) >= maxGitOutputBytes {
-			return "", err
-		}
 		var children []string
-		for raw := range bytes.SplitSeq(stdout, []byte{0}) {
+		visit := func(raw []byte) error {
 			header, name, ok := strings.Cut(string(raw), "\t")
 			fields := strings.Fields(header)
-			if !ok || len(fields) != 3 {
-				continue
+			if !ok || len(fields) != 3 || name == "" {
+				return errors.New("worktree: invalid Git tree entry")
 			}
 			lower := strings.ToLower(name)
-			if fields[1] == "tree" && !visited[name] && (dirs[lower] || path.Base(lower) == "pull_request_template") {
+			if fields[1] == "tree" && !visited[name] && (dirs[lower] || inPRTemplateDirectory(lower)) {
 				visited[name] = true
 				children = append(children, name+"/")
 			}
 			if fields[1] != "blob" || (fields[0] != "100644" && fields[0] != "100755") {
-				continue
+				return nil
 			}
-			entries[lower] = name
-			if isPRTemplateDirectoryCandidate(lower) {
+			if _, wanted := entries[lower]; wanted {
+				entries[lower] = name
+			}
+			if len(directoryCandidates) < 2 && isPRTemplateDirectoryCandidate(lower) {
 				directoryCandidates = append(directoryCandidates, name)
 			}
+			return nil
+		}
+		if err := s.readGitRecords(ctx, worktreePath, visit, args...); err != nil {
+			return "", err
 		}
 		if len(children) == 0 {
 			break
@@ -173,8 +177,11 @@ func isPRTemplateDirectoryCandidate(lower string) bool {
 	if !strings.HasSuffix(lower, ".md") && !strings.HasSuffix(lower, ".txt") {
 		return false
 	}
-	return strings.Contains(lower, "/pull_request_template/") ||
-		strings.HasPrefix(lower, "pull_request_template/")
+	return inPRTemplateDirectory(lower)
+}
+
+func inPRTemplateDirectory(lower string) bool {
+	return strings.Contains("/"+lower+"/", "/pull_request_template/")
 }
 
 func (s *Service) readPRTemplateBlob(ctx context.Context, worktreePath, base, name string) (string, error) {
