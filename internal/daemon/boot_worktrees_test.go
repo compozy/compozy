@@ -1695,9 +1695,7 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 			}
 			request := worktree.ForgeStatusRequest{RemoteURLs: []string{origin + ".git"}, OriginOnly: true}
 			response := extensionpkg.ForgeStatusResult{
-				ForgeStatusResponse: extensioncontract.ForgeStatusResponse{
-					Provider: "github", PRNumber: new(42), PRState: new("open"), PRURL: runtime.readURL,
-				},
+				Provider: "github", PRNumber: new(42), PRState: new("open"), PRURL: runtime.readURL,
 				OriginCapabilities: runtime.caps,
 			}
 			calls := len(runtime.remotes)
@@ -1742,10 +1740,8 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 					Provider: "github", Served: true, Available: true,
 					ServedRemote: "https://" + canonical, BaseRepository: "alice/renamed",
 				},
-				ForgeStatusResponse: extensioncontract.ForgeStatusResponse{
-					Provider: "github", PRNumber: new(42), PRState: new("open"), PRURL: renamedURL,
-					Checks: &extensioncontract.ForgeChecks{State: "passing", Passed: 3},
-				},
+				Provider: "github", PRNumber: new(42), PRState: new("open"), PRURL: renamedURL,
+				Checks: &extensioncontract.ForgeChecks{State: "passing", Passed: 3},
 			}}
 			create := func() sessionPullRequestAdapter {
 				provider := daemonExtensionForgeProvider{runtime: func() extensionRuntime { return source }}

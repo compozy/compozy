@@ -161,11 +161,7 @@ func updateMarketplaceExtension(
 		installDir,
 	)
 	if !resolution.hasUpdate {
-		if resolution.versionUnknown {
-			item.LatestVersion = ""
-			item.Warnings = append(item.Warnings, unknownGitVersionWarning(item.Name))
-		}
-		item.Status = MarketplaceUpdateStatusCurrent
+		item.markCurrent(resolution.versionUnknown)
 		return item, nil
 	}
 	if req.CheckOnly {
@@ -195,6 +191,14 @@ func updateMarketplaceExtension(
 	item.Status = MarketplaceUpdateStatusUpdated
 	item.Warnings = append([]diagnosticcontract.DiagnosticItem(nil), applied.warnings...)
 	return item, nil
+}
+
+func (item *MarketplaceUpdateResult) markCurrent(versionUnknown bool) {
+	item.Status = MarketplaceUpdateStatusCurrent
+	if versionUnknown {
+		item.LatestVersion = ""
+		item.Warnings = append(item.Warnings, unknownGitVersionWarning(item.Name))
+	}
 }
 
 func unknownGitVersionWarning(name string) diagnosticcontract.DiagnosticItem {
