@@ -108,6 +108,7 @@ func defaultObservabilityConfig() ObservabilityConfig {
 		MaxGlobalBytes:    1 << 30,
 		AgentProbeTimeout: DefaultObservabilityAgentProbeTimeout,
 		Transcripts:       defaultObservabilityTranscriptConfig(),
+		Slow:              ObservabilitySlowConfig{StatementThreshold: time.Second, RequestThreshold: time.Second},
 		Capture:           defaultCaptureConfig(),
 		OTel: ObservabilityOTelConfig{
 			Protocol:       OTelProtocolHTTPProtobuf,

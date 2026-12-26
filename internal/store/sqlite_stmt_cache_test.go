@@ -1,13 +1,17 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"log/slog"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"modernc.org/sqlite"
 )
@@ -86,7 +90,7 @@ func openCountingCachedSQLite(t *testing.T, limit int) (*sql.DB, *countingPrepar
 		t.Fatalf("Connect() error = %v", err)
 	}
 	counting := &countingPrepareConn{Conn: raw}
-	cached := WrapSQLiteConnWithStatementCache(counting, limit).(*stmtCacheConn)
+	cached := WrapSQLiteConnWithStatementCache(counting, limit, "other").(*stmtCacheConn)
 	db := sql.OpenDB(&singleConnConnector{conn: cached, drv: connector.Driver()})
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
@@ -316,6 +320,10 @@ func TestSQLiteStatementCache(t *testing.T) {
 	})
 }
 
+type idleSQLiteRows struct{ driver.Rows }
+
+func (*idleSQLiteRows) Close() error { return nil }
+
 func BenchmarkSQLiteStatementCache(b *testing.B) {
 	path := filepath.Join(b.TempDir(), "stmt-cache-bench.db")
 	connector, err := sqlite.NewConnector(sqliteDSN(path))
@@ -326,7 +334,7 @@ func BenchmarkSQLiteStatementCache(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	cached := WrapSQLiteConnWithStatementCache(raw, defaultSQLiteStmtCacheLimit).(*stmtCacheConn)
+	cached := WrapSQLiteConnWithStatementCache(raw, defaultSQLiteStmtCacheLimit, "other").(*stmtCacheConn)
 	db := sql.OpenDB(&singleConnConnector{conn: cached, drv: connector.Driver()})
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
@@ -370,6 +378,21 @@ func BenchmarkSQLiteStatementCache(b *testing.B) {
 		}
 	})
 
+	b.Run("IdleObservation", func(b *testing.B) {
+		id := statementID(longSQL)
+		rows := &idleSQLiteRows{}
+		b.ReportAllocs()
+		for b.Loop() {
+			observed, err := cached.queryRows(statementTiming{started: time.Now(), id: id}, nil, rows, nil)
+			if err != nil {
+				b.Fatal(err)
+			}
+			if err := observed.Close(); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+
 	b.Run("CachedQueryRow", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
@@ -378,6 +401,251 @@ func BenchmarkSQLiteStatementCache(b *testing.B) {
 			); err != nil {
 				b.Fatal(err)
 			}
+		}
+	})
+}
+
+// Each case owns process-wide observer state or pool totals.
+func TestSQLiteStatementObservation(t *testing.T) {
+	t.Run("Should report only the database kind for each pool", func(t *testing.T) {
+		ctx := t.Context()
+		for name, want := range map[string]string{
+			"compozy.db": "core", "compozy.db.telemetry.db": "telemetry", "compozy.db.search.db": "search",
+			"events.db": "session", "private.db": "other",
+		} {
+			db, err := OpenSQLiteDatabase(ctx, filepath.Join(t.TempDir(), name), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got StatementObservation
+			SetStatementObserver(func(sample StatementObservation) { got = sample })
+			var one int
+			err = db.QueryRowContext(ctx, "SELECT 1").Scan(&one)
+			SetStatementObserver(nil)
+			if closeErr := db.Close(); closeErr != nil {
+				t.Fatal(closeErr)
+			}
+			if err != nil || one != 1 || got.Database != want || !got.Read {
+				t.Fatalf("kind %s, result = %d, sample = %+v, error = %v", want, one, got, err)
+			}
+		}
+	})
+	t.Run("Should time cached and prepared reads until rows close and include bypasses and errors", func(t *testing.T) {
+		db, _, _ := openCountingCachedSQLite(t, 8)
+		var samples []StatementObservation
+		SetStatementObserver(func(sample StatementObservation) { samples = append(samples, sample) })
+		t.Cleanup(func() { SetStatementObserver(nil) })
+		ctx := t.Context()
+		const query = "SELECT ? UNION ALL SELECT 2"
+		stmt, err := db.PrepareContext(ctx, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stmt.Close()
+		for _, run := range []func() (*sql.Rows, error){
+			func() (*sql.Rows, error) { return db.QueryContext(ctx, query, 1) },
+			func() (*sql.Rows, error) { return stmt.QueryContext(ctx, 1) },
+			func() (*sql.Rows, error) { return db.QueryContext(ctx, "PRAGMA busy_timeout") },
+		} {
+			before := len(samples)
+			rows, err := run()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !rows.Next() || len(samples) != before {
+				rows.Close()
+				t.Fatalf("early observations = %v, rows error = %v", samples, rows.Err())
+			}
+			held := time.Now()
+			var n int
+			if err := rows.Scan(&n); err != nil {
+				rows.Close()
+				t.Fatal(err)
+			}
+			untilClose := time.Since(held)
+			if err := rows.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if len(samples) != before+1 || !samples[before].Read || samples[before].Duration < untilClose ||
+				samples[before].Database != "other" {
+				t.Fatalf("observations = %+v, iteration = %s", samples, untilClose)
+			}
+		}
+		if samples[0].ID != samples[1].ID || samples[0].ID == samples[2].ID {
+			t.Fatalf("identities = %v", samples)
+		}
+		if _, err := db.ExecContext(ctx, "CREATE TABLE items(id INTEGER)"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, "INSERT INTO items VALUES (?)", 1); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.QueryRowContext(ctx, "SELECT missing FROM items").Scan(new(int)); err == nil {
+			t.Fatal("invalid query succeeded")
+		}
+		var n int
+		if err := db.QueryRowContext(ctx, "INSERT INTO items VALUES (2) RETURNING id").Scan(&n); err != nil || n != 2 {
+			t.Fatalf("RETURNING = %d, %v", n, err)
+		}
+		if len(samples) != 7 || samples[3].Read || samples[4].Read || !samples[5].Read || samples[6].Read {
+			t.Fatalf("observations = %+v", samples)
+		}
+	})
+
+	t.Run("Should add no allocations for an idle query observer", func(t *testing.T) {
+		conn := &stmtCacheConn{database: "core"}
+		rows := &idleSQLiteRows{}
+		id := statementID("SELECT name FROM sqlite_schema")
+		allocs := testing.AllocsPerRun(100, func() {
+			observed, err := conn.queryRows(statementTiming{started: time.Now(), id: id}, nil, rows, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := observed.Close(); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if allocs != 0 {
+			t.Fatalf("idle observer allocations per query = %v", allocs)
+		}
+	})
+	t.Run("Should bound slow logs without export and notify before throttling", func(t *testing.T) {
+		db, _, _ := openCountingCachedSQLite(t, 8)
+		var logs bytes.Buffer
+		previous := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+		slowStatementLogs.mu.Lock()
+		previousLogs := slowStatementLogs.last
+		slowStatementLogs.last = nil
+		slowStatementLogs.mu.Unlock()
+		t.Cleanup(func() {
+			slowStatementLogs.mu.Lock()
+			slowStatementLogs.last = previousLogs
+			slowStatementLogs.mu.Unlock()
+		})
+		SetSlowStatementThreshold(time.Nanosecond)
+		calls := 0
+		SetSlowObserver(func(kind string, _ time.Duration) {
+			if kind == "statement" {
+				calls++
+			}
+		})
+		t.Cleanup(func() { SetSlowStatementThreshold(0); SetSlowObserver(nil); slog.SetDefault(previous) })
+		for _, value := range []string{"private-one", "private-two"} {
+			var got string
+			if err := db.QueryRowContext(t.Context(), "-- private-name\nSELECT ? || 'private-literal'", value).
+				Scan(&got); err != nil ||
+				got != value+"private-literal" {
+				t.Fatalf("query result = %q, error = %v", got, err)
+			}
+		}
+		line := logs.String()
+		if calls != 2 || strings.Count(line, "slow SQLite statement") != 1 ||
+			!strings.Contains(line, "statement_id=") ||
+			strings.Contains(line, "private") ||
+			strings.Contains(line, "SELECT") ||
+			len(line) > 256 {
+			t.Fatalf("calls = %d, log = %q", calls, line)
+		}
+	})
+
+	t.Run("Should retain pool waits after a busy pool closes", func(t *testing.T) {
+		before := SQLitePoolWaits()["core"]
+		db, err := OpenSQLiteDatabase(t.Context(), filepath.Join(t.TempDir(), "compozy.db"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		db.SetMaxOpenConns(1)
+		conn, err := db.Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+		defer cancel()
+		if err := db.PingContext(ctx); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("waiting ping = %v", err)
+		}
+		if err := conn.Close(); err != nil {
+			t.Fatal(err)
+		}
+		live := SQLitePoolWaits()["core"]
+		if live.WaitCount != before.WaitCount+1 || live.WaitDuration <= before.WaitDuration {
+			t.Fatalf("before = %+v, live = %+v", before, live)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if got := SQLitePoolWaits()["core"]; got != live {
+			t.Fatalf("closed = %+v, live = %+v", got, live)
+		}
+	})
+
+	t.Run("Should sample only on reuse and release page cache bytes on close", func(t *testing.T) {
+		before := SQLiteCacheBytes()
+		db, err := OpenSQLiteDatabase(t.Context(), filepath.Join(t.TempDir(), "compozy.db"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if got := SQLiteCacheBytes(); got != before {
+			t.Fatalf("sampling disabled, bytes = %d", got)
+		}
+		SetSQLiteCacheSampling(true)
+		t.Cleanup(func() { SetSQLiteCacheSampling(false) })
+		if err := db.PingContext(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		sampled := SQLiteCacheBytes()
+		if sampled <= before {
+			t.Fatalf("sampled bytes = %d, initial = %d", sampled, before)
+		}
+		if err := db.PingContext(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := SQLiteCacheBytes(); got != sampled {
+			t.Fatalf("repeated sample = %d, want %d", got, sampled)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if got := SQLiteCacheBytes(); got != before {
+			t.Fatalf("after close = %d, want %d", got, before)
+		}
+	})
+}
+
+func TestSQLiteStatementIdentity(t *testing.T) {
+	t.Parallel()
+	t.Run("Should omit literals and comments and distinguish statement shapes", func(t *testing.T) {
+		t.Parallel()
+		first := statementID("SELECT value FROM items WHERE id = 34 AND text = 'secret''one';")
+		second := statementID("-- another name\nselect value FROM items WHERE id = 2.0e+3 AND text = 'another'")
+		if first != second || first == statementID("SELECT value FROM other") {
+			t.Fatalf("fingerprints = %v, %v", first, second)
+		}
+	})
+	t.Run("Should classify the outer operation after a common table expression", func(t *testing.T) {
+		t.Parallel()
+		const prefix = "WITH q AS (SELECT '())' AS value /* ( */) "
+		if !statementID(prefix+"SELECT value FROM q").read ||
+			statementID(prefix+"DELETE FROM items RETURNING id").read {
+			t.Fatal("wrong outer operation")
+		}
+	})
+	t.Run("Should bound new identities and admit them after the interval", func(t *testing.T) {
+		t.Parallel()
+		var limiter statementLogLimiter
+		now := time.Unix(100, 0)
+		for i := range maxSlowStatementKeys {
+			if !limiter.allow(now, statementLogKey{"core", uint64(i)}) {
+				t.Fatalf("key %d refused", i)
+			}
+		}
+		key := statementLogKey{"session", 0}
+		if limiter.allow(now, key) || !limiter.allow(now.Add(time.Minute), key) {
+			t.Fatal("unexpected rate limit")
 		}
 	})
 }

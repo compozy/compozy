@@ -9,7 +9,7 @@ Capture a runtime profile over the local daemon socket (experimental)
 
 ### Synopsis
 
-Capture cpu, heap, allocs, goroutine, mutex, block or threadcreate as a raw .pprof file.
+Capture cpu, heap, allocs, goroutine, goroutineleak, mutex, block or threadcreate as a raw .pprof file.
 Experimental; local UDS only. CPU, mutex and block captures sample for 1–120 seconds.
 Mutex/block sampling is enabled only during the capture. Profiles contain runtime stacks,
 counts and ID labels, without prompt or file contents. Concurrent CPU captures return

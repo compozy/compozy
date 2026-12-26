@@ -28344,7 +28344,15 @@ export type StartComputerUpdateResponse =
 export type CaptureDaemonProfileData = {
   body?: never;
   path: {
-    kind: "cpu" | "heap" | "allocs" | "goroutine" | "mutex" | "block" | "threadcreate";
+    kind:
+      | "cpu"
+      | "heap"
+      | "allocs"
+      | "goroutine"
+      | "goroutineleak"
+      | "mutex"
+      | "block"
+      | "threadcreate";
   };
   query?: {
     /**

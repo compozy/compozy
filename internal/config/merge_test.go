@@ -751,3 +751,61 @@ max_proposals = 3`} {
 		})
 	}
 }
+
+func TestSlowObservabilityOverlay(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep omitted defaults and apply explicit thresholds without export", func(t *testing.T) {
+		t.Parallel()
+		cfg := DefaultWithHome(HomePaths{})
+		if got := cfg.Observability.Slow; got.RequestThreshold != time.Second || got.StatementThreshold != time.Second {
+			t.Fatalf("slow defaults = %+v", got)
+		}
+		path := filepath.Join(t.TempDir(), "config.toml")
+		writeFile(t, path, "[observability.slow]\nstatement_threshold = '400ms'\n")
+		if err := ApplyConfigOverlayFile(path, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if got := cfg.Observability.Slow; got.StatementThreshold != 400*time.Millisecond ||
+			got.RequestThreshold != time.Second {
+			t.Fatalf("slow settings = %+v", got)
+		}
+		writeFile(t, path, "[observability.slow]\nrequest_threshold = '0s'\n")
+		if err := ApplyConfigOverlayFile(path, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if got := cfg.Observability.Slow; got.StatementThreshold != 400*time.Millisecond || got.RequestThreshold != 0 {
+			t.Fatalf("slow settings = %+v", got)
+		}
+		if err := cfg.Observability.Validate(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	for _, key := range []string{"statement_threshold", "request_threshold"} {
+		t.Run("Should reject negative and workspace values for "+key, func(t *testing.T) {
+			t.Parallel()
+			cfg := defaultObservabilityConfig()
+			if key == "statement_threshold" {
+				cfg.Slow.StatementThreshold = -time.Second
+			} else {
+				cfg.Slow.RequestThreshold = -time.Second
+			}
+			if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), key) {
+				t.Fatalf("validation = %v", err)
+			}
+			if _, err := loadWorkspaceConfigOverlayBytes(
+				[]byte("observability.slow."+key+" = '3s'"),
+				"workspace.toml",
+			); err == nil ||
+				!strings.Contains(err.Error(), "global-only") {
+				t.Fatalf("workspace error = %v", err)
+			}
+			path := []string{"observability", "slow", key}
+			if err := ValidateConfigWriteScope(WriteScopeWorkspace, path); err == nil {
+				t.Fatal("workspace write allowed")
+			}
+			if err := ValidateConfigWriteScope(WriteScopeUser, path); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

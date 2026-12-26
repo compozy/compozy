@@ -158,11 +158,12 @@ func openSQLiteHandleWithStmtCache(
 		return nil, fmt.Errorf("store: open sqlite database %q: %w", path, err)
 	}
 	identity := &sqliteFileDriver{Driver: connector.Driver()}
+	database := sqliteDatabaseKind(filepath.Base(path))
 	var wrapped = connector
 	if stmtCacheLimit > 0 {
-		wrapped = &stmtCacheConnector{Connector: connector, limit: stmtCacheLimit}
+		wrapped = &stmtCacheConnector{Connector: connector, limit: stmtCacheLimit, database: database}
 	}
-	db := sql.OpenDB(&sqliteFileConnector{Connector: wrapped, identity: identity})
+	db := OpenSQLitePool(&sqliteFileConnector{Connector: wrapped, identity: identity}, database)
 	db.SetMaxOpenConns(defaultMaxOpenConns)
 	db.SetMaxIdleConns(defaultMaxIdleConns)
 	db.SetConnMaxIdleTime(defaultConnMaxIdleTime)

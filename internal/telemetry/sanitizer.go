@@ -130,6 +130,16 @@ func (s *sanitizer) attributes(attrs []attribute.KeyValue, allowed keySet) []att
 		if !allowed.has(kv.Key) {
 			continue
 		}
+		if allowed.has(AttrCheckpointStage) {
+			valid := checkpointStages
+			if kv.Key == AttrOutcome {
+				valid = checkpointOutcomes
+			}
+			if value, ok := s.matching(kv, valid.has); ok {
+				clean = append(clean, value)
+			}
+			continue
+		}
 		if value, ok := s.attribute(kv, provider); ok {
 			clean = append(clean, value)
 		}
@@ -161,6 +171,8 @@ func (s *sanitizer) attribute(kv attribute.KeyValue, provider string) (attribute
 	case AttrHTTPStatusCode:
 		value := kv.Value.AsInt64()
 		return kv.Key.Int64(value), kv.Value.Type() == attribute.INT64 && value >= 100 && value <= 599
+	case AttrDBKind:
+		return s.member(kv, databaseKinds.has), true
 	case AttrDBOperation:
 		return s.matching(kv, dbOperationPattern.MatchString)
 	default:

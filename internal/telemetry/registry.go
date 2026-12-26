@@ -167,6 +167,15 @@ const (
 	MetricUptime               = "compozy.uptime"
 )
 
+const (
+	MetricDBReadDuration                   = "compozy.db.read.duration"
+	MetricDBPoolWaitCount                  = "compozy.db.pool.wait.count"
+	MetricDBPoolWaitDuration               = "compozy.db.pool.wait.duration"
+	AttrDBKind               attribute.Key = "compozy.db.kind"
+)
+
+var databaseKinds = newValueSet("core", "telemetry", "search", "session", ValueOther)
+
 const MetricMCPProjectionObservations = "compozy.mcp.projection.observations"
 
 const (
@@ -301,6 +310,9 @@ type instrument struct {
 
 // instruments is the metric catalog; metrics outside it, or of another type, are not exported.
 var instruments = map[string]instrument{
+	MetricCheckpointCaptureDuration: {
+		kind: kindHistogram, unit: "s", keys: newKeySet(AttrCheckpointStage, AttrOutcome),
+	},
 	"go.memory.used":        {kind: kindUpDown, unit: "By", keys: newKeySet(goMemoryType)},
 	"go.memory.limit":       {kind: kindUpDown, unit: "By", keys: newKeySet()},
 	"go.memory.allocated":   {kind: kindCounter, unit: "By", keys: newKeySet()},
@@ -328,6 +340,9 @@ var instruments = map[string]instrument{
 	MetricDBWriteDuration: {
 		kind: kindHistogram, unit: "s", keys: newKeySet(AttrDBOperation, AttrDBCoalesced, AttrOutcome),
 	},
+	MetricDBReadDuration:       {kind: kindHistogram, unit: "s", keys: newKeySet(AttrDBKind)},
+	MetricDBPoolWaitCount:      {kind: kindCounter, unit: "{wait}", keys: newKeySet(AttrDBKind)},
+	MetricDBPoolWaitDuration:   {kind: kindCounter, unit: "s", keys: newKeySet(AttrDBKind)},
 	MetricDBWriteAdmissionWait: {kind: kindHistogram, unit: "s", keys: newKeySet(AttrDBOperation)},
 	MetricTokens: {
 		kind: kindCounter, unit: "{token}",

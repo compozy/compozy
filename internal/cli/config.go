@@ -247,6 +247,9 @@ var configScalarMutationKinds = mergeConfigSetValueKinds(map[string]configSetVal
 	"agents.heartbeat.session_health_stale_after":       configSetDuration,
 	"agents.heartbeat.session_health_hook_min_interval": configSetDuration,
 
+	"observability.slow.statement_threshold": configSetDuration,
+	"observability.slow.request_threshold":   configSetDuration,
+
 	"observability.capture.enabled":     configSetBool,
 	"observability.capture.cpu_percent": configSetInt,
 	"observability.capture.sustained":   configSetDuration,
