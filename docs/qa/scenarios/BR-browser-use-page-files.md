@@ -44,7 +44,8 @@ Browser Quality · S8 · US-017, US-020 · E2E-009, E2E-012
     - Start a slow download and select five more links. Open **Downloads**. Verify a progress bar for the first file
       and **Waiting to download** for the others. Reconnect the tab. Verify the same list.
     - Keep a file in transfer for 30 minutes with slow, continuous data. Check that it fails and the next file starts.
-    - On Desktop, check the 30-minute limit message in the row. Close the tab during another transfer.
+    - On Desktop, check the 30-minute limit message. Change the language and check the same row again.
+      Close the tab during another transfer.
       Verify the notification gives the same reason in English and Brazilian Portuguese.
     - Stop the server during a download. Wait one minute. Verify the reason in the row and that the next file starts.
     - Use a test home with retained downloads near 20 GiB. Start two transfers in different projects.

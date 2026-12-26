@@ -99,7 +99,7 @@ it("reports the transfer deadline in the list and after the tab closes", () => {
   const key = browserTabKey({}, "tab");
   expect(browserDownloadsStore.getSnapshot().context.rows[key]?.[0]).toMatchObject({
     status: "failed",
-    error: "The download reached the 30-minute limit. Start it again.",
+    reason: "expired",
   });
   expect(failed).not.toHaveBeenCalled();
   receive({ ...item, download_id: "two", state: "progressing" });
