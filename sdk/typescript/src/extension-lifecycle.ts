@@ -44,11 +44,14 @@ export class ExtensionLifecycle {
     if (!this.stop.signal.aborted) this.cleanup.add(callback);
   }
 
-  public ready(host: HostAPI, session: ExtensionSession): void {
+  public async ready(host: HostAPI, session: ExtensionSession): Promise<void> {
     this.initialized = { host, session };
     // onReady schedules later registrations itself, including ones made by a running callback.
     const initialCallbacks = Array.from(this.callbacks);
-    for (const callback of initialCallbacks) void this.run(callback);
+    for (const callback of initialCallbacks) {
+      if (this.options.readyMode === "background") void this.run(callback);
+      else await this.run(callback);
+    }
   }
 
   private async run(callback: ReadyCallback): Promise<void> {

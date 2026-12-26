@@ -649,7 +649,9 @@ Por padrão, a instalação ativa o pacote. A ativação e a associação por pe
 ## Falhas e recuperação durante a execução
 
 No TypeScript, registre `extension.onReady((host, session, { signal }) => ...)`.
-O SDK inicia os callbacks em paralelo. `start()` retorna após o handshake, mesmo com callbacks ativos.
+Por padrão, `start()` aguarda cada callback inicial na ordem de registro.
+Para tarefas longas, passe `{ readyMode: "background" }` como segundo argumento de `new Extension()`.
+Nesse modo, os callbacks executam em paralelo. `start()` retorna após o handshake.
 Passe `{ signal }` para as chamadas da Host API, como `host.sessions.list({}, { signal })`.
 O SDK cancela o sinal durante o encerramento ou quando stdin fecha.
 Use `extension.onClose` para fechar sockets e timers. O SDK espera as chamadas ativas dentro do prazo de encerramento.

@@ -39,6 +39,8 @@ export interface ExtensionDescribeProcess {
 export interface ExtensionOptions {
   transport?: TransportLike;
   exitOnClose?: boolean;
+  /** The default waits for each callback in order. Background callbacks can run until shutdown. */
+  readyMode?: "sequential" | "background";
   stderr?: NodeJS.WritableStream;
   sdkVersion?: string;
   describeProcess?: ExtensionDescribeProcess;

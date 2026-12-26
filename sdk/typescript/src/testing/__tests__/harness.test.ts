@@ -33,18 +33,18 @@ describe("TestHarness", () => {
       version: "0.1.0",
       permissions: { requires: ["sessions/list"] },
     });
-    let lookup: Promise<void> | undefined;
-    extension.onReady(host => {
-      lookup = host.sessions.list().then(result => {
-        sessions.push(result[0]!.id);
-      });
-      return lookup;
+    const readyOrder: string[] = [];
+    extension.onReady(async host => {
+      const result = await host.sessions.list();
+      sessions.push(result[0]!.id);
+      readyOrder.push("lookup");
+    });
+    extension.onReady(() => {
+      readyOrder.push("next");
     });
 
     await harness.loadExtension(extension);
-    // Loading starts each callback. Its host request can finish after the handshake.
-    expect(lookup).toBeDefined();
-    await lookup;
+    expect(readyOrder).toEqual(["lookup", "next"]);
     expect(sessions).toEqual(["sess-1"]);
   });
 

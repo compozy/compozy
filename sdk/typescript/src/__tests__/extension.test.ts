@@ -281,7 +281,10 @@ describe("Extension", () => {
 
   it("starts every ready callback and resolves start while the first waits for shutdown", async () => {
     const harness = new TestHarness();
-    const extension = new Extension({ name: "background", version: "1.0.0" });
+    const extension = new Extension(
+      { name: "background", version: "1.0.0" },
+      { readyMode: "background" }
+    );
     const nested = vi.fn();
     const second = vi.fn();
     const drained = vi.fn();

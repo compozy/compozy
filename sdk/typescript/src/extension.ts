@@ -421,15 +421,15 @@ export class Extension {
     this.session = session;
 
     setImmediate(() => {
-      this.finishInitialization();
+      void this.finishInitialization();
     });
 
     return response;
   }
 
-  private finishInitialization(): void {
+  private async finishInitialization(): Promise<void> {
     if (!this.session) return;
-    this.lifecycle.ready(this.host, this.session);
+    await this.lifecycle.ready(this.host, this.session);
     this.resolveStart?.(this.host);
     this.resolveStart = undefined;
     this.rejectStart = undefined;
