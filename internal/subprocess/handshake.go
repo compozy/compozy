@@ -29,7 +29,7 @@ func cloneInitializeCapabilities(src InitializeCapabilities) InitializeCapabilit
 	return cloned
 }
 
-// InitializeRequest is the Compozy -> extension session contract request.
+// InitializeRequest starts a CompozyOS extension session.
 type InitializeRequest struct {
 	ProtocolVersion          string                 `json:"protocol_version"`
 	SupportedProtocolVersion []string               `json:"supported_protocol_versions"`
@@ -71,7 +71,7 @@ type InitializeRuntime struct {
 	DefaultViewTimeoutMS  int64 `json:"default_view_timeout_ms,omitempty"`
 }
 
-// InitializeResponse is the extension -> Compozy initialize acknowledgment.
+// InitializeResponse confirms the extension session to CompozyOS.
 type InitializeResponse struct {
 	ProtocolVersion      string                                  `json:"protocol_version"`
 	ExtensionInfo        InitializeExtensionInfo                 `json:"extension_info"`

@@ -52,7 +52,7 @@ type InitializeMethods struct {
 	ExtensionServices []string `json:"extension_services"`
 }
 
-// InitializeRequest is the Compozy -> extension session contract request.
+// InitializeRequest starts a CompozyOS extension session.
 type InitializeRequest struct {
 	ProtocolVersion          string                 `json:"protocol_version"`
 	SupportedProtocolVersion []string               `json:"supported_protocol_versions"`
@@ -64,7 +64,7 @@ type InitializeRequest struct {
 	Runtime                  InitializeRuntime      `json:"runtime"`
 }
 
-// InitializeResponse is the extension -> Compozy initialize acknowledgment.
+// InitializeResponse confirms the extension session to CompozyOS.
 type InitializeResponse struct {
 	ProtocolVersion      string                  `json:"protocol_version"`
 	ExtensionInfo        InitializeExtensionInfo `json:"extension_info"`
