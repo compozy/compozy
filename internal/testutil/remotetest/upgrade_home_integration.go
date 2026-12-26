@@ -94,7 +94,7 @@ func legacyGlobalTemplateBytes(ctx context.Context) (_ []byte, retErr error) {
 		return nil, err
 	}
 	cachePath := filepath.Join(os.TempDir(), "compozy-legacy-global-"+key+".db")
-	if cached, err := os.ReadFile(cachePath); err == nil && bytes.HasPrefix(cached, sqliteHeaderPrefix) {
+	if cached := readLegacyGlobalTemplate(ctx, cachePath); cached != nil {
 		legacyGlobalTemplateCache = cached
 		return legacyGlobalTemplateCache, nil
 	}
@@ -132,6 +132,33 @@ func legacyGlobalTemplateBytes(ctx context.Context) (_ []byte, retErr error) {
 	publishLegacyGlobalTemplateCache(cachePath, data)
 	legacyGlobalTemplateCache = data
 	return legacyGlobalTemplateCache, nil
+}
+
+// readLegacyGlobalTemplate ignores corrupt files so a later migration never
+// receives a partial seed. Publishers replace the file with an atomic rename.
+func readLegacyGlobalTemplate(ctx context.Context, cachePath string) []byte {
+	before, err := os.Stat(cachePath)
+	if err != nil || !before.Mode().IsRegular() {
+		return nil
+	}
+	data, err := os.ReadFile(cachePath)
+	if err != nil || !bytes.HasPrefix(data, sqliteHeaderPrefix) {
+		return nil
+	}
+	db, err := store.OpenSQLiteImmutableReadOnly(ctx, cachePath)
+	if err != nil {
+		return nil
+	}
+	var result string
+	err = db.QueryRowContext(ctx, "PRAGMA quick_check").Scan(&result)
+	if closeErr := db.Close(); closeErr != nil || err != nil || result != "ok" {
+		return nil
+	}
+	after, err := os.Stat(cachePath)
+	if err != nil || !os.SameFile(before, after) {
+		return nil
+	}
+	return data
 }
 
 func publishLegacyGlobalTemplateCache(cachePath string, data []byte) {
