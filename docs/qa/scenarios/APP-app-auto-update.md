@@ -95,3 +95,13 @@ Follow the recovery steps in `APP-install-first-run-provision`. Confirm that ret
 QA impact 2026-12-24 (download progress, walk pending): during an app download, the percentage must
 advance in steps of about 5 points or 5 seconds, and it must reach 100. The app must start at most one
 helper process for each step, and none for a repeated percentage.
+
+## Mac signing transition
+
+1. Start a signed pre-bridge stable install on Intel and Apple silicon. Preserve a session and an encrypted browser login.
+2. Check Settings and `compozy update --check`. Verify both offer only the Gennera bridge after the new release becomes available.
+3. Repeat with a newer standalone daemon and the older app. Block raw GitHub access to exercise the recorded release.
+4. Install the bridge through the app. Confirm its version, signature, nested code and restart.
+5. Check again. Install the Compozy release through the bridge. Verify the session, browser login and bundled daemon after restart.
+6. Record permission and Keychain prompts without credentials. Check access after approval and recovery after denial.
+7. Repeat from beta `0.3.0-beta.39`. Confirm the pre-bridge DR rejects the new ZIP and the bridge accepts it.

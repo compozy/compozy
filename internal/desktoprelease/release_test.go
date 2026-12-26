@@ -292,6 +292,26 @@ func TestChannelAuthority(t *testing.T) {
 		}
 	})
 
+	t.Run("Should publish both stable Mac feeds in the same verified generation", func(t *testing.T) {
+		t.Parallel()
+		backend := newFakeAuthorityBackend(t, "")
+		authority := mustAuthority(t, backend)
+		assets, channel := writeReleaseFixture(t, "1.0.0", "1.0.0")
+		result, err := authority.Publish(t.Context(), PublishRequest{
+			OperationID: "publish-bridge", Channel: ChannelStable, Version: "1.0.0",
+			AssetDir: assets, ChannelDir: channel, PublishedAt: testTime(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		files := backend.commits[result.ChannelRefAfter].Files
+		manifest := files["desktop/latest-mac.yml"]
+		if len(manifest) == 0 || !bytes.Equal(manifest, files["desktop/mac/latest-mac.yml"]) {
+			t.Fatal("the stable Mac feeds do not contain the same bridge manifest")
+		}
+		backend.assertAllVerificationPrecedesCAS(t)
+	})
+
 	t.Run("Should verify every payload before the channel ref CAS", func(t *testing.T) {
 		t.Parallel()
 		backend := newFakeAuthorityBackend(t, "1.0.0-beta.1")

@@ -60,6 +60,7 @@ func NewManager(cfg *Config) (*Manager, error) {
 		binaryApplier:     cfg.BinaryApplier,
 		artifactPolicy:    artifactPolicy,
 		releaseTrack:      releaseTrack,
+		appleTeamBridge:   appleTeamBridge,
 	}
 	if manager.runtimeOS == "" {
 		manager.runtimeOS = runtime.GOOS
@@ -189,10 +190,14 @@ func (m *Manager) Check(ctx context.Context, opts CheckOptions) (State, *Release
 		latest    *Release
 		checkedAt *time.Time
 	)
-	if cached, err := readCache(m.cachePath()); err == nil {
+	cachePath, fetch, err := m.releaseSource(install.Method)
+	if err != nil {
+		return State{}, nil, err
+	}
+	if cached, err := readCache(cachePath); err == nil {
 		latest = cached.release()
 		checkedAt = new(cached.CheckedAt.UTC())
-	} else if err != nil && !errors.Is(err, ErrNoCachedRelease) {
+	} else if !errors.Is(err, ErrNoCachedRelease) {
 		return State{}, nil, err
 	}
 
@@ -204,7 +209,7 @@ func (m *Manager) Check(ctx context.Context, opts CheckOptions) (State, *Release
 
 	if needRefresh {
 		attemptedAt := m.now().UTC()
-		freshRelease, err := m.fetchLatestRelease(ctx)
+		freshRelease, err := fetch(ctx)
 		// Caller cancellation is transient; an exhausted check budget is a shared failed attempt.
 		if ctxErr := ctx.Err(); errors.Is(ctxErr, context.Canceled) && errors.Is(err, ctxErr) {
 			return State{}, nil, ctxErr
@@ -225,7 +230,7 @@ func (m *Manager) Check(ctx context.Context, opts CheckOptions) (State, *Release
 		if err != nil {
 			return State{}, nil, err
 		}
-		if err := writeCache(m.cachePath(), entry); err != nil {
+		if err := writeCache(cachePath, entry); err != nil {
 			return State{}, nil, err
 		}
 	}

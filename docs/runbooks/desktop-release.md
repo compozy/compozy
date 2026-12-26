@@ -95,7 +95,7 @@ Use this check to test a signed macOS app before a release. For example, macOS k
 
 1. Dispatch Release with `macos_signing_check=true` and the intended release ref, version, and channel.
    Leave `windows_signing_check` off. Together, the two checks leave no app to build.
-2. Confirm `Verify macOS provenance and updater archive` passed.
+2. Confirm `Verify macOS provenance and updater archive` and `Verify the macOS bridge in the updater ZIP` passed.
 3. Download the run artifact `macos-signing-check-<version>`. GitHub keeps it for seven days.
 
 The check builds, signs, and notarizes only the macOS arm64 app. It creates no release or tag and
@@ -104,6 +104,76 @@ uploads no release artifacts. A second run with the same version from the same b
 The artifact contains the app archive and `web-dist.zip`. The app embeds the pinned web assets, which can be
 older than the release ref. To test the web UI of that ref, extract `web-dist.zip` and set
 `COMPOZY_WEB_DIST_DIR` to its `dist` folder before you start the daemon.
+
+## Move the Mac app to Compozy, LLC
+
+Sign and publish the bridge before **2027-02-01 22:12 UTC** (19:12 in São Paulo).
+The Gennera certificate expires then. We cannot renew it. Keep the timestamped bridge available after expiry.
+Apple checks an embedded [Developer ID profile](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/) at every launch.
+
+### Release 1 — Gennera bridge
+
+1. Keep the Gennera secrets and bundle ID `com.compozy.os`. Leave the optional provisioning profile unset.
+2. Run the macOS signing check for the stable candidate with `desktop_feed=stable`.
+3. Confirm the signed app passes its own designated requirement (DR) and still uses team `B652LX5VLB`.
+4. Publish that version with `release_channel=stable` and `desktop_feed=stable`. Record its version, tag and channel commit.
+5. Confirm GitHub Latest names the bridge. Compare both Mac manifests on `channel-stable`.
+6. Test an in-app update from the previous stable build on Intel and Apple silicon. Include a Mac with blocked raw GitHub access.
+7. Pause releases until the second release changes below are in place.
+
+The stable feed selection writes the same verified ZIPs to `desktop/latest-mac.yml` and `desktop/mac/latest-mac.yml` in one commit.
+The signed bridge reads the second path. Linux and Windows keep their manifest paths.
+
+The old daemon reads GitHub Latest. The desktop can download that recorded release even when the feed names another version.
+Beta `0.3.0-beta.39` selects the highest stable version from the first 100 releases.
+Freezing the old manifest alone cannot protect either path.
+Official stable binaries from the bridge read `desktop/generation.json` through the GitHub API and resolve its exact tag.
+This applies to all platforms because GitHub Latest is global. The signed catalog still binds each download.
+A newer daemon with an older Mac app selects the bridge tag first.
+
+### Release 2 — Compozy, LLC
+
+These changes belong to the next release. Do not use the bridge publisher after the signer changes.
+
+1. Pin `internal/update.appleTeamBridge` to the recorded bridge version without `v` in both build commands.
+   Replace the dynamic values in `.goreleaser.yml` and `desktop/scripts/build-runtime.ts`.
+2. Change stable publication, verification and repair to use `desktop/mac/latest-mac.yml` for the active Mac generation.
+   Preserve `desktop/latest-mac.yml` at the bridge. Keep `channel-beta` frozen. Retain the bridge assets and signed catalog.
+3. Obtain approval for the GitHub label change. Keep GitHub Latest at the bridge.
+   Set `github_make_latest=false` and `github_prerelease=true` before publishing any new-team build, including retries.
+   [GitHub excludes prereleases from Latest](https://docs.github.com/en/rest/releases/releases#get-the-latest-release).
+   The prerelease flag also excludes stable tags from the old beta selector. Keep stable SemVer, npm, Homebrew and the stable channel.
+   Check site downloads and release automation that filter GitHub prereleases. Use the promoted tag for those links.
+4. Replace the bridge signing hook and bridge check with the default Compozy-only DR and signer check.
+   Retain both daemon identities for existing installations. Keep the bundle ID, hardened runtime and cookie encryption.
+5. As Account Holder, create a Developer ID Application certificate for Compozy, LLC with a new certificate signing request.
+   [Replace the five signing and notarization secrets](desktop-release-credentials.md#change-the-apple-team) together. Run the macOS signing check with team `2TRP2P2Q2A`.
+6. Test the new ZIP against the installed bridge DR on both architectures. Verify that the previous stable DR rejects it.
+7. Publish only after a real update rehearsal. Verify the old app receives the bridge and the bridge receives the new build.
+   Repeat with a separate CLI installation and the beta bridge. If the beta list omits the bridge, install its verified DMG manually.
+
+### Recovery and user prompts
+
+1. Stop publication on failure. Keep the old feed and GitHub Latest at the last working Gennera bridge.
+2. Before the team change, restore the complete previous credential set only while it remains valid.
+3. After the change, [repair the active channel](#repair-the-channel) to the verified bridge generation.
+   Use the publisher that preserves the old feed. A repair cannot downgrade an installed app.
+4. For affected new-team installations, publish a higher corrected version with Compozy credentials. Never revoke the old certificate for routine rotation.
+
+macOS can ask again for microphone, camera, automation or Keychain access. Verify the requesting app before granting access.
+Users may need to sign in again or register Touch ID again. Do not delete the Keychain, browser data or workspace.
+A DR cannot transfer a team-specific access group.
+
+### Signing evidence
+
+- `electron-updater` 6.8.11, `out/MacUpdater.js:16,211–223`, calls Electron's native updater.
+  [Electron 45.6.2](https://github.com/electron/electron/blob/v45.6.2/shell/browser/auto_updater_mac.mm#L90-L100) uses [this Squirrel.Mac revision](https://github.com/electron/electron/blob/v45.6.2/DEPS#L10-L11).
+- [Squirrel.Mac](https://github.com/Squirrel/Squirrel.Mac/blob/fffea30e4a339a7f7d69a3391314b72548d209bd/Squirrel/SQRLCodeSignature.m#L78-L127) checks the candidate against the running app's DR.
+  It validates nested code and all architectures strictly. [ShipIt repeats the check](https://github.com/Squirrel/Squirrel.Mac/blob/fffea30e4a339a7f7d69a3391314b72548d209bd/Squirrel/SQRLInstaller.m#L261-L265) against the installed bundle.
+  Helpers and frameworks retain their own identifiers and default DRs.
+- `electron-builder` and `app-builder-lib` 26.18.0, `out/mac/MacTargetHelper.js:108–119,173–185`, pass global requirements to every file.
+  `out/macPackager.js:343–347,353–363` invokes `mac.sign` before notarization.
+  [@electron/osx-sign 1.3.3](https://github.com/electron/osx-sign/blob/v1.3.3/src/sign.ts#L201-L255) signs children first and accepts inline requirements per file.
 
 ## Publish a generation
 
@@ -205,12 +275,13 @@ git fetch origin channel-stable channel-beta
 git rev-parse origin/channel-stable origin/channel-beta
 git show origin/channel-stable:desktop/generation.json
 git show origin/channel-stable:desktop/latest-mac.yml
+git show origin/channel-stable:desktop/mac/latest-mac.yml
 git show origin/channel-stable:desktop/latest-linux.yml
 # If the release includes Windows:
 git show origin/channel-stable:desktop/latest.yml
 ```
 
-The branch SHA must equal the command's `channel_ref_after` and `audit_commit`. The manifests
+The branch SHA must equal the command's `channel_ref_after` and `audit_commit`. The active manifests
 must name one version and point only to immutable
 `https://github.com/<owner>/<repo>/releases/download/v<version>/...` assets.
 

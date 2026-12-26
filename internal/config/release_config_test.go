@@ -56,6 +56,7 @@ func TestGoReleaserConfigPreservesTrustArtifactsAndPackageTargets(t *testing.T) 
 			final := workflowJobSection(t, workflow, "desktop-finalize", "cli-public-install-smoke")
 			assertContainsText(t, "both Darwin architectures", final, "for arch in arm64 x86_64")
 			assertContainsText(t, "Developer ID", final, "codesign --verify --strict")
+			assertContainsText(t, "daemon signing policy", final, "internal/macsec/daemon.requirement")
 			if strings.Index(final, "codesign --verify") >= strings.Index(final, "-F draft=false") {
 				t.Fatal("signature verification must precede publication")
 			}
@@ -1574,9 +1575,17 @@ printf 'compozy %s\n' "${FAKE_COMPOZY_VERSION:?}"
 			"release:finalize-mac",
 			`".artifacts/builder/latest-mac.yml"`,
 			"release:verify-mac-zip",
+			"name: Verify the macOS bridge in the updater ZIP\n        if: matrix.platform == 'mac'",
+			`bash desktop/scripts/verify-mac-bridge.sh "${unpacked}/CompozyOS.app"`,
 			"--notarize ${{ matrix.platform == 'mac' }}",
 		} {
 			assertContainsText(t, "macOS provenance lane", build, required)
+		}
+		bridge := strings.Index(build, "bash desktop/scripts/verify-mac-bridge.sh")
+		if bridge < strings.Index(build, "name: Verify reused artifact version") ||
+			bridge >= strings.Index(build, "name: Upload exact desktop artifacts") ||
+			bridge >= strings.Index(build, "name: Upload the macOS signing check bundle") {
+			t.Fatal("both uploads must follow the bridge check for new and reused archives")
 		}
 		assertNotContainsText(t, "platform-scoped notarization", build, "--notarize true")
 	})
@@ -1930,6 +1939,44 @@ func TestDesktopReleaseSupportScripts(t *testing.T) {
 	t.Parallel()
 
 	root := findRepoRootForReleaseConfigTest(t)
+
+	for _, tc := range []struct {
+		name, designated  string
+		satisfies, wantOK bool
+	}{
+		{"Should accept the exact bridge requirement on a matching app", "bridge", true, true},
+		{"Should reject a single-team requirement", "old", true, false},
+		{"Should reject an extra alternative after the bridge requirement", "bridge or true", true, false},
+		{"Should reject an app that fails its own requirement", "bridge", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			bin := t.TempDir()
+			// The signing job runs the real Apple tools. These fixtures exercise the shell failure paths.
+			for name, script := range map[string]string{
+				"csreq": "#!/bin/bash\necho 'designated => bridge'\n",
+				"codesign": `#!/bin/bash
+if [[ "$1" == "-d" ]]; then
+  echo "Executable=fixture" >&2
+  echo "designated => ${DR}"
+elif [[ " $* " == *" -R=bridge "* ]]; then
+  [[ "${SATISFIES}" == true ]]
+fi
+`,
+			} {
+				if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.CommandContext(t.Context(), "bash", "desktop/scripts/verify-mac-bridge.sh", "CompozyOS.app")
+			cmd.Dir = root
+			cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+				"DR="+tc.designated, "SATISFIES="+strconv.FormatBool(tc.satisfies))
+			if output, err := cmd.CombinedOutput(); (err == nil) != tc.wantOK {
+				t.Fatalf("bridge check: %v, output %s, want success %t", err, output, tc.wantOK)
+			}
+		})
+	}
 
 	t.Run("Should restore the AppImage executable bit after artifact transfer", func(t *testing.T) {
 		t.Parallel()

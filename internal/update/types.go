@@ -201,6 +201,7 @@ type Manager struct {
 	binaryApplier     BinaryApplier
 	artifactPolicy    ArtifactPolicy
 	releaseTrack      releaseTrack
+	appleTeamBridge   string
 	installMu         sync.Mutex
 	installFlight     chan struct{}
 	install           *installInfo

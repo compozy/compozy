@@ -47,6 +47,8 @@ export function validateReleaseConfig(input: ReleaseConfigInput): void {
 
 export function buildReleaseConfig(input: ReleaseConfigInput): Record<string, unknown> {
   validateReleaseConfig(input);
+  const signedMac = input.platform === "mac" && input.notarize;
+  const feed = signedMac && input.channel === "stable" ? "desktop/mac" : "desktop";
   const target =
     input.platform === "mac"
       ? ["dmg", "zip"]
@@ -58,7 +60,7 @@ export function buildReleaseConfig(input: ReleaseConfigInput): Record<string, un
     extraMetadata: { version: input.version },
     publish: {
       provider: "generic",
-      url: `https://raw.githubusercontent.com/compozy/compozy/channel-${input.channel}/desktop/`,
+      url: `https://raw.githubusercontent.com/compozy/compozy/channel-${input.channel}/${feed}/`,
     },
     ...(input.platform === "mac"
       ? {
@@ -66,6 +68,7 @@ export function buildReleaseConfig(input: ReleaseConfigInput): Record<string, un
           ...(input.notarize ? { electronFuses: { enableCookieEncryption: true } } : {}),
           dmg: { sign: true },
           mac: {
+            ...(signedMac ? { sign: "./scripts/sign-mac.cjs" } : {}),
             detectUpdateChannel: false,
             hardenedRuntime: true,
             notarize: input.notarize,

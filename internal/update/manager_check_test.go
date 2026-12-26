@@ -631,6 +631,85 @@ func TestManagerCheck(t *testing.T) {
 		}
 	})
 
+	t.Run("Should offer the bridge before a promoted Mac release even with a newer daemon", func(t *testing.T) {
+		t.Parallel()
+		const bridge = "1.1.0"
+		const promoted = "1.2.0"
+		generation := []byte(`{"operation_id":"stable","operation":"publish","version":"1.2.0",
+			"min_app_version":"1.0.0","published_at":"2026-12-25T12:00:00Z"}`)
+		manager, _ := newManagerWithExecutable(t, &Config{
+			RuntimeOS: runtimeOSDarwin, RuntimeArch: runtimeArchARM64, CurrentVersion: promoted,
+			HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+				if request.URL.String() == stableGenerationURL {
+					return jsonHTTPResponse(t, http.StatusOK, map[string]any{
+						"content": generation, "encoding": "base64",
+					}), nil
+				}
+				tag := strings.TrimPrefix(request.URL.Path, "/repos/compozy/compozy/releases/tags/v")
+				if tag != bridge && tag != promoted {
+					t.Fatalf("unexpected release request %s", request.URL)
+				}
+				return jsonHTTPResponse(t, http.StatusOK, githubReleaseResponse{
+					TagName: "v" + tag, Prerelease: tag == promoted, Assets: testGitHubAssets(t, nil),
+				}), nil
+			})},
+		})
+		manager.appleTeamBridge = bridge
+		if err := os.MkdirAll(filepath.Dir(manager.homePaths.AppStateFile), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		// Exercise both transitions with a warm cache and no forced refresh.
+		for _, step := range []struct{ installed, want string }{
+			{"1.0.0", bridge}, {bridge, promoted}, {"0.3.0-beta.39", bridge},
+		} {
+			data, err := json.Marshal(appStateSnapshot{
+				SchemaVersion: appstatecontract.SchemaVersion, AppVersion: step.installed,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(manager.homePaths.AppStateFile, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			state, release, err := manager.CheckAll(t.Context(), CheckOptions{})
+			if err != nil || release == nil || release.Version != "v"+step.want || state.App == nil ||
+				state.App.Status != StatusAvailable || state.App.LatestVersion != release.Version {
+				t.Fatalf(
+					"installed %s: app %+v, release %+v, err %v, want %s",
+					step.installed,
+					state.App,
+					release,
+					err,
+					step.want,
+				)
+			}
+		}
+		if _, err := readCache(manager.cachePath()); !errors.Is(err, ErrNoCachedRelease) {
+			t.Fatalf("pre-bridge cache changed: %v", err)
+		}
+	})
+
+	t.Run("Should reject a beta version in the stable generation before resolving its tag", func(t *testing.T) {
+		t.Parallel()
+		manager, _ := newManagerWithExecutable(t, &Config{
+			HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+				if request.URL.String() != stableGenerationURL {
+					t.Fatalf("unexpected release request %s", request.URL)
+				}
+				return jsonHTTPResponse(t, http.StatusOK, map[string]any{
+					"encoding": "base64",
+					"content": []byte(`{"operation_id":"stable","operation":"publish","version":"1.2.0-beta.1",
+						"min_app_version":"1.0.0","published_at":"2026-12-25T12:00:00Z"}`),
+				}), nil
+			})},
+		})
+		manager.appleTeamBridge = "1.1.0"
+		_, _, err := manager.Check(t.Context(), CheckOptions{})
+		if err == nil || !strings.Contains(err.Error(), "prerelease") {
+			t.Fatalf("Check() error = %v, want prerelease rejection", err)
+		}
+	})
+
 	t.Run("Should reject prerelease metadata from the latest-release endpoint", func(t *testing.T) {
 		t.Parallel()
 
