@@ -465,8 +465,8 @@ func TestProvider(t *testing.T) {
 	)
 	t.Run("Should refuse redirected writes and reads outside the API origin", func(t *testing.T) {
 		t.Parallel()
-		get := httptest.NewRequest(http.MethodGet, "https://api.github.com/repos/old/repo", nil)
-		post := httptest.NewRequest(http.MethodPost, "https://api.github.com/repos/old/repo/pulls", nil)
+		get := httptest.NewRequest(http.MethodGet, "https://api.github.com/repos/old/repo", http.NoBody)
+		post := httptest.NewRequest(http.MethodPost, "https://api.github.com/repos/old/repo/pulls", http.NoBody)
 		for _, tc := range []struct {
 			url string
 			via []*http.Request
@@ -476,7 +476,8 @@ func TestProvider(t *testing.T) {
 			{"https://api.github.com/repos/acme/repo", []*http.Request{post}},
 			{"https://api.github.com/repos/acme/repo", []*http.Request{get, get, get, get}},
 		} {
-			if err := followRepositoryRedirect(httptest.NewRequest(http.MethodGet, tc.url, nil), tc.via); err == nil {
+			next := httptest.NewRequest(http.MethodGet, tc.url, http.NoBody)
+			if err := followRepositoryRedirect(next, tc.via); err == nil {
 				t.Errorf("accepted redirect to %s", tc.url)
 			}
 		}

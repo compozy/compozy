@@ -112,8 +112,14 @@ func graphErrorMeansUnsupported(failure *graphError) bool {
 	}
 }
 
+func graphRepositoryVariables(repo repository) map[string]any {
+	return map[string]any{"owner": repo.owner, "name": repo.name}
+}
+
 func graphPageVariables(repo repository, cursor *string) map[string]any {
-	return map[string]any{"owner": repo.owner, "name": repo.name, "after": cursor}
+	variables := graphRepositoryVariables(repo)
+	variables["after"] = cursor
+	return variables
 }
 
 func (p *Provider) graphRequest(

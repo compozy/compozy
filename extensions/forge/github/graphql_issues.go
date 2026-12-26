@@ -9,7 +9,8 @@ import (
 	"time"
 )
 
-const issuesQuery = `query($owner:String!,$name:String!,$after:String,$since:DateTime){repository(owner:$owner,name:$name){
+const issuesQuery = `query($owner:String!,$name:String!,$after:String,$since:DateTime){
+ repository(owner:$owner,name:$name){
  latest:issues(states:OPEN,orderBy:{field:CREATED_AT,direction:DESC},first:1){nodes{number}}
  issues(states:OPEN,filterBy:{since:$since},orderBy:{field:CREATED_AT,direction:ASC},first:50,after:$after){
  nodes{__typename number title url createdAt author{login} labels(first:100){nodes{name}}
@@ -115,6 +116,27 @@ func (p *Provider) fetchIssues(
 	if page == nil {
 		return nil, watermark, "", false, errors.New("github issues: missing issue collection")
 	}
+	issues, baseline := page.newIssues(watermark, initial, backfill, now)
+	if initial && backfill == 0 {
+		return issues, baseline, "", false, nil
+	}
+	if page.PageInfo.HasNextPage && (page.PageInfo.EndCursor == "" || page.PageInfo.EndCursor == after) {
+		return nil, baseline, "", false, errors.New("github issues: pagination did not advance")
+	}
+	more := page.PageInfo.HasNextPage
+	if latest := response.Data.Repository.Latest; latest != nil && len(latest.Nodes) > 0 {
+		highest := baseline
+		for i := range issues {
+			highest = max(highest, issues[i].Number)
+		}
+		more = more && latest.Nodes[0].Number > highest
+	}
+	return issues, baseline, page.PageInfo.EndCursor, more, nil
+}
+
+func (page *graphIssuesPage) newIssues(
+	watermark int, initial bool, backfill time.Duration, now time.Time,
+) ([]graphIssue, int) {
 	var issues []graphIssue
 	baseline := watermark
 	for _, issue := range page.Nodes {
@@ -134,21 +156,7 @@ func (p *Provider) fetchIssues(
 		}
 		issues = append(issues, issue)
 	}
-	if initial && backfill == 0 {
-		return issues, baseline, "", false, nil
-	}
-	if page.PageInfo.HasNextPage && (page.PageInfo.EndCursor == "" || page.PageInfo.EndCursor == after) {
-		return nil, baseline, "", false, errors.New("github issues: pagination did not advance")
-	}
-	more := page.PageInfo.HasNextPage
-	if latest := response.Data.Repository.Latest; latest != nil && len(latest.Nodes) > 0 {
-		highest := baseline
-		for i := range issues {
-			highest = max(highest, issues[i].Number)
-		}
-		more = more && latest.Nodes[0].Number > highest
-	}
-	return issues, baseline, page.PageInfo.EndCursor, more, nil
+	return issues, baseline
 }
 
 // A list of fifty bodies can exceed the response budget. Fetch only the issues
@@ -182,8 +190,10 @@ func (p *Provider) readIssueBodies(
 		}
 	}
 	for batch := range slices.Chunk(pending, 2) {
-		variables := map[string]any{"owner": repo.owner, "name": repo.name, "first": batch[0].Number,
-			"second": batch[len(batch)-1].Number, "pair": len(batch) == 2}
+		variables := graphRepositoryVariables(repo)
+		variables["first"] = batch[0].Number
+		variables["second"] = batch[len(batch)-1].Number
+		variables["pair"] = len(batch) == 2
 		response, err := p.graphRequest(ctx, token, issueBodiesQuery, variables)
 		if err != nil {
 			return err

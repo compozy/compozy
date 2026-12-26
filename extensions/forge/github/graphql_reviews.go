@@ -60,7 +60,9 @@ func (p *Provider) readGraphReviews(
 	reviews := &extensioncontract.ForgeReviews{Items: []extensioncontract.ForgeReview{}}
 	var cursor *string
 	for page := range maxReviewThreadPages {
-		variables := map[string]any{"owner": repo.owner, "name": repo.name, "number": number, "before": cursor}
+		variables := graphRepositoryVariables(repo)
+		variables["number"] = number
+		variables["before"] = cursor
 		result, err := p.graphRequest(ctx, token, reviewsQuery, variables)
 		if err != nil {
 			return nil, err

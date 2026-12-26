@@ -111,27 +111,7 @@ func (s *Service) adoptChildUnderLock(
 		return nil, false, refusal(ErrOperationInProgress, "worktree is not available for adoption")
 	}
 	if item.State == StateFailed {
-		if err := s.retryFailedCreateRollbackLocked(ctx, workspace, commonDir, item); err != nil {
-			return nil, false, refusal(ErrNotReady, err.Error())
-		}
-		changed, err := s.store.CompareAndSwapState(
-			ctx,
-			workspace.ID,
-			item.ID,
-			StateFailed,
-			StatePending,
-			s.now().UTC(),
-		)
-		if err != nil {
-			return nil, false, err
-		}
-		if !changed {
-			return nil, false, ErrNotReady
-		}
-		if err := s.store.DeletePending(ctx, workspace.ID, item.ID); err != nil {
-			return nil, false, err
-		}
-		return s.createChildUnderLock(ctx, workspace, commonDir, options)
+		return s.retryFailedChildUnderLock(ctx, workspace, commonDir, item, options)
 	}
 	if item.State != StatePending {
 		return nil, false, ErrNotReady
@@ -158,6 +138,25 @@ func (s *Service) adoptChildUnderLock(
 		}
 		return s.createChildUnderLock(ctx, workspace, commonDir, options)
 	}
+}
+
+func (s *Service) retryFailedChildUnderLock(
+	ctx context.Context, workspace Workspace, commonDir string, item Worktree, options CreateOptions,
+) (*Worktree, bool, error) {
+	if err := s.retryFailedCreateRollbackLocked(ctx, workspace, commonDir, item); err != nil {
+		return nil, false, refusal(ErrNotReady, err.Error())
+	}
+	changed, err := s.store.CompareAndSwapState(ctx, workspace.ID, item.ID, StateFailed, StatePending, s.now().UTC())
+	if err != nil {
+		return nil, false, err
+	}
+	if !changed {
+		return nil, false, ErrNotReady
+	}
+	if err := s.store.DeletePending(ctx, workspace.ID, item.ID); err != nil {
+		return nil, false, err
+	}
+	return s.createChildUnderLock(ctx, workspace, commonDir, options)
 }
 
 func childCheckoutMatches(item Worktree, options CreateOptions) bool {

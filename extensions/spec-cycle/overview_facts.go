@@ -218,13 +218,7 @@ func collectOverviewFacts(dir string, docs map[string][]byte) (overview.Facts, m
 			},
 		)
 	}
-	for id := range activeTests {
-		if !linked[id] &&
-			(strings.HasPrefix(id, "UT-") || strings.HasPrefix(id, "IT-") || strings.HasPrefix(id, "E2E-")) {
-			facts.UnlinkedIDs = append(facts.UnlinkedIDs, id)
-		}
-	}
-	slices.Sort(facts.UnlinkedIDs)
+	facts.UnlinkedIDs = unlinkedOverviewTests(activeTests, linked)
 	facts.Unlinked = len(facts.UnlinkedIDs)
 	if facts.TestsKnown && facts.PlanOK && facts.Unlinked == 0 {
 		for i := range facts.Slices {
@@ -234,6 +228,18 @@ func collectOverviewFacts(dir string, docs map[string][]byte) (overview.Facts, m
 		}
 	}
 	return facts, all
+}
+
+func unlinkedOverviewTests(activeTests, linked map[string]bool) []string {
+	var unlinked []string
+	for id := range activeTests {
+		if !linked[id] &&
+			(strings.HasPrefix(id, "UT-") || strings.HasPrefix(id, "IT-") || strings.HasPrefix(id, "E2E-")) {
+			unlinked = append(unlinked, id)
+		}
+	}
+	slices.Sort(unlinked)
+	return unlinked
 }
 
 func overviewTestsNote(part partPlan) string {

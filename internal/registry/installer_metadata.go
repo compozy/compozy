@@ -105,6 +105,17 @@ func readInstalledPackageMetadata(
 	return metadata, nil
 }
 
+func findInstallManifest(
+	ctx context.Context, root *fileutil.Directory, allowManifestlessPlugin bool,
+) (string, bool, error) {
+	name, err := manifestNameAtRoot(root)
+	if err != nil || name != "" || !allowManifestlessPlugin {
+		return name, name != "", err
+	}
+	found, err := hasManifestlessPluginComponents(ctx, root)
+	return "", found, err
+}
+
 func locateInstallManifestRoot(
 	ctx context.Context,
 	rootParent *fileutil.Directory,
@@ -128,16 +139,9 @@ func locateInstallManifestRoot(
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, "", nil, ctxErr
 		}
-		manifestName, findErr := manifestNameAtRoot(current)
+		manifestName, found, findErr := findInstallManifest(ctx, current, allowManifestlessPlugin)
 		if findErr != nil {
 			return nil, "", nil, findErr
-		}
-		found := manifestName != ""
-		if !found && allowManifestlessPlugin {
-			found, findErr = hasManifestlessPluginComponents(ctx, current)
-			if findErr != nil {
-				return nil, "", nil, findErr
-			}
 		}
 		if found {
 			return currentParent, manifestName, &installedPackage{
@@ -173,10 +177,7 @@ func locateInstallManifestRoot(
 		if descendErr != nil {
 			return nil, "", nil, descendErr
 		}
-		if !descend {
-			return nil, "", nil, fmt.Errorf("%w: %q", errInstallMissingManifest, currentName)
-		}
-		if descended {
+		if !descend || descended {
 			return nil, "", nil, fmt.Errorf("%w: %q", errInstallMissingManifest, currentName)
 		}
 

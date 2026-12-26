@@ -20,10 +20,14 @@ func forgeRemotes(ctx context.Context, runner GitRunner, hosts *sshHosts, root s
 	if err != nil {
 		return origin
 	}
+	return appendForgeRemotes(ctx, hosts, origin, key, string(raw))
+}
+
+func appendForgeRemotes(ctx context.Context, hosts *sshHosts, origin []string, key, config string) []string {
 	urls := make(map[string]string)
 	var names []string
 	base := ""
-	for line := range strings.SplitSeq(string(raw), "\n") {
+	for line := range strings.SplitSeq(config, "\n") {
 		field, value, ok := strings.Cut(line, " ")
 		if !ok || !strings.HasPrefix(field, "remote.") {
 			continue

@@ -62,7 +62,8 @@ func newGitHubClient() githubClient {
 // Only a read may follow a repository rename. The first URL is rooted at the API origin.
 func followRepositoryRedirect(next *http.Request, via []*http.Request) error {
 	if len(via) == 0 || len(via) > 3 || via[0].Method != http.MethodGet || next.Method != http.MethodGet ||
-		next.URL.User != nil || !strings.EqualFold(next.URL.Scheme, via[0].URL.Scheme) || !strings.EqualFold(next.URL.Host, via[0].URL.Host) {
+		next.URL.User != nil || !strings.EqualFold(next.URL.Scheme, via[0].URL.Scheme) ||
+		!strings.EqualFold(next.URL.Host, via[0].URL.Host) {
 		return errors.New("github forge: refused repository redirect")
 	}
 	return nil
