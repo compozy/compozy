@@ -2024,6 +2024,9 @@ func TestWorkspaceSessionRoutesFollowTheSessionProfile(t *testing.T) {
 		if method == http.MethodPatch {
 			body = `{"name":"renamed"}`
 		}
+		if strings.Contains(path, "/stop") {
+			body = `{"wait":false}`
+		}
 		if strings.Contains(path, "/wait") {
 			body = `{"timeout_ms":1,"until":["idle"]}`
 		}
@@ -2128,6 +2131,21 @@ func TestWorkspaceSessionRoutesFollowTheSessionProfile(t *testing.T) {
 		func(t *testing.T) {
 			t.Parallel()
 			fixture, _ := newFixture(t)
+			manager, ok := fixture.Handlers.Sessions.(*sessionCommandCatalogManagerStub)
+			if !ok {
+				t.Fatal("missing scoped session manager")
+			}
+			requests := 0
+			fixture.Handlers.Sessions = &sessionStopManagerStub{
+				StubSessionManager: manager.StubSessionManager,
+				request: func(_ context.Context, id string, cause session.StopCause) error {
+					requests++
+					if id != "sess-marketing" || cause != session.CauseUserRequested {
+						t.Fatalf("stop request = %q, cause = %v", id, cause)
+					}
+					return nil
+				},
+			}
 			for _, scoped := range []struct{ method, path string }{
 				{http.MethodPost, route + "/stop"},
 				{http.MethodPatch, route},
@@ -2140,7 +2158,7 @@ func TestWorkspaceSessionRoutesFollowTheSessionProfile(t *testing.T) {
 				)
 				want := http.StatusOK
 				if scoped.method == http.MethodPost {
-					want = http.StatusNoContent
+					want = http.StatusAccepted
 				}
 				passedFence(
 					t,
@@ -2148,6 +2166,9 @@ func TestWorkspaceSessionRoutesFollowTheSessionProfile(t *testing.T) {
 					serve(t, fixture, scoped.method, scoped.path+"?profile=marketing", false), want,
 				)
 				refusedAggregateWrite(t, serve(t, fixture, scoped.method, scoped.path+"?all_profiles=true", false))
+			}
+			if requests != 1 {
+				t.Fatalf("owner stop requests = %d, want 1", requests)
 			}
 		},
 	)
@@ -2559,7 +2580,7 @@ func TestSubagentChildSessionMutationAuthority(t *testing.T) {
 		{"archive and stop", http.MethodPost, "/archive?stop=true", http.StatusOK},
 		{"unarchive", http.MethodPost, "/unarchive", http.StatusOK},
 		{"delete", http.MethodDelete, "", http.StatusNoContent},
-		{"stop", http.MethodPost, "/stop", http.StatusNoContent},
+		{"stop", http.MethodPost, "/stop", http.StatusAccepted},
 	} {
 		t.Run("Should restrict "+tc.action+" to the delegator and operator", func(t *testing.T) {
 			t.Parallel()
@@ -2588,26 +2609,42 @@ func TestSubagentChildSessionMutationAuthority(t *testing.T) {
 					caller.ID, caller.AgentName, caller.Lineage = id, "coder", nil
 					return &caller, nil
 				},
-				ArchiveWithStopFn: archive, UnarchiveFn: archive, DeleteFn: mutate, StopFn: mutate,
+				ArchiveWithStopFn: archive, UnarchiveFn: archive, DeleteFn: mutate,
 			}
 			fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
 			path := "/workspaces/ws-workspace/sessions/" + child.ID + tc.suffix
-			request := httptest.NewRequestWithContext(t.Context(), tc.method, path, http.NoBody)
-			request.Header.Set(agentidentity.HeaderSessionID, "sess-other-parent")
-			request.Header.Set(agentidentity.HeaderAgent, "coder")
-			response := httptest.NewRecorder()
-			fixture.Engine.ServeHTTP(response, request)
+			var body []byte
+			if tc.suffix == "/stop" {
+				body = []byte(`{"wait":false}`)
+				fixture.Handlers.Sessions = &sessionStopManagerStub{
+					StubSessionManager: *manager,
+					request: func(ctx context.Context, id string, cause session.StopCause) error {
+						if id != child.ID || cause != session.CauseUserRequested {
+							t.Fatalf("unexpected stop %q: %v", id, cause)
+						}
+						return mutate(ctx, id)
+					},
+				}
+			}
+			serveAgent := func(id string) *httptest.ResponseRecorder {
+				request := httptest.NewRequestWithContext(t.Context(), tc.method, path, bytes.NewReader(body))
+				request.Header.Set("Content-Type", "application/json")
+				request.Header.Set(agentidentity.HeaderSessionID, id)
+				request.Header.Set(agentidentity.HeaderAgent, "coder")
+				response := httptest.NewRecorder()
+				fixture.Engine.ServeHTTP(response, request)
+				return response
+			}
+			response := serveAgent("sess-other-parent")
 			if response.Code != http.StatusNotFound || !strings.Contains(response.Body.String(), "not found") ||
 				calls != 0 {
 				t.Fatalf("foreign caller = %d %s, calls=%d", response.Code, response.Body, calls)
 			}
-			request.Header.Set(agentidentity.HeaderSessionID, child.Lineage.ParentSessionID)
-			response = httptest.NewRecorder()
-			fixture.Engine.ServeHTTP(response, request)
+			response = serveAgent(child.Lineage.ParentSessionID)
 			if response.Code != tc.operatorStatus || calls != 1 {
 				t.Fatalf("delegator = %d %s, calls=%d", response.Code, response.Body, calls)
 			}
-			response = performRequest(t, fixture.Engine, tc.method, path, nil)
+			response = performRequest(t, fixture.Engine, tc.method, path, body)
 			if response.Code != tc.operatorStatus || calls != 2 {
 				t.Fatalf("operator = %d %s, calls=%d", response.Code, response.Body, calls)
 			}
