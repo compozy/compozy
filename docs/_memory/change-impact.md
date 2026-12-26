@@ -11,7 +11,8 @@
 - **HTTP and SDKs.** The operator tab list advertises optional `window_close` support. The optional close parameter requires the tab lifetime.
   The daemon checks the current protection again before it closes the page. Clients keep pages on computers without this support.
   The daemon refuses new monitors and agent activity after it grants native close permission.
-  A native timeout keeps the close guard until a prompt, an acknowledgment or the end of the page.
+  A window waits for each native prompt or acknowledgment before closing another page.
+  A lost response stops the sequence. The daemon keeps the guard until a prompt, an acknowledgment or the end of the page.
   A desktop guest without dialog support keeps the document. A journal failure preserves the close result and returns a warning.
   Reopen uses the last confirmed page across prompts and keeps the window that showed the prompt.
   A guarded close returns `closed: false` without a tab if another client already closed the page.

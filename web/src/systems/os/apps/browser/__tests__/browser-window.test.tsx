@@ -1387,6 +1387,17 @@ describe("Closing Browser pages (UT-026)", () => {
     expect(pages()).toEqual(["brw_1", "brw_2"]);
   });
 
+  it("keeps later pages when the window loses the native close response", async () => {
+    const { closeTab, pages } = await openPages([first, second]);
+    const failure = vi.spyOn(toast, "error").mockReturnValue("failure");
+    closeTab.mockRejectedValueOnce(new BrowserApiError("Timeout", 504, "browser_timeout"));
+    const settle = await closeView();
+    await settle(true);
+    await waitFor(() => expect(failure).toHaveBeenCalledOnce());
+    expect(closeTab).toHaveBeenCalledOnce();
+    expect(pages()).toEqual(["brw_1", "brw_2"]);
+  });
+
   it("restores the window and the remaining pages when a page asks before leaving", async () => {
     const { closeTab, pages } = await openPages([first, second]);
     harness.open.mockResolvedValueOnce("prompt");
@@ -1413,10 +1424,14 @@ describe("Closing Browser pages (UT-026)", () => {
       const third = { ...second, tab_id: "brw_3", position: 3 };
       const { client, closeTab, list } = await openPages([first, second, third]);
       const asking = { ...first, runtime: "desktop", pending_dialog: leaveQuestion };
-      closeTab.mockResolvedValueOnce(asking);
+      const response = createDeferred<BrowserTab>();
+      closeTab.mockReturnValueOnce(response.promise);
       harness.open.mockResolvedValueOnce("prompt");
       const settle = await closeView();
       await settle(true);
+      await waitFor(() => expect(closeTab).toHaveBeenCalledOnce());
+      expect(harness.open).not.toHaveBeenCalled();
+      await act(async () => response.resolve(asking));
       await waitFor(() => expect(harness.open).toHaveBeenCalledOnce());
       const prompt = {
         id: "prompt",

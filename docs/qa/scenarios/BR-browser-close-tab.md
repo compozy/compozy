@@ -46,7 +46,10 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
     Repeat with one pinned page and one agent page. Confirm that both stay open.
     Repeat with two views in a split. Close one view. Confirm that the other view keeps both pages.
     Reject the window close. Confirm that both pages remain and the client sends no page close request.
-    Delay the desktop acknowledgment and the prompt for more than two seconds. Verify that the daemon keeps the document.
+    Delay the first page's prompt for more than two seconds. Verify that no other page receives a close request.
+    Select **Stay** in the restored window. Verify that all pages remain open.
+    Disconnect the client before the prompt. Verify that the other pages remain open.
+    Reconnect and repeat with a delayed prompt.
     Pin the page when the delayed prompt appears. Select **Leave**. Verify that the original document remains open.
     Repeat without a prompt. Verify that the tab leaves the catalog only after the late acknowledgment.
     Use a desktop guest without dialog support. Verify that closing the window keeps its live page.

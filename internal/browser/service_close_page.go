@@ -129,27 +129,44 @@ func (m *Manager) requestCloseLocked(
 		return out, err
 	}
 
+	return m.awaitPageClose(ctx, t, intent)
+}
+
+// A window must wait for this page before it asks the next one to close.
+// Only an explicit tab close can proceed on the short native timeout.
+func (m *Manager) awaitPageClose(ctx context.Context, t *liveTab, intent *pageClose) (CloseResult, error) {
+	parent, timeout := context.WithoutCancel(ctx), pageCloseTimeout
+	if intent.windowClose {
+		parent, timeout = ctx, m.cfg.Runtime.CleanupTimeout
+	}
+	wait, cancel := context.WithTimeout(parent, timeout)
+	defer cancel()
+	out := CloseResult{TabID: t.id}
 	select {
 	case <-intent.prompt:
-		m.mu.Lock()
-		view := t.viewLocked(ctx, a)
-		m.mu.Unlock()
-		out.Tab = &view
-		return out, nil
 	case <-intent.closed:
-	case <-time.After(pageCloseTimeout):
-		if windowClose {
-			// The timer can win the select even when the acknowledgment is ready.
-			select {
-			case <-intent.closed:
-				return t.commitPageClose(ctx, intent)
-			default:
-			}
+		return t.commitPageClose(ctx, intent)
+	case <-t.watchDone:
+		return out, missingTab()
+	case <-wait.Done():
+		if !intent.windowClose {
+			return t.commitPageClose(ctx, intent)
+		}
+		// The deadline can win the select when the guest has already responded.
+		select {
+		case <-intent.closed:
+			return t.commitPageClose(ctx, intent)
+		case <-intent.prompt:
+		default:
 			m.watchLateWindowClose(t, intent)
 			return out, failure(ErrorCodeTimeout, "The browser operation exceeded its deadline.")
 		}
 	}
-	return t.commitPageClose(ctx, intent)
+	m.mu.Lock()
+	view := t.viewLocked(ctx, intent.actor)
+	m.mu.Unlock()
+	out.Tab = &view
+	return out, nil
 }
 
 // A request timeout does not cancel the desktop navigation. Keep the original guard

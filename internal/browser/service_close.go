@@ -130,17 +130,7 @@ func (m *Manager) closeLife(
 		return out, err
 	}
 	if target.view.TabID == "" {
-		if mode == closeWindow {
-			m.mu.Unlock()
-			return out, nil
-		}
-		recent := m.closeReasonLocked(a, id) != ""
-		m.mu.Unlock()
-		if recent && a.Kind != ActorApp {
-			out.Closed = true
-			return out, nil
-		}
-		return m.closedResult(ctx, a, id)
+		return m.missingCloseLocked(ctx, a, id, mode)
 	}
 	if life != 0 && life != max(1, target.view.Life) {
 		m.mu.Unlock()
@@ -172,6 +162,21 @@ func (m *Manager) closeLife(
 		reason = CloseByUser
 	}
 	return m.commitCloseLocked(ctx, a, &target, reason, mode == closeWindow)
+}
+
+// A repeated manual close is idempotent. A window can only restore its own close.
+func (m *Manager) missingCloseLocked(ctx context.Context, a Actor, id string, mode closeMode) (CloseResult, error) {
+	recent := mode != closeWindow && m.closeReasonLocked(a, id) != ""
+	m.mu.Unlock()
+	out := CloseResult{TabID: id}
+	if mode == closeWindow {
+		return out, nil
+	}
+	if recent && a.Kind != ActorApp {
+		out.Closed = true
+		return out, nil
+	}
+	return m.closedResult(ctx, a, id)
 }
 
 func (m *Manager) closedResult(ctx context.Context, a Actor, id string) (CloseResult, error) {

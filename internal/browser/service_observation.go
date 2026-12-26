@@ -363,16 +363,21 @@ func (r UnrecordedResult) MarshalJSON() ([]byte, error) {
 	return json.Marshal(fields)
 }
 
+func (m *Manager) journalTab(a Actor, id string) *liveTab {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t := m.tabs[id]
+	if t == nil || !t.ready || !t.same(a) {
+		return nil
+	}
+	return t
+}
+
 func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
 	if op == opClose {
 		return m.executeClose(ctx, a, id, raw)
 	}
-	m.mu.Lock()
-	t := m.tabs[id]
-	if t != nil && (!t.ready || !t.same(a)) {
-		t = nil
-	}
-	m.mu.Unlock()
+	t := m.journalTab(a, id)
 	entry := journalOperation(op, raw)
 	if entry.Detail != nil && t != nil && !t.profile.Ephemeral && m.cfg.Journal != nil {
 		ctx = context.WithValue(ctx, journalTargetKey{}, &entry)

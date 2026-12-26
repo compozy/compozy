@@ -109,7 +109,9 @@ async function closeWindowPages(
       }
       kept.push(current);
     } catch (error) {
+      // A lost response can hide a pending native prompt. Stay must still protect later pages.
       failures.push({ tab, message: error instanceof Error ? error.message : "" });
+      return { failures, kept, alreadyClosed, held: tabs.slice(index + 1) };
     }
   }
   return { failures, kept, alreadyClosed };

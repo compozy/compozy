@@ -299,7 +299,7 @@ type closingGuest struct {
 	replyFirst       bool
 	failReply        bool
 	beforeUnload     func()
-	unresponsive     bool
+	onRequest        func()
 }
 
 // framedGuest records the commands that attach and prepare the frames of its page.
@@ -342,7 +342,8 @@ func (p *closingGuest) CloseDevTools(ctx context.Context) error {
 func (p *closingGuest) RequestPageClose(ctx context.Context, closed chan<- struct{}) error {
 	p.requests++
 	p.closed = closed
-	if p.unresponsive {
+	if p.onRequest != nil {
+		p.onRequest()
 		return nil
 	}
 	if p.beforeUnload != nil {
@@ -888,17 +889,46 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal(response)
 		}
 	})
-	t.Run("Should keep the document when a window close receives no prompt or acknowledgment", func(t *testing.T) {
+	t.Run("Should return a delayed Leave prompt to the original window close request", func(t *testing.T) {
 		t.Parallel()
 		m, a, desktop, _ := runtimeService(t)
-		ctx := t.Context()
-		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}, unresponsive: true}
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}}
 		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
 		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
 		requireOK(t, err)
 		page.tab, err = m.lookup(ctx, a, tab.TabID)
 		requireOK(t, err)
+		sent := make(chan error, 1)
+		page.onRequest = func() {
+			timer := time.AfterFunc(pageCloseTimeout+100*time.Millisecond, func() {
+				_, promptErr := page.tab.mediaEvent(ctx, CDPEvent{Method: "Page.javascriptDialogOpening",
+					Params: []byte(`{"type":"beforeunload"}`)})
+				sent <- promptErr
+			})
+			t.Cleanup(func() { timer.Stop() })
+		}
 		result, err := m.closeLife(ctx, a, tab.TabID, tab.Life, nil, closeWindow)
+		requireOK(t, err)
+		if result.Closed || result.Tab == nil || result.Tab.PendingDialog == nil || page.requests != 1 {
+			t.Fatal(result, page.requests)
+		}
+		requireOK(t, <-sent)
+	})
+	t.Run("Should keep the document when the window disconnects before a prompt or acknowledgment", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		request, disconnect := context.WithCancel(ctx)
+		defer disconnect()
+		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}, onRequest: disconnect}
+		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		page.tab, err = m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		result, err := m.closeLife(request, a, tab.TabID, tab.Life, nil, closeWindow)
 		requireCode(t, err, ErrorCodeTimeout)
 		current, err := m.lookup(ctx, a, tab.TabID)
 		requireOK(t, err)
@@ -927,31 +957,33 @@ func TestServiceRuntime(t *testing.T) {
 		}
 		_, err = m.UpdateTab(ctx, a, tab.TabID, UpdateTabRequest{Pinned: new(false)})
 		requireOK(t, err)
-		page.unresponsive = false
+		page.onRequest = nil
 		retry, err := m.closeLife(ctx, a, tab.TabID, tab.Life, nil, closeWindow)
 		requireOK(t, err)
 		if retry.Closed || retry.Tab == nil || retry.Tab.PendingDialog == nil {
 			t.Fatal(retry)
 		}
 	})
-	t.Run("Should finish a window close when the desktop acknowledges it after the deadline", func(t *testing.T) {
+	t.Run("Should finish a window close when the desktop acknowledges it after disconnect", func(t *testing.T) {
 		t.Parallel()
 		m, a, desktop, _ := runtimeService(t)
 		ctx := t.Context()
-		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}, unresponsive: true}
+		request, disconnect := context.WithCancel(ctx)
+		defer disconnect()
+		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}, onRequest: disconnect}
 		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
 		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
 		requireOK(t, err)
 		page.tab, err = m.lookup(ctx, a, tab.TabID)
 		requireOK(t, err)
-		_, err = m.closeLife(ctx, a, tab.TabID, tab.Life, nil, closeWindow)
+		_, err = m.closeLife(request, a, tab.TabID, tab.Life, nil, closeWindow)
 		requireCode(t, err, ErrorCodeTimeout)
 		wait, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		events, err := m.CatalogStream(wait, a, CatalogRequest{WorkspaceID: a.WorkspaceID})
 		requireOK(t, err)
 		if page.closed == nil {
-			t.Fatal("The deadline removed the pending desktop close.")
+			t.Fatal("The disconnect removed the pending desktop close.")
 		}
 		close(page.closed)
 		for event := range events {
