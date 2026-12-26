@@ -29,6 +29,9 @@ Node discovery checks `baseUrl`, `COMPOZY_URL`, the `daemon.json` in `home`/`COM
 then `http://127.0.0.1:2123`. Browsers default to `http://localhost:2123`. Pass `token` for an app token;
 Node also reads `COMPOZY_APP_TOKEN`. All operations accept an abort signal.
 
+The operator tool list returns `ToolsResponse` by default. The `summary` view returns `ToolSummariesResponse` without tool schemas.
+Check for `input_schema` in the descriptor before reading a full schema from `client.tools.listTools()`.
+
 Use `promptResponse()` in a server route to forward the AI SDK UI message stream unchanged. Read
 other SSE operations through `events(operationId, options)`, which reconnects with `Last-Event-ID`
 after network or server failures. Client errors stop immediately; 20 consecutive failures stop the

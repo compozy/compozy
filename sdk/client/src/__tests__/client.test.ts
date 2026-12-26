@@ -16,6 +16,8 @@ import type {
   CreateSessionData,
   CreateSessionResponse,
   SessionPayload,
+  ToolSummariesResponse,
+  ToolsResponse,
 } from "../generated/sdk/types.gen.js";
 import type { SseOperationId } from "../events.js";
 import type { UIMessageChunk } from "../prompt.js";
@@ -169,6 +171,27 @@ describe("connect and generated resources", () => {
     await expect(client.loops.listLoopExecutionsAggregate()).rejects.toBeInstanceOf(
       CompozyUnavailableError
     );
+  });
+
+  it("returns the summary media type and types both views of the tool list", async () => {
+    const summary = {
+      tools: [],
+      count: 0,
+      total: 0,
+      has_more: false,
+    } satisfies ToolSummariesResponse;
+    const { client, requests } = await connected(() =>
+      Response.json(summary, {
+        headers: { "Content-Type": "application/vnd.compozy.tool-summary+json" },
+      })
+    );
+    const result = await client.tools.listTools({ query: { view: "summary" } });
+    expectTypeOf(result).toEqualTypeOf<ToolsResponse | ToolSummariesResponse>();
+    expectTypeOf<OperationResponse<"listTools", 200>>().toEqualTypeOf<
+      ToolsResponse | ToolSummariesResponse
+    >();
+    expect(new URL(requests[0]!.url).searchParams.get("view")).toBe("summary");
+    expect(result).toEqual(summary);
   });
 
   it("preserves generated operation names, request typing, and OpenAPI response helpers", async () => {

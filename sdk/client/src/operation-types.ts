@@ -28,13 +28,20 @@ type OperationPathParams<Operation> = Operation extends {
   ? Path
   : never;
 
-type ContentBody<T> = T extends { content: { "application/json": infer Body } }
-  ? Body
-  : T extends { content: { "text/plain": infer Body } }
+type ContentBody<T> = T extends {
+  content: {
+    "application/json": infer Full;
+    "application/vnd.compozy.tool-summary+json": infer Summary;
+  };
+}
+  ? Full | Summary
+  : T extends { content: { "application/json": infer Body } }
     ? Body
-    : T extends { content: { "text/event-stream": infer Body } }
+    : T extends { content: { "text/plain": infer Body } }
       ? Body
-      : never;
+      : T extends { content: { "text/event-stream": infer Body } }
+        ? Body
+        : never;
 
 type OperationResponseFor<
   Operations,
