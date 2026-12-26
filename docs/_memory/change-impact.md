@@ -16,7 +16,8 @@
   A desktop guest without dialog support keeps the document. A journal failure preserves the close result and returns a warning.
   The native close waits for the caller or the desktop. The cleanup deadline applies after acknowledgment.
   Reopen tracks the prompt even when a window restore starts first.
-  After a failed restore and Stay, the shortcut retries the same page ID and lifetime in the prompt window.
+  After a failed restore, the shortcut retries the same page ID and lifetime in the prompt window after Stay or Leave.
+  A successful close through Retry updates the original window's recovery target.
   Only the window ID reserved for this prompt allows Leave to close other pages after a conflict.
   A guarded close returns `closed: false` without a tab if another client already closed the page.
   The shortcut retries a failed page request without consuming another window from history.

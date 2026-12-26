@@ -234,8 +234,11 @@ async function closeBrowserTabs(
     if (unshown.length) {
       toastFailures(unshown, () => {
         const remaining = unshown.map(failure => failure.tab);
-        if (windowClose) void closePersonalPages(client, scope, onAsk, remaining, windowClose);
-        else void closeBrowserTabs(client, scope, remaining, { onAsk, leaving });
+        if (windowClose) {
+          windowClose.continued(closePersonalPages(client, scope, onAsk, remaining, windowClose));
+        } else {
+          void closeBrowserTabs(client, scope, remaining, { onAsk, leaving });
+        }
       });
     }
   }

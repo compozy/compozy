@@ -292,6 +292,7 @@ type closingGuest struct {
 	*runtimeTestPage
 	tab              *liveTab
 	closed           chan<- struct{}
+	acknowledged     atomic.Bool
 	requests         int
 	devToolsRequests int
 	left             bool
@@ -323,7 +324,7 @@ func (p *framedGuest) Call(ctx context.Context, sid string, epoch uint64, method
 }
 
 func (p *closingGuest) Supports(name string) bool { return name == pageDialogsCapability }
-func (p *closingGuest) PageClosed() bool          { return p.closed != nil }
+func (p *closingGuest) PageClosed() bool          { return p.acknowledged.Load() }
 func (p *closingGuest) CancelPageClose()          { p.closed = nil }
 func (p *closingGuest) CloseDevTools(ctx context.Context) error {
 	if !p.tab.control.Observe().DevTools {
@@ -348,11 +349,11 @@ func (p *closingGuest) RequestPageClose(ctx context.Context, closed chan<- struc
 	}
 	if p.beforeUnload != nil {
 		p.beforeUnload()
-		close(closed)
+		p.acknowledgeClose()
 		return nil
 	}
 	if p.tab.control.Observe().DevTools {
-		close(closed)
+		p.acknowledgeClose()
 		return nil
 	}
 	_, err := p.tab.mediaEvent(ctx, CDPEvent{Method: "Page.javascriptDialogOpening",
@@ -395,8 +396,13 @@ func (p *closingGuest) finishDialog(ctx context.Context, leave bool) error {
 	if p.closed == nil {
 		return errors.New("the dialog event canceled the accepted close")
 	}
-	close(p.closed)
+	p.acknowledgeClose()
 	return nil
+}
+
+func (p *closingGuest) acknowledgeClose() {
+	p.acknowledged.Store(true)
+	close(p.closed)
 }
 
 func (p *closingGuest) answer(t *testing.T, a Actor, answer *DialogResponse) (ActResult, error) {
@@ -968,28 +974,57 @@ func TestServiceRuntime(t *testing.T) {
 	t.Run("Should finish a delayed window close after a concurrent close releases the tab", func(t *testing.T) {
 		t.Parallel()
 		m, a, desktop, _ := runtimeService(t)
-		ctx := t.Context()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
 		request, disconnect := context.WithCancel(ctx)
 		defer disconnect()
-		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}}
+		bulk, abortWrite := context.WithCancel(ctx)
+		defer abortWrite()
+		requested := make(chan struct{})
+		result := make(chan error, 1)
+		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop},
+			onRequest: func() { close(requested) }}
 		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
+		database := m.cfg.Database
+		var windowErr error
+		m.cfg.Database = func(call context.Context, ws string) (*workspacedb.DB, error) {
+			db, err := database(call, ws)
+			if call == bulk {
+				// The bulk close owns the reservation. Disconnect the window before the write fails.
+				disconnect()
+				select {
+				case windowErr = <-result:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+				abortWrite()
+			}
+			return db, err
+		}
 		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
 		requireOK(t, err)
 		page.tab, err = m.lookup(ctx, a, tab.TabID)
 		requireOK(t, err)
-		// A concurrent bulk close reserves the tab while the window disconnects.
-		page.onRequest = func() {
-			m.mu.Lock()
-			page.tab.ready, page.tab.closing = false, true
-			m.mu.Unlock()
-			disconnect()
+		go func() {
+			_, closeErr := m.closeLife(request, a, tab.TabID, tab.Life, nil, closeWindow)
+			result <- closeErr
+		}()
+		select {
+		case <-requested:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
 		}
-		_, err = m.closeLife(request, a, tab.TabID, tab.Life, nil, closeWindow)
-		requireCode(t, err, ErrorCodeTimeout)
-		// The store rejected the bulk close before the native acknowledgment arrived.
-		m.mu.Lock()
-		page.tab.ready, page.tab.closing = true, false
-		m.mu.Unlock()
+		out, err := m.BulkClose(bulk, a, BulkCloseRequest{Tabs: []TabLife{{TabID: tab.TabID, Life: tab.Life}}})
+		requireOK(t, err)
+		requireCode(t, windowErr, ErrorCodeTimeout)
+		if len(out.Closed) != 0 || len(out.Failed) != 1 || out.Failed[0].TabID != tab.TabID {
+			t.Fatal(out)
+		}
+		current, err := m.Get(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if current.State != tabReady || current.Life != tab.Life || page.isClosed() {
+			t.Fatal(current)
+		}
 		wait, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		events, err := m.CatalogStream(wait, a, CatalogRequest{WorkspaceID: a.WorkspaceID})
@@ -997,9 +1032,11 @@ func TestServiceRuntime(t *testing.T) {
 		if page.closed == nil {
 			t.Fatal("The disconnect removed the pending desktop close.")
 		}
-		close(page.closed)
+		page.acknowledgeClose()
 		for event := range events {
 			if event.Kind == catalogRemoved && event.TabID == tab.TabID && event.Reason == CloseByUser {
+				_, err = m.Get(ctx, a, tab.TabID)
+				requireCloseReason(t, err, CloseByUser)
 				return
 			}
 		}

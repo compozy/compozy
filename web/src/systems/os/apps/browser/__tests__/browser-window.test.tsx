@@ -1253,6 +1253,32 @@ describe("Closing Browser pages (UT-026)", () => {
     }
   );
 
+  it("recovers the page closed by Retry instead of the earlier sibling", async () => {
+    const { closeTab, list, reopenClosed, unmountWindow } = await openPages([first, second]);
+    const failure = vi.spyOn(toast, "error").mockReturnValue("failure");
+    const reopen = vi
+      .spyOn(browserApi, "reopenTab")
+      .mockResolvedValue({ ...second, life: life + 2 });
+    closeTab
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new BrowserApiError("Offline", 500, "browser_failed"));
+    const settle = await closeView();
+    unmountWindow();
+    await settle(true);
+    await waitFor(() => expect(failure).toHaveBeenCalledOnce());
+    list.mockResolvedValue(browserTabPageFixture([second]));
+    act(() => failure.mock.calls[0]?.[1]?.action?.onClick());
+    await waitFor(() => expect(closeTab).toHaveBeenCalledTimes(3));
+    await act(async () => reopenClosed(null));
+    await waitFor(() =>
+      expect(reopen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), {
+        tab_id: second.tab_id,
+        life,
+      })
+    );
+    expect(harness.reopenWindow).toHaveBeenCalledOnce();
+  });
+
   it("retries the same page without consuming a second window history entry", async () => {
     const { reopenClosed, current } = await openPages([first]);
     const failure = vi.spyOn(toast, "error").mockReturnValue("failure");
@@ -1478,6 +1504,7 @@ describe("Closing Browser pages (UT-026)", () => {
     { choice: "Leave", sibling: true, expected: "brw_3", early: "none" },
     { choice: "Leave", sibling: false, expected: "brw_2", early: "succeeded" },
     { choice: "Stay", sibling: false, expected: "brw_1", early: "failed" },
+    { choice: "Leave", sibling: false, expected: "brw_1", early: "failed" },
     { choice: "Stay", sibling: false, expected: null, early: "succeeded" },
   ])(
     "recovers $expected in the prompt window after $choice (early Reopen: $early)",
@@ -1554,6 +1581,15 @@ describe("Closing Browser pages (UT-026)", () => {
             tab_id: expected,
             life,
           })
+        );
+      }
+      if (early === "failed") {
+        await waitFor(() =>
+          expect(harness.navigate).toHaveBeenLastCalledWith(
+            id,
+            { pathname: "/browser/brw_1", search: home },
+            "replace"
+          )
         );
       }
       expect(harness.reopenWindow).toHaveBeenCalledTimes(early === "none" ? 0 : 1);

@@ -54,18 +54,20 @@ export function useReopenClosed() {
         : undefined;
     };
     const selection = restored.then(opened => {
-      if (lastClose.retry) return lastClose.retry;
+      if (lastClose.retry?.selection) return lastClose.retry.selection;
       const window = opened && restoredBrowser();
       return window ? { route: window.route, page: shownPage(window) } : undefined;
     });
     let retry: typeof lastClose.retry;
     let consumed: typeof lastClose.consumed;
-    void Promise.all([selection, pageToReopen()])
+    // Leave can advance the window close while a previous page still needs a retry.
+    const target = lastClose.retry?.target ?? pageToReopen();
+    void Promise.all([selection, target])
       .then(async ([initial, closed]) => {
         if (!initial || !closed || !restoredBrowser()) return;
         if (lastClose.consumed?.tab_id === closed.tab_id && lastClose.consumed.life === closed.life)
           return;
-        retry = initial;
+        retry = { target: closed, selection: initial };
         const tab = await reopenBrowserWindowPage(client, browserHomeScope(home, profile), closed);
         retry = undefined;
         consumed = closed;

@@ -28,7 +28,10 @@ interface BrowserClose {
   consumed?: ClosedPage;
   promptShown?: boolean;
   /** A retry owns the page only. The window already consumed its history entry. */
-  retry?: { route: OsWindowRoute; page: string | undefined };
+  retry?: {
+    target: ClosedPage;
+    selection?: { route: OsWindowRoute; page: string | undefined };
+  };
 }
 
 interface BrowserWindowsContext {
@@ -110,17 +113,14 @@ export const browserWindowsStore = createStore({
     ) => {
       if (context.restoring !== event.close) return context;
       const prompt = context.lastClose;
-      // A prompt has its own selection. Keep its exact page available if the request failed.
-      let lastClose: BrowserClose | null = event.retry
-        ? { ...event.close, retry: event.retry }
-        : null;
-      if (prompt) {
-        lastClose = {
-          ...prompt,
-          consumed: event.consumed ?? prompt.consumed,
-          retry: prompt.windowId === event.close.windowId ? event.retry : undefined,
-        };
-      }
+      // The failed page follows the prompt. The selection belongs to the original window.
+      const retry =
+        event.retry && prompt && prompt.windowId !== event.close.windowId
+          ? { target: event.retry.target }
+          : event.retry;
+      const owner = prompt ?? event.close;
+      const lastClose =
+        prompt || retry ? { ...owner, consumed: event.consumed ?? owner.consumed, retry } : null;
       return { ...context, restoring: null, lastClose };
     },
     closeRestored: context => ({ ...context, lastClose: null, restoring: null }),
