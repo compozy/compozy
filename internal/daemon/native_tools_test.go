@@ -3,6 +3,10 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -69,6 +73,7 @@ import (
 	"github.com/compozy/compozy/internal/skills"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
@@ -85,6 +90,7 @@ import (
 	"github.com/compozy/compozy/internal/worktree"
 	skillbundled "github.com/compozy/compozy/skills"
 	"github.com/gin-gonic/gin"
+	"github.com/go-jose/go-jose/v4"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
@@ -19626,68 +19632,270 @@ func TestNativeSessionToolDisplayPages(t *testing.T) {
 	}
 }
 
-// IT-007, IT-009. Only the lease boundary is synthetic. Use the native adapter and the actual terminal readers.
+// IT-007 through IT-009 use the daemon's grant store and a synthetic field source.
 const (
-	probeEnv    = "probe_Fruit-892!"
-	probeInput  = "probe_City-615!"
-	probePrompt = "probe_River-927!"
+	probeEnv         = "probe_Fruit-892!"
+	probeInput       = "probe_City-615!"
+	probePrompt      = "synthetic-credential-fixture"
+	probePasswordRef = "op://Agents/Demo/password"
 )
 
 type credentialProbe struct {
-	manager  *terminalpkg.Service
-	root     string
-	claims   int
-	rejected bool
+	root         string
+	base         credential.Source
+	acquisitions atomic.Int32
 }
 
 func (p *credentialProbe) Resolve(_ context.Context, id string) (workspacepkg.ResolvedWorkspace, error) {
 	return workspacepkg.ResolvedWorkspace{ID: id, WorkspaceID: id, RootDir: p.root}, nil
 }
 
-func (p *credentialProbe) ResolveUse(
-	ctx context.Context,
-	c credential.Caller,
-	d credential.Destination,
-	fields []credential.FieldBinding,
-) (credential.Use, []credential.Field, credential.Prompt, error) {
-	u := credential.Use{SessionID: c.SessionID, Terminal: d.TerminalID}
-	var prompt credential.Prompt
-	if d.TerminalID != "" {
-		var err error
-		prompt, err = p.manager.CredentialPrompt(ctx, c, d.TerminalID)
+func (*credentialProbe) Check(context.Context) (credential.SourceInfo, error) {
+	return credential.SourceInfo{}, nil
+}
+func (*credentialProbe) Items(context.Context) ([]credential.Item, error) { return nil, nil }
+
+func (p *credentialProbe) Describe(ctx context.Context, ref credential.Ref) (credential.Field, error) {
+	if ref == probePasswordRef && p.base != nil {
+		return p.base.Describe(ctx, ref)
+	}
+	if ref != probePasswordRef && ref != "op://Agents/Demo/key" && ref != "op://Agents/Demo/code" {
+		return credential.Field{}, credential.ErrFieldNotFound
+	}
+	name := strings.TrimPrefix(string(ref), "op://Agents/Demo/")
+	return credential.Field{ID: credential.FieldID{VaultID: "agents", ItemID: "demo", FieldID: name},
+		Vault: "Agents", Item: "Demo", Label: name, Kind: "concealed"}, nil
+}
+
+func (p *credentialProbe) Read(ctx context.Context, id credential.FieldID) (credential.Secret, error) {
+	switch id.FieldID {
+	case "key":
+		return credential.NewSecret(probeEnv), nil
+	case "code":
+		return credential.NewSecret(probeInput), nil
+	case "password":
+		if p.base != nil {
+			return p.base.Read(ctx, id)
+		}
+		return credential.NewSecret(probePrompt), nil
+	}
+	return credential.Secret{}, credential.ErrFieldNotFound
+}
+
+type terminalApprovals struct {
+	root   string
+	engine *credential.Engine
+	caller credential.Caller
+	signer jose.Signer
+	clock  atomic.Int64
+	db     *globaldb.GlobalDB
+	close  func()
+}
+
+func (a *terminalApprovals) now() time.Time { return time.Unix(a.clock.Load(), 0).UTC() }
+
+func newTerminalApprovals(
+	t *testing.T,
+	home, ws string,
+	p *credentialProbe,
+	m *terminalpkg.Service,
+) *terminalApprovals {
+	t.Helper()
+	ctx := t.Context()
+	paths, err := compozyconfig.ResolveHomePathsFrom(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := openDaemonTestGlobalDBAtPath(ctx, paths.DatabaseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &terminalApprovals{
+		root:   p.root,
+		db:     db,
+		caller: credential.Caller{SessionID: "session-a", ProfileID: store.DefaultProfileID, WorkspaceID: ws},
+	}
+	a.clock.Store(time.Now().Unix())
+	state := &bootState{terminals: m, logger: discardLogger()}
+	a.close = sync.OnceFunc(func() {
+		cleanup := testutil.Context(t)
+		if err := shutdownTerminalCredentials(cleanup, m, state.runtimeWorkers.credentials); err != nil {
+			t.Error(err)
+		}
+		if err := db.Close(cleanup); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Cleanup(a.close)
+	stamp := store.FormatTimestamp(a.now())
+	if _, err := db.DB().
+		ExecContext(ctx, "INSERT INTO workspaces(id,root_dir,add_dirs,name,created_at,updated_at) VALUES(?,?,'[]','test',?,?)", ws, p.root, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.DB().
+		ExecContext(ctx, "INSERT INTO sessions(id,profile_id,agent_name,workspace_id,session_type,state,created_at,updated_at) VALUES(?,?,'agent-a',?,'user','active',?,?)", a.caller.SessionID, a.caller.ProfileID, ws, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	_, generation, err := db.CredentialSource(ctx, a.caller.ProfileID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.ChangeCredentialSource(ctx, globaldb.CredentialSourceChange{
+		ProfileID:   a.caller.ProfileID,
+		Generation:  generation,
+		AuthorityID: "authority",
+		Source: &globaldb.CredentialSource{
+			ProfileID:   a.caller.ProfileID,
+			SourceID:    "csr_fixture",
+			VaultsJSON:  "[]",
+			ConnectedAt: a.now(),
+			CheckedAt:   a.now(),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.registerPhone(t)
+	opts := credential.Options{Store: db, Clock: a.now,
+		Authorized: func(_ context.Context, id remoteproto.DeviceID) bool { return id == "phone" },
+		Acquire: func(_ context.Context, profile, revision string) (credential.Source, func(), error) {
+			p.acquisitions.Add(1)
+			if profile != a.caller.ProfileID || revision != "csr_fixture" {
+				return nil, nil, credential.ErrSourceChanged
+			}
+			return p, func() {}, nil
+		},
+	}
+	if err := startCredentialEngine(ctx, state, &bootCleanup{}, opts); err != nil {
+		t.Fatal(err)
+	}
+	a.engine = state.deps.Credentials
+	return a
+}
+
+func (a *terminalApprovals) registerPhone(t *testing.T) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := new(jose.SignerOptions).WithType("compozy-credential-approval+jwt").WithHeader("kid", "key")
+	a.signer, err = jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: key}, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.CredentialTransaction(t.Context(), a.now, func(tx credential.Transaction, at time.Time) error {
+		admission, err := tx.Admission()
 		if err != nil {
-			return u, nil, prompt, err
+			return err
 		}
-		u.Input = prompt.InputRequestID
-	}
-	for _, f := range fields {
-		u.Bindings = append(u.Bindings, credential.Binding{Env: f.Env, Stdin: f.Stdin, Prompt: f.Prompt})
-	}
-	return u, nil, prompt, nil
-}
-func (p *credentialProbe) Lease(_ context.Context, u credential.Use) (credential.Lease, error) {
-	p.claims++
-	if p.rejected {
-		return nil, credential.ErrApprovalRequired
-	}
-	var l probeLease
-	for _, b := range u.Bindings {
-		v := probeEnv
-		if b.Stdin {
-			v = probeInput
-		} else if b.Prompt {
-			v = probePrompt
+		k := credential.Approver{
+			Key:  remoteproto.ApprovalKey{KeyID: "key", DeviceID: "phone", PublicKey: der},
+			Name: "Phone", Kind: remoteproto.DeviceKindMobile, State: "pending", Generation: admission.Generation,
+			Subject: []byte("{}"), CreatedAt: at, ExpiresAt: at.Add(time.Minute),
 		}
-		l = append(l, credential.BoundSecret{Binding: b, Value: credential.NewSecret(v)})
+		if err := tx.Register(k); err != nil {
+			return err
+		}
+		return tx.Activate(k, "operator", "")
+	}); err != nil {
+		t.Fatal(err)
 	}
-	return l, nil
 }
 
-type probeLease []credential.BoundSecret
+func (a *terminalApprovals) request(
+	t *testing.T,
+	dest credential.Destination,
+	fields []credential.FieldBinding,
+) credential.Request {
+	t.Helper()
+	r, err := a.engine.Request(
+		t.Context(),
+		a.caller,
+		credential.RequestInput{SessionID: a.caller.SessionID, Purpose: "terminal test", Fields: fields, Use: dest},
+	)
+	if err != nil || r.Status != "pending" || r.RequestID == "" {
+		t.Fatalf("request terminal approval: %v", err)
+	}
+	return r
+}
 
-func (l probeLease) Values() []credential.BoundSecret               { return l }
-func (probeLease) Start(context.Context) error                      { return nil }
-func (probeLease) Finish(context.Context, credential.Receipt) error { return nil }
+func (a *terminalApprovals) approve(t *testing.T, r credential.Request, scope string) credential.Grant {
+	t.Helper()
+	var nonce [16]byte
+	rand.Read(nonce[:])
+	st := remoteproto.CredentialStatement{
+		Version:       1,
+		Purpose:       "request",
+		SubjectID:     r.RequestID,
+		SubjectDigest: r.SubjectDigest,
+		AuthorityID:   "authority",
+		DeviceID:      "phone",
+		KeyID:         "key",
+		Scope:         scope,
+		IssuedAt:      a.now().Unix(),
+		JTI:           base64.RawURLEncoding.EncodeToString(nonce[:]),
+	}
+	if scope == "session" {
+		st.Seconds = 3600
+	}
+	data, err := json.Marshal(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed, err := a.signer.Sign(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := signed.CompactSerialize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	decision, err := a.engine.Approve(
+		t.Context(),
+		credential.Actor{DeviceID: "phone", Kind: remoteproto.DeviceKindMobile},
+		r.RequestID,
+		remoteproto.ApprovalProof{JWS: token},
+	)
+	if err != nil || decision.Grant == nil {
+		t.Fatalf("approve terminal use: %v", err)
+	}
+	return *decision.Grant
+}
+
+func (a *terminalApprovals) history(
+	t *testing.T,
+	grant credential.Grant,
+	state string,
+	count int,
+) []credential.UseRecord {
+	t.Helper()
+	if err := a.db.CredentialTransaction(t.Context(), a.now, func(tx credential.Transaction, _ time.Time) error {
+		stored, err := tx.Grant(grant.GrantID)
+		if err == nil && stored.State != state {
+			return fmt.Errorf("grant state = %s, want %s", stored.State, state)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := a.engine.History(
+		t.Context(),
+		credential.Filter{Session: a.caller.SessionID, Profile: a.caller.ProfileID, Limit: 50},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows = slices.DeleteFunc(rows, func(r credential.UseRecord) bool { return r.GrantID != grant.GrantID })
+	if len(rows) != count {
+		t.Fatalf("use count = %d, want %d", len(rows), count)
+	}
+	return rows
+}
 
 func assertTerminalCredentialAbsent(t testing.TB, name string, b []byte) {
 	t.Helper()
@@ -19709,10 +19917,10 @@ func TestNativeTerminalCredentialDelivery(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("requires a POSIX shell and termios")
 	}
-	runTerminalCredentialProbe(t)
+	runTerminalCredentialProbe(t, nil)
 }
 
-func runTerminalCredentialProbe(t *testing.T) string {
+func runTerminalCredentialProbe(t *testing.T, source credential.Source) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
@@ -19747,12 +19955,11 @@ func runTerminalCredentialProbe(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &credentialProbe{root: root}
+	p := &credentialProbe{root: root, base: source}
 	processes := toolruntime.NewMemoryStore()
 	m, err := terminalpkg.NewManager(
 		terminalpkg.WithJournal(journal),
 		terminalpkg.WithWorkspaceResolver(p),
-		terminalpkg.WithCredentialLeaser(p),
 		terminalpkg.WithLogger(logger),
 		terminalpkg.WithProcessRegistry(toolruntime.NewRegistry(processes)),
 		terminalpkg.WithEnvironmentProvider(
@@ -19764,18 +19971,21 @@ func runTerminalCredentialProbe(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.manager = m
-	defer func() {
-		if err := m.Shutdown(ctx); err != nil {
-			t.Error(err)
+	a := newTerminalApprovals(t, home, ws, p, m)
+	defer a.close()
+	prompt := make(chan struct{}, 2)
+	m.Observe(func(_ context.Context, e terminalpkg.Event) {
+		if e.Kind == terminalpkg.EventKindInputRequested && e.Detail != nil && e.Detail.Redacted {
+			prompt <- struct{}{}
 		}
-	}()
+	})
+	hook := observeCredentialInputHook(t, m, logger)
 	if err := m.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
 	scope := toolspkg.Scope{
 		WorkspaceID: ws,
-		ProfileID:   "profile-a",
+		ProfileID:   store.DefaultProfileID,
 		SessionID:   "session-a",
 		RunID:       "run-a",
 		Generation:  4,
@@ -19818,8 +20028,8 @@ func runTerminalCredentialProbe(t *testing.T) string {
 		}
 	}
 	bindings := []contract.CredentialBinding{
-		{Ref: "op://sample/login/key", Env: "KEY"},
-		{Ref: "op://sample/login/code", Stdin: true},
+		{Ref: "op://Agents/Demo/key", Env: "KEY"},
+		{Ref: "op://Agents/Demo/code", Stdin: true},
 	}
 	command := func(script string, visible bool, limit, yield int, fields []contract.CredentialBinding) toolspkg.CallRequest {
 		body := map[string]any{
@@ -19851,23 +20061,21 @@ func runTerminalCredentialProbe(t *testing.T) string {
 	if e, ok := errors.AsType[*toolspkg.ToolError](
 		err,
 	); !ok || e.Code != toolspkg.ErrorCodeApprovalRequired ||
-		p.claims != 0 {
+		p.acquisitions.Load() != 0 {
 		t.Fatal("lease before terminal permission")
 	}
 	denied.ApprovalGranted = true
-	p.rejected = true
-	if _, err := adapter.terminalExec(ctx, scope, denied); err == nil || p.claims != 1 {
+	if _, err := adapter.terminalExec(ctx, scope, denied); err == nil || p.acquisitions.Load() != 1 {
 		t.Fatal("ignored lease refusal")
 	}
-	p.rejected = false
 	bad := command(
 		"touch started",
 		false,
 		0,
 		0,
-		[]contract.CredentialBinding{{Env: "BROWSER", Ref: "op://sample/login/key"}},
+		[]contract.CredentialBinding{{Env: "BROWSER", Ref: "op://Agents/Demo/key"}},
 	)
-	if _, err := adapter.terminalExec(ctx, scope, bad); err == nil || p.claims != 1 {
+	if _, err := adapter.terminalExec(ctx, scope, bad); err == nil || p.acquisitions.Load() != 1 {
 		t.Fatal("accepted BROWSER")
 	}
 	if _, err := os.Stat(filepath.Join(root, "started")); !errors.Is(err, os.ErrNotExist) {
@@ -19886,7 +20094,21 @@ func runTerminalCredentialProbe(t *testing.T) string {
 		}
 		return out
 	}
+	before := p.acquisitions.Load()
+	plain := run(command("printf '%s' \"$KEY\"", false, 0, 0, nil))
+	if plain.Output != "project-default" || plain.ExitCode == nil || *plain.ExitCode != 0 ||
+		plain.StillRunning || plain.TerminalID != nil || p.acquisitions.Load() != before {
+		t.Fatal("plain execution changed its output or consulted the credential source")
+	}
 	script := "IFS= read -r value || exit 3; if IFS= read -r more; then exit 4; fi; printf '%s|%s\\n' \"$KEY\" \"$value\""
+	dest := credential.Destination{
+		Command: &credential.Command{Command: "/bin/sh", Args: []string{"-c", script}, Cwd: root},
+	}
+	fields := []credential.FieldBinding{
+		{Env: "KEY", Ref: credential.Ref(bindings[0].Ref)},
+		{Stdin: true, Ref: credential.Ref(bindings[1].Ref)},
+	}
+	sessionGrant := a.approve(t, a.request(t, dest, fields), "session")
 	out := run(command(script, false, 0, 0, bindings))
 	if out.ExitCode == nil || *out.ExitCode != 0 || !strings.Contains(out.Output, "[REDACTED]|[REDACTED]") {
 		t.Fatal("missing environment, line or EOF")
@@ -19942,13 +20164,11 @@ func runTerminalCredentialProbe(t *testing.T) string {
 	release(late)
 	idle := get(run(command("exec sleep 60", false, 0, 250, bindings[1:])))
 	release(idle)
-	prompt := make(chan struct{}, 2)
-	m.Observe(func(_ context.Context, e terminalpkg.Event) {
-		if e.Kind == terminalpkg.EventKindInputRequested && e.Detail != nil && e.Detail.Redacted {
-			prompt <- struct{}{}
+	for _, use := range a.history(t, sessionGrant, "active", 5) {
+		if use.Result != "delivered" || use.TerminalID == "" {
+			t.Fatal("missing session delivery")
 		}
-	})
-	hook := observeCredentialInputHook(t, m, logger)
+	}
 	h := get(
 		run(
 			command(
@@ -20000,6 +20220,15 @@ func runTerminalCredentialProbe(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	promptGrant := a.approve(
+		t,
+		a.request(
+			t,
+			credential.Destination{TerminalID: string(h.Info().ID)},
+			[]credential.FieldBinding{{Ref: probePasswordRef, Prompt: true}},
+		),
+		"once",
+	)
 	result, err := adapter.terminalWrite(
 		ctx,
 		scope,
@@ -20007,7 +20236,7 @@ func runTerminalCredentialProbe(t *testing.T) string {
 			toolspkg.ToolIDTerminalWrite,
 			map[string]any{
 				"terminal_id": h.Info().ID,
-				"credential":  contract.CredentialRef{Ref: "op://sample/login/password"},
+				"credential":  contract.CredentialRef{Ref: probePasswordRef},
 			},
 		),
 	)
@@ -20015,6 +20244,10 @@ func runTerminalCredentialProbe(t *testing.T) string {
 		t.Fatal(err)
 	}
 	assertTerminalCredentialAbsent(t, "write result", encode(result))
+	if use := a.history(t, promptGrant, "used", 1)[0]; use.Result != "delivered" ||
+		use.TerminalID != string(h.Info().ID) {
+		t.Fatal("wrong prompt receipt")
+	}
 	inspect("stream", live)
 	inspect("replay", attach())
 	screen, err := h.Screen(ctx, terminalpkg.ReadOptions{View: "screen"})
@@ -20047,9 +20280,15 @@ func runTerminalCredentialProbe(t *testing.T) string {
 		t.Fatalf("process records: %v", err)
 	}
 	assertTerminalCredentialAbsent(t, "process records", encode(records))
-	if err := m.Shutdown(ctx); err != nil {
-		t.Fatal(err)
+	history, err := a.engine.History(
+		ctx,
+		credential.Filter{Profile: a.caller.ProfileID, Session: a.caller.SessionID, Limit: 50},
+	)
+	if err != nil || len(history) != 6 {
+		t.Fatalf("credential history after terminal removal: %v", err)
 	}
+	assertTerminalCredentialAbsent(t, "stored use history", encode(history))
+	a.close()
 	if err := pool.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -20059,7 +20298,7 @@ func runTerminalCredentialProbe(t *testing.T) string {
 		}
 		b, err := os.ReadFile(path)
 		if err == nil && len(b) > 0 {
-			assertTerminalCredentialAbsent(t, "database and logs after removal", b)
+			assertTerminalCredentialAbsent(t, "retained "+entry.Name()+" after removal", b)
 		}
 		return err
 	}); err != nil {
@@ -20073,7 +20312,7 @@ func observeCredentialInputHook(t *testing.T, m *terminalpkg.Service, logger *sl
 	seen := make(chan []byte, 4)
 	decl := hookspkg.HookDecl{
 		Name:          "terminal-credential-observer",
-		HookPlacement: &hookspkg.HookPlacement{ProfileID: "profile-a"},
+		HookPlacement: &hookspkg.HookPlacement{ProfileID: store.DefaultProfileID},
 		Event:         hookspkg.HookTerminalInputProvided,
 		Mode:          hookspkg.HookModeAsync,
 		ExecutorKind:  hookspkg.HookExecutorNative,
