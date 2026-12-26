@@ -193,6 +193,9 @@ CompozyOS detects the package layout after acquiring the source. You do not sele
 | `plugin.json` only                   | `agent-plugin`  | CompozyOS reads Agent Plugins schema `1.0.0` and synthesizes a resource-only manifest.       |
 | Native manifest and `plugin.json`    | `compozy`       | The native manifest wins. Install records an informational diagnostic about the unused file. |
 
+For a source archive without a root manifest, include one built extension under `dist/gen-<id>/`.
+Keep `SKILL.md` separate from `extension.toml` or `extension.json`. The installer rejects both manifests in the same package directory.
+
 An Agent Plugins package may provide immediate child directories under `skills/` and MCP servers in
 `mcp.json`. CompozyOS maps `stdio` and `streamable-http` servers, records unsupported components as
 skipped diagnostics, and keeps the rest of the package usable. Client layouts use the [client grammar adapter](/docs/extensions/agent-plugins#client-plugin-layouts),

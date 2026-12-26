@@ -136,3 +136,10 @@ checks; local QA is prohibited in release mode and main CI verification is pendi
 3. On the same release, choose another archive with only `--asset`. Verify the new choice in provenance.
 4. Check a tagged Git fixture with a newer semantic tag. Repeat with a branch and verify `extension_update_version_unknown`.
 5. Choose a revision with `--version`. Verify that a batch that includes a failure still updates the other targets.
+
+## Built packages in source archives
+
+1. Install a source archive with only `dist/gen-a/extension.toml` and a separate `dist/gen-b/SKILL.md`.
+2. Verify that only the extension reaches the installation directory.
+3. Add `SKILL.md` beside `extension.toml`. Verify that installation fails and leaves the previous version intact.
+4. Replace `extension.toml` with `extension.json`. Verify the same rejection.

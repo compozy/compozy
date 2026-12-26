@@ -49,7 +49,7 @@ func installedGeneration(
 		if openErr != nil {
 			return nil, "", mapExtractionAccessError(openErr)
 		}
-		found, findErr := extensionManifestAtRoot(dir)
+		found, findErr := extensionManifestAtRoot(ctx, dir)
 		if err := errors.Join(findErr, dir.Close()); err != nil {
 			return nil, "", err
 		}
@@ -66,7 +66,14 @@ func installedGeneration(
 		if openErr != nil {
 			return nil, "", mapExtractionAccessError(openErr)
 		}
-		return &installedPackage{parent: dist, name: candidates[0], directory: dir, closeParent: true}, manifest, nil
+		validated, validateErr := manifestNameAtRoot(ctx, dir)
+		if validateErr == nil && validated != manifest {
+			validateErr = errInstallMissingManifest
+		}
+		if validateErr != nil {
+			return nil, "", errors.Join(validateErr, dir.Close())
+		}
+		return &installedPackage{parent: dist, name: candidates[0], directory: dir, closeParent: true}, validated, nil
 	default:
 		return nil, "", fmt.Errorf(
 			"registry: include only one generation in dist. Found %s",
@@ -75,9 +82,9 @@ func installedGeneration(
 	}
 }
 
-func extensionManifestAtRoot(root *fileutil.Directory) (string, error) {
+func extensionManifestAtRoot(ctx context.Context, root *fileutil.Directory) (string, error) {
 	for _, name := range []string{installerExtensionManifestName, installerExtensionJSONManifestName} {
-		found, err := manifestFileExists(root, name)
+		found, err := manifestFileExists(ctx, root, name)
 		if err != nil {
 			return "", fmt.Errorf("registry: inspect manifest %q: %w", name, err)
 		}

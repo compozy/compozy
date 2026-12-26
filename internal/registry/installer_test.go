@@ -74,7 +74,7 @@ func TestInstallerDetectsAgentPluginRootWithFixedPrecedence(t *testing.T) {
 			`{"$schema":%q,"name":"portable"}`,
 			agentplugin.PluginSchemaID,
 		))
-		_, err := manifestNameAtRoot(openArchiveTestRoot(t, root))
+		_, err := manifestNameAtRoot(t.Context(), openArchiveTestRoot(t, root))
 		if err == nil {
 			t.Fatal("manifestNameAtRoot() error = nil, want native manifest conflict")
 		}
@@ -91,7 +91,7 @@ func TestInstallerDetectsAgentPluginRootWithFixedPrecedence(t *testing.T) {
 			`{"$schema":%q,"name":"portable"}`,
 			agentplugin.PluginSchemaID,
 		))
-		name, err := manifestNameAtRoot(openArchiveTestRoot(t, root))
+		name, err := manifestNameAtRoot(t.Context(), openArchiveTestRoot(t, root))
 		if err != nil || name != installerExtensionManifestName {
 			t.Fatalf("manifestNameAtRoot() = %q, %v; want %q", name, err, installerExtensionManifestName)
 		}
@@ -105,7 +105,7 @@ func TestInstallerDetectsAgentPluginRootWithFixedPrecedence(t *testing.T) {
 			filepath.Join(root, installerAgentPluginManifestName),
 			`{"$schema":"https://example.com/plugin.json","name":"other"}`,
 		)
-		_, err := manifestNameAtRoot(openArchiveTestRoot(t, root))
+		_, err := manifestNameAtRoot(t.Context(), openArchiveTestRoot(t, root))
 		if !errors.Is(err, errInstallMissingManifest) {
 			t.Fatalf("manifestNameAtRoot() error = %v, want errInstallMissingManifest", err)
 		}
@@ -127,7 +127,7 @@ func TestInstallerDetectsAgentPluginRootWithFixedPrecedence(t *testing.T) {
 			t.Fatalf("MkdirAll(.claude-plugin) error = %v", err)
 		}
 		writeTestFile(t, filepath.Join(root, installerClaudePluginDirectory, installerAgentPluginManifestName), `{}`)
-		name, err := manifestNameAtRoot(openArchiveTestRoot(t, root))
+		name, err := manifestNameAtRoot(t.Context(), openArchiveTestRoot(t, root))
 		if err != nil || name != installerAgentPluginManifestName {
 			t.Fatalf("manifestNameAtRoot() = %q, %v; want %q", name, err, installerAgentPluginManifestName)
 		}
@@ -426,14 +426,65 @@ func TestInstallerInstallRejectsDecompressedArchiveOverLimit(t *testing.T) {
 func TestInstallerInstallRequiresManifestAtRoot(t *testing.T) {
 	t.Parallel()
 
+	const demoTOML = "name='demo'"
+
+	t.Run("Should stop a canceled extension manifest probe before reading the file", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		writeTestFile(t, filepath.Join(root, installerExtensionManifestName), demoTOML)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		name, err := extensionManifestAtRoot(ctx, openArchiveTestRoot(t, root))
+		if !errors.Is(err, context.Canceled) || name != "" {
+			t.Fatalf("canceled probe = %q, %v", name, err)
+		}
+	})
+
 	for _, test := range []struct {
 		name      string
 		entries   []tarEntry
-		ambiguous bool
+		wantError string
 	}{
-		{"Should install a JSON package with an explicit tar root", []tarEntry{{name: "./", typeflag: tar.TypeDir}, {name: "./extension.json", content: `{"name":"demo","version":"1.2.3"}`}}, false},
-		{"Should install only the built generation in a wrapped source repository", []tarEntry{{name: "src/README.md", content: "source"}, {name: "src/dist/gen-abc/extension.toml", content: "name='demo'\nversion='1.2.3'"}}, false},
-		{"Should reject ambiguous generations", []tarEntry{{name: "dist/gen-b/extension.toml", content: "name='demo'"}, {name: "dist/gen-a/extension.json", content: `{"name":"demo"}`}}, true},
+		{
+			name: "Should install a JSON package with an explicit tar root",
+			entries: []tarEntry{
+				{name: "./", typeflag: tar.TypeDir},
+				{name: "./extension.json", content: `{"name":"demo","version":"1.2.3"}`},
+			},
+		},
+		{
+			name: "Should install only the built generation in a wrapped source repository",
+			entries: []tarEntry{
+				{name: "src/README.md", content: "source"},
+				{name: "src/dist/gen-abc/extension.toml", content: "name='demo'\nversion='1.2.3'"},
+				{name: "src/dist/gen-skill/SKILL.md", content: "skill"},
+				{name: "src/dist/gen-plugin/plugin.json", content: "{}"},
+			},
+		},
+		{
+			name: "Should reject ambiguous generations",
+			entries: []tarEntry{
+				{name: "dist/gen-b/extension.toml", content: demoTOML},
+				{name: "dist/gen-a/extension.json", content: `{"name":"demo"}`},
+			},
+			wantError: "gen-a, gen-b",
+		},
+		{
+			name: "Should reject a built generation with both an extension and a skill",
+			entries: []tarEntry{
+				{name: "dist/gen-a/extension.toml", content: demoTOML},
+				{name: "dist/gen-a/SKILL.md", content: "skill"},
+			},
+			wantError: "archive root contains both extension.toml and SKILL.md",
+		},
+		{
+			name: "Should reject conflicting manifests in a wrapped JSON generation",
+			entries: []tarEntry{
+				{name: "src/dist/gen-a/extension.json", content: `{"name":"demo"}`},
+				{name: "src/dist/gen-a/SKILL.md", content: "skill"},
+			},
+			wantError: "archive root contains both extension.json and SKILL.md",
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -448,9 +499,12 @@ func TestInstallerInstallRequiresManifestAtRoot(t *testing.T) {
 			}
 			target := filepath.Join(t.TempDir(), "demo")
 			result, err := NewInstaller(downloader).Install(t.Context(), "acme/demo", DownloadOpts{}, target)
-			if test.ambiguous {
-				if err == nil || !strings.Contains(err.Error(), "gen-a, gen-b") {
-					t.Fatalf("ambiguous install = %v", err)
+			if test.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), test.wantError) || result != nil {
+					t.Fatalf("install = %#v, %v, want %q", result, err, test.wantError)
+				}
+				if _, statErr := os.Stat(target); !errors.Is(statErr, os.ErrNotExist) {
+					t.Fatalf("rejected install target = %v, want absent", statErr)
 				}
 				return
 			}
@@ -1206,7 +1260,7 @@ func TestManifestPathAtRootRejectsSymlinkedManifest(t *testing.T) {
 			t.Fatalf("Symlink(SKILL.md) error = %v", err)
 		}
 
-		_, err := manifestNameAtRoot(openArchiveTestRoot(t, root))
+		_, err := manifestNameAtRoot(t.Context(), openArchiveTestRoot(t, root))
 		if !errors.Is(err, ErrPathTraversesSymlink) {
 			t.Fatalf("manifestPathAtRoot(symlink) error = %v, want %v", err, ErrPathTraversesSymlink)
 		}

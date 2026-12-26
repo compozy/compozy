@@ -115,6 +115,9 @@ O CompozyOS identifica a estrutura do pacote após obter os arquivos de origem. 
 | Apenas `plugin.json`                 | `agent-plugin`       | O CompozyOS lê o schema `1.0.0` do Agent Plugins e gera um manifesto exclusivo de recursos.                           |
 | Manifesto nativo e `plugin.json`     | `compozy`            | O manifesto nativo tem prioridade. A instalação registra um diagnóstico informativo sobre o arquivo que não utilizou. |
 
+Se o arquivo de origem não tiver manifesto na raiz, inclua uma única extensão compilada em `dist/gen-<id>/`.
+Separe `SKILL.md` de `extension.toml` ou `extension.json`. O instalador rejeita os dois manifestos no mesmo diretório do pacote.
+
 Um pacote Agent Plugins pode incluir subdiretórios diretos em `skills/` e servidores MCP em `mcp.json`. O CompozyOS mapeia servidores `stdio` e `streamable-http` e registra em diagnósticos os componentes incompatíveis que ignorou. O restante do pacote continua utilizável. Estruturas de clientes usam o [adaptador de sintaxe do cliente](/docs/extensions/agent-plugins#client-plugin-layouts), que informa os componentes incompatíveis sem reescrever o pacote.
 
 ```bash

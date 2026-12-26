@@ -108,7 +108,7 @@ func readInstalledPackageMetadata(
 func findInstallManifest(
 	ctx context.Context, root *fileutil.Directory, allowManifestlessPlugin bool,
 ) (string, bool, error) {
-	name, err := manifestNameAtRoot(root)
+	name, err := manifestNameAtRoot(ctx, root)
 	if err != nil || name != "" || !allowManifestlessPlugin {
 		return name, name != "", err
 	}
@@ -221,16 +221,16 @@ func closeInstallManifestSearchOnError(
 	return cause
 }
 
-func manifestNameAtRoot(root *fileutil.Directory) (string, error) {
-	extensionName, err := extensionManifestAtRoot(root)
+func manifestNameAtRoot(ctx context.Context, root *fileutil.Directory) (string, error) {
+	extensionName, err := extensionManifestAtRoot(ctx, root)
 	if err != nil {
 		return "", err
 	}
-	hasSkillManifest, err := manifestFileExists(root, installerSkillManifestName)
+	hasSkillManifest, err := manifestFileExists(ctx, root, installerSkillManifestName)
 	if err != nil {
 		return "", fmt.Errorf("registry: inspect manifest %q: %w", installerSkillManifestName, err)
 	}
-	hasAgentPluginManifest, err := manifestFileExists(root, installerAgentPluginManifestName)
+	hasAgentPluginManifest, err := manifestFileExists(ctx, root, installerAgentPluginManifestName)
 	if err != nil {
 		return "", fmt.Errorf("registry: inspect manifest %q: %w", installerAgentPluginManifestName, err)
 	}
@@ -263,7 +263,7 @@ func manifestNameAtRoot(root *fileutil.Directory) (string, error) {
 			return installerAgentPluginManifestName, nil
 		}
 	default:
-		return clientManifestNameAtRoot(root)
+		return clientManifestNameAtRoot(ctx, root)
 	}
 }
 
@@ -401,7 +401,10 @@ func verifyInstallerContent(content string) error {
 	return fmt.Errorf("%w: %s", errVerificationBlocked, strings.Join(messages, "; "))
 }
 
-func manifestFileExists(root *fileutil.Directory, name string) (bool, error) {
+func manifestFileExists(ctx context.Context, root *fileutil.Directory, name string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	file, err := root.OpenRegularFile(name)
 	switch {
 	case err == nil:
