@@ -103,15 +103,15 @@ events arrive.
 
 ### Agent rows
 
-| Event                                                             | Row becomes                                                        |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `session.post_create`                                             | `idle`                                                             |
-| `turn.start`                                                      | `working`                                                          |
-| `turn.end`                                                        | `idle`                                                             |
-| `permission.request`, `permission.denied` | `blocked`                                                          |
-| `permission.resolved`                                             | `working`                                                          |
-| `session.attention.changed`                                       | `blocked` / `idle`, from the `class` field — see below             |
-| `session.post_stop`, `agent.stopped`, `agent.crashed`             | session leaves the row; the pane closes when the last session ends |
+| Event                                                 | Row becomes                                                        |
+| ----------------------------------------------------- | ------------------------------------------------------------------ |
+| `session.post_create`                                 | `idle`                                                             |
+| `turn.start`                                          | `working`                                                          |
+| `turn.end`                                            | `idle`                                                             |
+| `permission.request`, `permission.denied`             | `blocked`                                                          |
+| `permission.resolved`                                 | `working`                                                          |
+| `session.attention.changed`                           | `blocked` / `idle`, from the `class` field — see below             |
+| `session.post_stop`, `agent.stopped`, `agent.crashed` | session leaves the row; the pane closes when the last session ends |
 
 Only `user` and `system` sessions get a row. The daemon's own internals
 (`spawned` memory extractors, `dream` curators) are filtered out.
@@ -123,14 +123,14 @@ carry `loop_run_id` / `loop_name` / `generation`, never `agent_name`. So each
 loop gets its own row, keyed `loop/<workspace>/<loop_name>`, whose pane follows
 `compozy loop events <id> --follow --workspace <workspace_id>`.
 
-| Event                                                                                   | Mode     | Row becomes                                  |
-| --------------------------------------------------------------------------------------- | -------- | -------------------------------------------- |
-| `loop.started`                                                                          | async    | `working`, `$cz_run`                         |
-| `loop.generation.pre`                                                                   | **sync** | `working`, `$cz_gen`                         |
-| `loop.generation.post`, `loop.gate.post`                                                | async    | `working`, `$cz_gen`                         |
-| `loop.node.terminal`                                                                    | async    | `$cz_node = review.0:succeeded`              |
-| `loop.terminal` with `status: blocked`                                                  | async    | **`blocked`** — and it stays until you act   |
-| `loop.terminal` with `done` / `no-op` / `failed` / `exhausted` / `stalled` / `canceled` | async    | pane closes when the last run ends           |
+| Event                                                                                   | Mode     | Row becomes                                |
+| --------------------------------------------------------------------------------------- | -------- | ------------------------------------------ |
+| `loop.started`                                                                          | async    | `working`, `$cz_run`                       |
+| `loop.generation.pre`                                                                   | **sync** | `working`, `$cz_gen`                       |
+| `loop.generation.post`, `loop.gate.post`                                                | async    | `working`, `$cz_gen`                       |
+| `loop.node.terminal`                                                                    | async    | `$cz_node = review.0:succeeded`            |
+| `loop.terminal` with `status: blocked`                                                  | async    | **`blocked`** — and it stays until you act |
+| `loop.terminal` with `done` / `no-op` / `failed` / `exhausted` / `stalled` / `canceled` | async    | pane closes when the last run ends         |
 
 The daemon waits for the **sync** hook. The
 async ones are canceled whenever the emitting step's context ends — on a
