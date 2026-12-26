@@ -251,29 +251,50 @@ func (m *Manager) RecoverCheckpointRewinds(
 }
 
 func (m *Manager) recoverSessionRewind(ctx context.Context, id string, writers *CheckpointResumeFilter) error {
-	// A normal history read can migrate the schema or rebuild the transcript.
-	// Inspect only the receipt while the move and conversation guards cover this session.
+	receipt, pending, err := queryPendingRewind(ctx, id, m.openBootRewindRecorder)
+	if errors.Is(err, store.ErrSchemaBehind) {
+		receipt, pending, err = m.pendingRewindBeforeUpgrade(ctx, id)
+	}
+	if err != nil || !pending {
+		return err
+	}
+	if writers.blocks(ctx, id) {
+		return errCheckpointWriterLive
+	}
+	_, err = m.reconcileRewindReceipt(ctx, id, receipt)
+	return err
+}
+
+func (m *Manager) openBootRewindRecorder(ctx context.Context, id string) (EventReadCloser, func() error, error) {
+	if m.queryStoreRuntime == nil {
+		return m.openQueryRecorderOnce(ctx, id)
+	}
+	// The shared pool repairs transcript projections. A receipt read needs no projection
+	// and must not leave an unchecked projection in that pool for subsequent user reads.
+	return m.openQueryRecorderWith(ctx, id, func(
+		ctx context.Context, owner store.SessionDBOwner, path string,
+	) (EventReadCloser, error) {
+		return sessiondb.OpenSessionDBReadOnly(ctx, owner, path)
+	})
+}
+
+func (m *Manager) pendingRewindBeforeUpgrade(
+	ctx context.Context, id string,
+) (receipt store.ConversationRewindResult, found bool, retErr error) {
+	// Resolve the owner again after the first handle closes. The move and conversation
+	// guards still cover this session, and the guarded open verifies the file identity.
 	target, err := m.resolveRecorderOpenTarget(ctx, id, true)
 	if errors.Is(err, ErrSessionNotFound) {
-		return nil
+		return receipt, false, nil
 	}
 	if err != nil {
-		return err
+		return receipt, false, err
 	}
 	if stored := target.stored; stored != nil {
 		pending, err := sessiondb.NeedsRewindRecovery(ctx, stored.owner, stored.dbPath)
 		if err != nil || !pending {
-			return err
+			return receipt, false, err
 		}
 	}
-	if writers.blocks(ctx, id) {
-		// Hold the session only when a rewind receipt still waits for recovery.
-		_, pending, err := m.pendingRewind(ctx, id)
-		if err == nil && pending {
-			err = errCheckpointWriterLive
-		}
-		return err
-	}
-	_, err = m.reconcilePendingRewind(ctx, id)
-	return err
+	return m.pendingRewind(ctx, id)
 }

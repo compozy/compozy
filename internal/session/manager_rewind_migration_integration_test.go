@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -24,6 +25,58 @@ func TestManagerRewindMigration(t *testing.T) {
 	t.Parallel()
 
 	t.Run("Should inspect old receipts before the first background upgrade [IT-004]", testBootRewindRecovery)
+	t.Run(
+		"Should defer repairing a current schema's transcript projection until the first user read",
+		func(t *testing.T) {
+			t.Parallel()
+			h, s := stoppedRewindBootSession(t)
+			ctx := t.Context()
+			db, err := store.OpenSQLiteDatabase(ctx, s.DBPath(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const earlier = transcript.ProjectionVersion - 1
+			_, err = db.ExecContext(ctx, "UPDATE transcript_projection_state SET projection_version = ?", earlier)
+			if err := errors.Join(err, db.Close()); err != nil {
+				t.Fatal(err)
+			}
+			filter, err := h.manager.RecoverCheckpointRewinds(ctx, nil)
+			if err != nil || filter == nil || filter.blocks(ctx, s.ID) {
+				t.Fatalf("boot blocked the idle session, error=%v", err)
+			}
+			requireStoredProjectionVersion(t, s.DBPath(), earlier)
+			if _, err := h.manager.Events(ctx, s.ID, store.EventQuery{}); err != nil {
+				t.Fatal(err)
+			}
+			requireStoredProjectionVersion(t, s.DBPath(), transcript.ProjectionVersion)
+		},
+	)
+	t.Run("Should leave an absent history missing at boot", func(t *testing.T) {
+		t.Parallel()
+		h, s := stoppedRewindBootSession(t)
+		if err := os.Rename(s.DBPath(), s.DBPath()+".offline"); err != nil {
+			t.Fatal(err)
+		}
+		filter, err := h.manager.RecoverCheckpointRewinds(t.Context(), nil)
+		if err != nil || filter == nil || filter.blocks(t.Context(), s.ID) {
+			t.Fatalf("missing history at boot, error=%v", err)
+		}
+		if _, err := os.Stat(s.DBPath()); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("boot recreated a missing history, stat error=%v", err)
+		}
+	})
+	t.Run("Should withhold recovery for malformed session metadata", func(t *testing.T) {
+		t.Parallel()
+		h, s := stoppedRewindBootSession(t)
+		path := store.SessionMetaFile(filepath.Dir(s.DBPath()))
+		if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		filter, err := h.manager.RecoverCheckpointRewinds(t.Context(), nil)
+		if err == nil || filter == nil || !filter.blocks(t.Context(), s.ID) {
+			t.Fatalf("boot admitted unreadable metadata, error=%v", err)
+		}
+	})
 
 	t.Run(
 		"Should preserve an interrupted rewind when the first read upgrades its history [IT-004]",
@@ -121,6 +174,38 @@ func TestManagerRewindMigration(t *testing.T) {
 	})
 }
 
+func stoppedRewindBootSession(t *testing.T) (*harness, *Session) {
+	t.Helper()
+	h := newHarness(t)
+	s := createSession(t, h)
+	if err := h.manager.Stop(t.Context(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.manager = newManagerWithHarness(
+		t,
+		h,
+		withDefaultQueryStoreRuntime(),
+		WithSessionCheckpoints(CheckpointDependencies{
+			Config: config.DefaultSessionCheckpointsConfig(),
+		}),
+	)
+	shutdownQueryStoreRuntimeForTest(t, h.manager)
+	return h, s
+}
+
+func requireStoredProjectionVersion(t *testing.T, path string, want int64) {
+	t.Helper()
+	db, err := store.OpenSQLiteReadPool(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got int64
+	err = db.QueryRowContext(t.Context(), "SELECT projection_version FROM transcript_projection_state").Scan(&got)
+	if err := errors.Join(err, db.Close()); err != nil || got != want {
+		t.Fatalf("stored projection version = %d, want %d, error=%v", got, want, err)
+	}
+}
+
 type rewindHistoryFixture struct {
 	version                                  int64
 	completed, foreignOwner, missingReceipts bool
@@ -146,9 +231,15 @@ func testBootRewindRecovery(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := tc.fixture
-			h, id := rewindHistoryHarness(t, f, WithSessionCheckpoints(CheckpointDependencies{
-				Config: config.DefaultSessionCheckpointsConfig(),
-			}))
+			h, id := rewindHistoryHarness(
+				t,
+				f,
+				withDefaultQueryStoreRuntime(),
+				WithSessionCheckpoints(CheckpointDependencies{
+					Config: config.DefaultSessionCheckpointsConfig(),
+				}),
+			)
+			shutdownQueryStoreRuntimeForTest(t, h.manager)
 			ctx := t.Context()
 			visited := false
 			filter, err := h.manager.RecoverCheckpointRewinds(ctx, func(candidate string) bool {
@@ -172,6 +263,7 @@ func testBootRewindRecovery(t *testing.T) {
 					t.Fatal("boot did not resume the interrupted rewind")
 				}
 				requireLegacyRewindRecovered(t, h, id)
+				reportSessionStop(t, h, id)
 				return
 			}
 			requireOriginalRewindVersion(t, h, id, f.version)

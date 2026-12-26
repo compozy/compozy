@@ -36,7 +36,13 @@ func (m *Manager) openQueryRecorder(ctx context.Context, id string) (EventReadCl
 }
 
 func (m *Manager) openQueryRecorderOnce(ctx context.Context, id string) (EventReadCloser, func() error, error) {
-	if m.openQueryStore == nil {
+	return m.openQueryRecorderWith(ctx, id, m.openQueryStore)
+}
+
+func (m *Manager) openQueryRecorderWith(
+	ctx context.Context, id string, open QueryStoreOpener,
+) (EventReadCloser, func() error, error) {
+	if open == nil {
 		return nil, nil, errors.New("session: query recorder opener is required")
 	}
 	for attempt := range 2 {
@@ -50,7 +56,7 @@ func (m *Manager) openQueryRecorderOnce(ctx context.Context, id string) (EventRe
 		if target.stored == nil {
 			return nil, nil, errors.New("session: resolved query recorder target is empty")
 		}
-		reader, err := m.openQueryStore(ctx, target.stored.owner, target.stored.dbPath)
+		reader, err := open(ctx, target.stored.owner, target.stored.dbPath)
 		if err == nil {
 			return reader, m.eventStoreCleanup(reader), nil
 		}
