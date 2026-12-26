@@ -20,8 +20,18 @@ func detail(field, value string) ProjectDeclarationDetail {
 
 // A command argument can contain several shell words, including quoted assignments.
 var commandAssignment = regexp.MustCompile(
-	`(^|[[:space:];&|()])([A-Za-z_][A-Za-z0-9_]*=)(?:'[^']*'|"(?:[^"\\]|\\.)*"|\\.|[^[:space:];&|()'"\\])+`,
+	`(?:^|[[:space:];&|()])[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"(?:[^"\\]|\\.)*"|\\.|[^[:space:];&|()'"\\])+`,
 )
+
+func maskAssignment(match string) string {
+	end := strings.Index(match, "=") + 1
+	value := match[end:]
+	// A command substitution runs code. The operator must see it before approval.
+	if strings.Contains(value, "$(") || strings.Contains(value, "`") || strings.HasSuffix(value, "$") {
+		return match
+	}
+	return match[:end] + redact.Marker
+}
 
 // Redact each argument before quoting. Quoting first can hide a sensitive flag from the redactor.
 func reviewCommandLine(argv []string) string {
@@ -35,7 +45,7 @@ func reviewCommandLine(argv []string) string {
 			parts[i] = name + "=" + redact.Marker
 			continue
 		}
-		parts[i] = commandAssignment.ReplaceAllString(part, "$1$2"+redact.Marker)
+		parts[i] = commandAssignment.ReplaceAllStringFunc(part, maskAssignment)
 	}
 	return shellquote.Join(redact.Args(parts)...)
 }

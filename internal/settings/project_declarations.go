@@ -43,6 +43,18 @@ func (e *ProjectDeclarationError) Unwrap() error {
 	}
 }
 
+func declarationNotFoundError() error {
+	return &ProjectDeclarationError{
+		Code: projectDeclarationNotFound, Message: "CompozyOS cannot find this declaration.",
+	}
+}
+
+func declarationChangedError() error {
+	return &ProjectDeclarationError{
+		Code: "project_declaration_changed", Message: "The declaration changed. Review it again.",
+	}
+}
+
 type ProjectDeclarationService interface {
 	ListProjectDeclarations(context.Context, string, string) ([]ProjectDeclaration, error)
 	ApproveProjectDeclaration(context.Context, string, string, string, string) (ProjectDeclaration, error)
@@ -137,18 +149,12 @@ func (s *service) changeProjectDeclaration(
 		items := ws.Config.ProjectDeclarations(ws.RootDir)
 		index := slices.IndexFunc(items, match)
 		if index < 0 {
-			return ProjectDeclaration{}, &ProjectDeclarationError{
-				Code:    projectDeclarationNotFound,
-				Message: "CompozyOS cannot find this declaration.",
-			}
+			return ProjectDeclaration{}, declarationNotFoundError()
 		}
 		item = items[index]
 	}
 	if !revoke && item.Digest != digest {
-		return ProjectDeclaration{}, &ProjectDeclarationError{
-			Code:    "project_declaration_changed",
-			Message: "The declaration changed. Review it again.",
-		}
+		return ProjectDeclaration{}, declarationChangedError()
 	}
 	if err := s.projectConsent.ChangeProjectConsent(
 		ctx,
@@ -185,16 +191,11 @@ func (s *service) changeProjectDeclaration(
 	}
 	if i := slices.IndexFunc(current, match); i >= 0 {
 		if !revoke && current[i].Digest != digest {
-			return ProjectDeclaration{}, &ProjectDeclarationError{
-				Code: "project_declaration_changed", Message: "The declaration changed. Review it again.",
-			}
+			return ProjectDeclaration{}, declarationChangedError()
 		}
 		return current[i], nil
 	}
-	return ProjectDeclaration{}, &ProjectDeclarationError{
-		Code:    projectDeclarationNotFound,
-		Message: "CompozyOS cannot find this declaration.",
-	}
+	return ProjectDeclaration{}, declarationNotFoundError()
 }
 
 // A broken config can leave a published hook running. Only revocation can use the saved grant.

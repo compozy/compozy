@@ -8,11 +8,14 @@ import (
 	"github.com/compozy/compozy/internal/fileutil"
 )
 
+// A credential file is listed by location too, because a dotfiles link can give its target an ordinary name.
 var sensitiveHomeLocations = []string{
 	".ssh", ".aws", ".gnupg", ".kube", ".docker", ".config/gh", ".config/gcloud",
 	".profile", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".zshenv",
 	".zprofile", ".zshrc", ".zlogin", ".zlogout", ".kshrc", ".cshrc", ".tcshrc", ".login",
 	".config/fish", ".config/powershell", ".config/nushell", ".gitconfig", ".config/git/config",
+	".netrc", ".npmrc", ".pypirc", ".git-credentials", ".pgpass", ".my.cnf", ".vault-token", ".terraformrc",
+	".cargo/credentials", ".cargo/credentials.toml", ".gem/credentials",
 	"Library/LaunchAgents", ".config/systemd/user", ".local/share/systemd/user", ".config/autostart",
 	"AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup", compozyconfig.DirName,
 }

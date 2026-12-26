@@ -834,13 +834,16 @@ func TestHomeRootEditPermissions(t *testing.T) {
 			for _, tc := range []struct {
 				path, target string
 				sensitive    bool
+				// The target of a known home location stays protected under its ordinary name.
+				location bool
 			}{
-				{filepath.Join(home, ".npmrc"), "npm", true},
-				{".gitconfig", "git", true},
-				{"project/.env", "environment", true},
-				{".cargo/sub/../credentials", "cargo", true},
-				{"notes", "text", false},
-				{".gitignore", "ignore", false},
+				{filepath.Join(home, ".npmrc"), "npm", true, true},
+				{".netrc", "netrc", true, true},
+				{".gitconfig", "git", true, true},
+				{"project/.env", "environment", true, false},
+				{".cargo/sub/../credentials", "cargo", true, true},
+				{"notes", "text", false, false},
+				{".gitignore", "ignore", false, false},
 			} {
 				path := tc.path
 				link := path
@@ -868,6 +871,14 @@ func TestHomeRootEditPermissions(t *testing.T) {
 				} else if decision != decisionPending || !ask || !errors.Is(err, ErrPermissionDenied) ||
 					!strings.Contains(err.Error(), filepath.Base(path)) {
 					t.Fatalf("%s = %s, ask %v, write %v", path, decision, ask, err)
+				}
+				if tc.location {
+					req.ToolCall.Locations[0].Path = target
+					decision, ask := policy.permissionDecision(req)
+					err := host.WriteTextFile(t.Context(), target, "changed")
+					if decision != decisionPending || !ask || !errors.Is(err, ErrPermissionDenied) {
+						t.Fatalf("target of %s = %s, ask %v, write %v", path, decision, ask, err)
+					}
 				}
 				got, err := os.ReadFile(target)
 				if err != nil || string(got) != want {
