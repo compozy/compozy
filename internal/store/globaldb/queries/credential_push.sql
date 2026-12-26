@@ -6,8 +6,8 @@ WHERE status = 'pending' AND expires_at > sqlc.arg(now)
     OR (reminder_state = 'due' AND reminder_at <= sqlc.arg(retry_cutoff)));
 
 -- name: ListCredentialPushes :many
-SELECT r.request_id, r.profile_id, r.workspace_id, r.session_id, r.created_at, r.expires_at, r.reminder_state,
-       r.reminder_at, r.decided_at, s.name AS session_name, s.agent_name, CAST(0 AS INTEGER) AS withdrawal
+SELECT r.request_id, r.profile_id, r.workspace_id, r.session_id, r.created_at AS created_at, r.expires_at,
+       r.reminder_state, r.reminder_at, r.decided_at, s.name AS session_name, s.agent_name, CAST(0 AS INTEGER) AS withdrawal
 FROM credential_requests r JOIN sessions s ON s.id = r.session_id
 WHERE r.status = 'pending' OR r.decided_at >= sqlc.arg(since)
 UNION ALL

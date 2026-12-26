@@ -81,8 +81,8 @@ func (q *Queries) CredentialPushPhones(ctx context.Context, arg CredentialPushPh
 }
 
 const listCredentialPushes = `-- name: ListCredentialPushes :many
-SELECT r.request_id, r.profile_id, r.workspace_id, r.session_id, r.created_at, r.expires_at, r.reminder_state,
-       r.reminder_at, r.decided_at, s.name AS session_name, s.agent_name, CAST(0 AS INTEGER) AS withdrawal
+SELECT r.request_id, r.profile_id, r.workspace_id, r.session_id, r.created_at AS created_at, r.expires_at,
+       r.reminder_state, r.reminder_at, r.decided_at, s.name AS session_name, s.agent_name, CAST(0 AS INTEGER) AS withdrawal
 FROM credential_requests r JOIN sessions s ON s.id = r.session_id
 WHERE r.status = 'pending' OR r.decided_at >= ?1
 UNION ALL
