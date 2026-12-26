@@ -101,6 +101,15 @@ First-run regression: every persisted `starting` record, including the intermedi
 through startup and after a retry without relaxing schema validation. Bootstrap-state
 projection tests own attempt propagation; Desktop first-run E2E owns real startup.
 
+E2E-006 also covers a failure to publish the first product record. Use an isolated desktop home.
+
+1. Hold product creation until the runtime reports `ready`. Prevent replacement of `app.json` in that home.
+2. Release the window. Keep the record unavailable through publication of the error.
+3. Verify that only the boot window remains. Check that **Try again** and diagnostics remain available.
+4. Restore access to the record. Select **Try again**. Verify one product window and `state: product`.
+5. Stop the daemon. Verify that the runtime monitor publishes `disconnected`.
+6. Repeat with the installer closing the window during publication. Confirm that the old shell never presents a late window.
+
 2026-11-12 boot window redesign (#1549): the first run opens the redesigned boot window (Window: 880 by 540 with the title bar hidden on macOS. Every non-terminal state shows the pulsing state mark with the elapsed clock. The window reads "Setting up CompozyOS" with the target version pill and the step list Verify, Install, Start, Connect, marking done steps with their duration. While the window waits, the waiting game runs on its own in the left column, and Space takes control. Walk addition: the step list advances in order, the version pill names the bundled runtime, and the window hands off to the product with no frozen frame. Owning suites: desktop `boot-journey`, `bootstrap-state`, `boot-control` and E2E-001/002/007. Status reset to untested.
 
 ## Ubuntu AppImage

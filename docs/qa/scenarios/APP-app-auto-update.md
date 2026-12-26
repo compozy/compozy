@@ -88,6 +88,10 @@ installation, relaunch on the new app version, matching owned-runtime version an
 the app and verify its executable disappears while those files still exist. The native `Desktop (Windows install and update)` CI
 lane owns this acceptance; pending CI is not a passing Windows receipt.
 
+The installer can report `updated` before the product opens. Check the product record separately.
+If `app.json` cannot change after runtime readiness, verify that the boot window offers **Try again**.
+Follow the recovery steps in `APP-install-first-run-provision`. Confirm that retry keeps the installed version and the original configuration.
+
 QA impact 2026-12-24 (download progress, walk pending): during an app download, the percentage must
 advance in steps of about 5 points or 5 seconds, and it must reach 100. The app must start at most one
 helper process for each step, and none for a repeated percentage.

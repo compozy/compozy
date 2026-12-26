@@ -1,5 +1,6 @@
 import { app, type BrowserWindow } from "electron";
 
+import { ProductLoadError } from "../boot/desktop-failure";
 import type { ProductView } from "./product-view";
 
 // A background recovery also defers maximize. An inactive first launch restores saved geometry.
@@ -13,6 +14,26 @@ export function recoveryPresentation(
   if (previous.isMinimized()) return "minimized";
   if (!previous.isVisible()) return "hidden";
   return previous.isFocused() ? "foreground" : "background";
+}
+
+/** A first window must finish publication before it replaces boot. A renderer recovery already has a live monitor. */
+export async function presentLoadedProduct(
+  view: ProductView,
+  previous: ProductView | null,
+  handoff: {
+    current: () => boolean;
+    presentation: () => WindowPresentation;
+    publish: () => Promise<void>;
+    onError: (error: Error) => void;
+  }
+): Promise<void> {
+  if (!handoff.current() || view.window.isDestroyed()) return;
+  if (!previous) await handoff.publish();
+  if (!handoff.current() || view.window.isDestroyed()) return;
+  if (view.routes.document !== "page") throw new ProductLoadError("load");
+  view.ready = true;
+  presentProduct(view, previous, handoff.presentation());
+  if (previous) void handoff.publish().catch(handoff.onError);
 }
 
 export function presentProduct(
