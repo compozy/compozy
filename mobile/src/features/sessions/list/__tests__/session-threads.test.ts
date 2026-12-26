@@ -490,8 +490,12 @@ describe("session filter", () => {
     const list = sessionViewStoreFor(data.storage);
     list.selectComputer("cmp_home");
     list.setFolds(toggleFold(DEFAULT_FOLDS, "pinned", true));
+    expect(list.getFilter().facets.computer?.values).toEqual(["cmp_home"]);
+    expect(list.getFolds()).not.toEqual(DEFAULT_FOLDS);
     await data.auth.signOut();
-    const next = sessionViewStoreFor(data.storage);
+    expect(list.getFilter()).toEqual(NO_FILTER);
+    expect(list.getFolds()).toEqual(DEFAULT_FOLDS);
+    const next = new SessionViewStore(data.storage);
     expect(next.getFilter()).toEqual(NO_FILTER);
     expect(next.getFolds()).toEqual(DEFAULT_FOLDS);
   });

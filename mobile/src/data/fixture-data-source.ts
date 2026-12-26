@@ -47,11 +47,11 @@ export function createFixtureDataSource(options: FixtureOptions = {}): CompozyDa
   const account: AccountSession = options.plan === "free" ? fixtureFreeSession : fixtureSession;
   let session: AccountSession | null = options.signedIn ? account : null;
   let computerLoads = 0;
-  let storage = createMemoryStore();
+  const storage = createMemoryStore();
 
   function forgetAccount() {
     session = null;
-    storage = createMemoryStore();
+    storage.clearAll();
   }
 
   const { currentPlan, ...accountApis } = createFixtureAccount(
@@ -126,9 +126,7 @@ export function createFixtureDataSource(options: FixtureOptions = {}): CompozyDa
     biometrics: expoBiometrics,
     notifications: createFixtureNotifications(),
     preferences: createMemoryStore(),
-    get storage() {
-      return storage;
-    },
+    storage,
   };
 }
 

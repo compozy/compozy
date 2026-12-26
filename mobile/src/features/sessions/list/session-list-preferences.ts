@@ -52,7 +52,8 @@ export function parseFilter(text: string | undefined): SessionListFilter {
     if (!validFacet(facet) || !record(choice)) return NO_FILTER;
     const { match, values } = choice;
     if ((match !== "is" && match !== "is_not") || !validKeys(values)) return NO_FILTER;
-    if (new Set(values).size !== values.length) return NO_FILTER;
+    const unique = new Set(values);
+    if (unique.size !== values.length) return NO_FILTER;
     if (facet === "computer") {
       if (match !== "is" || values.length !== 1) return NO_FILTER;
     } else if (facet === "type") {
@@ -61,7 +62,7 @@ export function parseFilter(text: string | undefined): SessionListFilter {
       if (!values.every(value => value.indexOf("/") > 0 && !value.endsWith("/"))) return NO_FILTER;
     } else if (isLabelFacet(facet)) {
       if (unlabeled && values.length > 0) return NO_FILTER;
-      if (values.includes(NO_LABEL) && (match !== "is" || values.length !== 1)) return NO_FILTER;
+      if (unique.has(NO_LABEL) && (match !== "is" || values.length !== 1)) return NO_FILTER;
     }
     filter.facets[facet] = { match, values };
   }

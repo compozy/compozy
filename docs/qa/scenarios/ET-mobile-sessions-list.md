@@ -92,10 +92,15 @@ Walk (E2E-003, US-012):
     The list must never show sessions from the first computer. Restore the connection.
     Check that the chip and the matching sessions remain. Add a project filter.
     Remove the selected computer from the account. Only its chip disappears after the account responds.
-23. Sign out with filters and manual folds active. Sign in with a different account.
+23. Keep sessions on one computer. Select another computer without cached sessions.
+    When it is offline, check its name and last contact. When it is online and empty, check **New session**.
+    With all computers offline and no cached sessions, apply a project filter. Check **See computers**.
+    Repeat with cached sessions that the project filter excludes. Check the message about no matches.
+    In each case, use **Clear filters** in the strip.
+24. Sign out with filters and manual folds active. Sign in with a different account.
     Check that no filter or manual fold from the first account remains.
 
-QA impact 2026-12-26: step 15 and steps 21 to 23 cover saved filters and manual folds. Not walked.
+QA impact 2026-12-26: step 15 and steps 21 to 24 cover saved filters, empty states, and manual folds. Not walked.
 
 QA impact 2026-12-25: step 20 added for the new name of a project. Not walked.
 

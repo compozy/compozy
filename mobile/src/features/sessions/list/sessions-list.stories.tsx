@@ -284,6 +284,25 @@ export const FilteredByComputer: Story = { args: { filter: onComputer(studio) } 
 
 export const FilteredByOfflineComputer: Story = { args: { filter: onComputer(home) } };
 
+/** Another computer has sessions, but the selected computer has no cached rows. */
+export const OfflineComputerWithoutCache: Story = {
+  args: {
+    state: ready(studio, { ...home, sessions: [], loaded: false }),
+    filter: onComputer(home),
+  },
+};
+
+export const NoComputerOnlineWithFilter: Story = {
+  args: {
+    state: ready({ ...home, sessions: [], loaded: false }),
+    filter: toggleFilter(NO_FILTER, "project", "storefront"),
+  },
+};
+
+export const NoMatchInCache: Story = {
+  args: { state: ready(home), filter: toggleFilter(NO_FILTER, "project", "storefront") },
+};
+
 /** Two facets in use, one chip for each value. */
 export const FilteredByProjectAndLabel: Story = {
   args: {
