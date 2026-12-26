@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 /**
  * Pure domain types and constant lookup tables for Remote Computers views and fixtures.
@@ -83,80 +84,50 @@ export interface RemoteScopeMeta {
   consequence: string;
 }
 
-export const DISPLAYED_REMOTE_SCOPES: readonly RemoteScopeMeta[] = [
-  {
-    scope: "sessions:operate",
-    get label() {
-      return m.computers_scope_sessions_label();
+export function displayedRemoteScopes(locale: Locale): readonly RemoteScopeMeta[] {
+  return [
+    {
+      scope: "sessions:operate",
+      label: m.computers_scope_sessions_label({}, { locale }),
+      consequence: m.computers_scope_sessions_consequence({}, { locale }),
     },
-    get consequence() {
-      return m.computers_scope_sessions_consequence();
+    {
+      scope: "terminal:operate",
+      label: m.computers_scope_terminal_label({}, { locale }),
+      consequence: m.computers_scope_terminal_consequence({}, { locale }),
     },
-  },
-  {
-    scope: "terminal:operate",
-    get label() {
-      return m.computers_scope_terminal_label();
+    {
+      scope: "browsers:read",
+      label: m.computers_scope_browser_read_label({}, { locale }),
+      consequence: m.computers_scope_browser_read_consequence({}, { locale }),
     },
-    get consequence() {
-      return m.computers_scope_terminal_consequence();
+    {
+      scope: "browsers:operate",
+      label: m.computers_scope_browser_operate_label({}, { locale }),
+      consequence: m.computers_scope_browser_operate_consequence({}, { locale }),
     },
-  },
-  {
-    scope: "browsers:read",
-    get label() {
-      return m.computers_scope_browser_read_label();
+    {
+      scope: "files:read",
+      label: m.computers_scope_read_label({}, { locale }),
+      consequence: m.computers_scope_read_consequence({}, { locale }),
     },
-    get consequence() {
-      return m.computers_scope_browser_read_consequence();
+    {
+      scope: "files:write",
+      label: m.computers_scope_write_label({}, { locale }),
+      consequence: m.computers_scope_write_consequence({}, { locale }),
     },
-  },
-  {
-    scope: "browsers:operate",
-    get label() {
-      return m.computers_scope_browser_operate_label();
+    {
+      scope: "tasks:operate",
+      label: m.computers_scope_tasks_label({}, { locale }),
+      consequence: m.computers_scope_tasks_consequence({}, { locale }),
     },
-    get consequence() {
-      return m.computers_scope_browser_operate_consequence();
+    {
+      scope: "settings:write",
+      label: m.computers_scope_settings_label({}, { locale }),
+      consequence: m.computers_scope_settings_consequence({}, { locale }),
     },
-  },
-  {
-    scope: "files:read",
-    get label() {
-      return m.computers_scope_read_label();
-    },
-    get consequence() {
-      return m.computers_scope_read_consequence();
-    },
-  },
-  {
-    scope: "files:write",
-    get label() {
-      return m.computers_scope_write_label();
-    },
-    get consequence() {
-      return m.computers_scope_write_consequence();
-    },
-  },
-  {
-    scope: "tasks:operate",
-    get label() {
-      return m.computers_scope_tasks_label();
-    },
-    get consequence() {
-      return m.computers_scope_tasks_consequence();
-    },
-  },
-  {
-    scope: "settings:write",
-    get label() {
-      return m.computers_scope_settings_label();
-    },
-    get consequence() {
-      return m.computers_scope_settings_consequence();
-    },
-  },
-] as const;
+  ];
+}
 
 export const ALL_REMOTE_SCOPES: readonly RemoteScope[] = [
   "sessions:operate",
@@ -278,48 +249,34 @@ export interface ComputerProviderAuthFixture {
 
 export type LoadBalancingWeight = 100 | 50 | 25 | 0;
 
-export const LOAD_BALANCING_WEIGHT_OPTIONS: ReadonlyArray<{
+export function loadBalancingWeightOptions(locale: Locale): ReadonlyArray<{
   value: LoadBalancingWeight;
   label: string;
   shortLabel: string;
-}> = [
-  {
-    value: 100,
-    get label() {
-      return m.computers_priority_prefer();
+}> {
+  return [
+    {
+      value: 100,
+      label: m.computers_priority_prefer({}, { locale }),
+      shortLabel: m.computers_priority_short_prefer({}, { locale }),
     },
-    get shortLabel() {
-      return m.computers_priority_short_prefer();
+    {
+      value: 50,
+      label: m.computers_priority_normal({}, { locale }),
+      shortLabel: m.computers_priority_short_normal({}, { locale }),
     },
-  },
-  {
-    value: 50,
-    get label() {
-      return m.computers_priority_normal();
+    {
+      value: 25,
+      label: m.computers_priority_less({}, { locale }),
+      shortLabel: m.computers_priority_short_less({}, { locale }),
     },
-    get shortLabel() {
-      return m.computers_priority_short_normal();
+    {
+      value: 0,
+      label: m.computers_priority_manual({}, { locale }),
+      shortLabel: m.computers_priority_short_manual({}, { locale }),
     },
-  },
-  {
-    value: 25,
-    get label() {
-      return m.computers_priority_less();
-    },
-    get shortLabel() {
-      return m.computers_priority_short_less();
-    },
-  },
-  {
-    value: 0,
-    get label() {
-      return m.computers_priority_manual();
-    },
-    get shortLabel() {
-      return m.computers_priority_short_manual();
-    },
-  },
-];
+  ];
+}
 
 export interface ComputerAttentionReasonFixture {
   kind: "linger_off" | "provider_signed_out";

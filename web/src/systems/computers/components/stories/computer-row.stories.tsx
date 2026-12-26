@@ -4,7 +4,7 @@ import { fn } from "storybook/test";
 import { CenteredSurface } from "@/storybook/story-layout";
 
 import {
-  DISPLAYED_REMOTE_SCOPES,
+  ALL_REMOTE_SCOPES,
   makeComputerFixture,
   type ComputerRouteFixture,
 } from "../../mocks/remote-computers-fixtures";
@@ -51,7 +51,7 @@ const meta = {
           lastError: null,
         },
       ],
-      scopes: DISPLAYED_REMOTE_SCOPES.slice(0, 3).map(item => item.scope),
+      scopes: ALL_REMOTE_SCOPES.slice(0, 3).map(item => item.scope),
     }),
     onRename: fn(),
     onRemoveRoute: fn(),

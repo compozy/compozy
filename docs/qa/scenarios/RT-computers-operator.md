@@ -127,5 +127,6 @@ Move the Sidecar session with its uncommitted prefix-search change. Confirm the 
 - Give the controller only `sessions:operate`. Choose another agent in the composer, cancel, then use **Continue** with that agent.
   Confirm that the target creates the new session and still refuses the agent management APIs.
 - In **Settings → Computers**, give one desktop both Browser permissions. Change a different permission. Confirm the two grants remain.
-  Switch languages and turn off browser control only. Confirm that viewing still works. Verify that mobile devices only show the sessions permission.
+  Switch languages. Confirm the permission names, descriptions and load balancing priorities use the new language.
+  Turn off browser control only. Confirm that viewing still works. Verify that mobile devices only show the sessions permission.
 - Open an empty computer list. Confirm there is one **Add computer** action and it opens the dialog.

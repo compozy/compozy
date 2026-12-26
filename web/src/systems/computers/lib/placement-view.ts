@@ -2,7 +2,7 @@ import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import type { RunOnTarget } from "../components/run-on-picker";
 import {
-  LOAD_BALANCING_WEIGHT_OPTIONS,
+  loadBalancingWeightOptions,
   type ComputerFixture,
   type ComputerLoadFixture,
   type LoadBalancingWeight,
@@ -35,7 +35,7 @@ export function loadBalancingWeightLabel(
   locale: Locale = getLocale()
 ): string {
   return (
-    LOAD_BALANCING_WEIGHT_OPTIONS.find(option => option.value === weight)?.label ??
+    loadBalancingWeightOptions(locale).find(option => option.value === weight)?.label ??
     m.computers_normal({}, { locale })
   );
 }

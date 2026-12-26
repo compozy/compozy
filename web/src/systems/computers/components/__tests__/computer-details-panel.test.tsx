@@ -107,21 +107,29 @@ describe("ComputerDetailsPanel", () => {
 
   it("edits each browser permission independently", () => {
     const onToggleScope = vi.fn();
-    render(
-      <ComputerDetailsPanel
-        computer={{ ...DETAILS_DEVBOX, scopes: ["browsers:read"] }}
-        editablePermissions
-        initialTab="permissions"
-        onToggleScope={onToggleScope}
-        open
-        placement="pane"
-      />
+    const showPermissions = (locale: "en" | "pt-BR") => (
+      <LocaleProvider locale={locale}>
+        <ComputerDetailsPanel
+          {...panelDefaults}
+          computer={{ ...DETAILS_DEVBOX, scopes: ["browsers:read"] }}
+          editablePermissions
+          initialTab="permissions"
+          onToggleScope={onToggleScope}
+          open
+          placement="pane"
+        />
+      </LocaleProvider>
     );
+    const view = render(showPermissions("en"));
     expect(screen.getByRole("switch", { name: /View browser pages/ })).toBeChecked();
     const operate = screen.getByRole("switch", { name: /Control the browser/ });
     expect(operate).not.toBeChecked();
     fireEvent.click(operate);
     expect(onToggleScope).toHaveBeenCalledWith("browsers:operate", true);
+    view.rerender(showPermissions("pt-BR"));
+    expect(screen.getByRole("switch", { name: /Ver páginas do navegador/ })).toBeChecked();
+    expect(screen.getByRole("switch", { name: /Controlar o navegador/ })).not.toBeChecked();
+    expect(screen.getByText("Abrir páginas e interagir com elas")).toBeVisible();
   });
 
   it("counts one granted permission in the singular", () => {

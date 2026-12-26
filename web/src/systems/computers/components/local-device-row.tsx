@@ -5,7 +5,7 @@ import { ShieldCheck } from "@compozy/ui/icons";
 import { useState } from "react";
 
 import {
-  DISPLAYED_REMOTE_SCOPES,
+  displayedRemoteScopes,
   type AccountDeviceFixture,
   type RemoteScope,
 } from "../lib/remote-computers-types";
@@ -95,11 +95,12 @@ export function LocalDeviceRow({
   const locale = useLocale();
 
   const [scopesOpen, setScopesOpen] = useState(false);
+  const scopeOptions = displayedRemoteScopes(locale);
   const granted = new Set(device.scopesOnLocal);
   const displayed =
     device.kind === "mobile"
-      ? DISPLAYED_REMOTE_SCOPES.filter(item => item.scope === "sessions:operate")
-      : DISPLAYED_REMOTE_SCOPES;
+      ? scopeOptions.filter(item => item.scope === "sessions:operate")
+      : scopeOptions;
   const grantedCount = displayed.filter(item => granted.has(item.scope)).length;
 
   return (

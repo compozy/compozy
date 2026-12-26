@@ -6,7 +6,7 @@ import { ArrowDown, ArrowUp, Trash2, TriangleAlert } from "@compozy/ui/icons";
 import { Button, MonoId, Pill, StateGlyph, Switch, toast } from "@compozy/ui";
 
 import {
-  DISPLAYED_REMOTE_SCOPES,
+  displayedRemoteScopes,
   type ComputerRouteFixture,
   type RemoteScope,
 } from "../lib/remote-computers-types";
@@ -193,8 +193,9 @@ export function ComputerDetailsPermissionsTab({
 }: ComputerDetailsPermissionsTabProps) {
   const locale = useLocale();
 
+  const scopeOptions = displayedRemoteScopes(locale);
   const granted = new Set(scopes);
-  const allowedCount = DISPLAYED_REMOTE_SCOPES.filter(item => granted.has(item.scope)).length;
+  const allowedCount = scopeOptions.filter(item => granted.has(item.scope)).length;
 
   return (
     <div className="flex flex-col gap-4" data-slot="computer-details-permissions-tab">
@@ -216,13 +217,13 @@ export function ComputerDetailsPermissionsTab({
         <Pill size="xs" tone="neutral">
           {allowedCount}
           {m.computers_of_9({}, { locale })}
-          {DISPLAYED_REMOTE_SCOPES.length}
+          {scopeOptions.length}
           {m.computers_allowed({}, { locale })}
         </Pill>
       </div>
 
       <div className="overflow-hidden rounded-lg border border-line bg-card">
-        {DISPLAYED_REMOTE_SCOPES.map(item => {
+        {scopeOptions.map(item => {
           const allowed = granted.has(item.scope);
           return (
             <div
