@@ -13,6 +13,7 @@ import (
 	"github.com/compozy/compozy/internal/diagnostics"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/profiling"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
@@ -74,7 +75,10 @@ func (r *loopEffectRelay) Run(ctx context.Context) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
-		if _, err := r.DrainPendingLoopEffects(ctx, looppkg.EffectDrainPage{}); err != nil &&
+		if err := profiling.Operation(ctx, "loop.effects", func(ctx context.Context) error {
+			_, err := r.DrainPendingLoopEffects(ctx, looppkg.EffectDrainPage{})
+			return err
+		}); err != nil &&
 			!errors.Is(err, context.Canceled) {
 			r.runtimeLogger().WarnContext(ctx, "daemon: relay loop effects", "error", err)
 		}

@@ -1854,7 +1854,7 @@
     "Generate the autocompletion script for the zsh shell.": "Gere o script de preenchimento automático para o shell zsh.",
     "If shell completion is not already enabled in your environment you will need": "Se o ambiente ainda não tem preenchimento automático do shell,",
     "Rename a computer on your account. Use local to rename this computer as other devices see it. The new name is saved on Compozy Cloud; the hosted route address does not change.": "Renomeie um computador da sua conta. Use local para alterar o nome deste computador nos outros dispositivos. O Compozy Cloud salva o novo nome e mantém o endereço da rota hospedada.",
-    "Capture cpu, heap, allocs, goroutine, mutex, block or threadcreate as a raw .pprof file.": "Capture cpu, heap, allocs, goroutine, mutex, block ou threadcreate em um arquivo .pprof bruto.",
+    "Capture cpu, heap, allocs, goroutine, goroutineleak, mutex, block or threadcreate as a raw .pprof file.": "Capture cpu, heap, allocs, goroutine, goroutineleak, mutex, block ou threadcreate em um arquivo .pprof bruto.",
     "Experimental; local UDS only. CPU, mutex and block captures sample for 1–120 seconds.": "Experimental. Somente UDS local. As capturas de CPU, mutex e block coletam amostras por 1 a 120 segundos.",
     "Mutex/block sampling is enabled only during the capture. Profiles contain runtime stacks,": "A amostragem de mutex/block só fica ativa durante a captura. Os perfis contêm pilhas do runtime,",
     "counts and ID labels, without prompt or file contents. Concurrent CPU captures return": "contagens e rótulos de ID, sem conteúdo de prompts ou arquivos. Capturas simultâneas de CPU retornam",

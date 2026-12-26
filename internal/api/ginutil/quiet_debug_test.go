@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -119,6 +120,69 @@ func TestRecovery(t *testing.T) {
 			}
 			if strings.Contains(output, "private-") {
 				t.Fatalf("log contains request data: %s", output)
+			}
+		})
+	}
+}
+
+// These cases own the process-wide request threshold and observer.
+func TestSlowRequestLog(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		threshold time.Duration
+		handler   gin.HandlerFunc
+		slow      bool
+	}{
+		{"Should promote a slow GET with only its route template", time.Nanosecond, nil, true},
+		{"Should keep a fast GET at debug", time.Hour, nil, false},
+		{"Should exclude a marked event stream", time.Nanosecond, MarkStreamed, false},
+		{"Should exclude an event stream by media type", time.Nanosecond, func(c *gin.Context) { c.Header("Content-Type", "text/event-stream; charset=utf-8") }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls int
+			SetSlowRequestThreshold(tc.threshold)
+			SetSlowRequestObserver(func(duration time.Duration) {
+				calls++
+				if duration < tc.threshold {
+					t.Errorf("duration = %s", duration)
+				}
+			})
+			t.Cleanup(func() { SetSlowRequestThreshold(0); SetSlowRequestObserver(nil) })
+			var logs bytes.Buffer
+			log := RequestLog{
+				Logger:  slog.New(slog.NewTextHandler(&logs, nil)),
+				Message: "request",
+				Surface: SurfaceHTTP,
+			}
+			engine := gin.New()
+			engine.Use(log.Middleware())
+			engine.GET("/items/:id", func(c *gin.Context) {
+				if tc.handler != nil {
+					tc.handler(c)
+				}
+				c.String(http.StatusOK, "ok")
+			})
+			rec := httptest.NewRecorder()
+			engine.ServeHTTP(
+				rec,
+				httptest.NewRequestWithContext(
+					t.Context(),
+					http.MethodGet,
+					"/items/private-id?key=private-key",
+					http.NoBody,
+				),
+			)
+			if rec.Code != http.StatusOK || rec.Body.String() != "ok" {
+				t.Fatalf("response = %d %q", rec.Code, rec.Body.String())
+			}
+			if tc.slow {
+				if calls != 1 || !strings.Contains(logs.String(), "level=INFO") ||
+					!strings.Contains(logs.String(), "/items/:id") ||
+					strings.Contains(logs.String(), "private-") {
+					t.Fatalf("calls = %d, log = %q", calls, logs.String())
+				}
+			} else if calls != 0 || logs.Len() != 0 {
+				t.Fatalf("calls = %d, log = %q", calls, logs.String())
 			}
 		})
 	}
