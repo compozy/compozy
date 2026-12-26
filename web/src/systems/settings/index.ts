@@ -86,7 +86,7 @@ export {
 } from "./adapters/window-manager-layouts-api";
 
 // Query infrastructure
-export { useProjectDeclarations, useProjectApprovals } from "./hooks/use-project-declarations";
+export { useProjectApprovals } from "./hooks/use-project-declarations";
 export { settingsKeys } from "./lib/query-keys";
 export type {
   WindowManagerLayoutResourceRecord,
