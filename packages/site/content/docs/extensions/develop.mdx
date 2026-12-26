@@ -872,7 +872,8 @@ Extension hooks carry source `extension` and default priority `300`, which place
 hooks and before agent-definition hooks. A subprocess hook reads one payload from stdin and writes a
 patch to stdout; do not point a hook declaration at a long-running server mode.
 
-Register the handler before you start the extension. Use `extension.Hook` in Go.
+Register one handler per event. The daemon uses the optional profile name to select the handler before it starts the process.
+In Go, call `extension.Hook` before you start the extension.
 The build adds `--hook <event>` to the executor command. Each event starts a separate process.
 The SDK reads one JSON object from stdin and writes a patch to stdout.
 Older declarations without a handler keep the original command during migration.
@@ -986,10 +987,12 @@ profile-specific state.
 ## Runtime failure and recovery
 
 In TypeScript, register `extension.onReady((host, session, { signal }) => ...)`.
+The SDK starts the callbacks in parallel. `start()` returns after the handshake, even with active callbacks.
 Pass `{ signal }` to Host API calls such as `host.sessions.list({}, { signal })`.
 The SDK aborts the signal on shutdown or when stdin closes.
 Use `extension.onClose` to close sockets and timers. The SDK waits for active requests within the shutdown deadline.
-The default stdio runtime exits after one second if resources remain open.
+If resources remain open, the default stdio runtime waits up to one second to send the reply.
+The SDK shortens this wait to leave time for process exit before the shutdown deadline.
 Set `exitOnClose: false` when another application owns the process.
 
 By default, five consecutive failures disable the installed extension for the affected profile. A daemon restart preserves that state.

@@ -542,7 +542,8 @@ Consulte a referência de cada campo em [Manifesto da extensão](/docs/extension
 
 Hooks de extensões têm origem `extension` e prioridade padrão `300`. Essa prioridade os posiciona depois dos hooks de configuração e antes dos hooks de definição de agentes. Um hook de subprocesso lê uma entrada de stdin e grava um patch em stdout. Não aponte uma declaração de hook para um modo de servidor de longa duração.
 
-Registre o handler antes de iniciar a extensão. Use `extension.Hook` em Go.
+Registre um handler por evento. O daemon usa o nome opcional do perfil para selecionar o handler antes de iniciar o processo.
+Use `extension.Hook` em Go antes de iniciar a extensão.
 O build adiciona `--hook <evento>` ao comando do executor. Cada evento inicia um processo separado.
 O SDK lê um objeto JSON de stdin e grava um patch em stdout.
 As declarações antigas sem handler mantêm o comando anterior durante a migração.
@@ -648,10 +649,12 @@ Por padrão, a instalação ativa o pacote. A ativação e a associação por pe
 ## Falhas e recuperação durante a execução
 
 No TypeScript, registre `extension.onReady((host, session, { signal }) => ...)`.
+O SDK inicia os callbacks em paralelo. `start()` retorna após o handshake, mesmo com callbacks ativos.
 Passe `{ signal }` para as chamadas da Host API, como `host.sessions.list({}, { signal })`.
 O SDK cancela o sinal durante o encerramento ou quando stdin fecha.
 Use `extension.onClose` para fechar sockets e timers. O SDK espera as chamadas ativas dentro do prazo de encerramento.
-O transporte stdio padrão encerra o processo após um segundo se restarem recursos abertos.
+Se restarem recursos abertos, o transporte stdio padrão espera até um segundo para enviar a resposta.
+O SDK reduz essa espera conforme o prazo restante para encerrar o processo.
 Use `exitOnClose: false` se outro aplicativo controla o processo.
 
 Por padrão, cinco falhas consecutivas desativam a extensão instalada no profile afetado. O estado persiste após reiniciar o daemon.

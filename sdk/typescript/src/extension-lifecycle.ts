@@ -17,6 +17,7 @@ export class ExtensionLifecycle {
   private readonly active = new Set<Promise<void>>();
   private readonly requests = new Map<AbortController, Promise<unknown>>();
   private exitScheduled = false;
+  private shutdownDeadline = Number.POSITIVE_INFINITY;
   private initialized?: { host: HostAPI; session: ExtensionSession };
   private closing?: Promise<void>;
   private ownsProcess: boolean;
@@ -43,11 +44,11 @@ export class ExtensionLifecycle {
     if (!this.stop.signal.aborted) this.cleanup.add(callback);
   }
 
-  public async ready(host: HostAPI, session: ExtensionSession): Promise<void> {
+  public ready(host: HostAPI, session: ExtensionSession): void {
     this.initialized = { host, session };
     // onReady schedules later registrations itself, including ones made by a running callback.
     const initialCallbacks = Array.from(this.callbacks);
-    for (const callback of initialCallbacks) await this.run(callback);
+    for (const callback of initialCallbacks) void this.run(callback);
   }
 
   private async run(callback: ReadyCallback): Promise<void> {
@@ -97,6 +98,7 @@ export class ExtensionLifecycle {
   }
 
   private async drain(deadlineMs: number): Promise<void> {
+    this.shutdownDeadline = performance.now() + deadlineMs;
     this.stop.abort();
     const tasks = [...this.cleanup].map(async callback => {
       try {
@@ -112,7 +114,10 @@ export class ExtensionLifecycle {
     this.cleanup.clear();
     this.callbacks.clear();
     // Leave the host time to receive the reply and close stdin.
-    const budget = Math.max(1, deadlineMs - Math.min(1000, deadlineMs / 5));
+    const budget = Math.max(
+      1,
+      this.shutdownDeadline - performance.now() - Math.min(1000, deadlineMs / 5)
+    );
     const cancel = setTimeout(() => {
       for (const controller of this.requests.keys()) controller.abort();
     }, budget / 2).unref();
@@ -133,8 +138,10 @@ export class ExtensionLifecycle {
   public exitIfBusy(): void {
     if (this.ownsProcess && this.options.exitOnClose !== false && !this.exitScheduled) {
       this.exitScheduled = true;
-      // Give the transport time to flush the shutdown reply before closing forgotten handles.
-      setTimeout(() => process.exit(process.exitCode ?? 0), 1000).unref();
+      // Split the remaining time between the reply flush and the host's exit wait.
+      const remaining = this.shutdownDeadline - performance.now();
+      const delay = Math.max(1, Math.min(1000, remaining / 2));
+      setTimeout(() => process.exit(process.exitCode ?? 0), delay).unref();
     }
   }
 }

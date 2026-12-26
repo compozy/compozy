@@ -6,6 +6,7 @@ import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 
 import { Extension } from "../extension.js";
+import { ExtensionLifecycle } from "../extension-lifecycle.js";
 import { SDK_INPUTS_MIN_COMPOZY_VERSION, SDK_MIN_COMPOZY_VERSION } from "../extension-contract.js";
 import { describeInputsFloor } from "../extension-describe.js";
 import {
@@ -276,6 +277,49 @@ describe("Extension", () => {
     await harness.loadExtension(extension);
 
     expect(ready).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts every ready callback and resolves start while the first waits for shutdown", async () => {
+    const harness = new TestHarness();
+    const extension = new Extension({ name: "background", version: "1.0.0" });
+    const nested = vi.fn();
+    const second = vi.fn();
+    const drained = vi.fn();
+    extension.onReady(async (_host, _session, { signal }) => {
+      extension.onReady(nested);
+      await once(signal, "abort");
+      drained();
+    });
+    extension.onReady(second);
+
+    await harness.loadExtension(extension);
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(drained).not.toHaveBeenCalled();
+
+    await harness.call("shutdown", { reason: "disable", deadline_ms: 1000 });
+    expect(nested).toHaveBeenCalledTimes(1);
+    expect(drained).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the host time to observe exit even after a full shutdown drain", async () => {
+    vi.useFakeTimers({ toFake: ["performance", "setTimeout", "clearTimeout"] });
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => {
+      throw new Error("process exit");
+    });
+    try {
+      const lifecycle = new ExtensionLifecycle({});
+      lifecycle.onClose(() => new Promise<void>(() => undefined));
+      const closed = lifecycle.close(500);
+      await vi.advanceTimersByTimeAsync(400);
+      await closed;
+      lifecycle.exitIfBusy();
+      expect(exit).not.toHaveBeenCalled();
+      expect(() => vi.advanceTimersByTime(99)).toThrow("process exit");
+      expect(exit).toHaveBeenCalledTimes(1);
+    } finally {
+      exit.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it("rejects initialize when required grants are missing", async () => {

@@ -59,6 +59,9 @@ QA impact for the SDK runtime. Build `sdk/examples/prompt-enhancer` from source.
 Confirm that only its hook command includes `--hook prompt.post_assemble`.
 Install the generated directory without the source or its dependencies. Submit one prompt.
 Check that the workspace prefix occurs once. Verify the first Host API call in `onReady`.
+In TypeScript, make the first ready callback wait for cancellation. Register another callback that reads the Host API.
+Confirm that both the read and `start()` complete before shutdown.
+Keep a cleanup handler pending. Confirm the process replies and exits before the host sends a termination signal.
 Set the Node entry to `dist/index.js` in a copy. Confirm that the build reports the missing generation file.
 Keep a timer open and disable the extension. Verify that the process stops and the extension stays disabled.
 
