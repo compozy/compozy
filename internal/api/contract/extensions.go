@@ -122,6 +122,7 @@ type ExtensionOperationErrorPayload struct {
 
 // UpdateExtensionRequest is the shared marketplace extension update payload.
 type UpdateExtensionRequest struct {
+	Asset           string                          `json:"asset,omitempty"`
 	Scope           string                          `json:"scope,omitempty"`
 	WorkspaceID     string                          `json:"workspace_id,omitempty"`
 	Profile         string                          `json:"profile,omitempty"`
@@ -133,6 +134,7 @@ type UpdateExtensionRequest struct {
 
 // UpdateExtensionsRequest selects one or more managed extension updates.
 type UpdateExtensionsRequest struct {
+	Asset           string                          `json:"asset,omitempty"`
 	Scope           string                          `json:"scope,omitempty"`
 	WorkspaceID     string                          `json:"workspace_id,omitempty"`
 	Profile         string                          `json:"profile,omitempty"`
@@ -208,6 +210,7 @@ type ExtensionTrustReportPayload struct {
 
 // ExtensionProvenancePayload contains the persisted source and trust record.
 type ExtensionProvenancePayload struct {
+	Asset               string                       `json:"asset,omitempty"`
 	SourceName          string                       `json:"source_name,omitempty"`
 	SourceRef           string                       `json:"source_ref,omitempty"`
 	EntryID             string                       `json:"entry_id,omitempty"`

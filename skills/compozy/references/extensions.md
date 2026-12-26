@@ -356,12 +356,11 @@ Post-commit backup or staging cleanup failure does not roll back or relabel that
 cleanup target and residual path. Verify the active version before asking an operator to remove the
 residue.
 
-A batch update (`compozy extension update --all`, `POST /api/extensions/update` on HTTP and UDS,
-`compozy__extensions_update`) stops at the first failing target without discarding the progress
-before it. The response is `200` carrying every completed item plus the failed one, whose `status` is
-`failed` and whose `error` carries `extension_update_failed`. Targets after the failure are not
-attempted; resolve that item and re-run rather than reading the short list as success. Only a batch
-that completed nothing maps to an error status.
+The `Update` column marks catalog installs only. Use `compozy extension update <name> --check` for GitHub releases and semantic Git tags.
+For `extension_update_version_unknown`, select an explicit Git revision with `--version <ref>`.
+GitHub updates reuse the saved archive. Pass `--asset <archive>` or `asset` for one named target to override it.
+Batch updates continue after a failed target. Inspect every item from `compozy extension update --all`, `POST /api/extensions/update` or `compozy__extensions_update`.
+Retry only the items with `status: "failed"` after you resolve their errors.
 
 Extension removal follows the same commit boundary. After the registry, managed directory, and
 runtime reload confirm removal, backup cleanup failure leaves `status` as `removed` and reports

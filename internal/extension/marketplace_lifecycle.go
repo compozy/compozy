@@ -89,6 +89,7 @@ type ManagedRemoveResult struct {
 
 // MarketplaceUpdateRequest describes one marketplace update batch.
 type MarketplaceUpdateRequest struct {
+	Asset                     string
 	Names                     []string
 	All                       bool
 	CheckOnly                 bool
@@ -128,6 +129,7 @@ type stagedExtensionDirChange struct {
 }
 
 type marketplaceManagedInstall struct {
+	asset         string
 	slug          string
 	detail        *registrypkg.Detail
 	manifest      *Manifest
@@ -249,6 +251,7 @@ func prepareMarketplacePackage(ctx context.Context, homePaths compozyconfig.Home
 		installPath:   result.InstallPath,
 		finalDir:      finalDir,
 		checksum:      result.Checksum,
+		asset:         firstNonEmpty(result.Asset, strings.TrimSpace(req.Asset)),
 		archiveDigest: result.ArchiveDigestSHA256,
 		digestMatched: result.DigestMatched,
 		remoteVersion: firstNonEmpty(result.Version, detail.Version, manifest.Version),
@@ -387,6 +390,7 @@ func marketplaceInstallProvenance(
 		provenance = ExtensionProvenance{
 			Slug:                prepared.slug,
 			InstalledFrom:       installedFromForRegistrySource(prepared.detail.Source),
+			Asset:               prepared.asset,
 			SourceURL:           strings.TrimSpace(prepared.detail.Repository),
 			ChecksumSHA256:      prepared.checksum,
 			ArchiveDigestSHA256: prepared.archiveDigest,
@@ -400,6 +404,9 @@ func marketplaceInstallProvenance(
 				extensionChecksumUnverifiedDiagnostic(prepared.slug, prepared.detail.Source, true),
 			},
 		}
+	}
+	if provenance.InstalledFrom == ExtensionInstalledFromGitURL {
+		provenance.ResolvedRef = firstNonEmpty(strings.TrimSpace(req.Version), "HEAD")
 	}
 	if req.Plugin != nil {
 		provenance.SourceName = req.Plugin.SourceName

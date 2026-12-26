@@ -128,6 +128,7 @@
     "marketplace_from": "from",
     "marketplace_from_compozyos_catalog": "From CompozyOS catalog",
     "marketplace_from_source": "From {source}",
+    "marketplace_no_binding": "No binding",
     "marketplace_from_your_system": "From your system",
     "marketplace_generation": "Generation",
     "marketplace_git_url": "Git URL",

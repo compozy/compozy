@@ -3537,6 +3537,9 @@
             "nullable": true,
             "type": "integer"
           },
+          "can_remove_mcp_servers": {
+            "type": "boolean"
+          },
           "category_path": {
             "items": {
               "type": "string"
@@ -12710,6 +12713,12 @@
           },
           "reasoning_effort": {
             "type": "string"
+          },
+          "remove_mcp_servers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "resolved_appearance": {
             "additionalProperties": {},
@@ -59324,6 +59333,9 @@
           "allow_unverified": {
             "type": "boolean"
           },
+          "asset": {
+            "type": "string"
+          },
           "check_only": {
             "type": "boolean"
           },
@@ -59361,6 +59373,9 @@
           },
           "allow_unverified": {
             "type": "boolean"
+          },
+          "asset": {
+            "type": "string"
           },
           "check_only": {
             "type": "boolean"

@@ -138,6 +138,48 @@ func (c *Client) Info(_ context.Context, slug string) (*registry.Detail, error) 
 	}, nil
 }
 
+// LatestVersion reads tags through the same pinned destination as a clone.
+func (c *Client) LatestVersion(ctx context.Context, slug string) (string, error) {
+	repository, executable, addresses, err := c.repositoryTarget(ctx, slug)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, gitStallLimit)
+	defer cancel()
+	args := append(repositoryArgs(repository, addresses), "ls-remote", "--tags", "--refs", "--", repository.raw)
+	output, err := c.output(ctx, executable, args...)
+	if err != nil {
+		return "", fmt.Errorf("gitsrc: read release tags: %w", err)
+	}
+	var latest string
+	for line := range strings.SplitSeq(output, "\n") {
+		_, tag, ok := strings.Cut(line, "\trefs/tags/")
+		if ok && registry.VersionIsNewer(latest, tag) {
+			latest = tag
+		}
+	}
+	return latest, nil
+}
+
+func (c *Client) repositoryTarget(ctx context.Context, slug string) (repositoryRef, string, []netip.Addr, error) {
+	if ctx == nil {
+		return repositoryRef{}, "", nil, errors.New("gitsrc: context is required")
+	}
+	repository, err := parseRepositoryRef(slug)
+	if err != nil {
+		return repositoryRef{}, "", nil, err
+	}
+	executable, err := c.lookPath("git")
+	if err != nil {
+		return repositoryRef{}, "", nil, newGitUnavailableError(err)
+	}
+	if err := c.requireSupportedGit(ctx, executable); err != nil {
+		return repositoryRef{}, "", nil, err
+	}
+	addresses, err := resolveRepositoryAddresses(ctx, c.resolver, repository)
+	return repository, executable, addresses, err
+}
+
 // Download shallow-clones a repository and returns its working tree as a gzip archive.
 func (c *Client) Download(
 	ctx context.Context,

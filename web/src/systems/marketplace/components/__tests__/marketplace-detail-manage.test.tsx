@@ -151,7 +151,7 @@ function extensionPayload(): ExtensionEntry {
       slug: "compozy/ops-extension",
     },
     remote_version: mocks.extensionRemoteVersion,
-    requires_env: ["PAGER_TOKEN", "REGION"],
+    requires_env: ["PAGER_TOKEN", "REGION", "OPTIONAL_TOKEN"],
     restart_backoff_ms: mocks.extensionRestartBackoffMs,
     source: "marketplace",
     state: "running",
@@ -563,6 +563,7 @@ describe("Marketplace installed-detail management", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Setup…" }));
 
     expect(await screen.findByTestId("extension-setup-dialog")).toBeInTheDocument();
+    expect(screen.getByTestId("extension-environment-state")).toHaveTextContent("No binding");
     expect(screen.queryByTestId("marketplace-extension-setup-notice")).not.toBeInTheDocument();
   });
 

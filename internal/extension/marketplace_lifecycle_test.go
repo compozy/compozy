@@ -303,6 +303,8 @@ func pluginAcquisitionRequest(t *testing.T) (MarketplaceInstallRequest, *plugins
 }
 
 type lifecycleSource struct {
+	lastDownload  registrypkg.DownloadOpts
+	selectedAsset string
 	name          string
 	extensionName string
 	slug          string
@@ -685,6 +687,7 @@ func (s *lifecycleSource) Download(
 	_ string,
 	opts registrypkg.DownloadOpts,
 ) (*registrypkg.DownloadResult, error) {
+	s.lastDownload = opts
 	version := strings.TrimSpace(opts.Version)
 	if version == "" {
 		version = s.latestVersion
@@ -694,6 +697,7 @@ func (s *lifecycleSource) Download(
 		return nil, fmt.Errorf("test source missing version %q", version)
 	}
 	return &registrypkg.DownloadResult{
+		Asset:          s.selectedAsset,
 		Reader:         io.NopCloser(bytes.NewReader(archive)),
 		Slug:           s.packageSlug(),
 		Version:        version,
@@ -946,6 +950,35 @@ func TestMarketplaceLifecycleInstallsUpdatesAndRemovesManagedExtensions(t *testi
 		},
 	)
 
+	t.Run("Should warn for Git branches and accept an explicit ref", func(t *testing.T) {
+		t.Parallel()
+		home, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		env := newRegistryTestEnv(t)
+		source := newLifecycleSourceNamed(t, "git-ext", "git", "1.0.0")
+		loader := func(context.Context) ([]registrypkg.Source, error) { return []registrypkg.Source{source}, nil }
+		_, err = InstallMarketplaceManaged(t.Context(), home, env.registry, loader, MarketplaceInstallRequest{
+			Slug: source.slug, SourceFilter: "git", PolicyAllowsUnverified: true, AllowUnverified: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := MarketplaceUpdateRequest{Names: []string{"git-ext"}, CheckOnly: true}
+		updates, err := UpdateMarketplaceManaged(t.Context(), home, env.registry, loader, req, nil)
+		if err != nil || len(updates) != 1 || len(updates[0].Warnings) != 1 ||
+			updates[0].Warnings[0].Code != diagnosticcontract.CodeExtensionUpdateVersionUnknown ||
+			updates[0].Status != MarketplaceUpdateStatusCurrent || updates[0].LatestVersion != "" {
+			t.Fatalf("branch check = %#v, %v", updates, err)
+		}
+		req.Version = "v2.0.0"
+		updates, err = UpdateMarketplaceManaged(t.Context(), home, env.registry, loader, req, nil)
+		if err != nil || len(updates) != 1 || updates[0].Status != MarketplaceUpdateStatusAvailable {
+			t.Fatalf("explicit ref = %#v, %v", updates, err)
+		}
+	})
+
 	t.Run("Should install update and remove managed marketplace extensions", func(t *testing.T) {
 		t.Parallel()
 
@@ -966,7 +999,7 @@ func TestMarketplaceLifecycleInstallsUpdatesAndRemovesManagedExtensions(t *testi
 			env.registry,
 			loader,
 			MarketplaceInstallRequest{
-				Slug: "acme/lifecycle-ext", SourceFilter: "github",
+				Slug: "acme/lifecycle-ext", SourceFilter: "github", Asset: "demo-v1.0.0-darwin.tar.gz",
 				PolicyAllowsUnverified: true, AllowUnverified: true,
 			},
 		)
@@ -984,6 +1017,10 @@ func TestMarketplaceLifecycleInstallsUpdatesAndRemovesManagedExtensions(t *testi
 		}
 		requireFileContains(t, filepath.Join(ManagedInstallPath(homePaths, "lifecycle-ext"), "VERSION.txt"), "1.0.0")
 
+		if installed.Provenance.Asset != "demo-v1.0.0-darwin.tar.gz" {
+			t.Fatalf("saved choice = %q", installed.Provenance.Asset)
+		}
+		source.selectedAsset = "demo-v2.0.0-darwin.tar.gz"
 		source.latestVersion = "2.0.0"
 		checks, err := UpdateMarketplaceManaged(
 			t.Context(),
@@ -1038,6 +1075,13 @@ func TestMarketplaceLifecycleInstallsUpdatesAndRemovesManagedExtensions(t *testi
 		}
 		requireFileContains(t, filepath.Join(ManagedInstallPath(homePaths, "lifecycle-ext"), "VERSION.txt"), "2.0.0")
 
+		if source.lastDownload.PreviousAsset != installed.Provenance.Asset || source.lastDownload.PreviousVersion != "1.0.0" {
+			t.Fatalf("previous archive selection = %#v", source.lastDownload)
+		}
+		saved, err := env.registry.Get("lifecycle-ext")
+		if err != nil || saved.Provenance.Asset != source.selectedAsset {
+			t.Fatalf("updated archive = %#v, %v", saved, err)
+		}
 		removeErr := errors.New("reload failed")
 		_, err = RemoveManagedExtension(
 			t.Context(), homePaths, env.registry, "lifecycle-ext",

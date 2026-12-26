@@ -169,6 +169,7 @@ func extensionProvenancePayload(
 		return nil
 	}
 	return &contract.ExtensionProvenancePayload{
+		Asset:               value.Asset,
 		Slug:                value.Slug,
 		SourceName:          value.SourceName,
 		SourceRef:           value.SourceRef,

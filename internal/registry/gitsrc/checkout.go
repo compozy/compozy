@@ -74,21 +74,7 @@ func (c *Client) Checkout(ctx context.Context, slug, ref string) (_ *Checkout, e
 }
 
 func (c *Client) cloneRepository(ctx context.Context, slug, ref string) (_ *Checkout, err error) {
-	if ctx == nil {
-		return nil, errors.New("gitsrc: context is required")
-	}
-	repository, err := parseRepositoryRef(slug)
-	if err != nil {
-		return nil, err
-	}
-	executable, err := c.lookPath("git")
-	if err != nil {
-		return nil, newGitUnavailableError(err)
-	}
-	if err := c.requireSupportedGit(ctx, executable); err != nil {
-		return nil, err
-	}
-	addresses, err := resolveRepositoryAddresses(ctx, c.resolver, repository)
+	repository, executable, addresses, err := c.repositoryTarget(ctx, slug)
 	if err != nil {
 		return nil, err
 	}

@@ -444,6 +444,9 @@ func validateInstallExtensionRequest(req contract.InstallExtensionRequest) error
 }
 
 func validateUpdateExtensionsRequest(req contract.UpdateExtensionsRequest) error {
+	if strings.TrimSpace(req.Asset) != "" && (req.All || len(req.Names) != 1) {
+		return errors.New("asset requires exactly one extension update")
+	}
 	if req.All && len(req.Names) > 0 {
 		return errors.New("extension update accepts names or all, not both")
 	}

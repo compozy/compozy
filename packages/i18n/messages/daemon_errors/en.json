@@ -63,6 +63,7 @@
     "daemon_errors_extension_install_failed": "Could not install the extension.",
     "daemon_errors_extension_install_cleanup_failed": "Could not remove temporary files after installation.",
     "daemon_errors_extension_remove_cleanup_failed": "Could not remove all extension files.",
+    "daemon_errors_extension_update_version_unknown": "Cannot compare Git versions. Use --version <ref>.",
     "daemon_errors_extension_update_failed": "Could not update the extension.",
     "daemon_errors_extension_update_cleanup_failed": "Could not remove temporary files after the update.",
     "daemon_errors_extension_in_use": "The extension is in use.",

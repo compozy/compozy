@@ -38,6 +38,7 @@ var ErrExtensionChecksumUnverified = errors.New("extension: checksum is unverifi
 
 // ExtensionProvenance records one installed extension's source and trust state.
 type ExtensionProvenance struct {
+	Asset               string                    `json:"asset,omitempty"`
 	SourceName          string                    `json:"source_name,omitempty"`
 	SourceRef           string                    `json:"source_ref,omitempty"`
 	EntryID             string                    `json:"entry_id,omitempty"`
@@ -212,11 +213,12 @@ func normalizeExtensionProvenance(value ExtensionProvenance, fallback ExtensionP
 		value.SourceName = fallback.SourceName
 		value.SourceRef = fallback.SourceRef
 		value.EntryID = fallback.EntryID
-		value.ResolvedRef = fallback.ResolvedRef
+		value.ResolvedRef = firstNonEmpty(value.ResolvedRef, fallback.ResolvedRef)
 	}
 	if strings.TrimSpace(value.Layout) == "" {
 		value.Layout = fallback.Layout
 	}
+	value.Asset = strings.TrimSpace(value.Asset)
 	value.SourceName = strings.TrimSpace(value.SourceName)
 	value.SourceRef = strings.TrimSpace(value.SourceRef)
 	value.EntryID = strings.TrimSpace(value.EntryID)

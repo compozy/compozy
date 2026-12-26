@@ -36,14 +36,18 @@ type Detail struct {
 
 // DownloadOpts controls version and asset selection for a download.
 type DownloadOpts struct {
-	Version        string
-	Asset          string
-	MaxArchiveSize int64
-	ExpectedSHA256 string
+	// PreviousAsset and PreviousVersion allow a source to preserve the platform across a release update.
+	PreviousAsset   string
+	PreviousVersion string
+	Version         string
+	Asset           string
+	MaxArchiveSize  int64
+	ExpectedSHA256  string
 }
 
 // DownloadResult is the structured download response returned by a source.
 type DownloadResult struct {
+	Asset string
 	// Reader is transferred to the installer after Download returns successfully.
 	// Close must interrupt a concurrent Read so cancellation can synchronously
 	// stop archive spooling without leaving a worker behind.
@@ -80,6 +84,7 @@ type UpdateInfo struct {
 
 // InstallResult is the outcome of a registry-backed install.
 type InstallResult struct {
+	Asset               string              `json:"asset,omitempty"`
 	Slug                string              `json:"slug"`
 	Name                string              `json:"name"`
 	Version             string              `json:"version"`

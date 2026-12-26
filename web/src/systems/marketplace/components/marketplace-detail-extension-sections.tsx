@@ -8,11 +8,13 @@ import { MarketplaceTrustWarningList } from "./marketplace-trust-warning-list";
 
 function ExtensionEnvironmentState({
   required,
+  typed = false,
   daemonOnly = [],
   missing,
   bound,
 }: {
   required: string[];
+  typed?: boolean;
   daemonOnly?: string[];
   missing: string[];
   bound: string[];
@@ -49,7 +51,9 @@ function ExtensionEnvironmentState({
             </Pill>
           ) : (
             <span className="text-form-label text-muted-foreground">
-              {m.marketplace_from_your_system({}, { locale })}
+              {typed
+                ? m.marketplace_no_binding({}, { locale })
+                : m.marketplace_from_your_system({}, { locale })}
             </span>
           )}
         </div>

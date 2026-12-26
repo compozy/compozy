@@ -12,6 +12,7 @@ func newInstallResult(
 	cleanupDiagnostics []CleanupDiagnostic,
 ) *InstallResult {
 	return &InstallResult{
+		Asset:               download.Asset,
 		Slug:                firstNonEmpty(download.Slug, trimmedSlug),
 		Name:                metadata.name,
 		Version:             firstNonEmpty(download.Version, metadata.version),

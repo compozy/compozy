@@ -35,8 +35,21 @@ func runGitCommand(ctx context.Context, executable string, args ...string) error
 	return gitCommand{executable: executable, stall: gitStallLimit}.run(ctx, args...)
 }
 
+// Git can print one line per remote tag. Refuse an oversized listing instead of comparing a partial result.
+type gitOutputBuffer struct {
+	strings.Builder
+}
+
+func (b *gitOutputBuffer) Write(data []byte) (int, error) {
+	const limit = 16 << 20
+	if len(data) > limit-b.Len() {
+		return 0, errors.New("gitsrc: Git output exceeds 16 MiB")
+	}
+	return b.Builder.Write(data)
+}
+
 func runGitOutput(ctx context.Context, executable string, args ...string) (string, error) {
-	var output strings.Builder
+	var output gitOutputBuffer
 	command := gitCommand{executable: executable, stdout: &output, stall: gitStallLimit}
 	if err := command.run(ctx, args...); err != nil {
 		return "", err

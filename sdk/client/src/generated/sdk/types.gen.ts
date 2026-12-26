@@ -960,6 +960,7 @@ export type AgentPayload = {
     [key: string]: unknown;
   };
   auto_compact_window?: number | null;
+  can_remove_mcp_servers?: boolean;
   category_path?: Array<string>;
   command?: string;
   definition_digest: string;
@@ -3324,6 +3325,7 @@ export type CreateAgentPayload = {
   prompt: string;
   provider?: string;
   reasoning_effort?: string;
+  remove_mcp_servers?: Array<string>;
   resolved_appearance?: {
     [key: string]: unknown;
   };
@@ -16683,6 +16685,7 @@ export type UpdateAppTokenRequest = {
 
 export type UpdateExtensionRequest = {
   allow_unverified?: boolean;
+  asset?: string;
   check_only?: boolean;
   inputs?: {
     [key: string]: Value;
@@ -16702,6 +16705,7 @@ export type UpdateExtensionRequest = {
 export type UpdateExtensionsRequest = {
   all?: boolean;
   allow_unverified?: boolean;
+  asset?: string;
   check_only?: boolean;
   inputs?: {
     [key: string]: Value;
@@ -17565,6 +17569,7 @@ export type CreateAgentPayloadWritable = {
   prompt: string;
   provider?: string;
   reasoning_effort?: string;
+  remove_mcp_servers?: Array<string>;
   resolved_appearance?: {
     [key: string]: unknown;
   };
@@ -17644,6 +17649,7 @@ export type UpdateAgentRequestWritable = {
 
 export type UpdateExtensionRequestWritable = {
   allow_unverified?: boolean;
+  asset?: string;
   check_only?: boolean;
   inputs?: {
     [key: string]: ValueWritable;
@@ -17663,6 +17669,7 @@ export type UpdateExtensionRequestWritable = {
 export type UpdateExtensionsRequestWritable = {
   all?: boolean;
   allow_unverified?: boolean;
+  asset?: string;
   check_only?: boolean;
   inputs?: {
     [key: string]: ValueWritable;

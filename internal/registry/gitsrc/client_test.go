@@ -713,6 +713,31 @@ func assertEmptyDirectory(t *testing.T, path string) {
 func TestClientSearch(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should compare only semantic Git tags through the pinned endpoint", func(t *testing.T) {
+		t.Parallel()
+		const repository = "https://example.com/acme/demo"
+		client := newFixtureGitClient(t, t.TempDir(), 0)
+		calls := 0
+		client.output = func(_ context.Context, executable string, args ...string) (string, error) {
+			calls++
+			command := strings.Join(args, " ")
+			if executable != "/usr/bin/git" || !strings.HasSuffix(command, "ls-remote --tags --refs -- "+repository) ||
+				!strings.Contains(command, "http.curloptResolve=+example.com:443:") || !strings.Contains(command, "http.followRedirects=false") {
+				t.Fatalf("tag lookup = %q %s", executable, command)
+			}
+			return "a\trefs/tags/v1.9.9\nb\trefs/tags/main\nc\trefs/tags/1.10.0\nd\trefs/heads/v4.0.0\n", nil
+		}
+		multi := registry.NewMultiRegistry(nil, client)
+		update, err := multi.CheckUpdate(t.Context(), repository, "v1.9.9")
+		if err != nil || !update.HasUpdate || update.LatestVersion != "1.10.0" || calls != 1 {
+			t.Fatalf("update = %#v, %v, calls = %d", update, err, calls)
+		}
+		branch, err := multi.CheckUpdate(t.Context(), repository, "main")
+		if err != nil || branch.HasUpdate || branch.LatestVersion != "" || calls != 1 {
+			t.Fatalf("branch = %#v, %v, calls = %d", branch, err, calls)
+		}
+	})
+
 	t.Run("Should report search as unsupported", func(t *testing.T) {
 		t.Parallel()
 

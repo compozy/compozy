@@ -216,7 +216,7 @@ compozy extension status hello
 compozy extension provenance hello
 ```
 
-O comando `list` consulta o daemon quando ele está em execução e recorre ao registro local quando ele está offline. A coluna `Update` usa o campo `update_available` para mostrar atualizações pendentes sem exigir outra consulta. Os comandos `status` e `provenance` exigem o daemon.
+O comando `list` consulta o daemon quando ele está em execução e recorre ao registro local quando ele está offline. A coluna `Update` mostra atualizações pendentes somente do catálogo. Para instalações diretas do GitHub e do Git, use `compozy extension update <name> --check`. Os comandos `status` e `provenance` exigem o daemon.
 
 Ambos consultam o conjunto global de instalações. As instâncias de desenvolvimento de um workspace ficam fora desse conjunto. Consulte-as por `GET /api/extensions?workspace=<id>`, por um agente com sessão vinculada ao workspace ou por `compozy extension logs <name>`. Consulte [Desenvolvimento de extensões](/docs/extensions/develop#instances).
 
@@ -255,7 +255,16 @@ compozy extension update --all --scope workspace --workspace my-project --profil
 
 Os seletores indicam o conjunto de entradas e o vínculo existente. As atualizações não criam vínculos nem aplicam novos padrões de escopo do manifesto. Todos os vínculos compartilham a versão do pacote. A atualização preserva cada vínculo e sua data de criação. Os valores e as credenciais das outras combinações de perfil e workspace permanecem iguais.
 
-Uma atualização em lote para na primeira falha **sem descartar o progresso anterior**. A resposta `200` contém todos os itens concluídos e o item que falhou. Nesse item, o campo `status` tem o valor `failed` com `extension_update_failed`. Os itens seguintes ficam sem tentativa de atualização.
+As atualizações do GitHub reutilizam o arquivo selecionado, inclusive a plataforma quando a versão no nome do arquivo muda.
+Se houver vários arquivos possíveis, escolha um com `compozy extension update hello --asset hello-darwin-arm64.tar.gz`.
+A CLI, HTTP, UDS e a ferramenta nativa aceitam `asset` para uma única extensão por nome.
+
+As atualizações do Git comparam tags semânticas. Para uma branch, um commit ou um repositório sem tags semânticas, a consulta informa `extension_update_version_unknown`.
+Use `compozy extension update hello --version <ref>` para escolher a revisão.
+Em redes DNS64, os downloads públicos aceitam destinos IPv4 públicos em `64:ff9b::/96`.
+
+Uma atualização em lote continua após uma falha. A resposta HTTP contém um resultado para cada extensão selecionada.
+Verifique os itens com `status` igual a `failed` e o erro `extension_update_failed`. Repita apenas as operações que falharam.
 
 A ativação do runtime confirma a atualização. Se a nova versão estiver ativa, mas o CompozyOS não conseguir excluir um diretório temporário ou um backup, o resultado continuará sendo `status: "updated"`. O aviso `extension_update_cleanup_failed` indica o caminho que permaneceu no disco.
 

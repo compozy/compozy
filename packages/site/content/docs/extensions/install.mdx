@@ -326,9 +326,8 @@ compozy extension status hello
 compozy extension provenance hello
 ```
 
-`list` uses the daemon when it is running and falls back to the local registry when it is offline. It
-carries an `Update` column driven by the `update_available` projection, so a pending update is
-visible without asking for it. `status` and `provenance` require the daemon.
+`list` uses the daemon when it is running and falls back to the local registry when it is offline. The
+`Update` column marks pending catalog updates only. Use `compozy extension update <name> --check` for direct GitHub and Git installs. `status` and `provenance` require the daemon.
 
 Both read the global installed set. A workspace-scoped dev instance is not part of it — read those
 through `GET /api/extensions?workspace=<id>`, through an agent caller whose session binds the
@@ -376,9 +375,16 @@ Selectors choose the input cell and existing attachment; updates do not create a
 new manifest scope defaults. The package version is shared by its attachments. Each attachment and
 its creation time survives the update, while values and credentials in other cells remain unchanged.
 
-A batch update stops at the first failing target **without discarding earlier progress**: the
-response is `200` and carries every completed item plus the failed one, whose `status` is `failed`
-with `extension_update_failed`. Targets after the failure are not attempted.
+GitHub updates reuse the selected archive, including its platform when a version in the file name changes.
+If the release has several possible archives, select one with `compozy extension update hello --asset hello-darwin-arm64.tar.gz`.
+The CLI, HTTP, UDS and native tool accept `asset` for one named extension only.
+
+Git updates compare semantic tags. For a branch, commit or repository without semantic tags, the check reports `extension_update_version_unknown`.
+Use `compozy extension update hello --version <ref>` to select the revision.
+On DNS64 networks, public downloads accept public IPv4 destinations in `64:ff9b::/96`.
+
+A batch continues after a failure. The HTTP response contains a result for each selected extension.
+Check each `status` for `failed` and each error for `extension_update_failed`. Retry only failed targets.
 
 The runtime activation is the commit point. If the new version is active but CompozyOS cannot remove a
 staging directory or backup, the result is still `status: "updated"` with an

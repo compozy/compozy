@@ -454,6 +454,8 @@
     "Messages": "Mensagens",
     "Metadata": "Metadados",
     "Misfires": "Disparos perdidos",
+    "Use --version <ref>.": "Use --version <ref>.",
+    "cli: --asset requires one extension name": "cli: --asset exige o nome de uma extensão",
     "Daemon only": "Somente no daemon",
     "Missing Env": "Ambiente ausente",
     "Mode": "Modo",

@@ -121,7 +121,9 @@ compozy extension publish ./dist/gen-<new-hash> --repository acme/hello --tag v0
 compozy extension update hello
 ```
 
-A disponibilidade de atualizações aparece automaticamente. `compozy extension list` mostra a coluna `Update` e `compozy extension search` informa a versão remota sem exigir a flag `--check`. Atualizações em lote (`compozy extension update --all`) mostram o progresso de cada item e param na primeira falha. Os itens concluídos são preservados.
+A coluna `Update` em `compozy extension list` sinaliza apenas versões do catálogo.
+Use `compozy extension update <name> --check` para releases diretas do GitHub e tags do Git.
+A atualização em lote continua após a falha de um item. Verifique o status de cada item.
 
 ## Facilite a descoberta
 

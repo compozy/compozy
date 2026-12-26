@@ -368,6 +368,7 @@ function MarketplaceExtensionEnvironmentSection({ extension }: { extension: Exte
     >
       <div className="px-4 py-3">
         <ExtensionEnvironmentState
+          typed={Boolean(extension.inputs?.length)}
           daemonOnly={daemonOnly}
           bound={bound}
           missing={missing}

@@ -95,6 +95,9 @@ func classifyExtensionError(err error) extensionErrorKind {
 	if kind := classifyExtensionPrecedenceError(err); kind != extensionErrorUnknown {
 		return kind
 	}
+	if _, ok := errors.AsType[*registrypkg.AssetSelectionError](err); ok {
+		return extensionErrorUnprocessable
+	}
 	if _, ok := errors.AsType[*extensionpkg.ManifestDecodeError](err); ok {
 		return extensionErrorUnprocessable
 	}
@@ -222,6 +225,10 @@ func (h *BaseHandlers) respondExtensionError(c *gin.Context, status int, err err
 		mask = h.MaskInternalErrors
 	}
 	written := FailureStatus(c, status, err)
+	if selection, ok := errors.AsType[*registrypkg.AssetSelectionError](err); ok {
+		c.JSON(written, ErrorPayloadForStatus(status, selection, mask))
+		return
+	}
 	if payload, ok := extensionOperationErrorPayload(c, status, err, mask); ok {
 		c.JSON(written, payload)
 		return

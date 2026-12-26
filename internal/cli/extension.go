@@ -327,7 +327,7 @@ func newExtensionUpdateCommand(deps commandDeps) *cobra.Command {
 	var scope, workspaceRef string
 	var updateAll bool
 	var checkOnly bool
-	var version string
+	var version, asset string
 	var allowUnverified bool
 	var yes bool
 
@@ -335,6 +335,9 @@ func newExtensionUpdateCommand(deps commandDeps) *cobra.Command {
 		Use:   "update [name]",
 		Short: "Check for or install extension updates",
 		Args: func(_ *cobra.Command, args []string) error {
+			if updateAll && strings.TrimSpace(asset) != "" {
+				return cliErrorf("cli: --asset requires one extension name")
+			}
 			if updateAll && len(args) > 0 {
 				return cliErrorf("cli: update accepts either an extension name or --all, not both")
 			}
@@ -352,7 +355,7 @@ func newExtensionUpdateCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			items, err := updateMarketplaceExtensions(cmd.Context(), deps, extensionUpdateOptions{
-				Names: args, All: updateAll, CheckOnly: checkOnly, Version: version,
+				Names: args, All: updateAll, CheckOnly: checkOnly, Version: version, Asset: asset,
 				Scope: selected.scope, WorkspaceID: selected.workspaceID, Profile: selected.profile,
 				AllowUnverified: allowUnverified,
 			})
@@ -382,6 +385,7 @@ func newExtensionUpdateCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().BoolVar(&updateAll, "all", false, "Update every installed marketplace extension in the selected scope")
 	cmd.Flags().BoolVar(&checkOnly, "check", false, "Only check for updates without installing them")
 	cmd.Flags().StringVar(&version, versionKey, "", "Update to a specific registry version")
+	cmd.Flags().StringVar(&asset, "asset", "", "Select a specific registry asset when multiple archives exist")
 	cmd.Flags().BoolVar(
 		&allowUnverified,
 		"allow-unverified",

@@ -139,10 +139,9 @@ compozy extension publish ./dist/gen-<new-hash> --repository acme/hello --tag v0
 compozy extension update hello
 ```
 
-Update availability is a passive projection: `compozy extension list` shows an `Update` column and
-`compozy extension search` reports the remote version, with no `--check` flag required. Batch updates
-(`compozy extension update --all`) report per-item progress and stop at the first failure without
-discarding completed items.
+The `Update` column in `compozy extension list` marks catalog releases only.
+Use `compozy extension update <name> --check` for direct GitHub releases and Git tags.
+Batch updates continue after a failed target. Inspect the status of each item.
 
 ## Help people find it
 

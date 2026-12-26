@@ -128,3 +128,10 @@ checks; local QA is prohibited in release mode and main CI verification is pendi
 1. Install the public fixture through a resolver that returns a public IPv4 address in `64:ff9b::/96`.
 2. Verify that the client uses the original IPv6 endpoint for the connection.
 3. Include a private or special address in the DNS answer. Verify that the entire request fails before the connection.
+
+## Direct source updates
+
+1. Install a specific GitHub archive. Change the version in the filename. Update and verify the same platform in provenance.
+2. Publish several unmatched fixture archives. Verify that the error lists choices. Select one with `--asset`.
+3. Check a tagged Git fixture with a newer semantic tag. Repeat with a branch and verify `extension_update_version_unknown`.
+4. Choose a revision with `--version`. Verify that a batch that includes a failure still updates the other targets.

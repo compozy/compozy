@@ -369,6 +369,7 @@ const extensionUpdateInputSchema = `{
 		"profile":{"type":"string"},
 		"all":{"type":"boolean"},
 		"check_only":{"type":"boolean"},
+		"asset":{"type":"string","description":"GitHub release archive for one named extension."},
 		"version":{"type":"string"},
 		"inputs":` + extensionValuesInputSchema + `,
 		"allow_unverified":{"type":"boolean"}

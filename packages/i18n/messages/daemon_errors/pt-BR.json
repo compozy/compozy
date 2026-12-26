@@ -63,6 +63,7 @@
     "daemon_errors_extension_install_failed": "Não foi possível instalar a extensão.",
     "daemon_errors_extension_install_cleanup_failed": "Não foi possível remover os arquivos temporários após a instalação.",
     "daemon_errors_extension_remove_cleanup_failed": "Não foi possível remover todos os arquivos da extensão.",
+    "daemon_errors_extension_update_version_unknown": "Não foi possível comparar as versões do Git. Use --version <ref>.",
     "daemon_errors_extension_update_failed": "Não foi possível atualizar a extensão.",
     "daemon_errors_extension_update_cleanup_failed": "Não foi possível remover os arquivos temporários após a atualização.",
     "daemon_errors_extension_in_use": "A extensão está em uso.",

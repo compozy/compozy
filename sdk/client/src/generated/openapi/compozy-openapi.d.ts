@@ -11927,6 +11927,7 @@ export interface components {
         [key: string]: unknown;
       };
       auto_compact_window?: number | null;
+      can_remove_mcp_servers?: boolean;
       category_path?: string[];
       command?: string;
       definition_digest: string;
@@ -14278,6 +14279,7 @@ export interface components {
       prompt: string;
       provider?: string;
       reasoning_effort?: string;
+      remove_mcp_servers?: string[];
       resolved_appearance?: {
         [key: string]: unknown;
       };
@@ -27795,6 +27797,7 @@ export interface components {
     };
     UpdateExtensionRequest: {
       allow_unverified?: boolean;
+      asset?: string;
       check_only?: boolean;
       inputs?: {
         [key: string]: components["schemas"]["Value"];
@@ -27812,6 +27815,7 @@ export interface components {
     UpdateExtensionsRequest: {
       all?: boolean;
       allow_unverified?: boolean;
+      asset?: string;
       check_only?: boolean;
       inputs?: {
         [key: string]: components["schemas"]["Value"];

@@ -49,6 +49,7 @@ type extensionSearchPageRecord struct {
 }
 
 type extensionUpdateOptions struct {
+	Asset           string
 	Scope           string
 	WorkspaceID     string
 	Profile         string
@@ -133,7 +134,7 @@ func updateMarketplaceExtensions(
 	if !options.All && len(names) == 1 {
 		item, err := client.UpdateExtension(ctx, names[0], UpdateExtensionRequest{
 			Scope: options.Scope, WorkspaceID: options.WorkspaceID, Profile: options.Profile,
-			Version: strings.TrimSpace(options.Version), CheckOnly: options.CheckOnly,
+			Version: strings.TrimSpace(options.Version), Asset: strings.TrimSpace(options.Asset), CheckOnly: options.CheckOnly,
 			AllowUnverified: options.AllowUnverified && !options.CheckOnly,
 		})
 		if err != nil {
@@ -143,7 +144,7 @@ func updateMarketplaceExtensions(
 	}
 	items, err := client.UpdateExtensions(ctx, UpdateExtensionsRequest{
 		Scope: options.Scope, WorkspaceID: options.WorkspaceID, Profile: options.Profile,
-		Names: names, All: options.All, Version: strings.TrimSpace(options.Version), CheckOnly: options.CheckOnly,
+		Names: names, All: options.All, Version: strings.TrimSpace(options.Version), Asset: strings.TrimSpace(options.Asset), CheckOnly: options.CheckOnly,
 		AllowUnverified: options.AllowUnverified && !options.CheckOnly,
 	})
 	if err != nil {
@@ -345,7 +346,7 @@ func extensionUpdateBundle(items []extensionUpdateItem) outputBundle {
 				stringOrDash(item.LatestVersion),
 				stringOrDash(item.Path),
 				stringOrDash(humanLabel(item.Status)),
-				stringOrDash(extensionUpdateWarningCodes(item.Warnings)),
+				stringOrDash(extensionUpdateWarnings(item.Warnings)),
 			}
 		},
 		func(item extensionUpdateItem) []string {
@@ -361,6 +362,16 @@ func extensionUpdateBundle(items []extensionUpdateItem) outputBundle {
 			}
 		},
 	)
+}
+
+func extensionUpdateWarnings(warnings []contract.DiagnosticItem) string {
+	codes := extensionUpdateWarningCodes(warnings)
+	for _, warning := range warnings {
+		if warning.Code == contract.CodeExtensionUpdateVersionUnknown {
+			return codes + " " + humanLabel("Use --version <ref>.")
+		}
+	}
+	return codes
 }
 
 func extensionUpdateWarningCodes(warnings []contract.DiagnosticItem) string {

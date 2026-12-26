@@ -71,6 +71,7 @@ func (i extensionInstallInput) request() contract.InstallExtensionRequest {
 }
 
 type extensionUpdateInput struct {
+	Asset           string                          `json:"asset,omitempty"`
 	Scope           string                          `json:"scope,omitempty"`
 	Workspace       string                          `json:"workspace,omitempty"`
 	Profile         string                          `json:"profile,omitempty"`
@@ -209,6 +210,9 @@ func (n *daemonNativeTools) extensionUpdate(
 			errors.New("extension update accepts name or all, not both"),
 		)
 	}
+	if name == "" && strings.TrimSpace(input.Asset) != "" {
+		return toolspkg.ToolResult{}, nativeExtensionValidationError(req.ToolID, errors.New("asset requires one extension name"))
+	}
 	if input.All && len(input.Inputs) > 0 {
 		return toolspkg.ToolResult{}, nativeExtensionValidationError(
 			req.ToolID,
@@ -222,6 +226,7 @@ func (n *daemonNativeTools) extensionUpdate(
 
 	if name != "" {
 		item, updateErr := n.extensionService().Update(ctx, name, contract.UpdateExtensionRequest{
+			Asset: input.Asset,
 			Scope: input.Scope, WorkspaceID: input.Workspace, Profile: input.Profile,
 			Version:         input.Version,
 			CheckOnly:       input.CheckOnly,
