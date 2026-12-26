@@ -34,6 +34,7 @@ export type SettingsSectionKey = SettingsSectionName | SettingsSectionSlug;
 export function settingsKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
   const all = computerQueryKey(normalizeComputerId(computerId), "settings");
   const collections = () => [...all, "collection"] as const;
+  const projectDeclarationsRoot = () => [...collections(), "project-declarations"] as const;
   const mcpRoot = () => [...collections(), "mcp-servers"] as const;
   const mcpLists = () => [...mcpRoot(), "list"] as const;
   const sections = () => [...all, "section"] as const;
@@ -43,8 +44,9 @@ export function settingsKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     all,
     collections,
     hooksRoot: () => [...collections(), "hooks"] as const,
+    projectDeclarationsRoot,
     projectDeclarations: (workspaceId: string | null, profile: string) =>
-      [...collections(), "project-declarations", workspaceId, profile] as const,
+      [...projectDeclarationsRoot(), workspaceId, profile] as const,
     mcpRoot,
     mcpLists,
     sections,
@@ -121,6 +123,7 @@ export const settingsKeys = {
   providersList: () => [...settingsKeys.providersRoot(), "list"] as const,
   providerDetail: (name: string) => [...settingsKeys.providersRoot(), "detail", name] as const,
 
+  projectDeclarationsRoot: settingsKeysFor().projectDeclarationsRoot,
   hooksRoot: settingsKeysFor().hooksRoot,
   hooksList: (filter: SettingsHookListFilter = {}) =>
     [

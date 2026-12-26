@@ -15,7 +15,7 @@ function subscribe(listener: () => void) {
 
 function read(key: string) {
   try {
-    return localStorage.getItem(key);
+    return fallback.get(key) ?? localStorage.getItem(key);
   } catch {
     return fallback.get(key) ?? null;
   }
@@ -23,6 +23,7 @@ function read(key: string) {
 
 function remember(key: string, value: string | null) {
   try {
+    fallback.delete(key);
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, value);
   } catch {
@@ -36,7 +37,8 @@ export function useProjectApprovalNotice() {
   const { computerId, workspaceId, profile, project, data, error } = useProjectDeclarations();
   const key = "compozy.project-approval." + JSON.stringify([computerId, workspaceId, profile]);
   const waiting = data?.filter(item => item.state === "waiting");
-  const signature = waiting && JSON.stringify(waiting.map(item => [item.id, item.digest]).sort());
+  const signature =
+    waiting && JSON.stringify(waiting.map(item => JSON.stringify([item.id, item.digest])).sort());
   const dismissed = useSyncExternalStore(
     subscribe,
     () => read(key),
