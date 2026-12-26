@@ -1462,6 +1462,8 @@ func TestGoalCompactionRestart(t *testing.T) {
 // the child settles inside the bound session's start window.
 // Owner: daemon Goal wait recovery; canonical Goal command integration suite.
 func TestGoalDelegatedChildWaitRestart(t *testing.T) {
+	// Compile the shared executable before each restart scenario starts its own deadline.
+	binary := e2etest.BuildCompozyBinary(t)
 	for _, tc := range []struct {
 		name              string
 		settleDuringStart bool
@@ -1473,7 +1475,6 @@ func TestGoalDelegatedChildWaitRestart(t *testing.T) {
 			// Serial: the daemon home helpers use t.Setenv.
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 			defer cancel()
-			binary := e2etest.BuildCompozyBinary(t)
 			d, manager, _ := newSubagentDaemonWithExecutable(t, nil, binary)
 			release := filepath.Join(t.TempDir(), "release-child")
 			if err := syscall.Mkfifo(release, 0o600); err != nil {
