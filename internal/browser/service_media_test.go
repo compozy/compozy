@@ -1785,7 +1785,15 @@ func TestBrowserMediaEvents(t *testing.T) {
 		// Reading the next chunk requires the first write to have completed.
 		_, err = io.WriteString(writer, "d")
 		requireOK(t, err)
-		rejected, err := m.storeMedia(ctx, op, "second", mediaDownload, "two", mimeOctetStream, strings.NewReader("1234"))
+		rejected, err := m.storeMedia(
+			ctx,
+			op,
+			"second",
+			mediaDownload,
+			"two",
+			mimeOctetStream,
+			strings.NewReader("1234"),
+		)
 		if !errors.Is(err, errDownloadStorageFull) || rejected.ArtifactID != "" {
 			t.Fatalf("concurrent download = %+v, err = %v", rejected, err)
 		}
@@ -1830,7 +1838,15 @@ func TestBrowserMediaEvents(t *testing.T) {
 		defer func() { requireOK(t, restarted.Shutdown(ctx)) }()
 		restarted.downloads.limit = 6
 		save := func(body string) error {
-			_, err := restarted.storeMedia(ctx, op, "new", mediaDownload, "two", mimeOctetStream, strings.NewReader(body))
+			_, err := restarted.storeMedia(
+				ctx,
+				op,
+				"new",
+				mediaDownload,
+				"two",
+				mimeOctetStream,
+				strings.NewReader(body),
+			)
 			return err
 		}
 		if err := save("x"); !errors.Is(err, errDownloadStorageFull) {

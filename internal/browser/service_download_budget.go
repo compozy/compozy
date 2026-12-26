@@ -123,7 +123,12 @@ func downloadEntries(store fs.FS, dir string) ([]fs.DirEntry, error) {
 	return entries, err
 }
 
-func (b *downloadBudget) directoryBytes(ctx context.Context, root *os.Root, dir string, remaining int64) (int64, error) {
+func (b *downloadBudget) directoryBytes(
+	ctx context.Context,
+	root *os.Root,
+	dir string,
+	remaining int64,
+) (int64, error) {
 	files, err := downloadEntries(root.FS(), dir)
 	if err != nil {
 		return 0, err
