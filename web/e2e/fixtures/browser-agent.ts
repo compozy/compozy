@@ -235,7 +235,8 @@ export async function browserPageOnScreen(
           if (!(element instanceof HTMLCanvasElement)) return false;
           if (element.tabIndex !== (expected.agentControl ? -1 : 0)) return false;
           const page = element.getBoundingClientRect();
-          const area = element.parentElement?.getBoundingClientRect();
+          // The immediate wrapper follows the picture. The outer pane sets the requested size.
+          const area = element.parentElement?.parentElement?.getBoundingClientRect();
           if (!area) return false;
           if (expected.fit) {
             if (page.left < area.left - 2 || page.right > area.right + 2) return false;
@@ -261,10 +262,12 @@ export async function browserPageOnScreen(
 
 /** Clicks one row of a `browserRowPage` in its picture. The first row is 0. */
 export async function clickBrowserRow(
-  page: Locator,
+  canvas: Locator,
   row: number,
   options: Omit<NonNullable<Parameters<Locator["click"]>[0]>, "position"> = {}
 ): Promise<void> {
+  // A resize can suspend input between the first visible picture and this click.
+  const page = canvas.and(canvas.page().locator('canvas[tabindex="0"]'));
   const box = await page.boundingBox();
   if (!box) throw new Error("The Browser page has no bounds.");
   const y = (box.height * (row + 0.5) * pageRowHeight) / 100;

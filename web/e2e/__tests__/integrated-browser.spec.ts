@@ -836,6 +836,7 @@ test.describe("Browser of a session", () => {
       await browserStripTab(browser, own).getByRole("tab").click();
       const page = await browserPageOnScreen(browser, blue);
       await expectSaved(() => clickBrowserRow(page, 0));
+      expect(site.requests().filter(path => path === "/invoice.csv")).toHaveLength(1);
       await downloads.click();
       await expect(list).toContainText("invoice.csv");
       await expect(save).toHaveCount(0);
@@ -855,6 +856,8 @@ test.describe("Browser of a session", () => {
       expect(savedFiles).toBe(1);
       await expectSaved(() => save.click());
       await expect(save).toHaveCount(0);
+      expect(savedFiles).toBe(2);
+      expect(site.requests().filter(path => path === "/invoice.csv")).toHaveLength(2);
     });
 
     // E2E-015
