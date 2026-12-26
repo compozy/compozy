@@ -18,7 +18,13 @@ Run `compozy daemon storage` for text or `compozy daemon storage -o json` for st
 The command opens read-only SQLite snapshots. It needs no daemon restart or write lock.
 It reports database and WAL bytes separately for core, telemetry, search, session and workspace databases.
 
-The inventory examines up to 8,192 entries in each of the session and workspace directories.
+Use `compozy daemon storage --full --kind core` for exact table and index sizes.
+Choose `core`, `telemetry`, `search`, `session` or `workspace`. Omit `--kind` to read every group.
+A full scan reads all events and can take minutes. Each object has its own read transaction.
+Concurrent writes can change the totals. Text mode reports progress on stderr. Press Ctrl+C to cancel.
+The fields `sample_bytes` and `sample_fraction` describe the share of recorded database and WAL bytes in inspected files.
+
+By default, the inventory examines up to 8,192 entries in each of the session and workspace directories.
 It inspects the eight largest databases per group by combined size. Each file has a 750 ms query budget.
 The report has an eight-second budget. Files can change between measurements.
 
