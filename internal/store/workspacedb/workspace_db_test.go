@@ -755,7 +755,9 @@ func TestSweepExpiredTerminalFiles(t *testing.T) {
 		readLink := func() sql.NullString {
 			t.Helper()
 			var link sql.NullString
-			if err := db.DB().QueryRowContext(ctx, "SELECT recording_id FROM terminal_commands").Scan(&link); err != nil {
+			if err := db.DB().
+				QueryRowContext(ctx, "SELECT recording_id FROM terminal_commands").
+				Scan(&link); err != nil {
 				t.Fatal(err)
 			}
 			return link

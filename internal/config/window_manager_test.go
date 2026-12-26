@@ -228,11 +228,13 @@ right = 14
 		}
 	})
 
-	t.Run("Should keep explicit Automations unbinds when loading retired local and global shortcuts", func(t *testing.T) {
-		t.Parallel()
-		for _, unbound := range []string{`""`, `[""]`, `[]`} {
-			path := filepath.Join(t.TempDir(), ConfigName)
-			writeFile(t, path, `
+	t.Run(
+		"Should keep explicit Automations unbinds when loading retired local and global shortcuts",
+		func(t *testing.T) {
+			t.Parallel()
+			for _, unbound := range []string{`""`, `[""]`, `[]`} {
+				path := filepath.Join(t.TempDir(), ConfigName)
+				writeFile(t, path, `
 [window_manager.shortcuts]
 "app.open.automations" = `+unbound+`
 "app.open.jobs" = "alt+KeyY"
@@ -242,22 +244,23 @@ right = 14
 "app.open.automations" = "control+alt+KeyA"
 "app.open.jobs" = "control+alt+KeyJ"
 `)
-			got, err := ApplyWindowManagerOverlayFile(path, DefaultWindowManagerConfig())
-			if err != nil {
-				t.Fatal(err)
+				got, err := ApplyWindowManagerOverlayFile(path, DefaultWindowManagerConfig())
+				if err != nil {
+					t.Fatal(err)
+				}
+				const open = "app.open.automations"
+				effective, inactive, err := windowmanager.TolerantEffectiveKeymap(
+					got.Shortcuts, windowmanager.NewBindableIDs([]string{open}),
+				)
+				if err != nil || len(inactive) != 2 || got.GlobalShortcuts[open] != "control+alt+KeyA" {
+					t.Fatalf("%s: config = %+v, inactive = %+v, error = %v", unbound, got, inactive, err)
+				}
+				if binding, exists := effective[open]; !exists || len(binding) != 0 {
+					t.Fatalf("%s: effective shortcut = %+v, want explicitly unbound", unbound, effective)
+				}
 			}
-			const open = "app.open.automations"
-			effective, inactive, err := windowmanager.TolerantEffectiveKeymap(
-				got.Shortcuts, windowmanager.NewBindableIDs([]string{open}),
-			)
-			if err != nil || len(inactive) != 2 || got.GlobalShortcuts[open] != "control+alt+KeyA" {
-				t.Fatalf("%s: config = %+v, inactive = %+v, error = %v", unbound, got, inactive, err)
-			}
-			if binding, exists := effective[open]; !exists || len(binding) != 0 {
-				t.Fatalf("%s: effective shortcut = %+v, want explicitly unbound", unbound, effective)
-			}
-		}
-	})
+		},
+	)
 
 	t.Run("Should reserve the saved palette view keys before assigning extra global app keys", func(t *testing.T) {
 		t.Parallel()
