@@ -117,7 +117,7 @@ func (d *DiffStats) add(file FileChange) {
 }
 
 func (s *Store) DiffWorkingTreeToBaseline(
-	ctx context.Context, checkoutRoot, baselineTreeOID string,
+	ctx context.Context, checkoutRoot, baselineTreeOID, baselineHead string,
 	baselineSkippedPaths, baselineIgnoreRules []string, opts CaptureOptions,
 ) (RestorePlan, error) {
 	var plan RestorePlan
@@ -130,12 +130,46 @@ func (s *Store) DiffWorkingTreeToBaseline(
 	if root != checkoutRoot {
 		return plan, ErrSkippedPathConflict
 	}
+	opts.protected = make(map[string]bool, len(baselineSkippedPaths))
+	for _, name := range baselineSkippedPaths {
+		opts.protected[strings.TrimSuffix(name, "/")] = true
+	}
 	current, err := s.snapshot(ctx, root, opts)
 	if err != nil {
 		return plan, err
 	}
 	if current.UnavailableReason != "" {
 		return plan, fmt.Errorf("checkpoint unavailable: %s", current.UnavailableReason)
+	}
+	if len(opts.protected) > 0 && baselineHead != "" && baselineHead != current.HeadSHA {
+		if !validOID(baselineHead) || !validOID(current.HeadSHA) {
+			return plan, ErrSkippedPathConflict
+		}
+		// Git status cannot report protected paths that changed in a new commit.
+		paths, err := (gitRepo{dir: root}).run(
+			ctx,
+			"diff-tree",
+			"-r",
+			"--relative",
+			"--no-renames",
+			"--no-ext-diff",
+			"--no-textconv",
+			"--name-only",
+			"--no-commit-id",
+			"-z",
+			baselineHead,
+			current.HeadSHA,
+			"--",
+			".",
+		)
+		if err != nil {
+			return plan, err
+		}
+		for name := range strings.SplitSeq(string(paths), "\x00") {
+			if opts.protected[name] {
+				return RestorePlan{SkippedConflict: name}, nil
+			}
+		}
 	}
 	diff, err := s.DiffTrees(ctx, root, current.TreeOID, baselineTreeOID)
 	if err != nil {
@@ -147,13 +181,20 @@ func (s *Store) DiffWorkingTreeToBaseline(
 		plan.SkippedConflict = conflict
 		return plan, nil
 	}
-	excluded := make(map[string]bool)
-	for _, p := range append(slices.Clone(current.SkippedPaths), baselineSkippedPaths...) {
+	excluded := opts.protected
+	for _, p := range current.SkippedPaths {
 		excluded[strings.TrimSuffix(p, "/")] = true
+	}
+	// A large protected set must not require a linear scan for every file in the diff.
+	parents := make(map[string]bool)
+	for name := range excluded {
+		for dir := path.Dir(name); dir != "." && !parents[dir]; dir = path.Dir(dir) {
+			parents[dir] = true
+		}
 	}
 	names := make([]string, 0, len(diff.Files))
 	for _, file := range diff.Files {
-		if !collides(file.Path, excluded) {
+		if !collides(file.Path, excluded, parents) {
 			names = append(names, file.Path)
 		}
 	}
@@ -166,7 +207,7 @@ func (s *Store) DiffWorkingTreeToBaseline(
 		return plan, err
 	}
 	for _, file := range diff.Files {
-		if collides(file.Path, excluded) || baselineIgnored[file.Path] || liveIgnored[file.Path] {
+		if collides(file.Path, excluded, parents) || baselineIgnored[file.Path] || liveIgnored[file.Path] {
 			if plan.SkippedConflict == "" {
 				plan.SkippedConflict = file.Path
 			}
@@ -201,16 +242,11 @@ func directoryConflict(files []FileChange) string {
 	return ""
 }
 
-func collides(name string, excluded map[string]bool) bool {
+func collides(name string, excluded, parents map[string]bool) bool {
 	for candidate := name; candidate != "."; candidate = path.Dir(candidate) {
 		if excluded[candidate] {
 			return true
 		}
 	}
-	for candidate := range excluded {
-		if strings.HasPrefix(candidate, name+"/") {
-			return true
-		}
-	}
-	return false
+	return parents[name]
 }

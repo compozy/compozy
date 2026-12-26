@@ -58,51 +58,6 @@ func (c checkout) trustsIndex(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// Git status compares normalized data. Check the original bytes when attributes can change a blob.
-func (c checkout) verificationPaths(
-	ctx context.Context,
-	tracked map[string]treeEntry,
-	trust bool,
-) (map[string]bool, error) {
-	verify := make(map[string]bool)
-	if len(tracked) == 0 {
-		return verify, nil
-	}
-	var names strings.Builder
-	for name, entry := range tracked {
-		if entry.oid == "" || entry.mode == gitlink {
-			continue
-		}
-		if !trust {
-			verify[name] = true
-			continue
-		}
-		names.WriteString(name)
-		names.WriteByte(0)
-	}
-	if names.Len() == 0 {
-		return verify, nil
-	}
-	out, err := c.source.input(ctx, strings.NewReader(names.String()), "check-attr", "-z", "--stdin",
-		"text", "eol", "crlf", "ident", "filter", "working-tree-encoding")
-	if err != nil {
-		return nil, err
-	}
-	for data := string(out); data != ""; {
-		name, rest, _ := strings.Cut(data, "\x00")
-		_, rest, _ = strings.Cut(rest, "\x00")
-		value, tail, ok := strings.Cut(rest, "\x00")
-		if !ok {
-			return nil, errors.New("incomplete checkpoint attributes")
-		}
-		if value != "unset" && value != "unspecified" {
-			verify[name] = true
-		}
-		data = tail
-	}
-	return verify, nil
-}
-
 func localPath(name string) (string, error) {
 	local, err := filepath.Localize(name)
 	if err != nil || name == "." || !utf8.ValidString(name) || strings.ContainsAny(name, "\x00\\") {
@@ -149,15 +104,18 @@ func (c checkout) inventory(
 		}
 		files.entries[name] = entry
 	}
-	verify, err := c.verificationPaths(ctx, files.entries, inputs.trustIndex)
-	if err != nil {
-		return files, nil, nil, err
+	names := slices.Sorted(maps.Keys(files.entries))
+	// Refuse a modified or deleted protected path before reading its working bytes.
+	for name := range changed {
+		if opts.protected[name] {
+			return files, nil, nil, ErrSkippedPathConflict
+		}
 	}
 	root, err := os.OpenRoot(c.source.dir)
 	if err != nil {
 		return files, nil, nil, err
 	}
-	skipped, err := files.inspect(ctx, root, opts.MaxUntrackedFileBytes, verify, inputs.checkMode)
+	skipped, err := files.inspect(ctx, root, names, opts, inputs)
 	if err := errors.Join(err, root.Close()); err != nil {
 		return files, nil, nil, err
 	}
@@ -168,16 +126,21 @@ func (c checkout) inventory(
 func (files *inventory) inspect(
 	ctx context.Context,
 	root *os.Root,
-	limit int64,
-	verify map[string]bool,
-	checkMode bool,
+	names []string,
+	opts CaptureOptions,
+	inputs inventoryInputs,
 ) ([]string, error) {
+	limit := opts.MaxUntrackedFileBytes
 	if limit <= 0 {
 		limit = defaultUntrackedLimit
 	}
+	skipLFS, err := files.exceedsLFSBudget(ctx, root, names, inputs.attributes.lfs, opts.cleanLFSBudget)
+	if err != nil {
+		return nil, err
+	}
 	skipped := make(map[string]bool)
 	dirs := map[string]bool{".": true}
-	for _, name := range slices.Sorted(maps.Keys(files.entries)) {
+	for _, name := range names {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -185,6 +148,11 @@ func (files *inventory) inspect(
 		local, err := localPath(name)
 		if err != nil {
 			return nil, err
+		}
+		if skipLFS && entry.oid != "" && inputs.attributes.lfs[name] {
+			skipped[name] = true
+			delete(files.entries, name)
+			continue
 		}
 		blocked, err := checkAncestors(root, name, dirs)
 		if err != nil {
@@ -200,10 +168,11 @@ func (files *inventory) inspect(
 			delete(files.entries, name)
 			continue
 		}
-		if entry.oid != "" && !verify[name] && !checkMode {
+		verify := !inputs.trustIndex || inputs.attributes.verify[name]
+		if entry.oid != "" && !verify && !inputs.checkMode {
 			continue
 		}
-		skip, err := files.inspectFile(ctx, root, name, local, limit, verify[name])
+		skip, err := files.inspectFile(ctx, root, name, local, limit, verify)
 		if err != nil {
 			return nil, err
 		}
@@ -290,7 +259,11 @@ func checkAncestors(root *os.Root, name string, dirs map[string]bool) (string, e
 	return "", nil
 }
 
-func (c checkout) writeTree(ctx context.Context, files inventory, scratch string) (capturedTree, error) {
+func (s *Store) writeTree(ctx context.Context, c checkout, files inventory) (capturedTree, error) {
+	scratch, err := os.MkdirTemp(c.shadow.dir, "capture-")
+	if err != nil {
+		return capturedTree{}, err
+	}
 	entries := files.entries
 	names := slices.Sorted(maps.Keys(entries))
 	var pending []string
@@ -301,7 +274,7 @@ func (c checkout) writeTree(ctx context.Context, files inventory, scratch string
 			continue
 		}
 		if err := ctx.Err(); err != nil {
-			return capturedTree{}, err
+			return capturedTree{}, errors.Join(err, os.RemoveAll(scratch))
 		}
 		leaf := strconv.Itoa(len(pending))
 		if err := copyBlob(
@@ -311,18 +284,42 @@ func (c checkout) writeTree(ctx context.Context, files inventory, scratch string
 			entry.mode,
 			files.copyLimits[name],
 		); err != nil {
-			return capturedTree{}, err
+			return capturedTree{}, errors.Join(err, os.RemoveAll(scratch))
 		}
 		pending = append(pending, name)
 		paths.WriteString(leaf + "\n")
 	}
-	// Git hashes only private copies. Attributes and source symlinks cannot redirect those reads.
+	// Only private copies may outlive the prompt. A later capture verifies the complete index again.
 	shadow := c.shadow
-	shadow.dir = scratch
+	shadow.dir, shadow.workTree, shadow.index = scratch, scratch, filepath.Join(scratch, "index")
+	var tree capturedTree
+	write := func(work context.Context) error {
+		result, err := shadow.writeIndex(work, entries, names, pending, paths.String())
+		if err == nil {
+			s.trees.remember(shadow.gitDir, result)
+			tree = result
+		}
+		return errors.Join(err, os.RemoveAll(scratch))
+	}
+	if done := s.seeds.startTree(shadow.gitDir, write); done != nil {
+		select {
+		case err := <-done:
+			return tree, err
+		case <-ctx.Done():
+			return capturedTree{}, ctx.Err()
+		}
+	}
+	err = write(ctx)
+	return tree, err
+}
+
+func (shadow gitRepo) writeIndex(
+	ctx context.Context, entries map[string]treeEntry, names, pending []string, paths string,
+) (capturedTree, error) {
 	if len(pending) > 0 {
 		data, err := shadow.input(
 			ctx,
-			strings.NewReader(paths.String()),
+			strings.NewReader(paths),
 			"hash-object",
 			"-w",
 			"--no-filters",

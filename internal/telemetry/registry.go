@@ -310,6 +310,9 @@ type instrument struct {
 
 // instruments is the metric catalog; metrics outside it, or of another type, are not exported.
 var instruments = map[string]instrument{
+	MetricCheckpointCaptureDuration: {
+		kind: kindHistogram, unit: "s", keys: newKeySet(AttrCheckpointStage, AttrOutcome),
+	},
 	"go.memory.used":        {kind: kindUpDown, unit: "By", keys: newKeySet(goMemoryType)},
 	"go.memory.limit":       {kind: kindUpDown, unit: "By", keys: newKeySet()},
 	"go.memory.allocated":   {kind: kindCounter, unit: "By", keys: newKeySet()},
