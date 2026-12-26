@@ -216,7 +216,11 @@ func TestHostAPIIntegrationChildWorktreeProvisioning(t *testing.T) {
 		if err := trees.service.RecoverCreations(ctx); err != nil {
 			t.Fatal(err)
 		}
-		_, err := callChildHost(t, env, ctx, childTestExtension, "sessions/children/create", params)
+		err := trees.service.CancelCreate(ctx, item.WorkspaceID, item.ID)
+		if !errors.Is(err, worktree.ErrNotReady) || !errors.Is(err, worktree.ErrDirtyRequiresForce) {
+			t.Fatalf("dirty checkout cancellation after restart = %v", err)
+		}
+		_, err = callChildHost(t, env, ctx, childTestExtension, "sessions/children/create", params)
 		if !errors.Is(err, worktree.ErrNotReady) || !errors.Is(err, worktree.ErrDirtyRequiresForce) {
 			t.Fatalf("dirty checkout retry = %v", err)
 		}
@@ -252,6 +256,52 @@ func TestHostAPIIntegrationChildWorktreeProvisioning(t *testing.T) {
 		}
 	})
 
+	t.Run("Should cancel a locked child only after the owner preserves ignored files", func(t *testing.T) {
+		t.Parallel()
+		trees := &childHostTestTrees{}
+		env := newChildHostAPITestEnv(t, trees)
+		ctx := t.Context()
+		params := childHostWorktreeParams(t, env, childHostTestParent(t, env, store.DefaultProfileID))
+		item := trees.interruptedChild(t, env, params.Worktree, worktree.PhaseCheckout)
+		trees.git(t, "worktree", "lock", "--reason", "initializing", item.Path)
+		backup := t.TempDir()
+		excludes := filepath.Join(backup, "excludes")
+		if err := os.WriteFile(excludes, []byte("local.note\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		trees.git(t, "config", "core.excludesFile", excludes)
+		note := filepath.Join(item.Path, "local.note")
+		if err := os.WriteFile(note, []byte("keep"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		trees.git(t, "-C", item.Path, "check-ignore", "local.note")
+		if err := trees.service.RecoverCreations(ctx); err != nil {
+			t.Fatal(err)
+		}
+		err := trees.service.CancelCreate(ctx, item.WorkspaceID, item.Name)
+		if !errors.Is(err, worktree.ErrDirtyRequiresForce) {
+			t.Fatalf("ignored file cancellation = %v", err)
+		}
+		stored, err := env.registry.Worktrees.Get(ctx, item.WorkspaceID, item.ID)
+		if err != nil || stored == nil || stored.State != worktree.StatePending || stored.Path != item.Path {
+			t.Fatalf("child after refused cancellation = %+v, %v", stored, err)
+		}
+		saved := filepath.Join(backup, "local.note")
+		if err := os.Rename(note, saved); err != nil {
+			t.Fatal(err)
+		}
+		if err := trees.service.CancelCreate(ctx, item.WorkspaceID, item.ID); err != nil {
+			t.Fatal(err)
+		}
+		assertNoHostTestChildWorktree(t, env, trees, params.Worktree)
+		if _, err := os.Stat(item.Path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("clean canceled checkout still exists: %v", err)
+		}
+		if data, err := os.ReadFile(saved); err != nil || string(data) != "keep" {
+			t.Fatalf("preserved file = %q, %v", data, err)
+		}
+	})
+
 	for _, change := range []string{"untracked files", "detached HEAD"} {
 		t.Run("Should preserve "+change+" in an unlocked checkout during recovery and retry", func(t *testing.T) {
 			t.Parallel()
@@ -269,7 +319,11 @@ func TestHostAPIIntegrationChildWorktreeProvisioning(t *testing.T) {
 			if err := trees.service.RecoverCreations(ctx); err != nil {
 				t.Fatal(err)
 			}
-			_, err := callChildHost(t, env, ctx, childTestExtension, "sessions/children/create", params)
+			err := trees.service.CancelCreate(ctx, item.WorkspaceID, item.ID)
+			if !errors.Is(err, worktree.ErrNotReady) {
+				t.Fatalf("unlocked checkout cancellation = %v", err)
+			}
+			_, err = callChildHost(t, env, ctx, childTestExtension, "sessions/children/create", params)
 			if !errors.Is(err, worktree.ErrNotReady) || len(childHostTestRows(t, env)) != 0 {
 				t.Fatalf("unexpected adoption of unsafe checkout: %v", err)
 			}

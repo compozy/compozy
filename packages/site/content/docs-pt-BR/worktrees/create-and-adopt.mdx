@@ -96,6 +96,8 @@ Se o Git parar durante `worktree add`, o checkout pode conter arquivos antes da 
 O Git pode mostrar o mesmo arquivo como excluído e não rastreado. O bloqueio `initializing` não identifica quem gravou os arquivos.
 Se o Git detectar alterações, o checkout filho continua em `pending` após a inicialização ou uma nova tentativa.
 O ID e o caminho continuam reservados.
+Após a reinicialização, `compozy worktree cancel` também verifica o registro, o bloqueio, o commit e os arquivos.
+Uma recusa preserva a reserva e os arquivos, inclusive os ignorados.
 
 1. Confirme que a operação do Git parou. Interrompa outras gravações e novas tentativas automáticas.
 2. No workspace original, execute `compozy worktree inspect <id> --workspace . -o json`.
@@ -108,7 +110,9 @@ O ID e o caminho continuam reservados.
 9. Repita a solicitação original da extensão com o mesmo ID de worktree, nome, branch e base.
 
 Se não puder verificar os arquivos ou o registro, mantenha a reserva pendente.
-Não cancele a criação, não desbloqueie o checkout e não force a remoção. A nova tentativa pode substituir o checkout limpo.
+Não desbloqueie o checkout e não force a remoção. A nova tentativa pode substituir o checkout limpo.
+Só cancele após a etapa 8 se quiser abandonar a solicitação.
+O cancelamento bem-sucedido remove o checkout limpo e libera o ID.
 Mantenha o backup até recuperar todo o trabalho local.
 
 ## Preencha os submódulos Git

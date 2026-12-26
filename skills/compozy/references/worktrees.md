@@ -86,9 +86,11 @@ If Git stops with `locked initializing`, even a file that Git wrote can appear a
 Startup and retry keep a dirty child checkout `pending`. Keep its ID, path, branch and lock.
 Inspect it with `compozy worktree inspect <id> --workspace . -o json` and `git worktree list --porcelain`.
 In the child checkout, use `git --no-optional-locks status --porcelain=v2 --branch --untracked-files=all --ignored=matching --ignore-submodules=none`.
-Do not cancel, unlock or force removal. Preserve the checkout and Git metadata in a separate backup.
+Do not unlock or force removal. Preserve the checkout and Git metadata in a separate backup.
 Ask the owner to preserve all local work and reconcile the index and files with `created_head`.
 Retry only after Git confirms the original branch, commit and lock and reports no changes or warnings.
+After restart, cancellation uses the same recovery checks. A refusal preserves the reservation, including the path and ID.
+Cancel only to abandon a verified clean checkout. Successful cancellation releases the ID.
 
 A child checkout with base `caller_head`, such as an `own` Swarm member, can share the disk blocks of
 unchanged files with the caller's checkout. This works on macOS with APFS, and on Linux with btrfs or

@@ -45,7 +45,8 @@ qa_status: pending
 13. Reserve another child with `caller_head`. Retry with the same explicit SHA. Expect `worktree_name_taken`.
 14. Upgrade a reservation without a stored base mode. Verify that only an exact base match can reuse it.
 15. Interrupt another checkout while Git holds the `initializing` lock. Verify Git reports a tracked deletion and an untracked file.
-16. Save a local note in the checkout. Restart the daemon and repeat the request.
+16. Save a local note in the checkout. Restart the daemon and run `compozy worktree cancel <id> --workspace .`.
+    Expect refusal. Repeat the original child request.
 17. Verify the worktree stays `pending` with the same ID, path, branch and commit. Expect no child session.
 18. Verify guarded discard refuses removal. Check the note, Git files and initialization lock.
 19. Preserve the files and Git metadata separately. Reconcile the lab checkout with the recorded commit.

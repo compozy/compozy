@@ -58,6 +58,12 @@ the folder and clears only that Git entry; the record becomes removed and the pa
 daemon stop returns to `ready` on boot without failing startup.
 
 For an interrupted extension child, use the pending reservation checks in `RT-worktree-reconcile-branch-safety`.
+In a disposable workspace, keep one ignored file in a child checkout with the `initializing` lock.
+Restart the daemon. Run `compozy worktree cancel <name> --workspace .`. Expect refusal.
+Inspect the original ID. Verify the pending reservation, path, branch, lock and ignored file.
+Preserve the ignored file outside the checkout. Verify clean status. Cancel by ID and verify the reservation and checkout disappear.
+Verify that the saved file remains intact.
+
 The following case covers a CLI creation that returns a failure while the daemon runs.
 
 2026-10-31 #1078 impact: a creation whose branch or checkout phase fails must stay listed as

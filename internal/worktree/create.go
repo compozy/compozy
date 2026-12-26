@@ -79,31 +79,35 @@ func (s *Service) CancelCreate(ctx context.Context, workspaceID, ref string) err
 		return err
 	}
 	defer release()
-	item, err = s.store.Get(ctx, workspaceID, worktreeID)
+	current, err := s.store.Get(ctx, workspaceID, worktreeID)
 	if errors.Is(err, ErrNotFound) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return fmt.Errorf("worktree: reread create cancellation target: %w", err)
 	}
-	if item == nil {
+	if current == nil || current.ID != worktreeID {
 		return ErrNotFound
 	}
-	if item.State != StatePending {
+	if current.State != StatePending || !current.CreatedAt.Equal(item.CreatedAt) {
 		return ErrNotPending
 	}
-	rollbackErr := s.rollbackCreate(context.WithoutCancel(ctx), workspace, commonDir, *item)
-	if rollbackErr != nil {
+	cleanupCtx := context.WithoutCancel(ctx)
+	if current.ExtensionOwner != "" {
+		// A child can remain pending after restart because recovery found local files.
+		// Use the same ownership and file checks. A refusal must keep the reservation.
+		if err := s.retryCreationArtifacts(cleanupCtx, workspace, commonDir, *current); err != nil {
+			return creationRollbackRefusal(err)
+		}
+	} else if rollbackErr := s.rollbackCreate(cleanupCtx, workspace, commonDir, *current); rollbackErr != nil {
 		// Boot reconciliation retries the rollback the failed row records as incomplete.
-		return errors.Join(rollbackErr, s.recordCreateFailure(
-			context.WithoutCancel(ctx), *item, context.Canceled, rollbackErr,
-		))
+		return errors.Join(rollbackErr, s.recordCreateFailure(cleanupCtx, *current, context.Canceled, rollbackErr))
 	}
-	if deleteErr := s.store.DeletePending(context.WithoutCancel(ctx), workspaceID, worktreeID); deleteErr != nil {
+	if deleteErr := s.store.DeletePending(cleanupCtx, workspaceID, worktreeID); deleteErr != nil {
 		return deleteErr
 	}
 	s.invalidateDiscovery(workspaceID)
-	s.emit(ctx, EventCreationCanceled, *item)
+	s.emit(ctx, EventCreationCanceled, *current)
 	return nil
 }
 
