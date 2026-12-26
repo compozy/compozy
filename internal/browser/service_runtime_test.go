@@ -828,6 +828,11 @@ func TestServiceRuntime(t *testing.T) {
 		if result.Closed || result.Tab == nil || result.Tab.PendingDialog == nil {
 			t.Fatal(result)
 		}
+		err = page.tab.pinLogin(
+			ctx,
+			LoginReceipt{LoginRequestRecord: LoginRequestRecord{ID: "pending", TabID: tab.TabID}, Requester: a},
+		)
+		requireCode(t, err, ErrorCodePermissionDenied)
 		_, err = m.UpdateTab(ctx, a, tab.TabID, UpdateTabRequest{Pinned: new(true)})
 		requireOK(t, err)
 		dialog := result.Tab.PendingDialog

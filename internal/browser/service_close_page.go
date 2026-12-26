@@ -86,6 +86,11 @@ func (m *Manager) requestCloseLocked(
 	if err := t.saveBeforePageClose(ctx, guest); err != nil {
 		return out, err
 	}
+	if windowClose && !target.private {
+		if err := m.flushHistory(ctx, t); err != nil {
+			return out, err
+		}
+	}
 	intent := &pageClose{
 		windowClose: windowClose,
 		actor:       a,
@@ -109,7 +114,7 @@ func (m *Manager) requestCloseLocked(
 		}
 	}
 	t.mu.Lock()
-	if t.media.closeRequest != nil || t.info.PendingDialog != nil {
+	if t.media.closeRequest != nil || t.info.PendingDialog != nil || windowClose && t.loginPinned() {
 		t.mu.Unlock()
 		view := t.viewLocked(ctx, a)
 		m.mu.Unlock()
@@ -139,15 +144,23 @@ func (m *Manager) requestCloseLocked(
 
 // Native Leave destroys the document. A new pin must act as Stay before the
 // desktop receives the answer, even though the saved tab also has a commit guard.
-func (t *liveTab) allowWindowLeave(ctx context.Context, intent *pageClose) bool {
+func (t *liveTab) confirmWindowLeave(ctx context.Context, intent *pageClose, accept bool) bool {
+	if !accept || intent == nil || !intent.windowClose {
+		return accept
+	}
 	m := t.manager
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.tabs[t.id] != t || !t.ready || m.closed {
-		return false
+	if m.tabs[t.id] == t && t.ready && !m.closed {
+		view := t.viewLocked(ctx, intent.actor)
+		if canCloseWithWindow(&view) {
+			return true
+		}
 	}
-	view := t.viewLocked(ctx, intent.actor)
-	return canCloseWithWindow(&view)
+	t.mu.Lock()
+	intent.accepted = false
+	t.mu.Unlock()
+	return false
 }
 
 func (t *liveTab) beginCloseAnswerLocked(dialog *Dialog, accept bool) *pageClose {

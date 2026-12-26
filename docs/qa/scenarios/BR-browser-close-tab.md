@@ -51,6 +51,7 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
     Verify that the pinned page stays open. Repeat with a hidden window and pin the page from another client.
     Close a window before the last part of the list loads. Verify that all eligible pages close.
     Interrupt the list request. Verify that all pages remain open and that Browser shows one error.
+    Delay the list beyond one second. Verify that a second window can close and that the original pages remain open.
     Pin the page with the prompt. Select **Leave**. Verify that the original page and its unsaved form text remain.
     Pin a page after the list response. Verify that the daemon keeps that page and closes the other personal pages.
     Reopen before the request finishes. Verify that the window shows the pinned page and no older page returns.
@@ -91,6 +92,8 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
     - Close an ordinary page. Then open only a private page. Close it and its window.
       Press the shortcut once. Verify that the Browser window returns on Start without the private page.
     - Press Reopen while Browser still closes. Close Settings. Verify that Browser returns first and the next shortcut restores Settings.
+      Press Reopen again. Verify that no duplicate Browser appears.
+    - Close a personal page on another client. Verify that Reopen still selects the page that closed with this window.
     - Close the last page and its window in one project. Switch to another project.
       Press the shortcut once. Verify that the Browser from the first project stays closed.
 30. Close a page and reopen it at once. Wait 10 seconds. Verify that the page stays open.

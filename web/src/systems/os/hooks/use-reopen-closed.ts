@@ -3,11 +3,15 @@ import * as m from "@compozy/i18n/messages/browser";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { notifyUser } from "@/lib/user-feedback";
-import { reopenLastBrowserTab } from "@/systems/browser";
+import { reopenBrowserWindowPage } from "@/systems/browser";
 import { useProfileReadScope } from "@/systems/profiles";
 
 import { browserWindowCommands } from "../lib/browser-window-commands";
-import { browserHomeRoute } from "../lib/browser-window-identity";
+import {
+  browserHomeKey,
+  browserHomeRoute,
+  browserWindowInstanceKey,
+} from "../lib/browser-window-identity";
 import { browserHomeScope } from "../lib/browser-window-scope";
 import { browserWindowsStore } from "../stores/browser-windows-store";
 import { useOsShell } from "./use-os-shell";
@@ -17,7 +21,7 @@ import { useOsShell } from "./use-os-shell";
  * with its last page on this desktop and in this profile, else a window.
  */
 export function useReopenClosed() {
-  const { coordinator, manager } = useOsShell();
+  const { manager } = useOsShell();
   const client = useQueryClient();
   const { destination: profile } = useProfileReadScope();
   return (focusedWindowId: string | null) => {
@@ -26,32 +30,33 @@ export function useReopenClosed() {
       browser.reopenPage();
       return;
     }
-    const { lastClose, closeSequence } = browserWindowsStore.getSnapshot().context;
+    const { lastClose } = browserWindowsStore.getSnapshot().context;
     const partition = manager.getState().client?.workspaceId ?? null;
     if (!lastClose || lastClose.partition !== partition || lastClose.profile !== profile) {
       void manager.reopenWindow().completion;
       return;
     }
-    const { home } = lastClose;
+    const { home, windowId, pageToReopen } = lastClose;
     browserWindowsStore.trigger.closeRestored();
-    void lastClose.canReopenPage
-      .then(canReopenPage =>
-        canReopenPage
-          ? reopenLastBrowserTab(client, browserHomeScope(home, profile), home.sessionId)
-          : null
-      )
-      .then(async tab => {
-        // A new close now owns the top of the desktop history. Keep this request
-        // on the original Browser and leave the newer window for the next shortcut.
-        if (tab || browserWindowsStore.getSnapshot().context.closeSequence !== closeSequence) {
-          await coordinator.userOpen({
-            app: "browser",
-            route: browserHomeRoute(home, tab?.tab_id),
-          });
-          return;
-        }
-        // A private page or a page that stayed open needs only the window.
-        await manager.reopenWindow().completion;
+    // Consume the original history entry now, before another close can become the latest.
+    // Only the page has to wait for the daemon. Do not create a second Browser window.
+    const restored = manager.reopenWindow();
+    const sameBrowser = () => {
+      const state = manager.getState();
+      const window = state.windows[windowId];
+      return (
+        window?.app === "browser" &&
+        (state.client?.workspaceId ?? null) === partition &&
+        browserWindowInstanceKey(window.route, partition) === browserHomeKey(home)
+      );
+    };
+    void Promise.all([restored.completion, pageToReopen])
+      .then(async ([opened, tabId]) => {
+        if (!opened || !tabId || !sameBrowser()) return;
+        const tab = await reopenBrowserWindowPage(client, browserHomeScope(home, profile), tabId);
+        if (!tab || !sameBrowser()) return;
+        browserWindowsStore.trigger.pageSelected({ windowId });
+        manager.navigateWindow(windowId, browserHomeRoute(home, tab.tab_id), "replace");
       })
       .catch(() =>
         notifyUser({

@@ -1057,13 +1057,24 @@ test.describe("Browser of a session", () => {
             });
           }
         }
-        const closed = appPage.waitForResponse(
-          response =>
-            response.request().method() === "DELETE" &&
-            new URL(response.url()).pathname.endsWith(`/browsers/${id}`)
-        );
-        await closeAppWindow(appPage, browser);
-        expect((await closed).ok()).toBe(true);
+        const closePageWindow = async () => {
+          const closed = appPage.waitForResponse(
+            response =>
+              response.request().method() === "DELETE" &&
+              new URL(response.url()).pathname.endsWith(`/browsers/${id}`)
+          );
+          await closeAppWindow(appPage, browser);
+          const response = await closed;
+          expect(response.ok()).toBe(true);
+          expect(await response.json()).toMatchObject({ closed: true, tab_id: id });
+        };
+        await closePageWindow();
+        await appPage.keyboard.press("ControlOrMeta+Shift+T");
+        await expect(browserStripTab(browser, id)).toBeVisible();
+        await browserPageOnScreen(browser, green);
+        expect(await windowID(browser)).toBe(original);
+        await expect(stripTabs(browser)).toHaveCount(1);
+        await closePageWindow();
         const reopened = await openAppWindow(appPage, "Browser", "browser");
         await expect(reopened.getByRole("combobox", { name: "Address" })).toBeEditable();
         await expect(stripTabs(reopened)).toHaveCount(0);

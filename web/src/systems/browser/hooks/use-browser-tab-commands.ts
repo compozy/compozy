@@ -6,6 +6,7 @@ import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-q
 import { normalizeComputerId } from "@/lib/computer-scope";
 
 import { browserApi } from "../adapters/browser-api";
+import { BrowserApiError } from "../adapters/browser-http";
 import type { BrowserTabUpdate } from "../adapters/browser-home-api";
 import { pageCloses } from "../lib/browser-closing-pages";
 import { usedByAgent } from "../lib/browser-page-need";
@@ -70,9 +71,11 @@ async function closesAnswered({ computerId }: BrowserScope) {
 function closeOwned(
   scope: BrowserScope,
   tabs: BrowserTab[],
-  personal: boolean
+  stillClosed?: () => boolean
 ): Promise<CloseResult> {
-  const request = personal ? closeWindowPages(scope, tabs) : requestClose(scope, tabs);
+  const request = stillClosed
+    ? closeWindowPages(scope, tabs, stillClosed)
+    : requestClose(scope, tabs);
   const close: Promise<CloseResult> = request.finally(() => unanswered.delete(close));
   unanswered.set(close, normalizeComputerId(scope.computerId));
   for (const tab of tabs) pageCloses(browserTabKey(scope, tab.tab_id), close);
@@ -80,10 +83,15 @@ function closeOwned(
 }
 
 // Bulk close suppresses the native leave prompt. A window close must let each page ask.
-async function closeWindowPages(scope: BrowserScope, tabs: BrowserTab[]): Promise<CloseResult> {
+async function closeWindowPages(
+  scope: BrowserScope,
+  tabs: BrowserTab[],
+  stillClosed: () => boolean
+): Promise<CloseResult> {
   const failures: TabFailure[] = [];
   const kept: BrowserTab[] = [];
   for (const [index, tab] of tabs.entries()) {
+    if (!stillClosed()) return { failures, kept, held: tabs.slice(index) };
     try {
       const current = await browserApi.closeTab(scope, {
         tab_id: tab.tab_id,
@@ -123,8 +131,8 @@ async function requestClose(scope: BrowserScope, tabs: BrowserTab[]): Promise<Cl
 interface CloseOptions {
   /** The window goes with these tabs, so it cannot show that one stayed open. */
   leaving?: boolean;
-  /** A retry of a window close must check the current protection of each page. */
-  personal?: boolean;
+  /** Cancel the remaining automatic closes if the operator opened a new view. */
+  stillClosed?: () => boolean;
   /** Shows the tab whose page asks the operator before it closes. */
   onAsk?: ShowTab;
 }
@@ -164,9 +172,9 @@ async function closeBrowserTabs(
   client: QueryClient,
   scope: BrowserScope,
   closing: readonly BrowserTab[],
-  { leaving = false, personal = false, onAsk }: CloseOptions = {}
+  { leaving = false, stillClosed, onAsk }: CloseOptions = {}
 ) {
-  if (!closing.length) return false;
+  if (!closing.length) return null;
   const tabs = orderBrowserTabs(closing);
   browserTabViewStore.trigger.tabsClosed({
     tabs: tabs.map(tab => ({ key: browserTabKey(scope, tab.tab_id), life: tab.life })),
@@ -177,7 +185,7 @@ async function closeBrowserTabs(
       closeOwned(
         { ...scope, workspaceId },
         tabs.filter(tab => tabOwner(scope, tab).workspaceId === workspaceId),
-        personal
+        stillClosed
       )
     )
   );
@@ -216,7 +224,7 @@ async function closeBrowserTabs(
     if (unshown.length) {
       toastFailures(unshown, () => {
         const remaining = unshown.map(failure => failure.tab);
-        if (personal) void closePersonalPages(client, scope, onAsk, remaining);
+        if (stillClosed) void closePersonalPages(client, scope, onAsk, remaining, stillClosed);
         else void closeBrowserTabs(client, scope, remaining, { onAsk, leaving });
       });
     }
@@ -230,7 +238,8 @@ async function closeBrowserTabs(
     });
   }
   await refreshBrowserCatalog(client, scope);
-  return open.size === 0;
+  if (open.size) return null;
+  return tabs.filter(tab => tab.browser_profile !== "incognito").at(-1)?.tab_id ?? null;
 }
 
 function windowClosePrompt(scope: BrowserScope, tab: BrowserTab) {
@@ -262,13 +271,16 @@ export function answerWindowClose(
 /** Read every part of the list. A hidden window can have no data or an old pin. */
 async function windowPages(scope: BrowserScope) {
   const pages = new Map<string, BrowserTab>();
+  // Use one deadline across all pages. A hidden view must not block other window closes.
+  const signal = AbortSignal.timeout(1_000);
   const cursors = new Set<string>();
   let cursor = "";
   try {
     do {
       if (cursors.has(cursor)) throw new Error("The Browser tab list repeated a cursor.");
       cursors.add(cursor);
-      const page = await browserApi.list(scope, { cursor, limit: 100, session_id: "" });
+      const page = await browserApi.list(scope, { cursor, limit: 100, session_id: "" }, signal);
+      signal.throwIfAborted();
       // Older daemons ignore the query parameter and would close a protected page.
       if (!page.window_close) return null;
       for (const tab of page.tabs ?? []) pages.set(tab.tab_id, tab);
@@ -287,27 +299,23 @@ async function closePersonalPages(
   scope: BrowserScope,
   onAsk: ShowTab | undefined,
   admitted: readonly Pick<BrowserTab, "tab_id" | "life">[],
+  stillClosed = () => true,
   snapshot?: readonly BrowserTab[]
 ) {
   const pages = snapshot ?? (await windowPages(scope));
-  if (!pages) return false;
+  if (!pages || !stillClosed()) return null;
   const { closed } = browserTabViewStore.getSnapshot().context;
   const open = pages.filter(tab => !browserTabHidden(closed, scope, tab));
   const lives = new Map(admitted.map(tab => [tab.tab_id, tab.life]));
   const personal = open.filter(
     tab => lives.get(tab.tab_id) === tab.life && closesWithBrowser(tab, scope.workspaceId)
   );
-  const closedAll = await closeBrowserTabs(client, scope, personal, {
+  const reopenId = await closeBrowserTabs(client, scope, personal, {
     leaving: true,
-    personal: true,
+    stillClosed,
     onAsk,
   });
-  // A private page leaves no closed record. Older history must stay in history.
-  return (
-    closedAll &&
-    personal.length === open.length &&
-    personal.some(tab => tab.browser_profile !== "incognito")
-  );
+  return personal.length === open.length ? reopenId : null;
 }
 
 /** Restore a page that the daemon kept. Only a leave prompt needs focus. */
@@ -334,14 +342,28 @@ function restored(client: QueryClient, scope: BrowserScope, tab: BrowserTab) {
 }
 
 /** Returns the newest closed tab of one Browser; null when it has none to return. */
-export async function reopenLastBrowserTab(
-  client: QueryClient,
-  scope: BrowserScope,
-  home: BrowserHomeId
-) {
+async function reopenLastBrowserTab(client: QueryClient, scope: BrowserScope, home: BrowserHomeId) {
   await closesAnswered(scope);
   const tab = await browserApi.reopenLast(scope, home);
   return tab && restored(client, scope, tab);
+}
+
+/** The window owns one closed page. Another client can change the latest history entry. */
+export async function reopenBrowserWindowPage(
+  client: QueryClient,
+  scope: BrowserScope,
+  tabId: string
+) {
+  try {
+    return restored(client, scope, await browserApi.reopenTab(scope, tabId));
+  } catch (error) {
+    if (
+      error instanceof BrowserApiError &&
+      (error.code === "browser_tab_not_found" || error.code === "browser_tab_not_reopenable")
+    )
+      return null;
+    throw error;
+  }
 }
 
 /** Returns one closed tab, for the view that explains why it is not open. */
@@ -366,11 +388,14 @@ export function useBrowserTabCommands({ workspaceId, computerId, profile }: Brow
       known: readonly BrowserTab[],
       window: Promise<boolean>,
       onAsk: ShowTab,
+      stillClosed: () => boolean,
       snapshot?: readonly BrowserTab[]
     ) => {
       const admitted = snapshot ? [...snapshot, ...known] : known;
-      const pending: Promise<boolean> = window
-        .then(last => last && closePersonalPages(client, scope, onAsk, admitted, snapshot))
+      const pending: Promise<string | null> = window
+        .then(last =>
+          last ? closePersonalPages(client, scope, onAsk, admitted, stillClosed, snapshot) : null
+        )
         .finally(() => unanswered.delete(pending));
       unanswered.set(pending, normalizeComputerId(scope.computerId));
       for (const tab of known) pageCloses(browserTabKey(scope, tab.tab_id), pending);
@@ -378,11 +403,8 @@ export function useBrowserTabCommands({ workspaceId, computerId, profile }: Brow
     },
     /** Keep control of the pages until the window closes or the daemon refuses the close. */
     closeWithWindow: (tabs: readonly BrowserTab[], window: Promise<boolean>, onAsk?: ShowTab) => {
-      const pending = window.then(
-        async closed =>
-          closed &&
-          (await closeBrowserTabs(client, scope, tabs, { leaving: true, onAsk })) &&
-          tabs.some(tab => tab.browser_profile !== "incognito")
+      const pending = window.then(closed =>
+        closed ? closeBrowserTabs(client, scope, tabs, { leaving: true, onAsk }) : null
       );
       for (const tab of tabs) pageCloses(browserTabKey(scope, tab.tab_id), pending);
       return pending;
