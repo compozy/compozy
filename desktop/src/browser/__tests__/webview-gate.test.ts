@@ -360,7 +360,7 @@ describe("product webview gate", () => {
     expect(item.cancel).not.toHaveBeenCalled();
     vi.advanceTimersByTime(60_000);
     expect(item.cancel).toHaveBeenCalledOnce();
-    expect(f.notice()).toMatchObject({ download_id: id, state: "failed" });
+    expect(f.notice()).toMatchObject({ download_id: id, state: "failed", reason: "expired" });
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -384,6 +384,7 @@ describe("product webview gate", () => {
     expect(item.resume.mock.calls.length).toBeGreaterThan(1);
     expect(item.cancel).toHaveBeenCalledOnce();
     expect(f.notice()).toMatchObject({ download_id: id, state: "failed" });
+    expect(f.notice()).not.toHaveProperty("reason");
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -399,6 +400,7 @@ describe("product webview gate", () => {
     cancel(f.event, id);
     expect(item.cancel).toHaveBeenCalledOnce();
     expect(f.notice()).toMatchObject({ download_id: id, state: "cancelled" });
+    expect(f.notice()).not.toHaveProperty("reason");
     expect(readdirSync(f.folder)).toEqual([]);
     expect(() => cancel(f.event, id)).toThrow("unavailable");
 

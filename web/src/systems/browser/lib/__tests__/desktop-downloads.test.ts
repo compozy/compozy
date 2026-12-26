@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { toast } from "@compozy/ui";
 import { expect, it, onTestFinished, vi } from "vitest";
 import type { BrowserDesktopBridge } from "../browser-desktop";
@@ -69,4 +70,44 @@ it("lists each transfer of a tab, and reports the result of a tab that closed", 
     expect.objectContaining({ id: "browser-download-two" })
   );
   expect(unsubscribe).toHaveBeenCalledOnce();
+});
+
+it("reports the transfer deadline in the list and after the tab closes", () => {
+  const previous = getLocalePreference();
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+    browserDownloadsStore.trigger.scopeEvicted();
+    setLocalePreference(previous);
+  });
+  const failed = vi.spyOn(toast, "error").mockReturnValue("failed");
+  const on = vi.fn<BrowserDesktopBridge["on"]>().mockReturnValue(vi.fn());
+  const release = subscribeDesktopDownloads(
+    {
+      authorize: vi.fn(),
+      pick: vi.fn(),
+      setDisplay: vi.fn(),
+      toggleDevTools: vi.fn(),
+      on,
+      showDownload: vi.fn(),
+    },
+    "tab"
+  );
+  const [, receive] = on.mock.calls[0]!;
+  const item = { tab_id: "tab", download_id: "one", filename: "report.pdf", received: 1, total: 3 };
+  setLocalePreference("en");
+  receive({ ...item, state: "failed", reason: "expired" });
+  const key = browserTabKey({}, "tab");
+  expect(browserDownloadsStore.getSnapshot().context.rows[key]?.[0]).toMatchObject({
+    status: "failed",
+    error: "The download reached the 30-minute limit. Start it again.",
+  });
+  expect(failed).not.toHaveBeenCalled();
+  receive({ ...item, download_id: "two", state: "progressing" });
+  release();
+  setLocalePreference("pt-BR");
+  receive({ ...item, download_id: "two", state: "failed", reason: "expired" });
+  expect(failed).toHaveBeenCalledExactlyOnceWith(
+    "O download atingiu o limite de 30 minutos. Inicie-o novamente.",
+    expect.objectContaining({ id: "browser-download-two" })
+  );
 });

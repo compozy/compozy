@@ -11,12 +11,12 @@ function bytes(value: unknown) {
   return count > 0 ? count : undefined;
 }
 
-function reportFile(bridge: BrowserDesktopBridge, { id, name, status }: BrowserDownloadRow) {
+function reportFile(bridge: BrowserDesktopBridge, { id, name, status, error }: BrowserDownloadRow) {
   const locale = getLocale();
   const options = { id: "browser-download-" + id, duration: 8000 };
   if (status === "failed") {
     toast.error(
-      m.browser_could_not_save_filename_to_downloads({ filename: name }, { locale }),
+      error ?? m.browser_could_not_save_filename_to_downloads({ filename: name }, { locale }),
       options
     );
     return;
@@ -66,6 +66,9 @@ export function subscribeDesktopDownloads(bridge: BrowserDesktopBridge, tab: str
       size,
       status: state === "completed" ? "done" : state === "kept" ? "kept" : "failed",
     };
+    if (state === "failed" && data.reason === "expired") {
+      row.error = m.browser_download_expired({}, { locale: getLocale() });
+    }
     browserDownloadsStore.trigger.fileChanged({ key, row });
     // A closed tab has no list.
     if (released && row.status !== "kept") reportFile(bridge, row);
