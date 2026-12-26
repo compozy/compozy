@@ -97,3 +97,29 @@ func (m *Service) startTerminalProcess(ctx context.Context, actor Actor, spec Pr
 	}
 	return proc, nil
 }
+
+func (m *Service) registerExec(ctx context.Context, item *session, spec ProcSpec, delivery *credentialDelivery) error {
+	processRecord, err := m.processRegistration(ctx, item, spec)
+	if err != nil {
+		cleanupErr := cleanupUnregisteredProcess(ctx, item.proc)
+		item.cancel()
+		if item.vt != nil {
+			cleanupErr = errors.Join(cleanupErr, item.vt.Close())
+		}
+		if delivery != nil {
+			delivery.finish(ctx, m, "terminal_registration_failed")
+			delivery.filter.close()
+		}
+		return errors.Join(err, cleanupErr)
+	}
+	if delivery != nil {
+		if spec.CredentialStdin {
+			// Start consumes the grant. Keep the writer in the drain for a possible late error.
+			m.credentialUses.Add(1)
+			item.stdin = delivery
+		}
+		delivery.finish(ctx, m, "")
+	}
+	item.processRecord = processRecord
+	return nil
+}

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -185,7 +184,7 @@ func (d *credentialDelivery) finish(ctx context.Context, m *Service, code string
 }
 
 func credentialName(name string) string {
-	if runtime.GOOS == "windows" {
+	if caseInsensitiveEnvironment {
 		return strings.ToUpper(name)
 	}
 	return name
