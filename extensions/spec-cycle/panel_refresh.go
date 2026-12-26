@@ -240,9 +240,10 @@ func (p *provider) refreshBadge(ctx context.Context, host hostAPI, key runKey) {
 		return
 	}
 	p.badgeMu.Lock()
-	defer p.badgeMu.Unlock()
 	p.scheduleBadgeRefresh(host, key, nextBadgeRefresh(&data))
-	if previous, exists := p.badges[key]; exists && previous == count {
+	previous, exists := p.badges[key]
+	p.badgeMu.Unlock()
+	if exists && previous == count {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -254,6 +255,8 @@ func (p *provider) refreshBadge(ctx context.Context, host hostAPI, key runKey) {
 		params.Tone = attention
 	}
 	err = host.Request(ctx, sdk.HostAPIMethod(contracts.HostAPIMethodPanelsBadge), params, &contracts.EmptyResult{})
+	p.badgeMu.Lock()
+	defer p.badgeMu.Unlock()
 	if err != nil {
 		if nextBadgeRefresh(&data).IsZero() {
 			p.scheduleBadgeRefresh(host, key, time.Now().Add(localRefresh))
@@ -288,6 +291,11 @@ type badgeRefresh struct {
 	at    time.Time
 }
 
+func (p *provider) startBadgeRefreshes(ctx context.Context) {
+	p.badgeCtx, p.badgeCancel = context.WithCancel(ctx)
+	p.badgeTimers = make(map[runKey]*badgeRefresh)
+}
+
 // scheduleBadgeRefresh is called with badgeMu held.
 func (p *provider) scheduleBadgeRefresh(host hostAPI, key runKey, at time.Time) {
 	if p.badgeTimers == nil {
@@ -312,18 +320,23 @@ func (p *provider) scheduleBadgeRefresh(host hostAPI, key runKey, at time.Time) 
 			return
 		}
 		delete(p.badgeTimers, key)
+		// Shutdown closes admission under the same lock before it waits.
+		p.badgeActive.Add(1)
 		p.badgeMu.Unlock()
+		defer p.badgeActive.Done()
 		p.refreshBadge(p.badgeCtx, host, key)
 	})
 }
 
 func (p *provider) stopBadgeRefreshes() {
 	p.badgeMu.Lock()
-	defer p.badgeMu.Unlock()
 	for _, pending := range p.badgeTimers {
 		pending.timer.Stop()
 	}
 	p.badgeTimers = nil
+	p.badgeMu.Unlock()
+	p.badgeCancel()
+	p.badgeActive.Wait()
 }
 
 func (p *provider) badgeCount(ctx context.Context, data *snapshot) int {

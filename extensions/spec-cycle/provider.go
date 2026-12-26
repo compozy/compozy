@@ -35,6 +35,8 @@ type provider struct {
 	badgeFlights map[runKey]chan struct{}
 	badges       map[runKey]int
 	badgeCtx     context.Context
+	badgeCancel  context.CancelFunc
+	badgeActive  sync.WaitGroup
 	badgeTimers  map[runKey]*badgeRefresh
 	attachMu     sync.Mutex
 	forge        forgeCache
@@ -133,7 +135,6 @@ func RunProvider(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer)
 	p := &provider{
 		dataRoot: os.Getenv("COMPOZY_EXTENSION_DATA_ROOT"), profile: os.Getenv("COMPOZY_EXTENSION_PROFILE_ID"),
 		views: make(map[string]*panelView), runs: make(map[runKey]*panelRun),
-		badgeCtx: ctx, badgeTimers: make(map[runKey]*badgeRefresh),
 	}
 	if p.dataRoot == "" || p.profile == "" {
 		return errors.New("spec-cycle: daemon extension data root and profile are required")
@@ -142,10 +143,12 @@ func RunProvider(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer)
 	if err != nil {
 		return fmt.Errorf("initialize Spec Cycle provider: %w", err)
 	}
+	p.startBadgeRefreshes(ctx)
+	defer p.stopBadgeRefreshes()
 	ext.OnReady(func(ctx context.Context, _ *sdk.HostAPI, _ sdk.ExtensionSession) error {
 		<-ctx.Done()
-		p.closeViews()
 		p.stopBadgeRefreshes()
+		p.closeViews()
 		return nil
 	})
 	if err := ext.Run(ctx); err != nil {

@@ -298,6 +298,12 @@ type forgeEntry struct {
 	failures      int
 }
 
+// unavailable marks only the caller's copy. A live waiter can refresh immediately.
+func (entry forgeEntry) unavailable() forgeEntry {
+	entry.failures = max(1, entry.failures)
+	return entry
+}
+
 type forgeCache struct {
 	flights map[forgeKey]chan struct{}
 	mu      sync.Mutex
@@ -316,9 +322,13 @@ func (c *forgeCache) begin(ctx context.Context, key forgeKey) (forgeEntry, chan 
 	for {
 		c.mu.Lock()
 		entry := c.entries[key]
-		if time.Now().Before(entry.until) || ctx.Err() != nil {
+		if time.Now().Before(entry.until) {
 			c.mu.Unlock()
 			return entry, nil
+		}
+		if ctx.Err() != nil {
+			c.mu.Unlock()
+			return entry.unavailable(), nil
 		}
 		done := c.flights[key]
 		if done == nil {
@@ -333,7 +343,7 @@ func (c *forgeCache) begin(ctx context.Context, key forgeKey) (forgeEntry, chan 
 		c.mu.Unlock()
 		select {
 		case <-ctx.Done():
-			return entry, nil
+			return entry.unavailable(), nil
 		case <-done:
 		}
 	}
@@ -350,15 +360,20 @@ func (c *forgeCache) read(ctx context.Context, key forgeKey, path string) forgeE
 	var pr forgePR
 	out, err := repositoryCommand(ctx, path, "gh", "pr", "view", strconv.Itoa(key.number),
 		"--json", "url,state,headRefOid,isDraft,reviewDecision,statusCheckRollup,latestReviews,mergedAt")
+	if err != nil || json.Unmarshal([]byte(out), &pr) != nil {
+		pr = forgePR{}
+	}
+	return c.finish(ctx, key, done, pr)
+}
+
+func (c *forgeCache) finish(ctx context.Context, key forgeKey, done chan struct{}, pr forgePR) forgeEntry {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	defer close(done)
 	delete(c.flights, key)
+	entry := c.entries[key]
 	if ctx.Err() != nil {
-		return entry
-	}
-	if err != nil || json.Unmarshal([]byte(out), &pr) != nil {
-		pr = forgePR{}
+		return entry.unavailable()
 	}
 	entry.update(pr, time.Now())
 	if c.entries == nil {

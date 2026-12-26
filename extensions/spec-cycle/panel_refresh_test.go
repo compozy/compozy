@@ -2,6 +2,7 @@ package speccycle
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -24,11 +25,15 @@ type refreshHost struct {
 	tokens       map[string]int64
 	afterUsage   func(string)
 	badgeUpdates chan int
+	publishBadge func(context.Context) error
 }
 
-func (h *refreshHost) Request(_ context.Context, method sdk.HostAPIMethod, params, result any) error {
+func (h *refreshHost) Request(ctx context.Context, method sdk.HostAPIMethod, params, result any) error {
 	switch method {
 	case sdk.HostAPIMethod(contracts.HostAPIMethodPanelsBadge):
+		if h.publishBadge != nil {
+			return h.publishBadge(ctx)
+		}
 		count := params.(contracts.PanelsBadgeParams).Count
 		h.badges = append(h.badges, count)
 		if h.badgeUpdates != nil {
@@ -61,11 +66,67 @@ func (h *refreshHost) Request(_ context.Context, method sdk.HostAPIMethod, param
 }
 
 func TestSpecCyclePanelRefresh(t *testing.T) {
+	t.Run("Should cancel active badge timers and join their callbacks before shutdown returns", func(t *testing.T) {
+		p := &provider{dataRoot: t.TempDir(), profile: "default"}
+		synctest.Test(t, func(t *testing.T) {
+			p.startBadgeRefreshes(t.Context())
+			started, release := make(chan struct{}), make(chan struct{})
+			canceled := make(chan error, 1)
+			blocked := &refreshHost{publishBadge: func(ctx context.Context) error {
+				close(started)
+				<-ctx.Done()
+				canceled <- ctx.Err()
+				<-release
+				return ctx.Err()
+			}}
+			other := &refreshHost{}
+			p.badgeMu.Lock()
+			p.scheduleBadgeRefresh(blocked, runKey{"ws", "active"}, time.Now())
+			p.scheduleBadgeRefresh(other, runKey{"ws", "pending"}, time.Now().Add(time.Minute))
+			p.badgeMu.Unlock()
+			<-started
+
+			p.refreshBadge(t.Context(), other, runKey{"ws", "independent"})
+			if !slices.Equal(other.badges, []int{0}) {
+				t.Errorf("unrelated badge updates = %v", other.badges)
+			}
+			stopped := make(chan struct{})
+			go func() {
+				p.stopBadgeRefreshes()
+				close(stopped)
+			}()
+			synctest.Wait()
+			select {
+			case err := <-canceled:
+				if !errors.Is(err, context.Canceled) || t.Context().Err() != nil {
+					t.Errorf("badge context = %v, provider context = %v", err, t.Context().Err())
+				}
+			default:
+				t.Error("shutdown did not cancel the active badge request")
+			}
+			select {
+			case <-stopped:
+				t.Error("shutdown returned while the badge callback still held the request")
+			default:
+			}
+			close(release)
+			<-stopped
+			if len(p.badgeFlights) != 0 || p.badgeTimers != nil {
+				t.Fatal("badge work survived shutdown")
+			}
+		})
+	})
+
 	t.Run("Should give one live waiter the next lookup after a canceled owner", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
-			var cache forgeCache
+			source := samplePanelSnapshot()
+			setReadyDelivery(&source)
 			key := forgeKey{"project", 418}
-			_, owner := cache.begin(t.Context(), key)
+			var expired forgeEntry
+			expired.update(source.PR, time.Now().Add(-2*time.Minute))
+			cache := forgeCache{entries: map[forgeKey]forgeEntry{key: expired}}
+			ctx, cancel := context.WithCancel(t.Context())
+			_, owner := cache.begin(ctx, key)
 			selected := make(chan chan struct{}, 2)
 			for range 2 {
 				go func() {
@@ -73,11 +134,26 @@ func TestSpecCyclePanelRefresh(t *testing.T) {
 					selected <- flight
 				}()
 			}
+			waiter := make(chan forgeEntry, 1)
+			go func() { waiter <- cache.read(ctx, key, "project") }()
 			synctest.Wait()
-			cache.mu.Lock()
-			delete(cache.flights, key)
-			close(owner)
-			cache.mu.Unlock()
+			cancel()
+			if waiting := <-waiter; waiting.failures == 0 || waiting.pr.HeadRefOid != "head" {
+				t.Fatalf("canceled waiter received the wrong freshness or checks: %+v", waiting)
+			}
+			if late := cache.read(ctx, key, "project"); late.failures == 0 || late.pr.HeadRefOid != "head" {
+				t.Fatalf("expired facts looked current after cancellation: %+v", late)
+			}
+			source.setForge(cache.finish(ctx, key, owner, forgePR{}))
+			delivery := derivePanel(&source).delivery
+			if delivery.ready || delivery.state != deliveryNoForge || !source.ForgeStaleSince.Equal(expired.readAt) ||
+				len(delivery.checks) != 1 || delivery.checks[0].Label != "Verify" {
+				t.Fatalf("canceled owner lost cached checks or allowed a merge: %+v", delivery)
+			}
+			if cached := cache.last(key); cached.failures != 0 || cached.pr.State != forgeOpen ||
+				!cached.until.Equal(expired.until) || !cached.readAt.Equal(expired.readAt) {
+				t.Fatalf("canceled owner changed the shared cache: %+v", cached)
+			}
 			synctest.Wait()
 			if len(selected) != 1 {
 				t.Fatalf("lookup owners after cancellation = %d, want 1", len(selected))
@@ -86,11 +162,10 @@ func TestSpecCyclePanelRefresh(t *testing.T) {
 			if replacement == nil || replacement == owner {
 				t.Fatal("waiting caller did not acquire a new lookup")
 			}
-			cache.mu.Lock()
-			cache.entries = map[forgeKey]forgeEntry{key: {until: time.Now().Add(time.Minute)}}
-			delete(cache.flights, key)
-			close(replacement)
-			cache.mu.Unlock()
+			source.setForge(cache.finish(t.Context(), key, replacement, source.PR))
+			if !derivePanel(&source).delivery.ready {
+				t.Fatal("the live owner's successful refresh did not restore merge instructions")
+			}
 			if next := <-selected; next != nil {
 				t.Fatal("a second caller repeated the successful lookup")
 			}
@@ -273,10 +348,8 @@ func TestSpecCyclePanelRefresh(t *testing.T) {
 		t.Setenv("PATH", bin)
 		writeForgeReply(t, bin, forgeOpen)
 		root := t.TempDir()
-		p := &provider{
-			dataRoot: t.TempDir(), profile: "default",
-			badgeCtx: t.Context(), badgeTimers: make(map[runKey]*badgeRefresh),
-		}
+		p := &provider{dataRoot: t.TempDir(), profile: "default"}
+		p.startBadgeRefreshes(t.Context())
 		t.Cleanup(p.stopBadgeRefreshes)
 		binding := attachment{Session: "sess-one", Workspace: "ws", Root: root, SpecDir: root}
 		if err := p.saveAttachment(t.Context(), binding); err != nil {
