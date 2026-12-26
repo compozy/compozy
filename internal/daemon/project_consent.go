@@ -61,7 +61,16 @@ func (s *bootState) resolveProjectConsent(ctx context.Context, ws *workspace.Res
 	}
 	grants := make([]config.ProjectDeclaration, 0, len(rows))
 	for _, r := range rows {
-		grants = append(grants, config.ProjectDeclaration{Kind: r.Kind, Source: r.Source, Name: r.Name, Digest: r.Digest, ApprovedAt: r.ApprovedAt})
+		grants = append(
+			grants,
+			config.ProjectDeclaration{
+				Kind:       r.Kind,
+				Source:     r.Source,
+				Name:       r.Name,
+				Digest:     r.Digest,
+				ApprovedAt: r.ApprovedAt,
+			},
+		)
 	}
 	ws.Config.ApplyProjectApprovals(ws.RootDir, ws.Agents, grants)
 	return nil
@@ -91,10 +100,21 @@ func collectProjectSkills(ws *workspace.ResolvedWorkspace) {
 }
 
 func projectApprovalRecord(item config.ProjectDeclaration) store.ProjectApproval {
-	return store.ProjectApproval{Kind: item.Kind, Source: item.Source, Name: item.Name, Digest: item.Digest, ApprovedAt: approvalTimestamp()}
+	return store.ProjectApproval{
+		Kind:       item.Kind,
+		Source:     item.Source,
+		Name:       item.Name,
+		Digest:     item.Digest,
+		ApprovedAt: approvalTimestamp(),
+	}
 }
 
-func (s *bootState) ChangeProjectConsent(ctx context.Context, profile, id string, item config.ProjectDeclaration, revoke bool) error {
+func (s *bootState) ChangeProjectConsent(
+	ctx context.Context,
+	profile, id string,
+	item config.ProjectDeclaration,
+	revoke bool,
+) error {
 	repo, ok := s.registry.(projectConsentStore)
 	if !ok {
 		return errors.New("daemon: project consent store is unavailable")
@@ -119,7 +139,10 @@ type projectHookCatalog struct {
 	state *bootState
 }
 
-func (c projectHookCatalog) CatalogForWorkspace(ctx context.Context, filter hooks.CatalogFilter) ([]hooks.CatalogEntry, error) {
+func (c projectHookCatalog) CatalogForWorkspace(
+	ctx context.Context,
+	filter hooks.CatalogFilter,
+) ([]hooks.CatalogEntry, error) {
 	active, err := c.Catalog(filter)
 	if err != nil || filter.WorkspaceID == "" || c.state.workspaceResolver == nil {
 		return active, err
@@ -141,11 +164,26 @@ func (c projectHookCatalog) CatalogForWorkspace(ctx context.Context, filter hook
 			continue
 		}
 		if filter.Event != "" && filter.Event != h.Event || filter.Source != nil && *filter.Source != h.Source ||
-			filter.Mode != "" && filter.Mode != h.Mode || filter.AgentName != "" && h.Matcher.AgentName != "" && h.Matcher.AgentName != filter.AgentName {
+			filter.Mode != "" &&
+				filter.Mode != h.Mode || filter.AgentName != "" && h.Matcher.AgentName != "" && h.Matcher.AgentName != filter.AgentName {
 			continue
 		}
-		active = append(active, hooks.CatalogEntry{ApprovalState: "waiting", Name: h.Name, Event: h.Event, Source: h.Source,
-			SkillSource: h.SkillSource, Mode: h.Mode, Required: h.Required, Priority: h.Priority, Timeout: h.Timeout, ExecutorKind: h.ExecutorKind, Matcher: h.Matcher})
+		active = append(
+			active,
+			hooks.CatalogEntry{
+				ApprovalState: "waiting",
+				Name:          h.Name,
+				Event:         h.Event,
+				Source:        h.Source,
+				SkillSource:   h.SkillSource,
+				Mode:          h.Mode,
+				Required:      h.Required,
+				Priority:      h.Priority,
+				Timeout:       h.Timeout,
+				ExecutorKind:  h.ExecutorKind,
+				Matcher:       h.Matcher,
+			},
+		)
 	}
 	return active, nil
 }

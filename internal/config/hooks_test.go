@@ -585,7 +585,14 @@ func TestHookDeclarationsReturnsEmptySliceForEmptyHooksSection(t *testing.T) {
 
 func TestProjectHookDigest(t *testing.T) {
 	t.Parallel()
-	h := hookspkg.HookDecl{Name: "one", Source: hookspkg.HookSourceConfig, Event: hookspkg.HookSessionPostCreate, Command: "script", Args: []string{"a", "b"}, Env: map[string]string{"TOKEN": "secret-value"}}
+	h := hookspkg.HookDecl{
+		Name:    "one",
+		Source:  hookspkg.HookSourceConfig,
+		Event:   hookspkg.HookSessionPostCreate,
+		Command: "script",
+		Args:    []string{"a", "b"},
+		Env:     map[string]string{"TOKEN": "secret-value"},
+	}
 	original := ProjectHookDigest(h)
 	if original == "" {
 		t.Fatal("empty digest")

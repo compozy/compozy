@@ -1052,8 +1052,10 @@ func runDaemonE2EAgentFallbackChain(t *testing.T) {
 		t.Fatalf("CLI agent create --fallback-route error = %v", err)
 	}
 	shown := agentDefinitionE2EInfo(t, ctx, harness, "seat-reviewer")
-	if len(shown.FallbackChain) != 1 || shown.FallbackChain[0].Provider != seatProvider || shown.FallbackChain[0].Model != "fallback-title-model" || shown.FallbackChain[0].CommandFingerprint !=
-		compozyconfig.CommandFingerprint(seatTwo) {
+	if len(shown.FallbackChain) != 1 || shown.FallbackChain[0].Provider != seatProvider ||
+		shown.FallbackChain[0].Model != "fallback-title-model" ||
+		shown.FallbackChain[0].CommandFingerprint !=
+			compozyconfig.CommandFingerprint(seatTwo) {
 		t.Fatalf("agent fallback_chain = %#v, want the seat-two route", shown.FallbackChain)
 	}
 
@@ -1280,7 +1282,14 @@ func TestDaemonE2ECheckInProposalPickCLI(t *testing.T) {
 			"-o",
 			"json",
 		)
-		dir := filepath.Join(harness.WorkspaceRoot, compozyconfig.DirName, compozyconfig.ProfilesDirName, compozyconfig.DefaultProfileDirName, compozyconfig.AgentsDirName, "pick-agent")
+		dir := filepath.Join(
+			harness.WorkspaceRoot,
+			compozyconfig.DirName,
+			compozyconfig.ProfilesDirName,
+			compozyconfig.DefaultProfileDirName,
+			compozyconfig.AgentsDirName,
+			"pick-agent",
+		)
 		if err := os.MkdirAll(filepath.Join(dir, "sources"), 0700); err != nil {
 			t.Fatal(err)
 		}

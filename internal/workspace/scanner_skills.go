@@ -13,6 +13,20 @@ import (
 	"github.com/compozy/compozy/internal/skillscan"
 )
 
+type skillCandidate struct {
+	name      string
+	dir       string
+	source    string
+	rootOrder int
+	layer     compozyconfig.WorkspaceDiscoverySource
+}
+
+type workspaceSkillRoot struct {
+	spec   compozyconfig.SkillRootSpec
+	source string
+	layer  compozyconfig.WorkspaceDiscoverySource
+}
+
 type workspaceSkillScan struct {
 	discovery skillscan.DirectoryResult
 	names     map[string]string

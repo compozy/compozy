@@ -440,7 +440,8 @@ Review this work.`
 		return state.agents[0]
 	}
 	agent := read()
-	if agent.Command != "project-provider" || agent.Permissions != "approve-all" || len(agent.Hooks) != 0 || agent.Prompt != "Review this work." {
+	if agent.Command != "project-provider" || agent.Permissions != "approve-all" || len(agent.Hooks) != 0 ||
+		agent.Prompt != "Review this work." {
 		t.Fatalf("waiting agent = %#v", agent)
 	}
 	grants := cfg.ProjectDeclarations(root)

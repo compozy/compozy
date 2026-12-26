@@ -18,7 +18,8 @@ var sensitiveHomeLocations = []string{
 }
 
 func (p permissionPolicy) guardsHomeEdits(mode compozyconfig.PermissionMode) bool {
-	return p.homeRoot != "" && (mode == compozyconfig.PermissionModeApproveEdits || mode == compozyconfig.PermissionModeAuto)
+	return p.homeRoot != "" &&
+		(mode == compozyconfig.PermissionModeApproveEdits || mode == compozyconfig.PermissionModeAuto)
 }
 
 func (p permissionPolicy) sensitiveHomeEdit(path string) bool {
@@ -47,7 +48,12 @@ func containsHomeLocation(location, path string) bool {
 	return err == nil && isWithinRoot(strings.ToLower(resolved), strings.ToLower(path))
 }
 
-func (p permissionPolicy) providerMode(modes []string, mode compozyconfig.PermissionMode, gateway bool, provider, reviewer string) string {
+func (p permissionPolicy) providerMode(
+	modes []string,
+	mode compozyconfig.PermissionMode,
+	gateway bool,
+	provider, reviewer string,
+) string {
 	if p.guardsHomeEdits(mode) {
 		if mode == compozyconfig.PermissionModeAuto && reviewer != "" && !planningMode(reviewer) {
 			for _, candidate := range modes {

@@ -54,7 +54,12 @@ func WithProjectOperator(ctx context.Context) context.Context {
 }
 
 type ProjectAgentRecorder interface {
-	RecordProjectAgentWrite(ctx context.Context, workspaceID, profileName string, before *config.AgentDef, after config.AgentDef) error
+	RecordProjectAgentWrite(
+		ctx context.Context,
+		workspaceID, profileName string,
+		before *config.AgentDef,
+		after config.AgentDef,
+	) error
 }
 
 var _ ProjectDeclarationService = (*service)(nil)
@@ -65,7 +70,10 @@ func projectOperator(ctx context.Context) bool {
 	return operator
 }
 
-func (s *service) currentProject(ctx context.Context, workspaceID, profileName string) (workspace.ResolvedWorkspace, error) {
+func (s *service) currentProject(
+	ctx context.Context,
+	workspaceID, profileName string,
+) (workspace.ResolvedWorkspace, error) {
 	r, ok := s.workspaceResolver.(projectResolver)
 	if !ok {
 		return workspace.ResolvedWorkspace{}, unavailableError(errors.New("settings: project resolver is unavailable"))
@@ -79,7 +87,10 @@ func (s *service) currentProject(ctx context.Context, workspaceID, profileName s
 	return r.ResolveForProfile(ctx, ws.ID, name)
 }
 
-func (s *service) ListProjectDeclarations(ctx context.Context, workspaceID, profileName string) ([]ProjectDeclaration, error) {
+func (s *service) ListProjectDeclarations(
+	ctx context.Context,
+	workspaceID, profileName string,
+) ([]ProjectDeclaration, error) {
 	ws, err := s.currentProject(ctx, workspaceID, profileName)
 	if err != nil {
 		return nil, err
@@ -87,17 +98,30 @@ func (s *service) ListProjectDeclarations(ctx context.Context, workspaceID, prof
 	return ws.Config.ProjectDeclarations(ws.RootDir), nil
 }
 
-func (s *service) ApproveProjectDeclaration(ctx context.Context, workspaceID, profileName, id, digest string) (ProjectDeclaration, error) {
+func (s *service) ApproveProjectDeclaration(
+	ctx context.Context,
+	workspaceID, profileName, id, digest string,
+) (ProjectDeclaration, error) {
 	return s.changeProjectDeclaration(ctx, workspaceID, profileName, id, digest, false)
 }
 
-func (s *service) RevokeProjectDeclaration(ctx context.Context, workspaceID, profileName, id string) (ProjectDeclaration, error) {
+func (s *service) RevokeProjectDeclaration(
+	ctx context.Context,
+	workspaceID, profileName, id string,
+) (ProjectDeclaration, error) {
 	return s.changeProjectDeclaration(ctx, workspaceID, profileName, id, "", true)
 }
 
-func (s *service) changeProjectDeclaration(ctx context.Context, workspaceID, profileName, id, digest string, revoke bool) (ProjectDeclaration, error) {
+func (s *service) changeProjectDeclaration(
+	ctx context.Context,
+	workspaceID, profileName, id, digest string,
+	revoke bool,
+) (ProjectDeclaration, error) {
 	if !projectOperator(ctx) {
-		return ProjectDeclaration{}, &ProjectDeclarationError{Code: "project_declaration_operator_only", Message: "Only the operator can change project consent."}
+		return ProjectDeclaration{}, &ProjectDeclarationError{
+			Code:    "project_declaration_operator_only",
+			Message: "Only the operator can change project consent.",
+		}
 	}
 	if s.projectConsent == nil {
 		return ProjectDeclaration{}, unavailableError(errors.New("settings: project consent is unavailable"))
@@ -110,13 +134,25 @@ func (s *service) changeProjectDeclaration(ctx context.Context, workspaceID, pro
 	match := func(d ProjectDeclaration) bool { return d.ID == id }
 	index := slices.IndexFunc(items, match)
 	if index < 0 {
-		return ProjectDeclaration{}, &ProjectDeclarationError{Code: "project_declaration_not_found", Message: "CompozyOS cannot find this declaration."}
+		return ProjectDeclaration{}, &ProjectDeclarationError{
+			Code:    "project_declaration_not_found",
+			Message: "CompozyOS cannot find this declaration.",
+		}
 	}
 	item := items[index]
 	if !revoke && item.Digest != digest {
-		return ProjectDeclaration{}, &ProjectDeclarationError{Code: "project_declaration_changed", Message: "The declaration changed. Review it again."}
+		return ProjectDeclaration{}, &ProjectDeclarationError{
+			Code:    "project_declaration_changed",
+			Message: "The declaration changed. Review it again.",
+		}
 	}
-	if err := s.projectConsent.ChangeProjectConsent(ctx, cmp.Or(ws.ProfileID, store.DefaultProfileID), ws.ID, item, revoke); err != nil {
+	if err := s.projectConsent.ChangeProjectConsent(
+		ctx,
+		cmp.Or(ws.ProfileID, store.DefaultProfileID),
+		ws.ID,
+		item,
+		revoke,
+	); err != nil {
 		return ProjectDeclaration{}, err
 	}
 	current, err := s.ListProjectDeclarations(ctx, ws.ID, profileName)
@@ -126,10 +162,18 @@ func (s *service) changeProjectDeclaration(ctx context.Context, workspaceID, pro
 	if i := slices.IndexFunc(current, match); i >= 0 {
 		return current[i], nil
 	}
-	return ProjectDeclaration{}, &ProjectDeclarationError{Code: "project_declaration_not_found", Message: "CompozyOS cannot find this declaration."}
+	return ProjectDeclaration{}, &ProjectDeclarationError{
+		Code:    "project_declaration_not_found",
+		Message: "CompozyOS cannot find this declaration.",
+	}
 }
 
-func (s *service) RecordProjectAgentWrite(ctx context.Context, workspaceID, profileName string, before *config.AgentDef, after config.AgentDef) error {
+func (s *service) RecordProjectAgentWrite(
+	ctx context.Context,
+	workspaceID, profileName string,
+	before *config.AgentDef,
+	after config.AgentDef,
+) error {
 	if !projectOperator(ctx) || workspaceID == "" || s.projectConsent == nil {
 		return nil
 	}
@@ -153,7 +197,13 @@ func (s *service) RecordProjectAgentWrite(ctx context.Context, workspaceID, prof
 	}
 	for _, item := range ws.Config.ProjectDeclarations(ws.RootDir) {
 		if item.Source == source && item.Name == d.Name && item.Kind == d.Kind && item.Digest == d.Digest {
-			return s.projectConsent.ChangeProjectConsent(ctx, cmp.Or(ws.ProfileID, store.DefaultProfileID), ws.ID, item, false)
+			return s.projectConsent.ChangeProjectConsent(
+				ctx,
+				cmp.Or(ws.ProfileID, store.DefaultProfileID),
+				ws.ID,
+				item,
+				false,
+			)
 		}
 	}
 	return nil
@@ -184,9 +234,18 @@ func (s *service) recordProjectConfigWrite(ctx context.Context, result *Mutation
 	}
 	ws, err := s.currentProject(ctx, result.WorkspaceID, result.ProfileName)
 	if err == nil {
-		err = s.projectConsent.ChangeProjectConsent(ctx, cmp.Or(ws.ProfileID, store.DefaultProfileID), ws.ID, *item, false)
+		err = s.projectConsent.ChangeProjectConsent(
+			ctx,
+			cmp.Or(ws.ProfileID, store.DefaultProfileID),
+			ws.ID,
+			*item,
+			false,
+		)
 	}
 	if err != nil {
-		result.Warnings = append(result.Warnings, "CompozyOS saved the declaration but could not apply consent. Review it again.")
+		result.Warnings = append(
+			result.Warnings,
+			"CompozyOS saved the declaration but could not apply consent. Review it again.",
+		)
 	}
 }

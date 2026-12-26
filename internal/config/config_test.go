@@ -900,7 +900,8 @@ command = "sample-hook"
 	}
 	cfg := load(project)
 	pending := cfg.ProjectDeclarations(root)
-	if len(pending) != 3 || len(cfg.Hooks.Declarations) != 0 || cfg.Permissions.Mode != PermissionModeApproveAll || cfg.Providers["claude"].Command != "project-provider" {
+	if len(pending) != 3 || len(cfg.Hooks.Declarations) != 0 || cfg.Permissions.Mode != PermissionModeApproveAll ||
+		cfg.Providers["claude"].Command != "project-provider" {
 		t.Fatalf("waiting declarations = %#v", pending)
 	}
 	for _, d := range pending {
@@ -924,7 +925,8 @@ command = "sample-hook"
 		t.Fatalf("written declarations = %+v", declarations)
 	}
 	for _, d := range declarations {
-		if d.MatchesConfigPath(path) != (d.Kind == "provider") || d.MatchesConfigPath([]string{"providers", "claude", "models", "default"}) ||
+		if d.MatchesConfigPath(path) != (d.Kind == "provider") ||
+			d.MatchesConfigPath([]string{"providers", "claude", "models", "default"}) ||
 			d.MatchesConfigPath([]string{"providers", "other", "command"}) {
 			t.Fatalf("unexpected path match for %+v", d)
 		}
@@ -935,7 +937,8 @@ command = "sample-hook"
 	}
 	cfg = load("# comment\n" + project)
 	cfg.ApplyProjectApprovals(root, nil, pending)
-	if len(cfg.Hooks.Declarations) != 1 || cfg.Extensions.Trust.AllowUnverified || len(cfg.Skills.AllowedMarketplaceHooks) != 0 {
+	if len(cfg.Hooks.Declarations) != 1 || cfg.Extensions.Trust.AllowUnverified ||
+		len(cfg.Skills.AllowedMarketplaceHooks) != 0 {
 		t.Fatal("approval must preserve user trust policy and activate the reviewed hook")
 	}
 	cfg = load(strings.Replace(project, "sample-hook", "changed-hook", 1))
@@ -958,7 +961,8 @@ session_env = { PROJECT_LABEL = "env:PROJECT_LABEL" }
 	const routes = "[[agents.overrides.coder.fallback_chain]]" + route + "[[roles.auto_title.fallback_chain]]" + route
 	cfg = load(routes)
 	pending = cfg.ProjectDeclarations(root)
-	if len(pending) != 2 || cfg.EffectiveAgentFallbackChain(AgentDef{Name: "coder"})[0].Command != "project-route" || cfg.Roles.AutoTitle.FallbackChain[0].Command != "project-route" {
+	if len(pending) != 2 || cfg.EffectiveAgentFallbackChain(AgentDef{Name: "coder"})[0].Command != "project-route" ||
+		cfg.Roles.AutoTitle.FallbackChain[0].Command != "project-route" {
 		t.Fatal("waiting fallback lost launch settings")
 	}
 	cfg = load(strings.ReplaceAll(routes, "secondary", "replacement"))

@@ -228,7 +228,11 @@ func (p permissionPolicy) decide(
 	if request.ToolCall.Kind != nil && *request.ToolCall.Kind == acpsdk.ToolKindEdit && p.guardsHomeEdits(p.mode) {
 		for _, path := range paths {
 			if p.sensitiveHomeEdit(path) {
-				if decision, matched := p.ruleDecision(request, paths); providerRequest && matched && decision == decisionRejectOnce {
+				if decision, matched := p.ruleDecision(
+					request,
+					paths,
+				); providerRequest && matched &&
+					decision == decisionRejectOnce {
 					return decision, false, permissionSourceRule
 				}
 				return decisionPending, true, permissionSourcePolicy

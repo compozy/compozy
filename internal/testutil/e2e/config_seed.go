@@ -309,7 +309,16 @@ func ApproveProjectFiles(t testing.TB, home compozyconfig.HomePaths, root string
 	var rows []store.ProjectApproval
 	for _, d := range ws.Config.ProjectDeclarations(ws.RootDir) {
 		if selected[d.Source] {
-			rows = append(rows, store.ProjectApproval{Kind: d.Kind, Source: d.Source, Name: d.Name, Digest: d.Digest, ApprovedAt: time.Now().UTC()})
+			rows = append(
+				rows,
+				store.ProjectApproval{
+					Kind:       d.Kind,
+					Source:     d.Source,
+					Name:       d.Name,
+					Digest:     d.Digest,
+					ApprovedAt: time.Now().UTC(),
+				},
+			)
 		}
 	}
 	if err := db.SaveProjectApprovals(ctx, store.DefaultProfileID, ws.ID, rows, false); err != nil {
