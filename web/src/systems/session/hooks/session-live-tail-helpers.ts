@@ -112,6 +112,10 @@ export function expandTranscriptPatches(
   entries: NormalizedSessionTranscriptEntry[]
 ): NormalizedSessionTranscriptEntry[] | null {
   if (!entries.some(entry => entry.parts_patch)) return entries;
+  const previousByStart = new Map<number, NormalizedSessionTranscriptEntry>();
+  for (const previous of data?.pages[0]?.entries ?? []) {
+    previousByStart.set(previous.start_sequence, previous);
+  }
   const expanded: NormalizedSessionTranscriptEntry[] = [];
   for (const entry of entries) {
     const { parts_patch: patch, ...full } = entry;
@@ -119,9 +123,7 @@ export function expandTranscriptPatches(
       expanded.push(entry);
       continue;
     }
-    const previous = data?.pages[0]?.entries.find(
-      item => item.start_sequence === entry.start_sequence
-    );
+    const previous = previousByStart.get(entry.start_sequence);
     if (
       !previous ||
       previous.message.id !== entry.message.id ||
