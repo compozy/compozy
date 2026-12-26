@@ -31,6 +31,8 @@ import type { SessionStreamEventSourceFactory } from "./use-session-live-tail";
  * The transcript reopens at the durable cursor when the prompt settles.
  */
 export const PROMPT_POST_CONTROL_POLL_MS = 3_000;
+// The POST streams permission requests. Blocking questions need a separate read of the broker.
+const PROMPT_POST_CLARIFICATION_POLL_MS = 1_000;
 
 type RuntimeSessionDetailPlan = {
   useDetailQuery: boolean;
@@ -238,7 +240,7 @@ export function useSessionRuntimeExtensions({
   });
   const clarifications = useSessionClarifications(workspaceId, sessionId, {
     enabled: liveTailEnabled,
-    refetchInterval: controlInterval,
+    refetchInterval: controlPolling ? PROMPT_POST_CLARIFICATION_POLL_MS : false,
   });
   const inputs = useSessionInputs(workspaceId, sessionId, {
     enabled: liveTailEnabled,

@@ -135,3 +135,12 @@ In a 320px pane with all four decisions enabled, inspect a long subject with the
 1. Request file access. Check that the dock displays the path once.
 2. Request permission for a command with a separate resource. Check that both remain visible.
 3. Open the decline menu from its grouped button. Check that both decline decisions remain available.
+
+### Decisions during a prompt stream
+
+1. Send a prompt that requests a permission and then a clarification. Keep the session visible.
+2. Confirm that the permission appears when its prompt frame arrives. Answer it.
+3. Check the network log. The Web requests pending clarifications once a second while the prompt streams.
+4. Confirm that the dock shows the question on the next response. Answer the question.
+5. Confirm that session detail and queue requests keep their three-second interval during the stream.
+6. After the prompt ends, confirm that the transcript resumes and the periodic clarification requests stop.
