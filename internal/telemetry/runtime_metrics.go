@@ -72,7 +72,9 @@ func (p runtimeProducer) Produce(ctx context.Context) ([]metricdata.ScopeMetrics
 	if len(scopes) > 0 {
 		scopes[0].Metrics = append(scopes[0].Metrics, pauses)
 	} else {
-		scopes = []metricdata.ScopeMetrics{{Scope: instrumentation.Scope{Name: runtimeScope}, Metrics: []metricdata.Metrics{pauses}}}
+		scopes = []metricdata.ScopeMetrics{
+			{Scope: instrumentation.Scope{Name: runtimeScope}, Metrics: []metricdata.Metrics{pauses}},
+		}
 	}
 	return scopes, err
 }

@@ -76,7 +76,12 @@ func (r *goalSessionOutboxRelay) Run(ctx context.Context) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
-		if err := profiling.Operation(ctx, "goal.outbox", r.DeliverPending); err != nil && !errors.Is(err, context.Canceled) {
+		if err := profiling.Operation(
+			ctx,
+			"goal.outbox",
+			r.DeliverPending,
+		); err != nil &&
+			!errors.Is(err, context.Canceled) {
 			r.runtimeLogger().WarnContext(ctx, "daemon: relay Goal session outbox", "error", err)
 		}
 		select {

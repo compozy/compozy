@@ -103,9 +103,17 @@ func (s *sanitizer) metric(in metricdata.Metrics) (metricdata.Metrics, bool) {
 	conforms := false
 	switch typed := in.Data.(type) {
 	case metricdata.Sum[int64]:
-		data, conforms = sanitizeSum(typed, attrs), registered.kind == kindCounter && typed.IsMonotonic || registered.kind == kindUpDown && !typed.IsMonotonic
+		data, conforms = sanitizeSum(
+			typed,
+			attrs,
+		), registered.kind == kindCounter && typed.IsMonotonic ||
+			registered.kind == kindUpDown && !typed.IsMonotonic
 	case metricdata.Sum[float64]:
-		data, conforms = sanitizeSum(typed, attrs), registered.kind == kindCounter && typed.IsMonotonic || registered.kind == kindUpDown && !typed.IsMonotonic
+		data, conforms = sanitizeSum(
+			typed,
+			attrs,
+		), registered.kind == kindCounter && typed.IsMonotonic ||
+			registered.kind == kindUpDown && !typed.IsMonotonic
 	case metricdata.Gauge[int64]:
 		data, conforms = sanitizeGauge(typed, attrs), registered.kind == kindGauge
 	case metricdata.Gauge[float64]:

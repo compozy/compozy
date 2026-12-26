@@ -149,7 +149,11 @@ func TestSlowRequestLog(t *testing.T) {
 			})
 			t.Cleanup(func() { SetSlowRequestThreshold(0); SetSlowRequestObserver(nil) })
 			var logs bytes.Buffer
-			log := RequestLog{Logger: slog.New(slog.NewTextHandler(&logs, nil)), Message: "request", Surface: SurfaceHTTP}
+			log := RequestLog{
+				Logger:  slog.New(slog.NewTextHandler(&logs, nil)),
+				Message: "request",
+				Surface: SurfaceHTTP,
+			}
 			engine := gin.New()
 			engine.Use(log.Middleware())
 			engine.GET("/items/:id", func(c *gin.Context) {
@@ -159,12 +163,22 @@ func TestSlowRequestLog(t *testing.T) {
 				c.String(http.StatusOK, "ok")
 			})
 			rec := httptest.NewRecorder()
-			engine.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/items/private-id?key=private-key", http.NoBody))
+			engine.ServeHTTP(
+				rec,
+				httptest.NewRequestWithContext(
+					t.Context(),
+					http.MethodGet,
+					"/items/private-id?key=private-key",
+					http.NoBody,
+				),
+			)
 			if rec.Code != http.StatusOK || rec.Body.String() != "ok" {
 				t.Fatalf("response = %d %q", rec.Code, rec.Body.String())
 			}
 			if tc.slow {
-				if calls != 1 || !strings.Contains(logs.String(), "level=INFO") || !strings.Contains(logs.String(), "/items/:id") || strings.Contains(logs.String(), "private-") {
+				if calls != 1 || !strings.Contains(logs.String(), "level=INFO") ||
+					!strings.Contains(logs.String(), "/items/:id") ||
+					strings.Contains(logs.String(), "private-") {
 					t.Fatalf("calls = %d, log = %q", calls, logs.String())
 				}
 			} else if calls != 0 || logs.Len() != 0 {

@@ -77,7 +77,12 @@ func (r *modelCatalogRuntime) startDynamicRefreshLoop() {
 				case <-r.ctx.Done():
 					return
 				case <-ticker.C():
-					profiling.Do(r.ctx, func(context.Context) { r.refreshDynamicSourcesInBackground() }, "operation", "models.refresh")
+					profiling.Do(
+						r.ctx,
+						func(context.Context) { r.refreshDynamicSourcesInBackground() },
+						"operation",
+						"models.refresh",
+					)
 				}
 			}
 		}()

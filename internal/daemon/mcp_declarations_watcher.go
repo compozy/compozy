@@ -176,7 +176,11 @@ func runAgentConfigWatcher(ctx context.Context, state *bootState, interval time.
 		case <-ticker.C:
 			// Policy reads overlay current authored definitions on published records. Full
 			// agent/skill publication may block independently without delaying this observer.
-			err := profiling.Operation(ctx, "agent.config", func(ctx context.Context) error { _, err := state.workspaceResolver.PollAgentConfig(ctx); return err })
+			err := profiling.Operation(
+				ctx,
+				"agent.config",
+				func(ctx context.Context) error { _, err := state.workspaceResolver.PollAgentConfig(ctx); return err },
+			)
 			if err != nil && ctx.Err() == nil && state.logger != nil {
 				state.logger.DebugContext(ctx, "daemon: agent policy refresh deferred")
 			}

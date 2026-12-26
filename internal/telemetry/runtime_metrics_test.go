@@ -32,9 +32,15 @@ func TestRuntimeMetrics(t *testing.T) {
 		attrs := attribute.NewSet(attribute.String("go.memory.type", "stack"), attribute.String("prompt", "private"))
 		bad := attribute.NewSet(attribute.String("go.memory.type", "private"))
 		in := handBuiltMetrics(
-			metricdata.Metrics{Name: "go.memory.used", Data: metricdata.Sum[int64]{DataPoints: []metricdata.DataPoint[int64]{{Attributes: attrs}, {Attributes: bad}}}},
+			metricdata.Metrics{
+				Name: "go.memory.used",
+				Data: metricdata.Sum[int64]{
+					DataPoints: []metricdata.DataPoint[int64]{{Attributes: attrs}, {Attributes: bad}},
+				},
+			},
 			metricdata.Metrics{Name: telemetry.MetricSQLiteMemory, Data: pointOfType[int64](typeGauge, attrs)},
-			metricdata.Metrics{Name: "go.unknown", Data: pointOfType[int64](typeGauge, attrs)})
+			metricdata.Metrics{Name: "go.unknown", Data: pointOfType[int64](typeGauge, attrs)},
+		)
 		if err := h.exporter.Export(t.Context(), in); err != nil {
 			t.Fatal(err)
 		}
@@ -44,7 +50,8 @@ func TestRuntimeMetrics(t *testing.T) {
 			t.Fatalf("memory points = %v", points)
 		}
 		sqlite := findMetric(t, out, telemetry.MetricSQLiteMemory)
-		if len(out.ScopeMetrics[0].Metrics) != 2 || sqlite.Unit != "By" || sqlite.Data.(metricdata.Gauge[int64]).DataPoints[0].Attributes.Len() != 0 {
+		if len(out.ScopeMetrics[0].Metrics) != 2 || sqlite.Unit != "By" ||
+			sqlite.Data.(metricdata.Gauge[int64]).DataPoints[0].Attributes.Len() != 0 {
 			t.Fatal("unexpected SQLite metric or unknown instrument")
 		}
 	})

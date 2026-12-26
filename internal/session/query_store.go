@@ -113,7 +113,11 @@ func (r *queryStoreRuntime) sweep(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := profiling.Operation(context.WithoutCancel(ctx), "session.query.sweep", r.pool.CloseExpired); err != nil {
+			if err := profiling.Operation(
+				context.WithoutCancel(ctx),
+				"session.query.sweep",
+				r.pool.CloseExpired,
+			); err != nil {
 				r.logger.WarnContext(ctx, "session: sweep read-only query store pool", "error", err)
 			}
 		}

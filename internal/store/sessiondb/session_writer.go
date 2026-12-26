@@ -51,7 +51,12 @@ func (s *SessionDB) writerLoop() {
 	var backfillPending bool
 	write := func(request sessionWriteRequest) {
 		var weight int
-		profiling.Do(s.writerCtx, func(context.Context) { pending, weight = s.writePendingChunks(request) }, "operation", "session.write")
+		profiling.Do(
+			s.writerCtx,
+			func(context.Context) { pending, weight = s.writePendingChunks(request) },
+			"operation",
+			"session.write",
+		)
 		if weight > 0 {
 			writesUntilCheckpoint -= weight
 			backfillPending = false
@@ -83,7 +88,11 @@ func (s *SessionDB) writerLoop() {
 			}
 			backfillPending = false
 			writesUntilCheckpoint = firstCheckpoint
-			if !profiling.Operation(s.writerCtx, "session.wal", func(context.Context) bool { return s.checkpointWAL() }) {
+			if !profiling.Operation(
+				s.writerCtx,
+				"session.wal",
+				func(context.Context) bool { return s.checkpointWAL() },
+			) {
 				retryDelay = 0
 				continue
 			}
@@ -109,7 +118,12 @@ func (s *SessionDB) passiveCheckpointLoop() {
 		case <-s.writerCtx.Done():
 			return
 		case <-s.checkpointWake:
-			if err := profiling.Operation(s.writerCtx, "session.wal.passive", func(ctx context.Context) error { return s.passiveCheckpoint(ctx, sessionCheckpointSlots) }); err != nil && s.writerCtx.Err() == nil {
+			if err := profiling.Operation(
+				s.writerCtx,
+				"session.wal.passive",
+				func(ctx context.Context) error { return s.passiveCheckpoint(ctx, sessionCheckpointSlots) },
+			); err != nil &&
+				s.writerCtx.Err() == nil {
 				if errors.Is(err, errSessionCheckpointDeferred) {
 					slog.Default().
 						DebugContext(s.writerCtx, "store: passive session wal checkpoint deferred")

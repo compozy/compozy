@@ -168,7 +168,12 @@ func (m *runtimeMemoryMonitor) run(
 		case <-ctx.Done():
 			return
 		case <-ticker.C():
-			profiling.Do(ctx, func(context.Context) { m.capture(runtimeMemoryPhasePeriodic, true) }, "operation", "runtime.memory")
+			profiling.Do(
+				ctx,
+				func(context.Context) { m.capture(runtimeMemoryPhasePeriodic, true) },
+				"operation",
+				"runtime.memory",
+			)
 		}
 	}
 }
