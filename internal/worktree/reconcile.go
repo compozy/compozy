@@ -215,9 +215,7 @@ func (s *Service) recoverInterruptedCreate(
 		if err != nil {
 			return err
 		}
-		if current == nil || current.ID != item.ID || current.ProfileID != item.ProfileID ||
-			current.State != StatePending || current.PendingPhase != item.PendingPhase ||
-			current.ExtensionOwner != item.ExtensionOwner || !current.CreatedAt.Equal(item.CreatedAt) {
+		if !samePendingChild(current, item) {
 			return nil
 		}
 		item = *current
@@ -235,6 +233,12 @@ func (s *Service) recoverInterruptedCreate(
 		rollbackErr = s.rollbackCreate(ctx, workspace, commonDir, item)
 	}
 	return s.recordCreateFailure(ctx, item, errCreationInterrupted, rollbackErr)
+}
+
+func samePendingChild(current *Worktree, item Worktree) bool {
+	return current != nil && current.ID == item.ID && current.ProfileID == item.ProfileID &&
+		current.State == StatePending && current.PendingPhase == item.PendingPhase &&
+		current.ExtensionOwner == item.ExtensionOwner && current.CreatedAt.Equal(item.CreatedAt)
 }
 
 func (s *Service) restoreMissing(ctx context.Context, workspace Workspace, item Worktree) error {
