@@ -857,6 +857,29 @@ func TestSeed(t *testing.T) {
 		}
 	})
 
+	t.Run("Should collect abandoned capture files after a restart", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("a", "original")
+		f.commit()
+		f.capture("")
+		dir := f.store.shadow(f.root).dir
+		scratch, err := os.MkdirTemp(dir, captureScratch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(scratch, "0"), []byte("private copy"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		reopened := NewStore(f.store.dir)
+		if err := reopened.Prune(t.Context(), 24*time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(scratch); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("abandoned capture survived the sweep: %v", err)
+		}
+	})
+
 	t.Run("Should collect a shadow again only after a change", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)

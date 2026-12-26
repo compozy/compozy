@@ -260,7 +260,7 @@ func checkAncestors(root *os.Root, name string, dirs map[string]bool) (string, e
 }
 
 func (s *Store) writeTree(ctx context.Context, c checkout, files inventory) (capturedTree, error) {
-	scratch, err := os.MkdirTemp(c.shadow.dir, "capture-")
+	scratch, err := os.MkdirTemp(c.shadow.dir, captureScratch)
 	if err != nil {
 		return capturedTree{}, err
 	}
