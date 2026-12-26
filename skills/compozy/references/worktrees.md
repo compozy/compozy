@@ -74,7 +74,10 @@ Boot reconciliation settles an interrupted record the same way. `git worktree ad
 failure instead leaves a usable `ready` record with `setup_state=failed`.
 `compozy worktree cancel <ref>` applies only while creation is pending.
 
-A retry with the same child worktree ID uses the first recorded base commit, even after the caller changes branches.
+Retry a child worktree with the same ID and base. With `caller_head`, the first recorded commit survives a change of branch.
+Before the first session receipt, a different explicit Git ref returns `worktree_name_taken`.
+If Git finished before the daemon recorded the checkout, recovery verifies its identity, branch, commit and files.
+The daemon reuses a clean checkout and sets `setup_state=failed` to indicate interrupted setup.
 Recovery and guarded discard preserve an interrupted checkout with modified, untracked or ignored files.
 They also preserve it when Git cannot verify its identity or status.
 

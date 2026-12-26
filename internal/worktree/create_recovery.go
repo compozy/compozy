@@ -101,7 +101,7 @@ func (s *Service) retryCreationArtifacts(
 				item.Path,
 			)
 		}
-		if err := s.requireCleanCreationRollback(ctx, commonDir, item); err != nil {
+		if _, err := s.cleanCreationGitDir(ctx, commonDir, item); err != nil {
 			return err
 		}
 		if err := s.removeCreatedCheckout(ctx, workspace.Root, commonDir, item.Path, 2); err != nil {
@@ -124,47 +124,97 @@ func (s *Service) retryCreationArtifacts(
 	return nil
 }
 
-// An initializing lock proves that Git stopped during creation. It cannot
-// establish that nobody saved files there after the interruption.
-func (s *Service) requireCleanCreationRollback(ctx context.Context, commonDir string, item Worktree) error {
+// Git can finish and release its add lock before the daemon records PhaseCopy.
+// Only a pending child still reserves the path and branch. Recover it in place.
+func (s *Service) recoverCompletedChildCheckout(
+	ctx context.Context, workspace Workspace, commonDir string, item Worktree,
+) (bool, error) {
+	if item.State != StatePending || item.PendingPhase != PhaseCheckout || item.ExtensionOwner == "" ||
+		!item.CreatedBranch || item.CreatedHead == "" {
+		return false, nil
+	}
+	entries, err := s.readWorktreeList(ctx, workspace.Root, commonDir)
+	if err != nil {
+		return false, err
+	}
+	for _, entry := range entries {
+		if filepath.Clean(entry.Path) != filepath.Clean(item.Path) || entry.Locked {
+			continue
+		}
+		if entry.Main || entry.Detached || entry.Prunable ||
+			entry.Branch != item.Branch || entry.HeadSHA != item.CreatedHead {
+			return false, errCheckoutReplaced
+		}
+		return true, s.completeChildRegistration(ctx, workspace, commonDir, item)
+	}
+	return false, nil
+}
+
+func (s *Service) completeChildRegistration(
+	ctx context.Context, workspace Workspace, commonDir string, item Worktree,
+) error {
+	if err := s.validateCreatePath(ctx, workspace, item.Path, false, item.ID); err != nil {
+		return err
+	}
+	gitDir, err := s.cleanCreationGitDir(ctx, commonDir, item)
+	if err != nil {
+		return err
+	}
+	if gitDir == "" {
+		return errCheckoutReplaced
+	}
+	item.GitDir = gitDir
+	_, placementRoot := s.worktreeSettings(workspace)
+	if err := s.recordPendingBranchBase(ctx, workspace, &item, placementRoot, false); err != nil {
+		return err
+	}
+	if err := s.setPending(ctx, &item, PhaseCopy); err != nil {
+		return err
+	}
+	return s.completeInterruptedCheckout(ctx, item)
+}
+
+// Verify local files as well as the Git registration before adoption or rollback.
+// An absent directory has no identity and only permits cleanup of a stale registration.
+func (s *Service) cleanCreationGitDir(ctx context.Context, commonDir string, item Worktree) (string, error) {
 	info, err := os.Lstat(item.Path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return "", nil
 	}
 	if err != nil {
-		return fmt.Errorf("%w: inspect incomplete checkout: %w", ErrSafetyCheckFailed, err)
+		return "", fmt.Errorf("%w: inspect incomplete checkout: %w", ErrSafetyCheckFailed, err)
 	}
 	if !info.IsDir() {
-		return errCheckoutReplaced
+		return "", errCheckoutReplaced
 	}
 	identity, err := s.validateAdoptionIdentity(ctx, item.Path, commonDir)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrSafetyCheckFailed, err)
+		return "", fmt.Errorf("%w: %w", ErrSafetyCheckFailed, err)
 	}
 	if item.GitDir != "" && identity.adminGitDir != item.GitDir {
-		return errCheckoutReplaced
+		return "", errCheckoutReplaced
 	}
 	raw, stderr, err := s.runner.Run(ctx, item.Path, "status", "--porcelain=v2", "--branch",
 		"--untracked-files=all", "--ignore-submodules=none", "--ignored=matching", "-z")
 	if err != nil {
-		return fmt.Errorf("%w: inspect incomplete checkout: %w", ErrStatusUnreadable, err)
+		return "", fmt.Errorf("%w: inspect incomplete checkout: %w", ErrStatusUnreadable, err)
 	}
 	// Git can succeed with a warning when it cannot inspect a directory.
 	if len(bytes.TrimSpace(stderr)) != 0 {
-		return ErrStatusUnreadable
+		return "", ErrStatusUnreadable
 	}
 	status, err := ParseStatusV2(raw)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrStatusUnreadable, err)
+		return "", fmt.Errorf("%w: %w", ErrStatusUnreadable, err)
 	}
 	if status.Branch != item.Branch || item.CreatedHead == "" || status.HeadSHA != item.CreatedHead {
-		return errCheckoutReplaced
+		return "", errCheckoutReplaced
 	}
 	// Normal dirty counts exclude ignored files. A rollback would erase them too.
 	if status.DirtyFiles != 0 || bytes.Contains(raw, []byte("\x00! ")) {
-		return ErrDirtyRequiresForce
+		return "", ErrDirtyRequiresForce
 	}
-	return nil
+	return identity.adminGitDir, nil
 }
 
 // retryCreatedBranchRollback deletes the minted branch only while it still

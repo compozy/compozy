@@ -323,8 +323,11 @@ Declare `sessions/children/create` para criar uma sessão filha durante uma cham
 
 Omita `worktree` para compartilhar a cópia de trabalho da sessão pai. Para criar outra cópia, informe `worktree: { id, name, branch, base }` com um ID que você possa reutilizar em outra tentativa. Defina `base` como `"caller_head"` para começar no commit atual da sessão pai, mesmo com HEAD desanexado, ou passe uma referência do Git. A resposta contém ID do worktree, caminho, branch, commit de base e total de arquivos sem commit na cópia do chamador. A criação da sessão filha ignora a lista de arquivos para cópia na preparação do worktree e preserva as alterações do chamador. Se a sessão não for aceita, o host remove a cópia de trabalho limpa criada por essa chamada. Se o Git não conseguir verificar ou remover a cópia com segurança, o host informará o caminho para recuperação. Uma nova tentativa pode reutilizar a cópia da mesma extensão e do mesmo perfil se ID, nome e branch coincidirem.
 
-Se a criação do checkout falhar ou parar depois que o host registrar o ID, reutilize esse ID.
-O host mantém o primeiro commit de base mesmo se a sessão pai avançar.
+Se a criação falhar ou parar após o registro do ID, reutilize esse ID e a mesma `base`.
+Com `caller_head`, o host mantém o primeiro commit de base mesmo se a sessão pai avançar.
+Antes do primeiro recibo da sessão, uma referência explícita do Git diferente retorna `worktree_name_taken`.
+Se o Git concluiu o checkout antes de uma reinicialização, o host verifica a identidade, a branch, o commit e os arquivos.
+O host reutiliza um checkout limpo e marca a preparação como interrompida.
 Uma nova tentativa ou um descarte protegido preserva o checkout se houver arquivos modificados, não rastreados ou ignorados.
 O host também preserva o checkout se o Git não conseguir verificar a identidade ou o estado dele.
 

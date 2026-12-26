@@ -180,8 +180,8 @@ func (s *Service) completeInterruptedCheckout(ctx context.Context, item Worktree
 	return nil
 }
 
-// recoverInterruptedCreate rolls back an interrupted creation and records it
-// failed. The record keeps an incomplete rollback, and the next boot retries it.
+// recoverInterruptedCreate recovers a completed child or rolls back an interrupted creation.
+// The record keeps an incomplete rollback, and the next boot retries it.
 // When the checkout was found gone, that is rechecked under the lock so a
 // checkout that appeared meanwhile is left for the next boot to classify.
 func (s *Service) recoverInterruptedCreate(
@@ -208,6 +208,22 @@ func (s *Service) recoverInterruptedCreate(
 	}
 	var rollbackErr error
 	if item.ExtensionOwner != "" {
+		current, err := s.store.Get(ctx, item.WorkspaceID, item.ID)
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if current == nil || current.ID != item.ID || current.ProfileID != item.ProfileID ||
+			current.State != StatePending || current.PendingPhase != item.PendingPhase ||
+			current.ExtensionOwner != item.ExtensionOwner || !current.CreatedAt.Equal(item.CreatedAt) {
+			return nil
+		}
+		item = *current
+		if completed, err := s.recoverCompletedChildCheckout(ctx, workspace, commonDir, item); err != nil || completed {
+			return err
+		}
 		rollbackErr = s.retryCreationArtifacts(ctx, workspace, commonDir, item)
 	} else {
 		rollbackErr = s.rollbackCreate(ctx, workspace, commonDir, item)

@@ -156,3 +156,7 @@ branch. Delete the symbolic reference `refs/remotes/upstream/HEAD` and repeat. T
 2. Commit on the lead branch and retry the same member. Verify the original base commit.
 3. Repeat without a retry. Verify that recovery releases the slot after a safe rollback.
 4. Repeat with a new commit on the member branch. Verify that recovery keeps the branch and reports the incomplete rollback.
+5. Stop the daemon after Git releases the initialization lock and before the daemon records the copy phase.
+6. Restart the daemon. Verify the same clean checkout is `ready` with `setup_state=failed` and no rollback error.
+7. Retry the same member. Verify the original checkout and commit. Repeat with guarded discard before session acceptance.
+8. Repeat with an untracked file or detached HEAD. Verify the checkout stays pending and the retry preserves it.

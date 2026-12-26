@@ -17,6 +17,8 @@ type CreateOptions struct {
 	// checkout may share. Only caller_head children set it. Empty uses plain Git and
 	// emits no checkout event. It never changes the result's content.
 	DonorPath string
+	// BaseFromCallerHead distinguishes a sampled HEAD from an explicit ref, including an explicit commit ID.
+	BaseFromCallerHead bool
 	// ID assigns the new row's id; empty generates one. A caller that must find the
 	// worktree after a daemon restart, such as a session move, records it first.
 	ID                string

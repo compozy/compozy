@@ -36,3 +36,6 @@ qa_status: pending
 4. Repeat with a failed rollback. Save a local file in the locked checkout.
 5. Verify both retry and guarded discard refuse removal. Check that the file and branch remain unchanged.
 6. Repeat with a tracked edit, an ignored file and unreadable Git metadata. Verify the same protection.
+7. Request an explicit Git ref. Interrupt creation after checkout and before the first session receipt.
+8. Retry with a different ref and the same ID. Verify `worktree_name_taken` and no new child session.
+9. Retry with the original ref. Verify that the child uses the original commit and checkout path.

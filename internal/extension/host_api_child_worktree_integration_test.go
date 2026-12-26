@@ -74,6 +74,118 @@ func TestHostAPIIntegrationChildWorktreeProvisioning(t *testing.T) {
 		}
 	})
 
+	t.Run("Should refuse a changed explicit base before accepting a child", func(t *testing.T) {
+		t.Parallel()
+		trees := &childHostTestTrees{}
+		env := newChildHostAPITestEnv(t, trees)
+		ctx := t.Context()
+		params := childHostWorktreeParams(t, env, childHostTestParent(t, env, store.DefaultProfileID))
+		params.Worktree.Base = "main"
+		first, _, err := trees.service.CreateOrAdoptChild(ctx, env.workspaceID, worktree.CreateOptions{
+			ID: params.Worktree.ID, Name: params.Worktree.Name, Branch: params.Worktree.Branch,
+			BaseRef: params.Worktree.Base, ProfileID: store.DefaultProfileID, ExtensionOwner: childTestExtension,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, base := range []string{"feature-x", trees.git(t, "rev-parse", "feature-x"), "caller_head"} {
+			params.Worktree.Base = base
+			_, err := callChildHost(t, env, ctx, childTestExtension, "sessions/children/create", params)
+			assertChildHostCode(t, err, "worktree_name_taken")
+			if rows := childHostTestRows(t, env); len(rows) != 0 {
+				t.Fatalf("accepted a child with a different base %q: %+v", base, rows)
+			}
+		}
+		params.Worktree.Base = "main"
+		child := mustCreateHostTestChild(t, env, ctx, params)
+		if child.Worktree == nil || child.Worktree.Path != first.Path ||
+			child.Worktree.BaseCommit != trees.git(t, "rev-parse", "main") {
+			t.Fatalf("same explicit base = %+v, want original checkout", child.Worktree)
+		}
+	})
+
+	for _, action := range []string{"retry", "recover", "discard"} {
+		t.Run("Should "+action+" a completed child checkout before the phase update", func(t *testing.T) {
+			t.Parallel()
+			trees := &childHostTestTrees{}
+			env := newChildHostAPITestEnv(t, trees)
+			ctx := t.Context()
+			params := childHostWorktreeParams(t, env, childHostTestParent(t, env, store.DefaultProfileID))
+			if action == "recover" {
+				params.Worktree.Base = "main"
+			}
+			item := trees.interruptedChild(t, env, params.Worktree, worktree.PhaseCheckout)
+			before, err := os.Stat(item.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if action == "retry" {
+				assertRecoveredChildSession(t, env, params, item)
+			} else if err := trees.service.RecoverCreations(ctx); err != nil {
+				t.Fatal(err)
+			}
+			stored, err := env.registry.Worktrees.Get(ctx, item.WorkspaceID, item.ID)
+			gitDir := trees.git(t, "-C", item.Path, "rev-parse", "--absolute-git-dir")
+			if err != nil || stored == nil || stored.State != worktree.StateReady || stored.SetupState != worktree.SetupFailed ||
+				stored.GitDir != gitDir || stored.CreateRollbackError != "" {
+				t.Fatalf("completed checkout = %+v, %v", stored, err)
+			}
+			if after, err := os.Stat(item.Path); err != nil || !os.SameFile(before, after) {
+				t.Fatalf("checkout was replaced during recovery: %v", err)
+			}
+			switch action {
+			case "recover":
+				if base := trees.git(t, "config", "--get", "branch."+item.Branch+".gh-merge-base"); base != item.BaseRef {
+					t.Fatalf("recorded branch base = %q, want %q", base, item.BaseRef)
+				}
+				assertRecoveredChildSession(t, env, params, item)
+			case "discard":
+				result, err := trees.discardChild(t, env, item)
+				if err != nil || result != (extensioncontract.WorktreesRemoveResult{Removed: true}) {
+					t.Fatalf("discard recovered checkout = %#v, %v", result, err)
+				}
+				if _, err := os.Stat(item.Path); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("discard left a checkout: %v", err)
+				}
+			}
+		})
+	}
+
+	for _, change := range []string{"untracked files", "detached HEAD"} {
+		t.Run("Should preserve "+change+" in an unlocked checkout during recovery and retry", func(t *testing.T) {
+			t.Parallel()
+			trees := &childHostTestTrees{}
+			env := newChildHostAPITestEnv(t, trees)
+			ctx := t.Context()
+			params := childHostWorktreeParams(t, env, childHostTestParent(t, env, store.DefaultProfileID))
+			item := trees.interruptedChild(t, env, params.Worktree, worktree.PhaseCheckout)
+			path := filepath.Join(item.Path, "notes.txt")
+			if change == "detached HEAD" {
+				trees.git(t, "-C", item.Path, "switch", "--detach")
+			} else if err := os.WriteFile(path, []byte("keep"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := trees.service.RecoverCreations(ctx); err != nil {
+				t.Fatal(err)
+			}
+			_, err := callChildHost(t, env, ctx, childTestExtension, "sessions/children/create", params)
+			if !errors.Is(err, worktree.ErrNotReady) || len(childHostTestRows(t, env)) != 0 {
+				t.Fatalf("unexpected adoption of unsafe checkout: %v", err)
+			}
+			stored, err := env.registry.Worktrees.Get(ctx, item.WorkspaceID, item.ID)
+			if err != nil || stored == nil || stored.State != worktree.StatePending || stored.PendingPhase != worktree.PhaseCheckout {
+				t.Fatalf("retained checkout = %+v, %v", stored, err)
+			}
+			if change == "detached HEAD" {
+				if branch := trees.git(t, "-C", item.Path, "branch", "--show-current"); branch != "" {
+					t.Fatalf("detached checkout now on %q", branch)
+				}
+			} else if data, err := os.ReadFile(path); err != nil || string(data) != "keep" {
+				t.Fatalf("local file = %q, %v", data, err)
+			}
+		})
+	}
+
 	for _, action := range []string{"retry", "discard", "preserve"} {
 		t.Run("Should "+action+" an interrupted extension checkout after recovery", func(t *testing.T) {
 			t.Parallel()
@@ -81,19 +193,7 @@ func TestHostAPIIntegrationChildWorktreeProvisioning(t *testing.T) {
 			env := newChildHostAPITestEnv(t, trees)
 			params := childHostWorktreeParams(t, env, childHostTestParent(t, env, store.DefaultProfileID))
 			ctx := t.Context()
-			base := trees.git(t, "rev-parse", "HEAD")
-			now := time.Now().UTC()
-			item := worktree.Worktree{
-				ID: params.Worktree.ID, ProfileID: store.DefaultProfileID, WorkspaceID: env.workspaceID,
-				Name: params.Worktree.Name, Branch: params.Worktree.Branch, Path: filepath.Join(t.TempDir(), "child"),
-				BaseRef: base, CreatedHead: base, CreatedBranch: true, State: worktree.StatePending,
-				PendingPhase: worktree.PhaseBranch, Origin: worktree.OriginManual, SetupState: worktree.SetupNone,
-				ExtensionOwner: childTestExtension, CreatedAt: now, UpdatedAt: now,
-			}
-			if err := env.registry.Worktrees.Insert(ctx, item); err != nil {
-				t.Fatal(err)
-			}
-			trees.git(t, "branch", item.Branch, base)
+			item := trees.interruptedChild(t, env, params.Worktree, worktree.PhaseBranch)
 			trees.git(
 				t,
 				"-c",
@@ -122,17 +222,10 @@ func TestHostAPIIntegrationChildWorktreeProvisioning(t *testing.T) {
 				t.Fatalf("interrupted checkout = %#v, %v", recovered, err)
 			}
 			if action == "retry" {
-				child := mustCreateHostTestChild(t, env, ctx, params)
-				if child.Worktree == nil || child.Worktree.ID != item.ID || child.Worktree.BaseCommit != base {
-					t.Fatalf("recovered checkout = %#v, want the original base", child.Worktree)
-				}
+				assertRecoveredChildSession(t, env, params, item)
 				return
 			}
-			WithHostAPIWorktrees(trees.service, env.registry)(env.handler)
-			const remove = "worktrees/remove"
-			env.grant(childTestExtension, []string{remove}, nil)
-			request := extensioncontract.WorktreesRemoveParams{WorkspaceID: item.WorkspaceID, WorktreeID: item.ID}
-			result, err := callChildHost(t, env, ctx, childTestExtension, remove, request)
+			result, err := trees.discardChild(t, env, item)
 			if action == "preserve" {
 				assertChildHostCode(t, err, "worktree_not_ready")
 				if trees.git(t, "rev-parse", item.Branch) != trees.git(t, "rev-parse", "HEAD") {
@@ -338,7 +431,11 @@ func (f *childHostTestTrees) initialize(t *testing.T, env *hostAPITestEnv) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.workspace = worktree.Workspace{ID: env.workspaceID, Name: "fixture", Root: env.workspace.RootDir}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.workspace = worktree.Workspace{ID: env.workspaceID, Name: "fixture", Root: env.workspace.RootDir, WorktreesRoot: root}
 	f.git(t, "init", "-b", "main")
 	if err := os.WriteFile(filepath.Join(f.workspace.Root, "tracked.txt"), []byte("initial"), 0o600); err != nil {
 		t.Fatal(err)
@@ -350,9 +447,56 @@ func (f *childHostTestTrees) initialize(t *testing.T, env *hostAPITestEnv) {
 	f.git(t, "-c", "user.name=Host API Test", "-c", "user.email=fixture@example.com", "-c", "commit.gpgsign=false",
 		"commit", "--allow-empty", "-m", "feature")
 	f.service = worktree.NewService(env.registry.Worktrees, f.runner, worktree.WithWorkspaceResolver(f),
-		worktree.WithConfig(compozyconfig.DefaultWorktreesConfig(), t.TempDir()),
+		worktree.WithConfig(compozyconfig.DefaultWorktreesConfig(), root),
 		worktree.WithSessionGuard(hostWorktreeGuard{env: env}))
 	t.Cleanup(f.service.Close)
+}
+
+func (f *childHostTestTrees) interruptedChild(
+	t *testing.T, env *hostAPITestEnv, request *extensioncontract.SessionChildWorktree, phase worktree.PendingPhase,
+) worktree.Worktree {
+	t.Helper()
+	base := request.Base
+	if base == worktree.CallerHeadBase {
+		base = f.git(t, "rev-parse", "HEAD")
+	}
+	now := time.Now().UTC()
+	item := worktree.Worktree{
+		ID: request.ID, ProfileID: store.DefaultProfileID, WorkspaceID: env.workspaceID,
+		Name: request.Name, Branch: request.Branch,
+		Path:    filepath.Join(f.workspace.WorktreesRoot, f.workspace.Name, request.Name),
+		BaseRef: base, CreatedHead: f.git(t, "rev-parse", base), CreatedBranch: true, State: worktree.StatePending,
+		PendingPhase: phase, Origin: worktree.OriginManual, SetupState: worktree.SetupNone,
+		ExtensionOwner: childTestExtension, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := env.registry.Worktrees.Insert(t.Context(), item); err != nil {
+		t.Fatal(err)
+	}
+	f.git(t, "branch", item.Branch, item.CreatedHead, "--no-track")
+	if phase == worktree.PhaseCheckout {
+		f.git(t, "worktree", "add", item.Path, item.Branch)
+	}
+	return item
+}
+
+func (f *childHostTestTrees) discardChild(t *testing.T, env *hostAPITestEnv, item worktree.Worktree) (any, error) {
+	t.Helper()
+	WithHostAPIWorktrees(f.service, env.registry)(env.handler)
+	const remove = "worktrees/remove"
+	env.grant(childTestExtension, []string{remove}, nil)
+	request := extensioncontract.WorktreesRemoveParams{WorkspaceID: item.WorkspaceID, WorktreeID: item.ID}
+	return callChildHost(t, env, t.Context(), childTestExtension, remove, request)
+}
+
+func assertRecoveredChildSession(
+	t *testing.T, env *hostAPITestEnv, params extensioncontract.SessionsChildCreateParams, item worktree.Worktree,
+) {
+	t.Helper()
+	child := mustCreateHostTestChild(t, env, t.Context(), params)
+	if child.Worktree == nil || child.Worktree.ID != item.ID || child.Worktree.Path != item.Path ||
+		child.Worktree.BaseCommit != item.CreatedHead {
+		t.Fatalf("recovered checkout = %#v, want the original path and base", child.Worktree)
+	}
 }
 
 func (f *childHostTestTrees) git(t *testing.T, args ...string) string {
@@ -471,6 +615,9 @@ func TestHostAPICloneDonorSelection(t *testing.T) {
 				}
 				if recording.options.DonorPath != expected {
 					t.Fatalf("donor=%q want %q", recording.options.DonorPath, expected)
+				}
+				if recording.options.BaseFromCallerHead != (base == worktree.CallerHeadBase) {
+					t.Fatalf("unexpected base source for %q", base)
 				}
 			})
 		}

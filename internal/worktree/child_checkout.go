@@ -126,6 +126,14 @@ func (s *Service) adoptChildUnderLock(
 func (s *Service) adoptPendingChild(
 	ctx context.Context, workspace Workspace, commonDir string, item Worktree, options CreateOptions,
 ) (*Worktree, bool, error) {
+	completed, err := s.recoverCompletedChildCheckout(ctx, workspace, commonDir, item)
+	if err != nil {
+		return nil, false, creationRollbackRefusal(err)
+	}
+	if completed {
+		ready, err := s.Get(ctx, workspace.ID, item.ID)
+		return ready, false, err
+	}
 	if item.PendingPhase == PhaseCopy || item.PendingPhase == PhaseSetup {
 		presence, err := s.inspectInterruptedCheckout(ctx, workspace, item)
 		if err != nil {
@@ -187,10 +195,13 @@ func (s *Service) restartChildUnderLock(
 }
 
 func childCheckoutMatches(item Worktree, options CreateOptions) bool {
+	// Only a sampled caller HEAD can move. An explicit ref stays part of the request identity.
+	sameBase := item.BaseRef == strings.TrimSpace(options.BaseRef) ||
+		(options.BaseFromCallerHead && item.CreatedHead != "" && item.BaseRef == item.CreatedHead)
 	return item.ID == options.ID && item.ProfileID == options.ProfileID && item.Origin == OriginManual &&
 		item.ExtensionOwner == options.ExtensionOwner &&
 		item.Name == DeriveNames(options.Name).Directory && item.Branch == options.Branch &&
-		item.CreatedBranch
+		item.CreatedBranch && sameBase
 }
 
 // UndoChildCreation releases the exact creation that a failed session accept owns.

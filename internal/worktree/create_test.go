@@ -448,6 +448,11 @@ func TestServiceCreate(t *testing.T) {
 				}
 				return HookVerdict{}, nil
 			}})(f.service)
+			if _, _, err := f.service.CreateOrAdoptChild(ctx, f.workspace.ID, opts); !errors.Is(err, ErrNameTaken) {
+				t.Fatalf("different explicit base = %v, want worktree identity refusal before admission", err)
+			}
+			assertPinned(state)
+			opts.BaseFromCallerHead = true
 			if _, _, err := f.service.CreateOrAdoptChild(ctx, f.workspace.ID, opts); !errors.Is(err, ErrDeniedByHook) {
 				t.Fatalf("denied retry = %v", err)
 			}
@@ -496,7 +501,7 @@ func TestServiceCreate(t *testing.T) {
 		fixture.failCheckoutRemoval.Store(true)
 		opts := CreateOptions{
 			ID: "wt-child", ProfileID: testWorktreeProfileID, Name: "Child", Branch: "child",
-			ExtensionOwner: "swarm", BaseRef: "original",
+			ExtensionOwner: "swarm", BaseRef: "created-head", BaseFromCallerHead: true,
 		}
 		ctx := t.Context()
 		if _, _, err := fixture.service.CreateOrAdoptChild(ctx, fixture.workspace.ID, opts); err == nil {

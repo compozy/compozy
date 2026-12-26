@@ -60,7 +60,7 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 			}
 			opts := CreateOptions{
 				ProfileID: item.ProfileID, ID: item.ID, Name: item.Name, Branch: item.Branch,
-				ExtensionOwner: item.ExtensionOwner, BaseRef: "later",
+				ExtensionOwner: item.ExtensionOwner, BaseRef: "later", BaseFromCallerHead: true,
 			}
 			_, _, retryErr := f.service.CreateOrAdoptChild(ctx, item.WorkspaceID, opts)
 			discardErr := f.service.RemoveForExtension(ctx, &item, "")
