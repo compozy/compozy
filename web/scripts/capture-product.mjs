@@ -355,6 +355,23 @@ async function shellReview() {
   }
 }
 
+async function automationNotices() {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await project("launch-hq");
+  const win = await visit("/automations/jobs/job_northstar_launch_briefing", "automations");
+  const toggle = win.getByTestId("automation-enable-switch");
+  const front = page.locator('[data-sonner-toast][data-front="true"][data-mounted="true"]');
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await expect(front).toBeVisible();
+  // The second click must reach the same switch while the first notice remains visible.
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await expect(front).toBeVisible();
+  await frame("qa", "automation-notices-light-1280", 800, page, true);
+}
+
 try {
   await page.goto(origin);
   await page.getByTestId("os-desktop").waitFor();
@@ -362,6 +379,7 @@ try {
   await appWindows();
   await scene("terminal", terminalSplit);
   await scene("shell", shellReview);
+  await scene("automation-notices", automationNotices);
 } finally {
   await browser.close();
 }
