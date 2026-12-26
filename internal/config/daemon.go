@@ -15,6 +15,8 @@ const (
 )
 
 const (
+	daemonConfigKey = "daemon"
+
 	defaultDaemonProviderReloadTimeout = 5 * time.Second
 	defaultDaemonMCPReloadTimeout      = 10 * time.Second
 
