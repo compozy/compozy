@@ -29,6 +29,7 @@ import {
   createShellAutomationJob,
   openMenu,
   openSessionsCatalog,
+  openSessionsCatalogFromPalette,
   prepareProjectShell,
   prepareShell,
 } from "../fixtures/os-shell-helpers";
@@ -43,6 +44,22 @@ import { humanizeAgentSlug } from "@compozy/client-core/identity";
 import { createDeferred } from "@/test/event-recorder";
 
 test.use({ runtimeOptions: osShellRuntimeOptions });
+
+test("The compact palette opens Sessions at 320 px in both languages", async ({
+  appPage,
+  runtime,
+}) => {
+  await prepareShell(appPage, runtime);
+  await appPage.setViewportSize({ width: 320, height: 800 });
+  await openSessionsCatalogFromPalette(appPage);
+  await appPage.keyboard.press("Escape");
+  await expect(appPage.getByTestId("os-sessions-modal")).toHaveCount(0);
+
+  await appPage.evaluate(() => localStorage.setItem("compozy.locale", "pt-BR"));
+  await appPage.reload({ waitUntil: "domcontentloaded" });
+  await expect(appPage.getByTestId("os-desktop")).toBeVisible();
+  await openSessionsCatalogFromPalette(appPage, "pt-BR");
+});
 
 test("E2E-008: palette stays global while RuntimeSelector owns scoped ⌘J", async ({
   appPage,

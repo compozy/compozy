@@ -638,7 +638,7 @@ test("Tabs-split E2E-012: a v5 layout opens as tabs and the bell's upgrade item 
     expect(arrangement(id)).toEqual({ members: [id], pinned: false });
   }
 
-  const description = `${floating.length} floating ${floating.length === 1 ? "window" : "windows"} and 1 minimized window are tabs now. 1 pin inside a split was removed.`;
+  const description = `Windows converted to tabs · ${floating.length} floating, 1 minimized. Removed pins in splits · 1.`;
   const bellTrigger = '[data-slot="os-menubar-bell"]';
   const upgradeRow = `os-attention-layout-upgrade-${workspace.id}`;
   const notice = appPage.locator('[data-slot="os-upgrade-notice"]');

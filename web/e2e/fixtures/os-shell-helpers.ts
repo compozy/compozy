@@ -284,10 +284,14 @@ export async function openSessionsCatalog(page: Page): Promise<void> {
   await expect(page.getByTestId("os-sessions-modal")).toBeVisible();
 }
 
-export async function openSessionsCatalogFromPalette(page: Page): Promise<void> {
+export async function openSessionsCatalogFromPalette(
+  page: Page,
+  locale: "en" | "pt-BR" = "en"
+): Promise<void> {
   const palette = await openCommandPalette(page);
-  const search = palette.getByPlaceholder("Search apps, sessions, messages, and actions…");
-  await search.fill("Toggle sessions");
+  const search = palette.getByRole("combobox");
+  await expect(search).toHaveAttribute("placeholder", locale === "pt-BR" ? "Buscar…" : "Search…");
+  await search.fill(locale === "pt-BR" ? "Mostrar ou ocultar sessões" : "Toggle sessions");
   await palette.getByTestId("os-palette-command-shell.sessions.toggle").click();
   await expect(page.getByTestId("os-sessions-modal")).toBeVisible();
 }
