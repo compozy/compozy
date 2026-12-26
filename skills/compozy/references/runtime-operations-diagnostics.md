@@ -135,6 +135,14 @@ include bounded, redacted `desktop.log` and `desktop-bootstrap.jsonl` tails from
 from a boot that crashed before it; it never includes `compozy.log`, raw logs, databases,
 configuration, credentials, sessions, or transcripts.
 
+## Local database storage
+
+Use `compozy daemon storage -o json` for a read-only report across the local home.
+Check `sampled`, each group's `inventory_partial` and `unreadable`, and each object's `lower_bound`.
+The inventory covers up to 8,192 entries per directory. Details cover the eight largest files per group.
+Multiply `free_pages` by `page_size` for reusable space. Session content covers up to 4,096 recent events per file.
+Never extrapolate sampled event bytes to the whole home.
+
 ## OpenTelemetry Export
 
 `[observability.otel]` exports daemon traces and metrics over OTLP. It is global-only and every key

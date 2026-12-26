@@ -35,3 +35,12 @@ and verify every acknowledged event and `integrity_check`. Keep FULL ingestion s
 The real SQLite walks in `TestStoreSQLiteHelpers` and `TestGlobalDBTelemetryDelivery`
 passed; [the investigation](../reports/2026-11-11-telemetry-wal.md) records byte/frame
 measurements and shutdown evidence. These checks do not claim a desktop or production-home walk.
+
+## Inspect storage during a session
+
+1. Keep the daemon active while a session writes events.
+2. Run `compozy daemon storage` and `compozy daemon storage -o json`.
+3. Compare file and WAL sizes with the lab home. Allow for concurrent writes.
+4. Check free pages, table and index sizes, and event counts by type.
+5. Confirm that both formats identify partial data and omit session IDs, paths and event text.
+6. Confirm that the session continues to write events.
