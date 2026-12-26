@@ -6,13 +6,15 @@ Use a 1Password field only for the task the operator authorized. Never ask the o
 
 Use `op://<vault>/<item>/<field>` only in credential requests and approved uses.
 For a field in a section, use `op://<vault>/<item>/<section>/<field>`.
-Use IDs if names are ambiguous. A one-time password field supplies the current code.
+Use IDs if names are ambiguous, or if a name has a character other than unaccented letters, digits, spaces, `-`, `_`, and `.`.
+`compozy__credential_list` returns references with IDs. A one-time password field supplies the current code.
 Never request the service account token. Vault hides the `credentials` namespace.
 Session environments, hooks, MCP servers, and extensions cannot resolve that namespace or `op://` references.
 
 ## Request And Use
 
 Work in the active session on the computer that needs the field. The command still needs its usual permission.
+At `approve-reads`, `compozy__credential_request` and `compozy__credential_cancel` ask for a tool approval. No permission mode releases a field.
 Never copy a value into arguments, plain environment overrides, tool data, or chat.
 
 1. Use `compozy__credential_list` for items. Supply `item` with the item reference to list field references. The tool never returns a value.
@@ -26,7 +28,9 @@ Never copy a value into arguments, plain environment overrides, tool data, or ch
      With `"stdin": true` the daemon adds a newline and closes stdin. It accepts one field and a hidden command.
    - For the hidden prompt, call `compozy__terminal_write` with `terminal_id` and `credential: { "ref": "op://Agents/Database/password" }`. Omit `data`.
      A new prompt requires a new approval unless session access covers it.
+     CompozyOS does not detect hidden prompts on Windows. There, bind the field to a command.
 5. If the operator denies the request, or it expires or closes, stop that use. Do not repeat the request automatically.
+   CompozyOS refuses the same request for 15 minutes after a denial.
 
 Use `compozy__credential_status` to recover a request by `request_id` or inspect this session's pending requests and grants.
 Use `compozy__credential_cancel` with `request_id` if the task no longer needs a pending request.

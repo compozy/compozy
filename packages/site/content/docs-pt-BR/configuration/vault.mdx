@@ -18,13 +18,17 @@ Só o serviço de credenciais pode ler esse token. A API do cofre oculta o names
 e os metadados dele. Ambientes de sessão, hooks, extensões e servidores MCP não podem usá-lo.
 Quando você exclui um perfil, o CompozyOS exclui o token desse perfil.
 
+Para a configuração completa, consulte [Aprove senhas do 1Password de qualquer dispositivo](/docs/guides/approve-1password-passwords).
+
 Use uma conta de serviço com acesso de leitura a um cofre para os agentes.
 Use `op://<cofre>/<item>/<campo>` nas solicitações de credenciais. Se o campo estiver em uma seção,
-inclua a seção antes do campo. Use IDs se vários itens tiverem o mesmo nome.
+inclua a seção antes do campo. Use IDs se vários itens tiverem o mesmo nome
+ou se um nome tiver caracteres além de letras sem acento, números, espaços, `-`, `_` e `.`.
+`compozy credential list` retorna referências com IDs.
 A configuração do cofre não aceita referências `op://`.
 
 Antes da aprovação, o 1Password envia o item completo ao adapter para identificar o campo.
-O adapter retorna apenas nomes, IDs e tipos de campo. Para senhas de uso único, uma leitura aprovada
+O adapter retorna apenas nomes, IDs e tipos de campo. Para um código de uso único, uma leitura aprovada
 retorna o código atual. A chave de configuração permanece privada.
 
 ### Gerenciar uma conexão pela CLI
@@ -45,9 +49,9 @@ Use `compozy credential source status -o json` para ler a revisão. Se a revisã
 A CLI consulta o status uma vez após um timeout. Ela nunca reenvia o token.
 
 Use `compozy credential source disconnect` para remover o token e encerrar os acessos no perfil selecionado.
-Para recomeçar, execute o comando de conexão localmente com `--reset-approvers` e um token válido de service account.
+Para recomeçar, execute o comando de conexão localmente com `--reset-approvers` e um token válido da conta de serviço.
 O CompozyOS verifica o token primeiro. Se o 1Password rejeitar o token, nada muda.
-O reset remove todos os dispositivos e conexões e encerra os acessos em todos os perfis. Só o perfil atual se reconecta.
+Essa opção remove todos os dispositivos e conexões e encerra os acessos em todos os perfis. Só o perfil atual se reconecta.
 
 ## Modelo de referências
 

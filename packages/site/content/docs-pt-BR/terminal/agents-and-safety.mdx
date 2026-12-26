@@ -96,6 +96,8 @@ No Unix, a detecção automática de entrada oculta se aplica à entrada canôni
 ## Use um campo aprovado do 1Password
 
 Uma sessão ativa de agente pode usar um campo aprovado no próprio computador. O comando ainda exige a permissão habitual.
+Em `approve-reads`, o próprio pedido também exige a aprovação da ferramenta. Essa aprovação não libera o campo.
+Para a configuração, consulte [Aprove senhas do 1Password de qualquer dispositivo](/docs/guides/approve-1password-passwords).
 Confira o programa e os argumentos antes de aprovar. O programa pode enviar o valor a terceiros. Processos filhos herdam variáveis de ambiente.
 
 ```sh
@@ -105,12 +107,14 @@ compozy terminal respond term-id --credential op://Agents/Login/password --reque
 ```
 
 Use até oito campos. O campo substitui a variável do projeto. Cada nome deve ser único, inclusive entre as variáveis do comando.
+O CompozyOS recusa `PATH`, `HOME`, `SHELL`, `BROWSER` e nomes que começam com `LD_`, `DYLD_` ou `COMPOZY_`.
 Só um comando oculto aceita um campo por stdin. O CompozyOS acrescenta uma quebra de linha e fecha stdin em até 30 segundos.
 A CLI verifica `credentials.v1` primeiro. Um daemon antigo não recebe o comando nem a resposta.
 
 Use `compozy__terminal_exec` com `credentials` ou `compozy__terminal_write` com `credential.ref` e sem `data`.
 Só um prompt oculto que o CompozyOS detectou na sessão aceita o campo. Uma aprovação única vale para um ID de prompt.
 O acesso da sessão vale para qualquer comando ou prompt oculto detectado nessa sessão.
+O CompozyOS não detecta prompts ocultos no Windows. Nele, use uma variável de ambiente ou a entrada de um comando.
 
 O Terminal oculta o valor, inclusive em Base64 e hexadecimal, na saída, na reprodução e na gravação. Cada terminal aceita até 32 valores distintos.
 Um programa que imprime devagar pode revelar os dois primeiros caracteres. Outras transformações podem expor o valor.

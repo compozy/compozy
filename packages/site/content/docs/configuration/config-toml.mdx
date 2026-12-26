@@ -3200,16 +3200,18 @@ max_grant = "8h"
 ```
 
 Only the user configuration accepts this section. A project or profile that sets it fails to load.
+Restart the daemon to apply a change.
 
 - `request_ttl` sets how long a request stays open. Use a duration from `10m` to `72h`.
 - `max_grant` limits session access. Use a duration from `0` to `24h`. Set `"0"` to allow one use only.
+  A value below `1h` also leaves only one use, because the shortest session access is 1 hour.
 
 A device offers 1, 4, or 8 hours within this limit. An unused single approval expires after one hour.
 Session access covers any command or hidden prompt in that session for the approved fields.
 
-Use `compozy credential status` to read a decision. Use `compozy credential history` to review the last 90 days, newest first.
+Use `compozy credential status <request-id>` to read a decision. Without an ID, the command lists only pending requests and active access. Use `compozy credential history` to review the last 90 days, newest first.
 Only a registered device can approve a request. While the first device slot is open, any program running as your user can register it.
-If you do not recognize a device, reset approval devices in Vault before you continue.
+If you do not recognize a device, select **Start again** in **Vault → 1Password** before you continue. See the [setup guide](/docs/guides/approve-1password-passwords).
 
 ## `[computers]`
 

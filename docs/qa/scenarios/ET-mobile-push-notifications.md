@@ -134,7 +134,7 @@ starts the app in the background opens no connection. Not walked. They need a ne
 4. Open the alert. Record the request ID from the relay routing data. Leave the request open and lock the phone.
 5. Restart the daemon after 15 minutes. Check for one reminder 30 minutes after the original request.
 6. Compare the two request IDs in the relay data. Open the reminder. Check that it opens the same card.
-7. Repeat with a new request. Remove the first phone's approval key after the alert. Keep the phone linked.
+7. Repeat with a new request. After the alert, remove the first phone in **Vault → 1Password → Approval devices**. Keep the phone linked.
 8. Deny the request on the computer. Open the phone app. Check that the alert disappears without a new sound.
 9. Request a permission in the same visible session. Answer within 30 seconds. Both phones must stay silent.
 

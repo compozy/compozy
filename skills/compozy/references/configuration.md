@@ -113,6 +113,7 @@ Clearing a custom value under `acp` removes the local override so the built-in d
 
 Set `[credentials]` only in the user configuration. `request_ttl` defaults to `"24h"` and accepts `"10m"` through `"72h"`.
 `max_grant` defaults to `"8h"` and accepts `"0"` through `"24h"`. Use `"0"` for single uses only.
+Restart the daemon to apply a change.
 
 For 1Password references, requests and approved uses, read [credentials.md](credentials.md).
 

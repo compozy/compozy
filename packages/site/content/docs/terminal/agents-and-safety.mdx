@@ -151,6 +151,8 @@ from the input journal and emits length markers; it cannot prevent a program fro
 ## Use an approved 1Password field
 
 An active agent session can use an approved field on its own computer. The command still needs its usual permission.
+At `approve-reads`, the request itself also needs a tool approval. That approval does not release the field.
+For the setup, see [Approve 1Password passwords from any device](/docs/guides/approve-1password-passwords).
 Check the program and its arguments before approval. The program can send the value elsewhere. Child processes inherit environment variables.
 
 ```sh
@@ -160,12 +162,14 @@ compozy terminal respond term-id --credential op://Agents/Login/password --reque
 ```
 
 Use up to eight fields. A binding replaces a project variable. Each name must be unique, including plain overrides.
+CompozyOS refuses `PATH`, `HOME`, `SHELL`, `BROWSER`, and names that start with `LD_`, `DYLD_`, or `COMPOZY_`.
 Only a hidden command accepts a field through stdin. CompozyOS adds a newline and closes stdin within 30 seconds.
 The CLI checks `credentials.v1` first. An older daemon receives no command or answer.
 
 Use `compozy__terminal_exec` with `credentials` or `compozy__terminal_write` with `credential.ref` and no `data`.
 Only a hidden prompt that CompozyOS detected in this session accepts a field. A one-time approval covers one prompt ID.
 Session access covers any command or detected hidden prompt in that session.
+CompozyOS does not detect hidden prompts on Windows. There, use an environment variable or the input of a command.
 
 Terminal masks the value, Base64 and hexadecimal output through replay and recording. It holds up to 32 distinct values per terminal.
 A slow echo can show the first two characters. Other transformations can expose the value.
