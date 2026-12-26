@@ -1258,14 +1258,14 @@ func TestAgentIdentityFlags(t *testing.T) {
 			Name:       "triage",
 			Appearance: map[string]any{"version": 1, "avatar": "icon", "icon": "compass", "color": "#123456"},
 		}
-		if err := applyAgentIdentityFlags(cmd, &p, agentDefinitionFlags{avatar: "generated"}); err != nil {
+		if err := applyAgentIdentityFlags(cmd, &p, &agentDefinitionFlags{avatar: "generated"}); err != nil {
 			t.Fatal(err)
 		}
 		if p.Appearance["icon"] != nil || p.Appearance["emoji"] != nil || p.Appearance["seed"] != "triage" ||
 			p.Appearance["generation"] != 1 {
 			t.Fatalf("appearance=%v", p.Appearance)
 		}
-		overrides, err := duplicateAgentOverridesFromFlags(cmd, "copy", agentDefinitionFlags{avatar: "generated"})
+		overrides, err := duplicateAgentOverridesFromFlags(cmd, "copy", &agentDefinitionFlags{avatar: "generated"})
 		if err != nil || overrides.Appearance["seed"] != "copy" {
 			t.Fatalf("duplicate=%+v %v", overrides, err)
 		}
@@ -1280,7 +1280,7 @@ func TestAgentIdentityFlags(t *testing.T) {
 		}
 		p := contract.CreateAgentPayload{Name: "builder"}
 		if err := applyAgentIdentityFlags(
-			cmd, &p, agentDefinitionFlags{icon: "code-xml", background: "none", color: "#7c5cff"},
+			cmd, &p, &agentDefinitionFlags{icon: "code-xml", background: "none", color: "#7c5cff"},
 		); err != nil {
 			t.Fatal(err)
 		}
@@ -1292,7 +1292,7 @@ func TestAgentIdentityFlags(t *testing.T) {
 		if err := generated.ParseFlags([]string{"--appearance-avatar", "generated"}); err != nil {
 			t.Fatal(err)
 		}
-		if err := applyAgentIdentityFlags(generated, &p, agentDefinitionFlags{avatar: "generated"}); err != nil {
+		if err := applyAgentIdentityFlags(generated, &p, &agentDefinitionFlags{avatar: "generated"}); err != nil {
 			t.Fatal(err)
 		}
 		if _, kept := p.Appearance["background"]; kept || compozyconfig.ValidateAgentAppearance(p.Appearance) != nil {
@@ -1305,7 +1305,7 @@ func TestAgentIdentityFlags(t *testing.T) {
 		if err := cmd.ParseFlags([]string{"--appearance-background", "none"}); err != nil {
 			t.Fatal(err)
 		}
-		overrides, err := duplicateAgentOverridesFromFlags(cmd, "copy", agentDefinitionFlags{background: "none"})
+		overrides, err := duplicateAgentOverridesFromFlags(cmd, "copy", &agentDefinitionFlags{background: "none"})
 		if !errors.Is(err, errAppearanceBackgroundNeedsSymbol) || overrides != nil {
 			t.Fatalf("duplicate=%+v err=%v", overrides, err)
 		}
@@ -1321,7 +1321,7 @@ func TestAgentIdentityFlags(t *testing.T) {
 		}
 		f := agentDefinitionFlags{displayName: "Triage Lead", kind: "always_on", emoji: "🦊"}
 		p := contract.CreateAgentPayload{Name: "triage"}
-		if err := applyAgentIdentityFlags(cmd, &p, f); err != nil {
+		if err := applyAgentIdentityFlags(cmd, &p, &f); err != nil {
 			t.Fatal(err)
 		}
 		if p.DisplayName == nil || *p.DisplayName != "Triage Lead" || p.Kind != "always_on" ||
@@ -2615,11 +2615,11 @@ func TestAgentKindFlagAlias(t *testing.T) {
 			var err error
 			switch verb {
 			case "create":
-				_, err = createAgentRequestFromFlags(cmd, deps, client, "triage", flags)
+				_, err = createAgentRequestFromFlags(cmd, deps, client, "triage", &flags)
 			case "update":
-				_, err = updateAgentRequestFromFlags(cmd, client, "triage", "", "sha256:digest", flags)
+				_, err = updateAgentRequestFromFlags(cmd, client, "triage", "", "sha256:digest", &flags)
 			case "duplicate":
-				_, err = duplicateAgentRequestFromFlags(cmd, deps, client, "triage", "global", flags)
+				_, err = duplicateAgentRequestFromFlags(cmd, deps, client, "triage", "global", &flags)
 			}
 			if err == nil || !strings.Contains(err.Error(), "agent_kind_invalid") ||
 				!strings.Contains(err.Error(), compozyconfig.ErrAgentKindInvalid.Error()) {

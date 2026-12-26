@@ -75,13 +75,13 @@ func createAgentRequestFromFlags(
 	deps commandDeps,
 	client workspaceLookupClient,
 	name string,
-	flags agentDefinitionFlags,
+	flags *agentDefinitionFlags,
 ) (contract.CreateAgentRequest, error) {
 	name, err := normalizePublicAgentName(name)
 	if err != nil {
 		return contract.CreateAgentRequest{}, err
 	}
-	if err := validateAgentKindFlag(cmd, &flags); err != nil {
+	if err := validateAgentKindFlag(cmd, flags); err != nil {
 		return contract.CreateAgentRequest{}, err
 	}
 	prompt, _, err := agentPromptFromFlags(cmd, flags, true)
@@ -148,14 +148,14 @@ func updateAgentRequestFromFlags(
 	name string,
 	workspace string,
 	expectedDigest string,
-	flags agentDefinitionFlags,
+	flags *agentDefinitionFlags,
 ) (contract.UpdateAgentRequest, error) {
 	name, err := normalizePublicAgentName(name)
 	if err != nil {
 		return contract.UpdateAgentRequest{}, err
 	}
 	if cmd.Flags().Changed("kind") {
-		if err := validateAgentKindFlag(cmd, &flags); err != nil {
+		if err := validateAgentKindFlag(cmd, flags); err != nil {
 			return contract.UpdateAgentRequest{}, err
 		}
 		current, err := client.GetAgent(cmd.Context(), name, AgentQuery{Workspace: workspace})
@@ -204,13 +204,13 @@ func duplicateAgentRequestFromFlags(
 	client workspaceLookupClient,
 	name string,
 	scope string,
-	flags agentDefinitionFlags,
+	flags *agentDefinitionFlags,
 ) (contract.DuplicateAgentRequest, error) {
 	name, err := normalizePublicAgentName(name)
 	if err != nil {
 		return contract.DuplicateAgentRequest{}, err
 	}
-	if err := validateAgentKindFlag(cmd, &flags); err != nil {
+	if err := validateAgentKindFlag(cmd, flags); err != nil {
 		return contract.DuplicateAgentRequest{}, err
 	}
 	createScope, err := parseAgentCreateScope(scope)
@@ -286,7 +286,7 @@ func sanitizeProviderChangeSettings(cmd *cobra.Command, payload *contract.Create
 func applyAgentDefinitionOverrides(
 	cmd *cobra.Command,
 	payload *contract.CreateAgentPayload,
-	flags agentDefinitionFlags,
+	flags *agentDefinitionFlags,
 ) error {
 	if err := applyAgentIdentityFlags(cmd, payload, flags); err != nil {
 		return err
@@ -336,7 +336,9 @@ func applyAgentDefinitionOverrides(
 }
 
 // applyAgentAccessOverrides copies the changed tool, permission, category and skill flags.
-func applyAgentAccessOverrides(cmd *cobra.Command, payload *contract.CreateAgentPayload, flags agentDefinitionFlags) {
+func applyAgentAccessOverrides(
+	cmd *cobra.Command, payload *contract.CreateAgentPayload, flags *agentDefinitionFlags,
+) {
 	if cmd.Flags().Changed("tool") {
 		payload.Tools = normalizeAgentFlagValues(flags.tools)
 	}
@@ -362,7 +364,7 @@ func applyAgentAccessOverrides(cmd *cobra.Command, payload *contract.CreateAgent
 func duplicateAgentOverridesFromFlags(
 	cmd *cobra.Command,
 	name string,
-	flags agentDefinitionFlags,
+	flags *agentDefinitionFlags,
 ) (*contract.DuplicateAgentOverrides, error) {
 	payload := contract.CreateAgentPayload{Name: name}
 	if err := applyAgentDefinitionOverrides(cmd, &payload, flags); err != nil {
@@ -403,7 +405,7 @@ func duplicateAgentOverridesFromFlags(
 
 func agentPromptFromFlags(
 	cmd *cobra.Command,
-	flags agentDefinitionFlags,
+	flags *agentDefinitionFlags,
 	required bool,
 ) (string, bool, error) {
 	promptChanged := cmd.Flags().Changed("prompt")

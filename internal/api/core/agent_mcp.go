@@ -71,6 +71,12 @@ func agentMCPServersFromPayload(payload []contract.AgentMCPServerInput) []compoz
 				Scopes:          slices.Clone(value.Auth.Scopes),
 			}
 		}
+		if server.SecretHeaders == nil {
+			server.SecretHeaders = map[string]string{}
+		}
+		if server.SecretEnv == nil {
+			server.SecretEnv = map[string]string{}
+		}
 		servers = append(servers, server)
 	}
 	return servers
@@ -106,12 +112,6 @@ func writeAgentDefinitionWithMCP(
 				fmt.Errorf("a reference cannot contain credentials"),
 				rollback(),
 			)
-		}
-		if server.SecretHeaders == nil {
-			server.SecretHeaders = map[string]string{}
-		}
-		if server.SecretEnv == nil {
-			server.SecretEnv = map[string]string{}
 		}
 		for _, binding := range []struct{ values, refs map[string]string }{
 			{input.SecretHeaderValues, server.SecretHeaders}, {input.SecretEnvValues, server.SecretEnv},
