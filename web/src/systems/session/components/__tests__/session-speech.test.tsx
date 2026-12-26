@@ -14,7 +14,8 @@ import { prepareSpeechMarkdown } from "../../lib/session-speech-text";
 import { sessionSpeech } from "../../lib/session-speech-coordinator";
 import { SessionApiError } from "../../adapters/session-api-errors";
 import { sessionKeys } from "../../lib/query-keys";
-import { SessionRuntimeRenderContext } from "../../lib/session-runtime-render-context-value";
+import { SessionChatRuntimeProvider } from "../session-chat-runtime-provider";
+import { primarySessionFixture } from "../../mocks/fixtures";
 import { PROFILE_AGGREGATE } from "@/systems/profiles";
 
 function render(
@@ -238,21 +239,57 @@ describe("session read aloud surface", () => {
     expect(synth.speak).toHaveBeenCalledOnce();
   });
 
+  it("does not displace authorized playback when another pane requests denied speech", async () => {
+    const synth = installSpeech(true);
+    const view = render(
+      <>
+        <div data-testid="authorized-pane">
+          <Pane sessionId="authorized" />
+        </div>
+        <div data-testid="denied-pane">
+          <InheritedPane available />
+        </div>
+      </>
+    );
+    await act(async () => {
+      const queryKey = sessionKeys.transcript("workspace", "session");
+      view.queryClient.setQueryData(queryKey, { pages: [], pageParams: [] });
+      await view.queryClient
+        .fetchQuery({
+          queryKey,
+          queryFn: () => Promise.reject(new SessionApiError("Forbidden", 403)),
+        })
+        .catch(() => undefined);
+    });
+    const authorized = within(screen.getByTestId("authorized-pane"));
+    const denied = within(screen.getByTestId("denied-pane"));
+    fireEvent.click(authorized.getByTestId("assistant-message-read-aloud"));
+    expect(synth.speak).toHaveBeenCalledOnce();
+    fireEvent.click(denied.getByTestId("assistant-message-read-aloud"));
+    expect(synth.speak).toHaveBeenCalledOnce();
+    expect(synth.cancel).not.toHaveBeenCalled();
+    expect(authorized.getByTestId("session-speech-controls")).toBeInTheDocument();
+    expect(denied.queryByTestId("session-speech-controls")).not.toBeInTheDocument();
+    expect(sessionSpeech.store.getSnapshot().context.key?.sessionId).toBe("authorized");
+  });
+
   it("allows a foreign read-only history after the expected scoped miss, but stops on aggregate denial", async () => {
     const synth = installSpeech(true);
     const view = render(
-      <SessionRuntimeRenderContext
-        value={{
-          sessionId: "session",
-          workspaceId: "workspace",
-          sessionProfileName: "foreign-profile",
-          durableMessageIds: new Set(),
-          expiredInteractions: new Map(),
-          resolvedInteractions: new Map(),
+      <SessionChatRuntimeProvider
+        session={{
+          ...primarySessionFixture,
+          id: "session",
+          workspace_id: "workspace",
+          profile_name: "foreign-profile",
         }}
+        sessionId="session"
+        workspaceId="workspace"
+        liveTailEnabled={false}
+        readOnly
       >
         <InheritedPane available readOnly />
-      </SessionRuntimeRenderContext>
+      </SessionChatRuntimeProvider>
     );
     const fail = (queryKey: readonly unknown[], status: number) =>
       act(async () => {

@@ -4,11 +4,13 @@ import type { Locale } from "@compozy/i18n";
 import { Button, toast } from "@compozy/ui";
 import { Volume2, VolumeOff } from "@compozy/ui/icons";
 import { useSelector } from "@xstate/store-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { use, type ReactNode } from "react";
 
 import { useSessionSpeechScope, useSpeechHistoryGuard } from "../hooks/use-session-speech-scope";
 import { useSpeechAccessGuard } from "../hooks/use-inherited-speech";
 import { sessionSpeech } from "../lib/session-speech-coordinator";
+import { createSpeechAccessGuard } from "../lib/session-speech-access";
 import { SpeechContext, SessionSpeechSourceContext } from "../lib/session-speech-context";
 import { SessionRuntimeRenderContext } from "../lib/session-runtime-render-context-value";
 import { nativeSpeechEngine, selectLocalSpeechVoice } from "../lib/session-speech-native";
@@ -100,6 +102,7 @@ export function SessionSpeechAction({
   prepared: SpeechPreparation;
 }) {
   const locale = useLocale();
+  const client = useQueryClient();
   const context = use(SpeechContext);
   const source = use(SessionSpeechSourceContext) ?? { sourceSessionId: null };
   const own = useSelector(sessionSpeech.store, snapshot =>
@@ -115,6 +118,14 @@ export function SessionSpeechAction({
   const playing = own === "playing" || own === "loading";
   const active = playing || own === "paused";
   const label = speechActionLabel(own, available, locale);
+  const start = () => {
+    // Reject a denied candidate before the shared coordinator disposes the current owner.
+    if (createSpeechAccessGuard(client, scope)(key)) {
+      toast.error(m.web_chat_speech_failed({}, { locale }));
+      return;
+    }
+    startSpeech(key, prepared, device.preferences, locale);
+  };
   return (
     <Button
       aria-label={label}
@@ -130,7 +141,7 @@ export function SessionSpeechAction({
           ? () => sessionSpeech.pause(key)
           : own === "paused"
             ? () => sessionSpeech.resume(key)
-            : () => startSpeech(key, prepared, device.preferences, locale)
+            : start
       }
     >
       {available ? <Volume2 aria-hidden="true" /> : <VolumeOff aria-hidden="true" />}
