@@ -89,3 +89,9 @@ Install a marketplace view with `view/patch` consent. Reject a published frame, 
 Confirm that the view recovers and another extension cannot patch it.
 Trigger a render failure and reopen the view. Verify that other views remain active.
 Refresh a cached list and close it during a request. Confirm cancellation and updated data after reopening.
+
+Open the Go fixture's recent notes view under a workspace tool hook.
+Confirm that the hook receives the correct profile and workspace without an agent session.
+Deny the tool in the hook and confirm that the view cannot load.
+Open the TypeScript fixture's browser in two clients with Node diagnostics available.
+Confirm that each client receives a first frame and that console output stays on stderr.

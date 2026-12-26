@@ -337,6 +337,8 @@ Use `OpenPanel` e `SendEvent` para testar uma visualização. Cancele o contexto
 ## Chame a Host API
 
 Reserve stdout para JSON-RPC. Envie logs para stderr. O daemon registra linhas de texto isoladas, mas um frame JSON inválido pode encerrar o processo.
+Com o transporte stdio padrão, o SDK TypeScript redireciona a saída do console para stderr quando você chama `start()`.
+O React mantém acesso aos métodos de diagnóstico do Node, como `console.timeStamp`.
 Em Go, `OnReady` começa depois que o SDK envia a resposta de inicialização. A primeira chamada já pode acessar a Host API. Os erros vão para stderr.
 
 Cada mensagem tem limite de 10 MiB. Um resultado maior falha apenas naquela chamada.

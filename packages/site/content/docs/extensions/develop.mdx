@@ -472,6 +472,8 @@ Use `OpenPanel` and `SendEvent` to exercise a view. Cancel a request context or 
 ## Call the Host API
 
 Reserve stdout for JSON-RPC. Send logs to stderr. The daemon records stray text lines, but a damaged JSON frame can stop the process.
+With the default stdio transport, the TypeScript SDK redirects console output to stderr when you call `start()`.
+Node diagnostic methods such as `console.timeStamp` remain available to React.
 Go `OnReady` starts after the SDK writes the initialize response. It can call the host immediately. Callback errors go to stderr.
 
 Each message has a 10 MiB limit. An oversized result fails that call. For `sessions/events`, start with `forward: true`, `limit: 200`, and `offset: 0`.

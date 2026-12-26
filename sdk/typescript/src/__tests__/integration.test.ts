@@ -138,6 +138,8 @@ describe("SDK integration", () => {
     beforeAll(async () => {
       exchange = await withExtensionProcess(
         `import { Extension } from ${JSON.stringify(sdkEntry)};
+       const rendererConsole = console;
+       const supportsUserTiming = typeof console.timeStamp === "function";
        const extension = new Extension(
          {
            name: "integration-ext",
@@ -146,7 +148,11 @@ describe("SDK integration", () => {
            permissions: { requires: ["sessions/list"] }
          }
        );
-       extension.handle("models/list", async (_ctx, params) => ({ models: [params.source] }));
+       extension.handle("models/list", async (_ctx, params) => {
+         if (supportsUserTiming) console.timeStamp("models/list");
+         rendererConsole.log("listing models");
+         return { models: [params.source] };
+       });
        extension.handle("health_check", async () => ({ healthy: true, message: "", details: {} }));
        extension.onReady(async (host, _session, {signal}) => {
          setInterval(() => {}, 60000);
@@ -215,6 +221,7 @@ describe("SDK integration", () => {
           });
           const healthResponse = await read("health_check response");
 
+          await waitForStderr("console captured before start", /listing models/);
           await waitForStderr("ready callback stderr", /ready sessions.*1/);
           send({ id: 4, method: "shutdown", params: { reason: "disabled", deadline_ms: 10000 } });
           expect(await read("shutdown acknowledgement")).toMatchObject({

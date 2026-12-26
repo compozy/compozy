@@ -31,7 +31,9 @@ export class ExtensionLifecycle {
   }
 
   public reserveStdout(): void {
-    if (this.ownsProcess) globalThis.console = new Console(process.stderr, process.stderr);
+    if (!this.ownsProcess) return;
+    // React detects console.timeStamp before start(). Keep Node's inspector methods and redirect only the writers.
+    Object.assign(globalThis.console, new Console(process.stderr, process.stderr));
   }
 
   public onReady(callback: ReadyCallback): void {
