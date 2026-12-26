@@ -4,6 +4,20 @@ package client
 
 import "time"
 
+// ComputerMoveCapture is a daemon API value.
+type ComputerMoveCapture struct {
+	Branch                    string   `json:"branch"`
+	UnpushedCommits           int      `json:"unpushed_commits"`
+	StagedFiles               int      `json:"staged_files"`
+	UnstagedFiles             int      `json:"unstaged_files"`
+	EstimatedBytes            int64    `json:"estimated_bytes"`
+	RunsInWorkspaceRoot       bool     `json:"runs_in_workspace_root"`
+	IgnoredEntries            int      `json:"ignored_entries"`
+	IgnoredBytes              int64    `json:"ignored_bytes"`
+	IgnoredBytesPartial       bool     `json:"ignored_bytes_partial"`
+	IgnoredRegenerablePresent []string `json:"ignored_regenerable_present"`
+}
+
 // ComputerMoveErrorPayload is a daemon API value.
 type ComputerMoveErrorPayload struct {
 	Code           string                      `json:"code"`
@@ -412,37 +426,4 @@ type ContinueSessionRequest struct {
 	ExpectedEpoch       *int64                         `json:"expected_epoch,omitzero"`
 	ExpectedGeneration  *int64                         `json:"expected_generation,omitzero"`
 	ExpectedMaxSequence *int64                         `json:"expected_max_sequence,omitzero"`
-}
-
-// Contract is a daemon API value.
-type Contract struct {
-	Goal             string             `json:"goal"`
-	DefinitionOfDone string             `json:"definition_of_done"`
-	Constraints      []string           `json:"constraints,omitempty"`
-	Boundaries       []string           `json:"boundaries,omitempty"`
-	StopWhen         StopWhenSpec       `json:"stop_when,omitzero"`
-	Verification     []GateCriterion    `json:"verification,omitempty"`
-	IterationCap     int                `json:"iteration_cap"`
-	NoProgress       NoProgress         `json:"no_progress"`
-	Budget           Budget             `json:"budget"`
-	RuntimeDefaults  *RuntimeDefaults   `json:"runtime_defaults,omitzero"`
-	RuntimeRules     []RuntimeRule      `json:"runtime_rules,omitempty"`
-	TerminalStates   []DslTerminalState `json:"terminal_states,omitempty"`
-	OnResult         map[string]any     `json:"on_result,omitempty"`
-	OnDone           []EffectSpec       `json:"on_done,omitempty"`
-	OnNoOp           []EffectSpec       `json:"on_noop,omitempty"`
-	OnBlocked        []EffectSpec       `json:"on_blocked,omitempty"`
-	OnFailed         []EffectSpec       `json:"on_failed,omitempty"`
-	OnExhausted      []EffectSpec       `json:"on_exhausted,omitempty"`
-	OnStalled        []EffectSpec       `json:"on_stalled,omitempty"`
-	OnCanceled       []EffectSpec       `json:"on_canceled,omitempty"`
-}
-
-// ContractCreateProfileRequest is a daemon API value.
-type ContractCreateProfileRequest struct {
-	Name     string            `json:"name"`
-	Color    string            `json:"color,omitempty"`
-	Icon     string            `json:"icon,omitempty"`
-	Emoji    string            `json:"emoji,omitempty"`
-	Activate *ProfileSelection `json:"activate,omitzero"`
 }
