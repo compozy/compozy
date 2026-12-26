@@ -70,6 +70,8 @@ function absentOption(
   title: string,
   locale: Locale
 ): FilterOption {
+  // The cached list can lack the selected computer. Never show its internal ID.
+  if (facet === "computer") return { value, name: title };
   if (value === NO_LABEL) {
     return { value, name: m.mobile_list_no_value({ value: title }, { locale }) };
   }

@@ -2,6 +2,7 @@
 // the pure model of the list (view, threads, sections, items, filter, and row).
 import type { Locale } from "@compozy/i18n";
 
+import { createFixtureDataSource } from "@/data/fixture-data-source";
 import { fixtureLabelCatalog } from "@/data/fixture-session-details";
 import {
   fixtureHomeSessions,
@@ -42,7 +43,7 @@ import { searchReads } from "../session-search-reads";
 import { sessionLayout, type SessionSection } from "../session-sections";
 import { listedSessions } from "../session-threads";
 import { DEFAULT_VIEW, type SessionView } from "../session-view";
-import { SessionViewStore } from "../session-view-store";
+import { SessionViewStore, sessionViewStoreFor } from "../session-view-store";
 
 const studio: ComputerSessions = {
   computer: fixtureComputersByStatus.online,
@@ -346,6 +347,23 @@ describe("session threads", () => {
     expect(rowsOf(toggleFold(foldsAt("collapsed"), group!.key, false))).toEqual(["root"]);
   });
 
+  it("Should restore manual folds and Show more until the user selects a depth again", () => {
+    const storage = createMemoryStore();
+    const first = new SessionViewStore(storage);
+    first.change({ folds: "collapsed" });
+    const [group] = sections(thread, NO_FILTER, "", DEFAULT_VIEW);
+    const groups = toggleFold(first.getFolds(), group!.key, false);
+    const all = toggleMore(toggleFold(groups, root, false), root);
+    first.setFolds(all);
+
+    const next = new SessionViewStore(storage);
+    expect(rowsOf(next.getFolds())).toContain("child_7");
+    next.change({ sort: "name" });
+    expect(next.getFolds()).toEqual(all);
+    next.change({ folds: "collapsed" });
+    expect(rowsOf(new SessionViewStore(storage).getFolds())).toEqual([]);
+  });
+
   it("Should never hide an active child behind Show more", () => {
     const first = ["root", "child_0", "child_1", "child_2", "child_3", "child_4", "child_5"];
     expect(rowsOf(opened)).toEqual([...first, "late", "more 2"]);
@@ -385,6 +403,114 @@ describe("session threads", () => {
 describe("session filter", () => {
   const found = (filter: SessionListFilter, search = "") =>
     outline(both, filter, search).flatMap(([, ...threads]) => threads);
+
+  it("Should restore all facets and match modes after a restart", () => {
+    const storage = createMemoryStore();
+    const first = new SessionViewStore(storage);
+    first.reconcileComputers({ status: "ready", snapshots: both.map(entry => entry.computer) });
+    expect(filteredComputers(both, first.getFilter())).toEqual(both);
+
+    let chosen = toggleFilter(NO_FILTER, "project", "storefront");
+    chosen = toggleFilter(chosen, "project", "home-lab");
+    chosen = toggleFilter(chosen, "type", "root");
+    chosen = toggleFilter(chosen, "agent", "worker");
+    chosen = matchFilter(chosen, "agent", "is_not");
+    chosen = toggleFilter(chosen, "model", "cursor/*");
+    chosen = toggleFilter(chosen, "label:single:priority", NO_LABEL);
+    chosen = matchFilter(chosen, "label:multiple:area", "is_not");
+    chosen = toggleFilter(chosen, "label:", "release");
+    chosen = toggleAutomation(chosen);
+    first.setFilter(chosen);
+    first.selectComputer("cmp_home");
+
+    const saved = new SessionViewStore(storage).getFilter();
+    expect(saved).toEqual(toggleFilter(chosen, "computer", "cmp_home"));
+    const unlabeled = toggleUnlabeled(saved);
+    first.setFilter(unlabeled);
+    expect(new SessionViewStore(storage).getFilter()).toEqual(unlabeled);
+  });
+
+  it("Should replace only the computer on a card tap and keep a cleared list clear", () => {
+    const storage = createMemoryStore();
+    const list = sessionViewStoreFor(storage);
+    const filter = matchFilter(toggleFilter(NO_FILTER, "project", "platform"), "project", "is_not");
+    list.setFilter(toggleFilter(filter, "computer", "cmp_studio"));
+    const changed = jest.fn();
+    const leave = list.subscribe(changed);
+    const cards = sessionViewStoreFor(storage);
+    cards.selectComputer("cmp_home");
+    cards.selectComputer("cmp_home");
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(found(list.getFilter(), "router")).toEqual(["ses_router"]);
+    leave();
+
+    const next = new SessionViewStore(storage);
+    const saved = next.getFilter();
+    expect(found(saved)).toEqual(["ses_backup", "ses_router"]);
+    const chips = filterChips(filterGroups(both, saved, "en"), saved, "en");
+    expect(chips.map(chip => chip.label)).toEqual(["Home iMac", "Project is not platform"]);
+    next.setFilter(chips[0]!.without);
+    expect(new SessionViewStore(storage).getFilter()).toEqual(filter);
+    next.setFilter(NO_FILTER);
+    expect(new SessionViewStore(storage).getFilter()).toEqual(NO_FILTER);
+  });
+
+  it("Should remove only a computer that a fresh account list no longer includes", () => {
+    const storage = createMemoryStore();
+    const list = new SessionViewStore(storage);
+    const project = toggleFilter(NO_FILTER, "project", "storefront");
+    const saved = toggleFilter(project, "computer", "cmp_home");
+    list.setFilter(saved);
+    list.reconcileComputers({ status: "loading" });
+    list.reconcileComputers({ status: "error" });
+    list.reconcileComputers({ status: "ready", snapshots: [studio.computer], stale: true });
+    expect(filteredComputers([studio], list.getFilter())).toEqual([]);
+    for (const locale of ["en", "pt-BR"] as const) {
+      const chips = filterChips(filterGroups([studio], saved, locale), saved, locale);
+      expect(chips[0]?.label).toBe(locale === "en" ? "Computer" : "Computador");
+      expect(chips[0]?.without).toEqual(project);
+    }
+    for (const snapshot of [
+      fixtureComputersByStatus.connecting,
+      fixtureComputersByStatus.notAllowed,
+      home.computer,
+    ]) {
+      const linked = { ...snapshot, computer: { ...snapshot.computer, id: "cmp_home" } };
+      list.reconcileComputers({ status: "ready", snapshots: [studio.computer, linked] });
+      expect(new SessionViewStore(storage).getFilter()).toEqual(saved);
+    }
+    expect(found(list.getFilter())).toEqual([]);
+    list.reconcileComputers({ status: "ready", snapshots: [studio.computer] });
+    expect(new SessionViewStore(storage).getFilter()).toEqual(project);
+    expect(found(list.getFilter())).toEqual(["ses_checkout", "ses_images"]);
+  });
+
+  it("Should forget saved choices on sign-out even if revocation fails", async () => {
+    const data = createFixtureDataSource({ signedIn: true, revokeFails: true, latencyMs: 0 });
+    const list = sessionViewStoreFor(data.storage);
+    list.selectComputer("cmp_home");
+    list.setFolds(toggleFold(DEFAULT_FOLDS, "pinned", true));
+    await data.auth.signOut();
+    const next = sessionViewStoreFor(data.storage);
+    expect(next.getFilter()).toEqual(NO_FILTER);
+    expect(next.getFolds()).toEqual(DEFAULT_FOLDS);
+  });
+
+  it.each([
+    "not JSON",
+    JSON.stringify({ computer: ["cmp_studio"] }),
+    JSON.stringify({ ...NO_FILTER, facets: { project: null } }),
+    JSON.stringify({ ...NO_FILTER, facets: { agent: { match: "is", values: [1] } } }),
+    JSON.stringify({ ...NO_FILTER, facets: { type: { match: "is", values: ["obsolete"] } } }),
+    JSON.stringify({ ...NO_FILTER, facets: { computer: { match: "is", values: ["a", "b"] } } }),
+  ])("Should ignore an unreadable or obsolete saved filter (%s)", text => {
+    const storage = createMemoryStore();
+    const list = new SessionViewStore(storage);
+    list.selectComputer("cmp_home");
+    expect(list.getFilter()).not.toEqual(NO_FILTER);
+    storage.set("sessions.filter.v1", text);
+    expect(list.getFilter()).toEqual(NO_FILTER);
+  });
 
   it("Should find words in the title, the project, the pull request, and the computer", () => {
     expect(found(NO_FILTER, "kiosko")).toEqual(["ses_replay > ses_replay_kiosko"]);

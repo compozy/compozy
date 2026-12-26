@@ -74,6 +74,12 @@ export function SessionsEmpty({
       />
     );
   }
+  // A filter can hide every cached row before any computer answers.
+  const count = filterCount(filter) - Number(filter.automation);
+  const onlyComputer = count === 1 && facetChoice(filter, "computer").values.length > 0;
+  if (count > 0 && (!onlyComputer || state.computers.some(entry => entry.sessions.length > 0))) {
+    return <NoMatch filtered onClearFilter={onClearFilter} />;
+  }
   if (!state.computers.some(entry => entry.live)) {
     return (
       <ComputersEmpty
@@ -83,10 +89,7 @@ export function SessionsEmpty({
       />
     );
   }
-  // The automation runs only add sessions, so an empty list with them is still an empty list.
-  const count = filterCount(filter) - Number(filter.automation);
-  const onlyComputer = count === 1 && facetChoice(filter, "computer").values.length > 0;
-  if (search.trim() !== "" || (count > 0 && !onlyComputer)) {
+  if (search.trim() !== "") {
     return <NoMatch filtered={count > 0} onClearFilter={onClearFilter} />;
   }
   const stale = onlyComputer ? staleComputer(state.computers, filter, now, locale) : null;

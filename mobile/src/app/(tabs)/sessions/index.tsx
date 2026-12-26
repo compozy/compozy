@@ -1,22 +1,15 @@
 import * as m from "@compozy/i18n/messages/mobile_list";
 import { useLocale } from "@compozy/i18n/react";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 
 import { filterGroups } from "@/features/sessions/list/session-filter-options";
-import {
-  NO_FILTER,
-  facetChoice,
-  filteredComputers,
-  type SessionListFilter,
-} from "@/features/sessions/list/session-list-filter";
-import { foldsAt } from "@/features/sessions/list/session-list-items";
+import { filteredComputers } from "@/features/sessions/list/session-list-filter";
 import type { SessionAction } from "@/features/sessions/list/session-menu";
 import { viewChoices } from "@/features/sessions/list/session-sections";
 import { sessionParams, titledSessionParams } from "@/features/sessions/list/session-sheet-routes";
 import type { ListedSession } from "@/features/sessions/list/session-threads";
-import type { SessionView } from "@/features/sessions/list/session-view";
-import { useSessionView } from "@/features/sessions/list/session-view-store";
+import { useSessionListPreferences } from "@/features/sessions/list/session-view-store";
 import { SessionsHeaderActions } from "@/features/sessions/list/sessions-header-actions";
 import { SessionsList } from "@/features/sessions/list/sessions-list";
 import { useSessionActions } from "@/features/sessions/list/use-session-actions";
@@ -26,37 +19,16 @@ import { haptic } from "@/lib/haptics";
 import { useNow } from "@/lib/use-now";
 import { useThemeColor } from "@/theme/use-theme-color";
 
-/** M4. `computer` filters the list. The Computers tab opens it with one (US-009.AC-2). */
 export default function SessionsRoute() {
   const locale = useLocale();
   const router = useRouter();
-  const params = useLocalSearchParams<{ computer?: string }>();
   const now = useNow();
   const { state: list, refreshing, loadingMore, refresh, loadMore } = useSessionsList();
   useFreshSessionsList();
-  const [facets, setFacets] = useState(NO_FILTER);
   const [search, setSearch] = useState("");
-  const { view, change: changeView } = useSessionView();
-  const [marks, setMarks] = useState(() => foldsAt(view.folds));
-  const folds = marks.depth === view.folds ? marks : foldsAt(view.folds);
+  const { view, filter, folds, setView, setFilter, setFolds } = useSessionListPreferences();
   const run = useSessionActions();
-
-  // A computer that left the account, or that refuses this phone, is not in the list.
-  const computerId =
-    list.status === "ready" &&
-    list.computers.some(({ computer }) => computer.computer.id === params.computer)
-      ? params.computer
-      : undefined;
-  const filter = useMemo<SessionListFilter>(
-    () =>
-      computerId
-        ? {
-            ...facets,
-            facets: { ...facets.facets, computer: { match: "is", values: [computerId] } },
-          }
-        : facets,
-    [facets, computerId]
-  );
+  const computerId = filter.facets.computer?.values[0];
   const found = useSessionSearch(list, filter, search, view);
   const groups = useMemo(
     () =>
@@ -72,18 +44,6 @@ export default function SessionsRoute() {
     [found.state, filter, locale]
   );
 
-  const setFilter = (next: SessionListFilter) => {
-    // The route owns the computer, so the filter keeps the other facets only.
-    const others = { ...next.facets };
-    delete others.computer;
-    setFacets({ ...next, facets: others });
-    router.setParams({ computer: facetChoice(next, "computer").values[0] });
-  };
-  const setView = (change: Partial<SessionView>) => {
-    // A new depth, or the same one again, clears what the user folded by hand.
-    if (change.folds) setMarks(foldsAt(change.folds));
-    changeView(change);
-  };
   const newSession = () =>
     router.push({ pathname: "/new-session", params: computerId ? { computer: computerId } : {} });
   const open = (row: ListedSession) =>
@@ -139,7 +99,7 @@ export default function SessionsRoute() {
         state={found.state}
         view={view}
         folds={folds}
-        onFoldsChange={setMarks}
+        onFoldsChange={setFolds}
         filter={filter}
         search={search}
         searching={found.searching}

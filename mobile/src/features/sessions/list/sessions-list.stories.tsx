@@ -253,6 +253,33 @@ export const FiftySessions: Story = {
   },
 };
 
+/** The last computer choice and an exclusion from the filter menu. */
+export const RestoredFilters: Story = {
+  args: {
+    filter: matchFilter(
+      toggleFilter(onComputer(studio), "project", "platform"),
+      "project",
+      "is_not"
+    ),
+  },
+};
+
+/** The user opened a thread and folded the other computer by hand. */
+export const RestoredFolds: Story = {
+  args: {
+    folds: toggleFold(
+      toggleFold(DEFAULT_FOLDS, REPLAY, false),
+      `computer:${home.computer.computer.id}`,
+      true
+    ),
+  },
+};
+
+/** The cache has rows for another computer while the account request is pending. */
+export const WaitingForSavedComputer: Story = {
+  args: { state: ready({ ...studio, live: false }), filter: onComputer(home) },
+};
+
 export const FilteredByComputer: Story = { args: { filter: onComputer(studio) } };
 
 export const FilteredByOfflineComputer: Story = { args: { filter: onComputer(home) } };
