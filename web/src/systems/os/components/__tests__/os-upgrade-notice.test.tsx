@@ -10,10 +10,21 @@
 // snapshot. Boundary OUT: the migration HTTP adapter (mocked at the I/O boundary); the stream's
 // same-revision frame handling is owned by the stream hook suite.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, renderHook } from "@testing-library/react";
+import { act, cleanup, render, screen, renderHook, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type * as React from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { http, HttpResponse } from "msw";
+import { setupServer } from "msw/node";
+
+import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
+import { ComputerScopeContext } from "@/lib/computer-scope-context";
+import { resetProfileViews, setProfileView } from "@/systems/profiles";
+import { handlers as profileHandlers } from "@/systems/profiles/mocks";
+import { settingsKeys } from "@/systems/settings/lib/query-keys";
+import { projectHookFixture } from "@/systems/settings/mocks/project-declarations";
+import { setActiveWorkspaceId } from "@/systems/workspace";
+import { handlers as workspaceHandlers, primaryWorkspaceFixture } from "@/systems/workspace/mocks";
 
 import { WindowManagerApiError } from "../../adapters/window-manager-api";
 import { DeskProfileContext } from "../../contexts/desk-profile-context";
@@ -28,21 +39,6 @@ import type {
 import { deriveUpgradeNoticeState } from "../../hooks/use-os-upgrade-notice";
 import { useProjectApprovalNotice } from "../../hooks/use-project-approval-notice";
 import { OsUpgradeNotice } from "../os-upgrade-notice";
-
-const approvalScope = vi.hoisted(() => ({
-  computerId: "local",
-  workspaceId: "ws-notice",
-  project: "Northstar",
-  profile: "work",
-  data: [
-    { id: "hook", digest: "v1", state: "waiting" },
-    { id: "mode", digest: "v2", state: "waiting" },
-  ],
-}));
-vi.mock("@/systems/settings", async importOriginal => ({
-  ...(await importOriginal<typeof import("@/systems/settings")>()),
-  useProjectDeclarations: () => approvalScope,
-}));
 
 const api = vi.hoisted(() => ({ updateWindowManagerMigration: vi.fn() }));
 
@@ -358,31 +354,76 @@ describe("OsUpgradeNotice", () => {
 });
 
 describe("Project approval notice", () => {
-  it("remembers dismissal across remount and reorder, and resets on a new scope or version", () => {
-    const first = renderHook(useProjectApprovalNotice);
-    expect(first.result.current?.count).toBe(2);
+  const server = setupServer(...profileHandlers, ...workspaceHandlers);
+  const workspaceId = primaryWorkspaceFixture.id;
+  const key = settingsKeys
+    .forComputer(LOCAL_COMPUTER_ID)
+    .projectDeclarations(workspaceId, "default");
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: React.ReactNode }) => (
+    <QueryClientProvider client={client}>
+      <ComputerScopeContext value={LOCAL_COMPUTER_ID}>{children}</ComputerScopeContext>
+    </QueryClientProvider>
+  );
+
+  beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
+  afterAll(() => server.close());
+  afterEach(() => {
+    cleanup();
+    client.clear();
+    server.resetHandlers();
+    resetProfileViews();
+    setActiveWorkspaceId(null);
+  });
+
+  it("remembers dismissal across remount and reorder, and resets on a new scope or version", async () => {
+    setActiveWorkspaceId(workspaceId);
+    setProfileView({ kind: "profile", profile: "default" });
+    let declarations = [
+      projectHookFixture,
+      { ...projectHookFixture, id: "hook-next", name: "next", digest: "next-v1" },
+    ];
+    server.use(
+      http.get("*/api/settings/project-declarations", () => HttpResponse.json({ declarations }))
+    );
+    const refresh = () =>
+      act(async () => {
+        await client.invalidateQueries({ queryKey: key });
+      });
+
+    const first = renderHook(useProjectApprovalNotice, { wrapper });
+    await waitFor(() => expect(first.result.current?.count).toBe(2));
     act(() => first.result.current?.dismiss());
     first.unmount();
-    approvalScope.data.reverse();
-    const next = renderHook(useProjectApprovalNotice);
-    expect(next.result.current).toBeNull();
-    approvalScope.profile = "other";
-    next.rerender();
-    expect(next.result.current?.count).toBe(2);
-    approvalScope.profile = "work";
+
+    declarations.reverse();
+    client.removeQueries({ queryKey: key });
+    const next = renderHook(useProjectApprovalNotice, { wrapper });
+    await waitFor(() => expect(client.getQueryData(key)).toEqual({ declarations }));
     next.rerender();
     expect(next.result.current).toBeNull();
-    approvalScope.data = approvalScope.data.map(item => ({ ...item, digest: "v3" }));
-    next.rerender();
-    expect(next.result.current?.count).toBe(2);
+
+    act(() => {
+      setProfileView({ kind: "profile", profile: "marketing" });
+    });
+    await waitFor(() => expect(next.result.current?.count).toBe(2));
+    act(() => {
+      setProfileView({ kind: "profile", profile: "default" });
+    });
+    expect(next.result.current).toBeNull();
+
+    declarations = declarations.map(item => ({ ...item, digest: "v3" }));
+    await refresh();
+    await waitFor(() => expect(next.result.current?.count).toBe(2));
     act(() => next.result.current?.dismiss());
-    const previous = approvalScope.data;
-    approvalScope.data = [];
+    const previous = declarations;
+    declarations = [];
+    await refresh();
     next.rerender();
     expect(next.result.current).toBeNull();
-    approvalScope.data = previous;
-    next.rerender();
-    expect(next.result.current?.count).toBe(2);
+    declarations = previous;
+    await refresh();
+    await waitFor(() => expect(next.result.current?.count).toBe(2));
     next.unmount();
   });
 });
