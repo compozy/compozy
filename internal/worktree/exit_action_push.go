@@ -39,18 +39,7 @@ func (s *Service) runExitPush(
 		step.State, step.Reason = exitStepSkipped, "already up to date"
 		return step, nil
 	}
-	// Older branches can track the base that they started from. Such an upstream is not a place to push to, unless it
-	// is the remote branch with the same name.
-	publish := !status.HasUpstream ||
-		(!fork && status.Upstream == item.BaseRef && !remoteBranchNamed(status.Upstream, item.Branch))
-	args := []string{string(ExitPhasePush)}
-	if publish {
-		args = append(args, "-u")
-	}
-	if publish || fork {
-		// Keep an explicitly tracked parent branch as the PR base.
-		args = append(args, originRemote, item.Branch)
-	}
+	args, upstream := exitPushTarget(status, item, fork)
 	stdout, stderr, err := s.runDeliveryGit(
 		ctx, item.Path, s.exitHookOutput(ctx, operation, action, ExitPhasePush), args...,
 	)
@@ -58,10 +47,7 @@ func (s *Service) runExitPush(
 		step.State, step.Output = exitStepFailed, exitCommandOutput(stdout, stderr, err)
 		return step, err
 	}
-	step.Upstream = status.Upstream
-	if publish {
-		step.Upstream = "origin/" + item.Branch
-	}
+	step.Upstream = upstream
 	sha, shaStderr, shaErr := s.runner.Run(ctx, item.Path, "rev-parse", "HEAD")
 	if shaErr != nil {
 		step.State = exitStepFailed
@@ -74,6 +60,24 @@ func (s *Service) runExitPush(
 	}
 	step.SHA = status.HeadSHA
 	return step, nil
+}
+
+func exitPushTarget(status GitStatus, item Worktree, fork bool) ([]string, string) {
+	// An older branch can track its base. Publish it under its own name.
+	publish := !status.HasUpstream ||
+		(!fork && status.Upstream == item.BaseRef && !remoteBranchNamed(status.Upstream, item.Branch))
+	args := []string{string(ExitPhasePush)}
+	if publish {
+		args = append(args, "-u")
+	}
+	if publish || fork {
+		// Keep an explicitly tracked parent branch as the PR base.
+		args = append(args, originRemote, item.Branch)
+	}
+	if publish {
+		return args, "origin/" + item.Branch
+	}
+	return args, status.Upstream
 }
 
 // A fork can track a parent branch for comparison. Publication always uses
