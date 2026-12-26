@@ -26,3 +26,11 @@ QA impact 2026-10-18: a missing session returns status 404 with session_not_foun
 the daemon error message. Catalog reads choose an explicit workspace or all_workspaces=true;
 app credentials cannot register a workspace or read operator diagnostics. The runtime SDK journey
 checks these real HTTP boundaries as well as allowed catalog and live-stream revocation.
+
+## Operator tool list
+
+1. Use an operator connection for the following calls. App tokens cannot list operator tools.
+2. Call `client.tools.listTools()` and read `tools[0].descriptor.input_schema` for a registered tool.
+3. Add a workspace filter. Confirm that the default view and `view: "full"` still include schemas.
+4. Use `view: "summary"`. Confirm that the client infers `ToolSummariesResponse` and the descriptor omits the schema.
+5. Pass a variable that accepts either view. Confirm that TypeScript requires a check before schema access.
