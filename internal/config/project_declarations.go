@@ -195,7 +195,7 @@ func (c *Config) ApprovedProjectHooks(path string, decls []hooks.HookDecl) []hoo
 		if item.path != path || item.hook == nil || d.State != "approved" {
 			continue
 		}
-		for i := len(decls) - 1; i >= 0; i-- {
+		for i := range slices.Backward(decls) {
 			if decls[i].Name == d.Name {
 				if ProjectHookDigest(decls[i]) == d.Digest {
 					h := decls[i]

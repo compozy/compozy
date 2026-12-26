@@ -5767,7 +5767,7 @@ func TestSettingsProjectDeclarations(t *testing.T) {
 			Warnings:     []string{"Other warning", "Review the project approval."},
 			WarningCodes: []string{"", "project_declaration_approval_failed"},
 		}
-		response := core.SettingsApplyResponseFromResult(result)
+		response := core.SettingsApplyResponseFromResult(&result)
 		if !slices.Equal(response.WarningCodes, result.WarningCodes) ||
 			!slices.Equal(response.Warnings, result.Warnings) {
 			t.Fatalf("settings warnings = %v, codes = %v", response.Warnings, response.WarningCodes)

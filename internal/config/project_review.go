@@ -26,8 +26,10 @@ var commandAssignment = regexp.MustCompile(
 // Redact each argument before quoting. Quoting first can hide a sensitive flag from the redactor.
 func reviewCommandLine(argv []string) string {
 	parts := slices.Clone(argv)
-	for i, part := range parts {
-		script := i > 0 && (argv[i-1] == "-c" || argv[i-1] == "-lc")
+	previous := ""
+	for i, part := range argv {
+		script := previous == "-c" || previous == "-lc"
+		previous = part
 		if !script && isEnvironmentAssignment(part) {
 			name, _, _ := strings.Cut(part, "=")
 			parts[i] = name + "=" + redact.Marker

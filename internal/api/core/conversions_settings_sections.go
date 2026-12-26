@@ -169,7 +169,7 @@ func SettingsCollectionResponseFromEnvelope(envelope settingspkg.CollectionEnvel
 }
 
 // SettingsApplyResponseFromResult converts one settings apply result into the public payload.
-func SettingsApplyResponseFromResult(result settingspkg.ApplyResult) contract.SettingsApplyResponse {
+func SettingsApplyResponseFromResult(result *settingspkg.ApplyResult) contract.SettingsApplyResponse {
 	return contract.SettingsApplyResponse{
 		Section:          contract.SettingsApplyTargetName(strings.TrimSpace(string(result.Section))),
 		Scope:            contract.SettingsScopeKind(strings.TrimSpace(string(result.Scope))),
