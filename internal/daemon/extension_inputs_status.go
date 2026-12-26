@@ -92,7 +92,7 @@ func (s *daemonExtensionService) populateExtensionInputStatus(
 		readiness := extensionpkg.InputReadiness(ext.Manifest, state, s.getenv)
 		payload.MissingInputs = statusMissingInputs(ext.Manifest, readiness)
 		payload.MissingEnv = readiness.MissingEnv
-		payload.DaemonEnv = readiness.BareDaemonEnv
+		payload.DaemonEnv = readiness.DaemonEnvNames(ext.Manifest)
 	}
 	return nil
 }

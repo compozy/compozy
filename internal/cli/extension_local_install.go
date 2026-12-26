@@ -104,13 +104,15 @@ func localExtensionRecord(
 			Enabled: info.Enabled,
 		},
 	}
+	var readiness extensionpkg.Readiness
 	if manifest, err := extensionpkg.LoadManifest(filepath.Dir(info.ManifestPath)); err == nil {
 		ext.Manifest = manifest
-		ext.Status.MissingEnv = manifest.MissingEnv(getenv)
+		readiness = extensionpkg.InputReadiness(manifest, extensionpkg.InputState{}, getenv)
+		ext.Status.MissingEnv = readiness.MissingEnv
 		ext.Status.MissingEnvChecked = len(manifest.RequiresEnv) > 0
 	}
 	payload := extensionpkg.DescribeExtension(ext, false, now())
-	payload.DaemonEnv = extensionpkg.InputReadiness(ext.Manifest, extensionpkg.InputState{}, getenv).BareDaemonEnv
+	payload.DaemonEnv = readiness.DaemonEnvNames(ext.Manifest)
 	contents, err := extensionpkg.InspectPackageContents(ctx, ext, payload.Profile)
 	if err != nil {
 		return ExtensionRecord{}, err

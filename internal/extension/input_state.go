@@ -43,6 +43,21 @@ type Readiness struct {
 	BareDaemonEnv []string
 }
 
+// DaemonEnvNames projects both kinds of warnings under their environment names for status.
+// The setup endpoint keeps the input IDs from DaemonEnvInputs.
+func (r Readiness) DaemonEnvNames(manifest *Manifest) []string {
+	names := slices.Clone(r.BareDaemonEnv)
+	if manifest != nil && len(r.DaemonEnvInputs) > 0 {
+		for _, input := range manifest.Inputs {
+			if input.Binding.Type == manifestEnvKey && slices.Contains(r.DaemonEnvInputs, input.ID) {
+				names = append(names, strings.TrimSpace(input.Binding.Name))
+			}
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
 // RequiredError names manifest input IDs while retaining the separate missing environment list.
 func (r Readiness) RequiredError(manifest *Manifest) error {
 	if len(r.MissingInputs) == 0 && len(r.MissingEnv) == 0 {
@@ -151,9 +166,11 @@ func InputReadiness(manifest *Manifest, state InputState, getenv func(string) st
 		present, declared := satisfiedEnv[name]
 		if !declared {
 			present = state.BoundEnv[name]
-			// Remove this enablement allowance in v0.10.0. Only bindings enter a child process.
 			if !present && strings.TrimSpace(getenv(name)) != "" {
-				result.BareDaemonEnv = append(result.BareDaemonEnv, name)
+				// Remove the enablement allowance for unforwarded values in v0.10.0.
+				if !manifest.forwardsDaemonEnv(name) {
+					result.BareDaemonEnv = append(result.BareDaemonEnv, name)
+				}
 				continue
 			}
 		}
@@ -167,6 +184,15 @@ func InputReadiness(manifest *Manifest, state InputState, getenv func(string) st
 	slices.Sort(result.DaemonEnvInputs)
 	slices.Sort(result.BareDaemonEnv)
 	return result
+}
+
+// An explicit template can supply the required variable. Inspect the declaration only:
+// status must neither expand values nor emit the launcher's credential warning.
+func (m *Manifest) forwardsDaemonEnv(name string) bool {
+	template, mapped := m.Subprocess.Env[name]
+	_, overridden := m.Subprocess.SecretEnv[name]
+	return mapped && !overridden && checkEnvTemplate(name) == nil &&
+		slices.Contains(envTemplateNames(template), name)
 }
 
 func (r *Readiness) addInput(
@@ -204,10 +230,8 @@ func manifestInputValue(
 	return effectiveInputValue(input, state, getenv)
 }
 
-// daemonEnvInput reports a server-and-subprocess input with no stored value or default whose only
-// source is the daemon environment, which the subprocess never receives (rule 5a/5d). A released
-// manifest's required server env input is folded into RequiresEnv without an author declaration and
-// reaches the subprocess only through bindings, so it qualifies too.
+// daemonEnvInput reports an unbound server input whose daemon value never reaches the subprocess.
+// RequiresEnv also includes required server inputs from older manifests (rules 5a and 5d).
 func (m *Manifest) daemonEnvInput(input ManifestInput, state InputState, getenv func(string) string) bool {
 	if input.Binding.Type != manifestEnvKey || !slices.Contains(m.RequiresEnv, strings.TrimSpace(input.Binding.Name)) ||
 		!m.ServerInput(input) || len(input.Default) > 0 {
@@ -216,7 +240,7 @@ func (m *Manifest) daemonEnvInput(input ManifestInput, state InputState, getenv 
 	if record, found := state.Values[input.ID]; found && record.Active {
 		return false
 	}
-	return strings.TrimSpace(getenv(input.Binding.Name)) != ""
+	return !m.forwardsDaemonEnv(input.Binding.Name) && strings.TrimSpace(getenv(input.Binding.Name)) != ""
 }
 
 func effectiveInputValue(

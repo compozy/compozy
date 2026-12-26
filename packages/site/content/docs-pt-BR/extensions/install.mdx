@@ -365,7 +365,9 @@ requires_env = ["DEPLOY_API_KEY", "DEPLOY_ORGANIZATION_ID"]
 
 O CompozyOS valida `requires_env` na instalação e ao carregar o status. Os diagnósticos informam apenas os nomes e nunca exibem os valores. Variáveis vazias ou não definidas aparecem em `missing_env` nos comandos `list` e `status`, na API e na página de configurações.
 
-O status lista em `daemon_env` os nomes sem vínculo disponíveis apenas para o daemon. O processo da extensão não recebe esses valores.
+O status lista em `daemon_env` as variáveis sem vínculo que o daemon tem e o processo da extensão não recebe.
+Por exemplo, o status mostra `REGION` para a entrada `region`. A configuração mantém o ID `region` e o estado `daemon_env`.
+O aviso não aparece quando um template permitido em `subprocess.env` passa a variável com o mesmo nome.
 A ativação continua disponível durante a transição. Use `compozy extension secrets set` para vincular um valor à extensão.
 
 Vincule os valores obrigatórios pelo fluxo do Vault para a instância descrito em [Vínculos de secrets das extensões](/docs/extensions/secrets). Os vínculos permanecem após uma atualização da mesma instância gerenciada. Se o novo manifesto deixar de declarar um nome, o vínculo antigo continuará visível, mas o CompozyOS não injetará o valor.
@@ -429,7 +431,10 @@ Se uma entrada chegar apenas ao subprocesso, o manifesto deverá definir `min_co
 
 A instalação retorna `422 extension_inputs_required` enquanto faltar uma entrada obrigatória do subprocesso. As entradas do subprocesso e dos servidores MCP aparecem juntas em `inputs` e `input_definitions`. O Vault armazena os valores informados por `--input`, `--input-file`, uma atualização ou `compozy extension secrets set <extension> --env <NAME>` como vínculos de ambiente da instância. Isso inclui valores não confidenciais. Na inicialização, o subprocesso recebe cada valor vinculado sob o nome da variável de ambiente correspondente. Sem vínculo, recebe o padrão da entrada. Se um servidor também referenciar a entrada, ele receberá o valor.
 
-O processo da extensão recebe do daemon apenas as variáveis básicas do sistema e as [variáveis de proxy e de certificados](/docs/operations/networks). Uma entrada usada apenas pelo subprocesso exige um valor armazenado ou um padrão. Uma variável de ambiente do daemon não basta. Se um servidor também consumir a entrada, um valor fornecido apenas pelo ambiente do daemon continua a atender ao servidor, como antes. O processo da extensão só recebe o valor depois de salvá-lo para a instância.
+Por padrão, o processo da extensão recebe as variáveis básicas do sistema e as [variáveis de proxy e de certificados](/docs/operations/networks) do daemon.
+Uma entrada usada apenas pelo subprocesso exige um valor armazenado ou um padrão.
+Se um servidor também usar a entrada, ele poderá ler o valor do daemon.
+O subprocesso precisa de um vínculo na instância ou de um mapeamento explícito permitido para receber esse valor.
 
 A cada leitura, o CompozyOS verifica se o valor armazenado corresponde ao tipo da entrada. Se uma atualização mudar o tipo e o valor antigo se tornar incompatível, a leitura indicará uma entrada inválida. Uma entrada obrigatória inválida impede a ativação da mesma forma que uma entrada ausente. O processo e seus servidores MCP não recebem entradas opcionais inválidas. Para corrigir o problema, informe um novo valor.
 

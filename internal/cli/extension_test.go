@@ -1343,14 +1343,31 @@ func TestExtensionStatusOfflineReportsMissingEnvWithoutLeakingValues(t *testing.
 
 	deps, homePaths := newExtensionLocalDeps(t, &stubClient{})
 	deps.getenv = func(key string) string {
-		if key == "PRESENT_TOKEN" {
+		switch key {
+		case "PRESENT_TOKEN", "GITHUB_PAT":
 			return "super-secret-present-value"
+		case "REGION":
+			return "private-region"
 		}
 		return ""
 	}
-	dir := writeExtensionFixture(t, "env-ext", extensionFixtureOptions{
-		requiresEnv: []string{"PRESENT_TOKEN", "MISSING_TOKEN"},
-	})
+	opts := extensionFixtureOptions{requiresEnv: []string{"PRESENT_TOKEN", "MISSING_TOKEN", "REGION", "GITHUB_PAT"}}
+	dir := writeExtensionFixture(t, "env-ext", opts)
+	writeExtensionManifest(t, filepath.Join(dir, "extension.toml"), extensionFixtureManifest("env-ext", opts)+`
+[[inputs]]
+id = "region"
+prompt = "Region"
+type = "string"
+required = true
+binding = { type = "env", name = "REGION" }
+
+[resources.mcp_servers.geo]
+command = "geo"
+env = { REGION = "region" }
+
+[subprocess.env]
+GITHUB_PAT = "{{env:GITHUB_PAT}}"
+`)
 	installExtensionFixture(t, homePaths, dir)
 
 	deps.readDaemonInfo = func(string) (compozydaemon.Info, error) {
@@ -1386,8 +1403,11 @@ func TestExtensionStatusOfflineReportsMissingEnvWithoutLeakingValues(t *testing.
 	if err := json.Unmarshal([]byte(stdout), &item); err != nil {
 		t.Fatalf("json.Unmarshal(status env-ext) error = %v", err)
 	}
-	if !reflect.DeepEqual(item.RequiresEnv, []string{"PRESENT_TOKEN", "MISSING_TOKEN"}) {
-		t.Fatalf("RequiresEnv = %#v, want present+missing", item.RequiresEnv)
+	if !reflect.DeepEqual(item.RequiresEnv, opts.requiresEnv) {
+		t.Fatalf("RequiresEnv = %#v, want %q", item.RequiresEnv, opts.requiresEnv)
+	}
+	if !slices.Equal(item.DaemonEnv, []string{"PRESENT_TOKEN", "REGION"}) || strings.Contains(stdout, "private-region") {
+		t.Fatal("daemon_env must combine unforwarded names without their values")
 	}
 	if !reflect.DeepEqual(item.MissingEnv, []string{"MISSING_TOKEN"}) {
 		t.Fatalf("MissingEnv = %#v, want MISSING_TOKEN", item.MissingEnv)
@@ -1400,8 +1420,8 @@ func TestExtensionStatusOfflineReportsMissingEnvWithoutLeakingValues(t *testing.
 	if !strings.Contains(human, "Missing Env") || !strings.Contains(human, "MISSING_TOKEN") {
 		t.Fatalf("extension status human = %q, want missing env diagnostic", human)
 	}
-	if strings.Contains(human, "super-secret-present-value") {
-		t.Fatalf("extension status human leaked env value:\n%s", human)
+	if strings.Contains(human, "super-secret-present-value") || strings.Contains(human, "private-region") {
+		t.Fatal("extension status human output leaked an environment value")
 	}
 }
 

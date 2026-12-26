@@ -59,6 +59,13 @@ extensions. Status reset to `untested` until step 6 is walked.
    `key-reader` and the refused variable, and it holds a warning about `SIGNING_KEY`.
    `compozy extension provenance neighbor` lists `daemon_env:LOOKUP_MODE` and `daemon_env:SIGNING_KEY`.
 
+## Explicit subprocess mappings
+
+1. Give the daemon two nonsecret fixture variables, `REGION` and `ZONE`. Declare both in `requires_env`.
+2. Set `REGION = "{{env:REGION}}"` under `[subprocess.env]`. Confirm the process receives only `REGION` of the two names.
+3. Confirm status lists only `ZONE` in `daemon_env`. Check that JSON and CLI output omit both values.
+4. Bind `ZONE` for the instance. Confirm the warning disappears and the process receives both names.
+
 src: .compozy/tasks/extension-inputs-setup-deps/_tests.md
 
 QA 2026-11-22 (#1845 subprocess inputs): steps 2–4 pass, with no value in any transcript or log

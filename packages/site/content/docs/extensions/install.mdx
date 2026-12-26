@@ -533,7 +533,9 @@ CompozyOS validates `requires_env` at install and status load. Diagnostics repor
 An unset or empty variable surfaces through `missing_env` in `list`, `status`, the API, and the
 settings page.
 
-Status lists unbound names available only to the daemon in `daemon_env`. The extension process never receives those values.
+Status lists unbound environment names in `daemon_env` when the daemon has a value that the extension process does not receive.
+For example, status reports `REGION` for the input `region`. Setup keeps the input ID `region` and its state `daemon_env`.
+An allowed `subprocess.env` template that passes the variable under its own name prevents that warning.
 Enablement remains available during the transition. Use `compozy extension secrets set` to bind a value to the extension.
 
 Bind required values through the instance-scoped Vault flow described in
@@ -619,11 +621,11 @@ instance env bindings in the Vault, non-secret values included. At launch the su
 bound value as its env name, or the input default when nothing is bound. If a server also references
 the input, the server receives it as well.
 
-The extension process receives only the basic system variables and the
-[proxy and certificate variables](/docs/operations/networks) of the daemon. An input used only by the
-subprocess is satisfied by a stored value or a default, not by a daemon environment variable. An
-input that a server also consumes stays ready when only the daemon environment provides it, as
-before, but the extension process does not receive that value until one is stored for the instance.
+By default, the extension process receives basic system variables and the daemon's
+[proxy and certificate variables](/docs/operations/networks).
+An input that only the subprocess uses needs a stored value or a default.
+If a server also uses the input, the server can read the daemon value.
+The subprocess needs an instance binding or an allowed explicit mapping to receive that value.
 
 A stored value is checked against the input type each time it is read. If a package update changes
 the type and the old value no longer fits, the input reads as invalid: a required invalid input

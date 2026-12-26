@@ -339,6 +339,9 @@ func TestExtensionInputSetup(t *testing.T) {
 				t.Fatalf("region status = %#v, want set with daemon_env state", input)
 			}
 		}
+		if !slices.Equal(payload.DaemonEnv, []string{"REGION"}) {
+			t.Fatalf("status daemon_env = %q, want the binding name REGION", payload.DaemonEnv)
+		}
 		if slices.Contains(payload.MissingInputs, "region") || slices.Contains(payload.MissingEnv, "REGION") {
 			t.Fatalf("daemon_env input blocked readiness: %#v", payload)
 		}
@@ -351,6 +354,13 @@ func TestExtensionInputSetup(t *testing.T) {
 		status, err := fixture.service.payloadFromExtension(ctx, ext, extensionDefaultProfileLens())
 		if err != nil {
 			t.Fatal(err)
+		}
+		encodedStatus, err := json.Marshal(status)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(status.DaemonEnv, []string{"REGION"}) || strings.Contains(string(encodedStatus), setupDaemonRegion) {
+			t.Fatal("status must report the daemon variable by name without its value")
 		}
 		results := map[toolspkg.ToolID]any{
 			toolspkg.ToolIDExtensionsInfo: compactExtensionRecord(

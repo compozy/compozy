@@ -355,9 +355,11 @@ function MarketplaceExtensionEnvironmentSection({ extension }: { extension: Exte
   if (!required.length && !bound.length) return null;
   const summary = missing.length
     ? m.marketplace_count_missing({ count: missing.length }, { locale })
-    : required.length
-      ? m.marketplace_all_set({}, { locale })
-      : undefined;
+    : daemonOnly.length
+      ? m.marketplace_still_needs_setup({}, { locale })
+      : required.length
+        ? m.marketplace_all_set({}, { locale })
+        : undefined;
   return (
     <MarketplaceDetailSection
       data-testid="marketplace-extension-environment"

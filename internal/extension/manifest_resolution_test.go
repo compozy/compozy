@@ -52,6 +52,23 @@ func TestManifestResolution(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep a refused template out of the forwarded names", func(t *testing.T) {
+		t.Parallel()
+		manifest := &Manifest{
+			RequiresEnv: []string{"TOKEN"},
+			Subprocess:  SubprocessConfig{Env: map[string]string{"TOKEN": "{{env:TOKEN}}"}},
+		}
+		getenv := func(string) string { return "fixture" }
+		ready := InputReadiness(manifest, InputState{}, getenv)
+		if !slices.Equal(ready.BareDaemonEnv, []string{"TOKEN"}) {
+			t.Fatalf("readiness = %#v, want the daemon-only name", ready)
+		}
+		_, err := resolveManifestStringMap(t.TempDir(), manifest.Subprocess.Env, getenv, nil)
+		if err == nil || !strings.Contains(err.Error(), "must use secret_env") {
+			t.Fatalf("template error = %v, want the secret_env requirement", err)
+		}
+	})
+
 	t.Run("Should list each daemon variable that an extension reads for consent", func(t *testing.T) {
 		t.Parallel()
 
