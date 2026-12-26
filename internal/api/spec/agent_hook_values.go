@@ -56,6 +56,7 @@ func hookEventFamilyValues() []string {
 		string(hooks.HookEventFamilyMessage),
 		string(hooks.HookEventFamilyTool),
 		string(hooks.HookEventFamilyPermission),
+		string(hooks.HookEventFamilyCredential),
 		string(hooks.HookEventFamilyContext),
 		string(hooks.HookEventFamilyTerminal),
 	}

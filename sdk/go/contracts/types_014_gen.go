@@ -4,6 +4,51 @@ package contracts
 
 import "time"
 
+type JournalEntry struct {
+	WorkspaceID string         `json:"workspace_id,omitempty"`
+	ActorKind   ActorKind      `json:"actor_kind,omitempty"`
+	ActorLabel  string         `json:"actor_label,omitempty"`
+	SessionID   string         `json:"session_id,omitempty"`
+	TabTitle    string         `json:"tab_title,omitempty"`
+	DurationMS  int64          `json:"duration_ms,omitempty"`
+	Detail      *JournalDetail `json:"detail,omitempty"`
+	Outcome     ActionOutcome  `json:"outcome,omitempty"`
+	ErrorCode   ErrorCode      `json:"error_code,omitempty"`
+	ID          string         `json:"id"`
+	TabID       string         `json:"tab_id"`
+	Kind        string         `json:"kind"`
+	Summary     string         `json:"summary"`
+	URL         string         `json:"url"`
+	ArtifactID  string         `json:"artifact_id"`
+	CreatedAt   time.Time      `json:"created_at"`
+}
+
+// LineageKind is the typed relation between a session and its parent.
+type LineageKind string
+
+/*
+ListLogsParams filters one page of the workspace runtime logs. The default limit is 200 rows. A limit
+above 1,000 reads 1,000 rows. A full page can have more matching rows: send its lowest sequence as
+before_seq to read older rows, or its highest sequence as after_seq to read newer rows.
+*/
+type ListLogsParams struct {
+	WorkspaceID    string    `json:"workspace_id"`
+	SessionID      string    `json:"session_id,omitempty"`
+	AgentName      string    `json:"agent_name,omitempty"`
+	Type           string    `json:"type,omitempty"`
+	RunID          string    `json:"run,omitempty"`
+	ActorKind      string    `json:"actor_kind,omitempty"`
+	ActorID        string    `json:"actor_id,omitempty"`
+	Provider       string    `json:"provider,omitempty"`
+	Outcome        string    `json:"outcome,omitempty"`
+	Component      string    `json:"component,omitempty"`
+	ErrorOnly      bool      `json:"error_only,omitempty"`
+	AfterSequence  int64     `json:"after_seq,omitempty"`
+	BeforeSequence int64     `json:"before_seq,omitempty"`
+	Since          time.Time `json:"since,omitzero"`
+	Limit          int       `json:"limit,omitempty"`
+}
+
 type LogEntry struct {
 	Source     string    `json:"source,omitempty"`
 	Line       int       `json:"line,omitempty"`
@@ -332,27 +377,3 @@ type LoopExecutionResponse struct {
 	LeaseUntil          *time.Time          `json:"lease_until"`
 	WorktreeID          *string             `json:"worktree_id"`
 }
-
-// LoopExecutionResultParams reads an exact byte page from an execution result.
-type LoopExecutionResultParams struct {
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	RunID       string `json:"run_id"`
-	ExecutionID string `json:"execution_id"`
-	Offset      int64  `json:"offset,omitempty"`
-	Limit       int64  `json:"limit,omitempty"`
-}
-
-/*
-LoopExecutionResultResponse is one exact bounded byte page from a Loop execution result.
-Exact byte slicing preserves arbitrary UTF-8 code points across base64 page boundaries.
-*/
-type LoopExecutionResultResponse struct {
-	DataBase64 string `json:"data_base64"`
-	Offset     int64  `json:"offset"`
-	NextOffset int64  `json:"next_offset"`
-	EOF        bool   `json:"eof"`
-	TotalBytes int64  `json:"total_bytes"`
-}
-
-// LoopExecutionStatus is the closed lifecycle state persisted in loop_executions.status.
-type LoopExecutionStatus string

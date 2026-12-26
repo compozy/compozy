@@ -7,6 +7,48 @@ import (
 	"time"
 )
 
+// Trigger is the shared automation trigger response payload.
+type Trigger struct {
+	TargetInstanceScope  string                    `json:"target_instance_scope,omitempty"`
+	ID                   string                    `json:"id"`
+	ProfileID            string                    `json:"profile_id"`
+	ProfileName          string                    `json:"profile_name"`
+	ProfileColor         string                    `json:"profile_color,omitempty"`
+	ProfileIcon          string                    `json:"profile_icon,omitempty"`
+	Scope                Scope                     `json:"scope"`
+	Name                 string                    `json:"name"`
+	TargetKind           TargetKind                `json:"target_kind"`
+	AgentName            string                    `json:"agent_name"`
+	WorkspaceID          string                    `json:"workspace_id,omitempty"`
+	Prompt               string                    `json:"prompt"`
+	Event                string                    `json:"event"`
+	Filter               map[string]string         `json:"filter,omitempty"`
+	LoopTarget           *LoopTarget               `json:"loop_target,omitempty"`
+	Enabled              bool                      `json:"enabled"`
+	Retry                RetryConfig               `json:"retry"`
+	FireLimit            FireLimitConfig           `json:"fire_limit"`
+	Source               JobSource                 `json:"source"`
+	WebhookID            string                    `json:"webhook_id,omitempty"`
+	EndpointSlug         string                    `json:"endpoint_slug,omitempty"`
+	WebhookSecretPresent bool                      `json:"webhook_secret_present"`
+	WebhookSecretHash    string                    `json:"webhook_secret_hash,omitempty"`
+	Ingress              *IngressPayload           `json:"ingress,omitempty"`
+	CreatedAt            time.Time                 `json:"created_at"`
+	UpdatedAt            time.Time                 `json:"updated_at"`
+	LastRun              *AutomationLastRunPayload `json:"last_run,omitzero"`
+}
+
+// TriggerResult reports how many triggers matched one activation and which runs were created.
+type TriggerResult struct {
+	Matched int   `json:"matched"`
+	Runs    []Run `json:"runs,omitempty"`
+}
+
+// TurnContext carries the current turn identifier.
+type TurnContext struct {
+	TurnID string `json:"turn_id,omitempty"`
+}
+
 // TurnEndPatch mutates or denies turn-scoped operations.
 type TurnEndPatch struct {
 	Deny       bool              `json:"deny,omitempty"`
@@ -234,33 +276,3 @@ type Viewport struct {
 type Visibility string
 
 type Weekday string
-
-// WindowManagerActor identifies the command initiator.
-type WindowManagerActor struct {
-	Kind string `json:"kind,omitempty"`
-	ID   string `json:"id,omitempty"`
-}
-
-// WindowManagerChanges identifies entities changed by one committed command.
-type WindowManagerChanges struct {
-	TabIDs     []string `json:"tab_ids,omitempty"`
-	TabSplit   []string `json:"tab_split,omitempty"`
-	TabUnsplit []string `json:"tab_unsplit,omitempty"`
-	DesktopIDs []string `json:"desktop_ids,omitempty"`
-	WindowIDs  []string `json:"window_ids,omitempty"`
-	NodeIDs    []string `json:"node_ids,omitempty"`
-	ClientIDs  []string `json:"client_ids,omitempty"`
-}
-
-// WindowManagerDesktopCreatedPayload observes one durable topology mutation.
-type WindowManagerDesktopCreatedPayload struct {
-	Event       HookEvent            `json:"event"`
-	Timestamp   time.Time            `json:"timestamp"`
-	ProfileID   string               `json:"profile_id,omitempty"`
-	WorkspaceID string               `json:"workspace_id"`
-	Revision    uint64               `json:"revision"`
-	CommandID   string               `json:"command_id"`
-	Changes     WindowManagerChanges `json:"changes"`
-	Actor       WindowManagerActor   `json:"actor"`
-	Origin      string               `json:"origin,omitempty"`
-}

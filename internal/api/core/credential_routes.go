@@ -106,32 +106,48 @@ type credentialCwdResolver interface {
 	CredentialCwd(context.Context, string, string, string, terminalpkg.Actor) (string, error)
 }
 
-func (h *BaseHandlers) credentialCommand(
-	c *gin.Context,
+// CredentialRequestInput gives HTTP and native calls the same destination and field bindings.
+func CredentialRequestInput(
+	ctx context.Context,
+	manager TerminalProvider,
+	actor terminalpkg.Actor,
 	caller credential.Caller,
 	req contract.CreateCredentialRequest,
-) *credential.Command {
-	resolver, ok := h.Terminal.(credentialCwdResolver)
-	if !ok {
-		RespondCredentialError(c, credential.ErrBindingInvalid)
-		return nil
+) (credential.RequestInput, error) {
+	input := credential.RequestInput{
+		SessionID: caller.SessionID,
+		Purpose:   req.Purpose,
+		Duration:  time.Duration(req.DurationSeconds) * time.Second,
 	}
-	actor, ok := h.terminalActor(c, caller.WorkspaceID, caller.ProfileID, "credential.request")
-	if !ok {
-		return nil
+	for _, b := range req.Credentials {
+		input.Fields = append(
+			input.Fields,
+			credential.FieldBinding{Ref: credential.Ref(b.Ref), Env: b.Env, Stdin: b.Stdin, Prompt: b.Prompt},
+		)
 	}
-	cwd, err := resolver.CredentialCwd(c.Request.Context(), caller.WorkspaceID, req.Worktree, req.Cwd, actor)
+	if req.TerminalID != "" {
+		if req.Command != "" || req.Worktree != "" || req.Cwd != "" || len(req.Args)+len(req.Env) > 0 || req.Visible {
+			return credential.RequestInput{}, credential.ErrBindingInvalid
+		}
+		input.Use.TerminalID = req.TerminalID
+		return input, nil
+	}
+	resolver, ok := manager.(credentialCwdResolver)
+	if !ok {
+		return credential.RequestInput{}, credential.ErrBindingInvalid
+	}
+	cwd, err := resolver.CredentialCwd(ctx, caller.WorkspaceID, req.Worktree, req.Cwd, actor)
 	if err != nil {
-		h.respondTerminalError(c, err)
-		return nil
+		return credential.RequestInput{}, err
 	}
-	return &credential.Command{
+	input.Use.Command = &credential.Command{
 		Command: req.Command,
 		Args:    req.Args,
 		Cwd:     cwd,
 		Env:     req.Env,
 		Visible: req.Visible,
 	}
+	return input, nil
 }
 
 func (h *BaseHandlers) createCredential(c *gin.Context) {
@@ -150,28 +166,21 @@ func (h *BaseHandlers) createCredential(c *gin.Context) {
 		RespondCredentialError(c, credential.ErrBindingInvalid)
 		return
 	}
-	input := credential.RequestInput{
-		SessionID: caller.SessionID,
-		Purpose:   req.Purpose,
-		Duration:  time.Duration(req.DurationSeconds) * time.Second,
-	}
-	for _, b := range req.Credentials {
-		input.Fields = append(
-			input.Fields,
-			credential.FieldBinding{Ref: credential.Ref(b.Ref), Env: b.Env, Stdin: b.Stdin, Prompt: b.Prompt},
-		)
-	}
-	if req.TerminalID != "" {
-		if req.Command != "" || req.Worktree != "" || req.Cwd != "" || len(req.Args)+len(req.Env) > 0 || req.Visible {
-			RespondCredentialError(c, credential.ErrBindingInvalid)
+	var terminalActor terminalpkg.Actor
+	if req.TerminalID == "" {
+		terminalActor, ok = h.terminalActor(c, caller.WorkspaceID, caller.ProfileID, "credential.request")
+		if !ok {
 			return
 		}
-		input.Use.TerminalID = req.TerminalID
-	} else {
-		input.Use.Command = h.credentialCommand(c, caller, req)
-		if input.Use.Command == nil {
-			return
+	}
+	input, err := CredentialRequestInput(c.Request.Context(), h.Terminal, terminalActor, caller, req)
+	if err != nil {
+		if errors.Is(err, credential.ErrBindingInvalid) {
+			RespondCredentialError(c, err)
+		} else {
+			h.respondTerminalError(c, err)
 		}
+		return
 	}
 	r, err := h.Credentials.Request(c.Request.Context(), caller, input)
 	if err != nil {
@@ -181,7 +190,10 @@ func (h *BaseHandlers) createCredential(c *gin.Context) {
 	if r.RequestID == "" {
 		c.JSON(
 			200,
-			contract.CreateCredentialResponse{Status: credential.RequestApproved, Grant: credentialGrant(r.Grant)},
+			contract.CreateCredentialResponse{
+				Status: credential.RequestApproved,
+				Grant:  CredentialGrantPayload(r.Grant),
+			},
 		)
 		return
 	}
@@ -316,7 +328,7 @@ func (h *BaseHandlers) credentialGrants(c *gin.Context) {
 		out.NextCursor = fmt.Sprintf("%d.%s", last.CreatedAt.Unix(), last.GrantID)
 	}
 	for _, g := range rows {
-		out.Grants = append(out.Grants, *credentialGrant(&g))
+		out.Grants = append(out.Grants, *CredentialGrantPayload(&g))
 	}
 	c.JSON(200, out)
 }

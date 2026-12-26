@@ -24,7 +24,7 @@ func credentialFields(fields []credential.Field) []contract.CredentialGrantField
 	}
 	return out
 }
-func credentialGrant(g *credential.Grant) *contract.CredentialGrant {
+func CredentialGrantPayload(g *credential.Grant) *contract.CredentialGrant {
 	if g == nil {
 		return nil
 	}
@@ -65,7 +65,7 @@ func (h *BaseHandlers) credentialPayload(c *gin.Context, r credential.Request, f
 		CreatedAt:       r.CreatedAt,
 		ExpiresAt:       r.ExpiresAt,
 		DecidedAt:       credentialDate(r.DecidedAt),
-		Grant:           credentialGrant(r.Grant),
+		Grant:           CredentialGrantPayload(r.Grant),
 	}
 	if r.DecidedBy != "" {
 		out.DecidedBy = new(h.credentialDecider(c, r.DecidedBy))

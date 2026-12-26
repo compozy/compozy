@@ -26,3 +26,13 @@ Use the isolated account and vault from `ET-credential-setup-1password`. Record 
 10. Try a visible question, an explicit input request and a second session. Confirm that each receives zero credential bytes.
 11. Repeat with a remote target and an older daemon. Verify refusal before delivery. Check that the CLI leaves stdin intact.
 12. Follow `ET-terminal-redaction-boundaries` before and after terminal removal. Revoke session access and remove the disposable resources.
+
+## Resume the agent after approval
+
+1. Register observers for `credential.requested`, `credential.decided` and `credential.used` in the disposable workspace. Make one observer fail.
+2. List fields and read credential status from the agent session. Confirm that neither operation creates a request.
+3. Request one command, record the request ID and end the turn. Restart the daemon before approval.
+4. Approve once. Confirm one wake in the original session. Check its scope and expiry. Confirm the same command succeeds once.
+5. Check the three hook results. Confirm they omit values, command text and purpose. The failed observer must not block delivery.
+6. Repeat with a pending request and disconnect the test source. Confirm one cancellation wake with the reason and no command.
+7. Reconnect the test source. Stop a session with a pending request. Confirm cancellation without a wake. Remove the observers.

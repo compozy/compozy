@@ -16,6 +16,7 @@ import (
 	"github.com/compozy/compozy/internal/cmdpalette"
 	"github.com/compozy/compozy/internal/components"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/credential"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
 	profilepkg "github.com/compozy/compozy/internal/profile"
@@ -130,6 +131,8 @@ type daemonNativeToolsDeps struct {
 	Loops                func() core.LoopService
 	Resources            core.ResourceService
 	WindowManagers       windowManagerProvider
+	Credentials          *credential.Engine
+	CredentialSources    credential.Connections
 	Terminals            func() terminalpkg.Manager
 	Browser              func() core.BrowserService
 	TerminalExecApprover terminalExecApprover

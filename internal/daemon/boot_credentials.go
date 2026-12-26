@@ -39,6 +39,7 @@ func bootCredentials(ctx context.Context, state *bootState, cleanup *bootCleanup
 			return ok && host.CredentialDeviceAllowed(id)
 		},
 		AfterCommit: func(ctx context.Context, c credential.Change) {
+			publishCredentialHook(ctx, state, c)
 			if c.Request != nil {
 				if s, ok := state.sessions.(interface{ PublishCredentialAttention(context.Context, string) }); ok {
 					s.PublishCredentialAttention(ctx, c.Request.SessionID)

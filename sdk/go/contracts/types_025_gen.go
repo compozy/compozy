@@ -4,6 +4,40 @@ package contracts
 
 import "time"
 
+// SessionReadResult is a bounded projection of one session's retained conversation.
+type SessionReadResult struct {
+	SessionID    string               `json:"session_id"`
+	Title        string               `json:"title"`
+	StartedAt    time.Time            `json:"started_at"`
+	UpdatedAt    time.Time            `json:"updated_at"`
+	MessageCount int                  `json:"message_count"`
+	Messages     []SessionReadMessage `json:"messages"`
+	HasOlder     bool                 `json:"has_older"`
+}
+
+// SessionRuntimeClearParams clears the durable runtime selection.
+type SessionRuntimeClearParams struct {
+	WorkspaceID      string `json:"workspace_id"`
+	SessionID        string `json:"session_id"`
+	ExpectedRevision *int64 `json:"expected_revision"`
+}
+
+// SessionRuntimePayload reports the current ACP binding and its effective runtime.
+type SessionRuntimePayload struct {
+	Status            SessionRuntimeStatus           `json:"status"`
+	Transition        SessionRuntimeTransition       `json:"transition,omitempty"`
+	Failure           string                         `json:"failure,omitempty"`
+	Generation        int64                          `json:"generation,omitempty"`
+	Recovery          *SessionRuntimeRecoveryPayload `json:"recovery,omitempty"`
+	Selected          *PromptRuntimeSelectionPayload `json:"selected,omitempty"`
+	SelectionRevision int64                          `json:"selection_revision"`
+	Effective         *RuntimeSelectionPayload       `json:"effective,omitempty"`
+	Requested         *PromptRuntimeSelectionPayload `json:"requested,omitempty"`
+	LastKnown         *RuntimeSelectionPayload       `json:"last_known,omitempty"`
+	ACPSessionID      string                         `json:"acp_session_id,omitempty"`
+	ACPCaps           *ACPCapsPayload                `json:"acp_caps,omitempty"`
+}
+
 // SessionRuntimeRecoveryExhaustedPayload reports one automatic runtime recovery lifecycle event.
 type SessionRuntimeRecoveryExhaustedPayload struct {
 	Event           HookEvent `json:"event"`
@@ -253,25 +287,4 @@ type SessionUsageWindow struct {
 	SessionID string `json:"session_id"`
 	From      string `json:"from"`
 	To        string `json:"to"`
-}
-
-type SessionsAnnotateParams struct {
-	RequireChildEligible bool                      `json:"require_child_eligible,omitempty"`
-	InvocationID         string                    `json:"invocation_id"`
-	WorkspaceID          string                    `json:"workspace_id,omitempty"`
-	SessionID            string                    `json:"session_id,omitempty"`
-	Annotation           *SessionAnnotationPayload `json:"annotation,omitempty"`
-	Clear                bool                      `json:"clear,omitempty"`
-	ExpectKey            *string                   `json:"expect_key"`
-}
-
-type SessionsAnnotateResult struct {
-	SessionID  string                    `json:"session_id"`
-	Annotation *SessionAnnotationPayload `json:"annotation"`
-}
-
-type SessionsAnnotatedListResult struct {
-	Sessions   []AnnotatedSessionSummary `json:"sessions"`
-	Complete   bool                      `json:"complete"`
-	NextCursor string                    `json:"next_cursor,omitempty"`
 }

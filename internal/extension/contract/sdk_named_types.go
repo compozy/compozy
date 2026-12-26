@@ -8,6 +8,8 @@ import (
 )
 
 var namedHookTypes = mergeNamedHookTypes(map[string]NamedType{
+	"CredentialPayload":             {Name: "CredentialPayload", Value: hooks.CredentialPayload{}},
+	"CredentialObservationPatch":    {Name: "CredentialObservationPatch", Value: hooks.CredentialObservationPatch{}},
 	"SubagentSettledPayload":        {Name: "SubagentSettledPayload", Value: hooks.SubagentSettledPayload{}},
 	"SubagentObservationPatch":      {Name: "SubagentObservationPatch", Value: hooks.SubagentObservationPatch{}},
 	sdkPayloadBaseValue:             {Name: sdkPayloadBaseValue, Value: hooks.PayloadBase{}},

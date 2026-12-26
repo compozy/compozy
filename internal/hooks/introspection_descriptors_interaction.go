@@ -6,6 +6,7 @@ func interactionHookEventDescriptors() map[HookEvent]EventDescriptor {
 		messageFamilyHookEventDescriptors(),
 		toolFamilyHookEventDescriptors(),
 		permissionFamilyHookEventDescriptors(),
+		credentialHookEventDescriptors(),
 		contextFamilyHookEventDescriptors(),
 	)
 }

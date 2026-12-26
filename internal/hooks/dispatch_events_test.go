@@ -736,3 +736,75 @@ func TestInstanceHookDispatch(t *testing.T) {
 		})
 	}
 }
+
+// Credential observers run after commit. Only the matching profile can see the field labels.
+func TestCredentialHookDispatch(t *testing.T) {
+	for _, event := range []HookEvent{HookCredentialRequested, HookCredentialDecided, HookCredentialUsed} {
+		t.Run("Should isolate and copy the observation for "+event.String(), func(t *testing.T) {
+			t.Parallel()
+			seen := make(chan []byte, 2)
+			decl := HookDecl{
+				Name:          "observer",
+				HookPlacement: &HookPlacement{ProfileID: "profile-a"},
+				Event:         event,
+				Mode:          HookModeAsync,
+				Matcher:       HookMatcher{WorkspaceID: "workspace-a"},
+				ExecutorKind:  HookExecutorNative,
+			}
+			other := decl
+			other.Name = "other"
+			other.HookPlacement = &HookPlacement{ProfileID: "profile-b"}
+			observer := NewNativeExecutor(func(_ context.Context, _ RegisteredHook, raw []byte) ([]byte, error) {
+				seen <- append([]byte(nil), raw...)
+				return nil, context.Canceled
+			})
+			runtime := newTestHooks(
+				t,
+				WithNativeDeclarations([]HookDecl{decl, other}),
+				WithExecutorResolver(
+					testExecutorResolver(map[string]Executor{"observer": observer, "other": observer}),
+				),
+			)
+			if err := runtime.Rebuild(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			p := CredentialPayload{
+				Event:       event,
+				ProfileID:   "profile-a",
+				WorkspaceID: "workspace-a",
+				SessionID:   "session",
+				Fields:      []CredentialField{{Item: "Demo", Field: "password"}},
+				RequestID:   "request",
+				Result:      "pending",
+			}
+			want := map[string]any{
+				"event":      event.String(),
+				"session_id": "session",
+				"request_id": "request",
+				"result":     "pending",
+				"fields":     []any{map[string]any{"item": "Demo", "field": "password"}},
+			}
+			if event != HookCredentialRequested {
+				p.Scope, p.GrantID, p.Result = "once", "grant", "approved"
+				want["scope"], want["grant_id"], want["result"] = "once", "grant", "approved"
+			}
+			if event == HookCredentialUsed {
+				p.RequestID, p.UseID, p.Result = "", "use", "delivered"
+				delete(want, "request_id")
+				want["use_id"], want["result"] = "use", "delivered"
+			}
+			if err := runtime.DispatchCredential(t.Context(), p); err != nil {
+				t.Fatal(err)
+			}
+			p.Fields[0].Item = "changed"
+			runtime.Close()
+			if len(seen) != 1 {
+				t.Fatalf("observations = %d, want one", len(seen))
+			}
+			var got map[string]any
+			if err := json.Unmarshal(<-seen, &got); err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("unexpected credential observation for %s: %v", event, err)
+			}
+		})
+	}
+}
