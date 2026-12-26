@@ -4644,7 +4644,7 @@ func TestGlobalDBAlwaysOnUnifiedMigration(t *testing.T) {
 	t.Parallel()
 	t.Run("Should preserve populated 00256 rows and enforce the new constraints", func(t *testing.T) {
 		t.Parallel()
-		ctx := globalMigrationTestContext(t)
+		seedCtx := globalMigrationTestContext(t)
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00257_schema.sql"))
 		if err != nil {
@@ -4669,22 +4669,24 @@ func TestGlobalDBAlwaysOnUnifiedMigration(t *testing.T) {
 			`INSERT INTO agent_heartbeat_wake_events (id, workspace_id, agent_name, source, result, reason, created_at, expires_at)
 		 VALUES ('wake', '', 'coder', 'instance_check', 'reported', 'reported', '2026-12-02', '2099-01-01')`,
 		} {
-			if _, err := prior.ExecContext(ctx, statement); err != nil {
+			if _, err := prior.ExecContext(seedCtx, statement); err != nil {
 				t.Fatal(errors.Join(err, prior.Close()))
 			}
 		}
-		target, err := telemetrydb.Open(ctx, telemetrydb.Path(path))
+		target, err := telemetrydb.Open(seedCtx, telemetrydb.Path(path))
 		if err != nil {
 			t.Fatal(errors.Join(err, prior.Close()))
 		}
-		bindErr := bindTelemetryDestination(ctx, prior, target.DB())
-		if err := errors.Join(bindErr, target.Close(ctx), prior.Close()); err != nil {
+		bindErr := bindTelemetryDestination(seedCtx, prior, target.DB())
+		if err := errors.Join(bindErr, target.Close(seedCtx), prior.Close()); err != nil {
 			t.Fatal(err)
 		}
 		upgraded, err := openGlobalMigrationUpgrade(t, path)
 		if err != nil {
 			t.Fatal(err)
 		}
+		// Verification starts after the upgrade acquires its slot and completes the replay.
+		ctx := globalMigrationTestContext(t)
 		t.Cleanup(func() {
 			if err := upgraded.Close(context.WithoutCancel(ctx)); err != nil {
 				t.Error(err)
