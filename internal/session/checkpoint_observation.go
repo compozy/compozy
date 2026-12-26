@@ -2,13 +2,28 @@ package session
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"log/slog"
+	"os"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/telemetry"
 )
+
+// Keep the local cause and omit the filenames from filesystem errors.
+func checkpointLogError(err error) string {
+	if err == nil {
+		return ""
+	}
+	if path, ok := errors.AsType[*os.PathError](err); ok {
+		err = path.Err
+	} else if link, ok := errors.AsType[*os.LinkError](err); ok {
+		err = link.Err
+	}
+	return diagnostics.RedactAndBound(err.Error(), 512)
+}
 
 func checkpointOutcome(reason string) string {
 	switch reason {
@@ -16,7 +31,12 @@ func checkpointOutcome(reason string) string {
 		return telemetry.OutcomeOK
 	case checkpointCaptureTimeout:
 		return telemetry.CheckpointTimeout
-	case "disabled", "user_scope", "managed_session", "shared_workspace", "not_git_repo", "broad_directory":
+	case checkpointDisabled,
+		"user_scope",
+		"managed_session",
+		checkpointSharedWorkspace,
+		"not_git_repo",
+		"broad_directory":
 		return telemetry.CheckpointSkipped
 	default:
 		return telemetry.OutcomeError
@@ -54,15 +74,20 @@ func (m *Manager) logCapture(
 	)
 	if reason != "" {
 		level := slog.LevelInfo
-		if reason == "projection_unavailable" || reason == "storage_failed" {
+		if reason == "projection_unavailable" || reason == checkpointStorageFailed {
 			level = slog.LevelWarn
 		}
-		logger.Log(ctx, level, checkpointCaptureDegraded, "reason", reason, "error_type", telemetry.Classify(cause))
-		return
-	}
-	var skipped []string
-	if err := json.Unmarshal([]byte(row.SkippedPathsJSON), &skipped); err != nil {
-		logger.WarnContext(ctx, "session.checkpoint.captured", "files_changed", row.FilesChanged)
+		logger.Log(
+			ctx,
+			level,
+			checkpointCaptureDegraded,
+			"reason",
+			reason,
+			"error",
+			checkpointLogError(cause),
+			"error_type",
+			telemetry.Classify(cause),
+		)
 		return
 	}
 	logger.InfoContext(
@@ -71,7 +96,7 @@ func (m *Manager) logCapture(
 		"files_changed",
 		row.FilesChanged,
 		"skipped_count",
-		len(skipped),
+		c.stats.SkippedCount,
 	)
 }
 
@@ -104,7 +129,7 @@ func (m *Manager) CheckpointCaptureCounts() (attempts, failures int) {
 	cutoff := m.now().Add(-checkpointHealthWindow)
 	c.captureMu.Lock()
 	defer c.captureMu.Unlock()
-	for _, sample := range c.health.recent {
+	for _, sample := range &c.health.recent {
 		if sample.at.After(cutoff) {
 			attempts++
 			if sample.failed {

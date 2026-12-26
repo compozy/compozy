@@ -70,7 +70,7 @@ func (s *Store) capture(ctx context.Context, cwd, ref string, opts CaptureOption
 	}
 	start = time.Now()
 	if err = ValidateRef(ctx, ref); err == nil {
-		err = s.shadow(root).pinSnapshot(ctx, ref, result.TreeOID)
+		err = s.shadow(root).pinCapture(ctx, ref, &result)
 	}
 	result.Stats.Pin = time.Since(start)
 	if err != nil {
@@ -178,6 +178,7 @@ func (s *Store) snapshot(ctx context.Context, root string, opts CaptureOptions) 
 	*stage = time.Since(start)
 	stage, start = &result.Stats.Tree, time.Now()
 	result.SkippedPaths = skipped
+	result.Stats.SkippedCount = len(skipped)
 	result.BaselineIgnoreRules = rules
 	if c.tree != "" && len(skipped) == 0 && !files.dirty {
 		result.TreeOID = c.tree
