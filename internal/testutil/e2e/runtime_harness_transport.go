@@ -247,7 +247,8 @@ func runtimeHarnessRequiresHTTPReadinessProbe(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-func (h *RuntimeHarness) waitForExit(ctx context.Context) error {
+// WaitForExit waits for the harness to reap the daemon. It never requests a stop or sends a signal.
+func (h *RuntimeHarness) WaitForExit(ctx context.Context) error {
 	if exited, err := h.pollExit(); exited {
 		return err
 	}

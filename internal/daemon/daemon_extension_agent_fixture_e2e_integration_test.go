@@ -149,9 +149,14 @@ func assertExtensionAgentDaemonStop(t testing.TB, ctx context.Context, harness *
 	// Leave the managed session active. Harness cleanup can force termination and would mask a CLI timeout.
 	args := []string{"daemon", "stop"}
 	stdout, stderr, stopErr := harness.CLI.Run(ctx, args...)
+	// The CLI accepts a zombie as stopped. Its PID can still match until the parent reaps it.
+	var waitErr error
+	if stopErr == nil {
+		waitErr = harness.WaitForExit(ctx)
+	}
 	exited, exitErr := procutil.VerifyProcessExit(info.PID, info.StartedAt)
 	_, infoErr := os.Stat(harness.HomePaths.DaemonInfo)
-	if stopErr == nil && exitErr == nil && exited && errors.Is(infoErr, os.ErrNotExist) {
+	if stopErr == nil && waitErr == nil && exitErr == nil && exited && errors.Is(infoErr, os.ErrNotExist) {
 		return
 	}
 	stderr = diagnostics.RedactAndBound(stderr, 4096)
@@ -171,8 +176,15 @@ func assertExtensionAgentDaemonStop(t testing.TB, ctx context.Context, harness *
 		}
 	}
 	t.Fatalf(
-		"daemon stop after extension activity: error=%v stderr=%q pid=%d exited=%t probe=%v daemon info=%v manifest=%s",
-		stopErr, stderr, info.PID, exited, exitErr, infoErr, harness.RuntimeManifestPath(),
+		"daemon stop after extension activity: error=%v stderr=%q pid=%d wait=%v exited=%t probe=%v daemon info=%v manifest=%s",
+		stopErr,
+		stderr,
+		info.PID,
+		waitErr,
+		exited,
+		exitErr,
+		infoErr,
+		harness.RuntimeManifestPath(),
 	)
 }
 
