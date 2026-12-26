@@ -2759,11 +2759,12 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 			peer := filepath.Join(root, tc.peer)
 			edited := []byte(`{"mcpServers":{"other":{"command":"other"}}}`)
 			if tc.peer == AgentDefinitionFileName {
-				before, err := os.ReadFile(peer)
+				var err error
+				edited, err = os.ReadFile(peer)
 				if err != nil {
 					t.Fatal(err)
 				}
-				edited = append(before, '\n')
+				edited = append(edited, '\n')
 			}
 			if err := os.WriteFile(peer, edited, 0o600); err != nil {
 				t.Fatal(err)
