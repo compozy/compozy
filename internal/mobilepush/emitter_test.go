@@ -972,6 +972,15 @@ func (r *credentialRows) CompleteCredentialReminder(_ context.Context, id string
 	return nil
 }
 
+func (r *credentialRows) CompleteCredentialWithdrawal(_ context.Context, id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.row.RequestID == id && r.row.Withdrawal {
+		r.deleted = true
+	}
+	return nil
+}
+
 func (r *credentialRows) state() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -1108,6 +1117,40 @@ func TestCredentialPush(t *testing.T) {
 			if last.Seq != start.Add(mobilepush.ReplayWindow).UnixMilli() ||
 				!last.ExpiresAt.Equal(time.UnixMilli(last.Seq).Add(remoteproto.PushDeliveryLifetime)) {
 				t.Fatalf("retry did not renew the window at %d", last.Seq)
+			}
+		})
+	})
+	t.Run("Should retry a deletion after restart until the relay accepts the withdrawal", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			rows := f.credentialRequest(time.Now())
+			rows.row.Withdrawal = true
+			f.relay.fail(&mobilepush.RelayError{Status: http.StatusServiceUnavailable})
+			_, stop := f.run(t)
+			stop()
+			rows.mu.Lock()
+			lost := rows.deleted
+			rows.mu.Unlock()
+			if lost || len(f.relay.requests()) == 0 {
+				t.Fatal("failed send consumed the withdrawal")
+			}
+			f.relay.fail(nil)
+			f.credentials = mobilepush.NewCredentialSource(rows, time.Now, nil)
+			f.run(t)
+			rows.mu.Lock()
+			accepted := rows.deleted
+			rows.mu.Unlock()
+			sent := f.relay.requests()
+			if !accepted || len(sent) < 2 {
+				t.Fatal("relay acceptance did not retire the withdrawal")
+			}
+			for _, r := range sent {
+				if r.EventID != wantEventID("resolved", credentialCard) || !r.Silent ||
+					r.Kind != remoteproto.PushKindResolved ||
+					r.RequestID != credentialCard {
+					t.Fatalf("withdrawal = %+v", r)
+				}
 			}
 		})
 	})

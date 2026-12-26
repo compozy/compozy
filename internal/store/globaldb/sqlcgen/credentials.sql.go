@@ -1131,6 +1131,79 @@ func (q *Queries) PageCredentialUses(ctx context.Context, arg PageCredentialUses
 	return items, nil
 }
 
+const pendingSessionCredentials = `-- name: PendingSessionCredentials :many
+SELECT request_id, session_id, profile_id, workspace_id, fields_json, expires_at
+FROM credential_requests
+WHERE status = 'pending' AND session_id IN (SELECT value FROM json_each(?1))
+`
+
+type PendingSessionCredentialsRow struct {
+	RequestID   string `json:"request_id"`
+	SessionID   string `json:"session_id"`
+	ProfileID   string `json:"profile_id"`
+	WorkspaceID string `json:"workspace_id"`
+	FieldsJson  string `json:"fields_json"`
+	ExpiresAt   int64  `json:"expires_at"`
+}
+
+func (q *Queries) PendingSessionCredentials(ctx context.Context, ids any) ([]PendingSessionCredentialsRow, error) {
+	rows, err := q.db.QueryContext(ctx, pendingSessionCredentials, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PendingSessionCredentialsRow{}
+	for rows.Next() {
+		var i PendingSessionCredentialsRow
+		if err := rows.Scan(
+			&i.RequestID,
+			&i.SessionID,
+			&i.ProfileID,
+			&i.WorkspaceID,
+			&i.FieldsJson,
+			&i.ExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pendingWorkspaceCredentialSessions = `-- name: PendingWorkspaceCredentialSessions :many
+SELECT DISTINCT session_id FROM credential_requests
+WHERE status = 'pending' AND workspace_id = ?
+`
+
+func (q *Queries) PendingWorkspaceCredentialSessions(ctx context.Context, workspaceID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, pendingWorkspaceCredentialSessions, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var session_id string
+		if err := rows.Scan(&session_id); err != nil {
+			return nil, err
+		}
+		items = append(items, session_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const recentCredentialRequests = `-- name: RecentCredentialRequests :many
 SELECT r.request_id, r.profile_id, r.workspace_id, r.session_id, r.status, r.subject, r.offered_seconds, r.subject_digest, r.fields_json, r.use_digest, r.input_request_id, r.created_at, r.expires_at, r.reminder_state, r.reminder_at, r.decided_at, r.decided_by, r.reason, r.decision_jti, r.wake_state FROM credential_requests r WHERE (?1='' OR r.profile_id=?1)
 AND (?2='' OR r.session_id=?2 OR (?3=1 AND r.session_id IN
@@ -1257,6 +1330,17 @@ func (q *Queries) SaveCredentialSource(ctx context.Context, arg SaveCredentialSo
 		arg.LastErrorCode,
 	)
 	return err
+}
+
+const sessionCredentialDecision = `-- name: SessionCredentialDecision :one
+SELECT status FROM credential_requests WHERE request_id = ?
+`
+
+func (q *Queries) SessionCredentialDecision(ctx context.Context, requestID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, sessionCredentialDecision, requestID)
+	var status string
+	err := row.Scan(&status)
+	return status, err
 }
 
 const settleCredentialRequest = `-- name: SettleCredentialRequest :one

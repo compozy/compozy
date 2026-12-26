@@ -3,7 +3,10 @@
 package globaldb
 
 import (
+	"context"
+	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,6 +29,20 @@ func credentialRow(workspace, session, id string, now time.Time) credential.Requ
 
 func TestCredentialStore(t *testing.T) {
 	t.Parallel()
+	t.Run("Should find active and claimed grants by session on session end", func(t *testing.T) {
+		t.Parallel()
+		db, _, id, _ := subagentFixture(t)
+		plan := explainQueryPlan(
+			t,
+			db.DB(),
+			`UPDATE credential_grants SET state='ended',ended_at=unixepoch(),ended_by='session_ended'
+ WHERE session_id=? AND state IN ('active','claimed')`,
+			id,
+		)
+		if !strings.Contains(plan, "SEARCH credential_grants USING INDEX idx_credential_grants_active (session_id=?)") {
+			t.Fatalf("session grant lookup: %s", plan)
+		}
+	})
 	t.Run("Should serialize the fifth slot and page pending and recent results by caller (IT-001)", func(t *testing.T) {
 		t.Parallel()
 		db, ws, parent, _ := subagentFixture(t)
@@ -36,11 +53,15 @@ func TestCredentialStore(t *testing.T) {
 		if _, err := db.LinkChild(ctx, "job", "child", now); err != nil {
 			t.Fatal(err)
 		}
-		registerSubagentSession(t, db, ws, "other", "", "", now)
 		const profile = "01J00000000000000000000009"
 		insertAttentionTestProfile(t, db, profile, "isolated")
+		other := sessionInfoForWorkspaceStateIndexTest("other", ws, globalDBSessionStateActive, now)
+		other.ProfileID = profile
+		if err := db.RegisterSession(ctx, &other); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := db.DB().
-			ExecContext(ctx, "UPDATE sessions SET state='active',profile_id=CASE WHEN id='other' THEN ? ELSE profile_id END WHERE workspace_id=?", profile, ws); err != nil {
+			ExecContext(ctx, "UPDATE sessions SET state='active' WHERE workspace_id=?", ws); err != nil {
 			t.Fatal(err)
 		}
 		run := func(fn func(credential.Transaction, time.Time) error) error {
@@ -223,4 +244,131 @@ func TestCredentialStore(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestCredentialSessionDecisions(t *testing.T) {
+	t.Parallel()
+	for _, end := range []string{"stop", "delete"} {
+		t.Run("Should publish only committed decisions once without waking on "+end, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db, ws, id, _ := subagentFixture(t)
+			if err := db.CredentialTransaction(ctx, time.Now, func(tx credential.Transaction, at time.Time) error {
+				for _, key := range []string{"open", "late"} {
+					r := credentialRow(ws, id, key, at)
+					r.Fields = []credential.Field{{Item: "account", Label: "password"}}
+					if key == "late" {
+						r.CreatedAt = at.Add(-time.Hour)
+						r.ExpiresAt = at.Add(-time.Second)
+					}
+					if err := tx.Insert(r); err != nil {
+						return err
+					}
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			seen := map[string]string{}
+			db.SetCredentialDecisionCommitSignal(func(ctx context.Context, c credential.Change) {
+				r := c.Request
+				if r == nil || r.SessionID != id || r.WorkspaceID != ws || r.ProfileID != store.DefaultProfileID ||
+					len(r.Fields) != 1 ||
+					r.Fields[0].Item != "account" ||
+					seen[r.RequestID] != "" {
+					t.Fatalf("unexpected decision: %+v", r)
+				}
+				var status string
+				err := db.DB().
+					QueryRowContext(ctx, "SELECT status FROM credential_requests WHERE request_id=?", r.RequestID).
+					Scan(&status)
+				if end == "delete" && !errors.Is(err, sql.ErrNoRows) ||
+					end == "stop" && (err != nil || status != r.Status) {
+					t.Fatalf("decision before commit: %s %v", status, err)
+				}
+				seen[r.RequestID] = r.Status
+			})
+			rollback := errors.New("abort deletion")
+			err := db.SessionRepo.withSessionDeleteTransaction(
+				ctx,
+				"abort delete",
+				[]string{id},
+				func(exec globalSQLExecutor) error {
+					if _, err := exec.ExecContext(ctx, "DELETE FROM sessions WHERE id=?", id); err != nil {
+						return err
+					}
+					return rollback
+				},
+			)
+			if !errors.Is(err, rollback) || len(seen) != 0 {
+				t.Fatalf("rollback: %v, %v", seen, err)
+			}
+			for _, reason := range []string{"shutdown", "agent_crashed"} {
+				if err := db.UpdateSessionState(
+					ctx,
+					store.SessionStateUpdate{ID: id, State: "stopped", StopReasonSet: true, StopReason: &reason},
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if len(seen) != 0 {
+				t.Fatal("restart emitted a decision")
+			}
+			if end == "delete" {
+				if err := db.DeleteSession(ctx, id); err != nil {
+					t.Fatal(err)
+				}
+				assertCredentialDeletionReplay(t, db, id, ws)
+			} else {
+				for range 2 {
+					if err := db.UpdateSessionState(
+						ctx,
+						store.SessionStateUpdate{
+							ID:            id,
+							State:         "stopped",
+							StopReasonSet: true,
+							StopReason:    new("user_canceled"),
+						},
+					); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if len(seen) != 2 || seen["open"] != credential.RequestCanceled ||
+				seen["late"] != credential.RequestExpired {
+				t.Fatalf("decisions: %v", seen)
+			}
+			if wakes, err := db.DueCredentialWakes(ctx); err != nil || len(wakes) != 0 {
+				t.Fatalf("wakes: %+v, %v", wakes, err)
+			}
+		})
+	}
+}
+
+func assertCredentialDeletionReplay(t *testing.T, db *GlobalDB, id, ws string) {
+	t.Helper()
+	ctx := t.Context()
+	now := time.Now().Add(time.Hour)
+	window := store.CredentialPushWindow{Now: now, Since: now.Add(-10 * time.Minute)}
+	for range 2 {
+		rows, err := db.CredentialPushes(ctx, window)
+		if err != nil || len(rows) != 2 {
+			t.Fatalf("replay after delete: %+v, %v", rows, err)
+		}
+		for _, r := range rows {
+			if !r.Withdrawal || r.SessionID != id || r.WorkspaceID != ws || r.ProfileID != store.DefaultProfileID ||
+				r.SessionName != "" ||
+				r.AgentName != "" {
+				t.Fatalf("withdrawal: %+v", r)
+			}
+		}
+	}
+	for _, key := range []string{"late", "open"} {
+		if err := db.CompleteCredentialWithdrawal(ctx, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rows, err := db.CredentialPushes(ctx, window); err != nil || len(rows) != 0 {
+		t.Fatalf("after acceptance: %+v, %v", rows, err)
+	}
 }

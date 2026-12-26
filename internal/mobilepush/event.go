@@ -35,6 +35,7 @@ const (
 // Event is one push transition. Title and Body hold the full preview; the emitter narrows them per preview mode.
 type Event struct {
 	credential  bool
+	withdrawal  bool
 	Attempt     int
 	EventID     string
 	ExpiresAt   time.Time

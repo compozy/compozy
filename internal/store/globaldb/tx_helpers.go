@@ -90,9 +90,14 @@ func (r *repoBase) withImmediateTransaction(
 	}
 	var committed *outboxSignalExecutor
 	if err := store.ExecuteWriteOperation(ctx, r.db, action, func(_ context.Context, tx *store.WriteTx) error {
-		transaction := &outboxSignalExecutor{globalSQLExecutor: tx}
+		transaction := &outboxSignalExecutor{globalSQLExecutor: tx, signals: r.outboxSignals}
 		if err := run(transaction); err != nil {
 			return err
+		}
+		if len(transaction.decisions.pending) > 0 {
+			if err := transaction.decisions.collect(ctx, sqlcgen.New(transaction), r.now()); err != nil {
+				return err
+			}
 		}
 		committed = transaction
 		return nil
@@ -102,6 +107,7 @@ func (r *repoBase) withImmediateTransaction(
 	}
 	r.outboxSignals.fire(committed.load())
 	r.outboxSignals.publishReservations(ctx, committed)
+	r.outboxSignals.publishCredentialDecisions(ctx, committed.decisions.changes)
 	for _, id := range committed.supersededReplyWatches {
 		logSupersededReplyWatch(ctx, id)
 	}

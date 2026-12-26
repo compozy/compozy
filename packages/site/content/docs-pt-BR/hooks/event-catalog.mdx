@@ -486,7 +486,7 @@ Essa família permite apenas observação e dispara após a confirmação da alt
 | `credential.decided`   | Só assíncrono | `CredentialPayload` | `CredentialObservationPatch` | Após uma decisão, cancelamento ou expiração.       |
 | `credential.used`      | Só assíncrono | `CredentialPayload` | `CredentialObservationPatch` | Depois que o daemon registra uma tentativa de uso. |
 
-Quando uma sessão para, é arquivada ou muda de perfil, o CompozyOS fecha os pedidos abertos dela sem um evento `credential.decided`.
+Quando uma sessão termina, o CompozyOS envia um evento `credential.decided` para cada pedido que fecha. Essas decisões não reativam a sessão.
 
 Esses hooks observam alterações já gravadas. Eles não podem aprovar pedidos, alterar decisões ou bloquear a entrega.
 O payload contém `event`, `session_id`, `fields` (títulos dos itens e nomes dos campos) e `result`.

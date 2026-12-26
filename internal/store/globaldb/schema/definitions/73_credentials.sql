@@ -88,7 +88,7 @@ CREATE TABLE credential_grants (
   ended_by TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX idx_credential_grants_active
-  ON credential_grants(session_id, expires_at) WHERE state = 'active';
+  ON credential_grants(session_id, expires_at) WHERE state IN ('active','claimed');
 
 CREATE TABLE credential_uses (
   use_id TEXT PRIMARY KEY,
@@ -118,8 +118,24 @@ BEGIN
  reminder_state=CASE WHEN reminder_state='due' THEN 'dropped' ELSE reminder_state END
  WHERE session_id=NEW.id AND status='pending';
  UPDATE sessions SET pending_credential_count=0,attention_revision=attention_revision+1,
- attention_changed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+ attention_changed_at=strftime('%Y-%m-%dT%H:%M:%f000000Z','now')
  WHERE id=NEW.id AND pending_credential_count>0;
  UPDATE credential_grants SET state='ended',ended_at=unixepoch(),ended_by='session_ended'
  WHERE session_id=NEW.id AND state IN ('active','claimed');
+END;
+
+-- The relay can still hold an alert after the session and its history disappear.
+CREATE TABLE credential_withdrawals (
+  request_id TEXT PRIMARY KEY,
+  profile_id TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  session_id TEXT NOT NULL
+);
+
+CREATE TRIGGER credential_request_deleted
+BEFORE DELETE ON credential_requests
+WHEN OLD.status = 'pending' OR OLD.decided_at >= unixepoch() - 600
+BEGIN
+ INSERT INTO credential_withdrawals(request_id,profile_id,workspace_id,session_id)
+ VALUES(OLD.request_id,OLD.profile_id,OLD.workspace_id,OLD.session_id);
 END;

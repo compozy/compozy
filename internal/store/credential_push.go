@@ -9,6 +9,7 @@ type CredentialPush struct {
 	CreatedAt, ExpiresAt, DecidedAt              time.Time
 	// The source schedules the first reminder only while AwaitingReminder is true.
 	// ReminderAt identifies a due send and stays zero after acknowledgement.
+	Withdrawal       bool
 	AwaitingReminder bool
 	ReminderAt       time.Time
 }

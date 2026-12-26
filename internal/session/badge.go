@@ -34,6 +34,7 @@ type BadgeInputs struct {
 	Health                 heartbeat.SessionHealthStatus
 	Failure                *store.SessionFailure
 	PendingAuth            bool
+	PendingCredential      bool
 	PendingClarify         bool
 	ActivePrompt           bool
 	Stalled                bool
@@ -60,7 +61,7 @@ func CanonicalBadge(input BadgeInputs) Badge {
 	if terminal && terminalFailureKind(failure) {
 		return seenFailureBadge(input)
 	}
-	if input.PendingAuth || failureKindIsAuth(failure) {
+	if input.PendingCredential || input.PendingAuth || failureKindIsAuth(failure) {
 		return BadgeWaitingForAuth
 	}
 	if input.PendingClarify {
@@ -84,12 +85,13 @@ func CanonicalBadge(input BadgeInputs) Badge {
 	return settledBadge(input)
 }
 
-// seenFailureBadge keeps an unseen failure in Needs you; a failure the operator
-// marked as seen reads as a plain stop unless the session came back from Later.
+// An unseen failure takes precedence over a request that survived a crash.
 func seenFailureBadge(input BadgeInputs) Badge {
 	switch {
 	case !input.FailureSeen:
 		return BadgeFailed
+	case input.PendingCredential:
+		return BadgeWaitingForAuth
 	case input.ReturnedFromLater:
 		return BadgeNeedsAttention
 	default:
@@ -149,7 +151,8 @@ func BadgeForInfo(info *Info) Badge {
 		StopVerificationFailed: info.StopVerificationFailed,
 		SupervisionAttention:   supervisionNeedsAttention(info.Supervision),
 		Failure:                info.Failure,
-		PendingAuth: info.PendingPermission || (info.PendingCredentialCount > 0 || info.PendingPermissionCount > 0) ||
+		PendingCredential:      info.PendingCredentialCount > 0,
+		PendingAuth: info.PendingPermission || info.PendingPermissionCount > 0 ||
 			infoFailureNeedsAuth(info.Failure) || infoProviderAuthRecovery(info),
 		PendingClarify:    info.PendingClarifyCount > 0,
 		Stalled:           infoHasDetectedStall(info),
@@ -209,7 +212,7 @@ func BadgeForHealth(info *Info, health heartbeat.SessionHealth) Badge {
 		failure = info.Failure
 	}
 	pendingPermission := info != nil && info.PendingPermission
-	pendingPermissionCount := info != nil && (info.PendingCredentialCount > 0 || info.PendingPermissionCount > 0)
+	pendingPermissionCount := info != nil && info.PendingPermissionCount > 0
 	pendingClarify := info != nil && info.PendingClarifyCount > 0
 	unseen := info != nil && info.LastSettledRevision > info.LastSeenRevision
 	return CanonicalBadge(BadgeInputs{
@@ -219,6 +222,7 @@ func BadgeForHealth(info *Info, health heartbeat.SessionHealth) Badge {
 		HealthState:            health.State,
 		Health:                 health.Health,
 		Failure:                failure,
+		PendingCredential:      info != nil && info.PendingCredentialCount > 0,
 		PendingAuth: pendingPermission || pendingPermissionCount || infoFailureNeedsAuth(failure) ||
 			infoProviderAuthRecovery(info),
 		PendingClarify:      pendingClarify,

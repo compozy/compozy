@@ -49,7 +49,8 @@ func (g *SessionRepo) CredentialPushes(
 	events := make([]store.CredentialPush, 0, len(rows))
 	for _, r := range rows {
 		event := store.CredentialPush{
-			RequestID: r.RequestID, ProfileID: r.ProfileID, WorkspaceID: r.WorkspaceID, SessionID: r.SessionID,
+			Withdrawal: r.Withdrawal != 0,
+			RequestID:  r.RequestID, ProfileID: r.ProfileID, WorkspaceID: r.WorkspaceID, SessionID: r.SessionID,
 			SessionName: r.SessionName.String, AgentName: r.AgentName,
 			CreatedAt: time.Unix(r.CreatedAt, 0).UTC(), ExpiresAt: time.Unix(r.ExpiresAt, 0).UTC(),
 			AwaitingReminder: r.ReminderState == credential.ReminderNone && !r.DecidedAt.Valid,
@@ -91,6 +92,19 @@ func (g *SessionRepo) CompleteCredentialReminder(ctx context.Context, id string,
 				ctx,
 				sqlcgen.CompleteCredentialReminderParams{RequestID: id, Now: now.Unix()},
 			)
+		},
+	)
+}
+
+func (g *SessionRepo) CompleteCredentialWithdrawal(ctx context.Context, id string) error {
+	if err := g.checkReady(ctx, "complete credential withdrawal"); err != nil {
+		return err
+	}
+	return g.executeWriteQuery(
+		ctx,
+		"complete credential withdrawal",
+		func(ctx context.Context, q *sqlcgen.Queries) error {
+			return q.CompleteCredentialWithdrawal(ctx, id)
 		},
 	)
 }

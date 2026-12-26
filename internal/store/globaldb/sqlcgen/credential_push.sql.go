@@ -26,6 +26,15 @@ func (q *Queries) CompleteCredentialReminder(ctx context.Context, arg CompleteCr
 	return err
 }
 
+const completeCredentialWithdrawal = `-- name: CompleteCredentialWithdrawal :exec
+DELETE FROM credential_withdrawals WHERE request_id = ?
+`
+
+func (q *Queries) CompleteCredentialWithdrawal(ctx context.Context, requestID string) error {
+	_, err := q.db.ExecContext(ctx, completeCredentialWithdrawal, requestID)
+	return err
+}
+
 const credentialPushPhones = `-- name: CredentialPushPhones :many
 SELECT DISTINCT device_id FROM credential_approval_keys
 WHERE device_kind = 'mobile'
@@ -73,10 +82,13 @@ func (q *Queries) CredentialPushPhones(ctx context.Context, arg CredentialPushPh
 
 const listCredentialPushes = `-- name: ListCredentialPushes :many
 SELECT r.request_id, r.profile_id, r.workspace_id, r.session_id, r.created_at, r.expires_at, r.reminder_state,
-       r.reminder_at, r.decided_at, s.name AS session_name, s.agent_name
+       r.reminder_at, r.decided_at, s.name AS session_name, s.agent_name, CAST(0 AS INTEGER) AS withdrawal
 FROM credential_requests r JOIN sessions s ON s.id = r.session_id
 WHERE r.status = 'pending' OR r.decided_at >= ?1
-ORDER BY r.created_at, r.request_id
+UNION ALL
+SELECT request_id, profile_id, workspace_id, session_id, 0, 0, '', NULL, NULL, NULL, '', 1
+FROM credential_withdrawals
+ORDER BY created_at, request_id
 `
 
 type ListCredentialPushesRow struct {
@@ -91,6 +103,7 @@ type ListCredentialPushesRow struct {
 	DecidedAt     sql.NullInt64  `json:"decided_at"`
 	SessionName   sql.NullString `json:"session_name"`
 	AgentName     string         `json:"agent_name"`
+	Withdrawal    int64          `json:"withdrawal"`
 }
 
 func (q *Queries) ListCredentialPushes(ctx context.Context, since sql.NullInt64) ([]ListCredentialPushesRow, error) {
@@ -114,6 +127,7 @@ func (q *Queries) ListCredentialPushes(ctx context.Context, since sql.NullInt64)
 			&i.DecidedAt,
 			&i.SessionName,
 			&i.AgentName,
+			&i.Withdrawal,
 		); err != nil {
 			return nil, err
 		}

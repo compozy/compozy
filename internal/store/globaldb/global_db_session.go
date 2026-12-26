@@ -70,11 +70,15 @@ func (g *SessionRepo) UpdateSessionState(ctx context.Context, update store.Sessi
 	}
 	// dynamic-sql: the mutable session-state field set is explicitly partial and alters assignments.
 	var result sql.Result
-	err = store.ExecuteWriteOperation(
+	var ending []string
+	if update.State == globalDBSessionStateStopped {
+		ending = []string{update.ID}
+	}
+	err = g.withSessionEndTransaction(
 		ctx,
-		g.db,
 		"update session state",
-		func(ctx context.Context, tx *store.WriteTx) error {
+		ending,
+		func(tx globalSQLExecutor) error {
 			if update.State != "" && update.State != globalDBSessionStateStopped {
 				workspaceID, err := sqlcgen.New(tx).GetSessionWorkspaceID(ctx, update.ID)
 				if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -356,6 +360,11 @@ func (g *SessionRepo) registerSession(
 			return err
 		} else if pending != 0 {
 			return fmt.Errorf("store: session %q still has pending telemetry cleanup", session.ID)
+		}
+	}
+	if session.State == globalDBSessionStateStopped {
+		if err := captureSessionCredentials(ctx, exec, session.ID); err != nil {
+			return err
 		}
 	}
 	affected, err := queries.UpsertSession(ctx, params)

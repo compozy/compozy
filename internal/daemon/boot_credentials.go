@@ -13,6 +13,17 @@ func bootCredentials(ctx context.Context, state *bootState, cleanup *bootCleanup
 	if !ok {
 		return nil
 	}
+	if signals, ok := db.(interface {
+		SetCredentialDecisionCommitSignal(func(context.Context, credential.Change))
+	}); ok && state.hookDispatcher != nil {
+		signals.SetCredentialDecisionCommitSignal(func(ctx context.Context, change credential.Change) {
+			publishCredentialHook(ctx, state, change)
+		})
+		cleanup.add(func(context.Context) error {
+			signals.SetCredentialDecisionCommitSignal(nil)
+			return nil
+		})
+	}
 	remote := state.deps.Remote
 	opts := credential.Options{
 		Store:  db,
