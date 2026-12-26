@@ -316,6 +316,10 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 			http.MethodGet + " /api/sessions/agent-choices":                      remoteproto.ScopeSessions,
 			http.MethodGet + " /api/agents":                                      remoteproto.ScopeSettings,
 			http.MethodGet + " /api/agent-instances":                             remoteproto.ScopeSettings,
+
+			http.MethodGet + " /api/settings/project-declarations":                    remoteproto.ScopeSettings,
+			http.MethodPut + " /api/settings/project-declarations/deploy/approval":    remoteproto.ScopeSettings,
+			http.MethodDelete + " /api/settings/project-declarations/deploy/approval": remoteproto.ScopeSettings,
 		}
 		for route, want := range routes {
 			method, path, _ := strings.Cut(route, " ")
