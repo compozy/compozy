@@ -695,6 +695,15 @@ func TestTunnelPatientTransport(t *testing.T) {
 			patient      bool
 		}{
 			{method: http.MethodPost, path: voiceTranscriptionPath, patient: true},
+			{method: http.MethodPut, path: "/api/credentials/source", patient: true},
+			{method: http.MethodPost, path: "/api/credentials/source/check", patient: true},
+			{method: http.MethodGet, path: "/api/credentials/items", patient: true},
+			{method: http.MethodGet, path: "/api/credentials/items/fields", patient: true},
+			{method: http.MethodPost, path: "/api/workspaces/ws_one/sessions/sess_one/credential-requests", patient: true},
+			{method: http.MethodGet, path: "/api/credentials/source"},
+			{method: http.MethodDelete, path: "/api/credentials/source"},
+			{method: http.MethodPost, path: "/api/credentials/items"},
+			{method: http.MethodPost, path: "/api/sessions/sess_one/credential-requests"},
 			{method: http.MethodPost, path: "/api/workspaces/ws_one/sessions/sess_one/prompt", patient: true},
 			{method: http.MethodPost, path: "/api/tools/compozy__session_create/invoke", patient: true},
 			{method: http.MethodPost, path: "/api/workspaces/ws_one/sessions/sess_one/wait", patient: true},
