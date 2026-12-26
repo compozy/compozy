@@ -2530,10 +2530,17 @@ func TestProviderIssuesPagination(t *testing.T) {
 		result, err := provider.pollIssues(t.Context(), req)
 		if err != nil || len(result.Items) != 20 || result.More || calls.Load() != 10 ||
 			string(result.State) != `{"max_number":1220,"since":"2026-08-12T12:00:00Z"}` {
-			t.Fatalf("items = %d, calls = %d, state = %s, error = %v", len(result.Items), calls.Load(), result.State, err)
+			t.Fatalf(
+				"items = %d, calls = %d, state = %s, error = %v",
+				len(result.Items),
+				calls.Load(),
+				result.State,
+				err,
+			)
 		}
 		for i, item := range result.Items {
-			if item.Key != fmt.Sprintf("compozy/compozy#%d", 1201+i) || item.Summary != fmt.Sprintf("Details %d", 1201+i) {
+			if item.Key != fmt.Sprintf("compozy/compozy#%d", 1201+i) ||
+				item.Summary != fmt.Sprintf("Details %d", 1201+i) {
 				t.Fatalf("issue %d = %+v", i, item)
 			}
 		}
