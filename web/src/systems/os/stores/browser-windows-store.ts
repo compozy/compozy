@@ -22,6 +22,8 @@ interface BrowserClose {
   partition: string | null;
   profile: string | undefined;
   pageToReopen: Promise<Pick<BrowserTab, "tab_id" | "life"> | null>;
+  /** A retry owns the page only. The window already consumed its history entry. */
+  retry?: { route: OsWindowRoute; page: string | undefined };
 }
 
 interface BrowserWindowsContext {
@@ -32,6 +34,7 @@ interface BrowserWindowsContext {
   closedAt: Readonly<Record<string, number>>;
   /** The most recent Browser close, until another window closes. */
   lastClose: BrowserClose | null;
+  restoring: BrowserClose | null;
 }
 
 function without<T>(record: Readonly<Record<string, T>>, key: string) {
@@ -47,6 +50,7 @@ export const browserWindowsStore = createStore({
     lastSeen: {},
     closedAt: {},
     lastClose: null,
+    restoring: null,
   } as BrowserWindowsContext,
   on: {
     pageRevealed: (
@@ -75,6 +79,7 @@ export const browserWindowsStore = createStore({
         ...Object.fromEntries(event.browsers.map(browser => [browser, event.at])),
       },
       lastClose: null,
+      restoring: null,
     }),
     browserClosed: (
       context,
@@ -82,8 +87,18 @@ export const browserWindowsStore = createStore({
     ) => ({
       ...context,
       lastClose: { windowId, home, partition, profile, pageToReopen },
+      restoring: null,
     }),
-    closeRestored: context => ({ ...context, lastClose: null }),
+    restoreStarted: context => ({ ...context, restoring: context.lastClose, lastClose: null }),
+    restoreFinished: (context, event: { close: BrowserClose; retry?: BrowserClose["retry"] }) =>
+      context.restoring !== event.close
+        ? context
+        : {
+            ...context,
+            restoring: null,
+            lastClose: event.retry ? { ...event.close, retry: event.retry } : null,
+          },
+    closeRestored: context => ({ ...context, lastClose: null, restoring: null }),
   },
 });
 

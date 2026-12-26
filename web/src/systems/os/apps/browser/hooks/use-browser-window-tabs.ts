@@ -186,10 +186,11 @@ export function useBrowserWindowTabs({
   }
 
   /** The window closed with its last page, but that page asks the operator before it closes. */
-  function returnWindow(tabId: string) {
+  function returnWindow(tabId: string, opened?: (id: string | null) => void) {
     if (!home) return;
     browserWindowsStore.trigger.closeRestored();
-    void coordinator.userOpen({ app: "browser", route: browserHomeRoute(home, tabId) });
+    const request = coordinator.userOpen({ app: "browser", route: browserHomeRoute(home, tabId) });
+    if (opened) void request.then(opened);
   }
 
   function closePage(): boolean {
@@ -207,7 +208,8 @@ export function useBrowserWindowTabs({
     // layout refuses the close of the window.
     leaving.current = true;
     const windowClose = coordinator.userClose(windowId);
-    const pageToReopen = page && commands.closeWithWindow([page], windowClose, returnWindow);
+    const pageToReopen =
+      page && commands.closeWithWindow([page], windowClose, tabId => returnWindow(tabId));
     void windowClose.then(closed => {
       if (!closed) {
         leaving.current = false;
@@ -273,17 +275,25 @@ export function useBrowserWindowTabs({
     // window can close at once and check its original pages in the background.
     const snapshot = visible && list.ready ? undefined : await commands.windowPages();
     if (snapshot === null) return;
+    // Leave may continue in the view that we opened for the prompt, but never in a new user view.
+    let promptWindow: string | null = null;
+    const stillClosed = () => {
+      const state = manager.getState();
+      return (
+        (state.client?.workspaceId ?? null) === partition &&
+        browserHomeWindows(state.windows, partition, home).every(view => view.id === promptWindow)
+      );
+    };
     const pageToReopen = commands.closePersonalPages(
       pages,
       closed,
-      returnWindow,
-      () => {
-        const state = manager.getState();
-        return (
-          (state.client?.workspaceId ?? null) === partition &&
-          !browserHomeWindows(state.windows, partition, home).length
-        );
+      tabId => {
+        const needsWindow = stillClosed();
+        returnWindow(tabId, id => {
+          if (needsWindow) promptWindow = id;
+        });
       },
+      stillClosed,
       snapshot
     );
     void closed.then(last => {

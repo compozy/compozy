@@ -5,6 +5,7 @@ import type { BrowserHomeId, BrowserScope, BrowserTab } from "../types";
 
 interface HeldWindowClose {
   prompt: string;
+  stillClosed: () => boolean;
   remaining: readonly Pick<BrowserTab, "tab_id" | "life">[];
 }
 

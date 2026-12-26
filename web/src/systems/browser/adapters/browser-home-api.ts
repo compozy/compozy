@@ -49,12 +49,12 @@ function bulkCloseMissing(scope: BrowserScope, error: unknown) {
   );
 }
 
-/** Returns the page if it needs a reply or now has protection from a window close. */
+/** A window gets the retained page, null for a close by another client, or undefined for its own close. */
 async function closeTab(
   scope: BrowserScope,
   tab: CloseOneTarget,
   signal?: AbortSignal
-): Promise<BrowserTab | undefined> {
+): Promise<BrowserTab | null | undefined> {
   try {
     const result = await json<OperationResponse<"browserClose", 200>>(scope, tabPath(tab.tab_id), {
       method: "DELETE",
@@ -64,8 +64,10 @@ async function closeTab(
     // Only a window must also account for a page that reopened during the close.
     if (!result.closed && result.tab && (tab.window_close || result.tab.life === tab.life))
       return readBrowserTab(result.tab);
+    if (tab.window_close && !result.closed) return null;
   } catch (error) {
     if (!(error instanceof BrowserApiError) || !closeSettled(error.code)) throw error;
+    if (tab.window_close) return null;
   }
 }
 

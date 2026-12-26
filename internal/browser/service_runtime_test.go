@@ -299,6 +299,7 @@ type closingGuest struct {
 	replyFirst       bool
 	failReply        bool
 	beforeUnload     func()
+	unresponsive     bool
 }
 
 // framedGuest records the commands that attach and prepare the frames of its page.
@@ -341,6 +342,9 @@ func (p *closingGuest) CloseDevTools(ctx context.Context) error {
 func (p *closingGuest) RequestPageClose(ctx context.Context, closed chan<- struct{}) error {
 	p.requests++
 	p.closed = closed
+	if p.unresponsive {
+		return nil
+	}
 	if p.beforeUnload != nil {
 		p.beforeUnload()
 		close(closed)
@@ -820,6 +824,40 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, err)
 		if !explicit.Closed {
 			t.Fatal(explicit)
+		}
+		otherClose, err := m.closeLife(ctx, a, tab.TabID, tab.Life, nil, closeWindow)
+		requireOK(t, err)
+		if otherClose.Closed || otherClose.Tab != nil {
+			t.Fatal(otherClose)
+		}
+		retry, err := m.CloseLife(ctx, a, tab.TabID, tab.Life)
+		requireOK(t, err)
+		if !retry.Closed {
+			t.Fatal(retry)
+		}
+	})
+	t.Run("Should keep the document when a window close receives no prompt or acknowledgment", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}, unresponsive: true}
+		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		page.tab, err = m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		result, err := m.closeLife(ctx, a, tab.TabID, tab.Life, nil, closeWindow)
+		requireCode(t, err, ErrorCodeTimeout)
+		current, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if result.Closed || current != page.tab || page.closed != nil || page.isClosed() {
+			t.Fatal(result)
+		}
+		page.unresponsive = false
+		retry, err := m.closeLife(ctx, a, tab.TabID, tab.Life, nil, closeWindow)
+		requireOK(t, err)
+		if retry.Closed || retry.Tab == nil || retry.Tab.PendingDialog == nil {
+			t.Fatal(retry)
 		}
 	})
 	t.Run("Should reject a pin after native close starts without a prompt", func(t *testing.T) {

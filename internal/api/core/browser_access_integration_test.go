@@ -346,6 +346,13 @@ func testBrowserTabLifetimes(t *testing.T) {
 			t.Fatalf("Close over local=%v: %+v", local, result)
 		}
 	}
+	for _, local := range []bool{true, false} {
+		var result browser.CloseResult
+		send(local, "DELETE", conditional+"&window_close=true", "", http.StatusOK, &result)
+		if result.Closed || result.Tab != nil || result.TabID != tab.TabID {
+			t.Fatalf("Window claimed a previous close over local=%v: %+v", local, result)
+		}
+	}
 	send(true, "GET", mine+"&cursor="+first.NextCursor, "", 200, &second)
 	if second.Catalog.Epoch != first.Catalog.Epoch || second.Catalog.Seq <= first.Catalog.Seq ||
 		second.Total != 1 || len(second.Tabs) != 1 || second.Tabs[0].TabID == tab.TabID || second.NextCursor != "" {

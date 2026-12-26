@@ -138,6 +138,11 @@ func (m *Manager) requestCloseLocked(
 		return out, nil
 	case <-intent.closed:
 	case <-time.After(pageCloseTimeout):
+		// Silence cannot authorize an automatic close. A late prompt can still protect the document.
+		if windowClose {
+			t.cancelPageClose(intent)
+			return out, failure(ErrorCodeTimeout, "The browser operation exceeded its deadline.")
+		}
 	}
 	return t.commitPageClose(ctx, intent)
 }
@@ -259,7 +264,7 @@ func (t *liveTab) commitPageClose(ctx context.Context, intent *pageClose) (Close
 		return out, err
 	}
 	if m.tabs[t.id] != t || !t.ready {
-		out.Closed = m.closeReasonLocked(intent.actor, t.id) != ""
+		out.Closed = !intent.windowClose && m.closeReasonLocked(intent.actor, t.id) != ""
 		m.mu.Unlock()
 		return out, nil
 	}
@@ -274,5 +279,5 @@ func (t *liveTab) commitPageClose(ctx context.Context, intent *pageClose) (Close
 		out.Tab = &target.view
 		return out, nil
 	}
-	return m.commitCloseLocked(work, intent.actor, &target, CloseByUser)
+	return m.commitCloseLocked(work, intent.actor, &target, CloseByUser, intent.windowClose)
 }

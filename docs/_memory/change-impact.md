@@ -11,6 +11,9 @@
 - **HTTP and SDKs.** The operator tab list advertises optional `window_close` support. The optional close parameter requires the tab lifetime.
   The daemon checks the current protection again before it closes the page. Clients keep pages on computers without this support.
   The daemon refuses new monitors and agent activity after it grants native close permission.
+  A native timeout cannot authorize an automatic close. Only the window that closes a page can claim its recovery.
+  A guarded close returns `closed: false` without a tab if another client already closed the page.
+  The shortcut retries a failed page request without consuming another window from history.
   Reopen accepts an optional `life` parameter. It identifies the tab lifetime immediately before the close.
   The OpenAPI document and the Go and TypeScript SDKs include the new fields. Explicit page closes keep their previous behavior.
 - **Native tools, hooks, extensions and config.** Existing open, close, wake and window commands keep their behavior.

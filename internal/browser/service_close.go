@@ -130,6 +130,10 @@ func (m *Manager) closeLife(
 		return out, err
 	}
 	if target.view.TabID == "" {
+		if mode == closeWindow {
+			m.mu.Unlock()
+			return out, nil
+		}
 		recent := m.closeReasonLocked(a, id) != ""
 		m.mu.Unlock()
 		if recent && a.Kind != ActorApp {
@@ -161,7 +165,7 @@ func (m *Manager) closeLife(
 	if a.Kind == ActorHuman {
 		reason = CloseByUser
 	}
-	return m.commitCloseLocked(ctx, a, &target, reason)
+	return m.commitCloseLocked(ctx, a, &target, reason, mode == closeWindow)
 }
 
 func (m *Manager) closedResult(ctx context.Context, a Actor, id string) (CloseResult, error) {
@@ -208,6 +212,7 @@ func (m *Manager) commitCloseLocked(
 	a Actor,
 	target *closeTarget,
 	reason CloseReason,
+	windowClose bool,
 ) (CloseResult, error) {
 	id := target.view.TabID
 	out := CloseResult{TabID: id}
@@ -220,7 +225,7 @@ func (m *Manager) commitCloseLocked(
 	m.cleanup.Add(1)
 	m.mu.Unlock()
 	defer m.cleanup.Done()
-	stored, err := m.storeClose(ctx, a, target, reason)
+	stored, applied, err := m.storeClose(ctx, a, target, reason)
 	m.mu.Lock()
 	release()
 	if err != nil || !stored {
@@ -234,6 +239,9 @@ func (m *Manager) commitCloseLocked(
 				return out, readErr
 			}
 			if current.view.TabID == "" {
+				if windowClose {
+					return out, nil
+				}
 				return m.closedResult(ctx, a, id)
 			}
 			out.Tab = &current.view
@@ -265,7 +273,8 @@ func (m *Manager) commitCloseLocked(
 	m.publishCatalog(CatalogEvent{Kind: catalogRemoved, ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID,
 		TabID: id, HomeSessionID: target.view.HomeSessionID, Reason: reason})
 	m.mu.Unlock()
-	out.Closed = true
+	// Only the window that committed this close can restore the page.
+	out.Closed = !windowClose || applied
 	target.tab = t
 	return out, m.finishClose(ctx, a, target, reason, children)
 }
@@ -318,39 +327,41 @@ func (m *Manager) finishClose(
 	return err
 }
 
-func (m *Manager) storeClose(ctx context.Context, a Actor, target *closeTarget, reason CloseReason) (bool, error) {
+func (m *Manager) storeClose(
+	ctx context.Context, a Actor, target *closeTarget, reason CloseReason,
+) (stored, applied bool, err error) {
 	if target.private {
-		return true, nil
+		return true, true, nil
 	}
 	if target.ready && target.tab != nil && !target.unloading {
 		if err := m.flushHistory(ctx, target.tab); err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return false, err
+			return false, false, err
 		}
 	}
 	db, _, err := m.storage(ctx, a)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	var row workspacedb.BrowserTab
 	if target.opening && target.tab.restore == nil {
 		tab, err := openingRow(target)
 		if err != nil {
-			return false, err
+			return false, false, err
 		}
 		row, err = db.CloseOpeningBrowserTab(ctx, tab, string(reason))
 		if err != nil {
-			return false, err
+			return false, false, err
 		}
 	} else {
 		row, err = db.CloseBrowserTabLife(ctx, a.ProfileID, target.view.TabID, max(1, target.view.Life), string(reason))
 		if target.ready && errors.Is(err, sql.ErrNoRows) {
-			return true, nil
+			return true, false, nil
 		}
 		if err != nil {
-			return false, err
+			return false, false, err
 		}
 	}
-	return row.Closed, nil
+	return row.Closed, row.CloseApplied, nil
 }
 
 func openingRow(target *closeTarget) (workspacedb.BrowserTab, error) {

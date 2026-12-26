@@ -46,8 +46,11 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
     Repeat with one pinned page and one agent page. Confirm that both stay open.
     Repeat with two views in a split. Close one view. Confirm that the other view keeps both pages.
     Reject the window close. Confirm that both pages remain and the client sends no page close request.
+    Delay the desktop acknowledgment and the prompt for more than two seconds. Verify that the daemon keeps the document.
     Add a leave handler to the first page. Close the window. Select **Stay**. Confirm that both pages remain.
-    Repeat with **Leave**. Verify that both pages close. Pin the second page during the prompt and repeat.
+    Repeat with **Leave**. Verify that both pages close.
+    Open another view during the prompt. Select **Leave**. Verify that the second page stays open.
+    Pin the second page during the prompt and repeat.
     Verify that the pinned page stays open. Repeat with a hidden window and pin the page from another client.
     Close a window before the last part of the list loads. Verify that all eligible pages close.
     Interrupt the list request. Verify that all pages remain open and that Browser shows one error.
@@ -96,6 +99,9 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
       Press Reopen again. Verify that no duplicate Browser appears.
     - Open two personal pages. Press Reopen while the first page closes.
       Verify that the first page returns and the second page stays open.
+    - Interrupt the request to reopen a page. Repeat the shortcut. Verify that it restores the same page and no other window.
+    - Let another client close the last page first. Verify that the shortcut restores only the window.
+    - Close two pages. Make one close fail. Verify that the shortcut restores the page that closed.
     - Close a personal page on another client. Verify that Reopen still selects the page that closed with this window.
     - Delay Reopen. On another client, reopen and close the same page. Verify that the first client leaves that page closed.
     - Select another page while Reopen waits. Verify that the selected page remains on screen.

@@ -27,21 +27,21 @@ export function useReopenClosed() {
   const { destination: profile } = useProfileReadScope();
   return (focusedWindowId: string | null) => {
     const browser = browserWindowCommands(focusedWindowId);
-    if (browser) {
+    const { lastClose } = browserWindowsStore.getSnapshot().context;
+    const partition = manager.getState().client?.workspaceId ?? null;
+    const inScope = lastClose && lastClose.partition === partition && lastClose.profile === profile;
+    if (browser && !(inScope && lastClose.retry && lastClose.windowId === focusedWindowId)) {
       browser.reopenPage();
       return;
     }
-    const { lastClose } = browserWindowsStore.getSnapshot().context;
-    const partition = manager.getState().client?.workspaceId ?? null;
-    if (!lastClose || lastClose.partition !== partition || lastClose.profile !== profile) {
+    if (!inScope) {
       void manager.reopenWindow().completion;
       return;
     }
     const { home, windowId, pageToReopen } = lastClose;
-    browserWindowsStore.trigger.closeRestored();
-    // Consume the original history entry now, before another close can become the latest.
-    // Only the page has to wait for the daemon. Do not create a second Browser window.
-    const restored = manager.reopenWindow();
+    browserWindowsStore.trigger.restoreStarted();
+    // Consume the window history entry once. Only the page can need another attempt.
+    const restored = lastClose.retry ? Promise.resolve(true) : manager.reopenWindow().completion;
     const restoredBrowser = () => {
       const state = manager.getState();
       const window = state.windows[windowId];
@@ -51,14 +51,18 @@ export function useReopenClosed() {
         ? window
         : undefined;
     };
-    const selection = restored.completion.then(opened => {
+    const selection = restored.then(opened => {
+      if (lastClose.retry) return lastClose.retry;
       const window = opened && restoredBrowser();
       return window ? { route: window.route, page: shownPage(window) } : undefined;
     });
+    let retry: typeof lastClose.retry;
     void Promise.all([selection, pageToReopen])
       .then(async ([initial, closed]) => {
         if (!initial || !closed || !restoredBrowser()) return;
+        retry = initial;
         const tab = await reopenBrowserWindowPage(client, browserHomeScope(home, profile), closed);
+        retry = undefined;
         // Keep the recovered tab in the strip when the operator has already selected another page.
         const current = restoredBrowser();
         if (
@@ -71,11 +75,12 @@ export function useReopenClosed() {
         browserWindowsStore.trigger.pageSelected({ windowId });
         manager.navigateWindow(windowId, browserHomeRoute(home, tab.tab_id), "replace");
       })
-      .catch(() =>
+      .catch(() => {
         notifyUser({
           message: m.browser_could_not_reopen_the_tab({}, { locale: getLocale() }),
           tone: "error",
-        })
-      );
+        });
+      })
+      .finally(() => browserWindowsStore.trigger.restoreFinished({ close: lastClose, retry }));
   };
 }

@@ -170,6 +170,24 @@ describe("browserApi", () => {
     expect(url.searchParams.get("window_close")).toBe("true");
     expect(url.searchParams.get("life")).toBe("3");
   });
+  it.each([200, 404])(
+    "distinguishes an earlier close from a window close with status %i",
+    async status => {
+      const tab = browserTabFixture({ life: 3 });
+      respond(
+        status === 200
+          ? { tab_id: tab.tab_id, closed: false }
+          : { code: "browser_tab_not_found", message: "Tab closed." },
+        status
+      );
+      const answer = await browserApi.closeTab(scope, {
+        tab_id: tab.tab_id,
+        life: tab.life,
+        window_close: true,
+      });
+      expect(answer).toBeNull();
+    }
+  );
   it("identifies the lifetime that the window closed when it reopens a tab", async () => {
     const tab = browserTabFixture({ life: 5 });
     const request = respond(tab);
