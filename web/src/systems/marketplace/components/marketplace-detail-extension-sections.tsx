@@ -31,6 +31,7 @@ function ExtensionEnvironmentState({
       </p>
     );
   const missingValues = new Set(missing);
+  const daemonValues = new Set(daemonOnly);
   return (
     <div className="space-y-2" data-testid="extension-environment-state">
       {required.map(value => (
@@ -40,7 +41,7 @@ function ExtensionEnvironmentState({
             <span className="text-form-label text-muted-foreground">
               {m.marketplace_set({}, { locale })}
             </span>
-          ) : daemonOnly.includes(value) ? (
+          ) : daemonValues.has(value) ? (
             <span className="text-form-label text-muted-foreground">
               {m.marketplace_uses_the_daemon_environment_the_extension_process_does({}, { locale })}
             </span>
