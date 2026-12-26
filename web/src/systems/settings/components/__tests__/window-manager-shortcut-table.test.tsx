@@ -7,7 +7,7 @@
 // daemon's own conflict arbitration (settings package suites).
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -288,6 +288,36 @@ describe("WindowManagerShortcutTable", () => {
       workspaceId: "workspace:alpha",
       shortcuts: { "window.close": ["meta+shift+KeyJ"], "window.tab.new": ["meta+Digit3"] },
     });
+  });
+
+  it("Should keep the AZERTY W key for Undo until Reset restores the printed Z", async () => {
+    const user = userEvent.setup();
+    const id = "layout.undo";
+    const section = (saved: boolean) =>
+      sectionFrom(wire => {
+        wire.commands.push({ id, title: "Undo layout", section: "Layout", source: "core" });
+        wire.defaults[id] = ["meta+KeyZ"];
+        wire.effective_shortcuts[id] = ["meta+KeyZ"];
+        if (saved) wire.config.shortcuts[id] = ["meta+KeyZ"];
+      });
+    const initial = section(false);
+    const saved = section(true);
+    const update = updateWindowManagerBindingsMock();
+    update.mockResolvedValueOnce({ section: saved, apply: settingsReloadAppliedFixture });
+    const view = renderTable(initial);
+    expect(screen.getByTestId(`shortcut-reset-${id}`)).toBeDisabled();
+
+    await user.click(screen.getByTestId(`shortcut-recorder-${id}`));
+    fireEvent.keyDown(window, { key: "w", code: "KeyZ", metaKey: true });
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update.mock.calls[0]?.[0].shortcuts).toEqual(saved.config.shortcuts);
+
+    view.showSection(saved);
+    const reset = screen.getByTestId(`shortcut-reset-${id}`);
+    await waitFor(() => expect(reset).toBeEnabled());
+    await user.click(reset);
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+    expect(update.mock.calls[1]?.[0].shortcuts).toEqual(initial.config.shortcuts);
   });
 
   it("Should block a taken chord naming its owner and transfer it only on overwrite [UT-148]", async () => {

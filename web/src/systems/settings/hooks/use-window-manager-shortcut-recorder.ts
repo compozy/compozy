@@ -41,10 +41,6 @@ export interface ShortcutRecorderModel {
   resetAll: () => void;
 }
 
-function sameBinding(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((value, index) => value === right[index]);
-}
-
 /**
  * Records chords straight onto the daemon keymap.
  *
@@ -138,17 +134,14 @@ export function useWindowManagerShortcutRecorder(
     event.stopPropagation();
     const { commandId, mode } = activeRecording;
     const current =
-      mode === "alternate"
-        ? (section.config.effectiveShortcuts[commandId] ??
-          overrides[commandId] ??
-          defaults[commandId] ??
-          [])
-        : (overrides[commandId] ?? defaults[commandId] ?? []);
-    const binding = mode === "alternate" ? [...current, chord] : [chord];
-    const deduplicated = [...new Set(binding)];
-    const next: Record<string, readonly string[]> = { ...overrides };
-    if (sameBinding(deduplicated, defaults[commandId] ?? [])) delete next[commandId];
-    else next[commandId] = deduplicated;
+      section.config.effectiveShortcuts[commandId] ??
+      overrides[commandId] ??
+      defaults[commandId] ??
+      [];
+    const binding = mode === "alternate" ? [...new Set([...current, chord])] : [chord];
+    // A recorded code selects a physical key even when the default has the same spelling.
+    // Only Reset restores the layout-dependent default.
+    const next = { ...overrides, [commandId]: binding };
     const expectedRevision = section.revision;
     store.trigger.recordingStopped();
     void apply(next, commandId, chord, expectedRevision);
