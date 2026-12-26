@@ -4195,6 +4195,8 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__browser_request_login",
 			"compozy__browser_save_screenshot",
 			"compozy__case_conclude",
+			"compozy__credential_cancel",
+			"compozy__credential_request", // Only a person on an approval device can answer it.
 			"compozy__desktop_create",
 			"compozy__desktop_reorder",
 			"compozy__desktop_switch",
@@ -4422,6 +4424,8 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__remote_push_test":                       false,
 			"compozy__config_set":                             false,
 			"compozy__config_unset":                           false,
+			"compozy__credential_cancel":                      false,
+			"compozy__credential_request":                     false,
 			"compozy__desktop_create":                         false,
 			"compozy__desktop_delete":                         false,
 			"compozy__desktop_reorder":                        false,
