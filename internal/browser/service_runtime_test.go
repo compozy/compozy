@@ -298,6 +298,7 @@ type closingGuest struct {
 	noDebugger       bool
 	replyFirst       bool
 	failReply        bool
+	beforeUnload     func()
 }
 
 // framedGuest records the commands that attach and prepare the frames of its page.
@@ -340,6 +341,11 @@ func (p *closingGuest) CloseDevTools(ctx context.Context) error {
 func (p *closingGuest) RequestPageClose(ctx context.Context, closed chan<- struct{}) error {
 	p.requests++
 	p.closed = closed
+	if p.beforeUnload != nil {
+		p.beforeUnload()
+		close(closed)
+		return nil
+	}
 	if p.tab.control.Observe().DevTools {
 		close(closed)
 		return nil
@@ -362,6 +368,9 @@ func (p *closingGuest) Call(ctx context.Context, sid string, epoch uint64, metho
 		return errors.Join(errors.New("dialog reply failed"), p.finishDialog(ctx, false))
 	}
 	if args["accept"] == true {
+		if p.beforeUnload != nil {
+			p.beforeUnload()
+		}
 		p.left = true
 		reply.Leave = "continued"
 		if p.replyFirst {
@@ -813,6 +822,27 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal(explicit)
 		}
 	})
+	t.Run("Should reject a pin after native close starts without a prompt", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}}
+		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		page.tab, err = m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		var pinErr error
+		page.beforeUnload = func() {
+			_, pinErr = m.UpdateTab(ctx, a, tab.TabID, UpdateTabRequest{Pinned: new(true)})
+		}
+		result, err := m.closeLife(ctx, a, tab.TabID, tab.Life, nil, closeWindow)
+		requireOK(t, err)
+		requireCode(t, pinErr, ErrorCodePermissionDenied)
+		if !result.Closed || page.requests != 1 {
+			t.Fatal(result, page.requests)
+		}
+	})
 	t.Run("Should keep a page pinned during the native leave prompt", func(t *testing.T) {
 		t.Parallel()
 		m, a, desktop, _ := runtimeService(t)
@@ -861,12 +891,17 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal(next)
 		}
 		dialog = next.Tab.PendingDialog
+		var pinErr error
+		page.beforeUnload = func() {
+			_, pinErr = m.UpdateTab(ctx, a, tab.TabID, UpdateTabRequest{Pinned: new(true)})
+		}
 		reply, err = page.answer(
 			t,
 			a,
 			&DialogResponse{DialogID: dialog.DialogID, DocumentGen: dialog.DocumentGen, Accept: true},
 		)
 		requireOK(t, err)
+		requireCode(t, pinErr, ErrorCodePermissionDenied)
 		if !page.left || reply.Leave != leaveContinued {
 			t.Fatal(reply)
 		}

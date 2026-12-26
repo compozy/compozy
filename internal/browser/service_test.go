@@ -2411,9 +2411,14 @@ func TestBrowserService(t *testing.T) {
 			t.Fatalf("Reopened tab = %+v, original = %+v", next, tab)
 		}
 		requireOK(t, m.Close(ctx, agent, tab.TabID))
-		next, err = m.Reopen(ctx, agent, tab.TabID, ReopenRequest{})
+		stale := fmt.Appendf(nil, `{"life":%d}`, tab.Life)
+		_, err = m.executeCatalog(ctx, agent, opReopen, tab.TabID, stale)
+		requireCode(t, err, ErrorCodeTabNotReopenable)
+		current := fmt.Appendf(nil, `{"life":%d}`, next.Life)
+		reopened, err := m.executeCatalog(ctx, agent, opReopen, tab.TabID, current)
 		requireOK(t, err)
-		if next.Life != tab.Life+4 {
+		next, ok := reopened.(TabSnapshot)
+		if !ok || next.Life != tab.Life+4 {
 			t.Fatalf("Tab life after two closes and reopens = %d", next.Life)
 		}
 	})
@@ -2541,6 +2546,35 @@ func TestBrowserService(t *testing.T) {
 		if page.fences != 1 {
 			t.Fatal("Disconnecting the detached popup interrupted the opener.")
 		}
+	})
+	t.Run("Should keep a pinned popup and its shared driver when the window closes", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, operator, _ := loginService(t)
+		view, err := m.Open(ctx, operator, OpenRequest{})
+		requireOK(t, err)
+		opener, err := m.lookup(ctx, operator, view.TabID)
+		requireOK(t, err)
+		popup := &popupPage{
+			PageDriver: opener.driver, opener: opener, sid: "child", target: "target",
+			subs: make(map[chan CDPEvent]string),
+		}
+		requireOK(t, opener.registerPopup(ctx, popup))
+		_, err = m.UpdateTab(ctx, operator, popup.tab.id, UpdateTabRequest{Pinned: new(true)})
+		requireOK(t, err)
+		result, err := m.closeLife(ctx, operator, view.TabID, view.Life, nil, closeWindow)
+		requireOK(t, err)
+		if result.Closed || result.Tab == nil || result.Tab.TabID != view.TabID {
+			t.Fatal(result)
+		}
+		child, err := m.lookup(ctx, operator, popup.tab.id)
+		requireOK(t, err)
+		if child != popup.tab || !child.snapshot().Pinned {
+			t.Fatal("The window did not preserve the pinned popup.")
+		}
+		requireOK(t, m.Close(ctx, operator, view.TabID))
+		_, err = m.Get(ctx, operator, popup.tab.id)
+		requireCloseReason(t, err, CloseByUser)
 	})
 	t.Run("Should keep a popup when its opener cannot close and identify a later page close", func(t *testing.T) {
 		t.Parallel()

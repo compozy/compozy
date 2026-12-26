@@ -170,6 +170,15 @@ describe("browserApi", () => {
     expect(url.searchParams.get("window_close")).toBe("true");
     expect(url.searchParams.get("life")).toBe("3");
   });
+  it("identifies the lifetime that the window closed when it reopens a tab", async () => {
+    const tab = browserTabFixture({ life: 5 });
+    const request = respond(tab);
+    const answer = await browserApi.reopenTab(scope, { tab_id: tab.tab_id, life: 3 });
+    expect(answer).toEqual(tab);
+    const url = new URL(String(request.mock.calls[0]?.[0]));
+    expect(url.pathname).toContain("/browsers/" + tab.tab_id + "/reopen");
+    expect(url.searchParams.get("life")).toBe("3");
+  });
   it("reads the profile preview without sending the clear request", async () => {
     const preview: Awaited<ReturnType<typeof browserApi.previewProfileClear>> = {
       id: "work",

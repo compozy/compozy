@@ -13,7 +13,8 @@ import {
   browserWindowInstanceKey,
 } from "../lib/browser-window-identity";
 import { browserHomeScope } from "../lib/browser-window-scope";
-import { browserWindowsStore } from "../stores/browser-windows-store";
+import { sameOsWindowRoute } from "../lib/window-manager-route";
+import { browserWindowsStore, shownPage } from "../stores/browser-windows-store";
 import { useOsShell } from "./use-os-shell";
 
 /**
@@ -41,20 +42,33 @@ export function useReopenClosed() {
     // Consume the original history entry now, before another close can become the latest.
     // Only the page has to wait for the daemon. Do not create a second Browser window.
     const restored = manager.reopenWindow();
-    const sameBrowser = () => {
+    const restoredBrowser = () => {
       const state = manager.getState();
       const window = state.windows[windowId];
-      return (
-        window?.app === "browser" &&
+      return window?.app === "browser" &&
         (state.client?.workspaceId ?? null) === partition &&
         browserWindowInstanceKey(window.route, partition) === browserHomeKey(home)
-      );
+        ? window
+        : undefined;
     };
-    void Promise.all([restored.completion, pageToReopen])
-      .then(async ([opened, tabId]) => {
-        if (!opened || !tabId || !sameBrowser()) return;
-        const tab = await reopenBrowserWindowPage(client, browserHomeScope(home, profile), tabId);
-        if (!tab || !sameBrowser()) return;
+    const selection = restored.completion.then(opened => {
+      const window = opened && restoredBrowser();
+      return window ? { route: window.route, page: shownPage(window) } : undefined;
+    });
+    void Promise.all([selection, pageToReopen])
+      .then(async ([initial, closed]) => {
+        if (!initial || !closed) return;
+        const unchanged = () => {
+          const current = restoredBrowser();
+          return (
+            current &&
+            sameOsWindowRoute(current.route, initial.route) &&
+            shownPage(current) === initial.page
+          );
+        };
+        if (!unchanged()) return;
+        const tab = await reopenBrowserWindowPage(client, browserHomeScope(home, profile), closed);
+        if (!tab || !unchanged()) return;
         browserWindowsStore.trigger.pageSelected({ windowId });
         manager.navigateWindow(windowId, browserHomeRoute(home, tab.tab_id), "replace");
       })

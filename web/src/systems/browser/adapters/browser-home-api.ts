@@ -115,9 +115,17 @@ export const browserHomeApi = {
       return closeEach(scope, tabs, signal);
     }
   },
-  async reopenTab(scope: BrowserScope, tabId: string, signal?: AbortSignal) {
+  async reopenTab(scope: BrowserScope, target: string | CloseTarget, signal?: AbortSignal) {
+    const tabId = typeof target === "string" ? target : target.tab_id;
+    const life = typeof target === "string" ? undefined : target.life;
     const path = tabPath(tabId) + "/reopen";
-    return readBrowserTab(await json<BrowserTab>(scope, path, { method: "POST", signal }));
+    return readBrowserTab(
+      await json<BrowserTab>(scope, path, {
+        method: "POST",
+        params: { life },
+        signal,
+      })
+    );
   },
   /** Returns the newest closed tab of one Browser, or null when it has none to return. */
   async reopenLast(scope: BrowserScope, sessionId: string, signal?: AbortSignal) {

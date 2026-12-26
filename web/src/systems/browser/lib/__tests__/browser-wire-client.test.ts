@@ -476,7 +476,7 @@ describe("BrowserWireClient", () => {
       expect(closeTab).toHaveBeenCalledOnce();
       expect(connected()).toBe(true);
       await settle(() => answer.resolve(undefined));
-      await expect(closed).resolves.toBe(tab.tab_id);
+      await expect(closed).resolves.toEqual({ tab_id: tab.tab_id, life: tab.life });
       expect(connected()).toBe(false);
     });
 

@@ -53,6 +53,7 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
     Interrupt the list request. Verify that all pages remain open and that Browser shows one error.
     Delay the list beyond one second. Verify that a second window can close and that the original pages remain open.
     Pin the page with the prompt. Select **Leave**. Verify that the original page and its unsaved form text remain.
+    Pin a popup that shares its opener's driver. Close the window. Verify that the popup and its opener remain.
     Pin a page after the list response. Verify that the daemon keeps that page and closes the other personal pages.
     Reopen before the request finishes. Verify that the window shows the pinned page and no older page returns.
     Open Browser again while the close is pending. Open a new page. Verify that the previous close keeps the new page.
@@ -96,6 +97,8 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
     - Open two personal pages. Press Reopen while the first page closes.
       Verify that the first page returns and the second page stays open.
     - Close a personal page on another client. Verify that Reopen still selects the page that closed with this window.
+    - Delay Reopen. On another client, reopen and close the same page. Verify that the first client leaves that page closed.
+    - Select another page while Reopen waits. Verify that the selected page remains on screen.
     - Close the last page and its window in one project. Switch to another project.
       Press the shortcut once. Verify that the Browser from the first project stays closed.
 30. Close a page and reopen it at once. Wait 10 seconds. Verify that the page stays open.

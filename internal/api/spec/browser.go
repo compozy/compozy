@@ -391,6 +391,8 @@ func browserParameters(path, operationID string) []ParameterSpec {
 			queryParam("ticket", "Single-use browser ticket", true),
 			boolQueryParam("paused", "Start the stream without frames until the viewer resumes it"),
 		)
+	case "browserReopen":
+		params = append(params, intQueryParam("life", "Tab lifetime before the close"))
 	case "browserClose":
 		params = append(
 			params,

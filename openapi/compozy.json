@@ -123891,6 +123891,15 @@
             }
           },
           {
+            "description": "Tab lifetime before the close",
+            "in": "query",
+            "name": "life",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
             "description": "Act as this profile by name",
             "in": "query",
             "name": "profile",

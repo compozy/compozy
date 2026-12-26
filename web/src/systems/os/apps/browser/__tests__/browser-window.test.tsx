@@ -1051,6 +1051,19 @@ describe("Closing Browser pages (UT-026)", () => {
     );
   });
 
+  it("closes the popup before its opener and leaves the other pages in strip order", async () => {
+    const popup = { ...second, opener_tab_id: first.tab_id };
+    const { closeTab } = await openPages([
+      first,
+      popup,
+      { ...first, tab_id: "brw_3", position: 3 },
+    ]);
+    const settle = await closeView();
+    await settle(true);
+    await waitFor(() => expect(closeTab).toHaveBeenCalledTimes(3));
+    expect(closeTab.mock.calls.map(([, tab]) => tab.tab_id)).toEqual(["brw_2", "brw_1", "brw_3"]);
+  });
+
   it("reads the entire current list before closing pages from a hidden window", async () => {
     const { closeTab, list, present } = await openPages([first, second], { fresh: true });
     present({ shown: false });
@@ -1109,7 +1122,10 @@ describe("Closing Browser pages (UT-026)", () => {
     expect(reopen).not.toHaveBeenCalled();
     await act(async () => response.resolve(undefined));
     await waitFor(() =>
-      expect(reopen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), first.tab_id)
+      expect(reopen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), {
+        tab_id: first.tab_id,
+        life: first.life,
+      })
     );
     expect(closeTab).toHaveBeenCalledOnce();
     expect(harness.reopenWindow).toHaveBeenCalledOnce();
@@ -1172,7 +1188,10 @@ describe("Closing Browser pages (UT-026)", () => {
     await settle(true);
     await act(async () => reopenClosed(null));
     await waitFor(() =>
-      expect(reopen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), second.tab_id)
+      expect(reopen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), {
+        tab_id: second.tab_id,
+        life: second.life,
+      })
     );
     expect(latest).not.toHaveBeenCalled();
     expect(harness.navigate).toHaveBeenCalledExactlyOnceWith(
@@ -1509,8 +1528,29 @@ describe("Closing Browser pages (UT-026)", () => {
         "replace"
       )
     );
-    expect(reopenTab).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), first.tab_id);
+    expect(reopenTab).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), {
+      tab_id: first.tab_id,
+      life: first.life,
+    });
     expect(harness.reopenWindow).toHaveBeenCalledOnce();
+    expect(harness.open).not.toHaveBeenCalled();
+  });
+
+  it("keeps the new page selected while the window waits for its original page", async () => {
+    const { reopenClosed, current, unmountWindow } = await openPages([first]);
+    const response = createDeferred<BrowserTab>();
+    const reopen = vi.spyOn(browserApi, "reopenTab").mockReturnValueOnce(response.promise);
+    await act(async () => current().onClose?.());
+    unmountWindow();
+    await act(async () => reopenClosed(null));
+    await waitFor(() => expect(reopen).toHaveBeenCalledOnce());
+    harness.windows.browser = {
+      id: "browser",
+      app: "browser",
+      route: { pathname: "/browser/brw_2", search: home },
+    };
+    await act(async () => response.resolve({ ...first, life: life + 2 }));
+    expect(harness.navigate).not.toHaveBeenCalled();
     expect(harness.open).not.toHaveBeenCalled();
   });
 
@@ -1550,7 +1590,10 @@ describe("Closing Browser pages (UT-026)", () => {
         "replace"
       )
     );
-    expect(reopenTab).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), first.tab_id);
+    expect(reopenTab).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), {
+      tab_id: first.tab_id,
+      life: first.life,
+    });
     expect(harness.reopenWindow).toHaveBeenCalledTimes(2);
     expect(harness.open).not.toHaveBeenCalled();
   });

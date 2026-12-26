@@ -356,8 +356,13 @@ func testBrowserTabLifetimes(t *testing.T) {
 	if len(closed.Tabs) != 1 || closed.Tabs[0].TabID != tab.TabID || closed.Tabs[0].ClosedAt.IsZero() {
 		t.Fatalf("Closed list = %+v", closed)
 	}
+	var rejected browser.Error
+	send(false, "POST", fmt.Sprintf("%s/reopen?life=%d", path, tab.Life+2), "", http.StatusConflict, &rejected)
+	if rejected.Code != browser.ErrorCodeTabNotReopenable {
+		t.Fatalf("Unexpected result for a different tab lifetime: %+v", rejected)
+	}
 	var back browser.TabSnapshot
-	send(true, "POST", path+"/reopen", "{}", 200, &back)
+	send(true, "POST", fmt.Sprintf("%s/reopen?life=%d", path, tab.Life), "{}", 200, &back)
 	if back.TabID != tab.TabID || back.Life <= tab.Life || back.State != "dormant" {
 		t.Fatalf("Reopened tab = %+v", back)
 	}

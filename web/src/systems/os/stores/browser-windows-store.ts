@@ -1,5 +1,7 @@
 import { createStore } from "@xstate/store";
 
+import type { BrowserTab } from "@/systems/browser";
+
 import { matchBrowserInstance } from "../lib/app-catalog";
 import type { BrowserHome } from "../lib/browser-window-identity";
 import type { OsWindow, OsWindowRoute } from "../lib/os-types";
@@ -19,7 +21,7 @@ interface BrowserClose {
   home: BrowserHome;
   partition: string | null;
   profile: string | undefined;
-  pageToReopen: Promise<string | null>;
+  pageToReopen: Promise<Pick<BrowserTab, "tab_id" | "life"> | null>;
 }
 
 interface BrowserWindowsContext {

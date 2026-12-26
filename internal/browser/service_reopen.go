@@ -146,6 +146,12 @@ func (c closedCatalog) eligibility(a Actor, r workspacedb.BrowserTab) error {
 }
 
 func (m *Manager) Reopen(ctx context.Context, a Actor, id string, r ReopenRequest) (TabSnapshot, error) {
+	return m.reopen(ctx, a, id, r, nil)
+}
+
+func (m *Manager) reopen(
+	ctx context.Context, a Actor, id string, r ReopenRequest, beforeClose *int64,
+) (TabSnapshot, error) {
 	if err := m.authorize(ctx, a); err != nil {
 		return TabSnapshot{}, err
 	}
@@ -168,7 +174,7 @@ func (m *Manager) Reopen(ctx context.Context, a Actor, id string, r ReopenReques
 		m.placements.Unlock()
 		return TabSnapshot{}, err
 	}
-	view, err := m.reopenSelected(ctx, a, id, r)
+	view, err := m.reopenSelected(ctx, a, id, r, beforeClose)
 	m.placements.Unlock()
 	if err == nil {
 		m.publishCatalogNow(catalogUpsert(a, view.TabID, view.HomeSessionID))
@@ -180,7 +186,9 @@ func (m *Manager) Reopen(ctx context.Context, a Actor, id string, r ReopenReques
 	return view, err
 }
 
-func (m *Manager) reopenSelected(ctx context.Context, a Actor, id string, r ReopenRequest) (TabSnapshot, error) {
+func (m *Manager) reopenSelected(
+	ctx context.Context, a Actor, id string, r ReopenRequest, beforeClose *int64,
+) (TabSnapshot, error) {
 	db, _, err := m.storage(ctx, a)
 	if err != nil {
 		return TabSnapshot{}, err
@@ -207,6 +215,10 @@ func (m *Manager) reopenSelected(ctx context.Context, a Actor, id string, r Reop
 				return TabSnapshot{}, cannotReopen("private tab")
 			}
 			return TabSnapshot{}, err
+		}
+		// Each close advances the lifetime once. A later close of the same ID belongs to another window.
+		if beforeClose != nil && row.Life-1 != *beforeClose {
+			return TabSnapshot{}, cannotReopen("the tab has changed since the window closed")
 		}
 		m.mu.Lock()
 		m.historyLocked(actorScope(a)).load([]workspacedb.BrowserTabGroup{row.Group})

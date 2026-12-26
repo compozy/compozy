@@ -98,7 +98,7 @@ func (m *Manager) requestCloseLocked(
 		prompt:      make(chan struct{}),
 		closed:      make(chan struct{}),
 	}
-	if err := m.lockIndexed(ctx, a); err != nil {
+	if err := m.lockClose(ctx, a, windowClose); err != nil {
 		return out, err
 	}
 	if m.tabs[t.id] != t || !t.ready || m.closed {
@@ -107,7 +107,7 @@ func (m *Manager) requestCloseLocked(
 	}
 	if windowClose {
 		view := t.viewLocked(ctx, a)
-		if !canCloseWithWindow(&view) {
+		if !m.canCloseWithWindowLocked(&view) {
 			m.mu.Unlock()
 			out.Tab = &view
 			return out, nil
@@ -149,11 +149,16 @@ func (t *liveTab) confirmWindowLeave(ctx context.Context, intent *pageClose, acc
 		return accept
 	}
 	m := t.manager
-	m.mu.Lock()
+	if err := m.lockClose(ctx, intent.actor, true); err != nil {
+		t.mu.Lock()
+		intent.accepted = false
+		t.mu.Unlock()
+		return false
+	}
 	defer m.mu.Unlock()
 	if m.tabs[t.id] == t && t.ready && !m.closed {
 		view := t.viewLocked(ctx, intent.actor)
-		if canCloseWithWindow(&view) {
+		if m.canCloseWithWindowLocked(&view) {
 			return true
 		}
 	}
@@ -161,6 +166,15 @@ func (t *liveTab) confirmWindowLeave(ctx context.Context, intent *pageClose, acc
 	intent.accepted = false
 	t.mu.Unlock()
 	return false
+}
+
+// A page can still take a pin while the operator reads the Leave prompt.
+// Before the prompt and after Leave, the guest can exit at any time.
+func (t *liveTab) windowCloseCommitted() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	intent := t.media.closeRequest
+	return intent != nil && intent.windowClose && (intent.dialog == nil || intent.accepted)
 }
 
 func (t *liveTab) beginCloseAnswerLocked(dialog *Dialog, accept bool) *pageClose {
@@ -254,7 +268,7 @@ func (t *liveTab) commitPageClose(ctx context.Context, intent *pageClose) (Close
 		m.mu.Unlock()
 		return out, err
 	}
-	if intent.windowClose && !canCloseWithWindow(&target.view) {
+	if intent.windowClose && !m.canCloseWithWindowLocked(&target.view) {
 		m.recoverCloseLocked(work, t)
 		m.mu.Unlock()
 		out.Tab = &target.view

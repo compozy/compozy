@@ -70477,6 +70477,8 @@ export interface operations {
   browserReopen: {
     parameters: {
       query?: {
+        /** @description Tab lifetime before the close */
+        life?: number;
         /** @description Act as this profile by name */
         profile?: string;
       };

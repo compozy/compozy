@@ -81,9 +81,24 @@ const (
 	closeWindow
 )
 
-// The list can become stale before the operator closes the last window.
-// Check the current page under Manager.mu, including after a native leave prompt.
-func canCloseWithWindow(v *TabSnapshot) bool {
+// Wait for any pin that is still saving. The next pin needs Manager.mu to read
+// the page, so we can release placements before the desktop receives a request.
+func (m *Manager) lockClose(ctx context.Context, a Actor, windowClose bool) error {
+	if windowClose {
+		if err := m.placements.LockContext(ctx); err != nil {
+			return err
+		}
+		defer m.placements.Unlock()
+	}
+	return m.lockIndexed(ctx, a)
+}
+
+// Explicit close also closes dependent popups. A window must close each child
+// on its own merits before the shared driver can leave with its opener.
+func (m *Manager) canCloseWithWindowLocked(v *TabSnapshot) bool {
+	if t := m.tabs[v.TabID]; t != nil && len(m.popupChildrenLocked(t)) != 0 {
+		return false
+	}
 	return v.HomeSessionID == "" && v.Group.Key == operatorGroup &&
 		(v.Origin == nil || v.Origin.CreatorKind == ActorHuman) &&
 		!v.Pinned && !v.MonitorPinned && v.Control.LoginReqID == "" &&
@@ -106,7 +121,7 @@ func (m *Manager) closeLife(
 	if err := m.authorize(ctx, a); err != nil {
 		return out, err
 	}
-	if err := m.lockIndexed(ctx, a); err != nil {
+	if err := m.lockClose(ctx, a, mode == closeWindow); err != nil {
 		return out, err
 	}
 	target, err := m.closeTargetLocked(ctx, a, id)
@@ -132,7 +147,7 @@ func (m *Manager) closeLife(
 		m.mu.Unlock()
 		return out, invalidAction()
 	}
-	if mode == closeWindow && (target.view.PendingDialog != nil || !canCloseWithWindow(&target.view)) {
+	if mode == closeWindow && (target.view.PendingDialog != nil || !m.canCloseWithWindowLocked(&target.view)) {
 		m.mu.Unlock()
 		out.Tab = &target.view
 		return out, nil

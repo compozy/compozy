@@ -10,7 +10,7 @@ import { BrowserApiError } from "../adapters/browser-http";
 import type { BrowserTabUpdate } from "../adapters/browser-home-api";
 import { pageCloses } from "../lib/browser-closing-pages";
 import { usedByAgent } from "../lib/browser-page-need";
-import { OPERATOR_GROUP, orderBrowserTabs } from "../lib/browser-tab-order";
+import { OPERATOR_GROUP, orderBrowserTabs, windowCloseOrder } from "../lib/browser-tab-order";
 import { refreshBrowserCatalog, writeBrowserTab } from "../lib/query-catalog";
 import { browserKeys } from "../lib/query-keys";
 import {
@@ -175,7 +175,8 @@ async function closeBrowserTabs(
   { leaving = false, stillClosed, onAsk }: CloseOptions = {}
 ) {
   if (!closing.length) return null;
-  const tabs = orderBrowserTabs(closing);
+  const ordered = orderBrowserTabs(closing);
+  const tabs = stillClosed ? windowCloseOrder(ordered) : ordered;
   browserTabViewStore.trigger.tabsClosed({
     tabs: tabs.map(tab => ({ key: browserTabKey(scope, tab.tab_id), life: tab.life })),
   });
@@ -241,10 +242,8 @@ async function closeBrowserTabs(
   if (asking.length || failures.length || kept.length) return null;
   // Reopen can stop the remaining closes while one request is in flight. Only a
   // confirmed, non-private page can return with the original window.
-  return (
-    tabs.filter(tab => !open.has(tab.tab_id) && tab.browser_profile !== "incognito").at(-1)
-      ?.tab_id ?? null
-  );
+  const last = tabs.findLast(tab => !open.has(tab.tab_id) && tab.browser_profile !== "incognito");
+  return last ? { tab_id: last.tab_id, life: last.life } : null;
 }
 
 function windowClosePrompt(scope: BrowserScope, tab: BrowserTab) {
@@ -315,12 +314,12 @@ async function closePersonalPages(
   const personal = open.filter(
     tab => lives.get(tab.tab_id) === tab.life && closesWithBrowser(tab, scope.workspaceId)
   );
-  const reopenId = await closeBrowserTabs(client, scope, personal, {
+  const reopen = await closeBrowserTabs(client, scope, personal, {
     leaving: true,
     stillClosed,
     onAsk,
   });
-  return personal.length === open.length ? reopenId : null;
+  return personal.length === open.length ? reopen : null;
 }
 
 /** Restore a page that the daemon kept. Only a leave prompt needs focus. */
@@ -357,10 +356,14 @@ async function reopenLastBrowserTab(client: QueryClient, scope: BrowserScope, ho
 export async function reopenBrowserWindowPage(
   client: QueryClient,
   scope: BrowserScope,
-  tabId: string
+  closed: Pick<BrowserTab, "tab_id" | "life">
 ) {
   try {
-    return restored(client, scope, await browserApi.reopenTab(scope, tabId));
+    return restored(
+      client,
+      scope,
+      await browserApi.reopenTab(scope, closed.life ? closed : closed.tab_id)
+    );
   } catch (error) {
     if (
       error instanceof BrowserApiError &&
@@ -397,7 +400,7 @@ export function useBrowserTabCommands({ workspaceId, computerId, profile }: Brow
       snapshot?: readonly BrowserTab[]
     ) => {
       const admitted = snapshot ? [...snapshot, ...known] : known;
-      const pending: Promise<string | null> = window
+      const pending: ReturnType<typeof closePersonalPages> = window
         .then(last =>
           last ? closePersonalPages(client, scope, onAsk, admitted, stillClosed, snapshot) : null
         )

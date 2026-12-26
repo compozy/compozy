@@ -47240,6 +47240,10 @@ export type BrowserReopenData = {
   };
   query?: {
     /**
+     * Tab lifetime before the close
+     */
+    life?: number;
+    /**
      * Act as this profile by name
      */
     profile?: string;

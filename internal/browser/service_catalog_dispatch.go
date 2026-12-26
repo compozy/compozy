@@ -29,12 +29,23 @@ func (m *Manager) executeCatalog(ctx context.Context, a Actor, op, id string, ra
 			return nil, err
 		}
 		return m.BulkClose(ctx, a, r)
-	case opReopen, opReopenLatest:
+	case opReopen:
+		var selected struct {
+			Life *int64 `json:"life,omitempty"`
+		}
+		if err := decodeInput(raw, &selected); err != nil {
+			return nil, err
+		}
+		if id == "" || selected.Life != nil && *selected.Life < 1 {
+			return nil, invalidAction()
+		}
+		return m.reopen(ctx, a, id, ReopenRequest{}, selected.Life)
+	case opReopenLatest:
 		var r ReopenRequest
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
 		}
-		if (op == opReopen) != (id != "") || (id == "") != (r.SessionID != nil) {
+		if id != "" || r.SessionID == nil {
 			return nil, invalidAction()
 		}
 		return m.Reopen(ctx, a, id, r)
