@@ -863,7 +863,18 @@ func TestSettingsRoutesAndSchemas(t *testing.T) {
 		assertPropertyAbsent(t, mcpAuthSchema, "client_secret_ref")
 		mcpRuntimeSchema := propertySchema(t, mcpItemRootSchema, "runtime_status")
 		assertRequired(t, mcpRuntimeSchema, "configured", "initialized", "state", "probe", "tool_count")
-		assertNotRequired(t, mcpRuntimeSchema, "reason", "diagnostic")
+		assertParameter(t, mcpList, "status", "query", false)
+		assertEnumValues(t, parameterSchema(t, mcpList, "status", "query"), "cached", "live")
+		assertNotRequired(t, mcpRuntimeSchema, "reason", "diagnostic", "checking", "observed_at")
+		assertSchemaIncludesType(t, propertySchema(t, mcpRuntimeSchema, "checking"), "boolean")
+		if observed := propertySchema(
+			t,
+			mcpRuntimeSchema,
+			"observed_at",
+		); observed.Format != "date-time" ||
+			!observed.Nullable {
+			t.Fatal("observed_at must be a nullable timestamp")
+		}
 		mcpItemSchema := propertySchema(t, mcpItemRootSchema, "source_metadata")
 		assertRequired(t, mcpItemSchema, "effective_source", "available_targets")
 		assertNotRequired(t, mcpItemSchema, "shadowed_sources")
@@ -1047,13 +1058,14 @@ func addMCPFailureClass(t *testing.T, baseline map[string]any) {
 	}
 	field := map[string]any{
 		"failure_class": map[string]any{"type": "string"},
+		"checking":      map[string]any{"type": "boolean"},
 		"observed_at":   map[string]any{"type": "string", "format": "date-time", "nullable": true},
 	}
 	if addSchemaPropertiesBySignature(
 		baseline,
 		signature,
 		len(signature),
-		[]string{"failure_class", "observed_at"},
+		[]string{"failure_class", "checking", "observed_at"},
 		field,
 		nil,
 	) == 0 {

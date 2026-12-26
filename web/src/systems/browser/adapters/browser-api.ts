@@ -189,51 +189,65 @@ export const browserApi = {
     });
   },
   profiles(scope: BrowserProfileScope, signal?: AbortSignal) {
-    return json<Result<"browserProfiles", 200>>(scope, "/api/browser-profiles", { signal });
+    return json<Result<"browserProfilesForProfile", 200>>(scope, "/api/browser-profiles", {
+      signal,
+    });
   },
   createProfile(
     scope: BrowserProfileScope,
-    body: Body<"browserProfileCreate">,
+    body: Body<"browserProfileCreateForProfile">,
     signal?: AbortSignal
   ) {
-    return json<Result<"browserProfileCreate", 200>>(scope, "/api/browser-profiles", {
+    return json<Result<"browserProfileCreateForProfile", 200>>(scope, "/api/browser-profiles", {
       method: "POST",
       body,
       signal,
     });
   },
   previewProfileClear(scope: BrowserProfileScope, id: string, signal?: AbortSignal) {
-    return json<Result<"browserProfileClearPreview", 200>>(scope, profile(id) + "/clear-preview", {
-      signal,
-    });
+    return json<Result<"browserProfileClearPreviewForProfile", 200>>(
+      scope,
+      profile(id) + "/clear-preview",
+      {
+        signal,
+      }
+    );
   },
   clearProfile(scope: BrowserProfileScope, id: string, signal?: AbortSignal) {
-    return json<Result<"browserProfileClear", 200>>(scope, profile(id) + "/clear", {
+    return json<Result<"browserProfileClearForProfile", 200>>(scope, profile(id) + "/clear", {
       method: "POST",
       body: {},
       signal,
     });
   },
   deleteProfile(scope: BrowserProfileScope, id: string, signal?: AbortSignal) {
-    return json<Result<"browserProfileDelete", 200>>(scope, profile(id), {
+    return json<Result<"browserProfileDeleteForProfile", 200>>(scope, profile(id), {
       method: "DELETE",
       signal,
     });
   },
   vaultPolicies(scope: BrowserProfileScope, signal?: AbortSignal) {
-    return json<Result<"browserVaultPolicies", 200>>(scope, "/api/browser-vault-policies", {
-      signal,
-    });
+    return json<Result<"browserVaultPoliciesForProfile", 200>>(
+      scope,
+      "/api/browser-vault-policies",
+      {
+        signal,
+      }
+    );
   },
-  putVaultPolicy(scope: BrowserProfileScope, body: Body<"browserVaultPut">, signal?: AbortSignal) {
-    return json<Result<"browserVaultPut", 200>>(scope, "/api/browser-vault-policies", {
+  putVaultPolicy(
+    scope: BrowserProfileScope,
+    body: Body<"browserVaultPutForProfile">,
+    signal?: AbortSignal
+  ) {
+    return json<Result<"browserVaultPutForProfile", 200>>(scope, "/api/browser-vault-policies", {
       method: "PUT",
       body,
       signal,
     });
   },
   deleteVaultPolicy(scope: BrowserProfileScope, ref: string, signal?: AbortSignal) {
-    return json<Result<"browserVaultDelete", 200>>(scope, "/api/browser-vault-policies", {
+    return json<Result<"browserVaultDeleteForProfile", 200>>(scope, "/api/browser-vault-policies", {
       method: "DELETE",
       params: { ref },
       signal,
@@ -332,9 +346,13 @@ export const browserApi = {
     return { ...facets, outcomes: facets.outcomes ?? [] };
   },
   recentVisits(scope: BrowserProfileScope, signal?: AbortSignal) {
-    return json<Result<"browserRecentVisits", 200>>(scope, "/api/browser-journal/recent-visits", {
-      signal,
-    });
+    return json<Result<"browserRecentVisitsForProfile", 200>>(
+      scope,
+      "/api/browser-journal/recent-visits",
+      {
+        signal,
+      }
+    );
   },
   journal(
     scope: BrowserScope,

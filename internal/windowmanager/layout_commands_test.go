@@ -256,7 +256,7 @@ func TestBalanceAndResize(t *testing.T) {
 	})
 	t.Run("Should balance scope (UT-025)", func(t *testing.T) {
 		t.Parallel()
-		for _, kind := range []string{"split", "tab", "group"} {
+		for _, kind := range []string{"split", "tab"} {
 			e := threeTabs(t)
 			splitTestWindows(t, e, "a", "b", "c")
 			openTestWindow(t, e.manager, "workspace-a", nil, "d", "desktop-default")
@@ -270,9 +270,6 @@ func TestBalanceAndResize(t *testing.T) {
 			command := BalanceLayoutCommand{SplitID: new(root.ID)}
 			if kind == "tab" {
 				command = BalanceLayoutCommand{TabID: new(desktop.Tabs[ti].ID)}
-			}
-			if kind == "group" {
-				command = BalanceLayoutCommand{GroupID: new(GroupID(desktop.Tabs[ti].ID))}
 			}
 			r := executeTestCommand(t, e.manager, "workspace-a", nil, command)
 			got := tabFor(t, r.Snapshot, "a").Root

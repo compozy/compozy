@@ -12,7 +12,7 @@ export function useBrowserVaultPolicies(scope: BrowserScope, enabled = true) {
   });
   const onSuccess = () => client.invalidateQueries({ queryKey: browserKeys.policies(scope) });
   const put = useMutation({
-    mutationFn: (input: OperationRequestBody<"browserVaultPut">) =>
+    mutationFn: (input: OperationRequestBody<"browserVaultPutForProfile">) =>
       browserApi.putVaultPolicy(scope, input),
     onSuccess,
   });

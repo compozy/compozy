@@ -128,8 +128,6 @@ func TestWindowTabNavigationV3(t *testing.T) {
 				DesktopID:   "desktop-default",
 				WindowIDs:   []WindowID{"w1", "w2"},
 				Arrangement: ArrangementHorizontal,
-				Frame:       fullRect(),
-				GroupID:     "group",
 			},
 		)
 		executeTestCommand(

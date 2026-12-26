@@ -34,7 +34,7 @@ function validOrigin(text: string) {
 interface Props {
   scope: BrowserScope;
   api: BrowserSettingsApi;
-  policies: UseQueryResult<OperationResponse<"browserVaultPolicies", 200>>;
+  policies: UseQueryResult<OperationResponse<"browserVaultPoliciesForProfile", 200>>;
 }
 
 export function BrowserOriginPolicies({ scope, api, policies }: Props) {

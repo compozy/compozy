@@ -1778,6 +1778,17 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 
 				listTools := operationFor(t, doc, "/api/tools", "GET")
 				assertTagsContain(t, listTools, "tools")
+				assertParameter(t, listTools, "view", openapi3.ParameterInQuery, false)
+				assertEnumValues(t, parameterSchema(t, listTools, "view", openapi3.ParameterInQuery), "summary", "full")
+				assertResponseStatus(t, listTools, http.StatusNotModified)
+				summary := responseSchema(t, listTools, http.StatusOK, contract.ToolSummaryMediaType)
+				assertRequired(t, summary, "tools", "count", "total", "has_more")
+				summaryItem := propertySchema(t, summary, "tools").Items.Value
+				assertRequired(t, summaryItem, "descriptor", "availability", "decision")
+				descriptor := propertySchema(t, summaryItem, "descriptor")
+				assertRequired(t, descriptor, "tool_id", "backend", "access", "check_in_writable", "source")
+				assertPropertyAbsent(t, descriptor, "input_schema")
+				assertPropertyAbsent(t, descriptor, "output_schema")
 				assertParameter(t, listTools, "workspace_id", openapi3.ParameterInQuery, false)
 				profileScopedOperations := []struct {
 					path   string
@@ -6054,6 +6065,16 @@ func addSessionCatalogCapabilitiesParameter(t *testing.T, baseline, current map[
 			t.Fatalf("%s: include_capabilities parameter = %#v, want %#v", path, actual, want)
 		}
 		if path == "/api/sessions/search" {
+			badge := slices.IndexFunc(parameters, named("badge"))
+			if badge < 0 {
+				t.Fatal("session search lacks the badge query parameter")
+			}
+			filter := maps.Clone(parameters[badge].(map[string]any))
+			delete(filter, "description")
+			expected := map[string]any{"in": "query", "name": "badge", "schema": map[string]any{"type": "string"}}
+			if !reflect.DeepEqual(filter, expected) {
+				t.Fatalf("badge parameter = %#v, want %#v", filter, expected)
+			}
 			continue
 		}
 		operation := nodeAt(t, baseline, "paths", path, "get")
@@ -6293,6 +6314,10 @@ func addMissingWorkspaceDiagnosticsSchemas(t *testing.T, baseline map[string]any
 
 func addToolAndMCPReadParameters(t *testing.T, baseline map[string]any) {
 	t.Helper()
+	responses := nodeAt(t, baseline, "paths", "/api/tools", "get", "responses")
+	badRequest := nodeAt(t, responses, "400", "content", "application/json")
+	toolError := nodeAt(t, responses, "500", "content", "application/json", "schema")
+	badRequest["schema"] = map[string]any{"oneOf": []any{badRequest["schema"], toolError}}
 	for _, spec := range []struct {
 		path, name string
 		values     []any

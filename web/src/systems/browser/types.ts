@@ -21,8 +21,8 @@ export type BrowserAgentRef = NonNullable<BrowserTab["use"]["acting"]>[number];
 export type BrowserHomeId = string;
 export type BrowserViewport = BrowserTab["viewport"];
 export type BrowserControl = BrowserTab["control"];
-export type BrowserProfile = OperationResponse<"browserProfileCreate", 200>;
-export type BrowserVaultPolicy = OperationResponse<"browserVaultPut", 200>;
+export type BrowserProfile = OperationResponse<"browserProfileCreateForProfile", 200>;
+export type BrowserVaultPolicy = OperationResponse<"browserVaultPutForProfile", 200>;
 export type BrowserLoginRequest = OperationResponse<"browserLoginGet", 200>;
 export type BrowserJournalEntry = OperationResponse<"browserJournalList", 200>["entries"][number];
 export type BrowserJournalFacets = OperationResponse<"browserJournalFacets", 200>;
@@ -30,7 +30,10 @@ export type BrowserFacetFilters = Omit<
   NonNullable<OperationQuery<"browserJournalFacets">>,
   "profile"
 >;
-export type BrowserRecentVisit = OperationResponse<"browserRecentVisits", 200>["visits"][number];
+export type BrowserRecentVisit = OperationResponse<
+  "browserRecentVisitsForProfile",
+  200
+>["visits"][number];
 export type BrowserDownload = OperationResponse<"browserDownloads", 200>["downloads"][number];
 export type BrowserThumbnailWidth = 320 | 480;
 export type BrowserCloseReason = NonNullable<OperationResponse<"browserGet", 404>["reason"]>;

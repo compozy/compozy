@@ -323,6 +323,13 @@ func TestWindowManagerHandlers(t *testing.T) {
 			"mismatched payload": `{"workspace_id":"workspace-a","command_id":"layout.undo","expected_revision":0,` +
 				`"actor":{"kind":"test","id":"actor"},"origin":"core-test","payload":{"desktop_id":"desktop-default"}}`,
 			"unknown command": strings.Replace(valid, `"desktop.create"`, `"desktop.unknown"`, 1),
+			"retired balance group": windowManagerTestCommandBody(
+				"workspace-a", 0, "layout.balance", `{"group_id":"group-a"}`,
+			),
+			"retired arrangement frame": windowManagerTestCommandBody(
+				"workspace-a", 0, "layout.arrange",
+				`{"desktop_id":"desktop-default","window_ids":["a","b"],"arrangement":"grid","frame":{}}`,
+			),
 			"retired stack order": windowManagerTestCommandBody(
 				"workspace-a", 0, "window.stack.reorder", `{"window_id":"window-a","index":0}`,
 			),

@@ -17,7 +17,7 @@ export class BrowserApiError extends Error {
     readonly code: string,
     readonly remediation?: string,
     readonly reason?: BrowserCloseReason,
-    readonly clearResult?: OperationResponse<"browserProfileClear", 200>,
+    readonly clearResult?: OperationResponse<"browserProfileClearForProfile", 200>,
     /** How many pages are awake and how many can be, when the limit refused the request. */
     readonly limit?: { awake?: number; limit: number },
     /** Why the desktop app does not show the page. */
