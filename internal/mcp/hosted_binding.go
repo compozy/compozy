@@ -219,7 +219,8 @@ func (s *HostedService) Call(
 		}
 		req.ToolName, req.Input, req.routedBy = call.ToolID.String(), call.Input, call.RoutedBy
 	}
-	if recordErr == nil && s.awaitResume != nil && tools.IsTerminalTool(tools.ToolID(strings.TrimSpace(req.ToolName))) {
+	if recordErr == nil && s.awaitResume != nil &&
+		tools.RequiresPromptRun(tools.ToolID(strings.TrimSpace(req.ToolName))) {
 		record, recordErr = s.terminalRun(ctx, record, peer)
 	}
 	ctx, span, outcome := startHostedCallSpan(ctx, record, strings.TrimSpace(req.ToolName))
@@ -269,7 +270,7 @@ func (s *HostedService) callRecord(
 	if err := toolID.Validate(); err != nil {
 		return HostedCallResponse{}, err
 	}
-	if tools.IsTerminalTool(toolID) && (strings.TrimSpace(record.runID) == "" || record.generation <= 0) {
+	if tools.RequiresPromptRun(toolID) && (strings.TrimSpace(record.runID) == "" || record.generation <= 0) {
 		return HostedCallResponse{}, ErrHostedRunRequired
 	}
 	input := cloneRaw(req.Input)

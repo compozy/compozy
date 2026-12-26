@@ -1614,6 +1614,10 @@ type nativeDescriptorExpectation struct {
 
 func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 	return []nativeDescriptorExpectation{
+		{id: toolspkg.ToolIDCredentialCancel, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDCredentialList, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDCredentialRequest, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDCredentialStatus, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDBrowserAct, risk: toolspkg.RiskOpenWorld, openWorld: true},
 		{id: toolspkg.ToolIDBrowserClose, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDBrowserReopen, risk: toolspkg.RiskMutating},

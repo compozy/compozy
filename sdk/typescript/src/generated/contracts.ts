@@ -147,6 +147,9 @@ export type HookEvent =
   | "permission.request"
   | "permission.resolved"
   | "permission.denied"
+  | "credential.requested"
+  | "credential.decided"
+  | "credential.used"
   | "context.pre_compact"
   | "context.post_compact"
   | "loop.started"
@@ -2054,6 +2057,24 @@ export interface CoordinatorSpawnPatch {
   model?: string;
 }
 
+export type CredentialObservationPatch = Record<string, never>;
+
+export interface CredentialField {
+  item: string;
+  field: string;
+}
+
+export interface CredentialPayload {
+  event: HookEvent;
+  session_id: string;
+  request_id?: string;
+  grant_id?: string;
+  use_id?: string;
+  fields: CredentialField[];
+  scope?: string;
+  result: string;
+}
+
 export interface DescribeInputBinding {
   type: string;
   name: string;
@@ -3027,6 +3048,7 @@ export type HookEventFamily =
   | "message"
   | "tool"
   | "permission"
+  | "credential"
   | "context"
   | "loop"
   | "spawn"
@@ -7802,6 +7824,9 @@ export interface HookPayloadByEvent {
   "permission.request": PermissionRequestPayload;
   "permission.resolved": PermissionResolvedPayload;
   "permission.denied": PermissionDeniedPayload;
+  "credential.requested": CredentialPayload;
+  "credential.decided": CredentialPayload;
+  "credential.used": CredentialPayload;
   "context.pre_compact": ContextPreCompactPayload;
   "context.post_compact": ContextPostCompactPayload;
   "loop.started": LoopStartedPayload;
@@ -7910,6 +7935,9 @@ export interface HookPatchByEvent {
   "permission.request": PermissionRequestPatch;
   "permission.resolved": PermissionResolvedPatch;
   "permission.denied": PermissionDeniedPatch;
+  "credential.requested": CredentialObservationPatch;
+  "credential.decided": CredentialObservationPatch;
+  "credential.used": CredentialObservationPatch;
   "context.pre_compact": ContextPreCompactPatch;
   "context.post_compact": ContextPostCompactPatch;
   "loop.started": LoopObservationPatch;

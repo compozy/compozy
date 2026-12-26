@@ -58,6 +58,7 @@ func NativeDescriptors() []toolspkg.Descriptor {
 		workspaceDescriptors(),
 		profileDescriptors(),
 		vaultDescriptors(),
+		credentialDescriptors(),
 		worktreeDescriptors(),
 		providerModelsDescriptors(),
 		providerUsageDescriptors(),

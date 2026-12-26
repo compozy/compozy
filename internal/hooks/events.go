@@ -23,6 +23,7 @@ const (
 	HookEventFamilyMessage       HookEventFamily = "message"
 	HookEventFamilyTool          HookEventFamily = "tool"
 	HookEventFamilyPermission    HookEventFamily = "permission"
+	HookEventFamilyCredential    HookEventFamily = "credential"
 	HookEventFamilyContext       HookEventFamily = "context"
 	HookEventFamilyCoordinator   HookEventFamily = "coordinator"
 	HookEventFamilyTask          HookEventFamily = "task"
@@ -49,6 +50,7 @@ func (f HookEventFamily) Validate() error {
 		HookEventFamilyMessage,
 		HookEventFamilyTool,
 		HookEventFamilyPermission,
+		HookEventFamilyCredential,
 		HookEventFamilyContext,
 		HookEventFamilyCoordinator,
 		HookEventFamilyTask,
@@ -118,6 +120,10 @@ const (
 	HookPermissionRequest  HookEvent = "permission.request"
 	HookPermissionResolved HookEvent = "permission.resolved"
 	HookPermissionDenied   HookEvent = "permission.denied"
+
+	HookCredentialRequested HookEvent = "credential.requested"
+	HookCredentialDecided   HookEvent = "credential.decided"
+	HookCredentialUsed      HookEvent = "credential.used"
 
 	HookContextPreCompact  HookEvent = "context.pre_compact"
 	HookContextPostCompact HookEvent = "context.post_compact"
@@ -266,6 +272,9 @@ var baseHookEventDefinitions = []hookEventDefinition{
 		family:       HookEventFamilyPermission,
 		syncEligible: false,
 	},
+	{event: HookCredentialRequested, family: HookEventFamilyCredential},
+	{event: HookCredentialDecided, family: HookEventFamilyCredential},
+	{event: HookCredentialUsed, family: HookEventFamilyCredential},
 	{event: HookContextPreCompact, family: HookEventFamilyContext, syncEligible: true},
 	{event: HookContextPostCompact, family: HookEventFamilyContext, syncEligible: true},
 	{event: HookLoopStarted,

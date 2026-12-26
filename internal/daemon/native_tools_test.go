@@ -1514,6 +1514,82 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 	})
 
+	t.Run("Should restrict credential status and cancellation to the active owner", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		a := newTerminalApprovals(t, t.TempDir(), "workspace-a", &credentialProbe{root: t.TempDir()}, nil)
+		r := a.request(t, credential.Destination{Command: &credential.Command{Command: "true", Cwd: a.root}},
+			[]credential.FieldBinding{{Ref: probePasswordRef, Env: "PASSWORD"}})
+		sessions := nativeTestSessionManager(a.caller.WorkspaceID)
+		status := sessions.StatusFn
+		sessions.StatusFn = func(ctx context.Context, id string) (*session.Info, error) {
+			info, err := status(ctx, id)
+			if err == nil {
+				info.RuntimeGeneration = 1
+			}
+			return info, err
+		}
+		sessions.ActivePromptRunFn = func(_ context.Context, id string) (session.PromptRunIdentity, error) {
+			return session.PromptRunIdentity{
+				SessionID:   id,
+				RunID:       "run",
+				Generation:  1,
+				WorkspaceID: a.caller.WorkspaceID,
+				ProfileID:   a.caller.ProfileID,
+			}, nil
+		}
+		adapter := &daemonNativeTools{deps: &daemonNativeToolsDeps{Sessions: sessions, Credentials: a.engine}}
+		call := func(id toolspkg.ToolID, owner string, generation int64, input string) (toolspkg.ToolResult, error) {
+			scope := toolspkg.Scope{
+				ProfileID:   a.caller.ProfileID,
+				WorkspaceID: a.caller.WorkspaceID,
+				SessionID:   owner,
+				RunID:       "run",
+				Generation:  generation,
+			}
+			return adapter.credentialTool(
+				ctx,
+				scope,
+				toolspkg.CallRequest{
+					ToolID:     id,
+					SessionID:  owner,
+					RunID:      "run",
+					Generation: generation,
+					Input:      json.RawMessage(input),
+				},
+			)
+		}
+		input := fmt.Sprintf(`{"request_id":%q}`, r.RequestID)
+		for _, id := range []toolspkg.ToolID{toolspkg.ToolIDCredentialStatus, toolspkg.ToolIDCredentialCancel} {
+			if _, err := call(id, "session-b", 1, input); err == nil {
+				t.Fatal("another session accessed the request")
+			}
+			if _, err := call(id, a.caller.SessionID, 2, input); err == nil {
+				t.Fatal("stale run accessed the request")
+			}
+			if _, err := call(id, a.caller.SessionID, 1, `{"session_id":"session-b"}`); err == nil {
+				t.Fatal("accepted caller override")
+			}
+		}
+		for _, body := range []string{`{}`, input} {
+			result, err := call(toolspkg.ToolIDCredentialStatus, a.caller.SessionID, 1, body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			requireNativeStructuredContains(t, result, []byte(r.RequestID))
+			requireNativeStructuredExcludes(t, result, []byte("terminal test"))
+			requireNativeStructuredExcludes(t, result, []byte("subject"))
+		}
+		result, err := call(toolspkg.ToolIDCredentialCancel, a.caller.SessionID, 1, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireNativeStructuredContains(t, result, []byte(credential.RequestCanceled))
+		if wakes, err := a.db.DueCredentialWakes(ctx); err != nil || len(wakes) != 0 {
+			t.Fatalf("agent cancellation scheduled a wake: %v", err)
+		}
+	})
+
 	t.Run("Should preserve checkpoint visibility and remote scopes", testNativeCheckpointTools)
 	t.Run("Should preserve retryable boot rejection for session prompts", func(t *testing.T) {
 		t.Parallel()
@@ -19684,13 +19760,15 @@ func (p *credentialProbe) Read(ctx context.Context, id credential.FieldID) (cred
 }
 
 type terminalApprovals struct {
-	root   string
-	engine *credential.Engine
-	caller credential.Caller
-	signer jose.Signer
-	clock  atomic.Int64
-	db     *globaldb.GlobalDB
-	close  func()
+	actor       credential.Actor
+	authorityID string
+	root        string
+	engine      *credential.Engine
+	caller      credential.Caller
+	signer      jose.Signer
+	clock       atomic.Int64
+	db          *globaldb.GlobalDB
+	close       func()
 }
 
 func (a *terminalApprovals) now() time.Time { return time.Unix(a.clock.Load(), 0).UTC() }
@@ -19720,6 +19798,7 @@ func newDaemonApprovals(
 	}
 	a := &terminalApprovals{
 		root:   p.root,
+		actor:  credential.Actor{DeviceID: "phone", Kind: remoteproto.DeviceKindMobile},
 		db:     db,
 		caller: credential.Caller{SessionID: "session-a", ProfileID: store.DefaultProfileID, WorkspaceID: ws},
 	}
@@ -19805,8 +19884,9 @@ func (a *terminalApprovals) registerPhone(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		a.authorityID = admission.AuthorityID
 		k := credential.Approver{
-			Key:        remoteproto.ApprovalKey{KeyID: "key", DeviceID: "phone", PublicKey: der},
+			Key:        remoteproto.ApprovalKey{KeyID: "key", DeviceID: a.actor.DeviceID, PublicKey: der},
 			Name:       "Phone",
 			Kind:       remoteproto.DeviceKindMobile,
 			State:      credential.ApproverPending,
@@ -19850,8 +19930,8 @@ func (a *terminalApprovals) approve(t *testing.T, r credential.Request, scope st
 		Purpose:       "request",
 		SubjectID:     r.RequestID,
 		SubjectDigest: r.SubjectDigest,
-		AuthorityID:   "authority",
-		DeviceID:      "phone",
+		AuthorityID:   a.authorityID,
+		DeviceID:      a.actor.DeviceID,
 		KeyID:         "key",
 		Scope:         scope,
 		IssuedAt:      a.now().Unix(),
@@ -19874,7 +19954,7 @@ func (a *terminalApprovals) approve(t *testing.T, r credential.Request, scope st
 	}
 	decision, err := a.engine.Approve(
 		t.Context(),
-		credential.Actor{DeviceID: "phone", Kind: remoteproto.DeviceKindMobile},
+		a.actor,
 		r.RequestID,
 		remoteproto.ApprovalProof{JWS: token},
 	)

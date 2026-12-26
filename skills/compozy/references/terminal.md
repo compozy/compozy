@@ -8,6 +8,7 @@
 - Idle agent shells
 - Terminal window controls
 - Native toolset
+- Credential approval
 - Approval and shared input
 - Input requests
 - Detected prompts
@@ -249,6 +250,22 @@ any hook failure lets the command run.
 Processes opened by an agent inherit the originating session and agent identity for managed CLI
 commands. `exec` environment overrides cannot replace that identity. A persistent terminal keeps its
 origin identity when other authorized actors write to it; shared input does not rebind its process.
+
+## Credential Approval
+
+Use a 1Password field only for the task the operator authorized. Never ask the operator to paste the value.
+
+1. Use `compozy__credential_list` for items. Supply `item` with the item reference to list field references.
+2. Call `compozy__credential_request` with a short `purpose` and the exact destination. An optional `duration` such as `4h` suggests a duration.
+   - For a command, include `command`, its arguments and options, and `credentials`. Bind each `ref` to an environment name with `env`, or use `stdin: true`.
+   - For a detected hidden prompt, include `terminal_id` and one entry in `credentials` with `ref` and `prompt: true`.
+3. If the status is `pending`, finish independent work and end the turn. Do not poll. CompozyOS wakes this session after the decision.
+4. On `approved`, including an immediate approval, call `compozy__terminal_exec` with the same command, arguments, folder, environment, visibility and credentials.
+   For the same hidden prompt, use `compozy__terminal_write` with `terminal_id` and `credential: { "ref": "op://Agents/Demo/password" }`. Omit `data`.
+5. If the operator denies the request, or it expires or closes, stop that use. Do not repeat the request automatically.
+
+Use `compozy__credential_status` to recover a request by `request_id` or inspect this session's pending requests and grants.
+Use `compozy__credential_cancel` with `request_id` if the task no longer needs a pending request.
 
 ## Approval And Shared Input
 

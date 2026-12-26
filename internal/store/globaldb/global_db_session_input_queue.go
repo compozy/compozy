@@ -63,6 +63,9 @@ func (g *SessionRepo) EnqueueSessionInput(
 			if !errors.Is(lookupErr, sql.ErrNoRows) {
 				return lookupErr
 			}
+			if err := guardCredentialWake(ctx, exec, normalized.SessionID, normalized.MessageID); err != nil {
+				return err
+			}
 		}
 		if normalized.CoalesceBounds() != nil {
 			merged, ok, mergeErr := coalesceSessionInput(ctx, exec, normalized)

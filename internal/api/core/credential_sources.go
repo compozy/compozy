@@ -175,13 +175,17 @@ func (h *BaseHandlers) credentialItems(c *gin.Context) {
 		RespondCredentialError(c, err)
 		return
 	}
+	c.JSON(http.StatusOK, CredentialItemsPayload(rows))
+}
+
+func CredentialItemsPayload(rows []credential.Item) contract.CredentialItemsResponse {
 	out := contract.CredentialItemsResponse{Items: make([]contract.CredentialItem, len(rows))}
 	for i, item := range rows {
 		out.Items[i] = contract.CredentialItem{
 			VaultID: item.VaultID, Vault: item.Vault, ItemID: item.ItemID, Item: item.Item, Ref: string(item.Ref),
 		}
 	}
-	c.JSON(http.StatusOK, out)
+	return out
 }
 
 func (h *BaseHandlers) credentialItemFields(c *gin.Context) {
@@ -194,11 +198,15 @@ func (h *BaseHandlers) credentialItemFields(c *gin.Context) {
 		RespondCredentialError(c, err)
 		return
 	}
+	c.JSON(http.StatusOK, CredentialFieldsPayload(rows))
+}
+
+func CredentialFieldsPayload(rows []credential.Field) contract.CredentialFieldsResponse {
 	out := contract.CredentialFieldsResponse{Fields: make([]contract.CredentialField, len(rows))}
 	for i, f := range rows {
 		out.Fields[i] = contract.CredentialField{
 			FieldID: f.ID.FieldID, SectionID: f.ID.SectionID, Label: f.Label, Kind: f.Kind, Ref: string(f.ID.Ref()),
 		}
 	}
-	c.JSON(http.StatusOK, out)
+	return out
 }

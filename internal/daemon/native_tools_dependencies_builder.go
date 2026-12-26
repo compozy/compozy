@@ -66,6 +66,8 @@ func (d *Daemon) nativeToolsDeps(
 		AutomationRuntime: func() core.AutomationManager {
 			return state.deps.Automation
 		},
+		Credentials:          state.deps.Credentials,
+		CredentialSources:    state.deps.CredentialSources,
 		TerminalExecApprover: state.terminalPermissions,
 		Monitors:             func() *monitorpkg.Service { return state.sessionMonitors },
 		Processes:            func() core.SessionProcessService { return sessionProcessService(state) },

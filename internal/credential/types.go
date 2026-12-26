@@ -46,6 +46,8 @@ const (
 	ActorSystem    = "system"
 	ActorOperator  = "operator"
 	ActorSession   = "session"
+	WakePrefix     = "credential:"
+	WakeDue        = "due"
 	WakeSent       = "sent"
 	WakeDropped    = "dropped"
 	ReminderNone   = "none"
@@ -208,6 +210,7 @@ type Grant struct {
 	Uses                                                                          int64
 }
 type UseRecord struct {
+	ProfileID, WorkspaceID, Scope                                                     string `json:"-"`
 	UseID, GrantID, SessionID, Destination, TerminalID, Result, ErrorCode, ApprovedBy string
 	UsedAt                                                                            time.Time
 	Fields                                                                            []Field

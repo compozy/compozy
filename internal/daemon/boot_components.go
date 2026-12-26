@@ -151,6 +151,7 @@ func (d *Daemon) servingBootSteps(
 					if state.browser != nil {
 						state.browser.sessionRecovery.Store(blocked)
 					}
+					enableCredentialWakes(state, blocked)
 					return nil
 				})
 			},

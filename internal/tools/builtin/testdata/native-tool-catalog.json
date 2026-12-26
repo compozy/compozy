@@ -1519,6 +1519,66 @@
     "single_result_reason": "minimal"
   },
   {
+    "tool_id": "compozy__credential_cancel",
+    "native_name": "credential_cancel",
+    "toolsets": [
+      "compozy__credentials"
+    ],
+    "risk": "mutating",
+    "read_only": false,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "0b5a8b5e86c1f8c006dceb2f6252532aec7567284f917e03a3f4f02d3710b227",
+    "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__credential_list",
+    "native_name": "credential_list",
+    "toolsets": [
+      "compozy__credentials"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "7d28bb5319c29ba1daade3c9dbe6ea179340bd15c156100097d190b0e46eebc4",
+    "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+    "result_contract": "single",
+    "single_result_reason": "content"
+  },
+  {
+    "tool_id": "compozy__credential_request",
+    "native_name": "credential_request",
+    "toolsets": [
+      "compozy__credentials"
+    ],
+    "risk": "mutating",
+    "read_only": false,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "48bc2dc990501e7c3b758fc61f280084737345ee330cad37a8eebeb824125c7b",
+    "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__credential_status",
+    "native_name": "credential_status",
+    "toolsets": [
+      "compozy__credentials"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "bbaf5cafefd2ed4f96cdeadc020a05f8aa022654bdba9d4f1e23040a5e392db8",
+    "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+    "result_contract": "single",
+    "single_result_reason": "content"
+  },
+  {
     "tool_id": "compozy__desktop_clients",
     "native_name": "desktop_clients",
     "toolsets": [

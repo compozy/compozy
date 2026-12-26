@@ -11,11 +11,12 @@ import (
 )
 
 type Engine struct {
-	opts       Options
-	notify     chan struct{}
-	mu         sync.Mutex
-	challenges map[string]challenge
-	retries    map[string]completion
+	opts         Options
+	notify       chan struct{}
+	deliverWakes func(context.Context) error
+	mu           sync.Mutex
+	challenges   map[string]challenge
+	retries      map[string]completion
 }
 
 var _ Service = (*Engine)(nil)
@@ -64,10 +65,7 @@ func (e *Engine) Publish(ctx context.Context, change Change) {
 			event = "credential.request.expired"
 		}
 		slog.InfoContext(ctx, event, "request_id", r.RequestID, "session_id", r.SessionID, "status", r.Status)
-		select {
-		case e.notify <- struct{}{}:
-		default:
-		}
+		e.signalWorker()
 	}
 	if change.Use != nil {
 		event := "credential.lease.failed"
@@ -173,6 +171,21 @@ func (e *Engine) maintain(ctx context.Context) error {
 	return e.transact(ctx, func(tx Transaction, _ time.Time) error { return tx.Maintain() })
 }
 
+// EnableWakes schedules the first delivery only after the daemon has recovered sessions.
+func (e *Engine) EnableWakes(deliver func(context.Context) error) {
+	e.mu.Lock()
+	e.deliverWakes = deliver
+	e.mu.Unlock()
+	e.signalWorker()
+}
+
+func (e *Engine) signalWorker() {
+	select {
+	case e.notify <- struct{}{}:
+	default:
+	}
+}
+
 // Run is owned and joined by the daemon. Boot recovery must finish before it accepts leases.
 func (e *Engine) Run(ctx context.Context) {
 	var maintenanceAt time.Time
@@ -186,6 +199,14 @@ func (e *Engine) Run(ctx context.Context) {
 		case <-e.notify:
 		}
 		next, err := e.Sweep(ctx, false, "")
+		e.mu.Lock()
+		deliver := e.deliverWakes
+		e.mu.Unlock()
+		if deliver != nil && ctx.Err() == nil {
+			if wakeErr := deliver(ctx); wakeErr != nil && ctx.Err() == nil {
+				slog.ErrorContext(ctx, "credential wake delivery failed", "error", wakeErr)
+			}
+		}
 		now := e.opts.Clock()
 		if !now.Before(maintenanceAt) {
 			maintenanceAt = now.Add(time.Hour)

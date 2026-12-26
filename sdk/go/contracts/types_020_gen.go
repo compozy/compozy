@@ -7,6 +7,23 @@ import (
 	"time"
 )
 
+// ProfileLensID partitions personalization by one real profile or the explicit aggregate lens.
+type ProfileLensID string
+
+type PromptAdmissionState string
+
+// PromptAttachmentRef is one provider-neutral attachment on a prompt request.
+type PromptAttachmentRef struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	MIMEType string `json:"mime_type"`
+	Bytes    int64  `json:"bytes"`
+	SHA256   string `json:"sha256"`
+	Kind     string `json:"kind"`
+	Width    int    `json:"width"`
+	Height   int    `json:"height"`
+}
+
 // PromptDelivery describes when the daemon will submit accepted input.
 type PromptDelivery string
 
@@ -169,21 +186,3 @@ type ReplyWatchPayload struct {
 	State           string    `json:"state"`
 	CreatedAt       time.Time `json:"created_at"`
 }
-
-// RequiredReadSpec describes one read. Only an explicit false permits partial coverage.
-type RequiredReadSpec struct {
-	ID              string            `json:"id"`
-	Tool            string            `json:"tool"`
-	ExpectedArgs    map[string]string `json:"expected_args,omitempty"`
-	RequireComplete *bool             `json:"require_complete,omitempty"`
-}
-
-// Resolution records one requested speed and its runtime outcome.
-type Resolution struct {
-	Requested Speed            `json:"requested"`
-	Status    ResolutionStatus `json:"status"`
-	Reason    ResolutionReason `json:"reason,omitempty"`
-}
-
-// ResolutionReason explains why a speed request was not applied.
-type ResolutionReason string

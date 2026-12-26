@@ -4,6 +4,17 @@ package contracts
 
 import "encoding/json"
 
+type OpenAppEffect struct {
+	App string `json:"app"`
+}
+
+type OpenURLEffect struct {
+	URL string `json:"url"`
+}
+
+// OriginKind identifies the technical ingress surface that produced a domain write.
+type OriginKind string
+
 type Pagination struct {
 	HasMore  bool `json:"has_more"`
 	PageSize int  `json:"page_size,omitempty"`
@@ -264,52 +275,4 @@ type PanelHostCapabilities struct {
 	ProtocolVersion int      `json:"protocol_version"`
 	Blocks          []string `json:"blocks"`
 	Capabilities    []string `json:"capabilities"`
-}
-
-type PanelItem struct {
-	Key        string         `json:"key,omitempty"`
-	Number     *int64         `json:"number,omitempty"`
-	Author     string         `json:"author,omitempty"`
-	Kind       string         `json:"kind,omitempty"`
-	Time       string         `json:"time,omitempty"`
-	Spans      []PanelSpan    `json:"spans,omitempty"`
-	Media      []PanelMedia   `json:"media,omitempty"`
-	ID         string         `json:"id,omitempty"`
-	Text       string         `json:"text,omitempty"`
-	Since      string         `json:"since,omitempty"`
-	Actions    []PanelAction  `json:"actions,omitempty"`
-	Label      string         `json:"label,omitempty"`
-	Status     string         `json:"status,omitempty"`
-	StartMS    *int64         `json:"start_ms,omitempty"`
-	DurationMS *int64         `json:"duration_ms,omitempty"`
-	Duration   string         `json:"duration,omitempty"`
-	Detail     string         `json:"detail,omitempty"`
-	RepairNote string         `json:"repair_note,omitempty"`
-	Excerpt    string         `json:"excerpt,omitempty"`
-	Headline   string         `json:"headline,omitempty"`
-	To         []string       `json:"to,omitempty"`
-	ReplyTo    int64          `json:"reply_to,omitzero"`
-	Receipts   []PanelReceipt `json:"receipts,omitempty"`
-	Via        string         `json:"via,omitempty"`
-	Count      int            `json:"count,omitzero"`
-	First      int64          `json:"first,omitzero"`
-	Last       int64          `json:"last,omitzero"`
-	Truncated  bool           `json:"truncated,omitzero"`
-	Part       string         `json:"part,omitempty"`
-}
-
-type PanelLaneArc struct {
-	ID       string `json:"id"`
-	FromLane string `json:"from_lane"`
-	ToLane   string `json:"to_lane"`
-	At       int64  `json:"at"`
-	Kind     string `json:"kind"`
-	Label    string `json:"label,omitempty"`
-	Detail   string `json:"detail,omitempty"`
-}
-
-// PanelLink is a navigation destination without a tool binding.
-type PanelLink struct {
-	Label string `json:"label"`
-	URL   string `json:"url"`
 }

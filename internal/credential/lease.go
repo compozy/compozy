@@ -65,6 +65,9 @@ func (e *Engine) Lease(ctx context.Context, u Use) (Lease, error) {
 		}
 		l.record = UseRecord{
 			UseID:       newID("cus_"),
+			ProfileID:   s.ProfileID,
+			WorkspaceID: s.WorkspaceID,
+			Scope:       g.Scope,
 			GrantID:     g.GrantID,
 			SessionID:   s.SessionID,
 			Fields:      fields,
