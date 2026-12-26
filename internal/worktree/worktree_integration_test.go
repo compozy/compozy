@@ -479,8 +479,9 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		if err := os.WriteFile(draft, []byte("draft"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.service.RemoveWithSubmodules(t.Context(), f.workspace.ID, item.ID); err == nil {
-			t.Fatal("removed a submodule with an untracked file")
+		_, err = f.service.RemoveWithSubmodules(t.Context(), f.workspace.ID, item.ID)
+		if !errors.Is(err, ErrSafetyCheckFailed) {
+			t.Fatalf("dirty submodule removal = %v, want ErrSafetyCheckFailed", err)
 		}
 		assertFileContent(t, draft, "draft")
 		if err := os.Remove(draft); err != nil {
@@ -498,6 +499,57 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 			t.Fatalf("confirmed removal left the checkout: %v", err)
 		}
 		assertFileContent(t, filepath.Join(module.workspace.Root, "README.md"), "initial\n")
+	})
+
+	t.Run("Should protect hidden changes and private history in nested submodules", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		module := newRealGitFixture(t)
+		nested := newRealGitFixture(t)
+		const allowLocal = "protocol.file.allow=always"
+		module.git(module.workspace.Root, "-c", allowLocal, "submodule", "add", nested.workspace.Root, "nested")
+		module.git(module.workspace.Root, "commit", "-am", "add child")
+		f.git(f.workspace.Root, "-c", allowLocal, "submodule", "add", module.workspace.Root, "module")
+		f.git(f.workspace.Root, "commit", "-am", "add parent")
+		item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "Nested submodules",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.git(item.Path, "-c", allowLocal, "submodule", "update", "--init", "--recursive")
+		parent := filepath.Join(item.Path, "module")
+		child := filepath.Join(parent, "nested")
+		f.git(item.Path, "config", "submodule.module.ignore", "all")
+		f.git(parent, "config", "submodule.nested.ignore", "all")
+		f.git(child, "config", "status.showUntrackedFiles", "no")
+		draft := filepath.Join(child, "draft.txt")
+		if err := os.WriteFile(draft, []byte("nested draft"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		refuse := func() {
+			t.Helper()
+			_, err := f.service.RemoveWithSubmodules(t.Context(), f.workspace.ID, item.ID)
+			if !errors.Is(err, ErrSafetyCheckFailed) || f.item(item.ID).State != StateReady {
+				t.Fatalf("protected submodule removal = %v, want a safety refusal and a ready worktree", err)
+			}
+		}
+		refuse()
+		assertFileContent(t, draft, "nested draft")
+		if err := os.Remove(draft); err != nil {
+			t.Fatal(err)
+		}
+		// Leave the gitlink checkout unchanged. Only a private branch reaches this commit.
+		private := f.git(child, "-c", "user.name=Compozy Integration", "-c", "user.email=integration@compozy.test",
+			"commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "private child work")
+		f.git(child, "branch", "private", private)
+		if status := f.git(child, "status", "--porcelain=v2", "--untracked-files=all"); status != "" {
+			t.Fatalf("private branch changed the checked-out files: %s", status)
+		}
+		refuse()
+		if got := f.git(child, "rev-parse", "refs/heads/private"); got != private {
+			t.Fatalf("private commit = %s, want %s", got, private)
+		}
 	})
 
 	t.Run("Should tear down external resources before removing the real checkout", func(t *testing.T) {

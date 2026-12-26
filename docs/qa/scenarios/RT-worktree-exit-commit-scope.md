@@ -64,3 +64,6 @@ its receipt and completes once, without recovery releasing its fence or duplicat
 that the status counts it, that the plan names it in `untracked_files`, and that the commit includes it.
 Install a `pre-commit` hook that needs more than 30 seconds. Verify that the commit completes and that
 the hook output arrives while the hook runs.
+
+Place two untracked files in one new directory. Alternate a status refresh and an exit plan read.
+Verify that the cached file count stays at two and that the plan lists both paths. Live walk pending.

@@ -55,7 +55,9 @@ files in the project folder and none in the worktree. When a build needs them, r
 when the submodules have no changes. Push the work in each submodule before a forced removal deletes it.
 For a clean registered checkout, `worktree_submodules_require_confirmation` asks for separate approval.
 The Web dialog offers **Remove with submodules**. HTTP and UDS clients can send `confirm_submodules=true`
-on the same DELETE request. Omit `force` and `delete_branch`. CompozyOS checks for changes again before removal.
+on the same DELETE request. Omit `force` and `delete_branch`.
+CompozyOS checks populated submodules recursively. Changes or commits outside remote-tracking branches block confirmation.
+Preserve that work before you retry.
 
 Creation is asynchronous. Follow the catalog/per-worktree streams or inspect the record while it is
 `pending`; success reaches `ready`. A failed accepted creation rolls back in order — the linked

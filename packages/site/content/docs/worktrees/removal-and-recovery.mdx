@@ -159,7 +159,9 @@ removal and its existing safeguards. Git refuses to remove a checkout with fille
 also when the submodules have no changes. Safety checks and teardown still contribute to request time.
 
 For a clean registered worktree, select **Remove with submodules** to confirm deletion of the local submodule files.
-CompozyOS checks for changes again and keeps your branch. Push your work in each submodule before removal.
+CompozyOS keeps your branch and checks each populated submodule, including nested submodules.
+Local changes or commits outside the remote-tracking branches block confirmation.
+Push your work in each submodule before removal.
 HTTP and UDS clients receive `409` with `worktree_submodules_require_confirmation`. Repeat the DELETE request with
 `confirm_submodules=true`. Omit `force` and `delete_branch`.
 

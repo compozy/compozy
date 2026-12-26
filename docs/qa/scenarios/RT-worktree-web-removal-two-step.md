@@ -138,3 +138,9 @@ missing-checkout dialog, and its removal text names no branch.
 4. Save the file elsewhere. Remove it from the submodule and repeat the confirmation.
 5. Verify that the checkout disappears. Check that the original repository and your branch remain.
 6. Repeat in Brazilian Portuguese with **Remover com submódulos**.
+7. Initialize a nested submodule. Set its parent to ignore submodule changes. Add a draft in the nested checkout.
+8. Confirm removal. Check that the draft and the registered worktree remain.
+9. In a clean submodule, create a local branch with an unpublished commit. Return to the original commit.
+10. Confirm removal. Verify that the private branch still points to the unpublished commit.
+
+The nested and private-branch cases await a live walk.

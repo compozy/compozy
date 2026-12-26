@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -87,21 +88,91 @@ func (s *Service) RemoveWithSubmodules(ctx context.Context, workspaceID, id stri
 	return s.remove(ctx, workspaceID, id, removalMode{confirmSubmodules: true})
 }
 
-// Git needs --force for populated submodules. Before using it, override any
-// settings that hide untracked files or submodule changes from Git status.
+// An ignore setting inside a submodule can hide its children from the parent.
 func (s *Service) confirmCleanSubmodules(ctx context.Context, root string, mode removalMode) (bool, error) {
 	if !mode.confirmSubmodules || mode.force || len(s.projectSubmodules(ctx, root)) == 0 {
 		return false, nil
 	}
+	checkouts := []string{root}
+	for i := 0; i < len(checkouts); i++ {
+		if err := s.checkSubmoduleRemoval(ctx, checkouts[i], i != 0); err != nil {
+			return false, err
+		}
+		children, err := s.populatedGitlinks(ctx, checkouts[i])
+		if err != nil {
+			return false, errors.Join(ErrSafetyCheckFailed, err)
+		}
+		checkouts = append(checkouts, children...)
+	}
+	return len(checkouts) > 1, nil
+}
+
+func (s *Service) checkSubmoduleRemoval(ctx context.Context, root string, submodule bool) error {
 	stdout, _, err := s.runner.Run(
 		ctx, root, "-c", "status.showUntrackedFiles=all", "status",
 		"--porcelain=v2", "--untracked-files=all", "--ignore-submodules=none", "-z",
 	)
 	if err != nil {
-		return false, errors.Join(ErrSafetyCheckFailed, err)
+		return errors.Join(ErrSafetyCheckFailed, err)
 	}
 	if len(stdout) != 0 {
-		return false, refusal(ErrSafetyCheckFailed, "the checkout or a submodule has changes")
+		return refusal(ErrSafetyCheckFailed, "the checkout or a submodule has changes")
 	}
-	return true, nil
+	if !submodule {
+		return nil
+	}
+	// Git can delete a linked checkout's private module repository. Check all
+	// refs and reflogs, including local branches other than the current HEAD.
+	unpublished, _, err := s.runner.Run(
+		ctx, root, "rev-list", "--max-count=1", "--all", "--reflog", "--not", "--remotes",
+	)
+	if err != nil {
+		return errors.Join(ErrSafetyCheckFailed, err)
+	}
+	if len(unpublished) != 0 {
+		return refusal(ErrSafetyCheckFailed, "a submodule has commits outside its remote-tracking branches")
+	}
+	return nil
+}
+
+// The index identifies Git links independently of submodule names, ignore
+// rules and activation settings. Missing and empty folders have no checkout.
+func (s *Service) populatedGitlinks(ctx context.Context, checkout string) ([]string, error) {
+	root, err := os.OpenRoot(checkout)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	var children []string
+	visit := func(record []byte) error {
+		if !bytes.HasPrefix(record, []byte(gitModeLink+" ")) {
+			return nil
+		}
+		_, raw, ok := bytes.Cut(record, []byte{'\t'})
+		folder := string(raw)
+		if !ok || !filepath.IsLocal(folder) || filepath.Clean(folder) == "." {
+			return errors.New("worktree: invalid submodule path")
+		}
+		filled, err := folderHasFiles(root, folder)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil || !filled {
+			return err
+		}
+		// Without its own Git directory, status could silently inspect the parent.
+		info, err := root.Lstat(filepath.Join(folder, ".git"))
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() && !info.IsDir() {
+			return errors.New("worktree: invalid submodule Git directory")
+		}
+		children = append(children, filepath.Join(checkout, folder))
+		return nil
+	}
+	if err := s.readGitRecords(ctx, checkout, visit, "ls-files", "--stage", "-z"); err != nil {
+		return nil, err
+	}
+	return children, nil
 }
