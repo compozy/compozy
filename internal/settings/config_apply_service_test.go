@@ -641,8 +641,8 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 		ctx := context.Background()
 		homePaths := testHomePaths(t)
 		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
-		workspaceRoot := filepath.Join(t.TempDir(), "workspace")
-		workspaceID := "ws-roles"
+		workspaceRoot := t.TempDir()
+		workspaceID := "ws_0000000000000001"
 		db, err := openSettingsTestGlobalDB(ctx, t, homePaths.DatabaseFile)
 		if err != nil {
 			t.Fatalf("OpenGlobalDB() error = %v", err)
@@ -653,14 +653,19 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 			}
 		})
 
+		ws := workspacepkg.Workspace{ID: workspaceID, Name: "roles", RootDir: workspaceRoot}
+		if err := db.InsertWorkspace(ctx, ws); err != nil {
+			t.Fatal(err)
+		}
+		resolver, err := workspacepkg.NewResolver(db, workspacepkg.WithHomePaths(homePaths))
+		if err != nil {
+			t.Fatal(err)
+		}
+		consent := &failedProjectConsent{}
 		service := testService(t, homePaths, Dependencies{
-			ApplyRecords:   NewConfigApplyRecordRepository(db.DB(), nil),
-			ProjectConsent: failedProjectConsent{},
-			WorkspaceResolver: fakeWorkspaceResolver{resolved: map[string]workspacepkg.ResolvedWorkspace{
-				workspaceID: {
-					ID: workspaceID, RootDir: workspaceRoot,
-				},
-			}},
+			ApplyRecords:      NewConfigApplyRecordRepository(db.DB(), nil),
+			ProjectConsent:    consent,
+			WorkspaceResolver: resolver,
 		})
 		cfg, err := compozyconfig.LoadForHome(homePaths, compozyconfig.WithWorkspaceRoot(workspaceRoot))
 		if err != nil {
@@ -722,6 +727,16 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 			len(result.Warnings) != 1 ||
 			result.Warnings[0] == "" {
 			t.Fatalf("approval warning = %v, %v, err = %v", result.WarningCodes, result.Warnings, err)
+		}
+		updated, err := compozyconfig.LoadForHome(homePaths, compozyconfig.WithWorkspaceRoot(workspaceRoot))
+		if err != nil {
+			t.Fatal(err)
+		}
+		changed := updated.ProjectDeclarations(workspaceRoot)
+		if len(changed) != 1 || changed[0].Digest == items[0].Digest || consent.item.Kind != "role" ||
+			consent.item.Name != string(compozyconfig.RoleAutoTitle) || consent.item.ID != changed[0].ID ||
+			consent.item.Digest != changed[0].Digest {
+			t.Fatalf("approval writer received %+v, want changed role %+v", consent.item, changed)
 		}
 	})
 
@@ -3317,10 +3332,13 @@ func TestApplyProviderAdaptersSection(t *testing.T) {
 	})
 }
 
-type failedProjectConsent struct{}
+type failedProjectConsent struct {
+	item ProjectDeclaration
+}
 
-func (failedProjectConsent) ChangeProjectConsent(
-	context.Context, string, string, ProjectDeclaration, bool,
+func (c *failedProjectConsent) ChangeProjectConsent(
+	_ context.Context, _, _ string, item ProjectDeclaration, _ bool,
 ) error {
+	c.item = item
 	return errors.New("approval unavailable")
 }

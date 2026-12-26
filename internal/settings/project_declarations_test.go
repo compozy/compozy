@@ -11,7 +11,7 @@ import (
 
 var errSavedApprovalUnavailable = errors.New("saved approval unavailable")
 
-func (failedProjectConsent) SavedProjectDeclaration(
+func (*failedProjectConsent) SavedProjectDeclaration(
 	context.Context, string, string, string,
 ) (ProjectDeclaration, error) {
 	return ProjectDeclaration{}, errSavedApprovalUnavailable
@@ -44,7 +44,7 @@ func TestRevokeProjectDeclaration(t *testing.T) {
 		service := testService(
 			t,
 			home,
-			Dependencies{WorkspaceResolver: resolver, ProjectConsent: failedProjectConsent{}},
+			Dependencies{WorkspaceResolver: resolver, ProjectConsent: &failedProjectConsent{}},
 		)
 		_, err = service.RevokeProjectDeclaration(WithProjectOperator(ctx), ws.ID, "default", "missing")
 		if !errors.Is(err, errSavedApprovalUnavailable) {

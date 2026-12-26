@@ -612,38 +612,44 @@ func TestProjectHookDigest(t *testing.T) {
 		}
 	})
 	original := ProjectHookDigest(h)
-	if original == "" {
-		t.Fatal("empty digest")
-	}
-	var cfg Config
-	root := t.TempDir()
-	cfg.AddProjectHook(workspaceConfigFile(root), h)
-	shown := make(map[string]string)
-	for _, d := range cfg.ProjectDeclarations(root)[0].Details {
-		if strings.Contains(d.Value, "secret-value") || strings.Contains(d.Value, "private-argument") {
-			t.Fatal("secret in review details")
+	t.Run("Should show the hook command and environment names without secrets", func(t *testing.T) {
+		t.Parallel()
+		if original == "" {
+			t.Fatal("empty digest")
 		}
-		shown[d.Field] = d.Value
-	}
-	argv, err := SplitCommand(shown["command"])
-	if err != nil || len(argv) != 6 || argv[0] != "script" || argv[1] != "check" ||
-		argv[2] != "two words" || argv[3] != "--token" || !strings.Contains(argv[4], "REDACTED") ||
-		argv[5] != "last" || shown["env"] != "TOKEN" || shown["args"] != "" {
-		t.Fatalf("review command = %q, env = %q, err = %v", argv, shown["env"], err)
-	}
-	for _, mutate := range []func(*hookspkg.HookDecl){
-		func(h *hookspkg.HookDecl) { h.Args[1] = "new" },
-		func(h *hookspkg.HookDecl) { h.Args[3] = "replacement-secret" },
-		func(h *hookspkg.HookDecl) { h.Command = "other" },
-		func(h *hookspkg.HookDecl) { h.Env["TOKEN"] = "new" },
-		func(h *hookspkg.HookDecl) { h.Matcher.AgentName = "other" },
-	} {
-		changed := h.Clone()
-		mutate(&changed)
-		if ProjectHookDigest(changed) == original {
-			t.Fatal("sensitive edit retained approval")
+		var cfg Config
+		root := t.TempDir()
+		cfg.AddProjectHook(workspaceConfigFile(root), h)
+		shown := make(map[string]string)
+		for _, d := range cfg.ProjectDeclarations(root)[0].Details {
+			if strings.Contains(d.Value, "secret-value") || strings.Contains(d.Value, "private-argument") {
+				t.Fatal("secret in review details")
+			}
+			shown[d.Field] = d.Value
 		}
-	}
+		argv, err := SplitCommand(shown["command"])
+		if err != nil || len(argv) != 6 || argv[0] != "script" || argv[1] != "check" ||
+			argv[2] != "two words" || argv[3] != "--token" || !strings.Contains(argv[4], "REDACTED") ||
+			argv[5] != "last" || shown["env"] != "TOKEN" || shown["args"] != "" {
+			t.Fatalf("review command = %q, env = %q, err = %v", argv, shown["env"], err)
+		}
+	})
+	t.Run("Should invalidate the digest when hook execution changes", func(t *testing.T) {
+		t.Parallel()
+		for _, mutate := range []func(*hookspkg.HookDecl){
+			func(h *hookspkg.HookDecl) { h.Args[1] = "new" },
+			func(h *hookspkg.HookDecl) { h.Args[3] = "replacement-secret" },
+			func(h *hookspkg.HookDecl) { h.Command = "other" },
+			func(h *hookspkg.HookDecl) { h.Env["TOKEN"] = "new" },
+			func(h *hookspkg.HookDecl) { h.Matcher.AgentName = "other" },
+		} {
+			changed := h.Clone()
+			mutate(&changed)
+			if ProjectHookDigest(changed) == original {
+				t.Fatal("sensitive edit retained approval")
+			}
+		}
+	})
 }
 
 func prepareHookConfigTestEnv(t *testing.T) (string, HomePaths) {

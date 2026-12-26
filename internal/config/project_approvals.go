@@ -138,7 +138,7 @@ func routeDetails(routes []RoleFallback) []ProjectDeclarationDetail {
 	for _, r := range routes {
 		details = append(details, detail("fallback_chain", r.Provider))
 		if r.Command != "" {
-			details = append(details, detail("command", reviewLaunchCommand(r.Command)))
+			details = append(details, reviewLaunchCommand("command", r.Command))
 		}
 		details = append(details, executionDetails(r.SessionEnv)...)
 		details = append(details, optionDetails(r.ACPOptions)...)
@@ -217,7 +217,7 @@ func (c *Config) ProjectAgentDeclaration(agent AgentDef) (ProjectDeclaration, bo
 	}
 	details := executionDetails(agent.SessionEnv)
 	if agent.Command != "" {
-		details = append(details, detail("command", reviewLaunchCommand(agent.Command)))
+		details = append(details, reviewLaunchCommand("command", agent.Command))
 	}
 	if mode != "" {
 		details = append(details, detail(projectPermissionsKey, string(mode)))
