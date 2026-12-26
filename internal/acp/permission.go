@@ -225,20 +225,6 @@ func (p permissionPolicy) decide(
 	if err != nil || p.mode == compozyconfig.PermissionModeDenyAll {
 		return decisionRejectOnce, false, permissionSourcePolicy
 	}
-	if request.ToolCall.Kind != nil && *request.ToolCall.Kind == acpsdk.ToolKindEdit && p.guardsHomeEdits(p.mode) {
-		for _, path := range paths {
-			if p.sensitiveHomeEdit(path) {
-				if decision, matched := p.ruleDecision(
-					request,
-					paths,
-				); providerRequest && matched &&
-					decision == decisionRejectOnce {
-					return decision, false, permissionSourceRule
-				}
-				return decisionPending, true, permissionSourcePolicy
-			}
-		}
-	}
 	if providerRequest {
 		if decision, matched := p.ruleDecision(request, paths); matched {
 			return decision, false, permissionSourceRule
@@ -263,6 +249,11 @@ func (p permissionPolicy) levelDecision(kind *acpsdk.ToolKind, paths []string) (
 		}
 		// An edit is approved only when every target location passed containment.
 		if kind != nil && *kind == acpsdk.ToolKindEdit && len(paths) > 0 {
+			for _, path := range paths {
+				if p.sensitiveHomeEdit(path) {
+					return decisionPending, true
+				}
+			}
 			return decisionAllowOnce, false
 		}
 		return decisionPending, true

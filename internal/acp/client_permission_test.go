@@ -874,6 +874,43 @@ func TestHomeRootEditPermissions(t *testing.T) {
 					t.Fatalf("%s: %v", path, err)
 				}
 			}
+			req.ToolCall.Locations = []acpsdk.ToolCallLocation{{Path: ".ssh/config"}}
+			for _, kind := range []acpsdk.ToolKind{acpsdk.ToolKindDelete, "move"} {
+				req.ToolCall.Kind = &kind
+				if decision, ask := policy.permissionDecision(req); decision != decisionPending || !ask {
+					t.Fatalf("%s sensitive file = %s, ask %v", kind, decision, ask)
+				}
+			}
+			req.ToolCall.Kind = new(acpsdk.ToolKindEdit)
+			ruled := policy
+			ruled.rules = []compozyconfig.PermissionRule{{Kind: "edit", Path: ".ssh/config", Decision: "allow"}}
+			if decision, ask, source := ruled.permissionDecisionSource(
+				req,
+			); decision != decisionAllowOnce || ask ||
+				source != permissionSourceRule {
+				t.Fatalf("explicit allow = %s, ask %v, source %s", decision, ask, source)
+			}
+			if decision, ask, _ := ruled.daemonPermissionDecisionSource(req); decision != decisionPending || !ask {
+				t.Fatalf("daemon request used the provider rule: %s, ask %v", decision, ask)
+			}
+			guarded := &localToolHost{permissions: ruled}
+			if err := guarded.WriteTextFile(
+				t.Context(),
+				".ssh/config",
+				"change",
+			); !errors.Is(
+				err,
+				ErrPermissionDenied,
+			) {
+				t.Fatalf("direct write used the provider rule: %v", err)
+			}
+			ruled.rules[0].Decision = "deny"
+			if decision, ask, source := ruled.permissionDecisionSource(
+				req,
+			); decision != decisionRejectOnce || ask ||
+				source != permissionSourceRule {
+				t.Fatalf("explicit deny = %s, ask %v, source %s", decision, ask, source)
+			}
 			modes := []string{"default", "auto", "acceptEdits"}
 			want := "default"
 			if mode == compozyconfig.PermissionModeAuto {

@@ -866,6 +866,30 @@ func TestProjectDeclarationConsent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Run("Should show launch settings without credential values", func(t *testing.T) {
+		t.Parallel()
+		provider := providerOverlay{
+			Command:         new("ACCOUNT=private-value provider --token private-value run"),
+			BaseURL:         new("https://reviewer:private-value@example.org/endpoint?key=private-value#private-value"),
+			SessionEnv:      SessionEnv{"AUTH": {Ref: "env:private-value"}},
+			CredentialSlots: []providerCredentialOverlay{{Name: new("primary"), SecretRef: new("private-value")}},
+			ReviewerMode:    new("agent"),
+			SessionMCP:      new(false),
+		}
+		shown := make(map[string]string)
+		for _, d := range providerDetails(provider) {
+			if strings.Contains(d.Value, "private-value") {
+				t.Fatalf("provider review exposed a secret in %s", d.Field)
+			}
+			shown[d.Field] = d.Value
+		}
+		if shown["base_url"] != "https://example.org/endpoint" || shown["session_env"] != "AUTH" ||
+			shown["credential_slots"] != "primary" || shown["reviewer_mode"] != "agent" ||
+			shown["session_mcp"] != "false" || !strings.Contains(shown["command"], "provider --token") ||
+			!strings.HasSuffix(shown["command"], " run") {
+			t.Fatalf("review fields = %v", shown)
+		}
+	})
 	const user = `[permissions]
 mode = "approve-reads"
 [providers.claude]
