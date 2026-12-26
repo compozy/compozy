@@ -111,7 +111,7 @@ func (s *CredentialSource) read(ctx context.Context, from time.Time) ([]Event, t
 			}
 			continue
 		}
-		event.Body = row.RequestID
+		event.Title = sessionTitle(row.SessionName, row.AgentName)
 		if !row.CreatedAt.Before(from) {
 			event.Seq = row.CreatedAt.UnixMilli()
 			events = append(events, event)

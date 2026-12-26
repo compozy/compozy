@@ -6,12 +6,13 @@ WHERE status = 'pending' AND expires_at > sqlc.arg(now)
     OR (reminder_state = 'due' AND reminder_at <= sqlc.arg(retry_cutoff)));
 
 -- name: ListCredentialPushes :many
-SELECT request_id, profile_id, workspace_id, session_id, created_at, reminder_state, reminder_at, decided_at
-FROM credential_requests
-WHERE (status = 'pending' AND expires_at > sqlc.arg(now)
-       AND (created_at >= sqlc.arg(since) OR reminder_state IN ('none', 'due')))
-   OR decided_at >= sqlc.arg(since)
-ORDER BY created_at, request_id;
+SELECT r.request_id, r.profile_id, r.workspace_id, r.session_id, r.created_at, r.reminder_state,
+       r.reminder_at, r.decided_at, s.name AS session_name, s.agent_name
+FROM credential_requests r JOIN sessions s ON s.id = r.session_id
+WHERE (r.status = 'pending' AND r.expires_at > sqlc.arg(now)
+       AND (r.created_at >= sqlc.arg(since) OR r.reminder_state IN ('none', 'due')))
+   OR r.decided_at >= sqlc.arg(since)
+ORDER BY r.created_at, r.request_id;
 
 -- name: CredentialPushPhones :many
 SELECT DISTINCT device_id FROM credential_approval_keys

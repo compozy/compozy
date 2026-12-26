@@ -72,12 +72,13 @@ func (q *Queries) CredentialPushPhones(ctx context.Context, arg CredentialPushPh
 }
 
 const listCredentialPushes = `-- name: ListCredentialPushes :many
-SELECT request_id, profile_id, workspace_id, session_id, created_at, reminder_state, reminder_at, decided_at
-FROM credential_requests
-WHERE (status = 'pending' AND expires_at > ?1
-       AND (created_at >= ?2 OR reminder_state IN ('none', 'due')))
-   OR decided_at >= ?2
-ORDER BY created_at, request_id
+SELECT r.request_id, r.profile_id, r.workspace_id, r.session_id, r.created_at, r.reminder_state,
+       r.reminder_at, r.decided_at, s.name AS session_name, s.agent_name
+FROM credential_requests r JOIN sessions s ON s.id = r.session_id
+WHERE (r.status = 'pending' AND r.expires_at > ?1
+       AND (r.created_at >= ?2 OR r.reminder_state IN ('none', 'due')))
+   OR r.decided_at >= ?2
+ORDER BY r.created_at, r.request_id
 `
 
 type ListCredentialPushesParams struct {
@@ -86,14 +87,16 @@ type ListCredentialPushesParams struct {
 }
 
 type ListCredentialPushesRow struct {
-	RequestID     string        `json:"request_id"`
-	ProfileID     string        `json:"profile_id"`
-	WorkspaceID   string        `json:"workspace_id"`
-	SessionID     string        `json:"session_id"`
-	CreatedAt     int64         `json:"created_at"`
-	ReminderState string        `json:"reminder_state"`
-	ReminderAt    sql.NullInt64 `json:"reminder_at"`
-	DecidedAt     sql.NullInt64 `json:"decided_at"`
+	RequestID     string         `json:"request_id"`
+	ProfileID     string         `json:"profile_id"`
+	WorkspaceID   string         `json:"workspace_id"`
+	SessionID     string         `json:"session_id"`
+	CreatedAt     int64          `json:"created_at"`
+	ReminderState string         `json:"reminder_state"`
+	ReminderAt    sql.NullInt64  `json:"reminder_at"`
+	DecidedAt     sql.NullInt64  `json:"decided_at"`
+	SessionName   sql.NullString `json:"session_name"`
+	AgentName     string         `json:"agent_name"`
 }
 
 func (q *Queries) ListCredentialPushes(ctx context.Context, arg ListCredentialPushesParams) ([]ListCredentialPushesRow, error) {
@@ -114,6 +117,8 @@ func (q *Queries) ListCredentialPushes(ctx context.Context, arg ListCredentialPu
 			&i.ReminderState,
 			&i.ReminderAt,
 			&i.DecidedAt,
+			&i.SessionName,
+			&i.AgentName,
 		); err != nil {
 			return nil, err
 		}

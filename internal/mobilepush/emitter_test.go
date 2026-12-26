@@ -889,7 +889,7 @@ type credentialRows struct {
 func (f *pushFixture) credentialRequest(created time.Time) *credentialRows {
 	rows := &credentialRows{row: store.CredentialPush{
 		RequestID: credentialCard, SessionID: pushSession, WorkspaceID: "ws-1", ProfileID: "other",
-		CreatedAt: created, ReminderState: "none",
+		SessionName: f.state.sessions[pushSession].Name, CreatedAt: created, ReminderState: "none",
 	}, active: "dev_phone"}
 	f.credentials = mobilepush.NewCredentialSource(rows, time.Now, nil)
 	f.phones.recipients = append(
@@ -996,7 +996,8 @@ func TestCredentialPush(t *testing.T) {
 					t.Fatalf("reminder count = %d, state = %s", len(sent)-2, rows.state())
 				}
 				reminder := sent[2]
-				if reminder.Kind != "needs_you" || reminder.RequestID != credentialCard || reminder.EventID != wantEventID("needs_you", credentialCard+"#1") ||
+				if reminder.Kind != "needs_you" || reminder.RequestID != credentialCard ||
+					reminder.EventID != wantEventID("needs_you", credentialCard+"#1") ||
 					reminder.GroupKey != sent[0].GroupKey ||
 					reminder.Seq != time.Now().UnixMilli() ||
 					!reminder.ExpiresAt.Equal(time.Now().Add(remoteproto.PushDeliveryLifetime)) ||
@@ -1026,7 +1027,8 @@ func TestCredentialPush(t *testing.T) {
 					t.Fatal("an unavailable route consumed a reminder")
 				}
 				first, err := f.credentials.Since(t.Context(), time.Now().Add(-mobilepush.ReplayWindow))
-				if err != nil || len(first) != 1 || first[0].Attempt != 1 || first[0].Body != credentialCard {
+				if err != nil || len(first) != 1 || first[0].Attempt != 1 || first[0].RequestID != credentialCard ||
+					first[0].Body != "" {
 					t.Fatalf("replay = %+v, %v", first, err)
 				}
 				f.phones.refuse(nil)

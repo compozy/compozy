@@ -130,10 +130,10 @@ starts the app in the background opens no connection. Not walked. They need a ne
 
 1. Enable **Needs you** on two linked phones. Confirm only the first phone for password approvals on the computer.
 2. Keep the session visible on the desktop. Ask the agent to request a test item from 1Password.
-3. Check that only the first phone receives the alert within 15 seconds. Check that the preview contains no password.
-4. Open the alert. Record the request ID. Leave the request open and lock the phone.
+3. Check that only the first phone receives the alert within 15 seconds. Check the computer name, session title and localized text. The preview must omit the password and request ID.
+4. Open the alert. Record the request ID from the relay routing data. Leave the request open and lock the phone.
 5. Restart the daemon after 15 minutes. Check for one reminder 30 minutes after the original request.
-6. Open the reminder. Check that the card has the same request ID.
+6. Compare the two request IDs in the relay data. Open the reminder. Check that it opens the same card.
 7. Repeat with a new request. Remove the first phone's approval key after the alert. Keep the phone linked.
 8. Deny the request on the computer. Open the phone app. Check that the alert disappears without a new sound.
 9. Request a permission in the same visible session. Answer within 30 seconds. Both phones must stay silent.

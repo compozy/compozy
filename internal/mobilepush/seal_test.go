@@ -194,7 +194,7 @@ func TestEmitterPreview(t *testing.T) {
 		})
 	}
 
-	t.Run("Should seal only the computer name and the same credential request ID for both alerts", func(t *testing.T) {
+	t.Run("Should show the session title and keep the credential request ID in routing only", func(t *testing.T) {
 		t.Parallel()
 		private, key := newPhoneKey(t)
 		synctest.Test(t, func(t *testing.T) {
@@ -223,8 +223,8 @@ func TestEmitterPreview(t *testing.T) {
 				}
 				want := remoteproto.PushPayload{
 					V:     remoteproto.PushPayloadVersion,
-					Title: "Studio",
-					Body:  credentialCard,
+					Title: "Studio · Fix login",
+					Body:  "",
 					TS:    request.Seq / 1000,
 				}
 				if got != want || request.RequestID != credentialCard {

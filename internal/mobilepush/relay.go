@@ -182,9 +182,6 @@ func plaintext(event Event, computer, preview string) remoteproto.PushPayload {
 		V: remoteproto.PushPayloadVersion, Title: computer + " · " + event.Title, Body: event.Body,
 		TS: event.Seq / 1000,
 	}
-	if event.credential {
-		payload.Title = computer
-	}
 	if preview == config.PushPreviewTitle {
 		payload.Body = ""
 	}

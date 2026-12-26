@@ -6094,44 +6094,62 @@ func TestSessionAttentionReplay(t *testing.T) {
 			db, workspace, sessionID, created := subagentFixture(t)
 			ctx := t.Context()
 			q := sqlcgen.New(db.db)
-			for _, id := range []string{"crq_one", "crq_two"} {
-				err := q.AddCredentialRequest(ctx, sqlcgen.AddCredentialRequestParams{
-					RequestID: id, ProfileID: store.DefaultProfileID, WorkspaceID: workspace, SessionID: sessionID,
-					Subject: []byte("{}"), OfferedSeconds: "[]", FieldsJson: "[]", UseDigest: id,
-					CreatedAt: created.Unix(), ExpiresAt: created.Add(time.Hour).Unix(),
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			read := func(at time.Time) []store.CredentialPush {
+			read := func(at time.Time, wantWrites int64) []store.CredentialPush {
 				t.Helper()
-				rows, err := db.CredentialPushes(ctx, store.CredentialPushWindow{
+				account := store.NewTurnWriteAccount()
+				readCtx := store.WithWriteAttribution(ctx, store.WriteAttribution{Turn: account})
+				rows, err := db.CredentialPushes(readCtx, store.CredentialPushWindow{
 					Now:         at,
 					Since:       at.Add(-10 * time.Minute),
 					FirstCutoff: at.Add(-30 * time.Minute),
 					RetryCutoff: at.Add(-10 * time.Minute),
 				})
+				writes, _ := account.Close()
 				if err != nil {
 					t.Fatal(err)
 				}
+				if writes != wantWrites {
+					t.Fatalf("writes at %v = %d, want %d", at, writes, wantWrites)
+				}
 				return rows
 			}
+			if rows := read(created, 0); len(rows) != 0 {
+				t.Fatalf("empty window = %+v", rows)
+			}
+			for i, id := range []string{"crq_one", "crq_two"} {
+				err := q.AddCredentialRequest(ctx, sqlcgen.AddCredentialRequestParams{
+					RequestID: id, ProfileID: store.DefaultProfileID, WorkspaceID: workspace, SessionID: sessionID,
+					Subject: []byte("{}"), OfferedSeconds: "[]", FieldsJson: "[]", UseDigest: id,
+					CreatedAt: created.Unix() + int64(i), ExpiresAt: created.Add(time.Hour).Unix(),
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
 			due := created.Add(30 * time.Minute)
-			if rows := read(due.Add(-time.Second)); len(rows) != 2 || rows[0].ReminderState != "none" {
+			if rows := read(due.Add(-time.Second), 0); len(rows) != 2 || rows[0].ReminderState != "none" {
 				t.Fatalf("early reminders = %+v", rows)
 			}
-			for _, at := range []time.Time{due, due.Add(9 * time.Minute)} {
-				rows := read(at)
-				if len(rows) != 2 || rows[0].ReminderState != "due" || !rows[0].ReminderAt.Equal(due) {
-					t.Fatalf("due reminders = %+v", rows)
-				}
+			rows := read(due, 1)
+			if len(rows) != 2 || rows[0].ReminderState != "due" || !rows[0].ReminderAt.Equal(due) ||
+				rows[0].AgentName != "coder" ||
+				rows[1].ReminderState != "none" {
+				t.Fatalf("due reminders = %+v", rows)
+			}
+			second := due.Add(time.Second)
+			rows = read(second, 1)
+			if len(rows) != 2 || rows[1].ReminderState != "due" || !rows[1].ReminderAt.Equal(second) {
+				t.Fatalf("second reminder = %+v", rows)
+			}
+			rows = read(due.Add(9*time.Minute), 0)
+			if len(rows) != 2 || rows[0].ReminderState != "due" || !rows[0].ReminderAt.Equal(due) {
+				t.Fatalf("unchanged reminders = %+v", rows)
 			}
 			if err := db.CompleteCredentialReminder(ctx, "crq_one", due.Add(9*time.Minute)); err != nil {
 				t.Fatal(err)
 			}
-			renewed := due.Add(10 * time.Minute)
-			rows := read(renewed)
+			renewed := second.Add(10 * time.Minute)
+			rows = read(renewed, 1)
 			if len(rows) != 1 || rows[0].RequestID != "crq_two" ||
 				!rows[0].ReminderAt.Equal(renewed) {
 				t.Fatalf("renewed reminders = %+v", rows)
@@ -6150,7 +6168,7 @@ func TestSessionAttentionReplay(t *testing.T) {
 			if err := db.CompleteCredentialReminder(ctx, "crq_two", renewed); err != nil {
 				t.Fatal(err)
 			}
-			rows = read(renewed)
+			rows = read(renewed, 0)
 			if len(rows) != 1 || rows[0].ReminderState != "dropped" ||
 				!rows[0].DecidedAt.Equal(renewed) {
 				t.Fatalf("settled reminders = %+v", rows)
