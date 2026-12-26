@@ -41,6 +41,8 @@ import {
   browserTabPageFixture,
 } from "@/systems/browser/mocks/browser-wire-fixtures";
 import { CmdPaletteRegistryProvider } from "../../../contexts/cmd-palette-registry-context";
+import type { OsWindow } from "../../../lib/os-types";
+import { browserWindowCloseMemory } from "../../../lib/browser-window-close-memory";
 import { browserWindowCommands } from "../../../lib/browser-window-commands";
 import { subscribePaletteCommands } from "../../../lib/raise-palette-command";
 import {
@@ -506,18 +508,47 @@ describe("Browser window", () => {
     expect(harness.navigate).not.toHaveBeenCalled();
   });
 
-  it("keeps All Projects Start and Journal unbound and routes tabs to their owners", () => {
+  it("binds All projects Start to the page owner in place and keeps Journal unbound", () => {
     harness.allProjects = true;
     const props = mount("/browser");
     expect(props.workspaceId).toBe("global");
     props.onOpenTab("brw_a", "ws_a");
     props.onOpenTab("brw_b", "@user");
     props.onOpenJournal();
-    expect(harness.open.mock.calls.map(([target]) => target.route)).toEqual([
-      { pathname: "/browser/brw_a", search: { workspace: "ws_a", computer: "remote-a" } },
-      { pathname: "/browser/brw_b", search: { workspace: "@user", computer: "remote-a" } },
-      { pathname: "/browser/journal", search: { computer: "remote-a" } },
+    expect(harness.retarget.mock.calls).toEqual([
+      [
+        "browser",
+        "remote-a:ws_a",
+        { pathname: "/browser/brw_a", search: { workspace: "ws_a", computer: "remote-a" } },
+      ],
+      [
+        "browser",
+        "remote-a:@user",
+        { pathname: "/browser/brw_b", search: { workspace: "@user", computer: "remote-a" } },
+      ],
     ]);
+    expect(harness.open).toHaveBeenCalledExactlyOnceWith({
+      app: "browser",
+      navigateMode: "replace",
+      route: { pathname: "/browser/journal", search: { computer: "remote-a" } },
+    });
+  });
+
+  it("uses the owner's existing Browser without creating a second view", () => {
+    harness.allProjects = true;
+    harness.windows = {
+      other: {
+        app: "browser",
+        id: "other",
+        route: { pathname: "/browser", search: { workspace: "ws_a", computer: "remote-a" } },
+      },
+    };
+    mount("/browser").onOpenTab("brw_a", "ws_a");
+    expect(harness.retarget).not.toHaveBeenCalled();
+    expect(harness.open).toHaveBeenCalledExactlyOnceWith({
+      app: "browser",
+      route: { pathname: "/browser/brw_a", search: { workspace: "ws_a", computer: "remote-a" } },
+    });
   });
 
   it("opens a global Journal session in the owner project without pinning Journal", () => {
@@ -953,6 +984,63 @@ describe("Closing Browser pages (UT-026)", () => {
     life += 10;
     first = { ...page, life, position: 1 };
     second = { ...page, tab_id: "brw_2", life, position: 2 };
+  });
+
+  async function closeView(another = false) {
+    const window = {
+      id: "browser",
+      app: "browser",
+      route: { pathname: "/browser/brw_1", search: home },
+    } as OsWindow;
+    const views: Record<string, OsWindow> = another ? { other: { ...window, id: "other" } } : {};
+    const memory = browserWindowCloseMemory({ windows: () => views, partition: () => "ws_a" });
+    await memory.guard([window], () => true);
+    return (closed: boolean) => act(async () => memory.settled(closed));
+  }
+
+  it("closes personal pages after the last window closes and preserves pinned and agent pages", async () => {
+    const { closeTab, pages } = await openPages([
+      first,
+      second,
+      { ...first, tab_id: "brw_pin", pinned: true },
+      { ...first, tab_id: "brw_agent", origin: { creator_kind: "agent", background: true } },
+      { ...first, tab_id: "brw_busy", control: { ...first.control, owner: "agent:s" } },
+      { ...first, tab_id: "brw_monitor", monitor_pinned: true },
+    ]);
+    const settle = await closeView();
+    expect(closeTab).not.toHaveBeenCalled();
+    await settle(true);
+    await waitFor(() => expect(closeTab).toHaveBeenCalledTimes(2));
+    expect(closeTab.mock.calls.map(([, tab]) => tab.tab_id)).toEqual(["brw_1", "brw_2"]);
+    await waitFor(() =>
+      expect(pages()).toEqual(["brw_pin", "brw_agent", "brw_busy", "brw_monitor"])
+    );
+  });
+
+  it.each([
+    { reason: "a rejected close", another: false, closed: false },
+    { reason: "a second view", another: true, closed: true },
+  ])("keeps every page with $reason", async ({ another, closed }) => {
+    const { closeTab, pages } = await openPages([first, second]);
+    const settle = await closeView(another);
+    await settle(closed);
+    expect(closeTab).not.toHaveBeenCalled();
+    expect(pages()).toEqual(["brw_1", "brw_2"]);
+  });
+
+  it("restores the window and the remaining pages when a page asks before leaving", async () => {
+    const { closeTab, pages } = await openPages([first, second]);
+    closeTab.mockResolvedValueOnce({ ...first, pending_dialog: leaveQuestion });
+    const settle = await closeView();
+    await settle(true);
+    await waitFor(() =>
+      expect(harness.open).toHaveBeenCalledExactlyOnceWith({
+        app: "browser",
+        route: { pathname: "/browser/brw_1", search: home },
+      })
+    );
+    expect(closeTab).toHaveBeenCalledOnce();
+    expect(pages()).toEqual(["brw_1", "brw_2"]);
   });
 
   it("removes a page at once, returns it when the daemon refuses, and closes it on Retry", async () => {
@@ -1511,16 +1599,17 @@ describe("Keys of a Browser window (UT-023)", () => {
       fireEvent.keyDown(document.body, { key: code, code, metaKey: true, altKey: true });
     await waitFor(() => {
       step("ArrowRight");
-      expect(harness.open).toHaveBeenLastCalledWith({
-        app: "browser",
-        route: { pathname: "/browser/brw_1", search: { workspace: "ws_b", computer: "remote-a" } },
+      expect(harness.retarget).toHaveBeenLastCalledWith("browser", "remote-a:ws_b", {
+        pathname: "/browser/brw_1",
+        search: { workspace: "ws_b", computer: "remote-a" },
       });
     });
     step("ArrowLeft");
-    expect(harness.open).toHaveBeenLastCalledWith({
-      app: "browser",
-      route: { pathname: "/browser/brw_2", search: { workspace: "@user", computer: "remote-a" } },
+    expect(harness.retarget).toHaveBeenLastCalledWith("browser", "remote-a:@user", {
+      pathname: "/browser/brw_2",
+      search: { workspace: "@user", computer: "remote-a" },
     });
+    expect(harness.open).not.toHaveBeenCalled();
     expect(harness.navigate).not.toHaveBeenCalled();
   });
 

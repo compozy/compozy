@@ -5,6 +5,8 @@ description: "Abra uma página do workspace, acompanhe o agente, assuma o contro
 
 Abra o **Navegador** pelo dock. Em **Todos os projetos**, a tela inicial e o Histórico incluem todos os projetos e o Usuário.
 A identificação de cada item indica a origem. Um endereço digitado nessa tela abre uma aba do Usuário (`@user`).
+Ao selecionar uma página, você a vê na mesma janela.
+Se o projeto ou o Usuário já tiver uma janela do Navegador, o CompozyOS seleciona essa janela.
 No desktop de um projeto, você vê apenas as abas, os servidores e o histórico desse projeto.
 
 ## Abra uma página
@@ -92,7 +94,12 @@ Se a página de origem já fechou, o Navegador seleciona uma aba vizinha.
 Em **Este computador**, uma página com alterações não salvas pode perguntar **Sair desta página?** quando você fecha a aba.
 Selecione **Ficar** para manter a aba ou **Sair** para fechá-la. As ações que fecham várias abas não perguntam.
 Se o DevTools estiver aberto nessa página, ele fecha primeiro.
-Se você fechar apenas a janela, as abas continuam abertas.
+
+Ao fechar a última janela do Navegador de um workspace, você também fecha suas abas não fixadas.
+Se uma página pedir confirmação, ela e as seguintes ficam abertas até você decidir.
+Abas de sessões, de agentes, fixadas, com monitor ativo ou com solicitação de login continuam abertas.
+Fechar a tela inicial de **Todos os projetos** mantém abertas as abas de cada projeto e do Usuário.
+
 Fechar a aba encerra os monitores dela, mesmo durante um login ou uma ação do agente.
 Se a ação falhar, a aba volta à posição anterior. Selecione **Tentar de novo** abaixo da barra de endereço.
 

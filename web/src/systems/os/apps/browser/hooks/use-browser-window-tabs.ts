@@ -109,8 +109,17 @@ export function useBrowserWindowTabs({
       // Wake the page at once. A window that shows it already has no other sign of the choice.
       void client.prefetchQuery({ ...browserQueries.tab(ownerScope, tabId), staleTime: 0 });
     }
-    if (!journal && browserHomeKey(target) === browserHomeKey(home)) select(tabId);
-    else void coordinator.userOpen({ app: "browser", route: browserHomeRoute(target, tabId) });
+    if (!journal && browserHomeKey(target) === browserHomeKey(home)) return select(tabId);
+    const destination = browserHomeRoute(target, tabId);
+    if (!journal && home.workspaceId === GLOBAL_DESKTOP_WORKSPACE_ID) {
+      const existing = browserHomeWindows(manager.getState().windows, partition, target);
+      if (!existing.length) {
+        browserWindowsStore.trigger.pageSelected({ windowId });
+        manager.retargetWindow(windowId, browserHomeKey(target), destination);
+        return;
+      }
+    }
+    void coordinator.userOpen({ app: "browser", route: destination });
   }
 
   // The pop-up that this window followed, until the window shows another page.
@@ -194,7 +203,7 @@ export function useBrowserWindowTabs({
     // layout refuses the close of the window.
     leaving.current = true;
     const windowClose = coordinator.userClose(windowId);
-    if (page) commands.closeWithWindow(page, windowClose, returnWindow);
+    if (page) commands.closeWithWindow([page], windowClose, returnWindow);
     void windowClose.then(closed => {
       if (!closed) {
         leaving.current = false;
@@ -235,6 +244,45 @@ export function useBrowserWindowTabs({
     else select(next.tab_id);
   }
 
+  const onWindowClose = useEffectEvent((closed: Promise<boolean>) => {
+    // The last-page shortcut already owns its close. A session keeps its pages for the agent.
+    if (
+      leaving.current ||
+      readOnly ||
+      !home ||
+      sessionId ||
+      home.workspaceId === GLOBAL_DESKTOP_WORKSPACE_ID
+    )
+      return;
+    const pages = [...tabs];
+    if (activeTabId && !order.includes(activeTabId)) {
+      const active = cachedBrowserTab(client, scope, activeTabId);
+      if (active) pages.push(active);
+    }
+    const personal = pages.filter(
+      tab =>
+        (!tab.workspace_id || tab.workspace_id === home.workspaceId) &&
+        !tab.home_session_id &&
+        tab.group.key === "operator" &&
+        (!tab.origin || tab.origin.creator_kind === "human") &&
+        !tab.pinned &&
+        !tab.monitor_pinned &&
+        !tab.control.login_req_id &&
+        !tab.control.owner.startsWith("agent:") &&
+        !tab.use.acting?.length &&
+        !tab.use.waiting?.length &&
+        tab.viewer?.can_close !== false
+    );
+    if (!personal.length) return;
+    commands.closeWithWindow(personal, closed, returnWindow);
+    if (personal.length === pages.length) {
+      void closed.then(last => {
+        if (last)
+          browserWindowsStore.trigger.browserEmptied({ home, partition, profile: scope.profile });
+      });
+    }
+  });
+
   const onNewPage = useEffectEvent(newPage);
   const onClosePage = useEffectEvent(closePage);
   const onReopenPage = useEffectEvent(reopenPage);
@@ -243,6 +291,7 @@ export function useBrowserWindowTabs({
     return registerBrowserWindowCommands(windowId, {
       newPage: () => onNewPage(),
       closePage: () => onClosePage(),
+      closeWithWindow: closed => onWindowClose(closed),
       reopenPage: () => onReopenPage(),
     });
   }, [journal, windowId]);

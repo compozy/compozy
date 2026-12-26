@@ -76,8 +76,12 @@ Browser UX · S5 · US-005 · US-026 · E2E-011
 
 - Focus a project. Switch to All Projects and open Browser from the dock. Expect Start without a workspace parameter.
 - Restore a global layout with old workspace pins on Start and Journal. Confirm both pins disappear.
-- Verify that the project and User tab routes retain their owners.
-  Close each window. Check that both tabs stay listed under their original owners.
+- Enter an address in Start. Check that the same window shows the User page without a split or a second desktop tab.
+  Close the outer tab. Open Browser again. Confirm that the personal page left the list.
+- Select a project page from All Projects. Check that the window retains its ID and the route names the project.
+  Repeat with an existing project window. Confirm that Browser selects that window without a duplicate.
+- Close All Projects Start without a selection. Confirm that the pages keep their owners and remain open.
+  Repeat with an explicit split. Confirm that each view keeps its selected page.
 - Compare project badges, dev servers and Journal entries with both projects and User. Test a second page and an unavailable store.
 
 ## Previous evidence

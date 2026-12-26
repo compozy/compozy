@@ -42,7 +42,11 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
 9. Select **Close idle tabs** on Start. Verify that only the pages that are asleep close.
 10. Select **Close all** on Start. Verify that all pages close with no question.
 11. Close the last page of a Browser with the keyboard. Verify that its window closes too.
-12. Open two pages. Close the window with its own close button. Open Browser again and verify that both pages stay listed.
+12. Open two personal pages. Close the outer desktop tab and open Browser again. Confirm that both pages left the strip.
+    Repeat with one pinned page and one agent page. Confirm that both stay open.
+    Repeat with two views in a split. Close one view. Confirm that the other view keeps both pages.
+    Reject the window close. Confirm that both pages remain and the client sends no page close request.
+    Add a leave handler to the first page. Close the window. Select **Stay**. Confirm that both pages remain.
 13. Open a read-only view. Verify that the keyboard shortcut sends no close request.
 
 **Close from another place**

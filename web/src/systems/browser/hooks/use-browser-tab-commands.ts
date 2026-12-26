@@ -27,6 +27,8 @@ interface CloseResult {
   failures: TabFailure[];
   /** The tab whose page asks the operator before it closes. */
   asking?: BrowserTab;
+  /** Pages after a leave prompt stay open until the operator answers. */
+  held?: BrowserTab[];
 }
 
 /** Shows a tab. The Browser of all projects also names the project that owns it. */
@@ -45,13 +47,28 @@ async function closesAnswered({ computerId }: BrowserScope) {
   await Promise.all([...unanswered].flatMap(([close, of]) => (of === computer ? [close] : [])));
 }
 
-function closeOwned(scope: BrowserScope, tabs: BrowserTab[]): Promise<CloseResult> {
-  const close: Promise<CloseResult> = requestClose(scope, tabs).finally(() =>
-    unanswered.delete(close)
-  );
+function closeOwned(
+  scope: BrowserScope,
+  tabs: BrowserTab[],
+  leaving: boolean
+): Promise<CloseResult> {
+  const request =
+    leaving && tabs.length > 1 ? closeWindowPages(scope, tabs) : requestClose(scope, tabs);
+  const close: Promise<CloseResult> = request.finally(() => unanswered.delete(close));
   unanswered.set(close, normalizeComputerId(scope.computerId));
   for (const tab of tabs) pageCloses(browserTabKey(scope, tab.tab_id), close);
   return close;
+}
+
+// Bulk close suppresses the native leave prompt. A window close must let each page ask.
+async function closeWindowPages(scope: BrowserScope, tabs: BrowserTab[]): Promise<CloseResult> {
+  const failures: TabFailure[] = [];
+  for (const [index, tab] of tabs.entries()) {
+    const result = await requestClose(scope, [tab]);
+    failures.push(...result.failures);
+    if (result.asking) return { failures, asking: result.asking, held: tabs.slice(index + 1) };
+  }
+  return { failures };
 }
 
 async function requestClose(scope: BrowserScope, tabs: BrowserTab[]): Promise<CloseResult> {
@@ -126,13 +143,22 @@ async function closeBrowserTabs(
     [...owners].map(workspaceId =>
       closeOwned(
         { ...scope, workspaceId },
-        tabs.filter(tab => tabOwner(scope, tab).workspaceId === workspaceId)
+        tabs.filter(tab => tabOwner(scope, tab).workspaceId === workspaceId),
+        leaving
       )
     )
   );
   const failures = results.flatMap(result => result.failures);
   const asking = results.flatMap(result => result.asking ?? []);
-  const open = new Set([...failures.map(failure => failure.tab), ...asking].map(tab => tab.tab_id));
+  const held = results.flatMap(result => result.held ?? []);
+  if (held.length)
+    browserTabViewStore.trigger.closeFailed({
+      keys: held.map(tab => browserTabKey(scope, tab.tab_id)),
+      shown: [],
+    });
+  const open = new Set(
+    [...failures.map(failure => failure.tab), ...asking, ...held].map(tab => tab.tab_id)
+  );
   if (failures.length) {
     const hasView = (failure: TabFailure) => !leaving && failureHasView(scope, failure.tab);
     const shown = failures.filter(hasView);
@@ -147,7 +173,7 @@ async function closeBrowserTabs(
           client,
           scope,
           unshown.map(failure => failure.tab),
-          { onAsk }
+          { onAsk, leaving }
         );
       });
     }
@@ -213,14 +239,13 @@ export function useBrowserTabCommands({ workspaceId, computerId, profile }: Brow
   return {
     closeTabs: (tabs: readonly BrowserTab[], onAsk?: ShowTab) =>
       void closeBrowserTabs(client, scope, tabs, { onAsk }),
-    /** Closes a tab after its window. A window that stays open answers false and keeps the tab. */
-    closeWithWindow: (tab: BrowserTab, window: Promise<boolean>, onAsk?: ShowTab) =>
-      pageCloses(
-        browserTabKey(scope, tab.tab_id),
-        window.then(closed =>
-          closed ? closeBrowserTabs(client, scope, [tab], { leaving: true, onAsk }) : undefined
-        )
-      ),
+    /** Keep control of the pages until the window closes or the daemon refuses the close. */
+    closeWithWindow: (tabs: readonly BrowserTab[], window: Promise<boolean>, onAsk?: ShowTab) => {
+      const pending = window.then(closed =>
+        closed ? closeBrowserTabs(client, scope, tabs, { leaving: true, onAsk }) : undefined
+      );
+      for (const tab of tabs) pageCloses(browserTabKey(scope, tab.tab_id), pending);
+    },
     reopenTab: async (tabId: string) =>
       restored(client, scope, await browserApi.reopenTab(scope, tabId)),
     reopenLast: (home: BrowserHomeId) => reopenLastBrowserTab(client, scope, home),

@@ -1,3 +1,13 @@
+## Browser window selection and close behavior — 2026-12-26
+
+- **Web.** Select a page in All Projects in the current window. Reuse an existing owner window when available.
+  Reserve local desktop pages before the app requests a guest. Keep explicit splits.
+- **User data.** Close personal pages only after the last window for that Browser closes. Preserve pinned, shared and session pages.
+  Keep the existing leave prompt, tab identity, recovery policy and workspace, profile and computer boundaries.
+- **Native tools, hooks, extensions and config.** The existing open, close, wake and window commands retain their contracts.
+  The official skill already tells agents to respect operator closes. No agent instruction changes.
+- **Docs and QA.** Both Browser guides explain the behavior. The close and restore scenarios cover the new paths.
+
 ## Catalog, extensions and operator workflows (PR #2575) — 2026-12-25
 
 - **Native tools and CLI.** An agent can remove an MCP server by name. A saved reference and its Vault credentials have separate lifetimes.

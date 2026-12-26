@@ -2,6 +2,8 @@
 export interface BrowserWindowCommands {
   /** Closes the page on screen, and the window with its last page. False when it shows no page. */
   closePage: () => boolean;
+  /** Close the personal pages only when the last view of their Browser closes. */
+  closeWithWindow?: (closed: Promise<boolean>) => void;
   /** Shows Start with its address in focus. False when this window cannot open a page. */
   newPage: () => boolean;
   /** Returns the last page closed in this Browser. */

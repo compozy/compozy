@@ -195,7 +195,8 @@ function start(
   recentError?: Error,
   workspaceId = "start-test",
   profiles: BrowserProfile[] = [],
-  logins = loginStatusFixture({ offer: false })
+  logins = loginStatusFixture({ offer: false }),
+  defaultRuntime = "headless"
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const props: BrowserWindowAppProps = {
@@ -203,7 +204,7 @@ function start(
     workspaceId,
     sessions: [{ id: "one", title: "Build storefront" }],
     searchUrl: "https://search.example/?q=%s",
-    defaultRuntime: "headless",
+    defaultRuntime,
     defaultViewport: { mode: "fixed", width: 800, height: 600 },
     onOpenJournal: vi.fn(),
     onOpenTab: vi.fn(),
@@ -404,6 +405,28 @@ describe("Browser start controller", () => {
       });
     }
   });
+  it.each(["auto", "desktop"])(
+    "reserves a %s desktop page before All projects requests a guest",
+    async runtime => {
+      vi.stubGlobal("compozyDesktop", { browser: { on: () => () => {} } });
+      try {
+        const { open, props } = start("installed", [], undefined, "global", [], undefined, runtime);
+        await userEvent.type(
+          screen.getByRole("combobox", { name: "Address" }),
+          "example.org{Enter}"
+        );
+        await waitFor(() =>
+          expect(props.onOpenTab).toHaveBeenCalledExactlyOnceWith("new", "@user")
+        );
+        expect(open).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ workspaceId: "@user" }),
+          expect.objectContaining({ runtime, background: true, reveal: true, reuse_existing: true })
+        );
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
+  );
   it("opens a typed address under User and a server under its project in All Projects", async () => {
     const user = userEvent.setup();
     const { open, props } = start("installed", [], undefined, "global");
