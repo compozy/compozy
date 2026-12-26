@@ -60,7 +60,7 @@ export function ProjectApprovalsView({
   const { project, profile, data, error, isLoading, failure } = review;
   const items = (data ?? []).filter(item => !openAll || item.kind === "hook");
   if (openAll && !isLoading && !error && !failure && items.length === 0) return fallback;
-  return (
+  const approvals = (
     <SettingsGroup
       title={
         openAll
@@ -88,6 +88,15 @@ export function ProjectApprovalsView({
       ))}
     </SettingsGroup>
   );
+  if (openAll && (isLoading || error || items.length === 0)) {
+    return (
+      <>
+        {approvals}
+        {fallback}
+      </>
+    );
+  }
+  return approvals;
 }
 
 function ApprovalStatusRows({ review, empty }: { review: ApprovalReview; empty: boolean }) {
