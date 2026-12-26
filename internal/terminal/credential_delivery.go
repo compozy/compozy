@@ -31,12 +31,26 @@ func WithCredentialLeaser(leaser CredentialLeaser) Option {
 		if leaser == nil {
 			return errors.New("terminal: credential service is required")
 		}
+		service.mu.Lock()
+		defer service.mu.Unlock()
+		if service.closing {
+			return ErrShuttingDown
+		}
+		if service.credentialCtx == nil {
+			service.credentialCtx, service.cancelCredentials = context.WithCancel(context.Background())
+		}
 		service.credentials = leaser
 		return nil
 	}
 }
 
+// WaitCredentialDeliveries joins receipts after Shutdown has stopped admission.
+func (m *Service) WaitCredentialDeliveries() {
+	m.credentialUses.Wait()
+}
+
 type credentialDelivery struct {
+	release func()
 	lease   credential.Lease
 	filter  *credentialFilter
 	added   []string
@@ -58,11 +72,26 @@ func (m *Service) beginDelivery(
 	if !validRunActor(actor) {
 		return nil, credential.ErrSessionRequired
 	}
-	if m.credentials == nil {
+	m.mu.RLock()
+	leaser, lifecycle := m.credentials, m.credentialCtx
+	if m.closing || leaser == nil {
+		m.mu.RUnlock()
 		return nil, credential.ErrSourceUnavailable
 	}
+	m.credentialUses.Add(1)
+	m.mu.RUnlock()
+	ctx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(lifecycle, cancel)
+	transferred := false
+	defer func() {
+		stop()
+		cancel()
+		if !transferred {
+			m.credentialUses.Done()
+		}
+	}()
 	caller := credential.Caller{SessionID: actor.SessionID, ProfileID: actor.ProfileID, WorkspaceID: workspace}
-	use, _, _, err := m.credentials.ResolveUse(ctx, caller, destination, fields)
+	use, _, _, err := leaser.ResolveUse(ctx, caller, destination, fields)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +101,7 @@ func (m *Service) beginDelivery(
 	if use.Input != string(input) || use.Terminal != destination.TerminalID {
 		return nil, credential.ErrPromptMissing
 	}
-	lease, err := m.credentials.Lease(ctx, use)
+	lease, err := leaser.Lease(ctx, use)
 	if err != nil {
 		return nil, err
 	}
@@ -85,6 +114,8 @@ func (m *Service) beginDelivery(
 		d.finish(ctx, m, credential.ErrorCode(err))
 		return nil, err
 	}
+	d.release = m.credentialUses.Done
+	transferred = true
 	return d, nil
 }
 
@@ -132,6 +163,9 @@ func (d *credentialDelivery) start(ctx context.Context, fields []credential.Fiel
 }
 
 func (d *credentialDelivery) finish(ctx context.Context, m *Service, code string) {
+	if d.release != nil {
+		defer d.release()
+	}
 	if d.receipt.Outcome == credential.NotStarted {
 		d.filter.rollback(d.added)
 	}
@@ -271,7 +305,7 @@ func (s *session) startCredentialInput() <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		code := "credential_stdin_incomplete"
+		defer s.manager.credentialUses.Done()
 		if pipe, ok := s.proc.(credentialInputCloser); ok {
 			expired := make(chan struct{})
 			timer := time.AfterFunc(credentialInputTimeout, func() {
@@ -284,10 +318,21 @@ func (s *session) startCredentialInput() <-chan struct{} {
 				<-expired
 			}
 			if closeErr := pipe.CloseInput(); err == nil && closeErr == nil {
-				code = ""
+				return
 			}
 		}
-		delivery.finish(s.ctx, s.manager, code)
+		cleanup, cancel := boundedCleanupContext(s.ctx, defaultJournalShutdownTimeout)
+		defer cancel()
+		marker, ok := delivery.lease.(interface {
+			MarkStdinIncomplete(context.Context, string) error
+		})
+		if !ok || marker.MarkStdinIncomplete(cleanup, delivery.receipt.TerminalID) != nil {
+			s.manager.logger.Warn(
+				"terminal: cannot record incomplete credential input",
+				"terminal_id",
+				delivery.receipt.TerminalID,
+			)
+		}
 	}()
 	return done
 }

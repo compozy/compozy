@@ -323,10 +323,11 @@ func (m *Service) startExec(
 	}
 	if delivery != nil {
 		if spec.CredentialStdin {
+			// Start consumes the grant. Keep the writer in the drain for a possible late error.
+			m.credentialUses.Add(1)
 			item.stdin = delivery
-		} else {
-			delivery.finish(ctx, m, "")
 		}
+		delivery.finish(ctx, m, "")
 	}
 	item.processRecord = processRecord
 	item.worktreeRelease = releaseWorktree

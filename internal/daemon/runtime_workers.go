@@ -55,7 +55,6 @@ type daemonRuntimeWorkers struct {
 }
 
 func (w daemonRuntimeWorkers) shutdown(ctx context.Context, errs *[]error) {
-	appendWrappedError(errs, "daemon: stop credential worker", stopOwnedWorker(ctx, "credentials", w.credentials))
 	appendWrappedError(errs, "daemon: release idle sleep assertion", stopOwnedWorker(ctx, "keep awake", w.keepAwake))
 	appendWrappedError(errs, "daemon: stop MCP status refresh",
 		stopOwnedWorker(ctx, mcpStatusRefreshLabel, w.mcpStatusRefresh))

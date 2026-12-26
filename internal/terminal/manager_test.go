@@ -6265,7 +6265,9 @@ func TestTerminalWatch(t *testing.T) {
 			t.Parallel()
 			m, target, proc, clock, _ := setup(t)
 			lease := &terminalLeaseStub{manager: m, binding: credential.Binding{Prompt: true}}
-			m.credentials = lease
+			if err := WithCredentialLeaser(lease)(m); err != nil {
+				t.Fatal(err)
+			}
 			req := detectHidden(t, m, target, proc, clock)
 			ref := credential.Ref("op://test/login/password")
 			answer := func() error {
@@ -6706,6 +6708,10 @@ func (l *terminalLeaseStub) Lease(_ context.Context, use credential.Use) (creden
 func (l *terminalLeaseStub) Values() []credential.BoundSecret {
 	return []credential.BoundSecret{{Binding: l.binding, Value: credential.NewSecret("714803")}}
 }
+func (l *terminalLeaseStub) MarkStdinIncomplete(context.Context, string) error {
+	l.receipt.ErrorCode = "credential_stdin_incomplete"
+	return nil
+}
 func (*terminalLeaseStub) Start(context.Context) error { return nil }
 func (l *terminalLeaseStub) Finish(_ context.Context, r credential.Receipt) error {
 	l.receipt = r
@@ -6830,8 +6836,13 @@ func TestCredentialProcessDelivery(t *testing.T) {
 					receipt: credential.Receipt{Outcome: credential.Delivered},
 				},
 			}
+			m.credentialUses.Add(1)
+			item.stdin.finish(t.Context(), m, "")
 			done := item.startCredentialInput()
 			<-started
+			if l.receipt.Outcome != credential.Delivered || l.receipt.ErrorCode != "" {
+				t.Fatal("blocked stdin deferred the delivery receipt")
+			}
 			time.Sleep(30*time.Second - time.Millisecond)
 			select {
 			case <-done:

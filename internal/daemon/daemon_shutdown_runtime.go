@@ -85,12 +85,18 @@ func (d *Daemon) shutdownSessionDependencies(ctx context.Context, targets *shutd
 			d.timeConcurrentShutdownStep(ctx, "close_browser", func() { browserErr = targets.browser.shutdown(ctx) })
 		})
 	}
-	if targets.terminals != nil {
+	if targets.terminals != nil || targets.runtimeWorkers.credentials != nil {
 		closing.Go(func() {
 			d.timeConcurrentShutdownStep(
 				ctx,
 				"close_terminals",
-				func() { terminalErr = targets.terminals.Shutdown(ctx) },
+				func() {
+					terminalErr = shutdownTerminalCredentials(
+						ctx,
+						targets.terminals,
+						targets.runtimeWorkers.credentials,
+					)
+				},
 			)
 		})
 	}
