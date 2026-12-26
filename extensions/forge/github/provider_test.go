@@ -2240,7 +2240,9 @@ func TestProviderIssues(t *testing.T) {
 		req := issueRequest(`{"max_number":1200}`, `{"repo":"compozy/compozy"}`)
 		first, err := provider.pollIssues(t.Context(), req)
 		if err != nil || len(first.Items) != 20 || !first.More || first.Items[0].Key != "compozy/compozy#1201" ||
-			string(first.State) != `{"max_number":1220,"drain_started":"2026-08-12T12:00:00Z"}` {
+			string(
+				first.State,
+			) != `{"max_number":1220,"drain_started":"2026-08-12T12:00:00Z","scan_floor":1200,"page_max":1220}` {
 			t.Fatalf("first=%+v err=%v", first, err)
 		}
 		req.State = first.State
@@ -2285,7 +2287,7 @@ func TestProviderIssues(t *testing.T) {
 		if err != nil || len(first.Items) != 1 || !first.More ||
 			string(
 				first.State,
-			) != `{"max_number":1201,"backfill_since":"2026-08-11T12:00:00Z","drain_started":"2026-08-12T12:00:00Z"}` {
+			) != `{"max_number":1201,"backfill_since":"2026-08-11T12:00:00Z","drain_started":"2026-08-12T12:00:00Z","scan_floor":0,"page_max":1201}` {
 			t.Fatalf("first=%+v err=%v", first, err)
 		}
 		req.State = first.State
@@ -2391,6 +2393,91 @@ func TestProviderIssuesErrors(t *testing.T) {
 			}
 		})
 	}
+	for _, tc := range []struct {
+		name  string
+		limit int
+	}{
+		{"Should reject a zero body concurrency limit", 0},
+		{"Should reject a body concurrency above the number of issue pairs in a page", 26},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req := issueRequest("", fmt.Sprintf(`{"repo":"compozy/compozy","body_concurrency":%d}`, tc.limit))
+			_, _, err := resolveIssuesParams(t.Context(), req)
+			rpc, ok := errors.AsType[*compozysdk.RPCError](err)
+			if !ok || !strings.Contains(string(rpc.Data), "source_params_invalid") {
+				t.Fatalf("error = %v", err)
+			}
+		})
+	}
+	t.Run("Should name the issue if a body read is canceled before the request", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		provider := &Provider{}
+		err := provider.readIssueBodies(
+			ctx,
+			repository{},
+			"",
+			[]graphIssue{{Number: 42}},
+			issuesParams{BodyConcurrency: 1},
+			1,
+		)
+		if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "#42") {
+			t.Fatalf("error = %v", err)
+		}
+	})
+	for _, tc := range []struct {
+		name   string
+		status int
+		code   string
+	}{
+		{"Should retain the body request rate limit classification", http.StatusTooManyRequests, "source_rate_limited"},
+		{"Should retain the body request credential classification", http.StatusUnauthorized, "source_credential_expired"},
+		{"Should identify the failed issue pair", http.StatusInternalServerError, ""},
+		{"Should identify a missing body in a pair", http.StatusOK, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			provider, closeServer := issueServer(t, func(w http.ResponseWriter, r *http.Request) {
+				var req struct{ Query string }
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+					return
+				}
+				status := http.StatusOK
+				repo := map[string]any{}
+				switch req.Query {
+				case issuesQuery:
+					nodes := []map[string]any{issueFixture(1201), issueFixture(1202)}
+					for _, node := range nodes {
+						delete(node, "body")
+					}
+					repo["issues"] = map[string]any{"nodes": nodes}
+				case issueBodiesQuery:
+					status = tc.status
+					repo["first"] = issueFixture(1201)
+				default:
+					t.Error("unexpected query")
+				}
+				writeJSON(t, w, status, map[string]any{"data": map[string]any{"repository": repo}})
+			})
+			t.Cleanup(closeServer)
+			req := issueRequest(`{"max_number":1200}`, `{"repo":"compozy/compozy"}`)
+			result, err := provider.pollIssues(t.Context(), req)
+			if err == nil || len(result.Items) > 0 || len(result.State) > 0 {
+				t.Fatalf("result = %+v, error = %v", result, err)
+			}
+			if tc.code != "" {
+				rpc, ok := errors.AsType[*compozysdk.RPCError](err)
+				if !ok || !strings.Contains(string(rpc.Data), tc.code) {
+					t.Fatalf("error = %v", err)
+				}
+			} else if !strings.Contains(err.Error(), "#1202") || (tc.status != http.StatusOK && !strings.Contains(err.Error(), "#1201")) {
+				t.Fatalf("error = %v", err)
+			}
+		})
+	}
 	t.Run("Should require repo for a non GitHub origin UT056", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
@@ -2444,9 +2531,17 @@ func issueRequest(state, params string) compozysdk.HeartbeatSourceRequest {
 		Limits:  compozysdk.HeartbeatSourceLimits{MaxItems: 20, MaxSummaryBytes: 8192},
 	}
 }
+func issueServer(t *testing.T, handler http.HandlerFunc) (*Provider, func()) {
+	t.Helper()
+	return testProvider(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Date", "Wed, 12 Aug 2026 12:00:10 GMT")
+		handler(w, r)
+	})
+}
+
 func issueTestProvider(t *testing.T, issues []map[string]any, status int) *Provider {
 	t.Helper()
-	provider, closeServer := testProvider(t, func(w http.ResponseWriter, r *http.Request) {
+	provider, closeServer := issueServer(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/graphql" || r.Header.Get("Authorization") != "Bearer secret" {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
 		}
@@ -2481,74 +2576,83 @@ func issueTestProvider(t *testing.T, issues []map[string]any, status int) *Provi
 
 func TestProviderIssuesPagination(t *testing.T) {
 	t.Parallel()
-	t.Run("Should fetch four issue pairs concurrently and preserve delivery order", func(t *testing.T) {
-		t.Parallel()
-		var calls, active atomic.Int32
-		firstWave := make(chan struct{})
-		provider, closeServer := testProvider(t, func(w http.ResponseWriter, r *http.Request) {
-			var req struct {
-				Query     string
-				Variables struct{ First, Second int }
-			}
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				t.Error(err)
-				return
-			}
-			repo := map[string]any{}
-			switch req.Query {
-			case issuesQuery:
-				nodes := make([]map[string]any, 20)
-				for i := range nodes {
-					nodes[i] = issueFixture(1201 + i)
-					delete(nodes[i], "body")
+	for _, tc := range []struct {
+		name   string
+		params string
+		limit  int32
+	}{
+		{"Should fetch four issue pairs concurrently and preserve delivery order", `{"repo":"compozy/compozy"}`, 4},
+		{"Should honor a lower body concurrency limit", `{"repo":"compozy/compozy","body_concurrency":2}`, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var calls, active atomic.Int32
+			firstWave := make(chan struct{})
+			provider, closeServer := issueServer(t, func(w http.ResponseWriter, r *http.Request) {
+				var req struct {
+					Query     string
+					Variables struct{ First, Second int }
 				}
-				repo["issues"] = map[string]any{"nodes": nodes}
-			case issueBodiesQuery:
-				if n := active.Add(1); n > 4 {
-					t.Errorf("received %d concurrent body requests", n)
-				}
-				if calls.Add(1) == 4 {
-					close(firstWave)
-				}
-				select {
-				case <-firstWave:
-				case <-r.Context().Done():
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
 					return
 				}
-				active.Add(-1)
-				for name, number := range map[string]int{"first": req.Variables.First, "second": req.Variables.Second} {
-					repo[name] = map[string]any{"number": number, "body": fmt.Sprintf("Details %d", number)}
+				repo := map[string]any{}
+				switch req.Query {
+				case issuesQuery:
+					nodes := make([]map[string]any, 20)
+					for i := range nodes {
+						nodes[i] = issueFixture(1201 + i)
+						delete(nodes[i], "body")
+					}
+					repo["issues"] = map[string]any{"nodes": nodes}
+				case issueBodiesQuery:
+					if n := active.Add(1); n > tc.limit {
+						t.Errorf("received %d concurrent body requests", n)
+					}
+					if calls.Add(1) == tc.limit {
+						close(firstWave)
+					}
+					select {
+					case <-firstWave:
+					case <-r.Context().Done():
+						return
+					}
+					active.Add(-1)
+					for name, number := range map[string]int{"first": req.Variables.First, "second": req.Variables.Second} {
+						repo[name] = map[string]any{"number": number, "body": fmt.Sprintf("Details %d", number)}
+					}
+				default:
+					t.Error("unexpected issue query")
 				}
-			default:
-				t.Error("unexpected issue query")
-			}
-			writeJSON(t, w, http.StatusOK, map[string]any{"data": map[string]any{"repository": repo}})
-		})
-		t.Cleanup(closeServer)
+				writeJSON(t, w, http.StatusOK, map[string]any{"data": map[string]any{"repository": repo}})
+			})
+			t.Cleanup(closeServer)
 
-		req := issueRequest(`{"max_number":1200}`, `{"repo":"compozy/compozy"}`)
-		result, err := provider.pollIssues(t.Context(), req)
-		if err != nil || len(result.Items) != 20 || result.More || calls.Load() != 10 ||
-			string(result.State) != `{"max_number":1220,"since":"2026-08-12T12:00:00Z"}` {
-			t.Fatalf(
-				"items = %d, calls = %d, state = %s, error = %v",
-				len(result.Items),
-				calls.Load(),
-				result.State,
-				err,
-			)
-		}
-		for i, item := range result.Items {
-			if item.Key != fmt.Sprintf("compozy/compozy#%d", 1201+i) ||
-				item.Summary != fmt.Sprintf("Details %d", 1201+i) {
-				t.Fatalf("issue %d = %+v", i, item)
+			req := issueRequest(`{"max_number":1200}`, tc.params)
+			result, err := provider.pollIssues(t.Context(), req)
+			if err != nil || len(result.Items) != 20 || result.More || calls.Load() != 10 ||
+				string(result.State) != `{"max_number":1220,"since":"2026-08-12T12:00:00Z"}` {
+				t.Fatalf(
+					"items = %d, calls = %d, state = %s, error = %v",
+					len(result.Items),
+					calls.Load(),
+					result.State,
+					err,
+				)
 			}
-		}
-	})
+			for i, item := range result.Items {
+				if item.Key != fmt.Sprintf("compozy/compozy#%d", 1201+i) ||
+					item.Summary != fmt.Sprintf("Details %d", 1201+i) {
+					t.Fatalf("issue %d = %+v", i, item)
+				}
+			}
+		})
+	}
 	t.Run("Should skip old issues and request bodies only for the current batch", func(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int32
-		provider, closeServer := testProvider(t, func(w http.ResponseWriter, r *http.Request) {
+		provider, closeServer := issueServer(t, func(w http.ResponseWriter, r *http.Request) {
 			var req struct {
 				Query     string
 				Variables struct {
@@ -2567,20 +2671,14 @@ func TestProviderIssuesPagination(t *testing.T) {
 					t.Errorf("list query = %s", req.Query)
 				}
 				nodes := []map[string]any{issueFixture(1100)}
-				latest := 1200
 				if req.Variables.Since != "" {
 					if req.Variables.Since != "2026-08-12T12:00:00Z" {
 						t.Errorf("since = %s", req.Variables.Since)
 					}
 					nodes = []map[string]any{issueFixture(1201)}
 					delete(nodes[0], "body")
-					latest = 1201
 				}
-				repo["issues"] = map[string]any{
-					"nodes":    nodes,
-					"pageInfo": map[string]any{"hasNextPage": true, "endCursor": "after"},
-				}
-				repo["latest"] = map[string]any{"nodes": []any{map[string]int{"number": latest}}}
+				repo["issues"] = map[string]any{"nodes": nodes}
 			case 3:
 				if req.Variables.First != 1201 || req.Variables.Pair {
 					t.Errorf("body variables = %+v", req.Variables)
@@ -2604,10 +2702,103 @@ func TestProviderIssuesPagination(t *testing.T) {
 			t.Fatalf("filtered poll = %+v, %v", result, err)
 		}
 	})
+	t.Run("Should keep the GitHub scan boundary across transferred issues and a fast daemon clock", func(t *testing.T) {
+		t.Parallel()
+		var calls atomic.Int32
+		provider, closeServer := issueServer(t, func(w http.ResponseWriter, r *http.Request) {
+			var req struct{ Variables struct{ After, Since string } }
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Error(err)
+				return
+			}
+			n, next := 1204, "next"
+			switch calls.Add(1) {
+			case 1:
+				w.Header().Set("Date", "Wed, 12 Aug 2026 12:00:00 GMT")
+				if req.Variables.After != "" || req.Variables.Since != "" {
+					t.Errorf("first page = %+v", req.Variables)
+				}
+			case 2:
+				w.Header().Set("Date", "Wed, 12 Aug 2026 12:00:20 GMT")
+				if req.Variables.After != "next" || req.Variables.Since != "" {
+					t.Errorf("second page = %+v", req.Variables)
+				}
+				n, next = 1201, ""
+			case 3:
+				w.Header().Set("Date", "Wed, 12 Aug 2026 12:00:40 GMT")
+				if req.Variables.After != "" || req.Variables.Since != "2026-08-12T11:59:50Z" {
+					t.Errorf("next scan = %+v", req.Variables)
+				}
+				n, next = 1205, ""
+			default:
+				t.Error("unexpected page")
+			}
+			issue := issueFixture(n)
+			if n == 1205 {
+				issue["createdAt"] = "2026-08-12T12:00:10Z"
+			}
+			repo := map[string]any{
+				"latest": map[string]any{"nodes": []any{map[string]int{"number": 1201}}},
+				"issues": map[string]any{
+					"nodes":    []map[string]any{issue},
+					"pageInfo": map[string]any{"hasNextPage": next != "", "endCursor": next},
+				},
+			}
+			writeJSON(t, w, http.StatusOK, map[string]any{"data": map[string]any{"repository": repo}})
+		})
+		t.Cleanup(closeServer)
+		req := issueRequest(`{"max_number":1200}`, `{"repo":"compozy/compozy"}`)
+		req.Now = time.Date(2026, time.August, 12, 12, 0, 30, 0, time.UTC)
+		for i, n := range []int{1204, 1201, 1205} {
+			result, err := provider.pollIssues(t.Context(), req)
+			if err != nil || result.More != (i == 0) || len(result.Items) != 1 ||
+				result.Items[0].Key != fmt.Sprintf("compozy/compozy#%d", n) {
+				t.Fatalf("page %d = %+v, error = %v", i, result, err)
+			}
+			if i == 1 && string(result.State) != `{"max_number":1204,"since":"2026-08-12T11:59:50Z"}` {
+				t.Fatalf("completed scan = %s", result.State)
+			}
+			req.State = result.State
+			req.Now = req.Now.Add(20 * time.Second)
+		}
+	})
+	t.Run("Should keep the old filter if the first page lacks a valid GitHub date", func(t *testing.T) {
+		t.Parallel()
+		provider, closeServer := issueServer(t, func(w http.ResponseWriter, r *http.Request) {
+			var req struct{ Variables struct{ After string } }
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Error(err)
+				return
+			}
+			more := req.Variables.After == ""
+			if more {
+				w.Header().Set("Date", "invalid")
+			}
+			issues := map[string]any{"pageInfo": map[string]any{"hasNextPage": more, "endCursor": "next"}}
+			writeJSON(
+				t,
+				w,
+				http.StatusOK,
+				map[string]any{"data": map[string]any{"repository": map[string]any{"issues": issues}}},
+			)
+		})
+		t.Cleanup(closeServer)
+		const original = `{"max_number":1200,"since":"2026-08-12T09:00:00Z"}`
+		req := issueRequest(original, `{"repo":"compozy/compozy"}`)
+		first, err := provider.pollIssues(t.Context(), req)
+		if err != nil || !first.More {
+			t.Fatalf("first = %+v, error = %v", first, err)
+		}
+		req.State = first.State
+		second, err := provider.pollIssues(t.Context(), req)
+		if err != nil || second.More || string(second.State) != original {
+			t.Fatalf("second = %+v, error = %v", second, err)
+		}
+	})
 	t.Run("Should bound each poll and advance only through delivered oldest pages", func(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int32
-		provider, closeServer := testProvider(t, func(w http.ResponseWriter, r *http.Request) {
+		provider, closeServer := issueServer(t, func(w http.ResponseWriter, r *http.Request) {
 			var request struct{ Variables struct{ After *string } }
 			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 				t.Error(err)
@@ -2645,7 +2836,9 @@ func TestProviderIssuesPagination(t *testing.T) {
 		result, err := provider.pollIssues(t.Context(), req)
 		if err != nil || calls.Load() != 1 || len(result.Items) != 2 || !result.More ||
 			result.Items[0].Key != "compozy/compozy#1201" ||
-			string(result.State) != `{"max_number":1202,"cursor":"page2","drain_started":"2026-08-12T12:00:00Z"}` ||
+			string(
+				result.State,
+			) != `{"max_number":1202,"cursor":"page2","drain_started":"2026-08-12T12:00:00Z","scan_floor":1200}` ||
 			result.Items[0].Summary != "Det" ||
 			result.Items[1].Summary != "" {
 			t.Fatalf("result=%+v calls=%d err=%v", result, calls.Load(), err)
@@ -2660,7 +2853,7 @@ func TestProviderIssuesPagination(t *testing.T) {
 	})
 	t.Run("Should map GraphQL rate limits without accepting partial data", func(t *testing.T) {
 		t.Parallel()
-		provider, closeServer := testProvider(t, func(w http.ResponseWriter, _ *http.Request) {
+		provider, closeServer := issueServer(t, func(w http.ResponseWriter, _ *http.Request) {
 			writeJSON(t, w, http.StatusOK, map[string]any{"errors": []any{map[string]string{"type": "RATE_LIMITED"}}})
 		})
 		t.Cleanup(closeServer)

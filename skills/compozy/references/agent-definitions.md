@@ -446,7 +446,11 @@ descendants. Extension and MCP tools ask unless read-only. The built-in always-o
 
 ## Check-in sources
 
-Declare external facts under `context.sources`. Each entry has a unique local `id`, exactly one of `script` or `kind`, and optional `with` data (up to 4 KiB). Scripts live in the agent definition's `sources/` folder. Kind names use `<extension>/<kind>`; kinds unavailable in the current workspace remain visible as unavailable. The bundled `forge-github` extension provides `forge-github/issues` (New GitHub issues; optional `with` keys `repo`, `labels`, `exclude_labels`, `assignee`, `exclude_assignee`, `backfill`); its first poll baselines at the newest open issue.
+Declare external facts under `context.sources`. Each entry has a unique local `id`, exactly one of `script` or `kind`, and optional `with` data (up to 4 KiB). Scripts live in the agent definition's `sources/` folder. Kind names use `<extension>/<kind>`; kinds unavailable in the current workspace remain visible as unavailable. The bundled `forge-github` extension provides `forge-github/issues` (New GitHub issues).
+The optional `with` keys are `repo`, `labels`, `exclude_labels`, `assignee`, `exclude_assignee`, `backfill`, and `body_concurrency`.
+Without `backfill`, the first poll records the newest open issue.
+Set `body_concurrency` from 1 to 25 to limit parallel body requests. The default is 4.
+Continue while `more` is true. The source retains the same time filter across all pages.
 
 Set `assignee` to a GitHub login or to the literal `none` for unassigned issues. Set `exclude_assignee` to skip issues with that GitHub login, even if they match `assignee` through another assignee. GitHub logins match without regard to case. These filters also apply during backfill.
 

@@ -68,7 +68,7 @@ Execution remains pending in CI and the conductor's integrated QA journey.
 1. Enable `forge-github` and declare `forge-github/issues` with `with.repo` in the
    disposable agent's `HEARTBEAT.md`. Verify the catalog title is "New GitHub issues"
    and its parameter schema lists `repo`, `labels`, `exclude_labels`, `assignee`,
-   `exclude_assignee`, and `backfill`.
+   `exclude_assignee`, `backfill`, and `body_concurrency`.
 2. Poll without state: existing open issues produce no items. Open a new issue and
    check again: verify `owner/repo#number`, author, labels, bounded body excerpt,
    URL, and linked open PRs. Closing references have `closes: true`; other PR
@@ -117,3 +117,12 @@ Poll GitHub with an old issue watermark and a page of older issues. Confirm an e
 Create a matching issue during the scan. Confirm that the next poll delivers it once with its body excerpt.
 Return 20 matching issues with one second of latency per request. Confirm that all 20 arrive before the poll deadline.
 Verify that the next poll starts after the last delivered issue.
+
+Set the daemon clock 30 seconds ahead of the GitHub fixture. Transfer an older issue with a high number.
+Return a lower new number on the second page. Verify that both issues arrive once.
+Create an issue ten seconds after the first page. Verify that the next scan delivers it.
+Omit the first GitHub response date. Verify that later pages do not advance the saved time filter.
+
+Set `with.body_concurrency` to 2. Confirm that no more than two body requests run at once.
+Fail a body request. Verify that the error identifies the issue numbers and the saved state stays unchanged.
+Repeat with an expired credential and a rate limit. Verify the corresponding source error codes.

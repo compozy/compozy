@@ -677,8 +677,15 @@ O campo `assignee` exige que o login do GitHub indicado esteja entre os respons�
 
 A primeira consulta bem-sucedida registra o maior número de issue aberta e não retorna as issues existentes. Para incluir na primeira consulta as issues abertas criadas em um intervalo recente, defina `backfill` como uma duração não negativa, por exemplo, `"24h"`. As consultas seguintes retornam as issues abertas com número acima do limite salvo em `max_number`. As mais antigas vêm primeiro, até o limite de itens solicitado. O indicador `more: true` deixa as issues restantes para a próxima consulta. Issues excluídas pelos filtros também avançam o limite salvo. A fonte exclui pull requests e issues fechadas antes da coleta. Ela acompanha a criação de issues e ignora edições e reaberturas de issues antigas.
 
-Após cada leitura completa, a fonte filtra atualizações desde o início dessa leitura. Estados antigos exigem uma leitura inicial.
-A fonte lê o corpo apenas das novas issues selecionadas para o lote. O cursor preserva o filtro de tempo entre páginas.
+A fonte usa o horário da primeira resposta do GitHub para definir o filtro da próxima leitura.
+Ela considera a duração da solicitação e mantém o filtro atual até ler todas as páginas.
+Se o GitHub omitir uma data válida, a fonte mantém o filtro anterior.
+A fonte compara os números das issues com o valor do início da leitura.
+Uma issue transferida com número alto não oculta as páginas seguintes.
+
+A fonte lê o corpo apenas das issues que atendem aos filtros do lote atual.
+Defina `with.body_concurrency` como um inteiro de 1 a 25 para limitar as solicitações simultâneas de corpos de issues.
+O padrão é 4 solicitações. Cada solicitação lê até dois corpos.
 
 Cada item tem a chave `owner/repo#number`, título, URL e um resumo da descrição com até 400 caracteres. O limite de bytes para resumos da consulta também se aplica. Os atributos incluem `number`, `author`, `labels`, `body_excerpt` (até 400 caracteres) e `linked_open_prs`. Cada pull request vinculado inclui `number`, `title`, `url` e `closes`. Referências que fecham a issue definem o último campo como `true`. Outras referências cruzadas o definem como `false`. A lista contém apenas pull requests abertos, sem URLs repetidas. Para cada issue, a fonte lê até cinco referências de fechamento e dez eventos de referência cruzada na linha do tempo. Por isso, a lista pode omitir alguns pull requests.
 

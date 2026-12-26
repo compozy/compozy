@@ -1047,8 +1047,15 @@ oldest first, within the requested item limit. `more: true` leaves remaining iss
 check. Filtered issues advance the watermark; pull requests and issues closed before collection
 are excluded. This source watches creation, not edits or reopened older issues.
 
-After each complete scan, the source filters updates from the start of that scan. Older saved states need one initial scan.
-It reads bodies only for new matching issues in the current batch. A saved cursor keeps the same time filter across pages.
+The source uses the time from the first GitHub response to set the next scan's filter.
+It allows for the request duration and keeps the current filter until it reads all pages.
+If GitHub omits a valid date, the source keeps the previous filter.
+The source compares issue numbers with the value from the start of the scan.
+A transferred issue with a high number cannot hide later pages.
+
+The source reads bodies only for matching issues in the current batch.
+Set `with.body_concurrency` to an integer from 1 to 25 to limit concurrent requests for issue bodies.
+The default is 4 requests. Each request reads up to two bodies.
 
 Each item has key `owner/repo#number`, title, URL, and a body summary of at most 400 characters,
 also bounded by the poll's summary byte budget. Attributes include `number`, `author`, `labels`,

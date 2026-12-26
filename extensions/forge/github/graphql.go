@@ -75,7 +75,6 @@ type graphResponse struct {
 			PullRequests  graphPage
 			Pages         map[string]graphPage `json:"-"`
 			Issues        *graphIssuesPage
-			Latest        *graphIssuesPage
 			First, Second *graphIssue
 			Object        *struct {
 				OID               string
@@ -181,6 +180,11 @@ func (p *Provider) graphRequest(
 	}
 	if result.Data.Repository == nil {
 		return result, errors.New("github forge: repository unavailable")
+	}
+	if issues := result.Data.Repository.Issues; issues != nil {
+		if date, err := http.ParseTime(headers.Get("Date")); err == nil {
+			issues.serverDate = date.UTC()
+		}
 	}
 	return result, nil
 }

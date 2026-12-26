@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -13,7 +14,6 @@ import (
 
 const issuesQuery = `query($owner:String!,$name:String!,$after:String,$since:DateTime){
  repository(owner:$owner,name:$name){
- latest:issues(states:OPEN,orderBy:{field:CREATED_AT,direction:DESC},first:1){nodes{number}}
  issues(states:OPEN,filterBy:{since:$since},orderBy:{field:CREATED_AT,direction:ASC},first:50,after:$after){
  nodes{__typename number title url createdAt author{login} labels(first:100){nodes{name}}
  assignees(first:10){nodes{login}}
@@ -43,8 +43,9 @@ type graphIssue struct {
 	TimelineItems                  struct{ Nodes []struct{ Source issuePull } }
 }
 type graphIssuesPage struct {
-	Nodes    []graphIssue
-	PageInfo struct {
+	serverDate time.Time
+	Nodes      []graphIssue
+	PageInfo   struct {
 		HasNextPage bool
 		EndCursor   string
 	}
@@ -88,18 +89,16 @@ func (p *Provider) fetchIssues(
 	ctx context.Context,
 	repo repository,
 	token string,
-	state issuesState,
-	initial bool,
-	backfill time.Duration,
-	now time.Time,
-) ([]graphIssue, int, string, bool, error) {
-	watermark, after := state.MaxNumber, state.Cursor
+	state *issuesState,
+	baseline bool,
+) ([]graphIssue, string, bool, error) {
+	after := state.Cursor
 	var cursor *string
 	if after != "" {
 		cursor = new(after)
 	}
 	query := issuesQuery
-	if initial && backfill == 0 {
+	if baseline {
 		query = strings.Replace(query, "direction:ASC", "direction:DESC", 1)
 	}
 	variables := graphPageVariables(repo, cursor)
@@ -112,53 +111,33 @@ func (p *Provider) fetchIssues(
 	}
 	response, err := p.graphRequest(ctx, token, query, variables)
 	if err != nil {
-		return nil, watermark, "", false, err
+		return nil, "", false, err
 	}
 	page := response.Data.Repository.Issues
 	if page == nil {
-		return nil, watermark, "", false, errors.New("github issues: missing issue collection")
+		return nil, "", false, errors.New("github issues: missing issue collection")
 	}
-	issues, baseline := page.newIssues(watermark, initial, backfill, now)
-	if initial && backfill == 0 {
-		return issues, baseline, "", false, nil
+	if !baseline && page.PageInfo.HasNextPage && (page.PageInfo.EndCursor == "" || page.PageInfo.EndCursor == after) {
+		return nil, "", false, errors.New("github issues: pagination did not advance")
 	}
-	if page.PageInfo.HasNextPage && (page.PageInfo.EndCursor == "" || page.PageInfo.EndCursor == after) {
-		return nil, baseline, "", false, errors.New("github issues: pagination did not advance")
-	}
-	more := page.PageInfo.HasNextPage
-	if latest := response.Data.Repository.Latest; latest != nil && len(latest.Nodes) > 0 {
-		highest := baseline
-		for i := range issues {
-			highest = max(highest, issues[i].Number)
-		}
-		more = more && latest.Nodes[0].Number > highest
-	}
-	return issues, baseline, page.PageInfo.EndCursor, more, nil
+	issues := page.newIssues(state, baseline)
+	return issues, page.PageInfo.EndCursor, !baseline && page.PageInfo.HasNextPage, nil
 }
 
-func (page *graphIssuesPage) newIssues(
-	watermark int, initial bool, backfill time.Duration, now time.Time,
-) ([]graphIssue, int) {
+func (page *graphIssuesPage) newIssues(state *issuesState, baseline bool) []graphIssue {
+	watermark := state.startPage(page.serverDate)
 	var issues []graphIssue
-	baseline := watermark
 	for _, issue := range page.Nodes {
-		if issue.Typename != "Issue" {
+		if issue.Typename != "Issue" || issue.Number <= watermark {
 			continue
 		}
-		if initial && backfill == 0 {
-			baseline = max(baseline, issue.Number)
-			continue
-		}
-		if issue.Number <= watermark {
-			continue
-		}
-		if initial && issue.CreatedAt.Before(now.Add(-backfill)) {
-			baseline = max(baseline, issue.Number)
+		if baseline || issue.CreatedAt.Before(state.BackfillSince) {
+			state.MaxNumber = max(state.MaxNumber, issue.Number)
 			continue
 		}
 		issues = append(issues, issue)
 	}
-	return issues, baseline
+	return issues
 }
 
 // A list of fifty bodies can exceed the response budget. Fetch only the issues
@@ -193,11 +172,11 @@ func (p *Provider) readIssueBodies(
 	}
 	// The list and all body reads share one deadline. Each pair owns distinct issue records.
 	group, batchCtx := errgroup.WithContext(ctx)
-	group.SetLimit(4)
+	group.SetLimit(params.BodyConcurrency)
 	for batch := range slices.Chunk(pending, 2) {
 		group.Go(func() error {
 			if err := batchCtx.Err(); err != nil {
-				return err
+				return issueBodyError(batch, err)
 			}
 			variables := graphRepositoryVariables(repo)
 			variables["first"] = batch[0].Number
@@ -205,12 +184,12 @@ func (p *Provider) readIssueBodies(
 			variables["pair"] = len(batch) == 2
 			response, err := p.graphRequest(batchCtx, token, issueBodiesQuery, variables)
 			if err != nil {
-				return err
+				return issueBodyError(batch, err)
 			}
 			rows := []*graphIssue{response.Data.Repository.First, response.Data.Repository.Second}
 			for i, item := range batch {
 				if rows[i] == nil || rows[i].Number != item.Number {
-					return errors.New("github issues: missing requested issue")
+					return fmt.Errorf("github issues: missing requested issue #%d", item.Number)
 				}
 				item.Body = rows[i].Body
 			}
@@ -218,4 +197,11 @@ func (p *Provider) readIssueBodies(
 		})
 	}
 	return group.Wait()
+}
+
+func issueBodyError(batch []*graphIssue, err error) error {
+	if len(batch) == 1 {
+		return fmt.Errorf("github issues: read body for #%d: %w", batch[0].Number, err)
+	}
+	return fmt.Errorf("github issues: read bodies for #%d and #%d: %w", batch[0].Number, batch[1].Number, err)
 }
