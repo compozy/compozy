@@ -20,7 +20,11 @@ func (m *Manager) ListRuns(ctx context.Context, query RunQuery) ([]Run, error) {
 	if ctx == nil {
 		return nil, errors.New("automation: list runs context is required")
 	}
-	return m.store.ListRuns(ctx, query)
+	runs, err := m.store.ListRuns(ctx, query)
+	for i := range runs {
+		runs[i] = publicRun(runs[i])
+	}
+	return runs, err
 }
 
 // GetRun returns one persisted automation run by id.
@@ -28,7 +32,17 @@ func (m *Manager) GetRun(ctx context.Context, id string) (Run, error) {
 	if ctx == nil {
 		return Run{}, errors.New("automation: get run context is required")
 	}
-	return m.store.GetRun(ctx, strings.TrimSpace(id))
+	run, err := m.store.GetRun(ctx, strings.TrimSpace(id))
+	return publicRun(run), err
+}
+
+// The deferred envelope belongs to the dispatcher and can include hook details.
+func publicRun(run Run) Run {
+	if _, pending := run.Metadata[pendingEventKey]; pending {
+		run = *cloneRun(&run)
+		delete(run.Metadata, pendingEventKey)
+	}
+	return run
 }
 
 // Status returns aggregate automation lifecycle and next-fire metadata.

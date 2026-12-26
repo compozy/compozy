@@ -1,4 +1,6 @@
 {
+    "shell_commands_extension_auto_disabled": "{name} parou após várias falhas",
+    "shell_commands_extension_auto_disabled_recovery": "Consulte os logs da extensão e ative-a no Marketplace.",
     "shell_commands_failed_to_load_approval": "Não foi possível carregar a aprovação",
     "shell_commands_failed_to_record_approval_decision": "Não foi possível registrar a decisão de aprovação",
     "shell_commands_empty_response": "{fallback}: resposta vazia ({status})",
@@ -276,5 +278,7 @@
     "shell_commands_worktrees": "Worktrees",
     "shell_commands_paused_after_one_failed_run": "Pausada após {count} falha",
     "shell_commands_paused_after_failed_runs": "Pausada após {count} falhas seguidas",
+    "shell_commands_run_failed": "A execução falhou",
+    "shell_commands_unread_failed_runs": "{count} falhas não lidas",
     "shell_commands_failed_runs_in_a_row": "{count} execuções seguidas falharam"
 }

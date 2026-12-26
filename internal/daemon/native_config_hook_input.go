@@ -95,21 +95,21 @@ func (i hooksRunsInput) query() (store.HookRunQuery, error) {
 }
 
 type hookMutationInput struct {
-	Name      string                `json:"name"`
-	Scope     string                `json:"scope,omitempty"`
-	Workspace string                `json:"workspace,omitempty"`
-	Event     *string               `json:"event,omitzero"`
-	Mode      *string               `json:"mode,omitzero"`
-	Required  *bool                 `json:"required,omitzero"`
-	Priority  *int                  `json:"priority,omitzero"`
-	Timeout   *string               `json:"timeout,omitzero"`
-	Matcher   *hookspkg.HookMatcher `json:"matcher,omitzero"`
-	Command   *string               `json:"command,omitzero"`
-	Args      *[]string             `json:"args,omitzero"`
-	Env       *map[string]string    `json:"env,omitzero"`
-	SecretEnv *map[string]string    `json:"secret_env,omitzero"`
-	Enabled   *bool                 `json:"enabled,omitzero"`
-	Source    *string               `json:"source,omitzero"`
+	Name      string                     `json:"name"`
+	Scope     string                     `json:"scope,omitempty"`
+	Workspace string                     `json:"workspace,omitempty"`
+	Event     *string                    `json:"event,omitzero"`
+	Mode      *string                    `json:"mode,omitzero"`
+	Required  *bool                      `json:"required,omitzero"`
+	Priority  *int                       `json:"priority,omitzero"`
+	Timeout   *string                    `json:"timeout,omitzero"`
+	Matcher   *hookspkg.HookMatcherInput `json:"matcher,omitzero"`
+	Command   *string                    `json:"command,omitzero"`
+	Args      *[]string                  `json:"args,omitzero"`
+	Env       *map[string]string         `json:"env,omitzero"`
+	SecretEnv *map[string]string         `json:"secret_env,omitzero"`
+	Enabled   *bool                      `json:"enabled,omitzero"`
+	Source    *string                    `json:"source,omitzero"`
 }
 
 func (i hookMutationInput) newDecl() (hookspkg.HookDecl, error) {
@@ -148,7 +148,7 @@ func (i hookMutationInput) apply(decl hookspkg.HookDecl) (hookspkg.HookDecl, err
 		decl.Timeout = timeout
 	}
 	if i.Matcher != nil {
-		matcher := i.Matcher.Clone()
+		matcher := i.Matcher.Matcher().Clone()
 		if hookMatcherHasUnsupportedConfigFields(matcher) {
 			return hookspkg.HookDecl{}, errors.New("hook matcher contains fields not supported by config overlays")
 		}
@@ -173,7 +173,12 @@ func (i hookMutationInput) apply(decl hookspkg.HookDecl) (hookspkg.HookDecl, err
 }
 
 func hookMatcherHasUnsupportedConfigFields(matcher hookspkg.HookMatcher) bool {
-	return matcher.Autonomy != nil
+	if matcher.Autonomy == nil {
+		return false
+	}
+	other := *matcher.Autonomy
+	other.LoopName, other.LoopRunID, other.NodeID = "", "", ""
+	return other != (hookspkg.AutonomyMatcher{})
 }
 
 type hookNameMutationInput struct {

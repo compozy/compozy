@@ -59,3 +59,12 @@ run, a Loop, an automation, Vault, the Loop editor, Home and an always-on sessio
 
 While a run or an automation loads, the head reads Run or Automation, never an id. Vault shows no
 count until the list loads, and none when the load fails.
+
+### Toolbar edge fades on retained tabs
+
+1. Open Loops and Marketplace in separate tabs. Make each pane narrow enough to hide toolbar controls.
+2. Switch tabs and scroll each toolbar to both ends. Only an edge that hides controls should fade.
+3. Open another view in the same pane. Check the new toolbar after its controls load.
+4. Widen the pane until the controls fit. Both fades must disappear without a scroll.
+
+The E2E-023 census measures tab switches and peer convergence in CI. This visual check remains unverified.

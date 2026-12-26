@@ -136,7 +136,7 @@ func (m *Manager) fireSessionEvent(ctx context.Context, sess *session.Session, e
 	if len(registrations) == 0 {
 		return
 	}
-	m.startEventDispatch(ctx, runtimeCtx, sessionID, func(ctx context.Context) {
+	m.startEventDispatch(ctx, runtimeCtx, engine.events, sessionID, func(ctx context.Context) {
 		if _, err := engine.dispatchPreMatched(ctx, envelope, registrations); err != nil {
 			warn(err)
 		}
@@ -149,7 +149,7 @@ func (m *Manager) fireHookRecord(ctx context.Context, sessionID string, record h
 	if !ok || !engine.acceptsHookCompletion(record.HookName) {
 		return
 	}
-	m.startEventDispatch(ctx, runtimeCtx, sessionID, func(ctx context.Context) {
+	m.startEventDispatch(ctx, runtimeCtx, engine.events, sessionID, func(ctx context.Context) {
 		if _, err := engine.FireHookCompletion(ctx, sessionID, record); err != nil {
 			m.logger.Warn(
 				"automation.manager.hook_completion_trigger_failed",
@@ -167,6 +167,7 @@ func (m *Manager) fireHookRecord(ctx context.Context, sessionID string, record h
 func (m *Manager) startEventDispatch(
 	source context.Context,
 	runtimeCtx context.Context,
+	events *eventAdmission,
 	sessionID string,
 	work func(ctx context.Context),
 ) {
@@ -179,7 +180,19 @@ func (m *Manager) startEventDispatch(
 		)
 		return
 	}
-	if err := m.startOwnedDispatch(ctx, func(ctx context.Context, _ func()) { work(ctx) }); err != nil {
+	previous, complete := events.order()
+	if err := m.startOwnedDispatch(ctx, func(ctx context.Context, _ func()) {
+		defer complete()
+		if previous != nil {
+			select {
+			case <-ctx.Done():
+				return
+			case <-previous:
+			}
+		}
+		work(ctx)
+	}); err != nil {
+		complete()
 		m.logger.Debug(
 			"automation.manager.event_trigger_stopped",
 			"session_id", strings.TrimSpace(sessionID),

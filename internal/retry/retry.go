@@ -108,6 +108,21 @@ func DoValue[T any](
 	return zero, nil
 }
 
+// WallClockInterval bounds how long a monotonic timer can lag after host suspension.
+const WallClockInterval = 30 * time.Second
+
+// WaitWallClock includes time that the computer spends asleep in a long delay.
+func WaitWallClock(ctx context.Context, delay time.Duration) error {
+	deadline := time.Now().UTC().Add(delay)
+	for delay > WallClockInterval {
+		if err := Wait(ctx, WallClockInterval); err != nil {
+			return err
+		}
+		delay = time.Until(deadline)
+	}
+	return Wait(ctx, delay)
+}
+
 // Wait blocks for delay or returns early when ctx is canceled.
 func Wait(ctx context.Context, delay time.Duration) error {
 	if ctx == nil {

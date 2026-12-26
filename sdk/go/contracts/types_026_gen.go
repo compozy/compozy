@@ -4,11 +4,13 @@ package contracts
 
 import "time"
 
+// SessionsCreateParams starts a new session.
 type SessionsCreateParams struct {
 	Agent     string `json:"agent"`
 	Workspace string `json:"workspace,omitempty"`
 }
 
+// SessionsListParams filters visible sessions.
 type SessionsListParams struct {
 	Workspace  string                   `json:"workspace,omitempty"`
 	Archive    string                   `json:"archive,omitempty"`
@@ -17,6 +19,7 @@ type SessionsListParams struct {
 	Limit      int                      `json:"limit,omitempty"`
 }
 
+// SessionsPromptParams submits one prompt to an existing session.
 type SessionsPromptParams struct {
 	RequireSenderReservation bool                           `json:"require_sender_reservation,omitempty"`
 	ExtensionNotice          bool                           `json:"extension_notice,omitempty"`
@@ -47,6 +50,7 @@ type SessionsUsageSummaryResult struct {
 	Turns    []SessionTurnUsage `json:"turns,omitempty"`
 }
 
+// SessionsVerdictParams runs one isolated verdict turn.
 type SessionsVerdictParams struct {
 	Workspace    string                         `json:"workspace,omitempty"`
 	Agent        string                         `json:"agent"`
@@ -58,6 +62,7 @@ type SessionsVerdictParams struct {
 	InvocationID string                         `json:"invocation_id,omitempty"`
 }
 
+// SessionsVerdictResult is the completed verdict turn.
 type SessionsVerdictResult struct {
 	SessionID      string `json:"session_id"`
 	Text           string `json:"text"`
@@ -70,15 +75,18 @@ type SessionsVerdictResult struct {
 	DurationMS     int64  `json:"duration_ms"`
 }
 
+// ShutdownRequest is the cooperative drain request sent before signal escalation.
 type ShutdownRequest struct {
 	Reason     string `json:"reason"`
 	DeadlineMS int64  `json:"deadline_ms"`
 }
 
+// ShutdownResponse acknowledges a cooperative drain request.
 type ShutdownResponse struct {
 	Acknowledged bool `json:"acknowledged"`
 }
 
+// SignalSourceState makes absence, stale evidence and failed inspections explicit.
 type SignalSourceState struct {
 	Kind  WorkSignalKind `json:"kind"`
 	State string         `json:"state"`
@@ -86,13 +94,16 @@ type SignalSourceState struct {
 	Error string         `json:"error,omitempty"`
 }
 
+// SkillActivationPayload reports whether a skill can activate and why it cannot.
 type SkillActivationPayload struct {
 	Active  bool                           `json:"active"`
 	Reasons []SkillActivationReasonPayload `json:"reasons,omitempty"`
 }
 
+// SkillActivationReasonCode identifies a machine-stable reason a skill cannot activate.
 type SkillActivationReasonCode string
 
+// SkillActivationReasonPayload describes one failed activation gate.
 type SkillActivationReasonPayload struct {
 	Gate    string                    `json:"gate"`
 	Code    SkillActivationReasonCode `json:"code"`
@@ -100,6 +111,7 @@ type SkillActivationReasonPayload struct {
 	Message string                    `json:"message"`
 }
 
+// SkillSummary is the lightweight host-visible skill listing shape.
 type SkillSummary struct {
 	Name        string                 `json:"name"`
 	Description string                 `json:"description,omitempty"`
@@ -109,13 +121,16 @@ type SkillSummary struct {
 	Activation  SkillActivationPayload `json:"activation"`
 }
 
+// SkillsListParams filters skills by workspace scope.
 type SkillsListParams struct {
 	Workspace string `json:"workspace,omitempty"`
 	ForAgent  string `json:"for_agent,omitempty"`
 }
 
+// SourceKind identifies the provenance class for a descriptor.
 type SourceKind string
 
+// SourceRef preserves provenance without creating alternate tool identities.
 type SourceRef struct {
 	Kind            SourceKind `json:"kind"`
 	Owner           string     `json:"owner"`
@@ -128,6 +143,11 @@ type SourceRef struct {
 	Scope           string     `json:"scope,omitempty"`
 }
 
+/*
+SpawnBudgetPayload is the transport read model for bounded spawn limits. It reports
+the effective budget the daemon enforces for this session's own governed children;
+unset caps resolve to the daemon defaults.
+*/
 type SpawnBudgetPayload struct {
 	MaxChildren           int   `json:"max_children"`
 	MaxDepth              int   `json:"max_depth"`
@@ -135,6 +155,7 @@ type SpawnBudgetPayload struct {
 	MaxActivePerWorkspace int   `json:"max_active_per_workspace,omitempty"`
 }
 
+// SpawnContext carries spawn identifiers shared across spawn lifecycle hooks.
 type SpawnContext struct {
 	ProfileID        string `json:"profile_id,omitempty"`
 	ParentSessionID  string `json:"parent_session_id,omitempty"`
@@ -155,6 +176,7 @@ type SpawnContext struct {
 	ParentSoulDigest string `json:"parent_soul_digest,omitempty"`
 }
 
+// SpawnCreatePatch mutates or denies child-session spawn requests.
 type SpawnCreatePatch struct {
 	Deny             bool           `json:"deny,omitempty"`
 	DenyReason       string         `json:"deny_reason,omitempty"`
@@ -164,6 +186,7 @@ type SpawnCreatePatch struct {
 	ChildPermissions *PermissionSet `json:"child_permissions,omitempty"`
 }
 
+// SpawnCreatedPayload is shared by committed spawn lifecycle hooks.
 type SpawnCreatedPayload struct {
 	Event             HookEvent      `json:"event"`
 	Timestamp         time.Time      `json:"timestamp"`
@@ -191,6 +214,7 @@ type SpawnCreatedPayload struct {
 	Error             string         `json:"error,omitempty"`
 }
 
+// SpawnLifecyclePayload is shared by committed spawn lifecycle hooks.
 type SpawnLifecyclePayload struct {
 	Event             HookEvent      `json:"event"`
 	Timestamp         time.Time      `json:"timestamp"`
@@ -218,10 +242,12 @@ type SpawnLifecyclePayload struct {
 	Error             string         `json:"error,omitempty"`
 }
 
+// SpawnObservationPatch captures optional labels for committed autonomy lifecycle events.
 type SpawnObservationPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
 
+// SpawnParentStoppedPayload is shared by committed spawn lifecycle hooks.
 type SpawnParentStoppedPayload struct {
 	Event             HookEvent      `json:"event"`
 	Timestamp         time.Time      `json:"timestamp"`

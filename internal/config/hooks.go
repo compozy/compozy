@@ -42,6 +42,9 @@ type parsedHookExecutor struct {
 }
 
 type parsedHookMatcher struct {
+	LoopName          string `yaml:"loop_name,omitempty"              toml:"loop_name,omitempty"`
+	LoopRunID         string `yaml:"loop_run_id,omitempty"            toml:"loop_run_id,omitempty"`
+	NodeID            string `yaml:"node_id,omitempty"                toml:"node_id,omitempty"`
 	AgentName         string `yaml:"agent_name,omitempty"             toml:"agent_name,omitempty"`
 	AgentType         string `yaml:"agent_type,omitempty"             toml:"agent_type,omitempty"`
 	WorkspaceID       string `yaml:"workspace_id,omitempty"           toml:"workspace_id,omitempty"`
@@ -265,6 +268,10 @@ func (m *parsedHookMatcher) toHookMatcher(scopeAgentName string) (hookspkg.HookM
 			Trigger: strings.TrimSpace(m.CompactionTrigger),
 		}}
 	autonomy := hookspkg.AutonomyMatcher{
+		LoopName:  strings.TrimSpace(m.LoopName),
+		LoopRunID: strings.TrimSpace(m.LoopRunID),
+		NodeID:    strings.TrimSpace(m.NodeID),
+
 		TaskID:               strings.TrimSpace(m.TaskID),
 		RunID:                strings.TrimSpace(m.RunID),
 		WorkflowID:           strings.TrimSpace(m.WorkflowID),
@@ -278,9 +285,9 @@ func (m *parsedHookMatcher) toHookMatcher(scopeAgentName string) (hookspkg.HookM
 	if m.Autonomy != nil {
 		autonomy.TaskID = cmp.Or(autonomy.TaskID, strings.TrimSpace(m.Autonomy.TaskID))
 		autonomy.RunID = cmp.Or(autonomy.RunID, strings.TrimSpace(m.Autonomy.RunID))
-		autonomy.LoopRunID = strings.TrimSpace(m.Autonomy.LoopRunID)
-		autonomy.LoopName = strings.TrimSpace(m.Autonomy.LoopName)
-		autonomy.NodeID = strings.TrimSpace(m.Autonomy.NodeID)
+		autonomy.LoopRunID = cmp.Or(autonomy.LoopRunID, strings.TrimSpace(m.Autonomy.LoopRunID))
+		autonomy.LoopName = cmp.Or(autonomy.LoopName, strings.TrimSpace(m.Autonomy.LoopName))
+		autonomy.NodeID = cmp.Or(autonomy.NodeID, strings.TrimSpace(m.Autonomy.NodeID))
 		autonomy.WorkflowID = cmp.Or(autonomy.WorkflowID, strings.TrimSpace(m.Autonomy.WorkflowID))
 		autonomy.CoordinatorSessionID = cmp.Or(
 			autonomy.CoordinatorSessionID,
@@ -396,6 +403,9 @@ func parsedHookMatcherFromHookMatcher(
 		parsed.CompactionTrigger = strings.TrimSpace(matcher.Trigger)
 	}
 	if matcher.Autonomy != nil {
+		parsed.LoopName = strings.TrimSpace(matcher.Autonomy.LoopName)
+		parsed.LoopRunID = strings.TrimSpace(matcher.Autonomy.LoopRunID)
+		parsed.NodeID = strings.TrimSpace(matcher.Autonomy.NodeID)
 		parsed.TaskID = strings.TrimSpace(matcher.Autonomy.TaskID)
 		parsed.RunID = strings.TrimSpace(matcher.Autonomy.RunID)
 		parsed.WorkflowID = strings.TrimSpace(matcher.Autonomy.WorkflowID)

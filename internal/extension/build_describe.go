@@ -331,6 +331,10 @@ func manifestHooksFromDescribe(
 		if event.SyncEligible() {
 			mode = string(hookspkg.HookModeSync)
 		}
+		args := slices.Clone(process.Args)
+		if described.Handler {
+			args = append(args, "--hook", string(event))
+		}
 		hooks = append(hooks, HookConfig{
 			Profile: described.Profile,
 			Name:    strings.ReplaceAll(string(described.Event), ".", "-"),
@@ -339,7 +343,7 @@ func manifestHooksFromDescribe(
 			Executor: HookExecutorConfig{
 				Kind:    describeSubprocessKey,
 				Command: strings.TrimSpace(process.Command),
-				Args:    slices.Clone(process.Args),
+				Args:    args,
 				Env:     cloneStringMap(process.Env),
 			},
 		})
@@ -352,7 +356,7 @@ func normalizeDescribeHookEvents(events []extensioncontract.DescribeHookEvent) [
 	for _, event := range events {
 		normalized = append(normalized, extensioncontract.DescribeHookEvent{
 			Event:   hookspkg.HookEvent(strings.TrimSpace(string(event.Event))),
-			Profile: strings.TrimSpace(event.Profile),
+			Profile: strings.TrimSpace(event.Profile), Handler: event.Handler,
 		})
 	}
 	slices.SortFunc(normalized, func(left, right extensioncontract.DescribeHookEvent) int {

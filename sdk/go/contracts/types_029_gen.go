@@ -7,6 +7,7 @@ import (
 	"time"
 )
 
+// ToolContent is one typed content block returned by a tool.
 type ToolContent struct {
 	Type     string                     `json:"type"`
 	Text     string                     `json:"text,omitempty"`
@@ -15,14 +16,17 @@ type ToolContent struct {
 	Metadata map[string]json.RawMessage `json:"metadata,omitempty"`
 }
 
+// ToolID is the canonical public tool identity.
 type ToolID string
 
+// ToolLocation captures one path-scoped tool location.
 type ToolLocation struct {
 	Path      string `json:"path,omitempty"`
 	StartLine int    `json:"start_line,omitempty"`
 	EndLine   int    `json:"end_line,omitempty"`
 }
 
+// ToolPostCallPayload is delivered after a tool completes successfully.
 type ToolPostCallPayload struct {
 	Event            HookEvent       `json:"event"`
 	Timestamp        time.Time       `json:"timestamp"`
@@ -55,6 +59,7 @@ type ToolPostCallPayload struct {
 	ResultView       string          `json:"result_view,omitempty"`
 }
 
+// ToolPostErrorPatch mutates or denies tool outputs.
 type ToolPostErrorPatch struct {
 	Deny       bool            `json:"deny,omitempty"`
 	DenyReason string          `json:"deny_reason,omitempty"`
@@ -63,6 +68,7 @@ type ToolPostErrorPatch struct {
 	Error      *string         `json:"error,omitempty"`
 }
 
+// ToolPostErrorPayload is delivered after a tool fails.
 type ToolPostErrorPayload struct {
 	Event            HookEvent       `json:"event"`
 	Timestamp        time.Time       `json:"timestamp"`
@@ -94,6 +100,7 @@ type ToolPostErrorPayload struct {
 	Error            string          `json:"error,omitempty"`
 }
 
+// ToolPreCallPayload is delivered before a tool runs.
 type ToolPreCallPayload struct {
 	Event            HookEvent       `json:"event"`
 	Timestamp        time.Time       `json:"timestamp"`
@@ -123,6 +130,7 @@ type ToolPreCallPayload struct {
 	ToolInput        json.RawMessage `json:"tool_input,omitempty"`
 }
 
+// ToolResult is the canonical result envelope for all backends.
 type ToolResult struct {
 	Content    []ToolContent              `json:"content,omitempty"`
 	Structured json.RawMessage            `json:"structured,omitempty"`
@@ -136,6 +144,7 @@ type ToolResult struct {
 	Trust      ResultTrust                `json:"trust,omitempty"`
 }
 
+// ToolResultPatch mutates or denies tool outputs.
 type ToolResultPatch struct {
 	Deny       bool            `json:"deny,omitempty"`
 	DenyReason string          `json:"deny_reason,omitempty"`
@@ -144,8 +153,10 @@ type ToolResultPatch struct {
 	Error      *string         `json:"error,omitempty"`
 }
 
+// ToolsErrorCode is the stable public tool error code.
 type ToolsErrorCode string
 
+// ToolsetID is the canonical public toolset identity.
 type ToolsetID string
 
 type TranscriptAction struct {
@@ -233,6 +244,7 @@ const (
 	TranscriptOriginPreview TranscriptOrigin = "preview"
 )
 
+// Trigger is the shared automation trigger response payload.
 type Trigger struct {
 	TargetInstanceScope  string                    `json:"target_instance_scope,omitempty"`
 	ID                   string                    `json:"id"`
@@ -263,21 +275,25 @@ type Trigger struct {
 	LastRun              *AutomationLastRunPayload `json:"last_run,omitzero"`
 }
 
+// TriggerResult reports how many triggers matched one activation and which runs were created.
 type TriggerResult struct {
 	Matched int   `json:"matched"`
 	Runs    []Run `json:"runs,omitempty"`
 }
 
+// TurnContext carries the current turn identifier.
 type TurnContext struct {
 	TurnID string `json:"turn_id,omitempty"`
 }
 
+// TurnEndPatch mutates or denies turn-scoped operations.
 type TurnEndPatch struct {
 	Deny       bool              `json:"deny,omitempty"`
 	DenyReason string            `json:"deny_reason,omitempty"`
 	Labels     map[string]string `json:"labels,omitempty"`
 }
 
+// TurnEndPayload is shared by turn start and end events.
 type TurnEndPayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`

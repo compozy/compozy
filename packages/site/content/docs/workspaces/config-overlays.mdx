@@ -17,6 +17,44 @@ comes with it.
   workspace resolver does during session start and workspace detail resolution.
 </OperatorNote>
 
+## Approve a project file
+
+A project can tighten `permissions.mode` or an agent’s permission level without approval. Review each file before you allow project hooks,
+higher permissions, provider commands, authentication settings, or agent execution settings.
+This includes project profile files, `AGENT.md`, and `SKILL.md`.
+Review `command`, `session_env`, and permission options on each agent and role fallback route.
+Without approval, each route keeps its provider and model and inherits the launch settings.
+Unapproved settings stay in the source file.
+The daemon omits them from active settings and logs the source path. Existing projects also need review.
+
+1. Review the declaration, its arguments, and any scripts it calls.
+2. Calculate the SHA-256 digest of the reviewed file.
+
+```sh
+cd /Users/you/src/checkout-api
+shasum -a 256 .compozy/config.toml
+```
+
+3. Add this entry to the user file, `$COMPOZY_HOME/config.toml`. Replace the placeholder with the full digest.
+
+```toml
+[[project_approvals]]
+root = "/Users/you/src/checkout-api"
+file = ".compozy/config.toml"
+sha256 = "<64 hexadecimal characters>"
+```
+
+4. Restart the daemon. Use `compozy hooks list --workspace <id>` to confirm the active hooks.
+
+Use the root that contains the declaration, including for additional projects.
+For other skill directories, set `file` to the relative path of the reviewed `SKILL.md`.
+Two paths to the same root share the approval for that relative file.
+Use one entry per file. File changes and copies at another path need a new review and digest.
+Delete the entry and restart the daemon to revoke approval.
+The digest covers the declaration file only. Review external commands separately.
+Only user and personal profile settings can grant marketplace hook or extension trust.
+[Project MCP servers](/docs/mcp/project-servers) retain their own approval process.
+
 ## Load Order
 
 The effective config for a resolved workspace is built in this order:

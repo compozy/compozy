@@ -873,6 +873,29 @@ func TestProviderNativePermissionRequestMarksShellExecution(t *testing.T) {
 	})
 }
 
+func TestStartWithRequiredToolHookKeepsProviderCallbacks(t *testing.T) {
+	t.Parallel()
+	driver := New()
+	captureFile := filepath.Join(t.TempDir(), "session-required-hook.jsonl")
+	proc := startHelperProcess(t, driver, "mode_mapping", "", StartOpts{
+		Permissions:      compozyconfig.PermissionModeApproveAll,
+		PermissionPolicy: &StartPermissionPolicy{RequireToolGateway: true},
+		ACPOptions:       []SessionConfigOptionSelection{{ID: "mode", ValueID: "bypassPermissions"}},
+		Env:              helperEnvWithCapture("mode_mapping", "", captureFile),
+		ToolGateway: toolExecutionGatewayFunc(
+			func(_ context.Context, req ToolExecutionRequest) (ToolExecutionRequest, error) { return req, nil },
+		),
+	})
+	defer stopProcess(t, driver, proc)
+	request := decodeCapturedSetSessionModeRequest(
+		t,
+		captureRequestParams(t, captureFile, acpsdk.AgentMethodSessionSetMode),
+	)
+	if request.ModeID != "default" || captureMethodExists(t, captureFile, acpsdk.AgentMethodSessionSetConfigOption) {
+		t.Fatalf("expected provider approval callbacks, got mode %q and an unexpected mode selection", request.ModeID)
+	}
+}
+
 func TestStartWithToolGatewayPreservesPermissiveSessionMode(t *testing.T) {
 	t.Parallel()
 

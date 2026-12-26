@@ -4,11 +4,13 @@ package contracts
 
 import "time"
 
+// AutomationJobTriggerParams forces one immediate automation job run.
 type AutomationJobTriggerParams struct {
 	ID      string         `json:"id"`
 	Payload map[string]any `json:"payload,omitempty"`
 }
 
+// AutomationJobUpdateParams patches one automation job definition by id.
 type AutomationJobUpdateParams struct {
 	ID                  string              `json:"id"`
 	TargetInstanceScope *string             `json:"target_instance_scope,omitempty"`
@@ -29,6 +31,7 @@ type AutomationJobUpdateParams struct {
 	FailureLimit        *int                `json:"failure_limit,omitempty"`
 }
 
+// AutomationJobsParams filters visible automation jobs.
 type AutomationJobsParams struct {
 	Scope       Scope  `json:"scope,omitempty"`
 	WorkspaceID string `json:"workspace_id,omitempty"`
@@ -38,11 +41,17 @@ type AutomationJobsParams struct {
 	Limit       int    `json:"limit,omitempty"`
 }
 
+// AutomationJobsResult is one bounded page of extension-visible automation jobs.
 type AutomationJobsResult struct {
 	Jobs []Job                    `json:"jobs"`
 	Page CountedCursorPagePayload `json:"page"`
 }
 
+/*
+AutomationLastRunPayload summarizes the newest run of one job or trigger.
+It equals the first run of the owner's run list; skipped scheduled fires
+carry the reason stored in the run metadata.
+*/
 type AutomationLastRunPayload struct {
 	ID            string              `json:"id"`
 	Status        RunStatus           `json:"status"`
@@ -53,8 +62,10 @@ type AutomationLastRunPayload struct {
 	PausedJob     bool                `json:"paused_job,omitempty"`
 }
 
+// AutomationObservationPatch is the no-op patch surface for async automation observation hooks.
 type AutomationObservationPatch struct{}
 
+// AutomationRunCompletedPayload is delivered after an automation run finishes successfully.
 type AutomationRunCompletedPayload struct {
 	ProfileID   string `json:"profile_id,omitempty"`
 	RunID       string `json:"run_id"`
@@ -67,6 +78,7 @@ type AutomationRunCompletedPayload struct {
 	DurationMS  int64  `json:"duration_ms,omitempty"`
 }
 
+// AutomationRunFailedPayload is delivered after an automation run fails.
 type AutomationRunFailedPayload struct {
 	ProfileID   string `json:"profile_id,omitempty"`
 	RunID       string `json:"run_id"`
@@ -80,6 +92,7 @@ type AutomationRunFailedPayload struct {
 	WillRetry   bool   `json:"will_retry,omitempty"`
 }
 
+// AutomationRunsParams filters visible automation runs.
 type AutomationRunsParams struct {
 	JobID     string    `json:"job_id,omitempty"`
 	TriggerID string    `json:"trigger_id,omitempty"`
@@ -87,6 +100,7 @@ type AutomationRunsParams struct {
 	Limit     int       `json:"limit,omitempty"`
 }
 
+// AutomationSchedulePayload carries the serializable schedule shape exposed to automation hooks.
 type AutomationSchedulePayload struct {
 	Mode     string `json:"mode,omitempty"`
 	Expr     string `json:"expr,omitempty"`
@@ -94,10 +108,12 @@ type AutomationSchedulePayload struct {
 	Time     string `json:"time,omitempty"`
 }
 
+// AutomationTargetParams identifies one automation resource by id.
 type AutomationTargetParams struct {
 	ID string `json:"id"`
 }
 
+// AutomationTriggerCreateParams is the shared automation trigger create payload.
 type AutomationTriggerCreateParams struct {
 	TargetInstanceScope string            `json:"target_instance_scope,omitempty"`
 	Scope               Scope             `json:"scope"`
@@ -117,6 +133,7 @@ type AutomationTriggerCreateParams struct {
 	WebhookSecretValue  string            `json:"webhook_secret_value,omitempty"`
 }
 
+// AutomationTriggerFireParams injects one extension-originated trigger event.
 type AutomationTriggerFireParams struct {
 	Event       string         `json:"event"`
 	Scope       Scope          `json:"scope"`
@@ -124,6 +141,7 @@ type AutomationTriggerFireParams struct {
 	Payload     map[string]any `json:"payload,omitempty"`
 }
 
+// AutomationTriggerPostFirePayload is delivered after a trigger fire hands off to a session.
 type AutomationTriggerPostFirePayload struct {
 	ProfileID   string `json:"profile_id,omitempty"`
 	TriggerID   string `json:"trigger_id"`
@@ -135,6 +153,7 @@ type AutomationTriggerPostFirePayload struct {
 	SessionID   string `json:"session_id,omitempty"`
 }
 
+// AutomationTriggerPreFirePayload is delivered before a trigger fire dispatches.
 type AutomationTriggerPreFirePayload struct {
 	ProfileID   string         `json:"profile_id,omitempty"`
 	TriggerID   string         `json:"trigger_id"`
@@ -147,12 +166,14 @@ type AutomationTriggerPreFirePayload struct {
 	Attempt     int            `json:"attempt,omitempty"`
 }
 
+// AutomationTriggerRunsParams filters run history for one automation trigger.
 type AutomationTriggerRunsParams struct {
 	ID     string    `json:"id"`
 	Status RunStatus `json:"status,omitempty"`
 	Limit  int       `json:"limit,omitempty"`
 }
 
+// AutomationTriggerUpdateParams patches one automation trigger definition by id.
 type AutomationTriggerUpdateParams struct {
 	ID                  string            `json:"id"`
 	TargetInstanceScope *string           `json:"target_instance_scope,omitempty"`
@@ -169,6 +190,7 @@ type AutomationTriggerUpdateParams struct {
 	WebhookSecretValue  *string           `json:"webhook_secret_value,omitempty"`
 }
 
+// AutomationTriggersParams filters visible automation triggers.
 type AutomationTriggersParams struct {
 	Scope       Scope  `json:"scope,omitempty"`
 	WorkspaceID string `json:"workspace_id,omitempty"`
@@ -179,11 +201,13 @@ type AutomationTriggersParams struct {
 	Limit       int    `json:"limit,omitempty"`
 }
 
+// AutomationTriggersResult is one bounded page of redacted extension-visible automation triggers.
 type AutomationTriggersResult struct {
 	Triggers []Trigger                `json:"triggers"`
 	Page     CountedCursorPagePayload `json:"page"`
 }
 
+// AutonomyMatcher narrows autonomy hooks by task, coordinator, and spawn correlation fields.
 type AutonomyMatcher struct {
 	TaskID               string `json:"task_id,omitempty"`
 	RunID                string `json:"run_id,omitempty"`
@@ -199,12 +223,15 @@ type AutonomyMatcher struct {
 	ReleaseReason        string `json:"release_reason,omitempty"`
 }
 
+// AutonomyObservationPatch captures optional labels for committed autonomy lifecycle events.
 type AutonomyObservationPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
 
+// BackendKind identifies the executable backend class.
 type BackendKind string
 
+// BackendRef binds a descriptor to its executable backend.
 type BackendRef struct {
 	Kind                 BackendKind `json:"kind"`
 	ExtensionID          string      `json:"extension_id,omitempty"`
@@ -215,4 +242,5 @@ type BackendRef struct {
 	RequiresCapabilities []string    `json:"requires_capabilities,omitempty"`
 }
 
+// Badge is the canonical user-facing session status token.
 type Badge string

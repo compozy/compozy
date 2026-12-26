@@ -1,6 +1,13 @@
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/loops";
+import { useCallback } from "react";
 import { useSelector } from "@xstate/store-react";
+import {
+  retainedDraftKey,
+  retainedEditorDraft,
+  useRetainedEditorDraft,
+  type RetainedDraftPolicy,
+} from "@/systems/agent";
 import { useStoreBinding } from "@/hooks/use-store-binding";
 
 import type { EditorEdge, EditorNode } from "../lib/codec";
@@ -9,7 +16,8 @@ import type { NodeFieldEdit } from "../lib/loop-editor-draft";
 import type { PaletteItem } from "../lib/loop-palette";
 import type { LoopDefinition, LoopDetail, ValidateLoopResult } from "../types";
 import {
-  loopEditorLogic,
+  createLoopEditorLogic,
+  type LoopEditorState,
   type LoopEditorSidebarTab,
   type LoopEditorView,
   type LoopPositionAnnotation,
@@ -17,10 +25,31 @@ import {
 
 export type { LoopEditorSidebarTab, LoopEditorView };
 
+const draftPolicy: RetainedDraftPolicy<LoopEditorState> = {
+  isDirty: state => state.isDirty || state.positionsDirty,
+  isBusy: state =>
+    state.pendingPositionsGeneration !== null || state.pendingPublishGeneration !== null,
+  idle: state => ({
+    ...state,
+    automaticValidationRevision: null,
+    pendingPositionsGeneration: null,
+    pendingPublishGeneration: null,
+    pendingValidationGeneration: null,
+  }),
+};
+
 export function useLoopEditorState(scopeKey: string) {
   const locale = useLocale();
-  const { store } = useStoreBinding(scopeKey, () => loopEditorLogic.createStore(undefined));
+  const draftKey = retainedDraftKey("loop-editor", scopeKey);
+  const { store, replace } = useStoreBinding(scopeKey, () =>
+    createLoopEditorLogic(retainedEditorDraft<LoopEditorState>(draftKey)).createStore(undefined)
+  );
+  const { forget } = useRetainedEditorDraft(draftKey, store, draftPolicy, replace);
   const context = useSelector(store, state => state.context);
+  const hasPendingEdits = useCallback(
+    () => draftPolicy.isDirty(store.getSnapshot().context),
+    [store]
+  );
   let publishError = context.publishError;
   if (context.publishFailureKind === "rejected") {
     const errorCount = context.publishRejectedIssues.filter(isBlockingIssue).length;
@@ -33,6 +62,13 @@ export function useLoopEditorState(scopeKey: string) {
   }
 
   return {
+    guard: {
+      dirty: draftPolicy.isDirty(context),
+      hasPendingEdits,
+      resourceKey: draftKey,
+      revision: `${context.structuralRevision}:${context.positionsGeneration}`,
+      onDiscard: forget,
+    },
     baseDefinition: context.baseDefinition,
     busy:
       context.pendingPositionsGeneration !== null ||

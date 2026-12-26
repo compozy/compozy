@@ -4,8 +4,10 @@ package contracts
 
 import "time"
 
+// WindowManagerObservationPatch is the no-op patch surface for durable observations.
 type WindowManagerObservationPatch struct{}
 
+// WindowManagerTabActivatedPayload observes one durable topology mutation.
 type WindowManagerTabActivatedPayload struct {
 	Event       HookEvent            `json:"event"`
 	Timestamp   time.Time            `json:"timestamp"`
@@ -18,6 +20,7 @@ type WindowManagerTabActivatedPayload struct {
 	Origin      string               `json:"origin,omitempty"`
 }
 
+// WindowManagerTabSplitPayload observes one durable topology mutation.
 type WindowManagerTabSplitPayload struct {
 	Event       HookEvent            `json:"event"`
 	Timestamp   time.Time            `json:"timestamp"`
@@ -30,6 +33,7 @@ type WindowManagerTabSplitPayload struct {
 	Origin      string               `json:"origin,omitempty"`
 }
 
+// WindowManagerTabUnsplitPayload observes one durable topology mutation.
 type WindowManagerTabUnsplitPayload struct {
 	Event       HookEvent            `json:"event"`
 	Timestamp   time.Time            `json:"timestamp"`
@@ -42,6 +46,7 @@ type WindowManagerTabUnsplitPayload struct {
 	Origin      string               `json:"origin,omitempty"`
 }
 
+// WindowManagerWindowClosedPayload observes one durable topology mutation.
 type WindowManagerWindowClosedPayload struct {
 	Event       HookEvent            `json:"event"`
 	Timestamp   time.Time            `json:"timestamp"`
@@ -54,6 +59,7 @@ type WindowManagerWindowClosedPayload struct {
 	Origin      string               `json:"origin,omitempty"`
 }
 
+// WindowManagerWindowMovedPayload observes one durable topology mutation.
 type WindowManagerWindowMovedPayload struct {
 	Event       HookEvent            `json:"event"`
 	Timestamp   time.Time            `json:"timestamp"`
@@ -66,6 +72,7 @@ type WindowManagerWindowMovedPayload struct {
 	Origin      string               `json:"origin,omitempty"`
 }
 
+// WindowManagerWindowOpenedPayload observes one durable topology mutation.
 type WindowManagerWindowOpenedPayload struct {
 	Event       HookEvent            `json:"event"`
 	Timestamp   time.Time            `json:"timestamp"`
@@ -78,6 +85,7 @@ type WindowManagerWindowOpenedPayload struct {
 	Origin      string               `json:"origin,omitempty"`
 }
 
+// WorkSignal is ephemeral evidence of work; it never enters session persistence.
 type WorkSignal struct {
 	HeldReason     string         `json:"held_reason,omitempty"`
 	HeldInstanceID string         `json:"held_instance_id,omitempty"`
@@ -86,6 +94,7 @@ type WorkSignal struct {
 	Ref            string         `json:"ref,omitempty"`
 }
 
+// WorkSignalKind names the authoritative sources allowed to defer inactivity stops.
 type WorkSignalKind string
 
 type WorkspaceID string

@@ -35,6 +35,8 @@ O armazenamento responsável ou o daemon dispara os hooks do ciclo de vida da ex
 | `loop.execution.completed`       | Uma execução de Loop termina com sucesso                                                        | **Sim**              | Apenas observação                                   |
 | `loop.execution.failed`          | Uma execução de Loop falha                                                                      | **Sim**              | Apenas observação                                   |
 
+O daemon emite `loop.execution.enqueued` uma vez para cada reserva confirmada. Isso inclui coordenadores, workers recuperados e continuações de Goals. Reutilizar ou desfazer uma reserva não emite o evento.
+
 Os payloads de `loop.execution.*` incluem `profile_id`, `workspace_id`, `execution_id`, `loop_run_id`, `loop_name`, `node_id`, `kind`, `attempt`, `session_id`, `agent_name` e metadados de autor e origem. Os payloads de hooks nunca incluem tokens brutos de reivindicação. Uma recusa de `loop.execution.pre_claim` mantém a execução na fila até a próxima ativação por inclusão na fila, reinserção do nó ou recuperação na inicialização.
 
 ## Efeito de uma recusa

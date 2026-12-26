@@ -26,12 +26,24 @@ export interface GridProps {
   pagination?: {
     hasMore: boolean;
     pageSize?: number;
-    onLoadMore?: () => void | Promise<unknown>;
+    onLoadMore?: (context: { signal: AbortSignal }) => void | Promise<unknown>;
   };
   columns?: number;
-  onSearchTextChange?: (value: string, eventCount: number) => void | Promise<void>;
-  onChipToggle?: (chip: string | null, eventCount: number) => void | Promise<void>;
-  onSelectionChange?: (itemID: string, eventCount: number) => void | Promise<void>;
+  onSearchTextChange?: (
+    value: string,
+    eventCount: number,
+    context: { signal: AbortSignal }
+  ) => void | Promise<void>;
+  onChipToggle?: (
+    chip: string | null,
+    eventCount: number,
+    context: { signal: AbortSignal }
+  ) => void | Promise<void>;
+  onSelectionChange?: (
+    itemID: string,
+    eventCount: number,
+    context: { signal: AbortSignal }
+  ) => void | Promise<void>;
 }
 
 export interface GridSectionProps {

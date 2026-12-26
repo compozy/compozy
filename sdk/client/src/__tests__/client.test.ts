@@ -9,7 +9,7 @@ import {
   CompozyUnavailableError,
 } from "../errors.js";
 import { discover as browserDiscover } from "../browser-discovery.js";
-import type { OperationResponse } from "../operation-types.js";
+import type { OperationRequestBody, OperationResponse } from "../operation-types.js";
 import type {
   SourceStatus,
   HeartbeatSourceStatus,
@@ -299,6 +299,71 @@ describe("prompt", () => {
     expect(requests[0]!.headers.get("Authorization")).toBe("Bearer cpz_app_test");
     expect(requests[0]!.headers.get("X-Compozy-Client-ID")).toBe("my-app");
   });
+
+  it("includes uploaded references, annotations and scoped runtime choices", async () => {
+    const { client, requests } = await connected(() => Response.json({ prompt: accepted }));
+    const attachment = {
+      id: "a",
+      bytes: 4,
+      height: 0,
+      width: 0,
+      kind: "file",
+      mime_type: "text/plain",
+      name: "a.txt",
+      sha256: "digest",
+    };
+    const upload = { ...attachment, created_at: "2026-01-01" };
+    const annotation = {
+      id: "mark",
+      kind: "element",
+      comment: "fix",
+      page_title: "Title",
+      page_url: "https://example.org",
+      tab_id: "tab",
+      target_summary: "target",
+    };
+    await client.promptResponse({
+      ...promptInput,
+      attachments: [upload],
+      browserAnnotations: [annotation],
+      runtime: { provider: "codex" },
+      inReplyTo: "request",
+      supersede: true,
+      profile: "team+one",
+    });
+    expect(new URL(requests[0]!.url).searchParams.get("profile")).toBe("team+one");
+    const body: unknown = await requests[0]!.json();
+    expect(body).toHaveProperty("attachments", [attachment]);
+    expect(body).toMatchObject({
+      browser_annotations: [annotation],
+      runtime: { provider: "codex" },
+      in_reply_to: "request",
+      supersede: true,
+    });
+    expectTypeOf<keyof OperationRequestBody<"sendSessionPrompt">>().toEqualTypeOf<
+      | "attachments"
+      | "browser_annotations"
+      | "runtime"
+      | "supersede"
+      | "in_reply_to"
+      | "message"
+      | "message_id"
+      | "mode"
+      | "expected_turn_id"
+      | "idempotency_key"
+      | "messages"
+    >();
+  });
+
+  it.each(["UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"])(
+    "distinguishes %s from a missing daemon",
+    async code => {
+      const { client } = await connected(() => {
+        throw new TypeError("fetch failed", { cause: { code } });
+      });
+      await expect(client.prompt(promptInput)).rejects.toThrow("request timed out");
+    }
+  );
 
   it("preserves one message identity across retries and both prompt helpers", async () => {
     vi.stubGlobal("crypto", undefined);
@@ -637,6 +702,27 @@ describe("events", () => {
     }
     await assertion;
     expect(requests).toHaveLength(20);
+  });
+
+  it("keeps a quiet subscription after twenty healthy connections", async () => {
+    vi.useFakeTimers();
+    const { client, requests } = await connected(() => {
+      if (requests.length === 21) return sse('id: 2\ndata: {"sequence":2}\n\n');
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            setTimeout(() => controller.close(), 30_000);
+          },
+        }),
+        { headers: { "Content-Type": "text/event-stream" } }
+      );
+    });
+    const iterator = client.events("streamSession", { path })[Symbol.asyncIterator]();
+    const first = iterator.next();
+    await vi.advanceTimersByTimeAsync(20 * 30_500);
+    expect((await first).value).toMatchObject({ id: "2" });
+    expect(requests).toHaveLength(21);
+    await iterator.return?.();
   });
 
   it("resets the failure budget and delay after a frame", async () => {

@@ -140,6 +140,7 @@ func (m *Manager) storeSessionHealth(
 	ctx context.Context,
 	previous heartbeat.SessionHealth,
 	health heartbeat.SessionHealth,
+	profileID string,
 ) (heartbeat.SessionHealth, error) {
 	normalized := health.Normalize()
 	if normalized.UpdatedAt.IsZero() {
@@ -155,7 +156,7 @@ func (m *Manager) storeSessionHealth(
 	if err != nil {
 		return heartbeat.SessionHealth{}, fmt.Errorf("session: upsert health for %q: %w", normalized.SessionID, err)
 	}
-	if err := m.dispatchSessionHealthUpdateAfter(ctx, previous, stored); err != nil && m.logger != nil {
+	if err := m.dispatchSessionHealthUpdateAfter(ctx, previous, stored, profileID); err != nil && m.logger != nil {
 		m.logger.Warn(
 			"session: session health hook failed",
 			"session_id", stored.SessionID,

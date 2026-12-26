@@ -1110,6 +1110,23 @@ func addSettingsMCPHeaderPresence(t *testing.T, baseline map[string]any) {
 	}
 }
 
+// The HTTP listener setting is optional and nullable on both general settings operations.
+func addSettingsHTTPEnabled(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	general := nodeAt(t, baseline, "paths", "/api/settings/general")
+	for _, path := range [][]string{
+		{"get", "responses", "200", "content", "application/json", "schema"},
+		{"patch", "requestBody", "content", "application/json", "schema"},
+	} {
+		schema := nodeAt(t, general, path...)
+		properties := nodeAt(t, schema, "properties", "config", "properties", "http", "properties")
+		if _, exists := properties["enabled"]; exists {
+			t.Fatalf("historical %s settings already contain http.enabled", path[0])
+		}
+		properties["enabled"] = map[string]any{"type": "boolean", "nullable": true}
+	}
+}
+
 // The released session_timeout field names v0.10.0, because v0.5.0 shipped without its removal.
 func correctSessionTimeoutRemovalRelease(t *testing.T, baseline map[string]any) {
 	t.Helper()

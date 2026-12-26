@@ -56,16 +56,19 @@ func extensionRuntimeHasRegisteredEntries(
 }
 
 func (d *Daemon) bootServers(ctx context.Context, state *bootState, cleanup *bootCleanup) error {
-	httpServer, err := d.httpFactory(ctx, state.deps)
-	if err != nil {
-		return fmt.Errorf("daemon: create http server: %w", err)
+	cfg := state.currentConfig()
+	var httpServer Server
+	if cfg.HTTP.TCPEnabled() {
+		server, err := d.httpFactory(ctx, state.deps)
+		if err != nil {
+			return fmt.Errorf("daemon: create http server: %w", err)
+		}
+		if err := server.Start(ctx); err != nil {
+			return fmt.Errorf("daemon: start http server: %w", err)
+		}
+		cleanup.add(server.Shutdown)
+		httpServer = server
 	}
-	if err := httpServer.Start(ctx); err != nil {
-		return fmt.Errorf("daemon: start http server: %w", err)
-	}
-	cleanup.add(func(ctx context.Context) error {
-		return httpServer.Shutdown(ctx)
-	})
 
 	udsServer, err := d.udsFactory(ctx, state.deps)
 	if err != nil {
@@ -78,7 +81,7 @@ func (d *Daemon) bootServers(ctx context.Context, state *bootState, cleanup *boo
 		return udsServer.Shutdown(ctx)
 	})
 
-	cfg := state.currentConfig()
+	host, port := cfg.HTTP.Endpoint(resolveDaemonPort(cfg.HTTP.Port, httpServer))
 	// A client reads this path from its own working directory.
 	socket, err := compozyconfig.ResolvePath(cfg.Daemon.Socket)
 	if err != nil {
@@ -86,9 +89,9 @@ func (d *Daemon) bootServers(ctx context.Context, state *bootState, cleanup *boo
 	}
 	info := Info{
 		Socket:         socket,
-		HTTPHost:       cfg.HTTP.Host,
+		HTTPHost:       host,
 		PID:            d.pid(),
-		Port:           resolveDaemonPort(cfg.HTTP.Port, httpServer),
+		Port:           port,
 		StartedAt:      state.startedAt,
 		ServiceRestart: true,
 	}

@@ -2,15 +2,17 @@ import * as m from "@compozy/i18n/messages/loops";
 import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
 import { ReactFlowProvider } from "@xyflow/react";
+import { useRouter } from "@tanstack/react-router";
+import { useUnsavedGuard, type UseUnsavedGuardOptions } from "@/systems/agent";
 
 import { cn, Empty, useTopbarSlot, type TopbarSlotValue } from "@compozy/ui";
 
-import { useWorktrees, type WorktreePayload } from "@/systems/workspace";
+import type { WorktreePayload } from "@/systems/workspace";
 
 import { useLoopEditor, type UseLoopEditorResult } from "../../hooks/use-loop-editor";
 import { useLoopEditorReadyActions } from "../../hooks/use-loop-editor-ready-actions";
 import { useLoopFork } from "../../hooks/use-loop-fork";
-import { useLoopConfig } from "../../hooks/use-loops";
+import { useLoopEditorEnvironment } from "../../hooks/use-loop-editor-environment";
 import type { LoopDefinition, LoopDetail, LoopEnvironmentSpec } from "../../types";
 import { LoopEditorCanvas } from "./loop-editor-canvas";
 import { LoopEditorConnectionPicker } from "./loop-editor-connection-picker";
@@ -42,6 +44,10 @@ type ReadyEditor = UseLoopEditorResult & {
   definition: LoopDefinition;
 };
 
+function LoopEditorGuard(options: UseUnsavedGuardOptions) {
+  return useUnsavedGuard(options).confirmDialog;
+}
+
 export function LoopEditor({
   workspaceId,
   name,
@@ -51,12 +57,10 @@ export function LoopEditor({
 }: LoopEditorProps) {
   const locale = useLocale();
 
+  const router = useRouter({ warn: false });
   const editor = useLoopEditor(workspaceId, name, onPublished, liveDataEnabled);
-  const config = useLoopConfig(workspaceId, name, Boolean(workspaceId) && liveDataEnabled);
+  const { config, worktrees } = useLoopEditorEnvironment(workspaceId, name, liveDataEnabled);
   const forkState = useLoopFork(workspaceId, name);
-  const worktrees = useWorktrees(workspaceId, {
-    enabled: Boolean(workspaceId) && liveDataEnabled,
-  });
   const readyEditor: ReadyEditor | null =
     editor.status === "ready" && editor.loop && editor.definition
       ? { ...editor, loop: editor.loop, definition: editor.definition }
@@ -111,6 +115,7 @@ export function LoopEditor({
 
   return (
     <ReactFlowProvider>
+      {router && <LoopEditorGuard {...editor.guard} entityName={name} />}
       <LoopEditorReady
         editor={readyEditor}
         fork={forkState}

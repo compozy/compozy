@@ -26,13 +26,16 @@ type Effect struct {
 	PickFiles *PickFilesEffect `json:"pick_files,omitempty"`
 }
 
+// EffectResult correlates a host effect result with the originating effect.
 type EffectResult struct {
 	EffectID string          `json:"effect_id"`
 	Payload  json.RawMessage `json:"payload,omitempty"`
 }
 
+// Effort identifies one provider-advertised model reasoning level.
 type Effort string
 
+// EmptyResult is the empty JSON-RPC result for methods without payloads.
 type EmptyResult struct{}
 
 type EmptyState struct {
@@ -43,10 +46,12 @@ type EmptyState struct {
 
 type ErrorCode string
 
+// EventPostRecordPatch captures the optional observation patch surface for event hooks.
 type EventPostRecordPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
 
+// EventPostRecordPayload is shared by event pre/post-record hooks.
 type EventPostRecordPayload struct {
 	Event           HookEvent       `json:"event"`
 	Timestamp       time.Time       `json:"timestamp"`
@@ -72,10 +77,12 @@ type EventPostRecordPayload struct {
 	Content         json.RawMessage `json:"content,omitempty"`
 }
 
+// EventPreRecordPatch captures the optional observation patch surface for event hooks.
 type EventPreRecordPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
 
+// EventPreRecordPayload is shared by event pre/post-record hooks.
 type EventPreRecordPayload struct {
 	Event           HookEvent       `json:"event"`
 	Timestamp       time.Time       `json:"timestamp"`
@@ -101,10 +108,12 @@ type EventPreRecordPayload struct {
 	Content         json.RawMessage `json:"content,omitempty"`
 }
 
+// EventRecordPatch captures the optional observation patch surface for event hooks.
 type EventRecordPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
 
+// EventRecordPayload is shared by event pre/post-record hooks.
 type EventRecordPayload struct {
 	Event           HookEvent       `json:"event"`
 	Timestamp       time.Time       `json:"timestamp"`
@@ -130,12 +139,17 @@ type EventRecordPayload struct {
 	Content         json.RawMessage `json:"content,omitempty"`
 }
 
+// ExtensionCommandGroupSpec declares a presentation-only command group.
 type ExtensionCommandGroupSpec struct {
 	Path    string `json:"path"`
 	Summary string `json:"summary"`
 	Profile string `json:"profile,omitempty"`
 }
 
+/*
+ExtensionCommandSpec presents an extension tool as an operator-facing command.
+Execution still flows through the canonical tool runtime.
+*/
 type ExtensionCommandSpec struct {
 	Verb    string            `json:"verb"`
 	Summary string            `json:"summary"`
@@ -157,6 +171,7 @@ type ExtensionComponentListItem struct {
 
 type ExtensionComponentStatus string
 
+// ExtensionManifestSummary is the stable authoring-facing subset of a validated manifest.
 type ExtensionManifestSummary struct {
 	TranscriptComponents []ExtensionComponentListItem `json:"transcript_components,omitempty"`
 	Name                 string                       `json:"name"`
@@ -167,15 +182,18 @@ type ExtensionManifestSummary struct {
 	Permissions          []string                     `json:"permissions"`
 }
 
+// ExtensionProvideToolsResponse is the extension host runtime descriptor response.
 type ExtensionProvideToolsResponse struct {
 	Tools []ExtensionToolRuntimeDescriptor `json:"tools"`
 }
 
+// ExtensionSessionTurn describes the latest actual prompt turn of a session.
 type ExtensionSessionTurn struct {
 	ID    string `json:"id"`
 	State string `json:"state"`
 }
 
+// ExtensionToolCallRequest is the extension host call request.
 type ExtensionToolCallRequest struct {
 	ToolID           ToolID                       `json:"tool_id"`
 	Handler          string                       `json:"handler"`
@@ -187,10 +205,12 @@ type ExtensionToolCallRequest struct {
 	Input            json.RawMessage              `json:"input"`
 }
 
+// ExtensionToolCallResponse is the extension host call response.
 type ExtensionToolCallResponse struct {
 	Result ToolResult `json:"result"`
 }
 
+// ExtensionToolRuntimeDescriptor is the runtime reconciliation proof for an extension tool.
 type ExtensionToolRuntimeDescriptor struct {
 	Profile             string                `json:"profile,omitempty"`
 	ID                  ToolID                `json:"id"`
@@ -210,6 +230,7 @@ type ExtensionToolRuntimeDescriptor struct {
 	Command             *ExtensionCommandSpec `json:"command,omitempty"`
 }
 
+// ExtensionToolWorkspaceScope is daemon-authenticated invocation context, separate from tool input.
 type ExtensionToolWorkspaceScope struct {
 	ID   string `json:"id"`
 	Root string `json:"root"`

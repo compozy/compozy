@@ -36,3 +36,5 @@ QA impact 2026-12-24: set and unset of `agents.overrides.<agent>.permissions` re
 `lifecycle: "session-rebind"`, `applied: true` and `next_action: "new-session"`. Verify the new level in the
 next session with the same daemon PID. Verify that an open session keeps its level. Repeat with
 `permissions.mode`.
+
+From an agent shell, try to set and remove `permissions.mode`. Both commands must return `agent_override_operator_only` and preserve the previous value.

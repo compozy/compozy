@@ -12289,6 +12289,7 @@ export interface components {
       source_id: string;
       terminal_id?: string;
       title: string;
+      unread_failures?: number;
       workspace_id: string;
       workspace_label: string;
     };
@@ -23939,6 +23940,7 @@ export interface components {
       status?: string;
     };
     SettingsHTTPPayload: {
+      enabled?: boolean | null;
       host: string;
       port: number;
     };
@@ -49077,6 +49079,8 @@ export interface operations {
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
         all_profiles?: boolean;
+        /** @description One-based page of 100 rows. Group failures by automation, profile and workspace. Omit for individual occurrences. */
+        bell_page?: number;
       };
       header?: never;
       path?: never;
@@ -49084,7 +49088,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Exact counts and first 100 rows; snapshot includes every occurrence */
+      /** @description Exact counts and up to 100 rows. The snapshot includes every occurrence. */
       200: {
         headers: {
           [name: string]: unknown;

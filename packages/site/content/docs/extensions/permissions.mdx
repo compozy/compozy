@@ -135,15 +135,14 @@ forward from the highest `sequence`.
 
 The install source decides how much of the declared list can be granted.
 
-| Install source                                 | Persisted tier | Granted permissions                                                                                                       |
-| ---------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Dev link (`compozy extension dev`)             | `workspace`    | Every declared method.                                                                                                    |
-| Local path (`compozy extension install ./dir`) | `user`         | Every declared method.                                                                                                    |
-| Bundled with the daemon                        | `bundled`      | Every declared method.                                                                                                    |
-| Published (`curated`, `github`, `git`)         | `marketplace`  | Only methods inside the read-oriented ceiling below. Everything else is dropped at grant time with a recorded diagnostic. |
+| Install source                                 | Persisted tier | Granted permissions                                                                                         |
+| ---------------------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------- |
+| Dev link (`compozy extension dev`)             | `workspace`    | Every declared method.                                                                                      |
+| Local path (`compozy extension install ./dir`) | `user`         | Every declared method.                                                                                      |
+| Bundled with the daemon                        | `bundled`      | Every declared method.                                                                                      |
+| Published (`curated`, `github`, `git`)         | `marketplace`  | Only methods inside the ceiling below. Everything else is dropped at grant time with a recorded diagnostic. |
 
-The published ceiling is `logs.read`, `observe.read`, `session.read`, `skills.read`, and
-`tool.read`. A published extension that declares `sessions/prompt`, `models/refresh`, or
+The published ceiling is `logs.read`, `observe.read`, `session.read`, `skills.read`, `tool.read`, and `view.write`. Marketplace extensions can request `view/patch` for their own view sessions. A published extension that declares `sessions/prompt`, `models/refresh`, or
 `automation/jobs/create` still installs, but those methods are not granted, and the trust report names each
 dropped request. `session.verdict` is outside this ceiling, so a marketplace installation cannot receive it
 through its default grant. An operator can grant it by installing the extension from a local path or linking
@@ -157,6 +156,11 @@ Design for it: keep the published surface read-oriented, and ship anything that 
 state as a local or workspace-linked extension.
 
 ## Enforcement
+
+The default Host API limit is 10 requests per second per extension, with a burst of 20.
+`view/patch` has a separate limit of 60 requests per second and a burst of 120 in its profile and workspace.
+For `-32002` or `429`, wait for `data.retry_after_ms` before another safe request.
+Only `automation/triggers/create` and `automation/triggers/update` accept the top-level `webhook_secret_value`. Never log it.
 
 Every Host API call is checked against the extension's effective grant at call time. A denied call
 returns the protocol `capability_denied` error with the method name; it does not fall back to a

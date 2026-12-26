@@ -92,6 +92,8 @@ the configured provider key.
 | `AI_GATEWAY_API_KEY` | `vercel-ai-gateway` | unset   | Provider-specific token. | Default CompozyOS-managed credential target for the Vercel AI Gateway wrapper.        |
 | `XAI_API_KEY`        | `xai`               | unset   | Provider-specific token. | Default CompozyOS-managed credential target for the xAI wrapper.                      |
 
+A background daemon receives the same `env:NAME` references and `COMPOZY_VAULT_KEY` as a foreground daemon. Restart helpers preserve them.
+
 `COMPOZY_VAULT_KEY` can override the daemon-local Vault encryption key. When it is unset, CompozyOS creates
 `$COMPOZY_HOME/vault.key` the first time it needs to encrypt or decrypt a vault-backed secret. On Unix,
 CompozyOS creates the file with `0600` permissions. On Windows, filesystem access controls govern access to the file.

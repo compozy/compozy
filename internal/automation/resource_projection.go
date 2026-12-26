@@ -203,7 +203,7 @@ func (m *Manager) BuildTriggerResourceState(
 	}, nil
 }
 
-// ApplyTriggerResourceState atomically swaps the trigger engine and desired trigger catalog.
+// ApplyTriggerResourceState atomically replaces the active registrations and desired trigger catalog.
 func (m *Manager) ApplyTriggerResourceState(ctx context.Context, plan resources.ProjectionPlan) error {
 	if ctx == nil {
 		return errors.New("automation: trigger resource apply context is required")
@@ -268,16 +268,15 @@ func (m *Manager) ApplyTriggerResourceState(ctx context.Context, plan resources.
 		m.mu.Unlock()
 		return errors.Join(ErrManagerNotRunning, m.shutdownRuntimeComponent(ctx, "trigger engine", typed.engine))
 	}
-	oldEngine := m.triggers
-	m.triggers = typed.engine
+	// The live engine owns the event queue for the entire manager runtime.
+	// A new engine would detach pending reservations and observers already resolving a hook session.
+	m.triggers.replaceRegistrations(typed.engine)
 	m.projectedTriggers = nextTriggers
 	m.triggerRevision = typed.revision
 	m.mu.Unlock()
 
-	if oldEngine != nil {
-		if err := m.shutdownRuntimeComponent(ctx, "trigger engine", oldEngine); err != nil {
-			m.logger.Warn("automation.resource.trigger.cleanup_failed", "error", err)
-		}
+	if err := m.shutdownRuntimeComponent(ctx, "trigger engine", typed.engine); err != nil {
+		m.logger.Warn("automation.resource.trigger.cleanup_failed", "error", err)
 	}
 	return nil
 }

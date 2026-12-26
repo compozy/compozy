@@ -229,7 +229,7 @@ func TestManagerSessionHealthHooks(t *testing.T) {
 			EligibleForWake: true,
 			UpdatedAt:       baseAt,
 		}
-		if _, err := h.manager.storeSessionHealth(ctx, heartbeat.SessionHealth{}, idle); err != nil {
+		if _, err := h.manager.storeSessionHealth(ctx, heartbeat.SessionHealth{}, idle, "profile-hook"); err != nil {
 			t.Fatalf("storeSessionHealth(idle) error = %v", err)
 		}
 
@@ -241,7 +241,7 @@ func TestManagerSessionHealthHooks(t *testing.T) {
 		prompting.EligibleForWake = false
 		prompting.IneligibilityReason = string(heartbeat.SessionHealthReasonPromptActive)
 		prompting.UpdatedAt = promptingAt
-		if _, err := h.manager.storeSessionHealth(ctx, idle, prompting); err != nil {
+		if _, err := h.manager.storeSessionHealth(ctx, idle, prompting, "profile-hook"); err != nil {
 			t.Fatalf("storeSessionHealth(prompting) error = %v", err)
 		}
 
@@ -249,7 +249,7 @@ func TestManagerSessionHealthHooks(t *testing.T) {
 		clock.Set(idleAgainAt)
 		idleAgain := idle
 		idleAgain.UpdatedAt = idleAgainAt
-		if _, err := h.manager.storeSessionHealth(ctx, prompting, idleAgain); err != nil {
+		if _, err := h.manager.storeSessionHealth(ctx, prompting, idleAgain, "profile-hook"); err != nil {
 			t.Fatalf("storeSessionHealth(idle again) error = %v", err)
 		}
 
@@ -257,7 +257,7 @@ func TestManagerSessionHealthHooks(t *testing.T) {
 		if got, want := len(payloads), 2; got != want {
 			t.Fatalf("session health hook payloads = %d, want %d: %#v", got, want, payloads)
 		}
-		if payloads[0].SessionID != idle.SessionID ||
+		if payloads[0].SessionID != idle.SessionID || payloads[0].ProfileID != "profile-hook" ||
 			payloads[0].WorkspaceID != h.workspaceID ||
 			payloads[0].Health != string(heartbeat.SessionHealthHealthy) ||
 			!payloads[0].EligibleForWake {
@@ -733,7 +733,12 @@ func TestManagerSessionHealthErrorPaths(t *testing.T) {
 
 		ctx := testutil.Context(t)
 		manager := newHarness(t).manager
-		if _, err := manager.storeSessionHealth(ctx, heartbeat.SessionHealth{}, heartbeat.SessionHealth{}); !errors.Is(
+		if _, err := manager.storeSessionHealth(
+			ctx,
+			heartbeat.SessionHealth{},
+			heartbeat.SessionHealth{},
+			"profile-hook",
+		); !errors.Is(
 			err,
 			heartbeat.ErrInvalidSessionHealth,
 		) {

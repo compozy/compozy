@@ -114,6 +114,8 @@ O próximo produtor pode ler `previous.verdicts.evidence.blocking_issues` em um 
 
 ## Limites, orçamentos e tetos
 
+O Loop verifica os limites de tempo e tokens entre etapas. A etapa atual pode terminar acima do limite.
+
 Cada limite de parada tem um **valor padrão por Loop**. Ele vem da definição, inicializada com [`[loops.defaults.*]`](/docs/loops/dsl-reference#config-defaults). Alguns limites também têm um teto rígido no daemon. A janela de distribuição não tem teto fixo no daemon. O valor positivo obrigatório de `max_fan_out` define a amplitude lógica que o autor permite.
 
 | Limite                      | Chave do contrato                      | Padrão de entrega | Padrão de `watch-source` | Teto do daemon |

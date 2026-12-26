@@ -4,10 +4,12 @@ package contracts
 
 import "time"
 
+// SessionCreateResult returns the created session identifier.
 type SessionCreateResult struct {
 	SessionID string `json:"session_id"`
 }
 
+// SessionDerivationPayload summarizes how a continued, forked, or moved session was seeded.
 type SessionDerivationPayload struct {
 	ForkedFromMoved       bool        `json:"forked_from_moved,omitzero"`
 	Kind                  LineageKind `json:"kind"`
@@ -23,6 +25,7 @@ type SessionDerivationPayload struct {
 	CopyOmittedCount      *int        `json:"copy_omitted_count,omitzero"`
 }
 
+// SessionEvent is the host-visible session or observe event record.
 type SessionEvent struct {
 	Sequence  int64     `json:"sequence,omitempty"`
 	TurnID    string    `json:"turn_id,omitempty"`
@@ -31,6 +34,7 @@ type SessionEvent struct {
 	Data      any       `json:"data,omitempty"`
 }
 
+// SessionEventsParams filters persisted session events.
 type SessionEventsParams struct {
 	WorkspaceID  string    `json:"workspace_id"`
 	SessionID    string    `json:"session_id"`
@@ -45,6 +49,7 @@ type SessionEventsParams struct {
 	Since        time.Time `json:"since,omitzero"`
 }
 
+// SessionFailureHealth is a compact, redacted lifecycle failure row.
 type SessionFailureHealth struct {
 	SessionID       string      `json:"session_id"`
 	AgentName       string      `json:"agent_name,omitempty"`
@@ -57,6 +62,10 @@ type SessionFailureHealth struct {
 	UpdatedAt       time.Time   `json:"updated_at"`
 }
 
+/*
+SessionFailurePayload is the redacted lifecycle failure diagnostic shared by
+session read paths, event streams, and health summaries.
+*/
 type SessionFailurePayload struct {
 	Kind            FailureKind       `json:"kind"`
 	ReasonCode      FailureReasonCode `json:"reason_code,omitempty"`
@@ -64,13 +73,16 @@ type SessionFailurePayload struct {
 	CrashBundlePath string            `json:"crash_bundle_path,omitempty"`
 }
 
+// SessionHealthGetParams identifies an existing session.
 type SessionHealthGetParams struct {
 	WorkspaceID string `json:"workspace_id"`
 	SessionID   string `json:"session_id"`
 }
 
+// SessionHealthIneligibilityReason is the closed reason for wake-ineligible health rows.
 type SessionHealthIneligibilityReason string
 
+// SessionHealthPayload is the metadata-only runtime health row for one session.
 type SessionHealthPayload struct {
 	LifecycleState      State                            `json:"lifecycle_state,omitempty"`
 	Verified            *bool                            `json:"verified,omitempty"`
@@ -91,14 +103,18 @@ type SessionHealthPayload struct {
 	UpdatedAt           time.Time                        `json:"updated_at"`
 }
 
+// SessionHealthResponse wraps one session health read model.
 type SessionHealthResponse struct {
 	Health SessionHealthPayload `json:"health"`
 }
 
+// SessionHealthState describes daemon-owned runtime state for wake eligibility.
 type SessionHealthState string
 
+// SessionHealthStatus classifies metadata-only session health.
 type SessionHealthStatus string
 
+// SessionHealthUpdateAfterPayload is delivered after metadata-only session health changes.
 type SessionHealthUpdateAfterPayload struct {
 	Event               HookEvent `json:"event"`
 	Timestamp           time.Time `json:"timestamp"`
@@ -128,6 +144,7 @@ type SessionHealthUpdateAfterPayload struct {
 	LastError           string    `json:"last_error,omitempty"`
 }
 
+// SessionInput is one durable input waiting for session dispatch.
 type SessionInput struct {
 	Origin          *SessionInputOrigin            `json:"origin,omitempty"`
 	OwnerKind       string                         `json:"owner_kind,omitempty"`
@@ -148,16 +165,19 @@ type SessionInput struct {
 	Runtime         *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
 }
 
+// SessionInputListResult returns pending input in daemon dispatch order.
 type SessionInputListResult struct {
 	Inputs []SessionInput `json:"inputs"`
 }
 
+// SessionInputOrigin is the public sender identity without reply routing or installation details.
 type SessionInputOrigin struct {
 	Kind       string `json:"kind"`
 	Provenance string `json:"provenance,omitempty"`
 	SessionID  string `json:"session_id,omitempty"`
 }
 
+// SessionInputPromoteParams atomically promotes one queued input to fenced steering.
 type SessionInputPromoteParams struct {
 	WorkspaceID    string `json:"workspace_id"`
 	SessionID      string `json:"session_id"`
@@ -168,6 +188,7 @@ type SessionInputPromoteParams struct {
 	ExpectedTurnID string `json:"expected_turn_id"`
 }
 
+// SessionInputReplaceParams atomically replaces one queued input and its durable identity.
 type SessionInputReplaceParams struct {
 	WorkspaceID    string `json:"workspace_id"`
 	SessionID      string `json:"session_id"`
@@ -177,21 +198,25 @@ type SessionInputReplaceParams struct {
 	IdempotencyKey string `json:"idempotency_key"`
 }
 
+// SessionInputResult returns one durable pending input.
 type SessionInputResult struct {
 	Input SessionInput `json:"input"`
 }
 
+// SessionInputTargetParams identifies one durable pending input.
 type SessionInputTargetParams struct {
 	WorkspaceID  string `json:"workspace_id"`
 	SessionID    string `json:"session_id"`
 	QueueEntryID string `json:"queue_entry_id"`
 }
 
+// SessionInputsListParams identifies an existing session.
 type SessionInputsListParams struct {
 	WorkspaceID string `json:"workspace_id"`
 	SessionID   string `json:"session_id"`
 }
 
+// SessionInspectResponse returns detailed health, wake audit, and policy diagnostics.
 type SessionInspectResponse struct {
 	SessionID    string                             `json:"session_id"`
 	Health       SessionHealthPayload               `json:"health"`
@@ -202,6 +227,7 @@ type SessionInspectResponse struct {
 	Diagnostics  []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
 }
 
+// SessionLifecyclePayload is shared by post-create, resume, and stop events.
 type SessionLifecyclePayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -223,6 +249,7 @@ type SessionLifecyclePayload struct {
 	UpdatedAt       time.Time `json:"updated_at"`
 }
 
+// SessionLineagePayload exposes safe parent/child lineage metadata for spawned sessions.
 type SessionLineagePayload struct {
 	ParentSessionID  string                       `json:"parent_session_id,omitempty"`
 	RootSessionID    string                       `json:"root_session_id,omitempty"`

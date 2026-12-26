@@ -16,14 +16,15 @@ const AgentOverridesConfigKey = "overrides"
 
 // AgentOverride replaces selected runtime fields of the effective agent definition with the
 // same name while its prompt, appearance, and every other field keep tracking the source.
-// It is read only from operator-authored config.toml layers; extension and marketplace
-// packages cannot ship config, and native config tools treat the table as a trust root.
+// The operator can replace permissions. An unapproved project can only tighten them.
 type AgentOverride struct {
-	Permissions     string         `toml:"permissions,omitempty"`
-	Provider        string         `toml:"provider,omitempty"`
-	Model           string         `toml:"model,omitempty"`
-	ReasoningEffort string         `toml:"reasoning_effort,omitempty"`
-	Speed           speedpkg.Speed `toml:"speed,omitempty"`
+	// Agent discovery follows config loading. Preserve stricter permissions in the agent file.
+	permissionsCeiling bool
+	Permissions        string         `toml:"permissions,omitempty"`
+	Provider           string         `toml:"provider,omitempty"`
+	Model              string         `toml:"model,omitempty"`
+	ReasoningEffort    string         `toml:"reasoning_effort,omitempty"`
+	Speed              speedpkg.Speed `toml:"speed,omitempty"`
 	// FallbackChain replaces the authored chain as a whole. Nil leaves the authored chain;
 	// a non-nil empty chain (`fallback_chain = []`) clears it.
 	FallbackChain []RoleFallback `toml:"fallback_chain,omitempty"`
@@ -35,12 +36,13 @@ func (o *AgentOverride) isZero() bool {
 }
 
 type agentOverrideOverlay struct {
-	Permissions     *string         `toml:"permissions"`
-	Provider        *string         `toml:"provider"`
-	Model           *string         `toml:"model"`
-	ReasoningEffort *string         `toml:"reasoning_effort"`
-	Speed           *speedpkg.Speed `toml:"speed"`
-	FallbackChain   *[]RoleFallback `toml:"fallback_chain"`
+	permissionsCeiling bool
+	Permissions        *string         `toml:"permissions"`
+	Provider           *string         `toml:"provider"`
+	Model              *string         `toml:"model"`
+	ReasoningEffort    *string         `toml:"reasoning_effort"`
+	Speed              *speedpkg.Speed `toml:"speed"`
+	FallbackChain      *[]RoleFallback `toml:"fallback_chain"`
 }
 
 // agentOverrideFields records which effective runtime fields an override supplied.
@@ -62,7 +64,10 @@ func applyAgentOverrideOverlays(layer map[string]agentOverrideOverlay, dst *map[
 		overlay := layer[name]
 		key := NormalizeAgentName(name)
 		current := (*dst)[key]
-		assignTrimmed(&current.Permissions, overlay.Permissions)
+		if overlay.Permissions != nil {
+			assignTrimmed(&current.Permissions, overlay.Permissions)
+			current.permissionsCeiling = overlay.permissionsCeiling
+		}
 		assignTrimmed(&current.Provider, overlay.Provider)
 		assignTrimmed(&current.Model, overlay.Model)
 		assignTrimmed(&current.ReasoningEffort, overlay.ReasoningEffort)
@@ -182,7 +187,9 @@ func (c *Config) applyAgentOverride(agent AgentDef) (AgentDef, agentOverrideFiel
 		agent.SetSpeed(override.Speed)
 		applied.speed = true
 	}
-	if override.Permissions != "" {
+	mode := cmp.Or(PermissionMode(agent.Permissions), c.Permissions.Mode)
+	withinLimit := !override.permissionsCeiling || PermissionMode(override.Permissions).Rank() <= mode.Rank()
+	if override.Permissions != "" && withinLimit {
 		agent.Permissions, applied.permissions = override.Permissions, true
 	}
 	if override.FallbackChain != nil {

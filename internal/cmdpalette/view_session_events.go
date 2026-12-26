@@ -248,7 +248,8 @@ func (s *Service) tryPublishViewFrame(
 		}
 		if frame.Patch.From != session.currentRevision {
 			return 0, fmt.Errorf(
-				"cmd palette view: patch revision %q does not match %q",
+				"%w: patch revision %q does not match %q",
+				ErrViewRevisionMismatch,
 				frame.Patch.From,
 				session.currentRevision,
 			)

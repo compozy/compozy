@@ -152,15 +152,16 @@ func (d *Daemon) settingsInfoSnapshot() Info {
 func (s *settingsRuntimeSurface) GeneralRuntimeStatus(
 	ctx context.Context,
 ) (settingspkg.DaemonRuntimeStatus, error) {
+	info := s.currentInfo()
+	host, port := s.config.HTTP.Endpoint(info.Port)
 	status := settingspkg.DaemonRuntimeStatus{
 		Available: s.sessions != nil && s.observer != nil,
 		Status:    daemonRuntimeStatusRunning,
 		Socket:    strings.TrimSpace(s.config.Daemon.Socket),
-		HTTPHost:  strings.TrimSpace(s.config.HTTP.Host),
-		HTTPPort:  s.config.HTTP.Port,
+		HTTPHost:  host,
+		HTTPPort:  port,
 	}
 
-	info := s.currentInfo()
 	if info.PID > 0 {
 		status.PID = info.PID
 	} else if s.pid != nil {
@@ -170,9 +171,6 @@ func (s *settingsRuntimeSurface) GeneralRuntimeStatus(
 		status.StartedAt = info.StartedAt
 	} else {
 		status.StartedAt = s.startedAt
-	}
-	if info.Port > 0 {
-		status.HTTPPort = info.Port
 	}
 
 	if !status.Available {
@@ -291,7 +289,7 @@ func (s *settingsRuntimeSurface) InstalledExtensions(
 func (s *settingsRuntimeSurface) TransportParityStatus(
 	context.Context,
 ) (settingspkg.TransportParityStatus, error) {
-	httpMutationsAllowed := settingsHTTPMutationsAllowed(s.config.HTTP.Host)
+	httpMutationsAllowed := s.config.HTTP.TCPEnabled() && settingsHTTPMutationsAllowed(s.config.HTTP.Host)
 	return settingspkg.TransportParityStatus{
 		Known:          true,
 		SettingsHTTP:   httpMutationsAllowed,

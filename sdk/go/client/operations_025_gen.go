@@ -118,6 +118,7 @@ type ListAttentionNotificationsParams struct {
 	AllWorkspaces  *bool   `url:"all_workspaces"`
 	Profile        *string `url:"profile"`
 	AllProfiles    *bool   `url:"all_profiles"`
+	BellPage       *int    `url:"bell_page"`
 }
 
 // ListAttentionNotifications List unread operator notifications across all workspaces and source profiles
@@ -138,6 +139,9 @@ func (c *Client) ListAttentionNotifications(ctx context.Context, params ListAtte
 	}
 	if params.AllProfiles != nil {
 		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if params.BellPage != nil {
+		query.Set("bell_page", strconv.Itoa(*params.BellPage))
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()

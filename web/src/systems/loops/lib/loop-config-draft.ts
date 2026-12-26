@@ -78,7 +78,7 @@ function storedLimitValue(key: LoopOverrideKey, stored: LoopConfig): number | nu
     case "budget_tokens":
       return stored.budget_tokens ?? null;
     case "budget_wall_sec":
-      return stored.budget_wall_sec != null ? Math.round(stored.budget_wall_sec / 60) : null;
+      return stored.budget_wall_sec != null ? stored.budget_wall_sec / 60 : null;
     case "no_progress_window":
       return stored.no_progress_window ?? null;
     case "fan_out_width":
@@ -140,7 +140,7 @@ export function resetConfigDraft(
     checks: defaultCheckStates(descriptors),
     humanGateEnabled: false,
     reattemptStrategy: DEFAULT_REATTEMPT,
-    limits: initialOverrideDraft(effectiveConfig),
+    limits: { ...initialOverrideDraft(effectiveConfig), inheritBudgetPolicy: true },
     environment: null,
   };
 }
@@ -154,16 +154,16 @@ export function buildLoopConfigRequest(
     config: {
       iteration_cap: values.iteration_cap ?? null,
       budget_tokens: values.budget_tokens ?? null,
-      budget_wall_sec: values.budget_wall_sec !== undefined ? values.budget_wall_sec * 60 : null,
+      budget_wall_sec:
+        values.budget_wall_sec !== undefined ? Math.round(values.budget_wall_sec * 60) : null,
       no_progress_window: values.no_progress_window ?? null,
       fan_out_width: values.fan_out_width ?? null,
       gate_max_revisions: values.gate_max_revisions ?? null,
-      budget_on_exceeded: draft.limits.budgetOnExceeded,
+      budget_on_exceeded: draft.limits.inheritBudgetPolicy ? null : draft.limits.budgetOnExceeded,
       human_gate_enabled: draft.humanGateEnabled,
       reattempt_strategy: draft.reattemptStrategy,
       enabled_checks_json: serializeEnabledChecks(descriptors, draft.checks),
-      // `PUT /config` replaces the stored block wholesale, so the environment
-      // default has to ride every save — omitting it would silently unpin it.
+      // A null value restores the inherited environment.
       environment: normalizeLoopEnvironment(draft.environment),
     },
   };

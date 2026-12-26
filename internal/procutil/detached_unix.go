@@ -48,7 +48,7 @@ func spawnDetachedLoggedProcess(
 	}
 
 	process, err := startDetachedProcess(binary, launchArgv(binary, req.Args), &os.ProcAttr{
-		Env:   launchSandbox(req.Sandbox),
+		Env:   req.environment(),
 		Files: []*os.File{stdinFile, logFile, logFile},
 		// A detached daemon must leave the launcher's session as well as its
 		// process group. Setpgid alone still lets an SSH session hang up the

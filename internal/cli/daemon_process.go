@@ -40,10 +40,11 @@ func spawnDetachedDaemonProcess(
 		sandbox = append(sandbox, procutil.InternalAccountTokenEnv+"="+token)
 	}
 	child, err := procutil.SpawnDetachedLoggedProcess(ctx, procutil.DetachedLaunchRequest{
-		Binary:  binary,
-		Args:    []string{daemonDaemonKey, daemonStartKey, "--foreground", "--" + internalChildFlagName},
-		Sandbox: sandbox,
-		LogPath: homePaths.DaemonStdioLogFile,
+		DaemonHandoff: true,
+		Binary:        binary,
+		Args:          []string{daemonDaemonKey, daemonStartKey, "--foreground", "--" + internalChildFlagName},
+		Sandbox:       sandbox,
+		LogPath:       homePaths.DaemonStdioLogFile,
 	})
 	if err != nil {
 		return nil, wrapCLIError("cli: spawn detached daemon", err)

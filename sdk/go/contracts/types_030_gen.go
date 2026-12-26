@@ -7,12 +7,14 @@ import (
 	"time"
 )
 
+// TurnPatch mutates or denies turn-scoped operations.
 type TurnPatch struct {
 	Deny       bool              `json:"deny,omitempty"`
 	DenyReason string            `json:"deny_reason,omitempty"`
 	Labels     map[string]string `json:"labels,omitempty"`
 }
 
+// TurnPayload is shared by turn start and end events.
 type TurnPayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -37,12 +39,14 @@ type TurnPayload struct {
 	UserMessage     string    `json:"user_message,omitempty"`
 }
 
+// TurnStartPatch mutates or denies turn-scoped operations.
 type TurnStartPatch struct {
 	Deny       bool              `json:"deny,omitempty"`
 	DenyReason string            `json:"deny_reason,omitempty"`
 	Labels     map[string]string `json:"labels,omitempty"`
 }
 
+// TurnStartPayload is shared by turn start and end events.
 type TurnStartPayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -67,6 +71,7 @@ type TurnStartPayload struct {
 	UserMessage     string    `json:"user_message,omitempty"`
 }
 
+// ValidationIssue is one positioned extension-package validation diagnostic.
 type ValidationIssue struct {
 	Code     string        `json:"code,omitempty"`
 	Path     string        `json:"path"`
@@ -100,12 +105,14 @@ type ViewChrome struct {
 	OnLoadMore  string      `json:"on_load_more,omitempty"`
 }
 
+// ViewCloseRequest is the extension-facing view/close request.
 type ViewCloseRequest struct {
 	ViewSession string      `json:"view_session"`
 	ProfileLens ProfileLens `json:"profile_lens"`
 	Reason      string      `json:"reason,omitempty"`
 }
 
+// ViewCollection updates one block at the base revision. Range bounds are inclusive sequence numbers.
 type ViewCollection struct {
 	From     string            `json:"from"`
 	Block    string            `json:"block"`
@@ -117,6 +124,7 @@ type ViewCollection struct {
 
 type ViewCollectionOp string
 
+// ViewEvent is the extension-facing view/event request.
 type ViewEvent struct {
 	ViewSession  string        `json:"view_session"`
 	Handler      string        `json:"handler"`
@@ -128,6 +136,7 @@ type ViewEvent struct {
 	EffectResult *EffectResult `json:"effect_result,omitempty"`
 }
 
+// ViewFrame is one full or incremental programmable-view render.
 type ViewFrame struct {
 	ViewSession string           `json:"view_session"`
 	Revision    string           `json:"revision"`
@@ -142,6 +151,7 @@ type ViewFrame struct {
 	Block       *TranscriptBlock `json:"block,omitempty"`
 }
 
+// ViewOpenRequest is the extension-facing view/open request.
 type ViewOpenRequest struct {
 	Session      *PanelSessionContext   `json:"session,omitempty"`
 	Host         *PanelHostCapabilities `json:"host,omitempty"`
@@ -166,6 +176,7 @@ type ViewPatch struct {
 	Ops    []PatchOp `json:"ops"`
 }
 
+// ViewPayload is the frozen v1 view wire shared by declarative and programmable views.
 type ViewPayload struct {
 	Panel    *Panel      `json:"panel,omitempty"`
 	View     string      `json:"view"`
@@ -187,15 +198,18 @@ type Viewport struct {
 	Height   int    `json:"height"`
 }
 
+// Visibility identifies which surfaces may display a descriptor.
 type Visibility string
 
 type Weekday string
 
+// WindowManagerActor identifies the command initiator.
 type WindowManagerActor struct {
 	Kind string `json:"kind,omitempty"`
 	ID   string `json:"id,omitempty"`
 }
 
+// WindowManagerChanges identifies entities changed by one committed command.
 type WindowManagerChanges struct {
 	TabIDs     []string `json:"tab_ids,omitempty"`
 	TabSplit   []string `json:"tab_split,omitempty"`
@@ -206,6 +220,7 @@ type WindowManagerChanges struct {
 	ClientIDs  []string `json:"client_ids,omitempty"`
 }
 
+// WindowManagerDesktopCreatedPayload observes one durable topology mutation.
 type WindowManagerDesktopCreatedPayload struct {
 	Event       HookEvent            `json:"event"`
 	Timestamp   time.Time            `json:"timestamp"`
@@ -218,6 +233,7 @@ type WindowManagerDesktopCreatedPayload struct {
 	Origin      string               `json:"origin,omitempty"`
 }
 
+// WindowManagerDesktopDeletedPayload observes one durable topology mutation.
 type WindowManagerDesktopDeletedPayload struct {
 	Event       HookEvent            `json:"event"`
 	Timestamp   time.Time            `json:"timestamp"`
@@ -230,6 +246,7 @@ type WindowManagerDesktopDeletedPayload struct {
 	Origin      string               `json:"origin,omitempty"`
 }
 
+// WindowManagerLayoutAppliedPayload observes one durable topology mutation.
 type WindowManagerLayoutAppliedPayload struct {
 	Event       HookEvent            `json:"event"`
 	Timestamp   time.Time            `json:"timestamp"`

@@ -13,6 +13,8 @@ import (
 	"github.com/compozy/compozy/internal/windowmanager"
 )
 
+const cmdPaletteToolActor = "cmd_palette"
+
 type cmdPaletteActionExecutor struct {
 	tools          toolspkg.Registry
 	approvalTokens toolspkg.ApprovalTokenIssuer
@@ -262,7 +264,7 @@ func cmdPaletteToolScope(request cmdpalette.ExecutionRequest) toolspkg.Scope {
 	return toolspkg.Scope{
 		ProfileID: string(request.ProfileLens.ID), WorkspaceID: string(request.WorkspaceID),
 		SessionID: approvalSessionID(request.InvocationID),
-		ActorKind: "cmd_palette", Operator: true,
+		ActorKind: cmdPaletteToolActor, Operator: true,
 	}
 }
 

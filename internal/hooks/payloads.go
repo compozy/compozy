@@ -135,6 +135,8 @@ type ControlPatch struct {
 type SessionPreCreatePayload struct {
 	PayloadBase
 	SessionContext
+	// RegisteredWorkspaceID resolves the selector for matching without changing the public patch input.
+	RegisteredWorkspaceID string `json:"-"`
 }
 
 // SessionLifecyclePayload is shared by post-create, resume, and stop events.

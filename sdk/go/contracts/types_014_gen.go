@@ -22,10 +22,13 @@ type LogEntry struct {
 	DurationMS int64     `json:"duration_ms,omitempty"`
 }
 
+// LoginCompletedBy says who answered a completed sign-in request.
 type LoginCompletedBy string
 
+// LoginImportAvailability says if an import can answer a sign-in request.
 type LoginImportAvailability string
 
+// LoopContext carries identifiers shared by loop lifecycle hooks.
 type LoopContext struct {
 	ExecutionID     string `json:"execution_id,omitempty"`
 	ProfileID       string `json:"profile_id,omitempty"`
@@ -47,11 +50,13 @@ type LoopContext struct {
 	OriginRef       string `json:"origin_ref,omitempty"`
 }
 
+// LoopControlPatch denies sync loop control hooks.
 type LoopControlPatch struct {
 	Deny       bool   `json:"deny,omitempty"`
 	DenyReason string `json:"deny_reason,omitempty"`
 }
 
+// LoopExecutionClaimContext carries ownership and identity fields shared across Loop execution hooks.
 type LoopExecutionClaimContext struct {
 	ProfileID   string `json:"profile_id"`
 	WorkspaceID string `json:"workspace_id"`
@@ -69,11 +74,13 @@ type LoopExecutionClaimContext struct {
 	OriginRef   string `json:"origin_ref"`
 }
 
+// LoopExecutionClaimCriteria carries the mutable claim criteria exposed to loop.execution.pre_claim hooks.
 type LoopExecutionClaimCriteria struct {
 	RequiredCapabilities []string `json:"required_capabilities,omitempty"`
 	PriorityMin          int      `json:"priority_min,omitzero"`
 }
 
+// LoopExecutionClaimedPayload is delivered after a Loop execution claim commits.
 type LoopExecutionClaimedPayload struct {
 	Event       HookEvent `json:"event"`
 	Timestamp   time.Time `json:"timestamp"`
@@ -95,6 +102,7 @@ type LoopExecutionClaimedPayload struct {
 	LeaseUntil  time.Time `json:"lease_until"`
 }
 
+// LoopExecutionEnqueuedPayload is delivered after a Loop execution reservation commits.
 type LoopExecutionEnqueuedPayload struct {
 	Event          HookEvent `json:"event"`
 	Timestamp      time.Time `json:"timestamp"`
@@ -116,6 +124,7 @@ type LoopExecutionEnqueuedPayload struct {
 	IdempotencyKey string    `json:"idempotency_key,omitempty"`
 }
 
+// LoopExecutionHealth exposes the operational Loop-execution health view.
 type LoopExecutionHealth struct {
 	Status                 string                      `json:"status"`
 	QueueDepthTotal        int                         `json:"queue_depth_total"`
@@ -127,8 +136,10 @@ type LoopExecutionHealth struct {
 	ByStatus               map[LoopExecutionStatus]int `json:"by_status,omitempty"`
 }
 
+// LoopExecutionKind identifies the Loop execution role persisted in loop_executions.kind.
 type LoopExecutionKind string
 
+// LoopExecutionLeaseExpiredPayload is delivered after an expired Loop execution lease is detected and committed.
 type LoopExecutionLeaseExpiredPayload struct {
 	Event              HookEvent `json:"event"`
 	Timestamp          time.Time `json:"timestamp"`
@@ -155,6 +166,7 @@ type LoopExecutionLeaseExpiredPayload struct {
 	Reason             string    `json:"reason,omitempty"`
 }
 
+// LoopExecutionLeaseExtendedPayload is delivered after a Loop execution lease heartbeat commits.
 type LoopExecutionLeaseExtendedPayload struct {
 	Event       HookEvent `json:"event"`
 	Timestamp   time.Time `json:"timestamp"`
@@ -173,6 +185,7 @@ type LoopExecutionLeaseExtendedPayload struct {
 	TokensUsed  int64     `json:"tokens_used"`
 }
 
+// LoopExecutionLeaseRecoveredPayload is delivered after expired Loop execution lease recovery commits.
 type LoopExecutionLeaseRecoveredPayload struct {
 	Event              HookEvent `json:"event"`
 	Timestamp          time.Time `json:"timestamp"`
@@ -200,6 +213,7 @@ type LoopExecutionLeaseRecoveredPayload struct {
 	RecoveryCount      int64     `json:"recovery_count"`
 }
 
+// LoopExecutionPage describes pagination metadata for execution list reads.
 type LoopExecutionPage struct {
 	Total      int64  `json:"total"`
 	Limit      int    `json:"limit"`
@@ -207,12 +221,14 @@ type LoopExecutionPage struct {
 	NextCursor string `json:"next_cursor"`
 }
 
+// LoopExecutionParams identifies an execution and its owning Loop run.
 type LoopExecutionParams struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	RunID       string `json:"run_id"`
 	ExecutionID string `json:"execution_id"`
 }
 
+// LoopExecutionPreClaimPatch denies or monotonically narrows Loop execution claim criteria.
 type LoopExecutionPreClaimPatch struct {
 	Deny                    bool     `json:"deny,omitempty"`
 	DenyReason              string   `json:"deny_reason,omitempty"`
@@ -220,6 +236,7 @@ type LoopExecutionPreClaimPatch struct {
 	PriorityMin             *int     `json:"priority_min,omitzero"`
 }
 
+// LoopExecutionPreClaimPayload is delivered before a Loop execution claim transaction begins.
 type LoopExecutionPreClaimPayload struct {
 	Event       HookEvent                  `json:"event"`
 	Timestamp   time.Time                  `json:"timestamp"`
@@ -242,6 +259,7 @@ type LoopExecutionPreClaimPayload struct {
 	DenyReason  string                     `json:"deny_reason,omitempty"`
 }
 
+// LoopExecutionRecord is the public list projection of one Loop execution.
 type LoopExecutionRecord struct {
 	ProfileID           string              `json:"profile_id"`
 	WorkspaceID         string              `json:"workspace_id"`
@@ -264,6 +282,7 @@ type LoopExecutionRecord struct {
 	PreviousExecutionID *string             `json:"previous_execution_id"`
 }
 
+// LoopExecutionReleasedPayload is delivered after a Loop execution lease is released.
 type LoopExecutionReleasedPayload struct {
 	Event              HookEvent `json:"event"`
 	Timestamp          time.Time `json:"timestamp"`
@@ -287,6 +306,7 @@ type LoopExecutionReleasedPayload struct {
 	Reason             string    `json:"reason,omitempty"`
 }
 
+// LoopExecutionResponse is the public single-execution inspection projection.
 type LoopExecutionResponse struct {
 	ProfileID           string              `json:"profile_id"`
 	WorkspaceID         string              `json:"workspace_id"`
@@ -313,6 +333,7 @@ type LoopExecutionResponse struct {
 	WorktreeID          *string             `json:"worktree_id"`
 }
 
+// LoopExecutionResultParams reads an exact byte page from an execution result.
 type LoopExecutionResultParams struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	RunID       string `json:"run_id"`
@@ -321,6 +342,10 @@ type LoopExecutionResultParams struct {
 	Limit       int64  `json:"limit,omitempty"`
 }
 
+/*
+LoopExecutionResultResponse is one exact bounded byte page from a Loop execution result.
+Exact byte slicing preserves arbitrary UTF-8 code points across base64 page boundaries.
+*/
 type LoopExecutionResultResponse struct {
 	DataBase64 string `json:"data_base64"`
 	Offset     int64  `json:"offset"`
@@ -329,4 +354,5 @@ type LoopExecutionResultResponse struct {
 	TotalBytes int64  `json:"total_bytes"`
 }
 
+// LoopExecutionStatus is the closed lifecycle state persisted in loop_executions.status.
 type LoopExecutionStatus string

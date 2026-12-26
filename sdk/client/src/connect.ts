@@ -11,6 +11,7 @@ export interface ConnectOptions {
   token?: string;
   home?: string;
   timeoutMs?: number;
+  signal?: AbortSignal;
   fetch?: typeof globalThis.fetch;
   clientId?: string;
   onVersionMismatch?: (versions: { client: string; daemon: string }) => void;
@@ -38,7 +39,9 @@ export async function connect(
   options: ConnectOptions,
   discover: Discovery
 ): Promise<ConnectedState> {
+  options.signal?.throwIfAborted();
   const target = await discover(options);
+  options.signal?.throwIfAborted();
   const timeoutMs = options.timeoutMs ?? 5000;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
     throw new CompozyConfigError("connect timeoutMs must be a positive number.");
@@ -54,6 +57,12 @@ export async function connect(
       return await transport(input, init);
     } catch (cause) {
       if (init?.signal?.aborted || (input instanceof Request && input.signal.aborted)) throw cause;
+      if (transportTimedOut(cause)) {
+        throw new CompozyUnavailableError(
+          "The daemon request timed out. Use a shorter wait interval.",
+          { cause }
+        );
+      }
       throw new CompozyUnavailableError(
         "CompozyOS daemon is unavailable. Run `compozy daemon start`.",
         { cause }
@@ -61,6 +70,8 @@ export async function connect(
     }
   };
   const controller = new AbortController();
+  const abort = () => controller.abort(options.signal?.reason);
+  options.signal?.addEventListener("abort", abort, { once: true });
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(`${target.baseUrl}/api/status/identity`, {
@@ -72,6 +83,8 @@ export async function connect(
     checkVersion(identity.version, options.onVersionMismatch);
     return { baseUrl: target.baseUrl, headers, fetch, daemon: identity };
   } catch (cause) {
+    options.signal?.throwIfAborted();
+    if (cause instanceof CompozyUnavailableError) throw cause;
     if (cause instanceof CompozyApiError || cause instanceof CompozyConfigError) throw cause;
     throw new CompozyUnavailableError(
       "CompozyOS daemon is unavailable. Run `compozy daemon start`.",
@@ -79,7 +92,22 @@ export async function connect(
     );
   } finally {
     clearTimeout(timeout);
+    options.signal?.removeEventListener("abort", abort);
   }
+}
+
+function transportTimedOut(error: unknown): boolean {
+  const visited = new Set<unknown>();
+  while (error && typeof error === "object" && !visited.has(error)) {
+    visited.add(error);
+    if (
+      "code" in error &&
+      (error.code === "UND_ERR_HEADERS_TIMEOUT" || error.code === "UND_ERR_BODY_TIMEOUT")
+    )
+      return true;
+    error = "cause" in error ? error.cause : undefined;
+  }
+  return false;
 }
 
 function decodeIdentity(body: unknown): DaemonIdentity {

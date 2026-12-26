@@ -69,6 +69,10 @@ func (s extensionLifecycleEventStoreSink) summary(
 	if profileID == "" {
 		profileID = store.DefaultProfileID
 	}
+	if event.Type == eventspkg.ExtensionDisabled {
+		s.actorKind = string(actorpkg.KindDaemon)
+		s.actorID = "supervisor"
+	}
 	return daemonEventSummary(store.EventSummary{
 		ProfileID: profileID,
 		Type:      event.Type, Outcome: string(eventspkg.OutcomeFor(event.Type)),

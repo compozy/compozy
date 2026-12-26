@@ -217,11 +217,14 @@ describe("LoopConfigureDialog", () => {
     );
   });
 
-  it("Should clamp a per-loop limit override at its ceiling", () => {
+  it("Should preserve a large iteration cap and clamp the no-progress window", () => {
     renderSheet({ config: null });
     const input = screen.getByTestId("loop-configure-limit-input-iteration_cap");
     fireEvent.change(input, { target: { value: "500" } });
-    expect(input).toHaveValue(100);
+    expect(input).toHaveValue(500);
+    const window = screen.getByTestId("loop-configure-limit-input-no_progress_window");
+    fireEvent.change(window, { target: { value: "50" } });
+    expect(window).toHaveValue(30);
   });
 
   it("Should reset every edit back to the inherited defaults", () => {

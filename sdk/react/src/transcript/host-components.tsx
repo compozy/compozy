@@ -45,7 +45,7 @@ export interface ActionAppearance {
 
 /** A `handler` action. It runs in the extension and exists only while the card is live. */
 export interface ActionProps extends ActionAppearance {
-  onAction: () => void | Promise<void>;
+  onAction: (context: { signal: AbortSignal }) => void | Promise<void>;
 }
 export interface ActionOpenProps extends ActionAppearance {
   url: string;

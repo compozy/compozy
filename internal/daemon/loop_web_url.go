@@ -26,6 +26,9 @@ func (s *daemonLoopAPIService) resolveLoopRunWebEndpoint(
 	if err != nil {
 		return loopRunWebEndpoint{}, fmt.Errorf("daemon: resolve Loop run web URL config: %w", err)
 	}
+	if !cfg.HTTP.TCPEnabled() {
+		return loopRunWebEndpoint{}, nil
+	}
 	host := strings.Trim(strings.TrimSpace(cfg.HTTP.Host), "[]")
 	if host == "" || cfg.HTTP.Port <= 0 {
 		return loopRunWebEndpoint{}, fmt.Errorf(
@@ -36,6 +39,9 @@ func (s *daemonLoopAPIService) resolveLoopRunWebEndpoint(
 }
 
 func (e loopRunWebEndpoint) runURL(runID string) string {
+	if e.host == "" {
+		return ""
+	}
 	rawRunID := strings.TrimSpace(runID)
 	path := fmt.Sprintf(contract.LoopRunWebRoute, rawRunID)
 	rawPath := fmt.Sprintf(contract.LoopRunWebRoute, url.PathEscape(rawRunID))

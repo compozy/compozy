@@ -4,8 +4,10 @@ package contracts
 
 import "time"
 
+// SessionRuntimeRecoveryReason names the failure an automatic recovery is waiting out.
 type SessionRuntimeRecoveryReason string
 
+// SessionRuntimeRecoveryStartedPayload reports one automatic runtime recovery lifecycle event.
 type SessionRuntimeRecoveryStartedPayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -34,6 +36,7 @@ type SessionRuntimeRecoveryStartedPayload struct {
 	FailureDetail   string    `json:"failure_detail,omitempty"`
 }
 
+// SessionRuntimeRecoverySucceededPayload reports one automatic runtime recovery lifecycle event.
 type SessionRuntimeRecoverySucceededPayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -62,6 +65,7 @@ type SessionRuntimeRecoverySucceededPayload struct {
 	FailureDetail   string    `json:"failure_detail,omitempty"`
 }
 
+// SessionRuntimeSelectionPayload is the extension-owned wire shape for a durable runtime choice.
 type SessionRuntimeSelectionPayload struct {
 	Provider        string                    `json:"provider"`
 	Model           string                    `json:"model,omitempty"`
@@ -70,6 +74,7 @@ type SessionRuntimeSelectionPayload struct {
 	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
 }
 
+// SessionRuntimeSetParams durably selects the default runtime for future prompts.
 type SessionRuntimeSetParams struct {
 	WorkspaceID      string                         `json:"workspace_id"`
 	SessionID        string                         `json:"session_id"`
@@ -77,10 +82,13 @@ type SessionRuntimeSetParams struct {
 	ExpectedRevision *int64                         `json:"expected_revision"`
 }
 
+// SessionRuntimeStatus is the persisted lifecycle of a logical session's ACP binding.
 type SessionRuntimeStatus string
 
+// SessionRuntimeTransition identifies the most recent successful binding strategy.
 type SessionRuntimeTransition string
 
+// SessionSoulRefreshParams refreshes one session's Soul snapshot through managed CAS.
 type SessionSoulRefreshParams struct {
 	WorkspaceID    string `json:"workspace_id"`
 	SessionID      string `json:"session_id"`
@@ -88,11 +96,13 @@ type SessionSoulRefreshParams struct {
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }
 
+// SessionSoulRefreshRequest refreshes an idle session Soul snapshot through body-level CAS.
 type SessionSoulRefreshRequest struct {
 	ExpectedDigest string `json:"expected_digest"`
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }
 
+// SessionStatus is the detailed host-visible session status shape.
 type SessionStatus struct {
 	SessionID   string                `json:"session_id"`
 	Name        string                `json:"name,omitempty"`
@@ -108,11 +118,13 @@ type SessionStatus struct {
 	UpdatedAt   time.Time             `json:"updated_at"`
 }
 
+// SessionStatusGetParams identifies an existing session.
 type SessionStatusGetParams struct {
 	WorkspaceID string `json:"workspace_id"`
 	SessionID   string `json:"session_id"`
 }
 
+// SessionStatusResponse returns compact session status plus wake eligibility.
 type SessionStatusResponse struct {
 	Diagnostics         []DiagnosticItem                 `json:"diagnostics,omitempty"`
 	ReplyWatches        []ReplyWatchPayload              `json:"reply_watches,omitempty"`
@@ -159,6 +171,7 @@ type SessionSummary struct {
 	CreatedAt  time.Time             `json:"created_at"`
 }
 
+// SessionTargetParams identifies an existing session.
 type SessionTargetParams struct {
 	WorkspaceID string `json:"workspace_id"`
 	SessionID   string `json:"session_id"`
@@ -170,6 +183,7 @@ type SessionTurnUsage struct {
 	TotalTokens int64  `json:"total_tokens"`
 }
 
+// SessionUsage is the host-visible token aggregate for one session.
 type SessionUsage struct {
 	InputTokens      *int64   `json:"input_tokens,omitempty"`
 	OutputTokens     *int64   `json:"output_tokens,omitempty"`
@@ -193,6 +207,7 @@ type SessionUsageTurns struct {
 	TurnIDs   []string `json:"turn_ids"`
 }
 
+// SessionUsageWindow selects completed usage receipts in [from, to).
 type SessionUsageWindow struct {
 	SessionID string `json:"session_id"`
 	From      string `json:"from"`

@@ -32,24 +32,8 @@ func (g *LoopRepo) ReconcileLoopCoordinatorsOnBoot(
 	}
 	now = g.normalizeLoopCoordinatorReconcileTime(now)
 
-	enqueued := make([]execution.Execution, 0)
-	if err := g.withImmediateTransaction(
-		ctx,
-		"reconcile loop coordinators on boot",
-		func(exec globalSQLExecutor) error {
-			recovered, err := g.reconcileMissingRunningLoopCoordinators(ctx, exec, normalizedOrigin, now)
-			if err != nil {
-				return err
-			}
-			enqueued = append(enqueued, recovered...)
-			promoted, err := g.promoteQueuedLoopCoordinators(ctx, exec, normalizedOrigin, now)
-			if err != nil {
-				return err
-			}
-			enqueued = append(enqueued, promoted...)
-			return nil
-		},
-	); err != nil {
+	enqueued, err := g.reconcileLoopCoordinators(ctx, "", normalizedOrigin, now)
+	if err != nil {
 		return nil, err
 	}
 	watchEventsExecs, err := g.EnqueueWatchEventsGapWakes(ctx, normalizedOrigin, now)
@@ -60,6 +44,52 @@ func (g *LoopRepo) ReconcileLoopCoordinatorsOnBoot(
 	if err != nil {
 		// The Loop maintenance repeats this scan, so one broken subscription must not stop the daemon start.
 		slog.WarnContext(ctx, "globaldb: watch-events gap scan failed on boot", "error", err)
+	}
+	return enqueued, nil
+}
+
+// ResumeProfileLoops repairs only the runs of the profile that became active.
+func (g *LoopRepo) ResumeProfileLoops(ctx context.Context, profileID string) error {
+	if err := g.checkReady(ctx, "resume profile loops"); err != nil {
+		return err
+	}
+	if strings.TrimSpace(profileID) == "" {
+		return fmt.Errorf("%w: profile_id is required", execution.ErrValidation)
+	}
+	_, err := g.reconcileLoopCoordinators(ctx, profileID, loopCoordinatorStartOrigin(), g.now())
+	return err
+}
+
+func (g *LoopRepo) reconcileLoopCoordinators(
+	ctx context.Context,
+	profileID string,
+	origin actor.Origin,
+	now time.Time,
+) ([]execution.Execution, error) {
+	var enqueued []execution.Execution
+	err := g.withImmediateTransaction(ctx, "reconcile loop coordinators", func(exec globalSQLExecutor) error {
+		missing, err := loopRunsMissingActiveCoordinator(ctx, exec, profileID)
+		if err != nil {
+			return err
+		}
+		queued, err := queuedLoopRunsReadyForPromotion(ctx, exec, profileID)
+		if err != nil {
+			return err
+		}
+		enqueued = make([]execution.Execution, 0, len(missing)+len(queued))
+		for _, candidate := range append(missing, queued...) {
+			created, added, err := g.recoverLoopCandidate(ctx, exec, candidate, origin, now)
+			if err != nil {
+				return err
+			}
+			if added {
+				enqueued = append(enqueued, created)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return enqueued, nil
 }

@@ -39,6 +39,8 @@ they remain dormant and can become active if that old profile name is created ag
 Archive preserves owned work. It blocks while sessions are running or other guarded work is in flight,
 pauses active automations, and freezes queued runs. Unarchive makes the profile selectable again and
 restores frozen work; automations that were paused stay paused until explicitly enabled.
+The daemon resumes unfinished Loops in that profile without a restart.
+If Loop recovery fails, the profile stays active. Run `compozy profile unarchive finance` again to retry recovery without duplicating work.
 
 Delete is intentionally narrower than archive. It succeeds only when the profile owns no work, presents a
 complete removal summary, sweeps remembered selections, and frees the name. `default` cannot be renamed,

@@ -2179,6 +2179,7 @@ export interface ExtensionToolRuntimeDescriptor {
 
 export interface DescribeHookEvent {
   event: HookEvent;
+  handler?: boolean;
   profile?: string;
 }
 

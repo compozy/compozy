@@ -1,6 +1,8 @@
 package monitor
 
 import (
+	"github.com/compozy/compozy/internal/retry"
+
 	"context"
 	"errors"
 	"reflect"
@@ -103,14 +105,7 @@ func (v *pullRequestView) wakeAt(now time.Time, run *pullRequestRun) time.Time {
 }
 
 func (s *Service) sleepUntil(ctx context.Context, wake time.Time) bool {
-	timer := time.NewTimer(max(wake.Sub(s.now()), 0))
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
+	return retry.WaitWallClock(ctx, wake.Round(0).Sub(s.now())) == nil
 }
 
 func (s *Service) applyPullRequestObservation(ctx context.Context, item *entry, obs PullRequestObservation) bool {

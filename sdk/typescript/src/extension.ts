@@ -1,3 +1,4 @@
+import { ExtensionHooks, type HookHandler, type HookOptions } from "./extension-hooks.js";
 import { ExtensionSessionPanels, type PanelHandlers } from "./session-panel.js";
 import {
   ExtensionHeartbeatSources,
@@ -24,7 +25,8 @@ import type {
   JSONValue,
   ShutdownResponse,
 } from "./types.js";
-import { StdioTransport, type TransportLike } from "./transport.js";
+import { ExtensionLifecycle } from "./extension-lifecycle.js";
+import { StdioTransport, TransportClosedError, type TransportLike } from "./transport.js";
 import { dispatchSessionChange, SESSION_CHANGED_METHOD } from "./session-subscriber.js";
 import { PROVIDE_TOOLS_METHOD, TOOLS_CALL_METHOD, isToolProviderMethod } from "./capabilities.js";
 import {
@@ -66,6 +68,7 @@ import type {
   ExtensionSession,
   ExtensionToolHandler,
   ExtensionToolOptions,
+  CloseCallback,
   ReadyCallback,
   RegisteredTool,
 } from "./extension-contract.js";
@@ -78,6 +81,7 @@ export class Extension {
   private readonly components = new ExtensionComponents();
   private readonly handlers = new Map<string, ExtensionHandler>();
   private readonly toolHandlers = new Map<string, RegisteredTool>();
+  private readonly hooks = new ExtensionHooks();
   private readonly panels = new ExtensionSessionPanels();
   private readonly heartbeatSources = new ExtensionHeartbeatSources();
   private readonly commandGroups: ExtensionCommandGroupSpec[] = [];
@@ -86,7 +90,7 @@ export class Extension {
     hasUserHandler: method => this.handlers.has(method),
     makeContext: request => this.makeContext(request),
   });
-  private readonly readyCallbacks = new Set<ReadyCallback>();
+  private readonly lifecycle: ExtensionLifecycle;
   private readonly requestSignals = new Map<string, AbortSignal>();
   private readonly provideSurfaces = new ExtensionProvideSurfaces({
     handlers: this.handlers,
@@ -116,16 +120,23 @@ export class Extension {
     public readonly definition: ExtensionDefinition,
     options: ExtensionOptions = {}
   ) {
+    this.lifecycle = new ExtensionLifecycle(options);
     this.transport = options.transport ?? new StdioTransport();
     this.stderr = options.stderr ?? process.stderr;
     this.sdkVersion = options.sdkVersion ?? SDK_VERSION;
     this.describeProcess = options.describeProcess ?? defaultExtensionDescribeProcess();
     this.host = new HostAPI(
       {
-        call: async <TResult>(method: string, params?: unknown): Promise<TResult> =>
-          await this.transport.call<TResult>(method, params),
+        call: async <TResult>(
+          method: string,
+          params?: unknown,
+          signal?: AbortSignal
+        ): Promise<TResult> => {
+          if (this.shutdownStarted) throw new ShutdownInProgressError();
+          return await this.transport.call<TResult>(method, params, signal);
+        },
       },
-      { isReady: () => this.initialized && !this.shutdownStarted }
+      { isReady: () => this.initialized }
     );
 
     this.bindTransportHandlers();
@@ -135,6 +146,7 @@ export class Extension {
     if (this.startPromise) {
       throw new Error("transport may only be swapped before start()");
     }
+    this.lifecycle.useCustomTransport();
     this.transport = transport;
     this.bindTransportHandlers();
     return this;
@@ -212,7 +224,18 @@ export class Extension {
       buildRegisteredTool(this.definition.name, cleanHandler, options, toolHandler)
     );
     ensureToolProviderCapability(this.definition);
-    this.ensureToolProviderHandlers();
+    this.bindMethod(PROVIDE_TOOLS_METHOD);
+    this.bindMethod(TOOLS_CALL_METHOD);
+    return this;
+  }
+
+  public hook<Event extends HookEvent>(
+    event: Event,
+    options: HookOptions,
+    handler: HookHandler<Event>
+  ): this {
+    this[assertRegistrationOpen]();
+    this.hooks.register(this.definition, event, options, handler);
     return this;
   }
 
@@ -255,30 +278,38 @@ export class Extension {
     }
   }
   public onReady(callback: ReadyCallback): this {
-    this.readyCallbacks.add(callback);
-    if (this.initialized && this.session) {
-      queueMicrotask(() => {
-        void this.runReadyCallback(callback, this.session!);
-      });
-    }
+    this.lifecycle.onReady(callback);
+    return this;
+  }
+  public onClose(callback: CloseCallback): this {
+    this.lifecycle.onClose(callback);
     return this;
   }
   public async start(): Promise<HostAPI> {
-    if (runExtensionDescribeMode(this.describeProcess, () => this.describe())) {
+    if (this.startPromise) return await this.startPromise;
+    this.lifecycle.reserveStdout();
+    if (this.describeProcess.argv.at(-2) === "--hook") {
+      await this.hooks.run(this.describeProcess);
       return this.host;
     }
-    if (this.startPromise) {
-      return await this.startPromise;
+    if (runExtensionDescribeMode(this.describeProcess, () => this.describe())) {
+      return this.host;
     }
     this.startPromise = new Promise<HostAPI>((resolve, reject) => {
       this.resolveStart = resolve;
       this.rejectStart = reject;
     });
     this.transport.onTransportError(error => {
-      if (!this.initialized && this.rejectStart) {
-        this.rejectStart(error);
+      if (!this.initialized) this.rejectStart?.(error);
+      if (this.transport instanceof StdioTransport) {
+        this.shutdownStarted = true;
+        void this.lifecycle
+          .close(this.session?.runtime.shutdown_timeout_ms ?? 1000)
+          .finally(() => this.lifecycle.exitIfBusy());
       }
-      this.logError("transport error", error);
+      if (!(this.initialized && error instanceof TransportClosedError)) {
+        writeExtensionError(this.stderr, "transport error", error);
+      }
     });
     this.transport.start();
     return await this.startPromise;
@@ -318,9 +349,10 @@ export class Extension {
   }
 
   private bindMethod(method: string): void {
-    this.transport.handle(
-      method,
-      async (params, request, signal) => await this.dispatch(method, params, request, signal)
+    this.transport.handle(method, (params, request, signal) =>
+      this.lifecycle.request(method, signal, active =>
+        this.dispatch(method, params, request, active)
+      )
     );
   }
 
@@ -374,9 +406,7 @@ export class Extension {
   }
 
   private async handleInitialize(params: unknown) {
-    if (this.initialized) {
-      throw new InvalidParamsError("initialize may only be called once");
-    }
+    if (this.initialized) throw new InvalidParamsError("initialize may only be called once");
 
     const { response, session } = buildExtensionSession({
       definition: this.definition,
@@ -398,26 +428,11 @@ export class Extension {
   }
 
   private async finishInitialization(): Promise<void> {
-    if (!this.session) {
-      return;
-    }
-    for (const callback of this.readyCallbacks) {
-      await this.runReadyCallback(callback, this.session);
-    }
+    if (!this.session) return;
+    await this.lifecycle.ready(this.host, this.session);
     this.resolveStart?.(this.host);
     this.resolveStart = undefined;
     this.rejectStart = undefined;
-  }
-
-  private async runReadyCallback(
-    callback: ReadyCallback,
-    session: ExtensionSession
-  ): Promise<void> {
-    try {
-      await callback(this.host, session);
-    } catch (error) {
-      this.logError("onReady callback failed", error);
-    }
   }
 
   private async handleHealthCheck(
@@ -426,11 +441,7 @@ export class Extension {
   ): Promise<HealthCheckResult> {
     const customHandler = this.handlers.get("health_check");
     if (!customHandler) {
-      return {
-        healthy: true,
-        message: "",
-        details: {},
-      };
+      return { healthy: true, message: "", details: {} };
     }
     return (await customHandler(this.makeContext(request), params as never)) as HealthCheckResult;
   }
@@ -443,15 +454,15 @@ export class Extension {
     this.shutdownStarted = true;
     this.shutdownDeadlineMS = shutdownRequest.deadline_ms;
 
-    const customHandler = this.handlers.get("shutdown");
-    if (customHandler) {
-      const result = (await customHandler(
-        this.makeContext(request),
-        shutdownRequest as never
-      )) as ShutdownResponse;
-      return result ?? { acknowledged: true };
+    const drain = this.lifecycle.close(shutdownRequest.deadline_ms);
+    try {
+      const handler = this.handlers.get("shutdown");
+      const result = await handler?.(this.makeContext(request), shutdownRequest);
+      return (result as ShutdownResponse | undefined) ?? { acknowledged: true };
+    } finally {
+      await drain;
+      this.lifecycle.exitIfBusy();
     }
-    return { acknowledged: true };
   }
 
   private async handleToolCall(
@@ -481,14 +492,5 @@ export class Extension {
 
   private requestKey(request: JSONRPCRequestEnvelope): string {
     return `${typeof request.id}:${String(request.id)}`;
-  }
-
-  private logError(message: string, error: unknown): void {
-    writeExtensionError(this.stderr, message, error);
-  }
-
-  private ensureToolProviderHandlers(): void {
-    this.bindMethod(PROVIDE_TOOLS_METHOD);
-    this.bindMethod(TOOLS_CALL_METHOD);
   }
 }

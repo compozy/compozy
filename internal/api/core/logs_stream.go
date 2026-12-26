@@ -112,8 +112,14 @@ func (h *BaseHandlers) pollLogs(
 	ticker := time.NewTicker(logsStreamPollInterval(h.PollInterval))
 	defer ticker.Stop()
 
+	keepAlive := newSSEKeepAlive()
+	defer keepAlive.Stop()
 	for {
 		select {
+		case <-keepAlive.C:
+			if err := WriteSSEComment(writer, sessionStreamKeepAliveComment); err != nil {
+				return
+			}
 		case <-c.Request.Context().Done():
 			return
 		case <-h.StreamDoneChannel():

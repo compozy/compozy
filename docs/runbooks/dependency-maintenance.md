@@ -1,7 +1,8 @@
 # Dependency maintenance
 
-Dependabot proposes weekly updates for the Bun workspace, Go modules, adapter locks, and GitHub Actions.
-Review the generated lock file and the CI results for each pull request.
+Maintainers start updates for the Bun workspace, Go modules, adapter locks and GitHub Actions.
+Keep automatic version pull requests disabled.
+Review each lockfile change and the CI results for the pull request.
 Keep adapter package versions in sync with the daemon.
 Update each third-party action by commit and keep its release tag in the adjacent comment.
 

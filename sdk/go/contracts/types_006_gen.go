@@ -145,6 +145,7 @@ type Chip struct {
 	Fallback string            `json:"fallback,omitempty"`
 }
 
+// ClarifyAnswer is the frozen answer returned to native and extension callers.
 type ClarifyAnswer struct {
 	Choice           *int                `json:"choice"`
 	ChoiceIndices    []int               `json:"choice_indices"`
@@ -156,6 +157,7 @@ type ClarifyAnswer struct {
 	PendingRequestID string              `json:"pending_request_id,omitempty"`
 }
 
+// ClarifyAskParams carries daemon-issued invocation authority and extension-authored question data.
 type ClarifyAskParams struct {
 	Description        string        `json:"description,omitempty"`
 	Recommended        *int          `json:"recommended,omitzero"`
@@ -168,6 +170,7 @@ type ClarifyAskParams struct {
 	Multiple           bool          `json:"multiple,omitempty"`
 }
 
+// ClarifyItem describes a single field in a form. Choice indices are zero-based.
 type ClarifyItem struct {
 	Question           string   `json:"question"`
 	Description        string   `json:"description,omitempty"`
@@ -196,6 +199,7 @@ type CloseFailure struct {
 
 type CloseReason string
 
+// CmdPaletteAction is the closed extension action union.
 type CmdPaletteAction struct {
 	Kind string         `json:"kind"`
 	Tool string         `json:"tool,omitempty"`
@@ -205,6 +209,7 @@ type CmdPaletteAction struct {
 	Args map[string]any `json:"args,omitempty"`
 }
 
+// CmdPaletteArgument describes one inline command argument.
 type CmdPaletteArgument struct {
 	Name        string   `json:"name"`
 	Type        string   `json:"type"`
@@ -213,6 +218,7 @@ type CmdPaletteArgument struct {
 	Options     []string `json:"options,omitempty"`
 }
 
+// CmdPaletteCommand is one manifest-authored command before extension namespacing.
 type CmdPaletteCommand struct {
 	ID              string                     `json:"id"`
 	Title           string                     `json:"title"`
@@ -228,6 +234,7 @@ type CmdPaletteCommand struct {
 	Execution       *CmdPaletteExecutionPolicy `json:"execution,omitempty"`
 }
 
+// CmdPaletteConfig declares commands and views contributed by an extension.
 type CmdPaletteConfig struct {
 	Commands []CmdPaletteCommand `json:"commands,omitempty"`
 	Views    []CmdPaletteView    `json:"views,omitempty"`

@@ -2,21 +2,161 @@ package automation
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/session"
+	storepkg "github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 type testStringer string
 
 func (s testStringer) String() string {
 	return string(s)
+}
+
+type contendedEventRunStore struct {
+	*memoryRunStore
+	first sync.Once
+}
+
+func (s *contendedEventRunStore) ReserveRun(
+	ctx context.Context, reservation RunReservation,
+) (RunReservationResult, error) {
+	var err error
+	s.first.Do(func() {
+		err = &storepkg.WriteContentionError{
+			Operation: "reserve automation run", Phase: "begin", Attempts: 3, Err: errors.New("database is locked"),
+		}
+	})
+	if err != nil {
+		return RunReservationResult{}, err
+	}
+	return s.memoryRunStore.ReserveRun(ctx, reservation)
+}
+
+func TestTriggerEngineEventQueue(t *testing.T) {
+	t.Parallel()
+	newEngine := func(t *testing.T, ctx context.Context, dispatcher *Dispatcher) *TriggerEngine {
+		t.Helper()
+		engine := newTestTriggerEngine(t, dispatcher)
+		engine.events = &eventAdmission{
+			ctx: ctx, workers: new(sync.WaitGroup), engine: engine, dispatcher: dispatcher,
+			queues: make(map[string]*triggerQueue),
+		}
+		trigger := testEventTrigger(AutomationScopeGlobal, "review", "", sessionEventCreated)
+		trigger.FireLimit.Max = eventQueueLimit
+		if err := engine.Register(TriggerRegistration{Trigger: trigger}); err != nil {
+			t.Fatal(err)
+		}
+		return engine
+	}
+
+	for _, tc := range []struct {
+		name     string
+		shutdown bool
+	}{
+		{name: "Should reserve a pending event once after SQLite contention despite a duplicate claim"},
+		{name: "Should retain the pending event on shutdown during SQLite contention", shutdown: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(testutil.Context(t))
+				defer cancel()
+				runs := &contendedEventRunStore{memoryRunStore: newMemoryRunStore()}
+				creator := newRecordingSessionCreator()
+				dispatcher := newTestDispatcher(t, creator, runs)
+				engine := newEngine(t, ctx, dispatcher)
+				result, err := engine.Fire(ctx, ActivationEnvelope{
+					Kind: sessionEventCreated, Scope: AutomationScopeGlobal, Source: ActivationSourceObserver,
+					Data: map[string]any{"session_id": "queued"},
+				})
+				if err != nil || len(result.Runs) != 1 {
+					t.Fatalf("queued event = %+v, error = %v", result, err)
+				}
+				queued := result.Runs[0]
+				synctest.Wait()
+				pending, err := runs.GetRun(ctx, queued.ID)
+				if err != nil || !isPendingEvent(pending) || len(creator.createCalls()) != 0 {
+					t.Fatalf("event during contention = %+v, error = %v", pending, err)
+				}
+				if tc.shutdown {
+					cancel()
+				} else {
+					// A stale recovery claim must lose to the retry of the original reservation.
+					engine.events.start(ctx, queued)
+				}
+				engine.events.workers.Wait()
+				stored := runs.listRuns()
+				if len(stored) != 1 || stored[0].ID != queued.ID {
+					t.Fatalf("stored events = %+v, want only %s", stored, queued.ID)
+				}
+				calls := creator.promptCalls()
+				if tc.shutdown {
+					if !isPendingEvent(stored[0]) || len(calls) != 0 {
+						t.Fatalf("shutdown lost the pending event or ran a turn: %+v, %+v", stored, calls)
+					}
+					return
+				}
+				if stored[0].Status != RunCompleted || stored[0].Metadata[pendingEventKey] != nil ||
+					len(calls) != 1 || calls[0].message != "Handle queued" {
+					t.Fatalf("event after contention = %+v, prompt calls = %+v", stored, calls)
+				}
+			})
+		})
+	}
+
+	t.Run("Should keep a bounded FIFO for each trigger when execution slots are full", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		runs := newMemoryRunStore()
+		creator := newRecordingSessionCreator()
+		dispatcher := newTestDispatcher(t, creator, runs, WithDispatcherMaxConcurrent(1))
+		engine := newEngine(t, ctx, dispatcher)
+		if !dispatcher.tryAcquire() {
+			t.Fatal("could not occupy the dispatch slot")
+		}
+		for index := range eventQueueLimit + 1 {
+			result, err := engine.Fire(ctx, ActivationEnvelope{
+				Kind: sessionEventCreated, Scope: AutomationScopeGlobal, Source: ActivationSourceObserver,
+				Data: map[string]any{"session_id": fmt.Sprintf("session-%d", index)},
+			})
+			if err != nil || len(result.Runs) != 1 {
+				t.Fatalf("event %d = %+v, error = %v", index, result, err)
+			}
+			run := result.Runs[0]
+			if index < eventQueueLimit {
+				if !isPendingEvent(run) {
+					t.Fatalf("pending run = %+v", run)
+				}
+			} else if run.Status != RunCancelled || run.Metadata[SchedulerSkipReasonMetadataKey] != "concurrency_limit" {
+				t.Fatalf("overflow run = %+v", run)
+			}
+		}
+		dispatcher.release()
+		engine.events.workers.Wait()
+		calls := creator.promptCalls()
+		if len(calls) != eventQueueLimit {
+			t.Fatalf("prompt calls = %d, want %d", len(calls), eventQueueLimit)
+		}
+		for index, call := range calls {
+			if want := fmt.Sprintf("Handle session-%d", index); call.message != want {
+				t.Fatalf("prompt %d = %q, want %q", index, call.message, want)
+			}
+		}
+	})
 }
 
 func TestTriggerEngineExactFilterMatchesActivationEnvelope(t *testing.T) {
@@ -126,6 +266,23 @@ func TestParseWebhookEndpointResolvesStableWebhookID(t *testing.T) {
 	if got, want := parsed.WebhookID, "wbh_123"; got != want {
 		t.Fatalf("parsed.WebhookID = %q, want %q", got, want)
 	}
+}
+
+func TestWebhookDeliverySignature(t *testing.T) {
+	t.Parallel()
+	t.Run("Should sign the exact delivery ID byte count and raw body", func(t *testing.T) {
+		t.Parallel()
+		const secret = "test-key"
+		mac := hmac.New(sha256.New, []byte(secret))
+		if _, err := mac.Write([]byte(`v2.1234567890.8.café.42.{"message":"hello"}`)); err != nil {
+			t.Fatal(err)
+		}
+		want := "v2=" + hex.EncodeToString(mac.Sum(nil))
+		got, err := SignWebhookDelivery(secret, time.Unix(1234567890, 0), "café.42", []byte(`{"message":"hello"}`))
+		if err != nil || got != want {
+			t.Fatalf("signature = %q, want %q, error = %v", got, want, err)
+		}
+	})
 }
 
 func TestTriggerEngineRejectsInvalidWebhookSignatureBeforeDispatch(t *testing.T) {
@@ -284,6 +441,41 @@ func TestTriggerEngineFireHookCompletionRejectsNilContextBeforeResolvingSession(
 	}
 	if got, want := resolver.calls, 0; got != want {
 		t.Fatalf("hook session resolver calls = %d, want %d", got, want)
+	}
+}
+
+func TestTriggerSessionOwnership(t *testing.T) {
+	t.Parallel()
+	for _, event := range []string{sessionEventCreated, sessionEventStopped} {
+		t.Run("Should exclude the originating trigger from "+event+" and keep other matches", func(t *testing.T) {
+			t.Parallel()
+			runs := newMemoryRunStore()
+			creator := newRecordingSessionCreator()
+			engine := newTestTriggerEngine(t, newTestDispatcher(t, creator, runs))
+			owner := testEventTrigger(AutomationScopeGlobal, "origin", "", event)
+			other := testEventTrigger(AutomationScopeGlobal, "other", "", event)
+			for _, tr := range []Trigger{owner, other} {
+				if err := engine.Register(TriggerRegistration{Trigger: tr}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sess := &session.Session{
+				ID:            "owned",
+				Type:          session.SessionTypeSystem,
+				State:         session.StateActive,
+				InitiatorKind: string(workspaceaccess.ActorAutomation),
+				InitiatorID:   owner.ID,
+			}
+			fire := engine.FireSessionCreated
+			if event == sessionEventStopped {
+				fire = engine.FireSessionStopped
+				sess.State = session.StateStopped
+			}
+			result, err := fire(t.Context(), sess)
+			if err != nil || result.Matched != 1 || len(result.Runs) != 1 || result.Runs[0].TriggerID != other.ID {
+				t.Fatalf("matches=%+v, err=%v", result, err)
+			}
+		})
 	}
 }
 

@@ -5320,6 +5320,9 @@
           "title": {
             "type": "string"
           },
+          "unread_failures": {
+            "type": "integer"
+          },
           "workspace_id": {
             "type": "string"
           },
@@ -48048,6 +48051,10 @@
       },
       "SettingsHTTPPayload": {
         "properties": {
+          "enabled": {
+            "nullable": true,
+            "type": "boolean"
+          },
           "host": {
             "type": "string"
           },
@@ -92898,6 +92905,15 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "description": "One-based page of 100 rows. Group failures by automation, profile and workspace. Omit for individual occurrences.",
+            "in": "query",
+            "name": "bell_page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -92909,7 +92925,7 @@
                 }
               }
             },
-            "description": "Exact counts and first 100 rows; snapshot includes every occurrence"
+            "description": "Exact counts and up to 100 rows. The snapshot includes every occurrence."
           },
           "400": {
             "content": {

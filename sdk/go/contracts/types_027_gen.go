@@ -4,6 +4,7 @@ package contracts
 
 import "time"
 
+// SpawnPermissionPolicyPayload captures concrete permission atoms available to a spawned session.
 type SpawnPermissionPolicyPayload struct {
 	Tools          []string `json:"tools"`
 	Skills         []string `json:"skills"`
@@ -11,6 +12,7 @@ type SpawnPermissionPolicyPayload struct {
 	WorkspacePaths []string `json:"workspace_paths"`
 }
 
+// SpawnPreCreatePayload is delivered before a child session is created.
 type SpawnPreCreatePayload struct {
 	Subagent          *SubagentSpawnPayload `json:"subagent,omitempty"`
 	Event             HookEvent             `json:"event"`
@@ -38,6 +40,7 @@ type SpawnPreCreatePayload struct {
 	DenyReason        string                `json:"deny_reason,omitempty"`
 }
 
+// SpawnReapedPayload is shared by committed spawn lifecycle hooks.
 type SpawnReapedPayload struct {
 	Event             HookEvent      `json:"event"`
 	Timestamp         time.Time      `json:"timestamp"`
@@ -65,6 +68,7 @@ type SpawnReapedPayload struct {
 	Error             string         `json:"error,omitempty"`
 }
 
+// SpawnTTLExpiredPayload is shared by committed spawn lifecycle hooks.
 type SpawnTTLExpiredPayload struct {
 	Event             HookEvent      `json:"event"`
 	Timestamp         time.Time      `json:"timestamp"`
@@ -92,8 +96,10 @@ type SpawnTTLExpiredPayload struct {
 	Error             string         `json:"error,omitempty"`
 }
 
+// Speed identifies one provider-neutral runtime speed.
 type Speed string
 
+// State is the lifecycle state of a managed runtime session.
 type State string
 
 type SteerDeliveryMode string
@@ -124,6 +130,10 @@ type StreamStats struct {
 	Backlogged    bool    `json:"backlogged"`
 }
 
+/*
+StuckLoopExecution reports one open Loop execution that exceeded its stuck threshold. AgeMillis is
+the time since its last sign of life.
+*/
 type StuckLoopExecution struct {
 	ExecutionID string              `json:"execution_id"`
 	LoopRunID   string              `json:"loop_run_id"`
@@ -135,6 +145,7 @@ type StuckLoopExecution struct {
 	AgeMillis   int64               `json:"age_ms"`
 }
 
+// SubagentObservationPatch captures optional labels for committed autonomy lifecycle events.
 type SubagentObservationPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
@@ -200,6 +211,7 @@ type SubagentWorktreePayload struct {
 	PullRequest       *SubagentPullRequestPayload `json:"pull_request,omitempty"`
 }
 
+// SupervisionState is the session's last authoritative work inspection.
 type SupervisionState struct {
 	WorkSignals  []WorkSignal        `json:"work_signals"`
 	Sources      []SignalSourceState `json:"sources"`
@@ -235,4 +247,5 @@ type TabViewer struct {
 	CanClose bool `json:"can_close"`
 }
 
+// TargetKind identifies which runtime primitive an automation delegates to.
 type TargetKind string

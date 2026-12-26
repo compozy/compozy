@@ -1,6 +1,8 @@
 package monitor
 
 import (
+	"github.com/compozy/compozy/internal/retry"
+
 	"context"
 	"errors"
 	"fmt"
@@ -110,13 +112,18 @@ func (s *Service) subscribeBrowser(ctx context.Context, spec Spec) (Watch, func(
 	}
 	return func(ctx context.Context) (Outcome, error) {
 		defer release()
-		timer := time.NewTimer(spec.Timeout)
+		deadline := time.Now().UTC().Add(spec.Timeout)
+		timer := time.NewTimer(min(spec.Timeout, retry.WallClockInterval))
 		defer timer.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return Outcome{}, ctx.Err()
 			case <-timer.C:
+				if left := time.Until(deadline); left > 0 {
+					timer.Reset(min(left, retry.WallClockInterval))
+					continue
+				}
 				return Outcome{Reason: ReasonTimeout}, nil
 			case event, ok := <-events:
 				if !ok {
@@ -125,23 +132,27 @@ func (s *Service) subscribeBrowser(ctx context.Context, spec Spec) (Watch, func(
 				if event.Condition == ReasonBrowserClosed {
 					return Outcome{Reason: ReasonBrowserClosed, CloseReason: event.CloseReason}, nil
 				}
-				if event.Condition != spec.Until {
+				if !event.matches(&spec, pattern) {
 					continue
-				}
-				switch spec.Until {
-				case UntilHTTPError:
-					if event.Status < spec.StatusMin || event.Status > 599 {
-						continue
-					}
-				case UntilURLMatch, UntilTextMatch:
-					if !pattern.MatchString(event.Value) {
-						continue
-					}
 				}
 				return Outcome{Reason: ReasonMatch}, nil
 			}
 		}
 	}, release, nil
+}
+
+func (e BrowserEvent) matches(spec *Spec, pattern *regexp.Regexp) bool {
+	if e.Condition != spec.Until {
+		return false
+	}
+	switch spec.Until {
+	case UntilHTTPError:
+		return e.Status >= spec.StatusMin && e.Status <= 599
+	case UntilURLMatch, UntilTextMatch:
+		return pattern.MatchString(e.Value)
+	default:
+		return true
+	}
 }
 
 func (e *entry) sameBrowser(other *entry) bool {

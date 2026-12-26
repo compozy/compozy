@@ -33,12 +33,18 @@ describe("TestHarness", () => {
       version: "0.1.0",
       permissions: { requires: ["sessions/list"] },
     });
+    const readyOrder: string[] = [];
     extension.onReady(async host => {
       const result = await host.sessions.list();
       sessions.push(result[0]!.id);
+      readyOrder.push("lookup");
+    });
+    extension.onReady(() => {
+      readyOrder.push("next");
     });
 
     await harness.loadExtension(extension);
+    expect(readyOrder).toEqual(["lookup", "next"]);
     expect(sessions).toEqual(["sess-1"]);
   });
 

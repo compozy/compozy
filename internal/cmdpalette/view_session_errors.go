@@ -9,6 +9,8 @@ var (
 	ErrViewSessionGone = errors.New("cmd palette view: session is gone")
 	// ErrViewSessionForbidden reports a session ownership mismatch.
 	ErrViewSessionForbidden = errors.New("cmd palette view: session access is forbidden")
+	// ErrViewRevisionMismatch reports a patch or collection based on another revision.
+	ErrViewRevisionMismatch = errors.New("cmd palette view: revision mismatch")
 	// ErrViewFrameStale reports output from a superseded causal generation.
 	ErrViewFrameStale = errors.New("cmd palette view: frame is stale")
 	// ErrViewEventInvalid reports a missing handler, non-positive seq, or empty revision.

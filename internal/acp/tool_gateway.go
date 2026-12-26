@@ -145,6 +145,10 @@ func providerNativePermissionToolID(request acpsdk.RequestPermissionRequest) str
 		},
 		requestPermissionToolTitle(request),
 	)
+	// An ACP execute callback can omit its title and provider metadata.
+	if toolName == "" && request.ToolCall.Kind != nil && *request.ToolCall.Kind == acpsdk.ToolKindExecute {
+		return providerNativeToolIDBash
+	}
 	return canonicalProviderNativeToolID(toolName)
 }
 
@@ -250,7 +254,10 @@ func (p *AgentProcess) interceptProviderNativePermissionRequest(
 ) (bool, error) {
 	original, ok, err := decodeProviderNativePermissionRequest(request)
 	if err != nil {
-		return false, err
+		return true, err
+	}
+	if !ok && p != nil && p.permissions.requireToolGateway {
+		return true, fmt.Errorf("%w: a required tool hook needs a valid provider tool call", ErrPermissionDenied)
 	}
 	if !ok {
 		return false, nil

@@ -37,16 +37,20 @@ func (d *Dispatcher) checkLocalExecution() error {
 	return d.localExecution()
 }
 
+func (d *Dispatcher) handleLocalExecutionError(ctx context.Context, req DispatchRequest, err error) (*Run, error) {
+	if errors.Is(err, account.ErrSignInRequired) && req.Trigger != nil && req.ReservedRun == nil &&
+		req.Envelope != nil && req.Envelope.Source != ActivationSourceWebhook {
+		return d.recordEventSkip(ctx, req, string(SchedulerSkipReasonSignInRequired))
+	}
+	if req.Kind == DispatchKindSchedule {
+		return req.ReservedRun, errors.Join(errScheduledAdmissionDeferred, err)
+	}
+	return nil, err
+}
+
 func (d *Dispatcher) dispatchAttempt(ctx context.Context, req DispatchRequest, attempt int) (*Run, error) {
 	if err := d.checkLocalExecution(); err != nil {
-		if errors.Is(err, account.ErrSignInRequired) && req.Trigger != nil && req.ReservedRun == nil &&
-			req.Envelope != nil && req.Envelope.Source != ActivationSourceWebhook {
-			return d.recordSignInSkip(ctx, req)
-		}
-		if req.Kind == DispatchKindSchedule {
-			return req.ReservedRun, errors.Join(errScheduledAdmissionDeferred, err)
-		}
-		return nil, err
+		return d.handleLocalExecutionError(ctx, req, err)
 	}
 	if !d.tryAcquire() {
 		return nil, fmt.Errorf(
@@ -66,9 +70,15 @@ func (d *Dispatcher) dispatchAttempt(ctx context.Context, req DispatchRequest, a
 		}
 	}
 
+	if attempt == 1 && req.eventCurrent != nil && !req.eventCurrent(req.Trigger) {
+		return nil, errPendingEventChanged
+	}
 	scheduledRun, err := d.reserveRun(ctx, req, attempt)
 	if err != nil {
 		return scheduledRun, err
+	}
+	if req.onEventAdmitted != nil {
+		req.onEventAdmitted()
 	}
 	if req.Job != nil && req.Job.IsRetiredTaskTarget() {
 		return d.refuseRetiredTarget(ctx, req.Job, scheduledRun)
@@ -107,12 +117,19 @@ func (d *Dispatcher) refuseRetiredTarget(ctx context.Context, job *Job, reserved
 	return d.finishRun(ctx, reserved, RunCancelled, retiredErr)
 }
 
-func (d *Dispatcher) recordSignInSkip(ctx context.Context, req DispatchRequest) (*Run, error) {
+func (d *Dispatcher) recordEventSkip(ctx context.Context, req DispatchRequest, reason string) (*Run, error) {
+	if req.ReservedRun != nil {
+		return d.transitionRun(ctx, req.ReservedRun, func(run *Run, now time.Time) {
+			run.Status = RunCancelled
+			run.StartedAt, run.EndedAt = &now, &now
+			run.Metadata = map[string]any{SchedulerSkipReasonMetadataKey: reason}
+		})
+	}
 	now := d.now()
 	run, err := d.runs.CreateRun(ctx, Run{
 		ProfileID: req.profileID(), WorkspaceID: new(req.Trigger.WorkspaceID), TriggerID: req.Trigger.ID,
 		Attribution: runAttributionRecorded, Status: RunCancelled, Attempt: 1, StartedAt: &now, EndedAt: &now,
-		Metadata: map[string]any{SchedulerSkipReasonMetadataKey: string(SchedulerSkipReasonSignInRequired)},
+		Metadata: map[string]any{SchedulerSkipReasonMetadataKey: reason},
 	})
 	if err != nil {
 		return nil, err
@@ -199,6 +216,9 @@ func (d *Dispatcher) finishUnstartedSessionRun(
 	runErr error,
 ) (*Run, error) {
 	if scheduledAdmissionInterrupted(ctx, req, runErr) {
+		if req.ReservedRun.Status == RunFailed {
+			return d.finishRun(ctx, run, RunFailed, runErr)
+		}
 		return cloneRun(run), errors.Join(errScheduledAdmissionDeferred, runErr)
 	}
 	status := classifyDispatchError(runErr)
@@ -252,7 +272,12 @@ func (d *Dispatcher) reserveRun(ctx context.Context, req DispatchRequest, attemp
 		return nil, err
 	}
 	if !result.Reserved {
-		return nil, fireLimitErrorFromReservation(result, req.fireLimitConfig().Max, window)
+		limit := fireLimitErrorFromReservation(result, req.fireLimitConfig().Max, window)
+		if req.isInternalEvent() {
+			canceled, skipErr := d.recordEventSkip(ctx, req, "fire_limit")
+			return canceled, errors.Join(limit, skipErr)
+		}
+		return nil, limit
 	}
 	return cloneRun(&result.Run), nil
 }
@@ -293,6 +318,10 @@ func (d *Dispatcher) reserveExistingRun(ctx context.Context, req DispatchRequest
 	}
 
 	now := d.now()
+	if isPendingEvent(*reserved) {
+		reserved.StartedAt = &now
+		reserved.Metadata = nil
+	}
 	result, window, err := d.reserveWithinFireLimit(
 		ctx,
 		req,
@@ -314,6 +343,10 @@ func (d *Dispatcher) reserveExistingRun(ctx context.Context, req DispatchRequest
 	}
 	if !result.Reserved {
 		fireLimitErr := fireLimitErrorFromReservation(result, req.fireLimitConfig().Max, window)
+		if req.isInternalEvent() {
+			canceled, skipErr := d.recordEventSkip(ctx, req, "fire_limit")
+			return canceled, errors.Join(fireLimitErr, skipErr)
+		}
 		return d.finishRun(ctx, reserved, fireLimitRunStatus(req.Kind), fireLimitErr)
 	}
 	return cloneRun(&result.Run), nil

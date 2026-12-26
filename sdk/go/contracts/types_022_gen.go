@@ -4,6 +4,7 @@ package contracts
 
 import "time"
 
+// RuntimeSelectionPayload is the effective runtime bound to a logical session.
 type RuntimeSelectionPayload struct {
 	Provider        string                    `json:"provider"`
 	Model           string                    `json:"model,omitempty"`
@@ -13,8 +14,10 @@ type RuntimeSelectionPayload struct {
 	SpeedResolution *Resolution               `json:"speed_resolution,omitempty"`
 }
 
+// ScheduleMode identifies how a scheduled job determines its next fire time.
 type ScheduleMode string
 
+// ScheduleSpec describes how a job should be scheduled.
 type ScheduleSpec struct {
 	Timezone            string                 `json:"timezone,omitempty"`
 	Mode                ScheduleMode           `json:"mode"`
@@ -25,8 +28,13 @@ type ScheduleSpec struct {
 	MisfireGraceSeconds int                    `json:"misfire_grace_seconds,omitempty"`
 }
 
+/*
+SchedulerCatchUpPolicy identifies how missed scheduled fires are reconciled
+after daemon downtime.
+*/
 type SchedulerCatchUpPolicy string
 
+// SchedulerPauseHealth exposes the daemon scheduler pause singleton state.
 type SchedulerPauseHealth struct {
 	Paused    bool      `json:"paused"`
 	PausedBy  string    `json:"paused_by,omitempty"`
@@ -35,8 +43,10 @@ type SchedulerPauseHealth struct {
 	UpdatedAt time.Time `json:"updated_at,omitzero"`
 }
 
+// SchedulerSkipReason identifies why a scheduled fire advanced without dispatch.
 type SchedulerSkipReason string
 
+// Scope identifies the visibility boundary of an automation resource.
 type Scope string
 
 type Section struct {
@@ -49,6 +59,10 @@ type ServerWait struct {
 	Since   time.Time `json:"since"`
 }
 
+/*
+SessionActivityHealth captures the active runtime supervision state exposed
+through the daemon health view.
+*/
 type SessionActivityHealth struct {
 	SessionID          string     `json:"session_id"`
 	TurnID             string     `json:"turn_id,omitempty"`
@@ -74,6 +88,7 @@ type SessionAnnotationFilter struct {
 	Key       string `json:"key,omitempty"`
 }
 
+// SessionAnnotationPayload exposes the extension owner and group membership of a session.
 type SessionAnnotationPayload struct {
 	Namespace string `json:"namespace"`
 	Key       string `json:"key"`
@@ -89,12 +104,14 @@ type SessionAnnotationPending struct {
 	Approvals int `json:"approvals"`
 }
 
+// SessionArchiveParams archives a stopped session and optionally terminates its owned processes.
 type SessionArchiveParams struct {
 	WorkspaceID string `json:"workspace_id"`
 	SessionID   string `json:"session_id"`
 	Processes   string `json:"processes,omitempty"`
 }
 
+// SessionAttentionChangedPayload observes one committed attention badge edge.
 type SessionAttentionChangedPayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -120,6 +137,7 @@ type SessionAttentionChangedPayload struct {
 	At              time.Time `json:"at"`
 }
 
+// SessionAttentionObservationPatch is the no-op patch surface for attention observations.
 type SessionAttentionObservationPatch struct{}
 
 type SessionChangePending struct {
@@ -127,6 +145,7 @@ type SessionChangePending struct {
 	Approvals int `json:"approvals"`
 }
 
+// SessionChangedNotification is the latest committed snapshot for an annotated session.
 type SessionChangedNotification struct {
 	SessionID         string                   `json:"session_id"`
 	WorkspaceID       string                   `json:"workspace_id,omitempty"`
@@ -158,6 +177,7 @@ type SessionChildWorktreeInfo struct {
 	BaseCommit string `json:"base_commit"`
 }
 
+// SessionConfigOptionPayload is one active ACP session config option.
 type SessionConfigOptionPayload struct {
 	ID             string                            `json:"id"`
 	Label          string                            `json:"label,omitempty"`
@@ -169,6 +189,7 @@ type SessionConfigOptionPayload struct {
 	Values         []SessionConfigOptionValuePayload `json:"values,omitempty"`
 }
 
+// SessionConfigOptionValuePayload is one selectable value for an active ACP config option.
 type SessionConfigOptionValuePayload struct {
 	Value       string `json:"value"`
 	Label       string `json:"label,omitempty"`
@@ -177,6 +198,7 @@ type SessionConfigOptionValuePayload struct {
 	GroupLabel  string `json:"group_label,omitempty"`
 }
 
+// SessionContext carries the common session-scoped hook attributes.
 type SessionContext struct {
 	LineageKind     string    `json:"lineage_kind,omitempty"`
 	ParentSessionID string    `json:"parent_session_id,omitempty"`
@@ -196,6 +218,7 @@ type SessionContext struct {
 	UpdatedAt       time.Time `json:"updated_at"`
 }
 
+// SessionCreatePatch mutates or denies session lifecycle operations.
 type SessionCreatePatch struct {
 	Deny        bool    `json:"deny,omitempty"`
 	DenyReason  string  `json:"deny_reason,omitempty"`

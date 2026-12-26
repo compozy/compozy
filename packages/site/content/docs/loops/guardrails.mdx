@@ -141,6 +141,8 @@ the run. The gate owns the decision; the prompt consumes its recorded evidence.
 
 ## Limits, budgets, and ceilings
 
+The Loop checks time and token limits between steps. The current step can finish over budget.
+
 Every stop limit has a **per-Loop default** (the definition, seeded by
 [`[loops.defaults.*]`](/docs/loops/dsl-reference#config-defaults)). Some also have a hard daemon
 ceiling. The fan-out window has no fixed daemon cap; the required positive `max_fan_out` remains

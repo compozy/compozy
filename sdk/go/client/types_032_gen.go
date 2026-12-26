@@ -159,8 +159,9 @@ type SettingsGlobalShortcutStatus string
 
 // SettingsHTTPPayload is a daemon API value.
 type SettingsHTTPPayload struct {
-	Host string `json:"host"`
-	Port int    `json:"port"`
+	Enabled *bool  `json:"enabled,omitempty"`
+	Host    string `json:"host"`
+	Port    int    `json:"port"`
 }
 
 // SettingsHookDeclarationPayload is a daemon API value.

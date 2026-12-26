@@ -59,6 +59,13 @@ function MarketplaceExtensionManageCard({
         togglePending={togglePending}
       />
       <div className="px-3.5">
+        {!extension.enabled &&
+        extension.failure_code === "restart_limit_reached" &&
+        extension.last_error ? (
+          <p className="pb-1 text-eyebrow leading-relaxed wrap-anywhere text-muted-foreground">
+            {extension.last_error}
+          </p>
+        ) : null}
         <PropertyRow label={m.marketplace_installed_in({}, { locale })}>
           {extensionPlacementWord(extension, locale)}
         </PropertyRow>
@@ -67,8 +74,20 @@ function MarketplaceExtensionManageCard({
   );
 }
 
-/** One plain status word for the Manage summary: Off, Running, On, or Having trouble. */
+/** Summarize the current runtime state and distinguish a supervisor stop from a manual disable. */
 function extensionStatusWord(extension: ExtensionEntry, locale = getLocale()): string {
+  if (
+    !extension.enabled &&
+    extension.failure_code === "restart_limit_reached" &&
+    extension.consecutive_failures > 0
+  ) {
+    if (extension.consecutive_failures === 1)
+      return m.marketplace_disabled_after_one_failure({}, { locale });
+    return m.marketplace_disabled_after_failures(
+      { count: extension.consecutive_failures },
+      { locale }
+    );
+  }
   if (!extension.enabled) return m.marketplace_off({}, { locale });
   const troubled =
     extension.consecutive_failures > 0 ||

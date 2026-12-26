@@ -77,6 +77,7 @@ export function LoopRunOverrides({
                 id={`loop-run-override-input-${field.key}`}
                 data-testid={`loop-run-override-input-${field.key}`}
                 type="number"
+                step={field.key === "budget_wall_sec" ? "any" : 1}
                 min={0}
                 max={field.ceiling}
                 className="w-24 font-mono text-form-input"
@@ -120,7 +121,8 @@ export function LoopRunOverrides({
         </div>
       </div>
       <p className="border-t border-line-soft px-4 py-3 text-form-hint text-subtle">
-        {m.loops_these_limits_apply_to_this_run_only({}, { locale })}
+        {m.loops_these_limits_apply_to_this_run_only({}, { locale })}{" "}
+        {m.loops_budget_between_steps({}, { locale })}
       </p>
     </LoopRailSection>
   );

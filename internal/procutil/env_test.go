@@ -590,6 +590,27 @@ func writeExecutableShell(t *testing.T, contents string) string {
 	return path
 }
 
+func TestDetachedDaemonEnvironment(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain explicit environment references only for daemon handoff", func(t *testing.T) {
+		t.Parallel()
+		const ref = "TEST_WEBHOOK_SECRET=mock"
+		const vault = "COMPOZY_VAULT_KEY=mock"
+		base := []string{ref, vault, "COMPOZY_SESSION_ID=one", "COMPOZY_AGENT=test", "APPIMAGE=/example"}
+		req := DetachedLaunchRequest{Sandbox: base, DaemonHandoff: true}
+		env := req.environment()
+		if len(env) != 2 || !containsEnvEntry(env, ref) || !containsEnvEntry(env, vault) {
+			t.Fatal("unexpected daemon environment")
+		}
+		req.DaemonHandoff = false
+		for _, child := range [][]string{req.environment(), FilteredDaemonEnv(env), IsolatedDaemonEnv(env)} {
+			if containsEnvEntry(child, ref) || containsEnvEntry(child, vault) {
+				t.Fatal("an ordinary child received a daemon secret")
+			}
+		}
+	})
+}
+
 func TestDaemonEnvironmentInheritance(t *testing.T) {
 	t.Setenv("COMPOZY_EMPTY_ENV_MARKER", "parent")
 	for name, filter := range map[string]func([]string) []string{

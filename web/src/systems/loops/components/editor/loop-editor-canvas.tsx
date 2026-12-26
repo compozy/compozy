@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/loops";
 import { useLocale } from "@compozy/i18n/react";
-import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
+import { useMemo, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
 import {
   Background,
   BackgroundVariant,
@@ -9,7 +9,6 @@ import {
   type EdgeChange,
   type EdgeTypes,
   type IsValidConnection,
-  type NodeChange,
   type NodeTypes,
   type OnConnectEnd,
 } from "@xyflow/react";
@@ -18,6 +17,7 @@ import "@xyflow/react/style.css";
 
 import { useThemePreference } from "@/systems/theme";
 
+import { useCanvasNodes, type CanvasNodesOptions } from "../../hooks/use-canvas-nodes";
 import { useLoopEditorViewport } from "../../hooks/use-loop-editor-viewport";
 import type { EditorEdge, EditorNode } from "../../lib/codec";
 import {
@@ -26,7 +26,7 @@ import {
 } from "../../lib/loop-editor-layout";
 import { buildDisplayEdges, LOOP_EDITOR_EDGE_TYPE } from "../../lib/loop-editor-route-edges";
 import type { LoopEditorConnectionDrop } from "../../lib/loop-editor-types";
-import type { LoopEnvironmentSpec } from "../../types";
+
 import { LoopEditorEdge } from "./loop-editor-edge";
 import { LoopEditorNode } from "./loop-editor-node";
 
@@ -46,15 +46,10 @@ const FLOW_TOKEN_STYLE = {
   "--xy-handle-border-color-default": "var(--color-line)",
 } as CSSProperties;
 
-interface LoopEditorCanvasProps {
-  nodes: EditorNode[];
+interface LoopEditorCanvasProps extends CanvasNodesOptions {
   edges: EditorEdge[];
-  /** The view-model's selected node — the single source of truth for the accent ring, so
-   *  reveal-from-dock and palette-add show the ring, not just a direct canvas click. */
-  selectedNodeId: string | null;
   /** Bumped only by Reveal node so the canvas can pan without storing a flow handle. */
   revealSeq: number;
-  onNodesChange: (changes: NodeChange<EditorNode>[]) => void;
   onEdgesChange: (changes: EdgeChange<EditorEdge>[]) => void;
   onConnect: (connection: Connection) => void;
   onSelectNode: (id: string | null) => void;
@@ -64,13 +59,6 @@ interface LoopEditorCanvasProps {
   onConnectDropped?: (drop: LoopEditorConnectionDrop) => void;
 
   onQuickAdd?: (position: { x: number; y: number }) => void;
-  /**
-   * A non-workspace definition is immutable: no new edges, no reconnects, no delete key.
-   * Selection, panning, zoom and dragging stay on — reading the graph is not a mutation, and
-   * positions live in the annotations sidecar the daemon accepts for any source.
-   */
-  readOnly: boolean;
-  loopDefaultEnvironment?: LoopEnvironmentSpec;
 }
 
 function releasePoint(event: MouseEvent | TouchEvent): { x: number; y: number } | null {
@@ -100,19 +88,25 @@ export function LoopEditorCanvas({
 
   const { centeredPosition } = useLoopEditorViewport(nodes, selectedNodeId, revealSeq);
   const { resolvedTheme } = useThemePreference();
-  const displayNodes = nodes.map(node => ({
-    ...node,
-    data: { ...node.data, loopDefaultEnvironment, readOnly, focused: node.id === selectedNodeId },
-  }));
-
-  const displayEdges = buildDisplayEdges(
-    edges,
+  const { displayNodes, changeNodes } = useCanvasNodes({
     nodes,
-    {
-      readOnly,
-      onDelete: edgeId => onEdgesChange([{ id: edgeId, type: "remove" }]),
-    },
-    locale
+    selectedNodeId,
+    readOnly,
+    loopDefaultEnvironment,
+    onNodesChange,
+  });
+  const displayEdges = useMemo(
+    () =>
+      buildDisplayEdges(
+        edges,
+        nodes,
+        {
+          readOnly,
+          onDelete: edgeId => onEdgesChange([{ id: edgeId, type: "remove" }]),
+        },
+        locale
+      ),
+    [edges, nodes, readOnly, onEdgesChange, locale]
   );
 
   const handleConnectEnd: OnConnectEnd = (event, connectionState) => {
@@ -141,7 +135,7 @@ export function LoopEditorCanvas({
       edges={displayEdges}
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
-      onNodesChange={changes => onNodesChange(changes.toArray())}
+      onNodesChange={changes => changeNodes(changes.toArray())}
       onEdgesChange={changes => onEdgesChange(changes.toArray())}
       onNodesDelete={onNodesDelete}
       onConnect={onConnect}

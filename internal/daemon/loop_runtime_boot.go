@@ -95,7 +95,11 @@ func installLoopExecutionRuntime(
 	coordinatorWait := &loopCoordinatorWait{logger: state.logger}
 	coordinatorBackstop := newLoopCoordinatorBootGate(
 		loopMaintenanceSource{
-			coordinators: coordinators, executions: executions, store: store, coordinatorWait: coordinatorWait,
+			coordinators:           coordinators,
+			executions:             executions,
+			store:                  store,
+			coordinatorWait:        coordinatorWait,
+			coordinatorConcurrency: loopCoordinatorConcurrency,
 		},
 	)
 	coordinatorBackstop.signIn = signInCheck
@@ -132,6 +136,7 @@ func newBootLoopExecutionService(
 ) (*execution.Service, error) {
 	options := []execution.Option{
 		execution.WithStore(store),
+		execution.WithCoordinatorConcurrency(loopCoordinatorConcurrency),
 		execution.WithLogger(state.logger),
 		execution.WithActionResultMaxBytes(state.cfg.Tools.DefaultMaxResultBytes),
 		execution.WithWorkspaceActiveRunCap(state.cfg.Loops.ActiveExecutionLimit()),
@@ -149,6 +154,19 @@ func newBootLoopExecutionService(
 	executions, err := execution.NewService(options...)
 	if err != nil {
 		return nil, fmt.Errorf("daemon: create execution service: %w", err)
+	}
+	if signals, ok := store.(interface {
+		SetLoopReservationCommitSignal(func(context.Context, *execution.Execution))
+	}); ok && state.notifier != nil {
+		daemonActor, actorErr := actorpkg.DeriveDaemonContext("loop-reservation", "loop.execution.enqueued")
+		if actorErr != nil {
+			return nil, actorErr
+		}
+		signals.SetLoopReservationCommitSignal(func(ctx context.Context, exec *execution.Execution) {
+			principal := daemonActor
+			principal.Origin = exec.Origin
+			executions.NotifyEnqueued(ctx, exec, principal)
+		})
 	}
 	return executions, nil
 }

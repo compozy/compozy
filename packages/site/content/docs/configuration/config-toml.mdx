@@ -37,7 +37,7 @@ release, read [Update and roll back](/docs/operations/upgrade-and-rollback).
 | `[daemon]`                                                   | UDS socket, process-memory reports, and Loop execution escalation from subprocess health. | `socket = "$COMPOZY_HOME/daemon.sock"`, memory reports every `5m`, escalation after `3` failed checks |
 | `[daemon.reload_timeouts]`                                   | Deprecated. These keys have no effect and are removed in v0.10.0.                         | no effect                                                                                             |
 | `[daemon.load]`                                              | Agent CPU priority and load-aware admission for background work.                          | niceness `10`, threshold `1.5`, max wait `2m`                                                         |
-| `[http]`                                                     | HTTP and SSE bind address.                                                                | `host = "localhost"`, `port = 2123`                                                                   |
+| `[http]`                                                     | HTTP and SSE bind address.                                                                | `enabled = true`, `host = "localhost"`, `port = 2123`                                                 |
 | `[app]`                                                      | Desktop app update-check policy.                                                          | checks enabled every 15 minutes                                                                       |
 | `[desktop]`                                                  | Editor command behind the desktop app's Configured editor Open in target.                 | `editor_command = ""` (the system text editor)                                                        |
 | `[attention]`                                                | Live operator notification delivery and per-workspace mute policy.                        | toasts and sound on, system notifications off, no muted workspaces                                    |
@@ -940,14 +940,20 @@ normalized load, whether background work is waiting, and how many admissions wer
 without a load average (Windows) report the feature as unavailable and never delay work. Changing any
 field is restart-required.
 
+Only the user file can contain `[[project_approvals]]`. Each entry pins a reviewed project file to its SHA-256 digest.
+See [Approve a project file](/docs/workspaces/config-overlays).
+
 ## `[http]`
 
-| Field  | Type    | Default     | Valid values                    | Description                                                                           |
-| ------ | ------- | ----------- | ------------------------------- | ------------------------------------------------------------------------------------- |
-| `host` | string  | `localhost` | Non-empty host or bind address. | HTTP/SSE server host. On a host that is not loopback, the operator API answers `403`. |
-| `port` | integer | `2123`      | `1` through `65535`             | HTTP/SSE server port.                                                                 |
+| Field     | Type    | Default     | Valid values                    | Description                                                                           |
+| --------- | ------- | ----------- | ------------------------------- | ------------------------------------------------------------------------------------- |
+| `enabled` | boolean | `true`      | `true`, `false`                 | Controls the TCP listener. The private socket remains available.                      |
+| `host`    | string  | `localhost` | Non-empty host or bind address. | HTTP/SSE server host. On a host that is not loopback, the operator API answers `403`. |
+| `port`    | integer | `2123`      | `1` through `65535`             | HTTP/SSE server port.                                                                 |
 
-Changes to both fields require a restart.
+Each change requires a restart. Set `enabled = false` in the user config to close the TCP port.
+Local web and desktop clients need this port. The CLI still uses the private socket.
+When TCP is off, daemon status reports an empty `http_host` and `http_port = 0`.
 
 ## `[app]`
 
@@ -1914,6 +1920,8 @@ Quiet heartbeats, including the result of each source, follow
 `agents.heartbeat.wake_event_retention`.
 
 ## `[permissions]`
+
+Only the operator can set or remove `permissions.mode` and `agents.overrides.*` through the CLI.
 
 | Field  | Type   | Default       | Valid values                                                        | Description                                                                              |
 | ------ | ------ | ------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -3156,7 +3164,7 @@ name.
 
 Supported matcher fields are `agent_name`, `agent_type`, `workspace_id`, `workspace_root`,
 `session_type`, `input_class`, `acp_event_type`, `turn_id`, `tool_id`, `tool_name`,
-`tool_read_only`, `decision_class`, `message_role`, `message_delta_type`, and `compaction_trigger`.
+`tool_read_only`, `decision_class`, `message_role`, `message_delta_type`, `loop_name`, `loop_run_id`, `node_id`, and `compaction_trigger`.
 Each event family accepts only some of them. `compaction_trigger` is `requested` or `agent` and
 narrows `context.pre_compact` and `context.post_compact`, which observe real agent compactions;
 `compaction_reason` and `compaction_strategy` are retired and archived on load. See

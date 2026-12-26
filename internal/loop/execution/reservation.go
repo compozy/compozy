@@ -209,7 +209,7 @@ func (s *Service) Reserve(
 		return Reserved{}, err
 	}
 	if !reserved.Existing {
-		s.publishEnqueued(ctx, normalized, principal)
+		s.publishEnqueued(ctx, normalized, principal, true)
 	}
 	return reserved, nil
 }
@@ -238,10 +238,22 @@ func (s *Service) NotifyEnqueued(ctx context.Context, exec *Execution, principal
 		QueuedAt:       queuedAt.UTC(),
 		LoopName:       exec.LoopName,
 		AgentName:      exec.AgentName,
-	}, principal)
+	}, principal, false)
 }
 
-func (s *Service) publishEnqueued(ctx context.Context, reservation Reservation, principal actor.Context) {
+type reservationObserver interface {
+	ObserveLoopExecutionEnqueued(
+		context.Context,
+		hooks.LoopExecutionEnqueuedPayload,
+	) (hooks.LoopExecutionEnqueuedPayload, error)
+}
+
+func (s *Service) publishEnqueued(
+	ctx context.Context,
+	reservation Reservation,
+	principal actor.Context,
+	activate bool,
+) {
 	if s.hooks == nil {
 		return
 	}
@@ -266,7 +278,11 @@ func (s *Service) publishEnqueued(ctx context.Context, reservation Reservation, 
 	}
 	hookCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), observationTimeout)
 	defer cancel()
-	if _, err := s.hooks.DispatchLoopExecutionEnqueued(hookCtx, payload); err != nil {
+	dispatch := s.hooks.DispatchLoopExecutionEnqueued
+	if observer, ok := s.hooks.(reservationObserver); ok && !activate {
+		dispatch = observer.ObserveLoopExecutionEnqueued
+	}
+	if _, err := dispatch(hookCtx, payload); err != nil {
 		s.logger.WarnContext(hookCtx, "execution: enqueued hook failed", "hook_event", payload.Event,
 			"execution_id", reservation.ExecutionID, "loop_run_id", reservation.RunID,
 			"workspace_id", reservation.WorkspaceID, "profile_id", reservation.ReadScope.ProfileID, "error", err)

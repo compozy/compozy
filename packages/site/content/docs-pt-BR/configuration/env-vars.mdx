@@ -74,6 +74,8 @@ Provedores ACP diretos, como Claude Code, Codex, Gemini CLI, OpenCode e Kimi CLI
 | `AI_GATEWAY_API_KEY` | `vercel-ai-gateway` | sem definição | Token específico do provedor. | Destino padrão da credencial gerenciada pelo CompozyOS para o adaptador do Vercel AI Gateway.                     |
 | `XAI_API_KEY`        | `xai`               | sem definição | Token específico do provedor. | Destino padrão da credencial gerenciada pelo CompozyOS para o adaptador do xAI.                                   |
 
+O daemon em segundo plano recebe as mesmas referências `env:NAME` e `COMPOZY_VAULT_KEY` que o daemon em primeiro plano. A reinicialização preserva essas variáveis.
+
 `COMPOZY_VAULT_KEY` pode substituir a chave de criptografia do cofre local do daemon. Se a variável não estiver definida, o CompozyOS criará `$COMPOZY_HOME/vault.key` na primeira vez que precisar criptografar ou descriptografar um segredo do cofre. No Unix, o CompozyOS cria o arquivo com permissões `0600`. No Windows, os controles de acesso do sistema de arquivos determinam quem pode acessá-lo.
 
 Use [Vault](/docs/configuration/vault) para valores criptografados gerenciados pelo CompozyOS que você queira gravar pela CLI, pelo HTTP, pelo UDS ou pela interface web. Use `env:NAME` quando o gerenciador de serviços ou o shell que inicia o daemon precisar manter o valor de referência do segredo.

@@ -22,10 +22,12 @@ bun install
 From this directory:
 
 ```bash
-npm run build
+compozy extension build .
 ```
 
-The build emits `dist/index.js`, which is used by both the persistent subprocess runtime and the one-shot hook executor.
+The build bundles the SDK and generates the manifest from `src/index.ts`.
+The server runs `node index.js`. Each prompt runs `node index.js --hook prompt.post_assemble` once.
+The hook reads one JSON object from stdin and writes a patch to stdout.
 
 ## Using it outside this repository
 
@@ -35,7 +37,8 @@ repository it resolves through the `workspace:*` dependency so the example alway
 in-tree SDK.
 
 To run it as a standalone project, copy this directory out of the repository and replace the
-dependency with the published version matching your daemon:
+dependency with the published version matching your daemon. Include the first SDK release with `Extension.hook` or a later release.
+Set `COMPOZY_VERSION` to the matching release number without the `v` prefix.
 
 ```sh
 npm pkg set "dependencies.@compozy/extension-sdk=${COMPOZY_VERSION}"

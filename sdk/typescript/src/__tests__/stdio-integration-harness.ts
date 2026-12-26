@@ -188,6 +188,7 @@ async function terminateChild(
 
 type ExtensionProcess = {
   send(message: RpcMessage): void;
+  finish(): Promise<number | null>;
   read(label: string): Promise<RpcMessage>;
   waitForStderr(label: string, pattern: RegExp): Promise<void>;
 };
@@ -214,6 +215,21 @@ export async function withExtensionProcess<T>(
 
     try {
       return await run({
+        finish: async () => {
+          if (child.exitCode !== null) return child.exitCode;
+          return await new Promise<number | null>((resolve, reject) => {
+            const timer = setTimeout(
+              () =>
+                reject(new Error(formatDiagnostics({ child, label: "child exit", stderrLines }))),
+              messageTimeoutMs
+            );
+            child.once("close", code => {
+              clearTimeout(timer);
+              resolve(code);
+            });
+            child.stdin.end();
+          });
+        },
         send: message => {
           child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
         },

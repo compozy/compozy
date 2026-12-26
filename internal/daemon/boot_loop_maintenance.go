@@ -27,6 +27,7 @@ func (d *Daemon) bootLoopMaintenance(ctx context.Context, state *bootState, clea
 	}
 	coordinators := state.loops.coordinatorBackstop
 	drain := newLoopCoordinatorDrain(coordinators, coordinators.wait, d.now)
+	drain.limit = loopCoordinatorConcurrency
 	runtime, err := newLoopMaintenanceRuntime(
 		state.loops.executions,
 		loopWorkerRunActivator{state: state},

@@ -52,6 +52,34 @@ func TestCreateFailsWhenSessionPreCreateDenied(t *testing.T) {
 	}
 }
 
+func TestPreCreateMatchesRegisteredWorkspaceName(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.manager.hooks = fullHookSet(newNativeHookDispatcher(t,
+		[]hookspkg.HookDecl{{
+			Name: "project-create", Event: hookspkg.HookSessionPreCreate, Mode: hookspkg.HookModeSync,
+			ExecutorKind: hookspkg.HookExecutorNative, Matcher: hookspkg.HookMatcher{WorkspaceID: h.workspaceID},
+		}},
+		map[string]hookspkg.Executor{
+			"project-create": hookspkg.NewTypedNativeExecutor(
+				func(_ context.Context, _ hookspkg.RegisteredHook, payload hookspkg.SessionPreCreatePayload) (hookspkg.SessionCreatePatch, error) {
+					if payload.WorkspaceID != h.workspaceName {
+						return hookspkg.SessionCreatePatch{}, errors.New("workspace selector changed")
+					}
+					return hookspkg.SessionCreatePatch{Deny: true, DenyReason: "project denies creation"}, nil
+				},
+			),
+		},
+	))
+	_, err := h.manager.dispatchSessionPreCreate(
+		testutil.Context(t),
+		&CreateOpts{AgentName: "coder", Workspace: h.workspaceName},
+	)
+	if err == nil || !strings.Contains(err.Error(), "project denies creation") {
+		t.Fatalf("pre-create error = %v, want project denial", err)
+	}
+}
+
 func TestCreateUsesPatchedSessionPreCreatePayload(t *testing.T) {
 	t.Parallel()
 
