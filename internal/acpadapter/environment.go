@@ -3,10 +3,13 @@ package acpadapter
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -74,7 +77,26 @@ func npmEnvironment(env []string, key string) string {
 	return ""
 }
 
-// npmFileSettings reads the user file and then the project file, which wins in npm.
+func npmGlobalConfig(env []string, cwd string, user map[string]string) string {
+	if file := cmp.Or(npmEnvironment(env, "globalconfig"), user["globalconfig"]); file != "" {
+		return file
+	}
+	prefix := cmp.Or(npmEnvironment(env, "prefix"), user["prefix"])
+	if prefix == "" {
+		if node, err := subprocess.ResolveExecutable("node", env, cwd); err == nil {
+			prefix = filepath.Dir(node)
+			if runtime.GOOS != "windows" {
+				prefix = filepath.Dir(prefix)
+			}
+		}
+	}
+	if !filepath.IsAbs(prefix) {
+		return ""
+	}
+	return filepath.Join(prefix, "etc", "npmrc")
+}
+
+// npmFileSettings reads the global, user and project files in npm precedence order.
 func npmFileSettings(env []string, cwd string) map[string]string {
 	user := npmEnvironment(env, "userconfig")
 	if user == "" {
@@ -86,37 +108,46 @@ func npmFileSettings(env []string, cwd string) map[string]string {
 			user = filepath.Join(home, ".npmrc")
 		}
 	}
+	// The user can select a global file or its prefix. Project settings cannot change this path.
+	settings := readNPMSettings(env, user)
+	found := readNPMSettings(env, npmGlobalConfig(env, cwd, settings))
+	maps.Copy(found, settings)
+	maps.Copy(found, readNPMSettings(env, filepath.Join(cwd, ".npmrc")))
+	return found
+}
+
+func readNPMSettings(env []string, file string) map[string]string {
 	found := make(map[string]string)
-	for _, file := range []string{user, filepath.Join(cwd, ".npmrc")} {
-		if !filepath.IsAbs(file) {
+	if !filepath.IsAbs(file) {
+		return found
+	}
+	info, err := os.Stat(file)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > npmConfigLimit {
+		return found
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return found
+	}
+	lines := bufio.NewScanner(bytes.NewReader(data))
+	lines.Buffer(nil, npmConfigLimit+1)
+	for lines.Scan() {
+		key, value, ok := strings.Cut(lines.Text(), "=")
+		key = strings.TrimSpace(key)
+		if _, known := npmExports[key]; !ok || (!known && key != "prefix" && key != "globalconfig") {
 			continue
 		}
-		info, err := os.Stat(file)
-		if err != nil || !info.Mode().IsRegular() || info.Size() > npmConfigLimit {
-			continue
-		}
-		data, err := os.ReadFile(file)
-		if err != nil {
-			continue
-		}
-		lines := bufio.NewScanner(bytes.NewReader(data))
-		for lines.Scan() {
-			key, value, ok := strings.Cut(lines.Text(), "=")
-			key = strings.TrimSpace(key)
-			if _, known := npmExports[key]; !ok || !known {
-				continue
+		value = npmReference.ReplaceAllStringFunc(npmFileValue(value), func(reference string) string {
+			if resolved, ok := subprocess.LookupEnv(env, reference[2:len(reference)-1]); ok {
+				return resolved
 			}
-			value = npmFileValue(value)
-			value = npmReference.ReplaceAllStringFunc(value, func(reference string) string {
-				if resolved, ok := subprocess.LookupEnv(env, reference[2:len(reference)-1]); ok {
-					return resolved
-				}
-				return reference
-			})
-			if value != "" && value != "null" {
-				found[key] = value
-			}
+			return reference
+		})
+		// A blank setting clears the value in a lower-priority file.
+		if value == "null" {
+			value = ""
 		}
+		found[key] = value
 	}
 	return found
 }

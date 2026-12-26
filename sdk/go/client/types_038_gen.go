@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// ToolApprovalPayload is a daemon API value.
+type ToolApprovalPayload struct {
+	ApprovalToken string    `json:"approval_token"`
+	ExpiresAt     time.Time `json:"expires_at"`
+	ToolID        ToolID    `json:"tool_id"`
+	InputDigest   string    `json:"input_digest"`
+}
+
 // ToolApprovalRequest is a daemon API value.
 type ToolApprovalRequest struct {
 	SessionID   string          `json:"session_id"`
@@ -438,12 +446,3 @@ type TurnHistoryPayload struct {
 
 // Type is a daemon API value.
 type Type string
-
-// UIMessage is a daemon API value.
-type UIMessage struct {
-	SentReplies []SessionReplySent `json:"sent_replies,omitempty"`
-	ID          string             `json:"id"`
-	Role        string             `json:"role"`
-	Metadata    json.RawMessage    `json:"metadata,omitempty"`
-	Parts       []UIMessagePart    `json:"parts"`
-}

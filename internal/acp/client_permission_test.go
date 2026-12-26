@@ -313,7 +313,13 @@ func TestPermissionPolicyResolvePathContainment(t *testing.T) {
 			t.Errorf("provider execute approval = %s, pending = %v, want immediate rejection", decision, pending)
 		}
 
-		if _, err := host.ReadTextFile(t.Context(), outsideFile); !errors.Is(err, ErrPathOutsideWorkspace) {
+		if _, err := host.ReadTextFile(
+			t.Context(),
+			acpsdk.ReadTextFileRequest{Path: outsideFile},
+		); !errors.Is(
+			err,
+			ErrPathOutsideWorkspace,
+		) {
 			t.Errorf("ReadTextFile(outside) error = %v, want ErrPathOutsideWorkspace", err)
 		}
 		if err := host.WriteTextFile(t.Context(), outsideFile, "outside"); !errors.Is(err, ErrPathOutsideWorkspace) {
@@ -387,7 +393,7 @@ func TestPermissionPolicyResolvePathContainment(t *testing.T) {
 		if err := os.Symlink(filepath.Join(outside, "startup"), filepath.Join(root, "notes.md")); err != nil {
 			t.Fatal(err)
 		}
-		if err := policy.writeFile(resolved, []byte("text")); err == nil {
+		if err := policy.writeFile("notes.md", resolved, []byte("text")); err == nil {
 			t.Error("writeFile() error = nil, want a refused write")
 		}
 		if _, err := os.Lstat(filepath.Join(outside, "startup")); !errors.Is(err, os.ErrNotExist) {

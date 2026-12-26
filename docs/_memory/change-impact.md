@@ -21,6 +21,10 @@
   in the shell of a managed session never runs above the permission mode of that session.
 - **Web and docs.** English and Brazilian Portuguese change together in the web app, the phone app, the desktop app, the CLI, the site and the docs. CI now
   rejects a daemon error code without a sentence in one of the languages. The official skill splits its manuals by topic.
+- **Terminal exit compatibility (PR #2574).** HTTP and UDS omit cleanup flags unless the client requests `include_cleanup=true`.
+  This also applies to both catalog streams. The CLI and Web request these details without changing the request body.
+  The Go and TypeScript clients expose the optional parameter. The official skill and both terminal guides describe mixed versions.
+  Native tools use the domain result directly. Workspace scope, user state, hooks, extensions and config stay unchanged.
 - **QA.** The changed scenarios are in `docs/qa/scenarios/`. A step that needs a real device, a signed build or a provider account is marked as not walked.
 
 ## Swarm panel: result, four tabs and member view — 2026-12-23

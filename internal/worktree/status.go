@@ -63,7 +63,10 @@ func (s *Service) refreshStatus(ctx context.Context, item Worktree) (*Status, er
 // that refreshes as a side effect must not publish a frame its own readers
 // treat as an invalidation, or every read schedules the next one.
 func (s *Service) persistStatus(ctx context.Context, item Worktree) (*Status, error) {
-	status := s.collectStatus(ctx, item)
+	return s.saveCheckoutStatus(ctx, item, s.collectStatus(ctx, item))
+}
+
+func (s *Service) saveCheckoutStatus(ctx context.Context, item Worktree, status Status) (*Status, error) {
 	if err := s.store.SaveStatus(ctx, item.WorkspaceID, item.ID, status); err != nil {
 		if status.ReadError != "" {
 			return nil, fmt.Errorf("worktree: persist status read failure: %w", err)
@@ -76,10 +79,14 @@ func (s *Service) persistStatus(ctx context.Context, item Worktree) (*Status, er
 // collectStatus reads the checkout's Git status without persisting it. A Git
 // read failure is reported through ReadError so callers keep one result shape.
 func (s *Service) collectStatus(ctx context.Context, item Worktree) Status {
-	parsed, stderr, err := s.readCheckoutStatus(ctx, item.Path)
+	parsed, stderr, err := s.readCheckoutStatus(ctx, item.Path, nil)
 	if err != nil {
 		return s.statusReadFailure(item, stderr, err)
 	}
+	return s.statusFromSnapshot(ctx, item, parsed)
+}
+
+func (s *Service) statusFromSnapshot(ctx context.Context, item Worktree, parsed GitStatus) Status {
 	merged := Numstat{}
 	if parsed.DirtyFiles > 0 {
 		unstagedOutput, stderr, err := s.runner.Run(ctx, item.Path, "diff", "--numstat", "-z")
@@ -125,21 +132,23 @@ func (s *Service) collectStatus(ctx context.Context, item Worktree) Status {
 	}
 }
 
-// readCheckoutStatus names the untracked files mode, because status.showUntrackedFiles=no in the Git
-// configuration of the user hides new files. A removal then deletes them without a warning.
-func (s *Service) readCheckoutStatus(ctx context.Context, path string) (GitStatus, []byte, error) {
-	stdout, stderr, err := s.runner.Run(
-		ctx, path, "status", "--porcelain=v2", "--branch", "--untracked-files=normal", "-z",
+// Count every file in a single status stream. Only the exit plan needs names.
+func (s *Service) readCheckoutStatus(
+	ctx context.Context, path string, untracked func([]byte),
+) (GitStatus, []byte, error) {
+	decoder := statusV2Decoder{untracked: untracked}
+	stderr, err := s.readGitRecordsWithStderr(
+		ctx, path, decoder.record, "status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z",
 	)
 	if err != nil {
 		return GitStatus{}, stderr, err
 	}
-	status, err := ParseStatusV2(stdout)
-	return status, nil, err
+	status, err := decoder.finish()
+	return status, stderr, err
 }
 
 func (s *Service) readCurrentGitStatus(ctx context.Context, path string) (GitStatus, error) {
-	status, stderr, err := s.readCheckoutStatus(ctx, path)
+	status, stderr, err := s.readCheckoutStatus(ctx, path, nil)
 	if err != nil {
 		return GitStatus{}, refusal(ErrStatusUnreadable, exitCommandOutput(nil, stderr, err))
 	}

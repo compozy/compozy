@@ -83,6 +83,9 @@ func (h *BaseHandlers) projectFileRootFor(c *gin.Context, worktreeID string) (pr
 		root.AbsPath = item.Path
 		root.Branch = item.Branch
 		root.BaseRef = item.BaseRef
+		if item.CreatedBranch {
+			root.CreatedHead = item.CreatedHead
+		}
 	}
 	root, err = projectfiles.CanonicalRoot(root)
 	if err != nil {

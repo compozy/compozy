@@ -9,6 +9,7 @@ import {
 } from "@compozy/client-core";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_transcript";
+import * as transcript from "@compozy/i18n/messages/transcript";
 
 import type { TranscriptMessagePart } from "@/data/sessions";
 
@@ -208,6 +209,21 @@ function answerRow(event: AgentEventPayload, key: string): TranscriptRow | null 
   return { kind: "answer", key, items: clarifyAnsweredItems(view) };
 }
 
+function queueFailureLabel(code: unknown, locale: Locale): string {
+  switch (code) {
+    case "provider_unavailable":
+      return transcript.transcript_queue_failure_provider({}, { locale });
+    case "timeout":
+      return transcript.transcript_queue_failure_timeout({}, { locale });
+    case "canceled":
+      return transcript.transcript_queue_failure_canceled({}, { locale });
+    case "invalid_input":
+      return transcript.transcript_queue_failure_input({}, { locale });
+    default:
+      return transcript.transcript_queue_failure_dispatch({}, { locale });
+  }
+}
+
 function markerRow(marker: Marker, key: string, locale: Locale): TranscriptRow | null {
   const text = marker.summary.trim();
   const moved = /^Session moved · (.+?) → (.+)$/u.exec(text);
@@ -218,6 +234,15 @@ function markerRow(marker: Marker, key: string, locale: Locale): TranscriptRow |
     return { ...line, text: words, detail: null, busy: false };
   }
   const evidence = asRecord(marker.evidence);
+  if (
+    marker.kind === `${MARKER}prompt_dropped` &&
+    evidence.queue_status === "failed" &&
+    typeof evidence.failure_code === "string"
+  ) {
+    const reason = queueFailureLabel(evidence.failure_code, locale);
+    const message = textOf(evidence.authored_text);
+    return notice(key, "warning", message ? `${reason} ${message}` : reason, marker.kind);
+  }
   if (
     marker.kind === `${MARKER}prompt_dropped` &&
     evidence.queue_status === "canceled" &&

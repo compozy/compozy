@@ -32,7 +32,7 @@ export class WorktreeApiError extends Error {
 
 export async function fetchWorktrees(
   workspaceID: string,
-  options: { refresh?: boolean; computerId?: ComputerId } = {},
+  options: { refresh?: boolean; includeRemoved?: boolean; computerId?: ComputerId } = {},
   signal?: AbortSignal
 ): Promise<WorktreesResponse> {
   const { data, error, response } = await apiClientFor(options.computerId).GET(
@@ -40,7 +40,7 @@ export async function fetchWorktrees(
     {
       params: {
         path: { workspace_id: workspaceID },
-        query: { refresh: options.refresh, include_removed: true },
+        query: { refresh: options.refresh, include_removed: options.includeRemoved || undefined },
       },
       signal,
     }
@@ -216,6 +216,7 @@ export async function adoptWorktree(
  * an unmerged branch (and, for removal, confirms a destructive checkout delete).
  */
 export interface WorktreeCleanupOptions {
+  confirmSubmodules?: boolean;
   force?: boolean;
   deleteBranch?: boolean;
   profile?: string;
@@ -245,7 +246,13 @@ export async function removeWorktree(
     {
       params: {
         path: { workspace_id: workspaceID, worktree_id: worktreeID },
-        query: cleanupQuery(options),
+        query: {
+          // A daemon that predates confirm_submodules can only receive an ordinary removal.
+          ...cleanupQuery(
+            options.confirmSubmodules ? { ...options, force: false, deleteBranch: false } : options
+          ),
+          confirm_submodules: options.confirmSubmodules || undefined,
+        },
       },
       signal,
     }

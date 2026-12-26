@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/projectfiles"
 )
 
@@ -36,7 +37,7 @@ func (e *GitEngine) readDecorations(
 			if !validChange(f) {
 				return
 			}
-			f.Sensitive = projectfiles.Sensitive(path) || projectfiles.Sensitive(f.OldPath)
+			f.Sensitive = fileutil.Sensitive(path) || fileutil.Sensitive(f.OldPath)
 			f.Generated = generatedPath(path) || attributes[path]
 			fingerprint, sensitive, err := e.fingerprintDetails(
 				ctx,

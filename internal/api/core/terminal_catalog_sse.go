@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/store"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/gin-gonic/gin"
@@ -36,7 +37,7 @@ func (h *BaseHandlers) StreamTerminalCatalog(c *gin.Context) {
 		h.respondTerminalError(c, err)
 		return
 	}
-	withContext, err := terminalContextRequested(c)
+	projection, err := requestedTerminalProjection(c)
 	if err != nil {
 		h.respondTerminalError(c, err)
 		return
@@ -61,20 +62,20 @@ func (h *BaseHandlers) StreamTerminalCatalog(c *gin.Context) {
 		after = fence
 	} else {
 		for _, event := range replay {
-			if err := writeTerminalCatalogEvent(writer, event, withContext); err != nil {
+			if err := writeTerminalCatalogEvent(writer, event, projection); err != nil {
 				return
 			}
 			after = event.Sequence
 		}
 	}
 	after, changed, err = h.writeTerminalCatalogRecordingRecovery(
-		c, writer, service, workspaceID, scope, after, changed, replay, withContext,
+		c, writer, service, workspaceID, scope, after, changed, replay, projection,
 	)
 	if err != nil {
 		h.logSSEWriteFailure("terminal.recording_started", err)
 		return
 	}
-	h.streamTerminalCatalog(c, writer, service, workspaceID, scope, after, changed, stop, withContext)
+	h.streamTerminalCatalog(c, writer, service, workspaceID, scope, after, changed, stop, projection)
 }
 
 func (h *BaseHandlers) streamTerminalCatalog(
@@ -86,7 +87,7 @@ func (h *BaseHandlers) streamTerminalCatalog(
 	after uint64,
 	changed <-chan struct{},
 	stop <-chan struct{},
-	withContext bool,
+	projection terminalProjection,
 ) {
 	keepAlive := time.NewTicker(20 * time.Second)
 	defer keepAlive.Stop()
@@ -108,7 +109,7 @@ func (h *BaseHandlers) streamTerminalCatalog(
 				}
 				after = fence
 				recoveredAfter, recoveredChanged, recoveryErr := h.writeTerminalCatalogRecordingRecovery(
-					c, writer, service, workspaceID, scope, after, changed, nil, withContext,
+					c, writer, service, workspaceID, scope, after, changed, nil, projection,
 				)
 				if recoveryErr != nil {
 					h.logSSEWriteFailure("terminal.recording_started", recoveryErr)
@@ -118,7 +119,7 @@ func (h *BaseHandlers) streamTerminalCatalog(
 				continue
 			}
 			for _, event := range replay {
-				if err := writeTerminalCatalogEvent(writer, event, withContext); err != nil {
+				if err := writeTerminalCatalogEvent(writer, event, projection); err != nil {
 					return
 				}
 				after = event.Sequence
@@ -168,11 +169,11 @@ func terminalCatalogCursor(raw string) (uint64, error) {
 	return value, nil
 }
 
-func writeTerminalCatalogEvent(writer FlushWriter, event terminalCatalogEvent, withContext bool) error {
-	if !withContext && terminalContextEvent(event.Event.Kind) {
+func writeTerminalCatalogEvent(writer FlushWriter, event terminalCatalogEvent, projection terminalProjection) error {
+	if !projection.withContext && terminalContextEvent(event.Event.Kind) {
 		return nil
 	}
-	name, payload, err := terminalCatalogPayload(event.Event, withContext)
+	name, payload, err := terminalCatalogPayload(event.Event, projection)
 	if err != nil {
 		return err
 	}
@@ -188,7 +189,7 @@ func (h *BaseHandlers) writeTerminalCatalogRecordingRecovery(
 	after uint64,
 	changed <-chan struct{},
 	alreadyWritten []terminalCatalogEvent,
-	withContext bool,
+	projection terminalProjection,
 ) (uint64, <-chan struct{}, error) {
 	writtenRecordings := terminalCatalogRecordingEventIDs(alreadyWritten)
 	for {
@@ -212,7 +213,7 @@ func (h *BaseHandlers) writeTerminalCatalogRecordingRecovery(
 			continue
 		}
 		for _, event := range catchUp {
-			if err := writeTerminalCatalogEvent(writer, event, withContext); err != nil {
+			if err := writeTerminalCatalogEvent(writer, event, projection); err != nil {
 				return after, changed, err
 			}
 			after = event.Sequence
@@ -265,21 +266,21 @@ func terminalContextEvent(kind terminalpkg.EventKind) bool {
 	}
 }
 
-func terminalCatalogPayload(event terminalpkg.Event, withContext bool) (string, any, error) {
+func terminalCatalogPayload(event terminalpkg.Event, projection terminalProjection) (string, any, error) {
 	switch event.Kind {
 	case terminalpkg.EventKindOpened:
 		if event.Info == nil {
 			return "", nil, errors.New("terminal catalog: opened event has no terminal info")
 		}
 		return "terminal.created", gin.H{
-			terminalPayloadKey: terminalInfoForClient(*event.Info, event.ProfileName, withContext),
+			terminalPayloadKey: projection.info(*event.Info, event.ProfileName),
 		}, nil
 	case terminalpkg.EventKindActivityChanged:
 		if event.Info == nil {
 			return "", nil, errors.New("terminal catalog: activity event has no terminal info")
 		}
 		return "terminal.updated", gin.H{
-			terminalPayloadKey: terminalInfoForClient(*event.Info, event.ProfileName, withContext),
+			terminalPayloadKey: projection.info(*event.Info, event.ProfileName),
 		}, nil
 	case terminalpkg.EventKindInputRequested, terminalpkg.EventKindInputProvided:
 		return "terminal.input_changed", gin.H{
@@ -300,8 +301,12 @@ func terminalCatalogPayload(event terminalpkg.Event, withContext bool) (string, 
 		}
 		return "terminal.closed", gin.H{
 			terminalIDPayloadKey: event.TerminalID,
-			"exit":               terminalExitFromDomain(exit),
-			workspaceIDKey:       event.WorkspaceID, profileIDKey: event.ProfileID,
+			"exit": terminalExitForClient(
+				contract.TerminalExitPayloadFromDomain(exit),
+				projection.withCleanup,
+			),
+			workspaceIDKey: event.WorkspaceID,
+			profileIDKey:   event.ProfileID,
 		}, nil
 	case terminalpkg.EventKindTitleChanged:
 		return "terminal.title_changed", gin.H{terminalIDPayloadKey: event.TerminalID, "title": event.Detail.Title}, nil

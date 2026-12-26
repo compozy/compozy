@@ -6,6 +6,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/cloudclient"
 	"github.com/compozy/compozy/internal/store"
@@ -160,7 +162,7 @@ func (m *Manager) cancelRow(ctx context.Context, row *store.ComputerSSHSetup) er
 func (m *Manager) discardToken(ref string) {
 	if ref != "" {
 		if err := m.accounts.DeleteHostSecret(ref); err != nil {
-			m.logger.Warn("Could not delete SSH setup link credential")
+			m.logger.Warn("Could not delete SSH setup link credential", "cause", diagnostics.FailureReason(err))
 		}
 	}
 }

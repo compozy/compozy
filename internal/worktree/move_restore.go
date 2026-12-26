@@ -128,7 +128,7 @@ func (g moveGit) writeMoveProjectionEntry(ctx context.Context, root *os.Root, en
 	case gitModeLink:
 		return root.Mkdir(entry.path, 0o755)
 	case gitModeSymlink:
-		target, err := g.run(ctx, "cat-file", "blob", entry.oid)
+		target, err := g.run(ctx, "cat-file", gitBlob, entry.oid)
 		if err != nil {
 			return err
 		}
@@ -149,5 +149,5 @@ func (g moveGit) writeMoveProjectionEntry(ctx context.Context, root *os.Root, en
 		return err
 	}
 	g.options.output = file
-	return g.command(ctx, "cat-file", "blob", entry.oid)
+	return g.command(ctx, "cat-file", gitBlob, entry.oid)
 }

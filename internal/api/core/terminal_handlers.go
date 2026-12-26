@@ -33,7 +33,7 @@ func (h *BaseHandlers) CreateTerminal(c *gin.Context) {
 		return
 	}
 	// Validate the projection before the process starts.
-	if _, err := terminalContextRequested(c); err != nil {
+	if _, err := requestedTerminalProjection(c); err != nil {
 		h.respondTerminalError(c, err)
 		return
 	}
@@ -136,8 +136,12 @@ func (h *BaseHandlers) DeleteTerminal(c *gin.Context) {
 	}
 	id := terminalpkg.ID(strings.TrimSpace(c.Param("id")))
 	signal := terminalpkg.Signal(request.Signal)
+	withCleanup, err := terminalCleanupRequested(c)
+	if err != nil {
+		h.respondTerminalError(c, err)
+		return
+	}
 	var exit *terminalpkg.Exit
-	var err error
 	if request.IfIdleRevision != "" {
 		if signal != terminalpkg.SignalHUP {
 			h.respondTerminalError(c, terminalRequestError(errors.New("if_idle_revision requires HUP")))
@@ -158,7 +162,8 @@ func (h *BaseHandlers) DeleteTerminal(c *gin.Context) {
 		h.respondTerminalError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"exit": terminalExitFromDomain(exit)})
+	payload := terminalExitForClient(contract.TerminalExitPayloadFromDomain(exit), withCleanup)
+	c.JSON(http.StatusOK, contract.TerminalExitResponse{Exit: payload})
 }
 
 func (h *BaseHandlers) MintTerminalAttachTicket(c *gin.Context) {
@@ -202,7 +207,7 @@ func (h *BaseHandlers) MintTerminalAttachTicket(c *gin.Context) {
 }
 
 func (h *BaseHandlers) terminalInfoPayload(c *gin.Context, info terminalpkg.Info) (terminalInfoPayload, error) {
-	withContext, err := terminalContextRequested(c)
+	projection, err := requestedTerminalProjection(c)
 	if err != nil {
 		return terminalInfoPayload{}, err
 	}
@@ -210,11 +215,11 @@ func (h *BaseHandlers) terminalInfoPayload(c *gin.Context, info terminalpkg.Info
 	if err != nil {
 		return terminalInfoPayload{}, err
 	}
-	return terminalInfoForClient(info, identities[info.ProfileID].Name, withContext), nil
+	return projection.info(info, identities[info.ProfileID].Name), nil
 }
 
 func (h *BaseHandlers) terminalInfoPayloads(c *gin.Context, infos []terminalpkg.Info) ([]terminalInfoPayload, error) {
-	withContext, err := terminalContextRequested(c)
+	projection, err := requestedTerminalProjection(c)
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +229,7 @@ func (h *BaseHandlers) terminalInfoPayloads(c *gin.Context, infos []terminalpkg.
 	}
 	payloads := make([]terminalInfoPayload, 0, len(infos))
 	for _, info := range infos {
-		payloads = append(payloads, terminalInfoForClient(info, identities[info.ProfileID].Name, withContext))
+		payloads = append(payloads, projection.info(info, identities[info.ProfileID].Name))
 	}
 	return payloads, nil
 }

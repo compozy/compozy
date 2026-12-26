@@ -75,6 +75,15 @@ skill, one Loop, and one `tool.pre_call` hook that denies a tool. Give project B
    Check that it reaches `ready`, that the log has one `daemon: session held back` error with the step
    `catalog_reconcile` for session D, and that the probe names it. Restore the file.
 
+## Session schema after an interrupted update
+
+1. In an isolated home, keep a stopped session with a transcript at schema 18.
+2. Back up the complete home. Upgrade the session to schema 19 and stop the daemon.
+3. Use a binary with matching global streams and a session migration stream that ends at 18.
+4. Check that the service reports `schema_ahead` for this session and preserves its database files.
+5. Stop the daemon. Install the compatible version and start it with the same home.
+6. Run `compozy doctor --only runtime.session_recovery`. Verify that the session opens with the original transcript.
+
 ## Folders without an owner in the extension directory
 
 1. Stop the daemon. Add a folder to `$COMPOZY_HOME/extensions` that belongs to no installed extension.

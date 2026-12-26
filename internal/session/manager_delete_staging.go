@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/compozy/compozy/internal/store"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -329,7 +331,14 @@ func (m *Manager) stageSessionDirectoryDeleteWithAttachmentStaging(
 	}
 	refs, err := m.checkpointRefs(ctx, target)
 	if err != nil {
-		m.logger.WarnContext(ctx, "session.checkpoint.read_failed", "session_id", target)
+		m.logger.WarnContext(
+			ctx,
+			"session.checkpoint.read_failed",
+			"session_id",
+			target,
+			"cause",
+			diagnostics.FailureReason(err),
+		)
 	}
 	info = m.deletedExtensionSessionInfo(ctx, info)
 	capabilities, err := m.acquireSessionDeleteCapabilities(ctx, owner, originalPath)

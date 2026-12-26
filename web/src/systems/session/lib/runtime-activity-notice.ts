@@ -74,6 +74,14 @@ export function isFileMutationUnverifiedEvent(event: AgentEventPayload): boolean
   );
 }
 
+export function isQueueFailureMarker(marker: TranscriptMarkerPayload | null | undefined): boolean {
+  return (
+    marker?.kind === "transcript_marker.prompt_dropped" &&
+    marker.evidence?.queue_status === "failed" &&
+    typeof marker.evidence.failure_code === "string"
+  );
+}
+
 export function isQueueRemovalMarker(marker: TranscriptMarkerPayload | null | undefined): boolean {
   return (
     marker?.kind === "transcript_marker.prompt_dropped" &&
@@ -132,6 +140,12 @@ function isOperationalPromptKind(kind: string | undefined): boolean {
 export function isSilentTranscriptMarker(event: AgentEventPayload, locale: Locale): boolean {
   if (!isTranscriptMarkerEvent(event)) return false;
   const marker = markerFromEvent(event);
-  if (!marker || steerMarkerView(marker, locale) || isQueueRemovalMarker(marker)) return false;
+  if (
+    !marker ||
+    steerMarkerView(marker, locale) ||
+    isQueueRemovalMarker(marker) ||
+    isQueueFailureMarker(marker)
+  )
+    return false;
   return isOperationalPromptKind(marker.kind);
 }

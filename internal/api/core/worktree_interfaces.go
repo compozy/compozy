@@ -28,6 +28,10 @@ type WorktreeService interface {
 	DeleteLocalBranch(context.Context, string, string, bool) (worktree.BranchOutcome, error)
 }
 
+type worktreeSubmoduleRemover interface {
+	RemoveWithSubmodules(context.Context, string, string) (*worktree.RemovalRefusal, error)
+}
+
 type WorktreeCatalogEventSubscriber interface {
 	SubscribeWorktreeCatalogEvents(context.Context) (<-chan worktree.CatalogEvent, func(), error)
 }

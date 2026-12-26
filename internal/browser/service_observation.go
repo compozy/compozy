@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/compozy/compozy/internal/monitor"
 )
 
@@ -157,7 +159,16 @@ func (t *liveTab) observe(kind, value string, status int) {
 	ctx := context.Background()
 	req := NavigationRequest{HomeSessionID: info.HomeSessionID, Actor: t.owner, TabID: t.id, URL: value, TopLevel: true}
 	if err := t.manager.cfg.Observe(ctx, req, info.VaultTainted, kind); err != nil {
-		slog.WarnContext(ctx, "Browser observation failed", "event", kind, fieldTabID, t.id)
+		slog.WarnContext(
+			ctx,
+			"Browser observation failed",
+			"event",
+			kind,
+			fieldTabID,
+			t.id,
+			"cause",
+			diagnostics.FailureReason(err),
+		)
 	}
 }
 
@@ -382,7 +393,16 @@ func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, r
 	}
 	out = journalResult(&entry, out, err)
 	if recordErr := t.record(ctx, a, entry); recordErr != nil {
-		slog.WarnContext(ctx, "Cannot record the browser operation", fieldTabID, t.id, "operation", op)
+		slog.WarnContext(
+			ctx,
+			"Cannot record the browser operation",
+			fieldTabID,
+			t.id,
+			"operation",
+			op,
+			"cause",
+			diagnostics.FailureReason(recordErr),
+		)
 		if err == nil && entry.Outcome == journalOK && !journalRead(op) {
 			return unrecordedResult(out), nil
 		}

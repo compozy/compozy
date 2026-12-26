@@ -46,5 +46,9 @@ func (d *Daemon) resetRuntimeStateLocked() {
 	d.daemonRuntimeState = daemonRuntimeState{}
 	d.booting = false
 	d.restartRequested = false
-	d.closeLogger = func() error { return nil }
+	// The last shutdown message can reopen the owned rotating log after Close.
+	// Keep its closer until the next boot replaces the logger.
+	if !d.loggerOwned {
+		d.closeLogger = func() error { return nil }
+	}
 }

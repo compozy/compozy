@@ -335,6 +335,7 @@ export type EmptyState = {
 
 export type Entry = {
   message: UIMessage;
+  parts_patch?: PartsPatch | null;
   sequence: number;
   start_sequence: number;
 };
@@ -1181,6 +1182,13 @@ export type PanelWindow = {
   total: number;
 };
 
+export type PartsPatch = {
+  base_count: number;
+  base_sequence: number;
+  indexes: Array<number>;
+  part_count: number;
+};
+
 export type PatchOp = {
   op: string;
   path: string;
@@ -1569,6 +1577,8 @@ export type TerminalErrorResponse = {
 
 export type TerminalExitPayload = {
   at: string;
+  background_cleanup_failed?: boolean;
+  background_processes_stopped?: boolean;
   cause: "exited" | "signaled" | "unknown";
   code?: number | null;
   signal?: "INT" | "TERM" | "KILL" | "HUP";
@@ -2532,6 +2542,10 @@ export type StreamGlobalSessionData = {
      */
     limit?: number;
     /**
+     * Send changed parts of an active transcript entry after its first full revision
+     */
+    parts_patch?: boolean;
+    /**
      * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
      */
     tool_images?: "inline" | "reference";
@@ -2642,6 +2656,10 @@ export type StreamTerminalsAggregateData = {
      * Include the owner session, the foreground program and the input request source
      */
     include_context?: boolean;
+    /**
+     * Include background process cleanup results on exit
+     */
+    include_cleanup?: boolean;
     /**
      * Read one profile's rows by name
      */
@@ -2812,6 +2830,10 @@ export type StreamSessionData = {
      */
     limit?: number;
     /**
+     * Send changed parts of an active transcript entry after its first full revision
+     */
+    parts_patch?: boolean;
+    /**
      * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
      */
     tool_images?: "inline" | "reference";
@@ -2891,6 +2913,10 @@ export type StreamTerminalCatalogData = {
      * Include the owner session, the foreground program and the input request source
      */
     include_context?: boolean;
+    /**
+     * Include background process cleanup results on exit
+     */
+    include_cleanup?: boolean;
     /**
      * Read one profile's rows by name
      */

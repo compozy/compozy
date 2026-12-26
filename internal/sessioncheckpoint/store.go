@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -22,7 +23,17 @@ type CaptureOptions struct {
 	MaxUntrackedFileBytes int64
 }
 
+// CaptureStats separates Git and filesystem costs without retaining paths or content.
+type CaptureStats struct {
+	DiscoveryMS int64
+	SeedMS      int64
+	InventoryMS int64
+	TreeMS      int64
+	Reused      bool
+}
+
 type CaptureResult struct {
+	Stats               CaptureStats
 	CheckoutRoot        string
 	HeadSHA             string
 	TreeOID             string
@@ -47,6 +58,7 @@ type FileChange struct {
 	Insertions  int              `json:"insertions,omitempty"`
 	Deletions   int              `json:"deletions,omitempty"`
 	currentTree string
+	targetOID   string
 }
 
 type DiffStats struct {
@@ -71,6 +83,7 @@ type Store struct {
 	dir   string
 	locks *worktree.RepositoryLocks
 	seeds *seeder
+	trees capturedTrees
 }
 
 func NewStore(dir string) *Store {
@@ -98,7 +111,12 @@ func RecoveryRef(sid, key string) string {
 	return "refs/compozy/recovery/" + checksum(sid)[:16] + "/req-" + checksum(key)[:16]
 }
 
+var checkpointRef = regexp.MustCompile(`^refs/compozy/sessions/[0-9a-f]{16}/msg-[0-9a-f]{16}/(baseline|after)$`)
+
 func ValidateRef(ctx context.Context, ref string) error {
+	if checkpointRef.MatchString(ref) {
+		return ctx.Err()
+	}
 	if !strings.HasPrefix(ref, "refs/compozy/") {
 		return errors.New("checkpoint ref must start with refs/compozy/")
 	}
@@ -159,7 +177,15 @@ func (s *Store) PinTree(ctx context.Context, checkoutRoot, refName, treeOID stri
 	if string(kind) != "tree\n" {
 		return errors.New("checkpoint object is not a tree")
 	}
-	_, err = shadow.run(ctx, "update-ref", "--no-deref", refName, treeOID)
+	return shadow.pinSnapshot(ctx, refName, treeOID)
+}
+
+// The caller either produced a tree with write-tree or verified it in the shadow.
+func (g gitRepo) pinSnapshot(ctx context.Context, ref, oid string) error {
+	if !validOID(oid) {
+		return errors.New("invalid checkpoint tree ID")
+	}
+	_, err := g.run(ctx, "update-ref", "--no-deref", ref, oid)
 	return err
 }
 

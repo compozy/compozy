@@ -21,6 +21,7 @@ const mirrorToStderrEnvKey = "COMPOZY_INTERNAL_LOG_MIRROR_STDERR"
 
 type options struct {
 	level          string
+	levelVar       *slog.LevelVar
 	filePath       string
 	rotation       FileRotationConfig
 	rotationActive bool
@@ -43,6 +44,12 @@ func WithLevel(level string) Option {
 	return func(opts *options) {
 		opts.level = level
 	}
+}
+
+// WithLevelVar binds this logger and its children to a live threshold.
+// New initializes the threshold from WithLevel.
+func WithLevelVar(level *slog.LevelVar) Option {
+	return func(opts *options) { opts.levelVar = level }
 }
 
 // WithFile enables JSON log output to the supplied file path.
@@ -110,8 +117,13 @@ func New(opts ...Option) (*slog.Logger, func() error, error) {
 		output = io.MultiWriter(writers...)
 	}
 
+	var threshold slog.Leveler = level
+	if options.levelVar != nil {
+		options.levelVar.Set(level)
+		threshold = options.levelVar
+	}
 	handler := slog.NewJSONHandler(output, &slog.HandlerOptions{
-		Level: level,
+		Level: threshold,
 	})
 
 	limited := newRepeatLimitHandler(newRedactingHandler(handler))

@@ -242,8 +242,61 @@ func (r changedAfterIntent) SaveCheckoutRecovery(ctx context.Context, row store.
 	return nil
 }
 
+type editedAfterRestore struct {
+	store.CheckoutRecoveryRepository
+}
+
+func (r editedAfterRestore) SaveCheckoutRecovery(ctx context.Context, row store.CheckoutRecovery) error {
+	if err := r.CheckoutRecoveryRepository.SaveCheckoutRecovery(ctx, row); err != nil {
+		return err
+	}
+	if row.Phase == checkoutRecoveryRestored {
+		return os.WriteFile(filepath.Join(row.CheckoutRoot, "tracked.txt"), []byte("later edit"), 0o600)
+	}
+	return nil
+}
+
 func TestDelayedCheckpointCompensation(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should preserve an edit after publication and keep the conversation intact", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, s, root := newCheckpointHarness(t)
+		stopCheckpointHarness(t, h, s.ID)
+		checkpointPrompts(t, h, s.ID, "keep this turn")
+		m := h.manager
+		point := checkpointPage(t, m, s.ID, 1).Checkpoints[0]
+		checkpointWrite(t, root, "tracked.txt", "before restore")
+		before := checkpointPreviewFor(t, m, s.ID, point.MessageID)
+		req := checkpointRestoreRequest(before, "edit-after-restore")
+		m.checkpoints.recovery = editedAfterRestore{m.checkpoints.recovery}
+		if _, err := m.RewindConversation(ctx, s.ID, req); !errors.Is(err, ErrRewindRecoveryIncomplete) {
+			t.Fatalf("restore after a concurrent edit = %v", err)
+		}
+		requireCheckpointFile(t, root, "tracked.txt", "later edit")
+		after := checkpointPreviewFor(t, m, s.ID, point.MessageID)
+		if after.TranscriptEpoch != before.TranscriptEpoch ||
+			after.FileRestoreIneligibleReason != "recovery_incomplete" ||
+			after.RecoveryToken == "" {
+			t.Fatalf("preview after a concurrent edit = %+v", after)
+		}
+		row, found, err := m.checkpoints.recovery.CheckoutRecovery(ctx, s.ID, req.IdempotencyKey)
+		if err != nil || !found || row.Phase != checkoutRecoveryIncomplete || row.ReleasePending ||
+			!strings.Contains(checkpointShadowRefs(t, h), row.SafetyRef) {
+			t.Fatalf("pending inspection = %+v, %v", row, err)
+		}
+		if _, committed, err := m.rewindReceipt(
+			ctx,
+			s.ID,
+			req.IdempotencyKey,
+			row.RequestHash,
+		); err != nil ||
+			committed {
+			t.Fatalf("rewind receipt committed = %t, error = %v", committed, err)
+		}
+	})
+
 	t.Run(
 		"Should preserve a new edit and permit a fresh preview when verification fails after intent",
 		func(t *testing.T) {

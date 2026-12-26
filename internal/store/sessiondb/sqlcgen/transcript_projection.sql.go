@@ -287,6 +287,62 @@ func (q *Queries) LastTranscriptUpdate(ctx context.Context) (int64, error) {
 	return last_sequence, err
 }
 
+const listChangedTranscriptEntryParts = `-- name: ListChangedTranscriptEntryParts :many
+SELECT p.part_index, p.field, p.content, p.content_encoding FROM transcript_entry_parts AS p
+WHERE p.entry_key = ?1 AND EXISTS (
+    SELECT 1 FROM transcript_entry_parts AS prior
+    WHERE prior.entry_key = ?1 AND prior.updated_sequence <= ?2
+) AND p.part_index IN (
+    SELECT c.part_index FROM transcript_entry_parts AS c
+    WHERE c.entry_key = ?1 AND c.updated_sequence > ?2
+) AND (p.field != ?3 OR p.sequence > ?2)
+ORDER BY p.part_index, p.field, p.sequence
+`
+
+type ListChangedTranscriptEntryPartsParams struct {
+	EntryKey      string `json:"entry_key"`
+	AfterSequence int64  `json:"after_sequence"`
+	TextField     int64  `json:"text_field"`
+}
+
+type ListChangedTranscriptEntryPartsRow struct {
+	PartIndex       int64  `json:"part_index"`
+	Field           int64  `json:"field"`
+	Content         string `json:"content"`
+	ContentEncoding int64  `json:"content_encoding"`
+}
+
+// Fetch the header and fields of each changed part, plus only its new text.
+// An inline entry has no rows at the delivered revision. Its first materialized
+// text includes the earlier prefix, so the reader must return a full entry.
+func (q *Queries) ListChangedTranscriptEntryParts(ctx context.Context, arg ListChangedTranscriptEntryPartsParams) ([]ListChangedTranscriptEntryPartsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listChangedTranscriptEntryParts, arg.EntryKey, arg.AfterSequence, arg.TextField)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListChangedTranscriptEntryPartsRow{}
+	for rows.Next() {
+		var i ListChangedTranscriptEntryPartsRow
+		if err := rows.Scan(
+			&i.PartIndex,
+			&i.Field,
+			&i.Content,
+			&i.ContentEncoding,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listEventsForTranscriptEntry = `-- name: ListEventsForTranscriptEntry :many
 SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp, content_encoding
 FROM events
@@ -1521,12 +1577,13 @@ func (q *Queries) UpsertTranscriptEntry(ctx context.Context, arg UpsertTranscrip
 }
 
 const upsertTranscriptEntryPart = `-- name: UpsertTranscriptEntryPart :exec
-INSERT INTO transcript_entry_parts (entry_key, part_index, field, sequence, content, content_encoding)
+INSERT INTO transcript_entry_parts (entry_key, part_index, field, sequence, content, content_encoding, updated_sequence)
 VALUES (?1, ?2, ?3, ?4, ?5,
-        ?6)
+        ?6, ?7)
 ON CONFLICT(entry_key, part_index, field, sequence) DO UPDATE SET
     content = excluded.content,
-    content_encoding = excluded.content_encoding
+    content_encoding = excluded.content_encoding,
+    updated_sequence = excluded.updated_sequence
 `
 
 type UpsertTranscriptEntryPartParams struct {
@@ -1536,6 +1593,7 @@ type UpsertTranscriptEntryPartParams struct {
 	Sequence        int64  `json:"sequence"`
 	Content         string `json:"content"`
 	ContentEncoding int64  `json:"content_encoding"`
+	UpdatedSequence int64  `json:"updated_sequence"`
 }
 
 func (q *Queries) UpsertTranscriptEntryPart(ctx context.Context, arg UpsertTranscriptEntryPartParams) error {
@@ -1546,6 +1604,7 @@ func (q *Queries) UpsertTranscriptEntryPart(ctx context.Context, arg UpsertTrans
 		arg.Sequence,
 		arg.Content,
 		arg.ContentEncoding,
+		arg.UpdatedSequence,
 	)
 	return err
 }

@@ -14459,6 +14459,19 @@
           "message": {
             "$ref": "#/components/schemas/UIMessage"
           },
+          "parts_patch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartsPatch"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "sequence": {
             "format": "int64",
             "type": "integer"
@@ -32746,6 +32759,33 @@
           "has_earlier",
           "last",
           "total"
+        ],
+        "type": "object"
+      },
+      "PartsPatch": {
+        "properties": {
+          "base_count": {
+            "type": "integer"
+          },
+          "base_sequence": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "indexes": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "part_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "base_count",
+          "base_sequence",
+          "indexes",
+          "part_count"
         ],
         "type": "object"
       },
@@ -55891,6 +55931,12 @@
       },
       "TerminalExecResponse": {
         "properties": {
+          "background_cleanup_failed": {
+            "type": "boolean"
+          },
+          "background_processes_stopped": {
+            "type": "boolean"
+          },
           "command_id": {
             "type": "string"
           },
@@ -55962,6 +56008,12 @@
           "at": {
             "format": "date-time",
             "type": "string"
+          },
+          "background_cleanup_failed": {
+            "type": "boolean"
+          },
+          "background_processes_stopped": {
+            "type": "boolean"
           },
           "cause": {
             "enum": [
@@ -56655,6 +56707,12 @@
       },
       "TerminalWaitResponse": {
         "properties": {
+          "background_cleanup_failed": {
+            "type": "boolean"
+          },
+          "background_processes_stopped": {
+            "type": "boolean"
+          },
           "exit_code": {
             "nullable": true,
             "type": "integer"
@@ -107186,6 +107244,14 @@
             }
           },
           {
+            "description": "Send changed parts of an active transcript entry after its first full revision",
+            "in": "query",
+            "name": "parts_patch",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames",
             "in": "query",
             "name": "tool_images",
@@ -114238,6 +114304,14 @@
             }
           },
           {
+            "description": "Include background process cleanup results on exit",
+            "in": "query",
+            "name": "include_cleanup",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -114392,6 +114466,14 @@
             "description": "Include the owner session, the foreground program and the input request source",
             "in": "query",
             "name": "include_context",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include background process cleanup results on exit",
+            "in": "query",
+            "name": "include_cleanup",
             "schema": {
               "type": "boolean"
             }
@@ -145382,6 +145464,14 @@
             }
           },
           {
+            "description": "Send changed parts of an active transcript entry after its first full revision",
+            "in": "query",
+            "name": "parts_patch",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames",
             "in": "query",
             "name": "tool_images",
@@ -148339,6 +148429,14 @@
             }
           },
           {
+            "description": "Include background process cleanup results on exit",
+            "in": "query",
+            "name": "include_cleanup",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -148487,6 +148585,14 @@
             "description": "Include the owner session, the foreground program and the input request source",
             "in": "query",
             "name": "include_context",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include background process cleanup results on exit",
+            "in": "query",
+            "name": "include_cleanup",
             "schema": {
               "type": "boolean"
             }
@@ -148758,6 +148864,14 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Include background process cleanup results on exit",
+            "in": "query",
+            "name": "include_cleanup",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -149493,6 +149607,14 @@
             }
           },
           {
+            "description": "Include background process cleanup results on exit",
+            "in": "query",
+            "name": "include_cleanup",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -149625,6 +149747,14 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Include background process cleanup results on exit",
+            "in": "query",
+            "name": "include_cleanup",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -149773,6 +149903,14 @@
             "description": "Include the owner session, the foreground program and the input request source",
             "in": "query",
             "name": "include_context",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include background process cleanup results on exit",
+            "in": "query",
+            "name": "include_cleanup",
             "schema": {
               "type": "boolean"
             }
@@ -151174,6 +151312,14 @@
             "description": "Include the owner session, the foreground program and the input request source",
             "in": "query",
             "name": "include_context",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include background process cleanup results on exit",
+            "in": "query",
+            "name": "include_cleanup",
             "schema": {
               "type": "boolean"
             }
@@ -153581,6 +153727,14 @@
             "description": "Confirm destructive removal; with delete_branch, also delete an unmerged branch",
             "in": "query",
             "name": "force",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Authorize forced removal of a clean checkout with populated submodules. Files and submodule commits written after inspection can be lost. Omit force and delete_branch.",
+            "in": "query",
+            "name": "confirm_submodules",
             "schema": {
               "type": "boolean"
             }

@@ -21,10 +21,17 @@ import (
 
 func testComponentMigration(t *testing.T) {
 	t.Parallel()
+	for _, tail := range []string{"00013_schema.sql", "00019_schema.sql"} {
+		t.Run("Should preserve projected rows before "+tail, func(t *testing.T) { testProjectedRowsMigration(t, tail) })
+	}
+}
+
+func testProjectedRowsMigration(t *testing.T, tail string) {
+	t.Helper()
 	ctx := t.Context()
 	owner := testSessionDBOwner("sess-component-migration")
 	path := filepath.Join(t.TempDir(), SessionDatabaseName)
-	prefix := sessionMigrationPrefixBefore(t, "00013_schema.sql")
+	prefix := sessionMigrationPrefixBefore(t, tail)
 	before, err := store.OpenSQLiteDatabase(ctx, path, func(ctx context.Context, db *sql.DB) error {
 		return store.Apply(ctx, db, prefix)
 	})
@@ -41,7 +48,7 @@ func testComponentMigration(t *testing.T) {
 		`INSERT INTO transcript_entries (entry_key,kind,logical_id,turn_id,base_message_id,message_id,
 			start_sequence,updated_sequence,complete,message_json,part_count)
 			VALUES ('g0:s1','assistant','assistant:turn-a','turn-a','turn-a','turn-a',1,1,0,'{"id":"turn-a","role":"assistant"}',1)`,
-		`INSERT INTO transcript_entry_parts VALUES ('g0:s1',0,0,0,'{"type":"text","id":"p1","state":"streaming"}'),
+		`INSERT INTO transcript_entry_parts(entry_key,part_index,field,sequence,content) VALUES ('g0:s1',0,0,0,'{"type":"text","id":"p1","state":"streaming"}'),
 			('g0:s1',0,7,1,'Keep')`,
 	} {
 		if _, err := before.ExecContext(ctx, stmt); err != nil {
@@ -73,6 +80,39 @@ func testComponentMigration(t *testing.T) {
 	if err != nil || status.Version != testSessionMigrationHead {
 		t.Fatalf("migration status = %+v, %v", status, err)
 	}
+	if tail != "00019_schema.sql" {
+		return
+	}
+	if err := db.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("Should reopen preserved history after a version 18 refusal", func(t *testing.T) {
+		ctx := t.Context()
+		older, err := store.OpenSQLiteDatabase(ctx, path, func(ctx context.Context, db *sql.DB) error {
+			return store.Apply(ctx, db, prefix)
+		})
+		if older != nil {
+			registerTestSQLDBCleanup(t, "unexpected downgrade", older)
+			t.Fatal("the older migration stream opened a newer session")
+		}
+		refusal, ok := errors.AsType[*store.MigrationRefusalError](err)
+		if !errors.Is(err, store.ErrSchemaAhead) || !ok || refusal.Stream != prefix.Name ||
+			refusal.Version != status.Version || refusal.MaxVersion != 18 {
+			t.Fatalf("older migration refusal = %v, want schema_ahead for session version 18", err)
+		}
+		recovered, err := OpenSessionDB(ctx, owner, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := recovered.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		})
+		if got := componentMigrationRows(t, recovered.readDB); got != want {
+			t.Fatalf("older binary refusal changed history: got %q, want %q", got, want)
+		}
+	})
 }
 
 func componentMigrationRows(t *testing.T, db *sql.DB) [3]string {

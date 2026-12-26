@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/desktoprelay"
 )
@@ -77,7 +79,7 @@ func (s *browserRelaySocket) Close() error {
 
 func (s *browserRelaySocket) stop() {
 	if err := s.Close(); err != nil {
-		slog.Warn("Cannot close the desktop relay.")
+		slog.Warn("Cannot close the desktop relay.", "cause", diagnostics.FailureReason(err))
 	}
 }
 
@@ -358,28 +360,6 @@ func (s *browserRelaySession) guard(ctx context.Context, e *desktoprelay.Envelop
 	return b.tab.Guard(ctx, e.URL, e.ResourceType, e.TopLevel, e.IsRedirect)
 }
 
-func (s *browserRelaySession) notify(e *desktoprelay.Envelope) {
-	switch e.Type {
-	case "attached":
-		if b := s.binding(e.TabID, e.DriverGen); b != nil {
-			select {
-			case b.attached <- struct{}{}:
-			default:
-			}
-		}
-	case relayInputActivity, relayDependentWindow, relayAudible, relayGesture, relayPageOpen:
-		if slices.Contains(s.cfg.Capabilities, activityCapability(e.Type)) {
-			s.queueNotice(e)
-		}
-	case desktoprelay.CertificateError:
-		if slices.Contains(s.cfg.Capabilities, desktoprelay.CapabilityCertificateTrust) {
-			s.queueNotice(e)
-		}
-	case "human_input", "devtools", "detached", relayViewerSize, "load_failed", "fence_drained":
-		s.queueNotice(e)
-	}
-}
-
 func (s *browserRelaySession) detach(parent context.Context) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 15*time.Second)
 	defer cancel()
@@ -388,7 +368,14 @@ func (s *browserRelaySession) detach(parent context.Context) {
 	s.mu.Unlock()
 	for _, b := range tabs {
 		if err := b.tab.Notify(ctx, "disconnected", false, 0, s.cfg.OperatorID); err != nil {
-			slog.WarnContext(ctx, "Cannot restore the desktop tab.", "tab_id", b.tab.ID)
+			slog.WarnContext(
+				ctx,
+				"Cannot restore the desktop tab.",
+				"tab_id",
+				b.tab.ID,
+				"cause",
+				diagnostics.FailureReason(err),
+			)
 		}
 	}
 }

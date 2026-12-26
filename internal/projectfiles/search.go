@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/charlievieth/fastwalk"
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/workspacefiles"
 	"github.com/compozy/compozy/internal/worktree"
 )
@@ -62,7 +63,7 @@ func (s *FileSearch) Search(ctx context.Context, root Root, q SearchQuery) (Sear
 	for i := range entries {
 		entry := &entries[i]
 		// A file that is not a link is sensitive only by its own name, so most files need no file system call.
-		if entry.Kind != workspacefiles.KindFile || (!entry.Symlink && !Sensitive(entry.Path)) ||
+		if entry.Kind != workspacefiles.KindFile || (!entry.Symlink && !fileutil.Sensitive(entry.Path)) ||
 			!pattern.accepts(entry.Path) {
 			continue
 		}

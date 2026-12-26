@@ -315,7 +315,11 @@ func queryTranscriptChanges(
 	if err != nil {
 		return transcript.ChangePage{}, fmt.Errorf("store: query transcript changes: %w", err)
 	}
-	entries, hasMore, err := materializedChangeEntries(ctx, sqlcgen.New(tx), rows, query.Limit)
+	if base := query.PatchBase; base != nil &&
+		(base.Generation != page.Generation || base.Sequence > query.AfterSequence) {
+		query.PatchBase = nil
+	}
+	entries, hasMore, err := materializedChangeEntries(ctx, sqlcgen.New(tx), rows, query)
 	if err != nil {
 		return transcript.ChangePage{}, err
 	}
@@ -344,7 +348,7 @@ func materializedChangeEntries(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
 	rows []sqlcgen.ListTranscriptChangesRow,
-	limit int,
+	query transcript.ChangeQuery,
 ) ([]transcript.Entry, bool, error) {
 	entries := make([]transcript.Entry, 0, len(rows))
 	var previousSequence int64
@@ -355,16 +359,13 @@ func materializedChangeEntries(
 			groups++
 			previousSequence = row.UpdatedSequence
 		}
-		entry, err := materializedTranscriptEntry(
-			ctx, queries, projectedMessage{row.EntryKey, row.MessageJson, row.PartCount, row.Complete != 0},
-			row.StartSequence, row.UpdatedSequence, row.EventType, row.MarkerJson,
-		)
+		if groups > query.Limit {
+			hasMore = true
+			break
+		}
+		entry, err := readChangedTranscriptEntry(ctx, queries, row, query.PatchBase)
 		if err != nil {
 			return nil, false, err
-		}
-		if groups > limit {
-			hasMore = true
-			continue
 		}
 		entries = append(entries, entry)
 	}

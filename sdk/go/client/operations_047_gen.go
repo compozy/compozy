@@ -65,6 +65,9 @@ func (c *Client) StreamGlobalSession(ctx context.Context, params StreamGlobalSes
 	if params.Limit != nil {
 		query.Set("limit", strconv.Itoa(*params.Limit))
 	}
+	if params.PartsPatch != nil {
+		query.Set("parts_patch", strconv.FormatBool(*params.PartsPatch))
+	}
 	if params.ToolImages != nil {
 		query.Set("tool_images", *params.ToolImages)
 	}
@@ -289,6 +292,7 @@ type StreamSessionParams struct {
 	Epoch            *int64  `url:"epoch"`
 	Generation       *int64  `url:"generation"`
 	Limit            *int    `url:"limit"`
+	PartsPatch       *bool   `url:"parts_patch"`
 	ToolImages       *string `url:"tool_images"`
 	Profile          *string `url:"profile"`
 	AllProfiles      *bool   `url:"all_profiles"`

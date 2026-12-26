@@ -468,7 +468,20 @@ O sistema rejeita o parâmetro antigo `replay`. O modo bruto mantém um contrato
 
 Uma requisição bruta inicial exige um `limit` finito. O sistema rejeita requisições sem limite. A CLI fornece uma janela inicial de 200 eventos. Um `after_sequence` explícito, inclusive zero, junto de `limit` lê os **próximos** eventos correspondentes em sequência crescente, mesmo que haja eventos mais recentes. A reprodução pelo cursor percorre a lacuna retida em páginas limitadas.
 
-As reativações da transcrição se agrupam em um marco persistente de sequência, com uma janela curta para envio durante picos. Cada `transcript_delta` leva o turno em andamento completo, por isso a janela cresce com o tamanho e o tempo de envio do último quadro: de 25 ms a 250 ms. O fim de um turno, a parada da sessão, um pedido de permissão e uma pergunta não esperam essa janela. O quadro SSE `stream.consumer_degraded` indica apenas uma condição da entrega. Ele inclui `after_sequence`, `through_sequence` e `refresh: true`. Não tem `id` nem pode avançar o cursor de reprodução. Recupere os dados até esse marco antes de considerar a visualização atualizada em tempo real. Sinais auxiliares de objetivos e comandos também preservam o cursor da transcrição. Se a reconexão já estiver no marco atual, recebe um `transcript_delta` vazio com `has_more: false`, que confirma a atualização sem avançar o cursor nem adicionar mensagens.
+Por padrão, cada `transcript_delta` inclui as entradas alteradas completas. A aplicação web solicita `parts_patch=true`.
+Após uma entrada completa, o daemon pode enviar apenas as partes alteradas do turno ativo.
+Compare `parts_patch.base_sequence` e `base_count` com a revisão e a quantidade de partes no cache.
+Aplique `message.parts` nas posições de `parts_patch.indexes`. Acrescente texto e raciocínio às partes existentes.
+Substitua as demais partes. Confira o `part_count` final antes de avançar o cursor.
+Se a revisão ou uma contagem divergir, reconecte a partir do último cursor aplicado.
+Um novo fluxo envia notificações de uso depois do marco do snapshot.
+Consulte o uso uma vez após aplicar o snapshot inicial. Essa consulta inclui as mudanças que ocorreram durante a abertura do fluxo.
+
+Clientes anteriores ainda podem solicitar entradas completas. Daemons compatíveis apenas com o schema de sessão 18 não abrem bancos migrados para o schema 19.
+Se precisar voltar à versão anterior, [copie todo o diretório de dados](/docs/operations/backup-and-restore) antes da atualização.
+A cópia restaurada exclui as alterações posteriores. Para manter essas alterações, use um daemon compatível com o schema 19.
+
+As reativações da transcrição se agrupam em um marco persistente de sequência, com uma janela curta para envio durante picos. A janela varia de 25 ms a 250 ms conforme o tamanho e o tempo de envio do quadro. O fim de um turno, a parada da sessão, um pedido de permissão e uma pergunta não esperam essa janela. O quadro SSE `stream.consumer_degraded` indica apenas uma condição da entrega. Ele inclui `after_sequence`, `through_sequence` e `refresh: true`. Não tem `id` nem pode avançar o cursor de reprodução. Recupere os dados até esse marco antes de considerar a visualização atualizada em tempo real. Sinais auxiliares de objetivos e comandos também preservam o cursor da transcrição. Se a reconexão já estiver no marco atual, recebe um `transcript_delta` vazio com `has_more: false`, que confirma a atualização sem avançar o cursor nem adicionar mensagens.
 
 Durante um POST de prompt, a Web fecha o fluxo paralelo da transcrição e consulta os detalhes da sessão, a fila e as decisões a cada segundo. Quando o POST termina ou a conexão cai, o fluxo reabre com o cursor e as condições de consistência da projeção armazenados. Sem confirmação, a identidade do envio fica disponível para reconciliação. A Web aguarda dois segundos antes de indicar uma interrupção breve. Interrupções mais longas mostram o estado da conexão. Quando as tentativas se esgotam, a opção **Tentar novamente** preserva o rascunho.
 
@@ -482,7 +495,11 @@ Se a sessão já estiver parada e não chegarem novas linhas armazenadas, o Comp
 
 A limpeza explícita da fila salva `transcript_marker.queue_cleared` para cada entrada removida. A evidência inclui `queue_entry_id`, `queue_generation`, `queue_status`, `actor_kind` e `actor_id`. O sistema confirma a alteração na fila e o registro dela juntos. Uma projeção de transcrição pendente persiste após reiniciar o daemon. Entradas já em envio preservam o resultado do envio e não recebem marcador de remoção. Uma interrupção preserva as entradas da fila e nunca emite marcadores de limpeza.
 
-Se um prompt da fila chegar ao envio, mas não for possível salvar o comprovante, `transcript_marker.prompt_dropped` registra a falha e a entrada da fila passa a `failed`. O marcador distingue uma falha de registro do comprovante após o envio de uma recusa anterior ao envio.
+Se uma mensagem do operador falhar antes do envio, `transcript_marker.prompt_dropped` registra `queue_status: failed`.
+Isso inclui mensagens do operador enviadas por uma extensão. As evidências incluem `authored_text` e `failure_code`. A transcrição mostra a mensagem não enviada e a causa.
+Se a preparação falhar antes do início do turno, o marcador usa o ID do turno enfileirado ou um novo ID.
+Se o provedor não iniciar e a mensagem não tiver um provedor fixo, ela permanece na fila.
+Se o turno iniciar e a gravação do comprovante falhar, o daemon tenta gravar o comprovante novamente. Ele não reenvia a mensagem.
 
 ### Marcador de verificação de alteração de arquivo
 

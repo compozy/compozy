@@ -9,6 +9,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver"
 )
@@ -251,7 +253,7 @@ func (r *Relay) checkpoint(ctx context.Context, id string) error {
 		r.mu.Unlock()
 		reply := &Envelope{Type: "cookie_checkpoint_res", RequestID: id, OK: &ok}
 		if err := r.send(ctx, reply); err != nil {
-			slog.WarnContext(ctx, "Cannot confirm the browser checkpoint.")
+			slog.WarnContext(ctx, "Cannot confirm the browser checkpoint.", "cause", diagnostics.FailureReason(err))
 		}
 	})
 	return nil

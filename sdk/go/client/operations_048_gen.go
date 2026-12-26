@@ -39,6 +39,9 @@ func (c *Client) StreamSession(ctx context.Context, params StreamSessionParams) 
 	if params.Limit != nil {
 		query.Set("limit", strconv.Itoa(*params.Limit))
 	}
+	if params.PartsPatch != nil {
+		query.Set("parts_patch", strconv.FormatBool(*params.PartsPatch))
+	}
 	if params.ToolImages != nil {
 		query.Set("tool_images", *params.ToolImages)
 	}
@@ -232,6 +235,7 @@ type StreamTerminalCatalogParams struct {
 	LastEventID      *string `url:"Last-Event-ID"`
 	LastEventIDQuery *string `url:"last_event_id"`
 	IncludeContext   *bool   `url:"include_context"`
+	IncludeCleanup   *bool   `url:"include_cleanup"`
 	Profile          *string `url:"profile"`
 	AllProfiles      *bool   `url:"all_profiles"`
 }
@@ -250,6 +254,9 @@ func (c *Client) StreamTerminalCatalog(ctx context.Context, params StreamTermina
 	}
 	if params.IncludeContext != nil {
 		query.Set("include_context", strconv.FormatBool(*params.IncludeContext))
+	}
+	if params.IncludeCleanup != nil {
+		query.Set("include_cleanup", strconv.FormatBool(*params.IncludeCleanup))
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -270,6 +277,7 @@ type StreamTerminalsAggregateParams struct {
 	LastEventID      *string   `url:"Last-Event-ID"`
 	LastEventIDQuery *string   `url:"last_event_id"`
 	IncludeContext   *bool     `url:"include_context"`
+	IncludeCleanup   *bool     `url:"include_cleanup"`
 	Profile          *string   `url:"profile"`
 	AllProfiles      *bool     `url:"all_profiles"`
 }
@@ -295,6 +303,9 @@ func (c *Client) StreamTerminalsAggregate(ctx context.Context, params StreamTerm
 	}
 	if params.IncludeContext != nil {
 		query.Set("include_context", strconv.FormatBool(*params.IncludeContext))
+	}
+	if params.IncludeCleanup != nil {
+		query.Set("include_cleanup", strconv.FormatBool(*params.IncludeCleanup))
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -402,46 +413,4 @@ type SummarizeLoopExecutionsParams struct {
 	Tz            *string   `url:"tz"`
 	Profile       *string   `url:"profile"`
 	AllProfiles   *bool     `url:"all_profiles"`
-}
-
-// SummarizeLoopExecutions Count finished worker and Goal executions by day
-func (c *Client) SummarizeLoopExecutions(ctx context.Context, params SummarizeLoopExecutionsParams) (*Summary, error) {
-	path := "/api/loop-executions/summary"
-	query := url.Values{}
-	if params.AllWorkspaces != nil {
-		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
-	}
-	if params.WorkspaceID != nil {
-		for _, value := range *params.WorkspaceID {
-			query.Add("workspace_id", value)
-		}
-	}
-	if params.EndedSince != nil {
-		query.Set("ended_since", *params.EndedSince)
-	}
-	if params.GroupBy != nil {
-		query.Set("group_by", *params.GroupBy)
-	}
-	if params.Tz != nil {
-		query.Set("tz", *params.Tz)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out Summary
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// TerminateProcessesParams carries the path, query, and header parameters.
-type TerminateProcessesParams struct {
-	Profile *string `url:"profile"`
 }

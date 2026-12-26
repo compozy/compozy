@@ -55,6 +55,17 @@ Expect `rewind_fence_conflict` and verify the newer turn continues.
 7. Open an overlapping session. Check that preview names only visible conflicts and disables file restore. Confirm **Conversation only**.
 8. Repeat in User scope, outside Git and with snapshots disabled or pruned. Verify the conversation remains rewindable.
 
+### Check concurrent writers
+
+1. Keep a writable turn open. Send a prompt from another session in the same checkout.
+2. Expect `shared_workspace` and no file snapshot for the second prompt. Confirm that conversation rewind remains available.
+3. Stop and archive the first session. Keep an unrelated terminal open in the parent directory.
+4. Send another prompt and preview its checkpoint. Expect file restore to be available.
+5. Start a process in a checkout subdirectory. Verify that preview refuses restore and hides external process details.
+6. Stop that process. Keep a background process from the target session in the parent directory. Expect a hidden conflict.
+7. Stop that process. In a disposable checkout, edit a restored file while the daemon restores the remaining files.
+8. Expect `rewind_recovery_incomplete`, the external edit, the original conversation and the safety snapshot. Inspect the checkout before recovery.
+
 ### Capture files in difficult repositories
 
 Use a disposable clone for each case. Read `file_state` and `unavailable_reason` with `compozy session checkpoints <session-id> -o json`.
@@ -68,6 +79,14 @@ Use a disposable clone for each case. Read `file_state` and `unavailable_reason`
 5. Point the link to a missing file. Send a prompt. Expect `failed` with `capture_failed`, and a conversation that remains rewindable.
 6. Commit in the checkout while the first import runs, inside the capture time limit. Expect `failed` with `capture_failed` for that checkpoint.
    Send the next prompt. Expect a `ready` checkpoint with the new `head_sha`.
+
+7. After a timeout, verify that the next baseline in that checkout has a 500 ms budget.
+   Confirm that another checkout retains the configured budget. Expect the full budget after success or 30 seconds.
+8. Change a tracked file and an untracked file twice. Keep the file sizes and modification times.
+   Verify that each checkpoint restores the correct bytes. Review the phase durations in the daemon log.
+9. Commit `dir/.gitignore` and `dir/a`. Send a prompt. Replace `dir` with a regular file.
+10. Preview the checkpoint. Expect `skipped_path_conflict` and no restore digest.
+11. Rewind the conversation only. Verify the replacement file stays unchanged.
 
 ### Check other clients and recovery
 

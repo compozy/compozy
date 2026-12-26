@@ -112,6 +112,9 @@ func (m *Manager) startRuntimeOwners() error {
 }
 
 func (m *Manager) applyInputQueueDefaults() error {
+	if m.queueFailureSummaryBytes <= 0 {
+		m.queueFailureSummaryBytes = 2048
+	}
 	m.busyInput = m.busyInput.Normalize()
 	if err := m.busyInput.Validate(); err != nil {
 		return fmt.Errorf("session: %w", err)

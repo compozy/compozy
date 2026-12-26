@@ -108,7 +108,7 @@ func (m *Manager) CheckpointGC(ctx context.Context) error {
 	sweep := &checkpointSweep{
 		owners: owners, known: m.checkpoints.emptySessions, empty: make(map[string]store.SessionFilesStamp),
 	}
-	err := m.walkCheckpointSessions(ctx, nil, sweep, func(ctx context.Context, id string) (retErr error) {
+	walkErr := m.walkCheckpointSessions(ctx, nil, sweep, func(ctx context.Context, id string) (retErr error) {
 		// The record of a turn continues for a moment after the turn ends.
 		if active, ok := m.Get(id); (ok && active.CurrentTurnID() != "") || m.checkpoints.captures(id) {
 			owners.KeepSession(id)
@@ -154,10 +154,13 @@ func (m *Manager) CheckpointGC(ctx context.Context) error {
 		return m.releaseCheckpointRefs(ctx, id, released)
 	})
 	m.checkpoints.emptySessions = sweep.empty
-	// Include journal owners even after the source checkpoint or session is gone.
-	if err == nil {
-		err = m.keepRecoveryBaselines(ctx, owners)
+	// A per-session failure protects that session's namespace. An incomplete
+	// enumeration or journal cannot prove reachability for any checkout.
+	var err error
+	if errors.Is(walkErr, errCheckpointEnumeration) || ctx.Err() != nil {
+		return errors.Join(walkErr, ctx.Err())
 	}
+	err = m.keepRecoveryBaselines(ctx, owners)
 	if err == nil {
 		err = m.checkpoints.shadow.ReconcileRefs(ctx, owners)
 	}
@@ -165,7 +168,7 @@ func (m *Manager) CheckpointGC(ctx context.Context) error {
 	if err == nil {
 		err = m.checkpoints.shadow.Prune(ctx, cfg.Retention)
 	}
-	return errors.Join(err, m.reconcileCheckoutWriters(ctx, nil), m.retryRecoveryPins(ctx))
+	return errors.Join(walkErr, err, m.reconcileCheckoutWriters(ctx, nil), m.retryRecoveryPins(ctx))
 }
 
 func (m *Manager) checkpointRefs(ctx context.Context, id string) (refs []store.SessionCheckpoint, retErr error) {
@@ -241,7 +244,7 @@ func (m *Manager) forgetCheckpoints(ctx context.Context, id string, rows []store
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
 	if err := m.releaseCheckpointRefs(cleanup, id, rows); err != nil {
-		m.logger.WarnContext(ctx, "session.checkpoint.release_failed", "session_id", id)
+		m.logger.WarnContext(ctx, "session.checkpoint.release_failed", "session_id", id, "error", err)
 	}
 }
 

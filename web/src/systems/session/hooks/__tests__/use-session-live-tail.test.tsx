@@ -93,7 +93,7 @@ function fixtureWorkspaceId(): string {
 
 const WORKSPACE_ID = fixtureWorkspaceId();
 const SESSION_ID = primarySessionFixture.id;
-const STREAM_URL = `/api/workspaces/${WORKSPACE_ID}/sessions/${SESSION_ID}/stream?tool_images=reference&frames=transcript`;
+const STREAM_URL = `/api/workspaces/${WORKSPACE_ID}/sessions/${SESSION_ID}/stream?tool_images=reference&parts_patch=true&frames=transcript`;
 
 class FakeSessionEventSource implements SessionStreamEventSource {
   readonly listeners = new Map<string, Set<EventListenerOrEventListenerObject>>();
@@ -857,6 +857,89 @@ describe("useSessionLiveTail", () => {
     act(() => sources[0]?.onerror?.(new Event("error")));
     await act(async () => vi.advanceTimersByTimeAsync(250));
     expect(sources[1]?.url).toBe(`${STREAM_URL}&after_sequence=5&epoch=2&generation=1`);
+  });
+
+  it("Should retain the full base and apply dependent part patches from one batch", async () => {
+    vi.mocked(fetchSessionTranscript).mockResolvedValue(
+      transcriptResponse([textMessage("turn", "old")])
+    );
+    const { result, sources, waitForSource } = renderLiveTail();
+    await waitFor(() => expect(result.current.messages).toHaveLength(1));
+    await waitForSource(1);
+    act(() => {
+      for (const [i, text] of ["first", " second", " third"].entries()) {
+        const sequence = i + 2;
+        sources[0]?.emit(
+          "transcript_delta",
+          {
+            entries: [
+              {
+                sequence,
+                start_sequence: 1,
+                message: textMessage("turn", text),
+                ...(i
+                  ? {
+                      parts_patch: {
+                        base_sequence: sequence - 1,
+                        base_count: 1,
+                        part_count: 1,
+                        indexes: [0],
+                      },
+                    }
+                  : {}),
+              },
+            ],
+            cursor: sequence,
+            session_id: SESSION_ID,
+            max_sequence: sequence,
+            has_more: false,
+            epoch: 1,
+            generation: 1,
+          },
+          String(sequence)
+        );
+      }
+    });
+    await waitFor(() =>
+      expect(result.current.messages[0]?.content).toMatchObject([{ text: "first second third" }])
+    );
+  });
+
+  it("Should reconnect from the undamaged cursor when a patch base is absent", async () => {
+    vi.useFakeTimers();
+    vi.mocked(fetchSessionTranscript).mockResolvedValue(
+      transcriptResponse([textMessage("turn", "first")])
+    );
+    const { result, sources } = renderLiveTail();
+    await act(async () => {
+      await vi.waitFor(() => expect(result.current.messages).toHaveLength(1));
+    });
+    act(() =>
+      sources[0]?.emit(
+        "transcript_delta",
+        {
+          entries: [
+            {
+              sequence: 3,
+              start_sequence: 1,
+              message: textMessage("turn", " third"),
+              parts_patch: { base_sequence: 2, base_count: 1, part_count: 1, indexes: [0] },
+            },
+          ],
+          cursor: 3,
+          session_id: SESSION_ID,
+          max_sequence: 3,
+          has_more: false,
+          epoch: 1,
+          generation: 1,
+        },
+        "3"
+      )
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(16));
+    await act(async () => vi.advanceTimersByTimeAsync(250));
+    expect(result.current.messages[0]?.content).toMatchObject([{ text: "first" }]);
+    expect(sources[1]?.url).toBe(`${STREAM_URL}&after_sequence=1&epoch=1&generation=1`);
   });
 
   it("Should order and deduplicate delta batches by stable start sequence", async () => {
@@ -2624,6 +2707,38 @@ describe("Session context stream signals", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it("Should reread usage once for changes included in the first snapshot", async () => {
+    const queryClient = createQueryClient();
+    seedActiveSession(queryClient);
+    const queryKey = sessionKeys.usage(WORKSPACE_ID, SESSION_ID);
+    queryClient.setQueryData(queryKey, { turn_count: 1 });
+    const queryFn = vi.fn(async () => ({ turn_count: 2 }));
+    const observer = new QueryObserver(queryClient, { queryKey, queryFn, staleTime: Infinity });
+    const unsubscribe = observer.subscribe(() => undefined);
+    const { sources, waitForSource, unmount } = renderLiveTail({ queryClient });
+    await waitForSource(1);
+    expect(queryFn).not.toHaveBeenCalled();
+    act(() =>
+      sources[0]!.emit("transcript_snapshot", {
+        entries: [],
+        epoch: 1,
+        generation: 1,
+        has_older: false,
+        max_sequence: 412,
+        reset: false,
+        session_id: SESSION_ID,
+      })
+    );
+    await waitFor(() => expect(queryClient.getQueryData(queryKey)).toEqual({ turn_count: 2 }));
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    expect(
+      queryClient.getQueryData(sessionKeys.contextReset(WORKSPACE_ID, SESSION_ID))
+    ).toBeUndefined();
+    unmount();
+    unsubscribe();
+    queryClient.clear();
   });
 
   it("Should register and detach the named usage listener and debounce burst rereads", async () => {

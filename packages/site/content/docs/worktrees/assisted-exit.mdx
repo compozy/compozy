@@ -45,6 +45,10 @@ Expected result for dirty work with a reachable remote resembles:
 }
 ```
 
+The status and exit plan count each untracked file, including files in new directories.
+The plan lists up to 200 paths in `untracked_files`.
+When `untracked_truncated` is true, `untracked_total` still gives the full count.
+
 Render `blocked_reason` exactly. Behind or diverged branches require an operator-controlled pull,
 merge, or rebase; CompozyOS does not perform that repair.
 

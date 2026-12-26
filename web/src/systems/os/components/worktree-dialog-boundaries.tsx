@@ -58,8 +58,9 @@ export function WorktreeCreateDialogBoundary({
   scopeId: string;
   onOpenChange: (open: boolean) => void;
 }) {
+  const [suggestion] = useState(randomWorktreeName);
   const model = useWorktreeCreateDialog(workspaceId, listing, {
-    generatedName: suggestWorktreeName(listing),
+    generatedName: suggestWorktreeName(listing, suggestion),
     onCreated: worktree =>
       finishWorktreeSelection(scopeId, workspaceId, worktree, () => onOpenChange(false)),
   });
@@ -119,8 +120,16 @@ export function WorktreeRemoveDialogBoundary({
       isRemoving={remove.isPending}
       deleteBranch={deleteBranch}
       onDeleteBranchChange={setDeleteBranch}
-      onConfirm={force =>
-        remove.mutate({ worktreeID: worktree.id, force, deleteBranch }, { onSuccess: onClose })
+      onConfirm={(force, confirmSubmodules) =>
+        remove.mutate(
+          {
+            worktreeID: worktree.id,
+            force,
+            deleteBranch: confirmSubmodules ? false : deleteBranch,
+            ...(confirmSubmodules ? { confirmSubmodules: true } : {}),
+          },
+          { onSuccess: onClose }
+        )
       }
       onOpenSession={
         firstSession
@@ -284,13 +293,17 @@ export function WorktreeAdoptDialogBoundary({
   );
 }
 
-/**
- * Suggestion only — it rides the placeholder, so an untouched field still means
- * "let the daemon name it".
- */
-function suggestWorktreeName(listing: WorktreesResponse | undefined): string {
-  const taken = new Set(listing?.worktrees.map(worktree => worktree.name) ?? []);
-  const base = "steady-heron";
+function randomWorktreeName(): string {
+  const adjectives = ["calm", "bright", "swift", "steady", "clear", "bold"];
+  const nouns = ["badger", "falcon", "otter", "heron", "lynx", "wren"];
+  const adjective = adjectives[Math.floor(Math.random() * adjectives.length)];
+  const noun = nouns[Math.floor(Math.random() * nouns.length)];
+  return `${adjective}-${noun}`;
+}
+
+function suggestWorktreeName(listing: WorktreesResponse | undefined, base: string): string {
+  const taken = new Set(listing?.worktrees.flatMap(worktree => [worktree.name, worktree.branch]));
+  for (const discovered of listing?.discovered ?? []) taken.add(discovered.branch);
   if (!taken.has(base)) return base;
   for (let suffix = 2; ; suffix += 1) {
     const candidate = `${base}-${suffix}`;

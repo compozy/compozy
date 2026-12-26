@@ -212,6 +212,8 @@
     "workspace_a_session_is_running_a_turn_on_this": "A session is running a turn on this worktree. Stop it, or try again after the turn ends. Session history stays readable either way.",
     "workspace_open_session": "Open session",
     "workspace_commit_push_first": "Commit & push first",
+    "workspace_confirm_populated_submodules": "Git deletes the worktree and its local submodules. You can lose files and submodule commits written after the safety check.",
+    "workspace_acknowledge_submodule_loss": "I stopped all writes and accept this risk.",
     "workspace_remove_worktree": "Remove worktree",
     "workspace_commit_and_push_is_available_from_worktree_details": "Commit and push is available from worktree details.",
     "workspace_uncommitted_changes_in_worktree_name_removing_the_checkout": "Uncommitted changes in {worktree_name}. Removing the checkout discards them.",

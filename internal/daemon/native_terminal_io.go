@@ -147,6 +147,12 @@ func terminalWaitPreview(result *terminalpkg.WaitResult) string {
 	}
 	switch result.Reason {
 	case "exit":
+		if result.BackgroundCleanupFailed {
+			return "terminal exited with incomplete background cleanup"
+		}
+		if result.BackgroundProcessesStopped {
+			return "terminal exited and stopped background processes"
+		}
 		return "terminal exited"
 	case "match":
 		return "terminal output matched"

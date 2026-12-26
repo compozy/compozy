@@ -59,6 +59,7 @@ type Service struct {
 	events              EventSink
 	forge               ForgeProvider
 	hosts               *sshHosts
+	prTemplates         prTemplateCache
 	forgeCapabilitiesMu sync.Mutex
 	forgeCapabilities   map[string]*ForgeCapabilities
 	config              config.WorktreesConfig

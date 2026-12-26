@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/projectfiles"
 )
 
@@ -90,7 +91,7 @@ func (e *GitEngine) fingerprintDetails(
 			continue
 		}
 		h.Write([]byte(normalizeOID(oid)))
-		sensitive = sensitive || projectfiles.Sensitive(path)
+		sensitive = sensitive || fileutil.Sensitive(path)
 		state, ok := known[path]
 		if !ok {
 			var err error

@@ -348,6 +348,7 @@ type StreamGlobalSessionParams struct {
 	Epoch            *int64  `url:"epoch"`
 	Generation       *int64  `url:"generation"`
 	Limit            *int    `url:"limit"`
+	PartsPatch       *bool   `url:"parts_patch"`
 	ToolImages       *string `url:"tool_images"`
 	Profile          *string `url:"profile"`
 	AllProfiles      *bool   `url:"all_profiles"`

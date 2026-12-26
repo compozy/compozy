@@ -64,3 +64,10 @@ its receipt and completes once, without recovery releasing its fence or duplicat
 that the status counts it, that the plan names it in `untracked_files`, and that the commit includes it.
 Install a `pre-commit` hook that needs more than 30 seconds. Verify that the commit completes and that
 the hook output arrives while the hook runs.
+
+Place two untracked files in one new directory. Alternate a status refresh and an exit plan read.
+Verify that the cached file count stays at two and that the plan lists both paths. Live walk pending.
+
+In a disposable checkout, create a directory with enough untracked paths for more than 1 MiB of Git status output.
+Refresh status, read the cache and open the exit plan. Verify matching totals and 200 preview paths.
+Preview removal and verify the dirty-file refusal reports the full count. Force removal and verify the checkout is gone.

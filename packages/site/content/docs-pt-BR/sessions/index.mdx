@@ -11,6 +11,17 @@ Use os [checkpoints da sessão](/docs/sessions/checkpoints) para descartar um ou
 
 As referências do Vault no escopo da sessão usam `vault:sessions/<session_id>/<name>`. São registros criptografados comuns do Vault filtrados pelo prefixo da sessão. O inspetor de sessões exibe apenas os metadados dessas referências, sem dados sensíveis.
 
+Um comando de barra indisponível bloqueia o prompt apenas quando a primeira palavra o invoca. Você pode mencioná-lo em uma frase.
+
+O host local de arquivos ACP lê até 8 MiB de um arquivo regular. Use um intervalo de linhas para ler uma parte menor de um arquivo maior.
+Uma atualização grande pode omitir a saída duplicada para preservar o turno.
+
+No Unix, o ACP solicita o modo `0644` para novos arquivos comuns. Para nomes de credenciais conhecidos, como `.env` e `.aws/credentials`, solicita `0600`.
+O ACP verifica o caminho solicitado e o caminho resolvido. Ele não examina o conteúdo para definir as permissões.
+A umask do daemon pode restringir os dois modos. Outros usuários locais com acesso ao diretório podem ler arquivos com modo `0644`.
+Para outros arquivos privados, inicie o daemon com a umask `077` ou crie os arquivos com o modo `0600` antes.
+O ACP preserva as permissões dos arquivos existentes. Uma alteração na umask afeta apenas arquivos novos.
+
 ## Como começar sem um projeto
 
 Execute `compozy session new --user --agent general` para começar no escopo do usuário do seu perfil. A opção `--workspace @user` seleciona o mesmo escopo, inclusive nas ferramentas nativas de sessão. As sessões desse escopo usam `[user_scope] work_dir` (seu diretório pessoal por padrão) sem registrar um projeto. Elas aceitam prompts, retomada, forks e sessões filhas. O escopo do usuário não oferece worktrees.
@@ -292,7 +303,7 @@ Você também pode retomar diretamente um worker que parou devido à parada da s
 
 Uma sessão pertence sempre ao perfil em que foi criada. Se você iniciar uma sessão no perfil errado, **Mover para perfil** no menu da linha a copia para outro perfil e arquiva a original. Escolha o perfil no submenu e confirme. A cópia é um fork com o mesmo agente, título e conversa. Ela pertence ao perfil de destino e usa os agentes, as credenciais e as configurações dele. A original fica arquivada no perfil de origem com seu histórico. O uso anterior de tokens continua contabilizado ali.
 
-Se a sessão tiver um worktree, ele também muda de perfil. O daemon remove o checkout original, preserva a branch e todos os commits e faz um novo checkout da branch em um worktree do perfil de destino. A cópia usa esse novo worktree.
+Se a sessão tiver um worktree, ele também muda de perfil. O daemon remove o checkout original, preserva a branch e todos os commits e faz um novo checkout da branch em um worktree do perfil de destino. A cópia usa esse novo worktree. Se você renomear a branch no Git antes da transferência, o daemon usa o nome atual e mantém os commits sem push.
 
 O Git não guarda arquivos ignorados, como `.env.local` ou um banco de dados local. Por isso, o daemon os copia para o novo worktree. A versão da original substitui a versão criada por `copy_list` ou pelo comando de preparação. Pastas ignoradas com um nome em [`session.move.ignored_regenerable`](/docs/configuration/config-toml#sessionmove), como `node_modules`, não são copiadas. O comando de preparação pode criá-las de novo.
 

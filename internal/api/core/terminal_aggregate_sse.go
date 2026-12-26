@@ -30,12 +30,12 @@ func (h *BaseHandlers) StreamTerminalAggregate(c *gin.Context) {
 		h.respondTerminalError(c, err)
 		return
 	}
-	withContext, err := terminalContextRequested(c)
+	projection, err := requestedTerminalProjection(c)
 	if err != nil {
 		h.respondTerminalError(c, err)
 		return
 	}
-	fingerprint, err := terminalAggregateFingerprint(breadth, scope, withContext)
+	fingerprint, err := terminalAggregateFingerprint(breadth, scope, projection)
 	if err != nil {
 		h.respondTerminalError(c, err)
 		return
@@ -62,7 +62,7 @@ func (h *BaseHandlers) StreamTerminalAggregate(c *gin.Context) {
 	defer closeStream()
 	stream := &terminalAggregateStream{
 		h: h, c: c, writer: writer, breadth: breadth, scope: scope, fingerprint: fingerprint, after: after,
-		withContext: withContext,
+		projection: projection,
 	}
 	if err := stream.write(replay, reset, fence); err != nil {
 		h.logSSEWriteFailure("terminal.aggregate", err)
@@ -94,18 +94,18 @@ func (h *BaseHandlers) StreamTerminalAggregate(c *gin.Context) {
 	}
 }
 
-// terminalAggregateFingerprint binds a cursor to its selection and payload shape. A cursor from a
-// stream without context keeps the fingerprint that released clients hold.
+// Omit each disabled option so released clients can resume with their original fingerprint.
 func terminalAggregateFingerprint(
 	breadth WorkspaceBreadth,
 	scope store.ReadScope,
-	withContext bool,
+	projection terminalProjection,
 ) (string, error) {
 	return listcursor.Fingerprint(struct {
 		Breadth     WorkspaceBreadth
 		Scope       store.ReadScope
 		WithContext bool `json:",omitempty"`
-	}{breadth, scope, withContext})
+		WithCleanup bool `json:",omitempty"`
+	}{breadth, scope, projection.withContext, projection.withCleanup})
 }
 
 // terminalAggregateStream writes one aggregate terminal SSE stream and tracks its replay position.
@@ -117,7 +117,7 @@ type terminalAggregateStream struct {
 	scope       store.ReadScope
 	fingerprint string
 	after       uint64
-	withContext bool
+	projection  terminalProjection
 }
 
 func (s *terminalAggregateStream) id(sequence uint64) string {
@@ -140,11 +140,11 @@ func (s *terminalAggregateStream) write(replay []terminalCatalogEvent, reset boo
 		return nil
 	}
 	for _, event := range replay {
-		if !s.withContext && terminalContextEvent(event.Event.Kind) {
+		if !s.projection.withContext && terminalContextEvent(event.Event.Kind) {
 			s.after = event.Sequence
 			continue
 		}
-		name, payload, err := terminalCatalogPayload(event.Event, s.withContext)
+		name, payload, err := terminalCatalogPayload(event.Event, s.projection)
 		if err != nil {
 			return err
 		}

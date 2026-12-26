@@ -331,6 +331,52 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		}
 	})
 
+	t.Run("Should accept optional cleanup outcomes and reject invalid flags in terminal exits", func(t *testing.T) {
+		t.Parallel()
+		for _, outcome := range []struct {
+			name    string
+			field   string
+			stopped bool
+			failed  bool
+		}{
+			{name: "without a background process"},
+			{name: "after successful cleanup", field: "background_processes_stopped", stopped: true},
+			{name: "after failed cleanup", field: "background_cleanup_failed", failed: true},
+		} {
+			exit := &terminalpkg.Exit{
+				Cause: "exited", Code: new(0), BackgroundProcessesStopped: outcome.stopped,
+				BackgroundCleanupFailed: outcome.failed,
+			}
+			info := contract.TerminalInfoPayloadFromDomain(
+				terminalpkg.Info{Mode: terminalpkg.ModePipe, Exit: exit},
+				"work",
+			)
+			for id, payload := range map[toolspkg.ToolID]any{
+				toolspkg.ToolIDTerminalClose: map[string]any{"exit": exit},
+				toolspkg.ToolIDTerminalList:  contract.TerminalListResponse{Terminals: []contract.TerminalInfoPayload{info}},
+				toolspkg.ToolIDTerminalExec: terminalpkg.ExecResult{
+					Untrusted: true, BackgroundCleanupFailed: outcome.failed, BackgroundProcessesStopped: outcome.stopped,
+				},
+				toolspkg.ToolIDTerminalWait: terminalpkg.WaitResult{
+					Reason: "exit", Untrusted: true, BackgroundCleanupFailed: outcome.failed, BackgroundProcessesStopped: outcome.stopped,
+				},
+			} {
+				t.Run("Should validate "+id.String()+" "+outcome.name, func(t *testing.T) {
+					t.Parallel()
+					body, err := json.Marshal(payload)
+					if err != nil {
+						t.Fatal(err)
+					}
+					assertNativeOutputSchemaAccepts(t, descriptors[id], string(body))
+					if outcome.field != "" {
+						bad := strings.Replace(string(body), outcome.field+`":true`, outcome.field+`":"yes"`, 1)
+						assertNativeOutputSchemaRejects(t, descriptors[id], bad, validationErrorKindIsType)
+					}
+				})
+			}
+		}
+	})
+
 	t.Run("Should constrain terminal read cursors to exact decimal uint64", func(t *testing.T) {
 		t.Parallel()
 
@@ -2159,15 +2205,24 @@ func assertNativeOutputSchemaAccepts(t *testing.T, descriptor toolspkg.Descripto
 	}
 }
 
-func assertNativeOutputSchemaRejects(t *testing.T, descriptor toolspkg.Descriptor, payload string) {
+func assertNativeOutputSchemaRejects(
+	t *testing.T, descriptor toolspkg.Descriptor, payload string, expected ...func(jsonschema.ErrorKind) bool,
+) {
 	t.Helper()
 	compiled := compileNativeSchema(t, descriptor, descriptor.OutputSchema, "output")
 	instance, err := jsonschema.UnmarshalJSON(strings.NewReader(payload))
 	if err != nil {
 		t.Fatalf("%s invalid output parse error = %v", descriptor.ID, err)
 	}
-	if err := compiled.Validate(instance); err == nil {
-		t.Fatalf("%s output schema accepted forbidden payload %s", descriptor.ID, payload)
+	err = compiled.Validate(instance)
+	validationErr, ok := errors.AsType[*jsonschema.ValidationError](err)
+	if !ok {
+		t.Fatalf("%s output schema error for %s = %v, want a validation error", descriptor.ID, payload, err)
+	}
+	for _, matches := range expected {
+		if !validationErrorContainsKind(validationErr, matches) {
+			t.Fatalf("%s output schema returned an unexpected error for %s: %v", descriptor.ID, payload, err)
+		}
 	}
 }
 

@@ -289,6 +289,14 @@ func WithCommandService(service CommandService) Option {
 	}
 }
 
+// WithQueueFailureSummaryBytes limits each persisted dispatch error after redaction.
+// A non-positive value selects the default of 2048 bytes.
+func WithQueueFailureSummaryBytes(limit int) Option {
+	return func(manager *Manager) {
+		manager.queueFailureSummaryBytes = limit
+	}
+}
+
 // WithSessionInputQueueStore injects durable busy-input queue storage.
 func WithSessionInputQueueStore(queueStore store.SessionInputQueueStore) Option {
 	return func(manager *Manager) {
@@ -408,6 +416,14 @@ func WithSessionSupervision(config compozyconfig.SessionSupervisionConfig) Optio
 func WithSessionStopConfig(config compozyconfig.SessionStopConfig) Option {
 	return func(manager *Manager) {
 		manager.stopConfig = config
+	}
+}
+
+// WithTreeStopConcurrency limits simultaneous sibling stops during archive and delete.
+// A non-positive limit uses the default of four.
+func WithTreeStopConcurrency(limit int) Option {
+	return func(manager *Manager) {
+		manager.treeStopLimit = limit
 	}
 }
 

@@ -81,10 +81,12 @@ type Worktree struct {
 	// RemovalKeepsBranch marks a removing row whose removal keeps its branch, so an
 	// interrupted removal finishes in the same mode after a daemon restart.
 	RemovalKeepsBranch bool
-	RemovalGuarded     bool
-	RemovalLandedIn    string
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
+	// A submodule request keeps the branch, but its approval expires on restart.
+	RemovalNeedsConfirmation bool `json:"-"`
+	RemovalGuarded           bool
+	RemovalLandedIn          string
+	CreatedAt                time.Time
+	UpdatedAt                time.Time
 }
 
 // CreateFailure reports a failed creation's cause and, while it is
@@ -226,6 +228,7 @@ type Store interface {
 	// FenceRemoval moves a ready row to removing with its removal mode, unless an
 	// exit action is running on it; it reports whether the fence was taken.
 	FenceRemoval(ctx context.Context, workspaceID, id string, keepBranch bool, updatedAt time.Time) (bool, error)
+	FenceSubmoduleRemoval(ctx context.Context, workspaceID, id string, updatedAt time.Time) (bool, error)
 	SetState(context.Context, string, string, State, time.Time) error
 	SaveStatus(context.Context, string, string, Status) error
 	GetStatus(context.Context, string, string) (*Status, error)
@@ -275,6 +278,8 @@ var (
 	ErrForgeUnavailable      = errors.New("forge_unavailable")
 	ErrForge                 = errors.New("forge_error")
 	ErrExitActionInvalid     = errors.New("worktree_exit_action_invalid")
+
+	ErrSubmodulesRequireConfirmation = errors.New("worktree_submodules_require_confirmation")
 )
 
 type RefusalError struct {

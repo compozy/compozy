@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/compozy/compozy/internal/browser/browserdata"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 )
@@ -82,27 +84,36 @@ func (m *Manager) writeTab(
 	if err := q.SaveBrowserTab(ctx, row, create); err != nil {
 		return err
 	}
-	catalog := m.cfg.Runtime.Catalog
-	if catalog != nil && t.driver != nil && reason != saveDisplay && reason != saveOpeningTab &&
-		!failed && !info.VaultTainted &&
-		info.Control.LoginReqID == "" {
-		url := journalLocation(info.URL, t.values)
-		if url != "" && url != blankURL {
-			visit := browserdata.BrowserVisit{
-				URL:       url,
-				Title:     capChars(t.values.Scrub(info.Title), 160),
-				VisitedAt: visited,
-			}
-			save := catalog.RecordVisit
-			if reason == saveTitle {
-				save = catalog.UpdateVisitTitle
-			}
-			if err := save(ctx, row.ProfileID, row.BrowserProfile, t.profileGeneration, visit); err != nil {
-				slog.WarnContext(ctx, "Cannot save the recent browser visit.", "profile_id", row.ProfileID)
-			}
-		}
+	if !failed && reason != saveDisplay && reason != saveOpeningTab {
+		m.recordTabVisit(ctx, t, info, &row, reason, visited)
 	}
 	return nil
+}
+
+func (m *Manager) recordTabVisit(
+	ctx context.Context, t *liveTab, info *TabSnapshot, row *workspacedb.BrowserTab, reason tabSave, visited int64,
+) {
+	catalog := m.cfg.Runtime.Catalog
+	if catalog == nil || t.driver == nil || info.VaultTainted || info.Control.LoginReqID != "" {
+		return
+	}
+	url := journalLocation(info.URL, t.values)
+	if url == "" || url == blankURL {
+		return
+	}
+	visit := browserdata.BrowserVisit{
+		URL:       url,
+		Title:     capChars(t.values.Scrub(info.Title), 160),
+		VisitedAt: visited,
+	}
+	save := catalog.RecordVisit
+	if reason == saveTitle {
+		save = catalog.UpdateVisitTitle
+	}
+	if err := save(ctx, row.ProfileID, row.BrowserProfile, t.profileGeneration, visit); err != nil {
+		slog.WarnContext(ctx, "Cannot save the recent browser visit.", "profile_id", row.ProfileID,
+			"cause", diagnostics.FailureReason(err))
+	}
 }
 
 func (m *Manager) markClosed(ctx context.Context, a Actor, id string) error {

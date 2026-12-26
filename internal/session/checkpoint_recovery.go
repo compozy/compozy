@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/compozy/compozy/internal/sessioncheckpoint"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -69,6 +71,7 @@ func (m *Manager) markRecoveryIncomplete(ctx context.Context, row *store.Checkou
 			row.SessionID,
 			"reason",
 			"journal_unavailable",
+			"cause", diagnostics.FailureReason(err),
 		)
 		return ErrRewindRecoveryIncomplete
 	}
@@ -83,12 +86,21 @@ func (m *Manager) requireCheckoutInspection(ctx context.Context, row *store.Chec
 	return ErrRewindRecoveryIncomplete
 }
 
+func (m *Manager) logRewindFailure(ctx context.Context, row *store.CheckoutRecovery, step string, err error) {
+	m.logger.WarnContext(ctx, "session.rewind.failed", "session_id", row.SessionID, "phase", row.Phase,
+		"step", step, "cause", rewindFailureReason(err))
+}
+
 func (m *Manager) compensateRewind(ctx context.Context, row *store.CheckoutRecovery) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
 	identity, err := checkoutIdentity(ctx, row.CheckoutRoot)
+	if err != nil {
+		m.logRewindFailure(ctx, row, "rollback_identity", err)
+		return m.requireCheckoutInspection(ctx, row)
+	}
 	var paths, directories []string
-	if err != nil || identity != row.CheckoutIdentity || row.PendingPath != "" ||
+	if identity != row.CheckoutIdentity || row.PendingPath != "" ||
 		json.Unmarshal([]byte(row.AppliedPathsJSON), &paths) != nil ||
 		json.Unmarshal([]byte(row.CreatedDirectoriesJSON), &directories) != nil {
 		return m.requireCheckoutInspection(ctx, row)
@@ -102,13 +114,16 @@ func (m *Manager) compensateRewind(ctx context.Context, row *store.CheckoutRecov
 			path,
 			sessioncheckpoint.ApplyHooks{},
 		); err != nil {
+			m.logRewindFailure(ctx, row, "rollback_file", err)
 			return m.requireCheckoutInspection(ctx, row)
 		}
 	}
 	if err := sessioncheckpoint.RemoveCreatedDirectories(ctx, row.CheckoutRoot, directories); err != nil {
+		m.logRewindFailure(ctx, row, "rollback_directories", err)
 		return m.requireCheckoutInspection(ctx, row)
 	}
 	if _, err := m.finishCheckoutRecovery(ctx, row, checkoutRecoveryRolledBack); err != nil {
+		m.logRewindFailure(ctx, row, "record_rollback", err)
 		return ErrRewindRecoveryIncomplete
 	}
 	return nil

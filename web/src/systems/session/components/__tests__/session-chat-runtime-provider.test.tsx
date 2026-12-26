@@ -69,7 +69,7 @@ import {
 } from "@/systems/session";
 import { sessionPromptRecovery } from "@/systems/session/lib/session-prompt-recovery";
 
-const SESSION_STREAM_QUERY = "tool_images=reference&frames=transcript";
+const SESSION_STREAM_QUERY = "tool_images=reference&parts_patch=true&frames=transcript";
 
 // The recovery owner, retained composer attachments, and sonner's toast list are
 // app-scoped: nothing one test leaves pending may reach the next.

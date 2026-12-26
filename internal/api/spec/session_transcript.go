@@ -94,6 +94,10 @@ func sessionTranscriptStreamParameters() []ParameterSpec {
 			"Expected materialized projection generation for a fenced reconnect",
 		),
 		intQueryParam("limit", "Maximum entries per transcript snapshot or change batch"),
+		boolQueryParam(
+			"parts_patch",
+			"Send changed parts of an active transcript entry after its first full revision",
+		),
 		toolImagesQueryParam(),
 	}
 }
