@@ -13,12 +13,12 @@ import (
 func (c checkout) verificationPaths(ctx context.Context, tracked []byte) (*attributeWriter, error) {
 	out := &attributeWriter{verify: make(map[string]bool), lfs: make(map[string]bool)}
 	var input strings.Builder
-	for record := range strings.SplitSeq(string(tracked), "\x00") {
-		meta, name, ok := strings.Cut(record, "\t")
-		if !ok || !strings.HasPrefix(meta, "H ") || strings.HasPrefix(meta, "H 160000 ") {
+	for record := range bytes.SplitSeq(tracked, []byte{0}) {
+		meta, name, ok := bytes.Cut(record, []byte{'\t'})
+		if !ok || !bytes.HasPrefix(meta, []byte("H ")) || bytes.HasPrefix(meta, []byte("H 160000 ")) {
 			continue
 		}
-		input.WriteString(name)
+		input.Write(name)
 		input.WriteByte(0)
 	}
 	if input.Len() == 0 {

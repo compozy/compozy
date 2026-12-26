@@ -69,9 +69,9 @@ func sameSourceIndex(before, after os.FileInfo) bool {
 }
 
 // Only the excludes lookup can read global user configuration. The status reader suppresses filters.
-func (c checkout) inventoryInputs(ctx context.Context) (inventoryInputs, error) {
+func (c checkout) inventoryInputs(parent context.Context) (inventoryInputs, error) {
 	var inputs inventoryInputs
-	group, ctx := errgroup.WithContext(ctx)
+	group, ctx := errgroup.WithContext(parent)
 	group.SetLimit(4)
 	group.Go(func() error {
 		status, err := (gitRepo{dir: c.top, excludes: c.source.excludes}).status(ctx, c.scope)
@@ -84,7 +84,11 @@ func (c checkout) inventoryInputs(ctx context.Context) (inventoryInputs, error) 
 			return err
 		}
 		inputs.tracked = tracked
-		inputs.attributes, err = c.verificationPaths(ctx, tracked)
+		// Keep the additional live input bounded while status scans the checkout.
+		const maxParallelIndex = 32 << 20
+		if len(tracked) <= maxParallelIndex {
+			inputs.attributes, err = c.verificationPaths(ctx, tracked)
+		}
 		return err
 	})
 	group.Go(func() error {
@@ -98,6 +102,9 @@ func (c checkout) inventoryInputs(ctx context.Context) (inventoryInputs, error) 
 		return err
 	})
 	err := group.Wait()
+	if err == nil && inputs.attributes == nil {
+		inputs.attributes, err = c.verificationPaths(parent, inputs.tracked)
+	}
 	return inputs, err
 }
 

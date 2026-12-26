@@ -668,39 +668,46 @@ func TestConditionalApply(t *testing.T) {
 
 // The wrapper blocks Git only after the capture has private copies of the working files.
 func TestCheckpointTimeoutReuse(t *testing.T) {
-	t.Run("Should reuse a completed private tree after the first capture exceeds its deadline", func(t *testing.T) {
-		if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
-			t.Skip("tree reuse requires a file change identity")
-		}
-		f := newFixture(t)
-		f.write("tracked", "original")
-		f.commit()
-		f.capture("")
-		f.write("tracked", "pending")
-		git, err := exec.LookPath("git")
-		if err != nil {
-			t.Fatal(err)
-		}
-		dir := t.TempDir()
-		fifo := filepath.Join(dir, "release")
-		if err := exec.CommandContext(t.Context(), "mkfifo", fifo).Run(); err != nil {
-			t.Fatal(err)
-		}
-		gate, err := os.OpenFile(fifo, os.O_RDWR, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := gate.Close(); err != nil {
-				t.Error(err)
+	for _, tc := range []struct {
+		name string
+		edit bool
+	}{
+		{"Should reuse a completed private tree after the first capture exceeds its deadline", false},
+		{"Should reject a stale tree when the provider edits files during private hashing", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+				t.Skip("tree reuse requires a file change identity")
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			if err := f.store.Shutdown(ctx); err != nil {
-				t.Error(err)
+			f := newFixture(t)
+			f.write("tracked", "original")
+			f.commit()
+			f.capture("")
+			f.write("tracked", "pending")
+			git, err := exec.LookPath("git")
+			if err != nil {
+				t.Fatal(err)
 			}
-		})
-		wrapper := fmt.Sprintf(`#!/bin/sh
+			dir := t.TempDir()
+			fifo := filepath.Join(dir, "release")
+			if err := exec.CommandContext(t.Context(), "mkfifo", fifo).Run(); err != nil {
+				t.Fatal(err)
+			}
+			gate, err := os.OpenFile(fifo, os.O_RDWR, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := gate.Close(); err != nil {
+					t.Error(err)
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				if err := f.store.Shutdown(ctx); err != nil {
+					t.Error(err)
+				}
+			})
+			wrapper := fmt.Sprintf(`#!/bin/sh
 case " $* " in *" hash-object "*)
 	if mkdir '%[1]s/entered' 2>/dev/null; then
 		read -r value < '%[1]s/release' || exit 1
@@ -708,37 +715,46 @@ case " $* " in *" hash-object "*)
 esac
 exec '%[2]s' "$@"
 `, dir, git)
-		if err := os.WriteFile(filepath.Join(dir, "git"), []byte(wrapper), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-		ref := BaselineRef("session", "expired")
-		result, err := f.store.CaptureBaseline(t.Context(), f.root, ref, CaptureOptions{Timeout: 2 * time.Second})
-		if !errors.Is(err, context.DeadlineExceeded) || result.TreeOID != "" || result.RefName != "" ||
-			result.Stats.Tree <= 0 {
-			t.Fatalf("timed capture = %+v, %v", result, err)
-		}
-		if _, err := os.Stat(filepath.Join(dir, "entered")); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := gate.WriteString("continue\n"); err != nil {
-			t.Fatal(err)
-		}
-		f.store.seeds.tasks.Wait()
-		shadow := f.store.shadow(f.root).dir
-		if got := f.git(shadow, "for-each-ref", ref); got != "" {
-			t.Fatalf("a timed capture published a ref: %q", got)
-		}
-		next := f.capture("")
-		if !next.Stats.Reused || f.git(shadow, "show", next.RefName+":tracked") != "pending" {
-			t.Fatalf("later capture did not reuse the private tree: %+v", next)
-		}
-		f.write("tracked", "changed")
-		last := f.capture("")
-		if last.Stats.Reused || f.git(shadow, "show", last.RefName+":tracked") != "changed" {
-			t.Fatalf("later capture used stale bytes: %+v", last)
-		}
-	})
+			if err := os.WriteFile(filepath.Join(dir, "git"), []byte(wrapper), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			ref := BaselineRef("session", "expired")
+			result, err := f.store.CaptureBaseline(t.Context(), f.root, ref, CaptureOptions{Timeout: 2 * time.Second})
+			if !errors.Is(err, context.DeadlineExceeded) || result.TreeOID != "" || result.RefName != "" ||
+				result.Stats.Tree <= 0 {
+				t.Fatalf("timed capture = %+v, %v", result, err)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "entered")); err != nil {
+				t.Fatal(err)
+			}
+			if tc.edit {
+				f.write("tracked", "changed")
+			}
+			if err := f.store.Prune(t.Context(), 0); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := gate.WriteString("continue\n"); err != nil {
+				t.Fatal(err)
+			}
+			f.store.seeds.tasks.Wait()
+			shadow := f.store.shadow(f.root).dir
+			if got := f.git(shadow, "for-each-ref", ref); got != "" {
+				t.Fatalf("a timed capture published a ref: %q", got)
+			}
+			if scratch, err := filepath.Glob(filepath.Join(shadow, "capture-*")); err != nil || len(scratch) > 0 {
+				t.Fatalf("capture files remain: %v, %v", scratch, err)
+			}
+			next := f.capture("")
+			want := "pending"
+			if tc.edit {
+				want = "changed"
+			}
+			if next.Stats.Reused == tc.edit || f.git(shadow, "show", next.RefName+":tracked") != want {
+				t.Fatalf("later capture returned the wrong tree: %+v", next)
+			}
+		})
+	}
 }
 
 // This test measures the Git process output through a wrapper on PATH.
