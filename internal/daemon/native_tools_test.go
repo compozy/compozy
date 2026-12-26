@@ -534,6 +534,12 @@ func TestNativeTerminalBodiesShouldCoverEveryUnregisteredOperation(t *testing.T)
 			ID:        "term-aaaaaaaaaaaa",
 			WS:        "workspace-a",
 			ProfileID: "profile-a",
+			State:     "running",
+			Owner: &terminalpkg.Owner{
+				SessionID:     "session-a",
+				HomeSessionID: "session-a",
+				OpenedBy:      terminalpkg.ActorKindAgent,
+			},
 		},
 		read:        &terminalpkg.ReadResult{Content: "tail", Seq: 4, Untrusted: true},
 		wait:        &terminalpkg.WaitResult{Reason: "match", Screen: "matched", Untrusted: true},
@@ -578,7 +584,7 @@ func TestNativeTerminalBodiesShouldCoverEveryUnregisteredOperation(t *testing.T)
 	testCases := []struct {
 		name  string
 		call  func() (toolspkg.ToolResult, error)
-		check func(toolspkg.ToolResult)
+		check func(*testing.T, toolspkg.ToolResult)
 	}{
 		{
 			name: "open", call: func() (toolspkg.ToolResult, error) {
@@ -587,7 +593,7 @@ func TestNativeTerminalBodiesShouldCoverEveryUnregisteredOperation(t *testing.T)
 					Input: json.RawMessage(`{}`),
 				}))
 			},
-			check: func(result toolspkg.ToolResult) {
+			check: func(t *testing.T, result toolspkg.ToolResult) {
 				requireNativeStructuredContains(t, result, []byte(`"terminal_id":"term-aaaaaaaaaaaa"`))
 			},
 		},
@@ -598,7 +604,7 @@ func TestNativeTerminalBodiesShouldCoverEveryUnregisteredOperation(t *testing.T)
 					Input:  json.RawMessage(`{"terminal_id":"term-aaaaaaaaaaaa","data":"go\n"}`),
 				}))
 			},
-			check: func(result toolspkg.ToolResult) {
+			check: func(t *testing.T, result toolspkg.ToolResult) {
 				requireNativeStructuredContains(t, result, []byte(`"accepted":true`))
 			},
 		},
@@ -609,7 +615,7 @@ func TestNativeTerminalBodiesShouldCoverEveryUnregisteredOperation(t *testing.T)
 					Input:  json.RawMessage(`{"terminal_id":"term-aaaaaaaaaaaa","until":"match","pattern":"ok"}`),
 				}))
 			},
-			check: func(result toolspkg.ToolResult) {
+			check: func(t *testing.T, result toolspkg.ToolResult) {
 				requireNativeStructuredContains(t, result, []byte(`"untrusted":true`))
 			},
 		},
@@ -620,7 +626,7 @@ func TestNativeTerminalBodiesShouldCoverEveryUnregisteredOperation(t *testing.T)
 					Input:  json.RawMessage(`{"terminal_id":"term-aaaaaaaaaaaa","signal":"TERM"}`),
 				}))
 			},
-			check: func(result toolspkg.ToolResult) {
+			check: func(t *testing.T, result toolspkg.ToolResult) {
 				requireNativeStructuredContains(t, result, []byte(`"delivered":true`))
 			},
 		},
@@ -634,7 +640,7 @@ func TestNativeTerminalBodiesShouldCoverEveryUnregisteredOperation(t *testing.T)
 					),
 				)
 			},
-			check: func(result toolspkg.ToolResult) {
+			check: func(t *testing.T, result toolspkg.ToolResult) {
 				requireNativeStructuredContains(t, result, []byte(`"term-aaaaaaaaaaaa"`))
 			},
 		},
@@ -647,7 +653,7 @@ func TestNativeTerminalBodiesShouldCoverEveryUnregisteredOperation(t *testing.T)
 					),
 				}))
 			},
-			check: func(result toolspkg.ToolResult) {
+			check: func(t *testing.T, result toolspkg.ToolResult) {
 				requireNativeStructuredContains(t, result, []byte(`"outcome":"answered"`))
 			},
 		},
@@ -658,7 +664,7 @@ func TestNativeTerminalBodiesShouldCoverEveryUnregisteredOperation(t *testing.T)
 			if err != nil {
 				t.Fatalf("native terminal %s error = %v", testCase.name, err)
 			}
-			testCase.check(result)
+			testCase.check(t, result)
 		})
 	}
 	handle.wait = &terminalpkg.WaitResult{Reason: "timeout", Screen: "still running", Untrusted: true}
@@ -17484,7 +17490,7 @@ func TestNativeHiddenTriage(t *testing.T) {
 			case toolspkg.ToolIDSessionPrompt:
 				input = `{"workspace":"ws-1","session_id":"hidden","message":"Run work","message_id":"msg-hidden","idempotency_key":"hidden-key"}`
 			case toolspkg.ToolIDSessionStop:
-				input = `{"session_id":"hidden"}`
+				input = `{"session_id":"hidden","wait":true}`
 			}
 			_, err := registry.Call(
 				t.Context(),
