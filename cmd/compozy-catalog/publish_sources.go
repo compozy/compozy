@@ -143,7 +143,12 @@ func packagePublicationEntry(
 	if err := packageCatalogExtension(root, artifact); err != nil {
 		return publicationEntry{}, err
 	}
-	if err := preservePublishedArtifact(filepath.Join(sourceDir, "artifacts", filename), artifact, manifest.Name, manifest.Version); err != nil {
+	if err := preservePublishedArtifact(
+		filepath.Join(sourceDir, "artifacts", filename),
+		artifact,
+		manifest.Name,
+		manifest.Version,
+	); err != nil {
 		return publicationEntry{}, err
 	}
 	digest, err := marketplace.DigestFile(artifact)
@@ -189,7 +194,11 @@ func preservePublishedArtifact(existing, generated, name, version string) error 
 		return err
 	}
 	if oldDigest != newDigest {
-		return fmt.Errorf("package %q changed after version %s was published. Increase the version in extension.toml", name, version)
+		return fmt.Errorf(
+			"package %q changed after version %s was published. Increase the version in extension.toml",
+			name,
+			version,
+		)
 	}
 	// #nosec G306 G703 -- generated is a public artifact in the fresh publication staging directory.
 	return os.WriteFile(generated, raw, 0o644)
