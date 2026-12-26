@@ -354,6 +354,7 @@ type Manager struct {
 	assembler                    PromptAssembler
 	supervision                  compozyconfig.SessionSupervisionConfig
 	stopConfig                   compozyconfig.SessionStopConfig
+	treeStopLimit                int
 	busyInput                    compozyconfig.SessionBusyInputConfig
 	busyInputMu                  sync.RWMutex
 	messaging                    compozyconfig.SessionMessagingConfig

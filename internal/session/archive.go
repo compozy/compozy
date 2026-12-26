@@ -148,7 +148,7 @@ func (m *Manager) archiveStoppingOwnedMembers(
 		if len(unowned) > 0 {
 			return unowned, nil
 		}
-		results := stopTreeBatch(members, func(id string) error {
+		results := m.stopTreeBatch(ctx, members, func(ctx context.Context, id string) error {
 			target := *refusal
 			target.member = id
 			guard := m.archiveMemberStopGuard(&target)

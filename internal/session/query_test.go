@@ -1774,43 +1774,84 @@ VALUES ('context-instance', ?, 'parent', 'ws-read-00', 'active', 'human', 'opera
 		}
 	})
 
-	t.Run("Should stop up to four siblings at once and keep children behind parents", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			rows := []store.SessionInfo{
-				{ID: "a"},
-				{ID: "b"},
-				{ID: "c"},
-				{ID: "d"},
-				{ID: "e"},
-				{ID: "grandchild", TreeParentID: "a"},
-			}
-			levels := deleteStopLevels(rows, nil)
-			if len(levels) != 2 || len(levels[0]) != 5 || !slices.Equal(levels[1], []string{"grandchild"}) {
-				t.Fatalf("levels=%v", levels)
-			}
-			entered := make(chan string, len(rows))
-			release := make(chan struct{})
-			done := make(chan []error, 1)
-			failure := errors.New("stop failed")
-			go func() {
-				done <- stopTreeBatch(levels[0], func(id string) error {
-					entered <- id
-					<-release
-					if id == "c" {
-						return failure
-					}
-					return nil
-				})
-			}()
-			synctest.Wait()
-			if len(entered) != 4 {
-				t.Errorf("concurrent stops=%d", len(entered))
-			}
-			close(release)
-			if results := <-done; len(results) != 5 || !errors.Is(results[2], failure) || len(entered) != 5 {
-				t.Fatalf("results=%v", results)
-			}
+	for _, tc := range []struct {
+		name  string
+		limit int
+		want  int
+	}{
+		{"Should stop up to four siblings at once and keep children behind parents", 0, 4},
+		{"Should apply the selected limit to sibling stops", 2, 2},
+		{"Should permit one sibling stop at a time", 1, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				manager := new(Manager)
+				WithTreeStopConcurrency(tc.limit)(manager)
+				parent := t.Context()
+				rows := []store.SessionInfo{
+					{ID: "a"},
+					{ID: "b"},
+					{ID: "c"},
+					{ID: "d"},
+					{ID: "e"},
+					{ID: "grandchild", TreeParentID: "a"},
+				}
+				levels := deleteStopLevels(rows, nil)
+				if len(levels) != 2 || len(levels[0]) != 5 || !slices.Equal(levels[1], []string{"grandchild"}) {
+					t.Fatalf("levels=%v", levels)
+				}
+				entered := make(chan string, len(rows))
+				release := make(chan struct{})
+				done := make(chan []error, 1)
+				failure := errors.New("stop failed")
+				go func() {
+					done <- manager.stopTreeBatch(parent, levels[0], func(ctx context.Context, id string) error {
+						if ctx != parent {
+							t.Error("the stop callback did not receive the parent context")
+						}
+						entered <- id
+						<-release
+						if id == "c" {
+							return failure
+						}
+						return nil
+					})
+				}()
+				synctest.Wait()
+				if len(entered) != tc.want {
+					t.Errorf("concurrent stops=%d, want %d", len(entered), tc.want)
+				}
+				close(release)
+				if results := <-done; len(results) != 5 || !errors.Is(results[2], failure) || len(entered) != 5 {
+					t.Fatalf("results=%v", results)
+				}
+			})
 		})
+	}
+	t.Run("Should select one archive member with a concurrency limit of one", func(t *testing.T) {
+		t.Parallel()
+		paged := &pagedRecordingSessionCatalog{recordingSessionCatalog: newRecordingSessionCatalog()}
+		catalog := &sessionTreeCatalog{familyArchiveCatalog: &familyArchiveCatalog{
+			pagedRecordingSessionCatalog: paged, members: map[string][]string{},
+		}}
+		h := newHarness(t, WithSessionCatalog(catalog), WithTreeStopConcurrency(1))
+		parent, child, sibling := createSession(t, h), createSession(t, h), createSession(t, h)
+		catalog.setMembers(parent.ID, child.ID, sibling.ID)
+		members, err := h.manager.archiveStopBatch(t.Context(), &archiveRequiresStoppedError{
+			sessionID: parent.ID, workspaceID: h.workspaceID, tree: catalog, member: child.ID,
+		}, nil)
+		if err != nil || !slices.Equal(members, []string{child.ID}) {
+			t.Fatalf("archive batch = %v, %v, want only %s", members, err, child.ID)
+		}
+		tree, err := h.manager.ArchiveWithChildren(
+			t.Context(),
+			h.workspaceID,
+			parent.ID,
+			ArchiveTreeOptions{Stop: true},
+		)
+		if err != nil || tree.Root.ArchivedAt == nil || len(tree.Descendants) != 2 {
+			t.Fatalf("archive with sequential stops = %#v, %v", tree, err)
+		}
 	})
 	t.Run("Should archive live children with the parent only on the explicit opt-in", func(t *testing.T) {
 		t.Parallel()

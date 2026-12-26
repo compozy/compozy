@@ -10,20 +10,31 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-const treeStopConcurrency = 4
+const defaultTreeStopConcurrency = 4
+
+func (m *Manager) treeStopConcurrency() int {
+	if m.treeStopLimit <= 0 {
+		return defaultTreeStopConcurrency
+	}
+	return m.treeStopLimit
+}
 
 // Stop siblings together. Keep results in discovery order for deterministic failures.
-func stopTreeBatch(ids []string, stop func(string) error) []error {
+func (m *Manager) stopTreeBatch(
+	ctx context.Context,
+	ids []string,
+	stop func(context.Context, string) error,
+) []error {
 	results := make([]error, len(ids))
 	if len(ids) == 1 {
-		results[0] = stop(ids[0])
+		results[0] = stop(ctx, ids[0])
 		return results
 	}
 	for offset, chunk := 0, ids; len(chunk) > 0; {
-		n := min(len(chunk), treeStopConcurrency)
+		n := min(len(chunk), m.treeStopConcurrency())
 		var workers sync.WaitGroup
 		for i, id := range chunk[:n] {
-			workers.Go(func() { results[offset+i] = stop(id) })
+			workers.Go(func() { results[offset+i] = stop(ctx, id) })
 		}
 		workers.Wait()
 		offset += n
@@ -38,7 +49,8 @@ func (m *Manager) archiveStopBatch(
 	stopped map[string]bool,
 ) ([]string, error) {
 	members := []string{refusal.member}
-	if refusal.workspaceID == "" || refusal.tree == nil {
+	limit := m.treeStopConcurrency()
+	if limit == 1 || refusal.workspaceID == "" || refusal.tree == nil {
 		return members, nil
 	}
 	rows, err := projectedSessionDescendants(ctx, refusal.tree, refusal.workspaceID, refusal.sessionID)
@@ -58,7 +70,7 @@ func (m *Manager) archiveStopBatch(
 		}
 		if _, active := m.Get(id); active {
 			members = append(members, id)
-			if len(members) == treeStopConcurrency {
+			if len(members) == limit {
 				break
 			}
 		}
@@ -78,11 +90,11 @@ func (m *Manager) stopDeleteTree(
 	accepted := false
 	for range maxDeleteTreePasses {
 		for _, level := range pending {
-			for chunk := range slices.Chunk(level, treeStopConcurrency) {
+			for chunk := range slices.Chunk(level, m.treeStopConcurrency()) {
 				if err := ctx.Err(); err != nil {
 					return accepted, err
 				}
-				results := stopTreeBatch(chunk, func(id string) error {
+				results := m.stopTreeBatch(ctx, chunk, func(ctx context.Context, id string) error {
 					if _, active := m.Get(id); !active {
 						return ErrSessionNotFound
 					}

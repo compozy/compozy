@@ -1515,15 +1515,18 @@ func TestHelperUtilities(t *testing.T) {
 		t.Fatalf("extractContentText(resource_link) = %q", got)
 	}
 
-	if got, err := readTextLines(
-		t.Context(),
-		strings.NewReader("a\nb\nc"),
-		new(2),
-		new(2),
-	); err != nil ||
-		got != "b\nc" {
-		t.Fatalf("readTextLines() = %q, %v, want b and c", got, err)
-	}
+	t.Run("Should read the requested line range", func(t *testing.T) {
+		t.Parallel()
+		if got, err := readTextLines(
+			t.Context(),
+			strings.NewReader("a\nb\nc"),
+			new(2),
+			new(2),
+		); err != nil ||
+			got != "b\nc" {
+			t.Fatalf("readTextLines() = %q, %v, want b and c", got, err)
+		}
+	})
 
 	raw := mustMarshalJSON(map[string]string{"hello": "world"})
 	if string(CloneRawMessage(raw)) != string(raw) {

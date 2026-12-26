@@ -419,6 +419,14 @@ func WithSessionStopConfig(config compozyconfig.SessionStopConfig) Option {
 	}
 }
 
+// WithTreeStopConcurrency limits simultaneous sibling stops during archive and delete.
+// A non-positive limit uses the default of four.
+func WithTreeStopConcurrency(limit int) Option {
+	return func(manager *Manager) {
+		manager.treeStopLimit = limit
+	}
+}
+
 // WithSessionBusyInputConfig overrides busy-input queue behavior.
 func WithSessionBusyInputConfig(config compozyconfig.SessionBusyInputConfig) Option {
 	return func(manager *Manager) {
