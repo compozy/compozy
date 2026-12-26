@@ -114,7 +114,14 @@ func (s *Service) adoptChildUnderLock(
 		if err := s.retryFailedCreateRollbackLocked(ctx, workspace, commonDir, item); err != nil {
 			return nil, false, refusal(ErrNotReady, err.Error())
 		}
-		changed, err := s.store.CompareAndSwapState(ctx, workspace.ID, item.ID, StateFailed, StatePending, s.now().UTC())
+		changed, err := s.store.CompareAndSwapState(
+			ctx,
+			workspace.ID,
+			item.ID,
+			StateFailed,
+			StatePending,
+			s.now().UTC(),
+		)
 		if err != nil {
 			return nil, false, err
 		}

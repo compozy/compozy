@@ -45,7 +45,10 @@ func TestPullRequestService(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := service.Refresh(t.Context(), PullRequestKey{WorkspaceID: ws, RepoKey: key, Branch: "branch"}); err != nil {
+			if _, err := service.Refresh(
+				t.Context(),
+				PullRequestKey{WorkspaceID: ws, RepoKey: key, Branch: "branch"},
+			); err != nil {
 				t.Fatal(err)
 			}
 		}

@@ -414,10 +414,20 @@ func TestServiceCreate(t *testing.T) {
 			t.Fatal("interrupted creation succeeded")
 		}
 		item := requireFailedCreation(t, fixture, opts.ID, "rollback incomplete")
-		fixture.listOutput = append(worktreeListFixture(fixture.workspace.Root, "main"),
-			[]byte("worktree "+item.Path+"\x00HEAD created-head\x00branch refs/heads/child\x00locked initializing\x00\x00")...)
+		fixture.listOutput = append(
+			worktreeListFixture(fixture.workspace.Root, "main"),
+			[]byte(
+				"worktree "+item.Path+"\x00HEAD created-head\x00branch refs/heads/child\x00locked initializing\x00\x00",
+			)...)
 		opts.BaseRef = "later"
-		if _, _, err := fixture.service.CreateOrAdoptChild(ctx, fixture.workspace.ID, opts); !errors.Is(err, ErrNotReady) {
+		if _, _, err := fixture.service.CreateOrAdoptChild(
+			ctx,
+			fixture.workspace.ID,
+			opts,
+		); !errors.Is(
+			err,
+			ErrNotReady,
+		) {
 			t.Fatalf("retry during rollback = %v", err)
 		}
 		requireFailedCreation(t, fixture, opts.ID, "rollback incomplete")

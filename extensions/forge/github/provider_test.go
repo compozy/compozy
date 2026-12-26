@@ -387,58 +387,82 @@ func forgeInitializeParams() map[string]any {
 
 func TestProvider(t *testing.T) {
 	t.Parallel()
-	t.Run("Should resolve a repository rename and use a configured fork parent for reads and writes", func(t *testing.T) {
-		t.Parallel()
-		remotes := []string{"https://github.com/old/repo.git", "git@github.com:acme/project.git"}
-		var posts atomic.Int32
-		provider, closeServer := testProvider(t, func(w http.ResponseWriter, r *http.Request) {
-			switch r.URL.Path {
-			case "/repos/old/repo":
-				http.Redirect(w, r, "/repositories/17", http.StatusMovedPermanently)
-			case "/repositories/17":
-				writeJSON(t, w, http.StatusOK, repositoryPayload{
-					FullName: "alice/repo", DefaultBranch: "work", Fork: true,
-					Parent: &repositoryPayload{FullName: "acme/project", DefaultBranch: "trunk"},
-				})
-			case "/repos/acme/project/pulls":
-				if r.Method == http.MethodGet {
-					if r.URL.Query().Get("head") != "alice:feature/exit" {
-						t.Errorf("head = %v", r.URL.Query())
+	t.Run(
+		"Should resolve a repository rename and use a configured fork parent for reads and writes",
+		func(t *testing.T) {
+			t.Parallel()
+			remotes := []string{"https://github.com/old/repo.git", "git@github.com:acme/project.git"}
+			var posts atomic.Int32
+			provider, closeServer := testProvider(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/repos/old/repo":
+					http.Redirect(w, r, "/repositories/17", http.StatusMovedPermanently)
+				case "/repositories/17":
+					writeJSON(t, w, http.StatusOK, repositoryPayload{
+						FullName: "alice/repo", DefaultBranch: "work", Fork: true,
+						Parent: &repositoryPayload{FullName: "acme/project", DefaultBranch: "trunk"},
+					})
+				case "/repos/acme/project/pulls":
+					if r.Method == http.MethodGet {
+						if r.URL.Query().Get("head") != "alice:feature/exit" {
+							t.Errorf("head = %v", r.URL.Query())
+						}
+						writeJSON(t, w, http.StatusOK, []pullPayload{})
+						return
 					}
-					writeJSON(t, w, http.StatusOK, []pullPayload{})
-					return
+					posts.Add(1)
+					var body struct{ Head, Base string }
+					if err := json.NewDecoder(r.Body).
+						Decode(&body); err != nil || body.Head != "alice:feature/exit" ||
+						body.Base != "trunk" {
+						t.Errorf("create = %#v, %v", body, err)
+					}
+					writeJSON(
+						t,
+						w,
+						http.StatusCreated,
+						pullPayload{Number: 8, HTMLURL: "https://github.com/acme/project/pull/8"},
+					)
+				default:
+					t.Errorf("unexpected request %s %s", r.Method, r.URL)
 				}
-				posts.Add(1)
-				var body struct{ Head, Base string }
-				if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Head != "alice:feature/exit" || body.Base != "trunk" {
-					t.Errorf("create = %#v, %v", body, err)
-				}
-				writeJSON(t, w, http.StatusCreated, pullPayload{Number: 8, HTMLURL: "https://github.com/acme/project/pull/8"})
-			default:
-				t.Errorf("unexpected request %s %s", r.Method, r.URL)
+			})
+			defer closeServer()
+			provider.api.client.CheckRedirect = followRepositoryRedirect
+			caps, err := provider.Capabilities(
+				t.Context(),
+				extensioncontract.ForgeCapabilitiesRequest{RemoteURLs: remotes},
+			)
+			if err != nil || caps.BaseRepository != "acme/project" || caps.HeadOwner != "alice" ||
+				caps.DefaultBranch != "trunk" ||
+				caps.CompareURLTemplate != "https://github.com/acme/project/compare/{base}...alice:{head}" {
+				t.Fatalf("capabilities = %+v, %v", caps, err)
 			}
-		})
-		defer closeServer()
-		provider.api.client.CheckRedirect = followRepositoryRedirect
-		caps, err := provider.Capabilities(t.Context(), extensioncontract.ForgeCapabilitiesRequest{RemoteURLs: remotes})
-		if err != nil || caps.BaseRepository != "acme/project" || caps.HeadOwner != "alice" || caps.DefaultBranch != "trunk" ||
-			caps.CompareURLTemplate != "https://github.com/acme/project/compare/{base}...alice:{head}" {
-			t.Fatalf("capabilities = %+v, %v", caps, err)
-		}
-		if _, err := provider.Status(t.Context(), extensioncontract.ForgeStatusRequest{RemoteURLs: remotes, Branch: "feature/exit", Base: "trunk"}); err != nil {
-			t.Fatal(err)
-		}
-		req := createRequest()
-		req.Base, req.RemoteURLs = "trunk", remotes
-		if result, err := provider.CreatePR(t.Context(), req); err != nil || result.Number != 8 || posts.Load() != 1 {
-			t.Fatalf("created = %+v, %v", result, err)
-		}
-		req.RemoteURLs = remotes[:1]
-		caps, err = provider.Capabilities(t.Context(), extensioncontract.ForgeCapabilitiesRequest{RemoteURLs: req.RemoteURLs})
-		if err != nil || caps.BaseRepository != "alice/repo" || caps.HeadOwner != "" {
-			t.Fatalf("fork without parent remote = %+v, %v", caps, err)
-		}
-	})
+			if _, err := provider.Status(
+				t.Context(),
+				extensioncontract.ForgeStatusRequest{RemoteURLs: remotes, Branch: "feature/exit", Base: "trunk"},
+			); err != nil {
+				t.Fatal(err)
+			}
+			req := createRequest()
+			req.Base, req.RemoteURLs = "trunk", remotes
+			if result, err := provider.CreatePR(
+				t.Context(),
+				req,
+			); err != nil || result.Number != 8 ||
+				posts.Load() != 1 {
+				t.Fatalf("created = %+v, %v", result, err)
+			}
+			req.RemoteURLs = remotes[:1]
+			caps, err = provider.Capabilities(
+				t.Context(),
+				extensioncontract.ForgeCapabilitiesRequest{RemoteURLs: req.RemoteURLs},
+			)
+			if err != nil || caps.BaseRepository != "alice/repo" || caps.HeadOwner != "" {
+				t.Fatalf("fork without parent remote = %+v, %v", caps, err)
+			}
+		},
+	)
 	t.Run("Should refuse redirected writes and reads outside the API origin", func(t *testing.T) {
 		t.Parallel()
 		get := httptest.NewRequest(http.MethodGet, "https://api.github.com/repos/old/repo", nil)

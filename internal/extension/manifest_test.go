@@ -2478,7 +2478,8 @@ func TestManifestInputReadiness(t *testing.T) {
 			}
 			return ""
 		})
-		if !slices.Equal(ready.MissingEnv, []string{"MISSING"}) || !slices.Equal(ready.BareDaemonEnv, []string{"DAEMON"}) {
+		if !slices.Equal(ready.MissingEnv, []string{"MISSING"}) ||
+			!slices.Equal(ready.BareDaemonEnv, []string{"DAEMON"}) {
 			t.Fatalf("readiness = %#v", ready)
 		}
 	})

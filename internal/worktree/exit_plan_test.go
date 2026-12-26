@@ -18,11 +18,16 @@ func TestExitPlan(t *testing.T) {
 		t.Parallel()
 		runner := &recordingGitRunner{responses: []gitResponse{
 			{stdout: []byte("git@github.com:alice/repo.git\n")},
-			{stdout: []byte("remote.other.url https://github.com/other/repo.git\nremote.upstream.url https://private@github.com/acme/repo.git\nremote.upstream.gh-resolved base\n")},
+			{
+				stdout: []byte(
+					"remote.other.url https://github.com/other/repo.git\nremote.upstream.url https://private@github.com/acme/repo.git\nremote.upstream.gh-resolved base\n",
+				),
+			},
 		}}
 		service := NewService(newMemoryWorktreeStore(), runner, WithCapabilityGate(readyCapabilityGate()))
 		urls, err := service.readOriginRemoteURLs(t.Context(), "/repo")
-		if err != nil || !slices.Equal(urls, []string{"git@github.com:alice/repo.git", "https://github.com/acme/repo.git"}) {
+		if err != nil ||
+			!slices.Equal(urls, []string{"git@github.com:alice/repo.git", "https://github.com/acme/repo.git"}) {
 			t.Fatalf("remotes = %v, %v", urls, err)
 		}
 	})

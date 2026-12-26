@@ -22,7 +22,14 @@ func ForgeProviderCauses() []string {
 
 // SessionPullRequestLookupCauses includes an empty cause for successful or pending lookups.
 func SessionPullRequestLookupCauses() []string {
-	return append(ForgeProviderCauses(), "", "provider_disabled", "provider_failed", "pr_identity_changed", "repository_changed")
+	return append(
+		ForgeProviderCauses(),
+		"",
+		"provider_disabled",
+		"provider_failed",
+		"pr_identity_changed",
+		"repository_changed",
+	)
 }
 
 // Forge review states carried by ForgeReview.State.

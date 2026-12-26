@@ -38,8 +38,19 @@ func TestHostAPIIntegrationChildWorktreeProvisioning(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		trees.git(t, "-c", "user.name=Host API Test", "-c", "user.email=fixture@example.com", "-c", "commit.gpgsign=false",
-			"commit", "--allow-empty", "-m", "advance the lead during retry")
+		trees.git(
+			t,
+			"-c",
+			"user.name=Host API Test",
+			"-c",
+			"user.email=fixture@example.com",
+			"-c",
+			"commit.gpgsign=false",
+			"commit",
+			"--allow-empty",
+			"-m",
+			"advance the lead during retry",
+		)
 		for _, name := range []string{"tracked.txt", "untracked.txt"} {
 			if err := os.WriteFile(filepath.Join(trees.workspace.Root, name), []byte("dirty"), 0o600); err != nil {
 				t.Fatal(err)
@@ -83,15 +94,31 @@ func TestHostAPIIntegrationChildWorktreeProvisioning(t *testing.T) {
 				t.Fatal(err)
 			}
 			trees.git(t, "branch", item.Branch, base)
-			trees.git(t, "-c", "user.name=Host API Test", "-c", "user.email=fixture@example.com", "-c", "commit.gpgsign=false",
-				"commit", "--allow-empty", "-m", "advance the lead")
+			trees.git(
+				t,
+				"-c",
+				"user.name=Host API Test",
+				"-c",
+				"user.email=fixture@example.com",
+				"-c",
+				"commit.gpgsign=false",
+				"commit",
+				"--allow-empty",
+				"-m",
+				"advance the lead",
+			)
 			if action == "preserve" {
 				trees.git(t, "branch", "-f", item.Branch, "HEAD")
 			}
 			if err := trees.service.RecoverCreations(ctx); err != nil {
 				t.Fatal(err)
 			}
-			if recovered, err := env.registry.Worktrees.Get(ctx, item.WorkspaceID, item.ID); err != nil || recovered.State != worktree.StateFailed {
+			if recovered, err := env.registry.Worktrees.Get(
+				ctx,
+				item.WorkspaceID,
+				item.ID,
+			); err != nil ||
+				recovered.State != worktree.StateFailed {
 				t.Fatalf("interrupted checkout = %#v, %v", recovered, err)
 			}
 			if action == "retry" {
@@ -116,7 +143,12 @@ func TestHostAPIIntegrationChildWorktreeProvisioning(t *testing.T) {
 			if err != nil || result != (extensioncontract.WorktreesRemoveResult{Removed: true}) {
 				t.Fatalf("abandoned checkout removal = %#v, %v", result, err)
 			}
-			if stored, err := env.registry.Worktrees.Get(ctx, item.WorkspaceID, item.ID); err != nil || stored.State != worktree.StateDismissed {
+			if stored, err := env.registry.Worktrees.Get(
+				ctx,
+				item.WorkspaceID,
+				item.ID,
+			); err != nil ||
+				stored.State != worktree.StateDismissed {
 				t.Fatalf("discarded checkout = %#v, %v", stored, err)
 			}
 		})
