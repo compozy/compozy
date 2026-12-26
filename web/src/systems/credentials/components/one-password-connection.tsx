@@ -179,10 +179,10 @@ function SourceWarnings({
           <CircleAlert aria-hidden="true" />
           <AlertDescription>
             {PROBLEMS[status]({}, { locale })}{" "}
-            {status === "limited" ? (
+            {status === "limited" && source.last_read_at ? (
               <>
                 {m.credentials_last_good_read({}, { locale })}{" "}
-                <Time iso={source.checked_at} mode="absolute" />
+                <Time iso={source.last_read_at} mode="absolute" />
               </>
             ) : null}
           </AlertDescription>

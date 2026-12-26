@@ -388,6 +388,21 @@ describe("OnePasswordView", () => {
     );
     expect(screen.getByText("Agents")).toBeInTheDocument();
   });
+
+  it("Should show the last good read, not the check that failed after it", async () => {
+    daemonHas({});
+    vi.mocked(fetchCredentialSource).mockResolvedValue(
+      credentialSourceFixture({
+        checked_at: "2026-03-02T11:00:00Z",
+        last_read_at: "2026-03-02T10:00:00Z",
+        last_error_code: "credential_source_rate_limited",
+      })
+    );
+    renderVault();
+
+    const warning = (await screen.findByText(/Last good read:/)).closest("[role=alert]");
+    expect(warning?.querySelector("time")).toHaveAttribute("datetime", "2026-03-02T10:00:00Z");
+  });
 });
 
 describe("OnePasswordView connection", () => {
