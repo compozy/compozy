@@ -1104,7 +1104,7 @@
     "daemon_errors_credential_source_no_vault": "This token cannot read a vault. Create a service account with access to one vault.",
     "daemon_errors_credential_request_limit": "This session has 5 open requests. Answer one of them first.",
     "daemon_errors_credential_command_too_long": "The command is too long to show on the approval device. Put it in a script.",
-    "daemon_errors_credential_binding_invalid": "Two credentials use the same name, or CompozyOS does not allow this name.",
+    "daemon_errors_credential_binding_invalid": "This credential request is not correct. Use 1 to 8 credentials with different, allowed names. A request also needs a purpose.",
     "daemon_errors_credential_terminal_limit": "This terminal used the maximum number of credentials. Open a new terminal.",
     "daemon_errors_credential_value_too_large": "The value is larger than 8 KB. The command did not start.",
     "daemon_errors_credential_prompt_visible": "The prompt shows the typed text. CompozyOS sent nothing.",

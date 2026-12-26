@@ -3200,7 +3200,7 @@ max_grant = "8h"
 ```
 
 Only the user configuration accepts this section. A project or profile that sets it fails to load.
-Restart the daemon to apply a change.
+A change applies without a daemon restart. Open requests keep their time limit.
 
 - `request_ttl` sets how long a request stays open. Use a duration from `10m` to `72h`.
 - `max_grant` limits session access. Use a duration from `0` to `24h`. Set `"0"` to allow one use only.

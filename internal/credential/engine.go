@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/compozy/compozy/internal/remoteproto"
 )
 
 type Engine struct {

@@ -196,6 +196,15 @@ func credentialRequestLine(r contract.CredentialRequest) string {
 	return fmt.Sprintf("%s  %s  %s  %s", r.RequestID, r.SessionID, r.Status, r.ExpiresAt.Format(time.RFC3339))
 }
 
+// credentialFieldNames quotes each name, because a vault item can have any characters in its title.
+func credentialFieldNames(fields []contract.CredentialGrantField) string {
+	names := make([]string, len(fields))
+	for i, field := range fields {
+		names[i] = strconv.Quote(field.Item + "/" + field.Label)
+	}
+	return strings.Join(names, ", ")
+}
+
 func credentialListFilters(query url.Values, session, since string) error {
 	if session != "" {
 		query.Set("session", session)
@@ -279,10 +288,10 @@ func credentialLists(
 		data["uses"] = rows
 		for _, u := range rows {
 			line := fmt.Sprintf(
-				"%s  %s  %q  %q  %s  %s",
+				"%s  %s  %s  %q  %s  %s",
 				u.UsedAt.Format(time.RFC3339),
 				u.SessionID,
-				u.Fields,
+				credentialFieldNames(u.Fields),
 				u.Destination,
 				u.Result,
 				u.ErrorCode,
@@ -305,10 +314,10 @@ func credentialLists(
 		data["grants"] = rows
 		for _, g := range rows {
 			line := fmt.Sprintf(
-				"%s  %s  %q  %s  %d  %s",
+				"%s  %s  %s  %s  %d  %s",
 				g.GrantID,
 				g.SessionID,
-				g.Fields,
+				credentialFieldNames(g.Fields),
 				g.Scope,
 				g.Uses,
 				g.ExpiresAt.Format(time.RFC3339),
@@ -409,5 +418,6 @@ func newCredentialRequestCommand(deps commandDeps) *cobra.Command {
 	flags.StringVar(&req.Worktree, "worktree", "", "Worktree ID or name")
 	flags.StringArrayVar(&env, "env", nil, "Set an environment variable as K=V")
 	flags.BoolVar(&req.Visible, "visible", false, "Show the terminal")
+	mustMarkFlagRequired(cmd, "purpose")
 	return cmd
 }

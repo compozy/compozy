@@ -83,10 +83,11 @@ var messages = map[string]string{
 	ErrUseMismatch.Code:      "The approval is for one exact command. This command is different.",
 	ErrRecentlyDenied.Code: "You denied this request a short time ago. " +
 		"The agent must wait before it asks again.",
-	ErrSourceNoVault.Code:     "This token cannot read a vault. Create a service account with access to one vault.",
-	ErrRequestLimit.Code:      "This session has 5 open requests. Answer one of them first.",
-	ErrCommandTooLong.Code:    "The command is too long to show on the approval device. Put it in a script.",
-	ErrBindingInvalid.Code:    "Two credentials use the same name, or CompozyOS does not allow this name.",
+	ErrSourceNoVault.Code:  "This token cannot read a vault. Create a service account with access to one vault.",
+	ErrRequestLimit.Code:   "This session has 5 open requests. Answer one of them first.",
+	ErrCommandTooLong.Code: "The command is too long to show on the approval device. Put it in a script.",
+	ErrBindingInvalid.Code: "This credential request is not correct. " +
+		"Use 1 to 8 credentials with different, allowed names. A request also needs a purpose.",
 	ErrTerminalLimit.Code:     "This terminal used the maximum number of credentials. Open a new terminal.",
 	ErrValueTooLarge.Code:     "The value is larger than 8 KB. The command did not start.",
 	ErrPromptVisible.Code:     "The prompt shows the typed text. CompozyOS sent nothing.",

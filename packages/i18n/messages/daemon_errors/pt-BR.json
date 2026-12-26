@@ -1104,7 +1104,7 @@
     "daemon_errors_credential_source_no_vault": "Este token não pode ler nenhum cofre. Crie uma conta de serviço com acesso a um cofre.",
     "daemon_errors_credential_request_limit": "Esta sessão tem 5 solicitações abertas. Responda a uma delas primeiro.",
     "daemon_errors_credential_command_too_long": "O comando é longo demais para aparecer no dispositivo de aprovação. Coloque-o em um script.",
-    "daemon_errors_credential_binding_invalid": "Duas credenciais usam o mesmo nome, ou o CompozyOS não permite este nome.",
+    "daemon_errors_credential_binding_invalid": "Este pedido de credencial está incorreto. Use de 1 a 8 credenciais com nomes diferentes e permitidos. Um pedido também precisa de um motivo.",
     "daemon_errors_credential_terminal_limit": "Este terminal usou o número máximo de credenciais. Abra um novo terminal.",
     "daemon_errors_credential_value_too_large": "O valor tem mais de 8 KB. O comando não foi iniciado.",
     "daemon_errors_credential_prompt_visible": "O prompt mostra o texto digitado. O CompozyOS não enviou nada.",

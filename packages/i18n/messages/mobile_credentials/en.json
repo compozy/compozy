@@ -59,6 +59,7 @@
     "mobile_credentials_approved_on": "Approved on {device}",
     "mobile_credentials_denied": "Denied",
     "mobile_credentials_denied_on": "Denied on {device}",
+    "mobile_credentials_denied_other": "Denied on another device",
     "mobile_credentials_denied_computer": "Denied on the computer",
     "mobile_credentials_canceled_agent": "The agent canceled it",
     "mobile_credentials_canceled_prompt": "The prompt closed",
