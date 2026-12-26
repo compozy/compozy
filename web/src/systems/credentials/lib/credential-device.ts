@@ -80,6 +80,7 @@ export function setupOffer(
 function onlyOldAddress(context: CredentialSigningContext, page: ApprovalPage): boolean {
   const active = context.this_device.filter(key => key.state === "active");
   return (
+    active.length > 0 &&
     active.length === context.active_approvers &&
     active.every(key => key.kind === page.kind && key.origin !== page.origin)
   );

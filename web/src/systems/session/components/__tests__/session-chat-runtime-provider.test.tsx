@@ -49,6 +49,7 @@ import { toReadonlyThreadMessages } from "@/systems/session/lib/session-thread-r
 import type { SessionTranscriptData } from "@/systems/session/lib/session-transcript-query";
 import type { SessionTranscriptThreadStatus } from "@/systems/session/lib/session-transcript-thread-context-value";
 import { primarySessionFixture, sessionTranscriptFixture } from "@/systems/session/mocks/fixtures";
+import { runtimeIdentityFixture } from "@/systems/status/mocks/fixtures";
 import { sessionRuntime as runtimeFixture } from "@/systems/session/mocks/runtime-fixture";
 import type { SessionInteractionRecord, TranscriptMessage } from "@/systems/session/types";
 
@@ -1019,6 +1020,8 @@ describe("SessionChatRuntimeProvider", () => {
     fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const requestURL = getRequestURL(input);
       const pathname = requestURL.pathname;
+
+      if (pathname === "/api/status/identity") return jsonResponse(runtimeIdentityFixture);
 
       if (pathname === "/api/sessions") {
         return jsonResponse({
