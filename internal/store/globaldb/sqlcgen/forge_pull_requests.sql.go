@@ -68,6 +68,73 @@ func (q *Queries) ReadForgePullRequests(ctx context.Context, keys any) ([]ForgeP
 	return items, nil
 }
 
+const readLinkedOriginCandidates = `-- name: ReadLinkedOriginCandidates :many
+SELECT f.workspace_id, f.repo_key, f.branch, f.provider, f.pr_number, f.title, f.pr_url, f.pr_state, f.merged, f.draft, f.head_sha, f.base_ref, f.checks_state, f.checks_passed, f.checks_failed, f.checks_pending, f.checks_failed_names, f.review_decision, f.mergeable, f.pr_updated_at, f.observed_at, f.lookup_state, f.lookup_cause, f.attempt_at, f.failure_count, f.retry_after, f.origin_observation FROM json_each(?1) k
+JOIN forge_pull_requests f
+ ON f.workspace_id = json_extract(k.value, '$.workspace_id')
+ AND f.repo_key = json_extract(k.value, '$.repo_key')
+ AND f.branch = json_extract(k.value, '$.branch')
+WHERE f.origin_observation IS NOT NULL OR (f.observed_at IS NOT NULL AND f.pr_number IS NOT NULL
+ AND EXISTS (
+  SELECT 1 FROM session_work_links l
+  WHERE l.workspace_id = f.workspace_id AND l.repo_key = f.repo_key AND l.branch = f.branch
+   AND l.unlinked = 0 AND l.pr_number = f.pr_number
+ ))
+`
+
+// Only a numbered link can claim an observation from before the split.
+// The caller verifies the repository and number in the URL before reuse.
+func (q *Queries) ReadLinkedOriginCandidates(ctx context.Context, keys any) ([]ForgePullRequest, error) {
+	rows, err := q.db.QueryContext(ctx, readLinkedOriginCandidates, keys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ForgePullRequest{}
+	for rows.Next() {
+		var i ForgePullRequest
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.RepoKey,
+			&i.Branch,
+			&i.Provider,
+			&i.PrNumber,
+			&i.Title,
+			&i.PrUrl,
+			&i.PrState,
+			&i.Merged,
+			&i.Draft,
+			&i.HeadSha,
+			&i.BaseRef,
+			&i.ChecksState,
+			&i.ChecksPassed,
+			&i.ChecksFailed,
+			&i.ChecksPending,
+			&i.ChecksFailedNames,
+			&i.ReviewDecision,
+			&i.Mergeable,
+			&i.PrUpdatedAt,
+			&i.ObservedAt,
+			&i.LookupState,
+			&i.LookupCause,
+			&i.AttemptAt,
+			&i.FailureCount,
+			&i.RetryAfter,
+			&i.OriginObservation,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const upsertForgeOriginObservation = `-- name: UpsertForgeOriginObservation :exec
 INSERT INTO forge_pull_requests (workspace_id, repo_key, branch, origin_observation)
 VALUES (?1, ?2, ?3, ?4)
