@@ -7,24 +7,20 @@ import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
-import { projectHookFixture } from "@/systems/settings/mocks/project-declarations";
-import { ProjectApprovals } from "../-project-approvals";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
+import { ComputerScopeContext } from "@/lib/computer-scope-context";
+import { resetProfileViews, setProfileView } from "@/systems/profiles";
+import { defaultProfileFixture, marketingProfileFixture } from "@/systems/profiles/mocks";
 import type { HookCatalogEntry, SettingsHookEntry } from "@/systems/settings";
+import { projectHookFixture } from "@/systems/settings/mocks/project-declarations";
+import { setActiveWorkspaceId } from "@/systems/workspace";
+import { primaryWorkspaceFixture } from "@/systems/workspace/mocks";
 
 import { HooksSection } from "../-hooks-section";
-
-const project = vi.hoisted(() => ({ id: "ws-a", profile: "work" }));
-vi.mock("@/systems/workspace", async importOriginal => ({
-  ...(await importOriginal<typeof import("@/systems/workspace")>()),
-  useActiveWorkspace: () => ({ activeWorkspaceId: project.id }),
-}));
-vi.mock("@/systems/profiles", async importOriginal => ({
-  ...(await importOriginal<typeof import("@/systems/profiles")>()),
-  useProfileReadScope: () => ({ destination: project.profile }),
-}));
+import { ProjectApprovals } from "../-project-approvals";
 
 const LIVE_HOOK: SettingsHookEntry = {
   name: "audit-log",
@@ -154,24 +150,59 @@ describe("HooksSection retired hooks (S10)", () => {
 });
 
 describe("Project hook review", () => {
-  const server = setupServer();
+  const server = setupServer(
+    http.get("*/api/workspaces", () =>
+      HttpResponse.json({
+        workspaces: ["ws-a", "ws-b"].map(id => ({
+          ...primaryWorkspaceFixture,
+          id,
+          name: id,
+          root_dir: "/projects/" + id,
+        })),
+      })
+    ),
+    http.get("*/api/profiles", () =>
+      HttpResponse.json([defaultProfileFixture, { ...marketingProfileFixture, name: "work" }])
+    ),
+    http.get("*/api/profiles/selection", () =>
+      HttpResponse.json([{ scope: "global", profile: "work" }])
+    )
+  );
+  const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  function renderReview() {
+    return render(
+      <QueryClientProvider client={cache}>
+        <ComputerScopeContext value={LOCAL_COMPUTER_ID}>
+          <ProjectApprovals openAll={vi.fn()} />
+        </ComputerScopeContext>
+      </QueryClientProvider>
+    );
+  }
+
   beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
   afterAll(() => server.close());
+  beforeEach(() => {
+    setActiveWorkspaceId("ws-a");
+    setProfileView({ kind: "profile", profile: "work" });
+  });
   afterEach(() => {
     cleanup();
+    cache.clear();
     server.resetHandlers();
-    project.id = "ws-a";
-    project.profile = "work";
+    resetProfileViews();
+    setActiveWorkspaceId(null);
   });
 
   it("uses the displayed digest, refreshes a conflict and revokes only the selected hook", async () => {
     const user = userEvent.setup();
     const requests: unknown[] = [];
+    const reads: Record<string, string>[] = [];
     let declaration = projectHookFixture;
     const path = "*/api/settings/project-declarations";
     server.use(
       http.get(path, ({ request }) => {
         const params = new URL(request.url).searchParams;
+        reads.push(Object.fromEntries(params));
         if (params.get("workspace_id") !== "ws-a" || params.get("profile") !== "work")
           return HttpResponse.json({ declarations: [] });
         return HttpResponse.json({ declarations: [declaration] });
@@ -198,12 +229,7 @@ describe("Project hook review", () => {
         return HttpResponse.json({ declaration });
       })
     );
-    const cache = new QueryClient();
-    const view = render(
-      <QueryClientProvider client={cache}>
-        <ProjectApprovals openAll={vi.fn()} />
-      </QueryClientProvider>
-    );
+    renderReview();
     expect(await screen.findByText(/bun run typecheck/)).toBeVisible();
     expect(screen.getByText(".compozy/config.toml")).toBeVisible();
     const allow = screen.getByRole("button", { name: /Allow.*check-types/i });
@@ -220,20 +246,14 @@ describe("Project hook review", () => {
       { ...scope, digest: "new" },
       scope,
     ]);
-    project.id = "ws-b";
-    view.rerender(
-      <QueryClientProvider client={cache}>
-        <ProjectApprovals openAll={vi.fn()} />
-      </QueryClientProvider>
-    );
+    expect(reads).toContainEqual(scope);
+    act(() => setActiveWorkspaceId("ws-b"));
+    await waitFor(() => expect(reads).toContainEqual({ workspace_id: "ws-b", profile: "work" }));
     await waitFor(() => expect(screen.queryByTestId("project-approvals")).toBeNull());
-    view.unmount();
-    cache.clear();
   });
 
   it("shows the waiting state and keyboard action in Portuguese", async () => {
     const prev = getLocalePreference();
-    const cache = new QueryClient();
     try {
       setLocalePreference("pt-BR");
       server.use(
@@ -241,16 +261,11 @@ describe("Project hook review", () => {
           HttpResponse.json({ declarations: [projectHookFixture] })
         )
       );
-      render(
-        <QueryClientProvider client={cache}>
-          <ProjectApprovals openAll={vi.fn()} />
-        </QueryClientProvider>
-      );
+      renderReview();
       expect(await screen.findByText("Aguardando aprovação")).toBeVisible();
       expect(screen.getByRole("button", { name: /Permitir.*check-types/i })).toBeEnabled();
     } finally {
       cleanup();
-      cache.clear();
       setLocalePreference(prev);
     }
   });
