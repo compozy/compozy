@@ -33,6 +33,7 @@ type treeEntry struct {
 type inventory struct {
 	entries    map[string]treeEntry
 	copyLimits map[string]int64
+	omittedLFS map[string]bool
 	dirty      bool
 }
 
@@ -151,7 +152,7 @@ func (files *inventory) inspect(
 		}
 		if skipLFS && entry.oid != "" && inputs.attributes.lfs[name] {
 			skipped[name] = true
-			delete(files.entries, name)
+			files.omitCleanLFS(name, opts.protected)
 			continue
 		}
 		blocked, err := checkAncestors(root, name, dirs)
@@ -181,6 +182,18 @@ func (files *inventory) inspect(
 		}
 	}
 	return slices.Sorted(maps.Keys(skipped)), nil
+}
+
+// Only restore needs to distinguish a new budget omission from other exclusions.
+func (files *inventory) omitCleanLFS(name string, protected map[string]bool) {
+	delete(files.entries, name)
+	if protected == nil || protected[name] {
+		return
+	}
+	if files.omittedLFS == nil {
+		files.omittedLFS = make(map[string]bool)
+	}
+	files.omittedLFS[name] = true
 }
 
 func (files *inventory) inspectFile(

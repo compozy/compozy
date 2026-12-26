@@ -155,7 +155,11 @@ func (s *Store) DiffWorkingTreeToBaseline(
 		plan.SkippedConflict = conflict
 		return plan, nil
 	}
-	if err := s.filterRestoreFiles(ctx, &plan, diff.Files, opts.protected, baselineIgnoreRules); err != nil {
+	files, err := current.verifyOmittedLFS(ctx, diff.Files)
+	if err != nil {
+		return plan, err
+	}
+	if err := s.filterRestoreFiles(ctx, &plan, files, opts.protected, baselineIgnoreRules); err != nil {
 		return plan, err
 	}
 	payload, err := json.Marshal(struct {
@@ -167,6 +171,33 @@ func (s *Store) DiffWorkingTreeToBaseline(
 	}
 	plan.Digest = "sha256:" + checksum(string(payload))
 	return plan, nil
+}
+
+// A saved file absent only because of the live LFS budget appears as a creation.
+// Compare its raw bytes and mode against the saved blob before omitting that change.
+// Files excluded by both snapshots never require this read.
+func (current CaptureResult) verifyOmittedLFS(ctx context.Context, files []FileChange) ([]FileChange, error) {
+	if len(current.omittedLFS) == 0 {
+		return files, nil
+	}
+	check := RestorePlan{CheckoutRoot: current.CheckoutRoot}
+	remaining := files[:0]
+	for _, file := range files {
+		if file.Action == FileActionCreated && current.omittedLFS[file.Path] {
+			check.Diff.Files = append(check.Diff.Files, file)
+			continue
+		}
+		remaining = append(remaining, file)
+	}
+	if len(check.Diff.Files) != 0 {
+		if err := check.VerifyRestoredPaths(ctx); err != nil {
+			if errors.Is(err, ErrPreimageChanged) {
+				return nil, ErrSkippedPathConflict
+			}
+			return nil, err
+		}
+	}
+	return remaining, nil
 }
 
 // Git status cannot report protected paths that changed in a new commit.

@@ -40,6 +40,7 @@ type CaptureResult struct {
 	RefName             string
 	SkippedPaths        []string
 	SkippedPathsJSON    string
+	omittedLFS          map[string]bool
 	BaselineIgnoreRules []string
 	UnavailableReason   string
 }

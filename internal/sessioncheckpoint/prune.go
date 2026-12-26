@@ -58,7 +58,7 @@ func (s *Store) pruneShadow(ctx context.Context, dir string, retention time.Dura
 	if s.seeds.active(dir) {
 		return nil
 	}
-	if err := removeAbandonedCaptures(dir); err != nil {
+	if err := removeAbandonedCaptures(ctx, dir); err != nil {
 		return err
 	}
 	pinned, err := hasRefs(dir)
@@ -83,7 +83,7 @@ func (s *Store) pruneShadow(ctx context.Context, dir string, retention time.Dura
 }
 
 // The caller holds the shadow lock and has excluded private writes that outlived their prompt.
-func removeAbandonedCaptures(dir string) error {
+func removeAbandonedCaptures(ctx context.Context, dir string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
@@ -95,6 +95,9 @@ func removeAbandonedCaptures(dir string) error {
 		}
 		if _, err := strconv.ParseUint(suffix, 10, 32); err != nil {
 			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		if err := os.RemoveAll(filepath.Join(dir, entry.Name())); err != nil {
 			return err
