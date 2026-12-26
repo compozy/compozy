@@ -27,8 +27,10 @@ reason of GitHub and no credential.
 ## Compare a fork with its parent
 
 1. Use a fork as `origin`. Configure the parent as `source` with a Git `insteadOf` alias.
-2. Fetch both remotes. Publish the feature branch to the fork. Set `origin/main` to the same feature commit.
-3. Keep `source/main` one commit behind. Give the fork and the parent different PR templates.
+2. Fetch only the fork. Publish the feature branch. Set `origin/main` to the same feature commit.
+3. Give the fork and parent different PR templates. Keep the parent one commit behind.
+   Prepare the plan without `source/main`. Verify that Open PR reports an unavailable comparison.
+   Verify that the plan omits the fork template. Fetch `source/main`.
 4. Prepare the exit plan. Verify that Open PR is available and uses the template from `source/main`.
 5. Track `source/release` without a recorded merge base. Verify the plan targets `release` and reads its template.
 6. Make a commit and push. Verify only the fork receives it and the tracked base remains `source/release`.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -131,12 +132,19 @@ func (s *Service) baseBranchName(ctx context.Context, path, recorded string) (st
 	return "", nil
 }
 
+var fullCommitID = regexp.MustCompile(`^([a-f0-9]{40}|[a-f0-9]{64})$`)
+
 // baseRevision names the commit to compare a pull request with. The forge uses the branch of the remote, and the
 // local branch with the same name can be old. The start point stands in for a base that this repository never read.
 func (s *Service) baseRevision(ctx context.Context, item Worktree, base, parent string) string {
 	if parent != "" {
 		// A local or origin branch with the same name can point at a different commit.
-		return parentBranchRef(parent, base)
+		ref := parentBranchRef(parent, base)
+		output, _, err := s.runner.Run(ctx, item.Path, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+		if oid := strings.TrimSpace(string(output)); err == nil && fullCommitID.MatchString(oid) {
+			return oid
+		}
+		return ""
 	}
 	for _, revision := range []string{originRefPrefix + base, base, item.BaseRef} {
 		if revision == "" {
@@ -163,17 +171,20 @@ func (s *Service) deliveryBaseHead(ctx context.Context, item Worktree, base stri
 	return "", err
 }
 
+// A failed comparison does not establish that the branch has no commits.
+const exitBaseUnavailable = -1
+
 func (s *Service) countCommitsAhead(ctx context.Context, path, base string) int {
 	if strings.TrimSpace(base) == "" {
-		return 0
+		return exitBaseUnavailable
 	}
 	stdout, _, err := s.runner.Run(ctx, path, "rev-list", "--count", base+"..HEAD")
 	if err != nil {
-		return 0
+		return exitBaseUnavailable
 	}
 	count, err := strconv.Atoi(strings.TrimSpace(string(stdout)))
 	if err != nil || count < 0 {
-		return 0
+		return exitBaseUnavailable
 	}
 	return count
 }

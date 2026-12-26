@@ -20,6 +20,12 @@ func (s *Service) runExitPush(
 		step.State, step.Output = exitStepFailed, err.Error()
 		return step, err
 	}
+	// Porcelain reports the current symbolic HEAD in branch.head. The user
+	// can switch branches after the plan and before this push.
+	if status.Detached || status.Branch == "" || status.Branch != item.Branch {
+		step.State, step.Output = exitStepFailed, reasonBranchMismatch
+		return step, refusal(ErrExitActionInvalid, reasonBranchMismatch)
+	}
 	current := status.HasUpstream && valueOrZero(status.Ahead) == 0
 	if fork {
 		origin, err := s.forkPushStatus(ctx, item)
@@ -62,7 +68,11 @@ func (s *Service) runExitPush(
 		step.Output = exitCommandOutput(sha, shaStderr, shaErr)
 		return step, fmt.Errorf("worktree: read pushed HEAD: %w", shaErr)
 	}
-	step.SHA = strings.TrimSpace(string(sha))
+	if strings.TrimSpace(string(sha)) != status.HeadSHA {
+		step.State, step.Output = exitStepFailed, "HEAD changed during the push. Check the remote branch."
+		return step, refusal(ErrExitActionInvalid, step.Output)
+	}
+	step.SHA = status.HeadSHA
 	return step, nil
 }
 

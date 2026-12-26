@@ -4602,6 +4602,7 @@
     "worktree_exit.view_pr": "ver PR",
     "worktree_pause.Git actions are paused while a bound session is running.": "As ações do Git ficam em pausa enquanto uma sessão vinculada está em execução.",
     "worktree_pause.Git status could not be read for this worktree.": "Não foi possível ler o status do Git nesta worktree.",
+    "worktree_pause.Switch to the registered worktree branch before continuing.": "Volte para a branch registrada da worktree antes de continuar.",
     "worktree_pause.Git remote configuration could not be read for this worktree.": "Não foi possível ler a configuração dos remotes do Git nesta worktree.",
     "cli: no hooks named %q found": "cli: nenhum hook com o nome %q foi encontrado",
     "retired (use %s)": "descontinuado (use %s)",

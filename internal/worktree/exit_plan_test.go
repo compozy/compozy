@@ -14,6 +14,34 @@ import (
 func TestExitPlan(t *testing.T) {
 	t.Parallel()
 
+	for _, testCase := range []struct {
+		name     string
+		response gitResponse
+		want     string
+	}{
+		{
+			name: "a missing object", response: gitResponse{err: errors.New("unknown revision")},
+			want: reasonBaseUnavailable,
+		},
+		{
+			name: "invalid comparison output", response: gitResponse{stdout: []byte("invalid")},
+			want: reasonBaseUnavailable,
+		},
+		{name: "a negative count", response: gitResponse{stdout: []byte("-1")}, want: reasonBaseUnavailable},
+		{name: "an empty comparison", response: gitResponse{stdout: []byte("0\n")}, want: reasonNoPRChanges},
+		{name: "a branch with changes", response: gitResponse{stdout: []byte("2\n")}},
+	} {
+		t.Run("Should select the correct PR action for "+testCase.name, func(t *testing.T) {
+			t.Parallel()
+			runner := &recordingGitRunner{responses: []gitResponse{testCase.response}}
+			service := NewService(newMemoryWorktreeStore(), runner)
+			ahead := service.countCommitsAhead(t.Context(), "/repo", "main")
+			if got := openPRBlockReason(false, false, true, true, 0, 0, ahead); got != testCase.want {
+				t.Fatalf("PR block reason = %q, want %q", got, testCase.want)
+			}
+		})
+	}
+
 	t.Run("Should keep the push origin first and pass the selected parent without credentials", func(t *testing.T) {
 		t.Parallel()
 		runner := &recordingGitRunner{responses: []gitResponse{

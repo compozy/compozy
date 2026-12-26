@@ -458,6 +458,49 @@ func TestExitActions(t *testing.T) {
 		}
 	})
 
+	for _, testCase := range []struct {
+		name   string
+		branch string
+		fork   bool
+	}{
+		{name: "a fork on a different branch", branch: "other", fork: true},
+		{name: "a new publication on a different branch", branch: "other"},
+		{name: "a detached checkout", branch: "(detached)"},
+	} {
+		t.Run("Should refuse to push "+testCase.name, func(t *testing.T) {
+			t.Parallel()
+			runner := &recordingGitRunner{responses: []gitResponse{{stdout: []byte(
+				"# branch.oid abc123\x00# branch.head " + testCase.branch + "\x00",
+			)}}}
+			service := NewService(newMemoryWorktreeStore(), runner)
+			step, err := service.runExitPush(
+				t.Context(), ExitOperation{}, ExitActionPush,
+				Worktree{Path: "/repo", Branch: "feature/exit"}, testCase.fork,
+			)
+			if !errors.Is(err, ErrExitActionInvalid) || step.State != exitStepFailed ||
+				step.SHA != "" || step.Output != reasonBranchMismatch || len(runner.invocations()) != 1 {
+				t.Fatalf("push = %#v, %v; calls = %#v", step, err, runner.invocations())
+			}
+		})
+	}
+
+	t.Run("Should withhold the pushed SHA if HEAD moves during a push", func(t *testing.T) {
+		t.Parallel()
+		runner := &recordingGitRunner{responses: []gitResponse{
+			{stdout: []byte("# branch.oid abc123\x00# branch.head feature/exit\x00")},
+			{},
+			{stdout: []byte("deadbeef\n")},
+		}}
+		service := NewService(newMemoryWorktreeStore(), runner)
+		step, err := service.runExitPush(
+			t.Context(), ExitOperation{}, ExitActionPush, Worktree{Path: "/repo", Branch: "feature/exit"}, false,
+		)
+		if !errors.Is(err, ErrExitActionInvalid) || step.State != exitStepFailed || step.SHA != "" ||
+			countCommand(invocationCommands(runner.invocations()), "push -u origin feature/exit") != 1 {
+			t.Fatalf("push = %#v, %v; calls = %#v", step, err, runner.invocations())
+		}
+	})
+
 	t.Run("Should skip a push that is already up to date", func(t *testing.T) {
 		t.Parallel()
 		runner := &recordingGitRunner{responses: []gitResponse{{stdout: []byte(
@@ -1093,10 +1136,10 @@ func (r *scriptedExitRunner) Run(ctx context.Context, _ string, args ...string) 
 			return []byte("# branch.oid old\x00# branch.head feature/exit\x00? new.txt\x00"), nil, nil
 		}
 		if pushed {
-			return []byte("# branch.oid new\x00# branch.head feature/exit\x00" +
+			return []byte("# branch.oid deadbeef\x00# branch.head feature/exit\x00" +
 				"# branch.upstream origin/feature/exit\x00# branch.ab +0 -0\x00"), nil, nil
 		}
-		return []byte("# branch.oid new\x00# branch.head feature/exit\x00"), nil, nil
+		return []byte("# branch.oid deadbeef\x00# branch.head feature/exit\x00"), nil, nil
 	case command == "diff --numstat -z", command == "diff --cached --numstat -z":
 		return nil, nil, nil
 	case command == "rev-list --count main..HEAD":

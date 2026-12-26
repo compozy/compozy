@@ -1,5 +1,6 @@
-import type { Locale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/extension_native";
+import * as workspace from "@compozy/i18n/messages/workspace";
 
 import type {
   WorktreeExitAction,
@@ -35,7 +36,7 @@ export interface WorktreeExitLadderRow {
   /** Provider vocabulary from the plan. Never a web-side default. */
   label: string;
   enabled: boolean;
-  /** Payload literal, rendered verbatim on the menu row and the disabled title. */
+  /** Localized reason for the menu row and disabled title. */
   blockedReason?: string;
   publish: boolean;
   url?: string;
@@ -53,7 +54,7 @@ export interface WorktreeExitLadder {
   menuRows: WorktreeExitLadderRow[];
   /** True when one cause blocks every action (status unreadable, bound session running). */
   blocked: boolean;
-  /** The cause literal for that block, rendered verbatim. */
+  /** Reason for the block in the selected language. */
   blockedReason?: string;
   base?: string;
   browserURL?: string;
@@ -66,15 +67,30 @@ export interface WorktreeExitLadder {
   hasForgeStatus: boolean;
 }
 
+/** Preserve unknown messages and provider diagnostics. */
+export function worktreeExitReason(reason: string | undefined, locale: Locale): string | undefined {
+  switch (reason) {
+    case "Switch to the registered worktree branch before continuing.":
+      return workspace.workspace_worktree_branch_mismatch({}, { locale });
+    case "Cannot compare branches. Fetch the pull request base and try again.":
+      return workspace.workspace_worktree_base_unavailable({}, { locale });
+    case "HEAD changed during the push. Check the remote branch.":
+      return workspace.workspace_worktree_push_head_changed({}, { locale });
+    default:
+      return reason;
+  }
+}
+
 function toRow(
   row: WorktreeExitPlanPayload["actions"][number],
-  primary: string | undefined
+  primary: string | undefined,
+  locale: Locale
 ): WorktreeExitLadderRow {
   return {
     action: row.action,
     label: row.label,
     enabled: row.enabled,
-    blockedReason: row.blocked_reason,
+    blockedReason: worktreeExitReason(row.blocked_reason, locale),
     publish: row.publish ?? false,
     url: row.url,
     prNumber: row.pr_number,
@@ -87,14 +103,16 @@ function toRow(
 /**
  * Projects the daemon's exit plan into the split-button view model.
  *
- * This is a projection, not a decision: row order, labels, enablement, and every
- * blocked reason come straight off the payload. The web adds only which rows
- * open a dialog and which row the split button shows first.
+ * Preserve row order, action labels and enablement from the daemon.
+ * Localize recognized reasons and select the first visible control.
  */
-export function toWorktreeExitLadder(plan: WorktreeExitPlanPayload): WorktreeExitLadder {
-  const rows = plan.actions.map(row => toRow(row, plan.primary));
+export function toWorktreeExitLadder(
+  plan: WorktreeExitPlanPayload,
+  locale: Locale = getLocale()
+): WorktreeExitLadder {
+  const rows = plan.actions.map(row => toRow(row, plan.primary, locale));
   const primary = rows.find(row => row.isPrimary) ?? rows[0];
-  const blockedReason = plan.global_pause_cause?.trim();
+  const blockedReason = worktreeExitReason(plan.global_pause_cause?.trim(), locale);
   return {
     worktreeID: plan.worktree_id,
     rows,

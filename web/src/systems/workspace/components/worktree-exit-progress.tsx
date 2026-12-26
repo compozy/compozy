@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/workspace";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, cn } from "@compozy/ui";
 
-import { forgeActionLabel } from "../lib/worktree-exit-ladder";
+import { forgeActionLabel, worktreeExitReason } from "../lib/worktree-exit-ladder";
 import type { WorktreeExitHookChunk, WorktreeExitProgress } from "../lib/worktree-exit-progress";
 import { WorktreePhaseSteps } from "./worktree-phase-steps";
 
@@ -61,7 +61,7 @@ export function WorktreeExitProgress({
 
   const failed = progress.phases.find(phase => phase.state === "failed");
   const lastWithOutput = [...progress.phases].reverse().find(phase => phase.output);
-  const output = failed?.output ?? lastWithOutput?.output;
+  const output = worktreeExitReason(failed?.output, locale) ?? lastWithOutput?.output;
   // The phase currently printing, or the last one that printed anything.
   const streaming =
     progress.phases.find(phase => phase.state === "running" && phase.chunks?.length) ??

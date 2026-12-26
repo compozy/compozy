@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useState } from "react";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -115,7 +116,8 @@ export function useWorktreeExitLadder(
     eventSourceFactory,
   });
 
-  const ladder = plan.data ? toWorktreeExitLadder(plan.data) : undefined;
+  const locale = useLocale();
+  const ladder = plan.data ? toWorktreeExitLadder(plan.data, locale) : undefined;
 
   return {
     plan: plan.data,

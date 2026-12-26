@@ -25,6 +25,9 @@ func (s *Service) detectPRTemplate(
 	base string,
 	templatePaths []string,
 ) string {
+	if base == "" {
+		return ""
+	}
 	stdout, _, err := s.runner.Run(ctx, worktreePath, "ls-tree", "-r", "-z", base)
 	if err != nil {
 		return ""

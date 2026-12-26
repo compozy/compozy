@@ -468,7 +468,7 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 			f.git(dir, "commit", "-m", body)
 		}
 		writeTemplate(root, "Parent main")
-		f.git(root, "update-ref", "refs/remotes/source/main", "HEAD")
+		parentMain := f.git(root, "rev-parse", "HEAD")
 		writeTemplate(root, "Parent release")
 		f.git(root, "update-ref", "refs/remotes/source/release", "HEAD")
 		item, err := f.service.Create(ctx, f.workspace.ID, CreateOptions{
@@ -489,6 +489,19 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 			create: &ForgePRResult{URL: "https://github.com/acme/repo/pull/1", Number: 1},
 		}
 		WithForge(provider)(f.service)
+		missing, err := f.service.PrepareExitPlan(ctx, f.workspace.ID, item.ID)
+		if err != nil || missing.Base != "main" || missing.PRPrefill == nil || missing.PRPrefill.Body != "" ||
+			missing.GlobalPauseCause != "" {
+			t.Fatalf("missing parent = %#v, %v", missing, err)
+		}
+		if action := exitActionRow(t, missing.Actions, ExitActionOpenPR); action.Enabled ||
+			action.BlockedReason != reasonBaseUnavailable {
+			t.Fatalf("comparison without source/main = %#v", action)
+		}
+		f.git(item.Path, "update-ref", "refs/remotes/source/main", parentMain)
+		if got := f.service.baseRevision(ctx, *item, "main", "source"); got != parentMain {
+			t.Fatalf("parent revision = %q, want %q", got, parentMain)
+		}
 		plan, err := f.service.PrepareExitPlan(ctx, f.workspace.ID, item.ID)
 		if err != nil || plan.Base != "main" || plan.PRPrefill == nil || plan.PRPrefill.Body != "Parent main" {
 			t.Fatalf("parent plan = %#v, %v", plan, err)
@@ -521,6 +534,18 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 		if action := exitActionRow(t, origin.Actions, ExitActionOpenPR); action.BlockedReason != reasonNoPRChanges {
 			t.Fatalf("origin plan should have no changes: %#v", action)
+		}
+		f.git(item.Path, "switch", "-c", "different")
+		switched, err := f.service.ExitPlan(ctx, f.workspace.ID, item.ID)
+		if err != nil || switched.GlobalPauseCause != reasonBranchMismatch {
+			t.Fatalf("switched plan = %#v, %v", switched, err)
+		}
+		if action := exitActionRow(t, switched.Actions, ExitActionPush); action.Enabled {
+			t.Fatalf("push on another branch = %#v", action)
+		}
+		opID, err := f.service.RunExitAction(ctx, f.workspace.ID, item.ID, ExitActionRequest{Action: ExitActionPush})
+		if !errors.Is(err, ErrExitActionInvalid) || opID != "" {
+			t.Fatalf("push operation on another branch = %q, %v", opID, err)
 		}
 	})
 

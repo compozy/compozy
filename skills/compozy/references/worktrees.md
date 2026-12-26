@@ -128,7 +128,10 @@ needed, also when the current upstream is the base branch. The plan's `base` is 
 remote, not a start point such as `origin/main`, a tag or a commit.
 For a fork with a confirmed parent, Git resolves remote URL aliases before the provider selects the parent.
 The plan uses the recorded merge base, then a differently named branch tracked on the parent, then the parent default.
-Fetch the parent branch before you inspect the PR changes and template. Push still targets `origin` and preserves parent tracking.
+The plan compares commits and reads the template at the same parent commit.
+If the comparison is unavailable, fetch the selected parent branch and request the plan again.
+Push targets `origin` and preserves parent tracking. Use the registered worktree branch for each exit action.
+If HEAD changes during a push, inspect the remote branch before another attempt.
 
 PR creation uses the serving `forge.provider` extension and returns an existing open PR instead of
 duplicating it. Without a serving credentialed provider, the plan can still expose a browser compare

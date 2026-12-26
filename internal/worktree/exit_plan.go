@@ -19,6 +19,8 @@ const (
 	reasonDiverged         = "Branch has diverged from upstream. Rebase/merge first."
 	reasonBehind           = "Branch is behind upstream. Pull before creating a PR."
 	reasonDetached         = "Detached HEAD: create a branch before continuing."
+	reasonBranchMismatch   = "Switch to the registered worktree branch before continuing."
+	reasonBaseUnavailable  = "Cannot compare branches. Fetch the pull request base and try again."
 	reasonMissingRemote    = "Add an \"origin\" remote before continuing."
 	reasonNoPRChanges      = "No branch changes to include in a PR."
 	reasonSessionRunning   = "Git actions are paused while a bound session is running."
@@ -181,6 +183,9 @@ func (s *Service) unreadableExitPlan(
 func (s *Service) exitPauseCause(ctx context.Context, item Worktree, status *Status) (string, error) {
 	if status.ReadError != "" {
 		return reasonStatusUnreadable, nil
+	}
+	if status.Branch != nil && *status.Branch != "" && *status.Branch != item.Branch {
+		return reasonBranchMismatch, nil
 	}
 	if s.sessions == nil {
 		return "", nil
@@ -387,6 +392,9 @@ func openPRBlockReason(dirty, detached, hasRemote, hasUpstream bool, ahead, behi
 	}
 	if !hasUpstream || ahead > 0 {
 		return reasonPushFirst
+	}
+	if baseAhead == exitBaseUnavailable {
+		return reasonBaseUnavailable
 	}
 	if baseAhead == 0 {
 		return reasonNoPRChanges
