@@ -10,7 +10,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fetchRequest } from "@/test/fetch-test-utils";
-import { base64UrlToBytes } from "@/lib/base64url";
 
 import {
   CredentialsApiError,

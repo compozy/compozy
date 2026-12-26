@@ -20,7 +20,7 @@ const fieldSchema = z.object({
   bind: bindSchema,
 });
 
-const useSchema = z.discriminatedUnion("kind", [
+const credentialUseSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("command"),
     command: z.string(),
@@ -51,7 +51,7 @@ const requestSubjectSchema = z.object({
   session: named,
   agent: z.string(),
   fields: z.array(fieldSchema).min(1),
-  use: useSchema,
+  use: credentialUseSchema,
   purpose: z.string(),
   asked_seconds: z.number(),
   created_at: z.number(),

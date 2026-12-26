@@ -371,9 +371,13 @@ describe("SessionCredentialDockView", () => {
         />
       );
 
-      act(() => vi.advanceTimersByTime(7_999));
+      act(() => {
+        vi.advanceTimersByTime(7_999);
+      });
       expect(onLeave).not.toHaveBeenCalled();
-      act(() => vi.advanceTimersByTime(1));
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
       expect(onLeave).toHaveBeenCalledWith(item.request.request_id);
     } finally {
       vi.useRealTimers();
