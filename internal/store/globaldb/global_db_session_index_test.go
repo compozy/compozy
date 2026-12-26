@@ -6210,7 +6210,7 @@ func TestSessionAttentionReplay(t *testing.T) {
 				const profile = "01J00000000000000000000009"
 				insertAttentionTestProfile(t, db, profile, "second")
 				move := func() error {
-					return db.SessionRepo.withSessionEndTransaction(
+					return db.withSessionEndTransaction(
 						ctx,
 						"move fixture session",
 						[]string{id},
