@@ -136,6 +136,34 @@ func (r hookRevocation) matches(decl hooks.HookDecl) bool {
 		(decl.PlacementProfileID() == "" || decl.PlacementProfileID() == r.profile)
 }
 
+func (s *bootState) SavedProjectDeclaration(
+	ctx context.Context,
+	profile, workspaceID, id string,
+) (config.ProjectDeclaration, error) {
+	repo, ok := s.registry.(projectConsentStore)
+	if !ok {
+		return config.ProjectDeclaration{}, errors.New("daemon: project consent store is unavailable")
+	}
+	rows, err := repo.ListProjectApprovals(ctx, profile, workspaceID)
+	if err != nil {
+		return config.ProjectDeclaration{}, fmt.Errorf(
+			"daemon: list approvals for profile %q workspace %q: %w",
+			profile,
+			workspaceID,
+			err,
+		)
+	}
+	for _, row := range rows {
+		if config.ProjectDeclarationID(row.Kind, row.Source, row.Name) == id {
+			return config.ProjectDeclaration{
+				ID: id, Kind: row.Kind, Source: row.Source, Name: row.Name, Digest: row.Digest,
+			}, nil
+		}
+	}
+	// A retry after deletion has only the ID. It must still remove any published binding.
+	return config.ProjectDeclaration{ID: id, Kind: "hook"}, nil
+}
+
 func (s *bootState) ChangeProjectConsent(
 	ctx context.Context,
 	profile, id string,
@@ -147,12 +175,15 @@ func (s *bootState) ChangeProjectConsent(
 		return errors.New("daemon: project consent store is unavailable")
 	}
 	row := projectApprovalRecord(item)
-	if revoke {
+	switch {
+	case !revoke:
+		if err := repo.SaveProjectApprovals(ctx, profile, id, []store.ProjectApproval{row}, false); err != nil {
+			return fmt.Errorf("daemon: save approval %q for profile %q workspace %q: %w", item.ID, profile, id, err)
+		}
+	case item.Source != "":
 		if err := repo.DeleteProjectApproval(ctx, profile, id, row); err != nil {
 			return fmt.Errorf("daemon: delete approval %q for profile %q workspace %q: %w", item.ID, profile, id, err)
 		}
-	} else if err := repo.SaveProjectApprovals(ctx, profile, id, []store.ProjectApproval{row}, false); err != nil {
-		return fmt.Errorf("daemon: save approval %q for profile %q workspace %q: %w", item.ID, profile, id, err)
 	}
 	s.workspaceResolver.Invalidate(id)
 	if s.hookBindings == nil {

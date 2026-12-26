@@ -18,10 +18,12 @@ type ProjectDeclaration = config.ProjectDeclaration
 type ProjectDeclarationDetail = config.ProjectDeclarationDetail
 
 type ProjectConsentWriter interface {
+	SavedProjectDeclaration(ctx context.Context, profileID, workspaceID, id string) (ProjectDeclaration, error)
 	ChangeProjectConsent(ctx context.Context, profileID, workspaceID string, item ProjectDeclaration, revoke bool) error
 }
 
 type projectResolver interface {
+	Get(context.Context, string) (workspace.Workspace, error)
 	RevalidateForProfile(context.Context, string, string) (workspace.ResolvedWorkspace, error)
 }
 
@@ -119,20 +121,40 @@ func (s *service) changeProjectDeclaration(
 	if s.projectConsent == nil {
 		return ProjectDeclaration{}, unavailableError(errors.New("settings: project consent is unavailable"))
 	}
-	ws, err := s.currentProject(ctx, workspaceID, profileName)
-	if err != nil {
-		return ProjectDeclaration{}, err
-	}
-	items := ws.Config.ProjectDeclarations(ws.RootDir)
+	ws, loadErr := s.currentProject(ctx, workspaceID, profileName)
 	match := func(d ProjectDeclaration) bool { return d.ID == id }
-	index := slices.IndexFunc(items, match)
-	if index < 0 {
-		return ProjectDeclaration{}, &ProjectDeclarationError{
-			Code:    projectDeclarationNotFound,
-			Message: "CompozyOS cannot find this declaration.",
+	var item ProjectDeclaration
+	if loadErr != nil {
+		r, ok := s.workspaceResolver.(projectResolver)
+		if !revoke || !ok || ctx.Err() != nil {
+			return ProjectDeclaration{}, loadErr
 		}
+		// A broken config can leave a published hook running. Only revocation can use the saved grant.
+		name := cmp.Or(strings.TrimSpace(profileName), config.DefaultProfileDirName)
+		profileID, err := s.profileResolver.AvailableProfileID(ctx, name)
+		if err != nil {
+			return ProjectDeclaration{}, loadErr
+		}
+		registered, err := r.Get(ctx, workspaceID)
+		if err != nil {
+			return ProjectDeclaration{}, loadErr
+		}
+		ws.Workspace, ws.ProfileID = registered, profileID
+		item, err = s.projectConsent.SavedProjectDeclaration(ctx, profileID, registered.ID, id)
+		if err != nil {
+			return ProjectDeclaration{}, err
+		}
+	} else {
+		items := ws.Config.ProjectDeclarations(ws.RootDir)
+		index := slices.IndexFunc(items, match)
+		if index < 0 {
+			return ProjectDeclaration{}, &ProjectDeclarationError{
+				Code:    projectDeclarationNotFound,
+				Message: "CompozyOS cannot find this declaration.",
+			}
+		}
+		item = items[index]
 	}
-	item := items[index]
 	if !revoke && item.Digest != digest {
 		return ProjectDeclaration{}, &ProjectDeclarationError{
 			Code:    "project_declaration_changed",
@@ -162,8 +184,14 @@ func (s *service) changeProjectDeclaration(
 		}
 		return ProjectDeclaration{}, err
 	}
+	if loadErr != nil {
+		return revokedDeclaration(item), nil
+	}
 	current, err := s.ListProjectDeclarations(ctx, ws.ID, profileName)
 	if err != nil {
+		if revoke {
+			return revokedDeclaration(item), nil
+		}
 		return ProjectDeclaration{}, err
 	}
 	if i := slices.IndexFunc(current, match); i >= 0 {
@@ -177,6 +205,12 @@ func (s *service) changeProjectDeclaration(
 	return ProjectDeclaration{}, &ProjectDeclarationError{
 		Code:    projectDeclarationNotFound,
 		Message: "CompozyOS cannot find this declaration.",
+	}
+}
+
+func revokedDeclaration(item ProjectDeclaration) ProjectDeclaration {
+	return ProjectDeclaration{
+		ID: item.ID, Kind: item.Kind, Source: item.Source, Name: item.Name, Digest: item.Digest, State: "waiting",
 	}
 }
 
