@@ -325,6 +325,7 @@ Status: not run. Use an isolated lab.
 1. Disable OTLP export. Set both thresholds in `[observability.slow]` to `"1ns"` in the global lab configuration.
 2. Restart the lab daemon. Request the session list twice within one minute.
 3. Check for successful GET lines at `info` with route templates. Check that event streams stay at `debug`.
+   Open and close a terminal WebSocket. Check that its request stays at `debug`.
 4. Find `slow SQLite statement` warnings. Check for at most one line per database kind and statement ID.
 5. Check that `statement_shape` shows at most 400 bytes. Check for placeholders instead of literals, quoted identifiers and `IN` lists.
    Confirm that warnings omit comments, arguments, paths and session content.
@@ -342,7 +343,8 @@ Walk status is pending. Use an isolated daemon and local collector.
 3. Collect `goroutineleak` and CPU profiles. Check both with `go tool pprof`.
 4. Run a busy session. Count non-runtime CPU samples that have an owner. Record the fraction and compare it with 80%.
 5. Enable automatic capture and heap snapshots. Set `max_count = 2` and `cooldown = "10s"`. Restart the lab daemon.
-6. Trigger a slow write, a slow request and sustained CPU use in separate windows. Repeat one trigger during cooldown.
+6. Close a WebSocket. Complete a session, terminal and browser wait. Check that none triggers a request capture.
+   Trigger a slow write, a slow request and sustained CPU use in separate windows. Repeat one trigger during cooldown.
 7. Run `compozy daemon profile list -o json`. Verify the two newest archives and the total byte limit.
 8. Check mode 0600. Confirm that local profiles retain source positions and labels. Check for prompt canaries.
 9. Confirm Go memory, GC, goroutine and scheduling metrics, SQLite page cache bytes and capture outcomes in the collector.

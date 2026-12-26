@@ -160,7 +160,8 @@ Read `observability.slow.statement_threshold` and `observability.slow.request_th
 Each duration defaults to `1s`. Zero restores the default. The daemon rejects negative durations.
 Only the operator can change these global keys. Changes require a daemon restart.
 
-Local diagnostics work without OTLP export. Successful slow GET requests appear at `info`, except for event streams.
+Local diagnostics work without OTLP export. Successful slow GET requests appear at `info`, except for event streams and WebSocket upgrades.
+Session, terminal and browser waits, tool calls and manual profiles do not trigger automatic request captures.
 Group `slow SQLite statement` warnings by `database` and `statement_id`.
 Use `statement_shape` to locate the query in the code. It shows up to 400 bytes of normalized SQL.
 The daemon omits comments and masks literals, quoted identifiers, parameters and `IN` lists.

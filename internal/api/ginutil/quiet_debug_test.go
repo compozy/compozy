@@ -127,72 +127,173 @@ func TestRecovery(t *testing.T) {
 
 // These cases own the process-wide request threshold and observer.
 func TestSlowRequestLog(t *testing.T) {
+	const (
+		items         = "/items/:id"
+		itemPath      = "/items/private-id?key=private-key"
+		workspace     = "/api/workspaces/:workspace_id"
+		computerSetup = "/api/computers/setups/:setup_id"
+		trigger       = "/api/automation/jobs/:id/trigger"
+	)
 	for _, tc := range []struct {
-		name          string
-		threshold     time.Duration
-		handler       gin.HandlerFunc
-		slow          bool
-		manualProfile bool
+		name        string
+		route       string
+		path        string
+		post        bool
+		fast        bool
+		upgrade     bool
+		handler     gin.HandlerFunc
+		wantInfo    bool
+		wantCapture bool
 	}{
-		{"Should promote a slow GET with only its route template", time.Nanosecond, nil, true, false},
-		{"Should log a manual profile without triggering another capture", time.Nanosecond, nil, true, true},
-		{"Should keep a fast GET at debug", time.Hour, nil, false, false},
-		{"Should exclude a marked event stream", time.Nanosecond, MarkStreamed, false, false},
-		{"Should exclude an event stream by media type", time.Nanosecond, func(c *gin.Context) { c.Header("Content-Type", "text/event-stream; charset=utf-8") }, false, false},
+		{
+			name: "Should promote a slow GET with only its route template", route: items, path: itemPath,
+			wantInfo: true, wantCapture: true,
+		},
+		{
+			name:  "Should log a manual profile without triggering another capture",
+			route: "/api/daemon/profile/:kind", path: "/api/daemon/profile/cpu", wantInfo: true,
+		},
+		{name: "Should keep a fast GET at debug", route: items, path: itemPath, fast: true},
+		{name: "Should exclude a marked event stream", route: items, path: itemPath, handler: MarkStreamed},
+		{
+			name: "Should exclude an event stream by media type", route: items, path: itemPath,
+			handler: func(c *gin.Context) { c.Header("Content-Type", "text/event-stream; charset=utf-8") },
+		},
+		{
+			name:  "Should exclude a WebSocket upgrade even when Gin reports 200",
+			route: workspace + "/terminals/:id/stream",
+			path:  "/api/workspaces/ws/terminals/private-id/stream", upgrade: true,
+		},
+		{
+			name: "Should log a session wait without capture", route: workspace + "/sessions/:session_id/wait",
+			path: "/api/workspaces/ws/sessions/private-id/wait", post: true, wantInfo: true,
+		},
+		{
+			name: "Should log a terminal wait without capture", route: workspace + "/terminals/:id/wait",
+			path: "/api/workspaces/ws/terminals/private-id/wait", post: true, wantInfo: true,
+		},
+		{
+			name: "Should log a browser wait without capture", route: workspace + "/browsers/:tab_id/wait",
+			path: "/api/workspaces/ws/browsers/private-id/wait", post: true, wantInfo: true,
+		},
+		{
+			name: "Should honor the target route of a bridged wait", route: "/c/:computer_id/*path",
+			path: "/c/remote/api/workspaces/ws/terminals/private-id/wait", post: true, wantInfo: true,
+			handler: func(c *gin.Context) { SetBridgedPath(c, "/api/workspaces/ws/terminals/private-id/wait") },
+		},
+		{
+			name: "Should capture a slow POST when the item ID is wait", route: items,
+			path: "/items/wait", post: true, wantInfo: true, wantCapture: true,
+		},
+		{
+			name: "Should not capture a setup progress poll", route: computerSetup,
+			path: "/api/computers/setups/private-id?wait_ms=5000", wantInfo: true,
+		},
+		{
+			name: "Should capture a slow setup read without a wait", route: computerSetup,
+			path: "/api/computers/setups/private-id?wait_ms=0", wantInfo: true, wantCapture: true,
+		},
+		{
+			name: "Should not capture a terminal command yield", route: workspace + "/terminals/exec",
+			path: "/api/workspaces/ws/terminals/exec", post: true, wantInfo: true,
+		},
+		{
+			name: "Should not capture a scheduler drain", route: "/api/scheduler/drain",
+			path: "/api/scheduler/drain", post: true, wantInfo: true,
+		},
+		{
+			name: "Should not capture a synchronous session stop", route: workspace + "/sessions/:session_id/stop",
+			path: "/api/workspaces/ws/sessions/private-id/stop", post: true, wantInfo: true,
+		},
+		{
+			name: "Should not capture a tool wait", route: "/api/tools/:id/invoke",
+			path: "/api/tools/compozy__terminal_wait/invoke", post: true, wantInfo: true,
+		},
+		{
+			name: "Should not capture a hosted MCP call", route: "/api/internal/hosted-mcp/tools/call",
+			path: "/api/internal/hosted-mcp/tools/call", post: true,
+		},
+		{
+			name: "Should not capture a provider refresh", route: "/api/provider-usage/refresh",
+			path: "/api/provider-usage/refresh", post: true, wantInfo: true,
+		},
+		{
+			name: "Should not capture a live MCP status probe", route: "/api/settings/mcp-servers",
+			path: "/api/settings/mcp-servers", wantInfo: true,
+		},
+		{
+			name: "Should capture a slow cached MCP read", route: "/api/settings/mcp-servers",
+			path: "/api/settings/mcp-servers?status=cached", wantInfo: true, wantCapture: true,
+		},
+		{
+			name: "Should not capture a job completion wait", route: trigger,
+			path: "/api/automation/jobs/private-id/trigger?wait=true", post: true, wantInfo: true,
+		},
+		{
+			name: "Should capture slow job admission", route: trigger,
+			path: "/api/automation/jobs/private-id/trigger", post: true, wantInfo: true, wantCapture: true,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			threshold := time.Nanosecond
+			if tc.fast {
+				threshold = time.Hour
+			}
 			var calls int
-			SetSlowRequestThreshold(tc.threshold)
+			SetSlowRequestThreshold(threshold)
 			SetSlowRequestObserver(func(duration time.Duration) {
 				calls++
-				if duration < tc.threshold {
+				if duration < threshold {
 					t.Errorf("duration = %s", duration)
 				}
 			})
 			t.Cleanup(func() { SetSlowRequestThreshold(0); SetSlowRequestObserver(nil) })
 			var logs bytes.Buffer
+			engine := gin.New()
 			log := RequestLog{
 				Logger:  slog.New(slog.NewTextHandler(&logs, nil)),
 				Message: "request",
 				Surface: SurfaceHTTP,
+				Routes:  engine.Routes,
 			}
-			engine := gin.New()
 			engine.Use(log.Middleware())
-			route, path := "/items/:id", "/items/private-id?key=private-key"
-			if tc.manualProfile {
-				route, path = "/api/daemon/profile/:kind", "/api/daemon/profile/cpu"
+			if tc.route == "/c/:computer_id/*path" {
+				engine.POST(workspace+"/terminals/:id/wait", func(*gin.Context) {})
 			}
-			engine.GET(route, func(c *gin.Context) {
+			method := http.MethodGet
+			if tc.post {
+				method = http.MethodPost
+			}
+			engine.Handle(method, tc.route, func(c *gin.Context) {
 				if tc.handler != nil {
 					tc.handler(c)
 				}
 				c.String(http.StatusOK, "ok")
 			})
 			rec := httptest.NewRecorder()
-			engine.ServeHTTP(
-				rec,
-				httptest.NewRequestWithContext(
-					t.Context(),
-					http.MethodGet,
-					path,
-					http.NoBody,
-				),
-			)
+			request := httptest.NewRequestWithContext(t.Context(), method, tc.path, http.NoBody)
+			if tc.upgrade {
+				request.Header.Set("Connection", "keep-alive, Upgrade")
+				request.Header.Set("Upgrade", "websocket")
+			}
+			engine.ServeHTTP(rec, request)
 			if rec.Code != http.StatusOK || rec.Body.String() != "ok" {
 				t.Fatalf("response = %d %q", rec.Code, rec.Body.String())
 			}
-			if tc.slow {
-				wantCalls := 1
-				if tc.manualProfile {
-					wantCalls = 0
-				}
-				if calls != wantCalls || !strings.Contains(logs.String(), "level=INFO") ||
-					!strings.Contains(logs.String(), route) ||
+			wantCalls := 0
+			if tc.wantCapture {
+				wantCalls = 1
+			}
+			if calls != wantCalls {
+				t.Fatalf("capture calls = %d, want %d", calls, wantCalls)
+			}
+			if tc.wantInfo {
+				if !strings.Contains(logs.String(), "level=INFO") || !strings.Contains(logs.String(), tc.route) ||
 					strings.Contains(logs.String(), "private-") {
-					t.Fatalf("calls = %d, log = %q", calls, logs.String())
+					t.Fatalf("log = %q", logs.String())
 				}
-			} else if calls != 0 || logs.Len() != 0 {
-				t.Fatalf("calls = %d, log = %q", calls, logs.String())
+			} else if logs.Len() != 0 {
+				t.Fatalf("unexpected log = %q", logs.String())
 			}
 		})
 	}

@@ -2651,13 +2651,16 @@ See [Local CPU profiles](/docs/operations/telemetry-export#local-cpu-profiles).
 Set the thresholds in the global `config.toml` file. Restart the daemon after a change.
 Local logs also work when OpenTelemetry export is off.
 
-| Field                 | Type     | Default | Effect at or above the threshold                                                                        |
-| --------------------- | -------- | ------- | ------------------------------------------------------------------------------------------------------- |
-| `statement_threshold` | duration | `"1s"`  | The daemon logs a warning for the SQL statement. The same threshold identifies slow writes for capture. |
-| `request_threshold`   | duration | `"1s"`  | The daemon logs successful GET requests at `info`. The threshold excludes event streams.                |
+| Field                 | Type     | Default | Effect at or above the threshold                                                                                |
+| --------------------- | -------- | ------- | --------------------------------------------------------------------------------------------------------------- |
+| `statement_threshold` | duration | `"1s"`  | The daemon logs a warning for the SQL statement. The same threshold identifies slow writes for capture.         |
+| `request_threshold`   | duration | `"1s"`  | The daemon logs successful GET requests at `info`. The threshold excludes event streams and WebSocket upgrades. |
 
 Use a duration such as `"500ms"` or `"2s"`. The value `"0s"` restores the default.
 The daemon rejects negative values. Only the operator can change these thresholds.
+
+The daemon logs deliberate waits without starting automatic captures.
+Examples include session, browser and terminal waits, tool calls and manual profiles.
 See [Read and wait metrics](/docs/operations/telemetry-export#sqlite).
 
 ## `[observability.capture]`
