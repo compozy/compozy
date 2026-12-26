@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"encoding/base64"
 	"strings"
 	"time"
@@ -43,11 +44,20 @@ func CredentialGrantPayload(g *credential.Grant) *contract.CredentialGrant {
 }
 func (h *BaseHandlers) credentialDecider(c *gin.Context, by string) contract.CredentialDecider {
 	kind, id, _ := strings.Cut(by, ":")
-	d := contract.CredentialDecider{Kind: kind, KeyID: id}
-	if kind == "approver" {
+	d := contract.CredentialDecider{Kind: kind}
+	switch kind {
+	case "approver":
+		d.KeyID = id
 		if k, err := h.Credentials.LookupKey(c.Request.Context(), id); err == nil {
 			d.DeviceID = string(k.Key.DeviceID)
 			d.Name = k.Name
+		}
+	case credential.ActorOperator:
+		d.DeviceID = cmp.Or(id, credential.LocalDeviceID)
+		if id != "" {
+			if name, err := h.Credentials.DeviceName(c.Request.Context(), remoteproto.DeviceID(id)); err == nil {
+				d.Name = name
+			}
 		}
 	}
 	return d

@@ -84,7 +84,7 @@ export function credentialClosedText(request: CredentialRequest, locale: Locale)
   if (status === "approved") return approvedText(request, locale);
   if (status === "expired") return m.credentials_expired({}, { locale });
   if (status === "denied")
-    return by?.kind === "approver" && by.name
+    return by?.name
       ? m.credentials_denied_on({ device: visibleText(by.name) }, { locale })
       : m.credentials_denied_on_computer({}, { locale });
   return by?.kind === "session"

@@ -217,7 +217,7 @@ export function resultText(
   locale: Locale
 ): RequestResult {
   const decider = request.decided_by;
-  const device = decider?.kind === "approver" && !here ? decider.name : "";
+  const device = decider && !here ? decider.name : "";
   switch (request.status) {
     case "approved": {
       const access = accessText(request, locale);

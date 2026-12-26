@@ -248,7 +248,11 @@ func (e *Engine) Approve(ctx context.Context, actor Actor, id string, p remotepr
 	return e.decide(ctx, id, actor, Caller{}, Decision{Status: RequestApproved}, &p)
 }
 func (e *Engine) Deny(ctx context.Context, actor Actor, id string) (Request, error) {
-	return e.decide(ctx, id, actor, Caller{}, Decision{Status: RequestDenied, Actor: ActorOperator}, nil)
+	by := ActorOperator
+	if actor.DeviceID != LocalDeviceID {
+		by += ":" + string(actor.DeviceID)
+	}
+	return e.decide(ctx, id, actor, Caller{}, Decision{Status: RequestDenied, Actor: by}, nil)
 }
 func (e *Engine) Cancel(ctx context.Context, c Caller, id string) (Request, error) {
 	if c.SessionID == "" {

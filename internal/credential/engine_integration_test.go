@@ -397,6 +397,18 @@ func TestCredentialDecisions(t *testing.T) {
 			t.Fatal("unattended expiry", err)
 		}
 	})
+	t.Run("Should record the device of a remote denial", func(t *testing.T) {
+		t.Parallel()
+		f := newApprovalFixture(t)
+		denied, err := f.Deny(t.Context(), f.phone, f.request(t).RequestID)
+		if err != nil || denied.Status != credential.RequestDenied || denied.DecidedBy != "operator:phone" {
+			t.Fatalf("Deny() = %q by %q, %v", denied.Status, denied.DecidedBy, err)
+		}
+		name, err := f.DeviceName(t.Context(), f.phone.DeviceID)
+		if err != nil || name == "" {
+			t.Fatalf("DeviceName() = %q, %v", name, err)
+		}
+	})
 	for _, cause := range []string{"stop", "source", "prompt"} {
 		t.Run(
 			"Should leave no pending request after a concurrent "+cause+" change during Describe (IT-002)",

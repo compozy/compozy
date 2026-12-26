@@ -305,3 +305,17 @@ func (e *Engine) LookupKey(ctx context.Context, id string) (key Approver, err er
 	err = e.read(ctx, func(tx Reader, _ time.Time) error { key, err = tx.Key(id); return err })
 	return
 }
+
+// DeviceName returns the name that a device gave with its approval key, or an empty string.
+func (e *Engine) DeviceName(ctx context.Context, id remoteproto.DeviceID) (name string, err error) {
+	err = e.read(ctx, func(tx Reader, _ time.Time) error {
+		keys, err := tx.Keys()
+		for _, k := range keys {
+			if k.Key.DeviceID == id {
+				name = k.Name
+			}
+		}
+		return err
+	})
+	return
+}
