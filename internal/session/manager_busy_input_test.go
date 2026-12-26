@@ -430,13 +430,19 @@ func TestManagerBusyInputQueue(t *testing.T) {
 		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
 		ctx := t.Context()
 		const turn = "turn-before-origin"
-		if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
-			ID: "invalid-origin", SessionID: sess.ID, TurnID: turn, Text: "private instructions", QueueCap: 3,
-		}); err != nil {
+		admission, err := h.manager.newPromptAdmissionRequest(h.workspaceID, promptRequest{
+			target: sess.ID, turnID: turn, messageID: "origin-message", idempotencyKey: "origin-key",
+			message: "private instructions", authoredMessage: "private instructions",
+		}, store.SessionPromptOperationPrompt, BusyInputModeQueue)
+		if err != nil {
 			t.Fatal(err)
 		}
+		_, queued, _, created, err := h.manager.inputQueue.EnqueueAdmitted(ctx, admission, 0, "", false)
+		if err != nil || !created || queued.TurnID != turn {
+			t.Fatalf("admitted turn = %q, %t, %v", queued.TurnID, created, err)
+		}
 		claimed, ok, err := h.manager.inputQueue.ClaimNext(ctx, sess.ID)
-		if err != nil || !ok || claimed.TurnID != turn {
+		if err != nil || !ok || claimed.ID != queued.ID || claimed.TurnID != turn {
 			t.Fatalf("claimed turn = %q, %t, %v", claimed.TurnID, ok, err)
 		}
 		entry := queuedInputFromEntry(&claimed)
