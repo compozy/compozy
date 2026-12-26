@@ -192,3 +192,36 @@ func (c *Config) WaitingProjectHooks() []hooks.HookDecl {
 	}
 	return result
 }
+
+// MatchesConfigPath limits implicit CLI consent to the sensitive field of one workspace declaration.
+// Hook arrays require the named hook writer because a TOML array key cannot identify a hook.
+func (d ProjectDeclaration) MatchesConfigPath(path []string) bool {
+	if d.Source != DirName+"/"+ConfigName {
+		return false
+	}
+	switch d.Kind {
+	case "permissions":
+		if d.Name == "mode" {
+			return slices.Equal(path, []string{"permissions", "mode"})
+		}
+		return len(path) == 4 && path[0] == "agents" && path[1] == AgentOverridesConfigKey &&
+			d.Name == "agents."+path[2] && path[3] == "permissions"
+	case "role":
+		return slices.Equal(path, []string{"roles", d.Name, "fallback_chain"}) ||
+			len(path) == 4 && path[0] == "agents" && path[1] == AgentOverridesConfigKey &&
+				d.Name == "agents."+path[2] && path[3] == "fallback_chain"
+	case "provider":
+		if len(path) < 3 || path[0] != "providers" || CanonicalProviderName(path[1]) != d.Name {
+			return false
+		}
+		switch path[2] {
+		case "session_env":
+			return len(path) == 3 || len(path) == 4
+		case "command", "base_url", "env_policy", "auth_mode", "auth_status_command", "auth_login_command",
+			"auth_acp_method", "harness", "runtime_provider", "transport", "runtime_mcp", "home_policy",
+			"none_security", "credential_slots", "session_mcp", "session_mcp_transport":
+			return len(path) == 3
+		}
+	}
+	return false
+}

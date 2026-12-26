@@ -908,6 +908,31 @@ command = "sample-hook"
 			t.Fatalf("waiting declaration = %+v", d)
 		}
 	}
+	target, err := ResolveConfigWriteTarget(home, root, WriteScopeWorkspace, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := []string{"providers", "claude", "command"}
+	written, err := EditConfigOverlay(home, root, target, func(editor *OverlayEditor) error {
+		return editor.SetValue(path, "new-provider")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	declarations := written.ProjectDeclarations(root)
+	if len(declarations) != 3 {
+		t.Fatalf("written declarations = %+v", declarations)
+	}
+	for _, d := range declarations {
+		if d.MatchesConfigPath(path) != (d.Kind == "provider") || d.MatchesConfigPath([]string{"providers", "claude", "models", "default"}) ||
+			d.MatchesConfigPath([]string{"providers", "other", "command"}) {
+			t.Fatalf("unexpected path match for %+v", d)
+		}
+		d.Source = ".compozy/profiles/default/config.toml"
+		if d.MatchesConfigPath(path) {
+			t.Fatal("workspace edit matched profile config")
+		}
+	}
 	cfg = load("# comment\n" + project)
 	cfg.ApplyProjectApprovals(root, nil, pending)
 	if len(cfg.Hooks.Declarations) != 1 || cfg.Extensions.Trust.AllowUnverified || len(cfg.Skills.AllowedMarketplaceHooks) != 0 {
