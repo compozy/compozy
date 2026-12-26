@@ -74,6 +74,7 @@ const webDomTsTests = [
   "src/systems/os/lib/__tests__/window-manager-query.test.ts",
   "src/systems/os/lib/__tests__/window-manager-shortcuts.test.ts",
   "src/systems/os/lib/__tests__/workspace-switch-barrier.test.ts",
+  "src/systems/profiles/lib/__tests__/profile-identity.test.ts",
   "src/systems/profiles/stores/__tests__/profile-view-store.test.ts",
   "src/systems/session/adapters/__tests__/session-api.test.ts",
   "src/systems/session/hooks/__tests__/session-permission-decision-store.test.ts",
