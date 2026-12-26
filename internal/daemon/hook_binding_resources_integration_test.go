@@ -1082,10 +1082,21 @@ func TestProjectConsentUpgrade(t *testing.T) {
 			t.Fatalf("team revoke affected default: %v, %v", resolved.Config.Hooks.Declarations, err)
 		}
 		writeAgentSkillIntegrationFile(t, path, fmt.Sprintf(hook, "shared", "changed"))
-		resolved, err := start().workspaceResolver.Resolve(ctx, ws.ID)
+		state = start()
+		resolved, err := state.workspaceResolver.Resolve(ctx, ws.ID)
 		if err != nil || len(resolved.Config.Hooks.Declarations) != 0 ||
 			len(resolved.Config.WaitingProjectHooks()) != 1 {
 			t.Fatalf("edited hook after restart = %v, %v", resolved.Config.Hooks.Declarations, err)
+		}
+		catalog := projectHookCatalog{state: state}
+		filter := hookspkg.CatalogFilter{WorkspaceID: ws.ID, Event: hookspkg.HookSessionPostCreate}
+		entries, err := catalog.CatalogForWorkspace(ctx, filter)
+		if err != nil || len(entries) != 1 || entries[0].ApprovalState != "waiting" || entries[0].Name != "shared" {
+			t.Fatalf("waiting catalog = %v, %v", entries, err)
+		}
+		filter.Event = hookspkg.HookToolPreCall
+		if filtered, err := catalog.CatalogForWorkspace(ctx, filter); err != nil || len(filtered) != 0 {
+			t.Fatalf("filtered catalog = %v, %v", filtered, err)
 		}
 	})
 }

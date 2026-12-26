@@ -106,7 +106,10 @@ Ferramentas de extensões e MCP pedem confirmação, exceto as de somente leitur
 Cada ferramenta aplica a própria política de acesso após a autorização da requisição por um nível ou regra.
 
 No escopo **Usuário**, **Aceitar edições** (`approve-edits`) e **Revisão automática** (`auto`) permitem edições ACP comuns na pasta pessoal.
-Para locais sensíveis, o CompozyOS aplica a regra explícita correspondente. Sem uma regra, o CompozyOS pede confirmação.
+A confirmação para locais sensíveis só se aplica às edições que o provider envia para aprovação.
+O CompozyOS aplica a regra explícita correspondente. Sem uma regra, o CompozyOS pede confirmação.
+Na **Revisão automática** (`auto`) do Codex, o revisor do provider decide.
+O CompozyOS não recebe solicitações para as edições que o provider faz por conta própria.
 O CompozyOS bloqueia gravações ACP diretas nesses locais.
 
 Os caminhos abaixo começam na pasta pessoal.

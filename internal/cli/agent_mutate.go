@@ -152,7 +152,7 @@ func newAgentDuplicateCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return wrapCLIError("cli: build duplicate-agent request", err)
 			}
-			agent, err := client.DuplicateAgent(cmd.Context(), args[0], request)
+			agent, err := client.DuplicateAgent(withClientAgentShell(cmd.Context(), deps), args[0], request)
 			if err != nil {
 				return wrapCLIError("cli: duplicate agent", err)
 			}

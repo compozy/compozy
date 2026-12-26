@@ -67,7 +67,7 @@ func (s *service) updateRolesSection(
 		return MutationResult{}, validationError(err)
 	}
 	changed := diffRolesSettings(&loaded.config.Roles, &desired)
-	return s.updateScopedConfigSection(
+	result, err := s.updateScopedConfigSection(
 		ctx,
 		req.Section,
 		changed,
@@ -79,6 +79,19 @@ func (s *service) updateRolesSection(
 			return applyRolesSettings(editor, &desired)
 		},
 	)
+	if result.projectWrite != nil {
+		before := projectConfigWrite(
+			loaded.workspaceRoot,
+			result.writePath,
+			&loaded.config,
+			"role",
+			string(compozyconfig.RoleAutoTitle),
+		)
+		if before != nil && before.Digest == result.projectWrite.Digest {
+			result.projectWrite = nil
+		}
+	}
+	return result, err
 }
 
 func (s *service) updateGeneralSection(

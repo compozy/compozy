@@ -304,10 +304,13 @@ func (h *BaseHandlers) DuplicateAgent(c *gin.Context) {
 		return
 	}
 	syncDuration := time.Since(syncStartedAt)
+	var warnings []string
+	h.recordProjectAgentWrite(c, target.WorkspaceID, profileName, nil, agent, &warnings)
 	entry := AgentCatalogEntry{Def: agent, Origin: target.Origin, WorkspaceID: target.WorkspaceID}
 	h.logAgentMutation("duplicate", &entry, startedAt, syncDuration)
 	c.JSON(http.StatusCreated, contract.AgentResponse{
-		Agent: AgentPayloadFromEntryWithConfig(&entry, &target.Config),
+		Agent:    AgentPayloadFromEntryWithConfig(&entry, &target.Config),
+		Warnings: warnings,
 	})
 }
 

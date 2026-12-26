@@ -4,13 +4,11 @@
 // out task.run.pre_claim safety hooks clearly.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
-import { useLocale } from "@compozy/i18n/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
-import { useProjectApprovals } from "@/systems/settings";
 import { projectHookFixture } from "@/systems/settings/mocks/project-declarations";
-import { renderProjectApprovals } from "../-project-approvals";
+import { ProjectApprovals } from "../-project-approvals";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -157,7 +155,7 @@ describe("HooksSection retired hooks (S10)", () => {
 
 describe("Project hook review", () => {
   const server = setupServer();
-  beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+  beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
   afterAll(() => server.close());
   afterEach(() => {
     cleanup();
@@ -165,11 +163,6 @@ describe("Project hook review", () => {
     project.id = "ws-a";
     project.profile = "work";
   });
-
-  function Review() {
-    const review = useProjectApprovals();
-    return renderProjectApprovals(review, useLocale(), vi.fn());
-  }
 
   it("uses the displayed digest, refreshes a conflict and revokes only the selected hook", async () => {
     const user = userEvent.setup();
@@ -208,7 +201,7 @@ describe("Project hook review", () => {
     const cache = new QueryClient();
     const view = render(
       <QueryClientProvider client={cache}>
-        <Review />
+        <ProjectApprovals openAll={vi.fn()} />
       </QueryClientProvider>
     );
     expect(await screen.findByText(/bun run typecheck/)).toBeVisible();
@@ -230,7 +223,7 @@ describe("Project hook review", () => {
     project.id = "ws-b";
     view.rerender(
       <QueryClientProvider client={cache}>
-        <Review />
+        <ProjectApprovals openAll={vi.fn()} />
       </QueryClientProvider>
     );
     await waitFor(() => expect(screen.queryByTestId("project-approvals")).toBeNull());
@@ -250,7 +243,7 @@ describe("Project hook review", () => {
       );
       render(
         <QueryClientProvider client={cache}>
-          <Review />
+          <ProjectApprovals openAll={vi.fn()} />
         </QueryClientProvider>
       );
       expect(await screen.findByText("Aguardando aprovação")).toBeVisible();

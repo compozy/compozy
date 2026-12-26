@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -38,19 +37,13 @@ type projectState struct {
 	baseHooks []hooks.HookDecl
 }
 
-func detail(field, value string) ProjectDeclarationDetail {
-	return ProjectDeclarationDetail{Field: field, Value: value}
-}
-
-func ProjectFileDigest(content []byte) string { return fmt.Sprintf("%x", sha256.Sum256(content)) }
-
 func projectDigest(value any) string {
 	data, err := json.Marshal(value)
 	if err != nil {
 		slog.Error("config: cannot encode a project declaration", "error", err)
 		return ""
 	}
-	return ProjectFileDigest(data)
+	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
 func ProjectDeclarationID(kind, source, name string) string {
@@ -58,9 +51,6 @@ func ProjectDeclarationID(kind, source, name string) string {
 }
 
 func (c *Config) addProjectValue(path, kind, name string, value any, details ...ProjectDeclarationDetail) {
-	if len(details) == 0 {
-		details = []ProjectDeclarationDetail{detail("execution", "configured")}
-	}
 	c.project.items = append(c.project.items, projectCandidate{path: path, declaration: ProjectDeclaration{
 		Kind: kind, Name: name, Details: details, Digest: projectDigest(value),
 	}})
@@ -76,20 +66,10 @@ func ProjectHookDigest(h hooks.HookDecl) string {
 
 func (c *Config) AddProjectHook(path string, h hooks.HookDecl) {
 	d := ProjectDeclaration{
-		Kind:   "hook",
-		Name:   h.Name,
-		Digest: ProjectHookDigest(h),
-		Details: []ProjectDeclarationDetail{
-			detail("event", string(h.Event)), detail("command", CommandFingerprint(h.Command)),
-		},
-	}
-	if len(h.Args) > 0 {
-		d.Details = append(d.Details, detail("args", fmt.Sprint(len(h.Args))))
-	}
-	names := slices.Sorted(maps.Keys(h.Env))
-	names = append(names, slices.Sorted(maps.Keys(h.SecretEnv))...)
-	if len(names) > 0 {
-		d.Details = append(d.Details, detail("env", strings.Join(names, ", ")))
+		Kind:    "hook",
+		Name:    h.Name,
+		Digest:  ProjectHookDigest(h),
+		Details: hookDetails(h),
 	}
 	c.project.items = append(c.project.items, projectCandidate{path: path, declaration: d, hook: &h})
 }

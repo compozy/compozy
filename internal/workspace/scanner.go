@@ -32,20 +32,6 @@ type agentCandidate struct {
 	source compozyconfig.WorkspaceDiscoverySource
 }
 
-type skillCandidate struct {
-	name      string
-	dir       string
-	source    string
-	rootOrder int
-	layer     compozyconfig.WorkspaceDiscoverySource
-}
-
-type workspaceSkillRoot struct {
-	spec   compozyconfig.SkillRootSpec
-	source string
-	layer  compozyconfig.WorkspaceDiscoverySource
-}
-
 // scanWorkspace captures agent and skill dependencies while preserving configured root precedence and trust.
 func (r *Resolver) scanWorkspace(
 	ctx context.Context,

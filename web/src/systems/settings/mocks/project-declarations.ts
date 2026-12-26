@@ -19,14 +19,25 @@ export const projectHookFixture: ProjectDeclaration = {
 };
 
 export function projectApprovalHandlers(
-  state: "review" | "changed" | "loading" | "error" | "empty" = "review"
+  state: "review" | "long" | "changed" | "loading" | "error" | "empty" = "review"
 ) {
   let changed = state === "changed";
+  const hook = { ...projectHookFixture };
+  if (state === "long") {
+    hook.details = [
+      { field: "event", value: "session.started" },
+      {
+        field: "command",
+        value:
+          "bun run ./scripts/validate-workspace.ts --config ./packages/integration/fixtures/project-permissions-review-and-approval/config.toml --token '[REDACTED]' --dry-run",
+      },
+    ];
+  }
   const items: ProjectDeclaration[] =
     state === "empty"
       ? []
       : [
-          { ...projectHookFixture },
+          hook,
           {
             id: "agent-review",
             kind: "agent",

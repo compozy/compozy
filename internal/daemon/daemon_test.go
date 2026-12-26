@@ -7250,7 +7250,8 @@ func TestWorkspaceRegistrationRefreshesHookBindings(t *testing.T) {
 			settings = deps.Settings
 			return &fakeServer{name: "http"}, nil
 		}
-		d.udsFactory = func(context.Context, RuntimeDeps) (Server, error) {
+		d.udsFactory = func(_ context.Context, deps RuntimeDeps) (Server, error) {
+			settings = deps.Settings
 			return &fakeServer{name: "uds"}, nil
 		}
 
@@ -7345,6 +7346,7 @@ args = ["-c", "printf '{}'"]
 				WorkspaceID: resolved.ID,
 				Name:        name,
 				Hook: &hookspkg.HookDecl{
+					Source:  hookspkg.HookSourceConfig,
 					Event:   hookspkg.HookSessionPostCreate,
 					Mode:    hookspkg.HookModeSync,
 					Command: "/bin/echo",
@@ -7359,6 +7361,57 @@ args = ["-c", "printf '{}'"]
 		if items := list(); len(items) != 3 || !active("from-operator") || active("from-agent") || active(item.Name) {
 			t.Fatalf("operator write = %v", items)
 		}
+		recorder, ok := settings.(settingspkg.ProjectAgentRecorder)
+		if !ok {
+			t.Fatal("missing agent recorder")
+		}
+		path := filepath.Join(resolved.RootDir, ".compozy", "agents", "project-author", "AGENT.md")
+		write := func(command, prompt string) compozyconfig.AgentDef {
+			t.Helper()
+			writeDaemonFile(t, path, fmt.Sprintf(`---
+name: project-author
+provider: claude
+command: %s
+hooks:
+  - name: agent-hook
+    event: session.post_create
+    command: another-command
+---
+%s`, command, prompt))
+			agent, err := compozyconfig.LoadAgentDefFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return agent
+		}
+		record := func(c context.Context, before *compozyconfig.AgentDef, after compozyconfig.AgentDef, want string) {
+			t.Helper()
+			if err := recorder.RecordProjectAgentWrite(c, resolved.ID, "default", before, after); err != nil {
+				t.Fatal(err)
+			}
+			var state, hookState string
+			for _, d := range list() {
+				switch d.Name {
+				case "project-author":
+					state = d.State
+				case "agent-hook":
+					hookState = d.State
+				}
+			}
+			if state != want || hookState != "waiting" {
+				t.Fatalf("agent = %s, hook = %s, want %s and waiting", state, hookState, want)
+			}
+		}
+		initial := write("first-command", "First prompt")
+		record(ctx, nil, initial, "waiting")
+		promptOnly := write("first-command", "New prompt")
+		record(operator, &initial, promptOnly, "waiting")
+		edited := write("second-command", "New prompt")
+		record(operator, &promptOnly, edited, "approved")
+		replaced := write("third-command", "Replaced")
+		record(ctx, &edited, replaced, "waiting")
+		record(operator, nil, replaced, "approved")
+
 	})
 }
 

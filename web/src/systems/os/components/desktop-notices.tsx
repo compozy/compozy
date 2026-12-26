@@ -15,7 +15,7 @@ export function DesktopNotices() {
   const notice = useProjectApprovalNotice();
   const values = notice && {
     project: notice.project,
-    count: new Intl.NumberFormat(locale).format(notice.count),
+    count: notice.count.toLocaleString(locale),
   };
   return (
     <>
@@ -23,6 +23,7 @@ export function DesktopNotices() {
       <OsUpgradeNotice />
       {notice && values ? (
         <ActionResultBanner
+          className="items-center"
           data-testid="project-approval-notice"
           title={
             isSingular(notice.count, locale)

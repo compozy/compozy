@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+import { useLocale } from "@compozy/i18n/react";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_forms";
 import * as shell from "@compozy/i18n/messages/shell_core";
@@ -7,7 +9,7 @@ import {
   SettingRow,
   SettingsGroup,
   SettingsApiError,
-  type useProjectApprovals,
+  useProjectApprovals,
 } from "@/systems/settings";
 
 function kindLabel(kind: string, locale: Locale) {
@@ -27,15 +29,29 @@ function kindLabel(kind: string, locale: Locale) {
   }
 }
 
-export function renderProjectApprovals(
-  review: ReturnType<typeof useProjectApprovals>,
-  locale: Locale,
-  openAll?: () => void
-) {
+// A fallback chain can use the same provider and command more than once.
+function keyedDetails(details: readonly { field: string; value: string }[]) {
+  const occurrences = new Map<string, number>();
+  return details.map(detail => {
+    const occurrence = occurrences.get(detail.field) ?? 0;
+    occurrences.set(detail.field, occurrence + 1);
+    return { ...detail, key: JSON.stringify([detail.field, occurrence]) };
+  });
+}
+
+export function ProjectApprovals({
+  openAll,
+  fallback = null,
+}: {
+  openAll?: () => void;
+  fallback?: ReactNode;
+}) {
+  const review = useProjectApprovals();
+  const locale = useLocale();
   const { project, profile, data, error, isLoading, pending, failure } = review;
-  if (!project) return null;
+  if (!project) return fallback;
   const items = (data ?? []).filter(item => !openAll || item.kind === "hook");
-  if (openAll && !isLoading && !error && !failure && items.length === 0) return null;
+  if (openAll && !isLoading && !error && !failure && items.length === 0) return fallback;
   const changed =
     failure instanceof SettingsApiError && failure.code === "project_declaration_changed";
   return (
@@ -45,6 +61,7 @@ export function renderProjectApprovals(
           ? m.settings_forms_project_hooks({ project }, { locale })
           : m.settings_forms_project_approvals({ project, profile }, { locale })
       }
+      description={items.length ? m.settings_forms_approval_immediate({}, { locale }) : undefined}
       action={
         openAll ? (
           <Button variant="quiet" size="sm" onClick={openAll}>
@@ -109,8 +126,11 @@ export function renderProjectApprovals(
             description={
               <div className="flex flex-col gap-1">
                 <span>{item.source}</span>
-                {item.details.map(({ field, value }) => (
-                  <code className="whitespace-pre-wrap wrap-anywhere text-fg" key={field + value}>
+                {keyedDetails(item.details).map(({ key, field, value }) => (
+                  <code
+                    className="min-w-0 font-mono whitespace-pre-wrap wrap-anywhere text-fg"
+                    key={key}
+                  >
                     {field} = {value}
                   </code>
                 ))}

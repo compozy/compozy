@@ -176,7 +176,7 @@ func (r *Resolver) resolve(
 	}
 
 	now := r.now()
-	if reused, ok := r.reuseValidatedCacheEntry(cacheKey, ws, identity.WorkspaceID, scan, now); ok {
+	if reused, ok := r.reuseValidatedCacheEntry(cacheKey, ws, identity.WorkspaceID, profileID, scan, now); ok {
 		cacheHit = true
 		return reused, nil
 	}

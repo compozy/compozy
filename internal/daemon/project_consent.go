@@ -159,31 +159,9 @@ func (c projectHookCatalog) CatalogForWorkspace(
 		return nil, err
 	}
 	for _, raw := range scopeWorkspaceHookDecls(ws.Config.WaitingProjectHooks(), &ws) {
-		h, err := hooks.CanonicalizeHookDecl(raw)
-		if err != nil || !h.EnabledValue() {
-			continue
+		if entry, ok := hooks.WaitingCatalogEntry(raw, filter); ok {
+			active = append(active, entry)
 		}
-		if filter.Event != "" && filter.Event != h.Event || filter.Source != nil && *filter.Source != h.Source ||
-			filter.Mode != "" &&
-				filter.Mode != h.Mode || filter.AgentName != "" && h.Matcher.AgentName != "" && h.Matcher.AgentName != filter.AgentName {
-			continue
-		}
-		active = append(
-			active,
-			hooks.CatalogEntry{
-				ApprovalState: "waiting",
-				Name:          h.Name,
-				Event:         h.Event,
-				Source:        h.Source,
-				SkillSource:   h.SkillSource,
-				Mode:          h.Mode,
-				Required:      h.Required,
-				Priority:      h.Priority,
-				Timeout:       h.Timeout,
-				ExecutorKind:  h.ExecutorKind,
-				Matcher:       h.Matcher,
-			},
-		)
 	}
 	return active, nil
 }

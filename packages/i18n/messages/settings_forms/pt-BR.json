@@ -1,4 +1,5 @@
 {
+    "settings_forms_approval_immediate": "Você pode permitir uma alteração do projeto ou revogar a aprovação sem reiniciar o CompozyOS.",
     "settings_forms_project_approvals": "Aprovações do projeto · {project} · {profile}",
     "settings_forms_project_hooks": "Hooks do projeto · {project}",
     "settings_forms_view_approvals": "Todas as aprovações do projeto",

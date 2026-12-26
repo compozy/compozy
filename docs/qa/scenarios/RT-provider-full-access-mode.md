@@ -120,4 +120,4 @@ This is automated integration evidence, not a new live-provider or browser walk.
 6. Request a move and a deletion of dummy credentials. Reject both prompts and verify the files remain unchanged.
 7. Add an explicit allow rule for one dummy file. Expect the provider request to proceed without confirmation.
 8. Change that rule to deny. Expect refusal without confirmation. Remove the test rule.
-6. Select a dedicated work folder. Confirm that ordinary edits there proceed automatically.
+9. Select a dedicated work folder. Confirm that ordinary edits there proceed automatically.
