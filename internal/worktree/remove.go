@@ -47,8 +47,8 @@ type removalMode struct {
 	extensionTarget *Worktree
 }
 
-func (mode removalMode) canRemove(state State) bool {
-	return state == StateReady || state == StateMissing || mode.guarded && state == StateFailed
+func (m removalMode) canRemove(state State) bool {
+	return state == StateReady || state == StateMissing || m.guarded && state == StateFailed
 }
 
 func (s *Service) Remove(

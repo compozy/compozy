@@ -2374,7 +2374,16 @@ func assertPendingManualJob(t *testing.T, harness *e2etest.RuntimeHarness, trans
 	var receipt compozycontract.RunResponse
 	var history compozycontract.RunsResponse
 	if transport == "CLI" {
-		if err := harness.CLI.RunJSON(ctx, &receipt.Run, "automation", "jobs", "trigger", job.ID, "-o", "json"); err != nil {
+		if err := harness.CLI.RunJSON(
+			ctx,
+			&receipt.Run,
+			"automation",
+			"jobs",
+			"trigger",
+			job.ID,
+			"-o",
+			"json",
+		); err != nil {
 			t.Fatalf("trigger the job through the CLI: %v", err)
 		}
 		err = harness.HTTPJSON(ctx, http.MethodGet, path+"/runs", nil, &history)
