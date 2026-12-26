@@ -74,6 +74,10 @@ Boot reconciliation settles an interrupted record the same way. `git worktree ad
 failure instead leaves a usable `ready` record with `setup_state=failed`.
 `compozy worktree cancel <ref>` applies only while creation is pending.
 
+A retry with the same child worktree ID uses the first recorded base commit, even after the caller changes branches.
+Recovery and guarded discard preserve an interrupted checkout with modified, untracked or ignored files.
+They also preserve it when Git cannot verify its identity or status.
+
 A child checkout with base `caller_head`, such as an `own` Swarm member, can share the disk blocks of
 unchanged files with the caller's checkout. This works on macOS with APFS, and on Linux with btrfs or
 XFS with reflink (not measured on Linux). Other systems, other bases and all other worktrees use plain

@@ -63,3 +63,16 @@ func (s *Service) recordPendingBranchBase(
 	}
 	return nil
 }
+
+func createBranchArgs(item Worktree) []string {
+	base := item.BaseRef
+	if item.ExtensionOwner != "" {
+		base = item.CreatedHead
+	}
+	args := []string{"branch", item.Branch, base}
+	// Git refuses to push a branch when its upstream has another name, so the base is not an upstream then.
+	if !remoteBranchNamed(item.BaseRef, item.Branch) {
+		args = append(args, "--no-track")
+	}
+	return args
+}

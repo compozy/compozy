@@ -206,7 +206,12 @@ func (s *Service) recoverInterruptedCreate(
 			return fmt.Errorf("worktree: recheck interrupted checkout: %w", statErr)
 		}
 	}
-	rollbackErr := s.rollbackCreate(ctx, workspace, commonDir, item)
+	var rollbackErr error
+	if item.ExtensionOwner != "" {
+		rollbackErr = s.retryCreationArtifacts(ctx, workspace, commonDir, item)
+	} else {
+		rollbackErr = s.rollbackCreate(ctx, workspace, commonDir, item)
+	}
 	return s.recordCreateFailure(ctx, item, errCreationInterrupted, rollbackErr)
 }
 

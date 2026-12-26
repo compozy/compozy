@@ -220,6 +220,8 @@ type Store interface {
 	// FailCreate moves a pending row to failed and records the creation cause
 	// and, when its rollback is incomplete, the rollback error.
 	FailCreate(context.Context, string, string, string, string, time.Time) error
+	// RestartChildCreation atomically reserves the original base for another attempt.
+	RestartChildCreation(context.Context, Worktree, time.Time) error
 	// CompleteFailedCreateRollback clears a failed row's incomplete rollback.
 	CompleteFailedCreateRollback(context.Context, string, string, time.Time) error
 	CompareAndSwapState(context.Context, string, string, State, State, time.Time) (bool, error)

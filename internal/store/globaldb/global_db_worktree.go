@@ -280,6 +280,32 @@ func (g *WorktreeRepo) FailCreate(
 	return g.pendingMutationResult(ctx, workspaceID, id, count)
 }
 
+func (g *WorktreeRepo) RestartChildCreation(
+	ctx context.Context, previous worktree.Worktree, restartedAt time.Time,
+) error {
+	if err := g.checkReady(ctx, "restart child worktree creation"); err != nil {
+		return err
+	}
+	count, err := executeWriteQueryResult(
+		ctx, g.repoBase, "globaldb.RestartChildWorktree",
+		func(ctx context.Context, queries *sqlcgen.Queries) (int64, error) {
+			return queries.RestartChildWorktree(ctx, sqlcgen.RestartChildWorktreeParams{
+				WorkspaceID: previous.WorkspaceID, WorktreeID: previous.ID, ProfileID: previous.ProfileID,
+				ExtensionOwner: previous.ExtensionOwner, Name: previous.Name, Branch: previous.Branch,
+				Path: previous.Path, BaseRef: previous.BaseRef, CreatedHead: previous.CreatedHead,
+				ExpectedState: string(previous.State), CreatedAt: store.FormatTimestamp(previous.CreatedAt),
+				RestartedAt: store.FormatTimestamp(restartedAt),
+			})
+		})
+	if err != nil {
+		return fmt.Errorf("store: restart child worktree creation: %w", err)
+	}
+	if count != 1 {
+		return worktree.ErrNotReady
+	}
+	return nil
+}
+
 func (g *WorktreeRepo) CompleteFailedCreateRollback(
 	ctx context.Context,
 	workspaceID string,

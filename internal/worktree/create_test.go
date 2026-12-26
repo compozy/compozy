@@ -112,6 +112,17 @@ func newCreateTestFixture(t *testing.T, worktreesConfig config.WorktreesConfig) 
 			return gitResponse{stdout: []byte(commonDir + "\n")}
 		case strings.Contains(command, "worktree list --porcelain -z"):
 			return gitResponse{stdout: append([]byte(nil), fixture.listOutput...)}
+		case strings.HasPrefix(command, "status --porcelain=v2 --branch --untracked-files=all --ignore-submodules=none --ignored=matching "):
+			entries, err := ParseWorktreeList(fixture.listOutput)
+			if err != nil {
+				return gitResponse{err: err}
+			}
+			for _, entry := range entries {
+				if entry.Path == call.dir {
+					return gitResponse{stdout: []byte("# branch.oid " + entry.HeadSHA + "\x00# branch.head " + entry.Branch + "\x00")}
+				}
+			}
+			return gitResponse{err: errors.New("checkout is not registered")}
 		case command == "rev-parse --verify HEAD":
 			return gitResponse{stdout: []byte("root-head\n")}
 		case command == "show-ref --verify --quiet refs/heads/feature/existing":
@@ -210,6 +221,9 @@ func writeInterruptedCheckout(target, adminGitDir string) error {
 		return err
 	}
 	if err := os.MkdirAll(adminGitDir, 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(target, ".git"), []byte("gitdir: "+adminGitDir+"\n"), 0o600); err != nil {
 		return err
 	}
 	backlink := filepath.Join(target, ".git") + "\n"
@@ -399,6 +413,72 @@ func TestServiceCreate(t *testing.T) {
 			t.Fatalf("store.Get(wt-requested) = %#v, %v, want the created record", stored, err)
 		}
 	})
+
+	for _, state := range []State{StatePending, StateFailed} {
+		t.Run("Should preserve a "+string(state)+" child across refused and interrupted retries", func(t *testing.T) {
+			t.Parallel()
+			f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+			ctx := t.Context()
+			opts := CreateOptions{
+				ID: "wt-child", ProfileID: testWorktreeProfileID, Name: "Child", Branch: "child",
+				ExtensionOwner: "swarm", BaseRef: "first",
+			}
+			item, err := f.service.prepareCreate(ctx, f.workspace, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			item.State, item.CreatedBranch, item.CreatedHead = state, true, "first"
+			if err := f.store.Insert(ctx, item); err != nil {
+				t.Fatal(err)
+			}
+			opts.BaseRef = "later"
+			assertPinned := func(want State) {
+				t.Helper()
+				got, err := f.store.Get(ctx, f.workspace.ID, item.ID)
+				if err != nil || got.State != want || got.CreatedHead != "first" || got.BaseRef != "first" {
+					t.Fatalf("pinned child = %#v, %v", got, err)
+				}
+			}
+			WithHooks(removalHookDispatcher{dispatch: func(request HookRequest) (HookVerdict, error) {
+				if request.Event == EventPreCreate {
+					assertPinned(state)
+					return HookVerdict{Denied: true, HookName: "deny"}, nil
+				}
+				return HookVerdict{}, nil
+			}})(f.service)
+			if _, _, err := f.service.CreateOrAdoptChild(ctx, f.workspace.ID, opts); !errors.Is(err, ErrDeniedByHook) {
+				t.Fatalf("denied retry = %v", err)
+			}
+			assertPinned(state)
+			retryCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			WithHooks(removalHookDispatcher{dispatch: func(request HookRequest) (HookVerdict, error) {
+				if request.Event == EventPreCreate {
+					cancel()
+				}
+				return HookVerdict{}, nil
+			}})(f.service)
+			if _, _, err := f.service.CreateOrAdoptChild(retryCtx, f.workspace.ID, opts); !errors.Is(err, context.Canceled) {
+				t.Fatalf("canceled retry = %v", err)
+			}
+			assertPinned(state)
+			WithHooks(nil)(f.service)
+			f.failWorktreeAdd.Store(true)
+			if _, _, err := f.service.CreateOrAdoptChild(ctx, f.workspace.ID, opts); err == nil {
+				t.Fatal("checkout failure was not returned")
+			}
+			assertPinned(StateFailed)
+			f.failWorktreeAdd.Store(false)
+			got, created, err := f.service.CreateOrAdoptChild(ctx, f.workspace.ID, opts)
+			if err != nil || !created || !got.CreatedAt.After(item.CreatedAt) {
+				t.Fatalf("new attempt = %#v, %t, %v", got, created, err)
+			}
+			assertPinned(StateReady)
+			if !slices.Contains(invocationCommands(f.runner.invocations()), "branch child first --no-track") {
+				t.Fatal("retry did not use the original commit")
+			}
+		})
+	}
 
 	t.Run("Should retry the same child only after its creation rollback completes", func(t *testing.T) {
 		t.Parallel()

@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +15,19 @@ import (
 // gitAddLockReason is the lock `git worktree add` holds until its checkout
 // completes; a killed add leaves it behind.
 const gitAddLockReason = "initializing"
+
+// Keep the original cause for errors.Is and errors.As. Only the redacted
+// refusal detail can cross the extension boundary.
+type rollbackRefusal struct {
+	error
+	cause error
+}
+
+func (e rollbackRefusal) Unwrap() []error { return []error{e.error, e.cause} }
+
+func creationRollbackRefusal(cause error) error {
+	return rollbackRefusal{error: refusal(ErrNotReady, cause.Error()), cause: cause}
+}
 
 // retryFailedCreateRollback finishes a rollback a failed row records as
 // incomplete. The failed row no longer reserves its path or branch, so it
@@ -47,6 +61,27 @@ func (s *Service) retryFailedCreateRollbackLocked(
 	if item.CreateRollbackError == "" {
 		return nil
 	}
+	if err := s.retryCreationArtifacts(ctx, workspace, commonDir, item); err != nil {
+		return err
+	}
+	if err := s.store.CompleteFailedCreateRollback(ctx, item.WorkspaceID, item.ID, s.now().UTC()); err != nil {
+		return fmt.Errorf("worktree: record completed creation rollback: %w", err)
+	}
+	item.CreateRollbackError = ""
+	s.logger.InfoContext(ctx, "worktree creation rollback completed on recovery",
+		"workspace_id", item.WorkspaceID, "worktree_id", item.ID)
+	s.invalidateDiscovery(item.WorkspaceID)
+	s.publishCatalogEvent(CatalogEventUpserted, item)
+	return nil
+}
+
+func (s *Service) retryCreationArtifacts(
+	ctx context.Context, workspace Workspace, commonDir string, item Worktree,
+) error {
+	if item.State == StatePending && item.PendingPhase == PhaseNone {
+		// Git mutations start only after the branch phase has been recorded.
+		return nil
+	}
 	entries, err := s.readWorktreeList(ctx, workspace.Root, commonDir)
 	if err != nil {
 		return err
@@ -66,6 +101,9 @@ func (s *Service) retryFailedCreateRollbackLocked(
 				item.Path,
 			)
 		}
+		if err := s.requireCleanCreationRollback(ctx, commonDir, item); err != nil {
+			return err
+		}
 		if err := s.removeCreatedCheckout(ctx, workspace.Root, commonDir, item.Path, 2); err != nil {
 			return err
 		}
@@ -83,14 +121,49 @@ func (s *Service) retryFailedCreateRollbackLocked(
 			return err
 		}
 	}
-	if err := s.store.CompleteFailedCreateRollback(ctx, item.WorkspaceID, item.ID, s.now().UTC()); err != nil {
-		return fmt.Errorf("worktree: record completed creation rollback: %w", err)
+	return nil
+}
+
+// An initializing lock proves that Git stopped during creation. It cannot
+// establish that nobody saved files there after the interruption.
+func (s *Service) requireCleanCreationRollback(ctx context.Context, commonDir string, item Worktree) error {
+	info, err := os.Lstat(item.Path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
-	item.CreateRollbackError = ""
-	s.logger.InfoContext(ctx, "worktree creation rollback completed on recovery",
-		"workspace_id", item.WorkspaceID, "worktree_id", item.ID)
-	s.invalidateDiscovery(item.WorkspaceID)
-	s.publishCatalogEvent(CatalogEventUpserted, item)
+	if err != nil {
+		return fmt.Errorf("%w: inspect incomplete checkout: %w", ErrSafetyCheckFailed, err)
+	}
+	if !info.IsDir() {
+		return errCheckoutReplaced
+	}
+	identity, err := s.validateAdoptionIdentity(ctx, item.Path, commonDir)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrSafetyCheckFailed, err)
+	}
+	if item.GitDir != "" && identity.adminGitDir != item.GitDir {
+		return errCheckoutReplaced
+	}
+	raw, stderr, err := s.runner.Run(ctx, item.Path, "status", "--porcelain=v2", "--branch",
+		"--untracked-files=all", "--ignore-submodules=none", "--ignored=matching", "-z")
+	if err != nil {
+		return fmt.Errorf("%w: inspect incomplete checkout: %w", ErrStatusUnreadable, err)
+	}
+	// Git can succeed with a warning when it cannot inspect a directory.
+	if len(bytes.TrimSpace(stderr)) != 0 {
+		return ErrStatusUnreadable
+	}
+	status, err := ParseStatusV2(raw)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrStatusUnreadable, err)
+	}
+	if status.Branch != item.Branch || item.CreatedHead == "" || status.HeadSHA != item.CreatedHead {
+		return errCheckoutReplaced
+	}
+	// Normal dirty counts exclude ignored files. A rollback would erase them too.
+	if status.DirtyFiles != 0 || bytes.Contains(raw, []byte("\x00! ")) {
+		return ErrDirtyRequiresForce
+	}
 	return nil
 }
 

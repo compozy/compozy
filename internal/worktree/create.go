@@ -155,6 +155,12 @@ func (s *Service) createUnderLock(
 	if err := s.insertPendingUnderLock(ctx, workspace, commonDir, &item, options); err != nil {
 		return nil, err
 	}
+	return s.finishPendingUnderLock(ctx, workspace, commonDir, item, options)
+}
+
+func (s *Service) finishPendingUnderLock(
+	ctx context.Context, workspace Workspace, commonDir string, item Worktree, options CreateOptions,
+) (*Worktree, error) {
 	if err := s.materializePending(ctx, workspace, &item, options); err != nil {
 		return nil, s.failPendingCreate(ctx, workspace, commonDir, item, err)
 	}
@@ -174,7 +180,8 @@ func (s *Service) failPendingCreate(
 ) error {
 	cleanupCtx := context.WithoutCancel(ctx)
 	rollbackErr := s.rollbackCreate(cleanupCtx, workspace, commonDir, item)
-	if rollbackErr != nil {
+	// An assigned child ID must keep its base even after a complete rollback.
+	if rollbackErr != nil || item.ExtensionOwner != "" {
 		return errors.Join(cause, rollbackErr, s.recordCreateFailure(cleanupCtx, item, cause, rollbackErr))
 	}
 	deleteErr := s.store.DeletePending(cleanupCtx, item.WorkspaceID, item.ID)
@@ -329,6 +336,12 @@ func (s *Service) validateCreateUnderLock(
 	} else if getErr != nil && !errors.Is(getErr, ErrNotFound) {
 		return fmt.Errorf("worktree: recheck name availability: %w", getErr)
 	}
+	return s.validateCreateDestination(ctx, workspace, commonDir, item, options)
+}
+
+func (s *Service) validateCreateDestination(
+	ctx context.Context, workspace Workspace, commonDir string, item Worktree, options CreateOptions,
+) error {
 	if _, err := os.Lstat(item.Path); err == nil {
 		return refusal(ErrPathExists, item.Path)
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -383,11 +396,7 @@ func (s *Service) materializePending(
 		if err := s.revalidateMutationPath(ctx, workspace, *item, placementRoot, explicitPath); err != nil {
 			return err
 		}
-		args := []string{"branch", item.Branch, item.BaseRef}
-		// Git refuses to push a branch when its upstream has another name, so the base is not an upstream then.
-		if !remoteBranchNamed(item.BaseRef, item.Branch) {
-			args = append(args, "--no-track")
-		}
+		args := createBranchArgs(*item)
 		if _, stderr, err := s.runner.Run(ctx, workspace.Root, args...); err != nil {
 			return refusal(ErrBaseRefNotFound, diagnostics.RedactAndBound(string(stderr), 2048))
 		}

@@ -72,6 +72,22 @@ WHERE worktrees.workspace_id = sqlc.arg(workspace_id) AND worktrees.id = sqlc.ar
   AND EXISTS (SELECT 1 FROM sessions WHERE sessions.workspace_id = worktrees.workspace_id
     AND sessions.worktree_id = worktrees.id);
 
+-- name: RestartChildWorktree :execrows
+UPDATE worktrees SET
+  state = 'pending', pending_phase = '', git_dir = '',
+  setup_state = 'none', setup_error = '', create_error = '',
+  created_at = sqlc.arg(restarted_at), updated_at = sqlc.arg(restarted_at)
+WHERE workspace_id = sqlc.arg(workspace_id)
+  AND id = sqlc.arg(worktree_id)
+  AND profile_id = sqlc.arg(profile_id)
+  AND extension_owner = sqlc.arg(extension_owner)
+  AND origin = 'manual' AND created_branch = 1
+  AND name = sqlc.arg(name) AND branch = sqlc.arg(branch) AND path = sqlc.arg(path)
+  AND base_ref = sqlc.arg(base_ref) AND created_head = sqlc.arg(created_head)
+  AND created_at = sqlc.arg(created_at)
+  AND state = sqlc.arg(expected_state) AND state IN ('failed', 'pending')
+  AND create_rollback_error = '';
+
 -- name: UpdatePendingWorktree :execrows
 UPDATE worktrees SET
   pending_phase = sqlc.arg(pending_phase),

@@ -54,7 +54,7 @@ func (s *Service) discardFailedCreate(ctx context.Context, item Worktree, mode r
 		return err
 	}
 	if err := s.retryFailedCreateRollbackLocked(ctx, workspace, commonDir, *current); err != nil {
-		return refusal(ErrNotReady, err.Error())
+		return creationRollbackRefusal(err)
 	}
 	return s.dismissUnderUsage(ctx, current.WorkspaceID, current.ID)
 }

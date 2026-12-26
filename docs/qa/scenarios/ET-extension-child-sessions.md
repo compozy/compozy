@@ -27,3 +27,12 @@ qa_status: pending
    `sessions/usage/summary` for their annotation group. Confirm both rows are present,
    including the archived child, and that `complete` is false. Compare the reported
    child's row with `sessions/usage` for that session.
+
+## Retry an interrupted child checkout
+
+1. Interrupt a child checkout after the daemon reserves its ID. Record the first base commit.
+2. Move the parent branch. Refuse the retry with the pre-create hook. Restart the daemon.
+3. Allow the same request. Verify the child uses its first base commit and the same ID.
+4. Repeat with a failed rollback. Save a local file in the locked checkout.
+5. Verify both retry and guarded discard refuse removal. Check that the file and branch remain unchanged.
+6. Repeat with a tracked edit, an ignored file and unreadable Git metadata. Verify the same protection.

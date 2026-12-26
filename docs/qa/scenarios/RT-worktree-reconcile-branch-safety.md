@@ -126,10 +126,10 @@ Use macOS with APFS, an isolated lab and a repository with at least 25,000 track
 1. Record `git worktree list --porcelain`, the branches and the lead's `git status --porcelain`.
 2. Add an `own` Swarm member. While the new checkout shows `locked initializing`, kill the lab daemon process.
    Verify that a partial checkout exists on disk. If the add completed first, repeat with a new name.
-3. Restart the lab daemon. Expect the partial checkout, its Git registration and its new branch to be gone.
-   Expect the record to be `failed`. Expect the lead's checkout, status and other worktrees to be unchanged.
-4. Add the member with a new name and a new `request_id`. Expect a complete checkout with an empty Git status.
-   A retry with the original `request_id` is outside this walk. Issue #2430 tracks that refusal.
+3. Restart the lab daemon. Expect a `failed` record. Verify the lead's checkout and other worktrees are unchanged.
+4. For a clean checkout with the initialization lock, verify recovery removes the checkout, its registration and its branch.
+5. Repeat with local changes or unreadable status. Verify recovery retains the checkout, registration and branch.
+6. Retry the original request after a complete rollback. Verify the child starts at the first recorded commit.
 
 ### Result 2026-12-21
 

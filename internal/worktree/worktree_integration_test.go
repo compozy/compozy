@@ -31,6 +31,56 @@ import (
 func TestWorktreeLifecycleIntegration(t *testing.T) {
 	t.Parallel()
 
+	for _, filename := range []string{"README.md", "notes.txt", ".env"} {
+		t.Run("Should preserve "+filename+" during failed child retry and discard", func(t *testing.T) {
+			t.Parallel()
+			f := newRealGitFixture(t)
+			root, ctx := f.workspace.Root, t.Context()
+			path := filepath.Join(f.worktreesRoot, "child")
+			f.git(root, "worktree", "add", "--lock", "--reason", gitAddLockReason, "-b", "child", path, "HEAD")
+			f.git(path, "config", "status.showUntrackedFiles", "no")
+			canonical, err := filepath.EvalSymlinks(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			head := f.git(path, "rev-parse", "HEAD")
+			item := Worktree{
+				ID: "wt-child", WorkspaceID: f.workspace.ID, ProfileID: testWorktreeProfileID,
+				Name: "child", Branch: "child", Path: canonical, GitDir: f.git(path, "rev-parse", "--absolute-git-dir"),
+				State: StateFailed, Origin: OriginManual, ExtensionOwner: "swarm", SetupState: SetupNone,
+				CreateError: "interrupted", CreateRollbackError: "incomplete", CreatedAt: time.Now().UTC(),
+				CreatedHead: head, CreatedBranch: true, BaseRef: head,
+			}
+			if err := f.store.Insert(ctx, item); err != nil {
+				t.Fatal(err)
+			}
+			file := filepath.Join(path, filename)
+			if err := os.WriteFile(file, []byte("saved locally"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			opts := CreateOptions{
+				ProfileID: item.ProfileID, ID: item.ID, Name: item.Name, Branch: item.Branch,
+				ExtensionOwner: item.ExtensionOwner, BaseRef: "later",
+			}
+			_, _, retryErr := f.service.CreateOrAdoptChild(ctx, item.WorkspaceID, opts)
+			discardErr := f.service.RemoveForExtension(ctx, &item, "")
+			for _, refusal := range []error{retryErr, discardErr} {
+				if !errors.Is(refusal, ErrNotReady) || !errors.Is(refusal, ErrDirtyRequiresForce) {
+					t.Fatalf("rollback error = %v, want not ready and local changes", refusal)
+				}
+			}
+			if content, err := os.ReadFile(file); err != nil || string(content) != "saved locally" {
+				t.Fatalf("local file = %q, %v", content, err)
+			}
+			if got, err := f.store.Get(ctx, item.WorkspaceID, item.ID); err != nil || got.CreateRollbackError == "" {
+				t.Fatalf("failed attempt = %#v, %v", got, err)
+			}
+			if got := f.git(root, "rev-parse", "refs/heads/child"); got != head {
+				t.Fatalf("branch moved to %s", got)
+			}
+		})
+	}
+
 	t.Run("Should remove a large real checkout before deleting dependency files", func(t *testing.T) {
 		t.Parallel()
 		f := newRealGitFixture(t)

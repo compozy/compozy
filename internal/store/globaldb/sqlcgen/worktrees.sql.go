@@ -934,6 +934,59 @@ func (q *Queries) RemoveMissingWorktree(ctx context.Context, arg RemoveMissingWo
 	return result.RowsAffected()
 }
 
+const restartChildWorktree = `-- name: RestartChildWorktree :execrows
+UPDATE worktrees SET
+  state = 'pending', pending_phase = '', git_dir = '',
+  setup_state = 'none', setup_error = '', create_error = '',
+  created_at = ?1, updated_at = ?1
+WHERE workspace_id = ?2
+  AND id = ?3
+  AND profile_id = ?4
+  AND extension_owner = ?5
+  AND origin = 'manual' AND created_branch = 1
+  AND name = ?6 AND branch = ?7 AND path = ?8
+  AND base_ref = ?9 AND created_head = ?10
+  AND created_at = ?11
+  AND state = ?12 AND state IN ('failed', 'pending')
+  AND create_rollback_error = ''
+`
+
+type RestartChildWorktreeParams struct {
+	RestartedAt    string `json:"restarted_at"`
+	WorkspaceID    string `json:"workspace_id"`
+	WorktreeID     string `json:"worktree_id"`
+	ProfileID      string `json:"profile_id"`
+	ExtensionOwner string `json:"extension_owner"`
+	Name           string `json:"name"`
+	Branch         string `json:"branch"`
+	Path           string `json:"path"`
+	BaseRef        string `json:"base_ref"`
+	CreatedHead    string `json:"created_head"`
+	CreatedAt      string `json:"created_at"`
+	ExpectedState  string `json:"expected_state"`
+}
+
+func (q *Queries) RestartChildWorktree(ctx context.Context, arg RestartChildWorktreeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, restartChildWorktree,
+		arg.RestartedAt,
+		arg.WorkspaceID,
+		arg.WorktreeID,
+		arg.ProfileID,
+		arg.ExtensionOwner,
+		arg.Name,
+		arg.Branch,
+		arg.Path,
+		arg.BaseRef,
+		arg.CreatedHead,
+		arg.CreatedAt,
+		arg.ExpectedState,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setWorktreeState = `-- name: SetWorktreeState :execrows
 UPDATE worktrees SET
   state = ?1,

@@ -470,6 +470,59 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 		}
 	})
 
+	t.Run("Should restart only the original child creation after rollback", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		ws := registerWorkspaceForGlobalTests(t, db, "retry-child", t.TempDir())
+		at := time.Date(2026, 10, 28, 0, 0, 0, 0, time.UTC)
+		item := worktreepkg.Worktree{
+			ID: "wt-child", ProfileID: store.DefaultProfileID, WorkspaceID: ws, ExtensionOwner: "swarm",
+			Name: "child", Branch: "child", Path: t.TempDir(), GitDir: t.TempDir(), Origin: worktreepkg.OriginManual,
+			State: worktreepkg.StatePending, PendingPhase: worktreepkg.PhaseCheckout, SetupState: worktreepkg.SetupNone,
+			BaseRef: "first", CreatedHead: "first", CreatedBranch: true, CreatedAt: at, UpdatedAt: at,
+		}
+		if err := db.Worktrees.Insert(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Worktrees.FailCreate(ctx, ws, item.ID, "checkout failed", "rollback incomplete", at); err != nil {
+			t.Fatal(err)
+		}
+		item.State = worktreepkg.StateFailed
+		restarted := at.Add(time.Second)
+		refuse := func(stale worktreepkg.Worktree) {
+			t.Helper()
+			if err := db.Worktrees.RestartChildCreation(ctx, stale, restarted); !errors.Is(err, worktreepkg.ErrNotReady) {
+				t.Fatalf("stale retry = %v, want refusal", err)
+			}
+		}
+		refuse(item)
+		if err := db.Worktrees.CompleteFailedCreateRollback(ctx, ws, item.ID, at); err != nil {
+			t.Fatal(err)
+		}
+		foreign := item
+		foreign.ExtensionOwner = "another"
+		refuse(foreign)
+		moved := item
+		moved.CreatedHead = "later"
+		refuse(moved)
+		if err := db.Worktrees.RestartChildCreation(ctx, item, restarted); err != nil {
+			t.Fatal(err)
+		}
+		refuse(item)
+		item.State = worktreepkg.StatePending
+		refuse(item)
+		got, err := db.Worktrees.Get(ctx, ws, item.ID)
+		if err != nil || got.State != worktreepkg.StatePending || !got.CreatedAt.Equal(restarted) ||
+			got.GitDir != "" || got.CreateError != "" || got.CreateRollbackError != "" ||
+			got.PendingPhase != worktreepkg.PhaseNone || got.CreatedHead != item.CreatedHead || got.BaseRef != item.BaseRef {
+			t.Fatalf("restarted child = %#v, %v", got, err)
+		}
+		if err := db.Worktrees.RestartChildCreation(ctx, *got, restarted.Add(time.Second)); err != nil {
+			t.Fatalf("retry interrupted pending attempt: %v", err)
+		}
+	})
+
 	t.Run("Should retain missing worktrees until every bound session is archived", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
