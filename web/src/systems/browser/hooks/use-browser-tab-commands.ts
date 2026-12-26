@@ -242,7 +242,9 @@ async function closeBrowserTabs(
   if (asking.length || failures.length || kept.length) return null;
   // Reopen can stop the remaining closes while one request is in flight. Only a
   // confirmed, non-private page can return with the original window.
-  const last = tabs.findLast(tab => !open.has(tab.tab_id) && tab.browser_profile !== "incognito");
+  const last = tabs
+    .filter(tab => !open.has(tab.tab_id) && tab.browser_profile !== "incognito")
+    .at(-1);
   return last ? { tab_id: last.tab_id, life: last.life } : null;
 }
 
