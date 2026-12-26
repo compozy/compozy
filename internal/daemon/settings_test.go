@@ -1497,6 +1497,71 @@ func TestSettingsRuntimeSurfaceMCPServerRuntimeStatus(t *testing.T) {
 		})
 	})
 
+	for _, tc := range []struct {
+		name       string
+		invalidate string
+		want       settingspkg.MCPServerRuntimeState
+	}{
+		{"Should reject an in-flight live observation after invalidation of the same server", "docs", settingspkg.MCPServerRuntimeStateUnknown},
+		{"Should retain an in-flight live observation after invalidation of another server", "other", settingspkg.MCPServerRuntimeStateReady},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			started, resume := make(chan struct{}), make(chan struct{})
+			pause := sync.OnceFunc(func() {
+				close(started)
+				<-resume
+			})
+			release := sync.OnceFunc(func() { close(resume) })
+			defer release()
+			handler := mcp.NewStreamableHTTPHandler(
+				func(*http.Request) *mcp.Server { return newSettingsMCPTestServer() },
+				&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: true},
+			)
+			endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				pause()
+				handler.ServeHTTP(w, r)
+			}))
+			t.Cleanup(endpoint.Close)
+			target := globalMCPTestTarget("docs")
+			definition := compozyconfig.MCPServer{
+				Name:      "docs",
+				Transport: compozyconfig.MCPServerTransportHTTP,
+				URL:       endpoint.URL,
+			}
+			surface := &settingsRuntimeSurface{digestKey: []byte("test installation key")}
+			type result struct {
+				status settingspkg.MCPServerRuntimeStatus
+				err    error
+			}
+			done := make(chan result, 1)
+			go func() {
+				status, err := surface.CheckMCPServerRuntime(t.Context(), target, definition)
+				done <- result{status, err}
+			}()
+			select {
+			case <-started:
+			case early := <-done:
+				t.Fatalf("live probe ended before discovery: %+v", early)
+			}
+			surface.InvalidateMCPServerRuntimeStatus(globalMCPTestTarget(tc.invalidate))
+			release()
+			if live := <-done; live.err != nil || live.status.State != settingspkg.MCPServerRuntimeStateReady {
+				t.Fatalf("live probe = %+v", live)
+			}
+			cached, err := surface.MCPServerCachedRuntimeStatus(t.Context(), target, definition)
+			if err != nil || cached.State != tc.want {
+				t.Fatalf("cached status = %+v, error = %v, want %s", cached, err, tc.want)
+			}
+			if _, err := surface.MCPServerRuntimeStatus(t.Context(), target, definition); err != nil {
+				t.Fatal(err)
+			}
+			cached, err = surface.MCPServerCachedRuntimeStatus(t.Context(), target, definition)
+			if err != nil || cached.State != settingspkg.MCPServerRuntimeStateReady || cached.ObservedAt == nil {
+				t.Fatalf("new observation = %+v, error = %v", cached, err)
+			}
+		})
+	}
 	t.Run("Should reuse bounded observations without network and invalidate changed identities", func(t *testing.T) {
 		t.Parallel()
 		var requests atomic.Int64

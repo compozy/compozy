@@ -88,3 +88,10 @@ restores authenticated status. For a refreshable credential, require `expired` a
 one successful refresh on the next check, even if the stored expiry time is still in the future.
 With HTTP 503 or a JSON-RPC error, require `mcp_unreachable` with the redacted upstream cause and an
 unchanged authenticated status. Inspect the diagnostic for credential echoes using the fixture only.
+
+## Status during tool discovery
+
+1. Pause tool discovery for one local test server.
+2. Run `compozy mcp auth status -o json` without a server name. Verify that it returns before discovery resumes.
+3. Inspect the read request for `compozy mcp allow` without a digest. Verify that it requests `status=cached`.
+4. Run `compozy mcp list --compozy-only -o json`. Resume discovery and verify the live tool count.

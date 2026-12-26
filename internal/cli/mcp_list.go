@@ -82,7 +82,7 @@ func newMCPListCommand(deps commandDeps) *cobra.Command {
 			if workspace != "" {
 				scope = contract.SettingsLayeredScopeWorkspace
 			}
-			collection, err := client.ListSettingsMCPServers(cmd.Context(), scope, workspace, "")
+			collection, err := client.ListSettingsMCPServers(cmd.Context(), scope, workspace, "", MCPServerStatusLive)
 			if err != nil {
 				return err
 			}

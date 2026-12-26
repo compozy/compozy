@@ -41,6 +41,7 @@ type settingsMCPStatusCache struct {
 	lifetime   context.Context
 	group      *ownedWorkerGroup
 	refreshing map[settingsMCPStatusKey]*settingsMCPStatusRefresh
+	probes     map[uint64]mcpauth.Target
 	workers    chan struct{}
 	mu         sync.Mutex
 	entries    map[settingsMCPStatusKey]settingsMCPStatusEntry
@@ -57,38 +58,60 @@ func (cache *settingsMCPStatusCache) start(ctx context.Context) *ownedWorkerGrou
 	return cache.group
 }
 
+// Each live probe has its own sequence. Invalidation retires all outstanding
+// sequences for a target without retaining a generation for deleted servers.
+func (cache *settingsMCPStatusCache) beginProbe(target mcpauth.Target) (uint64, func()) {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if cache.probes == nil {
+		cache.probes = make(map[uint64]mcpauth.Target)
+	}
+	cache.sequence++
+	sequence := cache.sequence
+	cache.probes[sequence] = target.Normalize()
+	return sequence, func() {
+		cache.mu.Lock()
+		defer cache.mu.Unlock()
+		delete(cache.probes, sequence)
+	}
+}
+
+func (cache *settingsMCPStatusCache) publish(
+	ctx context.Context, key settingsMCPStatusKey, observation *settingsMCPStatusEntry, maxAge time.Duration,
+) {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if _, active := cache.probes[observation.sequence]; !active || ctx.Err() != nil ||
+		cache.entries[key].sequence >= observation.sequence {
+		return
+	}
+	if cache.entries == nil {
+		cache.entries = make(map[settingsMCPStatusKey]settingsMCPStatusEntry)
+	}
+	maps.DeleteFunc(cache.entries, func(_ settingsMCPStatusKey, entry settingsMCPStatusEntry) bool {
+		return observation.observedAt.Before(entry.observedAt) ||
+			observation.observedAt.Sub(entry.observedAt) >= 2*maxAge
+	})
+	cache.entries[key] = *observation
+}
+
 func (s *settingsRuntimeSurface) MCPServerRuntimeStatus(
 	ctx context.Context,
 	target mcpauth.Target,
 	server compozyconfig.MCPServer,
 ) (settingspkg.MCPServerRuntimeStatus, error) {
+	sequence, finish := s.mcpStatusCache.beginProbe(target)
+	defer finish()
 	key, keyErr := s.mcpStatusKey(ctx, target, server)
-	s.mcpStatusCache.mu.Lock()
-	s.mcpStatusCache.sequence++
-	sequence := s.mcpStatusCache.sequence
-	s.mcpStatusCache.mu.Unlock()
 	status, err := s.probeMCPServerRuntimeStatus(ctx, target, server)
 	if status.FailureClass == "" {
 		status.FailureClass = mcpFailureClass(toolspkg.ReasonCode(status.Reason), server.EffectiveTransport())
 	}
 	if err == nil && ctx.Err() == nil && keyErr == nil && status.Probe != settingspkg.MCPServerProbeSkipped {
 		if current, currentErr := s.mcpStatusKey(ctx, target, server); currentErr == nil && current == key {
-			now := s.mcpStatusNow()
-			s.mcpStatusCache.mu.Lock()
-			if s.mcpStatusCache.entries == nil {
-				s.mcpStatusCache.entries = make(map[settingsMCPStatusKey]settingsMCPStatusEntry)
-			}
-			maps.DeleteFunc(s.mcpStatusCache.entries, func(_ settingsMCPStatusKey, entry settingsMCPStatusEntry) bool {
-				return now.Before(entry.observedAt) || now.Sub(entry.observedAt) >= 2*s.mcpStatusMaxAgeOrDefault()
-			})
-			if ctx.Err() == nil && s.mcpStatusCache.entries[key].sequence < sequence {
-				s.mcpStatusCache.entries[key] = settingsMCPStatusEntry{
-					status:     status,
-					observedAt: now,
-					sequence:   sequence,
-				}
-			}
-			s.mcpStatusCache.mu.Unlock()
+			s.mcpStatusCache.publish(ctx, key, &settingsMCPStatusEntry{
+				status: status, observedAt: s.mcpStatusNow(), sequence: sequence,
+			}, s.mcpStatusMaxAgeOrDefault())
 		}
 	}
 	return status, err
@@ -254,6 +277,9 @@ func (s *settingsRuntimeSurface) InvalidateMCPServerRuntimeStatus(target mcpauth
 	cache := &s.mcpStatusCache
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
+	maps.DeleteFunc(cache.probes, func(_ uint64, probe mcpauth.Target) bool {
+		return probe == target
+	})
 	maps.DeleteFunc(cache.entries, func(key settingsMCPStatusKey, _ settingsMCPStatusEntry) bool {
 		return key.target == target
 	})

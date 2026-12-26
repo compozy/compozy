@@ -172,3 +172,5 @@ Use a local MCP fixture that can pause discovery. Start with a server that repor
 5. Revoke approval during another refresh. Verify that Settings requests approval and stops discovery.
 6. Approve the server. Verify that the next status reflects the current tool count.
 7. Repeat the status check after an OAuth change. Verify that the previous authentication state does not return.
+8. Pause a live **Check**. Disable and enable the server, then release the old response.
+9. Verify that the previous count stays absent until a new probe completes. Other servers keep their observations.

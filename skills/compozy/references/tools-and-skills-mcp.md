@@ -150,6 +150,8 @@ in `If-None-Match` to reuse an unchanged response in the same scope.
 old observations. Read `runtime_status.observed_at` for the last observation and `checking` for a
 pending probe. Use `status=live` or the Check action to wait for a fresh result. The default remains live.
 The first `compozy mcp list --compozy-only -o json` call waits for live status.
+Use `compozy mcp auth status` without a server name to read authorization details without waiting for tool discovery.
+The definition lookup for `compozy mcp allow` also requests cached runtime status.
 
 ### Runtime MCP Inventory
 

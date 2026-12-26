@@ -98,7 +98,13 @@ func resolveMCPApprovalDigest(
 		return err
 	}
 	scope := contract.SettingsLayeredScopeProfile
-	collection, listErr := client.ListSettingsMCPServers(cmd.Context(), scope, body.WorkspaceID, body.Profile)
+	collection, listErr := client.ListSettingsMCPServers(
+		cmd.Context(),
+		scope,
+		body.WorkspaceID,
+		body.Profile,
+		MCPServerStatusCached,
+	)
 	if listErr != nil {
 		return listErr
 	}
