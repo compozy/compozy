@@ -153,9 +153,7 @@ func (s *settingsRuntimeSurface) MCPServerCachedRuntimeStatus(
 	}
 
 	now := s.mcpStatusNow()
-	s.mcpStatusCache.mu.Lock()
-	entry, found := s.mcpStatusCache.entries[key]
-	s.mcpStatusCache.mu.Unlock()
+	entry, found := s.mcpStatusCache.lookup(key)
 	if !found {
 		return unknown, nil
 	}
@@ -177,6 +175,13 @@ func (s *settingsRuntimeSurface) MCPServerCachedRuntimeStatus(
 	}
 	entry.status.ObservedAt = &entry.observedAt
 	return entry.status, nil
+}
+
+func (cache *settingsMCPStatusCache) lookup(key settingsMCPStatusKey) (settingsMCPStatusEntry, bool) {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	entry, found := cache.entries[key]
+	return entry, found
 }
 
 func (s *settingsRuntimeSurface) mcpStatusNow() time.Time {

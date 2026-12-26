@@ -3,9 +3,11 @@ package settings
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/diagnostics"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 )
 
@@ -58,29 +60,7 @@ func (s *service) populateMCPServerStatuses(
 		var status MCPServerRuntimeStatus
 		var statusErr error
 		if cachedRuntimeStatus {
-			status = MCPServerRuntimeStatus{
-				Configured: true,
-				State:      MCPServerRuntimeStateUnknown,
-				Probe:      MCPServerProbeSkipped,
-				Reason:     "not_observed",
-			}
-			if reader, ok := s.mcpRuntime.(MCPRefreshingRuntimeProvider); ok && refreshGeneration != nil {
-				status, statusErr = reader.MCPServerRefreshingRuntimeStatus(
-					ctx,
-					target,
-					entry.Server,
-					func(probe context.Context) {
-						// The runtime cancels registered probes when enablement changes.
-						// The snapshot also rejects work registered after the change.
-						if s.mcpProbeSnapshot(false) == *refreshGeneration && probe.Err() == nil {
-							// The runtime owns both the successful observation and failure accounting.
-							_, _ = s.mcpRuntime.MCPServerRuntimeStatus(probe, target, entry.Server)
-						}
-					},
-				)
-			} else if reader, ok := s.mcpRuntime.(MCPCachedRuntimeProvider); ok {
-				status, statusErr = reader.MCPServerCachedRuntimeStatus(ctx, target, entry.Server)
-			}
+			status, statusErr = s.cachedMCPServerStatus(ctx, target, entry.Server, refreshGeneration)
 		} else {
 			status, statusErr = s.mcpRuntime.MCPServerRuntimeStatus(ctx, target, entry.Server)
 		}
@@ -90,6 +70,34 @@ func (s *service) populateMCPServerStatuses(
 		setMCPRuntimeObservation(item, entry.Server, status)
 	}
 	return nil
+}
+
+func (s *service) cachedMCPServerStatus(
+	ctx context.Context, target mcpauth.Target, server compozyconfig.MCPServer, refreshGeneration *uint64,
+) (MCPServerRuntimeStatus, error) {
+	if reader, ok := s.mcpRuntime.(MCPRefreshingRuntimeProvider); ok && refreshGeneration != nil {
+		return reader.MCPServerRefreshingRuntimeStatus(ctx, target, server, func(probe context.Context) {
+			// The runtime cancels registered probes when enablement changes.
+			// The snapshot also rejects work registered after the change.
+			if s.mcpProbeSnapshot(false) != *refreshGeneration || probe.Err() != nil {
+				return
+			}
+			if _, err := s.mcpRuntime.MCPServerRuntimeStatus(probe, target, server); err != nil && probe.Err() == nil {
+				slog.WarnContext(
+					probe, "settings: refresh MCP runtime status failed", "error", diagnostics.Redact(err.Error()),
+				)
+			}
+		})
+	}
+	if reader, ok := s.mcpRuntime.(MCPCachedRuntimeProvider); ok {
+		return reader.MCPServerCachedRuntimeStatus(ctx, target, server)
+	}
+	return MCPServerRuntimeStatus{
+		Configured: true,
+		State:      MCPServerRuntimeStateUnknown,
+		Probe:      MCPServerProbeSkipped,
+		Reason:     "not_observed",
+	}, nil
 }
 
 func (s *service) invalidateMCPRuntimeStatus(target mcpauth.Target) {

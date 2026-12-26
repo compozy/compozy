@@ -2,7 +2,6 @@ package session
 
 import (
 	"strings"
-
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -94,11 +93,7 @@ func (s *promptActivitySupervisor) touchWithTool(
 		s.activity.ToolCallID = strings.TrimSpace(toolCallID)
 	}
 	s.activity.IdleSeconds = 0
-	// Every fragment reaches the event database and live watchdog. Only repeated prose snapshots
-	// may wait for the next one-second boundary. Tool transitions and terminal states stay durable.
-	streaming := kind == acp.EventTypeAgentMessage || kind == acp.EventTypeThought
-	save := !streaming || previousKind != kind || clearTool || currentTool != "" || toolCallID != "" ||
-		s.lastStreamSave.IsZero() || now.Before(s.lastStreamSave) || now.Sub(s.lastStreamSave) >= time.Second
+	save := s.shouldSaveActivityLocked(now, previousKind, kind, currentTool, toolCallID, clearTool)
 	if save {
 		s.lastStreamSave = now
 	}
@@ -125,4 +120,14 @@ func (s *promptActivitySupervisor) touchWithTool(
 	if stallState == store.SessionStallStateDetected {
 		s.emitRecoveredMarkerIfNeeded(stallReason)
 	}
+}
+
+// Every fragment reaches the event database and live watchdog. Only repeated prose snapshots
+// may wait for the next one-second boundary. Tool transitions and terminal states stay durable.
+func (s *promptActivitySupervisor) shouldSaveActivityLocked(
+	now time.Time, previousKind, kind, currentTool, toolCallID string, clearTool bool,
+) bool {
+	streaming := kind == acp.EventTypeAgentMessage || kind == acp.EventTypeThought
+	return !streaming || previousKind != kind || clearTool || currentTool != "" || toolCallID != "" ||
+		s.lastStreamSave.IsZero() || now.Before(s.lastStreamSave) || now.Sub(s.lastStreamSave) >= time.Second
 }
