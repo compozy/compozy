@@ -76,7 +76,13 @@ function MarketplaceExtensionManageCard({
 
 /** Summarize the current runtime state and distinguish a supervisor stop from a manual disable. */
 function extensionStatusWord(extension: ExtensionEntry, locale = getLocale()): string {
-  if (!extension.enabled && extension.failure_code === "restart_limit_reached") {
+  if (
+    !extension.enabled &&
+    extension.failure_code === "restart_limit_reached" &&
+    extension.consecutive_failures > 0
+  ) {
+    if (extension.consecutive_failures === 1)
+      return m.marketplace_disabled_after_one_failure({}, { locale });
     return m.marketplace_disabled_after_failures(
       { count: extension.consecutive_failures },
       { locale }

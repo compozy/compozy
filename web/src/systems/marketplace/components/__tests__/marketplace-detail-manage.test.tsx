@@ -461,6 +461,33 @@ describe("Marketplace installed-detail management", () => {
     }
   });
 
+  it.each([
+    [0, "Off", "Desativada"],
+    [1, "Disabled after 1 failure", "Desativada após 1 falha"],
+    [2, "Disabled after 2 failures", "Desativada após 2 falhas"],
+  ] as const)(
+    "Should localize the automatic disable status for %i failures",
+    async (count, english, portuguese) => {
+      const previous = getLocalePreference();
+      try {
+        mocks.extensionEnabled = false;
+        mocks.extensionConsecutiveFailures = count;
+        mocks.supervisorFailure = "Process exited with code 2";
+        await renderDetail(extensionDetailData());
+        const status = () => screen.getByTestId("marketplace-extension-status-word").textContent;
+        expect(status()).toBe(english);
+        act(() => {
+          setLocalePreference("pt-BR");
+        });
+        expect(status()).toBe(portuguese);
+      } finally {
+        act(() => {
+          setLocalePreference(previous);
+        });
+      }
+    }
+  );
+
   it("Should explain an automatic disable and let the operator enable the extension", async () => {
     const user = userEvent.setup();
     mocks.extensionEnabled = false;
