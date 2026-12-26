@@ -1044,7 +1044,6 @@ describe("Closing Browser pages (UT-026)", () => {
   it("reads the entire current list before closing pages from a hidden window", async () => {
     const { closeTab, list, present } = await openPages([first, second], { fresh: true });
     present({ shown: false });
-    const settle = await closeView();
     const last = { ...second, tab_id: "brw_3", position: 3 };
     const pinned = { ...first, pinned: true };
     const reopened = { ...second, life: life + 1 };
@@ -1052,6 +1051,7 @@ describe("Closing Browser pages (UT-026)", () => {
       .mockResolvedValueOnce(browserTabPageFixture([pinned, reopened], { next_cursor: "next" }))
       .mockResolvedValueOnce(browserTabPageFixture([last]))
       .mockResolvedValue(browserTabPageFixture([pinned, reopened]));
+    const settle = await closeView();
     await settle(true);
     await waitFor(() =>
       expect(closeTab).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), {
@@ -1063,6 +1063,23 @@ describe("Closing Browser pages (UT-026)", () => {
     expect(list).toHaveBeenCalledWith(
       expect.objectContaining(scope),
       expect.objectContaining({ cursor: "next", session_id: "" })
+    );
+  });
+
+  it("excludes a new page when the operator opens Browser during the last close", async () => {
+    const { closeTab, list } = await openPages([first]);
+    const settle = await closeView();
+    const reply = createDeferred<ReturnType<typeof browserTabPageFixture>>();
+    list.mockReturnValueOnce(reply.promise);
+    await settle(true);
+    expect(closeTab).not.toHaveBeenCalled();
+    await act(async () => reply.resolve(browserTabPageFixture([first, second])));
+    await waitFor(() =>
+      expect(closeTab).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), {
+        tab_id: first.tab_id,
+        life,
+        window_close: true,
+      })
     );
   });
 

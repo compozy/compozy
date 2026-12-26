@@ -796,10 +796,14 @@ func TestRelay(t *testing.T) {
 	})
 	t.Run("Should reserve event capacity and isolate a stalled subscriber", func(t *testing.T) {
 		t.Parallel()
-		r, s := connect(t, &Hub{})
+		hub := &Hub{EventCapacity: 48}
+		r, s := connect(t, hub)
 		d := attach(t, r, s)
 		events, err := d.SubscribeEvents(t.Context())
 		must(t, err)
+		if cap(events) != hub.EventCapacity {
+			t.Fatalf("Subscriber capacity = %d, want %d.", cap(events), hub.EventCapacity)
+		}
 		event := Envelope{Type: "cdp_event", TabID: "tab", DriverGen: 1, Method: "Network.dataReceived"}
 		for range 2 * cap(events) {
 			must(t, send(t, r, &event))

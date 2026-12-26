@@ -3493,10 +3493,22 @@ func TestBrowserService(t *testing.T) {
 		_, err = m.Get(ctx, a, other.TabID)
 		requireOK(t, err)
 	})
+	t.Run("Should reserve the same share of a smaller driver queue for required events", func(t *testing.T) {
+		t.Parallel()
+		q := eventQueue{capacity: 8}
+		for range 8 {
+			if !q.add(CDPEvent{Method: "Network.dataReceived"}, RuntimeDesktop) {
+				t.Fatal("Telemetry stopped the page.")
+			}
+		}
+		if !q.add(CDPEvent{Method: cdpFetchRequestPaused}, RuntimeDesktop) || len(q.pending) != 5 || q.dropped != 4 {
+			t.Fatal("The queue did not keep the paused request after four telemetry events.")
+		}
+	})
 	t.Run("Should refuse an event that takes the queue over its byte limit", func(t *testing.T) {
 		t.Parallel()
 		var q eventQueue
-		for range driver.EventCapacity {
+		for range driver.DefaultEventCapacity {
 			if !q.add(CDPEvent{Method: cdpFetchRequestPaused}, RuntimeHeadless) {
 				t.Fatal("The queue refused an event below the driver capacity.")
 			}

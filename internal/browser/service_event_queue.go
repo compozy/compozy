@@ -14,20 +14,23 @@ const (
 
 // eventQueue keeps the events of one tab in order while its worker waits for Chromium.
 type eventQueue struct {
-	pending []CDPEvent
-	bytes   int
-	dropped uint64
+	capacity int
+	pending  []CDPEvent
+	bytes    int
+	dropped  uint64
 }
 
 // add reports false when the queue is full. The tab must then close, because a lost event can bypass a guard.
 func (q *eventQueue) add(e CDPEvent, runtime RuntimeKind) bool {
-	if driver.DiscardTelemetry(e.Method, len(q.pending), driver.EventCapacity) {
+	capacity := driver.EventCapacity(q.capacity)
+	if driver.DiscardTelemetry(e.Method, len(q.pending), capacity) {
 		q.dropped++
 		driver.LogTelemetryDrop(string(runtime), q.dropped)
 		return true
 	}
+	// A larger subscription must not postpone the byte limit.
 	if len(q.pending) >= maxQueuedEvents ||
-		len(q.pending) >= driver.EventCapacity && q.bytes+len(e.Params) > maxQueuedEventBytes {
+		len(q.pending) >= min(capacity, driver.DefaultEventCapacity) && q.bytes+len(e.Params) > maxQueuedEventBytes {
 		return false
 	}
 	q.pending = append(q.pending, e)
@@ -48,7 +51,7 @@ func (t *liveTab) queueEvents(ctx context.Context, source <-chan CDPEvent, out c
 	t.mu.Lock()
 	runtime := t.info.Runtime
 	t.mu.Unlock()
-	var q eventQueue
+	q := eventQueue{capacity: cap(source)}
 	for open := true; open || len(q.pending) != 0; {
 		var send chan<- CDPEvent
 		var next CDPEvent

@@ -469,13 +469,14 @@ describe("BrowserWireClient", () => {
     it("stays connected from the close of its window to the close of the tab", async () => {
       const { answer, closeTab, unmount, connected, settle, commands } = await controlledPage();
       const windowClose = createDeferred<boolean>();
-      act(() => commands.closeWithWindow([tab], windowClose.promise));
+      const closed = commands.closeWithWindow([tab], windowClose.promise);
       unmount();
       expect(closeTab).not.toHaveBeenCalled();
       await settle(() => windowClose.resolve(true));
       expect(closeTab).toHaveBeenCalledOnce();
       expect(connected()).toBe(true);
       await settle(() => answer.resolve(undefined));
+      await expect(closed).resolves.toBe(true);
       expect(connected()).toBe(false);
     });
 

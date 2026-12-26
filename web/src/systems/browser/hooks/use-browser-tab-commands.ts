@@ -216,7 +216,7 @@ async function closeBrowserTabs(
     if (unshown.length) {
       toastFailures(unshown, () => {
         const remaining = unshown.map(failure => failure.tab);
-        if (personal) void closePersonalPages(client, scope, onAsk, { remaining });
+        if (personal) void closePersonalPages(client, scope, onAsk, remaining);
         else void closeBrowserTabs(client, scope, remaining, { onAsk, leaving });
       });
     }
@@ -256,21 +256,11 @@ export function answerWindowClose(
   const close = browserTabViewStore.getSnapshot().context.heldCloses[key];
   if (!close || close.prompt !== windowClosePrompt(scope, tab)) return;
   browserTabViewStore.trigger.windowCloseAnswered({ key });
-  if (leave) void closePersonalPages(client, scope, onAsk, { remaining: close.remaining });
+  if (leave) void closePersonalPages(client, scope, onAsk, close.remaining);
 }
 
-interface PersonalClose {
-  known?: readonly BrowserTab[];
-  remaining?: readonly Pick<BrowserTab, "tab_id" | "life">[];
-}
-
-/** A hidden view can miss a pin, and a new view can have only the first page of the list. */
-async function closePersonalPages(
-  client: QueryClient,
-  scope: BrowserScope,
-  onAsk: ShowTab | undefined,
-  { known, remaining }: PersonalClose
-) {
+/** Read every part of the list. A hidden window can have no data or an old pin. */
+async function windowPages(scope: BrowserScope) {
   const pages = new Map<string, BrowserTab>();
   const cursors = new Set<string>();
   let cursor = "";
@@ -280,23 +270,33 @@ async function closePersonalPages(
       cursors.add(cursor);
       const page = await browserApi.list(scope, { cursor, limit: 100, session_id: "" });
       // Older daemons ignore the query parameter and would close a protected page.
-      if (!page.window_close) return false;
+      if (!page.window_close) return null;
       for (const tab of page.tabs ?? []) pages.set(tab.tab_id, tab);
       cursor = page.next_cursor ?? "";
     } while (cursor);
   } catch {
     toast.error(m.browser_tabs_could_not_load({}, { locale: getLocale() }));
-    return false;
+    return null;
   }
+  return [...pages.values()];
+}
+
+/** The list can shrink after admission. New pages and new lifetimes never join the close. */
+async function closePersonalPages(
+  client: QueryClient,
+  scope: BrowserScope,
+  onAsk: ShowTab | undefined,
+  admitted: readonly Pick<BrowserTab, "tab_id" | "life">[],
+  snapshot?: readonly BrowserTab[]
+) {
+  const pages = snapshot ?? (await windowPages(scope));
+  if (!pages) return false;
   const { closed } = browserTabViewStore.getSnapshot().context;
-  const open = [...pages.values()].filter(tab => !browserTabHidden(closed, scope, tab));
-  // A reopened page has a new life. A prompt can resume only the original set.
-  const lives = new Map((remaining ?? known ?? []).map(tab => [tab.tab_id, tab.life]));
-  const personal = open.filter(tab => {
-    if (remaining && !lives.has(tab.tab_id)) return false;
-    if (lives.has(tab.tab_id) && lives.get(tab.tab_id) !== tab.life) return false;
-    return closesWithBrowser(tab, scope.workspaceId);
-  });
+  const open = pages.filter(tab => !browserTabHidden(closed, scope, tab));
+  const lives = new Map(admitted.map(tab => [tab.tab_id, tab.life]));
+  const personal = open.filter(
+    tab => lives.get(tab.tab_id) === tab.life && closesWithBrowser(tab, scope.workspaceId)
+  );
   const closedAll = await closeBrowserTabs(client, scope, personal, {
     leaving: true,
     personal: true,
@@ -355,14 +355,17 @@ export function useBrowserTabCommands({ workspaceId, computerId, profile }: Brow
   return {
     closeTabs: (tabs: readonly BrowserTab[], onAsk?: ShowTab) =>
       void closeBrowserTabs(client, scope, tabs, { onAsk }),
-    /** Hold stream control while the window closes. Only the complete current list can authorize a close. */
+    windowPages: () => windowPages(scope),
+    /** Hold stream control while the window closes. A cached page keeps its original lifetime. */
     closePersonalPages: (
       known: readonly BrowserTab[],
       window: Promise<boolean>,
-      onAsk: ShowTab
+      onAsk: ShowTab,
+      snapshot?: readonly BrowserTab[]
     ) => {
+      const admitted = snapshot ? [...snapshot, ...known] : known;
       const pending: Promise<boolean> = window
-        .then(last => last && closePersonalPages(client, scope, onAsk, { known }))
+        .then(last => last && closePersonalPages(client, scope, onAsk, admitted, snapshot))
         .finally(() => unanswered.delete(pending));
       unanswered.set(pending, normalizeComputerId(scope.computerId));
       for (const tab of known) pageCloses(browserTabKey(scope, tab.tab_id), pending);

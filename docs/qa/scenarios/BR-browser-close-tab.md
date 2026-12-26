@@ -53,6 +53,7 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
     Interrupt the list request. Verify that all pages remain open and that Browser shows one error.
     Pin a page after the list response. Verify that the daemon keeps that page and closes the other personal pages.
     Reopen before the request finishes. Verify that the window shows the pinned page and no older page returns.
+    Open Browser again while the close is pending. Open a new page. Verify that the previous close keeps the new page.
     Use a computer without window close support. Verify that its pages stay open.
 13. Open a read-only view. Verify that the keyboard shortcut sends no close request.
 

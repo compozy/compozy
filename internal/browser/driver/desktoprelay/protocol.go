@@ -396,7 +396,7 @@ func (e *Envelope) checkCertificate() error {
 }
 
 func (d *Driver) releaseOverflow(ctx context.Context) error {
-	slog.WarnContext(ctx, "The desktop Browser event queue is full.", "capacity", driver.EventCapacity)
+	slog.WarnContext(ctx, "The desktop Browser event queue is full.", "capacity", d.relay.eventCapacity)
 	return d.send(ctx, &Envelope{Type: envelopeRelease})
 }
 

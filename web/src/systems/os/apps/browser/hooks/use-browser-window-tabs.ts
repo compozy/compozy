@@ -253,7 +253,7 @@ export function useBrowserWindowTabs({
     else select(next.tab_id);
   }
 
-  const onWindowClose = useEffectEvent((closed: Promise<boolean>) => {
+  const onWindowClose = useEffectEvent(async (closed: Promise<boolean>) => {
     // The last-page shortcut already owns its close. A session keeps its pages for the agent.
     if (
       leaving.current ||
@@ -268,7 +268,11 @@ export function useBrowserWindowTabs({
       const active = cachedBrowserTab(client, scope, activeTabId);
       if (active) pages.push(active);
     }
-    const empty = commands.closePersonalPages(pages, closed, returnWindow);
+    // An incomplete window needs a full list before it can close. A complete visible
+    // window can close at once and check its original pages in the background.
+    const snapshot = visible && list.ready ? undefined : await commands.windowPages();
+    if (snapshot === null) return;
+    const empty = commands.closePersonalPages(pages, closed, returnWindow, snapshot);
     void closed.then(last => {
       if (last)
         browserWindowsStore.trigger.browserClosed({

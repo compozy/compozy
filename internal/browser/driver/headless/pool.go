@@ -26,6 +26,7 @@ type Profile struct {
 }
 
 type Config struct {
+	EventCapacity       int
 	RenderDensity       int
 	LaunchConfig        func() LaunchConfig
 	Installer           *Installer
@@ -152,6 +153,7 @@ func (p *Pool) Open(ctx context.Context, profile Profile) (*Driver, error) {
 	if err != nil {
 		return nil, errors.Join(err, p.release(key, proc, true))
 	}
+	driver.eventCapacity = p.cfg.EventCapacity
 	driver.release = func() error { return p.release(key, proc, false) }
 	return driver, nil
 }

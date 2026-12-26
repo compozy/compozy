@@ -3,8 +3,16 @@ package driver
 
 import "log/slog"
 
-// EventCapacity keeps one burst of page events while the tab worker handles earlier requests.
-const EventCapacity = 256
+// DefaultEventCapacity holds one burst while the worker handles earlier requests.
+const DefaultEventCapacity = 256
+
+// EventCapacity reserves room for both telemetry and required page events.
+func EventCapacity(configured int) int {
+	if configured < 2 {
+		return DefaultEventCapacity
+	}
+	return configured
+}
 
 // Keep capacity for guard decisions, input fences and document changes.
 // Network start and completion events must stay paired.

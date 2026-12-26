@@ -23,17 +23,21 @@ export function browserWindowCloseMemory(read: {
     guard: async targets => {
       closing = targets;
       at = Date.now();
+      const preparing: Promise<void>[] = [];
       for (const window of targets) {
         const key = browserOf(window);
         if (key === null || pending.has(key)) continue;
         const close = browserWindowCommands(window.id)?.closeWithWindow;
         if (!close) continue;
-        close(
-          new Promise<boolean>(resolve => {
-            pending.set(key, resolve);
-          })
+        preparing.push(
+          close(
+            new Promise<boolean>(resolve => {
+              pending.set(key, resolve);
+            })
+          )
         );
       }
+      await Promise.all(preparing);
       return true;
     },
     settled: closed => {

@@ -1515,6 +1515,7 @@
     "Only tabs that the caller created": "Somente as abas criadas pelo solicitante",
     "Page state": "Estado da página",
     "Requester home session": "Sessão de origem do solicitante",
+    "Close only an unprotected personal page when its last window closes. Requires life.": "Ao fechar a última janela, feche a página somente se ela for pessoal e estiver sem proteção. Exige o parâmetro life.",
     "Tab lifetime at the time of selection": "Tempo de vida da aba no momento da seleção",
     "Workspace identifier": "Identificador do workspace",
     "Adapter status after the action": "Status do adapter após a ação",
