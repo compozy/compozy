@@ -57,7 +57,7 @@ func renderAgentDiagnostics(items []contract.AgentDiagnosticPayload, format Outp
 		rows = append(rows, []string{item.Path, item.ErrorKind, item.Message})
 	}
 	if format == OutputToon {
-		return renderToonArray("diagnostics", []string{"path", "error_kind", "message"}, rows)
+		return renderToonArray("diagnostics", []string{cliPathKey, "error_kind", clientMessageKey}, rows)
 	}
-	return renderHumanTable("Diagnostics", []string{"Path", "Code", "Message"}, rows)
+	return renderHumanTable("Diagnostics", []string{"Path", cliCodeValue, "Message"}, rows)
 }

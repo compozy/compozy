@@ -179,22 +179,23 @@ func docText(text string) string {
 }
 
 func (pt toolDocLanguage) pages(groups []toolReferenceGroup) ([]generatedArtifact, error) {
-	base := filepath.Join("packages/site/content", pt.text("docs", "docs-pt-BR"), "tools/reference")
+	base := filepath.Join("packages", "site", "content", pt.text("docs", "docs-pt-BR"), "tools", "reference")
 	var artifacts []generatedArtifact
 	title := pt.text("Native tools", "Ferramentas nativas")
-	index := toolReferenceHeader(title, pt.text(
+	var index strings.Builder
+	index.WriteString(toolReferenceHeader(title, pt.text(
 		"Find a native tool by its toolset. Inspect its input fields and approval policy.",
 		"Encontre uma ferramenta nativa pelo conjunto. Consulte as entradas e as regras de aprovação.",
-	))
-	index += pt.text(
+	)))
+	index.WriteString(pt.text(
 		"A tool can belong to more than one toolset. Use `compozy tool list` to see what your session can call.",
 		"Uma ferramenta pode pertencer a vários conjuntos. Use `compozy tool list` para consultar as ferramentas disponíveis na sessão.",
-	) + "\n\n"
+	) + "\n\n")
 	slugs := []string{"index"}
 	for i := range groups {
 		group := &groups[i]
 		slugs = append(slugs, group.slug)
-		index += "- [" + pt.title(group) + "](/docs/tools/reference/" + group.slug + ")\n"
+		fmt.Fprintf(&index, "- [%s](/docs/tools/reference/%s)\n", pt.title(group), group.slug)
 		artifacts = append(
 			artifacts,
 			generatedArtifact{path: filepath.Join(base, group.slug+".mdx"), content: []byte(pt.referencePage(group))},
@@ -204,7 +205,7 @@ func (pt toolDocLanguage) pages(groups []toolReferenceGroup) ([]generatedArtifac
 	if err != nil {
 		return nil, fmt.Errorf("encode tool reference navigation: %w", err)
 	}
-	return append(artifacts, generatedArtifact{path: filepath.Join(base, "index.mdx"), content: []byte(index)},
+	return append(artifacts, generatedArtifact{path: filepath.Join(base, "index.mdx"), content: []byte(index.String())},
 		generatedArtifact{path: filepath.Join(base, "meta.json"), content: meta}), nil
 }
 

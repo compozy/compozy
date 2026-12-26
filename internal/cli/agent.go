@@ -337,9 +337,11 @@ func agentBundle(record *AgentRecord) outputBundle {
 					"fallback_chain_override", chainFields, agentFallbackChainToonRows(chain),
 				)
 			}
-			return renderHumanBlocks(header, renderToonArray(
-				"fallback_chain", chainFields, agentFallbackChainToonRows(item.FallbackChain),
-			), overrideChain, renderAgentEnvironment(item, OutputToon), renderAgentDiagnostics(item.Diagnostics, OutputToon)), nil
+			chain := renderToonArray("fallback_chain", chainFields, agentFallbackChainToonRows(item.FallbackChain))
+			return renderHumanBlocks(header, chain, overrideChain,
+				renderAgentEnvironment(item, OutputToon),
+				renderAgentDiagnostics(item.Diagnostics, OutputToon),
+			), nil
 		},
 	}
 }

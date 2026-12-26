@@ -96,13 +96,7 @@ func runWithAllPaths(
 		}
 		return writeSDKClient(sdkClientPathFor(openapiPath))
 	case "sdk-samples":
-		if checkOnly {
-			if err := checkSDKSamples(openapiPath); err != nil {
-				return err
-			}
-			return checkSDKSampleMethods(filepath.Dir(filepath.Dir(openapiPath)))
-		}
-		return writeSDKSamples(openapiPath)
+		return runSDKSamples(openapiPath, checkOnly)
 	case "browser-wire":
 		return runBrowserWire(ctx, browserWirePathFor(openapiPath), checkOnly)
 	case "loop-enums", "terminal-wire":
@@ -132,6 +126,16 @@ func runWithAllPaths(
 	default:
 		return fmt.Errorf("unknown codegen target %q", args[0])
 	}
+}
+
+func runSDKSamples(openapiPath string, checkOnly bool) error {
+	if checkOnly {
+		if err := checkSDKSamples(openapiPath); err != nil {
+			return err
+		}
+		return checkSDKSampleMethods(filepath.Dir(filepath.Dir(openapiPath)))
+	}
+	return writeSDKSamples(openapiPath)
 }
 
 func writeOpenAPI(ctx context.Context, path string) error {
