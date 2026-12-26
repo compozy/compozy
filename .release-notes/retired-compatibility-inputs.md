@@ -20,5 +20,5 @@ type: breaking
 - Update `window_manager.stack.grouped`, `window_manager.stack.ungrouped`, and `window_manager.stack.activated` hooks to `window_manager.tab.split`, `window_manager.tab.unsplit`, and `window_manager.tab.activated`.
 - Use `automations` for `jobs` and `triggers`. Update palette IDs to `app.open.automations` and `palette.view.automations`.
 - Change `/jobs/<id>` and `/triggers/<id>` links to `/automations/jobs/<id>` and `/automations/triggers/<id>`.
-- Jobs and Triggers shortcuts now open Automations. Each command keeps one global shortcut. Additional global shortcuts work inside the app.
+- Jobs and Triggers shortcuts now open Automations. Each command keeps one global shortcut. Additional shortcuts work inside the app if their keys are free. Existing local bindings take priority. The original settings file stays intact.
 - Saved layouts and config files still load. The loader maps the old floating policy to `tab` and keeps retired shortcuts inactive.

@@ -13,7 +13,7 @@ func migrateLayoutApps(document LayoutDocument) LayoutDocument {
 	if document.Version == SnapshotVersion {
 		found := false
 		for _, window := range document.Windows {
-			if _, retired := RetiredApp(window.App); retired || window.App == "automations" {
+			if _, retired := RetiredApp(window.App); retired || window.App == automationsApp {
 				found = true
 				break
 			}

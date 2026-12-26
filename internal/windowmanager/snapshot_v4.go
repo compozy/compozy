@@ -9,6 +9,12 @@ import (
 	"github.com/compozy/compozy/internal/retired"
 )
 
+const (
+	automationsApp     = "automations"
+	retiredJobsApp     = "jobs"
+	retiredTriggersApp = "triggers"
+)
+
 // RetiredTaskApp reports whether app is a retired Task/Scheduler surface mapped to session.
 func RetiredTaskApp(app string) (string, bool) {
 	return retired.Lookup(retired.App, app)
@@ -17,8 +23,8 @@ func RetiredTaskApp(app string) (string, bool) {
 // RetiredApp remains part of the lossless stored-snapshot migration.
 func RetiredApp(app string) (string, bool) {
 	switch app {
-	case "jobs", "triggers":
-		return "automations", true
+	case retiredJobsApp, retiredTriggersApp:
+		return automationsApp, true
 	default:
 		if replacement, ok := RetiredTaskApp(app); ok {
 			return replacement, true
@@ -29,7 +35,7 @@ func RetiredApp(app string) (string, bool) {
 
 func RewriteRetiredAppRoute(app string, route RouteIntent) RouteIntent {
 	replacement, isRetired := RetiredApp(app)
-	if !isRetired && app != "automations" {
+	if !isRetired && app != automationsApp {
 		return route
 	}
 	if replacement == "session" {
@@ -37,7 +43,7 @@ func RewriteRetiredAppRoute(app string, route RouteIntent) RouteIntent {
 	}
 	// An Automations window can retain both Jobs and Triggers in its navigation history.
 	app, _, _ = strings.Cut(strings.TrimPrefix(route.Pathname, "/"), "/")
-	if app != "jobs" && app != "triggers" {
+	if app != retiredJobsApp && app != retiredTriggersApp {
 		return route
 	}
 	prefix := "/" + app
@@ -48,7 +54,7 @@ func RewriteRetiredAppRoute(app string, route RouteIntent) RouteIntent {
 			route.Search = RouteSearch{}
 		}
 		start := `"schedule"`
-		if app == "triggers" {
+		if app == retiredTriggersApp {
 			start = `"event"`
 			if event, exists := route.Search["event"]; exists {
 				if _, hasQuery := route.Search["q"]; !hasQuery {
@@ -89,7 +95,7 @@ func MigrateSnapshotV4(encoded []byte) (SnapshotV5, error) {
 }
 
 func rewriteRetiredWindow(window Window) Window {
-	if replacement, retired := RetiredApp(window.App); retired || window.App == "automations" {
+	if replacement, retired := RetiredApp(window.App); retired || window.App == automationsApp {
 		window.Route = RewriteRetiredAppRoute(window.App, window.Route)
 		for i, route := range window.NavStack {
 			window.NavStack[i] = RewriteRetiredAppRoute(window.App, route)
