@@ -165,8 +165,9 @@ func (m *Manager) restorePlanLocked(
 	ctx context.Context,
 	cp store.SessionCheckpoint,
 ) (sessioncheckpoint.RestorePlan, error) {
-	var skipped, rules []string
-	if json.Unmarshal([]byte(cp.SkippedPathsJSON), &skipped) != nil ||
+	var rules []string
+	skipped, err := m.checkpoints.shadow.ReadSkippedPaths(ctx, cp.CheckoutRoot, cp.SkippedPathsJSON)
+	if err != nil ||
 		json.Unmarshal([]byte(cp.BaselineIgnoreRulesJSON), &rules) != nil {
 		return sessioncheckpoint.RestorePlan{}, ErrRewindSkippedPathConflict
 	}
@@ -175,6 +176,7 @@ func (m *Manager) restorePlanLocked(
 		ctx,
 		cp.CheckoutRoot,
 		cp.BaselineTreeOID,
+		cp.HeadSHA,
 		skipped,
 		rules,
 		opts,

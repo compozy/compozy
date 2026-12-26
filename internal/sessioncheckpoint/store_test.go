@@ -18,9 +18,10 @@ import (
 )
 
 type fixture struct {
-	t     *testing.T
-	root  string
-	store *Store
+	t       *testing.T
+	root    string
+	store   *Store
+	options CaptureOptions
 }
 
 func newFixture(t *testing.T) fixture {
@@ -97,7 +98,7 @@ func (f fixture) remove(name string) {
 func (f fixture) capture(subdir string) CaptureResult {
 	f.t.Helper()
 	ref := BaselineRef("session:one", "msg/one")
-	result, err := f.store.CaptureBaseline(f.t.Context(), filepath.Join(f.root, subdir), ref, CaptureOptions{})
+	result, err := f.store.CaptureBaseline(f.t.Context(), filepath.Join(f.root, subdir), ref, f.options)
 	if err != nil || result.UnavailableReason != "" || result.TreeOID == "" || result.RefName != ref {
 		f.t.Fatalf("baseline = %+v, error = %v", result, err)
 	}
@@ -115,8 +116,8 @@ func (f fixture) lock(base CaptureResult) func() {
 
 func (f fixture) plan(base CaptureResult) RestorePlan {
 	f.t.Helper()
-	plan, err := f.store.DiffWorkingTreeToBaseline(f.t.Context(), base.CheckoutRoot, base.TreeOID,
-		base.SkippedPaths, base.BaselineIgnoreRules, CaptureOptions{})
+	plan, err := f.store.DiffWorkingTreeToBaseline(f.t.Context(), base.CheckoutRoot, base.TreeOID, base.HeadSHA,
+		base.SkippedPaths, base.BaselineIgnoreRules, f.options)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -140,6 +141,38 @@ func (f fixture) restore(plan RestorePlan) {
 
 func TestStore(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep stage durations when the pin fails and publish only the next capture", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("file", "one")
+		f.commit()
+		result, err := f.store.CaptureBaseline(t.Context(), f.root, "invalid", CaptureOptions{})
+		if err == nil || err.Error() != "checkpoint ref must start with refs/compozy/" ||
+			result.TreeOID != "" || result.RefName != "" ||
+			result.Stats.Discovery <= 0 || result.Stats.Seed <= 0 || result.Stats.Inventory <= 0 || result.Stats.Pin <= 0 {
+			t.Fatalf("failed capture = %+v, %v", result, err)
+		}
+		f.write("file", "two")
+		next := f.capture("")
+		if got := f.git(f.store.shadow(f.root).dir, "show", next.RefName+":file"); got != "two" {
+			t.Fatalf("published stale contents: %q", got)
+		}
+	})
+
+	t.Run("Should preserve attribute triples across arbitrary pipe boundaries", func(t *testing.T) {
+		t.Parallel()
+		out := attributeWriter{verify: make(map[string]bool)}
+		data := "a\x00text\x00unset\x00b\x00custom\x00set\x00dir/c\x00working-tree-encoding\x00UTF-16\x00"
+		for i := range len(data) {
+			if n, err := out.Write([]byte{data[i]}); err != nil || n != 1 {
+				t.Fatalf("attribute write = %d, %v", n, err)
+			}
+		}
+		if len(out.verify) != 1 || !out.verify["dir/c"] {
+			t.Fatalf("raw byte checks = %v", out.verify)
+		}
+	})
+
 	t.Run("Should reuse a staged deletion and refresh the tree when the file returns", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
@@ -668,6 +701,50 @@ func TestSeed(t *testing.T) {
 		},
 	)
 
+	t.Run("Should seed both checkouts while a private tree write occupies its own slot", func(t *testing.T) {
+		t.Parallel()
+		first, second := newFixture(t), newFixture(t)
+		first.write("a", "initial")
+		first.commit()
+		first.capture("")
+		first.write("a", "new head")
+		first.commit()
+		second.write("b", "other checkout")
+		second.commit()
+
+		dir := first.store.shadow(first.root).dir
+		done := first.store.seeds.startTree(dir, func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		})
+		if done == nil {
+			t.Fatal("private write did not start")
+		}
+		t.Cleanup(func() {
+			if err := first.store.Shutdown(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+			err := testutil.Receive(t, "private write shutdown", time.Second, done)
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("private write after shutdown = %v", err)
+			}
+		})
+		if first.store.seeds.startTree(first.store.shadow(second.root).dir, func(context.Context) error {
+			return nil
+		}) != nil {
+			t.Fatal("a second background write used the occupied slot")
+		}
+		for _, root := range []string{second.root, first.root} {
+			result, err := capture(first, root)
+			if err != nil || result.TreeOID != first.git(root, "rev-parse", "HEAD:") {
+				t.Fatalf("capture during private write = %+v, %v", result, err)
+			}
+		}
+		if !first.store.seeds.active(dir) {
+			t.Fatal("seed completion removed the private write from GC protection")
+		}
+	})
+
 	t.Run("Should back off after a failure and cancel an import on shutdown", func(t *testing.T) {
 		t.Parallel()
 		store := NewStore(t.TempDir())
@@ -822,6 +899,37 @@ func TestSeed(t *testing.T) {
 		}
 		if f.store.shadow(f.root).hasTree(t.Context(), base.TreeOID) {
 			t.Fatal("collection kept unused objects after the import")
+		}
+	})
+
+	t.Run("Should collect abandoned capture files after a restart", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("a", "original")
+		f.commit()
+		f.capture("")
+		dir := f.store.shadow(f.root).dir
+		scratch, err := os.MkdirTemp(dir, captureScratch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(scratch, "0"), []byte("private copy"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		canceled, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := removeAbandonedCaptures(canceled, dir); !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled cleanup = %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(scratch, "0")); err != nil {
+			t.Fatalf("canceled cleanup removed a private file: %v", err)
+		}
+		reopened := NewStore(f.store.dir)
+		if err := reopened.Prune(t.Context(), 24*time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(scratch); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("abandoned capture survived the sweep: %v", err)
 		}
 	})
 

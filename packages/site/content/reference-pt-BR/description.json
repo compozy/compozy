@@ -403,10 +403,7 @@
     "Learned route ID": "ID da rota aprendida",
     "Route removed": "Rota removida",
     "Update setup started": "Configuração de atualização iniciada",
-    "Capture window for cpu, mutex and block only; snapshot profiles reject this parameter": "Janela de captura apenas para cpu, mutex e block. Perfis de snapshot rejeitam este parâmetro",
-    "Raw gzip-compressed pprof protobuf": "Protobuf bruto do pprof compactado com gzip",
     "daemon_profile_invalid: unsupported kind or duration": "daemon_profile_invalid. Tipo ou duração sem suporte",
-    "profile_busy: CPU or contention capture already active": "profile_busy. Já existe uma captura de CPU ou contenção em andamento",
     "profile_failed: capture canceled or failed": "profile_failed. A captura falhou ou foi cancelada",
     "Comma-separated probe ids or categories to include": "IDs ou categorias de sondas a incluir, separados por vírgula",
     "Comma-separated probe ids or categories to exclude": "IDs ou categorias de sondas a excluir, separados por vírgula",
@@ -1546,5 +1543,10 @@
     "Return calls that started before this RFC 3339 time": "Retornar chamadas que começaram antes deste horário RFC 3339",
     "Session or workspace not found": "Sessão ou workspace não encontrado",
     "Agent instances are unavailable": "As instâncias de agente estão indisponíveis",
-    "Agent or profile not found": "Agente ou perfil não encontrado"
+    "Agent or profile not found": "Agente ou perfil não encontrado",
+    "Capture window for cpu, mutex, block and trace only": "Janela de captura apenas para cpu, mutex, block e trace",
+    "Go execution trace or gzip-compressed pprof protobuf": "Trace de execução do Go ou protobuf do pprof compactado com gzip",
+    "Invalid performance batch": "Lote de desempenho inválido",
+    "Sign in required": "É necessário entrar na conta",
+    "profile_busy: CPU, trace or contention capture already active": "profile_busy. Já existe uma captura de CPU, trace ou contenção em andamento"
 }

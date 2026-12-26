@@ -7,6 +7,21 @@ import (
 	"time"
 )
 
+// ProviderAuthProbeResponse is a daemon API value.
+type ProviderAuthProbeResponse struct {
+	Provider   string                    `json:"provider"`
+	AuthStatus ProviderAuthStatusPayload `json:"auth_status"`
+	Probe      *ProviderAuthProbeResult  `json:"probe,omitzero"`
+}
+
+// ProviderAuthProbeResult is a daemon API value.
+type ProviderAuthProbeResult struct {
+	ExitCode   int    `json:"exit_code"`
+	Stdout     string `json:"stdout,omitempty"`
+	Stderr     string `json:"stderr,omitempty"`
+	DurationMs int64  `json:"duration_ms"`
+}
+
 // ProviderAuthStatusPayload is a daemon API value.
 type ProviderAuthStatusPayload struct {
 	Mode        string                         `json:"mode"`
@@ -428,12 +443,4 @@ type QuietCheckInsResponse struct {
 	CalledModelTotal int64                `json:"called_model_total"`
 	UnknownTotal     int64                `json:"unknown_total"`
 	Agents           []QuietCheckAgent    `json:"agents"`
-}
-
-// QuietCheckSource is a daemon API value.
-type QuietCheckSource struct {
-	SourceID      string `json:"source_id"`
-	Items         int64  `json:"items"`
-	Error         *Error `json:"error,omitempty"`
-	LastSuccessAt string `json:"last_success_at,omitempty"`
 }

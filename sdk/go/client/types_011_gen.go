@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// ExtensionCommandsResponse is a daemon API value.
+type ExtensionCommandsResponse struct {
+	Commands []ExtensionCommandPayload      `json:"commands"`
+	Groups   []ExtensionCommandGroupPayload `json:"groups"`
+}
+
 // ExtensionComponent is a daemon API value.
 type ExtensionComponent struct {
 	ID          string                   `json:"id"`
@@ -436,13 +442,4 @@ type FileContentResponse struct {
 	Sensitive   bool            `json:"sensitive,omitzero"`
 	Truncated   bool            `json:"truncated"`
 	Revision    string          `json:"revision,omitempty"`
-}
-
-// FileEntriesResponse is a daemon API value.
-type FileEntriesResponse struct {
-	Root              FileRootPayload    `json:"root"`
-	Path              string             `json:"path"`
-	Entries           []FileEntryPayload `json:"entries"`
-	Truncated         bool               `json:"truncated"`
-	StatusUnavailable bool               `json:"status_unavailable,omitzero"`
 }

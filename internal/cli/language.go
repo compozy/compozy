@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/uilocale"
@@ -173,6 +174,9 @@ func humanCLIErrorText(err error) string {
 	}
 	contextErr, ok := errors.AsType[*cliContextError](err)
 	if !ok {
+		if message, ok := humanObservabilityErrorText(err); ok {
+			return message
+		}
 		for _, stop := range []error{context.DeadlineExceeded, context.Canceled} {
 			if errors.Is(err, stop) && err.Error() == stop.Error() {
 				return humanLabel(stop.Error())
@@ -204,6 +208,15 @@ func humanCLIErrorText(err error) string {
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+func humanObservabilityErrorText(err error) (string, bool) {
+	problem, ok := errors.AsType[compozyconfig.ObservabilitySettingError](err)
+	if !ok {
+		return "", false
+	}
+	prefix, ok := strings.CutSuffix(err.Error(), problem.Error())
+	return prefix + humanLabel(problem.Error()), ok
 }
 
 func humanNumber(value int64) string {

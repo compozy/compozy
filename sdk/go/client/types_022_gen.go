@@ -2,7 +2,30 @@
 
 package client
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
+
+// PatchLocalComputerRequest is a daemon API value.
+type PatchLocalComputerRequest struct {
+	RunAgents           *bool `json:"run_agents,omitempty"`
+	LoadBalancing       *bool `json:"load_balancing,omitempty"`
+	LoadBalancingWeight *int  `json:"load_balancing_weight,omitempty"`
+}
+
+// PatchLoopRequest is a daemon API value.
+type PatchLoopRequest struct {
+	ExpectedVersion *int                   `json:"expected_version,omitzero"`
+	Definition      LoopDefinitionDocument `json:"definition"`
+}
+
+// PatchOp is a daemon API value.
+type PatchOp struct {
+	Op    string          `json:"op"`
+	Path  string          `json:"path"`
+	Value json.RawMessage `json:"value,omitempty"`
+}
 
 // PendingInteractionPayload is a daemon API value.
 type PendingInteractionPayload struct {
@@ -423,18 +446,3 @@ type ProviderAdapterResponse struct {
 
 // ProviderAdapterState is a daemon API value.
 type ProviderAdapterState string
-
-// ProviderAuthProbeResponse is a daemon API value.
-type ProviderAuthProbeResponse struct {
-	Provider   string                    `json:"provider"`
-	AuthStatus ProviderAuthStatusPayload `json:"auth_status"`
-	Probe      *ProviderAuthProbeResult  `json:"probe,omitzero"`
-}
-
-// ProviderAuthProbeResult is a daemon API value.
-type ProviderAuthProbeResult struct {
-	ExitCode   int    `json:"exit_code"`
-	Stdout     string `json:"stdout,omitempty"`
-	Stderr     string `json:"stderr,omitempty"`
-	DurationMs int64  `json:"duration_ms"`
-}

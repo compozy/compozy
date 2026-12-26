@@ -8330,6 +8330,53 @@ func TestDaemonStatusProjectsWorkspaceSkills(t *testing.T) {
 	})
 }
 
+type checkpointDoctorSessions struct {
+	testutil.StubSessionManager
+	attempts, failures int
+}
+
+func (m *checkpointDoctorSessions) CheckpointCaptureCounts() (int, int) {
+	return m.attempts, m.failures
+}
+
+func TestDoctorCheckpointCapture(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name               string
+		attempts, failures int
+		warn               bool
+	}{
+		{"Should ignore a short burst", 9, 9, false},
+		{"Should ignore a minority of failed attempts", 11, 5, false},
+		{"Should warn when half of ten attempts fail", 10, 5, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			source := &checkpointDoctorSessions{attempts: tc.attempts, failures: tc.failures}
+			fixture := newHandlerFixture(
+				t,
+				&source.StubSessionManager,
+				okStatusObserver(),
+				testutil.StubWorkspaceService{},
+			)
+			fixture.Handlers.Sessions = source
+			response := performRequest(t, fixture.Engine, http.MethodGet, "/doctor?only=runtime.checkpoints", nil)
+			var payload contract.DoctorPayload
+			decodeJSON(t, response.Body.Bytes(), &payload)
+			if response.Code != http.StatusOK || (len(payload.Items) != 0) != tc.warn {
+				t.Fatalf("checkpoint report = %d, %+v", response.Code, payload)
+			}
+			if tc.warn {
+				item := payload.Items[0]
+				if item.ID != "runtime.checkpoints" || item.Severity != contract.SeverityWarn ||
+					fmt.Sprint(item.Evidence["failures"]) != "5" || fmt.Sprint(item.Evidence["attempts"]) != "10" {
+					t.Fatalf("checkpoint warning = %+v", item)
+				}
+			}
+		})
+	}
+}
+
 type subprocessHealthSessionManager struct {
 	testutil.StubSessionManager
 	snapshots []session.SubprocessHealthSnapshot

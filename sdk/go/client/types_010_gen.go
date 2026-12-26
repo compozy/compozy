@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// Diagnostic is a daemon API value.
+type Diagnostic struct {
+	Code    string `json:"code"`
+	Path    string `json:"path,omitempty"`
+	Message string `json:"message"`
+}
+
 // DiagnosticItem is a daemon API value.
 type DiagnosticItem struct {
 	ID               string         `json:"id"`
@@ -440,10 +447,4 @@ type ExtensionCommandPayload struct {
 	Flags            []CommandFlag `json:"flags"`
 	RiskClass        RiskClass     `json:"risk_class"`
 	ApprovalRequired bool          `json:"approval_required"`
-}
-
-// ExtensionCommandsResponse is a daemon API value.
-type ExtensionCommandsResponse struct {
-	Commands []ExtensionCommandPayload      `json:"commands"`
-	Groups   []ExtensionCommandGroupPayload `json:"groups"`
 }

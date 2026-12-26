@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+// HostResourcesResponse is a daemon API value.
+type HostResourcesResponse struct {
+	CPUCount     int       `json:"cpu_count"`
+	CPUUtil      *float64  `json:"cpu_util"`
+	MemTotal     *uint64   `json:"mem_total"`
+	MemAvailable *uint64   `json:"mem_available"`
+	SampledAt    time.Time `json:"sampled_at"`
+}
+
 // HostedPeer is a daemon API value.
 type HostedPeer struct {
 	ComputerID ComputerID `json:"computer_id"`
@@ -432,18 +441,4 @@ type LoginImportRequest struct {
 	KeepInSync      *bool                   `json:"keep_in_sync,omitempty"`
 	PromptAnnounced bool                    `json:"prompt_announced,omitempty"`
 	LoginRequest    *LoginImportRequestLink `json:"login_request,omitempty"`
-}
-
-// LoginImportRequestLink is a daemon API value.
-type LoginImportRequestLink struct {
-	WorkspaceID string `json:"workspace_id"`
-	TabID       string `json:"tab_id"`
-	RequestID   string `json:"request_id"`
-}
-
-// LoginImportSite is a daemon API value.
-type LoginImportSite struct {
-	Site        string `json:"site"`
-	CookieCount int    `json:"cookie_count"`
-	Selected    bool   `json:"selected"`
 }

@@ -7,6 +7,17 @@ import (
 	"time"
 )
 
+// SessionApprovalResponse is a daemon API value.
+type SessionApprovalResponse struct {
+	Outcome          string     `json:"outcome"`
+	InteractionID    string     `json:"interaction_id,omitempty"`
+	RequestID        string     `json:"request_id"`
+	Decision         string     `json:"decision"`
+	ResolvedDecision string     `json:"resolved_decision,omitempty"`
+	ResolvedBy       string     `json:"resolved_by,omitempty"`
+	ResolvedAt       *time.Time `json:"resolved_at,omitempty"`
+}
+
 // SessionArchiveStoppedFailure is a daemon API value.
 type SessionArchiveStoppedFailure struct {
 	RootID      string `json:"root_id"`
@@ -435,16 +446,4 @@ type SessionComponentRecord struct {
 	ErrorCode   string `json:"error_code,omitempty"`
 	Live        bool   `json:"live"`
 	Block       *Block `json:"block,omitempty"`
-}
-
-// SessionConfigOptionPayload is a daemon API value.
-type SessionConfigOptionPayload struct {
-	ID             string                            `json:"id"`
-	Label          string                            `json:"label,omitempty"`
-	Description    string                            `json:"description,omitempty"`
-	Category       string                            `json:"category,omitempty"`
-	Kind           string                            `json:"kind"`
-	CurrentValueID string                            `json:"current_value_id,omitempty"`
-	CurrentBool    *bool                             `json:"current_bool,omitempty"`
-	Values         []SessionConfigOptionValuePayload `json:"values,omitempty"`
 }

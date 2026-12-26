@@ -4,6 +4,13 @@ package client
 
 import "time"
 
+// RunSessionComponentActionRequest is a daemon API value.
+type RunSessionComponentActionRequest struct {
+	ViewSession  string `json:"view_session,omitempty"`
+	Revision     string `json:"revision,omitempty"`
+	DraftVariant string `json:"draft_variant,omitempty"`
+}
+
 // RunSessionComponentActionResponse is a daemon API value.
 type RunSessionComponentActionResponse struct {
 	Result SessionComponentActionResult `json:"result"`
@@ -435,15 +442,4 @@ type SessionAnnotationPayload struct {
 	Fold      bool   `json:"fold"`
 	Outcome   string `json:"outcome,omitempty"`
 	Left      int    `json:"left,omitempty"`
-}
-
-// SessionApprovalResponse is a daemon API value.
-type SessionApprovalResponse struct {
-	Outcome          string     `json:"outcome"`
-	InteractionID    string     `json:"interaction_id,omitempty"`
-	RequestID        string     `json:"request_id"`
-	Decision         string     `json:"decision"`
-	ResolvedDecision string     `json:"resolved_decision,omitempty"`
-	ResolvedBy       string     `json:"resolved_by,omitempty"`
-	ResolvedAt       *time.Time `json:"resolved_at,omitempty"`
 }

@@ -49,3 +49,9 @@ datasources:
           datasourceUid: tempo
           url: "$${__value.raw}"
           urlDisplayLabel: Open trace
+
+  - name: Pyroscope
+    uid: pyroscope
+    type: grafana-pyroscope-datasource
+    url: http://pyroscope:4040
+    access: proxy

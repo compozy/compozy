@@ -7,6 +7,27 @@ import (
 	"time"
 )
 
+// MoveGit is a daemon API value.
+type MoveGit struct {
+	Branch          string   `json:"branch"`
+	TargetBranch    string   `json:"target_branch"`
+	Head            string   `json:"head"`
+	Index           string   `json:"index"`
+	Worktree        string   `json:"worktree"`
+	Prerequisites   []string `json:"prerequisites"`
+	SelfContained   bool     `json:"self_contained"`
+	UnpushedCommits int      `json:"unpushed_commits"`
+	Staged          int      `json:"staged"`
+	Unstaged        int      `json:"unstaged"`
+}
+
+// MoveIdentity is a daemon API value.
+type MoveIdentity struct {
+	ComputerID string `json:"computer_id"`
+	Name       string `json:"computer_name,omitempty"`
+	SessionID  string `json:"session_id,omitempty"`
+}
+
 // MoveManifest is a daemon API value.
 type MoveManifest struct {
 	Protocol           string               `json:"protocol"`
@@ -412,37 +433,4 @@ type OpenAIModelPayload struct {
 // OpenAppEffect is a daemon API value.
 type OpenAppEffect struct {
 	App string `json:"app"`
-}
-
-// OpenRequest is a daemon API value.
-type OpenRequest struct {
-	Readiness      string      `json:"readiness,omitempty"`
-	Background     bool        `json:"background,omitempty"`
-	SessionID      *string     `json:"session_id,omitempty"`
-	OpenerTabID    *string     `json:"opener_tab_id,omitempty"`
-	URL            string      `json:"url"`
-	BrowserProfile string      `json:"browser_profile"`
-	Ephemeral      bool        `json:"ephemeral"`
-	Reveal         bool        `json:"reveal"`
-	ReuseExisting  bool        `json:"reuse_existing"`
-	Runtime        RuntimeKind `json:"runtime"`
-	Viewport       Viewport    `json:"viewport"`
-}
-
-// OpenSessionComponentLiveResponse is a daemon API value.
-type OpenSessionComponentLiveResponse struct {
-	ViewSession string                    `json:"view_session"`
-	StreamToken string                    `json:"stream_token"`
-	LiveToken   string                    `json:"live_token"`
-	FirstFrame  SessionComponentLiveFrame `json:"first_frame"`
-}
-
-// OpenSessionSideRequest is a daemon API value.
-type OpenSessionSideRequest struct {
-	Message        string                    `json:"message,omitempty"`
-	AgentName      string                    `json:"agent_name,omitempty"`
-	Runtime        *SideRuntimeOverrideInput `json:"runtime,omitempty"`
-	Attachments    []string                  `json:"attachments,omitempty"`
-	Name           string                    `json:"name,omitempty"`
-	IdempotencyKey string                    `json:"idempotency_key"`
 }

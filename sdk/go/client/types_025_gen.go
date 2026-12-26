@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// Resolution is a daemon API value.
+type Resolution struct {
+	Requested Speed            `json:"requested"`
+	Status    ResolutionStatus `json:"status"`
+	Reason    ResolutionReason `json:"reason,omitempty"`
+}
+
 // ResolutionReason is a daemon API value.
 type ResolutionReason string
 
@@ -436,11 +443,4 @@ type RunPayload struct {
 // RunResponse is a daemon API value.
 type RunResponse struct {
 	Run RunPayload `json:"run"`
-}
-
-// RunSessionComponentActionRequest is a daemon API value.
-type RunSessionComponentActionRequest struct {
-	ViewSession  string `json:"view_session,omitempty"`
-	Revision     string `json:"revision,omitempty"`
-	DraftVariant string `json:"draft_variant,omitempty"`
 }

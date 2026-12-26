@@ -120,7 +120,7 @@ func configPathIsTrustRoot(path []string) bool {
 	case daemonConfigKey,
 		string(MCPServerTransportHTTP),
 		toolSurfacePermissionsKey,
-		"observability",
+		observabilityConfigKey,
 		"log",
 		toolSurfaceMCPServersKey,
 		"autonomy":

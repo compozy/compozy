@@ -101,9 +101,12 @@ func writeDatabaseKind(db *sql.DB) string {
 	type identified interface{ SQLiteFileIdentity() os.FileInfo }
 	driver, ok := db.Driver().(identified)
 	if !ok || driver.SQLiteFileIdentity() == nil {
-		return "other"
+		return sqliteOtherDatabase
 	}
-	name := driver.SQLiteFileIdentity().Name()
+	return sqliteDatabaseKind(driver.SQLiteFileIdentity().Name())
+}
+
+func sqliteDatabaseKind(name string) string {
 	switch {
 	case strings.HasSuffix(name, ".telemetry.db"):
 		return "telemetry"
@@ -114,7 +117,7 @@ func writeDatabaseKind(db *sql.DB) string {
 	case name == "events.db":
 		return "session"
 	default:
-		return "other"
+		return sqliteOtherDatabase
 	}
 }
 

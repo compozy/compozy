@@ -42,8 +42,11 @@ type routeTemplateLister interface {
 // telemetrySlot hands the telemetry runtime, started after the servers mount their routes, to the status handlers
 // those servers already hold.
 type telemetrySlot struct {
-	mu      sync.RWMutex
-	runtime telemetry.Runtime
+	mu       sync.RWMutex
+	runtime  telemetry.Runtime
+	captures *capturePolicy
+
+	stopPyroscope func()
 }
 
 func (s *telemetrySlot) publish(runtime telemetry.Runtime) {
@@ -88,7 +91,10 @@ func (s *telemetrySlot) shutdown(ctx context.Context, logger *slog.Logger) {
 		return
 	}
 	// Normal stop and boot rollback both end here: no write reports to a runtime that is shutting down.
+	s.shutdownPyroscope()
+	s.captures.stop(ctx)
 	store.SetWriteObserver(nil)
+	stopSlowDiagnostics()
 	s.mu.RLock()
 	runtime := s.runtime
 	s.mu.RUnlock()
@@ -126,6 +132,9 @@ func (d *Daemon) bootTelemetry(ctx context.Context, state *bootState, cleanup *b
 		return fmt.Errorf("daemon: init telemetry: %w", err)
 	}
 	slot.publish(runtime)
+	slot.startPyroscope(ctx, cfg.Observability, state.logger)
+	startSlowDiagnostics(cfg.Observability.Slow, runtime.Status(), state.logger)
+	slot.captures = startCapturePolicy(ctx, cfg.Observability, d.homePaths.HomeDir, state.logger)
 	// Writes record into the global providers Init just installed; like them, the observer is process-wide. Only a
 	// started export gets one, so a daemon that exports nothing adds no work to the write path.
 	if runtime.Status().State == telemetry.StateOK {

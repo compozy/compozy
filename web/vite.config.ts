@@ -1,7 +1,7 @@
 import { proto } from "@protohq/cli/vite";
 import { devtools } from "@tanstack/devtools-vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, mergeConfig, type Plugin } from "vite";
 
 import { splitShellCatalogs } from "../packages/i18n/scripts/shell-catalogs";
 import { localeBundleReport } from "../packages/i18n/scripts/bundle";
@@ -30,7 +30,7 @@ function dropOnnxRuntimeWasm(): Plugin {
 const apiProxyTarget = resolveApiProxyTarget(process.env);
 const apiProxyOrigin = resolveApiProxyOrigin(process.env);
 
-export default defineConfig(({ command }) => ({
+export default defineConfig(({ command, mode }) => ({
   plugins: [
     command === "serve" && devtools(),
     tanstackRouter({
@@ -46,7 +46,12 @@ export default defineConfig(({ command }) => ({
     // Also reject mock modules in every emitted app chunk. The gallery uses its own graph.
     localeBundleReport(),
   ],
-  resolve: presentationConfig.resolve,
+  resolve:
+    command === "build" && mode === "profiling"
+      ? mergeConfig(presentationConfig, {
+          resolve: { alias: { "react-dom/client": "react-dom/profiling" } },
+        }).resolve
+      : presentationConfig.resolve,
   worker: presentationConfig.worker,
   build: presentationConfig.build,
   server: {

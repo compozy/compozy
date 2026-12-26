@@ -4047,6 +4047,13 @@
             "resource": "sessions",
             "app_access": "denied"
         },
+        "recordClientPerformance": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.diagnostics.recordClientPerformance({ body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nerr = c.RecordClientPerformance(ctx, client.ClientPerformanceRequest{ /* request fields */ })\nif err != nil { return err }",
+            "kind": "json",
+            "resource": "diagnostics",
+            "app_access": "denied"
+        },
         "recordCmdPaletteUsage": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.cmdPalette.recordCmdPaletteUsage({ body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nerr = c.RecordCmdPaletteUsage(ctx, client.RecordCmdPaletteUsageParams{}, client.CmdPaletteUsageRequest{ /* request fields */ })\nif err != nil { return err }",

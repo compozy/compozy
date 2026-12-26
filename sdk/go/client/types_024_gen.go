@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// QuietCheckSource is a daemon API value.
+type QuietCheckSource struct {
+	SourceID      string `json:"source_id"`
+	Items         int64  `json:"items"`
+	Error         *Error `json:"error,omitempty"`
+	LastSuccessAt string `json:"last_success_at,omitempty"`
+}
+
 // QuietSourceFailure is a daemon API value.
 type QuietSourceFailure struct {
 	AgentInstanceID  string `json:"agent_instance_id"`
@@ -438,11 +446,4 @@ type RerunLoopResponse struct {
 	RerunNodes       []string `json:"rerun_nodes"`
 	Carried          int      `json:"carried"`
 	Replayed         bool     `json:"replayed,omitzero"`
-}
-
-// Resolution is a daemon API value.
-type Resolution struct {
-	Requested Speed            `json:"requested"`
-	Status    ResolutionStatus `json:"status"`
-	Reason    ResolutionReason `json:"reason,omitempty"`
 }

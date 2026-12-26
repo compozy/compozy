@@ -159,6 +159,22 @@ type ClientID string
 // ClientKind is a daemon API value.
 type ClientKind string
 
+// ClientPerformanceRequest is a daemon API value.
+type ClientPerformanceRequest struct {
+	Timings   []ClientTimingSample   `json:"timings,omitempty"`
+	Processes []DesktopProcessSample `json:"processes,omitempty"`
+}
+
+// ClientTimingSample is a daemon API value.
+type ClientTimingSample struct {
+	Kind       string `json:"kind"`
+	Route      string `json:"route"`
+	Source     string `json:"source"`
+	DurationMS int    `json:"duration_ms"`
+	ScriptMS   *int   `json:"script_ms"`
+	LayoutMS   *int   `json:"layout_ms"`
+}
+
 // CloseFailure is a daemon API value.
 type CloseFailure struct {
 	TabID   string    `json:"tab_id"`
@@ -429,20 +445,4 @@ type ComputerEvent struct {
 	ID    string         `json:"id"`
 	Event string         `json:"event"`
 	Data  ComputerChange `json:"data"`
-}
-
-// ComputerID is a daemon API value.
-type ComputerID string
-
-// ComputerListResponse is a daemon API value.
-type ComputerListResponse struct {
-	Computers []Computer    `json:"computers"`
-	Local     LocalComputer `json:"local"`
-}
-
-// ComputerMoveBranch is a daemon API value.
-type ComputerMoveBranch struct {
-	Name       string `json:"name"`
-	TargetName string `json:"target_name"`
-	State      string `json:"state"`
 }

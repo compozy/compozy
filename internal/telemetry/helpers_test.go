@@ -176,7 +176,7 @@ type metricHarness struct {
 	recorded *recordingMetricExporter
 }
 
-func newMetricHarness(t *testing.T, reg telemetry.Registries) *metricHarness {
+func newMetricHarness(t testing.TB, reg telemetry.Registries) *metricHarness {
 	t.Helper()
 	res := newTestResource()
 	reader := sdkmetric.NewManualReader()

@@ -924,6 +924,34 @@ func TestConfigSetReportsMutationLifecycle(t *testing.T) {
 		}
 	})
 
+	t.Run("Should require a daemon restart for local CPU export", func(t *testing.T) {
+		t.Parallel()
+		deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
+		for key, value := range map[string]string{"observability.pyroscope.enabled": "true", "observability.pyroscope.port": "4041"} {
+			out, _, err := executeRootCommand(t, deps, "config", "set", key, value, "-o", "json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var record configSetRecord
+			if err := json.Unmarshal([]byte(out), &record); err != nil {
+				t.Fatal(err)
+			}
+			if !record.RestartRequired || record.Applied || record.NextAction != "restart-daemon" {
+				t.Fatalf("config set %s = %+v", key, record)
+			}
+		}
+		if _, _, err := executeRootCommand(
+			t,
+			deps,
+			"config",
+			"set",
+			"observability.pyroscope.port",
+			"65536",
+		); !errors.Is(err, compozyconfig.ErrPyroscopePort) {
+			t.Fatalf("invalid port error = %v", err)
+		}
+	})
+
 	t.Run("Should report a daemon restart for the OTel export switch [UT-008]", func(t *testing.T) {
 		t.Parallel()
 
@@ -3368,6 +3396,18 @@ func TestConfigRenderingAndMutationHelpers(t *testing.T) {
 				wantAllowed: true,
 			},
 			{
+				name:        "Should allow the slow statement duration",
+				path:        "observability.slow.statement_threshold",
+				wantKind:    configSetDuration,
+				wantAllowed: true,
+			},
+			{
+				name:        "Should allow the slow request duration",
+				path:        "observability.slow.request_threshold",
+				wantKind:    configSetDuration,
+				wantAllowed: true,
+			},
+			{
 				name:        "Should allow the OTel metric interval [UT-008]",
 				path:        "observability.otel.metric_interval",
 				wantKind:    configSetDuration,
@@ -3862,6 +3902,27 @@ func TestConfigValueLanguage(t *testing.T) {
 		if !ok || !strings.Contains(got, "falha ao interpretar o número inteiro \"active\"") ||
 			!strings.Contains(err.Error(), "parse integer value \"active\"") || errors.Unwrap(err) == nil {
 			t.Fatalf("config integer = %q, machine = %v", got, err)
+		}
+	})
+	t.Run("Should localize rejected profiling limits and keep the machine error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
+		for key, value := range map[string]string{
+			"observability.capture.cpu_percent":      "0",
+			"observability.capture.sustained":        "1ms",
+			"observability.capture.seconds":          "121",
+			"observability.capture.cooldown":         "1ms",
+			"observability.capture.max_count":        "101",
+			"observability.capture.max_bytes":        "1",
+			"observability.slow.statement_threshold": "-1s",
+			"observability.slow.request_threshold":   "-1s",
+			"observability.pyroscope.port":           "65536",
+		} {
+			_, _, err := executeRootCommand(t, deps, "config", "set", "--", key, value)
+			got, ok := renderHumanExecutionError(err)
+			if !ok || !strings.Contains(got, key+" deve ") || !strings.Contains(err.Error(), key+" must be ") {
+				t.Errorf("%s = %q, machine = %v", key, got, err)
+			}
 		}
 	})
 	t.Run("Should describe valid Loop inputs without changing machine diagnostics", func(t *testing.T) {

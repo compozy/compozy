@@ -46,6 +46,7 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 		registerFilePreviewRoutes(router, handlers)
 	})
 	signIn.RequireSignedIn(core.SignInAccount, func() {
+		api.POST("/client-performance", handlers.privilegedMutationGuard(), handlers.ClientPerformanceHandler())
 		core.RegisterComputerRoutes(api, handlers.BaseHandlers, handlers.privilegedMutationGuard())
 		router.Any(core.ComputerBridgeRoute,
 			browserRequestProtectionMiddleware(handlers.boundHost), sameOriginFetchGuard,
