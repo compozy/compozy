@@ -17,6 +17,7 @@ const (
 	AttentionBlockerNone              AttentionBlocker = ""
 	AttentionBlockerPendingPermission AttentionBlocker = "pending_permission"
 	AttentionBlockerPendingClarify    AttentionBlocker = "pending_clarify"
+	AttentionBlockerPendingCredential AttentionBlocker = "pending_credential"
 	AttentionBlockerProviderAuth      AttentionBlocker = "provider_auth"
 	AttentionBlockerStopUnverified    AttentionBlocker = "stop_unverified"
 	AttentionBlockerSupervision       AttentionBlocker = "supervision"
@@ -49,6 +50,8 @@ func (blocker AttentionBlocker) action() string {
 		return "answer its permission request"
 	case AttentionBlockerPendingClarify:
 		return "answer its question"
+	case AttentionBlockerPendingCredential:
+		return "resolve its credential request"
 	case AttentionBlockerProviderAuth:
 		return "sign in to its provider"
 	case AttentionBlockerStopUnverified:
@@ -75,23 +78,18 @@ func AttentionBlockerForInfo(info *Info) AttentionBlocker {
 			return AttentionBlockerSupervision
 		}
 	}
-	if info.State == StateStopped && terminalFailureKind(info.Failure) {
-		if info.PendingPermission || info.PendingPermissionCount > 0 {
-			return AttentionBlockerPendingPermission
-		}
-		if info.PendingClarifyCount > 0 {
-			return AttentionBlockerPendingClarify
-		}
-		return AttentionBlockerNone
-	}
-
+	stoppedFailure := info.State == StateStopped && terminalFailureKind(info.Failure)
 	switch {
 	case info.PendingPermission || info.PendingPermissionCount > 0:
 		return AttentionBlockerPendingPermission
-	case infoFailureNeedsAuth(info.Failure):
+	case !stoppedFailure && infoFailureNeedsAuth(info.Failure):
 		return AttentionBlockerProviderAuth
 	case info.PendingClarifyCount > 0:
 		return AttentionBlockerPendingClarify
+	case stoppedFailure && info.FailureSeenAt == nil:
+		return AttentionBlockerNone
+	case info.PendingCredentialCount > 0:
+		return AttentionBlockerPendingCredential
 	default:
 		return AttentionBlockerNone
 	}
