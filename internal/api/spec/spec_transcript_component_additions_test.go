@@ -111,3 +111,59 @@ func addTranscriptToolImages(t *testing.T, baseline, current map[string]any) {
 		operation["parameters"] = slices.Insert(historical, index, any(want))
 	}
 }
+
+// Keep the original HTTP response on each route that also accepts a WebSocket upgrade.
+func addOptionalStreamUpgrades(t *testing.T, baseline, current map[string]any) {
+	t.Helper()
+	for _, path := range []string{
+		"/api/cmd-palette/stream",
+		"/api/cmd-palette/view-sessions/{session}/stream",
+		"/api/cmd-palette/views/{id}/stream",
+		"/api/extensions/{name}/logs",
+		"/api/sessions/{session_id}/components/{block_id}/live/{view_session}/stream",
+		"/api/sessions/{session_id}/stream",
+		"/api/settings/observability/log-tail",
+		"/api/workspaces/{workspace_id}/loop-runs/{run_id}/events",
+		"/api/workspaces/{workspace_id}/sessions/{session_id}/stream",
+		"/api/workspaces/{workspace_id}/worktrees/{worktree_id}/stream",
+	} {
+		responses := nodeAt(t, current, "paths", path, "get", "responses")
+		if upgrade := nodeAt(t, responses, "101"); !reflect.DeepEqual(upgrade, map[string]any{
+			"description": "WebSocket upgrade; each text message contains one complete SSE frame",
+		}) {
+			t.Fatalf("%s: unexpected stream upgrade contract %#v", path, upgrade)
+		}
+		content := "text/event-stream"
+		if path == "/api/extensions/{name}/logs" {
+			content = "application/json"
+		}
+		nodeAt(t, responses, "200", "content", content)
+	}
+
+	// Insert only the optional cursor immediately before the historical resume header.
+	for _, path := range []string{
+		"/api/sessions/{session_id}/stream",
+		"/api/workspaces/{workspace_id}/loop-runs/{run_id}/events",
+		"/api/workspaces/{workspace_id}/sessions/{session_id}/stream",
+		"/api/workspaces/{workspace_id}/worktrees/{worktree_id}/stream",
+	} {
+		operation := nodeAt(t, baseline, "paths", path, "get")
+		old := operation["parameters"].([]any)
+		index := slices.IndexFunc(old, func(value any) bool {
+			header := value.(map[string]any)
+			return header["name"] == "Last-Event-ID" && header["in"] == "header"
+		})
+		params := nodeAt(t, current, "paths", path, "get")["parameters"].([]any)
+		if index < 0 || index+1 >= len(params) || !reflect.DeepEqual(params[index+1], old[index]) {
+			t.Fatalf("%s: the original Last-Event-ID header must follow last_event_id", path)
+		}
+		want := map[string]any{
+			"name": "last_event_id", "in": "query", "schema": map[string]any{"type": "string"},
+			"description": "Resume cursor when Last-Event-ID cannot be set; the header takes precedence",
+		}
+		if !reflect.DeepEqual(params[index], want) {
+			t.Fatalf("%s: expected an optional last_event_id string, got %#v", path, params[index])
+		}
+		operation["parameters"] = slices.Insert(old, index, any(want))
+	}
+}
