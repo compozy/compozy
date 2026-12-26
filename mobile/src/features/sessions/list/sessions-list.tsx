@@ -105,13 +105,11 @@ export function SessionsList(props: SessionsListProps) {
   }, [state, filter, search, view, now, locale, blockedComputer]);
   const typed = search.trim() !== "";
   const items = useMemo(() => sessionListItems(sections, folds, typed), [sections, folds, typed]);
-  const groups = useMemo(
-    () =>
-      state.status === "ready"
-        ? filterGroups(state.computers, filter, locale, blockedComputer)
-        : [],
-    [state, filter, locale, blockedComputer]
-  );
+  const groups = useMemo(() => {
+    if (state.status !== "ready" && !blockedComputer) return [];
+    const computers = state.status === "ready" ? state.computers : [];
+    return filterGroups(computers, filter, locale, blockedComputer);
+  }, [state, filter, locale, blockedComputer]);
   const openRow = useStableHandler((row: ListedSession) => props.onOpen?.(row));
   const showMenu = useStableHandler((row: ListedSession) => props.onMenu?.(row));
   const act = useStableHandler((action: SessionAction, row: ListedSession) =>

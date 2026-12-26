@@ -49,6 +49,15 @@ export function SessionsEmpty({
   onShowComputers,
 }: SessionsEmptyProps) {
   const locale = useLocale();
+  if (blockedComputer) {
+    return (
+      <ComputersEmpty
+        title={blockedComputer.computer.name}
+        description={presentComputerStatus(blockedComputer, now, locale).line}
+        onShowComputers={onShowComputers}
+      />
+    );
+  }
   if (state.status === "loading" || searching) {
     return (
       <SessionsSkeleton
@@ -75,15 +84,6 @@ export function SessionsEmpty({
             onPress={onRefresh}
           />
         }
-      />
-    );
-  }
-  if (blockedComputer) {
-    return (
-      <ComputersEmpty
-        title={blockedComputer.computer.name}
-        description={presentComputerStatus(blockedComputer, now, locale).line}
-        onShowComputers={onShowComputers}
       />
     );
   }

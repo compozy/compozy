@@ -68,7 +68,6 @@ export function selectedComputer(
   if (access === "none") return { blocked: selected };
   const live =
     access === "live" &&
-    !account.stale &&
     list.status === "ready" &&
     list.computers.some(entry => entry.computer.computer.id === id && entry.live);
   return live ? { preferredId: id } : {};

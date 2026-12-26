@@ -297,6 +297,10 @@ export const SavedComputerWithoutAccess: Story = {
   },
 };
 
+export const BlockedWhileOthersConnect: Story = {
+  args: { ...SavedComputerWithoutAccess.args, state: { status: "loading" } },
+};
+
 /** Another computer has sessions, but the selected computer has no cached rows. */
 export const OfflineComputerWithoutCache: Story = {
   args: {

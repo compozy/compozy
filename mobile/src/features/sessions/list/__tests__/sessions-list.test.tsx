@@ -33,14 +33,19 @@ const onStudio = toggleFilter(NO_FILTER, "computer", studio.computer.computer.id
 const project = toggleFilter(NO_FILTER, "project", "storefront");
 
 async function renderSaved(
-  computers: ComputerSessions[],
+  computers: ComputerSessions[] | "loading",
   filter: SessionListFilter,
-  snapshots: ComputerSnapshot[] = computers.map(entry => entry.computer)
+  snapshots: ComputerSnapshot[] = computers === "loading"
+    ? []
+    : computers.map(entry => entry.computer)
 ) {
   const storage = createMemoryStore();
   new SessionViewStore(storage).setFilter(filter);
   const list = new SessionViewStore(storage);
-  const state = { status: "ready" as const, computers };
+  const state =
+    computers === "loading"
+      ? { status: "loading" as const }
+      : { status: "ready" as const, computers };
   const { blocked, preferredId } = selectedComputer(
     list.getFilter().facets.computer?.values[0],
     { status: "ready", snapshots },
@@ -105,6 +110,45 @@ describe("empty session list", () => {
     expect(screen.getByText("Acesso pelo celular não permitido")).toBeOnTheScreen();
     await list.switchLanguage("en");
     await list.clearFromStrip("Lab workstation");
+  });
+
+  it("Should let the user clear a blocked computer while another computer connects", async () => {
+    const denied = fixtureComputersByStatus.notAllowed;
+    const filter = toggleFilter(NO_FILTER, "computer", denied.computer.id);
+    const list = await renderSaved("loading", filter, [
+      fixtureComputersByStatus.connecting,
+      denied,
+    ]);
+    expect(screen.queryByLabelText("Loading sessions")).toBeNull();
+    expect(screen.getByText("Phone access not allowed")).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "See computers" })).toBeOnTheScreen();
+    await list.clearFromStrip("Lab workstation");
+  });
+
+  it("Should keep the loading state when the selected computer is connecting", async () => {
+    const connecting = fixtureComputersByStatus.connecting;
+    const filter = toggleFilter(NO_FILTER, "computer", connecting.computer.id);
+    await renderSaved("loading", filter, [connecting]);
+    expect(screen.getByLabelText("Loading sessions")).toBeOnTheScreen();
+  });
+
+  it("Should still prefer the live computer for a new session after a failed account refresh", () => {
+    const id = studio.computer.computer.id;
+    const other = {
+      ...studio,
+      computer: { ...studio.computer, computer: { ...studio.computer.computer, id: "cmp_other" } },
+    };
+    const account = {
+      status: "ready" as const,
+      snapshots: [other.computer, studio.computer],
+      stale: true,
+    };
+    const list = { status: "ready" as const, computers: [other, studio] };
+    expect(selectedComputer(id, account, list).preferredId).toBe(id);
+    const unavailable = { ...studio, live: false };
+    expect(
+      selectedComputer(id, account, { ...list, computers: [other, unavailable] }).preferredId
+    ).toBeUndefined();
   });
 
   it("Should explain that no computer is online without cached sessions", async () => {

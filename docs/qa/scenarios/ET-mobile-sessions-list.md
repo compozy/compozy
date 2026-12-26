@@ -97,8 +97,11 @@ Walk (E2E-003, US-012):
     With all computers offline and no cached sessions, apply a project filter. Check **See computers**.
     Repeat with cached sessions that the project filter excludes. Check the message about no matches.
     In each case, use **Clear filters** in the strip.
-24. Keep one computer online. Disable phone access on the selected computer and restart the app.
-    Check its name in the chip, the access status, and **See computers**.
+24. Keep the selected computer online. Interrupt the account refresh while the computer still responds.
+    Open **New session**. Check that it selects the same computer. Close the sheet.
+    Disable phone access on the selected computer and restart the app without cached sessions.
+    Delay the connection to another computer. Check the selected computer's name, access status, and **See computers** immediately.
+    Check that the strip offers **Clear filters** before the other computer connects.
     Restore access. Check that the selected computer's sessions return without another selection.
 25. Sign out with filters and manual folds active. Sign in with a different account.
     Check that no filter or manual fold from the first account remains.
