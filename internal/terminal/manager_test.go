@@ -3046,6 +3046,23 @@ func TestManagerProfileAndShutdownLifecycle(t *testing.T) {
 		}
 	})
 
+	t.Run("Should close the emulator when a visible exec fails before publication", func(t *testing.T) {
+		t.Parallel()
+		manager, _, _ := newTestManager(t, DefaultSettings())
+		item := newSession(
+			t.Context(), manager, newFakeProc(1003), Info{Mode: ModePTY},
+			testAgentActor(), DefaultSettings(), "", "", 80, 24, true,
+		)
+		cause := errors.New("publication failed")
+		if err := cleanupExecRun(t.Context(), &execRun{item: item}, cause); !errors.Is(err, cause) {
+			t.Fatalf("rollback lost the publication error: %v", err)
+		}
+		snapshot, err := item.vt.Screen(t.Context())
+		if err != nil || !snapshot.Ended || !errors.Is(item.ctx.Err(), context.Canceled) {
+			t.Fatalf("rollback left the visible terminal active: %v", err)
+		}
+	})
+
 	t.Run("Should release an exec command identity exactly once during rollback", func(t *testing.T) {
 		t.Parallel()
 

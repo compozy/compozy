@@ -6,16 +6,19 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/redact"
 )
 
 type completion struct {
-	record  UseRecord
-	receipt Receipt
+	published *atomic.Bool
+	record    UseRecord
+	receipt   Receipt
 }
 type lease struct {
+	published         atomic.Bool
 	mu                sync.Mutex
 	engine            *Engine
 	record            UseRecord
@@ -241,7 +244,7 @@ func (l *lease) finish(ctx context.Context, r Receipt) error {
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	c := completion{l.record, r}
+	c := completion{record: l.record, receipt: r, published: &l.published}
 	err := l.engine.complete(cleanup, c)
 	if err != nil {
 		l.engine.mu.Lock()
@@ -255,7 +258,8 @@ func (e *Engine) complete(ctx context.Context, c completion) error {
 		ctx,
 		func(tx Transaction, _ time.Time) error { return tx.Finish(c.record.UseID, c.record.Result, c.receipt) },
 	)
-	if err == nil {
+	// The receipt and a later stdin annotation can each reach storage first. Publish one use.
+	if err == nil && c.published.CompareAndSwap(false, true) {
 		c.record.Result, c.record.TerminalID, c.record.ErrorCode = string(
 			c.receipt.Outcome,
 		), c.receipt.TerminalID, c.receipt.ErrorCode
@@ -271,7 +275,10 @@ func (e *Engine) retry(ctx context.Context) {
 	for id, c := range pending {
 		if err := e.complete(ctx, c); err != nil && !errors.Is(err, ErrNotFound) {
 			e.mu.Lock()
-			e.retries[id] = c
+			// A late stdin failure can queue a more complete receipt during this attempt.
+			if _, queued := e.retries[id]; !queued {
+				e.retries[id] = c
+			}
 			e.mu.Unlock()
 		}
 	}

@@ -1,9 +1,6 @@
 package credential
 
-import (
-	"context"
-	"time"
-)
+import "context"
 
 // MarkStdinIncomplete annotates a delivered use. If its receipt still needs a retry,
 // the transaction can commit both the original delivery and the error together.
@@ -13,12 +10,10 @@ func (l *lease) MarkStdinIncomplete(ctx context.Context, terminalID string) erro
 	if !l.done || l.record.Result != UseStarting {
 		return ErrApprovalRequired
 	}
-	c := completion{record: l.record, receipt: Receipt{
+	c := completion{record: l.record, published: &l.published, receipt: Receipt{
 		Outcome: Delivered, TerminalID: terminalID, ErrorCode: StdinIncompleteCode,
 	}}
-	err := l.engine.transact(ctx, func(tx Transaction, _ time.Time) error {
-		return tx.Finish(c.record.UseID, c.record.Result, c.receipt)
-	})
+	err := l.engine.complete(ctx, c)
 	if err != nil {
 		l.engine.mu.Lock()
 		l.engine.retries[l.record.UseID] = c
