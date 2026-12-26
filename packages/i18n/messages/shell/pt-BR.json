@@ -233,6 +233,7 @@
     "shell_loading_2": "Carregando",
     "shell_move_to_new_tab": "Mover para nova aba",
     "shell_hide_terminal": "Ocultar terminal",
+    "shell_hide_terminal_failed": "Não foi possível ocultar o terminal. Tente novamente.",
     "shell_close_window": "Fechar janela",
     "shell_current": "{name} (atual)",
     "shell_folder_not_found": "{label}, pasta não encontrada",

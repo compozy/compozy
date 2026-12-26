@@ -19,7 +19,7 @@ overlaps: ET-terminal-browser-lifecycle
 ## Terminal header controls
 
 1. Open two terminals in a split. Select **Hide terminal** in one window. Check that its neighbor fills the tab.
-2. Select **Reopen closed tab**. Check that both terminals occupy their previous positions.
+2. Right-click the tab and select **Reopen closed tab**. Check that both terminals occupy their previous positions.
 3. Pin the tab. Check that each split member still offers **Hide terminal**.
 4. Hide one member. The last window in the pinned tab must omit the action until you unpin the tab.
 5. Check that the empty launcher and other apps omit **Hide terminal**.

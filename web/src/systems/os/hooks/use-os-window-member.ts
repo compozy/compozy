@@ -1,6 +1,15 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell";
 import { shallowEqual } from "@xstate/store";
-import type { FocusEvent, PointerEvent, SyntheticEvent } from "react";
+import {
+  useSyncExternalStore,
+  type FocusEvent,
+  type PointerEvent,
+  type SyntheticEvent,
+} from "react";
 
+import { notifyUser } from "@/lib/user-feedback";
+import { ensureWindowSlotStore } from "../lib/window-slot-registry";
 import { useDesktop } from "./use-desktop";
 import { useOsShell } from "./use-os-shell";
 import { useWindowBinding } from "./use-window-binding";
@@ -29,15 +38,34 @@ export function useOsWindowMember(windowId: string) {
       tabId: window.tabId,
       shown: window.shown,
       inSplit: window.inSplit,
-      canHideTerminal:
-        window.app === "terminal" &&
-        Boolean(window.instanceKey) &&
-        (!window.pinned || window.inSplit),
+      canHideTerminal: window.app === "terminal" && (!window.pinned || window.inSplit),
     };
   }, shallowEqual);
   const focused = useDesktop(state => state.focusedId === windowId);
   const liveDataEnabled = useWindowLiveDataEnabled(windowId);
   const windowBinding = useWindowBinding(windowId);
+  const slotStore = ensureWindowSlotStore(windowId);
+  // A recovery launcher retains the missing terminal's route until the new shell opens.
+  const readDisplayedId = () => slotStore.getSnapshot()?.instanceKey;
+  const displayedId = useSyncExternalStore(slotStore.subscribe, readDisplayedId, readDisplayedId);
+  const canHide = win?.canHideTerminal && displayedId && displayedId === win.instanceKey;
+
+  const hideTerminal = async () => {
+    const current = manager.getState().windows[windowId];
+    if (
+      current?.app !== "terminal" ||
+      current.instanceKey !== displayedId ||
+      readDisplayedId() !== displayedId
+    )
+      return;
+    const hidden = await coordinator.userClose(windowId, true).catch(() => false);
+    if (!hidden && manager.getState().windows[windowId]?.instanceKey === displayedId) {
+      notifyUser({
+        tone: "error",
+        message: m.shell_hide_terminal_failed({}, { locale: getLocale() }),
+      });
+    }
+  };
 
   const activate = (target: EventTarget | null) => {
     if (manager.getState().focusedId === windowId) return;
@@ -48,6 +76,7 @@ export function useOsWindowMember(windowId: string) {
   return {
     coordinator,
     win,
+    slotStore,
     focused,
     liveDataEnabled,
     windowBinding,
@@ -70,9 +99,7 @@ export function useOsWindowMember(windowId: string) {
       }
     },
     close: () => void coordinator.userClose(windowId),
-    hideTerminal: win?.canHideTerminal
-      ? () => void coordinator.userClose(windowId, true)
-      : undefined,
+    hideTerminal: canHide ? () => void hideTerminal() : undefined,
     unsplit: () => manager.unsplitWindow(windowId),
   };
 }

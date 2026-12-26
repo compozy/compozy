@@ -9,6 +9,7 @@ import {
   Sheet,
   SheetContent,
   SheetTitle,
+  toast,
 } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
@@ -764,6 +765,8 @@ describe("usePaletteTabs", () => {
 });
 
 describe("useOsWindowMember", () => {
+  afterEach(() => act(() => pruneWindowSlotStores(new Set())));
+
   function memberFixture() {
     const shell = createShell();
     const queryClient = new QueryClient();
@@ -778,7 +781,7 @@ describe("useOsWindowMember", () => {
     return { shell, queryClient, wrapper };
   }
 
-  it("Should hide only an assigned terminal that can leave its tab", () => {
+  it("Should hide only the displayed terminal when it can leave its tab", () => {
     const { shell, queryClient, wrapper } = memberFixture();
     const id = "window:primary";
     const { result, unmount } = renderHook(() => useOsWindowMember(id), { wrapper });
@@ -791,6 +794,9 @@ describe("useOsWindowMember", () => {
     show({ app: "terminal" });
     expect(result.current.hideTerminal).toBeUndefined();
     const terminal = { app: "terminal", instanceKey: "term-a", pinned: true } as const;
+    const slot = ensureWindowSlotStore(id);
+    const owner = {};
+    act(() => slot.publishSlot(owner, { instanceKey: terminal.instanceKey }));
     show(terminal);
     expect(result.current.hideTerminal).toBeUndefined();
     show({ ...terminal, inSplit: true });
@@ -801,6 +807,41 @@ describe("useOsWindowMember", () => {
     expect(shell.controller.closeWindow).toHaveBeenNthCalledWith(2, id, true);
     result.current.close();
     expect(shell.controller.closeWindow).toHaveBeenNthCalledWith(3, id, false);
+    unmount();
+    queryClient.clear();
+  });
+
+  it("Should keep the recovery launcher open until the replacement terminal appears", async () => {
+    const { shell, queryClient, wrapper } = memberFixture();
+    const id = "window:primary";
+    const show = (instanceKey: string, search: OsWindowRoute["search"] = {}) =>
+      shell.setRuntimeState({
+        snapshot: { ...SNAPSHOT, workspaceId: "global" },
+        windows: {
+          [id]: windowFixture(id, {
+            app: "terminal",
+            instanceKey,
+            route: { pathname: `/terminal/${instanceKey}`, search },
+          }),
+        },
+      });
+    show("missing");
+    const { result, unmount } = renderHook(() => useOsWindowMember(id), { wrapper });
+    expect(result.current.hideTerminal).toBeUndefined();
+    const slot = ensureWindowSlotStore(id);
+    const owner = {};
+    act(() => slot.publishSlot(owner, { instanceKey: "replacement" }));
+    expect(result.current.hideTerminal).toBeUndefined();
+    act(() => show("replacement", { workspace: "workspace:test" }));
+    const failure = vi.spyOn(toast, "error").mockReturnValue("failure");
+    vi.mocked(shell.controller.closeWindow).mockResolvedValueOnce(false);
+    result.current.hideTerminal?.();
+    await waitFor(() =>
+      expect(failure).toHaveBeenCalledWith("Could not hide the terminal. Try again.")
+    );
+    expect(shell.controller.closeWindow).toHaveBeenCalledExactlyOnceWith(id, true);
+    act(() => slot.clearSlot(owner));
+    expect(result.current.hideTerminal).toBeUndefined();
     unmount();
     queryClient.clear();
   });
