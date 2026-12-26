@@ -29,6 +29,7 @@ type CatalogFilter struct {
 
 // CatalogEntry describes one resolved hook in pipeline order.
 type CatalogEntry struct {
+	ApprovalState         string
 	Order                 int
 	Name                  string
 	Event                 HookEvent
