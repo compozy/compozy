@@ -55886,6 +55886,9 @@
       },
       "TerminalExecResponse": {
         "properties": {
+          "background_cleanup_failed": {
+            "type": "boolean"
+          },
           "background_processes_stopped": {
             "type": "boolean"
           },
@@ -55960,6 +55963,9 @@
           "at": {
             "format": "date-time",
             "type": "string"
+          },
+          "background_cleanup_failed": {
+            "type": "boolean"
           },
           "background_processes_stopped": {
             "type": "boolean"
@@ -56656,6 +56662,9 @@
       },
       "TerminalWaitResponse": {
         "properties": {
+          "background_cleanup_failed": {
+            "type": "boolean"
+          },
           "background_processes_stopped": {
             "type": "boolean"
           },

@@ -15318,6 +15318,7 @@ export type TerminalExecRequest = {
 };
 
 export type TerminalExecResponse = {
+  background_cleanup_failed?: boolean;
   background_processes_stopped?: boolean;
   command_id: string;
   duration_ms: number;
@@ -15334,6 +15335,7 @@ export type TerminalExecResponse = {
 
 export type TerminalExitPayload = {
   at: string;
+  background_cleanup_failed?: boolean;
   background_processes_stopped?: boolean;
   cause: "exited" | "signaled" | "unknown";
   code?: number | null;
@@ -15508,6 +15510,7 @@ export type TerminalWaitRequest = {
 };
 
 export type TerminalWaitResponse = {
+  background_cleanup_failed?: boolean;
   background_processes_stopped?: boolean;
   exit_code?: number | null;
   input_pending?: boolean;

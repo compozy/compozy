@@ -26395,6 +26395,7 @@ export interface components {
       yield_ms?: number;
     };
     TerminalExecResponse: {
+      background_cleanup_failed?: boolean;
       background_processes_stopped?: boolean;
       command_id: string;
       /** Format: int64 */
@@ -26413,6 +26414,7 @@ export interface components {
     TerminalExitPayload: {
       /** Format: date-time */
       at: string;
+      background_cleanup_failed?: boolean;
       background_processes_stopped?: boolean;
       /** @enum {string} */
       cause: "exited" | "signaled" | "unknown";
@@ -26586,6 +26588,7 @@ export interface components {
       until: string;
     };
     TerminalWaitResponse: {
+      background_cleanup_failed?: boolean;
       background_processes_stopped?: boolean;
       exit_code?: number | null;
       input_pending?: boolean;

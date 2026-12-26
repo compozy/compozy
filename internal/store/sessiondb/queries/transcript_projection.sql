@@ -100,8 +100,13 @@ ORDER BY part_index, field, sequence;
 
 -- name: ListChangedTranscriptEntryParts :many
 -- Fetch the header and fields of each changed part, plus only its new text.
+-- An inline entry has no rows at the delivered revision. Its first materialized
+-- text includes the earlier prefix, so the reader must return a full entry.
 SELECT p.part_index, p.field, p.content, p.content_encoding FROM transcript_entry_parts AS p
-WHERE p.entry_key = sqlc.arg(entry_key) AND p.part_index IN (
+WHERE p.entry_key = sqlc.arg(entry_key) AND EXISTS (
+    SELECT 1 FROM transcript_entry_parts AS prior
+    WHERE prior.entry_key = sqlc.arg(entry_key) AND prior.updated_sequence <= sqlc.arg(after_sequence)
+) AND p.part_index IN (
     SELECT c.part_index FROM transcript_entry_parts AS c
     WHERE c.entry_key = sqlc.arg(entry_key) AND c.updated_sequence > sqlc.arg(after_sequence)
 ) AND (p.field != sqlc.arg(text_field) OR p.sequence > sqlc.arg(after_sequence))

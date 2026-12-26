@@ -1577,6 +1577,7 @@ export type TerminalErrorResponse = {
 
 export type TerminalExitPayload = {
   at: string;
+  background_cleanup_failed?: boolean;
   background_processes_stopped?: boolean;
   cause: "exited" | "signaled" | "unknown";
   code?: number | null;

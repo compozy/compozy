@@ -197,6 +197,38 @@ export function createSessionLiveTailRuntime({
     );
   };
 
+  const refreshUsage = () => {
+    void invalidateSessionUsageQueries(queryClient, workspaceId, sessionId, computerId).catch(
+      error => reportInvalidationFailure("session usage", error)
+    );
+  };
+
+  const syncSnapshotUsage = (applied: readonly SessionLiveTailAppliedFrame[]) => {
+    const resets = applied.filter(
+      ({ frame }) => frame.kind === "snapshot" && frame.payload.reset
+    ).length;
+    if (resets > 0) {
+      void queryClient.resetQueries({
+        queryKey: keys.usage(workspaceId, sessionId),
+        exact: true,
+      });
+      void queryClient.resetQueries({
+        queryKey: keys.usageTurns(workspaceId, sessionId),
+        exact: true,
+      });
+      queryClient.setQueryData<number>(
+        keys.contextReset(workspaceId, sessionId),
+        value => (value ?? 0) + resets
+      );
+    } else if (
+      applied.some(({ frame }) => frame.kind === "snapshot" && frame.payload.max_sequence > 0)
+    ) {
+      // The usage read can finish just before the snapshot. The stream only
+      // reports changes after its watermark, even when the session has stopped.
+      refreshUsage();
+    }
+  };
+
   const applyFrames = async (
     frames: readonly SessionLiveTailFrame[],
     signal: AbortSignal
@@ -249,23 +281,7 @@ export function createSessionLiveTailRuntime({
       stop = { error: normalized.failure.error, frame: frames[normalized.failure.index]! };
     }
 
-    const resets = applied.filter(
-      ({ frame }) => frame.kind === "snapshot" && frame.payload.reset
-    ).length;
-    if (resets > 0) {
-      void queryClient.resetQueries({
-        queryKey: keys.usage(workspaceId, sessionId),
-        exact: true,
-      });
-      void queryClient.resetQueries({
-        queryKey: keys.usageTurns(workspaceId, sessionId),
-        exact: true,
-      });
-      queryClient.setQueryData<number>(
-        keys.contextReset(workspaceId, sessionId),
-        value => (value ?? 0) + resets
-      );
-    }
+    syncSnapshotUsage(applied);
     return { applied, stop };
   };
 
@@ -373,9 +389,7 @@ export function createSessionLiveTailRuntime({
     let usageTimer: ReturnType<typeof setTimeout> | undefined;
     const flushUsageChanges = () => {
       usageTimer = undefined;
-      void invalidateSessionUsageQueries(queryClient, workspaceId, sessionId, computerId).catch(
-        error => reportInvalidationFailure("session usage", error)
-      );
+      refreshUsage();
     };
     const usageChangedListener: EventListener = () => {
       if (usageTimer !== undefined) clearTimeout(usageTimer);

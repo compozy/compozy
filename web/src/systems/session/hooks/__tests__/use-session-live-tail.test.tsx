@@ -2693,6 +2693,38 @@ describe("Session context stream signals", () => {
     vi.restoreAllMocks();
   });
 
+  it("Should reread usage once for changes included in the first snapshot", async () => {
+    const queryClient = createQueryClient();
+    seedActiveSession(queryClient);
+    const queryKey = sessionKeys.usage(WORKSPACE_ID, SESSION_ID);
+    queryClient.setQueryData(queryKey, { turn_count: 1 });
+    const queryFn = vi.fn(async () => ({ turn_count: 2 }));
+    const observer = new QueryObserver(queryClient, { queryKey, queryFn, staleTime: Infinity });
+    const unsubscribe = observer.subscribe(() => undefined);
+    const { sources, waitForSource, unmount } = renderLiveTail({ queryClient });
+    await waitForSource(1);
+    expect(queryFn).not.toHaveBeenCalled();
+    act(() =>
+      sources[0]!.emit("transcript_snapshot", {
+        entries: [],
+        epoch: 1,
+        generation: 1,
+        has_older: false,
+        max_sequence: 412,
+        reset: false,
+        session_id: SESSION_ID,
+      })
+    );
+    await waitFor(() => expect(queryClient.getQueryData(queryKey)).toEqual({ turn_count: 2 }));
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    expect(
+      queryClient.getQueryData(sessionKeys.contextReset(WORKSPACE_ID, SESSION_ID))
+    ).toBeUndefined();
+    unmount();
+    unsubscribe();
+    queryClient.clear();
+  });
+
   it("Should register and detach the named usage listener and debounce burst rereads", async () => {
     vi.useFakeTimers();
     const queryClient = createQueryClient();

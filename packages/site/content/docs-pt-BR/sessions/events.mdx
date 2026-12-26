@@ -474,7 +474,12 @@ Compare `parts_patch.base_sequence` e `base_count` com a revisão e a quantidade
 Aplique `message.parts` nas posições de `parts_patch.indexes`. Acrescente texto e raciocínio às partes existentes.
 Substitua as demais partes. Confira o `part_count` final antes de avançar o cursor.
 Se a revisão ou uma contagem divergir, reconecte a partir do último cursor aplicado.
-Um novo fluxo envia notificações de uso a partir do marco do snapshot.
+Um novo fluxo envia notificações de uso depois do marco do snapshot.
+Consulte o uso uma vez após aplicar o snapshot inicial. Essa consulta inclui as mudanças que ocorreram durante a abertura do fluxo.
+
+Clientes anteriores ainda podem solicitar entradas completas. Daemons compatíveis apenas com o schema de sessão 18 não abrem bancos migrados para o schema 19.
+Se precisar voltar à versão anterior, [copie todo o diretório de dados](/docs/operations/backup-and-restore) antes da atualização.
+A cópia restaurada exclui as alterações posteriores. Para manter essas alterações, use um daemon compatível com o schema 19.
 
 As reativações da transcrição se agrupam em um marco persistente de sequência, com uma janela curta para envio durante picos. A janela varia de 25 ms a 250 ms conforme o tamanho e o tempo de envio do quadro. O fim de um turno, a parada da sessão, um pedido de permissão e uma pergunta não esperam essa janela. O quadro SSE `stream.consumer_degraded` indica apenas uma condição da entrega. Ele inclui `after_sequence`, `through_sequence` e `refresh: true`. Não tem `id` nem pode avançar o cursor de reprodução. Recupere os dados até esse marco antes de considerar a visualização atualizada em tempo real. Sinais auxiliares de objetivos e comandos também preservam o cursor da transcrição. Se a reconexão já estiver no marco atual, recebe um `transcript_delta` vazio com `has_more: false`, que confirma a atualização sem avançar o cursor nem adicionar mensagens.
 
