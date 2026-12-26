@@ -312,8 +312,8 @@ func TestLoopOpenAPIContract(t *testing.T) {
 				name:       "stream events",
 				path:       "/api/workspaces/{workspace_id}/loop-runs/{run_id}/events",
 				method:     "GET",
-				statuses:   []int{200, 400, 404, 503, 500},
-				parameters: []string{"workspace_id", "run_id", "after_sequence", "Last-Event-ID"},
+				statuses:   []int{101, 200, 400, 404, 503, 500},
+				parameters: []string{"workspace_id", "run_id", "after_sequence", "last_event_id", "Last-Event-ID"},
 			},
 		}
 
