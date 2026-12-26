@@ -86,6 +86,14 @@ func TestCheckoutProcessIsolation(t *testing.T) {
 		if len(owners) != 0 || !hidden || !strings.Contains(log.String(), context.DeadlineExceeded.Error()) {
 			t.Fatalf("owners = %v, hidden = %t, log = %q", owners, hidden, log.String())
 		}
+		if _, err := m.scanCheckoutProcesses(t.Context()); !errors.Is(err, context.DeadlineExceeded) ||
+			!strings.Contains(err.Error(), "scan checkout processes") {
+			t.Fatalf("process scan cause = %v", err)
+		}
+		m.checkpoints.liveProcesses = emptyCheckoutProcesses
+		if snapshot, err := m.scanCheckoutProcesses(t.Context()); err != nil || !snapshot.Supported {
+			t.Fatalf("successful scan = %+v, %v", snapshot, err)
+		}
 	})
 
 	t.Run("Should hide triage owners before and after stop even with read access", func(t *testing.T) {

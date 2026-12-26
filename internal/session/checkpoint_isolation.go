@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"os"
 	"slices"
@@ -191,6 +192,9 @@ func (m *Manager) checkoutProcesses(
 
 func (m *Manager) scanCheckoutProcesses(ctx context.Context) (sessionprocess.Snapshot, error) {
 	snapshot, err := m.checkpoints.liveProcesses(ctx)
+	if err != nil {
+		err = fmt.Errorf("session: scan checkout processes: %w", err)
+	}
 	if err != nil || !snapshot.Supported || snapshot.Incomplete {
 		m.logger.WarnContext(ctx, "session.checkpoint.process_scan_failed",
 			"supported", snapshot.Supported, "incomplete", snapshot.Incomplete, "error", err)

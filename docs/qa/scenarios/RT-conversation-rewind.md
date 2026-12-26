@@ -84,6 +84,9 @@ Use a disposable clone for each case. Read `file_state` and `unavailable_reason`
    Confirm that another checkout retains the configured budget. Expect the full budget after success or 30 seconds.
 8. Change a tracked file and an untracked file twice. Keep the file sizes and modification times.
    Verify that each checkpoint restores the correct bytes. Review the phase durations in the daemon log.
+9. Commit `dir/.gitignore` and `dir/a`. Send a prompt. Replace `dir` with a regular file.
+10. Preview the checkpoint. Expect `skipped_path_conflict` and no restore digest.
+11. Rewind the conversation only. Verify the replacement file stays unchanged.
 
 ### Check other clients and recovery
 

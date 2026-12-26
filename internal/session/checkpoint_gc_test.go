@@ -184,8 +184,48 @@ func TestCheckpointGC(t *testing.T) {
 	)
 }
 
+type failedBaselineHistory struct {
+	store.CheckoutHistory
+	calls, failAt int
+	err           error
+}
+
+func (h *failedBaselineHistory) ListCheckoutActivity(
+	ctx context.Context, since time.Time,
+) ([]store.CheckoutActivity, error) {
+	h.calls++
+	if h.calls == h.failAt {
+		return nil, h.err
+	}
+	return h.CheckoutHistory.ListCheckoutActivity(ctx, since)
+}
+
 func TestCheckpointCaptureBoundaries(t *testing.T) {
 	t.Parallel()
+	for i, phase := range []string{"before", "after"} {
+		t.Run("Should identify writer history failures "+phase+" baseline capture", func(t *testing.T) {
+			t.Parallel()
+			h, s, root := newCheckpointHarness(t)
+			stopCheckpointHarness(t, h, s.ID)
+			m := h.manager
+			failure := &os.PathError{Op: "read", Path: "activity", Err: context.DeadlineExceeded}
+			m.checkpoints.history = &failedBaselineHistory{
+				CheckoutHistory: m.checkpoints.history, failAt: i + 1, err: failure,
+			}
+			c := &turnCheckpoint{session: s, root: root, options: checkpointOptions(m.checkpoints.settings.Load())}
+			row := store.SessionCheckpoint{MessageID: "capture"}
+			cause := m.captureBaseline(t.Context(), c, &row)
+			got, ok := errors.AsType[*os.PathError](cause)
+			if !ok || got != failure || !errors.Is(cause, context.DeadlineExceeded) ||
+				!strings.Contains(cause.Error(), phase+" baseline capture") ||
+				!strings.Contains(cause.Error(), "read checkout activity") {
+				t.Fatalf("writer history cause = %v", cause)
+			}
+			if row.FileState != checkpointFilesFailed || row.UnavailableReason != checkpointCaptureTimeout {
+				t.Fatalf("writer history failure changed checkpoint status: %+v", row)
+			}
+		})
+	}
 	t.Run("Should keep conversation rewind when capture cannot preserve global excludes", func(t *testing.T) {
 		t.Parallel()
 		h, s, root := newCheckpointHarness(t)

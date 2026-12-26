@@ -119,6 +119,25 @@ func TestRestoreExclusions(t *testing.T) {
 		}
 	})
 
+	t.Run("Should report the path conflict when a file replaces a tracked rule directory", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("dir/.gitignore", "*.private\n")
+		f.write("dir/a", "tracked")
+		f.commit()
+		base := f.capture("")
+		f.remove("dir/.gitignore")
+		f.remove("dir/a")
+		f.remove("dir")
+		f.write("dir", "replacement")
+		defer f.lock(base)()
+		plan := f.plan(base)
+		if plan.SkippedConflict != "dir" || plan.Digest != "" || len(plan.Diff.Files) != 0 ||
+			!slices.Contains(plan.SkippedPaths, "dir") || f.read("dir") != "replacement" {
+			t.Fatalf("replacement file escaped the conflict guard: %+v", plan)
+		}
+	})
+
 	t.Run("Should reject both directions of a file and directory replacement during preview", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
@@ -676,6 +695,19 @@ exec '%[2]s' "$@"
 
 // This test changes the process-wide Git config location.
 func TestCheckpointGlobalExcludes(t *testing.T) {
+	t.Run("Should reject a global excludes path below a regular file", func(t *testing.T) {
+		f := newFixture(t)
+		f.write("file", "ordinary file")
+		c := checkout{
+			source:             gitRepo{excludes: filepath.Join(f.root, "file", "ignore")},
+			excludesConfigured: true,
+		}
+		var rules []string
+		if err := c.globalExcludes(&rules); !errors.Is(err, fileutil.ErrNotDirectory) || len(rules) != 0 {
+			t.Fatalf("invalid global excludes path produced %v, %v", rules, err)
+		}
+	})
+
 	setExcludes := func(f fixture, file string) {
 		f.t.Helper()
 		config := filepath.Join(f.t.TempDir(), "config")

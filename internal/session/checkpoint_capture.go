@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -265,13 +266,13 @@ func (m *Manager) captureBaseline(capture context.Context, c *turnCheckpoint, ro
 		row.UnavailableReason = "managed_session"
 	default:
 		if err := m.awaitCheckoutRecords(capture, c.root); err != nil {
-			cause = err
+			cause = fmt.Errorf("session: wait for previous checkout records: %w", err)
 			row.FileState, row.UnavailableReason = checkpointFilesFailed, checkpointFailure(capture, err)
 			break
 		}
 		row.CreatedAt = m.now().UTC()
 		if blocked, err := m.baselineWriterConflict(capture, c, row.CreatedAt); err != nil {
-			cause = err
+			cause = fmt.Errorf("session: check writers before baseline capture: %w", err)
 			row.FileState, row.UnavailableReason = checkpointFilesFailed, checkpointFailure(capture, err)
 			break
 		} else if blocked {
@@ -288,16 +289,16 @@ func (m *Manager) captureBaseline(capture context.Context, c *turnCheckpoint, ro
 		c.stats = result.Stats
 		switch {
 		case captureErr != nil:
-			cause = captureErr
+			cause = fmt.Errorf("session: capture baseline tree: %w", captureErr)
 			row.FileState, row.UnavailableReason = checkpointFilesFailed, checkpointFailure(capture, captureErr)
 		case result.UnavailableReason != "":
 			row.UnavailableReason = result.UnavailableReason
 		default:
 			if _, err := verifiedCheckpointIdentity(capture, result.CheckoutRoot, identity); err != nil {
-				cause = err
+				cause = fmt.Errorf("session: verify checkout identity after baseline capture: %w", err)
 				row.UnavailableReason = "checkout_unavailable"
 			} else if blocked, err := m.baselineWriterConflict(capture, c, row.CreatedAt); err != nil {
-				cause = err
+				cause = fmt.Errorf("session: check writers after baseline capture: %w", err)
 				row.FileState, row.UnavailableReason = checkpointFilesFailed, checkpointFailure(capture, err)
 			} else if blocked {
 				row.UnavailableReason = "shared_workspace"
@@ -323,7 +324,7 @@ func (m *Manager) baselineWriterConflict(ctx context.Context, c *turnCheckpoint,
 	}
 	rows, err := m.checkpoints.history.ListCheckoutActivity(ctx, since)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("session: read checkout activity: %w", err)
 	}
 	for _, row := range rows {
 		if row.SessionID != c.session.ID && (row.WriterOpen || !row.ReadOnlyProven) &&

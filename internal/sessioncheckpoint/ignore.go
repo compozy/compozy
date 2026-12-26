@@ -124,8 +124,13 @@ func absent(file string) bool {
 
 func appendRule(rules *[]string, name, file string, required bool) error {
 	data, _, err := fileutil.ReadRegularFile(file)
-	// Git skips symlinked .gitignore files.
-	if (!required && errors.Is(err, os.ErrNotExist)) || (name != "" && errors.Is(err, fileutil.ErrSymlink)) {
+	if !required && errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	// The index and status can still name .gitignore below a directory that became a file.
+	// Skip only local rules. A broken global or repository excludes path must fail capture.
+	if name != "" && (errors.Is(err, fileutil.ErrSymlink) ||
+		(path.Dir(name) != "." && errors.Is(err, fileutil.ErrNotDirectory))) {
 		return nil
 	}
 	if err != nil {
