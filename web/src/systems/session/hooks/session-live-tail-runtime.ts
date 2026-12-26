@@ -25,7 +25,10 @@ import {
   recordSessionDebugEvent,
   SESSION_DEBUG_EVENTS,
 } from "../lib/session-observability";
-import { type SessionTranscriptData } from "../lib/session-transcript-query";
+import {
+  hasLoadedTranscriptHistory,
+  type SessionTranscriptData,
+} from "../lib/session-transcript-query";
 import {
   applySubagentsSnapshot,
   applySubagentRemoved,
@@ -127,16 +130,6 @@ function reportInvalidationFailure(surface: string, error: unknown): void {
   console.error(`Failed to invalidate ${surface}`, error);
 }
 
-/**
- * The view had history loaded that this reset replaces: another generation
- * (rewind, clear), a sequence reset, or the same generation with the old
- * cursor retired by retention (`cursor_expired`) — all stated to the reader.
- */
-function replacesLoadedHistory(data: SessionTranscriptData | undefined): boolean {
-  const head = transcriptStreamCursor(data);
-  return head.generation !== undefined && (head.afterSequence ?? 0) > 0;
-}
-
 export function createSessionLiveTailRuntime({
   computerId,
   eventSourceFactory,
@@ -217,7 +210,7 @@ export function createSessionLiveTailRuntime({
         // A reset snapshot over loaded history of another generation is a stated
         // history rewrite (rewind, clear, retention), not a silent replacement.
         const result =
-          frame.kind === "snapshot" && frame.payload.reset && replacesLoadedHistory(data)
+          frame.kind === "snapshot" && frame.payload.reset && hasLoadedTranscriptHistory(data)
             ? "reset"
             : "applied";
         data =
