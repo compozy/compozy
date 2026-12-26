@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -2895,6 +2896,61 @@ func TestManagerLoopExecutionArchiveAndCounts(t *testing.T) {
 			SELECT COUNT(*) FROM loop_executions WHERE loop_run_id = 'lr-profile-1'
 			AND kind = 'coordinator' AND status = 'queued'`).Scan(&coordinators); err != nil || coordinators != 1 {
 			t.Fatalf("queued coordinators after unarchive = %d, %v, want one before restart", coordinators, err)
+		}
+	})
+
+	t.Run("Should keep the committed activation and retry failed Loop recovery once per run", func(t *testing.T) {
+		t.Parallel()
+		var logs bytes.Buffer
+		logger := slog.New(slog.NewTextHandler(&logs, nil))
+		manager, database, _ := newTestManagerWithOptions(t, WithLogger(logger))
+		ctx := testutil.Context(t)
+		created, err := manager.Create(ctx, CreateInput{Name: "retry-loops"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := database.DB().ExecContext(ctx, `
+			INSERT INTO loop_runs
+			(id, profile_id, workspace_id, loop_name, status, last_progress_at, inputs_json)
+			VALUES ('lr-retry', ?, '', 'daily', 'running', '2026-11-02T10:00:00Z', '{}')`, created.ID,
+		); err != nil {
+			t.Fatal(err)
+		}
+		plan, err := manager.PrepareArchive(ctx, created.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := manager.Archive(ctx, created.Name, plan.Revision); err != nil {
+			t.Fatal(err)
+		}
+		// Fail the entire recovery transaction. An ABORT would only reject one candidate.
+		if _, err := database.DB().ExecContext(ctx, `
+			CREATE TRIGGER fail_recovery BEFORE INSERT ON loop_executions
+			WHEN NEW.loop_run_id = 'lr-retry' BEGIN SELECT RAISE(ROLLBACK, 'recovery unavailable'); END`); err != nil {
+			t.Fatal(err)
+		}
+		result, err := manager.Unarchive(ctx, created.Name)
+		if err != nil || result.Profile.State != StateActive || result.Profile.ID != created.ID {
+			t.Fatalf("Unarchive() = %+v, %v, want the active profile", result, err)
+		}
+		if !strings.Contains(logs.String(), "recovery unavailable") || !strings.Contains(logs.String(), created.ID) {
+			t.Fatalf("missing recovery warning for the active profile in %s", logs.String())
+		}
+		if _, err := database.DB().ExecContext(ctx, "DROP TRIGGER fail_recovery"); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if _, err := manager.Unarchive(ctx, created.Name); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var activations, coordinators int
+		if err := database.DB().QueryRowContext(ctx, `
+			SELECT (SELECT COUNT(*) FROM profile_lifecycle_ops WHERE profile_id = ? AND kind = 'unarchive' AND status = 'done'),
+			       (SELECT COUNT(*) FROM loop_executions WHERE loop_run_id = 'lr-retry' AND kind = 'coordinator')`,
+			created.ID,
+		).Scan(&activations, &coordinators); err != nil || activations != 1 || coordinators != 1 {
+			t.Fatalf("unarchives = %d, coordinators = %d, error = %v, want one of each", activations, coordinators, err)
 		}
 	})
 

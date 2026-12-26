@@ -27,6 +27,8 @@ Walk:
 3. Archive it after creating paused and queued fixtures; prove running/approval guards, selection
    unavailability, frozen queued work, and idempotent repeat behavior.
 4. Unarchive it and prove frozen work is claimable while paused automations stay paused.
+   If Loop recovery fails, confirm the profile stays active and the daemon records a warning.
+   Repeat the command after recovery. Verify a single unarchive operation and a single coordinator per affected run.
 5. Remove every owned work root, inspect the delete preview, delete with `--yes`, and prove the result
    equals the preview, remembered selections are swept, and the name can be created again.
 

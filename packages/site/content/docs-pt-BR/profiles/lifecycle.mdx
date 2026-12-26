@@ -27,6 +27,7 @@ A renomeação move o estado do perfil gerenciado pelo daemon e atualiza as refe
 
 O arquivamento preserva o trabalho do perfil. Ele fica bloqueado enquanto houver sessões em execução ou outras operações protegidas em andamento. O sistema pausa automações ativas e congela execuções na fila. Desarquivar permite selecionar o perfil novamente e restaura o trabalho congelado. As automações pausadas permanecem assim até a reativação explícita.
 O daemon retoma os Loops pendentes desse perfil sem precisar reiniciar.
+Se a recuperação dos Loops falhar, o perfil continua ativo. Repita `compozy profile unarchive finance` para tentar a recuperação sem duplicar o trabalho.
 
 A exclusão tem condições mais restritas. Ela exige um perfil sem trabalho associado, mostra um resumo completo da remoção, limpa as seleções salvas e libera o nome. Você não pode renomear, arquivar ou excluir `default`. A exclusão estruturada ou não interativa exige `--yes`.
 
