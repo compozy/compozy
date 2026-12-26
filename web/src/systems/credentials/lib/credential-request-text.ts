@@ -83,10 +83,12 @@ export function credentialClosedText(request: CredentialRequest, locale: Locale)
   const { status, decided_by: by } = request;
   if (status === "approved") return approvedText(request, locale);
   if (status === "expired") return m.credentials_expired({}, { locale });
-  if (status === "denied")
-    return by?.name
-      ? m.credentials_denied_on({ device: visibleText(by.name) }, { locale })
+  if (status === "denied") {
+    if (by?.name) return m.credentials_denied_on({ device: visibleText(by.name) }, { locale });
+    return by && by.device_id !== "local"
+      ? m.credentials_denied_on_other({}, { locale })
       : m.credentials_denied_on_computer({}, { locale });
+  }
   return by?.kind === "session"
     ? m.credentials_canceled_by_agent({}, { locale })
     : m.credentials_canceled({}, { locale });

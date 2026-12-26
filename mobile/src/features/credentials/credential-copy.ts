@@ -204,6 +204,16 @@ function accessText({ grant }: CredentialRequest, locale: Locale): string {
   return m.mobile_credentials_approved_until({ time }, { locale });
 }
 
+function deniedText({ decided_by }: CredentialRequest, here: boolean, locale: Locale): string {
+  if (here) return m.mobile_credentials_denied({}, { locale });
+  if (decided_by?.name) {
+    return m.mobile_credentials_denied_on({ device: decided_by.name }, { locale });
+  }
+  return decided_by && decided_by.device_id !== "local"
+    ? m.mobile_credentials_denied_other({}, { locale })
+    : m.mobile_credentials_denied_computer({}, { locale });
+}
+
 export interface RequestResult {
   approved: boolean;
   title: string;
@@ -226,12 +236,7 @@ export function resultText(
       return { approved: true, title, detail: access };
     }
     case "denied": {
-      const title = here
-        ? m.mobile_credentials_denied({}, { locale })
-        : device
-          ? m.mobile_credentials_denied_on({ device }, { locale })
-          : m.mobile_credentials_denied_computer({}, { locale });
-      return { approved: false, title, detail: null };
+      return { approved: false, title: deniedText(request, here, locale), detail: null };
     }
     case "canceled": {
       const reason = CANCELED[request.reason] ?? m.mobile_credentials_canceled_agent;
