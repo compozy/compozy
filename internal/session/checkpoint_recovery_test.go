@@ -276,7 +276,8 @@ func TestDelayedCheckpointCompensation(t *testing.T) {
 		}
 		requireCheckpointFile(t, root, "tracked.txt", "later edit")
 		after := checkpointPreviewFor(t, m, s.ID, point.MessageID)
-		if after.TranscriptEpoch != before.TranscriptEpoch || after.FileRestoreIneligibleReason != "recovery_incomplete" ||
+		if after.TranscriptEpoch != before.TranscriptEpoch ||
+			after.FileRestoreIneligibleReason != "recovery_incomplete" ||
 			after.RecoveryToken == "" {
 			t.Fatalf("preview after a concurrent edit = %+v", after)
 		}
@@ -285,7 +286,13 @@ func TestDelayedCheckpointCompensation(t *testing.T) {
 			!strings.Contains(checkpointShadowRefs(t, h), row.SafetyRef) {
 			t.Fatalf("pending inspection = %+v, %v", row, err)
 		}
-		if _, committed, err := m.rewindReceipt(ctx, s.ID, req.IdempotencyKey, row.RequestHash); err != nil || committed {
+		if _, committed, err := m.rewindReceipt(
+			ctx,
+			s.ID,
+			req.IdempotencyKey,
+			row.RequestHash,
+		); err != nil ||
+			committed {
 			t.Fatalf("rewind receipt committed = %t, error = %v", committed, err)
 		}
 	})
