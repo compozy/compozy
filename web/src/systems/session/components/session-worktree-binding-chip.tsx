@@ -1,8 +1,12 @@
+import { session_dialogs_use_workspace_root } from "@compozy/i18n/messages/session_dialogs";
 import * as m from "@compozy/i18n/messages/session_work";
 import { useLocale } from "@compozy/i18n/react";
 import { FolderGit2Icon, FolderXIcon, Hourglass } from "@compozy/ui/icons";
 
-import { Button, cn } from "@compozy/ui";
+import { useState } from "react";
+import { Button, cn, ConfirmDialog } from "@compozy/ui";
+import type { ComputerId } from "@/lib/computer-scope";
+import { useChangeSessionWorktree } from "../hooks/use-change-session-worktree";
 
 import {
   toWorktreeDisplayState,
@@ -12,7 +16,15 @@ import {
   type WorktreePayload,
 } from "@/systems/workspace";
 
+export interface SessionWorktreeRecovery {
+  sessionId: string;
+  workspaceId: string;
+  computerId: ComputerId;
+  name?: string;
+}
+
 interface SessionWorktreeBindingChipProps {
+  recovery?: SessionWorktreeRecovery;
   /** The bound worktree record, or undefined when the binding no longer resolves. */
   worktree: WorktreePayload | undefined;
   /** The bound id, used when the record itself is gone. */
@@ -105,9 +117,25 @@ export function SessionWorktreeBindingChip({
   onOpenContext,
   onResolve,
   compact = false,
+  recovery,
 }: SessionWorktreeBindingChipProps) {
   if (worktreeId.trim() === "") return null;
 
+  if (recovery) {
+    return (
+      <RecoverBinding
+        key={JSON.stringify([
+          recovery.computerId,
+          recovery.workspaceId,
+          recovery.sessionId,
+          worktreeId,
+        ])}
+        recovery={recovery}
+        worktreeId={worktreeId}
+        compact={compact}
+      />
+    );
+  }
   const name = worktree?.name ?? worktreeId;
   // No record for a bound id means the row is gone, which is the missing state.
   const state = worktree ? toWorktreeDisplayState(worktree) : "missing";
@@ -127,6 +155,48 @@ export function SessionWorktreeBindingChip({
     <BindingDetails name={name} state={state} onResolve={onResolve} onOpenContext={onOpenContext} />
   );
 }
+function RecoverBinding({
+  recovery,
+  worktreeId,
+  compact,
+}: {
+  recovery: SessionWorktreeRecovery;
+  worktreeId: string;
+  compact: boolean;
+}) {
+  const locale = useLocale();
+  const [open, setOpen] = useState(false);
+  const change = useChangeSessionWorktree(
+    recovery.workspaceId,
+    recovery.sessionId,
+    recovery.computerId
+  );
+  const Chip = compact ? CompactSessionWorktreeBindingChip : BindingDetails;
+  const name = recovery.name || m.session_work_worktree({}, { locale });
+  return (
+    <>
+      <Chip name={name} state="missing" onResolve={() => setOpen(true)} />
+      {open && (
+        <ConfirmDialog
+          open
+          title={m.session_work_binding_missing({}, { locale })}
+          description={m.session_work_return_to_project({ name }, { locale })}
+          confirmLabel={session_dialogs_use_workspace_root({}, { locale })}
+          cancelLabel={m.session_work_cancel({}, { locale })}
+          isPending={change.isPending}
+          onOpenChange={setOpen}
+          onConfirm={() =>
+            change.mutate(
+              { worktree: "", expectedWorktreeId: worktreeId },
+              { onSuccess: () => setOpen(false) }
+            )
+          }
+        />
+      )}
+    </>
+  );
+}
+
 function BindingDetails({
   name,
   state,

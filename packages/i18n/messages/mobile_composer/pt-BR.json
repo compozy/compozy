@@ -121,5 +121,15 @@
     "mobile_composer_runtime_try_again": "Tentar de novo",
     "mobile_composer_runtime_conflict": "O runtime mudou no computador. Esta é a seleção atual.",
     "mobile_composer_runtime_unreachable": "Não foi possível conectar ao computador. O runtime não mudou.",
-    "mobile_composer_runtime_widens_permissions": "Esta alteração removeria um limite de permissão da sessão. Faça a alteração no computador."
+    "mobile_composer_runtime_widens_permissions": "Esta alteração removeria um limite de permissão da sessão. Faça a alteração no computador.",
+    "mobile_composer_worktree_missing": "A pasta da worktree não existe mais. Sua conversa está salva.",
+    "mobile_composer_worktree_named": "A pasta da worktree “{name}” não existe mais. Sua conversa está salva.",
+    "mobile_composer_worktree_effect": "As próximas alterações vão para a pasta do projeto. Isso não recupera os arquivos removidos.",
+    "mobile_composer_worktree_continue": "Continuar na pasta do projeto",
+    "mobile_composer_worktree_changing": "Alterando a pasta…",
+    "mobile_composer_worktree_busy": "A sessão está ocupada. Tente de novo quando ela parar.",
+    "mobile_composer_worktree_changed": "A pasta da sessão mudou. Confira a sessão antes de tentar de novo.",
+    "mobile_composer_worktree_computer": "No computador, abra esta sessão. Selecione o ícone de pasta no campo de mensagem e escolha “Usar raiz do projeto”.",
+    "mobile_composer_worktree_failed": "Não foi possível alterar a pasta. Tente de novo.",
+    "mobile_composer_worktree_fork": "Continuar e criar fork"
 }

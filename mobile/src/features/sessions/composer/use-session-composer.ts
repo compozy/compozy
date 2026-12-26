@@ -22,6 +22,7 @@ import { discardImage, prepareImage } from "./prepare-image";
 import { isQueueFull, type QueueAction, type QueuedPrompt } from "./queued-prompts";
 import { sendModeChoices } from "./send-feedback";
 import { commandToken } from "./slash-commands";
+import { useWorktreeRepair } from "./use-worktree-repair";
 
 export interface SessionComposerInput {
   session: SessionRef;
@@ -61,6 +62,7 @@ export function useSessionComposer({
   );
   const draft = useSyncExternalStore(composer.subscribe, composer.getSnapshot);
   const { summary, queued, stopping, feedback, contextPercent } = view;
+  const worktree = useWorktreeRepair(sessions, session, store, view);
   const turnRunning = summary?.turn_running ?? false;
   const runtime = sessionRuntimeProjection(summary?.runtime);
 
@@ -176,9 +178,12 @@ export function useSessionComposer({
       quote: draft.quote,
       images: draft.images,
       notice: draft.notice,
-      feedback,
+      worktree,
+      feedback: worktree && feedback?.rest === "worktree_missing" ? null : feedback,
       queued: reachable ? queued : queued.map(prompt => ({ ...prompt, actions: [] })),
-      canSend: canSendDraft(draft),
+      canSend:
+        (!worktree || worktree.failure === "changed" || Boolean(draft.editing)) &&
+        canSendDraft(draft),
       turnRunning,
       stopping,
       workingSince: turnRunning ? (summary?.activity?.turn_started_at ?? null) : null,

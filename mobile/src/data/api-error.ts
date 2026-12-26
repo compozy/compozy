@@ -1,3 +1,8 @@
+/** Older computers can wrap the refusal in a session error without a code. */
+export function missingWorktreeError(text: string | null | undefined): boolean {
+  return /(?:^|:\s*)worktree_missing(?:$|:)/u.test(text?.trim() ?? "");
+}
+
 /**
  * A failed call to one computer. The data source throws it for every refusal and
  * for every lost connection, so screens never read a transport error.
@@ -24,9 +29,15 @@ export class ComputerApiError extends Error {
     super(input.message || "The computer did not answer.");
     this.name = "ComputerApiError";
     this.status = input.status;
-    this.code = input.code ?? null;
+    this.code =
+      input.status > 0 && !input.providerError && missingWorktreeError(input.message)
+        ? "worktree_missing"
+        : (input.code ?? null);
     this.providerError = input.providerError ?? null;
-    this.reason = input.status > 0 ? input.providerError || input.message || null : null;
+    this.reason =
+      input.status > 0 && this.code !== "worktree_missing"
+        ? input.providerError || input.message || null
+        : null;
   }
 }
 

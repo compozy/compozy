@@ -39,6 +39,7 @@ const REST = {
   left_queue: m.mobile_composer_rest_left_queue,
   /** The computer refused and did not say why. */
   try_again: mobile_errors_try_again,
+  worktree_missing: m.mobile_composer_worktree_missing,
 } satisfies Record<string, Word>;
 
 export type FeedbackLead = keyof typeof LEAD;
@@ -46,7 +47,8 @@ export type FeedbackLead = keyof typeof LEAD;
 export type FeedbackRest = keyof typeof REST | { text: string };
 
 /** The computer's own text for a refusal that the app does not know. */
-export function refusalRest({ reason }: ComputerApiError): FeedbackRest {
+export function refusalRest({ reason, code }: ComputerApiError): FeedbackRest {
+  if (code === "worktree_missing") return "worktree_missing";
   return reason === null ? "try_again" : { text: reason };
 }
 

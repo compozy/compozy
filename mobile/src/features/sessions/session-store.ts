@@ -122,7 +122,7 @@ export class SessionStore {
 
   send = (draft: ComposerDraft, options?: SendOptions) => {
     this.clearFeedback();
-    this.outbox.add(draft, options);
+    this.outbox.add(draft, { ...options, worktreeId: this.snapshot.summary?.worktree_id });
   };
 
   /** The user writes the next message, so the result of the last one is old. */
@@ -130,7 +130,15 @@ export class SessionStore {
     if (this.snapshot.feedback) this.showFeedback(null);
   };
 
-  retryPrompt = (messageId: string) => this.outbox.retry(messageId);
+  retryPrompt = (messageId: string) =>
+    this.outbox.retry(messageId, this.snapshot.summary?.worktree_id);
+
+  acceptWorktreeChange(expected: string, updated: SessionSummary, messageId?: string) {
+    const current = this.snapshot.summary?.worktree_id;
+    if (current && current !== expected) return;
+    this.publish({ summary: updated, feedback: null });
+    if (messageId && !updated.worktree_id) this.retryPrompt(messageId);
+  }
 
   loadOlder = async (): Promise<void> => {
     const next = this.olderPage();
@@ -464,6 +472,7 @@ export class SessionStore {
         ? setTimeout(() => this.showFeedback(null), FEEDBACK_MS)
         : null;
     this.publish({ feedback });
+    if (feedback?.rest === "worktree_missing") this.refresh();
   }
 
   private publish(change: Partial<SessionSnapshot> = {}) {

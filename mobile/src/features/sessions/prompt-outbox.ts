@@ -28,6 +28,7 @@ import {
 import type { OutgoingPrompt } from "./transcript/outgoing-message";
 
 export interface SendOptions {
+  worktreeId?: string;
   /** The user's explicit choice for a busy session. Without it the computer's default applies. */
   mode?: PromptSendMode;
   /** Takes the draft back after a final refusal. False when the field already has another one. */
@@ -36,6 +37,8 @@ export interface SendOptions {
 
 interface OutboxItem {
   send: PromptSend;
+  worktreeId?: string;
+  missingWorktree?: boolean;
   /** Its local images show until the transcript has the message. */
   draft: ComposerDraft;
   takeBack: SendOptions["takeBack"];
@@ -104,21 +107,24 @@ export class PromptOutbox {
     };
   }
 
-  add(draft: ComposerDraft, { mode, takeBack }: SendOptions = {}) {
+  add(draft: ComposerDraft, { mode, takeBack, worktreeId }: SendOptions = {}) {
     const send = createPromptSend(
       { text: draftPrompt(draft), attachments: draft.attachments, mode },
       this.deps.createId
     );
-    this.setItems([...this.items, { send, draft, takeBack, waiting: false, refused: false }]);
+    this.setItems([
+      ...this.items,
+      { send, draft, takeBack, worktreeId, waiting: false, refused: false },
+    ]);
     this.changed();
     void this.deliver(send);
   }
 
-  retry(messageId: string) {
+  retry(messageId: string, worktreeId?: string) {
     const item = this.find(messageId);
     if (item?.send.status !== "failed") return;
     const send = retryPromptSend(item.send);
-    this.update(send);
+    this.update(send, false, false, worktreeId);
     void this.deliver(send);
   }
 
@@ -232,7 +238,7 @@ export class PromptOutbox {
         this.setItems(this.items.filter(other => other !== item));
         this.changed();
       } else {
-        this.update(failPromptSend(item.send), refused);
+        this.update(failPromptSend(item.send), refused, error.code === "worktree_missing");
       }
       this.feedback(refusalFeedback(error));
     }
@@ -262,10 +268,12 @@ export class PromptOutbox {
     return this.items.find(item => item.send.messageId === messageId);
   }
 
-  private update(send: PromptSend, refused = false) {
+  private update(send: PromptSend, refused = false, missingWorktree = false, worktreeId?: string) {
     this.setItems(
       this.items.map(item =>
-        item.send.messageId === send.messageId ? { ...item, send, refused } : item
+        item.send.messageId === send.messageId
+          ? { ...item, send, refused, missingWorktree, worktreeId: worktreeId ?? item.worktreeId }
+          : item
       )
     );
     this.changed();
@@ -288,11 +296,12 @@ export class PromptOutbox {
   }
 }
 
-function present({ send, draft }: OutboxItem): OutgoingPrompt {
+function present({ send, draft, worktreeId, missingWorktree }: OutboxItem): OutgoingPrompt {
   return {
     id: send.messageId,
     text: send.text,
     images: draft.imageUris,
+    ...(missingWorktree ? { missingWorktreeId: worktreeId ?? null } : {}),
     // An accepted prompt keeps "Sending…" for the moment before the transcript shows it.
     status: send.status === "failed" ? "failed" : "sending",
   };

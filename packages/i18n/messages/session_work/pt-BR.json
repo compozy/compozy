@@ -130,6 +130,7 @@
     "session_work_worktree_name_open_its_context": "Worktree {name} — abrir contexto",
     "session_work_missing": " · ausente",
     "session_work_resolve": "Resolver…",
+    "session_work_return_to_project": "A pasta de “{name}” não existe mais. Sua conversa está salva. As próximas alterações vão para a pasta do projeto. Os arquivos removidos não voltam.",
     "session_work_use_worktree": "Usar worktree",
     "session_work_continue_this_conversation_in_the_selected_worktree_from": "Continue esta conversa na worktree selecionada a partir do próximo turno. Os arquivos permanecem onde estão.",
     "session_work_session_worktree": "Worktree da sessão",

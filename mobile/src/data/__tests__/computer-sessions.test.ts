@@ -117,6 +117,20 @@ describe("createComputerSessionsApi", () => {
     expect(reportFailure).toHaveBeenCalledWith(REF.computerId, "access_unconfirmed");
   });
 
+  it("Should read the missing binding and unbind only that worktree in the same project", async () => {
+    const missing = { worktree_id: "wt+old", worktree_name: "topic", worktree_missing: true };
+    const route = `DELETE ${SESSION}/worktree`;
+    const { api, sent } = setup({
+      [`GET ${SESSION}`]: { body: { session: { ...session, ...missing } } },
+      [route]: { body: { session } },
+    });
+    expect(await api.get(REF)).toMatchObject(missing);
+    expect((await api.unbindWorktree(REF, missing.worktree_id)).worktree_id).toBeUndefined();
+    expect(sent(route)).toHaveLength(1);
+    expect(sent(route)[0]!.url.search).toBe("?expected_worktree_id=wt%2Bold");
+    expect(sent(route)[0]!.body).toBeUndefined();
+  });
+
   it("Should show the new labels in every session answer after a label change", async () => {
     const { api, answers } = setup({
       "GET /api/sessions": {

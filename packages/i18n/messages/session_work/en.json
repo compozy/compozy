@@ -130,6 +130,7 @@
     "session_work_worktree_name_open_its_context": "Worktree {name} — open its context",
     "session_work_missing": " · missing",
     "session_work_resolve": "Resolve…",
+    "session_work_return_to_project": "The folder for “{name}” no longer exists. Your conversation is safe. New changes go to the project folder. Removed files stay deleted.",
     "session_work_use_worktree": "Use worktree",
     "session_work_continue_this_conversation_in_the_selected_worktree_from": "Continue this conversation in the selected worktree from the next turn. Files stay where they are.",
     "session_work_session_worktree": "Session worktree",

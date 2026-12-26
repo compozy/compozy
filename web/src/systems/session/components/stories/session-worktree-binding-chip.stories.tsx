@@ -69,3 +69,17 @@ export const CompactMissing: Story = {
     onResolve: fn(),
   },
 };
+
+export const RemovedSessionWorktree: Story = {
+  args: {
+    compact: true,
+    worktree: { ...worktreeMissingFixture, state: "removed" },
+    worktreeId: worktreeMissingFixture.id,
+    recovery: {
+      sessionId: "session-example",
+      workspaceId: worktreeMissingFixture.workspace_id,
+      computerId: "local",
+      name: worktreeMissingFixture.name,
+    },
+  },
+};

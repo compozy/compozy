@@ -5705,7 +5705,7 @@ func addSessionWorktreeBindingSchemas(value any) int {
 	return count
 }
 
-// addSessionWorkingDir adds the optional `working_dir` string to every historical session payload schema.
+// addSessionWorkingDir adds the optional directory and missing worktree details to historical session payloads.
 func addSessionWorkingDir(value any) int {
 	count := 0
 	switch node := value.(type) {
@@ -5721,6 +5721,9 @@ func addSessionWorkingDir(value any) int {
 		if ok && properties["badge"] != nil && properties["attachable"] != nil && properties["workspace_id"] != nil &&
 			properties["worktree_id"] != nil && properties["id"] != nil && properties["working_dir"] == nil {
 			properties["working_dir"] = map[string]any{"type": "string"}
+			// #2595: only session detail reports a confirmed missing worktree and its display name.
+			properties["worktree_missing"] = map[string]any{"type": "boolean"}
+			properties["worktree_name"] = map[string]any{"type": "string"}
 			count++
 		}
 	}

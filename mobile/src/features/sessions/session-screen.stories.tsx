@@ -152,7 +152,8 @@ function EditableScreen({ composer: initial, ...props }: SessionScreenProps) {
   const editable: Omit<ComposerProps, "bottomInset"> = {
     ...initial,
     text,
-    canSend: initial.canSend || (text.trim() !== "" && initial.images.length === 0),
+    canSend:
+      !initial.worktree && (initial.canSend || (text.trim() !== "" && initial.images.length === 0)),
     onChangeText: setText,
   };
   return <SessionScreen {...props} composer={editable} />;
@@ -225,6 +226,44 @@ export default meta;
 type Story = StoryObj<StoryArgs>;
 
 export const Finished: Story = {};
+
+const missing = { name: "partner-replay", onContinue: noop };
+export const MissingWorktree: Story = { args: { composer: { ...composer, worktree: missing } } };
+export const WorktreeNotSent: Story = {
+  args: {
+    state: ready(fixtureReplayTranscript, {
+      outgoing: [
+        {
+          id: "out_1",
+          text: "Start with the table.",
+          images: [],
+          status: "failed",
+          missingWorktreeId: "wt_1",
+          awaitingRepair: true,
+        },
+      ],
+    }),
+    composer: { ...composer, worktree: missing },
+  },
+};
+export const RepairingWorktree: Story = {
+  args: { composer: { ...composer, worktree: { ...missing, pending: true } } },
+};
+export const WorktreeChanged: Story = {
+  args: { composer: { ...composer, worktree: { ...missing, failure: "changed" } } },
+};
+export const WorktreeBusy: Story = {
+  args: { composer: { ...composer, worktree: { ...missing, failure: "busy" } } },
+};
+export const WorktreeOffline: Story = {
+  args: { composer: { ...composer, worktree: { ...missing, failure: "offline" } } },
+};
+export const WorktreeRepairFailed: Story = {
+  args: { composer: { ...composer, worktree: { ...missing, failure: "failed" } } },
+};
+export const OlderComputer: Story = {
+  args: { composer: { ...composer, worktree: { onContinue: noop, failure: "computer" } } },
+};
 
 /** A plan, a command that still runs, and "Stop" in the composer. */
 export const Working: Story = {

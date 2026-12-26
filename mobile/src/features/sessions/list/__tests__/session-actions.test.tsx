@@ -313,6 +313,67 @@ describe("withChanges", () => {
 });
 
 describe("forkSession", () => {
+  it.each([false, true])(
+    "Should repeat the same fork only after repair (confirmed %s)",
+    async confirmed => {
+      const fork = jest
+        .fn<ReturnType<SessionsApi["fork"]>, Parameters<SessionsApi["fork"]>>()
+        .mockRejectedValueOnce(refusal(409, "worktree_missing"))
+        .mockResolvedValue({ ...ref, sessionId: "ses_fork" });
+      const repairWorktree = jest.fn(async () => confirmed);
+      const result = await forkSession({ fork } as unknown as SessionsApi, ref, {
+        messageId: "msg_one",
+        repairWorktree,
+      });
+      expect(repairWorktree).toHaveBeenCalledTimes(1);
+      expect(fork).toHaveBeenCalledTimes(confirmed ? 2 : 1);
+      if (confirmed) {
+        expect(fork.mock.calls[1]).toEqual(fork.mock.calls[0]);
+        expect(fork.mock.calls[1]![1].messageId).toBe("msg_one");
+        expect(result?.sessionId).toBe("ses_fork");
+      } else expect(result).toBeNull();
+    }
+  );
+
+  it("Should unbind the confirmed folder and open one child", async () => {
+    const target = session({ worktree_id: "wt_old", worktree_name: "topic" });
+    const unbindWorktree = jest.fn(async () => session());
+    const fork = jest
+      .fn<ReturnType<SessionsApi["fork"]>, Parameters<SessionsApi["fork"]>>()
+      .mockRejectedValueOnce(refusal(409, "worktree_missing"))
+      .mockResolvedValue({ ...ref, sessionId: "ses_fork" });
+    answer("Continue and fork");
+    const { run } = await setup({
+      ...createFixtureDataSource().sessions,
+      get: async () => target,
+      fork,
+      unbindWorktree,
+    });
+    mockRouter.push.mockClear();
+    await expect(run("fork", { ref, session: target })).resolves.toBe(true);
+    expect(unbindWorktree).toHaveBeenCalledTimes(1);
+    expect(unbindWorktree).toHaveBeenCalledWith(ref, "wt_old");
+    expect(fork.mock.calls[1]).toEqual(fork.mock.calls[0]);
+    expect(mockRouter.push).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should keep a newer worktree when the phone has a stale fork target", async () => {
+    const unbindWorktree = jest.fn(async () => session());
+    const fork = jest.fn(async () => {
+      throw refusal(409, "worktree_missing");
+    });
+    const alert = answer();
+    const { run } = await setup({
+      get: async () => session({ worktree_id: "wt_new" }),
+      fork,
+      unbindWorktree,
+    });
+    await run("fork", { ref, session: session({ worktree_id: "wt_old" }) });
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(unbindWorktree).not.toHaveBeenCalled();
+    expect(fork).toHaveBeenCalledTimes(1);
+  });
+
   it("Should keep the identity of a fork until the computer answers", async () => {
     const keys: string[] = [];
     const fork = jest.fn<ReturnType<SessionsApi["fork"]>, Parameters<SessionsApi["fork"]>>(

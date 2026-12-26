@@ -1,4 +1,5 @@
 import type { PromptSend, SendPromptResult, SessionStreamCursor } from "@compozy/client-core";
+import { act, renderHook } from "@testing-library/react-native";
 import { AppState, type AppStateStatus, type NativeEventSubscription } from "react-native";
 
 import { ComputerApiError, SUSPENDED_CODE } from "@/data/api-error";
@@ -22,6 +23,7 @@ import type {
 } from "@/data/sessions";
 
 import { createDraftStorage } from "../composer/draft-storage";
+import { useWorktreeRepair } from "../composer/use-worktree-repair";
 import { forgetOutboxes } from "../session-outbox";
 import { openSessionViewReader } from "../open-session-view";
 import { sessionScreenModel } from "../session-screen-state";
@@ -430,6 +432,103 @@ describe("SessionStore prompts (US-014)", () => {
   const outgoing = (store: SessionStore) =>
     store.getSnapshot().outgoing.map(({ text, status }) => ({ text, status }));
   const queued = (store: SessionStore) => store.getSnapshot().queued.map(({ preview }) => preview);
+
+  it.each([false, true])(
+    "Should only repeat a refused prompt after confirmation (refused %s)",
+    async refused => {
+      const { store, stop, computer, api, sent } = setup();
+      await advance(0);
+      computer.summary = {
+        ...RUNNING,
+        worktree_id: "wt_1",
+        worktree_name: "topic",
+        worktree_missing: !refused,
+      };
+      store.refresh();
+      await advance(0);
+      if (refused) {
+        computer.send = async () => {
+          throw new ComputerApiError({
+            status: 409,
+            message: 'session: resolve resume worktree for "ses_private": worktree_missing',
+          });
+        };
+        store.send(DRAFT);
+        await advance(0);
+        expect(store.getSnapshot().feedback?.rest).toBe("worktree_missing");
+        expect(outgoing(store)).toEqual([{ text: DRAFT.text, status: "failed" }]);
+        computer.send = async () => ({ disposition: "direct" });
+      }
+      const unbind = jest.fn(async () => {
+        computer.summary = { ...RUNNING, worktree_id: undefined };
+        return computer.summary;
+      });
+      api.unbindWorktree = unbind;
+      const { result } = await renderHook(() =>
+        useWorktreeRepair(
+          api as SessionsApi,
+          REF,
+          store,
+          openSessionViewReader(store.getSnapshot)()
+        )
+      );
+      expect(result.current?.name).toBe("topic");
+      expect(unbind).not.toHaveBeenCalled();
+      await act(async () => {
+        result.current?.onContinue?.();
+        result.current?.onContinue?.();
+        await advance(0);
+      });
+      expect(unbind).toHaveBeenCalledTimes(1);
+      expect(unbind).toHaveBeenCalledWith(REF, "wt_1");
+      expect(sent).toHaveLength(refused ? 2 : 0);
+      if (refused) {
+        expect(sent[1]!.idempotencyKey).toBe(sent[0]!.idempotencyKey);
+        expect(sent[1]!.messageId).toBe(sent[0]!.messageId);
+      }
+      stop();
+    }
+  );
+
+  it.each([
+    [409, "session_worktree_conflict", "changed"],
+    [409, "session_busy", "busy"],
+    [403, "operation_not_allowed_for_device_kind", "computer"],
+    [0, null, "offline"],
+  ] as const)(
+    "Should preserve the prompt after a repair refusal (%s, %s)",
+    async (status, code, failure) => {
+      const { store, stop, computer, api, sent } = setup();
+      await advance(0);
+      computer.summary = { ...RUNNING, worktree_id: "wt_1" };
+      store.refresh();
+      await advance(0);
+      computer.send = async () => {
+        throw new ComputerApiError({ status: 409, code: "worktree_missing" });
+      };
+      store.send(DRAFT);
+      await advance(0);
+      api.unbindWorktree = async () => {
+        throw new ComputerApiError({ status, code });
+      };
+      const { result } = await renderHook(() =>
+        useWorktreeRepair(
+          api as SessionsApi,
+          REF,
+          store,
+          openSessionViewReader(store.getSnapshot)()
+        )
+      );
+      await act(async () => {
+        result.current?.onContinue?.();
+        await advance(0);
+      });
+      expect(result.current?.failure).toBe(failure);
+      expect(sent).toHaveLength(1);
+      expect(outgoing(store)).toEqual([{ text: DRAFT.text, status: "failed" }]);
+      stop();
+    }
+  );
 
   it("Should keep a failed prompt and retry it with the same identity", async () => {
     const { store, stop, computer, sent } = setup();

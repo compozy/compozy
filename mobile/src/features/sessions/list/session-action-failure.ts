@@ -1,4 +1,5 @@
 import type { Locale } from "@compozy/i18n";
+import { mobile_composer_worktree_missing } from "@compozy/i18n/messages/mobile_composer";
 import * as m from "@compozy/i18n/messages/mobile_errors";
 
 import { ComputerApiError } from "@/data/api-error";
@@ -23,6 +24,7 @@ export function actionFailureReason(cause: unknown, locale: Locale): string {
   if (!(cause instanceof ComputerApiError)) return m.mobile_errors_try_again({}, { locale });
   const { status, code, reason } = cause;
   if (status === 0) return m.mobile_errors_computer_no_answer({}, { locale });
+  if (code === "worktree_missing") return mobile_composer_worktree_missing({}, { locale });
   if (code === REFUSED_FOR_PHONES) return m.mobile_errors_update_computer({}, { locale });
   if (code === "session_not_found") return m.mobile_errors_session_gone({}, { locale });
   if (code === STALE_LABELS) return m.mobile_errors_labels_changed({}, { locale });
