@@ -57,5 +57,7 @@ Use a disposable profile, a test vault and synthetic values. Keep values and tok
 1. Repeat one setup and one approval in Safari and in Chrome on a Mac. Include a Mac without Touch ID.
 2. Repeat in a browser with Windows Hello on a PC.
 3. Set the clock of the device 10 minutes ahead. Check that the card asks you to correct the clock.
-4. Open a session of a second computer from a MacBook, through the hosted route and through SSH. Approve its request with Touch ID.
+4. Open a session of a second computer from a MacBook, through the hosted route and through SSH. Select **Set up** in its password request.
+   Compare the code on an iPhone that already approves. Select **Codes match** there. Approve the request with Touch ID on the MacBook.
+   Check that the command runs on the second computer.
 5. Connect to a computer with an older version of CompozyOS. Check that its sessions and its Vault page work without password requests.

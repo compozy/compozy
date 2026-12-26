@@ -734,6 +734,26 @@ The daemon-authoritative, workspace-scoped topology and semantic command surface
 
 The daemon-owned command surface for visible, interactive, or supervised work. Use **Terminal** as the product name; never use **console** or **shell pane** as aliases. Provider-internal command execution remains session activity and is not a Terminal.
 
+### Agent vault
+
+The 1Password vault that the operator makes for agents. A read-only 1Password service account opens it. **Vault** alone means the CompozyOS store of encrypted secrets.
+
+### Password request
+
+The question of an agent to use 1Password fields for one command or one hidden prompt. The canonical noun is `credential request`. It is not a permission request, and no permission mode can approve it. In pt-BR, the web UI says "pedido de senha" and the phone app says "solicitação de senha".
+
+### Approval device
+
+A phone, a desktop app, or a browser that holds a key and can approve password requests. The canonical noun is `approver`. The operator confirms a new device with a code. Approval always needs the system check of the device. This is not the approval of a new remote device for access to a computer.
+
+### Active access
+
+The right of one session to use the approved fields. The canonical noun is `grant`. The scope is one use ("Once") or a time. Access for a time covers any command and any detected hidden prompt of that session. **Revoke** ends it, but a process that already has the value keeps it.
+
+### Start again
+
+The recovery when no device can approve. It needs a valid 1Password token on the computer that runs the agents. It removes all approval devices and the 1Password connections of all profiles, and it ends all active access. The CLI flag is `--reset-approvers`.
+
 ---
 
 ## Compatibility
@@ -811,6 +831,9 @@ This table mirrors the Surface Aliases table in `COPY.md` §6. The two are one t
 | `capability` | keep + define on first use | Wire identity `(peer_id, capability_id)` unchanged. `recipe`, `procedure`, and `playbook` stay forbidden everywhere. |
 | `session` | keep + gloss on first use | Already everyday English. |
 | `terminal` | "Terminal" | First-class product surface. Never label it "console" or "shell pane". |
+| `credential request` | "Password request" | Also for a one-time code. Never "permission". |
+| `approver` | "Approval device" | `approver` stays in CLI, API, and reference docs. |
+| credential `grant` | "Active access" | `grants` stays in CLI and API. Never "grant" or "lease" in the UI. |
 | `Loop` | — pending owner decision | Do not alias. `workflow` is released as a forbidden synonym for `capability`, but the historical "workflow" positioning is still warned off (see [Loop](#loop)). |
 | `job` / `trigger` (automation entities) | "Automations"; "scheduled automation" (job), "automation on an event" (trigger), "link" (webhook trigger) | One UI noun for both; `job` and `trigger` stay canonical in code, payloads, CLI, tool ids, config tables, and reference docs, one step deeper (Inspect). Never "rule", "workflow", or "recipe". See [Automation](#automation). |
 | settings group `Operator` | "Personal" | Group label only. |

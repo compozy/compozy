@@ -571,6 +571,8 @@ focus changes and desktop switching emit no window-manager hooks. `compozy hooks
 | `credential.decided`   | async only | `CredentialPayload` | `CredentialObservationPatch` | After a decision, cancellation or expiry. |
 | `credential.used`      | async only | `CredentialPayload` | `CredentialObservationPatch` | After the daemon records a use attempt.   |
 
+When a session stops, is archived, or moves to another profile, CompozyOS closes its open requests without a `credential.decided` event.
+
 These hooks observe committed changes. They cannot approve a request, change a decision or block delivery.
 The payload contains `event`, `session_id`, `fields` (item titles and field labels) and `result`.
 It includes `request_id`, `grant_id`, `use_id` and `scope` when applicable. It omits the purpose, command and values.

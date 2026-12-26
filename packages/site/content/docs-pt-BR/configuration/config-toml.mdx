@@ -2443,16 +2443,18 @@ max_grant = "8h"
 ```
 
 Use esta seção apenas na configuração do usuário. O daemon recusa arquivos de projeto ou perfil que incluam esta seção.
+Reinicie o daemon para aplicar uma alteração.
 
 - `request_ttl` define por quanto tempo uma solicitação fica aberta. Use uma duração de `10m` a `72h`.
 - `max_grant` limita o acesso da sessão. Use uma duração de `0` a `24h`. Defina `"0"` para permitir apenas um uso.
+  Um valor abaixo de `1h` também permite apenas um uso, pois o menor acesso da sessão é de 1 hora.
 
 O dispositivo oferece 1, 4 ou 8 horas dentro desse limite. A aprovação para um uso expira após uma hora.
 O acesso da sessão permite usar os campos aprovados em qualquer comando ou prompt de entrada oculta da sessão.
 
-Consulte a decisão com `compozy credential status`. Use `compozy credential history` para ver os últimos 90 dias, do mais recente ao mais antigo.
+Consulte a decisão com `compozy credential status <request-id>`. Sem um ID, o comando lista só os pedidos pendentes e o acesso ativo. Use `compozy credential history` para ver os últimos 90 dias, do mais recente ao mais antigo.
 Somente um dispositivo cadastrado pode aprovar uma solicitação. Qualquer programa executado pelo seu usuário pode cadastrar o primeiro dispositivo enquanto o cadastro estiver aberto.
-Se você não reconhecer um dispositivo, redefina os dispositivos de aprovação no Vault antes de continuar.
+Se você não reconhecer um dispositivo, selecione **Começar de novo** em **Cofre → 1Password** antes de continuar. Consulte o [guia de configuração](/docs/guides/approve-1password-passwords).
 
 ## `[computers]`
 
