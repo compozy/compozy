@@ -223,3 +223,5 @@ annotated lead there. Use this computer as the controller.
 
 1. Open a panel through the computer bridge. Hide its tab and confirm that the panel stream closes.
 2. Return to the tab. Confirm that the same panel opens with current rows and a fresh stream token.
+3. Open a project panel from All projects. Check for a view frame on the WebSocket for that panel.
+4. Replace the project attachment. Trigger a visibility event and verify that the new view receives a fresh frame.
