@@ -153,9 +153,9 @@ async function waitForComputerStatus(
 async function readControllerDeviceScopes(
   socketPath: string,
   controllerDeviceId: string
-): Promise<{ deviceId: string; scopes: string[] }> {
+): Promise<{ deviceId: string; scopes: string[]; admin: boolean }> {
   const res = await hostUdsJson<{
-    devices?: Array<{ id?: string; device_id?: string; scopes?: string[] }>;
+    devices?: Array<{ id?: string; device_id?: string; scopes?: string[]; admin: boolean }>;
   }>(socketPath, "GET", "/api/remote/devices");
   expect(res.status).toBe(200);
   const found = (res.data.devices ?? []).find(
@@ -168,6 +168,7 @@ async function readControllerDeviceScopes(
   }
   return {
     deviceId: found.device_id ?? found.id ?? controllerDeviceId,
+    admin: found.admin,
     scopes: [...(found.scopes ?? [])],
   };
 }
@@ -1502,10 +1503,18 @@ test.describe("Remote session terminal and files", () => {
         "The remote operator fixture needs a named project session and a linked host."
       );
     }
+    const account = await hostUdsJson<{ device: { admin: boolean } }>(
+      host.socket,
+      "GET",
+      "/api/account"
+    );
+    expect(account.status).toBe(200);
+    expect(account.data.device.admin).toBe(true);
     const original = await readControllerDeviceScopes(host.socket, lab.controller.device_id);
+    expect(original.admin).toBe(false);
+    expect(original.scopes).toContain("settings:write");
     const remote = `/c/${host.id}/api`;
-    const setScopesAndWait = async (scopes: readonly string[]) => {
-      await setHostDeviceScopes(host.socket, original.deviceId, scopes);
+    const waitForScopes = async (scopes: readonly string[]) => {
       await expect
         .poll(
           async () => {
@@ -1518,8 +1527,10 @@ test.describe("Remote session terminal and files", () => {
         )
         .toEqual([...scopes].sort());
     };
+    const sessionScopes = ["sessions:operate"];
+    await setHostDeviceScopes(host.socket, original.deviceId, sessionScopes);
     try {
-      await setScopesAndWait(["sessions:operate"]);
+      await waitForScopes(sessionScopes);
       expect((await page.request.get(`${remote}/agents`)).status()).toBe(403);
       expect((await page.request.get(`${remote}/agent-instances`)).status()).toBe(403);
       await page.goto("/sessions", { waitUntil: "domcontentloaded" });
@@ -1585,7 +1596,8 @@ test.describe("Remote session terminal and files", () => {
       );
       await expect(dialog).toBeHidden();
     } finally {
-      await setScopesAndWait(original.scopes);
+      await setHostDeviceScopes(host.socket, original.deviceId, original.scopes);
+      await waitForScopes(original.scopes);
     }
   });
 

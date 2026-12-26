@@ -154,12 +154,20 @@ func prepareScenario(f *fixture, repo, name string) scenarioManifest {
 	} else {
 		startDaemon(f, controller, cloudURL)
 	}
-	result.Controller.DeviceID = signIn(f, controller)
-	cliJSON[contract.OnboardingStatusResponse](f, controller, cloudURL, "onboarding", "complete")
+	// The first device becomes the account admin. Remote sessions use the host to edit device scopes.
+	if name != remoteSession {
+		signInScenarioController(f, &result)
+	}
 	if name != sshAdd {
 		prepareAccountHost(f, db, cloudURL, mock, &result)
 	}
 	return result
+}
+
+func signInScenarioController(f *fixture, m *scenarioManifest) {
+	f.Helper()
+	m.Controller.DeviceID = signIn(f, m.Controller)
+	cliJSON[contract.OnboardingStatusResponse](f, m.Controller, m.CloudURL, "onboarding", "complete")
 }
 
 func startCloud(
@@ -336,6 +344,7 @@ func prepareAccountHost(f *fixture, db *remotetest.Database, cloudURL, mock stri
 		}
 		m.SessionID, m.SessionTitle, m.WorkspaceID = session.ID, searchTitle, session.WorkspaceID
 		if m.Scenario == remoteSession {
+			signInScenarioController(f, m)
 			cliJSON[contract.Computer](
 				f,
 				m.Controller,
