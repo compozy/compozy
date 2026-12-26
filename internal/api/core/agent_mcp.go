@@ -196,11 +196,10 @@ func validateAgentMCPSecretHeaderValues(input contract.AgentMCPServerInput, auth
 	return nil
 }
 
-// A sync can fail after publishing part of the catalog. Reconcile from disk
+// A reread or catalog sync can fail after publication. Reconcile from disk
 // even when a concurrent edit prevented restoration of the previous files.
-func (h *BaseHandlers) syncUpdatedAgent(ctx context.Context, update *agentDefinitionUpdate) error {
-	err := h.AgentDefinitionSync.Sync(ctx)
-	if err == nil || update.removal == nil {
+func (h *BaseHandlers) recoverUpdatedAgent(ctx context.Context, update *agentDefinitionUpdate, err error) error {
+	if update.removal == nil {
 		return err
 	}
 	recovery, cancel := update.removal.RecoveryContext(ctx)
@@ -208,7 +207,7 @@ func (h *BaseHandlers) syncUpdatedAgent(ctx context.Context, update *agentDefini
 	restoreErr := update.removal.Restore(recovery)
 	err = update.removal.WithRecoveryFiles(err)
 	if restoreErr != nil {
-		err = errors.Join(err, fmt.Errorf("api: restore agent after catalog failure: %w", restoreErr))
+		err = errors.Join(err, fmt.Errorf("api: restore agent after update failure: %w", restoreErr))
 	}
 	if reconcileErr := h.AgentDefinitionSync.Sync(recovery); reconcileErr != nil {
 		return errors.Join(err, fmt.Errorf("api: reconcile catalog after agent update failure: %w", reconcileErr))

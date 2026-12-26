@@ -116,11 +116,16 @@ func (h *BaseHandlers) updateAgent(c *gin.Context, req contract.UpdateAgentReque
 		agentMCPApprovalContext(h.Settings, resolved.OperationWorkspace, profileName, &warnings),
 	)
 	if err != nil {
-		h.respondError(c, statusForAgentDefinitionError(err), err)
+		status := statusForAgentDefinitionError(err)
+		if agent.Name != "" {
+			err = h.recoverUpdatedAgent(c.Request.Context(), &update, err)
+		}
+		h.respondError(c, status, err)
 		return
 	}
 	syncStartedAt := time.Now()
-	if err := h.syncUpdatedAgent(c.Request.Context(), &update); err != nil {
+	if err := h.AgentDefinitionSync.Sync(c.Request.Context()); err != nil {
+		err = h.recoverUpdatedAgent(c.Request.Context(), &update, err)
 		syncErr := fmt.Errorf("api: sync updated agent definition: %w", err)
 		h.logAgentMutationFailure("update", agent.SourcePath, startedAt, time.Since(syncStartedAt), syncErr)
 		h.respondError(c, http.StatusInternalServerError, syncErr)
