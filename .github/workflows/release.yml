@@ -361,15 +361,16 @@ jobs:
         env:
           GOWORK: "off"
         run: |
+          sdk_module="$(go -C sdk/go mod edit -json | jq -er '.Module.Path')"
           for example in clarify-tool notes-commands; do
             target="$(mktemp -d)"
             cp "sdk/examples/$example/"{go.mod,*.go} "$target/"
-            sdk_version="$(go -C "$target" mod edit -json | jq -er '.Require[] | select(.Path == "github.com/compozy/compozy/sdk/go") | .Version')"
+            sdk_version="$(go -C "$target" mod edit -json | jq -er --arg sdk "$sdk_module" '.Require[] | select(.Path == $sdk) | .Version')"
             if ! git show-ref --verify --quiet "refs/tags/sdk/go/$sdk_version"; then
               echo "::error::Pin $example to a published Go SDK. The tag sdk/go/$sdk_version does not exist."
               exit 1
             fi
-            go -C "$target" mod edit -dropreplace=github.com/compozy/compozy/sdk/go
+            go -C "$target" mod edit -dropreplace="$sdk_module"
             go -C "$target" build -mod=mod .
           done
 
@@ -1447,7 +1448,7 @@ jobs:
           : "${CHECKSUMS:?Missing release checksums}"
           cosign verify-blob "$CHECKSUMS" \
             --bundle "$CHECKSUMS.sigstore.json" \
-            --certificate-identity "https://github.com/compozy/compozy/.github/workflows/release.yml@refs/heads/main" \
+            --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/heads/main" \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
           package=".release-dist/npm/@compozy/cli/package.json"
           prefix="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/"
