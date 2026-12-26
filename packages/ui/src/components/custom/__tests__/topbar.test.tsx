@@ -20,7 +20,7 @@ function SlotInspector({ probeId }: { probeId: string }) {
       {slot?.crumb ? "yes" : "no"} crumb-value:
       {typeof slot?.crumb === "string" ? slot.crumb : "no"} toolbar:
       {slot?.toolbar ? "yes" : "no"} status:
-      {slot?.status ? "yes" : "no"}
+      {slot?.status ? "yes" : "no"} instance:{slot?.instanceKey}
     </span>
   );
 }
@@ -415,6 +415,19 @@ describe("Topbar", () => {
     expect(screen.getByTestId("inspector")).toHaveTextContent("overflow:no");
     expect(screen.getByTestId("inspector")).toHaveTextContent("crumb:no");
     expect(screen.getByTestId("inspector")).toHaveTextContent("toolbar:no");
+  });
+
+  it("Should publish a different item even when the title is unchanged", () => {
+    const head = (instanceKey: string) => (
+      <TopbarSlotProvider>
+        <ProbeSlot label="item" slot={{ crumb: "Shell", instanceKey }} />
+        <SlotInspector probeId="inspector" />
+      </TopbarSlotProvider>
+    );
+    const { rerender } = render(head("first"));
+    expect(screen.getByTestId("inspector")).toHaveTextContent("instance:first");
+    rerender(head("second"));
+    expect(screen.getByTestId("inspector")).toHaveTextContent("instance:second");
   });
 
   it("Should preserve the active slot when an older consumer unmounts", () => {

@@ -29,6 +29,8 @@ export interface TerminalRecordingState {
 
 export interface TerminalHeaderProps {
   terminal: TerminalInfo;
+  /** The connection reports that the terminal is gone, but the catalog still has its title. */
+  unavailable?: boolean;
   activity?: TerminalActivity;
   directory?: TerminalDirectoryActions;
   /** The session whose agent opened the terminal. Omit for a person's own terminal. */
@@ -232,6 +234,7 @@ function terminalExitGlyph(indicator: TerminalHeadIndicator) {
  */
 export function TerminalHeader({
   terminal,
+  unavailable,
   activity,
   directory,
   owner,
@@ -291,6 +294,7 @@ export function TerminalHeader({
       ? {
           ...terminalExitGlyph(indicator),
           crumb: title,
+          instanceKey: unavailable ? undefined : terminal.id,
           tabLabel: terminalTabLabel(terminal, indicator, directory?.label, locale),
           tabSignal: indicator,
           context,

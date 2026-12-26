@@ -17,6 +17,8 @@ export interface TopbarSlotValue {
    * identity from loader data push it as a live node.
    */
   crumb?: React.ReactNode;
+  /** The item the surface displays. A route can still name a missing item during recovery. */
+  instanceKey?: string;
   /**
    * Tab-strip label when it differs from the head title (e.g. an app whose head
    * keeps its fixed name while the tab names the open document). Falls back to `crumb`.
@@ -87,6 +89,7 @@ function isSameTopbarSlot(a: TopbarSlotValue | null, b: TopbarSlotValue | null):
     a.start === b.start &&
     a.leading === b.leading &&
     a.crumb === b.crumb &&
+    a.instanceKey === b.instanceKey &&
     a.tabLabel === b.tabLabel &&
     a.tabSignal?.state === b.tabSignal?.state &&
     a.tabSignal?.label === b.tabSignal?.label &&
