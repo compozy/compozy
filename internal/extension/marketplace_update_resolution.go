@@ -37,7 +37,10 @@ func resolveMarketplaceUpdate(
 	requestedVersion := strings.TrimSpace(req.Version)
 	asset := strings.TrimSpace(req.Asset)
 	if asset != "" && registryName != ExtensionInstalledFromGitHub {
-		return marketplaceUpdateResolution{}, &ManifestValidationError{Field: "asset", Message: "asset requires a GitHub release"}
+		return marketplaceUpdateResolution{}, &ManifestValidationError{
+			Field:   "asset",
+			Message: "asset requires a GitHub release",
+		}
 	}
 	if info.Provenance.SourceRef != "" && info.Provenance.SourceRef != marketplacepkg.CompozyCatalogRef {
 		return resolvePluginMarketplaceUpdate(ctx, info, req)

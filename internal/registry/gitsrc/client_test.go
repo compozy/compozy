@@ -722,7 +722,10 @@ func TestClientSearch(t *testing.T) {
 			calls++
 			command := strings.Join(args, " ")
 			if executable != "/usr/bin/git" || !strings.HasSuffix(command, "ls-remote --tags --refs -- "+repository) ||
-				!strings.Contains(command, "http.curloptResolve=+example.com:443:") || !strings.Contains(command, "http.followRedirects=false") {
+				!strings.Contains(
+					command,
+					"http.curloptResolve=+example.com:443:",
+				) || !strings.Contains(command, "http.followRedirects=false") {
 				t.Fatalf("tag lookup = %q %s", executable, command)
 			}
 			return "a\trefs/tags/v1.9.9\nb\trefs/tags/main\nc\trefs/tags/1.10.0\nd\trefs/heads/v4.0.0\n", nil

@@ -232,7 +232,10 @@ func (s *daemonExtensionService) updateBatchUnlocked(
 	target extensionMutationTarget,
 ) ([]contract.ManagedExtensionUpdatePayload, error) {
 	if strings.TrimSpace(req.Asset) != "" && (req.All || len(req.Names) != 1) {
-		return nil, &extensionpkg.ManifestValidationError{Field: "asset", Message: "asset requires exactly one extension update"}
+		return nil, &extensionpkg.ManifestValidationError{
+			Field:   "asset",
+			Message: "asset requires exactly one extension update",
+		}
 	}
 	if len(req.Inputs) > 0 && (req.All || len(req.Names) != 1) {
 		return nil, &extensionpkg.ManifestValidationError{

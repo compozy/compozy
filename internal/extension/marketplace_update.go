@@ -305,8 +305,11 @@ func installMarketplaceUpdateArchive(
 ) (*registrypkg.InstallResult, error) {
 	result, err := registrypkg.NewInstaller(resolution.downloader).
 		Install(ctx, resolution.slug, registrypkg.DownloadOpts{
-			Version: strings.TrimSpace(resolution.latestVersion), ExpectedSHA256: resolution.expectedDigest,
-			Asset: resolution.asset, PreviousAsset: resolution.previousAsset, PreviousVersion: resolution.previousVersion,
+			Version:         strings.TrimSpace(resolution.latestVersion),
+			ExpectedSHA256:  resolution.expectedDigest,
+			Asset:           resolution.asset,
+			PreviousAsset:   resolution.previousAsset,
+			PreviousVersion: resolution.previousVersion,
 		}, stagingDir)
 	if err != nil {
 		err = wrapCuratedDigestMismatch(err, resolution.trust)

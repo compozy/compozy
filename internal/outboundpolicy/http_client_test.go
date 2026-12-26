@@ -84,10 +84,22 @@ func TestPolicyOriginCapabilities(t *testing.T) {
 		} {
 			denied := netip.MustParseAddr(raw)
 			mixed := NewDialer(policy, translatedAddresses{public, denied}, nil)
-			if _, err := mixed.resolveAddresses(t.Context(), "catalog.example.com", "443"); !errors.Is(err, ErrBlockedDestination) {
+			if _, err := mixed.resolveAddresses(
+				t.Context(),
+				"catalog.example.com",
+				"443",
+			); !errors.Is(
+				err,
+				ErrBlockedDestination,
+			) {
 				t.Fatalf("mixed DNS64 answer with %s = %v", raw, err)
 			}
-			if err := policy.ValidateURL(&url.URL{Scheme: "https", Host: "[" + raw + "]"}); !errors.Is(err, ErrBlockedDestination) {
+			if err := policy.ValidateURL(
+				&url.URL{Scheme: "https", Host: "[" + raw + "]"},
+			); !errors.Is(
+				err,
+				ErrBlockedDestination,
+			) {
 				t.Fatalf("literal %s = %v", raw, err)
 			}
 		}

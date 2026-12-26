@@ -211,7 +211,10 @@ func (n *daemonNativeTools) extensionUpdate(
 		)
 	}
 	if name == "" && strings.TrimSpace(input.Asset) != "" {
-		return toolspkg.ToolResult{}, nativeExtensionValidationError(req.ToolID, errors.New("asset requires one extension name"))
+		return toolspkg.ToolResult{}, nativeExtensionValidationError(
+			req.ToolID,
+			errors.New("asset requires one extension name"),
+		)
 	}
 	if input.All && len(input.Inputs) > 0 {
 		return toolspkg.ToolResult{}, nativeExtensionValidationError(

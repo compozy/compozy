@@ -133,8 +133,14 @@ func updateMarketplaceExtensions(
 	}
 	if !options.All && len(names) == 1 {
 		item, err := client.UpdateExtension(ctx, names[0], UpdateExtensionRequest{
-			Scope: options.Scope, WorkspaceID: options.WorkspaceID, Profile: options.Profile,
-			Version: strings.TrimSpace(options.Version), Asset: strings.TrimSpace(options.Asset), CheckOnly: options.CheckOnly,
+			Scope:       options.Scope,
+			WorkspaceID: options.WorkspaceID,
+			Profile:     options.Profile,
+			Version: strings.TrimSpace(
+				options.Version,
+			),
+			Asset:           strings.TrimSpace(options.Asset),
+			CheckOnly:       options.CheckOnly,
 			AllowUnverified: options.AllowUnverified && !options.CheckOnly,
 		})
 		if err != nil {
@@ -143,8 +149,14 @@ func updateMarketplaceExtensions(
 		return []extensionUpdateItem{item}, nil
 	}
 	items, err := client.UpdateExtensions(ctx, UpdateExtensionsRequest{
-		Scope: options.Scope, WorkspaceID: options.WorkspaceID, Profile: options.Profile,
-		Names: names, All: options.All, Version: strings.TrimSpace(options.Version), Asset: strings.TrimSpace(options.Asset), CheckOnly: options.CheckOnly,
+		Scope:           options.Scope,
+		WorkspaceID:     options.WorkspaceID,
+		Profile:         options.Profile,
+		Names:           names,
+		All:             options.All,
+		Version:         strings.TrimSpace(options.Version),
+		Asset:           strings.TrimSpace(options.Asset),
+		CheckOnly:       options.CheckOnly,
 		AllowUnverified: options.AllowUnverified && !options.CheckOnly,
 	})
 	if err != nil {

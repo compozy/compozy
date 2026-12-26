@@ -1075,7 +1075,8 @@ func TestMarketplaceLifecycleInstallsUpdatesAndRemovesManagedExtensions(t *testi
 		}
 		requireFileContains(t, filepath.Join(ManagedInstallPath(homePaths, "lifecycle-ext"), "VERSION.txt"), "2.0.0")
 
-		if source.lastDownload.PreviousAsset != installed.Provenance.Asset || source.lastDownload.PreviousVersion != "1.0.0" {
+		if source.lastDownload.PreviousAsset != installed.Provenance.Asset ||
+			source.lastDownload.PreviousVersion != "1.0.0" {
 			t.Fatalf("previous archive selection = %#v", source.lastDownload)
 		}
 		saved, err := env.registry.Get("lifecycle-ext")
