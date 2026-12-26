@@ -4,8 +4,8 @@ area: ET
 title: Start a new session on a chosen computer from the phone
 persona: Iris
 journey: J-operate-from-phone
-expected: "New session lists online computers, the computer's registered projects in desktop order with the last used first, and the agents of the selected project from `GET /api/mobile/session-options`. The session starts with the project and agent defaults and opens with the prompt. The phone offers no folder path, model, or agent options. Offline and provider-signed-out failures keep the prompt and show their copy. A closed sheet keeps the prompt, and a repeated **Start** never makes a second session."
-entry_points: Phone app New session sheet; GET /api/mobile/session-options; POST /api/sessions
+expected: "The sheet remembers the computer, project and agent. Start opens one empty session with the message field in focus. The first message uses the runtime the user saved or the agent defaults. Back returns to the list and keeps the session. The app explains offline, missing choice and provider login failures."
+entry_points: Phone app New session sheet, session composer, GET /api/mobile/session-options, POST /api/sessions, PUT session runtime
 qa_status: untested
 bug_ids:
 fix_status:
@@ -27,30 +27,41 @@ Preconditions:
 
 Walk (E2E-005, US-016):
 
-1. Select **New session**. Pick the demo computer, a project, and an agent. Type "hello" and send.
-   The session opens with the prompt, and the desktop shows it with the default runtime of that
-   project and agent.
-   Then add an agent to that project only, open the sheet again, and select the project: the agent
-   shows with its saved face and starts a session. With another project it does not show.
-2. Check the project order: the last used project is first, then the desktop order.
-   Then start one session in each of two projects, with a different agent in each. Open the sheet
-   again: the last computer, project, and agent are selected. Select the other project: a selected
-   agent that this project has stays. **Start** waits until the agents of the project load.
-3. Confirm the sheet has no folder path, model, provider, or agent option fields.
-4. Stop CompozyOS on every computer and open the sheet: "No computer is online."
-5. Open the sheet and select a computer. Stop CompozyOS on it, then send: "Couldn't start the
-   session on {computer}." and the prompt stays in the field.
-6. With a real provider, sign it out on the computer with its own CLI and create a session: the
-   provider error shows with "Sign in on {computer}".
-7. Type two lines and swipe the sheet down. End the app, start it again, and open the sheet: the
-   text is there. Start the session and open the sheet again: the field is empty.
-8. Delay the network of the phone. Select **Start** and swipe the sheet down before the session
-   opens. The list stays, and a notice says "Session started" with **Open**. **Open** shows the
-   session with the prompt.
-9. Delay the network again. Select **Start**, and turn on airplane mode after the computer shows the
-   new session. Turn airplane mode off and select **Start** again: the computer still has one new
-   session, and the prompt is there one time.
-10. Do step 1 with a computer on v0.8.17: the session starts.
+1. Select **New session**. Choose the demo computer, a project and an agent.
+   Confirm that the sheet has no message, folder path, model or provider field.
+   Tap **Start** twice quickly. The desktop shows one new session without a turn.
+   The phone opens the empty session. The message field has focus.
+2. Compare the model and effort on the chip with the agent defaults.
+   Type "hello" without a tap. Send it. Check the effective runtime on the computer.
+3. Start another session. Type a draft and open the runtime sheet before you send it.
+   Select a different model, effort and speed on a provider that supports them. Save.
+   Confirm that the draft stays and the chip reflects the change.
+   Send the first message. Check the effective model, effort and speed on the computer.
+   Repeat steps 1 to 3 with a computer on v0.8.19.
+4. Leave a new session with **Back** before you send anything.
+   The list opens. Open the same session again. It still has no messages.
+5. Add an agent to one project. Confirm that only this project offers the agent and its saved face.
+   Check the project order. The last project comes first, then the desktop order.
+   Start a session in each of two projects with different agents.
+   Open **New session** again. The last computer, project and agent are selected.
+   Select the other project. The selected agent stays if available. **Start** waits for the agents.
+6. Stop CompozyOS on every computer. Confirm that the sheet says "No computer is online."
+   Repeat with one online computer. Stop it after you select it, then tap **Start**.
+   The error names the computer. No message was sent.
+7. Remove a project on the computer after you select it on the phone. Tap **Start**.
+   Confirm that the app explains the missing choice and refreshes the options. Repeat with an agent.
+8. With a real provider, end its login on the computer. Start a session and send the first message.
+   When the provider refuses, its error appears with "Sign in on {computer}."
+9. Delay the network. Tap **Start** and close the sheet before the computer answers.
+   The list stays open. Select **Open** on the notice. The empty session opens.
+10. Repeat with a delay. Enable airplane mode after the computer shows the session.
+    Restore the network. Repeat **Start** with the same choices within ten minutes.
+    The computer still has one new session. Its transcript is empty.
+11. Repeat step 1 with one tap on **Start** on v0.8.17. Confirm that the session opens.
+12. Repeat the sheet and error checks in English and Brazilian Portuguese.
+
+QA impact 2026-12-26: creation and the first message are separate. Added runtime selection,
+missing choices and empty session retention. Not walked.
 
 QA impact 2026-12-24: steps 7 to 10 added for the kept text, the closed sheet, and the repeated
 start. Not walked.

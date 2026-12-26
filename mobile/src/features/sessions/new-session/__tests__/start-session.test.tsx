@@ -1,4 +1,3 @@
-import type { PromptSend } from "@compozy/client-core";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 import type { ReactNode } from "react";
 
@@ -9,6 +8,7 @@ import { fixtureSessionOptions, fixtureStudioSessions } from "@/data/fixture-ses
 import { createMemoryStore } from "@/data/key-value-store";
 import type { SessionsApi, SessionSummary } from "@/data/sessions";
 
+import { createDraftStorage } from "../../composer/draft-storage";
 import { createLastChoices } from "../last-choices";
 import { createAttemptStorage } from "../start-attempt";
 import {
@@ -25,7 +25,6 @@ const INPUT = {
   computerId: "cmp_studio",
   projectId: "ws_platform",
   agentName: "claude",
-  prompt: "Hello",
 };
 
 const NO_ANSWER = new ComputerApiError({ status: 0 });
@@ -36,38 +35,26 @@ function setup() {
     async () => fixtureStudioSessions[0]!
   );
   const sendPrompt = jest.fn(async () => ({}) as Awaited<ReturnType<SessionsApi["sendPrompt"]>>);
-  const api: Partial<SessionsApi> = { create, sendPrompt };
+  const get = jest.fn(async () => fixtureStudioSessions[0]!);
+  const api = { create, sendPrompt, get };
   const store = createMemoryStore();
   let id = 0;
-  const openSheet = () =>
-    new SessionStarter(api as SessionsApi, () => `id_${++id}`, createAttemptStorage(store));
+  const openSheet = () => new SessionStarter(api, () => `id_${++id}`, createAttemptStorage(store));
   const keys = () => create.mock.calls.map(([, input]) => input.idempotencyKey);
-  return { create, sendPrompt, openSheet, keys };
+  return { create, get, store, sendPrompt, openSheet, keys };
 }
 
 describe("SessionStarter", () => {
-  it("Should reuse the session and the prompt identity after a failed prompt", async () => {
-    const sent: PromptSend[] = [];
-    const create = jest.fn(async () => fixtureStudioSessions[0]!);
-    const api: Partial<SessionsApi> = {
-      create,
-      sendPrompt: jest.fn(async (_ref, send) => {
-        sent.push(send);
-        if (sent.length === 1) throw new ComputerApiError({ status: 0 });
-        return {} as Awaited<ReturnType<SessionsApi["sendPrompt"]>>;
-      }),
-    };
-    let id = 0;
-    const starter = new SessionStarter(
-      api as SessionsApi,
-      () => `id_${++id}`,
-      createAttemptStorage(createMemoryStore())
-    );
-
-    await expect(starter.start(INPUT)).rejects.toThrow();
-    await expect(starter.start(INPUT)).resolves.toMatchObject({ computerId: "cmp_studio" });
-    expect(create).toHaveBeenCalledTimes(1);
-    expect(sent[1]!.idempotencyKey).toBe(sent[0]!.idempotencyKey);
+  it("Should open an empty session without sending a prompt", async () => {
+    const { create, sendPrompt, openSheet } = setup();
+    const ref = await openSheet().start(INPUT);
+    expect(create).toHaveBeenCalledWith(INPUT.computerId, {
+      workspaceId: INPUT.projectId,
+      agentName: INPUT.agentName,
+      idempotencyKey: "id_1",
+    });
+    expect(ref.sessionId).toBe(fixtureStudioSessions[0]!.id);
+    expect(sendPrompt).not.toHaveBeenCalled();
   });
 
   it("Should repeat a start without an answer as the same start, also from a new sheet", async () => {
@@ -79,74 +66,119 @@ describe("SessionStarter", () => {
     await openSheet().start(INPUT);
     expect(new Set(keys()).size).toBe(1);
 
-    // That start ended, so the same text now asks for another session.
+    // That start ended, so the same choice now asks for another session.
     await openSheet().start(INPUT);
     expect(new Set(keys()).size).toBe(2);
   });
 
-  it("Should not continue the start of another choice, another text, or an old one", async () => {
+  it("Should keep separate keys across choices until the computer forgets them", async () => {
     const { create, openSheet, keys } = setup();
     create.mockRejectedValue(NO_ANSWER);
     const now = jest.spyOn(Date, "now").mockReturnValue(0);
     const fail = (input: typeof INPUT) => expect(openSheet().start(input)).rejects.toThrow();
-    await fail(INPUT);
-    await fail({ ...INPUT, agentName: "ledger" });
-    await fail({ ...INPUT, agentName: "ledger", prompt: "Hello again" });
-    // The computer forgets the key after ten minutes.
-    now.mockReturnValue(10 * 60_000);
-    await fail({ ...INPUT, agentName: "ledger", prompt: "Hello again" });
-    now.mockRestore();
-    expect(new Set(keys()).size).toBe(4);
+    try {
+      await fail(INPUT);
+      await fail({ ...INPUT, agentName: "ledger" });
+      await fail(INPUT);
+      now.mockReturnValue(10 * 60_000);
+      await fail(INPUT);
+      expect(keys()).toEqual(["id_1", "id_2", "id_1", "id_3"]);
+    } finally {
+      now.mockRestore();
+    }
   });
 
-  it("Should create a new session when the one of the last attempt is gone", async () => {
-    const { create, sendPrompt, openSheet } = setup();
-    sendPrompt.mockRejectedValueOnce(NO_ANSWER);
-    await expect(openSheet().start(INPUT)).rejects.toThrow();
-    sendPrompt.mockRejectedValueOnce(
-      new ComputerApiError({ status: 404, code: "session_not_found" })
+  const oldRef = { computerId: INPUT.computerId, workspaceId: INPUT.projectId, sessionId: "old" };
+  function oldApp(ref: typeof oldRef | null) {
+    const sheet = setup();
+    sheet.store.set(
+      "new-session.attempt",
+      JSON.stringify({
+        choice: JSON.stringify([INPUT.computerId, INPUT.projectId, INPUT.agentName]),
+        key: "previous",
+        startedAt: Date.now(),
+        ref,
+        send: { text: "Old draft" },
+      })
     );
+    sheet.store.set("new-session.draft", "Old draft");
+    return sheet;
+  }
+
+  it("Should recover an old session as a draft without repeating its prompt", async () => {
+    const { create, get, sendPrompt, openSheet, store } = oldApp(oldRef);
+    await expect(openSheet().start(INPUT)).resolves.toEqual(oldRef);
+    expect(get).toHaveBeenCalledWith(oldRef);
+    expect(create).not.toHaveBeenCalled();
+    expect(sendPrompt).not.toHaveBeenCalled();
+    expect(createDraftStorage(store, oldRef).read()).toBe("Old draft");
+    expect(store.getString("new-session.draft")).toBeUndefined();
+  });
+
+  it("Should keep an old draft with its own destination when another session starts first", async () => {
+    const { openSheet, store } = oldApp(oldRef);
+    const other = await openSheet().start({ ...INPUT, agentName: "ledger" });
+    expect(createDraftStorage(store, other).read()).toBe("");
     await openSheet().start(INPUT);
-    expect(create).toHaveBeenCalledTimes(2);
-    expect(sendPrompt).toHaveBeenCalledTimes(3);
+    expect(createDraftStorage(store, oldRef).read()).toBe("Old draft");
+  });
+
+  it("Should retry an unanswered old create with its key and no prompt", async () => {
+    const { keys, openSheet, sendPrompt } = oldApp(null);
+    await openSheet().start(INPUT);
+    expect(keys()).toEqual(["previous"]);
+    expect(sendPrompt).not.toHaveBeenCalled();
+  });
+
+  it("Should replace an old session only after the computer confirms it is gone", async () => {
+    const { get, openSheet, keys } = oldApp(oldRef);
+    get
+      .mockRejectedValueOnce(NO_ANSWER)
+      .mockRejectedValueOnce(new ComputerApiError({ status: 404 }));
+    await expect(openSheet().start(INPUT)).rejects.toThrow();
+    expect(keys()).toEqual([]);
+    await openSheet().start(INPUT);
+    expect(keys()).toEqual(["id_1"]);
   });
 });
 
 describe("useNewSession", () => {
-  it("Should keep the text for the next sheet until its session starts", async () => {
+  it("Should open once on a double tap and remember all three choices after a retry", async () => {
     const source = createFixtureDataSource({ latencyMs: 0 });
-    jest.spyOn(source.sessions, "create").mockRejectedValueOnce(NO_ANSWER);
-    jest
-      .spyOn(source.sessions, "sendPrompt")
-      .mockResolvedValue({} as Awaited<ReturnType<SessionsApi["sendPrompt"]>>);
+    const create = jest.spyOn(source.sessions, "create").mockRejectedValueOnce(NO_ANSWER);
+    const send = jest.spyOn(source.sessions, "sendPrompt");
     const onStarted = jest.fn();
     const onFailed = jest.fn();
     const wrapper = ({ children }: { children: ReactNode }) => (
       <DataSourceProvider value={source}>{children}</DataSourceProvider>
     );
     const openSheet = () =>
-      renderHook(
-        () => useNewSession({ preferredComputerId: INPUT.computerId, onStarted, onFailed }),
-        { wrapper }
-      );
-    const start = async ({ result }: Awaited<ReturnType<typeof openSheet>>) => {
-      await waitFor(() => expect(result.current.canStart).toBe(true));
-      await act(async () => result.current.onStart());
-    };
-
+      renderHook(() => useNewSession({ preferredComputerId: null, onStarted, onFailed }), {
+        wrapper,
+      });
     const first = await openSheet();
-    await act(async () => first.result.current.onChangePrompt("Fix the report"));
-    await start(first);
+    await waitFor(() => expect(first.result.current.canStart).toBe(true));
+    await act(async () => first.result.current.onSelectProject("ws_docs"));
+    await waitFor(() => expect(first.result.current.canStart).toBe(true));
+    await act(async () => first.result.current.onSelectAgent("ledger"));
+    await act(async () => first.result.current.onStart());
     await waitFor(() => expect(onFailed).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      first.result.current.onStart();
+      first.result.current.onStart();
+    });
+    await waitFor(() => expect(onStarted).toHaveBeenCalledTimes(1));
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(send).not.toHaveBeenCalled();
     await first.unmount();
 
     const second = await openSheet();
-    expect(second.result.current.prompt).toBe("Fix the report");
-    await start(second);
-    await waitFor(() => expect(onStarted).toHaveBeenCalledTimes(1));
-    await second.unmount();
-
-    expect((await openSheet()).result.current.prompt).toBe("");
+    await waitFor(() => expect(second.result.current.canStart).toBe(true));
+    expect(second.result.current).toMatchObject({
+      computerId: INPUT.computerId,
+      projectId: "ws_docs",
+      agentName: "ledger",
+    });
   });
 });
 
@@ -159,6 +191,16 @@ describe("startSessionError (US-016)", () => {
       title: "Couldn't start the session on Home iMac.",
       detail: null,
     });
+  });
+
+  it("Should explain a missing choice in both languages without the field name", () => {
+    const error = new ComputerApiError({
+      status: 403,
+      code: "field_not_allowed_for_device_kind",
+      field: "agent_name",
+    });
+    expect(errorText(error).detail).toContain("project or agent");
+    expect(errorText(error, "pt-BR").detail).toContain("projeto ou agente");
   });
 
   it("Should show the provider error and where to sign in", () => {

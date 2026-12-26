@@ -25,6 +25,8 @@ import { SlashMenu } from "./slash-menu";
 export type { ImageSource };
 
 export interface ComposerProps {
+  autoFocus?: boolean;
+  computerName?: string;
   text: string;
   /** A part of the transcript that goes with the message. */
   quote?: string | null;
@@ -77,6 +79,8 @@ const NO_COMMANDS: readonly SlashCommand[] = [];
 
 /** The message field with what waits above it, and the controls of the session's turn below it. */
 export function Composer({
+  autoFocus = false,
+  computerName,
   text,
   quote = null,
   images,
@@ -128,6 +132,7 @@ export function Composer({
         canSteer={canSteer}
         onQueueAction={onQueueAction}
         feedback={feedback}
+        computerName={computerName}
         notice={notice}
       />
       {choosing && (
@@ -149,7 +154,12 @@ export function Composer({
             <ComposerImages images={images} onRemove={onRemoveImage} onRetry={onRetryImage} />
           </>
         )}
-        <MessageField text={text} hasCommands={commands.length > 0} onChangeText={onChangeText} />
+        <MessageField
+          autoFocus={autoFocus}
+          text={text}
+          hasCommands={commands.length > 0}
+          onChangeText={onChangeText}
+        />
         <View className="flex-row items-center px-1 pb-1">
           {editing ? <View className="w-2.5" /> : <AttachMenu onAttach={onAttach} />}
           <View className="flex-1 flex-row items-center gap-2">
@@ -208,11 +218,13 @@ function ComposerImages({
 }
 
 function MessageField({
+  autoFocus,
   text,
   hasCommands,
   onChangeText,
 }: {
   text: string;
+  autoFocus: boolean;
   hasCommands: boolean;
   onChangeText(text: string): void;
 }) {
@@ -221,6 +233,7 @@ function MessageField({
   const cursor = useThemeColor("brand");
   return (
     <TextInput
+      autoFocus={autoFocus}
       className="max-h-48 min-h-11 px-3.5 pb-1.5 pt-3 font-sans text-body text-foreground"
       value={text}
       onChangeText={onChangeText}

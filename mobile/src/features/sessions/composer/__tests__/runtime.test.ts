@@ -1,5 +1,6 @@
 import { ComputerApiError } from "@/data/api-error";
 import { fixtureRuntimeOptions } from "@/data/fixture-session-details";
+import { createFixtureSessionsApi } from "@/data/fixture-sessions-source";
 import { fixtureSessionSummary } from "@/data/fixture-sessions";
 import type { SessionsApi, SessionSummary } from "@/data/sessions";
 
@@ -91,6 +92,28 @@ describe("RuntimeStore", () => {
   }
 
   const sonnet: RuntimeDraft = { ...OPUS, model: "claude-sonnet-5-6", fast: false };
+
+  it("Should offer the agent defaults and remember a change while the session is empty", async () => {
+    const api = createFixtureSessionsApi(0);
+    const session = await api.create(REF.computerId, {
+      workspaceId: REF.workspaceId,
+      agentName: "release-watch",
+      idempotencyKey: "empty",
+    });
+    const ref = { ...REF, sessionId: session.id };
+    const store = new RuntimeStore(api, ref);
+    await store.load();
+    expect(store.getSnapshot()).toMatchObject({
+      current: { provider: "claude", model: "claude-sonnet-5-6", effort: null, fast: false },
+      canReset: false,
+    });
+    store.change(OPUS);
+    await expect(store.save()).resolves.toBe(true);
+    await store.load();
+    expect(store.getSnapshot()).toMatchObject({ current: OPUS, draft: OPUS, canReset: true });
+    expect((await api.get(ref)).runtime.status).toBe("unbound");
+    expect((await api.transcript(ref)).entries).toEqual([]);
+  });
 
   it("Should save a change with the revision that the user saw", async () => {
     const setRuntime = jest.fn(async () => summary(5));

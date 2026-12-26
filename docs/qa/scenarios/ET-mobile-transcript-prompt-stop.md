@@ -142,6 +142,14 @@ Walk (E2E-004, E2E-012, US-013–US-015, Decision D8):
     `adb shell am kill <package>`. Take a photo and accept it. The app starts again. Open the same
     session: the draft and the photo are in the field, and the prompt arrives with the photo. End the
     app and start it again: the photo does not come back. Repeat with the photo picker.
+42. Create an empty session. Type a draft and reopen the session from the list.
+    Attach a photo. Open the runtime sheet, change the selection and save it.
+    Check that the draft and photo remain. Send them and check the first turn on the computer.
+    In another empty session, enter a slash command. Check suggestions when the computer advertises commands.
+43. Send the first message with a provider that needs a login. Check the provider error and the computer name.
+    Restore access on the computer. Retry the message and check for one user message in the transcript.
+
+QA impact 2026-12-26: steps 42 and 43 cover the composer before the first turn. Not walked.
 
 QA impact 2026-12-25: step 23 now has an archive that ends after the user left. Not walked.
 

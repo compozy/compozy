@@ -1,12 +1,11 @@
 import * as Crypto from "expo-crypto";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useDataSource } from "@/data/data-source-context";
 import type { SessionOptions, SessionRef, SessionsApi } from "@/data/sessions";
 
 import { deriveComputerStatus } from "../../computers/computer-status";
 import { useComputers } from "../../computers/use-computers";
-import { createNewSessionDraft } from "../composer/draft-storage";
 import { createLastChoices } from "./last-choices";
 import { createAttemptStorage } from "./start-attempt";
 import {
@@ -68,8 +67,11 @@ function useAnswers(sessions: SessionsApi) {
   );
   const answerOf = (fromComputer: string | null, project?: string) =>
     fromComputer === null ? undefined : answers[answerKey(fromComputer, project)];
-  const forget = (fromComputer: string, project?: string) =>
-    setAnswers(known => ({ ...known, [answerKey(fromComputer, project)]: undefined }));
+  const forget = useCallback(
+    (fromComputer: string, project?: string) =>
+      setAnswers(known => ({ ...known, [answerKey(fromComputer, project)]: undefined })),
+    []
+  );
   return { answerOf, load, forget };
 }
 
@@ -89,8 +91,7 @@ export function useNewSession({ preferredComputerId, onStarted, onFailed }: NewS
   );
   const [pickedProject, setPickedProject] = useState<string | null>(null);
   const [pickedAgent, setPickedAgent] = useState<string | null>(null);
-  const [draft] = useState(() => createNewSessionDraft(storage));
-  const [prompt, setPrompt] = useState(() => draft.read());
+  const starting = useRef(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<NewSessionError | null>(null);
 
@@ -124,10 +125,11 @@ export function useNewSession({ preferredComputerId, onStarted, onFailed }: NewS
     pickedAgent,
     computerId && projectId ? last.agentName(computerId, projectId) : null,
   ]);
-  const canStart = Boolean(computer && project && agent && prompt.trim());
+  const canStart = Boolean(computer && project && agent);
 
   const start = useCallback(async () => {
-    if (!computer || !project || !agent) return;
+    if (!computer || !project || !agent || starting.current) return;
+    starting.current = true;
     setCreating(true);
     setError(null);
     await starter
@@ -135,21 +137,24 @@ export function useNewSession({ preferredComputerId, onStarted, onFailed }: NewS
         computerId: computer.id,
         projectId: project.id,
         agentName: agent.name,
-        prompt,
       })
       .then(session => {
         last.save(computer.id, { projectId: project.id, agentName: agent.name });
-        // A new text can be in the store when the user opened the sheet again.
-        if (draft.read() === prompt) draft.write("");
         onStarted(session);
       })
       .catch((cause: unknown) => {
+        starting.current = false;
         const failure = startSessionError(cause, computer.name);
         setError(failure);
+        if (failure?.kind === "choice_gone") {
+          forget(computer.id);
+          forget(computer.id, project.id);
+          void load(computer.id);
+        }
         if (failure) onFailed(failure);
       })
       .finally(() => setCreating(false));
-  }, [agent, computer, draft, last, onFailed, onStarted, project, prompt, starter]);
+  }, [agent, computer, forget, last, load, onFailed, onStarted, project, starter]);
 
   return {
     computers,
@@ -158,7 +163,6 @@ export function useNewSession({ preferredComputerId, onStarted, onFailed }: NewS
     agents,
     projectId,
     agentName: agent?.name ?? null,
-    prompt,
     creating,
     error,
     canStart,
@@ -170,14 +174,14 @@ export function useNewSession({ preferredComputerId, onStarted, onFailed }: NewS
       setError(null);
     },
     onSelectProject: (id: string) => {
+      setError(null);
       setPickedProject(id);
       // The agent stays when the next project has it too.
       if (agent) setPickedAgent(agent.name);
     },
-    onSelectAgent: setPickedAgent,
-    onChangePrompt: (text: string) => {
-      setPrompt(text);
-      draft.write(text);
+    onSelectAgent: (name: string) => {
+      setError(null);
+      setPickedAgent(name);
     },
     onRetryOptions: () => {
       if (!computerId) return;

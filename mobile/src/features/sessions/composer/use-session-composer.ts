@@ -64,7 +64,13 @@ export function useSessionComposer({
   const turnRunning = summary?.turn_running ?? false;
   const runtime = sessionRuntimeProjection(summary?.runtime);
 
-  // A stopped session has no stream, and that is not a lost connection.
+  // An empty transcript can have no events yet. The runtime sheet reads the computer directly.
+  const beforeFirstTurn =
+    summary?.runtime.status === "unbound" &&
+    !summary.runtime.generation &&
+    !summary.runtime.acp_session_id &&
+    view.stream.connection === "connecting";
+  // A stopped session has no stream.
   const reachable = summary?.state === "stopped" || view.stream.connection === "live";
 
   useEffect(() => {
@@ -172,6 +178,7 @@ export function useSessionComposer({
   return {
     onQuote: composer.setQuote,
     props: {
+      computerName,
       text: draft.text,
       quote: draft.quote,
       images: draft.images,
@@ -197,7 +204,7 @@ export function useSessionComposer({
         store.clearFeedback();
       },
       onPickCommand: command => composer.setText(`${commandToken(command)} `),
-      onOpenRuntime: summary && reachable ? openRuntime : undefined,
+      onOpenRuntime: summary && (reachable || beforeFirstTurn) ? openRuntime : undefined,
       onQueueAction: queueAction,
       onCancelEdit: composer.endEdit,
       onRemoveQuote: () => composer.setQuote(null),
