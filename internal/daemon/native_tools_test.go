@@ -20415,7 +20415,16 @@ func runTerminalCredentialProbe(t *testing.T, source credential.Source) string {
 			t.Fatal(err)
 		}
 	}
-	late := get(run(command("sleep 1; printf '%s\\n' \"$KEY\"", false, 0, 250, bindings[:1])))
+	// The child starts before the grant receipt and the yield timer. Hold its output until Exec returns.
+	if err := exec.CommandContext(ctx, "mkfifo", filepath.Join(root, "after-yield")).Run(); err != nil {
+		t.Fatal(err)
+	}
+	late := get(run(command(": < after-yield && printf '%s\\n' \"$KEY\"", false, 0, 250, bindings[:1])))
+	unblock := exec.CommandContext(ctx, "/bin/sh", "-c", ": > after-yield")
+	unblock.Dir = root
+	if err := unblock.Run(); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := late.Wait(ctx, terminalpkg.WaitCondition{Until: "exit"}); err != nil {
 		t.Fatal(err)
 	}
@@ -20513,11 +20522,21 @@ func runTerminalCredentialProbe(t *testing.T, source credential.Source) string {
 	}
 	inspect("stream", live)
 	inspect("replay", attach())
-	screen, err := h.Screen(ctx, terminalpkg.ReadOptions{View: "screen"})
-	if err != nil || !strings.Contains(screen.Content, "[REDACTED]") {
-		t.Fatal("missing emulator mask")
-	}
-	assertTerminalCredentialAbsent(t, "emulator", encode(screen))
+	var screen *terminalpkg.ReadResult
+	testutil.Eventually(t, "terminal emulator to render the response", 5*time.Second, func() bool {
+		screen, err = h.Screen(ctx, terminalpkg.ReadOptions{View: "screen"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertTerminalCredentialAbsent(t, "emulator", encode(screen))
+		if screen.Busy || !strings.Contains(screen.Content, "complete") {
+			return false
+		}
+		if !strings.Contains(screen.Content, "[REDACTED]") {
+			t.Fatal("missing emulator mask")
+		}
+		return true
+	})
 	if _, err := h.StopRecording(ctx, human); err != nil {
 		t.Fatal(err)
 	}
