@@ -193,15 +193,17 @@ test("Herdr E2E-017: Shortcut alternates update the live cheatsheet", async ({
     const saved = await saveResponse;
     expect(saved.ok()).toBe(true);
     const id = "window.tab.new";
-    const stored = ["layout:meta+KeyT", "layout:alt+KeyT", "alt+KeyR"];
-    const effective = ["meta+KeyT", "alt+KeyT", "alt+KeyR"];
+    // The editor appends to the inherited keys. The command catalog sorts the active chords.
+    const stored = ["layout:alt+KeyT", "layout:meta+KeyT", "alt+KeyR"];
+    const legacy = ["alt+KeyT", "meta+KeyT", "alt+KeyR"];
+    const effective = ["alt+KeyR", "alt+KeyT", "meta+KeyT"];
     expect(await saved.json()).toMatchObject({
       config: { shortcuts: { [id]: stored } },
       effective_shortcuts: { [id]: effective },
     });
     for (const [accept, expected] of [
       ["application/json; shortcuts=layout-v1", stored],
-      ["application/json", effective],
+      ["application/json", legacy],
     ] as const) {
       const loaded = await appPage.request.get(saved.url(), { headers: { Accept: accept } });
       expect(loaded.ok()).toBe(true);
@@ -238,7 +240,7 @@ test("Herdr E2E-017: Shortcut alternates update the live cheatsheet", async ({
     expect(reset.ok()).toBe(true);
     const resetSection = await reset.json();
     expect(resetSection.config.shortcuts[id]).toBeUndefined();
-    expect(resetSection.effective_shortcuts[id]).toEqual(["meta+KeyT", "alt+KeyT"]);
+    expect(resetSection.effective_shortcuts[id]).toEqual(["alt+KeyT", "meta+KeyT"]);
     await expect(newTab).not.toContainText("⌥R");
   });
 });

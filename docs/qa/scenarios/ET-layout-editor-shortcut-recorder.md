@@ -51,6 +51,8 @@ Add Alt plus R to New tab. Verify that the reference lists both original shortcu
 Read the same workspace with the current app and a v0.8.19 client.
 Verify that the current app keeps the inherited keys on the printed T.
 The older client must read the three plain codes.
+Add another alternate in the older client. It appends the key to the sorted command catalog.
+Read the current configuration again. Only the two inherited T shortcuts must have layout markers.
 Reset New tab and verify that both clients show only the two defaults.
 
 ### Compact Settings window

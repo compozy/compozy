@@ -31,8 +31,25 @@ func (b ShortcutBinding) Codes() ShortcutBinding {
 // PreserveLayout restores metadata when a physical-only client echoes the binding or adds
 // an alternate. A replacement, including a CLI bind to a single key, is explicitly physical.
 func (b ShortcutBinding) PreserveLayout(previous ShortcutBinding) {
-	if len(b) >= len(previous) && slices.Equal(b[:len(previous)], previous.Codes()) {
-		copy(b, previous)
+	if len(b) < len(previous) {
+		return
+	}
+	prefix := b[:len(previous)]
+	if slices.Equal(prefix, previous.Codes()) {
+		copy(prefix, previous)
+		return
+	}
+	if len(b) == len(previous) {
+		return
+	}
+	// The v0.8.19 editor appends to the sorted command catalog, even when the
+	// stored list has a different order. Keep each marker on its original key.
+	ordered := slices.Clone(previous)
+	slices.SortFunc(ordered, func(a, b string) int {
+		return strings.Compare(ShortcutCode(a), ShortcutCode(b))
+	})
+	if slices.Equal(prefix, ordered.Codes()) {
+		copy(prefix, ordered)
 	}
 }
 

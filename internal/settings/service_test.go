@@ -1140,6 +1140,10 @@ bottom_center = 42
 		persist(map[string]windowmanager.ShortcutBinding{
 			undo: {"meta+KeyZ", "control+alt+KeyU", "control+alt+KeyY"},
 		}, true, extended)
+		persist(map[string]windowmanager.ShortcutBinding{undo: copied}, false, copied)
+		persist(map[string]windowmanager.ShortcutBinding{
+			undo: {"control+alt+KeyU", "meta+KeyZ", "control+alt+KeyY"},
+		}, true, windowmanager.ShortcutBinding{"control+alt+KeyU", "layout:meta+KeyZ", "control+alt+KeyY"})
 		physical := windowmanager.ShortcutBinding{"meta+KeyZ"}
 		persist(map[string]windowmanager.ShortcutBinding{undo: physical}, true, physical)
 		persist(map[string]windowmanager.ShortcutBinding{undo: copied}, false, copied)
