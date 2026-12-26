@@ -195,6 +195,7 @@ describe("sign-in", () => {
 
   test.each([
     ["cloud_unreachable", "offline"],
+    ["app_update_required", "app_update_required"],
     ["account_suspended", "account_suspended"],
     ["rate_limited", "rate_limited"],
     ["invalid_grant", "unknown"],

@@ -57,3 +57,9 @@ shortcuts" and opens Settings › Shortcuts, the page that took the shortcut tab
 Layouts. Earlier results above are history.
 
 Open the shortcut reference in a narrow window with two bindings for one command. Check full labels, alternate keys, overrides and the Edit shortcuts action. Open About and expand technical details. Keep the close button separate from the header text.
+
+## Licenses
+
+1. Open About CompozyOS and select **Download licenses**, including while the status request is pending.
+2. Check that the download contains license text and that the dialog stays open.
+3. On a release build, locate Go module source links, a bundled JavaScript license and each bundled font license.

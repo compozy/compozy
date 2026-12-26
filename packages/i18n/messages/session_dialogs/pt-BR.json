@@ -237,5 +237,7 @@
     "session_dialogs_messages": "mensagens",
     "session_dialogs_rename_session_noun": "sessão",
     "session_dialogs_rename_subagent_noun": "subagente",
-    "session_dialogs_attachment_placeholder": "[Anexo]"
+    "session_dialogs_attachment_placeholder": "[Anexo]",
+    "session_dialogs_later_scheduled": "{subject} para com tudo o que executa até {date} ou até você trazê-la de volta.",
+    "session_dialogs_later_scheduled_bulk": "Estas sessões param com tudo o que executam até {date} ou até você trazê-las de volta."
 }

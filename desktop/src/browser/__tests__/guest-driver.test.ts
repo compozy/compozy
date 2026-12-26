@@ -22,6 +22,7 @@ function makeGuest(
     isDestroyed: () => false,
     isDevToolsOpened: vi.fn<() => boolean>().mockReturnValue(false),
     close: vi.fn(),
+    capturePage: vi.fn(),
     sendInputEvent: vi.fn(),
     setZoomFactor: vi.fn(),
     getZoomFactor: vi.fn(() => 1),
@@ -41,6 +42,29 @@ const command = {
   method: "Input.dispatchKeyEvent",
   params: { type: "keyDown", code: "ShiftLeft" },
 };
+
+it("captures the agent viewport from its own guest and preserves clipped CDP requests", async () => {
+  const send = vi.fn().mockResolvedValue({ data: "clipped" });
+  const { driver, contents, emit } = makeGuest(send);
+  const frame = Buffer.from("guest viewport");
+  contents.capturePage.mockResolvedValue({ isEmpty: () => false, toPNG: () => frame });
+  const params = { format: "png", fromSurface: true };
+  const shot = { ...command, method: "Page.captureScreenshot", expected_epoch: 0, params };
+  driver.setAgentActive(true);
+  await driver.call(shot);
+  expect(emit).toHaveBeenLastCalledWith("cdp_reply", {
+    request_id: shot.request_id,
+    result: { data: frame.toString("base64") },
+  });
+  expect(send).not.toHaveBeenCalled();
+  const clipped = { ...params, clip: { x: 1, y: 2, width: 100, height: 80, scale: 1 } };
+  await driver.call({ ...shot, params: clipped });
+  expect(send).toHaveBeenLastCalledWith(shot.method, clipped, undefined);
+  driver.setAgentActive(false);
+  await driver.call(shot);
+  expect(send).toHaveBeenLastCalledWith(shot.method, params, undefined);
+  expect(contents.capturePage).toHaveBeenCalledOnce();
+});
 
 it("accepts a page observation with the current relay epoch after a takeover", async () => {
   const send = vi.fn().mockResolvedValue({ result: { value: "Title" } });

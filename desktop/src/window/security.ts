@@ -1,6 +1,12 @@
-import { type BrowserWindow, type Session, shell } from "electron";
+import { type BrowserWindow, type CommandLine, type Session, shell } from "electron";
 
 import { classifyNavigation, safeExternalURL } from "./navigation-policy";
+
+export function removeDebugSwitches(command: CommandLine) {
+  for (const name of ["remote-debugging-port", "remote-debugging-pipe", "inspect", "inspect-brk"]) {
+    command.removeSwitch(name);
+  }
+}
 
 function normalizedOrigin(raw: string | undefined): string | null {
   if (!raw) return null;

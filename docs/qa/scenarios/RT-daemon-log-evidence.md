@@ -64,3 +64,11 @@ and that no console window opens for it.
 Owning suites: `TestRepeatedMessageLimit`, `TestOpenBoundedLog`, `TestRunDaemonForegroundRecordsFailure`,
 `TestRunDaemonDetachedUsesTheUserService`, `TestCaptureOutput`, `TestCaptureServiceOutput`, `TestBootConfigOwnsProcessLogging`.
 CI owns execution. No local walk is claimed.
+
+## Offline log summary
+
+1. Stop the test daemon and run `compozy doctor --only local.log -o json`.
+2. Compare the counts with the final 256 KiB of the log for the last 24 hours.
+3. Confirm that the report omits log messages and attributes.
+4. Select a profile before shutdown. Run `compozy config set defaults.provider codex` offline.
+5. Verify that only the selected profile changes. Restore the original value.

@@ -3,7 +3,8 @@ import { BrowserControlLayer } from "../browser-control-layer";
 import { BrowserControlStrip } from "../browser-control-strip";
 import { BrowserDownloads } from "../browser-downloads";
 import { BrowserCloseNotice } from "../browser-infobar";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, it, expect, onTestFinished, vi } from "vitest";
@@ -248,6 +249,28 @@ it("offers a single list of downloads and saves the selected file", async () => 
   await userEvent.click(await screen.findByRole("button", { name: "Save Items.csv" }));
   expect(save).toHaveBeenCalledExactlyOnceWith(downloadFixtures[1]);
 });
+it("translates an expired download when the operator changes the language", async () => {
+  const previous = getLocalePreference();
+  setLocalePreference("en");
+  try {
+    const files = [{ id: "a", name: "a.zip", status: "failed", reason: "expired" }] as const;
+    render(<BrowserDownloads items={files} onSave={vi.fn()} defaultOpen />);
+    const english = "The download reached the 30-minute limit. Start it again.";
+    expect(await screen.findByText(english)).toBeInTheDocument();
+    act(() => {
+      setLocalePreference("pt-BR");
+    });
+    expect(
+      await screen.findByText("O download atingiu o limite de 30 minutos. Inicie-o novamente.")
+    ).toBeInTheDocument();
+    expect(screen.queryByText(english)).not.toBeInTheDocument();
+  } finally {
+    act(() => {
+      setLocalePreference(previous);
+    });
+  }
+});
+
 it("shows one action for each download and keeps files in progress when it clears", async () => {
   const actions = { onSave: vi.fn(), onCancel: vi.fn(), onRetry: vi.fn(), onShow: vi.fn() };
   const items = [

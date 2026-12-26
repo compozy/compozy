@@ -7,14 +7,19 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"html/template"
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
+
+	"github.com/Masterminds/semver/v3"
 
 	"github.com/compozy/compozy/internal/cloud/auth"
 	"github.com/compozy/compozy/internal/cloud/observe"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/uilocale"
 )
 
 const (
@@ -31,18 +36,21 @@ type EndpointStore interface {
 }
 
 type Router struct {
-	currentKeys func(context.Context) (remoteproto.JWKS, error)
-	probeKeys   func(context.Context) error
-	revision    string
-	metrics     *observe.Metrics
-	reporter    *observe.Sentry
-	mux         *http.ServeMux
-	store       EndpointStore
-	keys        *SigningKeys
-	ready       func() bool
-	draining    func() bool
-	now         func() time.Time
-	probe       readiness
+	currentKeys      func(context.Context) (remoteproto.JWKS, error)
+	probeKeys        func(context.Context) error
+	revision         string
+	instance         string
+	deployedAt       string
+	metrics          *observe.Metrics
+	reporter         *observe.Sentry
+	mux              *http.ServeMux
+	store            EndpointStore
+	keys             *SigningKeys
+	ready            func() bool
+	draining         func() bool
+	now              func() time.Time
+	probe            readiness
+	mobileMinVersion *semver.Version
 }
 
 var _ http.Handler = (*Router)(nil)
@@ -61,8 +69,33 @@ func NewRouter(
 	return r
 }
 
-func (r *Router) SetRevision(revision string) {
-	r.revision = revision
+func (r *Router) SetDeployment(revision, instance, deployedAt string) {
+	r.revision, r.instance, r.deployedAt = revision, instance, deployedAt
+}
+
+// SetMobileMinVersion sets the compatibility policy for app enrollment and computer access.
+func (r *Router) SetMobileMinVersion(version *semver.Version) { r.mobileMinVersion = version }
+
+// Keep account recovery, sign-out and provider callbacks available. The version is not a credential.
+func (r *Router) updateRequired(req *http.Request) bool {
+	if r.mobileMinVersion == nil {
+		return false
+	}
+	platform := req.Header.Get("X-Compozy-Platform")
+	if platform != remoteproto.MobilePlatformAndroid && platform != remoteproto.MobilePlatformIOS {
+		return false
+	}
+	path := req.URL.Path
+	enrollment := req.Method == http.MethodPost && (path == "/v1/mobile/token" || path == "/v1/mobile/sign-in/apple") &&
+		req.Header.Get(remoteproto.MobilePurposeHeader) != remoteproto.MobilePurposeReauth
+	list := req.Method == http.MethodGet && path == "/v1/computers"
+	grant := req.Method == http.MethodPost && strings.HasPrefix(path, "/v1/computers/") &&
+		strings.HasSuffix(path, "/grants")
+	if !enrollment && !list && !grant {
+		return false
+	}
+	version, err := semver.StrictNewVersion(req.Header.Get("X-Compozy-Version"))
+	return err != nil || version.LessThan(r.mobileMinVersion)
 }
 
 func (r *Router) Routes() *http.ServeMux {
@@ -70,15 +103,28 @@ func (r *Router) Routes() *http.ServeMux {
 }
 
 func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	if r.instance != "" {
+		w.Header().Set("X-Compozy-Cloud-Instance", r.instance)
+	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set(cacheControl, noStore)
 	if r.draining() {
-		writeUnavailable(w)
+		writeDrainResponse(w, req)
 		return
 	}
 	observed := &observedResponse{ResponseWriter: w, router: r, request: req, started: time.Now()}
 	defer observed.finish()
 	if rejectAccountTokenOutsideExchange(req) {
 		WriteAuthError(observed, auth.AccountTokenRouteError())
+		return
+	}
+	if r.updateRequired(req) {
+		WriteError(
+			observed,
+			http.StatusUpgradeRequired,
+			remoteproto.AppUpdateRequired,
+			"Update the CompozyOS phone app to continue.",
+		)
 		return
 	}
 	r.mux.ServeHTTP(observed, req)
@@ -167,4 +213,25 @@ func writeUnavailable(w http.ResponseWriter) {
 
 func setRetryAfter(w http.ResponseWriter, seconds int) {
 	w.Header().Set("Retry-After", fmt.Sprint(seconds))
+}
+
+var unavailablePage = template.Must(template.New("unavailable").Parse(
+	`<!doctype html><html lang="{{.Tag}}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{.Text "native_cloud_unavailable"}}</title><main><h1>{{.Text "native_cloud_unavailable"}}</h1><a href="/activate">{{.Text "native_cloud_retry"}}</a></main></html>`,
+),
+)
+
+func writeDrainResponse(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Vary", "Accept, Accept-Language")
+	if !prefersSignInHTML(r.Header.Values("Accept")) {
+		writeUnavailable(w)
+		return
+	}
+	setRetryAfter(w, 1)
+	w.Header().Set(contentType, "text/html; charset=utf-8")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	if err := unavailablePage.Execute(w, uilocale.FromRequest(r)); err != nil {
+		slog.Debug("Cloud drain response interrupted")
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"net/http"
 	"strconv"
 	"time"
 
@@ -84,7 +85,7 @@ func (s *Service) CompleteOAuth(ctx context.Context, cb Callback) (result Callba
 	if SupportedProvider(cb.Provider) {
 		defer func() {
 			if retErr != nil {
-				s.countSignIn(cb.Provider, resultError, false)
+				s.countSignIn(cb.Provider, signInFailureResult(retErr), false)
 			}
 		}()
 	}
@@ -98,6 +99,13 @@ func (s *Service) CompleteOAuth(ctx context.Context, cb Callback) (result Callba
 		return CallbackResult{}, errOAuthState
 	}
 	return s.completeCookieOAuth(ctx, cb)
+}
+
+func signInFailureResult(err error) string {
+	if f, ok := errors.AsType[*Failure](err); ok && f.Status < http.StatusInternalServerError {
+		return "rejected"
+	}
+	return resultError
 }
 
 func (s *Service) countSignIn(provider, result string, newAccount bool) {
@@ -125,7 +133,8 @@ func (s *Service) completeCookieOAuth(ctx context.Context, cb Callback) (result 
 	}
 	verifier, err := s.seal.Open(nil, nil, attempt.EncryptedVerifier, attempt.StateHash)
 	if err != nil || !ValidSecret(string(verifier)) {
-		return result, errOAuthState
+		s.cfg.Logger.ErrorContext(ctx, "Cannot open the saved sign-in verifier", providerField, cb.Provider)
+		return result, errVerifier
 	}
 	verified, err := s.oauth.exchange(ctx, s.issuer, attempt, cb.Code, string(verifier), cb.Apple, s.now())
 	if err != nil {

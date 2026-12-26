@@ -45,5 +45,5 @@
         "vitest": "5.1.2",
         "yaml": "2.9.1"
     },
-    "desktopName": "compozyos.desktop"
+    "desktopName": "com.compozy.os.desktop"
 }

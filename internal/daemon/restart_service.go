@@ -21,7 +21,14 @@ func (d *Daemon) finishServiceRestart(ctx context.Context, shutdownErr error) er
 	supervisor := d.serviceRestart
 	d.serviceRestart = ""
 	d.mu.Unlock()
-	return errors.Join(shutdownErr, supervisor.RestartAfterShutdown(ctx))
+	restartErr := supervisor.RestartAfterShutdown(ctx)
+	if errors.Is(restartErr, service.ErrRestartSystemUnit) {
+		if shutdownErr != nil {
+			return shutdownErr
+		}
+		return restartErr
+	}
+	return errors.Join(shutdownErr, restartErr)
 }
 
 func (d *Daemon) claimServiceRestartAtBoot(ctx context.Context, state *bootState, cleanup *bootCleanup) error {

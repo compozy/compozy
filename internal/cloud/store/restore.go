@@ -25,7 +25,11 @@ type ArchivedEvent struct {
 	Details   map[string]any `json:"details"`
 }
 
-const restoredAccountDeleted = "account_deleted"
+const (
+	restoredAccountDeleted = "account_deleted"
+	systemActor            = "system"
+	accountStateDeleting   = "deleting"
+)
 
 // Older archive records may omit details. Apply the conservative defaults at replay.
 func restoredDetail[T any](event ArchivedEvent, key string) T {
@@ -141,7 +145,7 @@ func (s *Store) ApplyRestore(
 			return err
 		}
 		for _, event := range events {
-			if err := q.replayRestoreEvent(ctx, event); err != nil {
+			if err := q.replayRestoreEvent(ctx, event, at); err != nil {
 				return fmt.Errorf("replay security event %d: %w", event.ID, err)
 			}
 		}
@@ -151,7 +155,7 @@ func (s *Store) ApplyRestore(
 	})
 }
 
-func (s *Store) FinishRestore(ctx context.Context, point, at time.Time) error {
+func (s *Store) FinishRestore(ctx context.Context, point, at time.Time, missing []MissingRestoreAccount) error {
 	return s.Transaction(ctx, func(q *Queries) error {
 		changed, err := q.generated.FinishCloudRestore(ctx, sqlcgen.FinishCloudRestoreParams{
 			RestorePoint: timestamp(point), CompletedAt: timestamp(at),
@@ -159,21 +163,40 @@ func (s *Store) FinishRestore(ctx context.Context, point, at time.Time) error {
 		if err != nil || changed == 0 {
 			return err
 		}
+		for _, row := range missing {
+			if err := q.AppendSecurityEvent(ctx, SecurityEvent{
+				Type:  "cloud_restore_missing_account",
+				Actor: systemActor,
+				At:    at,
+				Details: map[string]any{
+					"account_id":      row.AccountID,
+					"subscription_id": row.SubscriptionID,
+					"evidence":        row.Source,
+				},
+			}); err != nil {
+				return err
+			}
+		}
 		return q.AppendSecurityEvent(ctx, SecurityEvent{
-			Type: "cloud_restore_finalized", Actor: "system", At: at,
+			Type: "cloud_restore_finalized", Actor: systemActor, At: at,
 			Details: map[string]any{"restore_point": point.Format(time.RFC3339Nano)},
 		})
 	})
 }
 
-func (q *Queries) replayRestoreEvent(ctx context.Context, event ArchivedEvent) error {
+func (q *Queries) replayRestoreEvent(ctx context.Context, event ArchivedEvent, now time.Time) error {
 	exists, err := q.generated.HasArchivedSecurityEvent(ctx, sqlcgen.HasArchivedSecurityEventParams{
 		EventID: event.ID, EventAt: timestamp(event.At), EventType: event.Type,
 	})
 	if err != nil || exists {
 		return err
 	}
-	replay, err := q.applyRestoreRevocation(ctx, event)
+	var replay bool
+	if event.Type == "complimentary_pro_granted" {
+		replay, err = q.restoreComplimentaryGrant(ctx, event, now)
+	} else {
+		replay, err = q.applyRestoreRevocation(ctx, event)
+	}
 	if err != nil || !replay || event.Type == restoredAccountDeleted {
 		return err
 	}
@@ -346,14 +369,14 @@ func (q *Queries) restoreAccountState(ctx context.Context, event ArchivedEvent) 
 	case "account_suspended":
 		state, suspendedAt = "suspended", event.At
 	case restoredAccountDeleted, "account_deletion_started":
-		state = "deleting"
+		state = accountStateDeleting
 	}
 	if err := q.generated.MarkRestoredAccountState(ctx, sqlcgen.MarkRestoredAccountStateParams{
 		AccountID: event.AccountID, State: state, SuspendedAt: timestamp(suspendedAt),
 	}); err != nil {
 		return err
 	}
-	if state == "deleting" {
+	if state == accountStateDeleting {
 		_, err := q.LockAuthAccount(ctx, event.AccountID)
 		if errors.Is(err, ErrAuthNotFound) {
 			return nil
@@ -363,6 +386,9 @@ func (q *Queries) restoreAccountState(ctx context.Context, event ArchivedEvent) 
 		}
 		if event.Type == restoredAccountDeleted {
 			return q.FinishAccountDeletion(ctx, event.AccountID, event.At)
+		}
+		if err := q.EndComplimentarySubscriptions(ctx, event.AccountID, event.At); err != nil {
+			return err
 		}
 		if err := q.BeginAccountDeletion(ctx, event.AccountID, event.At); err != nil {
 			return err
@@ -401,8 +427,8 @@ func (q *Queries) invalidateRestoreCredentials(ctx context.Context, point, at ti
 }
 
 type RestoredTunnel struct {
-	Hostname, CloudflareID string
-	Generation             int64
+	TunnelRef
+	Hostname, CloudflareID, State string
 }
 
 func (s *Store) RestoreKnownTunnels(ctx context.Context) ([]RestoredTunnel, error) {
@@ -412,10 +438,12 @@ func (s *Store) RestoreKnownTunnels(ctx context.Context) ([]RestoredTunnel, erro
 	}
 	tunnels := make([]RestoredTunnel, len(rows))
 	for i, row := range rows {
+		ref := TunnelRef{ComputerID: remoteproto.ComputerID(row.ComputerID), Generation: row.Generation}
 		tunnels[i] = RestoredTunnel{
+			TunnelRef:    ref,
 			Hostname:     row.Hostname,
 			CloudflareID: row.CfTunnelID.String,
-			Generation:   row.Generation,
+			State:        row.State,
 		}
 	}
 	return tunnels, nil

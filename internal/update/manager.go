@@ -56,6 +56,7 @@ func NewManager(cfg *Config) (*Manager, error) {
 		runtimeArch:       strings.TrimSpace(cfg.RuntimeArch),
 		lookPath:          dependencies.lookPath,
 		runCommand:        dependencies.runCommand,
+		canReplaceBinary:  canReplaceBinary,
 		binaryApplier:     cfg.BinaryApplier,
 		artifactPolicy:    artifactPolicy,
 		releaseTrack:      releaseTrack,

@@ -39,6 +39,16 @@
                         "type": "env",
                         "name": "GITHUB_PERSONAL_ACCESS_TOKEN"
                     }
+                },
+                {
+                    "id": "docker_host",
+                    "prompt": "Docker host",
+                    "type": "string",
+                    "required": false,
+                    "binding": {
+                        "type": "env",
+                        "name": "DOCKER_HOST"
+                    }
                 }
             ],
             "server": {
@@ -55,6 +65,9 @@
                     "stdio",
                     "--read-only"
                 ],
+                "env": {
+                    "DOCKER_HOST": "docker_host"
+                },
                 "secret_env": {
                     "GITHUB_PERSONAL_ACCESS_TOKEN": "github_personal_access_token"
                 }

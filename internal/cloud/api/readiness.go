@@ -58,6 +58,9 @@ func (r *Router) health(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	w.Header().Set(cacheControl, noStore)
+	if r.deployedAt != "" {
+		w.Header().Set("X-Compozy-Cloud-Settings", r.deployedAt)
+	}
 	if r.revision != "" {
 		w.Header().Set("X-Compozy-Cloud-Revision", r.revision)
 	}

@@ -11,11 +11,13 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 )
 
 const migrationLockNamespace = 1_129_270_362
+const migrationWait = 2 * time.Minute
 
 //go:embed migrations/*.sql
 var migrations embed.FS
@@ -40,11 +42,12 @@ func MigrateUp(ctx context.Context, directDSN string) (_ MigrationReport, retErr
 		retErr = errors.Join(retErr, conn.Close(closeCtx))
 	}()
 	// Take the lock before Goose checks for pending work or initializes its version table.
-	_, err = conn.Exec(ctx, "SELECT pg_advisory_lock($1, hashtext(current_schema()))", migrationLockNamespace)
-	if err != nil {
-		return MigrationReport{}, fmt.Errorf("lock cloud migrations: %w", err)
+	if err := acquireMigrationLock(ctx, conn); err != nil {
+		return MigrationReport{}, err
 	}
-
+	// Release queued table readers after at most five seconds of lock contention.
+	config.RuntimeParams["lock_timeout"] = "5s"
+	config.RuntimeParams["statement_timeout"] = "0"
 	db := stdlib.OpenDB(*config)
 	defer func() { retErr = errors.Join(retErr, db.Close()) }()
 	files, err := fs.Sub(migrations, "migrations")
@@ -55,7 +58,7 @@ func MigrateUp(ctx context.Context, directDSN string) (_ MigrationReport, retErr
 	if err != nil {
 		return MigrationReport{}, fmt.Errorf("configure cloud migrations: %w", err)
 	}
-	applied, err := provider.Up(ctx)
+	applied, err := applyMigrations(ctx, provider)
 	if err != nil {
 		return MigrationReport{}, fmt.Errorf("apply cloud migrations: %w", err)
 	}
@@ -63,5 +66,48 @@ func MigrateUp(ctx context.Context, directDSN string) (_ MigrationReport, retErr
 	if err != nil {
 		return MigrationReport{}, fmt.Errorf("read cloud migration version: %w", err)
 	}
-	return MigrationReport{Version: version, Applied: len(applied)}, nil
+	return MigrationReport{Version: version, Applied: applied}, nil
+}
+
+func acquireMigrationLock(ctx context.Context, conn *pgx.Conn) error {
+	wait, cancel := context.WithTimeout(ctx, migrationWait)
+	defer cancel()
+	for {
+		var acquired bool
+		err := conn.QueryRow(wait, "SELECT pg_try_advisory_lock($1, hashtext(current_schema()))", migrationLockNamespace).
+			Scan(&acquired)
+		if err != nil {
+			return fmt.Errorf("lock cloud migrations: %w", err)
+		}
+		if acquired {
+			return nil
+		}
+		select {
+		case <-wait.Done():
+			return fmt.Errorf("wait for another cloud migration: %w", wait.Err())
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+func applyMigrations(ctx context.Context, provider *goose.Provider) (int, error) {
+	start := time.Now()
+	applied := 0
+	for {
+		results, err := provider.Up(ctx)
+		for _, result := range results {
+			if result.Error == nil {
+				applied++
+			}
+		}
+		pg, ok := errors.AsType[*pgconn.PgError](err)
+		if !ok || pg.Code != "55P03" || time.Since(start) >= migrationWait {
+			return applied, err
+		}
+		select {
+		case <-ctx.Done():
+			return applied, ctx.Err()
+		case <-time.After(3 * time.Second):
+		}
+	}
 }

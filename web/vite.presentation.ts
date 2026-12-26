@@ -34,6 +34,7 @@ export default defineConfig({
   // from the page, and `es` leaves the lazy ones in chunks that no worker loads.
   worker: { format: "es" },
   build: {
+    license: { fileName: "THIRD_PARTY_NOTICES.md" },
     assetsInlineLimit: filePath => (fontAssetPattern.test(filePath) ? false : undefined),
     rolldownOptions: {
       output: {

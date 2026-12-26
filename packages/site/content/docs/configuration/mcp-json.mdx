@@ -229,6 +229,9 @@ Changing the endpoint requires explicitly configuring replacement headers. Heade
 belong in `config.toml` (`mcp_servers.headers` / `mcp_servers.secret_headers`) or extension
 overrides; `mcp.json` does not accept header fields.
 
+The GitHub catalog package requires Docker. For a custom socket, set the optional `docker_host` input to its URI.
+The package passes this value as `DOCKER_HOST` to Docker. Leave it empty for the default socket. Grafana requires `uvx`.
+
 ## Remote OAuth Auth Object
 
 Remote MCP servers can use OAuth 2.1 authorization code with PKCE. The config contains only

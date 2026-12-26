@@ -5,12 +5,15 @@ package push
 import (
 	"context"
 	"strconv"
+	"time"
 
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
 // Message is one provider request.
 type Message struct {
+	DeviceID    remoteproto.DeviceID
+	ExpiresAt   time.Time
 	Token       string
 	Environment string
 	Kind        string
@@ -28,6 +31,18 @@ type Message struct {
 	Computer string
 }
 
+// Old clients omit the delivery deadline. Keep their ten-minute delivery window.
+func providerDeadline(now, requested time.Time) time.Time {
+	if requested.IsZero() {
+		return now.Add(OutboxLifetime)
+	}
+	maximum := now.Add(remoteproto.PushDeliveryLifetime)
+	if requested.After(maximum) {
+		return maximum
+	}
+	return requested
+}
+
 // Background reports a message that carries no visible alert (a resolved event).
 func (m Message) Background() bool {
 	return m.Kind == remoteproto.PushKindResolved
@@ -38,6 +53,9 @@ func (m Message) Data() map[string]string {
 	data := map[string]string{
 		"event_id": m.EventID, "kind": m.Kind, "session_id": m.SessionID, "workspace_id": m.WorkspaceID,
 		"computer_id": string(m.ComputerID), "group_key": m.GroupKey, "seq": strconv.FormatInt(m.Seq, 10),
+	}
+	if m.DeviceID != "" {
+		data["device_id"] = string(m.DeviceID)
 	}
 	if m.RequestID != "" {
 		data["request_id"] = m.RequestID

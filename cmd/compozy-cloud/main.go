@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/cloud"
+	"github.com/compozy/compozy/internal/cloud/observe"
 	"github.com/compozy/compozy/internal/cloud/store"
 )
 
@@ -35,12 +36,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, out io.
 	const keysCommand = "keys"
 	switch {
 	case slices.Equal(args, []string{"serve"}):
-		settings, err := loadServeConfig(getenv)
-		if err != nil {
-			return err
-		}
-		settings.Cloud.Logger = logger
-		return serve(ctx, settings)
+		return serveWithConfig(ctx, getenv, logger)
+	case slices.Equal(args, []string{"config", "check"}):
+		return checkConfig(ctx, getenv)
 	case slices.Equal(args, []string{"migrate", "up"}):
 		return migrateUp(ctx, getenv, out)
 	case len(args) >= 2 && slices.Equal(args[:2], []string{"broadcast", "send"}):
@@ -66,11 +64,20 @@ func run(ctx context.Context, args []string, getenv func(string) string, out io.
 		return restoreFinalize(ctx, args[3], getenv, out, logger)
 	default:
 		return errors.New(
-			"usage: compozy-cloud serve | migrate up | keys {generate|jwk|publish|retire} | " +
+			"usage: compozy-cloud serve | config check | migrate up | keys {generate|jwk|publish|retire} | " +
 				"email privacy-reply --request-id <id> <file> | broadcast send | " +
 				"backup {security-events | heartbeat <security-events|dump>} | restore finalize --restore-point <time>",
 		)
 	}
+}
+
+func serveWithConfig(ctx context.Context, getenv func(string) string, logger *slog.Logger) error {
+	settings, err := loadServeConfig(getenv)
+	if err != nil {
+		return err
+	}
+	settings.Cloud.Logger = logger
+	return serve(ctx, settings)
 }
 
 func migrateUp(ctx context.Context, getenv func(string) string, out io.Writer) error {
@@ -102,4 +109,26 @@ func serve(ctx context.Context, settings serveConfig) error {
 		return fmt.Errorf("listen for cloud HTTP: %w", err)
 	}
 	return app.Serve(ctx, listener)
+}
+
+func checkConfig(ctx context.Context, getenv func(string) string) error {
+	cfg, err := loadServeConfig(getenv)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	app, err := cloud.Open(ctx, cfg.Cloud)
+	if err != nil {
+		return fmt.Errorf("check the cloud database, restore point and signing keys (%s)", observe.ErrorClass(err))
+	}
+	defer app.Close()
+	if err := app.Store.Ping(ctx); err != nil {
+		return err
+	}
+	direct, err := app.Store.ConnectDirect(ctx)
+	if err != nil {
+		return err
+	}
+	return direct.Close(ctx)
 }

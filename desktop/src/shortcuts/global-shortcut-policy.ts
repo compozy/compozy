@@ -17,6 +17,7 @@ interface ActiveBinding {
 }
 
 export class GlobalShortcutPolicy {
+  readonly #wayland: boolean;
   readonly #globalShortcut: GlobalShortcutLike;
   readonly #accessibility: () => AccessibilityStatus;
   readonly #onInvoke: (commandID: string) => void;
@@ -24,10 +25,12 @@ export class GlobalShortcutPolicy {
   #statuses: GlobalShortcutRegistration[] = [];
 
   constructor(options: {
+    wayland?: boolean;
     globalShortcut: GlobalShortcutLike;
     accessibility: () => AccessibilityStatus;
     onInvoke: (commandID: string) => void;
   }) {
+    this.#wayland = options.wayland ?? false;
     this.#globalShortcut = options.globalShortcut;
     this.#accessibility = options.accessibility;
     this.#onInvoke = options.onInvoke;
@@ -105,6 +108,8 @@ export class GlobalShortcutPolicy {
       intended_chord: binding.chord,
       active_chord: activeChord,
       status: "registered",
+      // Electron reports registration before the Wayland portal confirms permission.
+      ...(this.#wayland ? { reason: "wayland_portal" } : {}),
     };
   }
 

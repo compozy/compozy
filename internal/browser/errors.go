@@ -102,6 +102,7 @@ func HTTPStatus(code ErrorCode) int {
 	case ErrorCodeHostSetupRequired, ErrorCodeImportUnavailable:
 		return 503
 	case ErrorCodeUnsupportedPlatform,
+		ErrorCodeLoginImportUnsignedDaemon,
 		ErrorCodeLoginImportUnprotected,
 		ErrorCodeLoginImportCustomBrowser,
 		ErrorCodeImportFormatUnknown,

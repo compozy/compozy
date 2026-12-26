@@ -72,6 +72,7 @@ type SettingsVoicePayload struct {
 
 // SettingsDesktopPayload projects the [desktop] block read by the desktop app.
 type SettingsDesktopPayload struct {
+	CloseBehavior string `json:"close_behavior,omitempty"`
 	EditorCommand string `json:"editor_command"`
 }
 
@@ -98,6 +99,7 @@ type SettingsHTTPPayload struct {
 }
 
 type SettingsDaemonPayload struct {
+	KeepAwake            string `json:"keep_awake,omitempty"`
 	Socket               string `json:"socket"`
 	MemoryReportInterval string `json:"memory_report_interval"`
 	// ReloadTimeouts mirrors the deprecated daemon.reload_timeouts keys, which no code

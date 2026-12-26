@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -70,6 +71,19 @@ func newManagerWithExecutable(t *testing.T, cfg *Config) (*Manager, string) {
 	manager, err := NewManager(cfg)
 	if err != nil {
 		t.Fatalf("NewManager() error = %v", err)
+	}
+	// Windows cannot run the Unix access probe for a simulated Linux or macOS install.
+	// Exercise the fixture directory instead. Actual Windows targets remain manual-only.
+	if runtime.GOOS == runtimeOSWindows && supportsDirectBinarySelfUpdate(manager.runtimeOS, manager.runtimeArch) {
+		manager.canReplaceBinary = func(path string) bool {
+			probe, err := os.CreateTemp(filepath.Dir(path), ".replace-probe-*")
+			if err != nil {
+				return false
+			}
+			closeErr := probe.Close()
+			removeErr := os.Remove(probe.Name())
+			return closeErr == nil && removeErr == nil
+		}
 	}
 	// Unit fixtures opt in to credential I/O only when authentication is their invariant.
 	manager.githubCredentials = nil

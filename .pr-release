@@ -3,7 +3,7 @@ release_artifacts:
     command: go
     args:
       - run
-      - github.com/magefile/mage@v1.17.0
+      - github.com/magefile/mage@v1.17.2
       - releaseWebAssetsSync
     add:
       - go.mod

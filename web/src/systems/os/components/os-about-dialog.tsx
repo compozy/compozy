@@ -2,6 +2,8 @@ import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell";
 import { useLocale } from "@compozy/i18n/react";
 import {
+  buttonVariants,
+  cn,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -111,6 +113,13 @@ export function OsAboutDialog({ open, onOpenChange }: OsAboutDialogProps) {
               </Disclosure>
             </div>
           ) : null}
+          <a
+            href="/THIRD_PARTY_NOTICES.md"
+            download="THIRD_PARTY_NOTICES.md"
+            className={cn(buttonVariants({ size: "sm", variant: "link" }), "mt-2 px-0")}
+          >
+            {m.shell_download_licenses({}, { locale })}
+          </a>
         </div>
       </DialogContent>
     </Dialog>

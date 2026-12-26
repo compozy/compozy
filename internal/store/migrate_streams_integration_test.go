@@ -83,6 +83,9 @@ func TestProductionMigrationStreamsFreshReopenAndAhead(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
+			if item.name == "global" {
+				reserveGlobalMigration(t)
+			}
 			ctx := migrationTestContext(t)
 			stream := item.stream
 			stream.Bootstrap = nil
@@ -178,6 +181,7 @@ func TestGlobalCommandPaletteMigrationTail(t *testing.T) {
 
 	t.Run("Should upgrade 00078 to 00079 and cascade workspace personalization [IT-020]", func(t *testing.T) {
 		t.Parallel()
+		reserveGlobalMigration(t)
 		ctx := migrationTestContext(t)
 		db := openStreamTestDB(t, "global-command-palette-tail.db")
 		stream := globaldb.MigrationStream()
@@ -290,6 +294,7 @@ func TestGlobalCommandPaletteMigrationTail(t *testing.T) {
 func TestGlobalProfilesMigrationTail(t *testing.T) {
 	t.Parallel()
 
+	reserveGlobalMigration(t)
 	ctx := migrationTestContext(t)
 	db := openStreamTestDB(t, "global-profiles-tail.db")
 	stream := globaldb.MigrationStream()
@@ -561,6 +566,7 @@ func TestGlobalExtensionManifestV2Migration(t *testing.T) {
 	t.Run("Should migrate extension manifests to the v2 contract", func(t *testing.T) {
 		t.Parallel()
 
+		reserveGlobalMigration(t)
 		ctx := migrationTestContext(t)
 		// Model an installed extension on a live WAL database. Keep the entire
 		// replay, including migrations after the manifest column replacement.
@@ -655,9 +661,11 @@ func TestPermissionIntentMarkerMigration(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	release := reserveGlobalMigration(t)
 	if err := store.Apply(migrationTestContext(t), prefixDB, migrationPrefixStream(t, stream, 199)); err != nil {
 		t.Fatal(err)
 	}
+	release()
 	if err := prefixDB.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -671,6 +679,7 @@ func TestPermissionIntentMarkerMigration(t *testing.T) {
 	for _, prior := range []int{199, 202, 203} {
 		t.Run(fmt.Sprintf("Should preserve pre-upgrade authority after migration %d", prior), func(t *testing.T) {
 			t.Parallel()
+			reserveGlobalMigration(t)
 			ctx := migrationTestContext(t)
 			dbPath := filepath.Join(t.TempDir(), "permission-intent.db")
 			if err := os.WriteFile(dbPath, prefix, 0o600); err != nil {

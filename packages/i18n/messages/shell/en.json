@@ -1,4 +1,5 @@
 {
+    "shell_download_licenses": "Download licenses",
     "shell_needs_a_decision": "Needs a decision",
     "shell_notifications_muted": "Notifications muted",
     "shell_mark_as_read": "Mark {title} as read",

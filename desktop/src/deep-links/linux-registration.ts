@@ -5,6 +5,8 @@ import { existsSync } from "node:fs";
 import { chmod, copyFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+const desktopName = "com.compozy.os.desktop";
+
 export function linuxDesktopEntry(executable: string, version: string): string {
   const comment = m.desktop_boot_linux_launcher_comment({}, { locale: getLocale() });
   if (/[\r\n]/u.test(executable + version + comment))
@@ -37,9 +39,14 @@ export async function registerLinuxDesktop(
 ): Promise<void> {
   const applications = join(dataHome, "applications");
   await mkdir(applications, { recursive: true });
-  await writeFile(join(applications, "compozyos.desktop"), linuxDesktopEntry(executable, version), {
-    mode: 0o644,
-  });
+  const entry = linuxDesktopEntry(executable, version);
+  await writeFile(join(applications, desktopName), entry, { mode: 0o644 });
+  // Keep the original launcher ID for existing dock pins until v0.10.0.
+  if (existsSync(join(applications, "compozyos.desktop"))) {
+    await writeFile(join(applications, "compozyos.desktop"), entry + "NoDisplay=true\n", {
+      mode: 0o644,
+    });
+  }
   if (iconSourcePath && existsSync(iconSourcePath)) {
     try {
       const iconTarget = linuxDesktopIconTarget(dataHome);
@@ -55,7 +62,7 @@ export async function registerLinuxDesktop(
   await new Promise<void>((resolve, reject) => {
     const child = execFile(
       "xdg-mime",
-      ["default", "compozyos.desktop", "x-scheme-handler/compozyos"],
+      ["default", desktopName, "x-scheme-handler/compozyos"],
       { timeout, killSignal: "SIGKILL" },
       error => {
         if (error) reject(error);

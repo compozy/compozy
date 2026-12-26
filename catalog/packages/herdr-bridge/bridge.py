@@ -29,7 +29,6 @@ EVENT_STATE = {
     "permission.request": "blocked",
     "permission.denied": "blocked",
     "permission.resolved": "working",
-    "task.needs_attention": "blocked",
     "task.blocked": "blocked",
     "session.post_stop": "idle",
     "agent.stopped": "idle",

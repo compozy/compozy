@@ -18,6 +18,7 @@ import (
 )
 
 type daemonRuntimeWorkers struct {
+	keepAwake             *ownedWorkerGroup
 	account               *account.Service
 	signInRecovery        *ownedWorkerGroup
 	cloud                 *cloudclient.Client
@@ -53,6 +54,7 @@ type daemonRuntimeWorkers struct {
 }
 
 func (w daemonRuntimeWorkers) shutdown(ctx context.Context, errs *[]error) {
+	appendWrappedError(errs, "daemon: release idle sleep assertion", stopOwnedWorker(ctx, "keep awake", w.keepAwake))
 	appendWrappedError(errs, "daemon: stop MCP status refresh",
 		stopOwnedWorker(ctx, mcpStatusRefreshLabel, w.mcpStatusRefresh))
 	appendWrappedError(errs, "daemon: stop session storage conversion",

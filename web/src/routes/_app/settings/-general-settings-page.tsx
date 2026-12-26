@@ -38,6 +38,7 @@ import {
 } from "@compozy/ui";
 
 import {
+  ComputerBehaviorRows,
   EditorCommandSection,
   MemoryReportRow,
   RedactionSection,
@@ -230,6 +231,7 @@ function GeneralAdvancedSection({
         label={m.web_routes_local_address({}, { locale })}
         control={<SettingValue mono>{addresses.http}</SettingValue>}
       />
+      <ComputerBehaviorRows draft={draft} setDraft={setDraft} />
       <MemoryReportRow draft={draft} setDraft={setDraft} />
       {updateRuntime ? (
         <SettingRow

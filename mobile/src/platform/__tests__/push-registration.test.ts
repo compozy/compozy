@@ -65,6 +65,21 @@ afterEach(() => {
 });
 
 describe("push registration (US-020)", () => {
+  it("Should reject late pushes after sign-out and during a different sign-in", async () => {
+    const { registration, sent } = setup();
+    registration.start("dev_1");
+    await sent();
+    expect(registration.accepts("dev_1")).toBe(true);
+    registration.stop();
+    expect(registration.accepts("dev_1")).toBe(false);
+    expect(registration.accepts(undefined)).toBe(false);
+    registration.start("dev_2");
+    await sent();
+    expect(registration.accepts("dev_1")).toBe(false);
+    expect(registration.accepts("dev_2")).toBe(true);
+    expect(registration.accepts(undefined)).toBe(true);
+  });
+
   it("Should register the token, the attested key, and the choices of this phone", async () => {
     const { registration, sent } = setup();
     registration.start("dev_1");

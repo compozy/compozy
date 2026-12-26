@@ -171,7 +171,7 @@ describe("desktop release policy", () => {
 
   it("Should produce Linux targets and reject invalid release matrices", () => {
     expect(packageMetadata).toMatchObject({
-      desktopName: "compozyos.desktop",
+      desktopName: "com.compozy.os.desktop",
       homepage: "https://compozy.com",
     });
     expect(

@@ -226,6 +226,7 @@ type Manager struct {
 	moveAdmissionGates            map[string]*moveAdmissionGate
 	promptDrains                  map[chan struct{}]struct{}
 	activePromptRuns              map[string]PromptRunIdentity
+	promptActivity                chan struct{}
 	// asyncResumePublishBarrier is a test-only seam invoked inside the atomic
 	// async-resume publication while session.mu RLock is held, between the
 	// generation check and the active-run insertion. Production leaves it nil.
