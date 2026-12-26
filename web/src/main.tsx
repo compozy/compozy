@@ -10,7 +10,7 @@ import { installChunkReloadGuard } from "@/lib/chunk-reload-guard";
 import { installFileDropGuard } from "@/lib/file-drop-guard";
 import { installPageTranslationGuard } from "@/lib/page-translation-guard";
 import { restoreScrollOutsideShell } from "@/lib/router-scroll-restoration";
-import { installDesktopRoutes } from "@/systems/os";
+import { installClientPerformance, installDesktopRoutes } from "@/systems/os";
 import { ThemeToaster, installThemeRuntime } from "@/systems/theme";
 import type { TopbarRouteContext } from "@/types/topbar";
 import { routeTree } from "./routeTree.gen";
@@ -62,6 +62,9 @@ const disposeChunkReloadGuard = installChunkReloadGuard();
 const disposePageTranslationGuard = installPageTranslationGuard();
 const disposeFileDropGuard = installFileDropGuard();
 const disposeDesktopRoutes = installDesktopRoutes(router.history);
+if (import.meta.env.PROD) {
+  installClientPerformance(router, changed => router.subscribe("onResolved", changed));
+}
 const disposeLocale = installLocaleRuntime(window.compozyShell?.locale);
 function updateDescription() {
   document

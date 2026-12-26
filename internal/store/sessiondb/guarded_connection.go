@@ -107,7 +107,7 @@ func (c *sessionSQLiteConnector) Connect(ctx context.Context) (driver.Conn, erro
 	if err := pinned.Close(); err != nil {
 		return nil, closeSessionSQLiteDriverConnection(connection, err)
 	}
-	return store.WrapSQLiteConnWithStatementCache(connection, sessionSQLiteStmtCacheLimit), nil
+	return store.WrapSQLiteConnWithStatementCache(connection, sessionSQLiteStmtCacheLimit, "session"), nil
 }
 
 func (c *sessionSQLiteConnector) verifyOpenedConnection(

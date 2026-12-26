@@ -464,6 +464,17 @@ func (q *Queries) GetTranscriptUserAnchor(ctx context.Context, messageID sql.Nul
 	return i, err
 }
 
+const hasEventsBeyond = `-- name: HasEventsBeyond :one
+SELECT EXISTS(SELECT 1 FROM events LIMIT 1 OFFSET ?1)
+`
+
+func (q *Queries) HasEventsBeyond(ctx context.Context, rowLimit int64) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasEventsBeyond, rowLimit)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const hasUnauditedRewind = `-- name: HasUnauditedRewind :one
 SELECT EXISTS (
     SELECT 1 FROM conversation_rewind_receipts AS receipt
@@ -796,6 +807,47 @@ func (q *Queries) RefreshConversationRewindBaseline(ctx context.Context, arg Ref
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const summarizeRecentEventContent = `-- name: SummarizeRecentEventContent :many
+SELECT kind, COUNT(*) AS row_count, CAST(COALESCE(SUM(size), 0) AS INTEGER) AS size_bytes
+FROM (
+    SELECT CAST(substr(type, 1, 64) AS TEXT) AS kind, octet_length(content) AS size
+    FROM events
+    ORDER BY rowid DESC
+    LIMIT ?1
+)
+GROUP BY kind
+`
+
+type SummarizeRecentEventContentRow struct {
+	Kind      string `json:"kind"`
+	RowCount  int64  `json:"row_count"`
+	SizeBytes int64  `json:"size_bytes"`
+}
+
+// The inner query reads stored lengths from row headers. It does not read payload or overflow pages.
+func (q *Queries) SummarizeRecentEventContent(ctx context.Context, rowLimit int64) ([]SummarizeRecentEventContentRow, error) {
+	rows, err := q.db.QueryContext(ctx, summarizeRecentEventContent, rowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SummarizeRecentEventContentRow{}
+	for rows.Next() {
+		var i SummarizeRecentEventContentRow
+		if err := rows.Scan(&i.Kind, &i.RowCount, &i.SizeBytes); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const upsertConversationRewindState = `-- name: UpsertConversationRewindState :exec

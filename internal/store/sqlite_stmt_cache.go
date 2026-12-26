@@ -5,6 +5,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"sync"
+	"time"
 )
 
 const (
@@ -14,7 +15,8 @@ const (
 
 type stmtCacheConnector struct {
 	driver.Connector
-	limit int
+	limit    int
+	database string
 }
 
 func (c *stmtCacheConnector) Connect(ctx context.Context) (driver.Conn, error) {
@@ -22,13 +24,13 @@ func (c *stmtCacheConnector) Connect(ctx context.Context) (driver.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return WrapSQLiteConnWithStatementCache(conn, c.limit), nil
+	return WrapSQLiteConnWithStatementCache(conn, c.limit, c.database), nil
 }
 
 // WrapSQLiteConnWithStatementCache wraps a SQLite driver connection with a
 // bounded per-connection LRU cache of prepared statements for direct
 // QueryContext and ExecContext calls. A nonpositive limit disables caching.
-func WrapSQLiteConnWithStatementCache(conn driver.Conn, limit int) driver.Conn {
+func WrapSQLiteConnWithStatementCache(conn driver.Conn, limit int, database string) driver.Conn {
 	if conn == nil || limit <= 0 {
 		return conn
 	}
@@ -46,6 +48,7 @@ func WrapSQLiteConnWithStatementCache(conn driver.Conn, limit int) driver.Conn {
 	}
 	return &stmtCacheConn{
 		inner:    conn,
+		database: knownDatabaseKind(database),
 		preparer: preparer,
 		queryer:  queryer,
 		execer:   execer,
@@ -58,6 +61,7 @@ func WrapSQLiteConnWithStatementCache(conn driver.Conn, limit int) driver.Conn {
 const maxCachedStmtAliasesPerEntry = 4
 
 type cachedStmtEntry struct {
+	id         statementIdentity
 	key        string
 	stmt       driver.Stmt
 	inUse      bool
@@ -69,6 +73,9 @@ type cachedStmtEntry struct {
 }
 
 type stmtCacheConn struct {
+	sample   sqliteCacheSample
+	rows     cachedSQLiteRows
+	database string
 	inner    driver.Conn
 	preparer driver.ConnPrepareContext
 	queryer  driver.QueryerContext
@@ -128,14 +135,13 @@ var (
 )
 
 func (c *stmtCacheConn) Prepare(query string) (driver.Stmt, error) {
-	return c.inner.Prepare(query)
+	stmt, err := c.inner.Prepare(query)
+	return c.observePrepared(query, stmt, err)
 }
 
 func (c *stmtCacheConn) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
-	if prep, ok := c.inner.(driver.ConnPrepareContext); ok {
-		return prep.PrepareContext(ctx, query)
-	}
-	return c.inner.Prepare(query)
+	stmt, err := c.preparer.PrepareContext(ctx, query)
+	return c.observePrepared(query, stmt, err)
 }
 
 func (c *stmtCacheConn) Begin() (driver.Tx, error) {
@@ -159,6 +165,9 @@ func (c *stmtCacheConn) Ping(ctx context.Context) error {
 }
 
 func (c *stmtCacheConn) ResetSession(ctx context.Context) error {
+	if sampleSQLiteCache.Load() {
+		c.sampleCache(time.Now())
+	}
 	if resetter, ok := c.inner.(driver.SessionResetter); ok {
 		return resetter.ResetSession(ctx)
 	}
@@ -179,6 +188,10 @@ func (c *stmtCacheConn) IsValid() bool {
 }
 
 func (c *stmtCacheConn) Close() error {
+	if c.sample.bytes != 0 {
+		sqliteCacheTotal.Add(-c.sample.bytes)
+		c.sample.bytes = 0
+	}
 	toClose := c.drainAll()
 	var err error
 	for _, stmt := range toClose {
@@ -192,21 +205,23 @@ func (c *stmtCacheConn) ExecContext(
 	query string,
 	args []driver.NamedValue,
 ) (driver.Result, error) {
-	entry, bypassed, err := c.resolveEntry(ctx, query)
+	started := time.Now()
+	entry, err := c.resolveEntry(ctx, query)
+	if entry != nil {
+		if stmtExec, ok := entry.stmt.(driver.StmtExecContext); ok {
+			timing := statementTiming{started, entry.id, entry.key}
+			res, err := stmtExec.ExecContext(ctx, args)
+			c.release(entry, err != nil)
+			c.finishStatement(timing, false)
+			return res, err
+		}
+		c.release(entry, true)
+	}
+	defer c.finishStatement(statementTiming{started, statementID(query), query}, false)
 	if err != nil {
 		return nil, err
 	}
-	if bypassed || entry == nil {
-		return c.execer.ExecContext(ctx, query, args)
-	}
-	stmtExec, ok := entry.stmt.(driver.StmtExecContext)
-	if !ok {
-		c.release(entry, true)
-		return c.execer.ExecContext(ctx, query, args)
-	}
-	res, err := stmtExec.ExecContext(ctx, args)
-	c.release(entry, err != nil)
-	return res, err
+	return c.execer.ExecContext(ctx, query, args)
 }
 
 func (c *stmtCacheConn) QueryContext(
@@ -214,45 +229,39 @@ func (c *stmtCacheConn) QueryContext(
 	query string,
 	args []driver.NamedValue,
 ) (driver.Rows, error) {
-	entry, bypassed, err := c.resolveEntry(ctx, query)
+	started := time.Now()
+	entry, err := c.resolveEntry(ctx, query)
+	if entry != nil {
+		if stmtQuery, ok := entry.stmt.(driver.StmtQueryContext); ok {
+			rows, err := stmtQuery.QueryContext(ctx, args)
+			return c.queryRows(statementTiming{started, entry.id, entry.key}, entry, rows, err)
+		}
+		c.release(entry, true)
+	}
+	timing := statementTiming{started, statementID(query), query}
 	if err != nil {
+		c.finishStatement(timing, true)
 		return nil, err
 	}
-	if bypassed || entry == nil {
-		return c.queryer.QueryContext(ctx, query, args)
-	}
-	stmtQuery, ok := entry.stmt.(driver.StmtQueryContext)
-	if !ok {
-		c.release(entry, true)
-		return c.queryer.QueryContext(ctx, query, args)
-	}
-	rows, err := stmtQuery.QueryContext(ctx, args)
-	if err != nil {
-		c.release(entry, true)
-		return nil, err
-	}
-	return &cachedSQLiteRows{rows: rows, cache: c, entry: entry}, nil
+	rows, err := c.queryer.QueryContext(ctx, query, args)
+	return c.queryRows(timing, nil, rows, err)
 }
 
 // resolveEntry checks cached raw and normalized SQL keys before paying for lexical
 // classification. Only sqlStmtCacheable statements are ever entered into entries/aliases,
 // so any hit guarantees a single cacheable statement without re-scanning SQL text.
-func (c *stmtCacheConn) resolveEntry(ctx context.Context, query string) (*cachedStmtEntry, bool, error) {
+func (c *stmtCacheConn) resolveEntry(ctx context.Context, query string) (*cachedStmtEntry, error) {
 	if entry, hit := c.tryAcquireRaw(query); hit {
-		return entry, entry == nil, nil
+		return entry, nil
 	}
 	normalized, kind := classifySQLiteStatement(query)
 	if kind == sqlStmtSchemaChange {
 		c.flushUnused()
 	}
 	if kind != sqlStmtCacheable {
-		return nil, true, nil
+		return nil, nil
 	}
-	entry, err := c.acquire(ctx, normalized, query)
-	if err != nil {
-		return nil, false, err
-	}
-	return entry, entry == nil, nil
+	return c.acquire(ctx, normalized, query)
 }
 
 func (c *stmtCacheConn) tryAcquireRaw(query string) (*cachedStmtEntry, bool) {
@@ -335,7 +344,7 @@ func (c *stmtCacheConn) acquire(ctx context.Context, key, rawQuery string) (*cac
 			evicted = victim.stmt
 		}
 	}
-	entry := &cachedStmtEntry{key: key, stmt: stmt, inUse: true}
+	entry := &cachedStmtEntry{key: key, stmt: stmt, inUse: true, id: statementID(key)}
 	c.pushFrontLocked(entry)
 	c.entries[key] = entry
 	c.recordAliasLocked(entry, rawQuery)
