@@ -4,7 +4,7 @@ area: ET
 title: List sessions from all computers on the phone
 persona: Iris
 journey: J-operate-from-phone
-expected: "Sessions shows the sessions of every online computer with title, agent, project, and status text. By default each computer has its projects, the newest session comes first, and every thread is folded behind the count on its parent. A new message moves no row. The view options sort, group, join or separate computers, and fold, and they survive a restart. Grouped by status, a state change moves the row within 5 seconds. Search and the filters for computer, labels, type, agent, model, project, and automation runs narrow the list, with is and is not. An offline computer's rows stay as stale with \"Offline · last seen {time}\". More than 50 sessions load on scroll. An empty account shows \"No sessions yet\" with \"New session\"."
+expected: "Sessions shows the sessions of every online computer with title, agent, project, and status text. By default each computer has its projects, the newest session comes first, and every thread is folded behind the count on its parent. A new message moves no row. The view options sort, group, join or separate computers, and fold, and they survive a restart. Grouped by status, a state change moves the row within 5 seconds. Search and the filters for computer, labels, type, agent, model, project, and automation runs narrow the list, with is and is not. The phone keeps filters and manual folds across visits and restarts until sign-out. Search text stays on the current screen. An offline computer's rows stay as stale with \"Offline · last seen {time}\". More than 50 sessions load on scroll. An empty account shows \"No sessions yet\" with \"New session\"."
 entry_points: Phone app Sessions tab; search field; view options menu; filter menu; pull to refresh
 qa_status: untested
 bug_ids:
@@ -64,8 +64,12 @@ Walk (E2E-003, US-012):
 14. In the filter menu, use **Labels**, **Type**, **Agent**, **Model**, and **Project**, each with
     **is** and **is not**. The chip of an "is not" value says so. **Type** with **Subagent** finds
     subagents. **Automation runs** adds the sessions of automations.
-15. Close the app and open it again. The sort, the group, the computers, and the fold depth stay.
-    The filters do not. The view of the desktop list did not change.
+15. Select the second computer and exclude a project with **is not**. Open a thread by hand.
+    Open a session and return. Change tabs and return. Send the app to the background and return.
+    The same chips, rows, and open thread remain. Enter a search term. Restart the app.
+    Open the **Sessions** tab directly. Only the search field resets. Check the sort, grouping,
+    computer layout, fold depth, manual folds, and filters. The desktop list stays unchanged.
+    Tap **Clear filters** before the next step.
 16. Use a computer with 50 or more sessions whose agents publish slash commands. Open **Sessions**, then
     open one session and type `/` in the field. The list shows every row, and the field offers the
     commands of the agent. Start a turn. The new text shows while the agent writes it.
@@ -79,6 +83,30 @@ Walk (E2E-003, US-012):
     change shows within 5 seconds after the computer shows as online.
 20. Rename a project on the desktop and keep **Sessions** open. The header of the project and the rows
     show the new name within two minutes, without a restart of the app.
+21. Select a computer and exclude a project. Tap another online computer in **Computers**.
+    Its chip replaces the previous computer chip.
+    The project exclusion stays. Tap the same computer again. Its chip stays.
+    Change the project filter to **is** and select only a project with no matches. Tap **Clear filters** in the empty state.
+    Restart the app. Open **Sessions**. Both computers appear without filter chips.
+22. Select the second computer. Start the app with that computer offline and delay the account response.
+    The list must never show sessions from the first computer. Restore the connection.
+    Check that the chip and the matching sessions remain. Add a project filter.
+    Remove the selected computer from the account. Only its chip disappears after the account responds.
+23. Keep sessions on one computer. Select another computer without cached sessions.
+    When it is offline, check its name and last contact. When it is online and empty, check **New session**.
+    With all computers offline and no cached sessions, apply a project filter. Check **See computers**.
+    Repeat with cached sessions that the project filter excludes. Check the message about no matches.
+    In each case, use **Clear filters** in the strip.
+24. Keep the selected computer online. Interrupt the account refresh while the computer still responds.
+    Open **New session**. Check that it selects the same computer. Close the sheet.
+    Disable phone access on the selected computer and restart the app without cached sessions.
+    Delay the connection to another computer. Check the selected computer's name, access status, and **See computers** immediately.
+    Check that the strip offers **Clear filters** before the other computer connects.
+    Restore access. Check that the selected computer's sessions return without another selection.
+25. Sign out with filters and manual folds active. Sign in with a different account.
+    Check that no filter or manual fold from the first account remains.
+
+QA impact 2026-12-26: step 15 and steps 21 to 25 cover saved filters, empty states, and manual folds. Not walked.
 
 QA impact 2026-12-25: step 20 added for the new name of a project. Not walked.
 
