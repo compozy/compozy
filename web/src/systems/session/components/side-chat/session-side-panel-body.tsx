@@ -6,13 +6,8 @@ import { Button, HelpTip } from "@compozy/ui";
 import { RotateCcw } from "@compozy/ui/icons";
 
 import { usePrefersReducedMotion } from "@/components/assistant-ui/hooks/use-prefers-reduced-motion";
-import {
-  SessionSentMessage,
-  type SessionSentAttachment,
-} from "@/components/assistant-ui/session-sent-message";
 import { ThreadContentRail } from "@/components/assistant-ui/session-thread-content-rail";
 import { SESSION_THREAD_CONTENT_INSET_DEFAULT } from "@/components/assistant-ui/session-thread-content-rail-constants";
-import type { ComputerId } from "@/lib/computer-scope";
 import { AgentMark } from "@/systems/agent/components/agent-mark";
 import { humanizeAgentSlug } from "@compozy/client-core/identity";
 import { agentIdentityOf } from "@/systems/agent/lib/agent-identity";
@@ -34,14 +29,10 @@ export interface SessionSideDraftHero {
 }
 
 /** The question a draft sent, while its side chat opens or after the open failed. */
-export interface SessionSideDraftQuestion {
-  message: string;
-  attachments: readonly SessionSentAttachment[];
+interface SessionSideDraftQuestion {
   error: string | null;
-  workspaceId: string;
-  /** The source session: the files were saved under it. */
-  sessionId: string;
-  computerId?: ComputerId;
+  /** The sent message, bound by the host, with what happened to it below. */
+  render: (notice: ReactNode) => ReactNode;
 }
 
 /** What the side chat panel body shows (`_uiux.md` S2–S4). */
@@ -131,25 +122,18 @@ function SessionSideDraftBody({ state }: { state: DraftBodyState }) {
     <>
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto" data-testid="side-chat-sent">
         <ThreadContentRail inset={SESSION_THREAD_CONTENT_INSET_DEFAULT}>
-          <SessionSentMessage
-            attachments={question.attachments}
-            computerId={question.computerId}
-            notice={
-              question.error === null ? null : (
-                <SessionSideQuestionNotice
-                  actions={
-                    state.readOnly ? null : (
-                      <FailedQuestionActions onEdit={state.onEdit} onRetry={state.onRetry} />
-                    )
-                  }
-                  message={question.error}
-                />
-              )
-            }
-            sessionId={question.sessionId}
-            text={question.message}
-            workspaceId={question.workspaceId}
-          />
+          {question.render(
+            question.error === null ? null : (
+              <SessionSideQuestionNotice
+                actions={
+                  state.readOnly ? null : (
+                    <FailedQuestionActions onEdit={state.onEdit} onRetry={state.onRetry} />
+                  )
+                }
+                message={question.error}
+              />
+            )
+          )}
         </ThreadContentRail>
       </div>
       {question.error === null ? (

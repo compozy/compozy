@@ -1,3 +1,4 @@
+import { SessionSentMessage } from "@/components/assistant-ui/session-sent-message";
 import {
   type SessionPayload,
   type SessionSideDraft,
@@ -12,8 +13,7 @@ import type { SessionWindowSideChat } from "./use-session-window-side-chat";
 /**
  * A side chat draft in the panel (`_uiux.md` S2): who will answer and on what, the question
  * it sent until its side chat opens (after a failure, Retry sends the same request and Edit puts it
- * back in the composer), and its composer. A viewer reads the
- * draft but cannot send it.
+ * back in the composer), and its composer. A viewer reads the draft but cannot send it.
  */
 export function SessionSideDraftPane({
   chat,
@@ -36,6 +36,7 @@ export function SessionSideDraftPane({
     openDraft: chat.opener.openDraft,
     enabled: !readOnly,
   });
+  const { opening } = draft;
   const commands = useSessionCommands(workspaceId, parent.id, { enabled: !readOnly });
   const runtime = model.runtimeValue;
   const modelLabel =
@@ -53,16 +54,22 @@ export function SessionSideDraftPane({
           modelLabel,
           quoted: draft.text.trimStart().startsWith(">"),
         },
-        question: draft.opening
+        question: opening
           ? {
-              message: draft.opening.message,
-              attachments: draft.opening.attachments.flatMap(({ serverId, name, mimeType }) =>
-                serverId ? [{ id: serverId, name, mimeType }] : []
+              error: opening.error,
+              render: notice => (
+                <SessionSentMessage
+                  attachments={opening.attachments.flatMap(({ serverId, name, mimeType, bytes }) =>
+                    serverId ? [{ id: serverId, name, mimeType, bytes }] : []
+                  )}
+                  computerId={parent.computerId}
+                  notice={notice}
+                  // The files were saved under the source session.
+                  sessionId={parent.id}
+                  text={opening.message}
+                  workspaceId={workspaceId}
+                />
               ),
-              error: draft.opening.error,
-              workspaceId,
-              sessionId: parent.id,
-              computerId: parent.computerId,
             }
           : null,
         onRetry: () => chat.opener.retry(draft.id),

@@ -60,10 +60,11 @@ export function SessionSideFirstQuestion({
 
   return (
     <SessionSentMessage
-      attachments={attachments.map(({ id, name, mime_type }) => ({
+      attachments={attachments.map(({ id, name, mime_type, bytes }) => ({
         id,
         name,
         mimeType: mime_type,
+        bytes,
       }))}
       computerId={side.computerId}
       notice={

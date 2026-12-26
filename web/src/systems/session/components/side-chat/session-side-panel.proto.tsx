@@ -1,8 +1,10 @@
 import { Eyebrow, PageContent } from "@compozy/ui";
 
 import { definePrototype, type PrototypeProps } from "@protohq/cli";
+import type { ReactNode } from "react";
 
 import { SessionThreadSkeleton } from "@/components/assistant-ui/session-thread-skeleton";
+import { UserMessageBubble } from "@/components/assistant-ui/user-message-bubble";
 
 import { sideChatPanelToggle } from "../../lib/session-side";
 import {
@@ -67,6 +69,18 @@ const draftHeader = sideChatHeaderModelFixture({
   onDiscardDraft: ignore,
 });
 
+/** The sent message without the transcript's directives, which reach the daemon. */
+function SentQuestion({ text, notice }: { text: string; notice: ReactNode }) {
+  return (
+    <div className="flex w-full min-w-0 justify-end pt-1 pb-transcript-turn-gap">
+      <div className="flex max-w-[80%] min-w-0 flex-col items-end gap-transcript-meta-gap">
+        <UserMessageBubble>{text}</UserMessageBubble>
+        {notice}
+      </div>
+    </div>
+  );
+}
+
 function draftBody(sent: { message: string; error: string | null } | null) {
   return {
     kind: "draft",
@@ -79,10 +93,8 @@ function draftBody(sent: { message: string; error: string | null } | null) {
     },
     question: sent
       ? {
-          ...sent,
-          attachments: [],
-          workspaceId: sideChatMainSessionFixture.workspace_id ?? "",
-          sessionId: sideChatMainSessionFixture.id,
+          error: sent.error,
+          render: (notice: ReactNode) => <SentQuestion notice={notice} text={sent.message} />,
         }
       : null,
     onRetry: ignore,

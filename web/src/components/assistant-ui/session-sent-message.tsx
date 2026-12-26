@@ -14,6 +14,7 @@ export interface SessionSentAttachment {
   id: string;
   name: string;
   mimeType: string;
+  bytes: number;
 }
 
 /**
@@ -46,7 +47,7 @@ export function SessionSentMessage({
       mimeType: file.mimeType,
       filename: file.name,
     })),
-    undefined,
+    { attachments: attachments.map(({ id, bytes }) => ({ id, bytes })) },
     workspaceId,
     sessionId,
     computerId,
