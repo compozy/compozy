@@ -13,7 +13,13 @@ As referências do Vault no escopo da sessão usam `vault:sessions/<session_id>/
 
 Um comando de barra indisponível bloqueia o prompt apenas quando a primeira palavra o invoca. Você pode mencioná-lo em uma frase.
 
-O host local de arquivos ACP lê arquivos regulares de até 8 MiB. Novos arquivos usam o modo 0644 com a umask do sistema. Os arquivos existentes mantêm as permissões. Uma atualização grande pode omitir a saída duplicada para preservar o turno.
+O host local de arquivos ACP lê até 8 MiB de um arquivo regular. Use um intervalo de linhas para ler uma parte menor de um arquivo maior.
+Uma atualização grande pode omitir a saída duplicada para preservar o turno.
+
+No Unix, o ACP solicita o modo `0644` para novos arquivos. A umask do daemon pode restringir essas permissões.
+Outros usuários locais podem ler esses arquivos se tiverem acesso ao diretório e a umask permitir.
+Para arquivos privados, inicie o daemon com a umask `077` ou crie os arquivos com o modo `0600` antes.
+O ACP preserva as permissões dos arquivos existentes. Uma alteração na umask afeta apenas arquivos novos.
 
 ## Como começar sem um projeto
 

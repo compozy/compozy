@@ -24,6 +24,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	diagcontract "github.com/compozy/compozy/internal/diagnosticcontract"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/store"
@@ -380,7 +381,7 @@ func TestLocalToolHostReadTextFile(t *testing.T) {
 		t.Fatalf("os.WriteFile() error = %v", err)
 	}
 
-	content, err := host.ReadTextFile(testutil.Context(t), "notes.txt")
+	content, err := host.ReadTextFile(testutil.Context(t), acpsdk.ReadTextFileRequest{Path: "notes.txt"})
 	if err != nil {
 		t.Fatalf("ReadTextFile() error = %v", err)
 	}
@@ -388,17 +389,65 @@ func TestLocalToolHostReadTextFile(t *testing.T) {
 		t.Fatalf("ReadTextFile() = %q, want %q", content, "from disk")
 	}
 
-	if _, err := host.ReadTextFile(testutil.Context(t), "missing.txt"); err == nil {
+	if _, err := host.ReadTextFile(testutil.Context(t), acpsdk.ReadTextFileRequest{Path: "missing.txt"}); err == nil {
 		t.Fatal("ReadTextFile(missing) error = nil, want non-nil")
 	}
 	if err := os.Truncate(target, maxTextFileBytes+1); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{target, root} {
-		if got, err := host.ReadTextFile(t.Context(), path); err == nil || got != "" {
-			t.Fatalf("read %q = %d bytes, %v", path, len(got), err)
+	t.Run("Should refuse a complete file above the read limit", func(t *testing.T) {
+		got, err := host.ReadTextFile(t.Context(), acpsdk.ReadTextFileRequest{Path: target})
+		if got != "" || err == nil || !strings.Contains(err.Error(), "file exceeds read limit") {
+			t.Fatalf("oversized file = %d bytes, %v", len(got), err)
 		}
-	}
+	})
+	t.Run("Should refuse a directory", func(t *testing.T) {
+		got, err := host.ReadTextFile(t.Context(), acpsdk.ReadTextFileRequest{Path: root})
+		if got != "" || !errors.Is(err, fileutil.ErrDirectory) {
+			t.Fatalf("directory = %d bytes, %v", len(got), err)
+		}
+	})
+	t.Run("Should read a bounded range on either side of a large line", func(t *testing.T) {
+		file, err := os.Create(filepath.Join(root, "ranges.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := file.WriteString("ok\n"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := file.WriteAt([]byte("\nend\r\n"), maxTextFileBytes+4); err != nil {
+			t.Fatal(err)
+		}
+		if err := file.Close(); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			name        string
+			line, limit *int
+			want        string
+		}{
+			{"Should stop at the first line", new(1), new(1), "ok"},
+			{"Should skip an oversized line", new(3), new(1), "end\r"},
+			{"Should keep trailing separators", new(3), nil, "end\r\n"},
+			{"Should return no lines after EOF", new(7), nil, ""},
+			{"Should respect a zero limit", new(1), new(0), ""},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got, err := host.ReadTextFile(t.Context(), acpsdk.ReadTextFileRequest{
+					Path: file.Name(), Line: tc.line, Limit: tc.limit,
+				})
+				if err != nil || got != tc.want {
+					t.Fatalf("read range = %q, %v, want %q", got, err, tc.want)
+				}
+			})
+		}
+		got, err := host.ReadTextFile(t.Context(), acpsdk.ReadTextFileRequest{
+			Path: file.Name(), Line: new(2), Limit: new(1),
+		})
+		if got != "" || err == nil || !strings.Contains(err.Error(), "exceed the read limit") {
+			t.Fatalf("oversized range = %d bytes, %v", len(got), err)
+		}
+	})
 }
 
 func TestLocalToolHostWriteTextFile(t *testing.T) {
@@ -458,7 +507,7 @@ func TestLocalToolHostRejectsNullBytePaths(t *testing.T) {
 		{
 			name: "Should reject NUL bytes for read tool paths",
 			run: func(t *testing.T, host *localToolHost) error {
-				_, err := host.ReadTextFile(testutil.Context(t), "leak\x00.txt")
+				_, err := host.ReadTextFile(testutil.Context(t), acpsdk.ReadTextFileRequest{Path: "leak\x00.txt"})
 				return err
 			},
 		},

@@ -23,7 +23,13 @@ for those refs.
 
 An unavailable slash command blocks a prompt only when the first word invokes it. You can mention it in a sentence.
 
-The local ACP file host reads regular files up to 8 MiB. New files use mode 0644 subject to the system umask. Existing file permissions stay unchanged. Large tool updates can omit duplicate output so the current turn can continue.
+The local ACP file host reads up to 8 MiB from a regular file. Use a line range to read a smaller section of a larger file.
+Large tool updates can omit duplicate output so the current turn can continue.
+
+On Unix, ACP requests mode `0644` for new files. The daemon's umask can restrict these permissions.
+Other local users can read these files if they have access to the directory and the umask permits it.
+For private files, start the daemon with umask `077` or create the files with mode `0600` first.
+ACP preserves existing file permissions. A change to the umask affects only new files.
 
 ## Start without a project
 

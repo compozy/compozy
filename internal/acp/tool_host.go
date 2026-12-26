@@ -1,9 +1,11 @@
 package acp
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -136,19 +138,73 @@ func newLocalToolHostFromPolicy(
 // A file response must fit in a single ACP message with room for the envelope.
 const maxTextFileBytes = 8 << 20
 
-func (h *localToolHost) ReadTextFile(_ context.Context, path string) (string, error) {
+func (h *localToolHost) ReadTextFile(ctx context.Context, req acpsdk.ReadTextFileRequest) (string, error) {
 	if err := h.Authorize(permissionReadTextFile); err != nil {
 		return "", err
 	}
-	resolvedPath, err := h.ResolvePath(path)
+	resolvedPath, err := h.ResolvePath(req.Path)
 	if err != nil {
 		return "", err
 	}
-	content, _, err := fileutil.ReadRegularFile(resolvedPath, maxTextFileBytes)
-	if err != nil {
-		return "", fmt.Errorf("acp: read %q: %w", resolvedPath, err)
+	if req.Line == nil && req.Limit == nil {
+		content, _, err := fileutil.ReadRegularFile(resolvedPath, maxTextFileBytes)
+		if err != nil {
+			return "", fmt.Errorf("acp: read %q: %w", resolvedPath, err)
+		}
+		return string(content), nil
 	}
-	return string(content), nil
+	file, err := fileutil.OpenRegularFile(resolvedPath)
+	if err != nil {
+		return "", fmt.Errorf("acp: open %q: %w", resolvedPath, err)
+	}
+	content, err := readTextLines(ctx, file, req.Line, req.Limit)
+	if err := errors.Join(err, file.Close()); err != nil {
+		return "", fmt.Errorf("acp: read range %q: %w", resolvedPath, err)
+	}
+	return content, nil
+}
+
+// Count one-based lines without retaining skipped bytes. Keep the original
+// separators except for the newline that ends the last requested line.
+func readTextLines(ctx context.Context, source io.Reader, line, limit *int) (string, error) {
+	skip, remaining := 0, -1
+	if line != nil && *line > 1 {
+		skip = *line - 1
+	}
+	if limit != nil {
+		remaining = *limit
+	}
+	reader := bufio.NewReader(source)
+	var result strings.Builder
+	for remaining != 0 {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		part, err := reader.ReadSlice('\n')
+		switch {
+		case err != nil && !errors.Is(err, bufio.ErrBufferFull) && !errors.Is(err, io.EOF):
+			return "", err
+		case skip > 0:
+			if err == nil {
+				skip--
+			}
+		default:
+			if err == nil && remaining > 0 {
+				remaining--
+				if remaining == 0 {
+					part = part[:len(part)-1]
+				}
+			}
+			if len(part) > maxTextFileBytes-result.Len() {
+				return "", errors.New("acp: requested lines exceed the read limit")
+			}
+			result.Write(part)
+		}
+		if errors.Is(err, io.EOF) {
+			break
+		}
+	}
+	return result.String(), nil
 }
 
 func (h *localToolHost) WriteTextFile(_ context.Context, path string, content string) error {

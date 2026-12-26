@@ -313,7 +313,13 @@ func TestPermissionPolicyResolvePathContainment(t *testing.T) {
 			t.Errorf("provider execute approval = %s, pending = %v, want immediate rejection", decision, pending)
 		}
 
-		if _, err := host.ReadTextFile(t.Context(), outsideFile); !errors.Is(err, ErrPathOutsideWorkspace) {
+		if _, err := host.ReadTextFile(
+			t.Context(),
+			acpsdk.ReadTextFileRequest{Path: outsideFile},
+		); !errors.Is(
+			err,
+			ErrPathOutsideWorkspace,
+		) {
 			t.Errorf("ReadTextFile(outside) error = %v, want ErrPathOutsideWorkspace", err)
 		}
 		if err := host.WriteTextFile(t.Context(), outsideFile, "outside"); !errors.Is(err, ErrPathOutsideWorkspace) {

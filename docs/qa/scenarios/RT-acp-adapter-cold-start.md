@@ -70,7 +70,9 @@ Linux race and Windows execution are CI-owned. No local replay was run for this 
 QA impact 2026-12-21 (#2408): a built-in provider no longer reaches this path when its managed adapter
 is installed. Use a custom `npx` command for these steps. `RT-managed-acp-adapters` owns the installed adapter.
 
-Send a nine MiB tool result with duplicate output. Verify that the tool completes and the next message arrives. Confirm file reads refuse large files and directories.
+Send a nine MiB tool result with duplicate output. Verify that the tool completes and the next message arrives. Confirm that a complete read refuses a nine MiB regular file and a directory.
+Read the first and last lines separately. Each short range must succeed.
+On Unix, compare new ACP file permissions with the effective daemon umask. Confirm that an overwrite preserves mode 0600.
 
 ## Adapter update policy
 

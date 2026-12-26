@@ -106,7 +106,7 @@ const (
 
 // ToolHost abstracts ACP file, permission, and terminal operations for a runtime.
 type ToolHost interface {
-	ReadTextFile(ctx context.Context, path string) (string, error)
+	ReadTextFile(ctx context.Context, req acpsdk.ReadTextFileRequest) (string, error)
 	WriteTextFile(ctx context.Context, path string, content string) error
 	ResolvePath(path string) (string, error)
 	Authorize(op PermissionOperation) error

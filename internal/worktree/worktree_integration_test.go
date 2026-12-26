@@ -106,7 +106,12 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("make large tree: %v, %s", err, stderr)
 		}
-		if body := f.service.detectPRTemplate(t.Context(), root, strings.TrimSpace(string(tree)), nil); body != "initial" {
+		if body := f.service.detectPRTemplate(
+			t.Context(),
+			root,
+			strings.TrimSpace(string(tree)),
+			nil,
+		); body != "initial" {
 			t.Fatalf("large tree template = %q", body)
 		}
 	})
