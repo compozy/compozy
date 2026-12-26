@@ -60,3 +60,9 @@ Open the shortcut reference in a narrow window with two bindings for one command
 
 Switch languages while About stays open. Verify that the status changes from Running to Em execução.
 Open Keyboard shortcuts. Find the session window shortcuts and the note about fixed bindings.
+
+## Licenses
+
+1. Open About CompozyOS and select **Download licenses**, including while the status request is pending.
+2. Check that the download contains license text and that the dialog stays open.
+3. On a release build, locate Go module source links, a bundled JavaScript license and each bundled font license.

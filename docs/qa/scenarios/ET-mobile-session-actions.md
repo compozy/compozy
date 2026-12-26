@@ -61,3 +61,8 @@ accents. Not walked.
 QA impact 2026-12-21: authored by the UI parity round of the CompozyOS Mobile App spec. Not walked.
 It has the same build needs as [List sessions from all computers on the
 phone](ET-mobile-sessions-list.md).
+
+### Return date
+
+1. Open **Move to Later**. Select **Tomorrow**. Check the date and automatic return in both languages.
+2. Clear the date. Confirm that the text now describes manual return.

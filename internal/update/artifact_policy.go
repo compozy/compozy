@@ -3,8 +3,8 @@ package update
 import "fmt"
 
 const (
-	defaultMaxArchiveBytes = int64(128 << 20)
-	defaultMaxBinaryBytes  = int64(256 << 20)
+	defaultMaxArchiveBytes = int64(256 << 20)
+	defaultMaxBinaryBytes  = int64(512 << 20)
 )
 
 // ArtifactKind identifies the release artifact constrained by the update policy.
@@ -47,7 +47,13 @@ func (e *ArtifactSizeError) Error() string {
 	)
 }
 
-// DefaultArtifactPolicy returns the size envelope enforced by runtime updates and release publication.
+// PublicationArtifactPolicy keeps new archives within the limits of clients through v0.8.19.
+// Reassess at v1.0.0 before removing this policy. Those clients need a compatible upgrade path.
+func PublicationArtifactPolicy() ArtifactPolicy {
+	return ArtifactPolicy{MaxArchiveBytes: 128 << 20, MaxBinaryBytes: 256 << 20}
+}
+
+// DefaultArtifactPolicy returns the limits for downloads by the current client.
 func DefaultArtifactPolicy() ArtifactPolicy {
 	return ArtifactPolicy{
 		MaxArchiveBytes: defaultMaxArchiveBytes,

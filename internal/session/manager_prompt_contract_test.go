@@ -2737,11 +2737,24 @@ func TestPromptRejectsConcurrentUserPromptWithoutPersistingSecondInput(t *testin
 		return events, nil
 	}
 
+	_, activity := h.manager.PromptActivity()
+	assertActivity := func(want int) {
+		t.Helper()
+		select {
+		case <-activity:
+			if count, next := h.manager.PromptActivity(); count != want || next != activity {
+				t.Fatalf("prompt count = %d, want %d on the original subscription", count, want)
+			}
+		default:
+			t.Fatalf("no signal for prompt count %d", want)
+		}
+	}
 	firstEvents, err := h.manager.Prompt(testutil.Context(t), session.ID, "first prompt")
 	if err != nil {
 		t.Fatalf("Prompt(first) error = %v", err)
 	}
 	<-firstPromptEntered
+	assertActivity(1)
 
 	_, err = h.manager.Prompt(testutil.Context(t), session.ID, "second prompt")
 	if !errors.Is(err, ErrPromptInProgress) {
@@ -2763,6 +2776,7 @@ func TestPromptRejectsConcurrentUserPromptWithoutPersistingSecondInput(t *testin
 		close(releaseFirstPrompt)
 	})
 	_ = collectEvents(t, firstEvents)
+	assertActivity(0)
 
 	storedAfterRelease, err := session.recorderHandle().Query(testutil.Context(t), store.EventQuery{})
 	if err != nil {
@@ -2777,6 +2791,8 @@ func TestPromptRejectsConcurrentUserPromptWithoutPersistingSecondInput(t *testin
 		t.Fatalf("Prompt(third) error = %v", err)
 	}
 	_ = collectEvents(t, thirdEvents)
+	// Both edges can arrive before the subscriber reads the count.
+	assertActivity(0)
 
 	if got, want := len(h.driver.promptCalls), 2; got != want {
 		t.Fatalf("len(promptCalls) after recovery = %d, want %d", got, want)

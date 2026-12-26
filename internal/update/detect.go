@@ -30,6 +30,12 @@ func (p desktopProvenance) metadata() DesktopProvenanceMetadata {
 	}
 }
 
+// InstallMethod returns the detected package manager without a network request.
+func (m *Manager) InstallMethod(ctx context.Context) (string, bool, error) {
+	install, err := m.detectInstall(ctx)
+	return install.Method, install.Managed, err
+}
+
 // PrimeInstallDetection resolves and memoizes the install method for this manager.
 func (m *Manager) PrimeInstallDetection(ctx context.Context) error {
 	_, err := m.detectInstall(ctx)

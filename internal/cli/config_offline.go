@@ -9,6 +9,8 @@ import (
 	"sync"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	profilepkg "github.com/compozy/compozy/internal/profile"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/spf13/cobra"
 )
 
@@ -50,27 +52,49 @@ func offlineConfigWorkspace(deps commandDeps, raw string, cause error) (root str
 	return cwd, true, nil
 }
 
-// offlineConfigProfile keeps the default profile. Only the daemon knows whether another profile exists.
+// Explicit default access also allows repairs when the catalog cannot open.
 func offlineConfigProfile(cmd *cobra.Command, deps commandDeps) (string, error) {
 	flag, err := requestedProfileName(cmd)
 	if err != nil {
 		return "", err
 	}
 	requested := cmp.Or(strings.TrimSpace(flag), strings.TrimSpace(deps.getenv(profileEnvName)))
-	if requested != "" && requested != configDefaultKey {
-		return "", newProfileSelectionError(
-			"profile_unavailable", "profile client is unavailable", "start the daemon and retry",
-		)
-	}
 	deps.noteConfigOffline()
-	return configDefaultKey, nil
+	if requested == configDefaultKey {
+		return requested, nil
+	}
+	paths, err := deps.resolveHome()
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(paths.DatabaseFile); errors.Is(err, os.ErrNotExist) {
+		if requested == "" {
+			return configDefaultKey, nil
+		}
+		return "", newProfileSelectionError(
+			"profile_unavailable",
+			"profile client is unavailable",
+			"start the daemon and retry",
+		)
+	} else if err != nil {
+		return "", err
+	}
+	db, err := store.OpenSQLiteReadPool(cmd.Context(), paths.DatabaseFile)
+	if err != nil {
+		return "", err
+	}
+	selection, readErr := profilepkg.ResolveOffline(cmd.Context(), db, requested)
+	if err := errors.Join(readErr, db.Close()); err != nil {
+		return "", err
+	}
+	return selection.Profile.Name, nil
 }
 
 func configOfflineNoteOutput(cmd *cobra.Command) func() {
 	var once sync.Once
 	return func() {
 		once.Do(func() {
-			const note = "note: no daemon answers, so this command uses the current folder and the default profile."
+			const note = "note: no daemon answers. This command reads local files and the saved profile selection."
 			cmd.PrintErrln(commandLabel(cmd, note))
 		})
 	}

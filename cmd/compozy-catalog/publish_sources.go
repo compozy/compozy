@@ -132,6 +132,9 @@ func packagePublicationEntry(
 	if err != nil {
 		return publicationEntry{}, err
 	}
+	if err := validateCurrentResources(manifest); err != nil {
+		return publicationEntry{}, err
+	}
 	if manifest.Name != entry.EntryID {
 		return publicationEntry{}, fmt.Errorf("package %q manifest name is %q", entry.EntryID, manifest.Name)
 	}
@@ -140,7 +143,12 @@ func packagePublicationEntry(
 	if err := packageCatalogExtension(root, artifact); err != nil {
 		return publicationEntry{}, err
 	}
-	if err := preservePublishedArtifact(filepath.Join(sourceDir, "artifacts", filename), artifact); err != nil {
+	if err := preservePublishedArtifact(
+		filepath.Join(sourceDir, "artifacts", filename),
+		artifact,
+		manifest.Name,
+		manifest.Version,
+	); err != nil {
 		return publicationEntry{}, err
 	}
 	digest, err := marketplace.DigestFile(artifact)
@@ -156,7 +164,7 @@ func packagePublicationEntry(
 }
 
 // Compression output can change between Go releases; unchanged package contents retain their published bytes.
-func preservePublishedArtifact(existing, generated string) error {
+func preservePublishedArtifact(existing, generated, name, version string) error {
 	// #nosec G703 -- existing is an artifact beneath the operator-selected catalog source.
 	published, err := os.Open(existing)
 	if errors.Is(err, os.ErrNotExist) {
@@ -186,7 +194,11 @@ func preservePublishedArtifact(existing, generated string) error {
 		return err
 	}
 	if oldDigest != newDigest {
-		return nil
+		return fmt.Errorf(
+			"package %q changed after version %s was published. Increase the version in extension.toml",
+			name,
+			version,
+		)
 	}
 	// #nosec G306 G703 -- generated is a public artifact in the fresh publication staging directory.
 	return os.WriteFile(generated, raw, 0o644)

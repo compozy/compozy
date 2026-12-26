@@ -378,6 +378,7 @@
     "daemon_errors_browser_login_import_missing": "Import your browser logins in the Browser app first.",
     "daemon_errors_browser_login_import_needs_app": "CompozyOS did not recognize this window. Reload it and try again.",
     "daemon_errors_browser_login_import_busy": "Another login import is in progress.",
+    "daemon_errors_browser_login_import_unsigned_daemon": "macOS cannot verify CompozyOS. Stop CompozyOS in the terminal. Open the desktop app again.",
     "daemon_errors_browser_login_import_unprotected": "Install or update the CompozyOS desktop app to import browser logins.",
     "daemon_errors_browser_login_import_custom_browser": "The login import does not work with a custom browser path.",
     "daemon_errors_browser_login_import_prompt_required": "macOS must ask for access to the key of the source browser. Start the import again.",

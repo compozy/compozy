@@ -2294,6 +2294,10 @@ func TestUpdateSettingsGeneralDesktopEditorCommand(t *testing.T) {
 		if got == nil || got.Desktop == nil || got.Desktop.EditorCommand != "zed {path}:{line}" {
 			t.Fatalf("General = %#v, want trimmed desktop editor command", got)
 		}
+		if got.Desktop.CloseBehavior != "" || got.Daemon.KeepAwake != "" {
+			t.Fatalf("PATCH added defaults for omitted host preferences: %q, %q",
+				got.Desktop.CloseBehavior, got.Daemon.KeepAwake)
+		}
 	})
 
 	t.Run("Should keep the current value when desktop is omitted [IT-001]", func(t *testing.T) {

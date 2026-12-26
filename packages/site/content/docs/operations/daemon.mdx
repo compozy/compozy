@@ -247,6 +247,9 @@ compozy daemon restart
 For a daemon that you installed with `compozy service install`, systemd or launchd starts and
 supervises the replacement. Use `compozy service status` to check the user service.
 
+The service belongs to one `COMPOZY_HOME`. Select that home before you reinstall or remove the service.
+The service manager allows 90 seconds for shutdown. Reinstall the service to update an older timeout.
+
 Running `compozy service install` again replaces the existing unit or LaunchAgent file with
 the generated file, including files with modes `0644` or `0664`.
 The command also replaces a symbolic link at the service path with the generated file.
@@ -402,7 +405,11 @@ daemon and CLI as the same OS user.
 
 ## Run under systemd
 
-Use foreground mode under systemd so systemd owns the daemon process directly:
+Use the system unit name `compozy.service`. The daemon checks the main PID and restart policy before a restart.
+Keep `Restart=on-failure`. A requested restart uses a nonzero exit after a clean shutdown so systemd can start the replacement.
+An ordinary stop still exits successfully.
+
+Run the daemon in foreground mode so systemd supervises the process directly.
 
 ```ini
 [Unit]
@@ -418,6 +425,7 @@ EnvironmentFile=-/etc/compozy/compozy.env
 ExecStart=/usr/local/bin/compozy daemon start --foreground
 ExecStop=/usr/local/bin/compozy daemon stop
 Restart=on-failure
+TimeoutStopSec=90
 RestartSec=3
 WorkingDirectory=/var/lib/compozy
 
@@ -469,6 +477,8 @@ To manage the property list yourself, run the foreground command from a user Lau
     <string>/Users/you/.compozy</string>
   </dict>
 
+  <key>ExitTimeOut</key>
+  <integer>90</integer>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>

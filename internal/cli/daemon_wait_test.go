@@ -630,6 +630,27 @@ func TestDaemonStopCommandRejectsReusedPIDFromDaemonInfo(t *testing.T) {
 	})
 }
 
+func TestStatusShowsRuntimeRestart(t *testing.T) {
+	t.Parallel()
+	t.Run("Should report the available replacement and the restart command", func(t *testing.T) {
+		t.Parallel()
+		status := StatusRecord{Daemon: DaemonStatus{RuntimeRestart: &contract.RuntimeRestartPayload{
+			InstalledVersion: "1.2.3", ReplacementAvailable: true,
+		}}}
+		now := func() time.Time { return fixedTestNow }
+		for _, bundle := range []outputBundle{statusBundle(&status, now), daemonStatusBundle(status.Daemon, now)} {
+			out, err := bundle.human()
+			if err != nil || !strings.Contains(out, "compozy daemon restart") || !strings.Contains(out, "1.2.3") {
+				t.Fatalf("status = %q, %v", out, err)
+			}
+			toon, err := bundle.toon()
+			if err != nil || !strings.Contains(toon, "restart_needed") || !strings.Contains(toon, "1.2.3") {
+				t.Fatalf("toon = %q, %v", toon, err)
+			}
+		}
+	})
+}
+
 func TestStatusOutputLanguage(t *testing.T) {
 	t.Run(
 		"Should localize daemon counts, timestamps and telemetry without changing TOON or endpoints",

@@ -11,7 +11,7 @@ name: CI
 # - The nightly schedule runs every lane on main.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened]
   merge_group:
     types: [checks_requested]
     branches: [main]
@@ -37,7 +37,6 @@ env:
   # shared cache; push and workflow_dispatch lanes upload. Fork PRs skip the
   # exchange and stay local-only.
   TURBO_TEAM: ${{ vars.TURBO_TEAM }}
-  TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY }}
   TURBO_CACHE: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'local:rw,remote:r' || 'local:rw,remote:rw' }}
   # Only main saves GitHub caches; pull requests and merge groups restore them.
   SAVE_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
@@ -45,7 +44,6 @@ env:
 permissions:
   contents: read
   pull-requests: read
-  id-token: write
 
 jobs:
   pr-title:
@@ -86,13 +84,14 @@ jobs:
       desktop: ${{ steps.filter.outputs.desktop }}
       desktop_browser: ${{ steps.filter.outputs.desktop_browser }}
       heavy: ${{ steps.filter.outputs.heavy }}
+      full_label: ${{ steps.filter.outputs.full_label }}
       release_pr: ${{ steps.filter.outputs.release_pr }}
       workspaces: ${{ steps.filter.outputs.workspaces }}
       frontend_lanes: ${{ steps.filter.outputs.frontend_lanes }}
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 1
+          fetch-depth: 2
 
       - name: Verify change classification
         run: scripts/ci-changes.sh --self-test
@@ -105,8 +104,6 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BASE_REF: ${{ github.base_ref }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
           MERGE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
           CURRENT_SHA: ${{ github.sha }}
@@ -119,7 +116,8 @@ jobs:
           base_sha=""
           head_sha=""
           case "$EVENT_NAME" in
-            pull_request) base_sha="$PR_BASE_SHA"; head_sha="$PR_HEAD_SHA" ;;
+            # Compare the PR merge with its first parent, including merge resolution.
+            pull_request) base_sha=HEAD^1; head_sha=HEAD ;;
             push) base_sha="$PUSH_BEFORE_SHA"; head_sha="$CURRENT_SHA" ;;
           esac
 
@@ -128,16 +126,11 @@ jobs:
           # a merge-group dependency to a pull_request-only workflow.
           if [[ "$EVENT_NAME" != "pull_request" ]]; then
             areas=$'backend=true\nweb=true\ndesktop=true\nci_infra=true'
-          elif [[ -n "$base_sha" && "$base_sha" != "$zero_sha" && -n "$head_sha" ]] &&
-            git fetch --no-tags --depth=1 origin "$base_sha" "$head_sha"; then
-            if git diff --name-only --no-renames -z "$base_sha" "$head_sha" > /tmp/ci-paths; then
-              areas=$(tr '\0' '\n' < /tmp/ci-paths | scripts/ci-changes.sh)
-              workspaces=$(python3 scripts/ci-workspaces.py < /tmp/ci-paths)
-              if [[ "$workspaces" != '[]' ]]; then
-                areas=${areas//web=false/web=true}
-              fi
-            else
-              areas=$'backend=true\nweb=true\ndesktop=true\nci_infra=true'
+          elif git diff --name-only --no-renames -z "$base_sha" "$head_sha" > /tmp/ci-paths; then
+            areas=$(tr '\0' '\n' < /tmp/ci-paths | scripts/ci-changes.sh)
+            workspaces=$(python3 scripts/ci-workspaces.py < /tmp/ci-paths)
+            if [[ "$workspaces" != '[]' ]]; then
+              areas=${areas//web=false/web=true}
             fi
           else
             echo "Base commit $base_sha is unavailable; treating every area as changed."
@@ -164,11 +157,11 @@ jobs:
           browser_base="$base_sha"
           if [[ "$EVENT_NAME" == merge_group ]]; then browser_base="$MERGE_BASE_SHA"; fi
           if [[ -n "$browser_base" && "$browser_base" != "$zero_sha" ]] &&
-            git fetch --no-tags --depth=1 origin "$browser_base" &&
-            browser_paths=$(git diff --name-only --no-renames "$browser_base" "${head_sha:-$CURRENT_SHA}" -- \
+            { [[ "$EVENT_NAME" == pull_request ]] || git fetch --no-tags --depth=1 origin "$browser_base"; } &&
+            browser_paths=$(git diff --name-only --no-renames -z "$browser_base" "${head_sha:-$CURRENT_SHA}" -- \
               desktop internal/browser 'internal/daemon/browser_*' web/src/systems/browser \
               web/src/systems/os/apps/browser web/src/systems/os/hooks/use-desktop-chrome.ts \
-              web/src/systems/os/lib/browser-open-target.ts .github/workflows/ci.yml); then
+              web/src/systems/os/lib/browser-open-target.ts .github/workflows/ci.yml | tr '\0' '\n'); then
             if [[ -z "$browser_paths" ]]; then desktop_browser=false; fi
           fi
 
@@ -182,15 +175,15 @@ jobs:
             release_pr=true
           fi
           heavy=true
+          full_label=false
           if [[ "$EVENT_NAME" == "pull_request" ]]; then
-            heavy=false
+            labels=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/labels" --jq '.[].name')
+            if grep -qx 'ci:full' <<<"$labels"; then full_label=true; fi
+            heavy="$full_label"
             if [[ "$release_pr" == true || "$PR_TITLE" == 'build: release '* ]] ||
                grep -qx 'ci_infra=true' <<<"$areas" ||
                { [[ "$MERGE_QUEUE" == false ]] && grep -qx 'backend=true' <<<"$areas"; }; then
               heavy=true
-            else
-              labels=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/labels" --jq '.[].name')
-              if grep -qx 'ci:full' <<<"$labels"; then heavy=true; fi
             fi
           fi
 
@@ -199,6 +192,7 @@ jobs:
             echo "cloud=$cloud"
             echo "desktop_browser=$desktop_browser"
             echo "heavy=$heavy"
+            echo "full_label=$full_label"
             echo "release_pr=$release_pr"
             echo "workspaces=$workspaces"
             echo "frontend_lanes=$(python3 scripts/ci-workspaces.py --lanes <<<"$workspaces")"
@@ -243,7 +237,7 @@ jobs:
       - name: Reject new hardcoded UI text
         if: needs.changes.outputs.web == 'true' || needs.changes.outputs.desktop == 'true'
         env:
-          I18N_FULL_INVENTORY: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+          I18N_FULL_INVENTORY: ${{ github.event_name != 'pull_request' || needs.changes.outputs.full_label == 'true' }}
         run: node lint-plugins/localized-copy.mjs
 
       - name: Verify locale dependencies
@@ -292,6 +286,10 @@ jobs:
         run: make product-language-check
 
   frontend-tasks:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
@@ -302,9 +300,12 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web == 'true'
     env:
+      TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY }}
       CI_WEB_SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
 
       - name: Set up Go for scaffold tests
         if: matrix.lane == 'site-sdk'
@@ -883,11 +884,17 @@ jobs:
           job: go-windows
 
   desktop:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
     name: Desktop (format, lint, test, build)
     runs-on: ubuntu-latest
     timeout-minutes: 35
     needs: changes
     if: needs.changes.outputs.desktop == 'true'
+    env:
+      TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY }}
     steps:
       - uses: actions/checkout@v7
 
@@ -1000,6 +1007,10 @@ jobs:
           retention-days: 7
 
   desktop-browser-macos:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
     # On macOS the Chromium of agent pages is an app that can take the keyboard, and
     # the shortcuts of a page use the Command key beside a native menu. The Ubuntu
     # lane cannot prove either one. Same image as Release. The result is informative
@@ -1010,6 +1021,7 @@ jobs:
     needs: [changes, preflight]
     if: needs.changes.outputs.desktop_browser == 'true'
     env:
+      TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY }}
       # The required preflight job already verified generated files for this head.
       COMPOZY_CODEGEN_CHECKED: "1"
     steps:
@@ -1079,11 +1091,17 @@ jobs:
           scripts/ci-changes.sh --require-lanes "$GATE_KIND" <<<"$RESULTS"
 
   e2e-runtime:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
     name: E2E runtime
     runs-on: ubuntu-latest
     timeout-minutes: 45
     needs: changes
     if: needs.changes.outputs.heavy == 'true' && (needs.changes.outputs.backend == 'true' || needs.changes.outputs.web == 'true')
+    env:
+      TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY }}
     steps:
       - uses: actions/checkout@v7
 
@@ -1155,6 +1173,10 @@ jobs:
           retention-days: 7
 
   e2e-web:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
     name: E2E web (shard ${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -1178,6 +1200,8 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
+    env:
+      TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY }}
     steps:
       - uses: actions/checkout@v7
 
@@ -1361,11 +1385,17 @@ jobs:
           retention-days: 7
 
   e2e-desktop:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
     name: E2E desktop
     runs-on: ubuntu-latest
     timeout-minutes: 120
     needs: changes
     if: needs.changes.outputs.heavy == 'true' && (needs.changes.outputs.backend == 'true' || needs.changes.outputs.web == 'true' || needs.changes.outputs.desktop == 'true')
+    env:
+      TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY }}
     steps:
       - uses: actions/checkout@v7
 
@@ -1494,7 +1524,7 @@ jobs:
     needs: changes
     # Informational on explicitly opted-in PRs; deliberately outside both merge
     # aggregators and Release publication dependencies. Never retry a failed census.
-    if: github.event_name == 'schedule' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci:full'))
+    if: github.event_name == 'schedule' || (github.event_name == 'pull_request' && needs.changes.outputs.full_label == 'true')
     outputs:
       rejected: ${{ steps.judge.outcome == 'failure' }}
     steps:

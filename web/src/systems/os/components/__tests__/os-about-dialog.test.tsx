@@ -2,6 +2,7 @@
 // Invariant: only the open dialog reads full daemon status; pending and resolved rows stay truthful.
 // Boundary IN: OsAboutDialog over real status query hooks.
 // Boundary OUT: the status HTTP adapter.
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { LocaleProvider } from "@compozy/i18n/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
@@ -44,7 +45,30 @@ describe("OsAboutDialog", () => {
     renderDialog();
     expect(screen.getByRole("status")).toHaveTextContent("Reading CompozyOS status");
     expect(screen.getByText("Version")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Download licenses" })).toHaveAttribute(
+      "href",
+      "/THIRD_PARTY_NOTICES.md"
+    );
     expect(screen.queryByTestId("os-about-row-version")).not.toBeInTheDocument();
+  });
+
+  it("keeps the same license download available when the dialog language changes", () => {
+    const original = getLocalePreference();
+    try {
+      setLocalePreference("en");
+      renderDialog();
+      const link = screen.getByRole("link", { name: "Download licenses" });
+      expect(link).toHaveAttribute("download", "THIRD_PARTY_NOTICES.md");
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByRole("link", { name: "Baixar licenças" })).toBe(link);
+      expect(link).toHaveAttribute("href", "/THIRD_PARTY_NOTICES.md");
+    } finally {
+      act(() => {
+        setLocalePreference(original);
+      });
+    }
   });
 
   it("Should swap the placeholder for the identity rows once the status answers", async () => {

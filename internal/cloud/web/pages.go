@@ -4,8 +4,10 @@ package web
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"embed"
 	"errors"
+	"fmt"
 	"html/template"
 	"io/fs"
 	"log/slog"
@@ -76,13 +78,46 @@ func Register(
 	authorize := api.LimitSignIn(service, auth.BrowserAuthorizeRate, p.browserAuthorize, p.rejectBrowserAuthorize)
 	mux.HandleFunc("GET "+authorizePath, authorize)
 	mux.HandleFunc("POST "+authorizePath, authorize)
-	mux.Handle("GET /auth-assets/", http.StripPrefix("/auth-assets/", http.FileServerFS(assetFiles(pages, "assets"))))
-	mux.Handle("GET /brand/", http.FileServerFS(assetFiles(brand.CloudAssets, "public")))
+	assets, err := publicAssets(assetFiles(pages, "assets"))
+	if err != nil {
+		return err
+	}
+	logos, err := publicAssets(assetFiles(brand.CloudAssets, "public"))
+	if err != nil {
+		return err
+	}
+	mux.Handle("GET /auth-assets/", http.StripPrefix("/auth-assets/", assets))
+	mux.Handle("GET /brand/", logos)
 	return nil
 }
 
 func (p signInPages) rejectActivation(w http.ResponseWriter, r *http.Request, err error) {
 	p.render(w, r, signInPage{Title: signInTitle, EnterCode: true}, err)
+}
+
+func publicAssets(files fs.FS) (http.Handler, error) {
+	tags := map[string]string{}
+	if err := fs.WalkDir(files, ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(files, name)
+		if err != nil {
+			return err
+		}
+		tags[name] = fmt.Sprintf(`"%x"`, sha256.Sum256(data))
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("read public cloud assets: %w", err)
+	}
+	server := http.FileServerFS(files)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if tag, ok := tags[strings.TrimPrefix(r.URL.Path, "/")]; ok {
+			w.Header().Set("ETag", tag)
+			w.Header().Set("Cache-Control", "public, max-age=3600")
+		}
+		server.ServeHTTP(w, r)
+	}), nil
 }
 
 func assetFiles(source fs.FS, path string) fs.FS {

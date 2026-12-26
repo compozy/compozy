@@ -234,6 +234,7 @@ func TestStaticRoutesCachePolicy(t *testing.T) {
 		distDir := writeLocalStaticDist(t, "cache policy shell", map[string]string{
 			fingerprinted:                   "console.log('chunk');",
 			"assets/emojibase/en/data.json": "[]",
+			"THIRD_PARTY_NOTICES.md":        "Example license",
 			"theme-boot.js":                 "void 0;",
 		})
 		t.Setenv(webDistDirEnvVar, distDir)
@@ -241,6 +242,7 @@ func TestStaticRoutesCachePolicy(t *testing.T) {
 		want := map[string]string{
 			"/":                              "no-cache",
 			"/session/sess-001":              "no-cache",
+			"/THIRD_PARTY_NOTICES.md":        "no-cache",
 			"/theme-boot.js":                 "no-cache",
 			"/assets/emojibase/en/data.json": "no-cache",
 			"/" + fingerprinted:              "public, max-age=31536000, immutable",

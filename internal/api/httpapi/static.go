@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"compress/gzip"
+	"embed"
 	"fmt"
 	"html"
 	"io"
@@ -136,6 +137,9 @@ func newLocalStaticFS(dir string) (staticSourceFS, error) {
 	}, nil
 }
 
+//go:embed notices
+var releaseNotices embed.FS
+
 func (h *Handlers) serveStaticRoute(c *gin.Context) {
 	if c == nil {
 		return
@@ -154,6 +158,16 @@ func (h *Handlers) serveStaticRoute(c *gin.Context) {
 		return
 	}
 
+	const notices = "THIRD_PARTY_NOTICES.md"
+	if requestPath == "/"+notices {
+		if data, err := releaseNotices.ReadFile("notices/" + notices); err == nil {
+			c.Header("Cache-Control", "no-cache")
+			c.Header("Content-Security-Policy", productionContentSecurityPolicy)
+			c.Header("Content-Type", "text/plain; charset=utf-8")
+			http.ServeContent(c.Writer, c.Request, notices, h.StartedAt, bytes.NewReader(data))
+			return
+		}
+	}
 	if asset, ok := h.resolveStaticAsset(requestPath); ok {
 		h.serveAsset(c, asset)
 		return

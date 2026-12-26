@@ -821,6 +821,18 @@ func TestSessionEvents(t *testing.T) {
 		ask    bool
 		want   []mobilepush.Kind
 	}{
+		{name: "Should remind once when Later returns even with an old unseen turn", change: func(info *store.SessionInfo, _ *store.PendingInteraction) {
+			info.Attention.LaterReturnedAt = &now
+		}, want: []mobilepush.Kind{mobilepush.KindReminder}},
+		{name: "Should not replay a stale reminder", change: func(info *store.SessionInfo, _ *store.PendingInteraction) {
+			old := from.Add(-time.Second)
+			info.Attention.LaterReturnedAt = &old
+			info.Attention.AttentionChangedAt = &old
+		}},
+		{name: "Should remind in the owning profile", change: func(info *store.SessionInfo, _ *store.PendingInteraction) {
+			info.ProfileID = "other"
+			info.Attention.LaterReturnedAt = &now
+		}, want: []mobilepush.Kind{mobilepush.KindReminder}},
 		{name: "Should report an unseen settled turn", want: []mobilepush.Kind{mobilepush.KindFinished}},
 		{name: "Should report the request and not the turn that waits for it", ask: true,
 			want: []mobilepush.Kind{mobilepush.KindNeedsYou}},

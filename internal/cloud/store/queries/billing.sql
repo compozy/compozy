@@ -101,3 +101,18 @@ UPDATE billing_checkouts SET expired_at = sqlc.arg(as_of) WHERE id = sqlc.arg(id
 
 -- name: BillingCheckoutInterval :one
 SELECT interval FROM billing_checkouts WHERE id = $1;
+
+-- name: ClaimBillingPurchase :execrows
+INSERT INTO billing_purchase_claims (account_id, claim_id, expires_at)
+VALUES ($1, $2, clock_timestamp() + interval '1 minute')
+ON CONFLICT (account_id) DO UPDATE SET claim_id = excluded.claim_id, expires_at = excluded.expires_at
+WHERE billing_purchase_claims.expires_at <= clock_timestamp();
+
+-- name: HoldsBillingPurchase :one
+SELECT EXISTS (
+    SELECT 1 FROM billing_purchase_claims
+    WHERE account_id = $1 AND claim_id = $2 AND expires_at > clock_timestamp()
+);
+
+-- name: ReleaseBillingPurchase :exec
+DELETE FROM billing_purchase_claims WHERE account_id = $1 AND claim_id = $2;

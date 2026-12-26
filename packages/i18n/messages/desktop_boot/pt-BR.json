@@ -1,4 +1,6 @@
 {
+    "desktop_boot_sandbox_disabled": "Sandbox do Chromium desativado",
+    "desktop_boot_sandbox_warning": "Não abra páginas não confiáveis. No Ubuntu 24.04 e posteriores, o AppArmor pode restringir o AppImage. Instale o pacote .deb e reinicie o CompozyOS.",
     "desktop_boot_linux_launcher_comment": "Aplicativo do CompozyOS para desktop em Electron",
     "desktop_boot_resolving": "Procurando o CompozyOS",
     "desktop_boot_provisioning": "Preparando o CompozyOS",

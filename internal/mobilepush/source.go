@@ -124,6 +124,9 @@ func SessionEvents(info *store.SessionInfo, interactions []store.PendingInteract
 			}
 			event := base
 			event.Kind, event.RequestID = KindNeedsYou, interaction.InteractionID
+			if interaction.ExpiresAt != nil {
+				event.ExpiresAt = interaction.ExpiresAt.UTC()
+			}
 			event.Seq, event.Body = interaction.CreatedAt.UnixMilli(), truncate(requestText(interaction), BodyMaxBytes)
 			events = append(events, event)
 		default:
@@ -134,7 +137,23 @@ func SessionEvents(info *store.SessionInfo, interactions []store.PendingInteract
 			event.Kind, event.RequestID, event.Seq = KindResolved, interaction.InteractionID,
 				interaction.ResolvedAt.UnixMilli()
 			event.Title = ""
+			if interaction.ExpiresAt != nil && interaction.ExpiresAt.After(*interaction.ResolvedAt) {
+				event.ExpiresAt = interaction.ExpiresAt.UTC()
+			}
 			events = append(events, event)
+		}
+	}
+	// A return also changes attention_changed_at. Do not send a second alert for an old turn.
+	if info.Attention != nil && info.Attention.LaterReturnedAt != nil && info.ArchivedAt == nil {
+		returned := info.Attention.LaterReturnedAt
+		if !returned.Before(from) {
+			reminder := base
+			// The app supplies the localized body. The durable row no longer holds the reason.
+			reminder.Kind, reminder.Seq = KindReminder, returned.UnixMilli()
+			events = append(events, reminder)
+		}
+		if info.Attention.AttentionChangedAt == nil || !info.Attention.AttentionChangedAt.After(*returned) {
+			return events
 		}
 	}
 	if event, ok := finishedEvent(base, info, pending, from); ok {

@@ -162,6 +162,26 @@ func (q *Queries) BillingSubscription(ctx context.Context, id string) (Subscript
 	return i, err
 }
 
+const claimBillingPurchase = `-- name: ClaimBillingPurchase :execrows
+INSERT INTO billing_purchase_claims (account_id, claim_id, expires_at)
+VALUES ($1, $2, clock_timestamp() + interval '1 minute')
+ON CONFLICT (account_id) DO UPDATE SET claim_id = excluded.claim_id, expires_at = excluded.expires_at
+WHERE billing_purchase_claims.expires_at <= clock_timestamp()
+`
+
+type ClaimBillingPurchaseParams struct {
+	AccountID string
+	ClaimID   string
+}
+
+func (q *Queries) ClaimBillingPurchase(ctx context.Context, arg ClaimBillingPurchaseParams) (int64, error) {
+	result, err := q.db.Exec(ctx, claimBillingPurchase, arg.AccountID, arg.ClaimID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const endComplimentarySubscriptions = `-- name: EndComplimentarySubscriptions :exec
 UPDATE subscriptions SET ends_at = $1, updated_at = $1
 WHERE account_id = $2::text AND source = 'complimentary' AND ends_at > $1
@@ -202,6 +222,25 @@ func (q *Queries) ExpiredComplimentaryAccounts(ctx context.Context, asOf pgtype.
 		return nil, err
 	}
 	return items, nil
+}
+
+const holdsBillingPurchase = `-- name: HoldsBillingPurchase :one
+SELECT EXISTS (
+    SELECT 1 FROM billing_purchase_claims
+    WHERE account_id = $1 AND claim_id = $2 AND expires_at > clock_timestamp()
+)
+`
+
+type HoldsBillingPurchaseParams struct {
+	AccountID string
+	ClaimID   string
+}
+
+func (q *Queries) HoldsBillingPurchase(ctx context.Context, arg HoldsBillingPurchaseParams) (bool, error) {
+	row := q.db.QueryRow(ctx, holdsBillingPurchase, arg.AccountID, arg.ClaimID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const insertBillingCheckout = `-- name: InsertBillingCheckout :exec
@@ -303,6 +342,20 @@ type MarkStripeEventProcessedParams struct {
 
 func (q *Queries) MarkStripeEventProcessed(ctx context.Context, arg MarkStripeEventProcessedParams) error {
 	_, err := q.db.Exec(ctx, markStripeEventProcessed, arg.EventID, arg.ProcessedAt)
+	return err
+}
+
+const releaseBillingPurchase = `-- name: ReleaseBillingPurchase :exec
+DELETE FROM billing_purchase_claims WHERE account_id = $1 AND claim_id = $2
+`
+
+type ReleaseBillingPurchaseParams struct {
+	AccountID string
+	ClaimID   string
+}
+
+func (q *Queries) ReleaseBillingPurchase(ctx context.Context, arg ReleaseBillingPurchaseParams) error {
+	_, err := q.db.Exec(ctx, releaseBillingPurchase, arg.AccountID, arg.ClaimID)
 	return err
 }
 

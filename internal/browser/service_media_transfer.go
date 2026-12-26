@@ -15,7 +15,8 @@ import (
 const (
 	// Chromium holds the response of each waiting file, so a page cannot queue an unlimited number.
 	maxWaitingTransfers = 32
-	// A server that sends data keeps its download. The storage limits the size of the file.
+	// A slow server can send one byte per minute. Bound its time at the head of the queue.
+	transferTotalLimit     = 30 * time.Minute
 	transferStallLimit     = time.Minute
 	transferReportInterval = 500 * time.Millisecond
 
@@ -26,13 +27,16 @@ const (
 
 	transferQueueFull   = "queue_full"
 	transferStalled     = "stalled"
+	transferExpired     = "expired"
 	transferTooLarge    = "too_large"
+	transferStorageFull = "storage_full"
 	transferPageChanged = "page_changed"
 )
 
 var (
-	errTransferQueue   = errors.New("too many browser downloads wait")
-	errTransferStalled = errors.New("the server sent no data")
+	errTransferQueue       = errors.New("too many browser downloads wait")
+	errDownloadStorageFull = errors.New("the browser download would exceed the storage limit")
+	errTransferStalled     = errors.New("the server sent no data")
 )
 
 // Chromium retains the bodies for both paused requests and cached images.
@@ -133,13 +137,16 @@ func (t *liveTab) queueTransfer(job mediaTransfer) error {
 }
 
 func (t *liveTab) transfer(job mediaTransfer) {
-	ctx, cancel := context.WithCancel(t.media.life)
+	ctx, cancel := context.WithTimeout(t.media.life, transferTotalLimit)
 	defer cancel()
 	receive := t.receiveFile
 	if job.imageURL != "" {
 		receive = t.transferMenuImage
 	}
 	if err := receive(ctx, job); err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			err = errors.Join(err, context.DeadlineExceeded)
+		}
 		t.failTransfer(ctx, job, err)
 	}
 }
@@ -212,6 +219,12 @@ func (t *liveTab) transferFailure(job mediaTransfer, err error) string {
 	if errors.Is(err, errTransferQueue) {
 		return transferQueueFull
 	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return transferExpired
+	}
+	if errors.Is(err, errDownloadStorageFull) {
+		return transferStorageFull
+	}
 	if errors.Is(err, errTransferStalled) {
 		return transferStalled
 	}
@@ -229,7 +242,7 @@ func transferCause(err error) string {
 	if e, ok := errors.AsType[*fs.PathError](err); ok {
 		return e.Op + ": " + e.Err.Error()
 	}
-	for _, known := range []error{errTransferQueue, errTransferStalled} {
+	for _, known := range []error{errTransferQueue, errTransferStalled, errDownloadStorageFull} {
 		if errors.Is(err, known) {
 			return known.Error()
 		}

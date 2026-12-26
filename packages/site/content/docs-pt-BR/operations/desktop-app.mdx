@@ -28,6 +28,9 @@ compozy app diagnose --bundle --yes --bundle-output ./desktop-diagnostics.tar.gz
 
 `--yes` confirma a gravação local. O comando recusa arquivos de destino existentes e links simbólicos. O pacote contém `manifest.json` e pode incluir trechos finais de `desktop.log` e `desktop-bootstrap.jsonl`. Os trechos incluem a inicialização atual e a que falhou antes dela, com a causa de cada erro. Eles têm tamanho limitado e omitem dados sensíveis. O pacote exclui `compozy.log`, logs brutos, bancos de dados, configurações, credenciais, sessões e transcrições.
 
+O CompozyOS mantém os arquivos exportados até você removê-los. Na próxima exportação, remove pacotes incompletos do desktop com mais de 24 horas.
+Sair do Windows ou reiniciar o sistema conta como encerramento normal. A recuperação automática mantém janelas minimizadas ou ocultas no estado anterior.
+
 ## Caminhos dos logs
 
 O aplicativo usa o `COMPOZY_HOME` ativo em cada plataforma. No Windows, o diretório inicial padrão é `%USERPROFILE%\.compozy`.
@@ -47,6 +50,9 @@ Instale o pacote para o seu sistema Linux x64. O AppImage inclui um runtime est�
 ```bash
 ./CompozyOS-<version>-linux-x64.AppImage --appimage-extract-and-run
 ```
+
+No Ubuntu 24.04 e posteriores, o AppArmor pode restringir o sandbox do Chromium no AppImage.
+Se o CompozyOS avisar que o sandbox está desativado, feche o app. Instale o pacote `.deb` antes de abrir páginas não confiáveis.
 
 Se o Electron encerrar antes de abrir a janela do aplicativo, consulte `desktop.log`. Compare o checksum do arquivo baixado com o da versão e reinstale o pacote atual. Evite definir variáveis de ambiente gráficas no perfil global do shell.
 
@@ -120,6 +126,17 @@ Essas preferências exclusivas do desktop ficam em `desktop-window.json` no dire
 ## Barra de menus do macOS
 
 No macOS, a barra de menus tem os comandos padrão de um aplicativo. Pressione `Command` + `,` para abrir as Configurações, `Command` + `M` para minimizar a janela do aplicativo e `Control` + `Command` + `F` para usar a tela cheia. `Command` + `W` fecha a janela do CompozyOS em foco e não encerra o aplicativo.
+
+## Bandeja e fechamento da janela
+
+O ícone da bandeja indica inatividade, agentes em execução ou o número de pendências. Selecione a contagem para abrir o sino.
+Selecione **Abrir CompozyOS** para restaurar a janela.
+
+Por padrão, o botão de fechar encerra o aplicativo. O daemon e o trabalho em andamento continuam.
+Em **Configurações → Geral → Avançado**, defina `desktop.close_behavior` como `ask` para escolher ou `tray` para ocultar a janela.
+Durante a recuperação do runtime, selecione **Abrir CompozyOS** na bandeja para ver o progresso ou tentar iniciar novamente.
+No Linux, o CompozyOS encerra se não puder confirmar que o desktop tem uma bandeja.
+O comando **Sair** ainda verifica se há edições sem salvar.
 
 ## Contagem de pendências no ícone do aplicativo
 

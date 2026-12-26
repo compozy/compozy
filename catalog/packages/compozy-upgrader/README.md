@@ -9,10 +9,10 @@ Native CompozyOS extension that watches official releases and runs approved upda
 
 ## Install
 
-From a published GitHub release archive:
+Use the catalog version to include support for Loop execution counts.
 
 ```bash
-compozy extension install github:filipemb/compozy-upgrader@v0.1.3 --allow-unverified --enable
+compozy extension install filipemb/compozy-upgrader --enable
 ```
 
 Or from a local checkout directory:
@@ -34,7 +34,7 @@ Create the always on agent instance for `compozy-upgrader` and approve its heart
 
 - No `compozy.db` copy or restore. Migrations are forward only.
 - No `sudo` and no OS specific service wrappers. The CompozyOS update coordinator owns signed verification, binary rollback, and service supervised restart on supported platforms.
-- Daemon idle checks fail closed: any `compozy status` failure, invalid counter, or unknown non idle badge reports busy.
+- The updater checks queued, active, orphaned, and stuck Loop executions. It uses legacy task counters only on older daemons. Any `compozy status` failure, invalid counter, or unknown non idle badge reports busy.
 - Zero tokens while up to date: zero items means no model call.
 
 ## Tests

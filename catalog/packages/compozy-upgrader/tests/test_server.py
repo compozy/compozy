@@ -31,7 +31,7 @@ def _init_params(**over):
         "protocol_version": "1",
         "supported_protocol_versions": ["1"],
         "session_nonce": "nonce-1",
-        "extension": {"name": "compozy-upgrader", "version": "0.1.3"},
+        "extension": {"name": "compozy-upgrader", "version": "0.1.4"},
         "capabilities": {"provides": ["heartbeat.source"], "granted_permissions": []},
         "runtime": {
             "health_check_interval_ms": 30000,
@@ -114,7 +114,7 @@ class TestServerProtocol(unittest.TestCase):
         for bad in (
             {"protocol_version": "2", "supported_protocol_versions": ["2"]},
             {"session_nonce": "   "},
-            {"extension": {"name": "   ", "version": "0.1.3"}},
+            {"extension": {"name": "   ", "version": "0.1.4"}},
             {"capabilities": {"provides": []}},
             {"runtime": {"health_check_interval_ms": 0,
                          "health_check_timeout_ms": 5000,
@@ -161,6 +161,14 @@ class TestServerProtocol(unittest.TestCase):
         self.assertEqual(resps[1]["error"]["code"], -32602)
         self.assertTrue(resps[2]["result"]["healthy"])
         self.assertTrue(resps[3]["result"]["acknowledged"])
+
+    def test_depth_limit_counts_containers_only(self):
+        srv = UpgraderServer()
+        self.assertEqual(srv.handle_line("[" * 64 + "]" * 64)["error"]["code"], -32600)
+        self.assertEqual(srv.handle_line("[" * 65 + "]" * 65)["error"]["code"], -32700)
+        request = _req(1, "initialize", _init_params())
+        request["id"] = '["\\' * 100
+        self.assertEqual(srv.handle_line(json.dumps(request))["id"], request["id"])
 
     def test_deep_json_nesting_keeps_serve_alive(self):
         srv = UpgraderServer()

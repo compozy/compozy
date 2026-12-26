@@ -59,6 +59,13 @@ needs a TestFlight build and a Play internal testing build from the release cand
 or production cloud with real APNs and FCM credentials, and the always-on demo computer. Record the
 app build numbers, the CompozyOS version on each computer, and the `cloud-v*` tag in the report.
 
+### A phone app below the supported version
+
+1. Set a staging minimum above the installed release. Use a phone that already lists computers.
+2. Refresh the list. Check that no stale computer shows as online and that the notice names the phone app.
+3. Change the language. Verify the notice in Portuguese and English.
+4. Remove the minimum. Confirm the next refresh restores the list without a new enrollment.
+
 ### Access changes after connection
 
 1. Connect a phone and open a session. Confirm that the computer shows **Online**.

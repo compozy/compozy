@@ -25,6 +25,7 @@ const (
 )
 
 var (
+	ErrTunnelMissing = errors.New("the hosted tunnel does not exist")
 	ErrOutsideDomain = errors.New("resource is outside the Cloudflare hosted-route namespace")
 	errNotFound      = errors.New("resource not found in Cloudflare")
 	labelPattern     = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)

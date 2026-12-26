@@ -30,11 +30,12 @@ A person who has the access code can sign in to staging as any address of the fi
 3. Deploy the Worker, then add the three secrets.
 
    ```sh
+   bun install --frozen-lockfile
    cd infra/cloud-edge
-   bunx --package wrangler@4.168.0 wrangler deploy --config wrangler.fixture-oidc.toml
-   bunx --package wrangler@4.168.0 wrangler secret put FIXTURE_OIDC_CLIENT_SECRET --config wrangler.fixture-oidc.toml
-   bunx --package wrangler@4.168.0 wrangler secret put FIXTURE_OIDC_ACCESS_CODE --config wrangler.fixture-oidc.toml
-   bunx --package wrangler@4.168.0 wrangler secret put FIXTURE_OIDC_SIGNING_JWK --config wrangler.fixture-oidc.toml
+   bunx --no-install wrangler deploy --config wrangler.fixture-oidc.toml
+   bunx --no-install wrangler secret put FIXTURE_OIDC_CLIENT_SECRET --config wrangler.fixture-oidc.toml
+   bunx --no-install wrangler secret put FIXTURE_OIDC_ACCESS_CODE --config wrangler.fixture-oidc.toml
+   bunx --no-install wrangler secret put FIXTURE_OIDC_SIGNING_JWK --config wrangler.fixture-oidc.toml
    ```
 
 4. Make sure that `https://fixture-oidc.staging.cloud.compozy.com/healthz` returns `ok`. HTTP 503 means that a value is missing or too short.
@@ -74,6 +75,8 @@ Serve both files as `application/json`, with no redirect.
 
 Use a separate Linux host with no other data on it. The fixture account can open a terminal there. The host needs Go, Bun, `make`, Git, and outgoing HTTPS. It needs no open incoming port.
 
+Use a separate filesystem with a size limit for the two state directories. Limit outbound traffic to HTTPS and DNS. Set a cost alarm. The unit blocks private networks. If DNS uses a private address, allow only that resolver with an `IPAddressAllow` override. Check that systemd enforces IP filters and resource limits on this host.
+
 1. Make the user and the directories, then clone the repository.
 
    ```sh
@@ -93,7 +96,19 @@ Use a separate Linux host with no other data on it. The fixture account can open
 
 3. The script prints an activation URL. Open it in a browser, select **Google**, and sign in with the `phone@` fixture account. Give the account complimentary Pro before you continue, or run the script again after that.
 4. Make sure that the last output shows `cloud_route.state: ready`.
-5. Install the services.
+5. Test DNS with the service account and the same network filters. Use `cloud.compozy.com` for the store review host.
+
+   ```sh
+   sudo systemd-run --wait --pipe --collect --uid=compozy \
+     -p 'IPAddressDeny=link-local 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 fc00::/7' \
+     -p IPAddressAllow=localhost getent ahosts staging.cloud.compozy.com
+   ```
+
+   If the command fails, correct the resolver configuration before installation.
+   For a private resolver, repeat the test with its exact address in `IPAddressAllow`.
+   Use the same address in the service override.
+
+6. Install the services.
 
    ```sh
    sudo cp infra/demo-computer/compozy-demo*.service infra/demo-computer/compozy-demo*.timer /etc/systemd/system/
@@ -101,7 +116,9 @@ Use a separate Linux host with no other data on it. The fixture account can open
    sudo systemctl enable --now compozy-demo.service compozy-demo-restart.timer
    ```
 
-`compozy-demo.service` runs `demo-seed --live` with the mock agent driver, so no model provider account is necessary. It holds one permission request and one question for E2E-006. It creates an answered or expired request again 3 minutes after it ended. The daily restart puts all demo states back.
+`compozy-demo.service` runs `demo-seed --live` with the mock agent driver, so no model provider account is necessary. It holds one permission request and one question for E2E-006. A new session replaces each answered request after 3 minutes. The next poll replaces an expired permission request. The driver treats an answer in the last polling interval as an expiry.
+
+Each service start replaces the marked demo projects, including an automatic restart after a crash. It keeps the account link and files outside the seed manifest. Use this service only on a dedicated demo host. Three consecutive failures to read sessions restart the service. A persistent timer schedules the daily reset at 05:30 UTC.
 
 E2E-006 answers both requests, so two runs at the same time disturb each other. The flow has only the `ios` tag, because the nightly workflow runs both platforms in parallel. If the flow fails while another run is active, run it again.
 
@@ -152,3 +169,22 @@ Add three staging checks that notify the operator by email and do not page: `/he
 ## Rotate the fixture secrets
 
 Rotate them each year, and at once after a leak. Change the access code in the Worker and in EAS. Change the client secret in the Worker and in the GitHub environment, then deploy staging. For a new signing key, use a new `kid`.
+
+## Mobile compatibility and push rollout
+
+Keep `COMPOZY_CLOUD_MOBILE_MIN_VERSION` empty to accept every version. Use a complete release version such as `1.10.0` without a prefix or suffix.
+Set the minimum only after both stores offer the required release. Clear the value and redeploy to remove the minimum.
+
+The native clients send `X-Compozy-Version` and `X-Compozy-Platform` on cloud requests.
+The cloud returns HTTP 426 with `app_update_required` for an outdated iOS or Android app on enrollment, computer listing and grant requests.
+Clients without a platform header retain the previous behavior. Account recovery, sign-out and device revocation remain available.
+The version check informs users about compatibility. It does not authenticate a device.
+
+1. Apply cloud migration 00019 after 00018 and deploy the relay before the daemon emits reminders.
+2. Enable a minimum above the staging build. Use an enrolled phone and a new enrollment.
+3. Confirm the localized app update notice. Verify that a desktop still lists computers.
+4. Remove the minimum and confirm the next phone refresh clears the notice.
+5. Test grouped questions after the computer advertises `mobile_answers.v1`.
+6. Check reminders and provider deadlines with the mobile push QA scenario.
+
+To downgrade 00019, stop new reminder emission and wait for terminal rows to expire. The down migration preserves existing rows.

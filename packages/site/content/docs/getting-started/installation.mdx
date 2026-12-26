@@ -59,6 +59,9 @@ support is unavailable, such as inside some containers, use the built-in extract
 ./CompozyOS-<version>-linux-x64.AppImage --appimage-extract-and-run
 ```
 
+On Ubuntu 24.04 and later, AppArmor can restrict the Chromium sandbox in the AppImage.
+If CompozyOS warns that the sandbox is off, close the app. Install the `.deb` package before you open untrusted pages.
+
 Open the app after installation. It first attaches to a healthy runtime already running on the
 machine. Otherwise it starts the installed runtime or verifies and installs the runtime bundled
 inside the app without downloading binaries. On first run, the app asks you to sign in once with
@@ -90,11 +93,14 @@ Use the verified installer for a standalone install on macOS or Linux:
 curl -fsSL https://compozy.com/install.sh | sh
 ```
 
-The installer pins the latest stable release (currently <CurrentReleaseTag />), downloads a pinned
-temporary cosign verifier when `cosign` is not already on `PATH`, downloads the matching GitHub
-release archive, verifies `checksums.txt` against `checksums.txt.sigstore.json`, verifies the
-archive checksum, installs `compozy`, runs `compozy version`, and opens `compozy install` when an
-interactive terminal is available.
+The installer selects the latest stable release (currently <CurrentReleaseTag />).
+It uses a local `cosign` v3 or downloads a temporary verifier of about 140 MB.
+It verifies `checksums.txt` against `checksums.txt.sigstore.json` and checks the archive checksum.
+It installs `compozy` and runs `compozy version`.
+On a first install with an interactive terminal, it opens `compozy install`.
+
+The installer skips setup if your home contains `config.toml`. Run `compozy install` to change the setup.
+This command preserves your default agent and permission mode. Run `compozy daemon restart` after an upgrade.
 
 If the target directory has a newer `compozy` than the default release, the installer stops and changes
 nothing. Pass `--version` to install the older release. Before you do that, read
@@ -113,6 +119,12 @@ Environment variables are equivalent for automation:
 
 <InstallCommand method="curl-env" />
 
+Open **About CompozyOS** and select **Download licenses** to read the third-party notices. Linux packages include them in `/usr/share/doc/compozy`.
+
+Use `--version` with or without the initial `v`. Prefer a writable folder under your account.
+If you install the binary with `sudo`, run `compozy install` separately as your normal user.
+The installer preserves links from the desktop app. Use `--dir` to select another folder.
+If your shell selects an older copy, use the printed command to put the new folder first on `PATH`.
 If the target directory is not on your `PATH`, the installer prints the exact directory to add.
 
 ### Option 2: Homebrew

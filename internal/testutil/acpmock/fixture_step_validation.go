@@ -83,6 +83,19 @@ func validatePermissionStep(path string, step Step) error {
 	if err := validateToolStatus(path+".status", step.Status); err != nil {
 		return err
 	}
+	if len(step.DecisionText) != 0 {
+		if step.EmitDecision || step.ExpectDecision != "" || step.EmitText != "" {
+			return fmt.Errorf("acpmock: %s.decision_text cannot use emit_decision, expect_decision or emit_text", path)
+		}
+		for key, text := range step.DecisionText {
+			if key == "" || strings.TrimSpace(key) != key || strings.TrimSpace(text) == "" {
+				return fmt.Errorf("acpmock: %s.decision_text requires a valid decision and a message", path)
+			}
+			if err := validatePermissionDecision(path+".decision_text", key); err != nil {
+				return err
+			}
+		}
+	}
 	return validatePermissionDecision(path+".expect_decision", step.ExpectDecision)
 }
 

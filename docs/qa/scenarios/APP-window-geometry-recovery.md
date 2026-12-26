@@ -30,3 +30,14 @@ QA impact 2026-12-24 (start of a maximized window, walk pending): quit with the 
 open the app. The boot window must stay visible with its progress until the product is ready, and no
 empty window may cover it. Then the window opens maximized. Repeat with full screen. Quit while the boot
 window is still open, then open the app again. The window must still open maximized.
+
+## Automatic recovery
+
+- Minimize the desktop window and cause a renderer crash. Keep typing in another application.
+- Verify that the replacement remains minimized and does not take focus. Repeat with a hidden window.
+- Restore the window. Check its route, geometry and keyboard input.
+- Hide the window in the tray. Interrupt the runtime and wait for recovery without focus changes.
+- Select **Open CompozyOS** during recovery. Check that progress or Retry appears and the product returns in front.
+- On macOS, repeat with the Dock icon before the recovery page finishes loading.
+- Select **Open CompozyOS** before the first launch completes. Check that the product replaces the boot window in front.
+- Repeat during renderer recovery after the boot window closes. The replacement must receive focus only after its page loads.

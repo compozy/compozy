@@ -51,7 +51,7 @@ var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 		schema.Description = "An agent gets only supported, enabled and state."
 		setStringEnum(schema.Properties["unsupported_reason"].Value, []string{
 			string(browser.ErrorCodeUnsupportedPlatform), string(browser.ErrorCodeLoginImportUnprotected),
-			string(browser.ErrorCodeLoginImportCustomBrowser),
+			string(browser.ErrorCodeLoginImportCustomBrowser), string(browser.ErrorCodeLoginImportUnsignedDaemon),
 		})
 	},
 	reflect.TypeFor[importer.LoginImportRequest](): func(schema *openapi3.Schema) {

@@ -10,6 +10,7 @@
     "mobile_auth_try_again": "Tentar de novo",
     "mobile_auth_contact_support": "Falar com o suporte",
     "mobile_auth_offline": "Sem conexão com o CompozyOS.",
+    "mobile_auth_app_update_required": "Atualize o CompozyOS na App Store ou no Google Play para continuar.",
     "mobile_auth_suspended": "Esta conta está suspensa.",
     "mobile_auth_rate_limited": "Muitas tentativas. Tente de novo em alguns minutos.",
     "mobile_auth_failed": "Não foi possível entrar.",

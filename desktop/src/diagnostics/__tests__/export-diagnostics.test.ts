@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -51,6 +51,18 @@ describe("desktop diagnostic exporter", () => {
         now: new Date("2026-08-16T12:00:00Z"),
       });
       expect(bundle.bytes).toBeGreaterThan(0);
+      const partial = join(
+        dirname(bundle.bundle_path),
+        "." + bundle.bundle_path.split(/[\\/]/u).at(-1) + ".tmp"
+      );
+      await writeFile(partial, "partial");
+      await utimes(partial, 0, 0);
+      const other = join(dirname(partial), ".unrelated.tmp");
+      await writeFile(other, "keep");
+      await utimes(other, 0, 0);
+      await exportDiagnostics({ home, logs, report, now: new Date("2026-08-18T12:00:00Z") });
+      await expect(readFile(partial)).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await readFile(other, "utf8")).toBe("keep");
       expect(dirname(bundle.bundle_path)).toBe(join(home, "support-bundles"));
       await extract({ file: bundle.bundle_path, cwd: extracted });
       expect(JSON.parse(await readFile(join(extracted, "manifest.json"), "utf8"))).toMatchObject({

@@ -78,6 +78,11 @@ class Compozy < Formula
 
   def install
     bin.install "compozy"
+    generate_completions_from_executable(bin/"compozy", "completion")
+  end
+
+  def caveats
+    "After an upgrade, run compozy daemon restart to use the installed version."
   end
 
   test do

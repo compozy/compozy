@@ -132,23 +132,28 @@ func loadServeConfig(getenv func(string) string) (serveConfig, error) {
 	if err != nil {
 		return serveConfig{}, err
 	}
+	minimum, err := loadMobileMinVersion(getenv)
+	if err != nil {
+		return serveConfig{}, err
+	}
 	settings := serveConfig{
 		Address: cmp.Or(getenv(envAddress), ":8080"),
 		Cloud: cloud.Config{
-			Postgres:       store.Config{PooledDSN: pooled, DirectDSN: direct, MaxConns: maxConns},
-			Keys:           keys,
-			Issuer:         issuer,
-			Auth:           auth,
-			MonthlyPrice:   getenv("STRIPE_PRICE_PRO_MONTHLY"),
-			AnnualPrice:    getenv("STRIPE_PRICE_PRO_ANNUAL"),
-			HostedTunnels:  tunnels,
-			Stripe:         stripe,
-			RevenueCat:     revenueCat,
-			Email:          resend,
-			UnsubscribeKey: unsubscribeKey,
-			MetricsToken:   strings.TrimSpace(getenv("COMPOZY_CLOUD_METRICS_TOKEN")),
-			Admin:          loadAdminAccess(getenv),
-			Push:           pushConfig,
+			Postgres:         store.Config{PooledDSN: pooled, DirectDSN: direct, MaxConns: maxConns},
+			Keys:             keys,
+			Issuer:           issuer,
+			Auth:             auth,
+			MonthlyPrice:     getenv("STRIPE_PRICE_PRO_MONTHLY"),
+			AnnualPrice:      getenv("STRIPE_PRICE_PRO_ANNUAL"),
+			HostedTunnels:    tunnels,
+			Stripe:           stripe,
+			RevenueCat:       revenueCat,
+			Email:            resend,
+			UnsubscribeKey:   unsubscribeKey,
+			MetricsToken:     strings.TrimSpace(getenv("COMPOZY_CLOUD_METRICS_TOKEN")),
+			Admin:            loadAdminAccess(getenv),
+			Push:             pushConfig,
+			MobileMinVersion: minimum,
 		},
 	}
 	if err := configureOperations(&settings.Cloud, environment, getenv); err != nil {

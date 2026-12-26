@@ -37,6 +37,9 @@ Consulte o catálogo ativo do daemon antes de instalar. Esta página descreve os
 
 As distribuições locais usam versões exatas para impedir que uma atualização do catálogo selecione outro pacote sem aviso. A distribuição Docker também fixa o digest verificado da imagem. Nas integrações hospedadas, a versão do pacote identifica a configuração publicada. O provedor controla a versão do serviço em execução.
 
+O pacote GitHub do catálogo requer Docker. Para um socket personalizado, informe a URI no campo opcional `docker_host`.
+O pacote envia esse valor ao Docker em `DOCKER_HOST`. Deixe o campo vazio para usar o socket padrão. O Grafana requer `uvx`.
+
 ## Entradas e autorização
 
 Os manifestos dos pacotes declaram entradas tipadas em vez de mapas arbitrários de variáveis de ambiente. Você pode inserir um segredo com segurança ou vinculá-lo a uma referência existente do Vault. Entradas sem sigilo só podem preencher o ambiente de um servidor local ou um parâmetro de consulta de uma URL hospedada. Parâmetros de consulta nunca aceitam segredos.

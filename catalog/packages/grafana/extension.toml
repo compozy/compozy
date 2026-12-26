@@ -1,6 +1,6 @@
 name = "grafana"
-version = "1.0.0"
-description = "Inspect Grafana dashboards, metrics, logs, traces, and alerts with write tools disabled."
+version = "1.0.1"
+description = "Inspect Grafana dashboards, metrics, logs, traces, and alerts with write tools disabled. Requires uvx."
 min_compozy_version = "0.3.0-beta.25"
 
 [[inputs]]

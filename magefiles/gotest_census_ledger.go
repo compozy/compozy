@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"os"
@@ -40,6 +41,9 @@ func renderFlakeCensus(flakes []flakeReceipt, repository string) string {
 		}
 	}
 	names := slices.Sorted(maps.Keys(groups))
+	slices.SortStableFunc(names, func(a, b string) int {
+		return cmp.Compare(len(groups[b].tests), len(groups[a].tests))
+	})
 	var body strings.Builder
 	body.WriteString(
 		`<!-- compozy-flake-census -->
@@ -60,9 +64,13 @@ Refs #1547 and #1736 for historical investigation.
 		item := groups[name]
 		// Escape untrusted test titles as text, including table/control delimiters.
 		title := flakeMarkdown(name)
+		hint := ""
+		if item.last.Failure != "" {
+			hint = ", `" + flakeMarkdown(item.last.Failure) + "`"
+		}
 		fmt.Fprintf(
 			&body,
-			"| %s | %d | [run %s](https://github.com/%s/actions/runs/%s), SHA `%s`, job `%s`, attempt %d |\n",
+			"| %s | %d | [run %s](https://github.com/%s/actions/runs/%s), SHA `%s`, job `%s`, attempt %d%s |\n",
 			title,
 			len(item.tests),
 			item.last.Run,
@@ -71,6 +79,7 @@ Refs #1547 and #1736 for historical investigation.
 			flakeMarkdown(item.last.SHA),
 			flakeMarkdown(item.last.Job),
 			item.last.Attempt,
+			hint,
 		)
 	}
 	if len(names) == 0 {

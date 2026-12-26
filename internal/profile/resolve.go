@@ -9,6 +9,15 @@ import (
 )
 
 func (m *Manager) Resolve(ctx context.Context, in ResolveInput) (Resolution, error) {
+	return resolveProfile(ctx, m.store.ReadDB(), in)
+}
+
+// ResolveOffline reads the same selection as the daemon from a read-only catalog.
+func ResolveOffline(ctx context.Context, db *sql.DB, requested string) (Resolution, error) {
+	return resolveProfile(ctx, db, ResolveInput{Flag: requested, Lens: Lens{Kind: SelectionLensGlobal}})
+}
+
+func resolveProfile(ctx context.Context, q queryer, in ResolveInput) (Resolution, error) {
 	if ctx == nil {
 		return Resolution{}, errors.New("profile: resolve context is required")
 	}
@@ -19,7 +28,7 @@ func (m *Manager) Resolve(ctx context.Context, in ResolveInput) (Resolution, err
 	env := strings.TrimSpace(in.Env)
 	sessionProfileID := strings.TrimSpace(in.SessionProfileID)
 	if sessionProfileID != "" {
-		profile, err := getProfileByID(ctx, m.store.ReadDB(), sessionProfileID)
+		profile, err := getProfileByID(ctx, q, sessionProfileID)
 		if err != nil {
 			return Resolution{}, err
 		}
@@ -31,61 +40,62 @@ func (m *Manager) Resolve(ctx context.Context, in ResolveInput) (Resolution, err
 				ErrSessionConflict,
 			)
 		}
-		if err := ensureAvailable(ctx, m.store.ReadDB(), profile, true); err != nil {
+		if err := ensureAvailable(ctx, q, profile, true); err != nil {
 			return Resolution{}, err
 		}
 		return Resolution{Profile: profile, Source: ResolutionSourceSession}, nil
 	}
 	if flag != "" {
-		return m.resolveExplicit(ctx, flag, ResolutionSourceFlag)
+		return resolveExplicit(ctx, q, flag, ResolutionSourceFlag)
 	}
 	if env != "" {
-		return m.resolveExplicit(ctx, env, ResolutionSourceEnv)
+		return resolveExplicit(ctx, q, env, ResolutionSourceEnv)
 	}
-	selection, found, err := m.selections.Get(ctx, in.Lens.Kind, in.Lens.WorkspaceID)
+	selection, found, err := readSelection(ctx, q, Selection{Lens: in.Lens.Kind, WorkspaceID: in.Lens.WorkspaceID})
 	if err != nil {
 		return Resolution{}, err
 	}
 	if !found {
-		return m.resolveDefault(ctx, ResolutionNoteNoRememberedChoice)
+		return resolveDefault(ctx, q, ResolutionNoteNoRememberedChoice)
 	}
-	remembered, err := getProfileByID(ctx, m.store.ReadDB(), selection.ProfileID)
+	remembered, err := getProfileByID(ctx, q, selection.ProfileID)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
-			return m.resolveDefault(ctx, ResolutionNoteNoRememberedChoice)
+			return resolveDefault(ctx, q, ResolutionNoteNoRememberedChoice)
 		}
 		return Resolution{}, err
 	}
 	if remembered.State == StateArchived {
-		return m.resolveDefault(ctx, ResolutionNoteArchivedRememberedFallback)
+		return resolveDefault(ctx, q, ResolutionNoteArchivedRememberedFallback)
 	}
-	if err := ensureAvailable(ctx, m.store.ReadDB(), remembered, false); err != nil {
+	if err := ensureAvailable(ctx, q, remembered, false); err != nil {
 		return Resolution{}, err
 	}
 	return Resolution{Profile: remembered, Source: ResolutionSourceRemembered}, nil
 }
 
-func (m *Manager) resolveExplicit(
+func resolveExplicit(
 	ctx context.Context,
+	q queryer,
 	name string,
 	source ResolutionSource,
 ) (Resolution, error) {
-	profile, err := getProfileByName(ctx, m.store.ReadDB(), name)
+	profile, err := getProfileByName(ctx, q, name)
 	if err != nil {
 		return Resolution{}, err
 	}
-	if err := ensureAvailable(ctx, m.store.ReadDB(), profile, true); err != nil {
+	if err := ensureAvailable(ctx, q, profile, true); err != nil {
 		return Resolution{}, err
 	}
 	return Resolution{Profile: profile, Source: source}, nil
 }
 
-func (m *Manager) resolveDefault(ctx context.Context, note ResolutionNote) (Resolution, error) {
-	profile, err := getProfileByID(ctx, m.store.ReadDB(), defaultProfileID)
+func resolveDefault(ctx context.Context, q queryer, note ResolutionNote) (Resolution, error) {
+	profile, err := getProfileByID(ctx, q, defaultProfileID)
 	if err != nil {
 		return Resolution{}, err
 	}
-	if err := ensureAvailable(ctx, m.store.ReadDB(), profile, true); err != nil {
+	if err := ensureAvailable(ctx, q, profile, true); err != nil {
 		return Resolution{}, err
 	}
 	return Resolution{Profile: profile, Source: ResolutionSourceDefault, Note: note}, nil

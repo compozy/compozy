@@ -50,5 +50,11 @@
     "desktop_menu_zoom": "Zoom",
     "desktop_menu_front": "Bring All to Front",
     "desktop_menu_attention_one": "1 item needs you",
-    "desktop_menu_attention_count": "{count} items need you"
+    "desktop_menu_attention_count": "{count} items need you",
+    "desktop_menu_tray_open": "Open {app}",
+    "desktop_menu_tray_working": "Agents working",
+    "desktop_menu_tray_idle": "Idle",
+    "desktop_menu_tray_ask": "Keep CompozyOS in the tray?",
+    "desktop_menu_tray_keep": "Keep in tray",
+    "desktop_menu_tray_cancel": "Cancel"
 }

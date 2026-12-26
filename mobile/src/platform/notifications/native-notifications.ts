@@ -119,11 +119,13 @@ export function createNativeNotifications(deps: {
     Notifications.setNotificationHandler({
       async handleNotification(notification) {
         const fields = routingFields(notification);
-        const shows = !(
-          visible &&
-          fields.computer_id === visible.computerId &&
-          fields.session_id === visible.sessionId
-        );
+        const shows =
+          registration.accepts(fields.device_id) &&
+          !(
+            visible &&
+            fields.computer_id === visible.computerId &&
+            fields.session_id === visible.sessionId
+          );
         return {
           shouldShowBanner: shows,
           shouldShowList: shows,
@@ -195,6 +197,7 @@ export function createNativeNotifications(deps: {
     handleForeground: () => void registration.foreground().catch(() => undefined),
     reset() {
       registration.stop();
+      opens.clear();
       // The text of a delivered notification belongs to the account that signed out.
       void Notifications.dismissAllNotificationsAsync().catch(() => undefined);
     },

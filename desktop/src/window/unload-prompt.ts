@@ -1,6 +1,13 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/desktop_menu";
-import type { BrowserWindow, Dialog, MessageBoxSyncOptions } from "electron";
+import type { BrowserWindow, Dialog, MessageBoxOptions, MessageBoxSyncOptions } from "electron";
+import type { CloseBehavior } from "../product/product-contract";
+
+/**
+ * How long a requested close waits for the page to unload or to ask. A renderer that cannot run
+ * its `beforeunload` must not block a quit, so the close then counts as answered.
+ */
+export const CLOSE_ANSWER_DEADLINE_MS = 2_000;
 
 const LEAVE = 0;
 const STAY = 1;
@@ -62,6 +69,34 @@ export function operatorQuit(
       });
     return pending;
   };
+}
+
+/** Only hide a window when the desktop can bring it back. Quit still uses the unload prompt. */
+export async function closeToTray(
+  behavior: CloseBehavior,
+  available: boolean,
+  window: Pick<BrowserWindow, "hide">,
+  appName: string,
+  ask: (options: MessageBoxOptions) => Promise<number | undefined>,
+  quit: () => Promise<void>
+) {
+  if (!available || behavior === "quit") return quit();
+  if (behavior === "ask") {
+    const locale = getLocale();
+    const choice = await ask({
+      message: m.desktop_menu_tray_ask({}, { locale }),
+      buttons: [
+        m.desktop_menu_quit({ app: appName }, { locale }),
+        m.desktop_menu_tray_keep({}, { locale }),
+        m.desktop_menu_tray_cancel({}, { locale }),
+      ],
+      defaultId: 0,
+      cancelId: 2,
+    });
+    if (choice === 0) return quit();
+    if (choice !== 1) return;
+  }
+  window.hide();
 }
 
 /** Shows the native unload prompt. A desktop E2E observer answers it instead of the operator. */

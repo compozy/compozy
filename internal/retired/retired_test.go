@@ -163,8 +163,8 @@ func TestLookup(t *testing.T) {
 		if _, found := LookupConfigPath([]string{"task", ""}); found {
 			t.Fatal("LookupConfigPath(empty segment) = true, want false")
 		}
-		if RemovalVersion != "v0.9.0" {
-			t.Fatalf("RemovalVersion = %q, want %q", RemovalVersion, "v0.9.0")
+		if RemovalVersion != "v0.8.5" {
+			t.Fatalf("RemovalVersion = %q, want %q", RemovalVersion, "v0.8.5")
 		}
 		if len(Names(Tool)) != 26 {
 			t.Fatalf("len(Names(Tool)) = %d, want 26", len(Names(Tool)))

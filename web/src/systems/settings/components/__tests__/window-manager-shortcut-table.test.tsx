@@ -120,6 +120,29 @@ describe("WindowManagerShortcutTable", () => {
     ).toBeDisabled();
   });
 
+  it("distinguishes a Wayland portal registration from a confirmed shortcut", () => {
+    window.compozyShell = {
+      platform: "linux",
+      on: vi.fn(() => () => {}),
+      globalShortcuts: { sync: vi.fn(async () => []), status: vi.fn(async () => []) },
+    };
+    renderTable(
+      sectionFrom(wire => {
+        wire.global_shortcuts = settingsGlobalShortcutRegistrations([
+          {
+            command_id: "palette.summon.global",
+            intended_chord: "meta+shift+Space",
+            status: "registered",
+            reason: "wayland_portal",
+          },
+        ]);
+      })
+    );
+    const section = screen.getByTestId("window-manager-global-hotkeys");
+    expect(section).toHaveTextContent("Wayland");
+    expect(within(section).queryByText("active")).not.toBeInTheDocument();
+  });
+
   it("Should show shell registration truth and the Accessibility deep link [UT-150]", () => {
     window.compozyShell = {
       platform: "darwin",

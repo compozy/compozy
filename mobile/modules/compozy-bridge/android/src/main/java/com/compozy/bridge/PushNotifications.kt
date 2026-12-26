@@ -64,7 +64,17 @@ object PushNotifications {
   }
 
   @Synchronized
+  fun clear(context: Context) {
+    changes.clear()
+    manager(context).cancelAll()
+  }
+
+  @Synchronized
   fun receive(context: Context, data: Map<String, String>) {
+    // Token deletion can fail offline. Drop even a generic alert for an old sign-in.
+    if (SignOutMark(context).isSet) return
+    val active = runCatching { SecureStore(context).loadSession()?.deviceId }.getOrNull() ?: return
+    if (data["device_id"]?.let { it != active } == true) return
     val tag = data["group_key"]?.takeIf { it.isNotEmpty() } ?: return
     if (data["kind"] == "resolved") {
       dismiss(context, tag, data["request_id"])
@@ -175,7 +185,7 @@ object PushNotifications {
   private fun build(
     context: Context, channel: String, seq: Long, data: Map<String, String>, words: AlertText,
   ): Notification {
-    val kind = data["kind"].takeIf { it == "finished" || it == "test" } ?: "needs_you"
+    val kind = data["kind"].takeIf { it == "finished" || it == "test" || it == "reminder" } ?: "needs_you"
     val generic = words.title(kind, data["computer"])
     // A test holds no text of a session, so the title of the app is complete.
     val text = if (kind == "test") null else decrypt(context, data["jwe"])

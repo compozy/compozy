@@ -72,7 +72,7 @@ brew install compozy/compozy/compozy
 npm install -g @compozy/cli
 ```
 
-The CLI runs on macOS, Linux, and Windows. The
+The CLI runs on macOS, Linux, and Windows (x64). The
 [installation guide](https://compozy.com/docs/getting-started/installation) covers installer
 flags, Linux packages, verification, and managed updates. To build a development binary from
 source, see [CONTRIBUTING.md](.github/CONTRIBUTING.md#building-from-source) (source builds run

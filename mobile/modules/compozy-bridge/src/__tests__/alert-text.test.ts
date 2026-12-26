@@ -7,7 +7,7 @@ const { alertTexts, withAlertTitles } = require("../../plugin/alertText") as {
 };
 
 // The kinds of `internal/remoteproto/push_relay.go` that show an alert.
-const KINDS = ["needs_you", "finished", "test"];
+const KINDS = ["needs_you", "finished", "reminder", "test"];
 
 describe("alert text of the native code", () => {
   test("every language has the title of each kind that the cloud names by key", () => {
@@ -36,6 +36,7 @@ describe("alert text of the native code", () => {
     for (const words of Object.values(alertTexts())) {
       expect(words.alert_needs_you_body).toBeTruthy();
       expect(words.alert_finished_body).toBeTruthy();
+      expect(words.alert_reminder_body).toBeTruthy();
     }
   });
 

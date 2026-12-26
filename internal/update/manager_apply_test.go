@@ -259,6 +259,28 @@ func TestManagerApplyRelease(t *testing.T) {
 		}
 	})
 
+	t.Run("Should preserve the installed clients' publication limits for a Windows executable", func(t *testing.T) {
+		t.Parallel()
+		publication, client := PublicationArtifactPolicy(), DefaultArtifactPolicy()
+		if publication.MaxArchiveBytes != 128<<20 || publication.MaxBinaryBytes != 256<<20 ||
+			publication.MaxArchiveBytes >= client.MaxArchiveBytes || publication.MaxBinaryBytes >= client.MaxBinaryBytes {
+			t.Fatalf("publication limits = %+v, client limits = %+v", publication, client)
+		}
+		program := []byte("windows program")
+		body := createTarGzBinary(t, "compozy.exe", program, 0o755)
+		path := filepath.Join(t.TempDir(), "compozy_windows_x86_64.tar.gz")
+		if err := os.WriteFile(path, body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		archive, binary, err := ValidateReleaseArchive(path, "compozy.exe", publication)
+		if err != nil || archive != int64(len(body)) || binary != int64(len(program)) {
+			t.Fatalf("sizes = %d and %d, err = %v", archive, binary, err)
+		}
+		if _, _, err := ValidateReleaseArchive(path, "compozy", publication); err == nil {
+			t.Fatal("accepted the wrong program")
+		}
+	})
+
 	t.Run("Should reject a binary outside the configured artifact policy before applying it", func(t *testing.T) {
 		t.Parallel()
 

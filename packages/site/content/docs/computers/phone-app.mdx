@@ -170,7 +170,14 @@ If the computer needs an update, the card directs you to answer there.
 The first answer wins. If someone answered on another device first, the card shows who answered,
 for example **Already answered on the computer**.
 
+If Compozy Cloud requires a newer phone app, update CompozyOS in the App Store or Google Play.
+The update notice names the phone app. A computer update message applies only to that computer.
+
 ## Notifications
+
+**Needs you** also sends a reminder when a session returns from **Later**. Tap the reminder to open the session.
+For an offline phone, the push provider can hold an alert until the request expires, up to 24 hours.
+Compozy Cloud keeps the encrypted payload for up to 10 minutes. Older computers request 10 minutes of provider delivery.
 
 The app asks for permission to send notifications after sign-in. A computer sends a notification
 when a session needs you. You can also turn on a notification when a turn finishes. The computer
@@ -248,7 +255,7 @@ your computers. If you lose the phone, revoke it.
   data. The next sign-in adds a new device. The app waits at most 10 seconds for Compozy Cloud.
   Without an answer, it still deletes the keys and the data, and the phone may still be in the device
   list. Revoke it then from another device. If you close the app during the sign-out, the next start
-  completes it.
+  completes it. The app also requests removal from the push provider and clears delivered alerts.
 - To remove a lost phone, revoke it from an admin device: **Settings → Account → Devices** in the
   desktop app, or `compozy remote devices revoke <device>` on a linked computer. A phone can also
   revoke other phones of the account, but not a computer or a browser.
