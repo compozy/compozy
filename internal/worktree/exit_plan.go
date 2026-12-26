@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -117,7 +118,8 @@ func (s *Service) readExitStatus(ctx context.Context, workspaceID, id string) (*
 	if _, err := s.capability.Check(ctx); err != nil {
 		return nil, ExitCommitScope{}, err
 	}
-	parsed, raw, stderr, err := s.readCheckoutStatus(ctx, item.Path)
+	preview := untrackedPreview{names: []string{}}
+	parsed, stderr, err := s.readCheckoutStatus(ctx, item.Path, preview.add)
 	var status Status
 	if err != nil {
 		status = s.statusReadFailure(*item, stderr, err)
@@ -128,8 +130,7 @@ func (s *Service) readExitStatus(ctx context.Context, workspaceID, id string) (*
 	if err != nil || status.ReadError != "" {
 		return saved, ExitCommitScope{}, err
 	}
-	scope, err := exitCommitScope(raw, saved)
-	return saved, scope, err
+	return saved, preview.commitScope(saved), nil
 }
 
 func (s *Service) remoteUnreadableExitPlan(
@@ -429,18 +430,30 @@ func (s *Service) readOriginRemoteURLs(ctx context.Context, path string) ([]stri
 	return remotes, nil
 }
 
-func exitCommitScope(stdout []byte, status *Status) (ExitCommitScope, error) {
-	untracked, err := ParseUntrackedStatusV2(stdout)
-	if err != nil {
-		return ExitCommitScope{}, refusal(ErrStatusUnreadable, err.Error())
+type untrackedPreview struct {
+	names []string
+	total int
+}
+
+// Keep the lexicographically first names even if Git changes the record order.
+func (p *untrackedPreview) add(path []byte) {
+	p.total++
+	if len(p.names) == exitUntrackedFileLimit {
+		if string(path) >= p.names[len(p.names)-1] {
+			return
+		}
+		p.names = p.names[:len(p.names)-1]
 	}
-	total := len(untracked)
-	if len(untracked) > exitUntrackedFileLimit {
-		untracked = untracked[:exitUntrackedFileLimit]
-	}
+	name := string(path)
+	index, _ := slices.BinarySearch(p.names, name)
+	p.names = slices.Insert(p.names, index, name)
+}
+
+func (p *untrackedPreview) commitScope(status *Status) ExitCommitScope {
+	truncated := p.total > len(p.names)
 	return ExitCommitScope{
 		ChangedFiles: valueOrZero(status.DirtyFiles), Insertions: valueOrZero(status.Insertions),
-		Deletions: valueOrZero(status.Deletions), UntrackedFiles: untracked,
-		UntrackedTotal: total, UntrackedTruncated: total > len(untracked), Complete: total <= len(untracked),
-	}, nil
+		Deletions: valueOrZero(status.Deletions), UntrackedFiles: p.names,
+		UntrackedTotal: p.total, UntrackedTruncated: truncated, Complete: !truncated,
+	}
 }

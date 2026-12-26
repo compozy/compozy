@@ -174,6 +174,20 @@ func TestServiceStatus(t *testing.T) {
 		}
 	})
 
+	t.Run("Should reject incomplete records after valid status headers", func(t *testing.T) {
+		t.Parallel()
+		for _, tail := range []string{"? incomplete", "2 R. N... new.txt\x00"} {
+			runner := &recordingGitRunner{responses: []gitResponse{{
+				stdout: []byte("# branch.oid abc\x00# branch.head topic\x00? valid.txt\x00" + tail),
+			}}}
+			service := NewService(newMemoryWorktreeStore(), runner)
+			status := service.collectStatus(t.Context(), statusTestWorktree())
+			if status.ReadError == "" || status.DirtyFiles != nil || status.Branch != nil {
+				t.Fatalf("incomplete status %q = %#v", tail, status)
+			}
+		}
+	})
+
 	t.Run("Should map malformed porcelain into read_error instead of returning a parser failure", func(t *testing.T) {
 		t.Parallel()
 		store := newMemoryWorktreeStore()

@@ -132,15 +132,41 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		content := []byte(strings.Repeat("dependency bytes", 512))
+		// The untracked status exceeds the command's buffered output limit.
+		f.git(item.Path, "config", "core.excludesFile", filepath.Join(item.Path, ".gitignore"))
+		f.git(item.Path, "config", "status.showUntrackedFiles", "no")
 		const files = 8192
+		name := func(index int) string { return fmt.Sprintf("file-%05d-%s", index, strings.Repeat("z", 128)) }
 		for index := range files {
 			if err := os.WriteFile(
-				filepath.Join(dependencies, fmt.Sprintf("file-%05d", index)),
+				filepath.Join(dependencies, name(index)),
 				content,
 				0o600,
 			); err != nil {
 				t.Fatal(err)
 			}
+		}
+		ctx := t.Context()
+		for _, refresh := range []bool{true, false} {
+			status, err := f.service.Status(ctx, f.workspace.ID, item.ID, refresh)
+			if err != nil || status.ReadError != "" || valueOrZero(status.DirtyFiles) != files ||
+				status.Branch == nil || *status.Branch != item.Branch || status.HeadSHA == nil || *status.HeadSHA == "" {
+				t.Fatalf("large status (refresh %t) = %#v, %v", refresh, status, err)
+			}
+		}
+		plan, err := f.service.ExitPlan(ctx, f.workspace.ID, item.ID)
+		if err != nil || plan.GlobalPauseCause != "" {
+			t.Fatalf("large plan = %#v, %v", plan, err)
+		}
+		scope := plan.CommitScope
+		if scope.ChangedFiles != files || scope.UntrackedTotal != files || !scope.UntrackedTruncated ||
+			scope.Complete || len(scope.UntrackedFiles) != exitUntrackedFileLimit ||
+			scope.UntrackedFiles[0] != "node_modules/"+name(0) {
+			t.Fatalf("large scope = %#v", scope)
+		}
+		risk, refusal, err := f.service.PreviewRemoval(ctx, f.workspace.ID, RemovalTarget{Ref: item.ID}, false)
+		if !errors.Is(err, ErrDirtyRequiresForce) || refusal == nil || risk.ChangedFiles != files {
+			t.Fatalf("large removal preview = %#v, %#v, %v", risk, refusal, err)
 		}
 		started := time.Now()
 		if refusal, err := f.service.Remove(t.Context(), f.workspace.ID, item.ID, true); err != nil || refusal != nil {
@@ -152,7 +178,7 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 			files,
 			files*len(content),
 		)
-		staged := filepath.Join(f.worktreesRoot, trashDirectory, item.ID, "node_modules", "file-00000")
+		staged := filepath.Join(f.worktreesRoot, trashDirectory, item.ID, "node_modules", name(0))
 		assertFileContent(t, staged, string(content))
 		if listing := f.git(f.workspace.Root, "worktree", "list", "--porcelain"); strings.Contains(listing, item.Path) {
 			t.Fatalf("registration remains: %s", listing)

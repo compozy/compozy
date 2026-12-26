@@ -79,7 +79,7 @@ func (s *Service) saveCheckoutStatus(ctx context.Context, item Worktree, status 
 // collectStatus reads the checkout's Git status without persisting it. A Git
 // read failure is reported through ReadError so callers keep one result shape.
 func (s *Service) collectStatus(ctx context.Context, item Worktree) Status {
-	parsed, _, stderr, err := s.readCheckoutStatus(ctx, item.Path)
+	parsed, stderr, err := s.readCheckoutStatus(ctx, item.Path, nil)
 	if err != nil {
 		return s.statusReadFailure(item, stderr, err)
 	}
@@ -132,24 +132,23 @@ func (s *Service) statusFromSnapshot(ctx context.Context, item Worktree, parsed 
 	}
 }
 
-// Use one file count for the status cache and the exit plan. Return the same
-// records to the plan so it can name each file without another Git read.
-func (s *Service) readCheckoutStatus(ctx context.Context, path string) (GitStatus, []byte, []byte, error) {
-	stdout, stderr, err := s.runner.Run(
-		ctx, path, "status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z",
+// Count every file in a single status stream. Only the exit plan needs names.
+func (s *Service) readCheckoutStatus(
+	ctx context.Context, path string, untracked func([]byte),
+) (GitStatus, []byte, error) {
+	decoder := statusV2Decoder{untracked: untracked}
+	stderr, err := s.readGitRecordsWithStderr(
+		ctx, path, decoder.record, "status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z",
 	)
 	if err != nil {
-		return GitStatus{}, nil, stderr, err
+		return GitStatus{}, stderr, err
 	}
-	if len(stdout) >= maxGitOutputBytes {
-		return GitStatus{}, nil, stderr, errors.New("worktree: Git status exceeds the output limit")
-	}
-	status, err := ParseStatusV2(stdout)
-	return status, stdout, stderr, err
+	status, err := decoder.finish()
+	return status, stderr, err
 }
 
 func (s *Service) readCurrentGitStatus(ctx context.Context, path string) (GitStatus, error) {
-	status, _, stderr, err := s.readCheckoutStatus(ctx, path)
+	status, stderr, err := s.readCheckoutStatus(ctx, path, nil)
 	if err != nil {
 		return GitStatus{}, refusal(ErrStatusUnreadable, exitCommandOutput(nil, stderr, err))
 	}

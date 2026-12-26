@@ -244,16 +244,23 @@ func TestExitPlan(t *testing.T) {
 	t.Run("Should bound named untracked scope without counting ignored entries", func(t *testing.T) {
 		t.Parallel()
 		var fixture strings.Builder
-		for index := range exitUntrackedFileLimit + 5 {
+		fixture.WriteString("# branch.oid abc\x00# branch.head topic\x00")
+		for index := exitUntrackedFileLimit + 4; index >= 0; index-- {
 			fmt.Fprintf(&fixture, "? file-%03d.txt\x00", index)
 		}
-		fixture.WriteString("! ignored.txt\x00")
-		scope, err := exitCommitScope([]byte(fixture.String()), &Status{})
-		if err != nil {
-			t.Fatalf("exitCommitScope() error = %v", err)
+		fixture.WriteString("! ignored.txt\x002 R. N... renamed.txt\x00? 000-old-name\x00")
+		runner := &recordingGitRunner{responses: []gitResponse{{stdout: []byte(fixture.String())}}}
+		service := NewService(newMemoryWorktreeStore(), runner)
+		var preview untrackedPreview
+		parsed, _, err := service.readCheckoutStatus(t.Context(), "/repo", preview.add)
+		if err != nil || parsed.DirtyFiles != exitUntrackedFileLimit+6 {
+			t.Fatalf("readCheckoutStatus() = %#v, %v", parsed, err)
 		}
+		scope := preview.commitScope(&Status{DirtyFiles: &parsed.DirtyFiles})
 		if len(scope.UntrackedFiles) != exitUntrackedFileLimit || scope.UntrackedTotal != exitUntrackedFileLimit+5 ||
-			!scope.UntrackedTruncated || strings.Contains(strings.Join(scope.UntrackedFiles, "\n"), "ignored.txt") {
+			!scope.UntrackedTruncated || scope.Complete || scope.UntrackedFiles[0] != "file-000.txt" ||
+			scope.UntrackedFiles[exitUntrackedFileLimit-1] != fmt.Sprintf("file-%03d.txt", exitUntrackedFileLimit-1) ||
+			strings.Contains(strings.Join(scope.UntrackedFiles, "\n"), "ignored.txt") {
 			t.Fatalf("scope = %#v, want bounded non-ignored names", scope)
 		}
 	})

@@ -111,7 +111,9 @@ Run one action from the current plan:
     compozy worktree pr <ref> --title "Title" --body "Body" --base main --draft -o json
 
 The default commit stages the whole worktree with `git add -A`; Git ignore rules remain authoritative.
-The untracked preview can be truncated and is informational, never a reviewed allowlist.
+Status and the exit plan count individual untracked files, including files in new directories.
+The plan lists up to 200 paths. Read `untracked_total` for the full count.
+Use the preview for information only. It does not restrict the files in the commit.
 For selective delivery, read and review an explicit scope first:
 
     compozy worktree exit <ref> --include src/change.go --include docs/change.md -o json
