@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/fileutil"
@@ -601,6 +602,59 @@ func TestConditionalApply(t *testing.T) {
 		}
 		if info, err := os.Stat(script); err != nil || info.Mode()&0o100 == 0 {
 			t.Fatalf("script mode = %v, %v", info, err)
+		}
+	})
+}
+
+// This test measures the Git process output through a wrapper on PATH.
+func TestCheckpointAttributeInventory(t *testing.T) {
+	t.Run("Should limit attribute output to defined rules in directory order", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("the wrapper is a shell script")
+		}
+		f := newFixture(t)
+		for i := range 64 {
+			f.write(fmt.Sprintf("dir%02d/file", i), "plain")
+		}
+		f.write(".gitattributes", "text.txt text eol=crlf\n*.bin -text custom=value\n")
+		f.write("text.txt", "original\r\n")
+		f.write("raw.bin", "raw")
+		f.commit()
+		git, err := exec.LookPath("git")
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		wrapper := fmt.Sprintf(`#!/bin/sh
+case " $* " in *" check-attr "*)
+	cat > '%[1]s/input' || exit 1
+	'%[2]s' "$@" < '%[1]s/input' > '%[1]s/output' || exit 1
+	exec cat '%[1]s/output' ;;
+esac
+exec '%[2]s' "$@"
+`, dir, git)
+		if err := os.WriteFile(filepath.Join(dir, "git"), []byte(wrapper), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		base := f.capture("")
+		input, err := os.ReadFile(filepath.Join(dir, "input"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		names := strings.Split(strings.TrimSuffix(string(input), "\x00"), "\x00")
+		if len(names) != 67 || !slices.IsSorted(names) {
+			t.Fatalf("unexpected inventory order: %q", names)
+		}
+		output, err := os.ReadFile(filepath.Join(dir, "output"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(output), "unspecified") {
+			t.Fatal("Git emitted records for absent attributes")
+		}
+		if got := f.git(f.store.shadow(f.root).dir, "show", base.RefName+":text.txt"); got != "original\r" {
+			t.Fatalf("checkpoint normalized the original bytes: %q", got)
 		}
 	})
 }

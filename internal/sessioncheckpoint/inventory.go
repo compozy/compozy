@@ -58,51 +58,6 @@ func (c checkout) trustsIndex(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// Git status compares normalized data. Check the original bytes when attributes can change a blob.
-func (c checkout) verificationPaths(
-	ctx context.Context,
-	tracked map[string]treeEntry,
-	trust bool,
-) (map[string]bool, error) {
-	verify := make(map[string]bool)
-	if len(tracked) == 0 {
-		return verify, nil
-	}
-	var names strings.Builder
-	for name, entry := range tracked {
-		if entry.oid == "" || entry.mode == gitlink {
-			continue
-		}
-		if !trust {
-			verify[name] = true
-			continue
-		}
-		names.WriteString(name)
-		names.WriteByte(0)
-	}
-	if names.Len() == 0 {
-		return verify, nil
-	}
-	out, err := c.source.input(ctx, strings.NewReader(names.String()), "check-attr", "-z", "--stdin",
-		"text", "eol", "crlf", "ident", "filter", "working-tree-encoding")
-	if err != nil {
-		return nil, err
-	}
-	for data := string(out); data != ""; {
-		name, rest, _ := strings.Cut(data, "\x00")
-		_, rest, _ = strings.Cut(rest, "\x00")
-		value, tail, ok := strings.Cut(rest, "\x00")
-		if !ok {
-			return nil, errors.New("incomplete checkpoint attributes")
-		}
-		if value != "unset" && value != "unspecified" {
-			verify[name] = true
-		}
-		data = tail
-	}
-	return verify, nil
-}
-
 func localPath(name string) (string, error) {
 	local, err := filepath.Localize(name)
 	if err != nil || name == "." || !utf8.ValidString(name) || strings.ContainsAny(name, "\x00\\") {
@@ -149,7 +104,8 @@ func (c checkout) inventory(
 		}
 		files.entries[name] = entry
 	}
-	verify, err := c.verificationPaths(ctx, files.entries, inputs.trustIndex)
+	names := slices.Sorted(maps.Keys(files.entries))
+	verify, err := c.verificationPaths(ctx, names, files.entries, inputs.trustIndex)
 	if err != nil {
 		return files, nil, nil, err
 	}
@@ -157,7 +113,7 @@ func (c checkout) inventory(
 	if err != nil {
 		return files, nil, nil, err
 	}
-	skipped, err := files.inspect(ctx, root, opts.MaxUntrackedFileBytes, verify, inputs.checkMode)
+	skipped, err := files.inspect(ctx, root, names, opts.MaxUntrackedFileBytes, verify, inputs.checkMode)
 	if err := errors.Join(err, root.Close()); err != nil {
 		return files, nil, nil, err
 	}
@@ -168,6 +124,7 @@ func (c checkout) inventory(
 func (files *inventory) inspect(
 	ctx context.Context,
 	root *os.Root,
+	names []string,
 	limit int64,
 	verify map[string]bool,
 	checkMode bool,
@@ -177,7 +134,7 @@ func (files *inventory) inspect(
 	}
 	skipped := make(map[string]bool)
 	dirs := map[string]bool{".": true}
-	for _, name := range slices.Sorted(maps.Keys(files.entries)) {
+	for _, name := range names {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}

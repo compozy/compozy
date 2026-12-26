@@ -140,6 +140,20 @@ func (f fixture) restore(plan RestorePlan) {
 
 func TestStore(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve attribute triples across arbitrary pipe boundaries", func(t *testing.T) {
+		t.Parallel()
+		out := attributeWriter{verify: make(map[string]bool)}
+		data := "a\x00text\x00unset\x00b\x00custom\x00set\x00dir/c\x00working-tree-encoding\x00UTF-16\x00"
+		for i := range len(data) {
+			if n, err := out.Write([]byte{data[i]}); err != nil || n != 1 {
+				t.Fatalf("attribute write = %d, %v", n, err)
+			}
+		}
+		if len(out.verify) != 1 || !out.verify["dir/c"] {
+			t.Fatalf("raw byte checks = %v", out.verify)
+		}
+	})
+
 	t.Run("Should reuse a staged deletion and refresh the tree when the file returns", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
