@@ -7,6 +7,258 @@ import (
 	"time"
 )
 
+// JobReadStatus is a daemon API value.
+type JobReadStatus struct {
+	OccurrenceID     string            `json:"occurrence_id"`
+	CheckedAt        time.Time         `json:"checked_at"`
+	VerifiedAt       *time.Time        `json:"verified_at,omitempty"`
+	ReadStatus       string            `json:"read_status"`
+	ErrorCode        string            `json:"error_code,omitempty"`
+	UnsatisfiedReads []UnsatisfiedRead `json:"unsatisfied_reads"`
+}
+
+// JobResponse is a daemon API value.
+type JobResponse struct {
+	Job JobPayload `json:"job"`
+}
+
+// JobSource is a daemon API value.
+type JobSource string
+
+// JobTaskConfig is a daemon API value.
+type JobTaskConfig struct {
+	Title       string            `json:"title,omitempty"`
+	Description string            `json:"description,omitempty"`
+	Owner       *JobTaskOwnership `json:"owner,omitempty"`
+}
+
+// JobTaskOwnership is a daemon API value.
+type JobTaskOwnership struct {
+	Kind string `json:"kind,omitempty"`
+	Ref  string `json:"ref,omitempty"`
+}
+
+// JobsResponse is a daemon API value.
+type JobsResponse struct {
+	Jobs []JobPayload             `json:"jobs"`
+	Page CountedCursorPagePayload `json:"page"`
+}
+
+// Journal is a daemon API value.
+type Journal struct {
+	Row   SessionMove                `json:"row"`
+	Facts ComputerMoveStatusResponse `json:"facts"`
+}
+
+// JournalDetail is a daemon API value.
+type JournalDetail struct {
+	Action     string `json:"action,omitempty"`
+	TargetRole string `json:"target_role,omitempty"`
+	TargetName string `json:"target_name,omitempty"`
+}
+
+// JournalEntry is a daemon API value.
+type JournalEntry struct {
+	WorkspaceID string         `json:"workspace_id,omitempty"`
+	ActorKind   ActorKind      `json:"actor_kind,omitempty"`
+	ActorLabel  string         `json:"actor_label,omitempty"`
+	SessionID   string         `json:"session_id,omitempty"`
+	TabTitle    string         `json:"tab_title,omitempty"`
+	DurationMS  int64          `json:"duration_ms,omitempty"`
+	Detail      *JournalDetail `json:"detail,omitempty"`
+	Outcome     ActionOutcome  `json:"outcome,omitempty"`
+	ErrorCode   ErrorCode      `json:"error_code,omitempty"`
+	ID          string         `json:"id"`
+	TabID       string         `json:"tab_id"`
+	Kind        string         `json:"kind"`
+	Summary     string         `json:"summary"`
+	URL         string         `json:"url"`
+	ArtifactID  string         `json:"artifact_id"`
+	CreatedAt   time.Time      `json:"created_at"`
+}
+
+// JournalFacet is a daemon API value.
+type JournalFacet struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+	Count int    `json:"count"`
+}
+
+// JournalFacets is a daemon API value.
+type JournalFacets struct {
+	Total    int            `json:"total,omitempty"`
+	Outcomes []JournalFacet `json:"outcomes"`
+	Tabs     []JournalFacet `json:"tabs"`
+	Sessions []JournalFacet `json:"sessions"`
+	Kinds    []JournalFacet `json:"kinds"`
+	Actors   []JournalFacet `json:"actors"`
+}
+
+// JournalPage is a daemon API value.
+type JournalPage struct {
+	Entries    []JournalEntry `json:"entries"`
+	NextCursor string         `json:"next_cursor"`
+}
+
+// Kind is a daemon API value.
+type Kind string
+
+// KindDescriptor is a daemon API value.
+type KindDescriptor struct {
+	Kind         string          `json:"kind"`
+	Extension    string          `json:"extension"`
+	Title        string          `json:"title"`
+	Description  string          `json:"description,omitempty"`
+	ParamsSchema json.RawMessage `json:"params_schema,omitempty"`
+}
+
+// LineageKind is a daemon API value.
+type LineageKind string
+
+// List is a daemon API value.
+type List struct {
+	Executions []Record `json:"executions"`
+	Page       Page     `json:"page"`
+}
+
+// LocalComputer is a daemon API value.
+type LocalComputer struct {
+	RunAgents           bool `json:"run_agents"`
+	LoadBalancing       bool `json:"load_balancing"`
+	LoadBalancingWeight int  `json:"load_balancing_weight"`
+}
+
+// LogEntry is a daemon API value.
+type LogEntry struct {
+	Source     string    `json:"source,omitempty"`
+	Line       int       `json:"line,omitempty"`
+	Column     int       `json:"column,omitempty"`
+	Stack      string    `json:"stack,omitempty"`
+	Seq        uint64    `json:"seq"`
+	Timestamp  time.Time `json:"timestamp"`
+	Kind       string    `json:"kind"`
+	Level      string    `json:"level,omitempty"`
+	Text       string    `json:"text,omitempty"`
+	Method     string    `json:"method,omitempty"`
+	URL        string    `json:"url,omitempty"`
+	Status     int       `json:"status,omitempty"`
+	Failed     bool      `json:"failed,omitempty"`
+	ErrorText  string    `json:"error_text,omitempty"`
+	DurationMS int64     `json:"duration_ms,omitempty"`
+}
+
+// LogEventPayload is a daemon API value.
+type LogEventPayload struct {
+	ID                   string          `json:"id"`
+	ProfileID            string          `json:"profile_id"`
+	ProfileName          string          `json:"profile_name"`
+	ProfileColor         string          `json:"profile_color"`
+	ProfileIcon          string          `json:"profile_icon,omitempty"`
+	ProfileEmoji         string          `json:"profile_emoji,omitempty"`
+	ProfileArchived      bool            `json:"profile_archived"`
+	SessionID            string          `json:"session_id"`
+	WorkspaceID          string          `json:"workspace_id,omitempty"`
+	Type                 string          `json:"type"`
+	AgentName            string          `json:"agent_name"`
+	Provider             string          `json:"provider,omitempty"`
+	Component            string          `json:"component,omitempty"`
+	Outcome              string          `json:"outcome,omitempty"`
+	Content              json.RawMessage `json:"content,omitempty"`
+	WorktreeID           string          `json:"worktree_id,omitempty"`
+	TaskID               string          `json:"task_id,omitempty"`
+	RunID                string          `json:"run_id,omitempty"`
+	Generation           int64           `json:"generation,omitzero"`
+	WorkflowID           string          `json:"workflow_id,omitempty"`
+	ClaimTokenHash       string          `json:"claim_token_hash,omitempty"`
+	LeaseUntil           *time.Time      `json:"lease_until,omitempty"`
+	CoordinatorSessionID string          `json:"coordinator_session_id,omitempty"`
+	SchedulerReason      string          `json:"scheduler_reason,omitempty"`
+	HookEvent            string          `json:"hook_event,omitempty"`
+	HookName             string          `json:"hook_name,omitempty"`
+	ActorKind            string          `json:"actor_kind,omitempty"`
+	ActorID              string          `json:"actor_id,omitempty"`
+	ReleaseReason        string          `json:"release_reason,omitempty"`
+	ParentSessionID      string          `json:"parent_session_id,omitempty"`
+	RootSessionID        string          `json:"root_session_id,omitempty"`
+	SpawnDepth           int             `json:"spawn_depth"`
+	Summary              string          `json:"summary,omitempty"`
+	Timestamp            time.Time       `json:"timestamp"`
+}
+
+// LogTailStatusPayload is a daemon API value.
+type LogTailStatusPayload struct {
+	Available bool   `json:"available"`
+	Status    string `json:"status"`
+}
+
+// LoginCompletedBy is a daemon API value.
+type LoginCompletedBy string
+
+// LoginImportAvailability is a daemon API value.
+type LoginImportAvailability string
+
+// LoginImportDestination is a daemon API value.
+type LoginImportDestination struct {
+	BrowserProfile string       `json:"browser_profile"`
+	Runtime        LoginRuntime `json:"runtime"`
+}
+
+// LoginImportFailure is a daemon API value.
+type LoginImportFailure struct {
+	Code    ErrorCode `json:"code"`
+	Message string    `json:"message"`
+}
+
+// LoginImportOperation is a daemon API value.
+type LoginImportOperation struct {
+	OperationID string              `json:"operation_id"`
+	Result      OperationResult     `json:"result"`
+	Error       *LoginImportFailure `json:"error,omitempty"`
+}
+
+// LoginImportProfile is a daemon API value.
+type LoginImportProfile struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	LastUsed bool   `json:"last_used"`
+}
+
+// LoginImportProfiles is a daemon API value.
+type LoginImportProfiles struct {
+	SourceProfiles []LoginImportProfile `json:"source_profiles"`
+}
+
+// LoginImportRemoval is a daemon API value.
+type LoginImportRemoval struct {
+	RemovedSites        int                      `json:"removed_sites"`
+	WaitingDestinations []LoginImportDestination `json:"waiting_destinations"`
+	FailedDestinations  []LoginImportDestination `json:"failed_destinations"`
+}
+
+// LoginImportRequest is a daemon API value.
+type LoginImportRequest struct {
+	Source          string                  `json:"source,omitempty"`
+	SourceProfile   string                  `json:"source_profile"`
+	Sites           []string                `json:"sites,omitzero"`
+	KeepInSync      *bool                   `json:"keep_in_sync,omitempty"`
+	PromptAnnounced bool                    `json:"prompt_announced,omitempty"`
+	LoginRequest    *LoginImportRequestLink `json:"login_request,omitempty"`
+}
+
+// LoginImportRequestLink is a daemon API value.
+type LoginImportRequestLink struct {
+	WorkspaceID string `json:"workspace_id"`
+	TabID       string `json:"tab_id"`
+	RequestID   string `json:"request_id"`
+}
+
+// LoginImportSite is a daemon API value.
+type LoginImportSite struct {
+	Site        string `json:"site"`
+	CookieCount int    `json:"cookie_count"`
+	Selected    bool   `json:"selected"`
+}
+
 // LoginImportSites is a daemon API value.
 type LoginImportSites struct {
 	Sites []LoginImportSite `json:"sites"`
@@ -195,255 +447,4 @@ type LoopCatalogAggregateEntryPayload struct {
 	LastRun       *LoopCatalogLastRunPayload  `json:"last_run,omitzero"`
 	Aggregate30d  LoopCatalogAggregatePayload `json:"aggregate_30d"`
 	SuccessRate30 float64                     `json:"success_rate_30d"`
-}
-
-// LoopCatalogAggregatePayload is a daemon API value.
-type LoopCatalogAggregatePayload struct {
-	Runs      int `json:"runs"`
-	Succeeded int `json:"succeeded"`
-	Failed    int `json:"failed"`
-}
-
-// LoopCatalogBatchResponse is a daemon API value.
-type LoopCatalogBatchResponse struct {
-	Entries   []LoopCatalogAggregateEntryPayload `json:"entries"`
-	Errors    []LoopCatalogWorkspaceError        `json:"errors"`
-	Truncated bool                               `json:"truncated"`
-}
-
-// LoopCatalogEntryPayload is a daemon API value.
-type LoopCatalogEntryPayload struct {
-	WorkspaceID   string                      `json:"workspace_id,omitempty"`
-	Name          string                      `json:"name"`
-	Version       int                         `json:"version"`
-	Description   string                      `json:"description,omitempty"`
-	Source        LoopSource                  `json:"source"`
-	Catalog       LoopCatalogResourceSpec     `json:"catalog"`
-	Inputs        map[string]LoopInput        `json:"inputs,omitempty"`
-	Start         []LoopStartBinding          `json:"start,omitempty"`
-	Contract      LoopContract                `json:"contract"`
-	LastRun       *LoopCatalogLastRunPayload  `json:"last_run,omitzero"`
-	Aggregate30d  LoopCatalogAggregatePayload `json:"aggregate_30d"`
-	SuccessRate30 float64                     `json:"success_rate_30d"`
-}
-
-// LoopCatalogFacetsPayload is a daemon API value.
-type LoopCatalogFacetsPayload struct {
-	Kinds      map[string]int `json:"kinds"`
-	Categories map[string]int `json:"categories"`
-	Statuses   map[string]int `json:"statuses"`
-}
-
-// LoopCatalogLastRunPayload is a daemon API value.
-type LoopCatalogLastRunPayload struct {
-	ID             string        `json:"id"`
-	Status         LoopRunStatus `json:"status"`
-	BestGeneration *int64        `json:"best_generation,omitzero"`
-	BestScore      *float64      `json:"best_score,omitzero"`
-	CreatedAt      time.Time     `json:"created_at"`
-}
-
-// LoopCatalogResourceSpec is a daemon API value.
-type LoopCatalogResourceSpec struct {
-	UseWhen  string   `json:"use_when,omitempty"`
-	Keywords []string `json:"keywords,omitempty"`
-	Category string   `json:"category,omitempty"`
-}
-
-// LoopCatalogSourcePayload is a daemon API value.
-type LoopCatalogSourcePayload struct {
-	Kind  LoopSource `json:"kind"`
-	Layer string     `json:"layer"`
-}
-
-// LoopCatalogWorkspaceError is a daemon API value.
-type LoopCatalogWorkspaceError struct {
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	Code        string `json:"code"`
-	Message     string `json:"message"`
-}
-
-// LoopCompletionState is a daemon API value.
-type LoopCompletionState string
-
-// LoopConfig is a daemon API value.
-type LoopConfig struct {
-	HumanGateEnabled  *bool                  `json:"human_gate_enabled,omitzero"`
-	ReattemptStrategy *LoopReattemptStrategy `json:"reattempt_strategy,omitzero"`
-	EnabledChecks     json.RawMessage        `json:"enabled_checks_json,omitempty"`
-	IterationCap      *int                   `json:"iteration_cap,omitzero"`
-	BudgetTokens      *int                   `json:"budget_tokens,omitzero"`
-	BudgetWallSec     *int                   `json:"budget_wall_sec,omitzero"`
-	BudgetOnExceeded  *LoopBudgetExceeded    `json:"budget_on_exceeded,omitzero"`
-	NoProgressWindow  *int                   `json:"no_progress_window,omitzero"`
-	FanOutWidth       *int                   `json:"fan_out_width,omitzero"`
-	GateMaxRevisions  *int                   `json:"gate_max_revisions,omitzero"`
-	RuntimeDefaults   *LoopRuntimeDefaults   `json:"runtime_defaults,omitzero"`
-	RuntimeRules      []LoopRuntimeRule      `json:"runtime_rules,omitempty"`
-	Environment       *LoopEnvironment       `json:"environment,omitzero"`
-}
-
-// LoopConfigResponse is a daemon API value.
-type LoopConfigResponse struct {
-	Config          *LoopConfig         `json:"config"`
-	EffectiveConfig LoopEffectiveConfig `json:"effective_config"`
-}
-
-// LoopContract is a daemon API value.
-type LoopContract struct {
-	Goal             string               `json:"goal"`
-	DefinitionOfDone string               `json:"definition_of_done"`
-	Constraints      []string             `json:"constraints,omitempty"`
-	Boundaries       []string             `json:"boundaries,omitempty"`
-	StopWhen         StopWhenSpec         `json:"stop_when,omitzero"`
-	Verification     []LoopGateCriterion  `json:"verification,omitempty"`
-	OnResult         map[string]any       `json:"on_result,omitempty"`
-	TerminalStates   []string             `json:"terminal_states,omitempty"`
-	IterationCap     int                  `json:"iteration_cap"`
-	NoProgress       LoopNoProgress       `json:"no_progress"`
-	Budget           LoopBudget           `json:"budget"`
-	RuntimeDefaults  *LoopRuntimeDefaults `json:"runtime_defaults,omitzero"`
-	RuntimeRules     []LoopRuntimeRule    `json:"runtime_rules,omitempty"`
-	OnDone           []LoopEffectSpec     `json:"on_done,omitempty"`
-	OnNoOp           []LoopEffectSpec     `json:"on_noop,omitempty"`
-	OnBlocked        []LoopEffectSpec     `json:"on_blocked,omitempty"`
-	OnFailed         []LoopEffectSpec     `json:"on_failed,omitempty"`
-	OnExhausted      []LoopEffectSpec     `json:"on_exhausted,omitempty"`
-	OnStalled        []LoopEffectSpec     `json:"on_stalled,omitempty"`
-	OnCanceled       []LoopEffectSpec     `json:"on_canceled,omitempty"`
-}
-
-// LoopControlProvenancePayload is a daemon API value.
-type LoopControlProvenancePayload struct {
-	ActorKind   string    `json:"actor_kind"`
-	ActorID     string    `json:"actor_id"`
-	Reason      string    `json:"reason,omitempty"`
-	RuleID      string    `json:"rule_id,omitempty"`
-	RequestedAt time.Time `json:"requested_at"`
-}
-
-// LoopDefinitionDocument is a daemon API value.
-// LoopDefinitionDocument preserves its custom JSON wire representation.
-type LoopDefinitionDocument = json.RawMessage
-
-// LoopDefinitionPayload is a daemon API value.
-type LoopDefinitionPayload struct {
-	Name               string                       `json:"name"`
-	Version            int                          `json:"version"`
-	Description        string                       `json:"description,omitempty"`
-	Source             LoopSource                   `json:"source"`
-	Catalog            LoopCatalogResourceSpec      `json:"catalog"`
-	Definition         LoopDefinitionDocument       `json:"definition"`
-	EffectiveConfig    *LoopEffectiveConfig         `json:"effective_config,omitzero"`
-	EffectiveLifecycle *LoopResolvedLifecycleConfig `json:"effective_lifecycle,omitzero"`
-}
-
-// LoopDiffEndpoint is a daemon API value.
-type LoopDiffEndpoint struct {
-	RunID      string        `json:"run_id"`
-	Generation int64         `json:"generation"`
-	Status     LoopRunStatus `json:"status"`
-	AsOf       bool          `json:"as_of,omitzero"`
-}
-
-// LoopDiffInputRow is a daemon API value.
-type LoopDiffInputRow struct {
-	Key     string        `json:"key"`
-	Base    LoopDiffValue `json:"base"`
-	Against LoopDiffValue `json:"against"`
-}
-
-// LoopDiffNodeRow is a daemon API value.
-type LoopDiffNodeRow struct {
-	NodeID    string        `json:"node_id"`
-	ItemIndex int           `json:"item_index,omitzero"`
-	Change    string        `json:"change"`
-	Base      LoopDiffValue `json:"base,omitzero"`
-	Against   LoopDiffValue `json:"against,omitzero"`
-	Cause     string        `json:"cause,omitempty"`
-}
-
-// LoopDiffResponse is a daemon API value.
-type LoopDiffResponse struct {
-	Kind                 string               `json:"kind"`
-	Base                 LoopDiffEndpoint     `json:"base"`
-	Against              LoopDiffEndpoint     `json:"against"`
-	Inputs               []LoopDiffInputRow   `json:"inputs"`
-	Nodes                []LoopDiffNodeRow    `json:"nodes"`
-	Terminal             *LoopDiffTerminalRow `json:"terminal,omitzero"`
-	DefinitionDivergence bool                 `json:"definition_divergence,omitzero"`
-}
-
-// LoopDiffTerminalRow is a daemon API value.
-type LoopDiffTerminalRow struct {
-	Base    LoopRunStatus `json:"base"`
-	Against LoopRunStatus `json:"against"`
-}
-
-// LoopDiffValue is a daemon API value.
-type LoopDiffValue struct {
-	Inline json.RawMessage `json:"inline,omitempty"`
-	Size   int             `json:"size,omitzero"`
-	Hash   string          `json:"hash,omitempty"`
-}
-
-// LoopEffectSpec is a daemon API value.
-type LoopEffectSpec struct {
-	Emit *LoopEmitSpec  `json:"emit,omitzero"`
-	Tool string         `json:"tool,omitempty"`
-	With map[string]any `json:"with,omitempty"`
-}
-
-// LoopEffectiveConfig is a daemon API value.
-type LoopEffectiveConfig struct {
-	HumanGateEnabled   bool                  `json:"human_gate_enabled"`
-	ReattemptStrategy  LoopReattemptStrategy `json:"reattempt_strategy"`
-	EnabledChecks      json.RawMessage       `json:"enabled_checks_json"`
-	IterationCap       int                   `json:"iteration_cap"`
-	BudgetTokens       int                   `json:"budget_tokens"`
-	BudgetWallSec      int                   `json:"budget_wall_sec"`
-	BudgetOnExceeded   LoopBudgetExceeded    `json:"budget_on_exceeded"`
-	NoProgressWindow   int                   `json:"no_progress_window"`
-	FanOutWidth        int                   `json:"fan_out_width"`
-	GateMaxRevisions   int                   `json:"gate_max_revisions"`
-	RuntimeDefaults    LoopRuntimeDefaults   `json:"runtime_defaults"`
-	RuntimeRules       []LoopRuntimeRule     `json:"runtime_rules"`
-	RunRuntimeRules    []LoopRuntimeRule     `json:"run_runtime_rules,omitempty"`
-	Environment        LoopEnvironment       `json:"environment"`
-	RequestExpireAfter string                `json:"request_expire_after"`
-	Sources            map[string]string     `json:"sources,omitempty"`
-}
-
-// LoopEmitSpec is a daemon API value.
-type LoopEmitSpec struct {
-	Kind    string         `json:"kind"`
-	Payload map[string]any `json:"payload,omitempty"`
-}
-
-// LoopEnvironment is a daemon API value.
-type LoopEnvironment struct {
-	Mode        LoopEnvironmentMode `json:"mode"`
-	WorktreeRef string              `json:"worktree_ref,omitempty"`
-	Directory   string              `json:"directory,omitempty"`
-}
-
-// LoopEnvironmentMode is a daemon API value.
-type LoopEnvironmentMode string
-
-// LoopExecutionHealthPayload is a daemon API value.
-type LoopExecutionHealthPayload struct {
-	Status                 string                      `json:"status"`
-	QueueDepthTotal        int                         `json:"queue_depth_total"`
-	OldestQueuedAt         *time.Time                  `json:"oldest_queued_at,omitempty"`
-	OldestQueueAgeMilli    int64                       `json:"oldest_queue_age_ms"`
-	ActiveExecutions       int                         `json:"active_executions"`
-	ActiveOrphanExecutions int                         `json:"active_orphan_executions"`
-	StuckExecutions        []StuckLoopExecutionPayload `json:"stuck_executions,omitempty"`
-	ByStatus               map[string]int              `json:"by_status,omitempty"`
-}
-
-// LoopForkRef is a daemon API value.
-type LoopForkRef struct {
-	RunID      string `json:"run_id"`
-	Generation int64  `json:"generation"`
 }

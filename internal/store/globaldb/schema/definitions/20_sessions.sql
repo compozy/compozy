@@ -112,6 +112,7 @@ CREATE TABLE sessions (
 		-- Manual order of the Pinned section: the smallest position leads, and a new pin takes
 		-- one below the current smallest. Pin sets it and unpin clears it with pinned_at.
 		pin_position INTEGER,
+		pending_credential_count INTEGER NOT NULL DEFAULT 0 CHECK (pending_credential_count >= 0),
 		FOREIGN KEY (workspace_id, worktree_id)
 			REFERENCES worktrees(workspace_id, id),
 		CHECK ((scope = 'workspace') = (workspace_id <> '')),
@@ -232,7 +233,7 @@ CREATE INDEX idx_sessions_global_catalog_activity
 CREATE INDEX idx_sessions_global_catalog_attention
  ON sessions(archived_at, (CASE
  WHEN (stop_verification_failed = 1 AND state <> 'stopped')
- OR pending_permission_count > 0 OR pending_clarify_count > 0
+ OR pending_credential_count > 0 OR pending_permission_count > 0 OR pending_clarify_count > 0
  OR (trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure') AND state <> 'stopped')
  OR (state = 'stopped' AND trim(COALESCE(failure_kind, '')) <> '' AND trim(COALESCE(failure_kind, '')) <> 'cancellation'
  AND failure_seen_at IS NULL)
@@ -275,7 +276,7 @@ CREATE INDEX idx_sessions_global_catalog_navigator
  WHEN stop_verification_failed = 1 AND state <> 'stopped' THEN 0
  WHEN state = 'stopped' AND trim(COALESCE(failure_kind, '')) NOT IN ('', 'cancellation')
  THEN (CASE WHEN failure_seen_at IS NULL OR later_returned_at IS NOT NULL THEN 0 ELSE 3 END)
- WHEN pending_permission_count > 0 OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure') THEN 0
+ WHEN pending_credential_count > 0 OR pending_permission_count > 0 OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure') THEN 0
  WHEN pending_clarify_count > 0 THEN 0
  WHEN state = 'stopped' AND later_returned_at IS NOT NULL THEN 0
  WHEN state = 'stopped' THEN 3
@@ -290,7 +291,7 @@ CREATE INDEX idx_sessions_profile_global_catalog_navigator
  WHEN stop_verification_failed = 1 AND state <> 'stopped' THEN 0
  WHEN state = 'stopped' AND trim(COALESCE(failure_kind, '')) NOT IN ('', 'cancellation')
  THEN (CASE WHEN failure_seen_at IS NULL OR later_returned_at IS NOT NULL THEN 0 ELSE 3 END)
- WHEN pending_permission_count > 0 OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure') THEN 0
+ WHEN pending_credential_count > 0 OR pending_permission_count > 0 OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure') THEN 0
  WHEN pending_clarify_count > 0 THEN 0
  WHEN state = 'stopped' AND later_returned_at IS NOT NULL THEN 0
  WHEN state = 'stopped' THEN 3
@@ -305,7 +306,7 @@ CREATE INDEX idx_sessions_workspace_catalog_navigator
  WHEN stop_verification_failed = 1 AND state <> 'stopped' THEN 0
  WHEN state = 'stopped' AND trim(COALESCE(failure_kind, '')) NOT IN ('', 'cancellation')
  THEN (CASE WHEN failure_seen_at IS NULL OR later_returned_at IS NOT NULL THEN 0 ELSE 3 END)
- WHEN pending_permission_count > 0 OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure') THEN 0
+ WHEN pending_credential_count > 0 OR pending_permission_count > 0 OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure') THEN 0
  WHEN pending_clarify_count > 0 THEN 0
  WHEN state = 'stopped' AND later_returned_at IS NOT NULL THEN 0
  WHEN state = 'stopped' THEN 3
@@ -320,7 +321,7 @@ CREATE INDEX idx_sessions_profile_workspace_catalog_navigator
  WHEN stop_verification_failed = 1 AND state <> 'stopped' THEN 0
  WHEN state = 'stopped' AND trim(COALESCE(failure_kind, '')) NOT IN ('', 'cancellation')
  THEN (CASE WHEN failure_seen_at IS NULL OR later_returned_at IS NOT NULL THEN 0 ELSE 3 END)
- WHEN pending_permission_count > 0 OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure') THEN 0
+ WHEN pending_credential_count > 0 OR pending_permission_count > 0 OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure') THEN 0
  WHEN pending_clarify_count > 0 THEN 0
  WHEN state = 'stopped' AND later_returned_at IS NOT NULL THEN 0
  WHEN state = 'stopped' THEN 3

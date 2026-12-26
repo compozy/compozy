@@ -152,6 +152,7 @@ type SessionPayload struct {
 	AttachExpiresAt             *time.Time                           `json:"attach_expires_at,omitempty"`
 	TranscriptEpoch             int64                                `json:"transcript_epoch,omitzero"`
 	AttentionChangedAt          *time.Time                           `json:"attention_changed_at,omitempty"`
+	PendingCredentialCount      int                                  `json:"pending_credential_count,omitzero"`
 	PendingInteractions         []PendingInteractionPayload          `json:"pending_interactions"`
 	ArchivedAt                  *time.Time                           `json:"archived_at"`
 	// PinnedAt is when the operator pinned the session above the session list; omitted when unpinned.

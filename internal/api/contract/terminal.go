@@ -197,14 +197,15 @@ type TerminalAttachTicketRequest struct {
 }
 
 type TerminalExecRequest struct {
-	Worktree string              `json:"worktree,omitempty"`
-	Command  string              `json:"command"`
-	Args     []string            `json:"args,omitempty"`
-	Cwd      string              `json:"cwd,omitempty"`
-	Env      map[string]string   `json:"env,omitempty"`
-	YieldMs  int                 `json:"yield_ms,omitzero"`
-	Visible  bool                `json:"visible,omitzero"`
-	Output   TerminalOutputShape `json:"output,omitzero"`
+	Credentials []CredentialBinding `json:"credentials,omitempty"`
+	Worktree    string              `json:"worktree,omitempty"`
+	Command     string              `json:"command"`
+	Args        []string            `json:"args,omitempty"`
+	Cwd         string              `json:"cwd,omitempty"`
+	Env         map[string]string   `json:"env,omitempty"`
+	YieldMs     int                 `json:"yield_ms,omitzero"`
+	Visible     bool                `json:"visible,omitzero"`
+	Output      TerminalOutputShape `json:"output,omitzero"`
 }
 
 type TerminalExecResponse struct {
@@ -263,7 +264,8 @@ type TerminalSignalRequest struct {
 }
 
 type TerminalAnswerInputRequest struct {
-	Input string `json:"input"`
+	Credential *CredentialRef `json:"credential,omitzero"`
+	Input      string         `json:"input,omitempty"`
 }
 
 type TerminalRejectInputRequest struct {
@@ -407,7 +409,8 @@ func terminalInputActorFromDomain(actor terminalpkg.InputActorProjection) Termin
 }
 
 type TerminalInputAnswerResponse struct {
-	DeliveredBytes int  `json:"delivered_bytes"`
+	Delivered      bool `json:"delivered,omitzero"`
+	DeliveredBytes int  `json:"delivered_bytes,omitzero"`
 	Redacted       bool `json:"redacted"`
 }
 

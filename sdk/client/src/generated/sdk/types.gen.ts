@@ -285,6 +285,13 @@ export type AddComputerRequest = {
   user?: string;
 };
 
+export type AddCredentialApproverRequest = {
+  jws?: string;
+  name: string;
+  registration: string;
+  webauthn?: WebAuthnRegistration | null;
+};
+
 export type AddMarketplaceSourceRequest = {
   name?: string;
   ref: string;
@@ -1366,6 +1373,15 @@ export type ApprovalDelivery = {
   state: string;
 };
 
+export type ApprovalProof = {
+  jws?: string;
+  webauthn?: WebAuthnAssertion | null;
+};
+
+export type ApproveCredentialRequest = {
+  proof: ApprovalProof;
+};
+
 export type ApproveLoopRunRequest = {
   decision: "approve" | "request_changes" | "reject";
   gate_id: string;
@@ -2250,6 +2266,10 @@ export type ChangeTotalsPayload = {
   partial?: boolean;
 };
 
+export type CheckCredentialSourceResponse = {
+  source: CredentialSource;
+};
+
 export type CheckInCase = {
   attempt_id: string;
   id: string;
@@ -2995,6 +3015,11 @@ export type ConfirmComputerMoveRequest = {
   writers_revision: number;
 };
 
+export type ConfirmCredentialApproverRequest = {
+  code: string;
+  proof?: ApprovalProof | null;
+};
+
 export type Confirmation = {
   body?: string;
   confirm: string;
@@ -3335,6 +3360,27 @@ export type CreateAppTokenRequest = {
   origins?: Array<string>;
 };
 
+export type CreateCredentialRequest = {
+  args?: Array<string>;
+  command?: string;
+  credentials: Array<CredentialBinding>;
+  cwd?: string;
+  duration_seconds?: number;
+  env?: {
+    [key: string]: string;
+  };
+  purpose: string;
+  terminal_id?: string;
+  visible?: boolean;
+  worktree?: string;
+};
+
+export type CreateCredentialResponse = {
+  grant?: CredentialGrant | null;
+  request?: CredentialRequest | null;
+  status?: string;
+};
+
 export type CreateJobRequest = {
   agent_name: string;
   delivery_mode?: string;
@@ -3424,6 +3470,191 @@ export type CreateWorktreeRequest = {
   existing_branch?: string;
   name?: string;
   path?: string;
+};
+
+export type CredentialApprover = {
+  code?: string;
+  confirmed_at: string | null;
+  confirmed_by?: string;
+  created_at: string;
+  device_id: string;
+  expires_at?: string | null;
+  key_id: string;
+  kind: string;
+  last_used_at: string | null;
+  name: string;
+  state: string;
+  subject?: string;
+  this_device: boolean;
+};
+
+export type CredentialApproverResponse = {
+  approver: CredentialApprover;
+};
+
+export type CredentialApproversResponse = {
+  approvers: Array<CredentialApprover>;
+};
+
+export type CredentialBinding = {
+  env?: string;
+  prompt?: boolean;
+  ref: string;
+  stdin?: boolean;
+};
+
+export type CredentialChallengeRequest = {
+  kind: string;
+};
+
+export type CredentialChallengeResponse = {
+  expires_at: string;
+  registration: string;
+};
+
+export type CredentialDecider = {
+  device_id: string;
+  key_id: string;
+  kind: string;
+  name: string;
+};
+
+export type CredentialField = {
+  field_id: string;
+  kind: string;
+  label: string;
+  ref: string;
+  section_id: string;
+};
+
+export type CredentialFieldsResponse = {
+  fields: Array<CredentialField>;
+};
+
+export type CredentialGrant = {
+  created_at: string;
+  expires_at: string;
+  fields: Array<CredentialGrantField>;
+  grant_id: string;
+  profile: string;
+  request_id: string;
+  scope: string;
+  session_id: string;
+  state: string;
+  uses: number;
+};
+
+export type CredentialGrantField = {
+  item: string;
+  kind: string;
+  label: string;
+};
+
+export type CredentialGrantsResponse = {
+  grants: Array<CredentialGrant>;
+  next_cursor: string;
+};
+
+export type CredentialItem = {
+  item: string;
+  item_id: string;
+  ref: string;
+  vault: string;
+  vault_id: string;
+};
+
+export type CredentialItemsResponse = {
+  items: Array<CredentialItem>;
+};
+
+export type CredentialRef = {
+  ref: string;
+};
+
+export type CredentialRequest = {
+  agent: string;
+  created_at: string;
+  decided_at: string | null;
+  decided_by: CredentialDecider | null;
+  expires_at: string;
+  grant: CredentialGrant | null;
+  offered_seconds?: Array<number> | null;
+  parent_session_id: string;
+  profile: string;
+  reason: string;
+  request_id: string;
+  session_id: string;
+  status: string;
+  subject?: string;
+  workspace_id: string;
+};
+
+export type CredentialRequestResponse = {
+  request: CredentialRequest;
+};
+
+export type CredentialRequestsResponse = {
+  next_cursor: string;
+  recent: Array<CredentialRequest>;
+  requests: Array<CredentialRequest>;
+};
+
+export type CredentialSigningContextResponse = {
+  active_approvers: number;
+  admission: string;
+  authority_id: string;
+  computer_name: string;
+  device_id: string;
+  max_grant_seconds: number;
+  server_time: number;
+  this_device: Array<CredentialSigningKey>;
+};
+
+export type CredentialSigningKey = {
+  credential_id: string;
+  key_id: string;
+  kind: string;
+  origin: string;
+  rp_id: string;
+  state: string;
+};
+
+export type CredentialSource = {
+  checked_at: string;
+  connected_at: string;
+  kind: string;
+  last_error_code: string;
+  revision: string;
+  vaults: Array<CredentialVault>;
+};
+
+export type CredentialSourceResponse = {
+  active_approvers: number;
+  admission: string;
+  source: CredentialSource | null;
+};
+
+export type CredentialUse = {
+  approved_by: CredentialDecider;
+  destination: string;
+  error_code: string;
+  fields: Array<CredentialGrantField>;
+  grant_id: string;
+  result: string;
+  session_id: string;
+  use_id: string;
+  used_at: string;
+};
+
+export type CredentialUsesResponse = {
+  next_cursor: string;
+  uses: Array<CredentialUse>;
+};
+
+export type CredentialVault = {
+  id: string;
+  items: number;
+  name: string;
 };
 
 export type CursorPagePayload = {
@@ -9560,6 +9791,16 @@ export type PushTestOutcome = {
   stage: string;
 };
 
+export type PutCredentialSourceRequest = {
+  reset_approvers?: boolean;
+  token: string;
+};
+
+export type PutCredentialSourceResponse = {
+  source: CredentialSource;
+  warnings: Array<string>;
+};
+
 export type PutLoopAnnotationsRequest = {
   annotations: Array<LoopAnnotationPayload>;
 };
@@ -11931,6 +12172,7 @@ export type SessionPayload = {
   monitor_summary?: SessionMonitorSummaryPayload | null;
   name?: string;
   parent_title?: string;
+  pending_credential_count?: number;
   pending_interactions: Array<PendingInteractionPayload>;
   permission_mode_degraded: boolean;
   pinned_at?: string | null;
@@ -15159,7 +15401,8 @@ export type TerminalActivityResponse = {
 };
 
 export type TerminalAnswerInputRequest = {
-  input: string;
+  credential?: CredentialRef | null;
+  input?: string;
 };
 
 export type TerminalApprovalCountPayload = {
@@ -15249,6 +15492,7 @@ export type TerminalErrorResponse = {
 export type TerminalExecRequest = {
   args?: Array<string>;
   command: string;
+  credentials?: Array<CredentialBinding>;
   cwd?: string;
   env?: {
     [key: string]: string;
@@ -15318,7 +15562,8 @@ export type TerminalInputActorPayload = {
 };
 
 export type TerminalInputAnswerResponse = {
-  delivered_bytes: number;
+  delivered?: boolean;
+  delivered_bytes?: number;
   redacted: boolean;
 };
 
@@ -17076,6 +17321,22 @@ export type WaitResult = {
   matched: boolean;
   tab_id: string;
   url: string;
+};
+
+export type WebAuthnAssertion = {
+  authenticator_data: string;
+  client_data_json: string;
+  credential_id: string;
+  signature: string;
+  statement: string;
+};
+
+export type WebAuthnRegistration = {
+  algorithm: number;
+  authenticator_data: string;
+  client_data_json: string;
+  credential_id: string;
+  public_key: string;
 };
 
 export type WebhookDeliveryPayload = {
@@ -28346,6 +28607,1177 @@ export type StartComputerUpdateResponses = {
 
 export type StartComputerUpdateResponse =
   StartComputerUpdateResponses[keyof StartComputerUpdateResponses];
+
+export type ListCredentialApproversData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/credentials/approvers";
+};
+
+export type ListCredentialApproversErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListCredentialApproversError =
+  ListCredentialApproversErrors[keyof ListCredentialApproversErrors];
+
+export type ListCredentialApproversResponses = {
+  /**
+   * OK
+   */
+  200: CredentialApproversResponse;
+};
+
+export type ListCredentialApproversResponse =
+  ListCredentialApproversResponses[keyof ListCredentialApproversResponses];
+
+export type AddCredentialApproverData = {
+  /**
+   * JSON request body
+   */
+  body: AddCredentialApproverRequest;
+  path?: never;
+  query?: never;
+  url: "/api/credentials/approvers";
+};
+
+export type AddCredentialApproverErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type AddCredentialApproverError =
+  AddCredentialApproverErrors[keyof AddCredentialApproverErrors];
+
+export type AddCredentialApproverResponses = {
+  /**
+   * Created
+   */
+  201: CredentialApproverResponse;
+};
+
+export type AddCredentialApproverResponse =
+  AddCredentialApproverResponses[keyof AddCredentialApproverResponses];
+
+export type CreateCredentialChallengeData = {
+  /**
+   * JSON request body
+   */
+  body: CredentialChallengeRequest;
+  path?: never;
+  query?: never;
+  url: "/api/credentials/approvers/challenges";
+};
+
+export type CreateCredentialChallengeErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type CreateCredentialChallengeError =
+  CreateCredentialChallengeErrors[keyof CreateCredentialChallengeErrors];
+
+export type CreateCredentialChallengeResponses = {
+  /**
+   * Created
+   */
+  201: CredentialChallengeResponse;
+};
+
+export type CreateCredentialChallengeResponse =
+  CreateCredentialChallengeResponses[keyof CreateCredentialChallengeResponses];
+
+export type RemoveCredentialApproverData = {
+  body?: never;
+  path: {
+    /**
+     * Credential record ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/credentials/approvers/{id}";
+};
+
+export type RemoveCredentialApproverErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type RemoveCredentialApproverError =
+  RemoveCredentialApproverErrors[keyof RemoveCredentialApproverErrors];
+
+export type RemoveCredentialApproverResponses = {
+  /**
+   * No Content
+   */
+  204: void;
+};
+
+export type RemoveCredentialApproverResponse =
+  RemoveCredentialApproverResponses[keyof RemoveCredentialApproverResponses];
+
+export type ConfirmCredentialApproverData = {
+  /**
+   * JSON request body
+   */
+  body: ConfirmCredentialApproverRequest;
+  path: {
+    /**
+     * Credential record ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/credentials/approvers/{id}/confirm";
+};
+
+export type ConfirmCredentialApproverErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ConfirmCredentialApproverError =
+  ConfirmCredentialApproverErrors[keyof ConfirmCredentialApproverErrors];
+
+export type ConfirmCredentialApproverResponses = {
+  /**
+   * OK
+   */
+  200: CredentialApproverResponse;
+};
+
+export type ConfirmCredentialApproverResponse =
+  ConfirmCredentialApproverResponses[keyof ConfirmCredentialApproverResponses];
+
+export type ListCredentialGrantsData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Session ID
+     */
+    session?: string;
+    /**
+     * Next page cursor
+     */
+    cursor?: string;
+    /**
+     * Page size up to 200
+     */
+    limit?: number;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/credentials/grants";
+};
+
+export type ListCredentialGrantsErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListCredentialGrantsError =
+  ListCredentialGrantsErrors[keyof ListCredentialGrantsErrors];
+
+export type ListCredentialGrantsResponses = {
+  /**
+   * OK
+   */
+  200: CredentialGrantsResponse;
+};
+
+export type ListCredentialGrantsResponse =
+  ListCredentialGrantsResponses[keyof ListCredentialGrantsResponses];
+
+export type RevokeCredentialGrantData = {
+  body?: never;
+  path: {
+    /**
+     * Credential record ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/credentials/grants/{id}";
+};
+
+export type RevokeCredentialGrantErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type RevokeCredentialGrantError =
+  RevokeCredentialGrantErrors[keyof RevokeCredentialGrantErrors];
+
+export type RevokeCredentialGrantResponses = {
+  /**
+   * No Content
+   */
+  204: void;
+};
+
+export type RevokeCredentialGrantResponse =
+  RevokeCredentialGrantResponses[keyof RevokeCredentialGrantResponses];
+
+export type ListCredentialItemsData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/credentials/items";
+};
+
+export type ListCredentialItemsErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListCredentialItemsError = ListCredentialItemsErrors[keyof ListCredentialItemsErrors];
+
+export type ListCredentialItemsResponses = {
+  /**
+   * OK
+   */
+  200: CredentialItemsResponse;
+};
+
+export type ListCredentialItemsResponse =
+  ListCredentialItemsResponses[keyof ListCredentialItemsResponses];
+
+export type ListCredentialFieldsData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * Item reference
+     */
+    ref: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/credentials/items/fields";
+};
+
+export type ListCredentialFieldsErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListCredentialFieldsError =
+  ListCredentialFieldsErrors[keyof ListCredentialFieldsErrors];
+
+export type ListCredentialFieldsResponses = {
+  /**
+   * OK
+   */
+  200: CredentialFieldsResponse;
+};
+
+export type ListCredentialFieldsResponse =
+  ListCredentialFieldsResponses[keyof ListCredentialFieldsResponses];
+
+export type ListCredentialRequestsData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Request status
+     */
+    status?: string;
+    /**
+     * Session ID
+     */
+    session?: string;
+    /**
+     * Next page cursor
+     */
+    cursor?: string;
+    /**
+     * Page size up to 200
+     */
+    limit?: number;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/credentials/requests";
+};
+
+export type ListCredentialRequestsErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListCredentialRequestsError =
+  ListCredentialRequestsErrors[keyof ListCredentialRequestsErrors];
+
+export type ListCredentialRequestsResponses = {
+  /**
+   * OK
+   */
+  200: CredentialRequestsResponse;
+};
+
+export type ListCredentialRequestsResponse =
+  ListCredentialRequestsResponses[keyof ListCredentialRequestsResponses];
+
+export type GetCredentialRequestData = {
+  body?: never;
+  path: {
+    /**
+     * Credential record ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/credentials/requests/{id}";
+};
+
+export type GetCredentialRequestErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetCredentialRequestError =
+  GetCredentialRequestErrors[keyof GetCredentialRequestErrors];
+
+export type GetCredentialRequestResponses = {
+  /**
+   * OK
+   */
+  200: CredentialRequestResponse;
+};
+
+export type GetCredentialRequestResponse =
+  GetCredentialRequestResponses[keyof GetCredentialRequestResponses];
+
+export type ApproveCredentialRequestData = {
+  /**
+   * JSON request body
+   */
+  body: ApproveCredentialRequest;
+  path: {
+    /**
+     * Credential record ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/credentials/requests/{id}/approve";
+};
+
+export type ApproveCredentialRequestErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ApproveCredentialRequestError =
+  ApproveCredentialRequestErrors[keyof ApproveCredentialRequestErrors];
+
+export type ApproveCredentialRequestResponses = {
+  /**
+   * OK
+   */
+  200: CredentialRequestResponse;
+};
+
+export type ApproveCredentialRequestResponse =
+  ApproveCredentialRequestResponses[keyof ApproveCredentialRequestResponses];
+
+export type CancelCredentialRequestData = {
+  body?: never;
+  path: {
+    /**
+     * Credential record ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/credentials/requests/{id}/cancel";
+};
+
+export type CancelCredentialRequestErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type CancelCredentialRequestError =
+  CancelCredentialRequestErrors[keyof CancelCredentialRequestErrors];
+
+export type CancelCredentialRequestResponses = {
+  /**
+   * OK
+   */
+  200: CredentialRequestResponse;
+};
+
+export type CancelCredentialRequestResponse =
+  CancelCredentialRequestResponses[keyof CancelCredentialRequestResponses];
+
+export type DenyCredentialRequestData = {
+  body?: never;
+  path: {
+    /**
+     * Credential record ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/credentials/requests/{id}/deny";
+};
+
+export type DenyCredentialRequestErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type DenyCredentialRequestError =
+  DenyCredentialRequestErrors[keyof DenyCredentialRequestErrors];
+
+export type DenyCredentialRequestResponses = {
+  /**
+   * OK
+   */
+  200: CredentialRequestResponse;
+};
+
+export type DenyCredentialRequestResponse =
+  DenyCredentialRequestResponses[keyof DenyCredentialRequestResponses];
+
+export type GetCredentialSigningContextData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/credentials/signing-context";
+};
+
+export type GetCredentialSigningContextErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetCredentialSigningContextError =
+  GetCredentialSigningContextErrors[keyof GetCredentialSigningContextErrors];
+
+export type GetCredentialSigningContextResponses = {
+  /**
+   * OK
+   */
+  200: CredentialSigningContextResponse;
+};
+
+export type GetCredentialSigningContextResponse =
+  GetCredentialSigningContextResponses[keyof GetCredentialSigningContextResponses];
+
+export type DeleteCredentialSourceData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/credentials/source";
+};
+
+export type DeleteCredentialSourceErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type DeleteCredentialSourceError =
+  DeleteCredentialSourceErrors[keyof DeleteCredentialSourceErrors];
+
+export type DeleteCredentialSourceResponses = {
+  /**
+   * No Content
+   */
+  204: void;
+};
+
+export type DeleteCredentialSourceResponse =
+  DeleteCredentialSourceResponses[keyof DeleteCredentialSourceResponses];
+
+export type GetCredentialSourceData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/credentials/source";
+};
+
+export type GetCredentialSourceErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetCredentialSourceError = GetCredentialSourceErrors[keyof GetCredentialSourceErrors];
+
+export type GetCredentialSourceResponses = {
+  /**
+   * OK
+   */
+  200: CredentialSourceResponse;
+};
+
+export type GetCredentialSourceResponse =
+  GetCredentialSourceResponses[keyof GetCredentialSourceResponses];
+
+export type PutCredentialSourceData = {
+  /**
+   * JSON request body
+   */
+  body: PutCredentialSourceRequest;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/credentials/source";
+};
+
+export type PutCredentialSourceErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type PutCredentialSourceError = PutCredentialSourceErrors[keyof PutCredentialSourceErrors];
+
+export type PutCredentialSourceResponses = {
+  /**
+   * OK
+   */
+  200: PutCredentialSourceResponse;
+};
+
+export type PutCredentialSourceResponse2 =
+  PutCredentialSourceResponses[keyof PutCredentialSourceResponses];
+
+export type CheckCredentialSourceData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/credentials/source/check";
+};
+
+export type CheckCredentialSourceErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type CheckCredentialSourceError =
+  CheckCredentialSourceErrors[keyof CheckCredentialSourceErrors];
+
+export type CheckCredentialSourceResponses = {
+  /**
+   * OK
+   */
+  200: CheckCredentialSourceResponse;
+};
+
+export type CheckCredentialSourceResponse2 =
+  CheckCredentialSourceResponses[keyof CheckCredentialSourceResponses];
+
+export type ListCredentialUsesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Start time in RFC 3339
+     */
+    since?: string;
+    /**
+     * Session ID
+     */
+    session?: string;
+    /**
+     * Next page cursor
+     */
+    cursor?: string;
+    /**
+     * Page size up to 200
+     */
+    limit?: number;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/credentials/uses";
+};
+
+export type ListCredentialUsesErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListCredentialUsesError = ListCredentialUsesErrors[keyof ListCredentialUsesErrors];
+
+export type ListCredentialUsesResponses = {
+  /**
+   * OK
+   */
+  200: CredentialUsesResponse;
+};
+
+export type ListCredentialUsesResponse =
+  ListCredentialUsesResponses[keyof ListCredentialUsesResponses];
 
 export type CaptureDaemonProfileData = {
   body?: never;
@@ -51848,6 +53280,73 @@ export type ListWorkspaceSessionsResponses = {
 
 export type ListWorkspaceSessionsResponse =
   ListWorkspaceSessionsResponses[keyof ListWorkspaceSessionsResponses];
+
+export type CreateCredentialRequestData = {
+  /**
+   * JSON request body
+   */
+  body: CreateCredentialRequest;
+  path: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+    /**
+     * Session ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/workspaces/{workspace_id}/sessions/{id}/credential-requests";
+};
+
+export type CreateCredentialRequestErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type CreateCredentialRequestError =
+  CreateCredentialRequestErrors[keyof CreateCredentialRequestErrors];
+
+export type CreateCredentialRequestResponses = {
+  /**
+   * Existing request or grant
+   */
+  200: CreateCredentialResponse;
+  /**
+   * Created
+   */
+  201: CreateCredentialResponse;
+};
+
+export type CreateCredentialRequestResponse =
+  CreateCredentialRequestResponses[keyof CreateCredentialRequestResponses];
 
 export type DeleteSessionData = {
   body?: never;

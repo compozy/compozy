@@ -31,6 +31,9 @@ import type {
   AddAgentMemoryData,
   AddAgentMemoryErrors,
   AddAgentMemoryResponses,
+  AddCredentialApproverData,
+  AddCredentialApproverErrors,
+  AddCredentialApproverResponses,
   AddMarketplaceSourceData,
   AddMarketplaceSourceErrors,
   AddMarketplaceSourceResponses,
@@ -79,6 +82,9 @@ import type {
   ApproveAgentSkillReviewData,
   ApproveAgentSkillReviewErrors,
   ApproveAgentSkillReviewResponses,
+  ApproveCredentialRequestData,
+  ApproveCredentialRequestErrors,
+  ApproveCredentialRequestResponses,
   ApproveLoopRunData,
   ApproveLoopRunErrors,
   ApproveLoopRunResponses,
@@ -346,6 +352,9 @@ import type {
   CancelComputerSetupData,
   CancelComputerSetupErrors,
   CancelComputerSetupResponses,
+  CancelCredentialRequestData,
+  CancelCredentialRequestErrors,
+  CancelCredentialRequestResponses,
   CancelLoopNodeData,
   CancelLoopNodeErrors,
   CancelLoopNodeResponses,
@@ -385,6 +394,9 @@ import type {
   CheckComputerMoveTargetData,
   CheckComputerMoveTargetErrors,
   CheckComputerMoveTargetResponses,
+  CheckCredentialSourceData,
+  CheckCredentialSourceErrors,
+  CheckCredentialSourceResponses,
   CheckoutAccountData,
   CheckoutAccountErrors,
   CheckoutAccountResponses,
@@ -433,6 +445,9 @@ import type {
   ConfirmComputerMoveData,
   ConfirmComputerMoveErrors,
   ConfirmComputerMoveResponses,
+  ConfirmCredentialApproverData,
+  ConfirmCredentialApproverErrors,
+  ConfirmCredentialApproverResponses,
   ContinueSessionData,
   ContinueSessionErrors,
   ContinueSessionResponses,
@@ -457,6 +472,12 @@ import type {
   CreateAutomationTriggerData,
   CreateAutomationTriggerErrors,
   CreateAutomationTriggerResponses,
+  CreateCredentialChallengeData,
+  CreateCredentialChallengeErrors,
+  CreateCredentialChallengeResponses,
+  CreateCredentialRequestData,
+  CreateCredentialRequestErrors,
+  CreateCredentialRequestResponses,
   CreateFilePreviewData,
   CreateFilePreviewErrors,
   CreateFilePreviewResponses,
@@ -520,6 +541,9 @@ import type {
   DeleteAutomationTriggerData,
   DeleteAutomationTriggerErrors,
   DeleteAutomationTriggerResponses,
+  DeleteCredentialSourceData,
+  DeleteCredentialSourceErrors,
+  DeleteCredentialSourceResponses,
   DeleteExtensionSecretData,
   DeleteExtensionSecretErrors,
   DeleteExtensionSecretResponses,
@@ -583,6 +607,9 @@ import type {
   DeliverWorkspaceWebhookData,
   DeliverWorkspaceWebhookErrors,
   DeliverWorkspaceWebhookResponses,
+  DenyCredentialRequestData,
+  DenyCredentialRequestErrors,
+  DenyCredentialRequestResponses,
   DevExtensionData,
   DevExtensionErrors,
   DevExtensionResponses,
@@ -775,6 +802,15 @@ import type {
   GetComputerSetupData,
   GetComputerSetupErrors,
   GetComputerSetupResponses,
+  GetCredentialRequestData,
+  GetCredentialRequestErrors,
+  GetCredentialRequestResponses,
+  GetCredentialSigningContextData,
+  GetCredentialSigningContextErrors,
+  GetCredentialSigningContextResponses,
+  GetCredentialSourceData,
+  GetCredentialSourceErrors,
+  GetCredentialSourceResponses,
   GetDoctorData,
   GetDoctorErrors,
   GetDoctorResponses,
@@ -1246,6 +1282,24 @@ import type {
   ListComputerSSHHostsData,
   ListComputerSSHHostsErrors,
   ListComputerSSHHostsResponses,
+  ListCredentialApproversData,
+  ListCredentialApproversErrors,
+  ListCredentialApproversResponses,
+  ListCredentialFieldsData,
+  ListCredentialFieldsErrors,
+  ListCredentialFieldsResponses,
+  ListCredentialGrantsData,
+  ListCredentialGrantsErrors,
+  ListCredentialGrantsResponses,
+  ListCredentialItemsData,
+  ListCredentialItemsErrors,
+  ListCredentialItemsResponses,
+  ListCredentialRequestsData,
+  ListCredentialRequestsErrors,
+  ListCredentialRequestsResponses,
+  ListCredentialUsesData,
+  ListCredentialUsesErrors,
+  ListCredentialUsesResponses,
   ListExtensionCommandsData,
   ListExtensionCommandsErrors,
   ListExtensionCommandsResponses,
@@ -1633,6 +1687,9 @@ import type {
   PutAgentSoulData,
   PutAgentSoulErrors,
   PutAgentSoulResponses,
+  PutCredentialSourceData,
+  PutCredentialSourceErrors,
+  PutCredentialSourceResponses,
   PutLoopAnnotationsData,
   PutLoopAnnotationsErrors,
   PutLoopAnnotationsResponses,
@@ -1783,6 +1840,9 @@ import type {
   RemoveComputerRouteData,
   RemoveComputerRouteErrors,
   RemoveComputerRouteResponses,
+  RemoveCredentialApproverData,
+  RemoveCredentialApproverErrors,
+  RemoveCredentialApproverResponses,
   RemoveDiscoveredWorktreeData,
   RemoveDiscoveredWorktreeErrors,
   RemoveDiscoveredWorktreeResponses,
@@ -1918,6 +1978,9 @@ import type {
   RevokeAppTokenData,
   RevokeAppTokenErrors,
   RevokeAppTokenResponses,
+  RevokeCredentialGrantData,
+  RevokeCredentialGrantErrors,
+  RevokeCredentialGrantResponses,
   RevokeRemoteDeviceData,
   RevokeRemoteDeviceErrors,
   RevokeRemoteDeviceResponses,
@@ -8593,6 +8656,495 @@ export class computers extends HeyApiClient {
       responseStyle: "data",
       url: "/api/computers/{id}/update",
       ...options,
+    });
+  }
+}
+
+export class credentials extends HeyApiClient {
+  /**
+   * List approval devices
+   */
+  public listCredentialApprovers<ThrowOnError extends boolean = true>(
+    options?: Options<ListCredentialApproversData, ThrowOnError>
+  ): RequestResult<
+    ListCredentialApproversResponses,
+    ListCredentialApproversErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListCredentialApproversResponses,
+      ListCredentialApproversErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/approvers",
+      ...options,
+    });
+  }
+
+  /**
+   * Register an approval device
+   */
+  public addCredentialApprover<ThrowOnError extends boolean = true>(
+    options: Options<AddCredentialApproverData, ThrowOnError>
+  ): RequestResult<
+    AddCredentialApproverResponses,
+    AddCredentialApproverErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      AddCredentialApproverResponses,
+      AddCredentialApproverErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/approvers",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Start device registration
+   */
+  public createCredentialChallenge<ThrowOnError extends boolean = true>(
+    options: Options<CreateCredentialChallengeData, ThrowOnError>
+  ): RequestResult<
+    CreateCredentialChallengeResponses,
+    CreateCredentialChallengeErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      CreateCredentialChallengeResponses,
+      CreateCredentialChallengeErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/approvers/challenges",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Remove an approval device
+   */
+  public removeCredentialApprover<ThrowOnError extends boolean = true>(
+    options: Options<RemoveCredentialApproverData, ThrowOnError>
+  ): RequestResult<
+    RemoveCredentialApproverResponses,
+    RemoveCredentialApproverErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      RemoveCredentialApproverResponses,
+      RemoveCredentialApproverErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/approvers/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Confirm an approval device
+   */
+  public confirmCredentialApprover<ThrowOnError extends boolean = true>(
+    options: Options<ConfirmCredentialApproverData, ThrowOnError>
+  ): RequestResult<
+    ConfirmCredentialApproverResponses,
+    ConfirmCredentialApproverErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ConfirmCredentialApproverResponses,
+      ConfirmCredentialApproverErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/approvers/{id}/confirm",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List active access
+   */
+  public listCredentialGrants<ThrowOnError extends boolean = true>(
+    options?: Options<ListCredentialGrantsData, ThrowOnError>
+  ): RequestResult<
+    ListCredentialGrantsResponses,
+    ListCredentialGrantsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListCredentialGrantsResponses,
+      ListCredentialGrantsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/grants",
+      ...options,
+    });
+  }
+
+  /**
+   * Revoke access
+   */
+  public revokeCredentialGrant<ThrowOnError extends boolean = true>(
+    options: Options<RevokeCredentialGrantData, ThrowOnError>
+  ): RequestResult<
+    RevokeCredentialGrantResponses,
+    RevokeCredentialGrantErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      RevokeCredentialGrantResponses,
+      RevokeCredentialGrantErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/grants/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * List item names
+   */
+  public listCredentialItems<ThrowOnError extends boolean = true>(
+    options?: Options<ListCredentialItemsData, ThrowOnError>
+  ): RequestResult<ListCredentialItemsResponses, ListCredentialItemsErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      ListCredentialItemsResponses,
+      ListCredentialItemsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/items",
+      ...options,
+    });
+  }
+
+  /**
+   * List field names
+   */
+  public listCredentialFields<ThrowOnError extends boolean = true>(
+    options: Options<ListCredentialFieldsData, ThrowOnError>
+  ): RequestResult<
+    ListCredentialFieldsResponses,
+    ListCredentialFieldsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListCredentialFieldsResponses,
+      ListCredentialFieldsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/items/fields",
+      ...options,
+    });
+  }
+
+  /**
+   * List credential requests
+   */
+  public listCredentialRequests<ThrowOnError extends boolean = true>(
+    options?: Options<ListCredentialRequestsData, ThrowOnError>
+  ): RequestResult<
+    ListCredentialRequestsResponses,
+    ListCredentialRequestsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListCredentialRequestsResponses,
+      ListCredentialRequestsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/requests",
+      ...options,
+    });
+  }
+
+  /**
+   * Read a credential request
+   */
+  public getCredentialRequest<ThrowOnError extends boolean = true>(
+    options: Options<GetCredentialRequestData, ThrowOnError>
+  ): RequestResult<
+    GetCredentialRequestResponses,
+    GetCredentialRequestErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetCredentialRequestResponses,
+      GetCredentialRequestErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/requests/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Approve access with a signature
+   */
+  public approveCredentialRequest<ThrowOnError extends boolean = true>(
+    options: Options<ApproveCredentialRequestData, ThrowOnError>
+  ): RequestResult<
+    ApproveCredentialRequestResponses,
+    ApproveCredentialRequestErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ApproveCredentialRequestResponses,
+      ApproveCredentialRequestErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/requests/{id}/approve",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Cancel a credential request
+   */
+  public cancelCredentialRequest<ThrowOnError extends boolean = true>(
+    options: Options<CancelCredentialRequestData, ThrowOnError>
+  ): RequestResult<
+    CancelCredentialRequestResponses,
+    CancelCredentialRequestErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      CancelCredentialRequestResponses,
+      CancelCredentialRequestErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/requests/{id}/cancel",
+      ...options,
+    });
+  }
+
+  /**
+   * Deny access
+   */
+  public denyCredentialRequest<ThrowOnError extends boolean = true>(
+    options: Options<DenyCredentialRequestData, ThrowOnError>
+  ): RequestResult<
+    DenyCredentialRequestResponses,
+    DenyCredentialRequestErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      DenyCredentialRequestResponses,
+      DenyCredentialRequestErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/requests/{id}/deny",
+      ...options,
+    });
+  }
+
+  /**
+   * Read the approval authority
+   */
+  public getCredentialSigningContext<ThrowOnError extends boolean = true>(
+    options?: Options<GetCredentialSigningContextData, ThrowOnError>
+  ): RequestResult<
+    GetCredentialSigningContextResponses,
+    GetCredentialSigningContextErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      GetCredentialSigningContextResponses,
+      GetCredentialSigningContextErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/signing-context",
+      ...options,
+    });
+  }
+
+  /**
+   * Disconnect the credential source
+   */
+  public deleteCredentialSource<ThrowOnError extends boolean = true>(
+    options?: Options<DeleteCredentialSourceData, ThrowOnError>
+  ): RequestResult<
+    DeleteCredentialSourceResponses,
+    DeleteCredentialSourceErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).delete<
+      DeleteCredentialSourceResponses,
+      DeleteCredentialSourceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/source",
+      ...options,
+    });
+  }
+
+  /**
+   * Read the credential connection
+   */
+  public getCredentialSource<ThrowOnError extends boolean = true>(
+    options?: Options<GetCredentialSourceData, ThrowOnError>
+  ): RequestResult<GetCredentialSourceResponses, GetCredentialSourceErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetCredentialSourceResponses,
+      GetCredentialSourceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/source",
+      ...options,
+    });
+  }
+
+  /**
+   * Connect a credential source
+   */
+  public putCredentialSource<ThrowOnError extends boolean = true>(
+    options: Options<PutCredentialSourceData, ThrowOnError>
+  ): RequestResult<PutCredentialSourceResponses, PutCredentialSourceErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).put<
+      PutCredentialSourceResponses,
+      PutCredentialSourceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/source",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Check the credential connection
+   */
+  public checkCredentialSource<ThrowOnError extends boolean = true>(
+    options?: Options<CheckCredentialSourceData, ThrowOnError>
+  ): RequestResult<
+    CheckCredentialSourceResponses,
+    CheckCredentialSourceErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).post<
+      CheckCredentialSourceResponses,
+      CheckCredentialSourceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/source/check",
+      ...options,
+    });
+  }
+
+  /**
+   * Read the access history
+   */
+  public listCredentialUses<ThrowOnError extends boolean = true>(
+    options?: Options<ListCredentialUsesData, ThrowOnError>
+  ): RequestResult<ListCredentialUsesResponses, ListCredentialUsesErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      ListCredentialUsesResponses,
+      ListCredentialUsesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/uses",
+      ...options,
+    });
+  }
+
+  /**
+   * Request access for a session
+   */
+  public createCredentialRequest<ThrowOnError extends boolean = true>(
+    options: Options<CreateCredentialRequestData, ThrowOnError>
+  ): RequestResult<
+    CreateCredentialRequestResponses,
+    CreateCredentialRequestErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      CreateCredentialRequestResponses,
+      CreateCredentialRequestErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{id}/credential-requests",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 }
@@ -18620,6 +19172,11 @@ export class Compozy extends HeyApiClient {
   private _computers?: computers;
   get computers(): computers {
     return (this._computers ??= new computers({ client: this.client }));
+  }
+
+  private _credentials?: credentials;
+  get credentials(): credentials {
+    return (this._credentials ??= new credentials({ client: this.client }));
   }
 
   private _diagnostics?: diagnostics;

@@ -404,6 +404,12 @@ type ConfirmComputerMoveRequest struct {
 	ConfirmedWriters []string `json:"confirmed_writers"`
 }
 
+// ConfirmCredentialApproverRequest is a daemon API value.
+type ConfirmCredentialApproverRequest struct {
+	Code  string         `json:"code"`
+	Proof *ApprovalProof `json:"proof,omitzero"`
+}
+
 // Confirmation is a daemon API value.
 type Confirmation struct {
 	Title   string `json:"title"`
