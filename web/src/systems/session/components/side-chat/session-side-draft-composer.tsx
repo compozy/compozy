@@ -193,9 +193,10 @@ function DraftComposerSurface({
   const locked = disabled || model.sent;
   const questionRef = useRef<HTMLTextAreaElement>(null);
   return (
-    // The session composer marker: dictation owns Enter here (to stop recording), not Send.
+    // The session composer marker: dictation owns Enter here (to stop recording), not Send. The
+    // insets are those of `SessionComposer`, so the composer stays in place when the side chat opens.
     <div
-      className="flex min-w-0 shrink-0 flex-col gap-2 bg-canvas px-3 pt-2.5 pb-3"
+      className="flex min-w-0 shrink-0 flex-col gap-2 bg-canvas px-4 pt-2 pb-5"
       data-composer-mode="draft"
       data-slot="session-composer"
       data-testid="side-chat-new-panel"
