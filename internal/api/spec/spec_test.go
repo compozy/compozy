@@ -3933,6 +3933,11 @@ func addNativeReadPagingSchemas(t *testing.T, baseline map[string]any) {
 
 func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	t.Helper()
+	// Project hooks can report their approval state. The required fields stay unchanged.
+	hookProperties := nodeAt(t, baseline, "paths", "/api/hooks/catalog", "get", "responses", "200",
+		"content", "application/json", "schema", "properties", "hooks", "items", "properties")
+	hookProperties["approval_state"] = map[string]any{"type": "string"}
+
 	// Queue confirmation precedes the profile selector added by addSessionRouteProfileSelectors.
 	const queuePath = "/api/workspaces/{workspace_id}/sessions/{session_id}/prompt/queue"
 	clearQueue := baseline["paths"].(map[string]any)[queuePath].(map[string]any)["delete"].(map[string]any)
