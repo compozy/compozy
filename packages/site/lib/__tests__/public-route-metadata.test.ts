@@ -15,7 +15,7 @@ import { GET as changelogSearchGET } from "@/app/api/changelog-search/route";
 import robots from "@/app/robots";
 import sitemap from "@/app/sitemap";
 import { BLOG_CATEGORIES, allPosts, postsByCategory } from "@/lib/blog";
-import type { ChangelogReleasesResult } from "@/lib/changelog/types";
+import type { ChangelogRelease, ChangelogReleasesResult } from "@/lib/changelog/types";
 import { absoluteUrl, canonicalPath, siteConfig } from "@/lib/site-config";
 import { NextRequest } from "next/server";
 
@@ -83,13 +83,12 @@ vi.mock("@/lib/source", () => {
       },
       path: `${page.slugs.join("/")}.mdx`,
     }));
-  return {
-    docsSource: {
-      getPages: pages,
-      generateParams: () => pages().map(page => ({ slug: page.slugs })),
-      getPage: (slug: string[]) => pages().find(page => page.slugs.join("/") === slug.join("/")),
-    },
+  const docsSource = {
+    getPages: pages,
+    generateParams: () => pages().map(page => ({ slug: page.slugs })),
+    getPage: (slug: string[]) => pages().find(page => page.slugs.join("/") === slug.join("/")),
   };
+  return { docsSource, portugueseSource: { ...docsSource, pageTree: { children: [] } } };
 });
 
 vi.mock("@/lib/marketplace-catalog", () => ({
@@ -97,26 +96,26 @@ vi.mock("@/lib/marketplace-catalog", () => ({
   marketplaceEntryPath: (entry: { entry_id: string }) => `/marketplace/${entry.entry_id}`,
 }));
 
+const firstRelease = vi.hoisted((): ChangelogRelease => ({
+  version: "v0.3.0-beta.1",
+  name: null,
+  summary: "First public beta.",
+  body: "### Features\n\n- First public beta.",
+  publishedAt: "2026-07-01T00:00:00Z",
+  channel: "beta",
+  prerelease: true,
+  url: "https://example.invalid/v0.3.0-beta.1",
+  assets: [],
+  sourceArchiveUrl: "https://example.invalid/tarball",
+  sourceZipUrl: "https://example.invalid/zipball",
+  headings: [],
+  pullRequestNumbers: [],
+}));
+
 const changelogClient = vi.hoisted(() => ({
   loadChangelogReleases: vi.fn(async (): Promise<ChangelogReleasesResult> => ({
     status: "ready",
-    releases: [
-      {
-        version: "v0.3.0-beta.1",
-        name: null,
-        summary: "First public beta.",
-        body: "### Features\n\n- First public beta.",
-        publishedAt: "2026-07-01T00:00:00Z",
-        channel: "beta",
-        prerelease: true,
-        url: "https://example.invalid/v0.3.0-beta.1",
-        assets: [],
-        sourceArchiveUrl: "https://example.invalid/tarball",
-        sourceZipUrl: "https://example.invalid/zipball",
-        headings: [],
-        pullRequestNumbers: [],
-      },
-    ],
+    releases: [firstRelease],
   })),
 }));
 
@@ -146,8 +145,11 @@ function textOf(parent: Element, tagName: string): string {
 }
 
 /** The arguments that Next.js gives to a localized text route. */
-function textRoute(file: string): [Request, { params: Promise<{ locale: string }> }] {
-  return [new Request(absoluteUrl(file)), { params: Promise.resolve({ locale: "en" }) }];
+function textRoute(
+  file: string,
+  locale = "en"
+): [Request, { params: Promise<{ locale: string }> }] {
+  return [new Request(absoluteUrl(file)), { params: Promise.resolve({ locale }) }];
 }
 
 describe("routes that Next.js stores", () => {
@@ -172,13 +174,66 @@ describe("routes that Next.js stores", () => {
     await expect(publish()).rejects.toThrow("GitHub could not be reached");
   });
 
-  it("publishes the text that the changelog search reads, by version", async () => {
-    const response = await changelogSearchGET();
-
-    expect(await response.json()).toEqual({
-      "v0.3.0-beta.1": expect.stringContaining("first public beta."),
-    });
-  });
+  it.each(["en", "pt-BR"])(
+    "publishes a new release across the %s feed, search, sitemap and Markdown routes",
+    async locale => {
+      const next: ChangelogRelease = {
+        ...firstRelease,
+        version: "v0.4.0",
+        url: "https://github.com/compozy/compozy/releases/tag/v0.4.0",
+        channel: "stable",
+        prerelease: false,
+        publishedAt: "2026-10-24T17:00:00Z",
+        summary: "Agents & workspaces",
+        body: [
+          "### Features",
+          "- Manage agents & workspaces (#42)",
+          "### Release Notes",
+          "#### Breaking Changes",
+          "##### Workspace paths",
+          "### Migration",
+          "Move the workspace directory.",
+          "### Verification",
+          "Signed archives.",
+        ].join("\n\n"),
+      };
+      const url = absoluteUrl(`${locale === "en" ? "" : "/pt-BR"}/changelog/${next.version}`);
+      const releases = [firstRelease];
+      await changelogClient.loadChangelogReleases.withImplementation(
+        async (): Promise<ChangelogReleasesResult> => ({ status: "ready", releases }),
+        async () => {
+          expect(await (await changelogSearchGET()).json()).toEqual({
+            [firstRelease.version]: expect.stringContaining("first public beta."),
+          });
+          releases.unshift(next);
+          const [feed, search, entries, index, full] = await Promise.all([
+            changelogFeedGET(...textRoute("/changelog/feed.xml", locale)),
+            changelogSearchGET(),
+            sitemap(),
+            llmsGET(...textRoute("/llms.txt", locale)),
+            llmsFullGET(...textRoute("/llms-full.txt", locale)),
+          ]);
+          const items = [...parseXml(await feed.text()).querySelectorAll("item")];
+          expect(items.map(item => textOf(item, "title"))).toEqual([
+            next.version,
+            firstRelease.version,
+          ]);
+          expect(textOf(items[0]!, "link")).toBe(url);
+          expect(textOf(items[0]!, "description")).toBe(next.body);
+          expect(textOf(items[0]!, "pubDate")).toBe(new Date(next.publishedAt).toUTCString());
+          const searchText = (await search.json())[next.version];
+          for (const query of ["#42", "move the workspace directory", "signed archives"]) {
+            expect(searchText).toContain(query);
+          }
+          expect(entries.find(entry => entry.url === url)?.lastModified).toBe(next.publishedAt);
+          expect(await index.text()).toContain(`${next.version}](${url})`);
+          const markdown = await full.text();
+          expect(markdown).toContain(`${next.version}\nURL: ${url}\n`);
+          expect(markdown).toContain(next.body);
+        }
+      );
+    }
+  );
 });
 
 describe("public route metadata", () => {

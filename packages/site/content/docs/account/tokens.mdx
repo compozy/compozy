@@ -35,8 +35,7 @@ terminal, or hook. It keeps the token in memory for the lifetime of the daemon. 
 
 ## What an account token can and cannot do
 
-- **Local daemon use only:** an account token unlocks local sessions, workspaces, Loops, tasks,
-  tools, and automation on that installation.
+- **Local daemon use only:** an account token unlocks local sessions, workspaces, Loops, tools, and automation on that installation.
 - **No remote or account mutations:** a token cannot list or add remote computers, enable remote
   access, manage devices, change email preferences, create other tokens, or open billing checkout.
   Those calls fail with `account_token_local_only`.

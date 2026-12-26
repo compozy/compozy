@@ -1,3 +1,25 @@
+## Catalog, extensions and operator workflows (PR #2575) — 2026-12-25
+
+- **Native tools and CLI.** An agent can remove an MCP server by name. A saved reference and its Vault credentials have separate lifetimes.
+  The CLI now records the calling session for `session new` inside a managed session. Use `--from-session none` to select the operator.
+  Outside a managed session, the operator remains the default. Version 0.8.19 provided the transition notice.
+- **Extensions and config.** Keep the selected Git release asset for updates. Distinguish daemon environment values from extension bindings.
+  Existing catalog versions keep their original archive bytes. The new versions reach installed clients through the normal catalog refresh after merge.
+- **User data and isolation.** A server change applies to the selected agent. Swarm recovery holds the repository lock.
+  The update preserves Vault entries, existing checkout contents and saved GitHub facts during a failed read.
+- **Public surfaces.** Clients can read a pull request lookup cause. Older computers keep the previous attachment controls.
+  No hook event, native tool ID or existing catalog field changes its meaning.
+  Session links keep the project origin and PR number. The picker and native tools reject a different base.
+  A branch lookup can still use a confirmed parent. Its results cannot replace a saved PR from the fork.
+  The picker accepts both URLs after a GitHub rename. A successful origin lookup stores its verified rename with the PR facts.
+  SQLite keeps the optional origin observation beside the branch status. Historical branch rows keep their original meaning.
+  A numbered link can reuse an older observation only when the project, URL and PR number agree.
+  Cases applies the same identity check to origin updates, backfill and repair. The observation and case write share a transaction.
+  Failed refreshes preserve the last origin observation across capability expiry and restarts. They cannot make a PR ready to merge.
+  Worktree exit pauses on another branch. The plan reports an unavailable parent comparison until the selected ref resolves to a commit.
+- **Web, skill and documentation.** Align the agent editor, Marketplace, official skill, guides and references in English and Brazilian Portuguese.
+  The QA records distinguish implementation evidence from a completed scenario. CI covers the catalog, provider fixtures, commands and Browser flows.
+
 ## Production readiness sweep (PR #2560) — 2026-12-25
 
 - **Behavior.** One damaged session, project, agent file, Loop, attachment or remote access setting no longer stops the daemon start. The start
@@ -9,7 +31,7 @@
   No user data is deleted. An older binary refuses the upgraded global database.
 - **Public surfaces, additive.** `listSessionAgentChoices`, `readSessionTranscriptImage` and `readGlobalSessionTranscriptImage` are new operations.
   Transcript entries name an image instead of its bytes. New config key: `mcp.tool_call_timeout` (5 minutes). New CLI flag:
-  `compozy session new --from-session`. The operator stays the default creator for one release, with a hint inside a managed session.
+  `compozy session new --from-session`. The operator remained the default creator in v0.8.19. The next release records the managed caller by default.
 - **Compatibility (SD-013).** An unknown subcommand or an extra argument ends with exit code 2, and a request without an answer in time with 69.
   With `-o json`, errors are JSON objects. Delete commands ask for confirmation in an interactive terminal. `daemon.reload_timeouts`,
   `observability.transcripts` and `session.limits.timeout` have no effect, still load, and leave in v0.10.0.
@@ -266,8 +288,9 @@
 
 - **Behavior.** A session list for a phone has an empty `available_commands` and an empty `lineage.permission_policy` in each row, and no
   `runtime.acp_caps`. The detail read of one session keeps `available_commands`. The app reads none of these fields from the list.
-- **Compression.** The computer compresses JSON and event-stream responses with gzip for a phone that sends `Accept-Encoding: gzip`.
-  The bridge asks for gzip and decodes it, so the app needs a new native build for this part. The events of a stream do not change.
+- **Compression.** Remote callers that send `Accept-Encoding: gzip` receive compressed event streams and eligible JSON responses.
+  This applies to phones, hosted browsers and other computers through the bridge. Each stream event keeps its original payload.
+  The phone bridge requests and decodes gzip in the native build.
 - **Public surfaces.** No new field, route or query. Desktop, web, CLI, SDK and native tool reads return the same bytes as before.
 - **Compatibility (SD-013).** The fields stay present with their documented types, except the optional `runtime.acp_caps`. An installed app
   asks for no encoding and gets plain bytes. A new app works with an older computer, which ignores the request header.

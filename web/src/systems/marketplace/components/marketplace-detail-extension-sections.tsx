@@ -6,18 +6,16 @@ import { Alert, AlertDescription, AlertTitle, Pill } from "@compozy/ui";
 
 import { MarketplaceTrustWarningList } from "./marketplace-trust-warning-list";
 
-/**
- * Three distinct daemon facts, never collapsed: a name is `bound` ("Set") when a stored binding satisfies
- * it, `missing` when the daemon reports it unresolved, and `available` ("From your system") when it resolves
- * from the process environment. A binding whose name the manifest no longer declares is listed as
- * stale — the daemon keeps it but never injects it, so the panel says so instead of implying use.
- */
 function ExtensionEnvironmentState({
   required,
+  typed = false,
+  daemonOnly = [],
   missing,
   bound,
 }: {
   required: string[];
+  typed?: boolean;
+  daemonOnly?: string[];
   missing: string[];
   bound: string[];
 }) {
@@ -33,6 +31,7 @@ function ExtensionEnvironmentState({
       </p>
     );
   const missingValues = new Set(missing);
+  const daemonValues = new Set(daemonOnly);
   return (
     <div className="space-y-2" data-testid="extension-environment-state">
       {required.map(value => (
@@ -42,6 +41,10 @@ function ExtensionEnvironmentState({
             <span className="text-form-label text-muted-foreground">
               {m.marketplace_set({}, { locale })}
             </span>
+          ) : daemonValues.has(value) ? (
+            <span className="text-form-label text-muted-foreground">
+              {m.marketplace_uses_the_daemon_environment_the_extension_process_does({}, { locale })}
+            </span>
           ) : missingValues.has(value) ? (
             <Pill form="plain" tone="warning">
               <Pill.Dot />
@@ -49,7 +52,9 @@ function ExtensionEnvironmentState({
             </Pill>
           ) : (
             <span className="text-form-label text-muted-foreground">
-              {m.marketplace_from_your_system({}, { locale })}
+              {typed
+                ? m.marketplace_no_binding({}, { locale })
+                : m.marketplace_from_your_system({}, { locale })}
             </span>
           )}
         </div>

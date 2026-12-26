@@ -56,18 +56,32 @@ the returned tool reference. `compozy__tool_list` shows the currently callable p
 CompozyOS groups runtime capabilities by owning subsystem. These toolsets are canonical IDs that can be
 granted through agent definitions or inspected through `compozy toolsets info`.
 
-| Toolset                    | Includes                                                                                                                                               |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `compozy__sessions`        | Session lifecycle, prompt, history, wait, and control tools, including `compozy__session_compact`.                                                     |
-| `compozy__loops`           | Loop authoring, run control, execution inspection (`compozy__loop_executions`, `compozy__loop_execution_result`), bulk quarantine recovery, and Goals. |
-| `compozy__provider_models` | Provider model catalog list, curation, refresh, and source-status tools.                                                                               |
-| `compozy__provider_usage`  | Experimental provider usage read and background refresh tools.                                                                                         |
-| `compozy__automation`      | Automation job, trigger, and run management.                                                                                                           |
-| `compozy__extensions`      | Extension marketplace, install, update, enable, disable, and remove tools.                                                                             |
-| `compozy__resources`       | Desired-state resource list, info, and snapshot inspection tools.                                                                                      |
-| `compozy__mcp`             | MCP server probe/status diagnostics without login or logout tool calls.                                                                                |
-| `compozy__mcp_auth`        | Redacted MCP OAuth status for configured servers.                                                                                                      |
-| `compozy__clarify`         | Ask up to 20 questions together. Wait by default or use `nonblocking` to continue independent work.                                                    |
+| Toolset                      | Includes                                                                                                                                               |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `compozy__agents`            | Restore an archived always-on instance.                                                                                                                |
+| `compozy__authored_context`  | Inspect agent activity and manage memory, heartbeats and instances.                                                                                    |
+| `compozy__browser`           | Open and control browser tabs.                                                                                                                         |
+| `compozy__config`            | Read configuration, compare changes and edit permitted keys.                                                                                           |
+| `compozy__hooks`             | Manage hook declarations and inspect events and runs.                                                                                                  |
+| `compozy__marketplace`       | Search the marketplace by source and category.                                                                                                         |
+| `compozy__observe`           | Read logs, metrics and search results.                                                                                                                 |
+| `compozy__provider_adapters` | Inspect and manage provider adapters.                                                                                                                  |
+| `compozy__terminal`          | Start, read and control terminal processes.                                                                                                            |
+| `compozy__tool_approvals`    | List, grant and revoke tool approvals.                                                                                                                 |
+| `compozy__tool_artifacts`    | Read retained tool results.                                                                                                                            |
+| `compozy__window_manager`    | Arrange windows, desktops and layouts.                                                                                                                 |
+| `compozy__workspace`         | Manage workspaces, folders and agent definitions.                                                                                                      |
+| `compozy__worktree`          | Inspect, create and remove worktrees.                                                                                                                  |
+| `compozy__sessions`          | Session lifecycle, prompt, history, wait, and control tools, including `compozy__session_compact`.                                                     |
+| `compozy__loops`             | Loop authoring, run control, execution inspection (`compozy__loop_executions`, `compozy__loop_execution_result`), bulk quarantine recovery, and Goals. |
+| `compozy__provider_models`   | Provider model catalog list, curation, refresh, and source-status tools.                                                                               |
+| `compozy__provider_usage`    | Experimental provider usage read and background refresh tools.                                                                                         |
+| `compozy__automation`        | Automation job, trigger, and run management.                                                                                                           |
+| `compozy__extensions`        | Extension marketplace, install, update, enable, disable, and remove tools.                                                                             |
+| `compozy__resources`         | Desired-state resource list, info, and snapshot inspection tools.                                                                                      |
+| `compozy__mcp`               | MCP server probe/status diagnostics without login or logout tool calls.                                                                                |
+| `compozy__mcp_auth`          | Redacted MCP OAuth status for configured servers.                                                                                                      |
+| `compozy__clarify`           | Ask up to 20 questions together. Wait by default or use `nonblocking` to continue independent work.                                                    |
 
 Toolsets expose current canonical tool IDs only. `compozy__session_compact` (risk `mutating`, input
 `{session_id}`, **experimental**) asks the agent of an idle session in the caller's workspace to

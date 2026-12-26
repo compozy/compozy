@@ -139,29 +139,72 @@ Use a versão que fez o backup ou uma versão posterior. Uma versão anterior re
 Um diretório inicial restaurado tem o estado do momento do backup. Se o diretório atual ainda abre, faça antes commit ou uma cópia das alterações nas worktrees gerenciadas dele.
 
 1. Feche o app desktop e pare o daemon, como no backup.
-2. Defina `backup_home` com o caminho do backup e coloque a cópia no lugar.
+2. Defina `backup_home` com o caminho do backup fora do diretório ativo. Use o Bash no macOS ou Linux.
+
+   Reserve espaço para outra cópia no mesmo volume do diretório inicial. Guarde os caminhos que o comando mostra.
+   Os comandos comparam cada arquivo regular antes de renomear os diretórios.
 
    ```bash
    backup_home="$HOME/compozy-backup.XXXXXXXX/home"
 
    (
-     set -eu
+     set -euo pipefail
+     umask 077
+     backup_home="$(cd "$backup_home" && pwd -P)"
      test -f "$backup_home/compozy.db"
      home_dir="${COMPOZY_HOME:-$HOME/.compozy}"
      if [ -d "$home_dir" ]; then
        home_dir="$(cd "$home_dir" && pwd -P)"
-       test ! -e "$home_dir.before-restore"
-       mv "$home_dir" "$home_dir.before-restore"
+     else
+       test ! -e "$home_dir"
+       test ! -L "$home_dir"
+       parent="$(cd "$(dirname "$home_dir")" && pwd -P)"
+       home_dir="$parent/$(basename "$home_dir")"
      fi
-     cp -a "$backup_home" "$home_dir"
-     chmod -R go-rwx "$home_dir"
-     ls -l "$home_dir/vault.key"
+     test "$home_dir" != /
+     test "$backup_home" != /
+     case "$home_dir/" in "$backup_home/"*) exit 1 ;; esac
+     case "$backup_home/" in "$home_dir/"*) exit 1 ;; esac
+     saved="$home_dir.before-restore"
+     test ! -e "$saved"
+     test ! -L "$saved"
+     stage="$(mktemp -d "$home_dir.restore.XXXXXXXX")"
+     printf 'home=%s\nsaved=%s\nstage=%s\n' "$home_dir" "$saved" "$stage"
+     cp -a "$backup_home" "$stage/home"
+     (
+       cd "$backup_home"
+       find . -type f -print0 | while IFS= read -r -d '' file; do
+         cmp "$file" "$stage/home/$file" || exit 1
+       done
+     )
+     chmod -R go-rwx "$stage/home"
+     if [ -f "$stage/home/vault.key" ]; then
+       ls -l "$stage/home/vault.key"
+     else
+       printf 'vault.key: %s\n' "missing" >&2
+     fi
+     if [ -d "$home_dir" ]; then mv "$home_dir" "$saved"; fi
+     test ! -e "$home_dir"
+     test ! -L "$home_dir"
+     mv "$stage/home" "$home_dir"
+     rmdir "$stage"
+     printf 'home_ready=%s\n' "$home_dir"
    )
    ```
 
-   Esses comandos mantêm o diretório atual com um novo nome, copiam o backup para o local original e removem o acesso de outros usuários. A última linha da saída mostra a chave do Vault. O seu usuário deve ser o proprietário, e as permissões devem ser `-rw-------`. O CompozyOS recusa uma chave que outros usuários podem ler.
+   Só continue quando `home_ready` mostrar o caminho esperado. Se a saída listar `vault.key`, confira o proprietário e as permissões.
+   O seu usuário deve ser o proprietário da chave. As permissões devem ser `-rw-------`.
 
-   Se os comandos pararem sem mensagem, nada mudou. Confira se `backup_home` está correto e se nenhum diretório de uma restauração anterior tem o novo nome. Se a própria cópia falhar, exclua o diretório incompleto e devolva o nome original ao diretório que termina em `.before-restore`.
+   **Se a restauração parar**, mantenha o app, o serviço e o daemon parados. Confira `home`, `saved` e `stage`.
+   Nunca inicie o daemon se o diretório inicial estiver ausente ou incompleto.
+
+   - Se a primeira renomeação não ocorreu, mantenha o diretório inicial original no lugar. Corrija o erro e repita a etapa 2.
+   - Se identificar o `.before-restore` da restauração interrompida, preserve qualquer diretório no caminho original.
+     Use um nome livre no mesmo diretório pai.
+     Quando o caminho original não existir mais, devolva esse nome ao diretório salvo.
+     Repita a etapa 2 com o backup intacto. Cada tentativa usa um novo diretório privado.
+   - Se não havia diretório inicial, preserve a cópia incompleta com um nome livre no mesmo diretório pai. Repita a etapa 2.
+   - Se não conseguir identificar o diretório salvo, pare. Nunca misture nem apague cópias incompletas.
 
 3. Se `vault.key` não estiver no backup, disponibilize a chave antes de iniciar o daemon. Defina a mesma `COMPOZY_VAULT_KEY`. Para uma chave no chaveiro do sistema, use o mesmo computador, o mesmo usuário e o mesmo caminho do diretório inicial. Não inicie sem a chave, porque o CompozyOS pode criar uma nova, e uma chave nova não abre os segredos armazenados.
 4. Inicie o daemon e verifique o estado dele.
@@ -175,7 +218,9 @@ Um diretório inicial restaurado tem o estado do momento do backup. Se o diretó
 5. Abra uma sessão e leia as mensagens dela.
 6. Inicie uma sessão com um provider que usa uma chave do Vault. Esta etapa prova que a chave do Vault está correta. `compozy vault list` não abre os segredos e, por isso, não serve como prova.
 
-No Windows, renomeie o diretório atual no Explorador de Arquivos, copie o backup para o local original e continue na etapa 3.
+No Windows, copie o backup para um novo diretório ao lado do diretório ativo. Compare os arquivos com o backup.
+Renomeie o diretório atual com o sufixo `.before-restore`. Dê à cópia verificada o nome original e continue na etapa 3.
+Se uma renomeação falhar, siga as instruções de recuperação da etapa 2.
 
 Mantenha o diretório que termina em `.before-restore` até ter certeza de que não precisa dele. Não copie bancos isolados de um diretório inicial para o outro. Os bancos de um diretório inicial formam um conjunto.
 

@@ -1,6 +1,6 @@
 # BUG-20260724-single-gesture-slot-multi-pointer: simultaneous pointer drags share one gesture slot
 
-- **Status:** open
+- **Status:** obsolete
 - **Impact (user-side):** preview/commit corruption only under multi-touch or simultaneous mice
 - **Persona Affected:** Bruno
 - **Journey Step:** —
@@ -11,3 +11,7 @@
 ## Summary
 
 The presentation store holds exactly one `gesture` session. Two concurrent pointer drags (touch + trackpad, or two touch points on different windows) overwrite each other's preview and race the finish decision. Desktop-first surface makes this low priority; confirm with a two-pointer trace before designing per-pointer sessions.
+
+## Retirement
+
+Commit `0b69195b69` removed simultaneous drags of floating windows. Each tab now contains a window or a split.

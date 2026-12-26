@@ -248,13 +248,14 @@ func (h *HostAPIHandler) provisionChildCheckout(
 	if err != nil {
 		return nil, false, 0, childCheckoutRefusal(err)
 	}
+	fromCallerHead := request.Base == worktree.CallerHeadBase
 	donor := ""
-	if request.Base == "caller_head" {
+	if fromCallerHead {
 		donor = path
 	}
 	checkout, created, err := h.children.worktrees.CreateOrAdoptChild(ctx, workspaceID, worktree.CreateOptions{
 		ID: request.ID, Name: request.Name, Branch: request.Branch, BaseRef: base, ProfileID: hostAPIProfileID(ctx),
-		ExtensionOwner: hostAPIExtensionNameFromContext(ctx), DonorPath: donor,
+		ExtensionOwner: hostAPIExtensionNameFromContext(ctx), DonorPath: donor, BaseFromCallerHead: fromCallerHead,
 	})
 	return checkout, created, changed, childCheckoutRefusal(err)
 }

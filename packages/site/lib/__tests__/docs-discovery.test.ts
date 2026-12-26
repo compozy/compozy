@@ -83,6 +83,38 @@ describe("docs discovery", () => {
     }
   });
 
+  it.each(["docs", "docs-pt-BR"])("links every guide from its section overview in %s", language => {
+    const content = resolve(siteRoot, "content", language);
+    const read = (name: string) => readFileSync(resolve(content, name), "utf8");
+    const sections = [
+      "agents",
+      "apps",
+      "configuration",
+      "extensions",
+      "loops",
+      "marketplace",
+      "sessions",
+      "workspaces",
+      "worktrees",
+      "desktop",
+      "account",
+      "computers",
+      "operations",
+      "tools",
+    ];
+    for (const section of sections) {
+      const entries = navigation(read(section + "/meta.json")).filter(
+        id => id !== "---" && id !== "index"
+      );
+      const overview = targets(read(section + "/index.mdx")).map(url =>
+        url.split("#")[0].replace(/\/$/, "")
+      );
+      expect(overview, section).toEqual(
+        expect.arrayContaining(entries.map(id => "/docs/" + section + "/" + id))
+      );
+    }
+  });
+
   it("links every fragment to an anchor of its target page", () => {
     // The generated API pages get their anchors from the OpenAPI component, not from MDX.
     const pages = new Map(

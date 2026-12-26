@@ -25,11 +25,13 @@ compozy extension status spec-cycle
 O coordenador lê um diretório de spec. Este exemplo usa `.compozy/tasks/billing-export`. O arquivo mais importante é `_slices.md`. Ele lista cada parte e as dependências que ela precisa aguardar.
 
 ```markdown title=".compozy/tasks/billing-export/_slices.md"
-| Slice | Layer    | Depends on | Scope           | Spec refs |
-| ----- | -------- | ---------- | --------------- | --------- |
-| S1    | backend  | none       | Export contract | US-001    |
-| S2    | frontend | S1         | Export dialog   | US-002    |
+| Slice | Layer    | Depends on | Scope           | Spec refs | Tests  |
+| ----- | -------- | ---------- | --------------- | --------- | ------ |
+| S1    | backend  | none       | Export contract | US-001    | UT-001 |
+| S2    | frontend | S1         | Export dialog   | US-002    | IT-001 |
 ```
+
+Em `Tests`, liste os IDs de `_tests.md` ou escreva `none`. Atribua cada ID a uma única slice.
 
 ## Como executar
 
@@ -133,7 +135,9 @@ O coordenador resolve mudanças sobrepostas, falhas nos checks e problemas de co
 
 ### Sem um serviço de hospedagem de código
 
-A aba Delivery usa a CLI `gh` para consultar o pull request indicado em `_run.md`. Ela mantém o resultado em cache por um minuto. Se `gh` não estiver instalado ou não conseguir consultar o pull request, a aba omite os checks e as revisões de bots. A barra de progresso pode exibir **Forge unavailable**. O restante do painel funciona normalmente.
+A aba Delivery usa `gh` para ler o pull request de `_run.md`. Ela mantém em cache os abertos por um minuto e os fechados ou integrados por uma hora.
+Se uma leitura falhar, a aba mostra o último estado conhecido e o horário da leitura. Sem dados em cache, mostra **Plataforma Git indisponível**.
+O intervalo entre tentativas aumenta de um minuto para dois, cinco e quinze minutos.
 
 Mesmo sem um serviço de hospedagem de código, a execução pode chegar à pausa para o merge. O coordenador registra uma branch local verificada como `- Delivery: local-ready | head <SHA>`. Quando esse commit é o atual da branch de integração e todas as partes já entraram nela, o cartão solicita o merge da branch local.
 

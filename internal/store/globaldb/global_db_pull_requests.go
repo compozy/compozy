@@ -19,13 +19,7 @@ func (g *WorktreeRepo) ReadPullRequests(
 	if err := g.checkReady(ctx, "read pull requests"); err != nil {
 		return nil, err
 	}
-	input := make([]map[string]string, 0, len(keys))
-	for _, key := range keys {
-		input = append(
-			input,
-			map[string]string{"workspace_id": key.WorkspaceID, "repo_key": key.RepoKey, "branch": key.Branch},
-		)
-	}
+	input, requested := pullRequestInputs(keys)
 	data, err := json.Marshal(input)
 	if err != nil {
 		return nil, err
@@ -35,14 +29,54 @@ func (g *WorktreeRepo) ReadPullRequests(
 		return nil, fmt.Errorf("store: read pull requests: %w", err)
 	}
 	entries := make(map[worktree.PullRequestKey]worktree.PullRequestEntry, len(rows))
+	var candidates []map[string]string
 	for _, row := range rows {
-		entry, err := pullRequestEntry(row)
+		key := worktree.PullRequestKey{WorkspaceID: row.WorkspaceID, RepoKey: row.RepoKey, Branch: row.Branch}
+		if requested[key] && !originOnlyRow(row) {
+			entry, err := pullRequestEntry(row)
+			if err != nil {
+				return nil, err
+			}
+			entries[key] = entry
+		}
+		key.OriginOnly = true
+		if requested[key] && !row.OriginObservation.Valid && row.PrNumber.Valid {
+			candidates = append(candidates, pullRequestKeyInput(key))
+		}
+		if requested[key] && row.OriginObservation.Valid {
+			entry, err := storedOriginEntry(row)
+			if err != nil {
+				return nil, err
+			}
+			entries[key] = entry
+		}
+	}
+	if len(candidates) > 0 {
+		legacy, err := linkedOriginCandidates(ctx, g.readQueries, candidates, true)
 		if err != nil {
 			return nil, err
 		}
-		entries[entry.Key] = entry
+		for _, entry := range legacy {
+			entries[entry.Key] = entry
+		}
 	}
 	return entries, nil
+}
+
+func pullRequestInputs(keys []worktree.PullRequestKey) ([]map[string]string, map[worktree.PullRequestKey]bool) {
+	input := make([]map[string]string, 0, len(keys))
+	requested := make(map[worktree.PullRequestKey]bool, len(keys))
+	for _, key := range keys {
+		other := key
+		other.OriginOnly = !key.OriginOnly
+		seen := requested[key] || requested[other]
+		requested[key] = true
+		if seen {
+			continue
+		}
+		input = append(input, pullRequestKeyInput(key))
+	}
+	return input, requested
 }
 
 func pullRequestEntry(row sqlcgen.ForgePullRequest) (worktree.PullRequestEntry, error) {
@@ -97,6 +131,9 @@ func (g *WorktreeRepo) SavePullRequest(ctx context.Context, entry worktree.PullR
 	if err := g.checkReady(ctx, "save pull request"); err != nil {
 		return err
 	}
+	if entry.Key.OriginOnly {
+		return g.saveOriginObservation(ctx, entry)
+	}
 	facts := entry.Facts
 	if facts == nil {
 		facts = &worktree.ForgeStatus{}
@@ -126,6 +163,9 @@ func (g *WorktreeRepo) SavePullRequest(ctx context.Context, entry worktree.PullR
 		"globaldb.UpsertForgePullRequest",
 		func(ctx context.Context, tx *store.WriteTx) error {
 			queries := sqlcgen.New(tx)
+			if err := preserveLinkedOrigin(ctx, tx, entry.Key, g.now()); err != nil {
+				return err
+			}
 			if err := queries.UpsertForgePullRequest(ctx, sqlcgen.UpsertForgePullRequestParams{
 				WorkspaceID:       entry.Key.WorkspaceID,
 				RepoKey:           entry.Key.RepoKey,

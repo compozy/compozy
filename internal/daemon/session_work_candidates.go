@@ -1,14 +1,13 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
-	"regexp"
-	"strconv"
 	"strings"
 
+	extensionpkg "github.com/compozy/compozy/internal/extension"
 	c "github.com/compozy/compozy/internal/extension/contract"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/worktree"
@@ -28,6 +27,62 @@ func (a sessionPullRequestAdapter) candidateRepository(ctx context.Context, work
 	return a.linkRepository(ctx, workspaceID, root)
 }
 
+const (
+	sessionGitHubPrefix   = "github.com/"
+	sessionGitHubProvider = "github"
+)
+
+// A stored session link identifies a PR by project origin and number. Only
+// branch status and worktree operations can select a different base on a fork.
+func sessionLinkRemotes(origin string) []string {
+	return []string{"https://" + origin + ".git"}
+}
+
+// A confirmed rename retains the original project key. GitHub reports a head
+// owner when a configured parent supplied the base, which is a different project.
+func canonicalSessionOrigin(project string, caps c.ForgeCapabilitiesResponse) string {
+	if !strings.HasPrefix(project, sessionGitHubPrefix) || !caps.Available || !caps.Served ||
+		caps.Provider != sessionGitHubProvider || caps.HeadOwner != "" || caps.BaseRepository == "" {
+		return ""
+	}
+	key, err := worktree.NormalizeRepoKey(caps.ServedRemote)
+	if err != nil || key == project || !strings.EqualFold(key, sessionGitHubPrefix+caps.BaseRepository) {
+		return ""
+	}
+	return key
+}
+
+// A renamed URL needs the provider evidence from the same status request.
+func observedSessionOrigin(
+	request worktree.ForgeStatusRequest,
+	response extensionpkg.ForgeStatusResult,
+) (string, error) {
+	if !request.OriginOnly || response.PRNumber == nil {
+		return "", nil
+	}
+	if len(request.RemoteURLs) != 1 {
+		return "", session.ErrLinkedWorkRepository
+	}
+	project, err := worktree.NormalizeRepoKey(request.RemoteURLs[0])
+	if err != nil {
+		return "", err
+	}
+	if err := session.ValidateWorkPR(project, *response.PRNumber, response.PRURL); err == nil {
+		return "", nil
+	}
+	canonical := canonicalSessionOrigin(project, response.OriginCapabilities)
+	if response.Provider != sessionGitHubProvider || canonical == "" ||
+		session.ValidateWorkPR(canonical, *response.PRNumber, response.PRURL) != nil {
+		return "", session.ErrLinkedWorkRepository
+	}
+	return canonical, nil
+}
+
+type sessionPRTarget struct {
+	project   string
+	canonical string
+}
+
 func (a sessionPullRequestAdapter) WorkPR(
 	ctx context.Context,
 	workspaceID string,
@@ -37,7 +92,7 @@ func (a sessionPullRequestAdapter) WorkPR(
 	if err != nil {
 		return session.WorkCandidate{}, err
 	}
-	if strings.HasPrefix(repo, "local:") {
+	if number <= 0 || strings.HasPrefix(repo, localRepositoryPrefix) {
 		return session.WorkCandidate{}, session.ErrLinkedWorkInvalid
 	}
 	if a.runtime == nil {
@@ -47,22 +102,65 @@ func (a sessionPullRequestAdapter) WorkPR(
 	if !ok {
 		return session.WorkCandidate{}, errors.New("forge discovery unavailable")
 	}
-	pr, err := runtime.ForgeReadPR(
-		ctx,
-		c.ForgePRReadRequest{RemoteURLs: []string{"https://" + repo + ".git"}, Number: number},
-	)
+	ctx, cancel := context.WithTimeout(ctx, extensionpkg.ForgeDiscoveryTimeout)
+	defer cancel()
+	caps, err := runtime.ForgeCapabilities(ctx, sessionLinkRemotes(repo))
 	if err != nil {
 		return session.WorkCandidate{}, err
 	}
+	target := sessionPRTarget{project: repo, canonical: canonicalSessionOrigin(repo, caps)}
+	return readWorkPR(ctx, runtime, target, number)
+}
+
+func readWorkPR(
+	ctx context.Context,
+	runtime forgeDiscoveryRuntime,
+	target sessionPRTarget,
+	number int,
+) (session.WorkCandidate, error) {
+	pr, err := runtime.ForgeReadPR(ctx, c.ForgePRReadRequest{
+		RemoteURLs: sessionLinkRemotes(target.project), Number: number,
+	})
+	if err != nil {
+		return session.WorkCandidate{}, err
+	}
+	if pr.Number != number {
+		return session.WorkCandidate{}, session.ErrLinkedWorkInvalid
+	}
+	return target.candidate(pr)
+}
+
+func (target sessionPRTarget) candidate(pr c.ForgePRCandidate) (session.WorkCandidate, error) {
+	if err := session.ValidateWorkPR(cmp.Or(target.canonical, target.project), pr.Number, pr.URL); err != nil {
+		return session.WorkCandidate{}, err
+	}
 	return session.WorkCandidate{
-		Repository:     repo,
-		HeadRepository: pr.HeadRepository,
-		Branch:         pr.Branch,
-		PRNumber:       pr.Number,
-		Title:          pr.Title,
-		URL:            pr.URL,
-		State:          pr.State,
+		Repository:      target.project,
+		CanonicalOrigin: target.canonical,
+		HeadRepository:  pr.HeadRepository,
+		Branch:          pr.Branch,
+		PRNumber:        pr.Number,
+		Title:           pr.Title,
+		URL:             pr.URL,
+		State:           pr.State,
 	}, nil
+}
+
+func (a sessionPullRequestAdapter) sessionDiscovery(
+	ctx context.Context, repo string,
+) (forgeDiscoveryRuntime, c.ForgeCapabilitiesResponse) {
+	if a.runtime == nil || strings.HasPrefix(repo, localRepositoryPrefix) {
+		return nil, c.ForgeCapabilitiesResponse{}
+	}
+	runtime, ok := a.runtime().(forgeDiscoveryRuntime)
+	if !ok {
+		return nil, c.ForgeCapabilitiesResponse{}
+	}
+	caps, err := runtime.ForgeCapabilities(ctx, sessionLinkRemotes(repo))
+	if err != nil {
+		return nil, c.ForgeCapabilitiesResponse{}
+	}
+	return runtime, caps
 }
 
 func (a sessionPullRequestAdapter) WorkCandidates(
@@ -79,19 +177,19 @@ func (a sessionPullRequestAdapter) WorkCandidates(
 		return result, err
 	}
 	result.Repository = repo
-	number, err := workCandidateNumber(query, repo)
+	runtime, caps := a.sessionDiscovery(ctx, repo)
+	target := sessionPRTarget{project: repo, canonical: canonicalSessionOrigin(repo, caps)}
+	number, err := session.WorkCandidateNumber(query, repo)
+	if errors.Is(err, session.ErrLinkedWorkRepository) && target.canonical != "" {
+		number, err = session.WorkCandidateNumber(query, target.canonical)
+	}
 	if err != nil {
 		return result, err
 	}
-	if a.runtime != nil && !strings.HasPrefix(repo, "local:") {
-		if runtime, ok := a.runtime().(forgeDiscoveryRuntime); ok {
-			capabilities, err := runtime.ForgeCapabilities(ctx, []string{"https://" + repo + ".git"})
-			if err == nil && capabilities.Available && capabilities.SupportsPRDiscovery && kind != "branches" {
-				return a.searchWorkPRs(ctx, runtime, workspaceID, repo, number, c.ForgePRSearchRequest{
-					RemoteURLs: []string{"https://" + repo + ".git"}, Query: query, Page: page, Limit: limit,
-				})
-			}
-		}
+	if runtime != nil && caps.Available && caps.SupportsPRDiscovery && kind != "branches" {
+		return searchWorkPRs(ctx, runtime, target, number, c.ForgePRSearchRequest{
+			RemoteURLs: sessionLinkRemotes(repo), Query: query, Page: page, Limit: limit,
+		})
 	}
 	// Enumerate local refs once; substring filtering must cross branch path separators.
 	root, err := a.workspaceRoot(ctx, workspaceID)
@@ -131,19 +229,22 @@ func (a sessionPullRequestAdapter) WorkCandidates(
 	return result, nil
 }
 
-func (a sessionPullRequestAdapter) searchWorkPRs(
-	ctx context.Context, runtime forgeDiscoveryRuntime, workspaceID, repo string,
+func searchWorkPRs(
+	ctx context.Context, runtime forgeDiscoveryRuntime, target sessionPRTarget,
 	number int, request c.ForgePRSearchRequest,
 ) (session.WorkCandidates, error) {
 	result := session.WorkCandidates{
 		Items:               []session.WorkCandidate{},
 		SupportsPRDiscovery: true,
-		Repository:          repo,
+		Repository:          target.project,
 	}
 	if number > 0 && request.Page == 1 {
-		candidate, readErr := a.WorkPR(ctx, workspaceID, number)
+		candidate, readErr := readWorkPR(ctx, runtime, target, number)
+		if errors.Is(readErr, session.ErrLinkedWorkRepository) || errors.Is(readErr, session.ErrLinkedWorkInvalid) {
+			return result, readErr
+		}
 		// Providers do not share a not-found error; normal search remains the fallback.
-		if readErr == nil && candidate.PRNumber == number && candidate.Branch != "" {
+		if readErr == nil && candidate.Branch != "" {
 			result.Items = append(result.Items, candidate)
 		}
 	}
@@ -159,48 +260,12 @@ func (a sessionPullRequestAdapter) searchWorkPRs(
 			(request.Page > 1 || len(result.Items) > 0 && result.Items[0].PRNumber == number) {
 			continue
 		}
-		result.Items = append(
-			result.Items,
-			session.WorkCandidate{
-				Repository:     repo,
-				HeadRepository: pr.HeadRepository,
-				Branch:         pr.Branch,
-				PRNumber:       pr.Number,
-				Title:          pr.Title,
-				URL:            pr.URL,
-				State:          pr.State,
-			},
-		)
+		candidate, err := target.candidate(pr)
+		if err != nil {
+			return result, err
+		}
+		result.Items = append(result.Items, candidate)
 	}
 	result.HasMore = response.HasMore
 	return result, nil
-}
-
-var workCandidatePRPath = regexp.MustCompile(
-	`^(.+?)/(?:-/)?(?:pull|pulls|merge_requests|pull-requests)/([0-9]+)(?:/.*)?$`,
-)
-
-func workCandidateNumber(query, repository string) (int, error) {
-	query = strings.TrimSpace(query)
-	if number, err := strconv.Atoi(strings.TrimPrefix(query, "#")); err == nil && number > 0 {
-		return number, nil
-	}
-	parsed, err := url.Parse(query)
-	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") {
-		return 0, nil
-	}
-	match := workCandidatePRPath.FindStringSubmatch(parsed.Path)
-	if match == nil {
-		return 0, nil
-	}
-	parsed.Path, parsed.RawPath, parsed.RawQuery, parsed.Fragment = match[1], "", "", ""
-	repo, err := worktree.NormalizeRepoKey(parsed.String())
-	if err != nil || repo != repository {
-		return 0, session.ErrLinkedWorkRepository
-	}
-	number, err := strconv.Atoi(match[2])
-	if err != nil || number < 1 {
-		return 0, session.ErrLinkedWorkInvalid
-	}
-	return number, nil
 }

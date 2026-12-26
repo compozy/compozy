@@ -30,7 +30,7 @@ Quando a CLI inicia um daemon desvinculado do terminal, ela transmite o token po
 
 ## O que um token da conta permite
 
-- **Uso exclusivo do daemon local.** O token libera sessões locais, workspaces, Loops, tarefas, ferramentas e automações nessa instalação.
+- **Uso exclusivo do daemon local.** O token libera sessões locais, workspaces, Loops, ferramentas e automações nessa instalação.
 - **Restrições de acesso remoto e da conta.** O token não pode listar ou adicionar computadores remotos, ativar o acesso remoto nem gerenciar dispositivos. Também não pode alterar preferências de e-mail, criar outros tokens ou abrir a página de pagamento. Essas chamadas falham com `account_token_local_only`.
 - **Sem registro de dispositivo.** A troca do token não cria um registro de dispositivo, não registra uma chave de dispositivo nem incrementa a época de segurança da conta.
 - **Reutilização entre runners.** Vários jobs de CI ou contêineres podem iniciar ao mesmo tempo com o mesmo token. O Compozy Cloud acompanha cada instalação ativa separadamente.

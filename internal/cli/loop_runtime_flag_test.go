@@ -172,7 +172,10 @@ func TestParseLoopRuntimeFlagsShouldRejectInvalidGrammar(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("parseLoopRuntimeFlags(%q) error = %v, want %q", tc.value, err, tc.want)
 			}
-			if !strings.Contains(err.Error(), "MIGRATION_GUIDE.md#per-task-runtime-selection") {
+			if !strings.Contains(
+				err.Error(),
+				"https://compozy.com/docs/loops/dsl-reference#runtime-validation-and-provenance",
+			) {
 				t.Fatalf("parseLoopRuntimeFlags(%q) error = %v, want migration guide", tc.value, err)
 			}
 		})
@@ -196,7 +199,7 @@ func TestLoopRuntimeFlagLanguage(t *testing.T) {
 		}
 		got, ok := renderHumanExecutionError(err)
 		if !ok || !strings.Contains(got, `--runtime "running=paused": seletor desconhecido`) ||
-			!strings.Contains(got, "MIGRATION_GUIDE.md#per-task-runtime-selection") {
+			!strings.Contains(got, "https://compozy.com/docs/loops/dsl-reference#runtime-validation-and-provenance") {
 			t.Fatalf("human error = %q", got)
 		}
 	})

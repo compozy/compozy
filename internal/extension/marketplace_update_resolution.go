@@ -10,12 +10,17 @@ import (
 )
 
 type marketplaceUpdateResolution struct {
+	asset           string
+	previousAsset   string
+	previousVersion string
+	versionUnknown  bool
 	downloader      registrypkg.Downloader
 	trust           *MarketplaceTrustEvidence
 	plugin          *MarketplacePluginAcquisition
 	slug            string
 	expectedDigest  string
 	latestVersion   string
+	gitCommit       string
 	hasUpdate       bool
 	registryName    string
 	closeDownloader func() error
@@ -31,6 +36,13 @@ func resolveMarketplaceUpdate(
 	req MarketplaceUpdateRequest,
 ) (marketplaceUpdateResolution, error) {
 	requestedVersion := strings.TrimSpace(req.Version)
+	asset := strings.TrimSpace(req.Asset)
+	if asset != "" && registryName != ExtensionInstalledFromGitHub {
+		return marketplaceUpdateResolution{}, &ManifestValidationError{
+			Field:   "asset",
+			Message: "asset requires a GitHub release",
+		}
+	}
 	if info.Provenance.SourceRef != "" && info.Provenance.SourceRef != marketplacepkg.CompozyCatalogRef {
 		return resolvePluginMarketplaceUpdate(ctx, info, req)
 	}
@@ -58,18 +70,42 @@ func resolveMarketplaceUpdate(
 	if err != nil {
 		return marketplaceUpdateResolution{}, err
 	}
+	resolution := marketplaceUpdateResolution{
+		downloader: multi, trust: trust, registryName: registryName, closeDownloader: multi.Close, slug: slug,
+		asset: asset, previousAsset: info.Provenance.Asset, previousVersion: currentVersion,
+	}
+	if unresolvedGitVersion(registryName, currentVersion, requestedVersion) {
+		resolution.versionUnknown = true
+		return resolution, nil
+	}
+	assetChanged := asset != "" && asset != resolution.previousAsset
+	if requestedVersion != "" {
+		// A user can select a branch or commit even when the repository has no release tags.
+		resolution.latestVersion = requestedVersion
+		resolution.hasUpdate = requestedVersion != currentVersion || assetChanged
+		return resolution, nil
+	}
 	updateInfo, err := multi.CheckUpdate(ctx, slug, currentVersion)
 	if err != nil {
 		return marketplaceUpdateResolution{}, errors.Join(err, multi.Close())
 	}
-	if requestedVersion != "" {
-		updateInfo.HasUpdate = requestedVersion != currentVersion
-		updateInfo.LatestVersion = requestedVersion
+	resolution.hasUpdate = updateInfo.HasUpdate || assetChanged
+	resolution.latestVersion = updateInfo.LatestVersion
+	resolution.gitCommit = updateInfo.GitCommit
+	if assetChanged && !updateInfo.HasUpdate {
+		// Replacing an archive alone must not downgrade a pinned release.
+		resolution.latestVersion = currentVersion
 	}
-	return marketplaceUpdateResolution{
-		downloader: multi, trust: trust, latestVersion: updateInfo.LatestVersion,
-		hasUpdate: updateInfo.HasUpdate, registryName: registryName, closeDownloader: multi.Close, slug: slug,
-	}, nil
+	resolution.versionUnknown = registryName == extensionRegistrySourceGit && updateInfo.LatestVersion == ""
+	return resolution, nil
+}
+
+// An unchanged symbolic ref does not identify the installed commit.
+func unresolvedGitVersion(registry, current, requested string) bool {
+	if registry != extensionRegistrySourceGit || registrypkg.VersionIsNewer("", current) {
+		return false
+	}
+	return requested == "" || (requested == current && !registrypkg.IsGitCommit(current))
 }
 
 func resolvePluginMarketplaceUpdate(

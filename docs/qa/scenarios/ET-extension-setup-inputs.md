@@ -10,7 +10,7 @@ qa_status: fail
 bug_ids: [BUG-20261122-unset-input-binding-resurrected, BUG-20261122-install-enable-500, BUG-20261122-workspace-enable-reads-global-inputs]
 fix_status: fixed
 retest_status: pass
-fix_commits: [331c6f564]
+fix_commits: [331c6f564, 016f0f6f5d]
 evidence: docs/qa/evidence/2026-11-22-gh-1845-pr-a; docs/qa/evidence/2026-11-22-gh-1845-pr-a-rewalk
 last_report: docs/qa/reports/2026-11-22-gh-1845-pr-a-extension-inputs.md
 overlaps: ET-ext-secrets-binding; ET-web-marketplace-installed-management
@@ -65,6 +65,12 @@ Steps:
    and re-enable it with `-o json`. Enable succeeds and the subprocess starts with the stored
    inputs. Another profile without those inputs still gets `extension_inputs_required` on enable.
    Unbind a required input so the workspace runtime reports an error, then verify disable succeeds.
+9. Bind `REGION` for the global installation in one profile. Export it in the shell and stop the daemon.
+   Run `compozy extension list --profile <name> -o json` for that profile and another profile without the binding.
+   Only the second profile lists `REGION` in `daemon_env`. Neither command shows the value or a Vault reference.
+10. Use a separate fixture with required nonsecret `region` for the MCP server alone. Supply `REGION` through the daemon.
+    Enable the extension. Confirm the CLI suggests `compozy extension status <name>` and omits `secrets set`.
+    Save the input with `compozy extension setup <name>`. Confirm the warning disappears.
 
 Pass: values never appear in output, logs, events, SSE or transcripts; the installed version,
 attachments and enablement never change.

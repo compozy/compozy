@@ -1238,7 +1238,7 @@ describe("LoopEditor", () => {
     fireEvent.click(nodeCard("execute_task"));
     await screen.findByTestId("loop-field-environment-ref");
     expect(
-      screen.getByText("Overrides the loop default (Workspace root) for this node.")
+      screen.getByText("Overrides the loop default (Project root) for this node.")
     ).toBeInTheDocument();
     expect(screen.getByText("auth-refresh")).toBeInTheDocument();
 

@@ -38,8 +38,8 @@ func (g *WorktreeRepo) Insert(ctx context.Context, item worktree.Worktree) error
 				SetupState: string(item.SetupState), SetupError: item.SetupError, BaseRef: item.BaseRef,
 				CreatedBranch: boolToInt64(item.CreatedBranch), RunNamespace: item.RunNamespace,
 				CreatedHead: item.CreatedHead, RunID: item.RunID,
-				ExtensionOwner: item.ExtensionOwner,
-				CreatedAt:      store.FormatTimestamp(item.CreatedAt), UpdatedAt: store.FormatTimestamp(item.UpdatedAt),
+				ExtensionOwner: item.ExtensionOwner, ChildBaseMode: string(item.ChildBaseMode),
+				CreatedAt: store.FormatTimestamp(item.CreatedAt), UpdatedAt: store.FormatTimestamp(item.UpdatedAt),
 			})
 		},
 	)
@@ -278,6 +278,33 @@ func (g *WorktreeRepo) FailCreate(
 		return fmt.Errorf("store: fail worktree create: %w", err)
 	}
 	return g.pendingMutationResult(ctx, workspaceID, id, count)
+}
+
+func (g *WorktreeRepo) RestartChildCreation(
+	ctx context.Context, previous worktree.Worktree, restartedAt time.Time,
+) error {
+	if err := g.checkReady(ctx, "restart child worktree creation"); err != nil {
+		return err
+	}
+	count, err := executeWriteQueryResult(
+		ctx, g.repoBase, "globaldb.RestartChildWorktree",
+		func(ctx context.Context, queries *sqlcgen.Queries) (int64, error) {
+			return queries.RestartChildWorktree(ctx, sqlcgen.RestartChildWorktreeParams{
+				WorkspaceID: previous.WorkspaceID, WorktreeID: previous.ID, ProfileID: previous.ProfileID,
+				ExtensionOwner: previous.ExtensionOwner, Name: previous.Name, Branch: previous.Branch,
+				Path: previous.Path, BaseRef: previous.BaseRef, CreatedHead: previous.CreatedHead,
+				ChildBaseMode: string(previous.ChildBaseMode),
+				ExpectedState: string(previous.State), CreatedAt: store.FormatTimestamp(previous.CreatedAt),
+				RestartedAt: store.FormatTimestamp(restartedAt),
+			})
+		})
+	if err != nil {
+		return fmt.Errorf("store: restart child worktree creation: %w", err)
+	}
+	if count != 1 {
+		return worktree.ErrNotReady
+	}
+	return nil
 }
 
 func (g *WorktreeRepo) CompleteFailedCreateRollback(

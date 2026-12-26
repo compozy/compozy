@@ -65,6 +65,7 @@ type UpdateAppTokenRequest struct {
 
 // UpdateExtensionRequest is a daemon API value.
 type UpdateExtensionRequest struct {
+	Asset           string           `json:"asset,omitempty"`
 	Scope           string           `json:"scope,omitempty"`
 	WorkspaceID     string           `json:"workspace_id,omitempty"`
 	Profile         string           `json:"profile,omitempty"`
@@ -76,6 +77,7 @@ type UpdateExtensionRequest struct {
 
 // UpdateExtensionsRequest is a daemon API value.
 type UpdateExtensionsRequest struct {
+	Asset           string           `json:"asset,omitempty"`
 	Scope           string           `json:"scope,omitempty"`
 	WorkspaceID     string           `json:"workspace_id,omitempty"`
 	Profile         string           `json:"profile,omitempty"`

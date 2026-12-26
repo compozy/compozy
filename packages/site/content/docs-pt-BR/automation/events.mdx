@@ -20,7 +20,7 @@ Os gatilhos podem vir da configuração TOML, de definições fornecidas por pac
 
 O comando `compozy automation triggers -o json` retorna uma página do catálogo com contagens. Antes de paginar, o daemon filtra por `scope`, `workspace`, `source` da definição (`config`, `package` ou `dynamic`), estado de ativação, evento de ativação, Loop de destino, tipo de destino e texto. A resposta mantém as linhas em `triggers`. Ela informa em `page` o `total` exato, o `limit` aplicado, `has_more` e `next_cursor`.
 
-A flag `--target agent|loop|agent_instance` filtra pela ação do gatilho. A opção `--target task` é aceita por paridade com os jobs, mas não encontra gatilhos porque só automações agendadas criam tarefas.
+A flag `--target agent|loop|agent_instance` filtra pela ação do gatilho. A opção `--target task` é aceita por paridade com os jobs, mas não encontra gatilhos.
 
 Use `--limit` para limitar cada leitura e `--cursor` para continuar. O cursor está associado aos filtros que o criaram. Volte à primeira página se mudar algum filtro. Consulte todas as flags na referência gerada de [`compozy automation triggers`](/docs/cli/automation/triggers).
 
@@ -276,7 +276,7 @@ Os status são os mesmos dos jobs, `scheduled`, `running`, `delegated`, `complet
     href="/docs/automation/schedules"
     label="Automações"
     title="Automações agendadas (jobs)"
-    description="Execute agentes, Loops ou tarefas com cron, intervalo fixo ou agendamento único."
+    description="Execute agentes ou Loops com cron, intervalo fixo ou agendamento único."
     meta="Por agendamento"
   />
   <RouteRow

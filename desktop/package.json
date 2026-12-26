@@ -1,6 +1,6 @@
 {
     "name": "@compozy/desktop",
-    "version": "0.3.0",
+    "version": "0.8.0",
     "private": true,
     "description": "CompozyOS Electron desktop shell",
     "homepage": "https://compozy.com",

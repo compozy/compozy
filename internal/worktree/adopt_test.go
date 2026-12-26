@@ -538,7 +538,7 @@ func newAdoptionTestFixture(t *testing.T) adoptionTestFixture {
 					"worktree " + candidate + "\x00HEAD feature\x00branch refs/heads/feature/adopt\x00\x00",
 			)}
 		case "config --get core.worktree":
-			return gitResponse{err: errors.New("unset")}
+			return gitResponse{err: gitExitCodeError(1)}
 		default:
 			return gitResponse{err: errors.New("unexpected adoption call")}
 		}

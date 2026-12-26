@@ -92,3 +92,7 @@ compozy marketplace refresh -o json
 O comando `marketplace categories` lista Destaques e cada categoria não vazia com sua contagem. A saída JSON também mantém categorias com zero entradas. Uma consulta opcional restringe as contagens à busca. O comando `search --category <id>` lista uma categoria. Um ID desconhecido retorna o código 2 e a lista de IDs válidos (`marketplace_category_unknown`). Os agentes usam as ferramentas nativas `compozy__marketplace_categories`, `compozy__marketplace_search` com `category` e `compozy__extensions_install` com `enable`.
 
 A CLI consulta o mesmo catálogo do app. Para continuar, use o cursor retornado e mantenha a consulta e o escopo. Seletores de tipo obsoletos e solicitações de informações com dois argumentos falham na validação. Consulte os parâmetros de rota e os formatos de resposta na [referência da API do Marketplace](/docs/api/marketplace) gerada automaticamente.
+
+## Guias relacionados
+
+- [Fontes de plugins](/docs/marketplace/sources)

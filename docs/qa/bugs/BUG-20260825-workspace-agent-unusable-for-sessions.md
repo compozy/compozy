@@ -1,6 +1,6 @@
 # BUG-20260825-workspace-agent-unusable-for-sessions: An agent the catalog lists cannot start a session
 
-- **Status:** open <!-- open | fixed | verified | wont-fix | invalid -->
+- **Status:** fixed
 - **Impact (user-side):** Blocks-Completion
 - **Severity:** High · **Priority:** P1
 - **Persona Affected:** Ada
@@ -59,15 +59,10 @@ failure is identical under the `helix` profile, under `--profile helix`, and aft
 
 ## Fix
 
-<!-- Not auto-fixed — see Decisions for a Human in the run report. -->
-- **Root cause (suspected, not confirmed by a fix):** `compozy agent create --workspace` writes to the
-  workspace-profile layer (`<ws>/.compozy/profiles/<profile>/agents/`), but the workspace resolver
-  that `session new` consults (`resolveWorkspaceAgent` over `resolvedWorkspace.Agents`) does not
-  include that layer. Either the scanner should surface workspace-profile agents to session
-  resolution, or `agent create --workspace` should write to a layer sessions can reach — that is a
-  product decision, not this session's to make.
-- **Fix commit:**
-- **Regression test:**
+- **Fix commit:** `5ae61a9a4c`
+- **Root cause:** The default session resolver omitted the profile layer that contained the new agent.
+- **Correction:** Session creation resolves the workspace for the selected profile, including the default profile.
+- **Regression test:** `TestCreateUsesProfileWorkspaceAgents` in `internal/session/manager_test.go`.
 
 ## Verification
 

@@ -5,11 +5,28 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/diagnostics"
 )
 
 const CallerHeadBase = "caller_head"
+
+// ChildBaseMode records the source of a reserved child's base before session acceptance.
+// An empty mode requires an exact ref match because the source is unknown.
+type ChildBaseMode string
+
+const (
+	ChildBaseExplicit   ChildBaseMode = "explicit"
+	ChildBaseCallerHead ChildBaseMode = CallerHeadBase
+)
+
+func (options CreateOptions) childBaseMode() ChildBaseMode {
+	if options.BaseFromCallerHead {
+		return ChildBaseCallerHead
+	}
+	return ChildBaseExplicit
+}
 
 // ChildCheckoutBase takes one snapshot of the caller's tracked and untracked changes.
 // An explicit ref is resolved from the workspace root by the create path.
@@ -17,14 +34,10 @@ func (s *Service) ChildCheckoutBase(ctx context.Context, path, base string) (str
 	if _, err := s.commonDir(ctx, path); err != nil {
 		return "", 0, err
 	}
-	raw, stderr, err := s.runner.Run(ctx, path, "status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z")
+	status, stderr, err := s.readCheckoutStatus(ctx, path, nil)
 	if err != nil {
 		return "", 0, fmt.Errorf("worktree: read caller status: %s: %w",
 			diagnostics.RedactAndBound(string(stderr), setupDiagnosticLimit), err)
-	}
-	status, err := ParseStatusV2(raw)
-	if err != nil {
-		return "", 0, err
 	}
 	if base == CallerHeadBase {
 		base = status.HeadSHA
@@ -84,6 +97,7 @@ func (s *Service) createChildUnderLock(
 	if err != nil {
 		return nil, false, err
 	}
+	item.ChildBaseMode = options.childBaseMode()
 	options.skipBootstrapCopy = true
 	created, err := s.createUnderLock(ctx, workspace, commonDir, item, options)
 	return created, err == nil, err
@@ -95,6 +109,8 @@ func (s *Service) adoptChildUnderLock(
 	if !childCheckoutMatches(item, options) {
 		return nil, false, refusal(ErrNameTaken, "worktree id belongs to a different creation")
 	}
+	// caller_head can move between attempts. The assigned ID pins the first base.
+	options.BaseRef = item.BaseRef
 	if item.State == StateReady {
 		presence, err := s.inspectInterruptedCheckout(ctx, workspace, item)
 		if err != nil {
@@ -105,38 +121,102 @@ func (s *Service) adoptChildUnderLock(
 		}
 		return &item, false, nil
 	}
-	if item.State != StatePending || s.getCreateOperation(workspace.ID, item.ID) != nil {
+	if item.State == StateRemoving || s.getCreateOperation(workspace.ID, item.ID) != nil {
 		return nil, false, refusal(ErrOperationInProgress, "worktree is not available for adoption")
 	}
-	presence, err := s.inspectInterruptedCheckout(ctx, workspace, item)
-	if err != nil {
-		return nil, false, err
-	}
-	switch {
-	case presence == interruptedCheckoutForeign:
-		return nil, false, errCheckoutReplaced
-	case presence == interruptedCheckoutUsable && (item.PendingPhase == PhaseCopy || item.PendingPhase == PhaseSetup):
-		if err := s.completeInterruptedCheckout(ctx, item); err != nil {
-			return nil, false, err
+	if item.State == StateFailed {
+		if err := s.retryFailedCreateRollbackLocked(ctx, workspace, commonDir, item); err != nil {
+			return nil, false, creationRollbackRefusal(err)
 		}
+		return s.restartChildUnderLock(ctx, workspace, commonDir, item, options)
+	}
+	if item.State != StatePending {
+		return nil, false, ErrNotReady
+	}
+	return s.adoptPendingChild(ctx, workspace, commonDir, item, options)
+}
+
+func (s *Service) adoptPendingChild(
+	ctx context.Context, workspace Workspace, commonDir string, item Worktree, options CreateOptions,
+) (*Worktree, bool, error) {
+	completed, err := s.recoverCompletedChildCheckout(ctx, workspace, commonDir, item)
+	if err != nil {
+		return nil, false, creationRollbackRefusal(err)
+	}
+	if completed {
 		ready, err := s.Get(ctx, workspace.ID, item.ID)
 		return ready, false, err
-	default:
-		if err := s.rollbackCreate(ctx, workspace, commonDir, item); err != nil {
-			return nil, false, err
-		}
-		if err := s.store.DeletePending(ctx, workspace.ID, item.ID); err != nil {
-			return nil, false, err
-		}
-		return s.createChildUnderLock(ctx, workspace, commonDir, options)
 	}
+	if item.PendingPhase == PhaseCopy || item.PendingPhase == PhaseSetup {
+		presence, err := s.inspectInterruptedCheckout(ctx, workspace, item)
+		if err != nil {
+			return nil, false, err
+		}
+		switch presence {
+		case interruptedCheckoutForeign:
+			return nil, false, errCheckoutReplaced
+		case interruptedCheckoutUsable:
+			if err := s.completeInterruptedCheckout(ctx, item); err != nil {
+				return nil, false, err
+			}
+			ready, err := s.Get(ctx, workspace.ID, item.ID)
+			return ready, false, err
+		case interruptedCheckoutGone:
+			// The branch can remain after Git removed the checkout.
+		}
+	}
+	if err := s.retryCreationArtifacts(ctx, workspace, commonDir, item); err != nil {
+		return nil, false, creationRollbackRefusal(err)
+	}
+	return s.restartChildUnderLock(ctx, workspace, commonDir, item, options)
+}
+
+func restartedChild(item Worktree, at time.Time) Worktree {
+	item.State, item.PendingPhase, item.GitDir = StatePending, PhaseNone, ""
+	item.SetupState, item.SetupError = SetupNone, ""
+	item.CreateError, item.CreateRollbackError = "", ""
+	item.CreatedAt, item.UpdatedAt = at, at
+	return item
+}
+
+func (s *Service) restartChildUnderLock(
+	ctx context.Context, workspace Workspace, commonDir string, previous Worktree, options CreateOptions,
+) (*Worktree, bool, error) {
+	if previous.CreatedHead == "" || options.ExistingBranch != "" {
+		return nil, false, ErrNotReady
+	}
+	at := s.now().UTC()
+	if !at.After(previous.CreatedAt) {
+		at = previous.CreatedAt.Add(time.Nanosecond)
+	}
+	item := restartedChild(previous, at)
+	if err := s.validateCreateDestination(ctx, workspace, commonDir, item, options); err != nil {
+		return nil, false, err
+	}
+	if err := s.dispatchGate(ctx, EventPreCreate, eventPayloadFromWorktree(item, workspace.Root)); err != nil {
+		return nil, false, err
+	}
+	// Keep the previous row through validation and the gate. One conditional
+	// update commits the new attempt without releasing its ID or original base.
+	if err := s.store.RestartChildCreation(ctx, previous, at); err != nil {
+		return nil, false, err
+	}
+	s.publishCatalogEvent(CatalogEventUpserted, item)
+	options.skipBootstrapCopy = true
+	created, err := s.finishPendingUnderLock(ctx, workspace, commonDir, item, options)
+	return created, err == nil, err
 }
 
 func childCheckoutMatches(item Worktree, options CreateOptions) bool {
+	if item.ChildBaseMode != "" && item.ChildBaseMode != options.childBaseMode() {
+		return false
+	}
+	sameBase := item.BaseRef == strings.TrimSpace(options.BaseRef) ||
+		(item.ChildBaseMode == ChildBaseCallerHead && item.CreatedHead != "" && item.BaseRef == item.CreatedHead)
 	return item.ID == options.ID && item.ProfileID == options.ProfileID && item.Origin == OriginManual &&
 		item.ExtensionOwner == options.ExtensionOwner &&
 		item.Name == DeriveNames(options.Name).Directory && item.Branch == options.Branch &&
-		item.BaseRef == options.BaseRef && item.CreatedBranch
+		item.CreatedBranch && sameBase
 }
 
 // UndoChildCreation releases the exact creation that a failed session accept owns.

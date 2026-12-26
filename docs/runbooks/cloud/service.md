@@ -1,7 +1,4 @@
----
-title: Compozy Cloud service
-description: Cloud sign-in, device trust, computer links, and control events for Remote Computers.
----
+# Compozy Cloud operations
 
 Compozy Cloud coordinates accounts and access to computers. Agent sessions run on the computers that host them. Their prompts, files, and traffic stay on those computers and the routes between them.
 
@@ -66,7 +63,7 @@ The destination computer verifies the browser's `DPoP` proof, then calls `POST /
 
 ## Phone sign-in
 
-The [CompozyOS phone app](/docs/computers/phone-app) signs in with PKCE in the system authentication
+The [CompozyOS phone app](https://compozy.com/docs/computers/phone-app) signs in with PKCE in the system authentication
 browser. It never sees a cookie of the browser. Each sign-in enrolls a new device of kind `mobile`,
 bound to a new hardware key. A `mobile` device is never admin and does not count toward the
 first-admin rule.
@@ -230,6 +227,6 @@ Compozy Pro includes ten hosted routes by default. The Cloud reserves a slot bef
 
 If the service operator removes a hosted route for abuse, provisioning returns `403 hosted_route_taken_down`. Contact support@compozy.com about a removed route.
 
-To report misuse of a `*.compozy.run` address, [report hosted-route abuse](/abuse).
+To report misuse of a `*.compozy.run` address, [report hosted-route abuse](https://compozy.com/abuse).
 
 Discover the assigned hostname from the account's computer list. The control link sends `peers` updates with the account's other active hosted routes.

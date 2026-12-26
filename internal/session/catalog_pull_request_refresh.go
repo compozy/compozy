@@ -96,7 +96,7 @@ func projectDisplayedPullRequests(
 		if branch == "" {
 			continue
 		}
-		key := BranchKey{info.WorkspaceID, branch}
+		key := BranchKey{WorkspaceID: info.WorkspaceID, Branch: branch}
 		if !reads.defaults[key] {
 			prOut[info.ID] = PullRequestProjection{
 				Branch:          branch,
@@ -118,11 +118,11 @@ func eligibleRefreshBranchKeys(
 			continue
 		}
 		if branch := reads.snapshots[member.ID]; branch != "" {
-			eligible[BranchKey{member.WorkspaceID, branch}] = true
+			eligible[BranchKey{WorkspaceID: member.WorkspaceID, Branch: branch}] = true
 		}
 		for _, link := range reads.stored[member.ID] {
 			if !link.Unlinked && !link.WorktreeRemoved && link.Repository == reads.repository(member) {
-				eligible[BranchKey{member.WorkspaceID, link.Branch}] = true
+				eligible[linkedBranchKey(member.WorkspaceID, link.Branch, link.PRNumber)] = true
 			}
 		}
 	}

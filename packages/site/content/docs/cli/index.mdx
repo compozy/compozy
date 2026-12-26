@@ -24,11 +24,13 @@ generated tree.
 
 Every user-facing command inherits these root options:
 
-| Option                | Default | Behavior                                                                                |
-| --------------------- | ------- | --------------------------------------------------------------------------------------- |
-| `-o, --output <mode>` | `human` | Select `human`, `json`, `jsonl`, or `toon` output.                                      |
-| `--json`              | off     | Emit JSON as a shorthand for `--output json`.                                           |
-| `-h, --help`          | n/a     | Print help for the current command. Cobra adds this option to each user-facing command. |
+| Option                    | Default          | Behavior                                                                                |
+| ------------------------- | ---------------- | --------------------------------------------------------------------------------------- |
+| `-o, --output <mode>`     | `human`          | Select `human`, `json`, `jsonl`, or `toon` output.                                      |
+| `--profile <name>`        | current profile  | Select the profile for this command.                                                    |
+| `--computer <name-or-id>` | current computer | Select a computer by name or ID for supported commands.                                 |
+| `--json`                  | off              | Emit JSON as a shorthand for `--output json`.                                           |
+| `-h, --help`              | n/a              | Print help for the current command. Cobra adds this option to each user-facing command. |
 
 Use `json` for one machine-readable result, `jsonl` for commands that stream one JSON record per
 line, and `toon` for compact agent-readable output. A command without a special `jsonl` or `toon`

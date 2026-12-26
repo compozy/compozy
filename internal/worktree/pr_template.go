@@ -36,6 +36,9 @@ func (s *Service) detectPRTemplate(
 	base string,
 	templatePaths []string,
 ) string {
+	if base == "" {
+		return ""
+	}
 	key := prTemplateKey{worktreePath, base, strings.Join(templatePaths, "\x00")}
 	cacheable := fullCommitID.MatchString(base)
 	if cacheable {

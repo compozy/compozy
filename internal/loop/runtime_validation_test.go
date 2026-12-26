@@ -230,7 +230,11 @@ func TestValidateDefinitionRuntimeShouldEnforceStaticRuntimeContract(t *testing.
 				assertRuntimeValidationItem(t, err, loop.RuntimeValidationItem{
 					Field: tc.field, Reason: "retired_key",
 				})
-				if err == nil || !strings.Contains(err.Error(), "MIGRATION_GUIDE.md#per-task-runtime-selection") {
+				if err == nil ||
+					!strings.Contains(
+						err.Error(),
+						"https://compozy.com/docs/loops/dsl-reference#runtime-validation-and-provenance",
+					) {
 					t.Fatalf("ValidateDefinitionRuntime() error = %v, want migration guide", err)
 				}
 			})

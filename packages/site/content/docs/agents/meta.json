@@ -3,6 +3,7 @@
     "icon": "FileText",
     "pages": [
         "definitions",
+        "always-on",
         "capabilities",
         "soul",
         "heartbeat",

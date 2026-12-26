@@ -1,0 +1,38 @@
+---
+title: "Escreva uma mensagem"
+description: "Escolha o agente, anexe arquivos, dite texto e envie instruções durante um turno."
+---
+
+## Prepare o prompt
+
+1. Confira o projeto, a sessão e o computador ativos.
+2. Escolha o agente e o modelo no editor. Aguarde o fim do turno atual para trocar de agente.
+3. Digite `/` para ver comandos ou `@` para [mencionar arquivos, pastas ou sessões](/docs/sessions/mentions).
+4. [Anexe arquivos](/docs/sessions#attach-files-to-prompts) para incluir o conteúdo. Confira os nomes antes do envio.
+
+## Envie durante um turno
+
+Ponha uma solicitação na fila para o próximo turno. Use **Redirecionar** para mudar a orientação do turno em andamento.
+O provedor pode aguardar o fim de uma ferramenta. Sem suporte nativo, o daemon pode cancelar e reiniciar o turno.
+Você pode [editar ou cancelar entradas pendentes](/docs/sessions/lifecycle#managing-queued-input).
+
+## Dite uma mensagem
+
+1. Use o aplicativo desktop ou o navegador em `localhost` ou HTTPS.
+2. Selecione o microfone e permita o acesso.
+3. Se o aplicativo oferecer um modelo local, confira o tamanho do download e confirme.
+4. Fale, pare a gravação e revise o texto no rascunho.
+5. Corrija o rascunho antes do envio. O agente recebe o texto.
+
+Com um [endpoint de transcrição](/docs/configuration/config-toml), o daemon encaminha cada trecho ao serviço configurado.
+Se você selecionar um computador remoto, ele usará o próprio endpoint. Confira o endereço antes de gravar.
+
+O editor divide a gravação nas pausas naturais da fala, em geral a cada 15 a 28 segundos. Ele transcreve cada trecho enquanto você continua a falar. Ao terminar, você só precisa aguardar o último trecho. Após 30 minutos, a gravação pausa automaticamente e o sistema transcreve de imediato o áudio restante. O ditado aguarda sua decisão de concluir ou descartar a gravação. Se a transcrição de um trecho falhar, o sistema preserva o áudio. Ele tenta novamente quando outro trecho é transcrito com sucesso e quando você termina. Se a falha persistir, o ditado permanece aberto. Você pode tentar novamente, manter o texto já transcrito ou descartar o ditado com a opção de desfazer. Durante a gravação, o editor mostra o nível de áudio e acrescenta cada trecho ao rascunho assim que a transcrição termina. O sistema nunca envia antes da hora o trecho ainda em gravação. Por isso, o texto já transcrito no rascunho não muda. Cada trecho gera uma requisição. O indicador de gravação abre um menu que identifica o microfone em uso e permite trocá-lo durante o ditado. O sistema transcreve o trecho atual e continua a gravar com o novo microfone. O navegador lembra a escolha. Se o dispositivo não estiver disponível no próximo uso, o ditado usará o padrão do sistema. Configurações > Geral > Ditado por voz permite editar as mesmas chaves.
+
+Com um endpoint, deixe `language` vazio se você ditar em mais de um idioma. Definir esse campo força o mesmo idioma para todas as gravações. Nesse caso, o Whisper converte a fala nos demais idiomas para o idioma configurado, como em uma tradução. Se você sempre ditar em um idioma, defini-lo acelera a transcrição. Em uma GTX 1650 Ti com `large-v3-turbo`, um trecho de 15 segundos levou cerca de 3,6 segundos com `pt` e 6,6 segundos com detecção.
+
+### Ditado no dispositivo
+
+Sem `endpoint`, o editor oferece o microfone se o navegador puder executar o Whisper na GPU. Isso exige WebGPU com shaders de 16 bits, disponível nas versões atuais do Chrome, do Edge e do aplicativo para desktop. O primeiro clique pede autorização antes de qualquer download. Após sua confirmação, o daemon baixa o Whisper large-v3 turbo (exportação ONNX de uma revisão fixa do Hugging Face, cerca de 563 MB) e o build WebAssembly correspondente do ONNX Runtime (cerca de 27 MB) em `~/.compozy/voice-models/`. Ele compara cada arquivo com um resumo SHA-256 incluído no daemon e exclui arquivos divergentes. O navegador carrega o modelo diretamente do daemon, sem acessar a internet, e inicia o ditado. Nos próximos acessos, o navegador usa o cache. Só o primeiro carregamento leva cerca de um minuto.
+
+O áudio permanece no navegador, que decodifica e transcreve cada trecho localmente. Nenhuma gravação chega ao daemon. O modelo roda no dispositivo de quem está ditando. Assim, mesmo um daemon em um servidor sem GPU oferece ditado a um notebook com GPU. `language` também se aplica aqui. Quando o campo fica vazio, o sistema usa o idioma do navegador (`pt-BR` passa a `pt`), pois esse mecanismo não detecta o idioma falado. A página permite WebAssembly (`'wasm-unsafe-eval'` na política de segurança de conteúdo) e mantém `eval` bloqueado. Páginas abertas por meio do login hospedado oferecem apenas a opção de endpoint. Navegadores sem WebGPU só mostram o microfone quando há um endpoint configurado.

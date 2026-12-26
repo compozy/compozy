@@ -149,7 +149,7 @@ export const SESSION_LINK_SETS = {
   lookupFailed: [
     branchOnly("fix/attachment-rebase", {
       worktree: worktree("attachment-rebase"),
-      lookup: { state: "error", cause: "credential_missing", observed_at: null, stale: true },
+      lookup: { state: "error", cause: "credential_absent", observed_at: null, stale: true },
     }),
     pr(
       942,

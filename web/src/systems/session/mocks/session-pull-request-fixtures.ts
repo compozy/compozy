@@ -61,7 +61,7 @@ export const SESSION_PULL_REQUEST_CHIP_STATES: {
     id: "unavailable",
     vc: "VC-04",
     label: "Unavailable",
-    facts: branch({ state: "error", cause: "credential_missing", observed_at: null, stale: true }),
+    facts: branch({ state: "error", cause: "credential_absent", observed_at: null, stale: true }),
   },
   {
     id: "incomplete",
@@ -69,7 +69,7 @@ export const SESSION_PULL_REQUEST_CHIP_STATES: {
     label: "Incomplete",
     facts: branch({
       state: "incomplete",
-      cause: "selection_incomplete",
+      cause: "",
       observed_at: null,
       stale: true,
     }),

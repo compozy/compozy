@@ -260,6 +260,10 @@ Every catalog entry has exactly one category id: `productivity`, `communication`
   off `state`, never off the `set` boolean, which stays true for `daemon_env`. `missing` lists required
   inputs only; `missing_env` lists bare `requires_env` keys for `secrets set`; `mcp_auth_servers` lists
   OAuth servers needing sign-in. Values and Vault references are never returned.
+  Save an MCP-only input through setup. The enable command suggests status when only daemon warnings remain.
+  Inherited variables such as `HOME` cause no warning when the subprocess receives the daemon value.
+  After a Vault deletion, a bare name can appear in both `bound_env_keys` and `missing_env`.
+  Ask the operator to repair the binding. The daemon environment cannot replace a missing bound secret.
 - Complete inputs with `compozy__extensions_setup {name, inputs}` or `PUT /api/extensions/{name}/inputs`
   (`{"inputs": {...}}`, same value/vault_ref envelopes as install, same scope/workspace/profile
   selectors). Writes merge: omitted inputs keep their value. The result adds `changed` and `reloaded`;
@@ -356,12 +360,12 @@ Post-commit backup or staging cleanup failure does not roll back or relabel that
 cleanup target and residual path. Verify the active version before asking an operator to remove the
 residue.
 
-A batch update (`compozy extension update --all`, `POST /api/extensions/update` on HTTP and UDS,
-`compozy__extensions_update`) stops at the first failing target without discarding the progress
-before it. The response is `200` carrying every completed item plus the failed one, whose `status` is
-`failed` and whose `error` carries `extension_update_failed`. Targets after the failure are not
-attempted; resolve that item and re-run rather than reading the short list as success. Only a batch
-that completed nothing maps to an error status.
+The `Update` column marks catalog installs only. Use `compozy extension update <name> --check` for GitHub releases and semantic Git tags.
+For `extension_update_version_unknown`, select an explicit Git revision with `--version <ref>`.
+GitHub updates reuse the saved archive. Pass `--asset <archive>` or `asset` for one named target to override it.
+An archive change requires replacement authority for every attachment. Ask an operator if another workspace or profile uses the package.
+Batch updates continue after a failed target. Inspect every item from `compozy extension update --all`, `POST /api/extensions/update` or `compozy__extensions_update`.
+Retry only the items with `status: "failed"` after you resolve their errors.
 
 Extension removal follows the same commit boundary. After the registry, managed directory, and
 runtime reload confirm removal, backup cleanup failure leaves `status` as `removed` and reports
@@ -457,6 +461,9 @@ dependency-attributed error keeps its own code and fields (`extension_exists`, `
 dependencies, so one removed concurrently refuses with `extension_dependencies_required`. A dependency with required inputs refuses with `extension_inputs_required`
 naming it; set it up separately first. `compozy__extensions_install` accepts the same
 `with_dependencies` and closed `dependencies` object with the authority of a plain install.
+
+If multiple archives match a dependency, use `dependency` to identify the package.
+Install it separately with `--asset` in the same scope and profile before retrying the original install.
 
 CLI: on a human TTY, `compozy extension install` answers `extension_dependencies_required` with one
 consolidated preview (name, version, source, state, trust, required by), asks once, then asks for
@@ -589,6 +596,11 @@ CLI `list` and `status` read the published global instance by default. Pass
 `compozy extension status <name> --workspace <workspace>` to inspect the effective workspace instance,
 including a dev overlay. The CLI resolves names and paths to the stable workspace registration ID before
 calling the existing scoped HTTP/UDS read.
+
+With the daemon stopped, `compozy extension list -o json` checks global installations for the selected profile.
+It omits saved inputs and active bindings from `daemon_env`. It uses the shell environment for unbound names.
+Start the daemon to inspect a workspace or verify Vault values.
+Both result views of `compozy__extensions_info` and `compozy__extensions_list` include the unbound names in `daemon_env` and omit their values.
 
 ## Dev Overlay Versus Published Install
 

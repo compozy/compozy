@@ -10,7 +10,7 @@ qa_status: untested
 bug_ids: [BUG-20261122-install-enable-500, BUG-20261122-unset-input-binding-resurrected, BUG-20261122-workspace-enable-reads-global-inputs]
 fix_status: fixed
 retest_status: pass
-fix_commits: [331c6f564]
+fix_commits: [331c6f564, 016f0f6f5d]
 evidence: docs/qa/evidence/2026-11-22-gh-1845-pr-a; docs/qa/evidence/2026-11-22-gh-1845-pr-a-rewalk
 last_report: docs/qa/reports/2026-11-22-gh-1845-pr-a-extension-inputs.md
 overlaps: ET-019; ET-web-extension-detail; ET-extension-setup-inputs
@@ -59,6 +59,18 @@ extensions. Status reset to `untested` until step 6 is walked.
    `key-reader` and the refused variable, and it holds a warning about `SIGNING_KEY`.
    `compozy extension provenance neighbor` lists `daemon_env:LOOKUP_MODE` and `daemon_env:SIGNING_KEY`.
 
+## Explicit subprocess mappings
+
+1. Give the daemon two nonsecret fixture variables, `REGION` and `ZONE`. Declare both in `requires_env`.
+2. Set `REGION = "{{env:REGION}}"` under `[subprocess.env]`. Confirm the process receives only `REGION` of the two names.
+3. Confirm status lists only `ZONE` in `daemon_env`. Check that JSON and CLI output omit both values.
+   Call `compozy__extensions_info` and `compozy__extensions_list` in both views. Confirm the same names and no values.
+4. Bind `ZONE` for the instance. Confirm the warning disappears and the process receives both names.
+5. Delete only the fixture's `ZONE` item through the Vault API. Keep the binding and the daemon variable.
+6. Confirm `ZONE` appears in both `bound_env_keys` and `missing_env`. Check that status omits the value and Vault reference.
+7. Restore the binding. Add `HOME` to `requires_env` without a template. Start the daemon with a nonempty `HOME`.
+8. Confirm the process receives `HOME` and status omits it from `daemon_env`. Record only whether the variable exists.
+
 src: .compozy/tasks/extension-inputs-setup-deps/_tests.md
 
 QA 2026-11-22 (#1845 subprocess inputs): steps 2–4 pass, with no value in any transcript or log
@@ -86,3 +98,7 @@ QA impact 2026-12-25: a program that prints its bound secret and ends before the
 daemon log show `[REDACTED]` in place of the secret. Not walked yet.
 
 Start a background daemon with a disposable Vault key and a test webhook secret. Restart it. Confirm that both bindings still work.
+
+Disable and enable forge-github with only a GitHub CLI login. Confirm that Setup offers an optional token.
+For a bare name present only in the daemon, confirm status warns that the process cannot receive it.
+Bind that name and verify that the warning disappears for this instance only.

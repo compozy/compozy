@@ -111,23 +111,24 @@ func resolveManifestString(
 		}
 		end += start
 		key := strings.TrimSpace(strings.TrimPrefix(resolved[start:end], envTemplatePrefix))
-		if err := checkEnvTemplate(rootDir, key); err != nil {
+		if err := checkEnvTemplate(key); err != nil {
 			return "", err
+		}
+		if vault.CredentialEnvName(key) {
+			slog.Warn("extension env template reads a credential; declare it in secret_env before v0.9.0",
+				"name", key, "extension_dir", rootDir)
 		}
 		resolved = resolved[:start] + getenvValue(getenv, key) + resolved[end+2:]
 	}
 	return resolved, nil
 }
 
-func checkEnvTemplate(rootDir string, name string) error {
+func checkEnvTemplate(name string) error {
 	switch {
 	case redact.IsInternalName(name):
 		return fmt.Errorf("env template %q: %w", name, ErrInternalEnvTemplate)
 	case vault.SecretLikeEnvName(name):
 		return fmt.Errorf("env template %q must use secret_env", name)
-	case vault.CredentialEnvName(name):
-		slog.Warn("extension env template reads a credential; declare it in secret_env before v0.9.0",
-			"name", name, "extension_dir", rootDir)
 	}
 	return nil
 }

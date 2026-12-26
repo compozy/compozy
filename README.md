@@ -37,7 +37,7 @@
 
 <p align="center">
   <a href="https://compozy.com">
-    <img src="imgs/readme/hero.jpg" alt="An always-on agent's main session with its While you were away card: ten quiet hours, two decisions waiting" width="100%">
+    <img src="imgs/readme/hero.jpg" alt="Release Watch reports two decisions after ten quiet hours in the While you were away summary" width="100%">
   </a>
 </p>
 
@@ -75,8 +75,8 @@ npm install -g @compozy/cli
 The CLI runs on macOS, Linux, and Windows (x64). The
 [installation guide](https://compozy.com/docs/getting-started/installation) covers installer
 flags, Linux packages, verification, and managed updates. To build a development binary from
-source, see [CONTRIBUTING.md](.github/CONTRIBUTING.md#building-from-source) (source builds run
-without the sign-in gate and without Compozy Cloud features). See the
+source, see [CONTRIBUTING.md](.github/CONTRIBUTING.md#building-from-source). Sign-in is optional in
+source builds. Run `compozy account login` to use Compozy Cloud features. See the
 [latest release](https://github.com/compozy/compozy/releases/latest) for archives and checksums.
 
 </details>
@@ -110,10 +110,10 @@ loud colour on the screen, so you know where to look.
 ## Agents that check in on their own
 
 <p align="center">
-  <img src="imgs/readme/always-on.jpg" alt="The Agents view: always-on and on-demand agents, each with a face and what it is doing now" width="100%">
+  <img src="imgs/readme/always-on.jpg" alt="Always-on agents show their projects, current activity and recent report counts" width="100%">
 </p>
 
-An always-on agent has a name, a face, and one main session per project. It reviews its work on a
+An [always-on agent](https://compozy.com/docs/agents/always-on) has a name, a face, and one main session per project. It reviews its work on a
 schedule, stays quiet when there is nothing to say, and calls you when something needs a decision.
 
 - **Check-ins.** On a schedule, the agent reviews its project in a hidden, read-only session. A
@@ -132,7 +132,7 @@ or OpenCode. Start with
 ## Agents hand work to each other, not to you
 
 <p align="center">
-  <img src="imgs/readme/handoff.jpg" alt="A session with its three subagents open and running, and nested child sessions in the sidebar" width="100%">
+  <img src="imgs/readme/handoff.jpg" alt="Three subagents work on the ledger migration while their parent session waits for them" width="100%">
 </p>
 
 A session delegates to subagents and watches their progress live. An agent can end its turn and
@@ -142,7 +142,7 @@ has to sit in the terminal waiting for it.
 ## Loops stop when the goal is verified
 
 <p align="center">
-  <img src="imgs/readme/loops.jpg" alt="The Loop editor: a graph of source, action, and control nodes that branches on a route" width="100%">
+  <img src="imgs/readme/loops.jpg" alt="The launch-readiness Loop connects market input, an assessment, a branch and a decision gate" width="100%">
 </p>
 
 A Loop is a named contract: a goal, a way to verify it, and a stop. The daemon runs it unattended
@@ -159,7 +159,7 @@ No Loops ship by default. Write one, fork one, or install an extension that ship
 ## Put agent work on a schedule or an event
 
 <p align="center">
-  <img src="imgs/readme/automations.jpg" alt="A scheduled automation: when it starts, what it asks the agent, and its recorded runs" width="100%">
+  <img src="imgs/readme/automations.jpg" alt="The weekday launch briefing shows its schedule, the instructions for Product Lead and recent runs" width="100%">
 </p>
 
 Schedules, runtime triggers, and signed webhooks live in one place. Every run is recorded, and
@@ -214,7 +214,7 @@ The [use cases](https://compozy.com/docs/use-cases) walk through each one.
 
 <p align="center">
   <a href="https://compozy.com/marketplace">
-    <img src="imgs/readme/marketplace.jpg" alt="The Marketplace by category, with one-step Add" width="100%">
+    <img src="imgs/readme/marketplace.jpg" alt="Marketplace categories and an Add button for each extension" width="100%">
   </a>
 </p>
 

@@ -39,6 +39,7 @@ import (
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
+	"github.com/compozy/compozy/internal/version"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/gin-gonic/gin"
 	"github.com/kballard/go-shellquote"
@@ -360,6 +361,9 @@ func newReferenceHarness(t *testing.T, repoRoot string) *referenceHarness {
 	referenceWriteProviderConfig(t, homePaths, acpmock.ProviderName, command)
 	referenceWriteAgentDef(t, homePaths, "coder", command)
 	harness.workspace = referenceSeedWorkspace(t, homePaths, cfg, filepath.Join(t.TempDir(), "workspace"))
+	// Both registration and daemon startup read the embedded Forge manifest.
+	// The later daemon cleanup runs before the version returns to the suite baseline.
+	t.Cleanup(version.OverrideVersionForTesting("0.7.9"))
 	referenceDisableBundledExtensions(t, homePaths)
 
 	logger := slog.New(slog.NewTextHandler(harness.logBuffer, nil))

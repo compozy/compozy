@@ -1,4 +1,9 @@
 {
+    "workspace_worktree_branch_mismatch": "Volte para a branch registrada da worktree antes de continuar.",
+    "workspace_worktree_base_unavailable": "Não foi possível comparar as branches. Faça fetch da base do PR e tente novamente.",
+    "workspace_worktree_push_head_changed": "O HEAD mudou durante o push. Verifique a branch remota.",
+    "workspace_worktree_fork_destination": "Configure uma única URL de push para origin que aponte para o fork do repositório definido no plano.",
+    "workspace_worktree_fork_receipt": "O Git não confirmou o destino do push. Verifique a branch no fork do repositório.",
     "workspace_failed_to_fetch_workspaces": "Não foi possível carregar os projetos",
     "workspace_failed_to_fetch_workspace": "Não foi possível carregar o projeto",
     "workspace_failed_to_delete_workspace": "Não foi possível excluir o projeto",
@@ -165,7 +170,7 @@
     "workspace_kept_if_it_is_the_main_checkouts_branch": "A branch será mantida se pertencer ao checkout principal, for a padrão ou tiver commits não integrados.",
     "workspace_its_back": "Está de volta",
     "workspace_re_checks_the_expected_path_and_restores_the": "Verifica o caminho esperado e restaura a entrada somente se encontrar o mesmo repositório.",
-    "workspace_sessions_and_task_runs_bound_to": "As sessões e execuções de tarefas vinculadas a ",
+    "workspace_sessions_and_task_runs_bound_to": "As sessões e execuções de Loop vinculadas a ",
     "workspace_stay_readable_either_way": " continuam disponíveis nos dois casos.",
     "workspace_setting_up": "Preparando",
     "workspace_discovered": "Detectada",

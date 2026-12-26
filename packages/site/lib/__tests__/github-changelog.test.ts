@@ -87,13 +87,14 @@ describe("GitHub changelog boundary", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps reading past a short page until the cutoff", async () => {
+  it("reads past a short page and keeps each release once when pages overlap", async () => {
     // GitHub hides some entries, so a page can hold fewer than `per_page` releases mid-list.
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(jsonResponse([{ ...releaseFixture, tag_name: "v0.3.0-beta.5" }]))
       .mockResolvedValueOnce(
         jsonResponse([
+          { ...releaseFixture, tag_name: "v0.3.0-beta.5" },
           { ...releaseFixture, tag_name: "v0.3.0-beta.4" },
           { ...releaseFixture, tag_name: "v0.2.9", prerelease: false },
         ])

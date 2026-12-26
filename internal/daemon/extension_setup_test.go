@@ -150,6 +150,18 @@ func TestExtensionInputSetup(t *testing.T) {
 	t.Parallel()
 	target := extensionInputsTarget{Name: setupKitName}
 
+	t.Run("Should warn about bare daemon values without blocking enablement", func(t *testing.T) {
+		t.Parallel()
+		service := &daemonExtensionService{getenv: func(string) string { return "not-forwarded" }}
+		ext := &extensionpkg.Extension{Manifest: &extensionpkg.Manifest{RequiresEnv: []string{"TOKEN"}}}
+		var payload contract.ExtensionPayload
+		if err := service.populateExtensionInputStatus(t.Context(), ext, "profile", &payload); err != nil {
+			t.Fatal(err)
+		}
+		if len(payload.MissingEnv) != 0 || !slices.Equal(payload.DaemonEnv, []string{"TOKEN"}) {
+			t.Fatalf("status = %+v", payload)
+		}
+	})
 	t.Run("Should report state, targets and daemon_env without values [T-08]", func(t *testing.T) {
 		t.Parallel()
 		fixture := newExtensionSetupFixture(t, extensionpkg.InstallationScope{})
@@ -327,6 +339,9 @@ func TestExtensionInputSetup(t *testing.T) {
 				t.Fatalf("region status = %#v, want set with daemon_env state", input)
 			}
 		}
+		if !slices.Equal(payload.DaemonEnv, []string{"REGION"}) {
+			t.Fatalf("status daemon_env = %q, want the binding name REGION", payload.DaemonEnv)
+		}
 		if slices.Contains(payload.MissingInputs, "region") || slices.Contains(payload.MissingEnv, "REGION") {
 			t.Fatalf("daemon_env input blocked readiness: %#v", payload)
 		}
@@ -339,6 +354,14 @@ func TestExtensionInputSetup(t *testing.T) {
 		status, err := fixture.service.payloadFromExtension(ctx, ext, extensionDefaultProfileLens())
 		if err != nil {
 			t.Fatal(err)
+		}
+		encodedStatus, err := json.Marshal(status)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(status.DaemonEnv, []string{"REGION"}) ||
+			strings.Contains(string(encodedStatus), setupDaemonRegion) {
+			t.Fatal("status must report the daemon variable by name without its value")
 		}
 		results := map[toolspkg.ToolID]any{
 			toolspkg.ToolIDExtensionsInfo: compactExtensionRecord(

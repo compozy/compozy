@@ -401,6 +401,46 @@ func TestClientDownloadMultipleAssetsRequiresSelection(t *testing.T) {
 func TestClientDownloadSelectsRequestedAsset(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should retain the selected platform across versioned archive names", func(t *testing.T) {
+		t.Parallel()
+		for _, pair := range [][2]string{
+			{"demo-darwin.tar.gz", "demo-darwin.tar.gz"},
+			{"demo-v1.0.0-darwin.tar.gz", "demo-2.0.0-darwin.tar.gz"},
+			{"demo-1.0.0-darwin.tar.gz", "demo-v2.0.0-darwin.tar.gz"},
+		} {
+			next := &release{TagName: "v2.0.0", Assets: []releaseAsset{{Name: "demo-linux.tar.gz"}, {Name: pair[1]}}}
+			opts := registry.DownloadOpts{PreviousAsset: pair[0], PreviousVersion: "v1.0.0"}
+			selection, err := selectUpdatedAsset(next, opts)
+			if err != nil || selection.asset == nil || selection.asset.Name != pair[1] {
+				t.Fatalf("updated asset for %s = %#v, %v", pair[0], selection, err)
+			}
+			opts.Asset = "demo-linux.tar.gz"
+			explicit, err := selectUpdatedAsset(next, opts)
+			if err != nil || explicit.asset == nil || explicit.asset.Name != opts.Asset {
+				t.Fatalf("explicit asset = %#v, %v", explicit, err)
+			}
+		}
+	})
+
+	t.Run("Should report bounded choices when an archive disappears", func(t *testing.T) {
+		t.Parallel()
+		next := &release{TagName: "v2.0.0", Assets: []releaseAsset{
+			{Name: "demo-linux.tar.gz"}, {Name: "demo-\n" + strings.Repeat("x", 1024) + ".tar.gz"},
+		}}
+		opts := registry.DownloadOpts{PreviousAsset: "old.tar.gz", PreviousVersion: "1.0.0"}
+		_, err := selectUpdatedAsset(next, opts)
+		selection, ok := errors.AsType[*registry.AssetSelectionError](err)
+		if !ok || strings.Contains(selection.Error(), "\n") || len(selection.Error()) > 300 ||
+			!strings.Contains(selection.Error(), "demo-linux.tar.gz") {
+			t.Fatalf("archive choices = %v", err)
+		}
+		next.Assets = next.Assets[:1]
+		only, err := selectUpdatedAsset(next, opts)
+		if err != nil || only.asset == nil || only.asset.Name != "demo-linux.tar.gz" {
+			t.Fatalf("single archive = %#v, %v", only, err)
+		}
+	})
+
 	archive := mustTarGz(t, map[string]string{"demo/extension.toml": "name = \"demo\"\nversion = \"1.2.3\"\n"})
 	server := newGitHubServer(t, func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {

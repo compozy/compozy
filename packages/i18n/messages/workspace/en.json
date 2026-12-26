@@ -1,4 +1,9 @@
 {
+    "workspace_worktree_branch_mismatch": "Switch to the registered worktree branch before continuing.",
+    "workspace_worktree_base_unavailable": "Cannot compare branches. Fetch the pull request base and try again.",
+    "workspace_worktree_push_head_changed": "HEAD changed during the push. Check the remote branch.",
+    "workspace_worktree_fork_destination": "Set one push URL for origin that points to the planned repository fork.",
+    "workspace_worktree_fork_receipt": "Git did not confirm the push destination. Check the branch in the repository fork.",
     "workspace_failed_to_fetch_workspaces": "Failed to fetch projects",
     "workspace_failed_to_fetch_workspace": "Failed to fetch project",
     "workspace_failed_to_delete_workspace": "Failed to delete project",
@@ -165,7 +170,7 @@
     "workspace_kept_if_it_is_the_main_checkouts_branch": "Kept if it is the main checkout’s branch, the default branch, or has unmerged commits.",
     "workspace_its_back": "It’s back",
     "workspace_re_checks_the_expected_path_and_restores_the": "Re-checks the expected path and restores the entry only if the same repository is found there.",
-    "workspace_sessions_and_task_runs_bound_to": "Sessions and task runs bound to ",
+    "workspace_sessions_and_task_runs_bound_to": "Sessions and Loop executions bound to ",
     "workspace_stay_readable_either_way": " stay readable either way.",
     "workspace_setting_up": "Setting up",
     "workspace_discovered": "Discovered",

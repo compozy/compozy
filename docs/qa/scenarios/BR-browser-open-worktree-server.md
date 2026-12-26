@@ -44,7 +44,10 @@ Browser Quality · S12 · US-015, US-022 · E2E-013
     - Repeat with `COMPOZY_LANG=pt-BR` and verify the `Aguardando` line.
     - Switch control during the wait. Start the server. Verify that the page opens one time without another action.
     - Have an agent open the tab and release control. Start the server. Verify that the tab remains free.
-    - Have the agent take control and send **Stop** after the load. Verify that the page does not reload.
+    - Repeat the wait. Have the agent open another address through `compozy__browser_navigate`. Verify that the previous wait ends.
+    - Repeat with a new tab. Have the agent close its own tab and verify that the wait ends.
+    - Check the [service regression](../../../internal/browser/service_integration_test.go) separately. `TestLocalServerNavigation` sends Stop after load with the current navigation ID.
+      Verify that the page loads only once. The agent tool and CLI do not accept this ID.
     - Stop the server, reload the page and select **Stop**. Start the server. Verify that the page does not open alone and that **Retry** opens it.
     - With a second viewer that only reads, verify the same card without **Stop**.
 19. Open a name that does not exist, a page without a network and an address that a hook blocks.

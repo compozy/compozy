@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 const (
@@ -84,6 +85,32 @@ func goIntegrationTestInvocationsForShard(
 		group, shard.index+1, shard.total, len(invocations),
 	)
 	return invocations
+}
+
+// Build the shared CLI before go test starts the package deadline. Only the
+// dedicated daemon group needs it. Direct and ungrouped runs keep lazy builds.
+func prepareDaemonIntegrationFixture(
+	ctx context.Context,
+	group string,
+	hasWork bool,
+	runGo func(context.Context, map[string]string, ...string) error,
+) (e2eLaneEnv, error) {
+	if group != "daemon" || !hasWork {
+		return e2eLaneEnv{}, nil
+	}
+	values := make(map[string]string)
+	build := func(ctx context.Context, path string) error {
+		// Match internal/testutil/e2e.buildCompozyBinary, including the test process's CGO environment.
+		started := time.Now()
+		err := runGo(ctx, nil, "build", "-o", path, "./cmd/compozy")
+		fmt.Printf("Daemon integration fixture build: %s\n", time.Since(started))
+		return err
+	}
+	cleanups, err := addLaneBinary(ctx, values, nil, daemonBinaryEnvVar, cliBinary, build)
+	if err != nil {
+		return e2eLaneEnv{}, fmt.Errorf("prepare daemon integration fixture: %w", err)
+	}
+	return e2eLaneEnv{Values: values, cleanup: func() error { return runCleanups(cleanups) }}, nil
 }
 
 func parseGoIntegrationProcesses(raw string) (int, error) {

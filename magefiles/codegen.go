@@ -34,6 +34,9 @@ func Codegen() error {
 	if err := runCommandInDir(ctx, ".", "go", "run", "./cmd/compozy-codegen", "all"); err != nil {
 		return err
 	}
+	if err := runCommandInDir(ctx, ".", "go", "run", "./cmd/compozy-codegen", "native-tool-docs"); err != nil {
+		return fmt.Errorf("generate native tool documentation: %w", err)
+	}
 	if err := CLIDocs(); err != nil {
 		return err
 	}
@@ -66,19 +69,7 @@ func CodegenCheck() error {
 	if err := storeschema.CheckSQLC(ctx, "."); err != nil {
 		return err
 	}
-	if err := runCommandInDir(
-		ctx,
-		"extensions/swarm",
-		"go",
-		"run",
-		"scripts/generate-manifest.go",
-		"--check",
-	); err != nil {
-		return err
-	}
-	if err := runCommandInDir(
-		ctx, "extensions/spec-cycle", "go", "run", "scripts/generate-manifest.go", "--check",
-	); err != nil {
+	if err := checkExtensionManifests(ctx); err != nil {
 		return err
 	}
 	if err := OpenDesignCheck(); err != nil {
@@ -101,6 +92,17 @@ func CodegenCheck() error {
 	}
 	if err := runCommandInDir(context.Background(), ".", "go", "run", "./cmd/compozy-manifest-check"); err != nil {
 		return err
+	}
+	if err := runCommandInDir(
+		ctx,
+		".",
+		"go",
+		"run",
+		"./cmd/compozy-codegen",
+		"native-tool-docs",
+		"--check",
+	); err != nil {
+		return fmt.Errorf("check native tool documentation: %w", err)
 	}
 	if err := CLIDocsCheck(); err != nil {
 		return err
@@ -127,6 +129,15 @@ func CodegenCheck() error {
 		return err
 	}
 	return markCodegenChecked()
+}
+
+func checkExtensionManifests(ctx context.Context) error {
+	for _, dir := range []string{"extensions/swarm", "extensions/spec-cycle"} {
+		if err := runCommandInDir(ctx, dir, "go", "run", "scripts/generate-manifest.go", "--check"); err != nil {
+			return fmt.Errorf("check extension manifest in %s: %w", dir, err)
+		}
+	}
+	return nil
 }
 
 // OpenDesignGenerate refreshes the bundled extension from its local sources.

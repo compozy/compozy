@@ -18,7 +18,7 @@ var errCreationInterrupted = errors.New("creation interrupted by daemon restart"
 
 // addCheckout runs `git worktree add` under worktrees.checkout_timeout rather
 // than the runner's short per-command default: checkout time scales with the
-// tree, and a killed add leaves a locked, half-written worktree to roll back.
+// tree. An interruption can leave a locked checkout with files of unknown origin.
 func (s *Service) addCheckout(ctx context.Context, workspace Workspace, item Worktree, donor string) error {
 	if donor != "" {
 		return s.addDonorCheckout(ctx, workspace, item, donor)

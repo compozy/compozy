@@ -66,7 +66,26 @@ func (d *localDoctor) checkConfig(context.Context, *doctor.ProbeEnv) ([]contract
 		Severity: contract.SeverityOK, DataFreshness: contract.FreshnessLive,
 	}
 	if d.configErr == nil {
-		return doctorItems(spec), nil
+		items := doctorItems(spec)
+		agents, _, err := compozyconfig.DiscoverWorkspaceAgentDefs("", nil, d.homePaths, "")
+		if err != nil {
+			return nil, fmt.Errorf("cli: read user agents: %w", err)
+		}
+		for _, agent := range agents {
+			diagnostics, diagErr := agentToolsetDiagnostics(agent.Name, agent.Toolsets, d.label)
+			if diagErr != nil {
+				return nil, diagErr
+			}
+			for i, issue := range diagnostics {
+				items = append(items, diagnosticspkg.NewItem(diagnosticspkg.ItemSpec{
+					ID:   fmt.Sprintf("local.config.toolset.%s.%d", agent.Name, i),
+					Code: contract.CodeConfigValidateFailed, Category: contract.CategoryConfig,
+					Title: d.label("Unknown agent toolset"), Message: issue.Message,
+					Severity: contract.SeverityWarn, DataFreshness: contract.FreshnessLive,
+				}, diagnosticspkg.WithSuggestedCommand("compozy toolsets list")))
+			}
+		}
+		return items, nil
 	}
 	spec.Code, spec.Severity = contract.CodeConfigValidateFailed, contract.SeverityError
 	spec.Title, spec.Message = d.label("Config files do not load"), d.errorText(d.configErr)

@@ -110,3 +110,11 @@ Walk, in an isolated home (never the operator's default home or port):
 `TestDaemonBootstrapDesktopHandoff` in the CLI bootstrap suite, `bootstrap-state.test.ts`,
 `bootstrap-event.test.ts`, `bootstrap-runner.test.ts` and `boot-journey.test.ts` in the desktop
 suites, and the status system's `use-daemon-health.test.ts` own these rules.
+
+## Runtime below the desktop minimum
+
+1. Start the isolated 0.3.0-beta.1 fixture with the bundled Forge manifest from commit `10539b7dd9`.
+2. Confirm the daemon starts before the app opens. The fixture predates typed extension inputs.
+3. Open the desktop app. Confirm the update guidance shows the running version and offers no retry.
+
+The fixture uses a Go overlay for its embedded manifest. Current desktop builds use the current Forge manifest.

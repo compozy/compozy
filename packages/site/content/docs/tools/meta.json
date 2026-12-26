@@ -1,5 +1,12 @@
 {
     "title": "Tools",
     "icon": "Plug",
-    "pages": ["index", "toolsets", "policy-and-invocation", "result-artifacts", "result-views"]
+    "pages": [
+        "index",
+        "toolsets",
+        "reference",
+        "policy-and-invocation",
+        "result-artifacts",
+        "result-views"
+    ]
 }

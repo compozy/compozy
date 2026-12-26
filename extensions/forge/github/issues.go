@@ -23,7 +23,8 @@ const issuesParamsSchema = `{
   "exclude_labels":{"type":"array","items":{"type":"string"}},
   "assignee":{"type":"string","description":"GitHub login to match, or none for unassigned issues."},
   "exclude_assignee":{"type":"string","description":"Skip issues assigned to this GitHub login."},
-  "backfill":{"type":"string"}
+  "backfill":{"type":"string"},
+  "body_concurrency":{"type":"integer","minimum":1,"maximum":25,"default":4}
  },
  "additionalProperties":false
 }`
@@ -37,11 +38,35 @@ type issuesParams struct {
 	Assignee        string   `json:"assignee"`
 	ExcludeAssignee string   `json:"exclude_assignee"`
 	Backfill        string   `json:"backfill"`
+	BodyConcurrency int      `json:"body_concurrency"`
 }
 type issuesState struct {
 	MaxNumber     int       `json:"max_number"`
 	Cursor        string    `json:"cursor,omitempty"`
 	BackfillSince time.Time `json:"backfill_since,omitzero"`
+	Since         time.Time `json:"since,omitzero"`
+	DrainStarted  time.Time `json:"drain_started,omitzero"`
+	ScanFloor     *int      `json:"scan_floor,omitzero"`
+	PageMax       int       `json:"page_max,omitzero"`
+}
+
+// A transferred issue can have a higher number than issues created later.
+// Keep the pre-scan floor across pages. Only a partial page uses PageMax.
+func (state *issuesState) startPage(serverDate time.Time) int {
+	if state.ScanFloor == nil {
+		state.ScanFloor = new(state.MaxNumber)
+		// The snapshot can precede the response Date by up to the request deadline.
+		// If GitHub omits Date, retain the previous filter for the entire scan.
+		if state.Cursor == "" && state.DrainStarted.IsZero() && !serverDate.IsZero() {
+			state.DrainStarted = serverDate.Add(-githubRequestLimit)
+		}
+	}
+	return max(*state.ScanFloor, state.PageMax)
+}
+
+func (state *issuesState) consume(number int) {
+	state.MaxNumber = max(state.MaxNumber, number)
+	state.PageMax = max(state.PageMax, number)
 }
 
 func registerIssuesSource(extension *compozysdk.Extension, provider *Provider) error {
@@ -93,32 +118,19 @@ func (p *Provider) pollIssues(
 			"backfill must be a non-negative duration such as 24h",
 		)
 	}
-	now := req.Now
-	if now.IsZero() {
-		now = p.now()
-	}
 	if initial && backfill > 0 {
+		now := req.Now
+		if now.IsZero() {
+			now = p.now()
+		}
 		state.BackfillSince = now.Add(-backfill)
 	}
-	if !state.BackfillSince.IsZero() {
-		backfill = now.Sub(state.BackfillSince)
-		initial = true
-	}
-	issues, baseline, cursor, more, err := p.fetchIssues(
-		ctx,
-		repo,
-		credential.token,
-		state.MaxNumber,
-		initial,
-		backfill,
-		now,
-		state.Cursor,
-	)
+	issues, cursor, more, err := p.fetchIssues(ctx, repo, credential.token, &state, initial && backfill == 0)
 	if err != nil {
 		return compozysdk.HeartbeatSourceResult{}, issueSourceError(err)
 	}
-	if initial {
-		state.MaxNumber = baseline
+	if err := p.readIssueBodies(ctx, repo, credential.token, issues, params, req.Limits.MaxItems); err != nil {
+		return compozysdk.HeartbeatSourceResult{}, issueSourceError(err)
 	}
 	result, err := issueBatch(issues, params, repo, state, req.Limits)
 	if err != nil {
@@ -138,13 +150,19 @@ func finishIssuesPage(
 		return result, err
 	}
 	if !result.More {
+		state.PageMax = 0
 		state.Cursor = ""
 		if more {
 			state.Cursor = cursor
 		}
 	}
-	if !more {
+	if !more && !result.More {
 		state.BackfillSince = time.Time{}
+		state.ScanFloor = nil
+		if !state.DrainStarted.IsZero() {
+			state.Since = state.DrainStarted
+		}
+		state.DrainStarted = time.Time{}
 	}
 	result.More = result.More || more
 	result.State, err = json.Marshal(state)
@@ -152,11 +170,15 @@ func finishIssuesPage(
 }
 
 func resolveIssuesParams(ctx context.Context, req compozysdk.HeartbeatSourceRequest) (issuesParams, repository, error) {
-	var params issuesParams
+	params := issuesParams{BodyConcurrency: 4}
 	if len(req.Params) > 0 {
 		if err := json.Unmarshal(req.Params, &params, json.RejectUnknownMembers(true)); err != nil {
 			return params, repository{}, sourceError("source_params_invalid", "invalid GitHub issue parameters")
 		}
+	}
+	// A page has at most 50 issues and each body request reads a pair.
+	if params.BodyConcurrency < 1 || params.BodyConcurrency > 25 {
+		return params, repository{}, sourceError("source_params_invalid", "body_concurrency must be between 1 and 25")
 	}
 	if params.Repo != "" {
 		repo, ok := repositoryFromPath(params.Repo)
@@ -206,7 +228,7 @@ func issueBatch(
 	budget := max(0, limits.MaxSummaryBytes)
 	for _, issue := range issues {
 		if !issueMatchesLabels(issue, params) || !issueMatchesAssignees(issue, params) {
-			state.MaxNumber = max(state.MaxNumber, issue.Number)
+			state.consume(issue.Number)
 			continue
 		}
 		if len(result.Items) >= max(0, limits.MaxItems) {
@@ -234,7 +256,7 @@ func issueBatch(
 			URL:        issue.URL,
 			Attributes: attributes,
 		})
-		state.MaxNumber = max(state.MaxNumber, issue.Number)
+		state.consume(issue.Number)
 	}
 	var err error
 	result.State, err = json.Marshal(state)

@@ -21,8 +21,8 @@ import (
 )
 
 const (
-	currentVersion = "0.3.0"
-	nextVersion    = "0.3.1"
+	currentVersion = "0.8.0"
+	nextVersion    = "0.8.1"
 )
 
 func main() {

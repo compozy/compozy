@@ -122,3 +122,33 @@ still denied. Verify an agent can replace its own profile or all-profile W packa
 can replace across attachments. Selecting a workspace/profile with no reachable installation fails
 before staging and never reloads candidate code. The existing daemon replacement suites own these
 checks; local QA is prohibited in release mode and main CI verification is pending.
+
+## Public acquisition on a DNS64 network
+
+1. Install the public fixture through a resolver that returns a public IPv4 address in `64:ff9b::/96`.
+2. Verify that the client uses the original IPv6 endpoint for the connection.
+3. Include a private or special address in the DNS answer. Verify that the entire request fails before the connection.
+
+## Direct source updates
+
+1. Install a specific GitHub archive. Change the version in the filename. Update and verify the same platform in provenance.
+2. Publish several unmatched fixture archives on an earlier release. Select that release with `--version`.
+3. Verify that the error lists choices. Repeat the original command with `--asset`. Verify the requested release and scope.
+4. On the latest release, choose another archive with only `--asset`. Verify the new choice in provenance.
+   Attach this package to another workspace or profile. As a workspace agent, check a different archive with `compozy__extensions_update`.
+   Confirm the check reports an available update. Apply the same request and confirm the daemon refuses it before download.
+   Verify that provenance stays unchanged. As an operator, apply the switch and verify the new archive in provenance.
+5. Give a new semantic tag and a branch the same name. Use a different commit for each.
+6. Update automatically. Verify the tag contents and version. Select a different branch explicitly and verify its contents.
+7. Check the branch with `--check`. Verify the `extension_update_version_unknown` warning.
+8. Install an unpinned Git source. Run an update with `--version HEAD`, with and without `--check`.
+9. Verify `extension_update_version_unknown` and an empty latest version in both results.
+10. Select an installed full commit ID again. Verify that the update makes no changes and emits no warning.
+11. Verify that a batch with a failure still updates the other targets.
+
+## Built packages in source archives
+
+1. Install a source archive with only `dist/gen-a/extension.toml` and a separate `dist/gen-b/SKILL.md`.
+2. Verify that only the extension reaches the installation directory.
+3. Add `SKILL.md` beside `extension.toml`. Verify that installation fails and leaves the previous version intact.
+4. Replace `extension.toml` with `extension.json`. Verify the same rejection.

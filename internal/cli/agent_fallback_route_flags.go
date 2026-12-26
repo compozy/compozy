@@ -39,7 +39,7 @@ func addAgentFallbackChainFlags(cmd *cobra.Command, flags *agentDefinitionFlags)
 func applyAgentFallbackChainFlags(
 	cmd *cobra.Command,
 	payload *contract.CreateAgentPayload,
-	flags agentDefinitionFlags,
+	flags *agentDefinitionFlags,
 ) error {
 	routesChanged := cmd.Flags().Changed(agentFallbackRouteFlag)
 	clearChanged := cmd.Flags().Changed(agentClearFallbackChainFlag) && flags.clearFallbackChain

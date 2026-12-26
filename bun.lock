@@ -33,7 +33,7 @@
     },
     "desktop": {
       "name": "@compozy/desktop",
-      "version": "0.3.0",
+      "version": "0.8.0",
       "dependencies": {
         "electron-updater": "6.8.11",
         "tar": "8.1.5",

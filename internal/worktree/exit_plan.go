@@ -20,6 +20,8 @@ const (
 	reasonDiverged         = "Branch has diverged from upstream. Rebase/merge first."
 	reasonBehind           = "Branch is behind upstream. Pull before creating a PR."
 	reasonDetached         = "Detached HEAD: create a branch before continuing."
+	reasonBranchMismatch   = "Switch to the registered worktree branch before continuing."
+	reasonBaseUnavailable  = "Cannot compare branches. Fetch the pull request base and try again."
 	reasonMissingRemote    = "Add an \"origin\" remote before continuing."
 	reasonNoPRChanges      = "No branch changes to include in a PR."
 	reasonSessionRunning   = "Git actions are paused while a bound session is running."
@@ -66,25 +68,37 @@ func (s *Service) exitPlan(ctx context.Context, workspaceID, id string, action b
 	if status.ReadError != "" {
 		return s.unreadableExitPlan(ctx, *item, status)
 	}
-	remoteURLs, err := s.readOriginRemoteURLs(ctx, item.Path)
+	remotes, err := s.readExitRemotes(ctx, item.Path)
 	if err != nil {
 		return s.remoteUnreadableExitPlan(ctx, *item, status, scope)
 	}
+	remoteURLs := remotes.urls
 	forge := s.cachedExitForgeCapabilities(remoteURLs)
 	if action {
 		forge = s.exitForgeCapabilities(ctx, remoteURLs)
 	}
 	forgeStatus := s.readDisplayPullRequest(ctx, *item)
-	base := s.resolveExitBase(ctx, *item, status, forge)
-	baseRevision := s.baseRevision(ctx, *item, base)
+	parent := remotes.parentName(forge)
+	base := s.resolveExitBase(ctx, *item, status, forge, parent)
+	baseRevision := s.baseRevision(ctx, *item, base, parent)
 	baseAhead := s.countCommitsAhead(ctx, item.Path, baseRevision)
+	if parent != "" {
+		origin, err := s.forkPushStatus(ctx, *item)
+		if err != nil {
+			return s.remoteUnreadableExitPlan(ctx, *item, status, scope)
+		}
+		publication := *status
+		publication.HasUpstream = &origin.HasUpstream
+		publication.Ahead, publication.Behind = origin.Ahead, origin.Behind
+		status = &publication
+	}
 	paused, err := s.exitPauseCause(ctx, *item, status)
 	if err != nil {
 		return nil, err
 	}
 	plan := &ExitPlan{
 		WorktreeID: item.ID, CommitScope: scope, Forge: forge, ForgeStatus: forgeStatus,
-		Base: base, RemoteURLs: remoteURLs,
+		Base: base, RemoteURLs: remoteURLs, baseRemote: parent,
 	}
 	if forge != nil && (forgeStatus == nil || forgeStatus.PRURL == "") {
 		plan.PRPrefill = &ExitPRPrefill{
@@ -99,6 +113,7 @@ func (s *Service) exitPlan(ctx context.Context, workspaceID, id string, action b
 	plan.Actions = buildExitActions(
 		status, forge, forgeStatus, baseAhead, len(remoteURLs) > 0, plan.BrowserURL, paused,
 	)
+	s.guardForkPushActions(ctx, item.Path, plan)
 	plan.Primary = selectExitPrimary(plan.Actions, status)
 	plan.Cleanup = s.exitCleanupEvidence(ctx, *item, nil)
 	return plan, nil
@@ -178,6 +193,9 @@ func (s *Service) unreadableExitPlan(
 func (s *Service) exitPauseCause(ctx context.Context, item Worktree, status *Status) (string, error) {
 	if status.ReadError != "" {
 		return reasonStatusUnreadable, nil
+	}
+	if status.Branch != nil && *status.Branch != "" && *status.Branch != item.Branch {
+		return reasonBranchMismatch, nil
 	}
 	if s.sessions == nil {
 		return "", nil
@@ -385,6 +403,9 @@ func openPRBlockReason(dirty, detached, hasRemote, hasUpstream bool, ahead, behi
 	if !hasUpstream || ahead > 0 {
 		return reasonPushFirst
 	}
+	if baseAhead == exitBaseUnavailable {
+		return reasonBaseUnavailable
+	}
 	if baseAhead == 0 {
 		return reasonNoPRChanges
 	}
@@ -411,14 +432,19 @@ func selectExitPrimary(rows []ExitActionPlan, status *Status) ExitAction {
 }
 
 func (s *Service) readOriginRemoteURLs(ctx context.Context, path string) ([]string, error) {
+	remotes, err := s.readExitRemotes(ctx, path)
+	return remotes.urls, err
+}
+
+func (s *Service) readExitRemotes(ctx context.Context, path string) (forgeRemoteSet, error) {
 	stdout, stderr, err := s.runner.Run(ctx, path, "remote", "get-url", "--all", "origin")
 	if err != nil {
 		var exitError interface{ ExitCode() int }
 		if errors.As(err, &exitError) && exitError.ExitCode() == 2 { //nolint:forbidigo // ExitCode is not error.
-			return nil, nil
+			return forgeRemoteSet{}, nil
 		}
 		safe := diagnostics.RedactAndBound(exitCommandOutput(stdout, stderr, err), 2048)
-		return nil, fmt.Errorf("worktree: read origin remote URLs: %w", errors.New(safe))
+		return forgeRemoteSet{}, fmt.Errorf("worktree: read origin remote URLs: %w", errors.New(safe))
 	}
 	values := strings.Fields(string(stdout))
 	remotes := make([]string, 0, len(values))
@@ -427,7 +453,7 @@ func (s *Service) readOriginRemoteURLs(ctx context.Context, path string) ([]stri
 			remotes = append(remotes, sanitized)
 		}
 	}
-	return remotes, nil
+	return forgeRemotes(ctx, s.runner, s.hosts, path, remotes), nil
 }
 
 type untrackedPreview struct {

@@ -1,5 +1,5 @@
 {
-    "title": "Desktop",
+    "title": "O aplicativo",
     "icon": "AppWindow",
-    "pages": ["global-hotkeys"]
+    "pages": ["index", "appearance-and-language", "notifications", "global-hotkeys"]
 }

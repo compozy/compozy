@@ -31,7 +31,14 @@ body:
         - CLI
         - Sessions
         - Agents & providers
-        - Loops & tasks
+        - Agents (always-on)
+        - Loops & automations
+        - Browser
+        - Terminal
+        - Files
+        - Phone app
+        - Remote computers
+        - Account & sign-in
         - Workspaces
         - Web UI
         - Desktop app

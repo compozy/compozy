@@ -829,6 +829,17 @@ func TestWorktreeExitLanguage(t *testing.T) {
 			t.Fatalf("exit TOON = %q, %v", toon, err)
 		}
 	})
+	t.Run("Should identify the registered branch in a translated pause", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const reason = "Switch to the registered worktree branch before continuing."
+		bundle := worktreeExitPlanBundle(WorktreeExitPlanRecord{WorktreeID: "wt-1", GlobalPauseCause: reason})
+		if got, err := bundle.human(); err != nil || !strings.Contains(got, "branch registrada da worktree") {
+			t.Fatalf("exit pause = %q, %v", got, err)
+		}
+		if got, err := bundle.toon(); err != nil || !strings.Contains(got, reason) {
+			t.Fatalf("exit TOON = %q, %v", got, err)
+		}
+	})
 	t.Run("Should translate only the cancellation status for humans", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		bundle := worktreeExitCancelBundle("wt-1", "running")

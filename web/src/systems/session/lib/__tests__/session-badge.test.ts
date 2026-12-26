@@ -186,7 +186,7 @@ describe("needs-attention reason (#760)", () => {
     expect(reason?.summary).toBe("Waiting on the reviewer (+2)");
     expect(reason?.detail.split("\n")).toEqual([
       "Waiting on the reviewer",
-      "Task lease went stale: task_lease evidence is stale",
+      "Loop execution lease went stale: task_lease evidence is stale",
       "Can't check Loop run: source is not configured",
     ]);
   });

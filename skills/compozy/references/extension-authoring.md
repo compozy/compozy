@@ -221,8 +221,7 @@ another session’s checkout.
 ### Loop execution inspection and result pages
 
 Declare `loops/executions/list`, `loops/executions/get`, and `loops/executions/result` with
-`loop:read` when an extension needs to inspect daemon-owned Loop execution attempts or read the
-exact bytes behind a `result_ref`. Every call is bound to the extension's trusted profile and
+`loop:read` when an extension needs to inspect daemon-owned Loop execution attempts or read the exact bytes of an execution result (`has_result: true`). Every call is bound to the extension's trusted profile and
 workspace; cross-workspace reads are rejected. For `loops/executions/result`, send `run_id`,
 `execution_id`, byte `offset`, and page `limit`. Continue from `next_offset` until `eof`; join the
 base64-decoded bytes before decoding UTF-8 text.

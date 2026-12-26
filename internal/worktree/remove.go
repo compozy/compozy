@@ -58,6 +58,10 @@ func (m removalMode) preservesBranch() bool {
 	return m.keepBranch || m.forceSubmodules
 }
 
+func (m removalMode) canRemove(state State) bool {
+	return state == StateReady || state == StateMissing || m.guarded && state == StateFailed
+}
+
 func (s *Service) Remove(
 	ctx context.Context,
 	workspaceID string,
@@ -97,7 +101,7 @@ func (s *Service) remove(
 	if item.State == StateRemoved || item.State == StateDismissed {
 		return nil, nil
 	}
-	if item.State != StateReady && item.State != StateMissing {
+	if !mode.canRemove(item.State) {
 		return nil, ErrNotReady
 	}
 	releaseUsage, acquired := s.usage.tryAcquireExclusive(worktreeUsageKey(item.WorkspaceID, item.ID))
@@ -113,8 +117,11 @@ func (s *Service) remove(
 	if item.State == StateRemoved || item.State == StateDismissed {
 		return nil, nil
 	}
-	if item.State != StateReady && item.State != StateMissing {
+	if !mode.canRemove(item.State) {
 		return nil, ErrNotReady
+	}
+	if item.State == StateFailed {
+		return nil, s.discardFailedCreate(ctx, *item, mode)
 	}
 	if item.State == StateMissing {
 		if err := s.checkGuardedRemoval(ctx, *item, mode); err != nil {

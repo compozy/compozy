@@ -160,7 +160,7 @@ var ErrPublishedNotDurable = errors.New("fileutil: published file is not durable
 // AtomicWriteFile writes a direct child through a temporary file and publishes it atomically.
 // When replace is false, publication fails if a child with name already exists.
 func (d *Directory) AtomicWriteFile(name string, contents []byte, perm os.FileMode, replace bool) (err error) {
-	return d.atomicWriteFile(name, contents, perm, replace, false, nil)
+	return d.atomicWriteFile(name, contents, perm, replace, false, nil, nil)
 }
 
 // AtomicCreateFileIf checks the precondition after staging and never replaces a live entry.
@@ -170,7 +170,7 @@ func (d *Directory) AtomicCreateFileIf(
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return d.atomicWriteFile(name, contents, perm, false, false, precondition)
+	return d.atomicWriteFile(name, contents, perm, false, false, precondition, nil)
 }
 
 // AtomicWriteFileIf replaces a direct child like AtomicWriteFile, but runs precondition after the
@@ -182,7 +182,7 @@ func (d *Directory) AtomicWriteFileIf(
 	perm os.FileMode,
 	precondition func() error,
 ) error {
-	return d.atomicWriteFile(name, contents, perm, true, false, precondition)
+	return d.atomicWriteFile(name, contents, perm, true, false, precondition, nil)
 }
 
 func (d *Directory) atomicWriteFile(
@@ -191,6 +191,7 @@ func (d *Directory) atomicWriteFile(
 	perm os.FileMode,
 	replace, private bool,
 	precondition func() error,
+	identity *os.FileInfo,
 ) (err error) {
 	if d == nil || d.file == nil {
 		return fmt.Errorf("%w: directory is closed", ErrInvalidPath)
@@ -223,7 +224,7 @@ func (d *Directory) atomicWriteFile(
 			return err
 		}
 	}
-	if err := writeAndSyncFile(temporary, contents, perm); err != nil {
+	if err := writeAndSyncFile(temporary, contents, perm, identity); err != nil {
 		return fmt.Errorf("fileutil: prepare temporary file %q: %w", temporaryName, err)
 	}
 	if precondition != nil {
@@ -471,7 +472,7 @@ func copyRegularFile(target *Directory, source *Directory, name string) (err err
 	return nil
 }
 
-func writeAndSyncFile(file *os.File, contents []byte, perm os.FileMode) error {
+func writeAndSyncFile(file *os.File, contents []byte, perm os.FileMode, identity *os.FileInfo) error {
 	if err := file.Chmod(perm); err != nil {
 		return fmt.Errorf("set file mode: %w", err)
 	}
@@ -484,6 +485,12 @@ func writeAndSyncFile(file *os.File, contents []byte, perm os.FileMode) error {
 	}
 	if err := file.Sync(); err != nil {
 		return fmt.Errorf("sync file: %w", err)
+	}
+	if identity != nil {
+		*identity, err = file.Stat()
+		if err != nil {
+			return fmt.Errorf("identify staged file: %w", err)
+		}
 	}
 	return nil
 }

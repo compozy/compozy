@@ -171,6 +171,7 @@ func (s *daemonExtensionService) Update(
 		var updateErr error
 		items, updateErr = s.updateBatchUnlocked(ctx, contract.UpdateExtensionsRequest{
 			Names:           []string{name},
+			Asset:           req.Asset,
 			Version:         req.Version,
 			CheckOnly:       req.CheckOnly,
 			AllowUnverified: req.AllowUnverified,
@@ -230,6 +231,12 @@ func (s *daemonExtensionService) updateBatchUnlocked(
 	actor actorpkg.Context,
 	target extensionMutationTarget,
 ) ([]contract.ManagedExtensionUpdatePayload, error) {
+	if strings.TrimSpace(req.Asset) != "" && (req.All || len(req.Names) != 1) {
+		return nil, &extensionpkg.ManifestValidationError{
+			Field:   "asset",
+			Message: "asset requires exactly one extension update",
+		}
+	}
 	if len(req.Inputs) > 0 && (req.All || len(req.Names) != 1) {
 		return nil, &extensionpkg.ManifestValidationError{
 			Field:   "inputs",
@@ -245,6 +252,7 @@ func (s *daemonExtensionService) updateBatchUnlocked(
 	}
 	cfg := s.marketplaceConfig()
 	domainReq := extensionpkg.MarketplaceUpdateRequest{
+		Asset:                  req.Asset,
 		Names:                  names,
 		CheckOnly:              req.CheckOnly,
 		Version:                req.Version,
@@ -253,7 +261,10 @@ func (s *daemonExtensionService) updateBatchUnlocked(
 		PolicyAllowsUnverified: cfg.Trust.AllowUnverified,
 		ResolveTrust:           s.marketplaceTrustResolver(),
 		ResolvePlugin:          s.resolveMarketplacePluginOrigin,
-		ReloadCandidate:        func(ctx context.Context, name string) error { return s.reloadExtensions(ctx, name) },
+		AuthorizeAssetReplacement: func(ctx context.Context, name string) error {
+			return s.authorizeExtensionReplace(ctx, name, actor, target)
+		},
+		ReloadCandidate: func(ctx context.Context, name string) error { return s.reloadExtensions(ctx, name) },
 	}
 	domainReq.ObserveDigestVerification = func(
 		trust *extensionpkg.MarketplaceTrustEvidence,

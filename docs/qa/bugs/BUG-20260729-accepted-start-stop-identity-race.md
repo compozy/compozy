@@ -1,6 +1,6 @@
 # BUG-20260729-accepted-start-stop-identity-race: Immediate stop split session creation identity
 
-- **Status:** open
+- **Status:** fixed
 - **Impact (user-side):** Blocks-Completion
 - **Severity:** Critical · **Priority:** P0
 - **Persona Affected:** Bruno
@@ -41,7 +41,7 @@ fixtures persisted complete identity only in `meta.json`; boot reconciliation re
 - **Correction:** starting-session stop waits for recorder readiness and shares a cancelable launch-commit
   permit with effective-permission, identity, meta, and catalog persistence. The winner commits a complete
   identity or aborts it consistently before terminal state; partial cross-authority identity is impossible.
-- **Fix commit:** pending completion gate
+- **Fix commit:** `351f35351f`
 - **Regression test:** the existing
   `TestStopJoinsAcceptedStartupAndPreventsLateActivation` suite now owns recorder readiness and an
   identity-commit overlap using the real global catalog.
@@ -55,4 +55,4 @@ fixtures persisted complete identity only in `meta.json`; boot reconciliation re
 - All 21 fixtures are `stopped/user_canceled`: 11 have byte-matching complete identities, 10 have
   identities absent from both authorities, and zero are mismatched.
 - A second daemon boot completed reconciliation with zero indexed and zero orphaned sessions.
-- **Retested:** rebuilt candidate green; governed fix commit pending
+- **Retested:** The rebuilt candidate passed the checks above. A new QA run is pending.

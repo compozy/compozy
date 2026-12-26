@@ -322,6 +322,12 @@ to `null`, then resume.
 
 ## Recover a swarm
 
+After an interrupted checkout, a retry uses the original lead commit. Swarm releases the member slot after a safe rollback.
+If another checkout uses the branch or the branch has new commits, recovery preserves it.
+If the member checkout has the `initializing` lock and local changes, the worktree stays `pending`.
+[Preserve the files and inspect the checkout](/docs/worktrees/create-and-adopt#recover-a-partial-child-checkout).
+Keep the original member reservation. After the repository owner confirms a clean checkout, restart the daemon to resume recovery.
+
 Stopping the lead session pauses the swarm and holds queued Swarm wakes.
 Prompting the lead again lets it work. Use `ext__swarm__resume` to reopen the
 swarm. Archiving the lead pauses the swarm with `lead_archived`. Unarchive the

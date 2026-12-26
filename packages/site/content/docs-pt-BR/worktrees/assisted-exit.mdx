@@ -96,8 +96,26 @@ O plano também informa em `cleanup` se é seguro remover a worktree. Commits qu
 O daemon registra e ativa a extensão integrada `forge-github` na inicialização. Ela atende a remotos de `github.com` e procura credenciais nesta ordem.
 
 1. `GITHUB_TOKEN` vinculado à instância.
-2. `gh auth token` no ambiente do operador que executa o daemon, com prazo de cinco segundos para consulta.
+2. `gh auth token --hostname github.com` no ambiente do operador que executa o daemon, com prazo de cinco segundos para consulta.
 3. Sem credencial.
+
+A entrada secreta `github_token` é opcional. Você pode reativar o provider apenas com o login da CLI do GitHub.
+
+Quando `origin` for um fork, configure outro remote para o repositório pai para direcionar os pull requests ao upstream.
+O CompozyOS confirma o repositório pai com o GitHub e respeita o remote marcado como base por `gh`.
+O Git expande os aliases de `url.*.insteadOf` antes que o CompozyOS examine as URLs dos remotes.
+O diálogo mostra o dono do fork e o repositório de destino. Sem um remote para o repositório pai, o pull request permanece no fork.
+
+Atualize as branches do repositório pai com `git fetch` antes de abrir o plano.
+O plano usa primeiro a base de merge registrada.
+Depois, considera a branch do repositório pai que a sua branch acompanha, se os nomes forem diferentes.
+Nos demais casos, usa a branch padrão do repositório pai.
+Se `feature` acompanha `source/release`, o plano compara os commits e lê o template do PR em `source/release`.
+Uma base explícita tem prioridade. O Git envia a branch para `origin/feature` e mantém o tracking de `source/release`.
+
+Um login ausente ou expirado retorna `credential_absent` ou `credential_expired`. Execute `gh auth login` ou atualize o token vinculado.
+Verifique as permissões para `access_denied` e autorize o token para login único em caso de `sso_required`.
+Para `repository_not_found`, verifique o nome e o acesso ao repositório privado. Repita a consulta se ela retornar `provider_failed`.
 
 O remoto pode usar um alias de host SSH de `github.com`, por exemplo `git@github.com-work:org/repo.git`, ou o host `ssh.github.com`, que atende na porta 443. O daemon lê sua configuração de SSH para identificar a plataforma, e o Git continua a fazer push com o alias e a chave dele. No link do navegador, os aliases de `gitlab.com` e `bitbucket.org` funcionam do mesmo modo. Um alias de qualquer outro host mantém o próprio nome. Uma mudança na configuração de SSH passa a valer depois de cerca de dez minutos ou quando o daemon reinicia.
 
@@ -117,7 +135,7 @@ gh auth login
 gh auth status
 ```
 
-O provider lê `gh auth token` para verificar as capacidades e mantém intacto o estado da CLI do GitHub.
+O provider lê `gh auth token --hostname github.com` para verificar as capacidades e mantém intacto o estado da CLI do GitHub.
 
 ## Operação sem credenciais
 

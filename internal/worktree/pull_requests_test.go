@@ -17,6 +17,47 @@ import (
 // Owner: PullRequestService; this is its canonical suite (new subsystem).
 func TestPullRequestService(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep fork discovery scoped to the workspace that has the upstream remote", func(t *testing.T) {
+		t.Parallel()
+		runner := gitRunnerFunc(func(_ context.Context, dir string, args ...string) ([]byte, []byte, error) {
+			if dir == "/fork" && slices.Equal(args, []string{"remote", "get-url", "upstream"}) {
+				return []byte("https://github.com/acme/repo.git\n"), nil, nil
+			}
+			if args[0] == "config" {
+				if dir == "/fork" {
+					return []byte("remote.upstream.url gh:acme/repo.git\n"), nil, nil
+				}
+				return nil, nil, nil
+			}
+			return []byte("https://github.com/alice/repo.git"), nil, nil
+		})
+		forge := pullRequestTestForge{status: func(_ context.Context, req ForgeStatusRequest) (*ForgeStatus, error) {
+			want := []string{"https://github.com/alice/repo.git"}
+			if req.WorkspaceID == "fork" && !req.OriginOnly {
+				want = append(want, "https://github.com/acme/repo.git")
+			}
+			if !slices.Equal(req.RemoteURLs, want) {
+				t.Errorf("%s remotes = %v", req.WorkspaceID, req.RemoteURLs)
+			}
+			return &ForgeStatus{}, nil
+		}}
+		service := NewPullRequestService(t.Context(), newPullRequestMemoryStore(), forge, runner, nil)
+		t.Cleanup(service.Close)
+		for _, ws := range []string{"fork", "independent"} {
+			key, err := service.WorkspaceRepoKey(t.Context(), ws, "/"+ws)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, originOnly := range []bool{false, true} {
+				if _, err := service.Refresh(
+					t.Context(),
+					PullRequestKey{WorkspaceID: ws, RepoKey: key, Branch: "branch", OriginOnly: originOnly},
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	})
 	t.Run("Should return empty cached and refreshing reads without storage", func(t *testing.T) {
 		t.Parallel()
 		service := NewPullRequestService(t.Context(), nil, nil, nil, nil)
@@ -39,7 +80,7 @@ func TestPullRequestService(t *testing.T) {
 		service := NewPullRequestService(t.Context(), newPullRequestMemoryStore(), provider, nil, nil)
 		t.Cleanup(service.Close)
 		service.now = func() time.Time { return now }
-		key := PullRequestKey{"ws", "github.com/acme/repo", "topic"}
+		key := PullRequestKey{WorkspaceID: "ws", RepoKey: "github.com/acme/repo", Branch: "topic"}
 		for range 2 {
 			if _, err := service.Refresh(t.Context(), key); err != nil {
 				t.Fatal(err)
@@ -55,7 +96,7 @@ func TestPullRequestService(t *testing.T) {
 		cache := newPullRequestMemoryStore()
 		now := statusTestClock()
 		retry := now.Add(time.Hour)
-		key := PullRequestKey{"ws", "github.com/acme/repo", "limited"}
+		key := PullRequestKey{WorkspaceID: "ws", RepoKey: "github.com/acme/repo", Branch: "limited"}
 		if err := cache.SavePullRequest(t.Context(), PullRequestEntry{
 			Key: key, LookupState: "error", LookupCause: "rate_limited", RetryAfter: &retry,
 		}); err != nil {
@@ -95,7 +136,7 @@ func TestPullRequestService(t *testing.T) {
 		service := NewPullRequestService(t.Context(), cache, provider, nil, nil)
 		t.Cleanup(service.Close)
 		service.now = func() time.Time { return now }
-		key := PullRequestKey{"ws", "github.com/acme/repo", "shared"}
+		key := PullRequestKey{WorkspaceID: "ws", RepoKey: "github.com/acme/repo", Branch: "shared"}
 		for range 3 {
 			entry, err := service.RefreshPolled(t.Context(), key, now)
 			if err != nil || entry.LookupState != "ok" {
@@ -124,7 +165,7 @@ func TestPullRequestService(t *testing.T) {
 		service := NewPullRequestService(t.Context(), newPullRequestMemoryStore(), provider, nil, nil)
 		t.Cleanup(service.Close)
 		service.now = func() time.Time { return now }
-		key := PullRequestKey{"ws", "github.com/acme/repo", "pushed"}
+		key := PullRequestKey{WorkspaceID: "ws", RepoKey: "github.com/acme/repo", Branch: "pushed"}
 		if _, err := service.Refresh(t.Context(), key); err != nil {
 			t.Fatal(err)
 		}
@@ -140,7 +181,7 @@ func TestPullRequestService(t *testing.T) {
 		cache := newPullRequestMemoryStore()
 		now := statusTestClock()
 		retry := now.Add(time.Hour)
-		key := PullRequestKey{"ws", "github.com/acme/repo", "backoff"}
+		key := PullRequestKey{WorkspaceID: "ws", RepoKey: "github.com/acme/repo", Branch: "backoff"}
 		if err := cache.SavePullRequest(t.Context(), PullRequestEntry{
 			Key: key, LookupState: "error", LookupCause: "rate_limited", RetryAfter: &retry,
 		}); err != nil {
@@ -168,7 +209,7 @@ func TestPullRequestService(t *testing.T) {
 		t.Cleanup(service.Close)
 		service.now = func() time.Time { return now }
 		for _, branch := range []string{"busy-a", "busy-b", "busy-c", "busy-d"} {
-			service.start(PullRequestKey{key.WorkspaceID, key.RepoKey, branch}, true)
+			service.start(PullRequestKey{WorkspaceID: key.WorkspaceID, RepoKey: key.RepoKey, Branch: branch}, true)
 		}
 		for range 4 {
 			<-entered
@@ -214,12 +255,14 @@ func TestPullRequestService(t *testing.T) {
 		service := NewPullRequestService(t.Context(), newPullRequestMemoryStore(), provider, nil, nil)
 		t.Cleanup(service.Close)
 		for i := range 4 {
-			service.RequestRefresh(PullRequestKey{"ws", "github.com/acme/repo", fmt.Sprint(i)})
+			service.RequestRefresh(
+				PullRequestKey{WorkspaceID: "ws", RepoKey: "github.com/acme/repo", Branch: fmt.Sprint(i)},
+			)
 		}
 		for range 4 {
 			<-entered
 		}
-		key := PullRequestKey{"ws", "github.com/acme/repo", "removed"}
+		key := PullRequestKey{WorkspaceID: "ws", RepoKey: "github.com/acme/repo", Branch: "removed"}
 		service.RequestRefresh(key)
 		service.ForgetAutomatic(key)
 		close(release)
@@ -241,7 +284,7 @@ func TestPullRequestService(t *testing.T) {
 		}}
 		service := NewPullRequestService(t.Context(), newPullRequestMemoryStore(), provider, nil, nil)
 		t.Cleanup(service.Close)
-		key := PullRequestKey{"ws", "github.com/acme/repo", "topic"}
+		key := PullRequestKey{WorkspaceID: "ws", RepoKey: "github.com/acme/repo", Branch: "topic"}
 		if _, err := service.Refresh(t.Context(), key); err != nil {
 			t.Fatal(err)
 		}
@@ -277,12 +320,14 @@ func TestPullRequestService(t *testing.T) {
 				service := NewPullRequestService(t.Context(), newPullRequestMemoryStore(), provider, nil, nil)
 				t.Cleanup(service.Close)
 				for i := range 20 {
-					service.RequestRefresh(PullRequestKey{"ws", "github.com/acme/repo", fmt.Sprintf("auto-%d", i)})
+					service.RequestRefresh(PullRequestKey{
+						WorkspaceID: "ws", RepoKey: "github.com/acme/repo", Branch: fmt.Sprintf("auto-%d", i),
+					})
 				}
 				for range 4 {
 					<-entered
 				}
-				key := PullRequestKey{"ws", "github.com/acme/repo", "explicit"}
+				key := PullRequestKey{WorkspaceID: "ws", RepoKey: "github.com/acme/repo", Branch: "explicit"}
 				if promote {
 					key.Branch = "auto-19"
 				}
@@ -420,7 +465,7 @@ func TestPullRequestService(t *testing.T) {
 		t.Parallel()
 		cache := newPullRequestMemoryStore()
 		now := statusTestClock()
-		key := PullRequestKey{"ws", "github.com/acme/repo", "topic"}
+		key := PullRequestKey{WorkspaceID: "ws", RepoKey: "github.com/acme/repo", Branch: "topic"}
 		var calls, wakes int
 		provider := pullRequestTestForge{status: func(context.Context, ForgeStatusRequest) (*ForgeStatus, error) {
 			calls++
@@ -478,7 +523,7 @@ func TestPullRequestService(t *testing.T) {
 		}}
 		service := NewPullRequestService(t.Context(), newPullRequestMemoryStore(), provider, nil, nil)
 		t.Cleanup(service.Close)
-		key := PullRequestKey{"ws", "github.com/acme/repo", "a"}
+		key := PullRequestKey{WorkspaceID: "ws", RepoKey: "github.com/acme/repo", Branch: "a"}
 		first := service.start(key, true)
 		if joined := service.start(key, true); joined != first {
 			t.Fatal("did not join")
@@ -523,7 +568,7 @@ func TestPullRequestService(t *testing.T) {
 		service := NewPullRequestService(t.Context(), newPullRequestMemoryStore(), provider, nil, nil)
 		service.now = func() time.Time { return now }
 		t.Cleanup(service.Close)
-		key := PullRequestKey{"ws", "github.com/acme/repo", "topic"}
+		key := PullRequestKey{WorkspaceID: "ws", RepoKey: "github.com/acme/repo", Branch: "topic"}
 		got, err := service.Refresh(t.Context(), key)
 		if err == nil || !got.RetryAfter.Equal(retry) {
 			t.Fatalf("retry=%#v %v", got, err)
@@ -576,7 +621,7 @@ func TestPullRequestService(t *testing.T) {
 	t.Run("Should back off branches without a pull request until one appears", func(t *testing.T) {
 		t.Parallel()
 		now := statusTestClock()
-		key := PullRequestKey{"ws", "github.com/acme/repo", "quiet"}
+		key := PullRequestKey{WorkspaceID: "ws", RepoKey: "github.com/acme/repo", Branch: "quiet"}
 		var opened atomic.Bool
 		provider := pullRequestTestForge{status: func(context.Context, ForgeStatusRequest) (*ForgeStatus, error) {
 			if opened.Load() {
@@ -612,7 +657,7 @@ func TestPullRequestService(t *testing.T) {
 	t.Run("Should publish a change only when pull request facts change", func(t *testing.T) {
 		t.Parallel()
 		now := statusTestClock()
-		key := PullRequestKey{"ws", "github.com/acme/repo", "steady"}
+		key := PullRequestKey{WorkspaceID: "ws", RepoKey: "github.com/acme/repo", Branch: "steady"}
 		var checks atomic.Int32
 		provider := pullRequestTestForge{status: func(context.Context, ForgeStatusRequest) (*ForgeStatus, error) {
 			return &ForgeStatus{

@@ -17,7 +17,13 @@ export default defineConfig({
   projects: [
     { name: "chromium", use: { deviceScaleFactor: 1 } },
     ...(!perfCensus
-      ? [{ name: "browser-retina", grep: /Streamed browser scale/, use: { deviceScaleFactor: 2 } }]
+      ? [
+          {
+            name: "browser-retina",
+            grep: /Browser start and Journal|Browser tab window|Streamed browser scale/,
+            use: { deviceScaleFactor: 2 },
+          },
+        ]
       : []),
   ],
   fullyParallel: false,

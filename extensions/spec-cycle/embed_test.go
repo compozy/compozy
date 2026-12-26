@@ -14,6 +14,21 @@ import (
 // Suite owns the published resource inventory, agent kinds and portable payload contract.
 func TestEmbeddedResources(t *testing.T) {
 	t.Parallel()
+	t.Run("Should read test ownership from the shipped slice examples", func(t *testing.T) {
+		t.Parallel()
+		for _, path := range []string{"skills/cy-create-spec/SKILL.md", "agents/spec_conductor/AGENT.md"} {
+			data, err := fs.ReadFile(FS(), path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan, ok := parsePlan(string(data))
+			if !ok || len(plan) != 2 || !plan[0].TestsKnown || !plan[1].TestsKnown ||
+				!overviewIDs(plan[0].Tests)["UT-001"] ||
+				!overviewIDs(plan[1].Tests)["IT-001"] {
+				t.Fatalf("plan from %s = %#v, valid %t", path, plan, ok)
+			}
+		}
+	})
 	t.Run("Should resolve the four published agent kinds and the always-on level", func(t *testing.T) {
 		t.Parallel()
 		icons := map[string]string{

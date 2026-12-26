@@ -47,6 +47,7 @@ func WorktreeExitPlanPayload(plan *worktree.ExitPlan) contract.WorktreeExitPlanR
 			OpenActionLabel: plan.Forge.OpenActionLabel, ViewActionLabel: plan.Forge.ViewActionLabel,
 			SupportsDraft: plan.Forge.SupportsDraft, CompareURLTemplate: plan.Forge.CompareURLTemplate,
 			CredentialSource: plan.Forge.CredentialSource, DefaultBranch: plan.Forge.DefaultBranch,
+			BaseRepository: plan.Forge.BaseRepository, HeadOwner: plan.Forge.HeadOwner,
 			TemplatePaths: append([]string(nil), plan.Forge.TemplatePaths...),
 		}
 	}

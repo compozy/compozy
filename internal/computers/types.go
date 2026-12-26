@@ -116,7 +116,7 @@ var (
 	ErrIncompatible     = remoteclient.ErrIncompatible
 	ErrClaimToken       = &Failure{
 		Status: http.StatusBadRequest, Code: "claim_token_not_remote",
-		Message: "Task leases stay on the computer that owns them.",
+		Message: "Loop execution leases stay on the computer that owns them.",
 	}
 	ErrRouteNotRemote = &Failure{
 		Status: http.StatusNotFound, Code: "route_not_remote", Message: "This route is available locally only.",

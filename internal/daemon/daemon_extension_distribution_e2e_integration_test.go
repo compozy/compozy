@@ -3103,21 +3103,8 @@ func testDaemonCatalogCompatibility(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 240*time.Second)
 	defer cancel()
 	root := extensionAuthoringE2ERepoRoot(t)
-	binary := filepath.Join(t.TempDir(), "compozy")
-	build := execabs.CommandContext(
-		ctx,
-		"go",
-		"build",
-		"-ldflags",
-		"-X github.com/compozy/compozy/internal/version.Version=0.4.0",
-		"-o",
-		binary,
-		"./cmd/compozy",
-	)
-	build.Dir = root
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build released daemon: %v\n%s", err, output)
-	}
+	// Forge uses subprocess inputs. Its first compatible daemon is 0.7.9.
+	binary := buildStampedExtensionAuthoringBinary(t, ctx, root)
 	catalog := newDistributionGitHubServer(t, "compatibility-fixture", false)
 	t.Cleanup(catalog.Close)
 	entry := distributionCatalogEntry(t, root, "linear")
@@ -3128,7 +3115,7 @@ func testDaemonCatalogCompatibility(t *testing.T) {
 	future := strings.Replace(
 		string(manifest),
 		`min_compozy_version = "0.3.0-beta.25"`,
-		`min_compozy_version = "0.5.0"`,
+		`min_compozy_version = "0.7.10"`,
 		1,
 	)
 	publishDistributionManifest(t, catalog, entry, future)
@@ -3141,7 +3128,7 @@ func testDaemonCatalogCompatibility(t *testing.T) {
 		}
 		feed := httptest.NewRecorder()
 		feedHandler.ServeHTTP(feed, httptest.NewRequest(http.MethodGet, "/v3/extensions.json", nil))
-		minimum := "0.5.0"
+		minimum := "0.7.10"
 		catalog.mu.Lock()
 		digest := catalog.catalogEntries["linear"]["digest_sha256"].(string)
 		catalog.mu.Unlock()
@@ -3167,7 +3154,7 @@ func testDaemonCatalogCompatibility(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(list.Items) != 1 || list.Items[0].Installable ||
-			!strings.Contains(list.Items[0].InstallBlocker, "0.5.0") {
+			!strings.Contains(list.Items[0].InstallBlocker, "0.7.10") {
 			t.Fatalf("incompatible listing = %+v", list.Items)
 		}
 		var detail compozycontract.MarketplaceEntryResponse
@@ -3198,7 +3185,7 @@ func testDaemonCatalogCompatibility(t *testing.T) {
 		"-o",
 		"json",
 	)
-	if cliDetail.Entry.Installable || !strings.Contains(cliDetail.Entry.InstallBlocker, "0.5.0") {
+	if cliDetail.Entry.Installable || !strings.Contains(cliDetail.Entry.InstallBlocker, "0.7.10") {
 		t.Fatalf("CLI incompatible detail = %+v", cliDetail.Entry)
 	}
 	archive, err := os.ReadFile(filepath.Join(root, "catalog", "artifacts", "linear-v1.0.0.tar.gz"))

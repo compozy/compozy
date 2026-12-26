@@ -351,22 +351,31 @@ function MarketplaceExtensionEnvironmentSection({ extension }: { extension: Exte
   const required = extension.requires_env ?? [];
   const missing = extension.missing_env ?? [];
   const bound = extension.bound_env_keys ?? [];
+  const daemonOnly = extension.daemon_env ?? [];
   if (!required.length && !bound.length) return null;
   const summary = missing.length
     ? m.marketplace_count_missing({ count: missing.length }, { locale })
-    : required.length
-      ? m.marketplace_all_set({}, { locale })
-      : undefined;
+    : daemonOnly.length
+      ? m.marketplace_still_needs_setup({}, { locale })
+      : required.length
+        ? m.marketplace_all_set({}, { locale })
+        : undefined;
   return (
     <MarketplaceDetailSection
       data-testid="marketplace-extension-environment"
-      defaultOpen={missing.length > 0}
+      defaultOpen={missing.length > 0 || daemonOnly.length > 0}
       icon={KeyRound}
       summary={summary}
       title={m.marketplace_setup({}, { locale })}
     >
       <div className="px-4 py-3">
-        <ExtensionEnvironmentState bound={bound} missing={missing} required={required} />
+        <ExtensionEnvironmentState
+          typed={Boolean(extension.inputs?.length)}
+          daemonOnly={daemonOnly}
+          bound={bound}
+          missing={missing}
+          required={required}
+        />
       </div>
     </MarketplaceDetailSection>
   );

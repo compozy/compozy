@@ -236,7 +236,7 @@ As entradas do cache expiram após 10 minutos de inatividade. O resolvedor tamb�
 
 ## Isolamento e acesso entre workspaces
 
-O workspace resolvido também define o escopo de origem de uma sessão de agente. Sessões, tarefas, sessões filhas, chamadas de ferramentas nativas e comandos de coordenação usam esse workspace. Uma solicitação pode indicar explicitamente outro workspace registrado. O daemon avalia esse acesso por uma única política.
+O workspace resolvido também define o escopo de origem de uma sessão de agente. Sessões, sessões filhas, chamadas de ferramentas nativas e comandos de coordenação usam esse workspace. Uma solicitação pode indicar explicitamente outro workspace registrado. O daemon avalia esse acesso por uma única política.
 
 Uma worktree nunca cria outro escopo de propriedade. Seu registro e seus caminhos de execução mantêm o `workspace_id` do workspace pai e acrescentam um `worktree_id`. A configuração, os agentes e as skills continuam vindo do workspace. Consulte [Worktrees](/docs/worktrees) para entender o ciclo de vida e a seleção de checkouts Git aninhados.
 

@@ -13,8 +13,8 @@ import (
 	"github.com/compozy/compozy/internal/subprocess"
 )
 
-// forgeDiscoveryTimeout bounds one capability lookup plus provider call: a live subprocess can stall.
-const forgeDiscoveryTimeout = 15 * time.Second
+// ForgeDiscoveryTimeout bounds the capability lookup and provider call together.
+const ForgeDiscoveryTimeout = 15 * time.Second
 
 func (m *Manager) ForgeSearchPRs(ctx context.Context, request c.ForgePRSearchRequest) (c.ForgePRSearchResponse, error) {
 	var response c.ForgePRSearchResponse
@@ -36,7 +36,7 @@ func (m *Manager) forgeDiscoveryCall(
 	method p.ExtensionServiceMethod,
 	request, response any,
 ) error {
-	ctx, cancel := context.WithTimeout(ctx, forgeDiscoveryTimeout)
+	ctx, cancel := context.WithTimeout(ctx, ForgeDiscoveryTimeout)
 	defer cancel()
 	capabilities, err := m.ForgeCapabilities(ctx, remotes)
 	if err != nil {

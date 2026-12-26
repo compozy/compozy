@@ -1,6 +1,6 @@
 # BUG-20260729-skill-policy-normalized-dirty: Saved skill policy remained marked unsaved
 
-- **Status:** open
+- **Status:** fixed
 - **Impact (user-side):** Friction
 - **Severity:** Medium · **Priority:** P1
 - **Persona Affected:** Vera
@@ -43,7 +43,7 @@ bar continued to report `Unsaved changes`.
   baseline. Policy saves preserve the server's optional tombstone representation, allowing the
   subsequent refetch to replace the draft with the daemon's canonical values without erasing
   unsaved changes from the other save channel.
-- **Fix commit:** pending completion gate
+- **Fix commit:** `351f35351f`
 - **Regression test:** `Should adopt the normalized policy after save without leaving a dirty draft`
   in `web/src/systems/settings/hooks/__tests__/use-settings-skills-page.test.tsx`.
 
@@ -52,4 +52,4 @@ bar continued to report `Unsaved changes`.
 - The live repaired SPA submitted `16m`, adopted `16m0s`, cleared `Unsaved changes`, and retained
   `Restart needed` in the same mounted settings surface.
 - The focused canonical suite passes with 9/9 tests.
-- **Retested:** pending fix commit
+- **Retested:** The original candidate results are above. A new QA run is pending.

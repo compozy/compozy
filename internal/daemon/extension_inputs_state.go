@@ -78,6 +78,17 @@ func (r extensionInputReader) addRequiresEnvInputs(
 	if err != nil {
 		return err
 	}
+	state.BoundEnv = make(map[string]bool, len(effective))
+	for _, binding := range effective {
+		if binding.MCPServer != "" || binding.Inactive || !manifest.BareRequiresEnv(binding.EnvName) {
+			continue
+		}
+		present, err := r.bindingPresent(ctx, binding.SecretRef)
+		if err != nil {
+			return err
+		}
+		state.BoundEnv[binding.EnvName] = present
+	}
 	headerInputs := manifest.AgentPluginHeaderSecretInputs()
 	for _, input := range manifest.Inputs {
 		if input.Type != extensionInputTypeSecret && !manifest.SubprocessInput(input) {
@@ -150,18 +161,38 @@ func (r extensionInputReader) addBindingState(
 		state.Values[id] = record
 		return nil
 	}
-	if r.secrets != nil {
-		metadata, err := r.secrets.GetMetadata(ctx, binding.SecretRef)
-		if err != nil && !errors.Is(err, vault.ErrSecretNotFound) {
-			return fmt.Errorf("daemon: inspect extension input %q secret metadata: %w", id, err)
-		}
-		if err == nil && metadata.Present {
-			record.SecretRef = binding.SecretRef
-		}
+	present, err := r.bindingPresent(ctx, binding.SecretRef)
+	if err != nil {
+		return err
+	}
+	if present {
+		record.SecretRef = binding.SecretRef
 	}
 	state.Values[id] = record
 	return nil
 }
+
+func (r extensionInputReader) bindingPresent(ctx context.Context, ref string) (bool, error) {
+	if r.secrets == nil {
+		return false, nil
+	}
+	metadata, err := r.secrets.GetMetadata(ctx, ref)
+	if errors.Is(err, vault.ErrSecretNotFound) || errors.Is(err, vault.ErrMissingSecret) {
+		return false, nil
+	}
+	if err != nil {
+		return false, &bindingMetadataError{cause: err}
+	}
+	return metadata.Present, nil
+}
+
+// Keep the cause available to the daemon without printing Vault details.
+type bindingMetadataError struct{ cause error }
+
+func (e *bindingMetadataError) Error() string {
+	return "daemon: cannot read extension binding metadata"
+}
+func (e *bindingMetadataError) Unwrap() error { return e.cause }
 
 // recheckBindingValue keeps the plaintext inside the daemon: errors carry the input id and a reason
 // class only, and the value is registered for redaction while it is checked.

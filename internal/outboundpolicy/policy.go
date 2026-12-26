@@ -171,6 +171,12 @@ func (p Policy) validateAddress(address netip.Addr, explicitLoopback bool, allow
 		}
 		return ErrBlockedDestination
 	}
+	// RFC 6052 section 3.1 permits only global IPv4 destinations in this prefix.
+	// Inspect the embedded address without replacing the IPv6 endpoint used to dial.
+	if nat64WellKnownPrefix.Contains(address) {
+		octets := address.As16()
+		address = netip.AddrFrom4([4]byte(octets[12:]))
+	}
 	if !address.IsGlobalUnicast() || address.IsUnspecified() || address.IsLoopback() ||
 		address.IsPrivate() || address.IsLinkLocalUnicast() || address.IsLinkLocalMulticast() ||
 		address.IsMulticast() || isSpecialUseAddress(address) {
@@ -233,6 +239,8 @@ func isSpecialUseAddress(address netip.Addr) bool {
 	return false
 }
 
+var nat64WellKnownPrefix = netip.MustParsePrefix("64:ff9b::/96")
+
 var specialUsePrefixes = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
 	netip.MustParsePrefix("100.64.0.0/10"),
@@ -243,7 +251,6 @@ var specialUsePrefixes = []netip.Prefix{
 	netip.MustParsePrefix("198.51.100.0/24"),
 	netip.MustParsePrefix("203.0.113.0/24"),
 	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("64:ff9b::/96"),
 	netip.MustParsePrefix("64:ff9b:1::/48"),
 	netip.MustParsePrefix("100::/64"),
 	netip.MustParsePrefix("2001::/32"),

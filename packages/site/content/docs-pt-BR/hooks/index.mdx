@@ -37,7 +37,7 @@ Os agentes podem gerenciar hooks de fontes editáveis. O conjunto de ferramentas
 | Declaração    | —                                              | `compozy__hooks_create`, `compozy__hooks_update`, `compozy__hooks_delete` | Edição da sobreposição em `config.toml` e recarga do daemon |
 | Ciclo de vida | —                                              | `compozy__hooks_enable`, `compozy__hooks_disable`                         | Edição da sobreposição e recarga do daemon                  |
 
-As ferramentas de agentes não alteram a estrutura dos hooks definidos na origem, como manifestos de extensões, metadados de skills e hooks nativos do daemon. As operações de alteração exigem aprovação e recusam ambientes de executor que contenham segredos. Elas usam códigos determinísticos como `HOOK_SOURCE_IMMUTABLE`, `HOOK_SECRET_INPUT_FORBIDDEN`, `HOOK_VALIDATION_FAILED` e `HOOK_APPROVAL_REQUIRED`.
+As ferramentas de agentes não alteram a estrutura dos hooks definidos na origem, como manifestos de extensões, metadados de skills e hooks nativos do daemon. As operações de alteração exigem aprovação e recusam ambientes de executor que contenham segredos. Elas usam códigos determinísticos como `hook_source_immutable`, `hook_secret_input_forbidden`, `hook_validation_failed` e `tool_approval_required`.
 
 ## Contexto de origem da sessão
 

@@ -110,8 +110,23 @@ func newCreateTestFixture(t *testing.T, worktreesConfig config.WorktreesConfig) 
 		switch {
 		case command == "rev-parse --path-format=absolute --git-common-dir":
 			return gitResponse{stdout: []byte(commonDir + "\n")}
+		case command == "config --get core.worktree":
+			return gitResponse{err: gitExitCodeError(1)}
 		case strings.Contains(command, "worktree list --porcelain -z"):
 			return gitResponse{stdout: append([]byte(nil), fixture.listOutput...)}
+		case strings.HasPrefix(command, "status --porcelain=v2 --branch --untracked-files=all --ignore-submodules=none --ignored=matching "):
+			entries, err := ParseWorktreeList(fixture.listOutput)
+			if err != nil {
+				return gitResponse{err: err}
+			}
+			for _, entry := range entries {
+				if entry.Path == call.dir {
+					return gitResponse{
+						stdout: []byte("# branch.oid " + entry.HeadSHA + "\x00# branch.head " + entry.Branch + "\x00"),
+					}
+				}
+			}
+			return gitResponse{err: errors.New("checkout is not registered")}
 		case command == "rev-parse --verify HEAD":
 			return gitResponse{stdout: []byte("root-head\n")}
 		case strings.HasPrefix(command, "for-each-ref --count=1 --format=%(refname) refs/heads/"):
@@ -124,6 +139,8 @@ func newCreateTestFixture(t *testing.T, worktreesConfig config.WorktreesConfig) 
 			return gitResponse{err: errors.New("origin HEAD is absent")}
 		case command == "symbolic-ref --quiet --short HEAD":
 			return gitResponse{stdout: []byte("main\n")}
+		case strings.HasPrefix(command, "check-ref-format refs/heads/"):
+			return gitResponse{}
 		case strings.HasPrefix(command, "branch "):
 			return gitResponse{}
 		case strings.HasPrefix(command, "rev-parse --verify "):
@@ -149,6 +166,8 @@ func newCreateTestFixture(t *testing.T, worktreesConfig config.WorktreesConfig) 
 		case command == "rev-parse --path-format=absolute --git-dir":
 			return gitResponse{stdout: []byte(adminGitDir + "\n")}
 		case strings.HasPrefix(command, "config branch."):
+			return gitResponse{}
+		case command == "ls-files --stage -z":
 			return gitResponse{}
 		case strings.HasPrefix(command, "ls-files --others --ignored --exclude-standard -z --"):
 			return gitResponse{stdout: []byte(".env\x00")}
@@ -210,6 +229,9 @@ func writeInterruptedCheckout(target, adminGitDir string) error {
 		return err
 	}
 	if err := os.MkdirAll(adminGitDir, 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(target, ".git"), []byte("gitdir: "+adminGitDir+"\n"), 0o600); err != nil {
 		return err
 	}
 	backlink := filepath.Join(target, ".git") + "\n"
@@ -397,6 +419,243 @@ func TestServiceCreate(t *testing.T) {
 		stored, err := fixture.store.Get(t.Context(), fixture.workspace.ID, "wt-requested")
 		if err != nil || stored == nil {
 			t.Fatalf("store.Get(wt-requested) = %#v, %v, want the created record", stored, err)
+		}
+	})
+
+	t.Run("Should compare the exact base of a child reserved without a recorded mode", func(t *testing.T) {
+		t.Parallel()
+		f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+		ctx := t.Context()
+		opts := CreateOptions{
+			ID: "wt-child", ProfileID: testWorktreeProfileID, Name: "Child", Branch: "child",
+			ExtensionOwner: "swarm", BaseRef: "first", BaseFromCallerHead: true,
+		}
+		item, err := f.service.prepareCreate(ctx, f.workspace, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		item.CreatedBranch, item.CreatedHead = true, opts.BaseRef
+		if err := f.store.Insert(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+		opts.BaseRef = "later"
+		if _, _, err := f.service.CreateOrAdoptChild(ctx, f.workspace.ID, opts); !errors.Is(err, ErrNameTaken) {
+			t.Fatalf("changed caller HEAD on a reservation without a mode = %v", err)
+		}
+		opts.BaseRef = item.CreatedHead
+		got, created, err := f.service.CreateOrAdoptChild(ctx, f.workspace.ID, opts)
+		if err != nil || !created || got.CreatedHead != item.CreatedHead || got.BaseRef != item.BaseRef {
+			t.Fatalf("retry with the original commit = %#v, %t, %v", got, created, err)
+		}
+	})
+
+	for _, state := range []State{StatePending, StateFailed} {
+		t.Run("Should preserve a "+string(state)+" child across refused and interrupted retries", func(t *testing.T) {
+			t.Parallel()
+			f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+			ctx := t.Context()
+			opts := CreateOptions{
+				ID: "wt-child", ProfileID: testWorktreeProfileID, Name: "Child", Branch: "child",
+				ExtensionOwner: "swarm", BaseRef: "first",
+			}
+			item, err := f.service.prepareCreate(ctx, f.workspace, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			item.State, item.CreatedBranch, item.CreatedHead = state, true, "first"
+			item.ChildBaseMode = ChildBaseCallerHead
+			if err := f.store.Insert(ctx, item); err != nil {
+				t.Fatal(err)
+			}
+			opts.BaseRef = "later"
+			assertPinned := func(want State) {
+				t.Helper()
+				got, err := f.store.Get(ctx, f.workspace.ID, item.ID)
+				if err != nil || got.State != want || got.CreatedHead != "first" || got.BaseRef != "first" ||
+					got.ChildBaseMode != ChildBaseCallerHead {
+					t.Fatalf("pinned child = %#v, %v", got, err)
+				}
+			}
+			WithHooks(removalHookDispatcher{dispatch: func(request HookRequest) (HookVerdict, error) {
+				if request.Event == EventPreCreate {
+					assertPinned(state)
+					return HookVerdict{Denied: true, HookName: "deny"}, nil
+				}
+				return HookVerdict{}, nil
+			}})(f.service)
+			if _, _, err := f.service.CreateOrAdoptChild(ctx, f.workspace.ID, opts); !errors.Is(err, ErrNameTaken) {
+				t.Fatalf("different explicit base = %v, want worktree identity refusal before admission", err)
+			}
+			assertPinned(state)
+			opts.BaseFromCallerHead = true
+			if _, _, err := f.service.CreateOrAdoptChild(ctx, f.workspace.ID, opts); !errors.Is(err, ErrDeniedByHook) {
+				t.Fatalf("denied retry = %v", err)
+			}
+			assertPinned(state)
+			retryCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			WithHooks(removalHookDispatcher{dispatch: func(request HookRequest) (HookVerdict, error) {
+				if request.Event == EventPreCreate {
+					cancel()
+				}
+				return HookVerdict{}, nil
+			}})(f.service)
+			if _, _, err := f.service.CreateOrAdoptChild(
+				retryCtx,
+				f.workspace.ID,
+				opts,
+			); !errors.Is(
+				err,
+				context.Canceled,
+			) {
+				t.Fatalf("canceled retry = %v", err)
+			}
+			assertPinned(state)
+			WithHooks(nil)(f.service)
+			f.failWorktreeAdd.Store(true)
+			_, _, checkoutErr := f.service.CreateOrAdoptChild(ctx, f.workspace.ID, opts)
+			if checkoutErr == nil || !strings.Contains(checkoutErr.Error(), "checkout failed") {
+				t.Fatalf("retry error = %v, want the checkout failure", checkoutErr)
+			}
+			assertPinned(StateFailed)
+			f.failWorktreeAdd.Store(false)
+			got, created, err := f.service.CreateOrAdoptChild(ctx, f.workspace.ID, opts)
+			if err != nil || !created || !got.CreatedAt.After(item.CreatedAt) {
+				t.Fatalf("new attempt = %#v, %t, %v", got, created, err)
+			}
+			assertPinned(StateReady)
+			if !slices.Contains(invocationCommands(f.runner.invocations()), "branch child first --no-track") {
+				t.Fatal("retry did not use the original commit")
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name   string
+		state  State
+		locked bool
+		config gitResponse
+	}{
+		{"Should preserve a redirected failed checkout", StateFailed, true, gitResponse{stdout: []byte("/another")}},
+		{"Should keep a failed checkout for a space path", StateFailed, true, gitResponse{stdout: []byte(" \n")}},
+		{"Should keep a pending checkout for an empty setting", StatePending, false, gitResponse{stdout: []byte("\n")}},
+		{"Should keep a redirected pending checkout", StatePending, true, gitResponse{stdout: []byte("/another")}},
+		{"Should refuse to register a redirected checkout", StatePending, false, gitResponse{stdout: []byte("/another")}},
+		{"Should keep a checkout when Git cannot read its config", StatePending, false, gitResponse{err: os.ErrPermission}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+			ctx := t.Context()
+			opts := CreateOptions{
+				ID: "wt-child", ProfileID: testWorktreeProfileID, Name: "Child", Branch: "child",
+				ExtensionOwner: "swarm", BaseRef: "created-head",
+			}
+			item, err := f.service.prepareCreate(ctx, f.workspace, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			item.State, item.PendingPhase = tc.state, PhaseCheckout
+			item.CreatedBranch, item.CreatedHead = true, opts.BaseRef
+			if tc.state == StateFailed {
+				item.CreateRollbackError = "incomplete"
+			}
+			if err := writeInterruptedCheckout(item.Path, f.adminGitDir); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.store.Insert(ctx, item); err != nil {
+				t.Fatal(err)
+			}
+			lock := ""
+			if tc.locked {
+				lock = "locked initializing\x00"
+			}
+			f.listOutput = append(f.listOutput, []byte(
+				"worktree "+item.Path+"\x00HEAD created-head\x00branch refs/heads/child\x00"+lock+"\x00",
+			)...)
+			original := f.runner.run
+			f.runner.run = func(call gitInvocation) gitResponse {
+				if call.dir == item.Path && strings.Join(call.args, " ") == "config --get core.worktree" {
+					return tc.config
+				}
+				return original(call)
+			}
+			if err := f.service.RecoverCreations(ctx); err != nil {
+				t.Fatal(err)
+			}
+			_, _, retryErr := f.service.CreateOrAdoptChild(ctx, item.WorkspaceID, opts)
+			if !errors.Is(retryErr, ErrSafetyCheckFailed) || !errors.Is(retryErr, ErrNotReady) {
+				t.Fatalf("retry = %v, want an unverifiable checkout", retryErr)
+			}
+			if tc.state == StateFailed {
+				if err := f.service.RemoveForExtension(ctx, &item, ""); !errors.Is(err, ErrSafetyCheckFailed) {
+					t.Fatalf("discard = %v, want a safety refusal", err)
+				}
+			}
+			got, err := f.store.Get(ctx, item.WorkspaceID, item.ID)
+			if err != nil || got.State != tc.state || got.CreatedHead != item.CreatedHead ||
+				got.CreateRollbackError != item.CreateRollbackError || got.PendingPhase != PhaseCheckout {
+				t.Fatalf("reservation after retry = %#v, %v", got, err)
+			}
+			if body, err := os.ReadFile(
+				filepath.Join(item.Path, "partial.txt"),
+			); err != nil ||
+				string(body) != "partial" {
+				t.Fatalf("saved file = %q, %v", body, err)
+			}
+			if calls := invocationCommands(f.runner.invocations()); containsCommandPrefix(calls, "status ") {
+				t.Fatalf("read status from an unverified directory: %v", calls)
+			}
+		})
+	}
+
+	t.Run("Should retry the same child only after its creation rollback completes", func(t *testing.T) {
+		t.Parallel()
+		fixture := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+		fixture.interruptWorktreeAdd.Store(true)
+		fixture.failCheckoutRemoval.Store(true)
+		opts := CreateOptions{
+			ID: "wt-child", ProfileID: testWorktreeProfileID, Name: "Child", Branch: "child",
+			ExtensionOwner: "swarm", BaseRef: "created-head", BaseFromCallerHead: true,
+		}
+		ctx := t.Context()
+		_, _, checkoutErr := fixture.service.CreateOrAdoptChild(ctx, fixture.workspace.ID, opts)
+		if !errors.Is(checkoutErr, context.DeadlineExceeded) ||
+			!strings.Contains(checkoutErr.Error(), "worktrees.checkout_timeout") {
+			t.Fatalf("creation error = %v, want the checkout deadline and setting", checkoutErr)
+		}
+		item := requireFailedCreation(t, fixture, opts.ID, "rollback incomplete")
+		fixture.listOutput = append(
+			worktreeListFixture(fixture.workspace.Root, "main"),
+			[]byte(
+				"worktree "+item.Path+"\x00HEAD created-head\x00branch refs/heads/child\x00locked initializing\x00\x00",
+			)...)
+		opts.BaseRef = "later"
+		if _, _, err := fixture.service.CreateOrAdoptChild(
+			ctx,
+			fixture.workspace.ID,
+			opts,
+		); !errors.Is(
+			err,
+			ErrNotReady,
+		) {
+			t.Fatalf("retry during rollback = %v", err)
+		}
+		requireFailedCreation(t, fixture, opts.ID, "rollback incomplete")
+		fixture.interruptWorktreeAdd.Store(false)
+		fixture.failCheckoutRemoval.Store(false)
+		// The list no longer includes the interrupted checkout after its removal.
+		previous := fixture.runner.run
+		fixture.runner.run = func(call gitInvocation) gitResponse {
+			result := previous(call)
+			if strings.Contains(strings.Join(call.args, " "), "worktree remove") && result.err == nil {
+				fixture.listOutput = worktreeListFixture(fixture.workspace.Root, "main")
+			}
+			return result
+		}
+		retried, created, err := fixture.service.CreateOrAdoptChild(ctx, fixture.workspace.ID, opts)
+		if err != nil || !created || retried.BaseRef != item.BaseRef || retried.State != StateReady {
+			t.Fatalf("retry = %#v, %t, %v", retried, created, err)
 		}
 	})
 

@@ -2,6 +2,9 @@ package hooks
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
 	"testing"
 )
 
@@ -355,5 +358,41 @@ func TestSchedulerObservabilityNamesAreNotHookEvents(t *testing.T) {
 		if err := event.Validate(); err == nil {
 			t.Fatalf("%q validated as a hook event, want absent from taxonomy", event)
 		}
+	}
+}
+
+func TestPublishedHookEventCatalog(t *testing.T) {
+	t.Parallel()
+
+	row := regexp.MustCompile("(?m)^\\|\\s*`([a-z0-9_.]+)`\\s*\\|\\s*(yes|no|async only|Sim|Não|Só assíncrono)\\s*\\|")
+	for _, lang := range []string{"docs", "docs-pt-BR"} {
+		t.Run("Should publish the complete hook catalog in "+lang, func(t *testing.T) {
+			t.Parallel()
+
+			name := filepath.Join("..", "..", "packages", "site", "content", lang, "hooks", "event-catalog.mdx")
+			page, err := os.ReadFile(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			seen := make(map[HookEvent]bool)
+			for _, match := range row.FindAllStringSubmatch(string(page), -1) {
+				event := HookEvent(match[1])
+				if seen[event] {
+					t.Errorf("duplicate event %s", event)
+				}
+				seen[event] = true
+				if err := event.Validate(); err != nil {
+					t.Error(err)
+				}
+				if syncMode := match[2] == "yes" || match[2] == "Sim"; syncMode != event.SyncEligible() {
+					t.Errorf("%s documents sync=%t, want %t", event, syncMode, event.SyncEligible())
+				}
+			}
+			for _, event := range AllHookEvents() {
+				if !seen[event] {
+					t.Errorf("missing event %s", event)
+				}
+			}
+		})
 	}
 }

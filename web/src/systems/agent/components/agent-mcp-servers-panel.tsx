@@ -11,6 +11,7 @@ export interface AgentMcpServersPanelProps {
   readOnly?: boolean;
   onAdd?: () => void;
   pendingNames?: string[];
+  onRemoveSaved?: (name: string) => void;
   onRemovePending?: (name: string) => void;
   className?: string;
   /** When true, omit the section chrome (used inside Configuration tab Section). */
@@ -33,6 +34,7 @@ export function AgentMcpServersPanel({
   onAdd,
   pendingNames = [],
   onRemovePending,
+  onRemoveSaved,
 }: AgentMcpServersPanelProps) {
   const locale = useLocale();
 
@@ -108,6 +110,21 @@ export function AgentMcpServersPanel({
                   ) : null}
                 </ListingRow.Main>
                 <ListingRow.Trail className="empty:hidden @max-md/listing-row:col-span-full @max-md/listing-row:justify-end">
+                  {!readOnly &&
+                  !agent.package_owned &&
+                  agent.can_remove_mcp_servers &&
+                  !pending.has(server.name) &&
+                  onRemoveSaved ? (
+                    <Button
+                      type="button"
+                      variant={server.broken_reference ? "secondary" : "ghost"}
+                      size="sm"
+                      aria-label={m.agent_remove_saved_mcp({ name: server.name }, { locale })}
+                      onClick={() => onRemoveSaved(server.name)}
+                    >
+                      {m.agent_remove({}, { locale })}
+                    </Button>
+                  ) : null}
                   {!readOnly && pending.has(server.name) && onRemovePending ? (
                     <Button
                       type="button"

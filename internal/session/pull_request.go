@@ -67,10 +67,16 @@ type PullRequestLookup struct {
 	RetryAfter *time.Time
 }
 
-type BranchKey struct{ WorkspaceID, Branch string }
+type BranchKey struct {
+	WorkspaceID, Branch string
+	// Numbered links must not share a lookup with a branch that targets a fork parent.
+	OriginOnly bool
+}
 type PullRequestView struct {
-	Lookup      PullRequestLookup
-	PullRequest *PullRequest
+	// CanonicalOrigin is set only for a provider-confirmed rename of the local origin.
+	CanonicalOrigin string `json:"-"`
+	Lookup          PullRequestLookup
+	PullRequest     *PullRequest
 }
 
 type PullRequestReader interface {

@@ -56,6 +56,9 @@ pages are always one link away.
     <PathLink href="/docs/tools/toolsets" icon="Plug">
       Tools and toolsets
     </PathLink>
+    <PathLink href="/docs/tools/reference" icon="Plug">
+      Native tools
+    </PathLink>
     <PathLink href="/docs/cli" icon="Terminal">
       CLI reference
     </PathLink>
@@ -90,40 +93,40 @@ compozy daemon start
 
 ## How the docs are organized
 
-One sidebar, ordered by journey: start, do, understand, automate, extend, operate, and look up. Task-oriented content sits above concepts; the generated references collapse to
-two rows until you need them.
+The sidebar groups guides, concepts and references. Choose a starting point.
 
 <GroupIndex>
   <GroupRow name="Start here">
-    [Getting started](/docs/getting-started) and [migration](/docs/migration) — install, run the
-    quick start, meet your first agent.
+    Read [Getting started](/docs/getting-started), explore [the app](/docs/desktop) or plan a
+    [migration](/docs/migration).
   </GroupRow>
   <GroupRow name="Guides & examples">
-    Task-first material: [guides](/docs/guides) for a job to be done, [examples](/docs/examples) you
-    can run as shipped, and [use cases](/docs/use-cases) that show whole journeys.
+    Follow the [guides](/docs/guides), run the [examples](/docs/examples) and explore [use
+    cases](/docs/use-cases).
   </GroupRow>
-
   <GroupRow name="Core concepts">
-    [Sessions](/docs/sessions), [agents](/docs/agents), [workspaces](/docs/workspaces), and
-    [profiles](/docs/profiles).
+    Start [sessions](/docs/sessions), choose [agents](/docs/agents) or configure [always-on
+    agents](/docs/agents/always-on). Use the [terminal](/docs/terminal), [browser](/docs/browser)
+    and [files](/docs/files). Organize [workspaces](/docs/workspaces), [worktrees](/docs/worktrees)
+    and [profiles](/docs/profiles). Work across [all projects](/docs/all-projects) or in [User
+    scope](/docs/user-scope).
   </GroupRow>
   <GroupRow name="Automation">
-    [Automations](/docs/automation) that start on schedules, events, and links, plus goal-seeking
-    [Loops](/docs/loops).
+    Start [automations](/docs/automation) on schedules or events and follow [Loops](/docs/loops).
   </GroupRow>
   <GroupRow name="Extensibility">
-    How the system grows: the [marketplace](/docs/marketplace), [skills](/docs/skills),
-    [tools](/docs/tools), [resources](/docs/resources), [extensions](/docs/extensions), and
-    [hooks](/docs/hooks).
+    Build [apps](/docs/apps) and connect [MCP](/docs/mcp), [skills](/docs/skills),
+    [resources](/docs/resources), [extensions](/docs/extensions) and [hooks](/docs/hooks). Browse
+    the [marketplace](/docs/marketplace).
   </GroupRow>
   <GroupRow name="Operations">
-    Running the daemon well: [operations](/docs/operations), [Computers](/docs/computers),
-    [Account](/docs/account/sign-in), and every [configuration](/docs/configuration) surface, from
-    `config.toml` to file locations.
+    Manage the [daemon](/docs/operations), [computers](/docs/computers), [account](/docs/account)
+    and [configuration](/docs/configuration). Read the [security
+    model](/docs/operations/security-model).
   </GroupRow>
   <GroupRow name="Reference">
-    Generated from the runtime, never paraphrased: the [CLI reference](/docs/cli) and the [API
-    reference](/docs/api).
+    Look up the [CLI](/docs/cli), [API](/docs/api), [SDKs](/docs/sdk), [tool registry](/docs/tools)
+    and [native tools](/docs/tools/reference).
   </GroupRow>
 </GroupIndex>
 
@@ -174,15 +177,14 @@ context on every run.
 
 The same daemon-owned state is available through the CLI, HTTP/SSE, UDS, and the web UI. Managed
 agents use policy-filtered native tools, and trusted external MCP clients can receive a
-workspace-bound Host API projection through `compozy mcp serve`. Sessions, tasks, automation,
-and observability stay in one control plane instead of separate stores.
+workspace-bound Host API projection through `compozy mcp serve`. Sessions, Loops, automation, and observability stay in one control plane instead of separate stores.
 
 ## Why CompozyOS vs. other models
 
 The AI agent ecosystem is crowded. The useful question is not "which project exists," but "which
 operating model are you actually buying into?"
 
-CompozyOS combines local agent execution, durable state, workspace policy, tasks, Loops,
+CompozyOS combines local agent execution, durable state, workspace policy, Loops,
 automation, extensibility, an OS shell, and optional Live coordination. That integrated operating
 model is a different lane from a channel-native assistant, hosted gateway, standalone agent
 framework, or tool protocol.
@@ -191,7 +193,7 @@ framework, or tool protocol.
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Personal assistant or channel-native helper | You want one assistant persona inside chat tools and user-facing channels.                                              | CompozyOS focuses on durable work, shared state, policy, and coordination across agents.                                                 |
 | Hosted or multi-tenant gateway              | You need a centralized hosted control plane and shared tenancy.                                                         | Agents run on your own computers; Compozy Cloud only handles sign-in, plans, and connections between them, and never sees your sessions. |
-| Agent framework                             | You want to build custom reasoning graphs or orchestration from application code.                                       | CompozyOS manages existing agent CLIs and also owns deterministic Loops, tasks, and runtime state.                                       |
+| Agent framework                             | You want to build custom reasoning graphs or orchestration from application code.                                       | CompozyOS manages existing agent CLIs and also owns deterministic Loops and runtime state.                                               |
 | Tool protocol only                          | You need an agent to call tools and read resources.                                                                     | MCP integrates into CompozyOS; tool access is one part of a system that also owns execution, state, and governance.                      |
 | Agent operating system                      | You want loops, triggers, permissions, automation, and supervision built in instead of assembled and maintained by you. | This is CompozyOS's primary lane.                                                                                                        |
 
@@ -207,7 +209,7 @@ CompozyOS is a strong fit when you:
 - want replay, auditability, and observability without bolting on external control planes
 - need project-specific policies and behavior without rebuilding prompts every time
 - need people, managed agents, and trusted integrations to operate the same runtime state
-- need specialized agents to hand work through tasks and review gates
+- need specialized agents to hand work through subagents and review gates
 
 ### When another lane may fit better
 

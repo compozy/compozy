@@ -3,19 +3,21 @@ title: "Heartbeat do agente"
 description: "Defina a política opcional de ativação e retomada em HEARTBEAT.md. Consulte a integridade das sessões, as decisões de ativação e as interfaces de edição gerenciada."
 ---
 
-`HEARTBEAT.md` é um arquivo opcional no mesmo diretório que o `AGENT.md` do agente. Ele define a política de ativação e retomada. Orienta uma sessão já apta a retomar o contexto quando o CompozyOS envia um aviso de ativação automático. O arquivo não monitora a atividade, atribui tarefas, agenda execuções nem mantém uma fila persistente.
+Para criar uma instância e acompanhar os relatórios, consulte [Agentes sempre ativos](/docs/agents/always-on).
+
+`HEARTBEAT.md` é um arquivo opcional no mesmo diretório que o `AGENT.md` do agente. Ele define a política de ativação e retomada. Orienta uma sessão já apta a retomar o contexto quando o CompozyOS envia um aviso de ativação automático. O arquivo não monitora a atividade, atribui execuções de Loops, agenda execuções nem mantém uma fila persistente.
 
 Com `HEARTBEAT.md`, duas partes do runtime mantêm responsabilidades distintas.
 
-- **Integridade da sessão.** O daemon mantém metadados sobre presença, possibilidade de conexão e condições de ativação. Essas atualizações não injetam prompts nem renovam concessões de tarefas.
-- **Serviço de ativação Heartbeat do CompozyOS.** O serviço avalia a política atual de `HEARTBEAT.md` e a integridade da sessão. Aplica o intervalo de espera, agrupa solicitações e envia um único prompt de ativação automático. Ele não cria, assume, conclui, libera ou renova registros de `task_runs` nem os marca como falha.
+- **Integridade da sessão.** O daemon mantém metadados sobre presença, possibilidade de conexão e condições de ativação. Essas atualizações não injetam prompts nem renovam concessões de execuções de Loops.
+- **Serviço de ativação Heartbeat do CompozyOS.** O serviço avalia a política atual de `HEARTBEAT.md` e a integridade da sessão. Aplica o intervalo de espera, agrupa solicitações e envia um único prompt de ativação automático. Ele não cria, assume, conclui, libera ou renova execuções de Loops nem as marca como falha.
 
 <OperatorNote>
   Antes de escrever `HEARTBEAT.md`, diferencie os quatro sentidos de “heartbeat” no runtime. A
-  renovação da concessão de uma execução de tarefa cabe a `task_runs` e `ClaimNextRun`. O sinal de
-  atividade da sessão cabe a `[session.supervision]`. A integridade da sessão usa apenas metadados
-  do daemon. A política de ativação definida pelo autor usa `HEARTBEAT.md` e `[agents.heartbeat]`.
-  Essa política nunca se sobrepõe aos outros três mecanismos.
+  renovação da concessão de uma execução de Loop cabe ao serviço de execuções de Loops do daemon. O
+  sinal de atividade da sessão cabe a `[session.supervision]`. A integridade da sessão usa apenas
+  metadados do daemon. A política de ativação definida pelo autor usa `HEARTBEAT.md` e
+  `[agents.heartbeat]`. Essa política nunca se sobrepõe aos outros três mecanismos.
 </OperatorNote>
 
 ## Onde fica o arquivo HEARTBEAT.md
@@ -36,7 +38,7 @@ Assim como em `AGENT.md` e `SOUL.md`, vale o primeiro arquivo `HEARTBEAT.md` enc
 ---
 version: 1
 enabled: true
-summary: "Reorient, inspect assignments, and claim only through CompozyOS task APIs."
+summary: "Reorient, inspect the current session state, and act only when this policy asks for it."
 preferences:
   min_interval: "30m"
   active_hours:
@@ -81,14 +83,14 @@ O parser aplica regras estritas e proíbe campos operacionais específicos. As c
 
 `HEARTBEAT.md` não pode definir sinais de atividade, autorização para assumir tarefas, intervalos do agendador, configuração do provedor, capacidades ou duração da concessão. Também não aceita tokens de atribuição brutos, chamadas recorrentes ao modelo ou controle de filas. Use a interface correspondente.
 
-| Proibido em `HEARTBEAT.md`                                                 | Onde configurar                                   |
-| -------------------------------------------------------------------------- | ------------------------------------------------- |
-| Tokens de atribuição brutos e alterações da duração da concessão           | APIs do runtime para `task_runs` e `ClaimNextRun` |
-| Transições de estado das tarefas e controle da fila                        | `task_runs` e CLI ou API de tarefas               |
-| Frequência das varreduras do agendador e das tentativas de assumir tarefas | Configuração do agendador                         |
-| Configuração do provedor, seleção de modelo e permissões de ferramentas    | `AGENT.md` e `[providers]`                        |
-| Capacidades, hooks, servidores MCP e permissões                            | `AGENT.md` e `config.toml`                        |
-| Consultas recorrentes ao modelo ou sessões persistentes de heartbeat       | Indisponível no MVP                               |
+| Proibido em `HEARTBEAT.md`                                                 | Onde configurar                         |
+| -------------------------------------------------------------------------- | --------------------------------------- |
+| Tokens de atribuição brutos e alterações da duração da concessão           | Serviço de execuções de Loops do daemon |
+| Estado das execuções de Loops e controle da fila                           | `compozy loop` e a API de Loops         |
+| Frequência das varreduras do agendador e das tentativas de assumir tarefas | Configuração do agendador               |
+| Configuração do provedor, seleção de modelo e permissões de ferramentas    | `AGENT.md` e `[providers]`              |
+| Capacidades, hooks, servidores MCP e permissões                            | `AGENT.md` e `config.toml`              |
+| Consultas recorrentes ao modelo ou sessões persistentes de heartbeat       | Indisponível no MVP                     |
 
 ## Selecione os dias de atividade
 
@@ -117,7 +119,7 @@ Resultados da validação
 
 - **Arquivo ausente** — `present=false`, sem diagnósticos. As sessões permanecem íntegras e podem ser ativadas.
 - **Arquivo válido** — Cada ativação real salva um snapshot em `agent_heartbeat_snapshots`. O arquivo atual determina a política. Ao passar de A para B e voltar para A, o sistema reutiliza o snapshot imutável de A e preserva sua origem.
-- **Arquivo inválido** — O sistema desativa a política de ativação do agente. A consulta de status retorna `heartbeat_invalid` com diagnósticos. As sessões comuns e as APIs de tarefas continuam funcionando.
+- **Arquivo inválido** — O sistema desativa a política de ativação do agente. A consulta de status retorna `heartbeat_invalid` com diagnósticos. As sessões comuns e os Loops continuam funcionando.
 
 ## Integridade da sessão
 
@@ -135,7 +137,7 @@ O runtime usa apenas metadados para manter a integridade da sessão. Esse estado
 | `last_presence_at`     | Último registro de presença baseado apenas em metadados.                     |
 | `updated_at`           | Última gravação do estado de integridade.                                    |
 
-As atualizações de integridade não injetam prompts, renovam concessões de tarefas nem chamam o modelo. Ao reiniciar o daemon, o CompozyOS recalcula a integridade com base no estado do runtime e das sessões antes de processar ativações. Registros antigos isolados não tornam uma sessão apta para ativação.
+As atualizações de integridade não injetam prompts, renovam concessões de execuções de Loops nem chamam o modelo. Ao reiniciar o daemon, o CompozyOS recalcula a integridade com base no estado do runtime e das sessões antes de processar ativações. Registros antigos isolados não tornam uma sessão apta para ativação.
 
 `compozy session health`, `compozy session status` e `compozy session inspect` expõem esse estado a agentes e operadores com `-o json`. O comando `compozy session
 heartbeat` **não** existe. Esse nome confundiria os sinais de atividade com a política de ativação definida pelo autor.
@@ -163,9 +165,9 @@ scheduler/manual/harness ──► HeartbeatWakeService
 Garantias da ativação
 
 1. A ativação manual, o agendador e o ambiente de execução leem a política atual de `HEARTBEAT.md` pelo mesmo mecanismo da consulta de status. A leitura considera edições e exclusões no repositório mesmo sem uma revisão gerenciada. A ativação real salva um snapshot. A simulação reutiliza o ID de um snapshot correspondente, se houver, e não grava dados. Uma política ainda não salva tem o ID de snapshot vazio.
-2. A ativação nunca chama `ClaimNextRun`, cria registros de `task_runs`, renova concessões ou emite tokens de atribuição brutos.
+2. A ativação nunca assume nem cria uma execução de Loop, nunca renova concessões e nunca emite tokens de atribuição brutos.
 3. A ativação e a entrega de prompts usam o mesmo controle de acesso à sessão. Se um prompt do usuário ou do modelo começar ao mesmo tempo, o serviço registrará `session_prompt_active_race` e cancelará a entrega.
-4. O prompt automático informa o motivo da ativação e o ID do snapshot da política. Ele orienta o agente a consultar `/agent/context`, o estado da sessão, a caixa de entrada e as APIs de tarefas antes de agir. O prompt não pressupõe que haja trabalho disponível.
+4. O prompt automático contém o resumo e a orientação da política. Ele orienta o agente a consultar `/agent/context` e o estado atual da sessão antes de agir. O prompt não pressupõe que haja trabalho atribuído.
 
 Ativação manual por um operador ou agente
 
@@ -179,16 +181,16 @@ compozy agent heartbeat wake reviewer --session sess_123 --json
 
 Toda alteração de `HEARTBEAT.md` passa pelo serviço de edição gerenciada. A CLI, o HTTP, o UDS e a API do host compartilham DTOs, validação, controle de concorrência por comparação e troca (CAS) e auditoria de revisões. Hooks, extensões, ferramentas, processos auxiliares MCP e código web não podem gravar diretamente no arquivo.
 
-| Ação        | CLI                                | HTTP                                         | UDS                        | API do host                 |
-| ----------- | ---------------------------------- | -------------------------------------------- | -------------------------- | --------------------------- |
-| Inspecionar | `compozy agent heartbeat inspect`  | `GET /api/agents/{name}/heartbeat`           | `agent.heartbeat.inspect`  | `agents/heartbeat/get`      |
-| Validar     | `compozy agent heartbeat validate` | `POST /api/agents/{name}/heartbeat/validate` | `agent.heartbeat.validate` | `agents/heartbeat/validate` |
-| Gravar      | `compozy agent heartbeat write`    | `PUT /api/agents/{name}/heartbeat`           | `agent.heartbeat.put`      | `agents/heartbeat/put`      |
-| Exclusão    | `compozy agent heartbeat delete`   | `DELETE /api/agents/{name}/heartbeat`        | `agent.heartbeat.delete`   | `agents/heartbeat/delete`   |
-| Histórico   | `compozy agent heartbeat history`  | `GET /api/agents/{name}/heartbeat/history`   | `agent.heartbeat.history`  | `agents/heartbeat/history`  |
-| Reverter    | `compozy agent heartbeat rollback` | `POST /api/agents/{name}/heartbeat/rollback` | `agent.heartbeat.rollback` | `agents/heartbeat/rollback` |
-| Status      | `compozy agent heartbeat status`   | `GET /api/agents/{name}/heartbeat/status`    | `agent.heartbeat.status`   | `agents/heartbeat/status`   |
-| Ativar      | `compozy agent heartbeat wake`     | `POST /api/agents/{name}/heartbeat/wake`     | `agent.heartbeat.wake`     | `agents/heartbeat/wake`     |
+| Ação        | CLI                                | HTTP e UDS                                   | API do host                 |
+| ----------- | ---------------------------------- | -------------------------------------------- | --------------------------- |
+| Inspecionar | `compozy agent heartbeat inspect`  | `GET /api/agents/{name}/heartbeat`           | `agents/heartbeat/get`      |
+| Validar     | `compozy agent heartbeat validate` | `POST /api/agents/{name}/heartbeat/validate` | `agents/heartbeat/validate` |
+| Gravar      | `compozy agent heartbeat write`    | `PUT /api/agents/{name}/heartbeat`           | `agents/heartbeat/put`      |
+| Exclusão    | `compozy agent heartbeat delete`   | `DELETE /api/agents/{name}/heartbeat`        | `agents/heartbeat/delete`   |
+| Histórico   | `compozy agent heartbeat history`  | `GET /api/agents/{name}/heartbeat/history`   | `agents/heartbeat/history`  |
+| Reverter    | `compozy agent heartbeat rollback` | `POST /api/agents/{name}/heartbeat/rollback` | `agents/heartbeat/rollback` |
+| Status      | `compozy agent heartbeat status`   | `GET /api/agents/{name}/heartbeat/status`    | `agents/heartbeat/status`   |
+| Ativar      | `compozy agent heartbeat wake`     | `POST /api/agents/{name}/heartbeat/wake`     | `agents/heartbeat/wake`     |
 
 Para consultar o status do Heartbeat no escopo do usuário, omita o seletor de workspace ou use `@user`. Para consultar um workspace, especifique qual. A resposta limita o histórico de ativações do usuário ao perfil selecionado.
 
@@ -233,7 +235,7 @@ Em cada lote, o agendador soma as ativações bem-sucedidas de todos os destinos
 
 ## Limites de responsabilidade
 
-- `HEARTBEAT.md` **não** renova concessões de execução de tarefas. Somente `task_runs`, `ClaimNextRun` e `HeartbeatRunLease` determinam quem controla a execução. Nenhum deles lê `HEARTBEAT.md`.
+- `HEARTBEAT.md` **não** renova concessões de execuções de Loops. Somente o serviço de execuções de Loops do daemon determina quem controla a execução. Ele nunca lê `HEARTBEAT.md`.
 - `HEARTBEAT.md` **não** supervisiona a atividade da sessão. `[session.supervision]` continua a controlar os temporizadores dos prompts ativos, o progresso do runtime e o aviso de turno em andamento. Também controla a interrupção por inatividade e a liberação do runtime ocioso. Consulte [Ciclo de vida da sessão → Supervisão da atividade do runtime](/docs/sessions/lifecycle).
 - `HEARTBEAT.md` **não** define a integridade da sessão. Esse estado usa apenas metadados de `session_health`. `HEARTBEAT.md` consulta o estado e não o calcula.
 - `HEARTBEAT.md` **não** agenda tarefas. Primeiro, o agendador verifica se a execução pode ocorrer. Depois, consulta o serviço de ativação, que nunca assume tarefas.

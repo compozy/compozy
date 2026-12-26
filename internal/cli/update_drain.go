@@ -64,7 +64,7 @@ func requireUpdateDrainSafe(ctx context.Context, client drainClient) error {
 	}
 	return &cliContextError{render: func(format OutputFormat) string {
 		const message = "cli: daemon is not safe to stop (admission closed: %s, active session executions: %s, " +
-			"active task claims: %s). Use update --drain to wait"
+			"active Loop execution claims: %s). Use update --drain to wait"
 		return fmt.Sprintf(format.label(message), format.label(strconv.FormatBool(status.AdmissionClosed)),
 			format.count(status.ActiveSessionExecutions), format.count(status.ActiveTaskClaims))
 	}}

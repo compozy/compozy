@@ -96,3 +96,16 @@ no-forge step, run the daemon with `gh` absent from `PATH` or signed out.
     Restart the daemon and verify the panel opens again with the same attachment.
 
 At narrow and wide widths, compare the overview, parts and activity tabs. Inspect long runtime and branch names, the last activity time and any blocked action reason. Check that keyboard focus stays visible at the edge of a horizontal filter strip.
+
+Render the approval page from the bundled slice example. Confirm that each slice displays its assigned tests.
+Remove one assignment and confirm that the tool identifies the affected slice and test IDs.
+
+Disable GitHub access after a successful read. Confirm the panel keeps the last state with its timestamp in English and Portuguese.
+Verify that the panel keeps cached checks and reviews. Confirm that it hides the merge badge and merge instructions.
+Restore access. Confirm that a fresh result with passing checks restores the merge instructions and removes the warning.
+
+Let the cached checks expire. Cancel a refresh while GitHub is still reading the pull request.
+Verify that the panel keeps the check names and the last successful timestamp. It must withhold merge instructions.
+Confirm that another open view can refresh immediately and restore the merge prompt after a successful read.
+
+Stop the provider during a scheduled badge refresh. Confirm that its Git and GitHub CLI processes exit before shutdown completes.

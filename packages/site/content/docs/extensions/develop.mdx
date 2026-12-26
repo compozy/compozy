@@ -520,10 +520,22 @@ uncommitted files in the caller's checkout. Child creation skips the worktree bo
 and leaves the caller's changes in place.
 A failed session acceptance rolls back a clean checkout created by that call. If Git cannot
 verify or remove the checkout safely, the host reports its path for recovery. A retry can
-adopt a checkout left by the same extension when its ID, name, branch, and base match.
+adopt a checkout from the same extension and profile when its ID, name and branch match.
 
-Retry with the same annotation namespace, key, and name and the same parent, agent, worktree ID,
-and worktree name. The host returns the original receipt with `created: false`. A different
+If checkout creation fails or stops after the host records the ID, reuse that ID and the same `base`.
+With `caller_head`, the host keeps the first base commit even if the parent advances.
+Before the first session receipt, a different explicit Git ref returns `worktree_name_taken`.
+The same error applies if you switch between `caller_head` and an explicit commit, even for the same SHA.
+For older reservations without a recorded base mode, the request must match the stored ref or sampled SHA exactly.
+If Git finished the checkout before a restart, the host verifies its identity, branch, commit and files.
+The host reuses a clean checkout and marks setup as interrupted.
+Retry and guarded discard preserve a failed checkout with modified, untracked or ignored files.
+They also preserve it when Git cannot verify its identity or status.
+If Git stops with `locked initializing` and local changes, the child reservation stays `pending`.
+[Preserve the files and inspect the checkout](/docs/worktrees/create-and-adopt#recover-a-partial-child-checkout) before you retry.
+
+After session acceptance, retry with the same annotation namespace, key and name.
+Keep the same parent, agent, worktree ID and worktree name. The host returns the original receipt with `created: false`. A different
 intent for the same tuple returns `annotation_conflict`. The host returns `invocation_not_found`
 for an unknown, finished, or foreign invocation, `parent_required` for a sessionless invocation,
 and `parent_policy_restricted` if the parent has an enforced session policy, spawn budget, or
@@ -596,8 +608,7 @@ time instead of silently dropping pagination metadata.
 ### Paged Loop execution results
 
 Declare `loops/executions/list`, `loops/executions/get`, and `loops/executions/result` when an
-extension inspects Loop execution attempts or reads the exact bytes behind an execution's
-`result_ref`. All three belong to `loop:read` and bind strictly to the extension instance's owning
+extension inspects Loop execution attempts or reads the exact bytes of an execution result (`has_result: true`). All three belong to `loop:read` and bind strictly to the extension instance's owning
 profile and workspace (explicit scope overrides are rejected). `loops/executions/result` accepts
 `workspace_id`, `run_id`, `execution_id`, byte `offset`, and `limit` (up to `65536`), returning
 `LoopExecutionResultResponse` with `data_base64`, `offset`, `next_offset`, `eof`, and
@@ -1128,6 +1139,16 @@ oldest first, within the requested item limit. `more: true` leaves remaining iss
 check. Filtered issues advance the watermark; pull requests and issues closed before collection
 are excluded. This source watches creation, not edits or reopened older issues.
 
+The source uses the time from the first GitHub response to set the next scan's filter.
+It allows for the request duration and keeps the current filter until it reads all pages.
+If GitHub omits a valid date, the source keeps the previous filter.
+The source compares issue numbers with the value from the start of the scan.
+A transferred issue with a high number cannot hide later pages.
+
+The source reads bodies only for matching issues in the current batch.
+Set `with.body_concurrency` to an integer from 1 to 25 to limit concurrent requests for issue bodies.
+The default is 4 requests. Each request reads up to two bodies.
+
 Each item has key `owner/repo#number`, title, URL, and a body summary of at most 400 characters,
 also bounded by the poll's summary byte budget. Attributes include `number`, `author`, `labels`,
 `body_excerpt` (at most 400 characters), and `linked_open_prs`. Each linked PR includes `number`,
@@ -1140,3 +1161,16 @@ A missing sign-in yields `source_credential_absent` with a `gh auth login` hint;
 `source_credential_expired`, and GitHub rate limits yield `source_rate_limited`. A failed poll
 leaves the saved watermark unchanged. Source state belongs to each agent instance; the provider
 keeps no local cursor and a dry run does not consume issues.
+
+## Verdict sessions
+
+Use `sessions/verdict` for one isolated model turn, such as a review of proposed text.
+Request [`sessions:verdict`](/docs/extensions/permissions) separately from `sessions:write`. The marketplace permission ceiling excludes `session.verdict`.
+
+Send `agent` and `prompt`. Set `max_tokens` to limit the turn and `timeout_ms` to limit its duration.
+The default timeout is 600,000 ms. The maximum is 1,800,000 ms.
+If you supply `invocation_id`, use an active invocation of your extension.
+
+The turn consumes provider tokens and runs with `deny-all`. Read `status` and `stop_reason` before you use `text`.
+Check `tokens_reported` before you use the count. The host stops and archives the session after the turn.
+Inspect `stop_error` and `archive_error` if cleanup fails.

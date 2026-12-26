@@ -11,11 +11,11 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+
+	"github.com/compozy/compozy/internal/registry"
 )
 
 var abbreviatedCommitPattern = regexp.MustCompile(`^[0-9a-f]{7,39}$`)
-
-var gitCommitPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
 // Checkout owns a temporary repository tree until Close releases it.
 type Checkout struct {
@@ -64,31 +64,17 @@ func (c *Client) Checkout(ctx context.Context, slug, ref string) (_ *Checkout, e
 		return nil, fmt.Errorf("gitsrc: resolve checkout commit: %w", err)
 	}
 	checkout.Commit = strings.TrimSpace(output)
-	if !gitCommitPattern.MatchString(checkout.Commit) {
+	if !registry.IsGitCommit(checkout.Commit) {
 		return nil, errors.New("gitsrc: resolved checkout commit is invalid")
 	}
-	if gitCommitPattern.MatchString(ref) && checkout.Commit != ref {
+	if registry.IsGitCommit(ref) && checkout.Commit != ref {
 		return nil, errors.New("gitsrc: checkout does not match the requested commit")
 	}
 	return checkout, nil
 }
 
 func (c *Client) cloneRepository(ctx context.Context, slug, ref string) (_ *Checkout, err error) {
-	if ctx == nil {
-		return nil, errors.New("gitsrc: context is required")
-	}
-	repository, err := parseRepositoryRef(slug)
-	if err != nil {
-		return nil, err
-	}
-	executable, err := c.lookPath("git")
-	if err != nil {
-		return nil, newGitUnavailableError(err)
-	}
-	if err := c.requireSupportedGit(ctx, executable); err != nil {
-		return nil, err
-	}
-	addresses, err := resolveRepositoryAddresses(ctx, c.resolver, repository)
+	repository, executable, addresses, err := c.repositoryTarget(ctx, slug)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +96,7 @@ func (c *Client) cloneRepository(ctx context.Context, slug, ref string) (_ *Chec
 	switch {
 	case abbreviatedCommitPattern.MatchString(ref):
 		err = c.fetchAbbreviatedCommit(ctx, repository, addresses, checkout, ref)
-	case gitCommitPattern.MatchString(ref):
+	case registry.IsGitCommit(ref):
 		err = c.fetchCommit(ctx, repository, addresses, checkout, ref)
 	default:
 		err = c.run(ctx, executable, cloneArgs(repository, addresses, ref, checkout.Path)...)
@@ -198,7 +184,7 @@ func (c *Client) fetchAbbreviatedCommit(
 		return err
 	}
 	commit := strings.TrimSpace(output)
-	if !gitCommitPattern.MatchString(commit) || (revision == ref && !strings.HasPrefix(commit, ref)) {
+	if !registry.IsGitCommit(commit) || (revision == ref && !strings.HasPrefix(commit, ref)) {
 		return errors.New("gitsrc: abbreviated revision is not a unique commit")
 	}
 	return c.run(

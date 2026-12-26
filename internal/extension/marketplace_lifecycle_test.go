@@ -302,7 +302,19 @@ func pluginAcquisitionRequest(t *testing.T) (MarketplaceInstallRequest, *plugins
 	}, resolver, root
 }
 
+type taggedLifecycleSource struct {
+	*lifecycleSource
+	commit string
+}
+
+func (s *taggedLifecycleSource) LatestVersion(context.Context, string) (string, string, error) {
+	return s.latestVersion, s.commit, nil
+}
+
 type lifecycleSource struct {
+	downloadErr   error
+	lastDownload  registrypkg.DownloadOpts
+	selectedAsset string
 	name          string
 	extensionName string
 	slug          string
@@ -685,6 +697,10 @@ func (s *lifecycleSource) Download(
 	_ string,
 	opts registrypkg.DownloadOpts,
 ) (*registrypkg.DownloadResult, error) {
+	s.lastDownload = opts
+	if s.downloadErr != nil {
+		return nil, s.downloadErr
+	}
 	version := strings.TrimSpace(opts.Version)
 	if version == "" {
 		version = s.latestVersion
@@ -694,6 +710,7 @@ func (s *lifecycleSource) Download(
 		return nil, fmt.Errorf("test source missing version %q", version)
 	}
 	return &registrypkg.DownloadResult{
+		Asset:          s.selectedAsset,
 		Reader:         io.NopCloser(bytes.NewReader(archive)),
 		Slug:           s.packageSlug(),
 		Version:        version,
@@ -946,6 +963,153 @@ func TestMarketplaceLifecycleInstallsUpdatesAndRemovesManagedExtensions(t *testi
 		},
 	)
 
+	t.Run("Should warn for Git branches and accept an explicit ref", func(t *testing.T) {
+		t.Parallel()
+		home, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		env := newRegistryTestEnv(t)
+		source := newLifecycleSourceNamed(t, "git-ext", "git", "1.0.0")
+		loader := func(context.Context) ([]registrypkg.Source, error) { return []registrypkg.Source{source}, nil }
+		_, err = InstallMarketplaceManaged(t.Context(), home, env.registry, loader, MarketplaceInstallRequest{
+			Slug: source.slug, SourceFilter: "git", PolicyAllowsUnverified: true, AllowUnverified: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := MarketplaceUpdateRequest{Names: []string{"git-ext"}, CheckOnly: true}
+		updates, err := UpdateMarketplaceManaged(t.Context(), home, env.registry, loader, req, nil)
+		if err != nil || len(updates) != 1 || len(updates[0].Warnings) != 1 ||
+			updates[0].Warnings[0].Code != diagnosticcontract.CodeExtensionUpdateVersionUnknown ||
+			updates[0].Status != MarketplaceUpdateStatusCurrent || updates[0].LatestVersion != "" {
+			t.Fatalf("branch check = %#v, %v", updates, err)
+		}
+		req.Version = "HEAD"
+		for _, checkOnly := range []bool{true, false} {
+			req.CheckOnly = checkOnly
+			updates, err = UpdateMarketplaceManaged(t.Context(), home, env.registry, loader, req, nil)
+			if err != nil || len(updates) != 1 || len(updates[0].Warnings) != 1 ||
+				updates[0].Warnings[0].Code != diagnosticcontract.CodeExtensionUpdateVersionUnknown ||
+				updates[0].CurrentVersion != "HEAD" || updates[0].LatestVersion != "" ||
+				updates[0].Status != MarketplaceUpdateStatusCurrent {
+				t.Fatalf("unresolved HEAD (check=%v) = %#v, %v", checkOnly, updates, err)
+			}
+		}
+		req.CheckOnly = true
+		req.Version = "v2.0.0"
+		updates, err = UpdateMarketplaceManaged(t.Context(), home, env.registry, loader, req, nil)
+		if err != nil || len(updates) != 1 || updates[0].Status != MarketplaceUpdateStatusAvailable {
+			t.Fatalf("explicit ref = %#v, %v", updates, err)
+		}
+	})
+
+	t.Run("Should keep a matching full Git commit current without a warning", func(t *testing.T) {
+		t.Parallel()
+		home, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		env := newRegistryTestEnv(t)
+		source := newLifecycleSourceNamed(t, "git-ext", "git", "1.0.0")
+		commit := strings.Repeat("b", 40)
+		source.archives[commit] = source.archives["1.0.0"]
+		loader := func(context.Context) ([]registrypkg.Source, error) { return []registrypkg.Source{source}, nil }
+		installed, err := InstallMarketplaceManaged(t.Context(), home, env.registry, loader, MarketplaceInstallRequest{
+			Slug:                   source.slug,
+			Version:                commit,
+			SourceFilter:           "git",
+			PolicyAllowsUnverified: true,
+			AllowUnverified:        true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := MarketplaceUpdateRequest{Names: []string{installed.Name}, Version: commit}
+		items, err := UpdateMarketplaceManaged(t.Context(), home, env.registry, loader, req, nil)
+		if err != nil || len(items) != 1 || items[0].Status != MarketplaceUpdateStatusCurrent ||
+			items[0].LatestVersion != commit || len(items[0].Warnings) != 0 {
+			t.Fatalf("pinned update = %+v, %v", items, err)
+		}
+	})
+
+	t.Run("Should download the selected Git commit and retain the tag as the release version", func(t *testing.T) {
+		t.Parallel()
+		home, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		env := newRegistryTestEnv(t)
+		source := &taggedLifecycleSource{
+			lifecycleSource: newLifecycleSourceNamed(t, "git-ext", "git", "1.0.0", "1.1.0"),
+			commit:          strings.Repeat("a", 40),
+		}
+		loader := func(context.Context) ([]registrypkg.Source, error) { return []registrypkg.Source{source}, nil }
+		installed, err := InstallMarketplaceManaged(t.Context(), home, env.registry, loader, MarketplaceInstallRequest{
+			Slug:                   source.slug,
+			Version:                "1.0.0",
+			SourceFilter:           "git",
+			PolicyAllowsUnverified: true,
+			AllowUnverified:        true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := MarketplaceUpdateRequest{
+			Names:                  []string{installed.Name},
+			PolicyAllowsUnverified: true,
+			AllowUnverified:        true,
+		}
+		items, err := UpdateMarketplaceManaged(t.Context(), home, env.registry, loader, req, nil)
+		if err != nil || len(items) != 1 || items[0].Status != MarketplaceUpdateStatusUpdated ||
+			items[0].LatestVersion != "1.1.0" || source.lastDownload.GitCommit != source.commit ||
+			source.lastDownload.Version != "1.1.0" {
+			t.Fatalf("tag update = %+v, download = %+v, error = %v", items, source.lastDownload, err)
+		}
+		updated, err := env.registry.Get(installed.Name)
+		if err != nil || updated.Provenance.ResolvedRef != "1.1.0" {
+			t.Fatalf("updated package = %+v, %v", updated, err)
+		}
+	})
+
+	t.Run("Should retain the original release selection when an update needs an archive", func(t *testing.T) {
+		t.Parallel()
+		home, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		env := newRegistryTestEnv(t)
+		source := newLifecycleSource(t, "1.0.0", "1.1.0", "2.0.0")
+		loader := func(context.Context) ([]registrypkg.Source, error) { return []registrypkg.Source{source}, nil }
+		installed, err := InstallMarketplaceManaged(t.Context(), home, env.registry, loader, MarketplaceInstallRequest{
+			Slug: source.packageSlug(), Version: "1.0.0", PolicyAllowsUnverified: true, AllowUnverified: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		source.downloadErr = registrypkg.NewAssetSelectionError([]string{"linux.tar.gz", "darwin.tar.gz"})
+		req := MarketplaceUpdateRequest{
+			Names: []string{installed.Name}, Version: "1.1.0", PolicyAllowsUnverified: true, AllowUnverified: true,
+		}
+		items, err := UpdateMarketplaceManaged(t.Context(), home, env.registry, loader, req, nil)
+		if !errors.Is(err, source.downloadErr) || len(items) != 1 || items[0].Status != MarketplaceUpdateStatusFailed ||
+			items[0].Error == nil || items[0].Error.SuggestedCommand != "" ||
+			!strings.Contains(items[0].Error.Message, "original command") ||
+			!strings.Contains(
+				items[0].Error.Message,
+				"--asset",
+			) || !strings.Contains(items[0].Error.Message, "darwin.tar.gz") {
+			t.Fatalf("ambiguous selection = %+v, %v", items, err)
+		}
+		source.downloadErr = nil
+		req.Asset = "darwin.tar.gz"
+		items, err = UpdateMarketplaceManaged(t.Context(), home, env.registry, loader, req, nil)
+		if err != nil || len(items) != 1 || items[0].Status != MarketplaceUpdateStatusUpdated ||
+			items[0].LatestVersion != req.Version || source.lastDownload.Asset != req.Asset {
+			t.Fatalf("retry = %+v, download = %+v, error = %v", items, source.lastDownload, err)
+		}
+	})
+
 	t.Run("Should install update and remove managed marketplace extensions", func(t *testing.T) {
 		t.Parallel()
 
@@ -966,7 +1130,7 @@ func TestMarketplaceLifecycleInstallsUpdatesAndRemovesManagedExtensions(t *testi
 			env.registry,
 			loader,
 			MarketplaceInstallRequest{
-				Slug: "acme/lifecycle-ext", SourceFilter: "github",
+				Slug: "acme/lifecycle-ext", SourceFilter: "github", Asset: "demo-v1.0.0-darwin.tar.gz",
 				PolicyAllowsUnverified: true, AllowUnverified: true,
 			},
 		)
@@ -984,6 +1148,10 @@ func TestMarketplaceLifecycleInstallsUpdatesAndRemovesManagedExtensions(t *testi
 		}
 		requireFileContains(t, filepath.Join(ManagedInstallPath(homePaths, "lifecycle-ext"), "VERSION.txt"), "1.0.0")
 
+		if installed.Provenance.Asset != "demo-v1.0.0-darwin.tar.gz" {
+			t.Fatalf("saved choice = %q", installed.Provenance.Asset)
+		}
+		source.selectedAsset = "demo-v2.0.0-darwin.tar.gz"
 		source.latestVersion = "2.0.0"
 		checks, err := UpdateMarketplaceManaged(
 			t.Context(),
@@ -1038,6 +1206,41 @@ func TestMarketplaceLifecycleInstallsUpdatesAndRemovesManagedExtensions(t *testi
 		}
 		requireFileContains(t, filepath.Join(ManagedInstallPath(homePaths, "lifecycle-ext"), "VERSION.txt"), "2.0.0")
 
+		if source.lastDownload.PreviousAsset != installed.Provenance.Asset ||
+			source.lastDownload.PreviousVersion != "1.0.0" {
+			t.Fatalf("previous archive selection = %#v", source.lastDownload)
+		}
+		saved, err := env.registry.Get("lifecycle-ext")
+		if err != nil || saved.Provenance.Asset != source.selectedAsset {
+			t.Fatalf("updated archive = %#v, %v", saved, err)
+		}
+		// An explicit archive switch applies even if the release version did not change.
+		source.selectedAsset = "demo-v2.0.0-linux.tar.gz"
+		switchArchive := MarketplaceUpdateRequest{
+			Names: []string{"lifecycle-ext"}, Asset: source.selectedAsset, CheckOnly: true,
+			PolicyAllowsUnverified: true, AllowUnverified: true,
+		}
+		checks, err = UpdateMarketplaceManaged(t.Context(), homePaths, env.registry, loader, switchArchive, nil)
+		if err != nil || len(checks) != 1 || checks[0].Status != MarketplaceUpdateStatusAvailable {
+			t.Fatalf("archive check = %#v, %v", checks, err)
+		}
+		if source.lastDownload.Asset != "" {
+			t.Fatal("check-only request downloaded the replacement archive")
+		}
+		switchArchive.CheckOnly = false
+		updates, err = UpdateMarketplaceManaged(t.Context(), homePaths, env.registry, loader, switchArchive, nil)
+		if err != nil || len(updates) != 1 || updates[0].Status != MarketplaceUpdateStatusUpdated ||
+			source.lastDownload.Asset != switchArchive.Asset || source.lastDownload.Version != "2.0.0" {
+			t.Fatalf("archive switch = %#v, %#v, %v", updates, source.lastDownload, err)
+		}
+		saved, err = env.registry.Get("lifecycle-ext")
+		if err != nil || saved.Provenance.Asset != switchArchive.Asset {
+			t.Fatalf("updated archive choice = %#v, %v", saved, err)
+		}
+		updates, err = UpdateMarketplaceManaged(t.Context(), homePaths, env.registry, loader, switchArchive, nil)
+		if err != nil || len(updates) != 1 || updates[0].Status != MarketplaceUpdateStatusCurrent {
+			t.Fatalf("unchanged archive = %#v, %v", updates, err)
+		}
 		removeErr := errors.New("reload failed")
 		_, err = RemoveManagedExtension(
 			t.Context(), homePaths, env.registry, "lifecycle-ext",

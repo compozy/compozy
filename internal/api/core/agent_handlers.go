@@ -101,8 +101,8 @@ func (h *BaseHandlers) CreateAgent(c *gin.Context) {
 		h.Vault,
 		path,
 		draft,
-		false,
-		req.Agent.MCPServers,
+		nil,
+		&req.Agent,
 		agentMCPApprovalContext(h.Settings, workspaceID, profileName, &warnings),
 	)
 	if err != nil {

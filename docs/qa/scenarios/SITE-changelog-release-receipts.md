@@ -8,9 +8,9 @@ expected: '`/changelog` lists only published GitHub releases from `v0.3.0-beta.1
 entry_points: compozy.com `/changelog`, `/changelog/<version>`, `/changelog/feed.xml`, GitHub Releases
 qa_status: fail
 bug_ids: BUG-20260901-site-search-catalog-files-missing; BUG-20260901-changelog-deploy-prerender-unavailable
-fix_status: pending
-retest_status:
-fix_commits:
+fix_status: fixed
+retest_status: pending
+fix_commits: 1e825f6438; aca1235e32
 evidence: docs/qa/evidence/2026-09-01-site-changelog-beta22/index-desktop.png; docs/qa/evidence/2026-09-01-site-changelog-beta22/detail-evidence-full.png; docs/qa/evidence/2026-09-01-site-changelog-beta22/search-error.png
 last_report: docs/qa/reports/2026-09-01-site-changelog-beta22.md
 overlaps:
@@ -18,6 +18,15 @@ overlaps:
 
 The public changelog reads GitHub Releases directly. GitHub owns the canonical text and publication
 state; the site no longer creates or commits a second MDX release receipt.
+
+## Evidence for the next publication
+
+- Record the GitHub publication time and the first successful public response for each route in UTC.
+- Use normal requests without a cache bypass. Check both locales and include betas when comparing all tags.
+- Compare the latest stable link in `/llms.txt` with the matching section URL and complete notes in `/llms-full.txt`.
+- Search for a migration phrase, a pull request number and text from an additional section. Follow each result.
+- Compare the release file count with the GitHub assets plus both source archives. Open each destination.
+- Record each version's image URL on the timeline and detail page before and after the landing page refresh.
 
 ## Steps
 

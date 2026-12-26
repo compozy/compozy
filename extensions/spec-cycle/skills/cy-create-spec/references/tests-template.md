@@ -2,6 +2,8 @@
 
 Structure for `_tests.md` — the canonical test contract that ships alongside `_spec.md`. Every test case for the feature lives here with a stable ID: each ID belongs to exactly one slice in `_slices.md`, implementers write exactly that slice's cases, and review rounds check the shipped suite against this document. Existing suite/gate/probe evidence may own a behavior without a new test ID.
 
+List each test ID in the `Tests` column of one slice in `_slices.md`. Write `none` for slices without test IDs.
+
 ## ID Rules
 
 - `UT-NNN` unit, `IT-NNN` integration, `E2E-NNN` end-to-end — zero-padded, sequential within each prefix.

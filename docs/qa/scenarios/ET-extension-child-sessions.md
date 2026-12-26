@@ -27,3 +27,27 @@ qa_status: pending
    `sessions/usage/summary` for their annotation group. Confirm both rows are present,
    including the archived child, and that `complete` is false. Compare the reported
    child's row with `sessions/usage` for that session.
+
+## Retry an interrupted child checkout
+
+1. Interrupt a child checkout after the daemon reserves its ID. Record the first base commit.
+2. Move the parent branch. Refuse the retry with the pre-create hook. Restart the daemon.
+3. Allow the same request. Verify the child uses its first base commit and the same ID.
+4. Repeat with a failed rollback. Save a local file in the locked checkout.
+5. Verify both retry and guarded discard refuse removal. Check that the file and branch remain unchanged.
+6. Repeat with a tracked edit, an ignored file and unreadable Git metadata. Verify the same protection.
+7. Request an explicit Git ref. Interrupt creation after checkout and before the first session receipt.
+8. Retry with a different ref and the same ID. Verify `worktree_name_taken` and no new child session.
+9. Retry with the original ref. Verify that the child uses the original commit and checkout path.
+10. Reserve a child with an explicit full SHA equal to the parent HEAD. Stop before the first session receipt.
+11. Retry with `caller_head` before and after a parent commit. Expect `worktree_name_taken` and no child session.
+12. Retry with the original SHA. Verify the original checkout and commit.
+13. Reserve another child with `caller_head`. Retry with the same explicit SHA. Expect `worktree_name_taken`.
+14. Upgrade a reservation without a stored base mode. Verify that only an exact base match can reuse it.
+15. Interrupt another checkout while Git holds the `initializing` lock. Verify Git reports a tracked deletion and an untracked file.
+16. Save a local note in the checkout. Restart the daemon and run `compozy worktree cancel <id> --workspace .`.
+    Expect refusal. Repeat the original child request.
+17. Verify the worktree stays `pending` with the same ID, path, branch and commit. Expect no child session.
+18. Verify guarded discard refuses removal. Check the note, Git files and initialization lock.
+19. Preserve the files and Git metadata separately. Reconcile the lab checkout with the recorded commit.
+20. Verify clean status. Retry the original request and check the ID, commit and saved note.

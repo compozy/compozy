@@ -82,11 +82,40 @@ O checkout usa o prazo `worktrees.checkout_timeout`, cujo padrão é `15m`. Se u
 
 O checkout acima é sempre um checkout Git comum. Somente checkouts filhos criados a partir do commit do chamador, como os de membros `own` do Swarm, podem [compartilhar arquivos inalterados](/docs/worktrees/configuration#share-unchanged-files-with-child-checkouts) com o checkout do chamador. O mesmo prazo vale para eles.
 
-Só é possível cancelar enquanto a criação estiver pendente.
+Você pode cancelar uma criação comum enquanto ela estiver pendente. Para um checkout filho interrompido, use o procedimento de recuperação abaixo.
 
 ```bash
 compozy worktree cancel feature-auth --workspace . -o json
 ```
+
+<a id="recover-a-partial-child-checkout"></a>
+
+## Recupere um checkout filho parcial
+
+Se o Git parar durante `worktree add`, o checkout pode conter arquivos antes da gravação do índice.
+O Git pode mostrar o mesmo arquivo como excluído e não rastreado. O bloqueio `initializing` não identifica quem gravou os arquivos.
+Se o Git detectar alterações, o checkout filho continua em `pending` após a inicialização ou uma nova tentativa.
+O ID e o caminho continuam reservados.
+A reserva também continua em `pending` se o Git não puder ler o índice ou o host não puder verificar os metadados.
+Após o reparo, uma nova tentativa pode registrar o checkout original se o Git o concluiu e liberou o bloqueio.
+Após a reinicialização, `compozy worktree cancel` também verifica o registro, o bloqueio, o commit e os arquivos.
+Uma recusa preserva a reserva e os arquivos, inclusive os ignorados.
+
+1. Confirme que a operação do Git parou. Interrompa outras gravações e novas tentativas automáticas.
+2. No workspace original, execute `compozy worktree inspect <id> --workspace . -o json`.
+3. Compare `path`, `branch` e `created_head` com a saída de `git worktree list --porcelain`. Procure `locked initializing`.
+4. No checkout filho, execute `git --no-optional-locks status --porcelain=v2 --branch --untracked-files=all --ignored=matching --ignore-submodules=none`.
+5. Salve um backup separado do checkout e dos metadados Git. Inclua o índice e arquivos ignorados ou não rastreados.
+6. Verifique o backup. Com o responsável pelo repositório, compare cada diferença com `created_head` e preserve o trabalho local separadamente.
+7. Só após essa revisão, peça ao responsável para recompor o índice e os arquivos rastreados conforme o commit registrado.
+8. Repita as verificações do Git. Exija a branch, o commit e o bloqueio originais, sem alterações ou avisos.
+9. Repita a solicitação original da extensão com o mesmo ID de worktree, nome, branch e base.
+
+Se não puder verificar os arquivos ou o registro, mantenha a reserva pendente.
+Não desbloqueie o checkout e não force a remoção. A nova tentativa pode substituir o checkout limpo.
+Só cancele após a etapa 8 se quiser abandonar a solicitação.
+O cancelamento bem-sucedido remove o checkout limpo e libera o ID.
+Mantenha o backup até recuperar todo o trabalho local.
 
 ## Preencha os submódulos Git
 

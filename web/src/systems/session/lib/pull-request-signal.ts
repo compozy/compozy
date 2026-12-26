@@ -174,35 +174,42 @@ export function pullRequestChipSignals(
   return pullRequestFactsFresh(lookup) ? signals : signals.map(part => ({ ...part, tone: null }));
 }
 
-const LOOKUP_CAUSE_TEXT = (locale: Locale): Record<string, string> => ({
-  get credential_missing() {
-    return m.session_status_git_hub_not_connected({}, { locale });
-  },
-  get unsupported_remote() {
-    return m.session_status_this_remote_isnt_on_a_supported_forge({}, { locale });
-  },
-  get rate_limited() {
-    return m.session_status_rate_limited_by_git_hub({}, { locale });
-  },
-  get network() {
-    return m.session_status_couldnt_reach_git_hub({}, { locale });
-  },
-  get timeout() {
-    return m.session_status_git_hub_didnt_answer_in_time({}, { locale });
-  },
-  get provider_disabled() {
-    return m.session_status_the_forge_provider_is_turned_off({}, { locale });
-  },
-  get selection_incomplete() {
-    return m.session_status_couldnt_match_a_pr_for_this_branch({}, { locale });
-  },
-  get pr_identity_changed() {
-    return m.session_status_this_branch_now_belongs_to_a_different_pr({}, { locale });
-  },
-  get repository_changed() {
-    return m.session_status_this_project_now_points_at_another_repository({}, { locale });
-  },
-});
+const LOOKUP_CAUSE_TEXT = (locale: Locale): Record<string, string> =>
+  ({
+    get credential_absent() {
+      return m.session_status_git_hub_not_connected({}, { locale });
+    },
+    get unsupported_remote() {
+      return m.session_status_this_remote_isnt_on_a_supported_forge({}, { locale });
+    },
+    get rate_limited() {
+      return m.session_status_rate_limited_by_git_hub({}, { locale });
+    },
+    get credential_expired() {
+      return m.session_status_github_login_expired({}, { locale });
+    },
+    get access_denied() {
+      return m.session_status_github_access_denied({}, { locale });
+    },
+    get sso_required() {
+      return m.session_status_github_sso_required({}, { locale });
+    },
+    get repository_not_found() {
+      return m.session_status_github_repository_not_found({}, { locale });
+    },
+    get provider_failed() {
+      return m.session_status_lookup_failed_retry({}, { locale });
+    },
+    get provider_disabled() {
+      return m.session_status_the_forge_provider_is_turned_off({}, { locale });
+    },
+    get pr_identity_changed() {
+      return m.session_status_this_branch_now_belongs_to_a_different_pr({}, { locale });
+    },
+    get repository_changed() {
+      return m.session_status_this_project_now_points_at_another_repository({}, { locale });
+    },
+  }) satisfies Record<Exclude<SessionPullRequestLookup["cause"], "">, string>;
 
 /**
  * Plain words for a sanitized lookup cause; an unrecognized cause stays generic. A rate limit
@@ -214,7 +221,9 @@ export function pullRequestCauseText(
   locale: Locale = getLocale()
 ): string {
   const text =
-    (cause && LOOKUP_CAUSE_TEXT(locale)[cause]) ||
+    (cause &&
+      Object.hasOwn(LOOKUP_CAUSE_TEXT(locale), cause) &&
+      LOOKUP_CAUSE_TEXT(locale)[cause]) ||
     m.session_status_couldnt_look_up_the_pull_request({}, { locale });
   const resumesAt = retryAfter ? Date.parse(retryAfter) : Number.NaN;
   // A reset already past says nothing useful until the next lookup replaces the cached error.

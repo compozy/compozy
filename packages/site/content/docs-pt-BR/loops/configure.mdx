@@ -3,20 +3,21 @@ title: "Configurar"
 description: "Ajuste as verificações, a aprovação humana, a estratégia de novas tentativas e os limites de parada de um Loop sem alterar a estrutura."
 ---
 
-**Configurar** permite mudar a execução de um Loop sem fazer um fork. A opção abre um painel sobre a visualização de [detalhes](/docs/loops/catalog#loop-detail) e grava uma camada de configuração específica do Loop. A estrutura permanece intacta.
+**Configurar** permite mudar a execução de um Loop sem fazer um fork. A opção abre uma caixa de diálogo sobre a visualização de [detalhes](/docs/loops/catalog#loop-detail) e grava uma camada de configuração específica do Loop. A estrutura permanece intacta.
 
 ## O que você pode ajustar
 
 Para remover um limite salvo, limpe o campo e salve. Em `PUT /config`, `null` remove uma substituição. Os campos omitidos mantêm os valores.
 
-O painel tem quatro grupos que se aplicam às verificações e aos limites já declarados pelo Loop.
+A caixa de diálogo tem cinco grupos que se aplicam às verificações e aos limites já declarados pelo Loop.
 
 - **Verificações** — ative ou desative cada verificação declarada. Para uma verificação genérica do tipo `command`, defina o comando do projeto a executar, como uma suíte de testes ou um linter. Desativar essa verificação desativa também o campo de comando. Uma etapa de avaliação de aceite por `agent-judge` faz parte da estrutura e não pode ser removida aqui.
-- **Aprovação humana** — um único controle define se a conclusão do Loop exige aprovação de uma pessoa.
-- **Estratégia de novas tentativas** — `failed-only` (padrão, repete apenas o que falhou), `full-body` (repete todo o corpo) ou `halt` (encerra na primeira falha de nó, sem iniciar outra geração). Escolha aqui como tratar falhas. O formulário de execução não oferece essa opção.
-- **Limites de parada** — os mesmos seis limites numéricos do painel recolhido Limites no formulário de execução. Cada valor respeita o máximo do daemon. Configurar define o **padrão** do Loop. O formulário ainda permite substituir o valor de uma execução específica.
+- **Sua aprovação** — o controle **Pedir minha aprovação antes de terminar** define se a conclusão do Loop exige aprovação de uma pessoa.
+- **Se uma rodada falhar** — **Repetir o que falhou** (`failed-only`, padrão), **Recomeçar a cada rodada** (`full-body`) ou **Parar e esperar por mim** (`halt`, encerra na primeira falha de nó, sem iniciar outra geração). Escolha aqui como tratar falhas. O formulário de execução não oferece essa opção.
+- **Padrão do ambiente** — onde os nós executam quando o nó não declara o próprio ambiente.
+- **Limites** — os mesmos seis limites numéricos do painel recolhido Limites no formulário de execução. Cada valor respeita o máximo do daemon. Configurar define o **padrão** do Loop. O formulário ainda permite substituir o valor de uma execução específica.
 
-**Restaurar padrões** recupera os valores padrão da definição e a estratégia `failed-only`. **Salvar** grava a camada de configuração.
+**Restaurar padrões** recupera os valores padrão da definição e a estratégia `failed-only`. **Salvar configuração** grava a camada de configuração.
 
 ## O que exige um fork
 
@@ -49,7 +50,7 @@ A confiabilidade dos nós segue uma ordem mais específica. Campos declarados no
 
 A chamada `GET /loops/:name/config` retorna a substituição salva do Loop em `config` e as três primeiras camadas resolvidas pelo daemon em `effective_config`. Se não houver substituição, a resposta traz `config: null`. O Loop continua disponível e o cliente pode consultar os valores efetivos. Ler ou gravar a configuração de um Loop inexistente retorna `404` e não cria uma substituição sem vínculo.
 
-Os workers `run-agent` dos Loops usam `runtime_defaults` e `runtime_rules` do próprio Loop. Eles não leem `[[tasks.run.task_runtime_rules]]`. Cada campo de runtime é resolvido de forma independente. Em cada saída de geração, o daemon registra o provedor, o modelo, o raciocínio, a velocidade, o resultado da seleção de velocidade e a procedência após aplicar os vínculos. O painel da web permite editar verificações, etapas de decisão, estratégia de novas tentativas e limites de parada. Para gravar padrões ou regras de runtime, use as interfaces estruturadas de configuração da CLI, HTTP ou ferramentas nativas.
+Os workers `run-agent` dos Loops usam `runtime_defaults` e `runtime_rules` do próprio Loop. Cada campo de runtime é resolvido de forma independente. Em cada saída de geração, o daemon registra o provedor, o modelo, o raciocínio, a velocidade, o resultado da seleção de velocidade e a procedência após aplicar os vínculos. A caixa de diálogo da web permite editar verificações, aprovação, estratégia de novas tentativas, ambiente e limites. Para gravar padrões ou regras de runtime, use as interfaces estruturadas de configuração da CLI, HTTP ou ferramentas nativas.
 
 ## Use um arquivo de configuração
 

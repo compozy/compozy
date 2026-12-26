@@ -60,6 +60,12 @@ func (a sessionPullRequestAdapter) workspaceRoot(ctx context.Context, workspaceI
 	return resolved.Root, err
 }
 
+func sessionPullRequestKey(key session.BranchKey, repo string) worktree.PullRequestKey {
+	return worktree.PullRequestKey{
+		WorkspaceID: key.WorkspaceID, RepoKey: repo, Branch: key.Branch, OriginOnly: key.OriginOnly,
+	}
+}
+
 func (a sessionPullRequestAdapter) PullRequests(
 	ctx context.Context,
 	keys []session.BranchKey,
@@ -97,7 +103,7 @@ func (a sessionPullRequestAdapter) PullRequestsWithRefresh(
 			}
 			continue
 		}
-		prKey := worktree.PullRequestKey{WorkspaceID: key.WorkspaceID, RepoKey: repo, Branch: key.Branch}
+		prKey := sessionPullRequestKey(key, repo)
 		resolved[key] = prKey
 		if refreshKeys[key] {
 			readList = append(readList, prKey)
@@ -146,7 +152,7 @@ func (a sessionPullRequestAdapter) pullRequests(
 			}
 			continue
 		}
-		resolved[key] = worktree.PullRequestKey{WorkspaceID: key.WorkspaceID, RepoKey: repo, Branch: key.Branch}
+		resolved[key] = sessionPullRequestKey(key, repo)
 	}
 	cacheKeys := make([]worktree.PullRequestKey, 0, len(resolved))
 	for _, key := range resolved {
@@ -210,7 +216,7 @@ func (a sessionPullRequestAdapter) RefreshBranch(
 	if err != nil {
 		return session.PullRequestView{}, err
 	}
-	repo, err := a.service.RepoKey(ctx, root)
+	repo, err := a.service.WorkspaceRepoKey(ctx, key.WorkspaceID, root)
 	if err != nil {
 		return session.PullRequestView{
 			Lookup: session.PullRequestLookup{
@@ -222,7 +228,7 @@ func (a sessionPullRequestAdapter) RefreshBranch(
 	}
 	entry, err := a.service.Refresh(
 		ctx,
-		worktree.PullRequestKey{WorkspaceID: key.WorkspaceID, RepoKey: repo, Branch: key.Branch},
+		sessionPullRequestKey(key, repo),
 	)
 	return sessionPullRequestView(entry), err
 }
@@ -245,6 +251,10 @@ func sessionPullRequestView(entry worktree.PullRequestEntry) session.PullRequest
 	facts := entry.Facts
 	if facts == nil {
 		return view
+	}
+	if entry.Key.OriginOnly {
+		view.CanonicalOrigin = facts.CanonicalOrigin
+		view.Lookup.Stale = view.Lookup.Stale || view.Lookup.State == session.LookupError
 	}
 	if facts.FetchedAt != nil {
 		view.Lookup.ObservedAt = *facts.FetchedAt
@@ -282,14 +292,17 @@ func sessionPullRequestView(entry worktree.PullRequestEntry) session.PullRequest
 		ReviewDecision: review,
 		Mergeable:      mergeable,
 	}
-	pr.ReadyToMerge = pr.State == session.PullRequestOpen && pr.Draft != nil && !*pr.Draft &&
-		(checks.State == session.ChecksPassing || checks.State == session.ChecksNone) &&
-		(review == session.ReviewApproved || review == session.ReviewNone) &&
-		mergeable == session.MergeableYes &&
-		!entry.Stale &&
-		entry.LookupState == "ok"
+	pr.ReadyToMerge = sessionPullRequestReady(pr, &view.Lookup)
 	view.PullRequest = pr
 	return view
+}
+
+func sessionPullRequestReady(pr *session.PullRequest, lookup *session.PullRequestLookup) bool {
+	return lookup.State == session.LookupOK && !lookup.Stale &&
+		pr.State == session.PullRequestOpen && pr.Draft != nil && !*pr.Draft &&
+		(pr.Checks.State == session.ChecksPassing || pr.Checks.State == session.ChecksNone) &&
+		(pr.ReviewDecision == session.ReviewApproved || pr.ReviewDecision == session.ReviewNone) &&
+		pr.Mergeable == session.MergeableYes
 }
 
 type sessionBranchAdapter struct{ runner worktree.GitRunner }
@@ -433,7 +446,7 @@ const localRepositoryPrefix = "local:"
 
 // linkRepository resolves the current identity that a link is saved under.
 func (a sessionPullRequestAdapter) linkRepository(ctx context.Context, workspaceID, root string) (string, error) {
-	key, err := a.service.RepoKey(ctx, root)
+	key, err := a.service.WorkspaceRepoKey(ctx, workspaceID, root)
 	return repositoryIdentity(ctx, workspaceID, key, err)
 }
 

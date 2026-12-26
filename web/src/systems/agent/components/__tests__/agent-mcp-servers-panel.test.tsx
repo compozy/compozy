@@ -94,6 +94,30 @@ describe("AgentMcpServersPanel", () => {
     rerender(<AgentMcpServersPanel agent={agentWithMcp} readOnly onAdd={onAdd} />);
     expect(screen.queryByRole("button", { name: "Add MCP server" })).not.toBeInTheDocument();
   });
+  it("Should offer removal for a saved broken reference only on supported daemons", () => {
+    const remove = vi.fn();
+    const agent = {
+      ...agentWithMcp,
+      can_remove_mcp_servers: true,
+      mcp_servers: [{ name: "missing", reference: true, broken_reference: true }],
+    };
+    const { rerender } = render(
+      <AgentMcpServersPanel agent={agent} readOnly={false} onRemoveSaved={remove} />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Remove MCP server missing" }));
+    expect(remove).toHaveBeenCalledWith("missing");
+    rerender(
+      <AgentMcpServersPanel
+        agent={{ ...agent, can_remove_mcp_servers: false }}
+        readOnly={false}
+        onRemoveSaved={remove}
+      />
+    );
+    expect(
+      screen.queryByRole("button", { name: "Remove MCP server missing" })
+    ).not.toBeInTheDocument();
+  });
+
   it("Should remove a pending addition without offering removal for saved connections", () => {
     const remove = vi.fn();
     const { rerender } = render(
@@ -207,6 +231,24 @@ describe("Agent MCP server picker", () => {
       { name: "notion", reference: true },
       { name: "grafana", reference: true },
     ]);
+  });
+
+  it("Should stage removal of a saved server with a new attachment", async () => {
+    serveConfiguredServers();
+    const onSave = renderAddDialog({
+      agent: {
+        ...agentWithMcp,
+        can_remove_mcp_servers: true,
+        mcp_servers: [{ name: "sentry", reference: true }],
+      },
+    });
+    const saved = await screen.findByRole("checkbox", { name: "sentry" });
+    fireEvent.click(saved);
+    expect(saved).not.toBeChecked();
+    fireEvent.click(screen.getByRole("checkbox", { name: "linear" }));
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("agent-mcp-picker-save"));
+    expect(onSave).toHaveBeenCalledWith([{ name: "linear", reference: true }], ["sentry"]);
   });
 
   it("Should leave a server named like an inherited property unchecked until it is toggled", async () => {

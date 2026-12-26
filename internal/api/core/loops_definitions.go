@@ -7,6 +7,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/gin-gonic/gin"
 )
 
@@ -219,7 +220,7 @@ func loopDecodeError(operation string, err error) error {
 		strings.Contains(message, `unknown field "model"`) ||
 		strings.Contains(message, "unknown_field: model_defaults") ||
 		strings.Contains(message, "unknown_field: model") {
-		message += "; see MIGRATION_GUIDE.md#per-task-runtime-selection"
+		message += "; see " + dsl.RuntimeSelectionDocsURL
 	}
 	return fmt.Errorf("%w: %s", looppkg.ErrValidation, message)
 }

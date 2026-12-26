@@ -141,6 +141,112 @@ func TestCaseLedgerBoundaries(t *testing.T) {
 			t.Fatalf("after = %#v, want %#v", actual, before)
 		}
 	})
+	for _, mode := range []string{"non-snapshot", "same branch", "backfill", "renamed origin"} {
+		t.Run("Should retain only the numbered origin as case evidence for "+mode, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db, workspace, sessionID, at := subagentFixture(t)
+			const repo = "github.com/alice/repo"
+			const branch = "topic"
+			link := store.SessionWorkLink{
+				SessionID:   sessionID,
+				WorkspaceID: workspace,
+				Repository:  repo,
+				Branch:      branch,
+				PRNumber:    42,
+				Provenance:  "user",
+			}
+			if mode == "same branch" {
+				if _, err := db.DB().
+					ExecContext(ctx, "UPDATE sessions SET branch = ? WHERE id = ?", branch, sessionID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := db.SaveSessionWorkLink(ctx, link, false); err != nil {
+				t.Fatal(err)
+			}
+			id := ""
+			if mode != "backfill" {
+				id = seedCaseLifecycleAttempt(t, db, workspace, sessionID, at, true)
+			}
+			save := func(key worktree.PullRequestKey, url, canonical string, number int, state string, seen time.Time) {
+				t.Helper()
+				if err := db.Worktrees.SavePullRequest(ctx, worktree.PullRequestEntry{
+					Key: key, LookupState: "ok", AttemptAt: &seen,
+					Facts: &worktree.ForgeStatus{
+						Provider: "github", PRURL: url, CanonicalOrigin: canonical, PRNumber: &number,
+						PRState: &state, Merged: new(state == "merged"), FetchedAt: &seen,
+					},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			parent := worktree.PullRequestKey{WorkspaceID: workspace, RepoKey: repo, Branch: branch}
+			origin := parent
+			origin.OriginOnly = true
+			const otherURL = "https://github.com/acme/repo/pull/42"
+			wantURL, canonical := "https://"+repo+"/pull/42", ""
+			if mode == "renamed origin" {
+				canonical = "github.com/alice/renamed"
+				wantURL = "https://" + canonical + "/pull/42"
+			}
+			observed := at.Add(time.Hour)
+			// A different remote, mismatched provider numbers, a stale response
+			// and an unconfirmed parent must never supply the case outcome.
+			foreign := parent
+			foreign.RepoKey = "github.com/acme/repo"
+			save(foreign, otherURL, "", 42, "merged", observed)
+			save(parent, otherURL, "", 42, "merged", observed)
+			save(origin, otherURL, "", 42, "merged", observed)
+			save(origin, wantURL, canonical, 43, "merged", observed)
+			save(origin, "https://"+repo+"/pull/43", "", 42, "merged", observed)
+			save(origin, "https://"+repo+"/pull/43", "", 43, "merged", observed)
+			save(origin, wantURL, canonical, 42, "merged", at.Add(-time.Minute))
+			save(origin, wantURL, canonical, 42, "open", observed)
+			save(parent, otherURL, "", 42, "merged", observed.Add(time.Minute))
+			if id == "" {
+				id = seedCaseLifecycleAttempt(t, db, workspace, sessionID, at, true)
+				for range 4 {
+					if err := db.Cases().Maintain(ctx, 100); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			requireOrigin := func() {
+				t.Helper()
+				snapshot, err := db.Cases().Load(ctx, id)
+				if err != nil || len(snapshot.Outcomes) != 1 {
+					t.Fatalf("origin outcomes = %+v, error = %v", snapshot.Outcomes, err)
+				}
+				got := snapshot.Outcomes[0]
+				if got.Evidence != "recorded" || got.URL != wantURL || got.Artifact == nil ||
+					got.Artifact.Ref != "#42" || got.Artifact.State != "open" {
+					t.Fatalf("expected the linked origin only, got %+v", got)
+				}
+			}
+			requireOrigin()
+			save(origin, wantURL, canonical, 42, "merged", at.Add(time.Minute))
+			save(origin, wantURL, canonical, 42, "open", observed.Add(time.Minute))
+			if mode == "non-snapshot" {
+				save(origin, wantURL, canonical, 42, "merged", observed.Add(2*time.Minute))
+				snapshot, err := db.Cases().Load(ctx, id)
+				if err != nil || len(snapshot.Outcomes) != 2 ||
+					!slices.ContainsFunc(snapshot.Outcomes, func(outcome cases.OutcomeRecord) bool {
+						return outcome.URL == wantURL && outcome.Artifact != nil && outcome.Artifact.State == "merged"
+					}) {
+					t.Fatalf("updated origin outcomes = %+v, error = %v", snapshot.Outcomes, err)
+				}
+				return
+			}
+			if err := db.UnlinkSessionWork(ctx, link); err != nil {
+				t.Fatal(err)
+			}
+			save(parent, otherURL, "", 42, "merged", observed.Add(2*time.Minute))
+			save(origin, wantURL, canonical, 42, "merged", observed.Add(2*time.Minute))
+			requireOrigin()
+		})
+	}
+
 	t.Run("Should retain a recorded pull request after its session disappears", func(t *testing.T) {
 		t.Parallel()
 		db, workspace, parent, at := subagentFixture(t)

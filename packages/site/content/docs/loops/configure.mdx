@@ -3,31 +3,27 @@ title: Configure
 description: Adjust how a Loop runs — its checks, its human gate, its re-attempt strategy, and its stop limits — without changing its structure.
 ---
 
-**Configure** is the middle commitment layer: change how a Loop runs without forking it. It opens as
-a sheet over the [detail](/docs/loops/catalog#loop-detail) view and writes a per-Loop config
+**Configure** is the middle commitment layer: change how a Loop runs without forking it. It opens as a dialog over the [detail](/docs/loops/catalog#loop-detail) view and writes a per-Loop config
 overlay — the Loop's structure is untouched.
 
 ## What you can tune
 
 To remove a stored limit, clear its field and save. In `PUT /config`, `null` clears an override. Omitted fields keep their values.
 
-The sheet has four groups, all scoped to the checks and limits the Loop already declares:
+The dialog has five groups, all scoped to the checks and limits the Loop already declares:
 
-- **Verification checks** — enable or disable each declared check, and for a generic `command`
+- **Checks** — enable or disable each declared check, and for a generic `command`
   check, set the project command it runs (a test suite, a linter). Disabling a command check
   disables its command field. A gate that judges (an `agent-judge` acceptance review) cannot be
   removed here — that is structure.
-- **Human approval gate** — a single switch to require, or drop, a human approval before the Loop
-  finishes.
-- **Re-attempt strategy** — `failed-only` (the default; retry only what failed), `full-body`
-  (re-run the whole body), or `halt` (end the run on the first node failure without admitting a
-  successor generation). This is where failure handling is chosen, not on the run form.
-- **Stop limits** — the same six numeric limits as the run form's folded Limits panel, each clamped at
+- **Your approval** — the switch **Ask me before finishing** requires, or drops, a human approval before the Loop finishes.
+- **If a round fails** — **Retry what failed** (`failed-only`, the default), **Start over each round** (`full-body`), or **Stop and wait for me** (`halt`: end the run on the first node failure without admitting a successor generation). This is where failure handling is chosen, not on the run form.
+- **Environment default** — where the nodes run when a node does not declare its own environment.
+- **Limits** — the same six numeric limits as the run form's folded Limits panel, each clamped at
   its daemon ceiling. Configure sets the per-Loop **default**; the run form can still override per
   run.
 
-**Reset to defaults** restores the definition defaults and `failed-only`. **Save** persists the
-overlay.
+**Reset to defaults** restores the definition defaults and `failed-only`. **Save configuration** persists the overlay.
 
 ## What needs a fork
 
@@ -79,11 +75,9 @@ first three layers as `effective_config`. A missing override is `config: null`; 
 Loop and does not prevent clients from reading the effective values. Reading or writing config for
 a missing Loop returns `404` and creates no detached override.
 
-Loop `run-agent` workers use Loop-owned `runtime_defaults` and `runtime_rules`; they do not read
-`[[tasks.run.task_runtime_rules]]`. Runtime fields resolve independently and the daemon persists the
+Loop `run-agent` workers use Loop-owned `runtime_defaults` and `runtime_rules`. Runtime fields resolve independently and the daemon persists the
 final binder-applied provider, model, reasoning, speed, speed outcome, and provenance on each
-generation output. The
-current web sheet edits checks, gates, re-attempt strategy, and stop limits. Use the structured
+generation output. The web dialog edits checks, approval, retry strategy, environment, and limits. Use the structured
 CLI, HTTP, or native-tool config surface to write runtime defaults or rules.
 
 ## Use a config file

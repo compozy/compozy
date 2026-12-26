@@ -1,6 +1,6 @@
 # BUG-20260901-changelog-deploy-prerender-unavailable: A fresh deploy temporarily replaces the changelog with an error
 
-- **Status:** open
+- **Status:** fixed
 - **Impact (user-side):** Trust-Damage
 - **Severity:** Medium · **Priority:** P2
 - **Persona Affected:** Bruno
@@ -39,9 +39,9 @@ the same releases correctly.
 - **Root cause:** The route exported a five-minute page revalidation value, so Next.js prerendered
   the GitHub-backed index during the build and shipped the transient unavailable result as static
   HTML.
-- **Fix commit:** pending
-- **Regression test:** The production build must classify `/changelog` as dynamic while the GitHub
-  fetch keeps its explicit five-minute data cache. Public first-request replay is pending deployment.
+- **Fix commit:** `aca1235e32`
+- **Regression check:** Check a deployment with release data. Then check a build where GitHub was unavailable.
+  The second deployment must retrieve releases when GitHub responds again.
 - **Update 2026-12-24:** `/changelog` is a stored page again. Since `a30c2c408` the build receives
   `COMPOZY_SITE_GITHUB_TOKEN`, so a normal deployment stores the releases. A build that cannot read GitHub
   does not store the error state: the page then renders for each request of that deployment.

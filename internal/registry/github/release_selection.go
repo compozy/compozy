@@ -84,6 +84,39 @@ func releaseDescription(release *release) string {
 	return strings.TrimSpace(line)
 }
 
+// An explicit asset always wins. Only a saved choice can follow a renamed version or the sole archive.
+func selectUpdatedAsset(release *release, opts registry.DownloadOpts) (releaseSelection, error) {
+	if release == nil || strings.TrimSpace(opts.Asset) != "" || opts.PreviousAsset == "" {
+		return selectReleaseDownload(release, strings.TrimSpace(opts.Asset))
+	}
+	prior := opts.PreviousAsset
+	before := strings.TrimPrefix(strings.TrimSpace(opts.PreviousVersion), "v")
+	after := strings.TrimPrefix(strings.TrimSpace(release.TagName), "v")
+	names := []string{prior}
+	if before != "" && after != "" {
+		for _, from := range []string{"v" + before, before} {
+			for _, to := range []string{strings.TrimSpace(release.TagName), after, "v" + after} {
+				candidate := strings.Replace(prior, from, to, 1)
+				if !slices.Contains(names, candidate) {
+					names = append(names, candidate)
+				}
+			}
+		}
+	}
+	for _, name := range names {
+		for _, asset := range release.Assets {
+			if asset.GetName() == name && strings.HasSuffix(strings.ToLower(name), ".tar.gz") {
+				return releaseSelection{asset: new(asset)}, nil
+			}
+		}
+	}
+	selection, err := selectReleaseDownload(release, "")
+	if selection.useTarball {
+		return releaseSelection{}, registry.NewAssetSelectionError(nil)
+	}
+	return selection, err
+}
+
 func selectReleaseDownload(release *release, requestedAsset string) (releaseSelection, error) {
 	if release == nil {
 		return releaseSelection{}, errors.New("release metadata is required")
@@ -122,10 +155,7 @@ func selectReleaseDownload(release *release, requestedAsset string) (releaseSele
 	case 1:
 		return releaseSelection{asset: new(candidates[0])}, nil
 	default:
-		return releaseSelection{}, fmt.Errorf(
-			"multiple .tar.gz assets found: %s; specify one with --asset",
-			strings.Join(assetNames(candidates), ", "),
-		)
+		return releaseSelection{}, registry.NewAssetSelectionError(assetNames(candidates))
 	}
 }
 

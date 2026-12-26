@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/githubauth"
 )
 
 const (
@@ -29,9 +31,7 @@ func newCredentialResolver() credentialResolver {
 	return credentialResolver{
 		getenv:   os.Getenv,
 		lookPath: exec.LookPath,
-		runGH: func(ctx context.Context, path string) ([]byte, error) {
-			return exec.CommandContext(ctx, path, "auth", "token").Output()
-		},
+		runGH:    githubauth.PublicHostToken,
 	}
 }
 

@@ -77,6 +77,7 @@ The last column shows if the release before it can still open the home after the
 
 | Update to | Databases that change               | Release before it can open the home |
 | --------- | ----------------------------------- | ----------------------------------- |
+| v0.8.19   | Global                              | No                                  |
 | v0.8.18   | None                                | Yes                                 |
 | v0.8.17   | Global, telemetry, session, project | No                                  |
 | v0.8.16   | None                                | Yes                                 |
@@ -132,26 +133,69 @@ If you installed the daemon as a user service,
 
 ### 3. Put the copy in place
 
-Set `backup_home` to the path that the backup command printed. These commands keep the present home under a
-new name, and copy the backup to the original location:
+Set `backup_home` to the complete backup that you made before the update.
+Keep it outside the active home. Reserve space for another complete copy on the same volume as the active home.
+Stop if a previous rollback already uses the name ending in `.before-rollback`.
+
+Run this block in Bash. It copies the backup into a private directory and compares each regular file.
+Only then does it rename the active home and put the copy in its place.
+Keep the printed paths until you finish.
 
 ```bash
 backup_home="$HOME/compozy-backup.XXXXXXXX/home"
 
 (
-  set -eu
+  set -euo pipefail
+  umask 077
+  backup_home="$(cd "$backup_home" && pwd -P)"
   test -f "$backup_home/compozy.db"
   home_dir="$(cd "${COMPOZY_HOME:-$HOME/.compozy}" && pwd -P)"
-  test ! -e "$home_dir.before-rollback"
-  mv "$home_dir" "$home_dir.before-rollback"
-  cp -a "$backup_home" "$home_dir"
+  test "$home_dir" != /
+  test "$backup_home" != /
+  case "$home_dir/" in "$backup_home/"*) exit 1 ;; esac
+  case "$backup_home/" in "$home_dir/"*) exit 1 ;; esac
+  saved="$home_dir.before-rollback"
+  test ! -e "$saved"
+  test ! -L "$saved"
+  stage="$(mktemp -d "$home_dir.rollback.XXXXXXXX")"
+  printf 'home=%s\nsaved=%s\nstage=%s\n' "$home_dir" "$saved" "$stage"
+  cp -a "$backup_home" "$stage/home"
+  (
+    cd "$backup_home"
+    find . -type f -print0 | while IFS= read -r -d '' file; do
+      cmp "$file" "$stage/home/$file" || exit 1
+    done
+  )
+  mv "$home_dir" "$saved"
+  test ! -e "$home_dir"
+  test ! -L "$home_dir"
+  mv "$stage/home" "$home_dir"
+  rmdir "$stage"
+  printf 'home_ready=%s\n' "$home_dir"
 )
 ```
 
-If the commands stop with no message, nothing changed. Make sure that `backup_home` is correct, and that no
-directory from an earlier rollback has the new name.
+Continue to step 4 only after `home_ready` shows the expected path.
+Make sure you have the [original Vault key](/docs/operations/backup-and-restore#restore-a-backup) before you start the daemon.
+Keep all databases, their `-wal` and `-shm` files, and the configuration together. Never combine files from different homes.
 
-Do not mix files from the two homes. The databases of one home belong together.
+**If the rollback stops**
+
+Keep the app, service and daemon stopped. Even a silent interruption can leave the original path missing or incomplete.
+Inspect the original path (`home`) and the saved home (`saved`).
+
+- If the original home is intact and the first rename never happened, keep it in place.
+  Correct the error and repeat step 3. Each attempt uses a new private directory.
+- If you can identify the interrupted rollback's `.before-rollback`, preserve any directory now at the original path.
+  Give it an unused name in the same parent directory.
+  This includes an incomplete copy from an earlier procedure. Never copy over it.
+  When the original path no longer exists, rename the saved home back to that path.
+  Repeat step 3 with the untouched backup. Only the newer release can open the saved home.
+- If you cannot identify the original home, leave all copies in place. Do not start either release.
+
+On Windows, copy the backup to a new sibling directory. Compare its files with the backup.
+Rename the active home with the suffix `.before-rollback`. Give the verified copy the original name.
+Use the same recovery steps if a rename fails.
 
 ### 4. Install the older release
 

@@ -102,7 +102,7 @@ func sessionPRText(result contract.SessionPullRequestResponse, format OutputForm
 			lookup += format.label(" (stale)")
 		}
 		if result.PullRequestLookup.Cause != "" {
-			lookup += ": " + result.PullRequestLookup.Cause
+			lookup += ": " + string(result.PullRequestLookup.Cause)
 		}
 	}
 	if result.PullRequest == nil {

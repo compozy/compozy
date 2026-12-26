@@ -229,8 +229,7 @@ CompozyOS normalizes every root with `filepath.Abs`, `os.Stat`, and `filepath.Ev
 ## Config Boundary
 
 Additional roots and Worktrees solve different problems. An additional root extends agent and skill
-discovery without becoming an execution checkout. A Worktree is a linked Git checkout used by a
-session, Task run, or Loop action. It remains owned by the primary workspace and reads that
+discovery without becoming an execution checkout. A Worktree is a linked Git checkout used by a session or a Loop action. It remains owned by the primary workspace and reads that
 workspace's effective config; CompozyOS does not load a second workspace overlay from the Worktree.
 
 Additional roots do not load config:

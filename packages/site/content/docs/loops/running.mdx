@@ -16,10 +16,7 @@ ACP options while accepting exact custom model IDs, and a `boolean` renders a sw
 always replaces catalog choices. If a saved reference
 is no longer listed, the field keeps the exact value visible so the daemon can return the field-level
 error instead of silently replacing it. `file` remains a text field; the form does not browse or
-check the path. A sticky preview beside the form shows
-"what will run" — the contract, the verification rows, the seven terminal chips, and a lifecycle line
-— and recomputes on every change. After a successful dry-run, the preview switches to the returned
-`materialized_contract`, so input-backed goal text is exactly what the runtime will use.
+check the path. The header shows the goal, the source, and the version of the Loop. When a run of the Loop is active, a notice links to it and tells what a second run does. After a successful dry run, a plan below the form lists the resolved inputs and the steps of the first round.
 
 Two actions submit the form:
 
@@ -27,12 +24,10 @@ Two actions submit the form:
 - **Dry run** — validate the inputs and render the first generation's plan **without starting a
   run**. It spends no budget and creates no run row. See [authoring](/docs/loops/authoring).
 
-**Close** lives in the top bar and leaves the form without submitting it. A folded **Limits · this
-run only** section exposes six per-run limit overrides — iteration cap, token budget, wall-clock
+**Close** lives in the top bar and leaves the form without submitting it. A folded **Limits** section exposes six per-run limit overrides — iteration cap, token budget, wall-clock
 budget, no-progress window, fan-out window, and gate max revisions — plus the budget-exceeded
 policy. Each numeric field shows the per-Loop default and its runtime bound. The fan-out window has
-no fixed daemon cap; logical width remains bounded by each node's positive `max_fan_out`. The
-summary changes from "loop defaults" to "overrides set" only when a value actually differs.
+no fixed daemon cap; logical width remains bounded by each node's positive `max_fan_out`. The summary changes from "loop defaults" to "changed for this run" only when a value actually differs.
 
 The same typed controls appear wherever Loop inputs are edited: scheduled automation, event-trigger
 mappings, fork and amend flows, and human-request answers annotated with `x-compozy-kind`. Every
@@ -74,20 +69,14 @@ action is created.
 The run page is the truthful, real-time view of one execution. It streams over SSE and never renders
 a control the runtime does not support.
 
-**A sticky contract header** carries the live status pill (pulsing only while `running` or
-`watching`), the generation and attempt count, the run's start metadata, the goal, and the valid
-**Pause**, **Resume**, or **Cancel run** action. Cancel is the destructive escape and appears only
+**The briefing** at the top states in one sentence what the run does now. When the run ends, it shows the outcome, who ended it, and when. **Needs you** appears when the run waits for a person. The page offers the valid **Pause**, **Resume**, or **Cancel run** action. Cancel is the destructive escape and appears only
 while the run is live. The Progress story reads the run's
 `materialized_contract`; **Inspect** keeps the raw `executed_definition` available for authoring
 and audit questions.
 
-**Five meters** track spend against limits — attempts, tokens, wall clock, cost, and breadth
-(fan-out). Bars warn-tint only near a ceiling. The cost meter is derived (tokens × price) and never
-a cap.
+**Usage** lists **Time**, **Tokens**, **Cost**, and **Rounds** with their limits. A value changes color at 90% of its limit and again at the limit. The cost is an estimate (tokens × price) and never a cap.
 
-**A generation timeline** shows each generation as a collapsible card on a flat node spine. A
-fan-out renders as batch branches; a gate renders as a flat verdict card (`pass` tinted success,
-`fail` tinted danger) with its reason and route (`revise` or `next_generation`). When a Loop drives
+**Progress** shows the steps of the run. **Activity** tells what happened in the run, and **Show earlier activity** loads older entries. When a Loop drives
 a child Loop, its execution is linked to the parent run for inspection.
 
 Each generation also shows its durable `origin` and `parent_generation`. Most generations point to
@@ -157,9 +146,9 @@ A `human` gate parks the run in `needs-approval` — a **live pause**, never a t
 page shows the gate's rendered question and its current round, including after a reload, with
 three actions:
 
-- **Approve** → the run resumes.
+- **Approve & resume** → the run resumes.
 - **Request changes** → the run revises and continues into the next generation.
-- **Reject** → the run halts on a `blocked` terminal outcome.
+- **Reject & halt** → the run halts on a `blocked` terminal outcome.
 
 Put the context the reviewer needs in the human criterion's `prompt`. New waiting verdicts retain
 the rendered question; historical verdicts recorded without a question keep their original data

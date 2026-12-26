@@ -99,7 +99,10 @@ Nas opções avançadas, **Padrão do provider** inicia com o valor que o provid
 Uma sessão criada dentro de outra registra essa origem em `lineage`.
 
 - A ferramenta nativa `compozy__session_create` vincula automaticamente a sessão que fez a chamada. O servidor deduz o vínculo pela identidade da sessão vinculada, sem receber parâmetros da ferramenta. Só o registra se a nova sessão estiver no workspace de quem fez a chamada.
-- `compozy session new` cria a sessão como operador, sem sessão pai. Dentro de uma sessão gerenciada, `--from-session auto` vincula essa sessão como criadora, e o comando mostra uma dica quando você não usa a opção. `--from-session <session-id>` indica outra sessão ativa como criadora. Na v0.8.21, o padrão muda para `auto` nas sessões gerenciadas. Use `--from-session none` para manter o operador como criador.
+- Em uma sessão gerenciada, `compozy session new` agora usa `--from-session auto` por padrão.
+  O comando registra a sessão que fez a chamada como criadora. Fora de uma sessão gerenciada, o operador cria a sessão.
+  Para manter o comportamento da v0.8.19 em um script de agente, use `--from-session none`.
+  Use `--from-session <session-id>` para indicar outra sessão ativa. O valor explícito `auto` exige uma sessão gerenciada.
 - `compozy session new --parent <session-id>` e o campo `parent_session_id` de `POST /api/sessions` criam um vínculo explícito. A sessão pai precisa existir no workspace de destino, mesmo que esteja inativa. O CompozyOS recusa a criação se a sessão pai estiver em outro workspace.
 - Se a criação por HTTP/UDS tiver cabeçalhos validados de identidade do agente e nenhuma sessão pai explícita, a sessão de origem será a sessão pai.
 
@@ -320,7 +323,7 @@ Tanto `interrupt` quanto `steer` enviam apenas o texto substituto explícito. El
 
 ### Supervisão da atividade do runtime
 
-A supervisão examina todas as sessões em execução. Cada atualização do provider reinicia a contagem de silêncio. Ferramentas em execução confirmada, execuções de Loop reconciliadas recentemente, concessões de tarefas em vigor, esperas agendadas com prazo futuro e respostas aguardadas (`awaiting_reply`) mantêm a sessão ativa. Uma sessão filha conta durante a inicialização, a parada ou a execução de um turno, ou enquanto houver evidência atual de espera, como um monitor armado. Uma delegação pendente a um subagente conta mesmo entre turnos, até sua conclusão. Uma sessão que enviou `compozy__session_prompt` com `notify_on_complete: true` permanece ativa enquanto a sessão consultada estiver em execução e enquanto a reativação pela resposta aguardar entrega. Uma resposta parcial mantém o acompanhamento até o destino concluir o trabalho. O valor original de `session.messaging.reply_watch_ttl` (24 horas por padrão) também limita a espera. Abrir a sessão, assinar eventos e receber heartbeats de espera do provider não renovam as evidências de trabalho.
+A supervisão examina todas as sessões em execução. Cada atualização do provider reinicia a contagem de silêncio. Ferramentas em execução confirmada, execuções de Loop reconciliadas recentemente, concessões de execuções de Loops em vigor, esperas agendadas com prazo futuro e respostas aguardadas (`awaiting_reply`) mantêm a sessão ativa. Uma sessão filha conta durante a inicialização, a parada ou a execução de um turno, ou enquanto houver evidência atual de espera, como um monitor armado. Uma delegação pendente a um subagente conta mesmo entre turnos, até sua conclusão. Uma sessão que enviou `compozy__session_prompt` com `notify_on_complete: true` permanece ativa enquanto a sessão consultada estiver em execução e enquanto a reativação pela resposta aguardar entrega. Uma resposta parcial mantém o acompanhamento até o destino concluir o trabalho. O valor original de `session.messaging.reply_watch_ttl` (24 horas por padrão) também limita a espera. Abrir a sessão, assinar eventos e receber heartbeats de espera do provider não renovam as evidências de trabalho.
 
 Consulte `supervision.work_signals`, `supervision.sources` e `supervision.quiet_warning` com `compozy session status <id> -o json`, o recurso da sessão ou `compozy__session_describe` com `result_view: "full"`. Após uma reinicialização, o sistema reconstrói os sinais a partir das fontes responsáveis, sem salvá-los como flags de atividade. Evidências vencidas deixam de contar como trabalho. Uma ferramenta, sessão filha em parada ou Loop com informações desatualizadas gera um alerta. Um erro na inspeção de uma fonte recebe o estado `unknown`, gera um alerta e impede a parada automática por inatividade até que seja possível inspecionar a fonte novamente.
 
@@ -612,7 +615,7 @@ O gerenciador de sessões registra as classificações de parada a seguir.
 | Motivo da parada  | Quando o CompozyOS o utiliza                                                                                                                                                                          |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `completed`       | O agente terminou normalmente.                                                                                                                                                                        |
-| `owner_released`  | Um responsável pelo gerenciamento, como um Loop, não precisa mais da sessão. O registro indica encerramento automático. A tarefa e o Loop mantêm seus resultados independentes.                       |
+| `owner_released`  | Um responsável pelo gerenciamento, como um Loop, não precisa mais da sessão. O registro indica encerramento automático. O Loop mantém seu resultado independente.                                     |
 | `user_canceled`   | Pedido normal de parada pelo usuário.                                                                                                                                                                 |
 | `max_iterations`  | O pedido de parada do usuário incluiu o detalhe `max_iterations`.                                                                                                                                     |
 | `loop_detected`   | O pedido de parada do usuário incluiu o detalhe `loop_detected`.                                                                                                                                      |
@@ -764,16 +767,16 @@ Essa regra é permanente e independe de qualquer mecanismo temporário de compat
 
 O CompozyOS registra a finalidade de cada sessão.
 
-| Tipo          | Significado                                                                             |
-| ------------- | --------------------------------------------------------------------------------------- |
-| `user`        | Trabalho interativo comum criado por uma pessoa ou cliente.                             |
-| `system`      | Trabalho interno gerenciado pelo CompozyOS.                                             |
-| `coordinator` | Coordenador de autonomia gerenciada para execuções de tarefas coordenadas no workspace. |
-| `spawned`     | Sessão filha criada por um agente pelo mecanismo de criação segura.                     |
+| Tipo          | Significado                                                                                              |
+| ------------- | -------------------------------------------------------------------------------------------------------- |
+| `user`        | Trabalho interativo comum criado por uma pessoa ou cliente.                                              |
+| `system`      | Trabalho interno gerenciado pelo CompozyOS.                                                              |
+| `coordinator` | Sessão coordenadora do antigo recurso Tarefas. O CompozyOS mantém os registros antigos e não cria novos. |
+| `spawned`     | Sessão filha criada por um agente pelo mecanismo de criação segura.                                      |
 
 O daemon não recupera diretórios cujos metadados indiquem outro tipo. Consulte [Diretórios de sessão que o daemon não recupera](#session-directories-the-daemon-does-not-recover).
 
-Sessões coordenadoras são raízes na hierarquia. A criação de uma tarefa por si só não cria a sessão. Ela só é criada quando o trabalho coordenado executável entra na fila. Sessões criadas por spawn registram sessão pai, raiz, profundidade, função, TTL e metadados de permissões. Assim, o CompozyOS pode encerrar as filhas quando o TTL expira ou a sessão pai para.
+Sessões criadas por spawn registram sessão pai, raiz, profundidade, função, TTL e metadados de permissões. Assim, o CompozyOS pode encerrar as filhas quando o TTL expira ou a sessão pai para.
 
 Quando há uma sessão que iniciou o Loop, as sessões de sistema criadas para um objetivo do Loop a registram como origem. Esse vínculo agrupa o objetivo sob a origem nas visualizações de sessões. O objetivo permanece independente da criação segura de sessões filhas. Ele não herda permissões de criação, TTL, limite de filhas nem comportamento de parada da sessão pai. Excluir a origem preserva a sessão do objetivo e o vínculo registrado. Quando a sessão pai registrada deixa de estar disponível, as visualizações exibem o objetivo como raiz.
 

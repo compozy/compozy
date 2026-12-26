@@ -371,9 +371,21 @@ O CompozyOS usa essa lista para determinar as áreas de consentimento exibidas a
 
 Declare `sessions/children/create` para criar uma sessão filha durante uma chamada ativa de ferramenta da extensão. Passe o `invocation_id` emitido pelo daemon, o `agent` da sessão filha e um objeto `annotation` com o nome da extensão como namespace. Os campos opcionais incluem `name` e a seleção de `runtime`. O host valida as seleções explícitas de runtime antes de preparar uma cópia de trabalho. A sessão filha é uma sessão de usuário vinculada à sessão da chamada pelos dados de procedência.
 
-Omita `worktree` para compartilhar a cópia de trabalho da sessão pai. Para criar outra cópia, informe `worktree: { id, name, branch, base }` com um ID que você possa reutilizar em outra tentativa. Defina `base` como `"caller_head"` para começar no commit atual da sessão pai, mesmo com HEAD desanexado, ou passe uma referência do Git. A resposta contém ID do worktree, caminho, branch, commit de base e total de arquivos sem commit na cópia do chamador. A criação da sessão filha ignora a lista de arquivos para cópia na preparação do worktree e preserva as alterações do chamador. Se a sessão não for aceita, o host remove a cópia de trabalho limpa criada por essa chamada. Se o Git não conseguir verificar ou remover a cópia com segurança, o host informará o caminho para recuperação. Uma nova tentativa pode reutilizar uma cópia deixada pela mesma extensão se ID, nome, branch e base coincidirem.
+Omita `worktree` para compartilhar a cópia de trabalho da sessão pai. Para criar outra cópia, informe `worktree: { id, name, branch, base }` com um ID que você possa reutilizar em outra tentativa. Defina `base` como `"caller_head"` para começar no commit atual da sessão pai, mesmo com HEAD desanexado, ou passe uma referência do Git. A resposta contém ID do worktree, caminho, branch, commit de base e total de arquivos sem commit na cópia do chamador. A criação da sessão filha ignora a lista de arquivos para cópia na preparação do worktree e preserva as alterações do chamador. Se a sessão não for aceita, o host remove a cópia de trabalho limpa criada por essa chamada. Se o Git não conseguir verificar ou remover a cópia com segurança, o host informará o caminho para recuperação. Uma nova tentativa pode reutilizar a cópia da mesma extensão e do mesmo perfil se ID, nome e branch coincidirem.
 
-Repita a chamada com o mesmo namespace, chave e nome de anotação. Mantenha a sessão pai, o agente, o ID e o nome do worktree. O host retorna o recibo original com `created: false`. Uma intenção diferente para a mesma combinação retorna `annotation_conflict`. O host retorna `invocation_not_found` para uma chamada desconhecida, concluída ou de outra extensão e `parent_required` para uma chamada sem sessão. Retorna `parent_policy_restricted` se a sessão pai tiver uma política obrigatória de sessão, uma cota de criação de sessões ou um limite de instâncias. Uma seleção explícita de runtime inválida retorna `runtime_unavailable`.
+Se a criação falhar ou parar após o registro do ID, reutilize esse ID e a mesma `base`.
+Com `caller_head`, o host mantém o primeiro commit de base mesmo se a sessão pai avançar.
+Antes do primeiro recibo da sessão, uma referência explícita do Git diferente retorna `worktree_name_taken`.
+O mesmo erro ocorre se você alternar entre `caller_head` e um commit explícito, mesmo com o mesmo SHA.
+Para reservas antigas sem o modo da base, a solicitação deve corresponder exatamente à referência ou ao SHA registrado.
+Se o Git concluiu o checkout antes de uma reinicialização, o host verifica a identidade, a branch, o commit e os arquivos.
+O host reutiliza um checkout limpo e marca a preparação como interrompida.
+Uma nova tentativa ou um descarte protegido preserva o checkout se houver arquivos modificados, não rastreados ou ignorados.
+O host também preserva o checkout se o Git não conseguir verificar a identidade ou o estado dele.
+Se o Git parar com `locked initializing` e alterações locais, a reserva do checkout filho continua em `pending`.
+[Preserve os arquivos e inspecione o checkout](/docs/worktrees/create-and-adopt#recover-a-partial-child-checkout) antes de tentar novamente.
+
+Após a aceitação da sessão, repita a chamada com o mesmo namespace, chave e nome de anotação. Mantenha a sessão pai, o agente, o ID e o nome do worktree. O host retorna o recibo original com `created: false`. Uma intenção diferente para a mesma combinação retorna `annotation_conflict`. O host retorna `invocation_not_found` para uma chamada desconhecida, concluída ou de outra extensão e `parent_required` para uma chamada sem sessão. Retorna `parent_policy_restricted` se a sessão pai tiver uma política obrigatória de sessão, uma cota de criação de sessões ou um limite de instâncias. Uma seleção explícita de runtime inválida retorna `runtime_unavailable`.
 
 Declare `sessions/annotate` para atualizar a própria sessão da chamada. Informe `expect_key: null` para uma sessão sem anotação ou passe a chave atual do seu namespace. Envie `annotation` para definir o valor ou `clear: true` para removê-lo. Se a chave ou o responsável não corresponder, o host retornará `annotation_conflict`.
 
@@ -407,7 +419,7 @@ Os contratos gerados dos SDKs definem esses tipos de resultado. Assim, código q
 
 ### Resultados paginados de execuções de Loops
 
-Declare `loops/executions/list`, `loops/executions/get` e `loops/executions/result` quando a extensão consultar tentativas de execução de Loops ou ler os bytes exatos indicados por `result_ref` de uma execução. Os três métodos pertencem a `loop:read` e só aceitam o perfil e o workspace da instância da extensão. O host rejeita substituições explícitas de escopo. O método `loops/executions/result` aceita `workspace_id`, `run_id`, `execution_id`, `offset` em bytes e `limit` (até `65536`). Retorna `LoopExecutionResultResponse` com `data_base64`, `offset`, `next_offset`, `eof` e `total_bytes`. Para texto UTF-8, reúna os bytes antes de decodificá-los. Chamadas aos métodos descontinuados `tasks/*` retornam `host_api_retired`.
+Declare `loops/executions/list`, `loops/executions/get` e `loops/executions/result` quando a extensão consultar tentativas de execução de Loops ou ler os bytes exatos do resultado de uma execução (`has_result: true`). Os três métodos pertencem a `loop:read` e só aceitam o perfil e o workspace da instância da extensão. O host rejeita substituições explícitas de escopo. O método `loops/executions/result` aceita `workspace_id`, `run_id`, `execution_id`, `offset` em bytes e `limit` (até `65536`). Retorna `LoopExecutionResultResponse` com `data_base64`, `offset`, `next_offset`, `eof` e `total_bytes`. Para texto UTF-8, reúna os bytes antes de decodificá-los. Chamadas aos métodos descontinuados `tasks/*` retornam `host_api_retired`.
 
 ### Leia a conversa de uma sessão
 
@@ -762,6 +774,29 @@ O campo `assignee` exige que o login do GitHub indicado esteja entre os respons�
 
 A primeira consulta bem-sucedida registra o maior número de issue aberta e não retorna as issues existentes. Para incluir na primeira consulta as issues abertas criadas em um intervalo recente, defina `backfill` como uma duração não negativa, por exemplo, `"24h"`. As consultas seguintes retornam as issues abertas com número acima do limite salvo em `max_number`. As mais antigas vêm primeiro, até o limite de itens solicitado. O indicador `more: true` deixa as issues restantes para a próxima consulta. Issues excluídas pelos filtros também avançam o limite salvo. A fonte exclui pull requests e issues fechadas antes da coleta. Ela acompanha a criação de issues e ignora edições e reaberturas de issues antigas.
 
+A fonte usa o horário da primeira resposta do GitHub para definir o filtro da próxima leitura.
+Ela considera a duração da solicitação e mantém o filtro atual até ler todas as páginas.
+Se o GitHub omitir uma data válida, a fonte mantém o filtro anterior.
+A fonte compara os números das issues com o valor do início da leitura.
+Uma issue transferida com número alto não oculta as páginas seguintes.
+
+A fonte lê o corpo apenas das issues que atendem aos filtros do lote atual.
+Defina `with.body_concurrency` como um inteiro de 1 a 25 para limitar as solicitações simultâneas de corpos de issues.
+O padrão é 4 solicitações. Cada solicitação lê até dois corpos.
+
 Cada item tem a chave `owner/repo#number`, título, URL e um resumo da descrição com até 400 caracteres. O limite de bytes para resumos da consulta também se aplica. Os atributos incluem `number`, `author`, `labels`, `body_excerpt` (até 400 caracteres) e `linked_open_prs`. Cada pull request vinculado inclui `number`, `title`, `url` e `closes`. Referências que fecham a issue definem o último campo como `true`. Outras referências cruzadas o definem como `false`. A lista contém apenas pull requests abertos, sem URLs repetidas. Para cada issue, a fonte lê até cinco referências de fechamento e dez eventos de referência cruzada na linha do tempo. Por isso, a lista pode omitir alguns pull requests.
 
 A autenticação segue a mesma ordem do provider de forge. Usa primeiro o `GITHUB_TOKEN` vinculado e depois `gh auth token`. Se faltar o login, a fonte retorna `source_credential_absent` e sugere `gh auth login`. HTTP 401 resulta em `source_credential_expired` e os limites de requisições do GitHub resultam em `source_rate_limited`. Uma falha de consulta preserva o limite salvo. O estado da fonte pertence a cada instância de agente. O provider não mantém um cursor local e uma simulação não consome issues.
+
+## Sessões de veredito
+
+Use `sessions/verdict` para um turno isolado do modelo, como a revisão de uma proposta de texto.
+Solicite [`sessions:verdict`](/docs/extensions/permissions) separadamente de `sessions:write`. O limite de permissões do marketplace exclui `session.verdict`.
+
+Envie `agent` e `prompt`. Use `max_tokens` para limitar os tokens e `timeout_ms` para limitar a duração.
+O prazo padrão é de 600.000 ms. O máximo é de 1.800.000 ms.
+Se informar `invocation_id`, use uma chamada ativa da sua extensão.
+
+O turno consome tokens do provedor e usa `deny-all`. Leia `status` e `stop_reason` antes de usar `text`.
+Confira `tokens_reported` antes de usar a contagem. O host para e arquiva a sessão após o turno.
+Consulte `stop_error` e `archive_error` se houver falha nessa etapa.

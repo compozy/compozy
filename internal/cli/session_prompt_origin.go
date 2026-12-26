@@ -13,7 +13,7 @@ const (
 	fromSessionFlagName = "from-session"
 	// fromSessionAuto acts as the managed session the CLI runs in (its daemon-issued environment).
 	fromSessionAuto = "auto"
-	// fromSessionNone acts as the operator. It is the default this release.
+	// fromSessionNone acts as the operator. It remains the default for prompts.
 	fromSessionNone = "none"
 )
 
@@ -22,11 +22,6 @@ const (
 // silently for existing scripts.
 const fromSessionHint = "Hint: this prompt is sent as operator input. Pass --from-session auto to send it as " +
 	"this session (%s) so the receiver sees the sender and can reply; that becomes the default in a later release."
-
-// creatorSessionHint tells the same caller how to record this session as the creator of a new session.
-const creatorSessionHint = "Hint: this session is created as the operator. Pass --from-session auto to record " +
-	"this session (%s) as its creator. The default changes to auto in v0.8.21. " +
-	"Use --from-session none to keep the operator."
 
 type sessionPromptAsClient interface {
 	SendSessionPromptAs(

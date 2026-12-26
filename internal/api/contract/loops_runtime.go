@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+
+	"github.com/compozy/compozy/internal/loop/dsl"
 )
 
 // LoopRuntimeValidationItemPayload is one deterministic runtime preflight diagnostic.
@@ -31,7 +33,7 @@ func (s *LoopRuntimeSpec) UnmarshalJSON(data []byte) error {
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&decoded); err != nil {
 		return fmt.Errorf(
-			"decode runtime: %w; see MIGRATION_GUIDE.md#per-task-runtime-selection",
+			"decode runtime: %w; see "+dsl.RuntimeSelectionDocsURL,
 			err,
 		)
 	}

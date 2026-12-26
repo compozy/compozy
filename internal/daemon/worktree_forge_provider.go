@@ -41,6 +41,7 @@ func (p daemonExtensionForgeProvider) Capabilities(
 		RequestNoun: response.RequestNoun, OpenActionLabel: response.OpenActionLabel,
 		ViewActionLabel: response.ViewActionLabel, SupportsDraft: response.SupportsDraft,
 		CompareURLTemplate: response.CompareURLTemplate, CredentialSource: response.CredentialSource,
+		BaseRepository: response.BaseRepository, HeadOwner: response.HeadOwner,
 		DefaultBranch: response.DefaultBranch, TemplatePaths: append([]string(nil), response.TemplatePaths...),
 	}, nil
 }
@@ -60,6 +61,10 @@ func (p daemonExtensionForgeProvider) Status(
 	if err != nil {
 		return nil, mapForgeRuntimeError(err)
 	}
+	canonical, err := observedSessionOrigin(request, response)
+	if err != nil {
+		return nil, worktree.NewForgeFailure(worktree.ErrForge, "pr_identity_changed", err)
+	}
 	var checks *worktree.ForgeChecks
 	if response.Checks != nil {
 		checks = &worktree.ForgeChecks{
@@ -71,6 +76,7 @@ func (p daemonExtensionForgeProvider) Status(
 		}
 	}
 	return &worktree.ForgeStatus{
+		CanonicalOrigin:    canonical,
 		Checks:             checks,
 		Reviews:            forgeReviews(response.Reviews),
 		ReviewsUnavailable: response.ReviewsUnavailable,
@@ -122,17 +128,7 @@ func (p daemonExtensionForgeProvider) CreatePR(
 	if err != nil {
 		return nil, err
 	}
-	response, err := runtime.ForgeCreatePR(ctx, extensioncontract.ForgePRCreateRequest{
-		RemoteURLs: append(
-			[]string(nil),
-			request.RemoteURLs...),
-		Head:    request.Head,
-		Base:    request.Base,
-		HeadSHA: request.HeadSHA,
-		Title:   request.Title,
-		Body:    request.Body,
-		Draft:   request.Draft,
-	})
+	response, err := runtime.ForgeCreatePR(ctx, request)
 	if err != nil {
 		return nil, mapForgeRuntimeError(err)
 	}

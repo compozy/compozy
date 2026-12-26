@@ -7,9 +7,8 @@ description: O arquivo opcional SOUL.md descreve a persona do agente. O CompozyO
 
 <OperatorNote>
   `SOUL.md` define apenas a persona. Ele não pode definir provider, comando, modelo, ferramentas,
-  capacidades, servidores MCP, hooks, permissões, tarefas, concessões de execução ou comportamento
-  do agendador. Essas definições pertencem a `AGENT.md`, às capacidades, a `config.toml` e ao
-  runtime.
+  capacidades, servidores MCP, hooks, permissões, execuções de Loops, concessões ou comportamento do
+  agendador. Essas definições pertencem a `AGENT.md`, às capacidades, a `config.toml` e ao runtime.
 </OperatorNote>
 
 ## Onde fica o SOUL.md
@@ -72,7 +71,7 @@ A versão v0.6.1 não aceita mais a chave de memória no frontmatter. Remova-a d
 | `name`, `provider`, `command`, `model`                                   | `AGENT.md`                              |
 | `tools`, `toolsets`, `deny_tools`, `permissions`, `mcp_servers`, `hooks` | `AGENT.md` ou `config.toml`             |
 | `capabilities`                                                           | `capabilities.toml` ou `capabilities/*` |
-| `tasks`, `task_runs`, `scheduler`, `lease`                               | APIs de tarefas do runtime              |
+| `tasks`, `task_runs`, `scheduler`, `lease`                               | O runtime (Loops e agendador)           |
 | `heartbeat`                                                              | `HEARTBEAT.md` e `[agents.heartbeat]`   |
 | `spawn`, `env`, `config`                                                 | Configuração do runtime                 |
 
@@ -81,30 +80,29 @@ Um arquivo `SOUL.md` com qualquer um desses campos é inválido. O agente afetad
 ## Ciclo de vida
 
 1. **Início da sessão.** O CompozyOS localiza `SOUL.md` uma vez, valida o arquivo com a configuração atual de `[agents.soul]`, calcula o digest canônico e grava uma cópia imutável em `agent_soul_snapshots`. O registro da sessão armazena `soul_snapshot_id` e `soul_digest`.
-2. **Montagem do prompt.** Quando `enabled=true`, o CompozyOS insere um bloco `Agent Soul` de tamanho limitado após o prompt de sistema de `AGENT.md` e antes do contexto de situação e tarefa do runtime.
+2. **Montagem do prompt.** Quando `enabled=true`, o CompozyOS insere um bloco `Agent Soul` de tamanho limitado após o prompt de sistema de `AGENT.md` e antes do contexto de situação do runtime.
 3. **`/agent/context`.** Uma versão compacta (`enabled`, `present`, `digest`, `source_path`, `role`, `truncated`, `snapshot_id`) aparece em `AgentContextPayload.soul`. O contexto compacto nunca inclui o texto integral da persona.
-4. **Atribuição de tarefa.** Para registrar a origem, `ClaimNextRun` copia os valores de `soul_snapshot_id` e `soul_digest` já carregados na sessão para `task_runs.metadata_json`. A transação de atribuição não lê `SOUL.md` do disco.
-5. **Sessões filhas.** Cada sessão filha localiza o `SOUL.md` do próprio agente de destino. A persona da sessão pai nunca se torna uma instrução de comportamento para a filha. Apenas `parent_soul_digest` fica registrado nos metadados de origem.
-6. **Atualização.** `compozy session soul refresh <session-id>` volta a localizar e processar o arquivo de uma sessão ociosa. Execuções de tarefa ativas recusam a atualização com `409 soul_conflict`.
+4. **Sessões filhas.** Cada sessão filha localiza o `SOUL.md` do próprio agente de destino. A persona da sessão pai nunca se torna uma instrução de comportamento para a filha. Apenas `parent_soul_digest` fica registrado nos metadados de origem.
+5. **Atualização.** `compozy session soul refresh <session-id>` volta a localizar e processar o arquivo de uma sessão ociosa. Uma sessão que controla uma execução de Loop ativa recusa a atualização com HTTP `409`.
 
-Editar `SOUL.md` não altera automaticamente as sessões ativas nem as tarefas em execução. Novas sessões e atribuições usam a persona válida mais recente que o sistema resolveu.
+Editar `SOUL.md` não altera automaticamente as sessões ativas. Novas sessões usam a persona válida mais recente que o sistema resolveu.
 
 ## Edição gerenciada
 
 Toda alteração em `SOUL.md` passa pelo serviço de edição gerenciada. Hooks, extensões, ferramentas, recursos, sidecars MCP e código Web não podem gravar diretamente no arquivo. Para gravar, excluir ou reverter um arquivo existente, informe `expected_digest`. Se o digest estiver desatualizado, a gravação falha sem salvar dados nem substituir parte do arquivo.
 
-| Ação            | CLI                            | HTTP                                                                   | UDS                            | API do host            |
-| --------------- | ------------------------------ | ---------------------------------------------------------------------- | ------------------------------ | ---------------------- |
-| Inspecionar     | `compozy agent soul inspect`   | `GET /api/agents/{name}/soul`                                          | `agent.soul.inspectDefinition` | `agents/soul/get`      |
-| Validar         | `compozy agent soul validate`  | `POST /api/agent/soul/validate`                                        | `agent.soul.validate`          | `agents/soul/validate` |
-| Gravar          | `compozy agent soul write`     | `PUT /api/agents/{name}/soul`                                          | `agent.soul.put`               | `agents/soul/put`      |
-| Excluir         | `compozy agent soul delete`    | `DELETE /api/agents/{name}/soul`                                       | `agent.soul.delete`            | `agents/soul/delete`   |
-| Histórico       | `compozy agent soul history`   | `GET /api/agents/{name}/soul/history`                                  | `agent.soul.history`           | `agents/soul/history`  |
-| Reverter        | `compozy agent soul rollback`  | `POST /api/agents/{name}/soul/rollback`                                | `agent.soul.rollback`          | `agents/soul/rollback` |
-| Atualizar       | `compozy session soul refresh` | `POST /api/workspaces/:workspace_id/sessions/:session_id/soul/refresh` | `session.soul.refresh`         | Não se aplica          |
-| Versão compacta | Não se aplica                  | `GET /api/agent/context`                                               | `agent.context.get`            | Não se aplica          |
+| Ação            | CLI                            | HTTP e UDS                                                             | API do host            |
+| --------------- | ------------------------------ | ---------------------------------------------------------------------- | ---------------------- |
+| Inspecionar     | `compozy agent soul inspect`   | `GET /api/agents/{name}/soul`                                          | `agents/soul/get`      |
+| Validar         | `compozy agent soul validate`  | `POST /api/agent/soul/validate`                                        | `agents/soul/validate` |
+| Gravar          | `compozy agent soul write`     | `PUT /api/agents/{name}/soul`                                          | `agents/soul/put`      |
+| Excluir         | `compozy agent soul delete`    | `DELETE /api/agents/{name}/soul`                                       | `agents/soul/delete`   |
+| Histórico       | `compozy agent soul history`   | `GET /api/agents/{name}/soul/history`                                  | `agents/soul/history`  |
+| Reverter        | `compozy agent soul rollback`  | `POST /api/agents/{name}/soul/rollback`                                | `agents/soul/rollback` |
+| Atualizar       | `compozy session soul refresh` | `POST /api/workspaces/:workspace_id/sessions/:session_id/soul/refresh` | Não se aplica          |
+| Versão compacta | Não se aplica                  | `GET /api/agent/context`                                               | Não se aplica          |
 
-O contrato de comparação e troca (CAS) exige `expected_digest` no corpo de toda requisição de alteração. O sistema ignora cabeçalhos HTTP `If-Match`. O campo no corpo mantém o mesmo contrato de CAS na CLI, em HTTP e UDS, na API do host e nos SDKs.
+O contrato de comparação e troca (CAS) exige `expected_digest` no corpo de toda requisição de alteração. O HTTP rejeita o cabeçalho `If-Match` com `soul_if_match_header_unsupported`. O campo no corpo mantém o mesmo contrato de CAS na CLI, em HTTP e UDS, na API do host e nos SDKs.
 
 ### Como criar e validar o conteúdo antes de gravar
 
@@ -133,7 +131,7 @@ A reversão segue a mesma validação e o mesmo fluxo de CAS da gravação geren
 compozy session soul refresh sess_123
 ```
 
-A atualização começa com a validação no contexto da requisição. Depois, uma etapa de gravação persistente usa `context.WithoutCancel` para garantir que a gravação da cópia e a atualização da sessão sejam atômicas. Execuções ativas retornam `409 soul_conflict`.
+A atualização começa com a validação no contexto da requisição. Depois, uma etapa de gravação persistente usa `context.WithoutCancel` para garantir que a gravação da cópia e a atualização da sessão sejam atômicas. Uma sessão que controla uma execução de Loop ativa retorna HTTP `409`.
 
 ## Diagnósticos
 

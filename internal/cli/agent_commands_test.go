@@ -30,6 +30,30 @@ import (
 func TestAgentListAndInfoCommands(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should diagnose unknown native toolsets without rejecting a retired reference", func(t *testing.T) {
+		t.Parallel()
+		deps := newWorkspaceTestDeps(
+			t,
+			&stubClient{getAgentFn: func(context.Context, string, AgentQuery) (AgentRecord, error) {
+				return AgentRecord{
+					Name:     "reviewer",
+					Toolsets: []string{"compozy__missing", "compozy__gateway", "compozy__sessions"},
+				}, nil
+			}},
+		)
+		stdout, _, err := executeRootCommand(t, deps, "agent", "info", "reviewer", "-o", "json")
+		if err != nil {
+			t.Fatalf("agent info: %v", err)
+		}
+		var agent AgentRecord
+		if err := json.Unmarshal([]byte(stdout), &agent); err != nil {
+			t.Fatalf("read agent: %v", err)
+		}
+		if len(agent.Diagnostics) != 1 || !strings.Contains(agent.Diagnostics[0].Message, "compozy__missing") {
+			t.Fatalf("agent diagnostics = %#v, want only the unknown toolset", agent.Diagnostics)
+		}
+	})
+
 	t.Run("Should list and inspect agents from the inferred workspace", func(t *testing.T) {
 		t.Parallel()
 
@@ -609,6 +633,9 @@ func TestAgentUpdateCommand(t *testing.T) {
 				if name != "coder" || request.Workspace != "ws-1" || request.ExpectedDigest != "digest-1" {
 					t.Fatalf("UpdateAgent() route/request = %q/%#v", name, request)
 				}
+				if !slices.Equal(request.Agent.RemoveMCPServers, []string{"old", "broken"}) {
+					t.Fatalf("MCP removals = %#v", request.Agent.RemoveMCPServers)
+				}
 				if len(request.Agent.MCPServers) != 1 || request.Agent.MCPServers[0].Name != "team-docs" ||
 					!request.Agent.MCPServers[0].Reference {
 					t.Fatalf("MCP reference = %#v", request.Agent.MCPServers)
@@ -635,6 +662,7 @@ func TestAgentUpdateCommand(t *testing.T) {
 			"--expected-digest", "digest-1", "--model", "new", "--prompt-file", promptPath, "-o", "json",
 			"--disable-skill", "security-audit", "--speed", "fast", "--acp-option", "context=1m",
 			"--acp-toggle", "thinking=true", "--mcp-server", " team-docs ",
+			"--remove-mcp-server", " old ", "--remove-mcp-server", "broken",
 		)
 		if err != nil || !strings.Contains(stdout, `"definition_digest": "digest-2"`) {
 			t.Fatalf("agent update = %q, %v", stdout, err)
@@ -1230,14 +1258,14 @@ func TestAgentIdentityFlags(t *testing.T) {
 			Name:       "triage",
 			Appearance: map[string]any{"version": 1, "avatar": "icon", "icon": "compass", "color": "#123456"},
 		}
-		if err := applyAgentIdentityFlags(cmd, &p, agentDefinitionFlags{avatar: "generated"}); err != nil {
+		if err := applyAgentIdentityFlags(cmd, &p, &agentDefinitionFlags{avatar: "generated"}); err != nil {
 			t.Fatal(err)
 		}
 		if p.Appearance["icon"] != nil || p.Appearance["emoji"] != nil || p.Appearance["seed"] != "triage" ||
 			p.Appearance["generation"] != 1 {
 			t.Fatalf("appearance=%v", p.Appearance)
 		}
-		overrides, err := duplicateAgentOverridesFromFlags(cmd, "copy", agentDefinitionFlags{avatar: "generated"})
+		overrides, err := duplicateAgentOverridesFromFlags(cmd, "copy", &agentDefinitionFlags{avatar: "generated"})
 		if err != nil || overrides.Appearance["seed"] != "copy" {
 			t.Fatalf("duplicate=%+v %v", overrides, err)
 		}
@@ -1252,7 +1280,7 @@ func TestAgentIdentityFlags(t *testing.T) {
 		}
 		p := contract.CreateAgentPayload{Name: "builder"}
 		if err := applyAgentIdentityFlags(
-			cmd, &p, agentDefinitionFlags{icon: "code-xml", background: "none", color: "#7c5cff"},
+			cmd, &p, &agentDefinitionFlags{icon: "code-xml", background: "none", color: "#7c5cff"},
 		); err != nil {
 			t.Fatal(err)
 		}
@@ -1264,7 +1292,7 @@ func TestAgentIdentityFlags(t *testing.T) {
 		if err := generated.ParseFlags([]string{"--appearance-avatar", "generated"}); err != nil {
 			t.Fatal(err)
 		}
-		if err := applyAgentIdentityFlags(generated, &p, agentDefinitionFlags{avatar: "generated"}); err != nil {
+		if err := applyAgentIdentityFlags(generated, &p, &agentDefinitionFlags{avatar: "generated"}); err != nil {
 			t.Fatal(err)
 		}
 		if _, kept := p.Appearance["background"]; kept || compozyconfig.ValidateAgentAppearance(p.Appearance) != nil {
@@ -1277,7 +1305,7 @@ func TestAgentIdentityFlags(t *testing.T) {
 		if err := cmd.ParseFlags([]string{"--appearance-background", "none"}); err != nil {
 			t.Fatal(err)
 		}
-		overrides, err := duplicateAgentOverridesFromFlags(cmd, "copy", agentDefinitionFlags{background: "none"})
+		overrides, err := duplicateAgentOverridesFromFlags(cmd, "copy", &agentDefinitionFlags{background: "none"})
 		if !errors.Is(err, errAppearanceBackgroundNeedsSymbol) || overrides != nil {
 			t.Fatalf("duplicate=%+v err=%v", overrides, err)
 		}
@@ -1293,7 +1321,7 @@ func TestAgentIdentityFlags(t *testing.T) {
 		}
 		f := agentDefinitionFlags{displayName: "Triage Lead", kind: "always_on", emoji: "🦊"}
 		p := contract.CreateAgentPayload{Name: "triage"}
-		if err := applyAgentIdentityFlags(cmd, &p, f); err != nil {
+		if err := applyAgentIdentityFlags(cmd, &p, &f); err != nil {
 			t.Fatal(err)
 		}
 		if p.DisplayName == nil || *p.DisplayName != "Triage Lead" || p.Kind != "always_on" ||
@@ -2587,11 +2615,11 @@ func TestAgentKindFlagAlias(t *testing.T) {
 			var err error
 			switch verb {
 			case "create":
-				_, err = createAgentRequestFromFlags(cmd, deps, client, "triage", flags)
+				_, err = createAgentRequestFromFlags(cmd, deps, client, "triage", &flags)
 			case "update":
-				_, err = updateAgentRequestFromFlags(cmd, client, "triage", "", "sha256:digest", flags)
+				_, err = updateAgentRequestFromFlags(cmd, client, "triage", "", "sha256:digest", &flags)
 			case "duplicate":
-				_, err = duplicateAgentRequestFromFlags(cmd, deps, client, "triage", "global", flags)
+				_, err = duplicateAgentRequestFromFlags(cmd, deps, client, "triage", "global", &flags)
 			}
 			if err == nil || !strings.Contains(err.Error(), "agent_kind_invalid") ||
 				!strings.Contains(err.Error(), compozyconfig.ErrAgentKindInvalid.Error()) {

@@ -162,15 +162,21 @@ func TestPublishCatalog(t *testing.T) {
 	})
 	t.Run("Should reject retired hooks and tool IDs", func(t *testing.T) {
 		t.Parallel()
-		for _, resources := range []extensionpkg.ResourcesConfig{
-			{Hooks: []extensionpkg.HookConfig{{Event: "task.needs_attention"}}},
-			{Tools: map[string]extensionpkg.ToolConfig{"old": {ID: "compozy__task_list"}}},
+		for _, tc := range []struct {
+			name      string
+			resources extensionpkg.ResourcesConfig
+			want      string
+		}{
+			{"Should identify the retired hook", extensionpkg.ResourcesConfig{Hooks: []extensionpkg.HookConfig{{Event: "task.needs_attention"}}}, `uses retired hook event "task.needs_attention"`},
+			{"Should identify the retired tool", extensionpkg.ResourcesConfig{Tools: map[string]extensionpkg.ToolConfig{"old": {ID: "compozy__task_list"}}}, `uses retired tool "compozy__task_list"`},
 		} {
-			if err := validateCurrentResources(
-				&extensionpkg.Manifest{Name: "example", Resources: resources},
-			); err == nil {
-				t.Fatalf("retired resource accepted: %+v", resources)
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				err := validateCurrentResources(&extensionpkg.Manifest{Name: "example", Resources: tc.resources})
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("validateCurrentResources() = %v, want %q", err, tc.want)
+				}
+			})
 		}
 	})
 	t.Run("Should require a new version for changed package content", func(t *testing.T) {

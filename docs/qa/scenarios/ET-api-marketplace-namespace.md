@@ -63,7 +63,7 @@ governed commit.
 
 ## Compatibility regression (#917)
 
-Using an isolated daemon stamped `0.4.0`, publish Linear with a packaged minimum of `0.5.0`
+Use the `0.7.9` daemon that supports bundled Forge inputs. Publish Linear with a minimum of `0.7.10`
 and matching digest-bound `v3/compatibility.json`. Verify HTTP and UDS browse and detail return
 `installable: false` with a reason naming the required version, and CLI `marketplace info` succeeds
 with the same blocked entry. Web must retain the detail view, show Blocked with that reason, and expose no Install action.

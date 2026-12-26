@@ -6377,6 +6377,48 @@ func TestManagerBoardCatalog(t *testing.T) {
 			t.Fatalf("undo=%+v", items)
 		}
 	})
+	t.Run("Should retain nested GitLab namespaces when linking and displaying a merge request", func(t *testing.T) {
+		t.Parallel()
+		const (
+			parent = "gitlab.com/team/platform"
+			repo   = parent + "/pulls/123/project"
+			mr     = "https://" + repo + "/-/merge_requests/7"
+		)
+		for _, raw := range []string{mr, mr + "/diffs?view=parallel#note"} {
+			if n, err := WorkCandidateNumber(raw, repo); err != nil || n != 7 {
+				t.Fatalf("number for %q = %d, error = %v", raw, n, err)
+			}
+			if _, err := WorkCandidateNumber(raw, parent); !errors.Is(err, ErrLinkedWorkRepository) {
+				t.Fatalf("namespace prefix accepted for %q, error = %v", raw, err)
+			}
+		}
+		ctx := t.Context()
+		manager := newWorkspaceSessionReadFixture(t, 1, 1)
+		reader := &linkedCandidateQueryReader{candidate: WorkCandidate{
+			Repository: repo, HeadRepository: repo, Branch: "topic", PRNumber: 7, URL: mr,
+		}}
+		reader.repositories = map[string]string{"ws-read-00": repo}
+		reader.views = map[BranchKey]PullRequestView{
+			{WorkspaceID: "ws-read-00", Branch: "topic", OriginOnly: true}: {
+				Lookup:      PullRequestLookup{State: LookupOK},
+				PullRequest: &PullRequest{Number: 7, URL: mr, State: PullRequestOpen},
+			},
+		}
+		manager.ConfigurePullRequests(reader, manager.sessionCatalog.(*globaldb.GlobalDB))
+		if err := manager.LinkSessionWork(ctx, "sess-read-000", store.SessionWorkLink{PRNumber: 7}, false); err != nil {
+			t.Fatal(err)
+		}
+		info, err := manager.Status(ctx, "sess-read-000")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := manager.SessionLinkedWork(ctx, []*Info{info})
+		view := got[info.ID]
+		if err != nil || !view.DirectOpen || len(view.Items) != 1 || view.Items[0].Repository != repo ||
+			view.Items[0].PullRequest == nil || view.Items[0].PullRequest.URL != mr || view.Items[0].PRNumber != 7 {
+			t.Fatalf("saved merge request = %+v, error = %v", view, err)
+		}
+	})
 	// Invariant: branch status follows the latest manually selected PR; foreign heads cannot be linked.
 	t.Run("Should reject fork PRs and replace the selected branch PR", func(t *testing.T) {
 		t.Parallel()
@@ -6404,7 +6446,50 @@ func TestManagerBoardCatalog(t *testing.T) {
 		) {
 			t.Fatalf("fork error=%v", err)
 		}
+		reader.candidate.HeadRepository = reader.candidate.Repository
+		reader.candidate.URL = "https://example.com/parent/b/pull/17"
+		byNumber := store.SessionWorkLink{PRNumber: link.PRNumber}
+		if err := manager.LinkSessionWork(
+			t.Context(),
+			"sess-read-000",
+			byNumber,
+			false,
+		); !errors.Is(
+			err,
+			ErrLinkedWorkRepository,
+		) {
+			t.Fatalf("accepted same-head PR from another base: %v", err)
+		}
+		reader.candidate.URL = "https://example.com/a/b/pull/18"
+		if err := manager.LinkSessionWork(
+			t.Context(),
+			"sess-read-000",
+			byNumber,
+			false,
+		); !errors.Is(
+			err,
+			ErrLinkedWorkInvalid,
+		) {
+			t.Fatalf("accepted a different PR number in the URL: %v", err)
+		}
+		got, err := catalog.SessionWorkLinks(t.Context(), []string{"sess-read-000"})
+		if err != nil || len(got["sess-read-000"]) != 0 {
+			t.Fatalf("rejected number changed links = %+v, error = %v", got, err)
+		}
+		reader.candidate.CanonicalOrigin = "example.com/a/renamed"
+		reader.candidate.HeadRepository = reader.candidate.CanonicalOrigin
+		reader.candidate.URL = "https://example.com/a/renamed/pull/17"
+		if err := manager.LinkSessionWork(t.Context(), "sess-read-000", byNumber, false); err != nil {
+			t.Fatalf("confirmed rename refused: %v", err)
+		}
+		got, err = catalog.SessionWorkLinks(t.Context(), []string{"sess-read-000"})
+		if err != nil || len(got["sess-read-000"]) != 1 ||
+			got["sess-read-000"][0].Repository != reader.candidate.Repository {
+			t.Fatalf("rename changed the project key = %+v, error = %v", got, err)
+		}
+		reader.candidate.CanonicalOrigin = ""
 		reader.candidate.HeadRepository = ""
+		reader.candidate.URL = ""
 		if err := manager.LinkSessionWork(t.Context(), "sess-read-000", link, false); err != nil {
 			t.Fatal(err)
 		}
@@ -6413,7 +6498,7 @@ func TestManagerBoardCatalog(t *testing.T) {
 		if err := manager.LinkSessionWork(t.Context(), "sess-read-000", link, false); err != nil {
 			t.Fatal(err)
 		}
-		got, err := catalog.SessionWorkLinks(t.Context(), []string{"sess-read-000"})
+		got, err = catalog.SessionWorkLinks(t.Context(), []string{"sess-read-000"})
 		if err != nil || len(got["sess-read-000"]) != 1 || got["sess-read-000"][0].PRNumber != 18 {
 			t.Fatalf("links=%+v err=%v", got, err)
 		}
@@ -6695,7 +6780,7 @@ func TestManagerBoardCatalog(t *testing.T) {
 		reader := &displayPullRequestQueryReader{
 			repositories: map[string]string{"ws-read-00": repo},
 			views: map[BranchKey]PullRequestView{
-				{"ws-read-00", "removed"}: {
+				{WorkspaceID: "ws-read-00", Branch: "removed"}: {
 					Lookup: PullRequestLookup{State: LookupOK},
 					PullRequest: &PullRequest{
 						Number: 42,
@@ -6747,8 +6832,9 @@ func TestManagerBoardCatalog(t *testing.T) {
 		for _, key := range reader.requested {
 			got[key] = true
 		}
-		if len(got) != 3 || !got[BranchKey{"ws-read-00", "own"}] || !got[BranchKey{"ws-read-00", "child"}] ||
-			!got[BranchKey{"ws-read-00", "main"}] {
+		if len(got) != 3 || !got[BranchKey{WorkspaceID: "ws-read-00", Branch: "own"}] ||
+			!got[BranchKey{WorkspaceID: "ws-read-00", Branch: "child"}] ||
+			!got[BranchKey{WorkspaceID: "ws-read-00", Branch: "main"}] {
 			t.Fatalf("displayed refresh=%v", got)
 		}
 	})
@@ -7374,7 +7460,9 @@ func TestUnlinkRolledUpWork(t *testing.T) {
 		reader := &pullRequestQueryReader{
 			repositories: map[string]string{"ws-read-00": repo},
 			views: map[BranchKey]PullRequestView{
-				{"ws-read-00", "child-work"}: {PullRequest: &PullRequest{Number: 9, State: PullRequestOpen}},
+				{WorkspaceID: "ws-read-00", Branch: "child-work"}: {
+					PullRequest: &PullRequest{Number: 9, State: PullRequestOpen},
+				},
 			},
 		}
 		branches := &linkedWorkQueryStore{
@@ -7444,7 +7532,8 @@ func TestRefreshSessionWorkLink(t *testing.T) {
 		if err := manager.RefreshSessionWorkLink(t.Context(), link.SessionID, repo, "topic"); err != nil {
 			t.Fatal(err)
 		}
-		if want := (BranchKey{"ws-read-00", "topic"}); len(reader.refreshed) != 1 || reader.refreshed[0] != want {
+		want := BranchKey{WorkspaceID: "ws-read-00", Branch: "topic"}
+		if len(reader.refreshed) != 1 || reader.refreshed[0] != want {
 			t.Fatalf("refreshed=%v want %v", reader.refreshed, want)
 		}
 	})
@@ -7452,6 +7541,20 @@ func TestRefreshSessionWorkLink(t *testing.T) {
 		err := manager.RefreshSessionWorkLink(t.Context(), link.SessionID, repo, "elsewhere")
 		if !errors.Is(err, ErrLinkedWorkInvalid) || len(reader.refreshed) != 1 {
 			t.Fatalf("err=%v refreshed=%v", err, reader.refreshed)
+		}
+	})
+	t.Run("Should refresh only the origin when a link has a PR number", func(t *testing.T) {
+		link.PRNumber = 42
+		if err := catalog.SaveSessionWorkLink(t.Context(), link, false); err != nil {
+			t.Fatal(err)
+		}
+		calls := len(reader.refreshed)
+		if err := manager.RefreshSessionWorkLink(t.Context(), link.SessionID, repo, link.Branch); err != nil {
+			t.Fatal(err)
+		}
+		want := BranchKey{WorkspaceID: link.WorkspaceID, Branch: link.Branch, OriginOnly: true}
+		if !slices.Equal(reader.refreshed[calls:], []BranchKey{want}) {
+			t.Fatalf("numbered refresh = %+v, want %+v", reader.refreshed[calls:], want)
 		}
 	})
 }
@@ -7746,7 +7849,7 @@ func TestSessionLinkedWorkProjection(t *testing.T) {
 			if c.view.PullRequest != nil {
 				c.view.PullRequest.Number = i + 1
 			}
-			reader.views[BranchKey{"ws", c.name}] = c.view
+			reader.views[BranchKey{WorkspaceID: "ws", Branch: c.name}] = c.view
 			branches.links["root"] = append(
 				branches.links["root"],
 				store.SessionWorkLink{Repository: "example.com/a/b", Branch: c.name},
@@ -7770,6 +7873,42 @@ func TestSessionLinkedWorkProjection(t *testing.T) {
 			if linkedWorkUrgency(view.Items[i-1]) > linkedWorkUrgency(view.Items[i]) {
 				t.Fatalf("items out of order: %+v", view.Items)
 			}
+		}
+	})
+
+	t.Run("Should display the origin PR beside a same-number parent PR on the same branch", func(t *testing.T) {
+		t.Parallel()
+		const repo = "github.com/alice/project"
+		const originURL = "https://" + repo + "/pull/42"
+		const parentURL = "https://github.com/acme/project/pull/42"
+		branch := BranchKey{WorkspaceID: "ws", Branch: "topic"}
+		origin := branch
+		origin.OriginOnly = true
+		reader := &displayPullRequestQueryReader{
+			repositories: map[string]string{"ws": repo},
+			views: map[BranchKey]PullRequestView{
+				branch: {PullRequest: &PullRequest{Number: 42, URL: parentURL, State: PullRequestClosed}},
+				origin: {PullRequest: &PullRequest{Number: 42, URL: originURL, State: PullRequestOpen}},
+			},
+		}
+		branches := &linkedWorkQueryStore{
+			links: map[string][]store.SessionWorkLink{
+				"root": {{Repository: repo, Branch: "topic", PRNumber: 42, Provenance: "user"}},
+			},
+		}
+		branches.values = map[string]string{"root": "topic"}
+		manager := &Manager{}
+		manager.ConfigurePullRequests(reader, branches)
+		prs, work, err := manager.SessionDisplayedPullRequestsAndLinkedWork(
+			t.Context(), []*Info{{ID: "root", WorkspaceID: "ws"}},
+		)
+		linked := work["root"]
+		if err != nil || prs["root"].PullRequest == nil || prs["root"].PullRequest.URL != parentURL ||
+			!linked.DirectOpen || len(linked.Items) != 1 || linked.Items[0].PullRequest == nil ||
+			linked.Items[0].PullRequest.URL != originURL || linked.Items[0].Repository != repo ||
+			len(reader.requested) != 2 || !slices.Contains(reader.requested, origin) ||
+			!slices.Contains(reader.requested, branch) {
+			t.Fatalf("branch = %+v, linked = %+v, requests = %v, %v", prs, work, reader.requested, err)
 		}
 	})
 
@@ -7797,6 +7936,37 @@ func TestSessionLinkedWorkProjection(t *testing.T) {
 		if view.Summary.Total != 1 || !view.DirectOpen || view.Items[0].SourceSessionID != "" || reader.calls != 1 {
 			t.Fatalf("projection=%+v reads=%d", view, reader.calls)
 		}
+		reader.views = map[BranchKey]PullRequestView{
+			{WorkspaceID: "ws", Branch: "direct", OriginOnly: true}: {
+				PullRequest: &PullRequest{
+					Number: 42,
+					State:  PullRequestOpen,
+					URL:    "https://example.com/parent/b/pull/42",
+				},
+				Lookup: PullRequestLookup{State: LookupOK},
+			},
+		}
+		got, err = manager.SessionLinkedWork(t.Context(), infos)
+		view = got["root"]
+		if err != nil || view.DirectOpen || view.Summary.Total != 1 ||
+			view.Items[0].PullRequest != nil || view.Items[0].Lookup.Cause != "pr_identity_changed" {
+			t.Fatalf("wrong base for saved PR = %+v, error = %v", view, err)
+		}
+		reader.views[BranchKey{WorkspaceID: "ws", Branch: "direct", OriginOnly: true}] = PullRequestView{
+			CanonicalOrigin: "example.com/a/renamed",
+			PullRequest: &PullRequest{
+				Number: 42, State: PullRequestOpen, URL: "https://example.com/a/renamed/pull/42",
+				Checks: PullRequestChecks{State: ChecksPassing, Passed: 3},
+			},
+			Lookup: PullRequestLookup{State: LookupOK},
+		}
+		got, err = manager.SessionLinkedWork(t.Context(), infos)
+		view = got["root"]
+		if err != nil || !view.DirectOpen || view.Summary.Total != 1 || view.Items[0].Repository != "example.com/a/b" ||
+			view.Items[0].PullRequest == nil || view.Items[0].PullRequest.Checks.Passed != 3 {
+			t.Fatalf("confirmed rename lost saved PR details = %+v, error = %v", view, err)
+		}
+		reader.views = nil
 		branches.links["root"][0].Unlinked = true
 		got, err = manager.SessionLinkedWork(t.Context(), infos)
 		if err != nil {

@@ -21,15 +21,17 @@ export type { ServerInput };
 export function useAgentMCPAddDialog({
   agent,
   additions,
+  removals = [],
   workspaceId,
   onSave,
   onClose,
 }: {
   agent: AgentPayload;
   additions: ServerInput[];
+  removals?: string[];
   workspaceId?: string | null;
   /** Receives the full next staged list: picker toggles plus any server created here. */
-  onSave: (additions: ServerInput[]) => void;
+  onSave: (additions: ServerInput[], removals?: string[]) => void;
   onClose: () => void;
 }) {
   const locale = useLocale();
@@ -48,6 +50,14 @@ export function useAgentMCPAddDialog({
   );
   const vault = useQuery(vaultSecretsListOptions({ namespace: "mcp" }));
   const saved = new Set((agent.mcp_servers ?? []).map(server => server.name));
+  const selection = { ...Object.fromEntries(removals.map(name => [name, false])), ...overrides };
+  const saveSelection = (next: ServerInput[]) => {
+    if (!agent.can_remove_mcp_servers || agent.package_owned) return onSave(next);
+    onSave(
+      next,
+      [...saved].filter(name => selection[name] === false)
+    );
+  };
   const pickedAdditions = () => nextAgentMCPAdditions(additions, overrides, saved);
   // Taken names are what Save would keep: saved servers plus the picks still checked. A staged
   // name the person unchecked is free again.
@@ -57,7 +67,7 @@ export function useAgentMCPAddDialog({
       entries: servers.data?.mcp_servers ?? [],
       agent,
       additions,
-      overrides,
+      overrides: selection,
     },
     locale
   );
@@ -117,8 +127,8 @@ export function useAgentMCPAddDialog({
     headerError,
     headerErrors,
     agent,
-    onSave: () => onSave(pickedAdditions()),
-    onCreate: (server: ServerInput) => onSave([...pickedAdditions(), server]),
+    onSave: () => saveSelection(pickedAdditions()),
+    onCreate: (server: ServerInput) => saveSelection([...pickedAdditions(), server]),
     onClose,
   };
 }

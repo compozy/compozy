@@ -297,12 +297,14 @@ type Facts struct {
 	Stories int
 	Tests   TestCount
 	// TestsKnown is false when _tests.md is missing or could not be read. Tests is then not a count.
-	TestsKnown bool
-	Slices     []Slice
-	PlanOK     bool // False when _slices.md is missing or could not be read completely.
-	ADRs       []ADR
-	Files      []File
-	Unlinked   int // Tests that no slice names.
+	TestsKnown        bool
+	Slices            []Slice
+	PlanOK            bool // False when _slices.md is missing or could not be read completely.
+	ADRs              []ADR
+	Files             []File
+	Unlinked          int // Tests that no slice names.
+	UnlinkedIDs       []string
+	MissingTestSlices []string
 }
 
 // TestCount counts test cases by layer.

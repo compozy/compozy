@@ -151,6 +151,16 @@ func TestAllowedToolsOverridePolicyHelpers(t *testing.T) {
 		}
 	})
 
+	t.Run("Should start with no delegated tools for retired gateway and coordination toolsets", func(t *testing.T) {
+		t.Parallel()
+		delegated, err := concreteDelegationTools(compozyconfig.ResolvedAgent{
+			Toolsets: []string{"compozy__gateway", "compozy__coordination"},
+		}, catalog, []toolspkg.ToolID{toolspkg.ToolIDSessionList})
+		if err != nil || len(delegated) != 0 {
+			t.Fatalf("delegated tools = %v, %v, want empty list and no error", delegated, err)
+		}
+	})
+
 	t.Run("Should reject invalid agent toolsets", func(t *testing.T) {
 		t.Parallel()
 

@@ -117,19 +117,23 @@ Use an isolated lab with two managed worktrees and a user that is not root.
 
 ## Interrupted shared child checkout
 
-QA impact 2026-12-21 (`swarm-cow-checkouts`, QA-001): steps 1 to 4 passed on 2026-12-21.
-The front matter stays `untested`, because this walk did not repeat the other legs. Earlier evidence stays valid for
-those legs.
+The 2026-12-21 result describes the earlier rollback policy. The current recovery steps require a new walk.
 
 Use macOS with APFS, an isolated lab and a repository with at least 25,000 tracked files.
 
 1. Record `git worktree list --porcelain`, the branches and the lead's `git status --porcelain`.
 2. Add an `own` Swarm member. While the new checkout shows `locked initializing`, kill the lab daemon process.
    Verify that a partial checkout exists on disk. If the add completed first, repeat with a new name.
-3. Restart the lab daemon. Expect the partial checkout, its Git registration and its new branch to be gone.
-   Expect the record to be `failed`. Expect the lead's checkout, status and other worktrees to be unchanged.
-4. Add the member with a new name and a new `request_id`. Expect a complete checkout with an empty Git status.
-   A retry with the original `request_id` is outside this walk. Issue #2430 tracks that refusal.
+3. Record the checkout path, branch, commit and Git status. Include untracked and ignored files.
+4. Restart the lab daemon. Verify the lead's checkout and other worktrees are unchanged.
+5. For a clean locked checkout, verify recovery removes the checkout, registration and new branch. Expect a `failed` record.
+6. Repeat with tracked deletions and untracked files in the locked checkout. Expect a ready daemon and a `pending` record.
+7. Run `compozy worktree inspect <id> --workspace . -o json`. Verify the original path, branch, `created_head` and `pending_phase: checkout`.
+8. Verify cancellation, retry and guarded discard keep the files, lock, branch and ID. Expect no child session.
+9. Repeat with an unreadable index or Git pointer. Verify startup preserves the pending reservation, checkout, registration and branch.
+10. Preserve a separate backup. Have the repository owner reconcile the files and index with the recorded commit.
+11. Verify clean status, including ignored files. Retry the original request. Verify the child uses its original ID and commit.
+12. Repeat with a repaired checkout that Git completed and unlocked. Verify retry registers the same directory without replacing it.
 
 ### Result 2026-12-21
 
@@ -149,3 +153,24 @@ Existing behavior outside this change: the interrupted member stays in the Swarm
 `remove --delete-branch` must keep `trunk` with the reason `default_branch` and must delete a merged feature
 branch. Delete the symbolic reference `refs/remotes/upstream/HEAD` and repeat. The deletion must fail with
 `delete_failed`, and `detail` must give the `git remote set-head` command.
+
+## Interrupted member checkout
+
+1. Stop the daemon during creation of a member checkout. Start the daemon again.
+2. Commit on the lead branch and retry the same member. Verify the original base commit.
+3. Repeat without a retry. Verify that recovery releases the slot after a safe rollback.
+4. Repeat with a new commit on the member branch. Verify that recovery keeps the branch and reports the incomplete rollback.
+5. Stop the daemon after Git releases the initialization lock and before the daemon records the copy phase.
+6. Restart the daemon. Verify the same clean checkout is `ready` with `setup_state=failed` and no rollback error.
+7. Retry the same member. Verify the original checkout and commit. Repeat with guarded discard before session acceptance.
+8. Repeat with an untracked file or detached HEAD. Verify the checkout stays pending and the retry preserves it.
+
+## Verify the checkout before recovery
+
+1. Retry a child named `topic` after its base `origin/topic` advances.
+2. Verify the checkout retains its original commit and tracks `origin/topic`.
+3. Repeat with another branch name. Verify the child has no upstream.
+4. Use a disposable checkout whose `core.worktree` points to a different directory. Keep a local edit in the checkout.
+5. Restart the daemon. Verify retry and discard preserve the file, branch and reservation.
+6. Repeat after Git releases the initialization lock. Verify the daemon keeps the pending reservation until the owner corrects the setting.
+7. Repeat with a clean directory named with one space. Verify recovery preserves the edit even when Git reports clean status.

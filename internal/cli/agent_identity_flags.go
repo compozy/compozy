@@ -56,7 +56,7 @@ var errAppearanceBackgroundNeedsSymbol = cliErrorf(
 	"--appearance-background applies to an icon or emoji; pass --appearance-icon or --appearance-emoji with it",
 )
 
-func applyAgentIdentityFlags(cmd *cobra.Command, p *contract.CreateAgentPayload, f agentDefinitionFlags) error {
+func applyAgentIdentityFlags(cmd *cobra.Command, p *contract.CreateAgentPayload, f *agentDefinitionFlags) error {
 	if cmd.Flags().Changed("display-name") {
 		p.DisplayName = new(f.displayName)
 	}

@@ -31,7 +31,9 @@ Use the site's dark theme at 320 × 800 and 2560 × 1440.
 10. Open a bundled extension, an official extension, and a third-party plugin. Preserve publisher text and installation commands.
 11. Open the changelog and its feed. Check localized dates and links. Compare release text with the published source.
 12. Open an unknown route. Check the error heading and both recovery links.
-13. Repeat with the other language. Check canonical URLs, alternate links, social images, the sitemap, and Markdown exports.
+13. On the landing page, pause each product frame. Check the active image description in both languages.
+14. Compare the Marketplace and landing captures with their descriptions. Confirm that inactive images stay hidden from screen readers.
+15. Repeat with the other language. Check canonical URLs, alternate links, social images, the sitemap, and Markdown exports.
 
 Check for clipped text, horizontal page overflow, hydration errors, and search results from the other language.
 Record failures with the full URL, viewport, browser language, and screenshot.

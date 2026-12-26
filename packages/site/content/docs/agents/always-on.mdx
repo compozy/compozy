@@ -1,0 +1,68 @@
+---
+title: "Always-on agents"
+description: "Create an agent that checks for changes, sends reports and waits for you to select a proposal."
+---
+
+|            | On-demand agent                            | Always-on agent                                        |
+| ---------- | ------------------------------------------ | ------------------------------------------------------ |
+| Start      | Start a new session for each conversation. | Create an instance for a project or the User scope.    |
+| Continuity | Return to the session you chose.           | Return to the main session of that instance.           |
+| Schedule   | Send a prompt or use an automation.        | Add check-ins that can run while the daemon is active. |
+
+## Create an instance
+
+1. Select the project where the agent will work.
+2. Open **Agents → New agent** and select **Always-on**.
+3. Give the agent a name, select its provider and enter instructions.
+4. Review the permissions and select **Create agent**.
+5. Open the main session and send a test prompt.
+
+You select the kind when you create the [definition](/docs/agents/definitions#identity-and-kind).
+For an existing definition with `kind: always_on`, create the instance from the CLI.
+Replace `triage` and `my-project` with your agent and project names.
+
+```bash
+compozy agent instance create triage --workspace my-project
+compozy agent instance show triage --workspace my-project -o json
+```
+
+Use `--global` instead of `--workspace` for the User scope. See the [instance commands](/docs/cli/agent/instance).
+
+## Return to the main session
+
+One instance has one current main session. The agent receives a reminder as context use approaches the configured threshold.
+A high percentage alone does not start another session.
+If the provider refuses more context, the daemon can rotate the main session.
+A running Goal, a monitor or queued input can delay rotation. Start new [Goals](/docs/loops/goals) in another session.
+
+## Schedule a check-in
+
+1. Set the interval, time zone and [active days](/docs/agents/heartbeat#select-active-weekdays).
+2. Choose a [source](/docs/agents/heartbeat#check-in-sources), such as [new GitHub issues](/docs/guides/watch-new-github-issues) or an approved script.
+3. For Linear, configure [read access](/docs/agents/heartbeat#let-a-check-in-search-linear). To respond to events, use [automation triggers](/docs/automation/events).
+4. [Preview the required reads](/docs/agents/heartbeat#verify-a-read-before-you-schedule-a-check) before you enable regular checks.
+
+An empty or unchanged digest starts no model turn. A model can consume tokens even when it returns no proposal.
+The main session sets the [permission ceiling](/docs/agents/heartbeat#check-in-tools-and-authority) for the check.
+
+## Read reports and choose work
+
+Open **While you were away** in the main session. Read the evidence before you pick, snooze or dismiss a proposal.
+A pick queues a prompt with the existing permissions. Automatic picks require approval of the exact action configuration.
+The default limit is 20 automatic picks per rolling 24 hours. See [proposal actions](/docs/agents/heartbeat#actions-and-proposal-picks).
+
+Use **Mark as seen** on the agent card to acknowledge earlier failures.
+Answer pending requests in live sessions separately. See [attention](/docs/agents/heartbeat#acknowledge-attention).
+
+## Pause or archive
+
+[Pause autonomous work](/docs/agents/heartbeat#pause-autonomous-work) to hold new autonomous input. A running work turn finishes.
+Set [daily spending limits](/docs/agents/heartbeat#optional-daily-spend-ceilings) to control cost.
+[Archive the instance](/docs/agents/heartbeat#archive-and-restore-an-instance) to stop its main session and retain history.
+Restore it to continue. Pin the session again if necessary.
+
+## Recover a paused agent
+
+- For `definition_missing`, restore the original definition in the same scope and confirm its kind.
+- For `triage_config_unavailable`, correct the provider or model. Follow the [recovery procedure](/docs/agents/heartbeat#recovering-rejected-check-in-configuration).
+- For a denied tool, inspect the main session grants. A check-in cannot give itself additional rights.

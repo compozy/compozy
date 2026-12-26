@@ -276,7 +276,7 @@ func (s *Service) runExitSequence(
 		case ExitPhaseCommit:
 			step, err = s.runExitCommit(ctx, operation, request.Action, item, plan.CommitScope, request.Message)
 		case ExitPhasePush:
-			step, err = s.runExitPush(ctx, operation, request.Action, item)
+			step, err = s.runExitPush(ctx, operation, request.Action, item, plan)
 		case ExitPhasePR:
 			step, err = s.runExitPR(ctx, item, plan, request)
 		}
@@ -319,7 +319,7 @@ func (s *Service) runExitPR(
 		if base == plan.Base && plan.PRPrefill != nil {
 			body = plan.PRPrefill.Body
 		} else {
-			revision := s.baseRevision(ctx, item, base)
+			revision := s.baseRevision(ctx, item, base, plan.baseRemote)
 			body = s.detectPRTemplate(ctx, item.Path, revision, plan.Forge.TemplatePaths)
 		}
 	}
@@ -332,6 +332,7 @@ func (s *Service) runExitPR(
 		}
 	}
 	created, err := s.forge.CreatePR(ctx, ForgePRRequest{
+		Selection:   plan.Forge,
 		WorkspaceID: item.WorkspaceID, WorktreeID: item.ID, RemoteURLs: plan.RemoteURLs,
 		Head: item.Branch, Base: base, Title: title, Body: body, Draft: request.Draft, HeadSHA: request.ExpectedHead,
 	})

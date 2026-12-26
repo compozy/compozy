@@ -163,14 +163,14 @@ the workspace; an edit without file locations, and a request of kind `other` or 
 
 CompozyOS's own tools are decided once, by the risk each built-in tool declares. At `approve-edits`
 and `auto`, a built-in tool that changes CompozyOS coordination state runs without asking: monitors,
-child sessions, worktrees and their bindings, session names and links, tasks and layouts. A child
+child sessions, worktrees and their bindings, session names and links, and layouts. A child
 session runs at its own agent's level, not the caller's. These still ask:
 
 - destructive tools, such as removing a worktree, stopping or archiving a session, or deleting
   anything;
 - open-world tools, terminal commands or input, and Loop tools, whose command criteria run shell
   commands;
-- Automations, which persist schedules that run other agents, and changing the agent a task runs;
+- Automations, which persist schedules that run other agents;
 - tools that change what an agent may do: config, tool approvals, hooks, extensions, agent
   definitions and persistent agents, reparenting sessions, and answering another session's prompts
   (an always-on lineage still answers its own descendants).
@@ -207,7 +207,7 @@ operating-system permissions.
 
 A session belongs to one scope: a workspace, or the [User scope](/docs/user-scope) of its profile.
 When an agent asks for a different one — a native tool call that names another `workspace` (or
-`@user` from a project), an agent identity lookup, a task claim, a spawn, or a workspace
+`@user` from a project), an agent identity lookup, a spawn, or a workspace
 coordination command — the daemon sends that request through a single policy. The same workspace
 under another profile counts as a different scope too. Unless the agent holds the
 [unrestricted grant](#the-unrestricted-grant), the session's own permission mode decides it:
@@ -353,12 +353,14 @@ That flow behaves like this:
 
 ### Auto decisions vs pending decisions
 
-| Session mode    | Request kind                   | Immediate result |
-| --------------- | ------------------------------ | ---------------- |
-| `approve-all`   | any valid in-workspace request | `allow-once`     |
-| `approve-reads` | ACP read request               | `allow-once`     |
-| `approve-reads` | non-read ACP request           | pending approval |
-| `deny-all`      | any ACP request                | `reject-once`    |
+| Session mode            | Request kind                                        | Immediate result |
+| ----------------------- | --------------------------------------------------- | ---------------- |
+| `approve-all`           | any valid in-workspace request                      | `allow-once`     |
+| `approve-edits`, `auto` | ACP read request, or edit of files in the workspace | `allow-once`     |
+| `approve-edits`, `auto` | any other ACP request                               | pending approval |
+| `approve-reads`         | ACP read request                                    | `allow-once`     |
+| `approve-reads`         | non-read ACP request                                | pending approval |
+| `deny-all`              | any ACP request                                     | `reject-once`    |
 
 CompozyOS immediately rejects paths outside the session's file scope.
 The native Antigravity read and edit exception applies under `approve-all`.

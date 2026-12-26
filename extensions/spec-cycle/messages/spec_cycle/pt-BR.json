@@ -72,6 +72,7 @@
     "spec_cycle_finished_turn": "concluiu um turno",
     "spec_cycle_fixes": "Correções",
     "spec_cycle_fixing_returned": "Corrigindo o trabalho devolvido",
+    "spec_cycle_forge_stale": "Os dados do pull request podem estar desatualizados. Última leitura em {time}.",
     "spec_cycle_forge_unavailable": "Plataforma Git indisponível",
     "spec_cycle_handling_check": "O coordenador está tratando a falha na verificação.",
     "spec_cycle_history": "Histórico",

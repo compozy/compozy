@@ -22,6 +22,9 @@ func UpdateMarketplaceManaged(
 	req MarketplaceUpdateRequest,
 	reload MutationReload,
 ) ([]MarketplaceUpdateResult, error) {
+	if strings.TrimSpace(req.Asset) != "" && (req.All || len(req.Names) != 1) {
+		return nil, &ManifestValidationError{Field: "asset", Message: "asset requires exactly one extension update"}
+	}
 	targets, err := SelectMarketplaceUpdateTargets(registry, req.Names, req.All)
 	if err != nil {
 		return nil, err
@@ -86,6 +89,11 @@ func marketplaceUpdateFailureDiagnostic(name string, cause error) *diagnosticcon
 	if activation, ok := errors.AsType[*ExtensionActivationError](cause); ok {
 		message = fmt.Sprintf("Extension %q could not be updated: %s", strings.TrimSpace(name), activation.Message)
 	}
+	command := "compozy extension status " + strings.TrimSpace(name)
+	if selection, ok := errors.AsType[*registrypkg.AssetSelectionError](cause); ok {
+		message = selection.Error()
+		command = ""
+	}
 	item := diagnosticspkg.NewItem(diagnosticspkg.ItemSpec{
 		ID:            "extension-update-failed:" + strings.TrimSpace(name),
 		Code:          diagnosticcontract.CodeExtensionUpdateFailed,
@@ -95,7 +103,7 @@ func marketplaceUpdateFailureDiagnostic(name string, cause error) *diagnosticcon
 		Severity:      diagnosticcontract.SeverityError,
 		DataFreshness: diagnosticcontract.FreshnessLive,
 	},
-		diagnosticspkg.WithSuggestedCommand("compozy extension status "+strings.TrimSpace(name)),
+		diagnosticspkg.WithSuggestedCommand(command),
 	)
 	return &item
 }
@@ -119,6 +127,9 @@ func updateMarketplaceExtension(
 		return MarketplaceUpdateResult{}, err
 	}
 	currentVersion := firstNonEmpty(dereferenceOptionalString(info.RemoteVersion), info.Version)
+	if registryName == extensionRegistrySourceGit && info.Provenance.ResolvedRef != "" {
+		currentVersion = info.Provenance.ResolvedRef
+	}
 	resolution, err := resolveMarketplaceUpdate(
 		ctx,
 		loader,
@@ -150,12 +161,18 @@ func updateMarketplaceExtension(
 		installDir,
 	)
 	if !resolution.hasUpdate {
-		item.Status = MarketplaceUpdateStatusCurrent
+		item.markCurrent(resolution.versionUnknown)
 		return item, nil
 	}
 	if req.CheckOnly {
 		item.Status = MarketplaceUpdateStatusAvailable
 		return item, nil
+	}
+	// An explicit archive choice changes the package for every attachment, even on the same release.
+	if resolution.asset != "" && req.AuthorizeAssetReplacement != nil {
+		if err := req.AuthorizeAssetReplacement(ctx, info.Name); err != nil {
+			return item, err
+		}
 	}
 
 	applied, err := applyResolvedMarketplaceUpdate(
@@ -174,6 +191,26 @@ func updateMarketplaceExtension(
 	item.Status = MarketplaceUpdateStatusUpdated
 	item.Warnings = append([]diagnosticcontract.DiagnosticItem(nil), applied.warnings...)
 	return item, nil
+}
+
+func (item *MarketplaceUpdateResult) markCurrent(versionUnknown bool) {
+	item.Status = MarketplaceUpdateStatusCurrent
+	if versionUnknown {
+		item.LatestVersion = ""
+		item.Warnings = append(item.Warnings, unknownGitVersionWarning(item.Name))
+	}
+}
+
+func unknownGitVersionWarning(name string) diagnosticcontract.DiagnosticItem {
+	return diagnosticspkg.NewItem(diagnosticspkg.ItemSpec{
+		ID:            "extension-update-version-unknown:" + name,
+		Code:          diagnosticcontract.CodeExtensionUpdateVersionUnknown,
+		Category:      diagnosticcontract.CategoryExtension,
+		Title:         "Git version unknown",
+		Message:       "Cannot compare Git versions. Use --version <ref>.",
+		Severity:      diagnosticcontract.SeverityWarn,
+		DataFreshness: diagnosticcontract.FreshnessLive,
+	}, diagnosticspkg.WithSuggestedCommand("compozy extension update "+name+" --version <ref>"))
 }
 
 func resolveMarketplaceUpdateTrust(
@@ -282,7 +319,12 @@ func installMarketplaceUpdateArchive(
 ) (*registrypkg.InstallResult, error) {
 	result, err := registrypkg.NewInstaller(resolution.downloader).
 		Install(ctx, resolution.slug, registrypkg.DownloadOpts{
-			Version: strings.TrimSpace(resolution.latestVersion), ExpectedSHA256: resolution.expectedDigest,
+			Version:         strings.TrimSpace(resolution.latestVersion),
+			GitCommit:       resolution.gitCommit,
+			ExpectedSHA256:  resolution.expectedDigest,
+			Asset:           resolution.asset,
+			PreviousAsset:   resolution.previousAsset,
+			PreviousVersion: resolution.previousVersion,
 		}, stagingDir)
 	if err != nil {
 		err = wrapCuratedDigestMismatch(err, resolution.trust)
@@ -326,6 +368,10 @@ func marketplaceUpdateProvenance(
 	provenance.SourceRef = ""
 	provenance.EntryID = ""
 	provenance.ResolvedRef = ""
+	provenance.Asset = firstNonEmpty(result.Asset, resolution.asset, resolution.previousAsset)
+	if resolution.registryName == extensionRegistrySourceGit {
+		provenance.ResolvedRef = resolution.latestVersion
+	}
 	provenance.Layout = manifest.Layout
 	if plugin := resolution.plugin; plugin != nil {
 		provenance.SourceName = plugin.SourceName

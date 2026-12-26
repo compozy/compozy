@@ -384,7 +384,7 @@ func TestStartRuntimeHarnessRefusesLegacyDatabaseBeforeReadiness(t *testing.T) {
 
 		waitCtx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		exitErr := harness.waitForExit(waitCtx)
+		exitErr := harness.WaitForExit(waitCtx)
 		if errors.Is(exitErr, context.DeadlineExceeded) {
 			if killErr := harness.forceKillDaemonProcess(); killErr != nil {
 				t.Fatalf("legacy daemon did not exit before readiness; force kill error = %v", killErr)

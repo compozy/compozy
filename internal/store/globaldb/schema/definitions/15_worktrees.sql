@@ -91,3 +91,6 @@ CREATE UNIQUE INDEX idx_worktree_exit_ops_active
 
 -- Child checkouts record their owner before logical session acceptance.
 ALTER TABLE worktrees ADD COLUMN extension_owner TEXT NOT NULL DEFAULT '';
+-- The base ref alone cannot distinguish an explicit commit from a sampled caller HEAD.
+-- An empty mode retains exact ref matching for reservations made before this distinction.
+ALTER TABLE worktrees ADD COLUMN child_base_mode TEXT NOT NULL DEFAULT '';

@@ -122,9 +122,9 @@ func heartbeatWakePrompt(envelope *SnapshotEnvelope) string {
 		builder.WriteString(guidance)
 	}
 	builder.WriteString(
-		"\n\nThis prompt does not assign ownership or include task-run credentials. " +
-			"Inspect /agent/context and current session state before acting. " +
-			"If task work is needed, inspect current task state through the task APIs first. " +
+		"\n\nThis prompt does not assign work or include execution credentials. " +
+			"Inspect /agent/context and the current session state before you act. " +
+			"To inspect Loop work, use compozy__loop_executions. " +
 			"If there is nothing useful to do, record that no action is needed and remain idle.",
 	)
 	return builder.String()

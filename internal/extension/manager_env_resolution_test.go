@@ -135,6 +135,56 @@ func TestManagerResolveInstanceEnvMap(t *testing.T) {
 		}
 	})
 
+	t.Run("Should warn only about daemon values the subprocess does not receive", func(t *testing.T) {
+		t.Parallel()
+		manifest := &Manifest{
+			RequiresEnv:         []string{"GITHUB_PAT", "REGION", "UNTEMPLATED", "HOME", "LANG", "SSL_CERT_FILE"},
+			DeclaredRequiresEnv: []string{"GITHUB_PAT", "REGION", "UNTEMPLATED", "HOME", "LANG", "SSL_CERT_FILE"},
+			Inputs: []ManifestInput{{
+				ID: "region", Prompt: "Region", Type: "string", Required: true,
+				Binding: marketplace.InputBinding{Type: "env", Name: "REGION"},
+			}},
+			Resources: ResourcesConfig{MCPServers: map[string]MCPServerConfig{
+				"geo": {Command: "geo", Env: map[string]string{"REGION": "region"}},
+			}},
+			Subprocess: SubprocessConfig{Env: map[string]string{
+				"GITHUB_PAT": "{{env: GITHUB_PAT }}", "REGION": "{{env:REGION}}", "LANG": "C",
+			}},
+		}
+		values := map[string]string{
+			"GITHUB_PAT": "fixture", "REGION": "eu-west", "UNTEMPLATED": "local",
+			"HOME": "/home/example", "LANG": "en_US.UTF-8", "SSL_CERT_FILE": "/ca.pem",
+		}
+		getenv := func(key string) string { return values[key] }
+		ready := InputReadiness(manifest, InputState{}, getenv)
+		if ready.RequiredError(manifest) != nil ||
+			!slices.Equal(ready.BareDaemonEnv, []string{"LANG", "UNTEMPLATED"}) ||
+			len(
+				ready.DaemonEnvInputs,
+			) != 0 ||
+			InputSetupState(manifest, manifest.Inputs[0], InputState{}, getenv) != "set" {
+			t.Fatalf("readiness disagrees with explicit environment mappings: %#v", ready)
+		}
+		manager := NewManager(nil, WithGetenv(getenv))
+		env, cleanups, err := manager.resolveInstanceEnvMap(t.Context(), InstanceKey{Name: "demo"},
+			manifest.RequiresEnv, manifest.launchInputs(), t.TempDir(), manifest.Subprocess.Env, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { runExtensionRedactionCleanups(cleanups) })
+		child := envListToMap(t, env)
+		if child["GITHUB_PAT"] != values["GITHUB_PAT"] || child["REGION"] != values["REGION"] {
+			t.Fatal("subprocess did not receive its explicit mappings")
+		}
+		if child["HOME"] != values["HOME"] || child["SSL_CERT_FILE"] != values["SSL_CERT_FILE"] ||
+			child["LANG"] != "C" {
+			t.Fatal("subprocess inheritance or override differs from readiness")
+		}
+		if _, present := child["UNTEMPLATED"]; present {
+			t.Fatal("subprocess received an unbound name without a mapping")
+		}
+	})
+
 	t.Run("Should pass set CA trust bundles and let the manifest override them", func(t *testing.T) {
 		t.Parallel()
 

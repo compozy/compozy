@@ -72,6 +72,7 @@
     "spec_cycle_finished_turn": "finished a turn",
     "spec_cycle_fixes": "Fixes",
     "spec_cycle_fixing_returned": "Fixing what was sent back",
+    "spec_cycle_forge_stale": "Pull request data may be stale. Last read at {time}.",
     "spec_cycle_forge_unavailable": "Forge unavailable",
     "spec_cycle_handling_check": "The conductor is handling the failed check.",
     "spec_cycle_history": "History",

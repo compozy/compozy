@@ -10,7 +10,10 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,6 +34,26 @@ import (
 // Canonical suite: GitHub forge credential, HTTP, and pull-request behavior.
 func TestCredentialResolverIT036(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should request only the public GitHub login without prompting", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("shell fixture requires a POSIX host")
+		}
+		path := filepath.Join(t.TempDir(), "gh")
+		if err := os.WriteFile(path, []byte(`#!/bin/sh
+[ "$*" = "auth token --hostname github.com" ] && [ "$GH_PROMPT_DISABLED" = 1 ] && echo public-login
+`), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		resolver := newCredentialResolver()
+		resolver.getenv = func(string) string { return "" }
+		resolver.lookPath = func(string) (string, error) { return path, nil }
+		got, err := resolver.resolve(t.Context())
+		if err != nil || got.token != "public-login" {
+			t.Fatalf("public login = %q, %v", got.token, err)
+		}
+	})
 
 	t.Run("Should prefer the bound token without invoking gh", func(t *testing.T) {
 		t.Parallel()
@@ -254,6 +277,210 @@ func forgeInitializeParams() compozysdk.InitializeRequest {
 
 func TestProvider(t *testing.T) {
 	t.Parallel()
+	t.Run(
+		"Should resolve a repository rename and use a configured fork parent for reads and writes",
+		func(t *testing.T) {
+			t.Parallel()
+			remotes := []string{"https://github.com/old/repo.git", "git@github.com:acme/project.git"}
+			var posts atomic.Int32
+			provider, closeServer := testProvider(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/repos/old/repo":
+					http.Redirect(w, r, "/repositories/17", http.StatusMovedPermanently)
+				case "/repositories/17":
+					writeJSON(t, w, http.StatusOK, repositoryPayload{
+						FullName: "alice/repo", DefaultBranch: "work", Fork: true,
+						Parent: &repositoryPayload{FullName: "acme/project", DefaultBranch: "trunk"},
+					})
+				case "/repos/acme/project/pulls":
+					if r.Method == http.MethodGet {
+						if r.URL.Query().Get("head") != "alice:feature/exit" {
+							t.Errorf("head = %v", r.URL.Query())
+						}
+						writeJSON(t, w, http.StatusOK, []pullPayload{})
+						return
+					}
+					posts.Add(1)
+					var body struct{ Head, Base string }
+					if err := json.NewDecoder(r.Body).
+						Decode(&body); err != nil || body.Head != "alice:feature/exit" ||
+						body.Base != "trunk" {
+						t.Errorf("create = %#v, %v", body, err)
+					}
+					writeJSON(
+						t,
+						w,
+						http.StatusCreated,
+						pullPayload{Number: 8, HTMLURL: "https://github.com/acme/project/pull/8"},
+					)
+				default:
+					t.Errorf("unexpected request %s %s", r.Method, r.URL)
+				}
+			})
+			defer closeServer()
+			provider.api.client.CheckRedirect = followRepositoryRedirect
+			caps, err := provider.Capabilities(
+				t.Context(),
+				extensioncontract.ForgeCapabilitiesRequest{RemoteURLs: remotes},
+			)
+			if err != nil || caps.BaseRepository != "acme/project" || caps.HeadOwner != "alice" ||
+				caps.DefaultBranch != "trunk" ||
+				caps.CompareURLTemplate != "https://github.com/acme/project/compare/{base}...alice:{head}" {
+				t.Fatalf("capabilities = %+v, %v", caps, err)
+			}
+			if _, err := provider.Status(
+				t.Context(),
+				extensioncontract.ForgeStatusRequest{RemoteURLs: remotes, Branch: "feature/exit", Base: "trunk"},
+			); err != nil {
+				t.Fatal(err)
+			}
+			req := createRequest()
+			req.Base, req.RemoteURLs = "trunk", remotes
+			if result, err := provider.CreatePR(
+				t.Context(),
+				req,
+			); err != nil || result.Number != 8 ||
+				posts.Load() != 1 {
+				t.Fatalf("created = %+v, %v", result, err)
+			}
+			req.RemoteURLs = remotes[:1]
+			caps, err = provider.Capabilities(
+				t.Context(),
+				extensioncontract.ForgeCapabilitiesRequest{RemoteURLs: req.RemoteURLs},
+			)
+			if err != nil || caps.BaseRepository != "alice/repo" || caps.HeadOwner != "" {
+				t.Fatalf("fork without parent remote = %+v, %v", caps, err)
+			}
+		},
+	)
+	for _, tc := range []struct {
+		name     string
+		options  []providerOption
+		lifetime time.Duration
+	}{
+		{"keep the fork target for eleven minutes by default", nil, 11 * time.Minute},
+		{"preserve the capability cache margin for a short lifetime", []providerOption{withTargetCacheLifetime(time.Minute)}, 11 * time.Minute},
+		{"honor a longer target lifetime", []providerOption{withTargetCacheLifetime(20 * time.Minute)}, 20 * time.Minute},
+	} {
+		t.Run("Should "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			provider := newProvider(tc.options...)
+			now := time.Now()
+			provider.now = func() time.Time { return now }
+			remotes := []string{"https://github.com/alice/repo", "https://github.com/acme/project"}
+			origin, ok := selectRepository(remotes)
+			if !ok {
+				t.Fatal("missing fork origin")
+			}
+			provider.rememberTarget(remotes, origin, &repositoryPayload{
+				FullName: "alice/repo", Fork: true, Parent: &repositoryPayload{FullName: "acme/project"},
+			})
+			now = now.Add(tc.lifetime - time.Nanosecond)
+			if got, ok := provider.pullTarget(
+				remotes,
+			); !ok || got.base.url != remotes[1] ||
+				got.head("topic") != "alice:topic" {
+				t.Fatalf("target before expiry = %+v, found = %t", got, ok)
+			}
+			now = now.Add(time.Nanosecond)
+			if got, ok := provider.pullTarget(remotes); !ok || got.base != origin || got.head("topic") != "topic" {
+				t.Fatalf("target at expiry = %+v, found = %t", got, ok)
+			}
+		})
+	}
+	for _, state := range []string{"empty", "expired", "conflicting"} {
+		t.Run("Should use the selected parent when the target cache is "+state, func(t *testing.T) {
+			t.Parallel()
+			var writes atomic.Int32
+			pull := pullPayload{
+				Number: 7, State: "open", HTMLURL: "https://github.com/acme/repo/pull/7",
+				Head: pullRef{Ref: "topic", SHA: "abc"}, Base: pullRef{Ref: "main"}, Draft: new(false),
+			}
+			provider, closeServer := testProvider(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/repos/acme/repo/pulls" {
+					t.Errorf("unexpected repository: %s", r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				if r.Method == http.MethodGet {
+					if head := r.URL.Query().Get("head"); head != "alice:topic" {
+						t.Errorf("lookup head = %q", head)
+					}
+					if writes.Load() == 0 {
+						writeJSON(t, w, http.StatusOK, []pullPayload{})
+					} else {
+						writeJSON(t, w, http.StatusOK, []pullPayload{pull})
+					}
+					return
+				}
+				var body struct{ Head, Base string }
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil ||
+					r.Method != http.MethodPost || body.Head != "alice:topic" || body.Base != "main" {
+					t.Errorf("creation = %s %+v, %v", r.Method, body, err)
+				}
+				writes.Add(1)
+				writeJSON(t, w, http.StatusCreated, pull)
+			})
+			defer closeServer()
+			parent := []string{"https://github.com/acme/repo"}
+			if state != "empty" {
+				provider.rememberTarget(parent, repository{}, &repositoryPayload{FullName: "other/repo"})
+				if state == "expired" {
+					later := provider.now().Add(defaultTargetCacheLifetime)
+					provider.now = func() time.Time { return later }
+				}
+			}
+			request := extensioncontract.ForgePRCreateRequest{
+				RemoteURLs: parent, Head: "alice:topic", HeadSHA: "abc", Base: "main", Title: "Update",
+			}
+			for _, want := range []string{"created", "opened_existing"} {
+				got, err := provider.CreatePR(t.Context(), request)
+				if err != nil || got.Status != want || got.URL != pull.HTMLURL || got.Number != 7 ||
+					writes.Load() != 1 {
+					t.Fatalf("creation = %+v, error = %v, writes = %d", got, err, writes.Load())
+				}
+			}
+			got, err := provider.Status(t.Context(), extensioncontract.ForgeStatusRequest{
+				RemoteURLs: parent, Branch: request.Head, HeadSHA: request.HeadSHA, Base: request.Base,
+			})
+			if err != nil || got.PRURL != pull.HTMLURL || got.Head != "topic" {
+				t.Fatalf("status = %+v, error = %v", got, err)
+			}
+		})
+	}
+	t.Run("Should refuse redirected writes and reads outside the API origin", func(t *testing.T) {
+		t.Parallel()
+		get := httptest.NewRequestWithContext(
+			t.Context(),
+			http.MethodGet,
+			"https://api.github.com/repos/old/repo",
+			http.NoBody,
+		)
+		post := httptest.NewRequestWithContext(
+			t.Context(),
+			http.MethodPost,
+			"https://api.github.com/repos/old/repo/pulls",
+			http.NoBody,
+		)
+		for _, tc := range []struct {
+			name, url string
+			via       []*http.Request
+		}{
+			{"refuse a different host", "https://other.example/repos/acme/repo", []*http.Request{get}},
+			{"refuse a downgrade to HTTP", "http://api.github.com/repos/acme/repo", []*http.Request{get}},
+			{"refuse a redirected write", "https://api.github.com/repos/acme/repo", []*http.Request{post}},
+			{"refuse a fourth redirect", "https://api.github.com/repos/acme/repo", []*http.Request{get, get, get, get}},
+		} {
+			t.Run("Should "+tc.name, func(t *testing.T) {
+				t.Parallel()
+				next := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.url, http.NoBody)
+				err := followRepositoryRedirect(next, tc.via)
+				if err == nil || !strings.Contains(err.Error(), "github forge: refused repository redirect") {
+					t.Fatalf("redirect to %s returned %v, want repository redirect refusal", tc.url, err)
+				}
+			})
+		}
+	})
 	// Invariant: discovery scopes search to the repository and preserves PR number, title and branch.
 	// Owner: forge provider I/O; canonical provider suite.
 	for _, tc := range []struct {
@@ -564,6 +791,8 @@ func TestProvider(t *testing.T) {
 		cause      string
 		retryAfter int64
 	}{
+		{name: "an SSO requirement", statusCode: http.StatusForbidden, header: map[string]string{"X-GitHub-SSO": "required"}, cause: extensioncontract.ForgeCauseSSORequired},
+		{name: "a missing repository", statusCode: http.StatusNotFound, cause: extensioncontract.ForgeCauseRepositoryNotFound},
 		{name: "expired credentials", statusCode: http.StatusUnauthorized, cause: extensioncontract.ForgeCauseCredentialExpired},
 		{
 			name: "an exhausted primary rate limit", statusCode: http.StatusForbidden,
@@ -618,8 +847,8 @@ func TestProvider(t *testing.T) {
 		got, err := provider.Capabilities(t.Context(), extensioncontract.ForgeCapabilitiesRequest{
 			RemoteURLs: []string{"https://github.com/acme/repo.git"},
 		})
-		if err == nil || got.Cause != "" {
-			t.Fatalf("Capabilities() = %#v, %v; want an unclassified failure", got, err)
+		if err != nil || got.Cause != extensioncontract.ForgeCauseAccessDenied {
+			t.Fatalf("Capabilities() = %#v, %v; want a permission refusal", got, err)
 		}
 	})
 	t.Run("Should choose the reset that GitHub's headers imply", func(t *testing.T) {
@@ -1465,6 +1694,14 @@ func TestProviderGraphQL(t *testing.T) {
 				},
 			},
 			{
+				name:        "missing workflow endpoint",
+				conclusions: "SUCCESS", nodes: []string{canceled, check("test", "SUCCESS", "pull_request", 2)},
+				detail: "status:404",
+				want: extensioncontract.ForgeChecks{
+					State: "failing", Passed: 1, Failed: 1, FailedNames: []string{"test"},
+				},
+			},
+			{
 				name:        "token without access to workflow runs",
 				conclusions: "SUCCESS", nodes: []string{canceled, check("test", "SUCCESS", "pull_request", 2)},
 				detail: `{"data":{"repository":null},"errors":[{"type":"FORBIDDEN"}]}`,
@@ -1473,30 +1710,38 @@ func TestProviderGraphQL(t *testing.T) {
 				},
 			},
 		} {
-			provider, closeServer := graphServer(t, func(query string, _ map[string]any) string {
-				if !strings.Contains(query, "$oid") {
-					return `{"data":{"repository":{"pullRequest":{}}}}`
+			t.Run("Should retain the correct counts for "+testCase.name, func(t *testing.T) {
+				provider, closeServer := graphServer(t, func(query string, _ map[string]any) string {
+					if !strings.Contains(query, "$oid") {
+						return `{"data":{"repository":{"pullRequest":{}}}}`
+					}
+					if testCase.detail != "" && strings.Contains(query, "workflowRun") {
+						return testCase.detail
+					}
+					total := max(testCase.total, len(testCase.nodes))
+					return fmt.Sprintf(
+						`{"data":{"repository":{"object":{"oid":"head-a","statusCheckRollup":{"contexts":{`+
+							`"totalCount":%d,"checkRunCountsByState":[{"state":%q,"count":%d},{"state":%q,"count":1}],`+
+							`"statusContextCountsByState":[],"nodes":[%s],"pageInfo":{"hasNextPage":%t,"endCursor":"more"}}}}}}}`,
+						total,
+						testCase.conclusions,
+						total-1,
+						graphCheckCancelled,
+						strings.Join(testCase.nodes, ","),
+						total > len(testCase.nodes),
+					)
+				})
+				defer closeServer()
+				got, err := provider.Status(t.Context(), graphTopicRequest())
+				if err != nil || got.Checks == nil {
+					t.Fatalf("%s: checks = %+v err = %v", testCase.name, got.Checks, err)
 				}
-				if testCase.detail != "" && strings.Contains(query, "workflowRun") {
-					return testCase.detail
+				if got.Checks.State != testCase.want.State || got.Checks.Passed != testCase.want.Passed ||
+					got.Checks.Failed != testCase.want.Failed || got.Checks.Pending != 0 ||
+					!slices.Equal(got.Checks.FailedNames, testCase.want.FailedNames) {
+					t.Fatalf("%s: checks = %+v, want %+v", testCase.name, *got.Checks, testCase.want)
 				}
-				total := max(testCase.total, len(testCase.nodes))
-				return fmt.Sprintf(`{"data":{"repository":{"object":{"oid":"head-a","statusCheckRollup":{"contexts":{`+
-					`"totalCount":%d,"checkRunCountsByState":[{"state":%q,"count":%d},{"state":%q,"count":1}],`+
-					`"statusContextCountsByState":[],"nodes":[%s],"pageInfo":{"hasNextPage":%t,"endCursor":"more"}}}}}}}`,
-					total, testCase.conclusions, total-1, graphCheckCancelled,
-					strings.Join(testCase.nodes, ","), total > len(testCase.nodes))
 			})
-			got, err := provider.Status(t.Context(), graphTopicRequest())
-			closeServer()
-			if err != nil || got.Checks == nil {
-				t.Fatalf("%s: checks = %+v err = %v", testCase.name, got.Checks, err)
-			}
-			if got.Checks.State != testCase.want.State || got.Checks.Passed != testCase.want.Passed ||
-				got.Checks.Failed != testCase.want.Failed || got.Checks.Pending != 0 ||
-				!slices.Equal(got.Checks.FailedNames, testCase.want.FailedNames) {
-				t.Fatalf("%s: checks = %+v, want %+v", testCase.name, *got.Checks, testCase.want)
-			}
 		}
 	})
 	t.Run("Should map submitted reviews and unresolved threads", func(t *testing.T) {
@@ -1600,6 +1845,7 @@ func TestProviderGraphQL(t *testing.T) {
 		{"Should mark reviews unavailable on an undecodable response", `not json`, true},
 		{"Should mark reviews unavailable on an untyped execution error", `{"errors":[{"message":"Something went wrong"}]}`, true},
 		{"Should report no capability when the endpoint is missing", "status:404", false},
+		{"Should keep checks when the server does not implement reviews", "status:501", false},
 		{"Should report no capability when the schema lacks the field", `{"errors":[{"extensions":{"code":"undefinedField"},"message":"Field 'x' doesn't exist on type 'y'"}]}`, false},
 		{"Should report no capability when the query is forbidden", `{"errors":[{"type":"FORBIDDEN"}]}`, false},
 	} {
@@ -1613,7 +1859,8 @@ func TestProviderGraphQL(t *testing.T) {
 			})
 			defer closeServer()
 			got, err := provider.Status(t.Context(), graphTopicRequest())
-			if err != nil || got.Cause != "" || got.Checks == nil || got.Reviews != nil ||
+			if err != nil || got.Cause != "" || got.PRNumber == nil || *got.PRNumber != 2 ||
+				got.HeadSHA != "head-a" || got.Checks == nil || got.Reviews != nil ||
 				got.ReviewsUnavailable != testCase.unavailable {
 				t.Fatalf("status = %+v err = %v", got, err)
 			}
@@ -1817,15 +2064,14 @@ func TestParseRepository(t *testing.T) {
 func testProvider(t *testing.T, handler http.HandlerFunc) (*Provider, func()) {
 	t.Helper()
 	server := httptest.NewServer(handler)
-	provider := &Provider{
-		credentials: credentialResolver{
-			getenv:   func(string) string { return "secret" },
-			lookPath: func(string) (string, error) { return "", exec.ErrNotFound },
-			runGH:    func(context.Context, string) ([]byte, error) { return nil, errors.New("unexpected gh call") },
-		},
-		api: githubClient{baseURL: server.URL, client: server.Client()},
-		now: func() time.Time { return time.Date(2026, time.August, 12, 12, 0, 0, 0, time.UTC) },
+	provider := newProvider()
+	provider.credentials = credentialResolver{
+		getenv:   func(string) string { return "secret" },
+		lookPath: func(string) (string, error) { return "", exec.ErrNotFound },
+		runGH:    func(context.Context, string) ([]byte, error) { return nil, errors.New("unexpected gh call") },
 	}
+	provider.api = githubClient{baseURL: server.URL, client: server.Client()}
+	provider.now = func() time.Time { return time.Date(2026, time.August, 12, 12, 0, 0, 0, time.UTC) }
 	return provider, func() { provider.closeBatches(); server.Close() }
 }
 
@@ -1905,7 +2151,8 @@ func TestProviderIssues(t *testing.T) {
 		t.Parallel()
 		provider := issueTestProvider(t, []map[string]any{issueFixture(1201), issueFixture(1202)}, http.StatusOK)
 		result, err := provider.pollIssues(t.Context(), issueRequest("", `{"repo":"compozy/compozy"}`))
-		if err != nil || len(result.Items) != 0 || string(result.State) != `{"max_number":1202}` {
+		if err != nil || len(result.Items) != 0 ||
+			string(result.State) != `{"max_number":1202,"since":"2026-08-12T12:00:00Z"}` {
 			t.Fatalf("result=%+v err=%v", result, err)
 		}
 	})
@@ -1947,7 +2194,7 @@ func TestProviderIssues(t *testing.T) {
 			!slices.Equal(attrs.Labels, []string{"bug"}) ||
 			len([]rune(attrs.BodyExcerpt)) != 400 ||
 			len(item.Summary) > 1024 || !utf8.ValidString(item.Summary) ||
-			string(result.State) != `{"max_number":1201}` {
+			string(result.State) != `{"max_number":1201,"since":"2026-08-12T12:00:00Z"}` {
 			t.Fatalf("item=%+v attrs=%+v state=%s", item, attrs, result.State)
 		}
 	})
@@ -1999,13 +2246,15 @@ func TestProviderIssues(t *testing.T) {
 		req := issueRequest(`{"max_number":1200}`, `{"repo":"compozy/compozy"}`)
 		first, err := provider.pollIssues(t.Context(), req)
 		if err != nil || len(first.Items) != 20 || !first.More || first.Items[0].Key != "compozy/compozy#1201" ||
-			string(first.State) != `{"max_number":1220}` {
+			string(
+				first.State,
+			) != `{"max_number":1220,"drain_started":"2026-08-12T12:00:00Z","scan_floor":1200,"page_max":1220}` {
 			t.Fatalf("first=%+v err=%v", first, err)
 		}
 		req.State = first.State
 		second, err := provider.pollIssues(t.Context(), req)
 		if err != nil || len(second.Items) != 10 || second.More || second.Items[0].Key != "compozy/compozy#1221" ||
-			string(second.State) != `{"max_number":1230}` {
+			string(second.State) != `{"max_number":1230,"since":"2026-08-12T12:00:00Z"}` {
 			t.Fatalf("second=%+v err=%v", second, err)
 		}
 		req.State = second.State
@@ -2029,7 +2278,7 @@ func TestProviderIssues(t *testing.T) {
 			),
 		)
 		if err != nil || len(result.Items) != 1 || result.Items[0].Key != "compozy/compozy#1201" ||
-			string(result.State) != `{"max_number":1202}` {
+			string(result.State) != `{"max_number":1202,"since":"2026-08-12T12:00:00Z"}` {
 			t.Fatalf("result=%+v err=%v", result, err)
 		}
 	})
@@ -2041,12 +2290,16 @@ func TestProviderIssues(t *testing.T) {
 		req := issueRequest("", `{"repo":"compozy/compozy","backfill":"24h"}`)
 		req.Limits.MaxItems = 1
 		first, err := provider.pollIssues(t.Context(), req)
-		if err != nil || len(first.Items) != 1 || !first.More || string(first.State) != `{"max_number":1201}` {
+		if err != nil || len(first.Items) != 1 || !first.More ||
+			string(
+				first.State,
+			) != `{"max_number":1201,"backfill_since":"2026-08-11T12:00:00Z","drain_started":"2026-08-12T12:00:00Z","scan_floor":0,"page_max":1201}` {
 			t.Fatalf("first=%+v err=%v", first, err)
 		}
 		req.State = first.State
 		second, err := provider.pollIssues(t.Context(), req)
-		if err != nil || len(second.Items) != 1 || second.More || string(second.State) != `{"max_number":1202}` {
+		if err != nil || len(second.Items) != 1 || second.More ||
+			string(second.State) != `{"max_number":1202,"since":"2026-08-12T12:00:00Z"}` {
 			t.Fatalf("second=%+v err=%v", second, err)
 		}
 	})
@@ -2111,7 +2364,8 @@ func TestProviderIssuesAssigneeFilters(t *testing.T) {
 			for _, item := range result.Items {
 				keys = append(keys, item.Key)
 			}
-			if !slices.Equal(keys, tc.wantKeys) || result.More || string(result.State) != `{"max_number":1204}` {
+			if !slices.Equal(keys, tc.wantKeys) || result.More ||
+				string(result.State) != `{"max_number":1204,"since":"2026-08-12T12:00:00Z"}` {
 				t.Fatalf("keys=%v want=%v state=%s more=%v", keys, tc.wantKeys, result.State, result.More)
 			}
 		})
@@ -2142,6 +2396,91 @@ func TestProviderIssuesErrors(t *testing.T) {
 			if !ok || !strings.Contains(string(rpc.Data), tc.code) ||
 				(tc.absent && !strings.Contains(rpc.Message, "gh auth login")) {
 				t.Fatalf("error=%+v", err)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name  string
+		limit int
+	}{
+		{"Should reject a zero body concurrency limit", 0},
+		{"Should reject a body concurrency above the number of issue pairs in a page", 26},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req := issueRequest("", fmt.Sprintf(`{"repo":"compozy/compozy","body_concurrency":%d}`, tc.limit))
+			_, _, err := resolveIssuesParams(t.Context(), req)
+			rpc, ok := errors.AsType[*compozysdk.RPCError](err)
+			if !ok || !strings.Contains(string(rpc.Data), "source_params_invalid") {
+				t.Fatalf("error = %v", err)
+			}
+		})
+	}
+	t.Run("Should name the issue if a body read is canceled before the request", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		provider := &Provider{}
+		err := provider.readIssueBodies(
+			ctx,
+			repository{},
+			"",
+			[]graphIssue{{Number: 42}},
+			issuesParams{BodyConcurrency: 1},
+			1,
+		)
+		if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "#42") {
+			t.Fatalf("error = %v", err)
+		}
+	})
+	for _, tc := range []struct {
+		name   string
+		status int
+		code   string
+	}{
+		{"Should retain the body request rate limit classification", http.StatusTooManyRequests, "source_rate_limited"},
+		{"Should retain the body request credential classification", http.StatusUnauthorized, "source_credential_expired"},
+		{"Should identify the failed issue pair", http.StatusInternalServerError, ""},
+		{"Should identify a missing body in a pair", http.StatusOK, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			provider, closeServer := issueServer(t, func(w http.ResponseWriter, r *http.Request) {
+				var req struct{ Query string }
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+					return
+				}
+				status := http.StatusOK
+				repo := map[string]any{}
+				switch req.Query {
+				case issuesQuery:
+					nodes := []map[string]any{issueFixture(1201), issueFixture(1202)}
+					for _, node := range nodes {
+						delete(node, "body")
+					}
+					repo["issues"] = map[string]any{"nodes": nodes}
+				case issueBodiesQuery:
+					status = tc.status
+					repo["first"] = issueFixture(1201)
+				default:
+					t.Error("unexpected query")
+				}
+				writeJSON(t, w, status, map[string]any{"data": map[string]any{"repository": repo}})
+			})
+			t.Cleanup(closeServer)
+			req := issueRequest(`{"max_number":1200}`, `{"repo":"compozy/compozy"}`)
+			result, err := provider.pollIssues(t.Context(), req)
+			if err == nil || len(result.Items) > 0 || len(result.State) > 0 {
+				t.Fatalf("result = %+v, error = %v", result, err)
+			}
+			if tc.code != "" {
+				rpc, ok := errors.AsType[*compozysdk.RPCError](err)
+				if !ok || !strings.Contains(string(rpc.Data), tc.code) {
+					t.Fatalf("error = %v", err)
+				}
+			} else if !strings.Contains(err.Error(), "#1202") || (tc.status != http.StatusOK && !strings.Contains(err.Error(), "#1201")) {
+				t.Fatalf("error = %v", err)
 			}
 		})
 	}
@@ -2198,9 +2537,17 @@ func issueRequest(state, params string) compozysdk.HeartbeatSourceRequest {
 		Limits:  compozysdk.HeartbeatSourceLimits{MaxItems: 20, MaxSummaryBytes: 8192},
 	}
 }
+func issueServer(t *testing.T, handler http.HandlerFunc) (*Provider, func()) {
+	t.Helper()
+	return testProvider(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Date", "Wed, 12 Aug 2026 12:00:10 GMT")
+		handler(w, r)
+	})
+}
+
 func issueTestProvider(t *testing.T, issues []map[string]any, status int) *Provider {
 	t.Helper()
-	provider, closeServer := testProvider(t, func(w http.ResponseWriter, r *http.Request) {
+	provider, closeServer := issueServer(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/graphql" || r.Header.Get("Authorization") != "Bearer secret" {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
 		}
@@ -2235,10 +2582,229 @@ func issueTestProvider(t *testing.T, issues []map[string]any, status int) *Provi
 
 func TestProviderIssuesPagination(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		params string
+		limit  int32
+	}{
+		{"Should fetch four issue pairs concurrently and preserve delivery order", `{"repo":"compozy/compozy"}`, 4},
+		{"Should honor a lower body concurrency limit", `{"repo":"compozy/compozy","body_concurrency":2}`, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var calls, active atomic.Int32
+			firstWave := make(chan struct{})
+			provider, closeServer := issueServer(t, func(w http.ResponseWriter, r *http.Request) {
+				var req struct {
+					Query     string
+					Variables struct{ First, Second int }
+				}
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+					return
+				}
+				repo := map[string]any{}
+				switch req.Query {
+				case issuesQuery:
+					nodes := make([]map[string]any, 20)
+					for i := range nodes {
+						nodes[i] = issueFixture(1201 + i)
+						delete(nodes[i], "body")
+					}
+					repo["issues"] = map[string]any{"nodes": nodes}
+				case issueBodiesQuery:
+					if n := active.Add(1); n > tc.limit {
+						t.Errorf("received %d concurrent body requests", n)
+					}
+					if calls.Add(1) == tc.limit {
+						close(firstWave)
+					}
+					select {
+					case <-firstWave:
+					case <-r.Context().Done():
+						return
+					}
+					active.Add(-1)
+					for name, number := range map[string]int{"first": req.Variables.First, "second": req.Variables.Second} {
+						repo[name] = map[string]any{"number": number, "body": fmt.Sprintf("Details %d", number)}
+					}
+				default:
+					t.Error("unexpected issue query")
+				}
+				writeJSON(t, w, http.StatusOK, map[string]any{"data": map[string]any{"repository": repo}})
+			})
+			t.Cleanup(closeServer)
+
+			req := issueRequest(`{"max_number":1200}`, tc.params)
+			result, err := provider.pollIssues(t.Context(), req)
+			if err != nil || len(result.Items) != 20 || result.More || calls.Load() != 10 ||
+				string(result.State) != `{"max_number":1220,"since":"2026-08-12T12:00:00Z"}` {
+				t.Fatalf(
+					"items = %d, calls = %d, state = %s, error = %v",
+					len(result.Items),
+					calls.Load(),
+					result.State,
+					err,
+				)
+			}
+			for i, item := range result.Items {
+				if item.Key != fmt.Sprintf("compozy/compozy#%d", 1201+i) ||
+					item.Summary != fmt.Sprintf("Details %d", 1201+i) {
+					t.Fatalf("issue %d = %+v", i, item)
+				}
+			}
+		})
+	}
+	t.Run("Should skip old issues and request bodies only for the current batch", func(t *testing.T) {
+		t.Parallel()
+		var calls atomic.Int32
+		provider, closeServer := issueServer(t, func(w http.ResponseWriter, r *http.Request) {
+			var req struct {
+				Query     string
+				Variables struct {
+					Since string
+					First int
+					Pair  bool
+				}
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Error(err)
+			}
+			repo := map[string]any{}
+			switch calls.Add(1) {
+			case 1, 2:
+				if !strings.Contains(req.Query, "filterBy:{since:$since}") || strings.Contains(req.Query, " body ") {
+					t.Errorf("list query = %s", req.Query)
+				}
+				nodes := []map[string]any{issueFixture(1100)}
+				if req.Variables.Since != "" {
+					if req.Variables.Since != "2026-08-12T12:00:00Z" {
+						t.Errorf("since = %s", req.Variables.Since)
+					}
+					nodes = []map[string]any{issueFixture(1201)}
+					delete(nodes[0], "body")
+				}
+				repo["issues"] = map[string]any{"nodes": nodes}
+			case 3:
+				if req.Variables.First != 1201 || req.Variables.Pair {
+					t.Errorf("body variables = %+v", req.Variables)
+				}
+				repo["first"] = map[string]any{"number": 1201, "body": "fresh"}
+			default:
+				t.Error("unexpected call")
+			}
+			writeJSON(t, w, http.StatusOK, map[string]any{"data": map[string]any{"repository": repo}})
+		})
+		t.Cleanup(closeServer)
+		req := issueRequest(`{"max_number":1200}`, `{"repo":"compozy/compozy"}`)
+		result, err := provider.pollIssues(t.Context(), req)
+		if err != nil || result.More || len(result.Items) != 0 || calls.Load() != 1 {
+			t.Fatalf("legacy drain = %+v, %v", result, err)
+		}
+		req.State = result.State
+		result, err = provider.pollIssues(t.Context(), req)
+		if err != nil || result.More || len(result.Items) != 1 || result.Items[0].Summary != "fresh" ||
+			calls.Load() != 3 {
+			t.Fatalf("filtered poll = %+v, %v", result, err)
+		}
+	})
+	t.Run("Should keep the GitHub scan boundary across transferred issues and a fast daemon clock", func(t *testing.T) {
+		t.Parallel()
+		var calls atomic.Int32
+		provider, closeServer := issueServer(t, func(w http.ResponseWriter, r *http.Request) {
+			var req struct{ Variables struct{ After, Since string } }
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Error(err)
+				return
+			}
+			n, next := 1204, "next"
+			switch calls.Add(1) {
+			case 1:
+				w.Header().Set("Date", "Wed, 12 Aug 2026 12:00:00 GMT")
+				if req.Variables.After != "" || req.Variables.Since != "" {
+					t.Errorf("first page = %+v", req.Variables)
+				}
+			case 2:
+				w.Header().Set("Date", "Wed, 12 Aug 2026 12:00:20 GMT")
+				if req.Variables.After != "next" || req.Variables.Since != "" {
+					t.Errorf("second page = %+v", req.Variables)
+				}
+				n, next = 1201, ""
+			case 3:
+				w.Header().Set("Date", "Wed, 12 Aug 2026 12:00:40 GMT")
+				if req.Variables.After != "" || req.Variables.Since != "2026-08-12T11:59:50Z" {
+					t.Errorf("next scan = %+v", req.Variables)
+				}
+				n, next = 1205, ""
+			default:
+				t.Error("unexpected page")
+			}
+			issue := issueFixture(n)
+			if n == 1205 {
+				issue["createdAt"] = "2026-08-12T12:00:10Z"
+			}
+			repo := map[string]any{
+				"latest": map[string]any{"nodes": []any{map[string]int{"number": 1201}}},
+				"issues": map[string]any{
+					"nodes":    []map[string]any{issue},
+					"pageInfo": map[string]any{"hasNextPage": next != "", "endCursor": next},
+				},
+			}
+			writeJSON(t, w, http.StatusOK, map[string]any{"data": map[string]any{"repository": repo}})
+		})
+		t.Cleanup(closeServer)
+		req := issueRequest(`{"max_number":1200}`, `{"repo":"compozy/compozy"}`)
+		req.Now = time.Date(2026, time.August, 12, 12, 0, 30, 0, time.UTC)
+		for i, n := range []int{1204, 1201, 1205} {
+			result, err := provider.pollIssues(t.Context(), req)
+			if err != nil || result.More != (i == 0) || len(result.Items) != 1 ||
+				result.Items[0].Key != fmt.Sprintf("compozy/compozy#%d", n) {
+				t.Fatalf("page %d = %+v, error = %v", i, result, err)
+			}
+			if i == 1 && string(result.State) != `{"max_number":1204,"since":"2026-08-12T11:59:50Z"}` {
+				t.Fatalf("completed scan = %s", result.State)
+			}
+			req.State = result.State
+			req.Now = req.Now.Add(20 * time.Second)
+		}
+	})
+	t.Run("Should keep the old filter if the first page lacks a valid GitHub date", func(t *testing.T) {
+		t.Parallel()
+		provider, closeServer := issueServer(t, func(w http.ResponseWriter, r *http.Request) {
+			var req struct{ Variables struct{ After string } }
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Error(err)
+				return
+			}
+			more := req.Variables.After == ""
+			if more {
+				w.Header().Set("Date", "invalid")
+			}
+			issues := map[string]any{"pageInfo": map[string]any{"hasNextPage": more, "endCursor": "next"}}
+			writeJSON(
+				t,
+				w,
+				http.StatusOK,
+				map[string]any{"data": map[string]any{"repository": map[string]any{"issues": issues}}},
+			)
+		})
+		t.Cleanup(closeServer)
+		const original = `{"max_number":1200,"since":"2026-08-12T09:00:00Z"}`
+		req := issueRequest(original, `{"repo":"compozy/compozy"}`)
+		first, err := provider.pollIssues(t.Context(), req)
+		if err != nil || !first.More {
+			t.Fatalf("first = %+v, error = %v", first, err)
+		}
+		req.State = first.State
+		second, err := provider.pollIssues(t.Context(), req)
+		if err != nil || second.More || string(second.State) != original {
+			t.Fatalf("second = %+v, error = %v", second, err)
+		}
+	})
 	t.Run("Should bound each poll and advance only through delivered oldest pages", func(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int32
-		provider, closeServer := testProvider(t, func(w http.ResponseWriter, r *http.Request) {
+		provider, closeServer := issueServer(t, func(w http.ResponseWriter, r *http.Request) {
 			var request struct{ Variables struct{ After *string } }
 			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 				t.Error(err)
@@ -2276,7 +2842,9 @@ func TestProviderIssuesPagination(t *testing.T) {
 		result, err := provider.pollIssues(t.Context(), req)
 		if err != nil || calls.Load() != 1 || len(result.Items) != 2 || !result.More ||
 			result.Items[0].Key != "compozy/compozy#1201" ||
-			string(result.State) != `{"max_number":1202,"cursor":"page2"}` ||
+			string(
+				result.State,
+			) != `{"max_number":1202,"cursor":"page2","drain_started":"2026-08-12T12:00:00Z","scan_floor":1200}` ||
 			result.Items[0].Summary != "Det" ||
 			result.Items[1].Summary != "" {
 			t.Fatalf("result=%+v calls=%d err=%v", result, calls.Load(), err)
@@ -2285,13 +2853,13 @@ func TestProviderIssuesPagination(t *testing.T) {
 		result, err = provider.pollIssues(t.Context(), req)
 		if err != nil || calls.Load() != 2 || result.More || len(result.Items) != 2 ||
 			result.Items[0].Key != "compozy/compozy#1203" ||
-			string(result.State) != `{"max_number":1204}` {
+			string(result.State) != `{"max_number":1204,"since":"2026-08-12T12:00:00Z"}` {
 			t.Fatalf("result=%+v err=%v", result, err)
 		}
 	})
 	t.Run("Should map GraphQL rate limits without accepting partial data", func(t *testing.T) {
 		t.Parallel()
-		provider, closeServer := testProvider(t, func(w http.ResponseWriter, _ *http.Request) {
+		provider, closeServer := issueServer(t, func(w http.ResponseWriter, _ *http.Request) {
 			writeJSON(t, w, http.StatusOK, map[string]any{"errors": []any{map[string]string{"type": "RATE_LIMITED"}}})
 		})
 		t.Cleanup(closeServer)

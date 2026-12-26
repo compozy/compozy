@@ -18,10 +18,13 @@ type ForgeCapabilities struct {
 	CompareURLTemplate string
 	CredentialSource   string
 	DefaultBranch      string
+	BaseRepository     string
+	HeadOwner          string
 	TemplatePaths      []string
 }
 
 type ForgeStatusRequest struct {
+	OriginOnly  bool
 	WorkspaceID string
 	WorktreeID  string
 	RemoteURLs  []string
@@ -31,6 +34,8 @@ type ForgeStatusRequest struct {
 }
 
 type ForgePRRequest struct {
+	// Selection records the provider and repository that supplied the exit plan.
+	Selection   *ForgeCapabilities `json:"-"`
 	WorkspaceID string
 	WorktreeID  string
 	RemoteURLs  []string

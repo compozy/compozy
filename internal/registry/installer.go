@@ -20,10 +20,11 @@ const (
 )
 
 const (
-	installerSkillManifestName       = "SKILL.md"
-	installerExtensionManifestName   = "extension.toml"
-	installerAgentPluginManifestName = "plugin.json"
-	installerClaudePluginDirectory   = ".claude-plugin"
+	installerSkillManifestName         = "SKILL.md"
+	installerExtensionManifestName     = "extension.toml"
+	installerExtensionJSONManifestName = "extension.json"
+	installerAgentPluginManifestName   = "plugin.json"
+	installerClaudePluginDirectory     = ".claude-plugin"
 )
 
 var (
@@ -32,7 +33,7 @@ var (
 
 	errArchiveTooLargeCompressed = ErrArchiveTooLargeCompressed
 	errInstallMissingManifest    = errors.New(
-		"registry: archive missing extension.toml, SKILL.md, plugin.json, .claude-plugin/plugin.json, " +
+		"registry: archive missing extension.toml, extension.json, SKILL.md, plugin.json, .claude-plugin/plugin.json, " +
 			".codex-plugin/plugin.json or .cursor-plugin/plugin.json",
 	)
 	errUnexpectedContentType = errors.New("registry: unexpected download content type")

@@ -53,3 +53,7 @@ credential, then install from the second isolated home. Both transports must ret
 and port boundaries; cross-origin redirects receive no Authorization header. A non-loopback HTTP
 API or upload URL must fail before network I/O with HTTPS recovery guidance, never publish
 anonymously. CI owns this validation for this batch; no new live external publication is claimed.
+
+Install a JSON manifest from an archive with a `./` directory entry.
+Install a repository with one built generation under `dist`. Confirm that the installation excludes repository source files.
+Add a second generation. Confirm that the refusal identifies both candidates and leaves the existing installation intact.

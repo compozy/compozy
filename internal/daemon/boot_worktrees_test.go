@@ -24,6 +24,7 @@ import (
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
+	monitorpkg "github.com/compozy/compozy/internal/monitor"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -1600,6 +1601,283 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 		}
 	})
 
+	t.Run("Should bind session discovery and numbered reads to the fork origin", func(t *testing.T) {
+		t.Parallel()
+		const (
+			origin   = "https://github.com/alice/project"
+			upstream = "https://github.com/acme/project"
+			pull     = "/pull/42"
+		)
+		runner, err := worktree.NewRealGitRunner(0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		root := t.TempDir()
+		for _, args := range [][]string{
+			{"init", "--initial-branch=main"},
+			{"remote", "add", "origin", origin + ".git"},
+			{"remote", "add", "upstream", upstream + ".git"},
+		} {
+			if _, _, err := runner.Run(t.Context(), root, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		paths := testHomePaths(t)
+		resolver := &daemonWorktreeWorkspaceResolver{homePaths: paths, resolver: &daemonWorktreeResolverStub{
+			resolved: workspacepkg.ResolvedWorkspace{ID: "ws", RootDir: root, Config: config.DefaultWithHome(paths)},
+		}}
+		service := worktree.NewPullRequestService(t.Context(), nil, nil, runner, nil)
+		t.Cleanup(service.Close)
+		runtime := &candidateDiscoveryStub{readURL: origin + pull}
+		adapter := sessionPullRequestAdapter{
+			service: service, resolver: resolver, runner: runner, runtime: func() extensionRuntime { return runtime },
+		}
+		ctx := t.Context()
+		got, err := adapter.WorkCandidates(ctx, "ws", origin+pull, "pull_requests", 1, 20)
+		if err != nil || len(got.Items) != 1 || got.Items[0].URL != origin+pull ||
+			got.Items[0].Repository != "github.com/alice/project" {
+			t.Fatalf("fork result = %+v, error = %v", got, err)
+		}
+		saved, err := adapter.WorkPR(ctx, "ws", 42)
+		if err != nil || saved.URL != origin+pull || len(runtime.remotes) != 5 {
+			t.Fatalf("save lookup = %+v, error = %v, requests = %v", saved, err, runtime.remotes)
+		}
+		for _, remotes := range runtime.remotes {
+			if !slices.Equal(remotes, []string{origin + ".git"}) {
+				t.Fatalf("session request selected a different base: %v", remotes)
+			}
+		}
+		if _, err := adapter.WorkCandidates(ctx, "ws", upstream+pull, "", 1, 20); !errors.Is(
+			err, session.ErrLinkedWorkRepository,
+		) || len(runtime.remotes) != 6 || runtime.reads != 2 || runtime.searches != 1 ||
+			!slices.Equal(runtime.remotes[5], []string{origin + ".git"}) {
+			t.Fatalf("upstream URL error = %v, requests = %v", err, runtime.remotes)
+		}
+		runtime.readURL = upstream + pull
+		if _, err := adapter.WorkPR(ctx, "ws", 42); !errors.Is(err, session.ErrLinkedWorkRepository) {
+			t.Fatalf("save accepted provider result from another base: %v", err)
+		}
+		runtime.items = []extensioncontract.ForgePRCandidate{{Number: 42, URL: upstream + pull, Branch: "topic"}}
+		runtime.readErr = errors.New("read unavailable")
+		if _, err := adapter.WorkCandidates(
+			ctx,
+			"ws",
+			"#42",
+			"",
+			1,
+			20,
+		); !errors.Is(
+			err,
+			session.ErrLinkedWorkRepository,
+		) {
+			t.Fatalf("fallback accepted another base: %v", err)
+		}
+
+		t.Run("Should accept an origin rename only after the provider confirms it", func(t *testing.T) {
+			const canonical = "github.com/alice/renamed"
+			runtime.items, runtime.readErr = nil, nil
+			runtime.readURL = "https://" + canonical + pull
+			runtime.caps = extensioncontract.ForgeCapabilitiesResponse{
+				Provider: "github", Served: true, Available: true, SupportsPRDiscovery: true,
+				ServedRemote: "https://" + canonical, BaseRepository: "alice/renamed",
+			}
+			for _, q := range []string{origin + pull, runtime.readURL, "#42"} {
+				page, err := adapter.WorkCandidates(ctx, "ws", q, "", 1, 20)
+				if err != nil || len(page.Items) != 1 || page.Items[0].URL != runtime.readURL ||
+					page.Items[0].Repository != "github.com/alice/project" || page.Items[0].CanonicalOrigin != canonical {
+					t.Fatalf("discovery for %q = %+v, error = %v", q, page, err)
+				}
+			}
+			candidate, err := adapter.WorkPR(ctx, "ws", 42)
+			if err != nil || candidate.CanonicalOrigin != canonical ||
+				candidate.Repository != "github.com/alice/project" {
+				t.Fatalf("rename at save = %+v, error = %v", candidate, err)
+			}
+			request := worktree.ForgeStatusRequest{RemoteURLs: []string{origin + ".git"}, OriginOnly: true}
+			response := extensionpkg.ForgeStatusResult{
+				Provider: "github", PRNumber: new(42), PRState: new("open"), PRURL: runtime.readURL,
+				OriginCapabilities: runtime.caps,
+			}
+			calls := len(runtime.remotes)
+			runtime.caps.HeadOwner = "alice"
+			if got, err := observedSessionOrigin(request, response); err != nil ||
+				got != canonical || len(runtime.remotes) != calls {
+				t.Fatalf("observed rename = %q, %v, provider requests = %d", got, err, len(runtime.remotes)-calls)
+			}
+			response.OriginCapabilities = runtime.caps
+			if got, err := observedSessionOrigin(request, response); got != "" ||
+				!errors.Is(err, session.ErrLinkedWorkRepository) {
+				t.Fatalf("a parent became a rename = %q, %v", got, err)
+			}
+			response.OriginCapabilities = extensioncontract.ForgeCapabilitiesResponse{}
+			if got, err := observedSessionOrigin(request, response); got != "" ||
+				!errors.Is(err, session.ErrLinkedWorkRepository) {
+				t.Fatalf("rename without evidence = %q, %v", got, err)
+			}
+			if _, err := adapter.WorkPR(ctx, "ws", 42); !errors.Is(err, session.ErrLinkedWorkRepository) {
+				t.Fatalf("saved a PR from a parent: %v", err)
+			}
+			runtime.caps.HeadOwner = ""
+			runtime.caps.BaseRepository = "unrelated/repo"
+			if _, err := adapter.WorkPR(ctx, "ws", 42); !errors.Is(err, session.ErrLinkedWorkRepository) {
+				t.Fatalf("accepted inconsistent rename evidence: %v", err)
+			}
+		})
+
+		t.Run("Should retain origin facts across expiry and restart when refresh fails", func(t *testing.T) {
+			ctx := t.Context()
+			db := openDaemonTestGlobalDB(t)
+			now := time.Now().UTC()
+			if err := db.InsertWorkspace(ctx, workspacepkg.Workspace{
+				ID: "ws", Name: "Fork", RootDir: root, CreatedAt: now, UpdatedAt: now,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			const canonical = "github.com/alice/renamed"
+			const renamedURL = "https://" + canonical + pull
+			source := &candidateDiscoveryStub{status: extensionpkg.ForgeStatusResult{
+				OriginCapabilities: extensioncontract.ForgeCapabilitiesResponse{
+					Provider: "github", Served: true, Available: true,
+					ServedRemote: "https://" + canonical, BaseRepository: "alice/renamed",
+				},
+				Provider: "github", PRNumber: new(42), PRState: new("open"), PRURL: renamedURL,
+				Checks: &extensioncontract.ForgeChecks{State: "passing", Passed: 3},
+			}}
+			create := func() sessionPullRequestAdapter {
+				provider := daemonExtensionForgeProvider{runtime: func() extensionRuntime { return source }}
+				service := worktree.NewPullRequestService(ctx, db.Worktrees, provider, runner, nil)
+				t.Cleanup(service.Close)
+				return sessionPullRequestAdapter{service: service, resolver: resolver}
+			}
+			reader := create()
+			key := session.BranchKey{WorkspaceID: "ws", Branch: "topic", OriginOnly: true}
+			first, err := reader.RefreshBranch(ctx, key)
+			if err != nil || first.CanonicalOrigin != canonical || first.PullRequest == nil ||
+				first.PullRequest.URL != renamedURL || len(source.remotes) != 1 ||
+				!slices.Equal(source.remotes[0], []string{origin + ".git"}) {
+				t.Fatalf("numbered lookup = %+v, %v, remotes = %v", first, err, source.remotes)
+			}
+			branch := key
+			branch.OriginOnly = false
+			source.status.PRURL = upstream + pull
+			parent, err := reader.RefreshBranch(ctx, branch)
+			if err != nil || parent.PullRequest == nil || parent.PullRequest.URL != upstream+pull {
+				t.Fatalf("parent lookup = %+v, %v", parent, err)
+			}
+			wantRemotes := []string{origin + ".git", upstream + ".git"}
+			if len(source.remotes) != 2 || !slices.Equal(source.remotes[1], wantRemotes) {
+				t.Fatalf("parent remotes = %v, want %v on the second call", source.remotes, wantRemotes)
+			}
+			t.Run("Should include the fork parent on the first restored monitor read", func(t *testing.T) {
+				cold := &sessionMonitorPullRequests{reader: create()}
+				monitor := lateMonitorPullRequests{source: func() *sessionMonitorPullRequests { return cold }}
+				observed, err := monitor.ReadPullRequest(t.Context(), monitorpkg.PullRequestTarget{
+					WorkspaceID: "ws", RepoKey: "github.com/alice/project", Branch: "topic",
+				})
+				if err != nil || observed.Lookup != monitorpkg.PullRequestFound || observed.URL != upstream+pull ||
+					observed.Number != 42 || len(source.remotes) != 3 || !slices.Equal(source.remotes[2], wantRemotes) {
+					t.Fatalf("restored observation = %+v, error = %v, requests = %v", observed, err, source.remotes)
+				}
+			})
+			// The status response carries its own evidence. No separate capability lookup is available.
+			const updatedTitle = "Renamed project update"
+			source.status.PRURL = renamedURL
+			source.status.Title = updatedTitle
+			refreshed, err := reader.RefreshBranch(ctx, key)
+			if err != nil || refreshed.CanonicalOrigin != canonical || refreshed.PullRequest == nil ||
+				refreshed.PullRequest.Title != updatedTitle || len(source.remotes) != 4 {
+				t.Fatalf(
+					"refresh with request evidence = %+v, error = %v, requests = %v",
+					refreshed,
+					err,
+					source.remotes,
+				)
+			}
+			assertRetained := func(label string) {
+				t.Helper()
+				view, err := reader.RefreshBranch(ctx, key)
+				if err == nil || view.CanonicalOrigin != canonical || view.Lookup.State != session.LookupError ||
+					!view.Lookup.Stale || view.PullRequest == nil || view.PullRequest.URL != renamedURL ||
+					view.PullRequest.ReadyToMerge || view.PullRequest.Checks.Passed != 3 {
+					t.Fatalf("%s: failed refresh = %+v, %v", label, view, err)
+				}
+				calls := len(source.remotes)
+				keys := []session.BranchKey{key, branch}
+				for _, views := range []map[session.BranchKey]session.PullRequestView{
+					reader.PullRequests(ctx, keys), reader.PullRequestsWithRefresh(ctx, keys, nil),
+				} {
+					saved, other := views[key], views[branch]
+					if saved.CanonicalOrigin != canonical || saved.PullRequest == nil || !saved.Lookup.Stale {
+						t.Fatalf("%s: cached origin = %+v", label, saved)
+					}
+					if saved.PullRequest.URL != renamedURL || saved.PullRequest.Title != updatedTitle ||
+						saved.PullRequest.Checks.Passed != 3 {
+						t.Fatalf("%s: cached origin PR = %+v", label, saved.PullRequest)
+					}
+					if other.PullRequest == nil || other.PullRequest.URL != upstream+pull {
+						t.Fatalf("%s: cached parent = %+v", label, other)
+					}
+					if len(source.remotes) != calls {
+						t.Fatalf("%s: cached reads triggered a lookup, requests = %v", label, source.remotes)
+					}
+				}
+			}
+			source.status.OriginCapabilities = extensioncontract.ForgeCapabilitiesResponse{}
+			source.statusErr = errors.New("offline")
+			assertRetained("expired capabilities")
+			source = &candidateDiscoveryStub{statusErr: errors.New("provider restarted")}
+			reader = create()
+			assertRetained("new provider and cache service")
+			source.statusErr = nil
+			source.status.ForgeStatusResponse = extensioncontract.ForgeStatusResponse{
+				Provider: "github", PRNumber: new(42), PRState: new("open"), PRURL: upstream + pull,
+			}
+			assertRetained("wrong parent response")
+			source.status.PRURL = renamedURL
+			assertRetained("rename without request evidence")
+			source.status.PRURL = origin + pull
+			current, err := reader.RefreshBranch(ctx, key)
+			if err != nil || current.CanonicalOrigin != "" || current.PullRequest == nil ||
+				current.PullRequest.URL != origin+pull || current.Lookup.Stale {
+				t.Fatalf("later origin observation = %+v, %v", current, err)
+			}
+		})
+	})
+
+	t.Run("Should share one deadline across capabilities and the numbered pull request read", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			git := make(heldGitRunner)
+			close(git)
+			service := worktree.NewPullRequestService(t.Context(), nil, nil, git, nil)
+			t.Cleanup(service.Close)
+			stub := &daemonWorktreeRegistrationStub{registered: workspacepkg.Workspace{ID: "ws", RootDir: "/ws"}}
+			for _, tc := range []struct {
+				delay time.Duration
+				reads int
+			}{{time.Minute, 0}, {10 * time.Second, 1}} {
+				runtime := &candidateDiscoveryStub{wait: func(ctx context.Context) error {
+					select {
+					case <-ctx.Done():
+						return ctx.Err()
+					case <-time.After(tc.delay):
+						return nil
+					}
+				}}
+				adapter := sessionPullRequestAdapter{
+					service: service, resolver: &daemonWorktreeWorkspaceResolver{resolver: stub},
+					runtime: func() extensionRuntime { return runtime },
+				}
+				start := time.Now()
+				_, err := adapter.WorkPR(t.Context(), "ws", 42)
+				if elapsed := time.Since(start); !errors.Is(err, context.DeadlineExceeded) ||
+					elapsed != 15*time.Second || runtime.reads != tc.reads {
+					t.Fatalf("provider delay %s, elapsed %s, reads %d, error %v", tc.delay, elapsed, runtime.reads, err)
+				}
+			}
+		})
+	})
+
 	// Invariant: exact PR identities resolve independently of text search in this repository.
 	for _, tc := range []struct {
 		name, query string
@@ -1973,25 +2251,55 @@ func (f *fakeTerminalWorktreeUsage) AcquireUsage(context.Context, string, string
 
 type candidateDiscoveryStub struct {
 	extensionRuntime
+	extensionpkg.ForgeRuntime
+	status          extensionpkg.ForgeStatusResult
+	statusErr       error
 	items           []extensioncontract.ForgePRCandidate
 	readErr         error
 	searchErr       error
 	reads, searches int
+	readURL         string
+	caps            extensioncontract.ForgeCapabilitiesResponse
+	remotes         [][]string
+	wait            func(context.Context) error
 }
 
-func (*candidateDiscoveryStub) ForgeCapabilities(
-	context.Context,
-	[]string,
+func (s *candidateDiscoveryStub) ForgeCapabilities(
+	ctx context.Context,
+	remotes []string,
 ) (extensioncontract.ForgeCapabilitiesResponse, error) {
+	s.remotes = append(s.remotes, remotes)
+	if s.wait != nil {
+		if err := s.wait(ctx); err != nil {
+			return extensioncontract.ForgeCapabilitiesResponse{}, err
+		}
+	}
+	if s.caps.Available {
+		return s.caps, nil
+	}
 	return extensioncontract.ForgeCapabilitiesResponse{Available: true, SupportsPRDiscovery: true}, nil
 }
 
+func (s *candidateDiscoveryStub) ForgeStatus(
+	_ context.Context, request extensioncontract.ForgeStatusRequest,
+) (extensionpkg.ForgeStatusResult, error) {
+	s.remotes = append(s.remotes, request.RemoteURLs)
+	return s.status, s.statusErr
+}
+
 func (s *candidateDiscoveryStub) ForgeReadPR(
-	_ context.Context,
+	ctx context.Context,
 	request extensioncontract.ForgePRReadRequest,
 ) (extensioncontract.ForgePRCandidate, error) {
 	s.reads++
+	s.remotes = append(s.remotes, request.RemoteURLs)
+	if s.wait != nil {
+		if err := s.wait(ctx); err != nil {
+			return extensioncontract.ForgePRCandidate{}, err
+		}
+	}
 	return extensioncontract.ForgePRCandidate{
+		URL:    s.readURL,
 		Number: request.Number,
 		Branch: "topic",
 		Title:  "Resolved PR",
@@ -2000,9 +2308,10 @@ func (s *candidateDiscoveryStub) ForgeReadPR(
 }
 
 func (s *candidateDiscoveryStub) ForgeSearchPRs(
-	context.Context,
-	extensioncontract.ForgePRSearchRequest,
+	_ context.Context,
+	request extensioncontract.ForgePRSearchRequest,
 ) (extensioncontract.ForgePRSearchResponse, error) {
+	s.remotes = append(s.remotes, request.RemoteURLs)
 	s.searches++
 	return extensioncontract.ForgePRSearchResponse{Items: s.items}, s.searchErr
 }

@@ -36,6 +36,11 @@ type Detail struct {
 
 // DownloadOpts controls version and asset selection for a download.
 type DownloadOpts struct {
+	// PreviousAsset and PreviousVersion allow a source to preserve the platform across a release update.
+	PreviousAsset   string
+	PreviousVersion string
+	// GitCommit pins the tree of the selected tag without changing its version label.
+	GitCommit      string
 	Version        string
 	Asset          string
 	MaxArchiveSize int64
@@ -44,6 +49,7 @@ type DownloadOpts struct {
 
 // DownloadResult is the structured download response returned by a source.
 type DownloadResult struct {
+	Asset string
 	// Reader is transferred to the installer after Download returns successfully.
 	// Close must interrupt a concurrent Read so cancellation can synchronously
 	// stop archive spooling without leaving a worker behind.
@@ -74,12 +80,14 @@ type UpdateInfo struct {
 	Slug           string `json:"slug"`
 	CurrentVersion string `json:"current_version"`
 	LatestVersion  string `json:"latest_version"`
+	GitCommit      string `json:"-"`
 	HasUpdate      bool   `json:"has_update"`
 	Source         string `json:"source"`
 }
 
 // InstallResult is the outcome of a registry-backed install.
 type InstallResult struct {
+	Asset               string              `json:"asset,omitempty"`
 	Slug                string              `json:"slug"`
 	Name                string              `json:"name"`
 	Version             string              `json:"version"`

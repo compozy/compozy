@@ -3,24 +3,26 @@ title: Agent Heartbeat
 description: Optional HEARTBEAT.md authored wake/reentry policy plus runtime session health, advisory wake decisions, and managed authoring surfaces.
 ---
 
+To create an instance and follow its reports, start with [Always-on agents](/docs/agents/always-on).
+
 `HEARTBEAT.md` is an optional authored wake/reentry policy beside an agent's `AGENT.md`. It guides
 how an already eligible session should reorient when CompozyOS delivers a synthetic wake. It is not
-liveness, not task ownership, not a scheduler, and not a durable work queue.
+liveness, not Loop execution ownership, not a scheduler, and not a durable work queue.
 
 `HEARTBEAT.md` always coexists with two separate runtime authorities:
 
 - **Session health.** Metadata-only presence, attachability, and wake eligibility maintained by
-  the daemon. It never injects prompts or renews task leases.
+  the daemon. It never injects prompts or renews Loop execution leases.
 - **CompozyOS Heartbeat wake service.** Evaluates the current `HEARTBEAT.md` policy plus session
   health, applies cooldown and coalescing, and dispatches one synthetic wake prompt. It never
-  creates, claims, completes, fails, releases, or renews `task_runs`.
+  creates, claims, completes, fails, releases, or renews Loop executions.
 
 <OperatorNote>
   Four runtime concepts share the word "heartbeat". Keep them separate before writing
-  `HEARTBEAT.md`: task-run lease heartbeat (owned by `task_runs` + `ClaimNextRun`), session activity
-  heartbeat (owned by `[session.supervision]`), session health (metadata-only daemon state), and
-  authored wake policy (`HEARTBEAT.md` + `[agents.heartbeat]`). Authored policy never overrides any
-  of the other three.
+  `HEARTBEAT.md`: Loop execution lease heartbeat (owned by the Loop execution service of the
+  daemon), session activity heartbeat (owned by `[session.supervision]`), session health
+  (metadata-only daemon state), and authored wake policy (`HEARTBEAT.md` + `[agents.heartbeat]`).
+  Authored policy never overrides any of the other three.
 </OperatorNote>
 
 ## Where HEARTBEAT.md lives
@@ -43,7 +45,7 @@ guidance only.
 ---
 version: 1
 enabled: true
-summary: "Reorient, inspect assignments, and claim only through CompozyOS task APIs."
+summary: "Reorient, inspect the current session state, and act only when this policy asks for it."
 preferences:
   min_interval: "30m"
   active_hours:
@@ -100,14 +102,14 @@ preferences exceed config bounds, the resolver clamps to config and emits a
 provider configuration, capabilities, lease duration, raw claim tokens, recurring model loops, or
 queue ownership. Use the linked surface instead:
 
-| Forbidden in `HEARTBEAT.md`                            | Belongs in                                |
-| ------------------------------------------------------ | ----------------------------------------- |
-| Raw claim tokens, lease duration overrides             | `task_runs` + `ClaimNextRun` runtime APIs |
-| Task status transitions, queue ownership               | `task_runs` + task CLI/API                |
-| Scheduler sweep cadence, claim cadence                 | Scheduler config                          |
-| Provider config, model selection, tool grants          | `AGENT.md` and `[providers]`              |
-| Capabilities, hooks, MCP servers, permissions          | `AGENT.md` and `config.toml`              |
-| Recurring model pings or persistent heartbeat sessions | Not supported in MVP                      |
+| Forbidden in `HEARTBEAT.md`                            | Belongs in                               |
+| ------------------------------------------------------ | ---------------------------------------- |
+| Raw claim tokens, lease duration overrides             | The Loop execution service of the daemon |
+| Loop execution status and queue ownership              | `compozy loop` and the Loop API          |
+| Scheduler sweep cadence, claim cadence                 | Scheduler config                         |
+| Provider config, model selection, tool grants          | `AGENT.md` and `[providers]`             |
+| Capabilities, hooks, MCP servers, permissions          | `AGENT.md` and `config.toml`             |
+| Recurring model pings or persistent heartbeat sessions | Not supported in MVP                     |
 
 ## Select active weekdays
 
@@ -146,7 +148,7 @@ Validation outcomes:
 - **Valid file:** real wakes store a snapshot in `agent_heartbeat_snapshots`; the current file drives
   policy selection. Reverting A to B to A reuses the immutable A snapshot without changing its provenance.
 - **Invalid file:** wake policy is disabled for that agent; status returns `heartbeat_invalid`
-  with diagnostics. Normal sessions and task APIs still work.
+  with diagnostics. Normal sessions and Loops still work.
 
 ## Session health
 
@@ -165,7 +167,7 @@ authored and is the only authority for whether an idle session is wake-eligible.
 | `last_presence_at`     | Last metadata-only presence touch.                           |
 | `updated_at`           | Last health write.                                           |
 
-Health updates never inject prompts, never renew task leases, and never call the model. On daemon
+Health updates never inject prompts, never renew Loop execution leases, and never call the model. On daemon
 restart, CompozyOS recomputes health from runtime/session state before any wake consumer runs; stale
 rows alone cannot make a session wake-eligible.
 
@@ -199,13 +201,10 @@ Wake guarantees:
    loader as status, including repository edits and deletion without an authoring revision. A real
    wake persists its snapshot. A dry run reuses a matching snapshot ID when one exists and writes
    nothing; a policy not yet persisted has an empty snapshot ID.
-2. Wake never calls `ClaimNextRun`, never creates `task_runs`, never renews leases, and never
-   issues raw claim tokens.
+2. Wake never claims or creates a Loop execution, never renews leases, and never issues raw claim tokens.
 3. Wake serializes with the session prompt gate. If a user/model prompt starts concurrently, wake
    records `session_prompt_active_race` and skips delivery.
-4. The synthetic prompt names the wake reason and policy snapshot id, instructs the agent to
-   inspect `/agent/context`, session state, inbox, and task APIs before acting, and never implies
-   claimable work exists.
+4. The synthetic prompt contains the summary and the guidance of the policy. It tells the agent to inspect `/agent/context` and the current session state before it acts, and never implies that work is assigned.
 
 Manual operator/agent wake:
 
@@ -225,16 +224,16 @@ Mutating `HEARTBEAT.md` always goes through the managed authoring service. CLI, 
 Host API share the same DTOs, validation, CAS, and revision audit. Direct file writes from hooks,
 extensions, tools, MCP sidecars, or web code are forbidden.
 
-| Action   | CLI                                | HTTP                                         | UDS                        | Host API                    |
-| -------- | ---------------------------------- | -------------------------------------------- | -------------------------- | --------------------------- |
-| Inspect  | `compozy agent heartbeat inspect`  | `GET /api/agents/{name}/heartbeat`           | `agent.heartbeat.inspect`  | `agents/heartbeat/get`      |
-| Validate | `compozy agent heartbeat validate` | `POST /api/agents/{name}/heartbeat/validate` | `agent.heartbeat.validate` | `agents/heartbeat/validate` |
-| Write    | `compozy agent heartbeat write`    | `PUT /api/agents/{name}/heartbeat`           | `agent.heartbeat.put`      | `agents/heartbeat/put`      |
-| Delete   | `compozy agent heartbeat delete`   | `DELETE /api/agents/{name}/heartbeat`        | `agent.heartbeat.delete`   | `agents/heartbeat/delete`   |
-| History  | `compozy agent heartbeat history`  | `GET /api/agents/{name}/heartbeat/history`   | `agent.heartbeat.history`  | `agents/heartbeat/history`  |
-| Rollback | `compozy agent heartbeat rollback` | `POST /api/agents/{name}/heartbeat/rollback` | `agent.heartbeat.rollback` | `agents/heartbeat/rollback` |
-| Status   | `compozy agent heartbeat status`   | `GET /api/agents/{name}/heartbeat/status`    | `agent.heartbeat.status`   | `agents/heartbeat/status`   |
-| Wake     | `compozy agent heartbeat wake`     | `POST /api/agents/{name}/heartbeat/wake`     | `agent.heartbeat.wake`     | `agents/heartbeat/wake`     |
+| Action   | CLI                                | HTTP and UDS                                 | Host API                    |
+| -------- | ---------------------------------- | -------------------------------------------- | --------------------------- |
+| Inspect  | `compozy agent heartbeat inspect`  | `GET /api/agents/{name}/heartbeat`           | `agents/heartbeat/get`      |
+| Validate | `compozy agent heartbeat validate` | `POST /api/agents/{name}/heartbeat/validate` | `agents/heartbeat/validate` |
+| Write    | `compozy agent heartbeat write`    | `PUT /api/agents/{name}/heartbeat`           | `agents/heartbeat/put`      |
+| Delete   | `compozy agent heartbeat delete`   | `DELETE /api/agents/{name}/heartbeat`        | `agents/heartbeat/delete`   |
+| History  | `compozy agent heartbeat history`  | `GET /api/agents/{name}/heartbeat/history`   | `agents/heartbeat/history`  |
+| Rollback | `compozy agent heartbeat rollback` | `POST /api/agents/{name}/heartbeat/rollback` | `agents/heartbeat/rollback` |
+| Status   | `compozy agent heartbeat status`   | `GET /api/agents/{name}/heartbeat/status`    | `agents/heartbeat/status`   |
+| Wake     | `compozy agent heartbeat wake`     | `POST /api/agents/{name}/heartbeat/wake`     | `agents/heartbeat/wake`     |
 
 For User-scope Heartbeat status, omit the workspace selector or use `@user`.
 For workspace-scoped status, specify the workspace. The response limits User wake history to the selected profile.
@@ -294,8 +293,7 @@ a target override cannot increase the daemon-wide cap or create a separate quota
 
 ## Boundaries with other authorities
 
-- `HEARTBEAT.md` is **not** task-run lease heartbeat. `task_runs` + `ClaimNextRun` +
-  `HeartbeatRunLease` remain the only ownership authority and never read `HEARTBEAT.md`.
+- `HEARTBEAT.md` is **not** the Loop execution lease heartbeat. The Loop execution service of the daemon is the only ownership authority and never reads `HEARTBEAT.md`.
 - `HEARTBEAT.md` is **not** session activity supervision. `[session.supervision]` continues to own
   active prompt activity timers, runtime progress, the in-flight turn warning and inactivity stop,
   and idle runtime release. See

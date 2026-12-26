@@ -712,6 +712,15 @@ func TestExtensionUpdateCommandUsesDaemonClient(t *testing.T) {
 		})
 	}
 
+	t.Run("Should reject a batch archive override before dispatch", func(t *testing.T) {
+		t.Parallel()
+		deps, _ := newExtensionLocalDeps(t, &stubClient{})
+		_, _, err := executeRootCommand(t, deps, "extension", "update", "--all", "--asset", "tool.tar.gz")
+		if err == nil || !strings.Contains(err.Error(), "--asset") {
+			t.Fatalf("batch override = %v", err)
+		}
+	})
+
 	t.Run("Should update one extension through the daemon client", func(t *testing.T) {
 		t.Parallel()
 
@@ -749,6 +758,8 @@ func TestExtensionUpdateCommandUsesDaemonClient(t *testing.T) {
 			"update-ext",
 			"--version",
 			"1.2.0",
+			"--asset",
+			"tool-arm64.tar.gz",
 			"--allow-unverified",
 			"--yes",
 			"-o",
@@ -760,7 +771,7 @@ func TestExtensionUpdateCommandUsesDaemonClient(t *testing.T) {
 		if capturedName != "update-ext" {
 			t.Fatalf("UpdateExtension name = %q, want update-ext", capturedName)
 		}
-		want := UpdateExtensionRequest{Version: "1.2.0", AllowUnverified: true}
+		want := UpdateExtensionRequest{Version: "1.2.0", Asset: "tool-arm64.tar.gz", AllowUnverified: true}
 		if !reflect.DeepEqual(capturedRequest, want) {
 			t.Fatalf("UpdateExtension request = %#v, want %#v", capturedRequest, want)
 		}

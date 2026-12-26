@@ -142,6 +142,98 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 	})
 
+	failedChild := func(t *testing.T, f *realGitFixture) Worktree {
+		t.Helper()
+		root, ctx := f.workspace.Root, t.Context()
+		path := filepath.Join(f.worktreesRoot, "child")
+		f.git(root, "worktree", "add", "--lock", "--reason", gitAddLockReason, "-b", "child", path, "HEAD")
+		f.git(path, "config", "status.showUntrackedFiles", "no")
+		canonical, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		head := f.git(path, "rev-parse", "HEAD")
+		item := Worktree{
+			ID: "wt-child", WorkspaceID: f.workspace.ID, ProfileID: testWorktreeProfileID,
+			Name: "child", Branch: "child", Path: canonical, GitDir: f.git(path, "rev-parse", "--absolute-git-dir"),
+			State: StateFailed, Origin: OriginManual, ExtensionOwner: "swarm", SetupState: SetupNone,
+			CreateError: "interrupted", CreateRollbackError: "incomplete", CreatedAt: time.Now().UTC(),
+			CreatedHead: head, CreatedBranch: true, BaseRef: head, ChildBaseMode: ChildBaseCallerHead,
+		}
+		if err := f.store.Insert(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+		return item
+	}
+	requireChildRollbackRefusal := func(t *testing.T, f *realGitFixture, item Worktree, want error) {
+		t.Helper()
+		ctx := t.Context()
+		opts := CreateOptions{
+			ProfileID: item.ProfileID, ID: item.ID, Name: item.Name, Branch: item.Branch,
+			ExtensionOwner: item.ExtensionOwner, BaseRef: "later", BaseFromCallerHead: true,
+		}
+		_, _, retryErr := f.service.CreateOrAdoptChild(ctx, item.WorkspaceID, opts)
+		discardErr := f.service.RemoveForExtension(ctx, &item, "")
+		for _, refusal := range []error{retryErr, discardErr} {
+			if !errors.Is(refusal, ErrNotReady) || !errors.Is(refusal, want) {
+				t.Fatalf("rollback error = %v, want not ready and %v", refusal, want)
+			}
+		}
+		if got, err := f.store.Get(ctx, item.WorkspaceID, item.ID); err != nil || got.CreateRollbackError == "" {
+			t.Fatalf("failed attempt = %#v, %v", got, err)
+		}
+		if got := f.git(f.workspace.Root, "rev-parse", "refs/heads/child"); got != item.CreatedHead {
+			t.Fatalf("branch moved to %s", got)
+		}
+	}
+	for _, filename := range []string{"README.md", "notes.txt", ".env"} {
+		t.Run("Should preserve "+filename+" during failed child retry and discard", func(t *testing.T) {
+			t.Parallel()
+			f := newRealGitFixture(t)
+			item := failedChild(t, f)
+			file := filepath.Join(item.Path, filename)
+			if err := os.WriteFile(file, []byte("saved locally"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			requireChildRollbackRefusal(t, f, item, ErrDirtyRequiresForce)
+			if content, err := os.ReadFile(file); err != nil || string(content) != "saved locally" {
+				t.Fatalf("local file = %q, %v", content, err)
+			}
+		})
+	}
+
+	t.Run("Should preserve submodules during failed child retry and discard", func(t *testing.T) {
+		t.Parallel()
+		f, module := newRealGitFixture(t), newRealGitFixture(t)
+		const allowLocal = "protocol.file.allow=always"
+		root := f.workspace.Root
+		f.git(root, "-c", allowLocal, "submodule", "add", module.workspace.Root, "module")
+		f.git(root, "commit", "-am", "add submodule")
+		item := failedChild(t, f)
+		f.git(item.Path, "-c", allowLocal, "submodule", "update", "--init")
+		requireChildRollbackRefusal(t, f, item, ErrSubmodulesRequireConfirmation)
+		checkout := filepath.Join(item.Path, "module")
+		assertFileContent(t, filepath.Join(checkout, "README.md"), "initial\n")
+		moduleDir := f.git(checkout, "rev-parse", "--absolute-git-dir")
+		private := f.git(checkout, "-c", "user.name=Compozy Integration",
+			"-c", "user.email=integration@compozy.test", "commit-tree", "HEAD^{tree}",
+			"-p", "HEAD", "-m", "private work")
+		f.git(checkout, "branch", "private", private)
+		f.git(item.Path, "submodule", "deinit", "--", "module")
+		requireChildRollbackRefusal(t, f, item, ErrSafetyCheckFailed)
+		if got := f.git(
+			root,
+			"--git-dir",
+			moduleDir,
+			"--work-tree",
+			root,
+			"rev-parse",
+			"refs/heads/private",
+		); got != private {
+			t.Fatalf("private submodule commit = %q, want %q", got, private)
+		}
+	})
+
 	t.Run("Should remove a large real checkout before deleting dependency files", func(t *testing.T) {
 		t.Parallel()
 		f := newRealGitFixture(t)
@@ -173,6 +265,10 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 			}
 		}
 		ctx := t.Context()
+		base, dirty, err := f.service.ChildCheckoutBase(ctx, item.Path, CallerHeadBase)
+		if err != nil || base != f.git(item.Path, "rev-parse", "HEAD") || dirty != files {
+			t.Fatalf("child base = %q, dirty = %d, error = %v", base, dirty, err)
+		}
 		for _, refresh := range []bool{true, false} {
 			status, err := f.service.Status(ctx, f.workspace.ID, item.ID, refresh)
 			if err != nil || status.ReadError != "" || valueOrZero(status.DirtyFiles) != files ||
@@ -899,6 +995,172 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("Should block only publication when Git resolves a different fork push URL", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		root, ctx := f.workspace.Root, t.Context()
+		f.git(root, "remote", "add", "origin", "https://github.com/alice/renamed.git")
+		f.git(root, "remote", "add", "source", "https://github.com/acme/repo.git")
+		f.git(root, "update-ref", "refs/remotes/source/main", "HEAD")
+		f.git(root, "config", "url.https://github.com/other/.pushInsteadOf", "https://github.com/alice/")
+		item, err := f.service.Create(ctx, f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "Feature", Branch: "feature", BaseRef: "HEAD",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		WithForge(&recordingExitForge{capabilities: &ForgeCapabilities{
+			Provider: "github", DefaultBranch: "main", HeadOwner: "alice", BaseRepository: "acme/repo",
+		}})(f.service)
+		readPlan := func() *ExitPlan {
+			t.Helper()
+			plan, err := f.service.PrepareExitPlan(ctx, f.workspace.ID, item.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return plan
+		}
+		if row := exitActionRow(
+			t,
+			readPlan().Actions,
+			ExitActionPush,
+		); row.Enabled ||
+			row.BlockedReason != reasonForkDestination {
+			t.Fatalf("pushInsteadOf destination = %#v", row)
+		}
+		if err := os.WriteFile(filepath.Join(item.Path, "work.txt"), []byte("work\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		dirty := readPlan()
+		if row := exitActionRow(
+			t,
+			dirty.Actions,
+			ExitActionCommitPush,
+		); row.Enabled ||
+			row.BlockedReason != reasonForkDestination ||
+			!exitActionRow(t, dirty.Actions, ExitActionCommit).Enabled {
+			t.Fatalf("commit choices = %#v", dirty.Actions)
+		}
+		f.git(root, "config", "remote.origin.pushurl", "git@github.com:alice/renamed.git")
+		if row := exitActionRow(t, readPlan().Actions, ExitActionCommitPush); !row.Enabled {
+			t.Fatalf("matching SSH destination = %#v", row)
+		}
+		f.git(root, "config", "--add", "remote.origin.pushurl", "https://github.com/acme/repo.git")
+		if row := exitActionRow(
+			t,
+			readPlan().Actions,
+			ExitActionCommitPush,
+		); row.Enabled ||
+			row.BlockedReason != reasonForkDestination {
+			t.Fatalf("multiple push URLs = %#v", row)
+		}
+	})
+
+	t.Run("Should compare the fork against the selected Git parent and read its PR templates", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		root, ctx := f.workspace.Root, t.Context()
+		f.git(root, "remote", "add", "origin", "https://github.com/alice/repo.git")
+		f.git(root, "remote", "add", "source", "gh:acme/repo.git")
+		f.git(root, "config", "url.https://github.com/.insteadOf", "gh:")
+		f.git(root, "config", "remote.source.gh-resolved", "base")
+		writeTemplate := func(dir, body string) {
+			t.Helper()
+			const name = "pull_request_template.md"
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f.git(dir, "add", name)
+			f.git(dir, "commit", "-m", body)
+		}
+		writeTemplate(root, "Parent main")
+		parentMain := f.git(root, "rev-parse", "HEAD")
+		writeTemplate(root, "Parent release")
+		f.git(root, "update-ref", "refs/remotes/source/release", "HEAD")
+		item, err := f.service.Create(ctx, f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "Feature", Branch: "feature", BaseRef: "HEAD",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeTemplate(item.Path, "Fork template")
+		for _, branch := range []string{"feature", "main", "release"} {
+			f.git(item.Path, "update-ref", "refs/remotes/origin/"+branch, "HEAD")
+		}
+		f.git(item.Path, "branch", "--set-upstream-to=origin/feature")
+		provider := &recordingExitForge{
+			capabilities: &ForgeCapabilities{
+				Provider: "github", DefaultBranch: "main", HeadOwner: "alice", BaseRepository: "acme/repo",
+			},
+			create: &ForgePRResult{URL: "https://github.com/acme/repo/pull/1", Number: 1},
+		}
+		WithForge(provider)(f.service)
+		missing, err := f.service.PrepareExitPlan(ctx, f.workspace.ID, item.ID)
+		if err != nil || missing.Base != "main" || missing.PRPrefill == nil || missing.PRPrefill.Body != "" ||
+			missing.GlobalPauseCause != "" {
+			t.Fatalf("missing parent = %#v, %v", missing, err)
+		}
+		if action := exitActionRow(t, missing.Actions, ExitActionOpenPR); action.Enabled ||
+			action.BlockedReason != reasonBaseUnavailable {
+			t.Fatalf("comparison without source/main = %#v", action)
+		}
+		f.git(item.Path, "update-ref", "refs/remotes/source/main", parentMain)
+		if got := f.service.baseRevision(ctx, *item, "main", "source"); got != parentMain {
+			t.Fatalf("parent revision = %q, want %q", got, parentMain)
+		}
+		plan, err := f.service.PrepareExitPlan(ctx, f.workspace.ID, item.ID)
+		if err != nil || plan.Base != "main" || plan.PRPrefill == nil || plan.PRPrefill.Body != "Parent main" {
+			t.Fatalf("parent plan = %#v, %v", plan, err)
+		}
+		if action := exitActionRow(t, plan.Actions, ExitActionOpenPR); !action.Enabled {
+			t.Fatalf("origin/main matches HEAD but source/main does not: %#v", action)
+		}
+		f.git(item.Path, "update-ref", "refs/remotes/source/main", "refs/remotes/source/release")
+		moved, err := f.service.ExitPlan(ctx, f.workspace.ID, item.ID)
+		if err != nil || moved.PRPrefill == nil || moved.PRPrefill.Body != "Parent release" {
+			t.Fatalf("moved parent plan = %#v, %v", moved, err)
+		}
+		f.git(item.Path, "update-ref", "refs/remotes/source/main", parentMain)
+		if _, err := f.service.runExitPR(ctx, *item, plan, ExitActionRequest{Base: "release"}); err != nil {
+			t.Fatal(err)
+		}
+		wantURLs := []string{"https://github.com/alice/repo.git", "https://github.com/acme/repo.git"}
+		if got := provider.lastCreate; got.Base != "release" || got.Body != "Parent release" ||
+			!slices.Equal(got.RemoteURLs, wantURLs) {
+			t.Fatalf("explicit PR target = %#v", got)
+		}
+		f.git(item.Path, "branch", "--set-upstream-to=source/release")
+		tracked, err := f.service.ExitPlan(ctx, f.workspace.ID, item.ID)
+		if err != nil || tracked.Base != "release" || tracked.PRPrefill == nil ||
+			tracked.PRPrefill.Body != "Parent release" {
+			t.Fatalf("tracked parent = %#v, %v", tracked, err)
+		}
+		if action := exitActionRow(t, tracked.Actions, ExitActionOpenPR); !action.Enabled {
+			t.Fatalf("origin already has the feature branch: %#v", action)
+		}
+		f.git(item.Path, "branch", "--set-upstream-to=origin/feature")
+		provider.capabilities = &ForgeCapabilities{Provider: "github", DefaultBranch: "main"}
+		origin, err := f.service.PrepareExitPlan(ctx, f.workspace.ID, item.ID)
+		if err != nil || origin.PRPrefill == nil || origin.PRPrefill.Body != "Fork template" {
+			t.Fatalf("origin plan = %#v, %v", origin, err)
+		}
+		if action := exitActionRow(t, origin.Actions, ExitActionOpenPR); action.BlockedReason != reasonNoPRChanges {
+			t.Fatalf("origin plan should have no changes: %#v", action)
+		}
+		f.git(item.Path, "switch", "-c", "different")
+		switched, err := f.service.ExitPlan(ctx, f.workspace.ID, item.ID)
+		if err != nil || switched.GlobalPauseCause != reasonBranchMismatch {
+			t.Fatalf("switched plan = %#v, %v", switched, err)
+		}
+		if action := exitActionRow(t, switched.Actions, ExitActionPush); action.Enabled {
+			t.Fatalf("push on another branch = %#v", action)
+		}
+		opID, err := f.service.RunExitAction(ctx, f.workspace.ID, item.ID, ExitActionRequest{Action: ExitActionPush})
+		if !errors.Is(err, ErrExitActionInvalid) || opID != "" {
+			t.Fatalf("push operation on another branch = %q, %v", opID, err)
+		}
+	})
+
 	t.Run("Should read exit plans locally while display refresh is in backoff", func(t *testing.T) {
 		t.Parallel()
 		f := newRealGitFixture(t)
@@ -915,7 +1177,7 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		WithForge(provider)(f.service)
 		cache := newPullRequestMemoryStore()
 		now := statusTestClock()
-		key := PullRequestKey{f.workspace.ID, "github.com/acme/repo", item.Branch}
+		key := PullRequestKey{WorkspaceID: f.workspace.ID, RepoKey: "github.com/acme/repo", Branch: item.Branch}
 		if err := cache.SavePullRequest(
 			t.Context(),
 			PullRequestEntry{
@@ -1592,6 +1854,62 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("Should preserve an edit when Git reads a clean directory named with one space", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		ctx, root := t.Context(), f.workspace.Root
+		path := filepath.Join(t.TempDir(), "redirected")
+		f.git(root, "worktree", "add", "-b", "redirected", path, "HEAD")
+		path = canonicalComparablePath(path)
+		gitDir := f.git(path, "rev-parse", "--absolute-git-dir")
+		for _, file := range []string{".gitignore", "README.md"} {
+			original, err := os.ReadFile(filepath.Join(path, file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeCloneFixture(t, filepath.Join(gitDir, " "), file, string(original), 0o600)
+		}
+		writeCloneFixture(t, path, "README.md", "saved locally", 0o600)
+		if got := f.git(path, "status", "--porcelain"); !strings.Contains(got, "README.md") {
+			t.Fatalf("missing local edit before redirect: %q", got)
+		}
+		f.git(root, "config", "extensions.worktreeConfig", "true")
+		f.git(path, "config", "--worktree", "core.worktree", " ")
+		raw, _, err := f.runner.Run(ctx, path, "config", "--get", "core.worktree")
+		if err != nil || string(raw) != " \n" {
+			t.Fatalf("core.worktree = %q, %v", raw, err)
+		}
+		if got := f.git(path, "status", "--porcelain"); got != "" {
+			t.Fatalf("redirected status = %q, want a clean copy", got)
+		}
+		item := Worktree{
+			Path:        path,
+			GitDir:      gitDir,
+			Branch:      "redirected",
+			CreatedHead: f.git(root, "rev-parse", "HEAD"),
+		}
+		commonDir := f.git(root, "rev-parse", "--absolute-git-dir")
+		_, err = f.service.cleanCreationGitDir(ctx, commonDir, item)
+		if !errors.Is(err, ErrSafetyCheckFailed) || !errors.Is(err, ErrAdoptionUnreadable) {
+			t.Fatalf("rollback = %v, want a redirect refusal", err)
+		}
+		_, err = f.service.inspectInterruptedCheckout(ctx, f.workspace, item)
+		if !errors.Is(err, ErrSafetyCheckFailed) || !errors.Is(err, ErrAdoptionUnreadable) {
+			t.Fatalf("interrupted checkout = %v, want a redirect refusal", err)
+		}
+		_, err = f.service.Adopt(ctx, testWorktreeProfileID, f.workspace.ID, path)
+		if !errors.Is(err, ErrAdoptionUnreadable) {
+			t.Fatalf("adoption = %v, want an unreadable checkout", err)
+		}
+		_, err = f.service.RemoveDiscovered(ctx, f.workspace.ID, path, RemoveDiscoveredOptions{Force: true})
+		if !errors.Is(err, ErrAdoptionUnreadable) {
+			t.Fatalf("removal = %v, want an unreadable checkout", err)
+		}
+		if body, err := os.ReadFile(filepath.Join(path, "README.md")); err != nil || string(body) != "saved locally" {
+			t.Fatalf("local edit = %q, %v", body, err)
+		}
+	})
+
 	t.Run("Should discover and strictly adopt a real external linked worktree", func(t *testing.T) {
 		fixture.git(fixture.workspace.Root, "branch", "external", "main")
 		externalPath := filepath.Join(t.TempDir(), "external")
@@ -2005,6 +2323,45 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 	})
 
+	for _, tc := range []struct{ branch, upstream string }{
+		{branch: "topic", upstream: "origin/topic"},
+		{branch: "different"},
+	} {
+		t.Run("Should pin the original commit and select the upstream for "+tc.branch, func(t *testing.T) {
+			t.Parallel()
+			f := newRealGitFixture(t)
+			root, ctx := f.workspace.Root, t.Context()
+			f.git(root, "remote", "add", "origin", filepath.Join(t.TempDir(), "origin.git"))
+			initial := f.git(root, "rev-parse", "HEAD")
+			f.git(root, "update-ref", "refs/remotes/origin/topic", initial)
+			opts := CreateOptions{
+				ID: "wt-child", ProfileID: testWorktreeProfileID, Name: "Child", Branch: tc.branch,
+				ExtensionOwner: "swarm", BaseRef: "origin/topic",
+			}
+			item, err := f.service.prepareCreate(ctx, f.workspace, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := f.service.resolvePendingBranch(ctx, root, &item, opts); err != nil {
+				t.Fatal(err)
+			}
+			item.State, item.ChildBaseMode = StateFailed, ChildBaseExplicit
+			if err := f.store.Insert(ctx, item); err != nil {
+				t.Fatal(err)
+			}
+			f.git(root, "update-ref", "refs/remotes/origin/topic", f.emptyCommit(initial, "new remote tip"))
+			child, created, err := f.service.CreateOrAdoptChild(ctx, f.workspace.ID, opts)
+			if err != nil || !created || child.CreatedHead != initial ||
+				f.git(child.Path, "rev-parse", "HEAD") != initial {
+				t.Fatalf("pinned child = %#v, created = %t, error = %v", child, created, err)
+			}
+			got := f.git(root, "for-each-ref", "--format=%(upstream:short)", "refs/heads/"+tc.branch)
+			if got != tc.upstream {
+				t.Fatalf("upstream = %q, want %q", got, tc.upstream)
+			}
+		})
+	}
+
 	t.Run("Should publish a worktree and target a branch whatever the start point is", func(t *testing.T) {
 		t.Parallel()
 		f := newRealGitFixture(t)
@@ -2039,7 +2396,7 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 			}
 			f.git(item.Path, "add", "work.txt")
 			f.git(item.Path, "commit", "-m", testCase.name)
-			step, err := f.service.runExitPush(t.Context(), ExitOperation{}, ExitActionPush, *item)
+			step, err := f.service.runExitPush(t.Context(), ExitOperation{}, ExitActionPush, *item, &ExitPlan{})
 			if err != nil || step.Upstream != "origin/"+item.Branch {
 				t.Fatalf("%s push = %#v, %v, want the published branch", testCase.name, step, err)
 			}

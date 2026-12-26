@@ -148,6 +148,7 @@ type statusV2Decoder struct {
 	status                     GitStatus
 	oidSeen, branchSeen        bool
 	readingFiles, renameSource bool
+	ignoredSeen                bool
 	untracked                  func([]byte)
 }
 
@@ -196,6 +197,7 @@ func (d *statusV2Decoder) record(raw []byte) error {
 	case '2':
 		d.renameSource = true
 	case '!':
+		d.ignoredSeen = true
 		return nil
 	default:
 		return &ParseError{Format: statusV2Format, Record: string(raw)}

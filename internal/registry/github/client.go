@@ -313,7 +313,7 @@ func (c *Client) Download(
 		return nil, err
 	}
 
-	selection, err := selectReleaseDownload(release, strings.TrimSpace(opts.Asset))
+	selection, err := selectUpdatedAsset(release, opts)
 	if err != nil {
 		return nil, fmt.Errorf("github: resolve release asset for %q: %w", repo.full, err)
 	}
@@ -337,7 +337,12 @@ func (c *Client) Download(
 		return nil, err
 	}
 
+	var asset string
+	if selection.asset != nil {
+		asset = selection.asset.GetName()
+	}
 	return &registry.DownloadResult{
+		Asset:          asset,
 		Reader:         reader,
 		Slug:           repo.full,
 		Version:        strings.TrimSpace(release.TagName),

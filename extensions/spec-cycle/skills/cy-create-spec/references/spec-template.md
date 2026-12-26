@@ -84,7 +84,7 @@ Remaining items that need clarification — unclear requirements, edge cases req
 
 # Part II — Technical
 
-Part II designs to serve the frozen surface: every section must be consistent with `_dx.md` (and `_uiux.md` when present). Scope/MVP and architectural boundaries are always required. Add concrete interfaces, field rationale, storage decisions, and safety invariants when the change owns those contracts; omit inapplicable sections. The marker helper checks headings heuristically, not design quality.
+Part II designs to serve the frozen surface: every section must be consistent with `_dx.md` (and `_uiux.md` when present). Scope/MVP and architectural boundaries are always required. Add concrete interfaces, field rationale, storage decisions, and safety invariants when the change owns those contracts; omit inapplicable sections.
 
 ## Executive Summary
 
@@ -92,7 +92,7 @@ Brief technical overview in 1-2 paragraphs: key architectural decisions, impleme
 
 ## MVP Boundary
 
-One statement naming which numbered tasks compose the MVP, which slice ships first and how it solves the Motivating Problem, what is post-MVP, and what is explicitly out of scope.
+One statement naming which slices compose the MVP, which slice ships first and how it solves the Motivating Problem, what is post-MVP, and what is explicitly out of scope.
 
 ## Developer Experience
 
@@ -149,11 +149,11 @@ Extension manifests, hooks, skills/capabilities, tools/resources, registries, br
 
 ## Agent Manageability Plan
 
-CLI verbs, HTTP endpoints, UDS routes, structured outputs, status/config discovery, and deterministic errors agents will use to operate the feature. UI-only control is incomplete. Keep consistent with `_dx.md`.
+Describe the commands, APIs, discovery methods, structured output, and errors available to agents in the target project. Keep consistent with `_dx.md`.
 
 ## Config Lifecycle
 
-`config.toml` keys/defaults, merge/overlay behavior, validation, examples, generated CLI/site docs, and tests that are added/changed/removed — or explicitly unaffected, naming the surfaces checked.
+Configuration keys and defaults, merge/overlay behavior, validation, examples, generated CLI/site docs, and tests that are added/changed/removed — or explicitly unaffected, naming the surfaces checked.
 
 ## Testing Approach
 
@@ -167,7 +167,7 @@ Strategy only — every concrete test case lives in `_tests.md`:
 
 ### Build Order
 
-The dependency map that feeds `_tasks.md` edges: which contracts must exist before which consumers, each phase with its own verification gate; safe cleanup phases separated from behavior-changing edits. Delivery sequence belongs to the task breakdown, which orders shippable slices by user value — slice 1 solves the Motivating Problem.
+Record dependencies in `_slices.md`. Specify which contracts must exist before which consumers, each phase with its own verification gate; safe cleanup phases separated from behavior-changing edits. Order slices by user value. The first slice resolves the Motivating Problem.
 
 ### Technical Dependencies
 

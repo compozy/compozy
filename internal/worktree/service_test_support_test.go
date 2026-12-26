@@ -422,6 +422,28 @@ func (s *memoryWorktreeStore) FailCreate(
 	return nil
 }
 
+func (s *memoryWorktreeStore) RestartChildCreation(
+	ctx context.Context, previous Worktree, restartedAt time.Time,
+) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := worktreeStoreKey(previous.WorkspaceID, previous.ID)
+	item, ok := s.items[key]
+	if !ok || item.State != previous.State || (item.State != StateFailed && item.State != StatePending) ||
+		item.CreateRollbackError != "" || !item.CreatedAt.Equal(previous.CreatedAt) ||
+		item.ProfileID != previous.ProfileID || item.ExtensionOwner != previous.ExtensionOwner ||
+		item.Origin != OriginManual || !item.CreatedBranch || item.BaseRef != previous.BaseRef ||
+		item.ChildBaseMode != previous.ChildBaseMode || item.CreatedHead != previous.CreatedHead || item.Path != previous.Path ||
+		item.Name != previous.Name || item.Branch != previous.Branch {
+		return ErrNotReady
+	}
+	s.items[key] = restartedChild(item, restartedAt)
+	return nil
+}
+
 func (s *memoryWorktreeStore) CompleteFailedCreateRollback(
 	_ context.Context,
 	workspaceID string,

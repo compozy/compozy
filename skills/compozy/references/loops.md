@@ -47,7 +47,7 @@ operator-focused `edit`, `why`, `events`, `execution show`, and run-scoped `node
 | `compozy__loop_status`           | read                            | `compozy loop status`                | Read one run's status with generation detail.                                                |
 | `compozy__loop_runs`             | read                            | `compozy loop runs`                  | List runs in the workspace.                                                                  |
 | `compozy__loop_executions`       | read                            | `compozy loop executions`            | List daemon-owned Loop execution attempts with run, node, kind, and status filters.          |
-| `compozy__loop_execution_result` | read                            | `compozy loop execution result`      | Page exact bytes behind an execution attempt's inline result or `result_ref`.                |
+| `compozy__loop_execution_result` | read                            | `compozy loop execution result`      | Page the exact bytes of an execution attempt's result.                                       |
 | `compozy__loop_requests`         | read                            | `compozy loop requests`              | List pending or resolved human requests.                                                     |
 | `compozy__loop_request`          | read                            | `compozy loop request`               | Read one request with its full redacted context.                                             |
 | `compozy__loop_respond`          | mutating · **capability-gated** | `compozy loop respond`               | Admit one schema-valid request answer or review decision.                                    |
@@ -678,8 +678,7 @@ A `run-agent` result is validated against its pinned `output_schema` before the 
 settles the execution and again before node success is published. A mismatch fails with
 `invalid_output`; content-addressed storage preserves the exact structured value. Execution leases
 are owned and renewed exclusively by the daemon's Loop runtime.
-Loop action results up to 16 KiB stay inline; larger accepted values publish `result_ref` and
-`result_bytes`. Use `compozy__loop_execution_result` or `compozy loop execution result --output` to
+Execution payloads do not contain the action result. `has_result` is `true` when a result exists, and the result page reports `total_bytes`. Use `compozy__loop_execution_result` or `compozy loop execution result --output` to
 page the exact bytes. The configured
 `tools.default_max_result_bytes` is the outer action bound, a literal tool action's smaller
 descriptor limit wins, and zero selects the 16 MiB platform ceiling. A result above the effective

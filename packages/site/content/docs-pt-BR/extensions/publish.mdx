@@ -102,7 +102,11 @@ A instalação usa um clone superficial na referência indicada.
 compozy extension install git:https://github.com/acme/hello@v0.1.0
 ```
 
-O repositório deve conter uma geração compilada. Faça commit de `dist/gen-<hash>/` ou use a própria geração como raiz do repositório. As URLs de origem Git devem usar HTTPS e resolver apenas para endereços públicos. Não podem conter credenciais, consultas ou fragmentos. O daemon valida cada resposta DNS e fixa os endereços aprovados. Para o clone, desativa redirecionamentos, proxies, auxiliares de credenciais e hooks do repositório. Use Git 2.37 ou posterior. Se o executável estiver ausente, o erro será `extension_git_unavailable`. Uma versão anterior retorna `extension_git_version_unsupported`.
+Inclua uma geração em `dist/gen-<hash>/` ou use a geração como raiz do repositório.
+O instalador lê `extension.toml` antes de `extension.json`. Ele recusa várias gerações se a raiz não tiver um manifesto.
+Para daemons anteriores, coloque `extension.toml` na raiz do pacote e omita a entrada de diretório `./` do arquivo.
+
+As URLs de origem Git devem usar HTTPS e resolver apenas para endereços públicos. Não podem conter credenciais, consultas ou fragmentos. O daemon valida cada resposta DNS e fixa os endereços aprovados. Para o clone, desativa redirecionamentos, proxies, auxiliares de credenciais e hooks do repositório. Use Git 2.37 ou posterior. Se o executável estiver ausente, o erro será `extension_git_unavailable`. Uma versão anterior retorna `extension_git_version_unsupported`.
 
 ## Distribua uma atualização
 
@@ -117,7 +121,9 @@ compozy extension publish ./dist/gen-<new-hash> --repository acme/hello --tag v0
 compozy extension update hello
 ```
 
-A disponibilidade de atualizações aparece automaticamente. `compozy extension list` mostra a coluna `Update` e `compozy extension search` informa a versão remota sem exigir a flag `--check`. Atualizações em lote (`compozy extension update --all`) mostram o progresso de cada item e param na primeira falha. Os itens concluídos são preservados.
+A coluna `Update` em `compozy extension list` sinaliza apenas versões do catálogo.
+Use `compozy extension update <name> --check` para releases diretas do GitHub e tags do Git.
+A atualização em lote continua após a falha de um item. Verifique o status de cada item.
 
 ## Facilite a descoberta
 

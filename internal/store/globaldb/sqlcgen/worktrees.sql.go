@@ -300,7 +300,7 @@ func (q *Queries) FinishWorktreeExitOperation(ctx context.Context, arg FinishWor
 }
 
 const getLiveWorktreeByPath = `-- name: GetLiveWorktreeByPath :one
-SELECT id, profile_id, workspace_id, name, branch, path, git_dir, state, pending_phase, origin, setup_state, setup_error, create_error, create_rollback_error, base_ref, created_branch, run_namespace, created_head, run_id, created_at, updated_at, removal_mode, extension_owner FROM worktrees
+SELECT id, profile_id, workspace_id, name, branch, path, git_dir, state, pending_phase, origin, setup_state, setup_error, create_error, create_rollback_error, base_ref, created_branch, run_namespace, created_head, run_id, created_at, updated_at, removal_mode, extension_owner, child_base_mode FROM worktrees
 WHERE workspace_id = ?1
   AND path = ?2
   AND state NOT IN ('removed', 'dismissed')
@@ -339,12 +339,13 @@ func (q *Queries) GetLiveWorktreeByPath(ctx context.Context, arg GetLiveWorktree
 		&i.UpdatedAt,
 		&i.RemovalMode,
 		&i.ExtensionOwner,
+		&i.ChildBaseMode,
 	)
 	return i, err
 }
 
 const getWorktreeByID = `-- name: GetWorktreeByID :one
-SELECT id, profile_id, workspace_id, name, branch, path, git_dir, state, pending_phase, origin, setup_state, setup_error, create_error, create_rollback_error, base_ref, created_branch, run_namespace, created_head, run_id, created_at, updated_at, removal_mode, extension_owner FROM worktrees
+SELECT id, profile_id, workspace_id, name, branch, path, git_dir, state, pending_phase, origin, setup_state, setup_error, create_error, create_rollback_error, base_ref, created_branch, run_namespace, created_head, run_id, created_at, updated_at, removal_mode, extension_owner, child_base_mode FROM worktrees
 WHERE workspace_id = ?1
   AND id = ?2
 LIMIT 1
@@ -382,12 +383,13 @@ func (q *Queries) GetWorktreeByID(ctx context.Context, arg GetWorktreeByIDParams
 		&i.UpdatedAt,
 		&i.RemovalMode,
 		&i.ExtensionOwner,
+		&i.ChildBaseMode,
 	)
 	return i, err
 }
 
 const getWorktreeByName = `-- name: GetWorktreeByName :one
-SELECT id, profile_id, workspace_id, name, branch, path, git_dir, state, pending_phase, origin, setup_state, setup_error, create_error, create_rollback_error, base_ref, created_branch, run_namespace, created_head, run_id, created_at, updated_at, removal_mode, extension_owner FROM worktrees
+SELECT id, profile_id, workspace_id, name, branch, path, git_dir, state, pending_phase, origin, setup_state, setup_error, create_error, create_rollback_error, base_ref, created_branch, run_namespace, created_head, run_id, created_at, updated_at, removal_mode, extension_owner, child_base_mode FROM worktrees
 WHERE workspace_id = ?1
   AND name = ?2
   AND state <> 'dismissed'
@@ -426,6 +428,7 @@ func (q *Queries) GetWorktreeByName(ctx context.Context, arg GetWorktreeByNamePa
 		&i.UpdatedAt,
 		&i.RemovalMode,
 		&i.ExtensionOwner,
+		&i.ChildBaseMode,
 	)
 	return i, err
 }
@@ -486,14 +489,14 @@ INSERT INTO worktrees (
   profile_id,
   id, workspace_id, name, branch, path, git_dir, state, pending_phase, origin,
   setup_state, setup_error, base_ref, created_branch, run_namespace, created_head,
-  run_id, created_at, updated_at, extension_owner
+  run_id, created_at, updated_at, extension_owner, child_base_mode
 ) VALUES (
   ?1,
   ?2, ?3, ?4, ?5, ?6,
   ?7, ?8, ?9, ?10,
   ?11, ?12, ?13, ?14,
   ?15, ?16, ?17, ?18,
-  ?19, ?20
+  ?19, ?20, ?21
 )
 `
 
@@ -518,6 +521,7 @@ type InsertWorktreeParams struct {
 	CreatedAt      string `json:"created_at"`
 	UpdatedAt      string `json:"updated_at"`
 	ExtensionOwner string `json:"extension_owner"`
+	ChildBaseMode  string `json:"child_base_mode"`
 }
 
 func (q *Queries) InsertWorktree(ctx context.Context, arg InsertWorktreeParams) error {
@@ -542,6 +546,7 @@ func (q *Queries) InsertWorktree(ctx context.Context, arg InsertWorktreeParams) 
 		arg.CreatedAt,
 		arg.UpdatedAt,
 		arg.ExtensionOwner,
+		arg.ChildBaseMode,
 	)
 	return err
 }
@@ -636,7 +641,7 @@ func (q *Queries) ListPurgeWorktreePaths(ctx context.Context) ([]string, error) 
 }
 
 const listRecoverableWorktrees = `-- name: ListRecoverableWorktrees :many
-SELECT id, profile_id, workspace_id, name, branch, path, git_dir, state, pending_phase, origin, setup_state, setup_error, create_error, create_rollback_error, base_ref, created_branch, run_namespace, created_head, run_id, created_at, updated_at, removal_mode, extension_owner FROM worktrees
+SELECT id, profile_id, workspace_id, name, branch, path, git_dir, state, pending_phase, origin, setup_state, setup_error, create_error, create_rollback_error, base_ref, created_branch, run_namespace, created_head, run_id, created_at, updated_at, removal_mode, extension_owner, child_base_mode FROM worktrees
 WHERE state IN ('pending', 'removing', 'missing')
   OR (state = 'failed' AND create_rollback_error <> '')
 ORDER BY workspace_id, created_at, id
@@ -675,6 +680,7 @@ func (q *Queries) ListRecoverableWorktrees(ctx context.Context) ([]Worktree, err
 			&i.UpdatedAt,
 			&i.RemovalMode,
 			&i.ExtensionOwner,
+			&i.ChildBaseMode,
 		); err != nil {
 			return nil, err
 		}
@@ -819,7 +825,7 @@ func (q *Queries) ListWorktreeStatusesAggregate(ctx context.Context, includeRemo
 }
 
 const listWorktrees = `-- name: ListWorktrees :many
-SELECT id, profile_id, workspace_id, name, branch, path, git_dir, state, pending_phase, origin, setup_state, setup_error, create_error, create_rollback_error, base_ref, created_branch, run_namespace, created_head, run_id, created_at, updated_at, removal_mode, extension_owner FROM worktrees
+SELECT id, profile_id, workspace_id, name, branch, path, git_dir, state, pending_phase, origin, setup_state, setup_error, create_error, create_rollback_error, base_ref, created_branch, run_namespace, created_head, run_id, created_at, updated_at, removal_mode, extension_owner, child_base_mode FROM worktrees
 WHERE workspace_id = ?1
   AND state <> 'dismissed'
   AND (CAST(?2 AS BOOLEAN) OR state <> 'removed')
@@ -864,6 +870,7 @@ func (q *Queries) ListWorktrees(ctx context.Context, arg ListWorktreesParams) ([
 			&i.UpdatedAt,
 			&i.RemovalMode,
 			&i.ExtensionOwner,
+			&i.ChildBaseMode,
 		); err != nil {
 			return nil, err
 		}
@@ -879,7 +886,7 @@ func (q *Queries) ListWorktrees(ctx context.Context, arg ListWorktreesParams) ([
 }
 
 const listWorktreesAggregate = `-- name: ListWorktreesAggregate :many
-SELECT id, profile_id, workspace_id, name, branch, path, git_dir, state, pending_phase, origin, setup_state, setup_error, create_error, create_rollback_error, base_ref, created_branch, run_namespace, created_head, run_id, created_at, updated_at, removal_mode, extension_owner FROM worktrees
+SELECT id, profile_id, workspace_id, name, branch, path, git_dir, state, pending_phase, origin, setup_state, setup_error, create_error, create_rollback_error, base_ref, created_branch, run_namespace, created_head, run_id, created_at, updated_at, removal_mode, extension_owner, child_base_mode FROM worktrees
 WHERE state <> 'dismissed'
   AND (CAST(?1 AS BOOLEAN) OR state <> 'removed')
 ORDER BY created_at, id
@@ -918,6 +925,7 @@ func (q *Queries) ListWorktreesAggregate(ctx context.Context, includeRemoved boo
 			&i.UpdatedAt,
 			&i.RemovalMode,
 			&i.ExtensionOwner,
+			&i.ChildBaseMode,
 		); err != nil {
 			return nil, err
 		}
@@ -956,6 +964,62 @@ type RemoveMissingWorktreeParams struct {
 
 func (q *Queries) RemoveMissingWorktree(ctx context.Context, arg RemoveMissingWorktreeParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, removeMissingWorktree, arg.UpdatedAt, arg.WorkspaceID, arg.WorktreeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const restartChildWorktree = `-- name: RestartChildWorktree :execrows
+UPDATE worktrees SET
+  state = 'pending', pending_phase = '', git_dir = '',
+  setup_state = 'none', setup_error = '', create_error = '',
+  created_at = ?1, updated_at = ?1
+WHERE workspace_id = ?2
+  AND id = ?3
+  AND profile_id = ?4
+  AND extension_owner = ?5
+  AND origin = 'manual' AND created_branch = 1
+  AND name = ?6 AND branch = ?7 AND path = ?8
+  AND base_ref = ?9 AND created_head = ?10
+  AND child_base_mode = ?11
+  AND created_at = ?12
+  AND state = ?13 AND state IN ('failed', 'pending')
+  AND create_rollback_error = ''
+`
+
+type RestartChildWorktreeParams struct {
+	RestartedAt    string `json:"restarted_at"`
+	WorkspaceID    string `json:"workspace_id"`
+	WorktreeID     string `json:"worktree_id"`
+	ProfileID      string `json:"profile_id"`
+	ExtensionOwner string `json:"extension_owner"`
+	Name           string `json:"name"`
+	Branch         string `json:"branch"`
+	Path           string `json:"path"`
+	BaseRef        string `json:"base_ref"`
+	CreatedHead    string `json:"created_head"`
+	ChildBaseMode  string `json:"child_base_mode"`
+	CreatedAt      string `json:"created_at"`
+	ExpectedState  string `json:"expected_state"`
+}
+
+func (q *Queries) RestartChildWorktree(ctx context.Context, arg RestartChildWorktreeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, restartChildWorktree,
+		arg.RestartedAt,
+		arg.WorkspaceID,
+		arg.WorktreeID,
+		arg.ProfileID,
+		arg.ExtensionOwner,
+		arg.Name,
+		arg.Branch,
+		arg.Path,
+		arg.BaseRef,
+		arg.CreatedHead,
+		arg.ChildBaseMode,
+		arg.CreatedAt,
+		arg.ExpectedState,
+	)
 	if err != nil {
 		return 0, err
 	}

@@ -8,9 +8,9 @@ expected: When `GET /api/observe/overview` reports no work at all — every coun
 entry_points: web `/` (dashboard OS window) on a fresh install or an empty project workspace; `GET /api/observe/overview` (HTTP+UDS)
 qa_status: untested
 bug_ids: BUG-20260820-global-home-deleted-onboarding; BUG-20260826-onboarding-pulse-hides-empty-home
-fix_status: pending
-retest_status:
-fix_commits: e520f3fe
+fix_status: fixed
+retest_status: pending
+fix_commits: e520f3fe; 21d420d9dd
 evidence: docs/qa/evidence/2026-08-26-pr-484-global-desktop/CH-home-zero-inventory-first-start-no-empty-state.png; /Users/pedronauck/dev/qa-labs/compozy-pr-484-global-home-canary-20260826-120414-672594-lab/qa-artifacts/qa/api-overview-first-home.json
 last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: RT-home-dashboard-zones

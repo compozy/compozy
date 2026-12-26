@@ -4,11 +4,12 @@ import {
   commitScopeTotal,
   isCommitScopeEmpty,
   toWorktreeExitLadder,
+  worktreeExitReason,
 } from "../worktree-exit-ladder";
 import type { WorktreeExitPlanPayload } from "../../types";
 
 /**
- * UT-130 — the exit ladder is the daemon's, rendered verbatim.
+ * UT-130 — the daemon owns the exit ladder.
  *
  * Invariant: the web performs no selection, ordering, filtering or label
  * derivation. Owning layer: this projection, which every exit surface reads.
@@ -65,6 +66,41 @@ describe("toWorktreeExitLadder", () => {
       })
     );
     expect(ladder.rows.map(row => row.action)).toEqual(["view_pr", "push", "commit"]);
+  });
+
+  it("Should localize branch and base failures without enabling blocked actions", () => {
+    const mismatch = "Switch to the registered worktree branch before continuing.";
+    const unavailable = "Cannot compare branches. Fetch the pull request base and try again.";
+    const paused = plan({ global_pause_cause: mismatch });
+    const missing = plan({
+      actions: [
+        action({
+          action: "open_pr",
+          label: "Open PR",
+          enabled: false,
+          blocked_reason: unavailable,
+        }),
+      ],
+    });
+    expect(toWorktreeExitLadder(paused, "en").blockedReason).toBe(mismatch);
+    expect(toWorktreeExitLadder(paused, "pt-BR").blockedReason).toContain(
+      "branch registrada da worktree"
+    );
+    expect(toWorktreeExitLadder(missing, "en").primary?.blockedReason).toBe(unavailable);
+    const row = toWorktreeExitLadder(missing, "pt-BR").primary;
+    expect(row?.enabled).toBe(false);
+    expect(row?.blockedReason).toContain("fetch da base do PR");
+    expect(
+      worktreeExitReason("HEAD changed during the push. Check the remote branch.", "pt-BR")
+    ).toContain("branch remota");
+    const destination = "Set one push URL for origin that points to the planned repository fork.";
+    const receipt =
+      "Git did not confirm the push destination. Check the branch in the repository fork.";
+    expect(worktreeExitReason(destination, "en")).toBe(destination);
+    expect(worktreeExitReason(destination, "pt-BR")).toContain("uma única URL de push");
+    expect(worktreeExitReason(receipt, "en")).toBe(receipt);
+    expect(worktreeExitReason(receipt, "pt-BR")).toContain("não confirmou o destino do push");
+    expect(worktreeExitReason("remote: hook declined", "pt-BR")).toBe("remote: hook declined");
   });
 
   it("Should render each blocked reason verbatim", () => {

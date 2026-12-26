@@ -2,6 +2,7 @@
 package fileutil
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +11,22 @@ import (
 
 // ErrInvalidPath reports a path that cannot be represented safely by the filesystem boundary.
 var ErrInvalidPath = errors.New("fileutil: invalid path")
+
+// AtomicWriteFileWithIdentity returns the identity of the staged file on publication,
+// including a publication that failed its durability sync. A rejected write returns no identity.
+func (d *Directory) AtomicWriteFileWithIdentity(
+	ctx context.Context, name string, contents []byte, perm os.FileMode, replace bool,
+) (os.FileInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	var identity os.FileInfo
+	err := d.atomicWriteFile(name, contents, perm, replace, false, ctx.Err, &identity)
+	if err != nil && !errors.Is(err, ErrPublishedNotDurable) {
+		return nil, err
+	}
+	return identity, err
+}
 
 // AtomicWrite writes content with the default Compozy file permissions via temp-file-and-rename.
 func AtomicWrite(path string, content []byte) error {

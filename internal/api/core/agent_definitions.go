@@ -80,7 +80,7 @@ func (h *BaseHandlers) updateAgent(c *gin.Context, req contract.UpdateAgentReque
 		h.respondError(c, statusForAgentDefinitionError(err), err)
 		return
 	}
-	if resolved.Entry.PackageOwned && len(req.Agent.MCPServers) > 0 {
+	if resolved.Entry.PackageOwned && len(req.Agent.MCPServers)+len(req.Agent.RemoveMCPServers) > 0 {
 		h.respondError(c, http.StatusForbidden, errors.New("package-owned agent MCP servers are read-only"))
 		return
 	}
@@ -106,19 +106,26 @@ func (h *BaseHandlers) updateAgent(c *gin.Context, req contract.UpdateAgentReque
 		return
 	}
 	var warnings []string
-	agent, err := h.writeUpdatedAgentDefinition(
-		c,
+	update := agentDefinitionUpdate{recoveryTimeout: h.AgentMCPRecoveryTimeout}
+	agent, err := writeAgentDefinitionWithMCP(
+		c.Request.Context(), h.Vault,
 		resolved.Entry.Def.SourcePath,
 		draft,
-		req.Agent.MCPServers,
+		&update,
+		&req.Agent,
 		agentMCPApprovalContext(h.Settings, resolved.OperationWorkspace, profileName, &warnings),
 	)
 	if err != nil {
-		h.respondError(c, statusForAgentDefinitionError(err), err)
+		status := statusForAgentDefinitionError(err)
+		if agent.Name != "" {
+			err = h.recoverUpdatedAgent(c.Request.Context(), &update, err)
+		}
+		h.respondError(c, status, err)
 		return
 	}
 	syncStartedAt := time.Now()
 	if err := h.AgentDefinitionSync.Sync(c.Request.Context()); err != nil {
+		err = h.recoverUpdatedAgent(c.Request.Context(), &update, err)
 		syncErr := fmt.Errorf("api: sync updated agent definition: %w", err)
 		h.logAgentMutationFailure("update", agent.SourcePath, startedAt, time.Since(syncStartedAt), syncErr)
 		h.respondError(c, http.StatusInternalServerError, syncErr)

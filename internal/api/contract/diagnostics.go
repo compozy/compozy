@@ -72,6 +72,7 @@ const (
 
 	CodeExtensionInstallFailed         = diagnosticcontract.CodeExtensionInstallFailed
 	CodeExtensionUpdateCleanupFailed   = diagnosticcontract.CodeExtensionUpdateCleanupFailed
+	CodeExtensionUpdateVersionUnknown  = diagnosticcontract.CodeExtensionUpdateVersionUnknown
 	CodeExtensionInUse                 = diagnosticcontract.CodeExtensionInUse
 	CodeExtensionNotFound              = diagnosticcontract.CodeExtensionNotFound
 	CodeExtensionRuntimeUnavailable    = diagnosticcontract.CodeExtensionRuntimeUnavailable

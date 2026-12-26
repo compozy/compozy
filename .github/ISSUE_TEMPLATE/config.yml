@@ -7,5 +7,5 @@ contact_links:
     url: https://github.com/compozy/compozy/security/advisories/new
     about: Report vulnerabilities privately through GitHub Security Advisories. Never in a public issue.
   - name: "📖 Documentation"
-    url: https://compozy.com
+    url: https://compozy.com/docs
     about: Guides and reference for CompozyOS.

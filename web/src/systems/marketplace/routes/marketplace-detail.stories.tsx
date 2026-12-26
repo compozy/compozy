@@ -155,6 +155,27 @@ export const DetailExtensionServerInstalled: Story = {
   },
 };
 
+/** The daemon has a value for the declared region input. The process still needs a binding. */
+export const DetailDaemonEnvironment: Story = {
+  args: {},
+  parameters: {
+    ...appRouteParameters(
+      "/marketplace/otel-bridge?source=compozy-catalog&installed_name=otel-bridge"
+    ),
+    ...marketplaceStoryHandlers({
+      catalog: [installedListing(storyCatalog.otelBridge)],
+      extensions: [
+        installedExtension(installedListing(storyCatalog.otelBridge), {
+          requires_env: ["REGION"],
+          daemon_env: ["REGION"],
+          inputs: [{ id: "region", type: "string", active: true, set: true, state: "daemon_env" }],
+        }),
+      ],
+    }),
+  },
+  render: () => <StorybookWorkspaceSetup />,
+};
+
 export const DetailExtensionInstalled: Story = {
   args: {},
   parameters: {

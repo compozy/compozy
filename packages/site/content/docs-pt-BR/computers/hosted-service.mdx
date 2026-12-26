@@ -1,0 +1,27 @@
+---
+title: "Compozy Cloud e rotas hospedadas"
+description: "Revise um pedido de login, escolha uma rota e entenda os limites dos computadores vinculados."
+---
+
+[Entre na conta](/docs/account/sign-in) para vincular dispositivos e computadores à mesma conta.
+Confira o código, o nome do computador e o local antes de aprovar uma solicitação.
+O código expira em 15 minutos. Se o serviço limitar os pedidos, aguarde o intervalo indicado.
+
+## Dispositivos e aprovações
+
+Use um [dispositivo administrador](/docs/account/security) para gerenciar dispositivos confiáveis e escopos de acesso.
+O [celular](/docs/computers/phone-app) não pode se tornar administrador.
+Confira o resultado no computador de destino após aprovar uma ação. A confirmação de entrega não garante a execução da ação.
+
+## Túneis hospedados
+
+O plano gratuito oferece uma vaga de computador. Uma reserva ocupa uma vaga por 15 minutos.
+O plano gratuito aceita conexões diretas e SSH. O Pro oferece [rotas hospedadas](/docs/computers/remote-host) para dez computadores por padrão.
+Consulte o endereço na lista de computadores da conta. Quem tiver o endereço ainda precisa de autorização.
+
+Quando o Pro termina, o computador ativo usado mais recentemente mantém a vaga gratuita. Os demais exigem o Pro.
+Você pode [reativar o Pro](/docs/account/billing) em até sete dias para recuperar o endereço salvo.
+Chamadas da API hospedada e webhooks retornam `402 plan_required` nesse período. Após sete dias, o serviço remove o túnel retido.
+
+Desativar uma rota hospedada ou desvincular o computador remove o túnel. O serviço também remove túneis após 14 dias offline.
+Para `hosted_route_taken_down`, fale com o [suporte](mailto:support@compozy.com). [Denuncie abuso](/abuse) em caso de uso indevido de uma rota hospedada.

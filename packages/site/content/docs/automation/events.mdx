@@ -34,8 +34,7 @@ event, Loop target, target kind, and text query filters before it cuts the page.
 the rows under `triggers` and reports the exact `total`, applied `limit`, `has_more`, and
 `next_cursor` values under `page`.
 
-`--target agent|loop|agent_instance` filters by what the trigger does. `--target task` is accepted for parity with
-jobs and matches no trigger, because only scheduled automations create tasks.
+`--target agent|loop|agent_instance` filters by what the trigger does. `--target task` is accepted for parity with jobs and matches no trigger.
 
 Use `--limit` to bound each read and pass `--cursor` to continue. A cursor is tied to the filter set
 that created it; restart from the first page when any filter changes. See the generated
@@ -330,7 +329,7 @@ Triggers have no Run now: an automation on an event runs only when a matching ev
     href="/docs/automation/schedules"
     label="Automations"
     title="Scheduled automations (jobs)"
-    description="Run agents, Loops, or tasks on cron, interval, or one-time schedules."
+    description="Run agents or Loops on cron, interval, or one-time schedules."
     meta="On a schedule"
   />
   <RouteRow

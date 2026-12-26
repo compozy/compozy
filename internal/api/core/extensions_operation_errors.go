@@ -270,7 +270,7 @@ func dependencyErrorFields(err error) (dependency string, installed []string) {
 
 // extensionDependencyGatePayload maps trust refusals and package conflicts to API errors.
 func extensionDependencyGatePayload(err error) contract.ExtensionOperationErrorPayload {
-	payload := contract.ExtensionOperationErrorPayload{Error: err.Error()}
+	payload := contract.ExtensionOperationErrorPayload{Error: extensionSelectionCause(err).Error()}
 	switch {
 	case errors.Is(err, extensionpkg.ErrExtensionExists):
 		payload.Code = diagnosticcontract.CodeExtensionExists

@@ -58,7 +58,7 @@ the workspace root only where the owning session API explicitly defines that cho
 ## Change an existing session's environment
 
 Open the environment control in the session composer and choose **Use worktree…**. For a bound
-session, choose **Change worktree…** or **Use workspace root**. The session must be idle, and the
+session, choose **Change worktree…** or **Use project root**. The session must be idle, and the
 target must be a ready Worktree in the same workspace and profile. **New worktree…** creates a
 checkout first; confirm **Use worktree** after it is ready.
 
@@ -86,7 +86,7 @@ The HTTP and UDS surfaces return the same session through
 `expected_worktree_id` query parameter. App tokens cannot call these operations.
 
 An interrupted durable binding transition is recovered on restart. A missing checkout never
-silently falls back to the workspace root; explicitly choose **Use workspace root** to leave it.
+silently falls back to the workspace root; explicitly choose **Use project root** to leave it.
 
 ## Fork into another Worktree
 

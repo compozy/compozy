@@ -440,7 +440,9 @@ func TestExitActions(t *testing.T) {
 		}
 
 		service.pullRequests.mu.Lock()
-		flight := service.pullRequests.flights[PullRequestKey{item.WorkspaceID, "github.com/acme/repo", item.Branch}]
+		flight := service.pullRequests.flights[PullRequestKey{
+			WorkspaceID: item.WorkspaceID, RepoKey: "github.com/acme/repo", Branch: item.Branch,
+		}]
 		service.pullRequests.mu.Unlock()
 		if flight != nil {
 			<-flight.done
@@ -450,11 +452,59 @@ func TestExitActions(t *testing.T) {
 			provider.lastStatus.Branch != item.Branch {
 			t.Fatalf("forge refresh calls/request = %d/%#v", provider.statusCalls, provider.lastStatus)
 		}
-		key := PullRequestKey{item.WorkspaceID, "github.com/acme/repo", item.Branch}
+		key := PullRequestKey{WorkspaceID: item.WorkspaceID, RepoKey: "github.com/acme/repo", Branch: item.Branch}
 		entries, err := cache.ReadPullRequests(t.Context(), []PullRequestKey{key})
 		cached := entries[key].Facts
 		if err != nil || cached == nil || cached.Provider != "github" {
 			t.Fatalf("cached refresh=%#v %v", cached, err)
+		}
+	})
+
+	forkPlan := &ExitPlan{
+		baseRemote: "source",
+		RemoteURLs: []string{"https://github.com/alice/repo.git", "https://github.com/acme/repo.git"},
+		Forge:      &ForgeCapabilities{Provider: "github", HeadOwner: "alice", BaseRepository: "acme/repo"},
+	}
+	for _, testCase := range []struct {
+		name   string
+		branch string
+		plan   *ExitPlan
+	}{
+		{name: "a fork on a different branch", branch: "other", plan: forkPlan},
+		{name: "a new publication on a different branch", branch: "other", plan: &ExitPlan{}},
+		{name: "a detached checkout", branch: "(detached)", plan: &ExitPlan{}},
+	} {
+		t.Run("Should refuse to push "+testCase.name, func(t *testing.T) {
+			t.Parallel()
+			runner := &recordingGitRunner{responses: []gitResponse{{stdout: []byte(
+				"# branch.oid abc123\x00# branch.head " + testCase.branch + "\x00",
+			)}}}
+			service := NewService(newMemoryWorktreeStore(), runner)
+			step, err := service.runExitPush(
+				t.Context(), ExitOperation{}, ExitActionPush,
+				Worktree{Path: "/repo", Branch: "feature/exit"}, testCase.plan,
+			)
+			if !errors.Is(err, ErrExitActionInvalid) || step.State != exitStepFailed ||
+				step.SHA != "" || step.Output != reasonBranchMismatch || len(runner.invocations()) != 1 {
+				t.Fatalf("push = %#v, %v; calls = %#v", step, err, runner.invocations())
+			}
+		})
+	}
+
+	t.Run("Should withhold the pushed SHA if HEAD moves during a push", func(t *testing.T) {
+		t.Parallel()
+		runner := &recordingGitRunner{responses: []gitResponse{
+			{stdout: []byte("# branch.oid abc123\x00# branch.head feature/exit\x00")},
+			{},
+			{stdout: []byte("deadbeef\n")},
+		}}
+		service := NewService(newMemoryWorktreeStore(), runner)
+		step, err := service.runExitPush(
+			t.Context(), ExitOperation{}, ExitActionPush, Worktree{Path: "/repo", Branch: "feature/exit"}, &ExitPlan{},
+		)
+		if !errors.Is(err, ErrExitActionInvalid) || step.State != exitStepFailed || step.SHA != "" ||
+			countCommand(invocationCommands(runner.invocations()), "push -u origin feature/exit") != 1 {
+			t.Fatalf("push = %#v, %v; calls = %#v", step, err, runner.invocations())
 		}
 	})
 
@@ -466,7 +516,7 @@ func TestExitActions(t *testing.T) {
 		)}}}
 		service := NewService(newMemoryWorktreeStore(), runner)
 		step, err := service.runExitPush(
-			t.Context(), ExitOperation{}, ExitActionPush, Worktree{Path: "/repo", Branch: "feature/exit"},
+			t.Context(), ExitOperation{}, ExitActionPush, Worktree{Path: "/repo", Branch: "feature/exit"}, &ExitPlan{},
 		)
 		if err != nil || step.State != "skipped" || step.Reason != "already up to date" ||
 			containsCommandPrefix(invocationCommands(runner.invocations()), "push") {
@@ -484,7 +534,7 @@ func TestExitActions(t *testing.T) {
 		}}
 		service := NewService(newMemoryWorktreeStore(), runner)
 		step, err := service.runExitPush(
-			t.Context(), ExitOperation{}, ExitActionPush, Worktree{Path: "/repo", Branch: "feature/exit"},
+			t.Context(), ExitOperation{}, ExitActionPush, Worktree{Path: "/repo", Branch: "feature/exit"}, &ExitPlan{},
 		)
 		if err != nil || step.Upstream != "fork/review" {
 			t.Fatalf("runExitPush() = %#v, %v, want configured upstream", step, err)
@@ -494,6 +544,105 @@ func TestExitActions(t *testing.T) {
 			t.Fatalf("push commands = %#v, want existing upstream without publish flags", got)
 		}
 	})
+
+	const forkStatus = "# branch.oid abc123\x00# branch.head feature\x00"
+	const parentTracking = "# branch.upstream source/release\x00# branch.ab +0 -0\x00"
+	const forkPushTarget = "git@github.com:alice/repo.git"
+	const forkReport = "To " + forkPushTarget + "\n*\trefs/heads/feature:refs/heads/feature\t[new branch]\nDone\n"
+	for _, tc := range []struct {
+		name, tracking, push, upstream string
+	}{
+		{
+			name:     "publish a fork to origin without replacing the tracked parent branch",
+			tracking: parentTracking, push: "push --porcelain origin", upstream: "source/release",
+		},
+		{
+			name: "publish a fork and track the new branch when there is no upstream",
+			push: "push --porcelain -u origin", upstream: "origin/feature",
+		},
+	} {
+		t.Run("Should "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			runner := &recordingGitRunner{responses: []gitResponse{
+				{stdout: []byte(forkStatus + tc.tracking)},
+				{err: gitExitCodeError(1)},
+				{stdout: []byte(forkPushTarget + "\n")},
+				{stdout: []byte(forkReport)},
+				{stdout: []byte("abc123\n")},
+			}}
+			service := NewService(newMemoryWorktreeStore(), runner)
+			step, err := service.runExitPush(
+				t.Context(), ExitOperation{}, ExitActionPush,
+				Worktree{Path: "/repo", Branch: "feature", BaseRef: "source/release"}, forkPlan,
+			)
+			if err != nil || step.Upstream != tc.upstream || step.State != exitStepCompleted || step.SHA != "abc123" {
+				t.Fatalf("push = %#v, %v", step, err)
+			}
+			got := invocationCommands(runner.invocations())
+			if countCommand(got, "remote get-url --push --all origin") != 1 ||
+				countCommand(got, tc.push+" refs/heads/feature:refs/heads/feature") != 1 {
+				t.Fatalf("unexpected fork publication commands: %#v", got)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name   string
+		target gitResponse
+	}{
+		{"another repository", gitResponse{stdout: []byte("https://github.com/alice/other.git\n")}},
+		{"the parent", gitResponse{stdout: []byte("https://github.com/acme/repo.git\n")}},
+		{"multiple destinations", gitResponse{stdout: []byte(forkPushTarget + "\nhttps://github.com/acme/repo.git\n")}},
+		{"an empty destination", gitResponse{}},
+		{"an unreadable destination", gitResponse{err: gitExitCodeError(2)}},
+	} {
+		t.Run("Should stop before a fork push to "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			runner := &recordingGitRunner{responses: []gitResponse{
+				{stdout: []byte(forkStatus + parentTracking)}, {err: gitExitCodeError(1)}, tc.target,
+			}}
+			service := NewService(newMemoryWorktreeStore(), runner)
+			step, err := service.runExitPush(
+				t.Context(), ExitOperation{}, ExitActionCommitPush,
+				Worktree{Path: "/repo", Branch: "feature"}, forkPlan,
+			)
+			commands := invocationCommands(runner.invocations())
+			if !errors.Is(err, ErrSafetyCheckFailed) || step.State != exitStepFailed ||
+				step.Output != reasonForkDestination ||
+				step.SHA != "" ||
+				step.Upstream != "" ||
+				containsCommandPrefix(commands, "push") {
+				t.Fatalf("push = %#v, %v; commands = %#v", step, err, commands)
+			}
+		})
+	}
+
+	for _, tc := range []struct{ name, report string }{
+		{"no report", ""},
+		{"a different destination", strings.Replace(forkReport, "alice/", "acme/", 1)},
+		{"a different branch", strings.ReplaceAll(forkReport, "heads/feature", "heads/other")},
+		{"multiple destinations", forkReport + forkReport},
+	} {
+		t.Run("Should withhold the fork publication result for "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			runner := &recordingGitRunner{responses: []gitResponse{
+				{stdout: []byte(forkStatus)}, {err: gitExitCodeError(1)},
+				{stdout: []byte(forkPushTarget + "\n")}, {stdout: []byte(tc.report)},
+				{stdout: []byte("abc123\n")},
+			}}
+			service := NewService(newMemoryWorktreeStore(), runner)
+			step, err := service.runExitPush(
+				t.Context(), ExitOperation{}, ExitActionPush,
+				Worktree{Path: "/repo", Branch: "feature"}, forkPlan,
+			)
+			if !errors.Is(err, ErrSafetyCheckFailed) || step.State != exitStepFailed ||
+				step.Output != reasonForkReceipt ||
+				step.SHA != "" ||
+				step.Upstream != "" {
+				t.Fatalf("push = %#v, %v", step, err)
+			}
+		})
+	}
 
 	t.Run("Should publish the branch when its upstream is the recorded base", func(t *testing.T) {
 		t.Parallel()
@@ -506,7 +655,7 @@ func TestExitActions(t *testing.T) {
 		service := NewService(newMemoryWorktreeStore(), runner)
 		step, err := service.runExitPush(
 			t.Context(), ExitOperation{}, ExitActionPush,
-			Worktree{Path: "/repo", Branch: "feature/exit", BaseRef: "origin/main"},
+			Worktree{Path: "/repo", Branch: "feature/exit", BaseRef: "origin/main"}, &ExitPlan{},
 		)
 		if err != nil || step.Upstream != "origin/feature/exit" {
 			t.Fatalf("runExitPush() = %#v, %v, want the published branch as upstream", step, err)
@@ -527,7 +676,7 @@ func TestExitActions(t *testing.T) {
 		service := NewService(newMemoryWorktreeStore(), runner)
 		step, err := service.runExitPush(
 			t.Context(), ExitOperation{}, ExitActionPush,
-			Worktree{Path: "/repo", Branch: "topic", BaseRef: "fork/topic"},
+			Worktree{Path: "/repo", Branch: "topic", BaseRef: "fork/topic"}, &ExitPlan{},
 		)
 		if err != nil || step.Upstream != "fork/topic" {
 			t.Fatalf("runExitPush() = %#v, %v, want the configured upstream", step, err)
@@ -597,7 +746,11 @@ func TestExitActions(t *testing.T) {
 				}}
 				service := NewService(newMemoryWorktreeStore(), runner)
 				step, err := service.runExitPush(
-					testCase.ctx, ExitOperation{}, ExitActionPush, Worktree{Path: "/repo", Branch: "feature/exit"},
+					testCase.ctx,
+					ExitOperation{},
+					ExitActionPush,
+					Worktree{Path: "/repo", Branch: "feature/exit"},
+					&ExitPlan{},
 				)
 				if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(step.Output, "hook output") {
 					t.Fatalf("runExitPush() = %#v, %v, want the deadline and the hook output", step, err)
@@ -623,7 +776,7 @@ func TestExitActions(t *testing.T) {
 		service := NewService(newMemoryWorktreeStore(), runner, WithEvents(events))
 		if _, err := service.runExitPush(
 			t.Context(), ExitOperation{ID: "op-push-output"}, ExitActionPush,
-			Worktree{Path: "/repo", Branch: "feature/exit"},
+			Worktree{Path: "/repo", Branch: "feature/exit"}, &ExitPlan{},
 		); err != nil {
 			t.Fatalf("runExitPush() error = %v", err)
 		}
@@ -771,10 +924,17 @@ func TestExitActions(t *testing.T) {
 			URL: "https://secret@github.com/acme/repo/pull/51?token=bad#fragment",
 		}}
 		service := NewService(store, &recordingGitRunner{}, WithForge(provider), WithClock(statusTestClock))
+		selection := &ForgeCapabilities{
+			Provider: "github", Winner: "forge-github", BaseRepository: "acme/repo", HeadOwner: "alice",
+		}
 		step, err := service.runExitPR(t.Context(), item, &ExitPlan{
-			Base: "main", RemoteURLs: []string{"https://github.com/acme/repo.git"},
-			Forge: &ForgeCapabilities{Provider: "github"},
+			Base: "main", RemoteURLs: []string{"https://github.com/alice/repo.git", "https://github.com/acme/repo.git"},
+			Forge: selection,
 		}, ExitActionRequest{Action: ExitActionOpenPR, Title: "Exit", Body: "Ready", Draft: true})
+		if got := provider.lastCreate.Selection; got == nil || got.Winner != selection.Winner ||
+			got.HeadOwner != selection.HeadOwner || got.BaseRepository != selection.BaseRepository {
+			t.Fatalf("lost the exit plan selection: %+v", got)
+		}
 		cached, cacheErr := store.GetForgeStatus(t.Context(), item.WorkspaceID, item.ID)
 		if err != nil || cacheErr != nil || step.PRStatus != "opened_existing" || step.PRNumber != 51 ||
 			step.URL != "https://github.com/acme/repo/pull/51" || cached != nil || provider.createCalls != 1 ||
@@ -1067,10 +1227,10 @@ func (r *scriptedExitRunner) Run(ctx context.Context, _ string, args ...string) 
 			return []byte("# branch.oid old\x00# branch.head feature/exit\x00? new.txt\x00"), nil, nil
 		}
 		if pushed {
-			return []byte("# branch.oid new\x00# branch.head feature/exit\x00" +
+			return []byte("# branch.oid deadbeef\x00# branch.head feature/exit\x00" +
 				"# branch.upstream origin/feature/exit\x00# branch.ab +0 -0\x00"), nil, nil
 		}
-		return []byte("# branch.oid new\x00# branch.head feature/exit\x00"), nil, nil
+		return []byte("# branch.oid deadbeef\x00# branch.head feature/exit\x00"), nil, nil
 	case command == "diff --numstat -z", command == "diff --cached --numstat -z":
 		return nil, nil, nil
 	case command == "rev-list --count main..HEAD":

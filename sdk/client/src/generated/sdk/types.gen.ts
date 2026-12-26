@@ -960,6 +960,7 @@ export type AgentPayload = {
     [key: string]: unknown;
   };
   auto_compact_window?: number | null;
+  can_remove_mcp_servers?: boolean;
   category_path?: Array<string>;
   command?: string;
   definition_digest: string;
@@ -3295,6 +3296,7 @@ export type CreateAgentPayload = {
   prompt: string;
   provider?: string;
   reasoning_effort?: string;
+  remove_mcp_servers?: Array<string>;
   resolved_appearance?: {
     [key: string]: unknown;
   };
@@ -4114,6 +4116,7 @@ export type ExtensionPayload = {
   capabilities?: Array<string>;
   consecutive_failures: number;
   contents: ExtensionContentsPayload;
+  daemon_env?: Array<string>;
   daemon_running: boolean;
   declared_profiles?: Array<ExtensionDeclaredProfilePayload>;
   description?: string;
@@ -4170,6 +4173,7 @@ export type ExtensionPlacementPayload = {
 export type ExtensionProvenancePayload = {
   allow_unverified: boolean;
   archive_digest_sha256?: string;
+  asset?: string;
   catalog_entry_id?: string;
   checksum_sha256: string;
   checksum_verified: boolean;
@@ -12104,7 +12108,19 @@ export type SessionPullRequestErrorPayload = {
 };
 
 export type SessionPullRequestLookupPayload = {
-  cause: string;
+  cause:
+    | "rate_limited"
+    | "access_denied"
+    | "sso_required"
+    | "repository_not_found"
+    | "credential_expired"
+    | "unsupported_remote"
+    | "credential_absent"
+    | ""
+    | "provider_disabled"
+    | "provider_failed"
+    | "pr_identity_changed"
+    | "repository_changed";
   observed_at: string | null;
   retry_after?: string | null;
   stale: boolean;
@@ -16708,6 +16724,7 @@ export type UpdateAppTokenRequest = {
 
 export type UpdateExtensionRequest = {
   allow_unverified?: boolean;
+  asset?: string;
   check_only?: boolean;
   inputs?: {
     [key: string]: Value;
@@ -16727,6 +16744,7 @@ export type UpdateExtensionRequest = {
 export type UpdateExtensionsRequest = {
   all?: boolean;
   allow_unverified?: boolean;
+  asset?: string;
   check_only?: boolean;
   inputs?: {
     [key: string]: Value;
@@ -17336,9 +17354,11 @@ export type WorktreeExitCommitScope = {
 };
 
 export type WorktreeExitForgeCapabilities = {
+  base_repository?: string;
   compare_url_template?: string;
   credential_source?: string;
   default_branch?: string;
+  head_owner?: string;
   open_action_label: string;
   provider: string;
   request_noun: string;
@@ -17543,6 +17563,7 @@ export type CreateAgentPayloadWritable = {
   prompt: string;
   provider?: string;
   reasoning_effort?: string;
+  remove_mcp_servers?: Array<string>;
   resolved_appearance?: {
     [key: string]: unknown;
   };
@@ -17622,6 +17643,7 @@ export type UpdateAgentRequestWritable = {
 
 export type UpdateExtensionRequestWritable = {
   allow_unverified?: boolean;
+  asset?: string;
   check_only?: boolean;
   inputs?: {
     [key: string]: ValueWritable;
@@ -17641,6 +17663,7 @@ export type UpdateExtensionRequestWritable = {
 export type UpdateExtensionsRequestWritable = {
   all?: boolean;
   allow_unverified?: boolean;
+  asset?: string;
   check_only?: boolean;
   inputs?: {
     [key: string]: ValueWritable;

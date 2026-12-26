@@ -19,7 +19,7 @@ Uma ferramenta do CompozyOS é uma ação do daemon com schema de entrada e resu
 
 ## Por que o CompozyOS oferece ferramentas
 
-Além de receber prompts de texto, as sessões de agente precisam consultar o estado do runtime, assumir tarefas, prorrogar concessões, buscar skills, consultar hooks e informar o progresso. Essas ações dispensam a extração de dados de textos e chamadas a funções privadas em Go.
+Além de receber prompts de texto, as sessões de agente precisam consultar o estado do runtime, buscar skills, consultar hooks e informar o progresso. Essas ações dispensam a extração de dados de textos e chamadas a funções privadas em Go.
 
 O registro oferece um fluxo comum para essas ações.
 
@@ -127,7 +127,7 @@ Com essa sequência, o agente pode examinar as ações e os schemas disponíveis
 Bons candidatos a ferramentas
 
 - Consulta do estado do runtime
-- Atribuição, sinal de atividade, conclusão, falha e liberação de tarefas
+- Consulta, cancelamento e resultados de execuções de Loops
 - Listagem, curadoria, atualização e consulta de status do catálogo de modelos dos providers
 - Descoberta de skills e recursos
 - Operações de ciclo de vida de hooks, automações e extensões
@@ -143,6 +143,7 @@ Casos inadequados para ferramentas
 
 ## Páginas relacionadas
 
+- [Ferramentas nativas](/docs/tools/reference)
 - A página [Conjuntos de ferramentas](/docs/tools/toolsets) explica como disponibilizar ferramentas em grupos.
 - A página [Política e chamadas](/docs/tools/policy-and-invocation) explica a validação, as aprovações, os campos sensíveis e os diagnósticos.
 - A página [Resultados de ferramentas acima do limite](/docs/tools/result-artifacts) explica as prévias, os artefatos de resultados armazenados, a paginação, o isolamento por workspace e a retenção.

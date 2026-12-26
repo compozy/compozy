@@ -228,12 +228,7 @@ func (b *caseBackfill) pullRequests(ctx context.Context) error {
 	for index := range rows {
 		row := &rows[index]
 		b.position.After = row.WorkspaceID + "\n" + row.RepoKey + "\n" + row.Branch
-		entry, err := pullRequestEntry(*row)
-		if err != nil {
-			skipCaseBackfillRow(ctx, b.position.After, caseBackfillDataError{err})
-			continue
-		}
-		recordCasePullRequest(ctx, b.tx, entry, b.now())
+		replayCasePullRequests(ctx, b.tx, *row, b.now())
 	}
 	if len(rows) < b.limit {
 		b.position.Phase, b.position.After, b.position.Complete = caseBackfillReports, "", true

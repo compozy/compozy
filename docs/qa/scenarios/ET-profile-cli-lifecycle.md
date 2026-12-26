@@ -8,7 +8,7 @@ expected: Create, update, rename, archive, unarchive, and delete use daemon-owne
 entry_points: compozy profile list|current|create|update|rename|archive|unarchive|delete; local HTTP/UDS /api/profiles routes
 qa_status: fail
 bug_ids: BUG-20261003-profile-delete-orphans-automations; BUG-20261003-profile-archive-resource-automations; BUG-20260914-profile-rename-mcp-reference
-fix_status: pending
+fix_status: fixed
 retest_status: pending
 fix_commits: c131f5764; b4ed8ca18; 74744060b
 evidence: docs/qa/reports/2026-09-14-marketplace-review-public.md
@@ -82,6 +82,14 @@ restores its targets. Isolated lab walk on the fix branch: the archive → resta
 archive → restart cycle passed. Before the fix, it reproduced
 `daemon: start provider usage: profile "<name>" is archived`. Canonical suite:
 `TestDaemonProfileEventRecorder`.
+
+### Defect records on 2026-12-26
+
+The [September 14 report](../reports/2026-09-14-marketplace-review-public.md), steps 111–118,
+confirms the MCP reference repair after profile rename on `c131f5764`.
+The [October report](../reports/2026-10-02-untested.md) confirms that archive pauses owned automations on `b4ed8ca18`.
+It also confirms that those automations prevent deletion on `74744060b`.
+These targeted runs leave the complete CLI lifecycle verdict unchanged.
 
 ## Resume a Loop after an archive
 

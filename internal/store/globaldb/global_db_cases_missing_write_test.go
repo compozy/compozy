@@ -3,11 +3,13 @@ package globaldb
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 // Invariant: one missing write is one open row, facts that keep failing do not starve the others, and a
@@ -60,6 +62,265 @@ func TestCaseMissingWrites(t *testing.T) {
 		}
 		return total
 	}
+
+	t.Run("Should repair a numbered origin outcome even after a parent refresh", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, sessionID, at := subagentFixture(t)
+		id := seedCaseLifecycleAttempt(t, db, workspace, sessionID, at, true)
+		const origin = "github.com/alice/project"
+		const branch = "delivery"
+		link := store.SessionWorkLink{
+			WorkspaceID: workspace,
+			SessionID:   sessionID,
+			Repository:  origin,
+			Branch:      branch,
+			PRNumber:    12,
+			Provenance:  "user",
+		}
+		if err := db.SaveSessionWorkLink(ctx, link, false); err != nil {
+			t.Fatal(err)
+		}
+		exec(t, db, `CREATE TRIGGER fail_origin BEFORE INSERT ON case_facts WHEN NEW.outcome_kind='pull_request'
+			BEGIN SELECT RAISE(FAIL,'fixture'); END`)
+		seen := at.Add(time.Hour)
+		const url = "https://github.com/alice/project/pull/12"
+		entry := worktree.PullRequestEntry{
+			Key: worktree.PullRequestKey{
+				WorkspaceID: workspace,
+				RepoKey:     origin,
+				Branch:      branch,
+				OriginOnly:  true,
+			},
+			LookupState: "ok",
+			Facts:       &worktree.ForgeStatus{PRNumber: new(12), PRURL: url, PRState: new("open"), FetchedAt: &seen},
+		}
+		for range 2 {
+			if err := db.Worktrees.SavePullRequest(ctx, entry); err != nil {
+				t.Fatal(err)
+			}
+		}
+		entry.Key.OriginOnly = false
+		entry.Facts.PRURL = "https://github.com/parent/project/pull/12"
+		entry.Facts.PRState = new("merged")
+		if err := db.Worktrees.SavePullRequest(ctx, entry); err != nil {
+			t.Fatal(err)
+		}
+		repair(t, db, 100, seen.Add(time.Minute))
+		if count(t, db, id, caseFactWriteMissing) != 1 || count(t, db, id, caseFactWriteRepaired) != 0 {
+			t.Fatal("repeated write did not leave one pending repair")
+		}
+		exec(t, db, "DROP TRIGGER fail_origin")
+		for range 2 {
+			repair(t, db, 100, seen.Add(2*time.Minute))
+		}
+		snapshot, err := db.Cases().Load(ctx, id)
+		if err != nil || len(snapshot.Outcomes) != 1 || snapshot.Outcomes[0].URL != url ||
+			snapshot.Outcomes[0].Artifact == nil || snapshot.Outcomes[0].Artifact.State != "open" ||
+			snapshot.Outcomes[0].At != store.FormatTimestamp(seen) || count(t, db, id, caseFactWriteRepaired) != 1 {
+			t.Fatalf("repaired outcomes = %+v, error = %v", snapshot.Outcomes, err)
+		}
+		var inapplicable int
+		if err := db.DB().QueryRowContext(ctx, `SELECT COALESCE(json_extract(detail, '$.not_applicable'),0)
+			FROM case_facts WHERE case_id = ? AND kind = 'write_repaired'`, id).Scan(&inapplicable); err != nil || inapplicable != 0 {
+			t.Fatalf("repair marked inapplicable = %d, error = %v", inapplicable, err)
+		}
+	})
+
+	t.Run("Should repair each branch and numbered attempt of one case independently", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, at := subagentFixture(t)
+		id := seedCaseLifecycleAttempt(t, db, workspace, parent, at, true)
+		for _, recipient := range []string{"branch", "retry"} {
+			registerSubagentSession(t, db, workspace, recipient, "", "", at)
+			admit(t, db, workspace, recipient, recipient, parent, at.Add(time.Minute))
+		}
+		exec(t, db, `UPDATE sessions SET branch='delivery' WHERE id='branch'`)
+		const repo = "github.com/alice/project"
+		link := func(sessionID string, number int) {
+			t.Helper()
+			if err := db.SaveSessionWorkLink(ctx, store.SessionWorkLink{
+				WorkspaceID: workspace, SessionID: sessionID, Repository: repo,
+				Branch: "delivery", PRNumber: number, Provenance: "user",
+			}, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		link(parent, 12)
+		link("retry", 12)
+		seen := at.Add(time.Hour)
+		const originURL = "https://github.com/alice/project/pull/12"
+		const branchURL = "https://github.com/parent/project/pull/12"
+		save := func(origin bool, number int, url string) {
+			t.Helper()
+			if err := db.Worktrees.SavePullRequest(ctx, worktree.PullRequestEntry{
+				Key: worktree.PullRequestKey{
+					WorkspaceID: workspace, RepoKey: repo, Branch: "delivery", OriginOnly: origin,
+				},
+				LookupState: "ok",
+				Facts: &worktree.ForgeStatus{
+					PRNumber:  &number,
+					PRURL:     url,
+					PRState:   new("open"),
+					FetchedAt: &seen,
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		exec(t, db, `CREATE TRIGGER fail_pr BEFORE INSERT ON case_facts WHEN NEW.outcome_kind='pull_request'
+			BEGIN SELECT RAISE(FAIL,'fixture'); END`)
+		for range 2 {
+			save(true, 12, originURL)
+			save(false, 12, branchURL)
+		}
+		if missing := count(t, db, id, caseFactWriteMissing); missing != 3 {
+			t.Fatalf("missing writes = %d, want one per attempt", missing)
+		}
+		exec(t, db, "DROP TRIGGER fail_pr")
+		var original string
+		if err := db.DB().QueryRowContext(ctx, "SELECT origin_observation FROM forge_pull_requests").
+			Scan(&original); err != nil {
+			t.Fatal(err)
+		}
+		setOrigin := func(observation string) {
+			t.Helper()
+			if _, err := db.DB().ExecContext(
+				ctx, "UPDATE forge_pull_requests SET origin_observation=?", observation,
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		expect := func(pending int, outcomes ...string) {
+			t.Helper()
+			for range 2 {
+				repair(t, db, 100, seen.Add(time.Minute))
+			}
+			snapshot, err := db.Cases().Load(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, outcome := range snapshot.Outcomes {
+				if outcome.At != store.FormatTimestamp(seen) {
+					t.Fatalf("unexpected observation time: %+v", outcome)
+				}
+				got = append(got, outcome.AttemptID+" "+outcome.URL)
+			}
+			slices.Sort(got)
+			slices.Sort(outcomes)
+			if !slices.Equal(got, outcomes) || len(snapshot.Gaps) != pending ||
+				count(t, db, id, caseFactWriteRepaired) != 3-pending {
+				t.Fatalf("outcomes = %v, gaps = %+v, want %v and %d pending", got, snapshot.Gaps, outcomes, pending)
+			}
+		}
+		branch := "prompted_admission-branch_" + id + " " + branchURL
+		retry := "prompted_admission-retry_" + id + " " + originURL
+		setOrigin(`{"fetched_at":"invalid"}`)
+		expect(2, branch)
+		link(parent, 13)
+		setOrigin(original)
+		expect(1, branch, retry)
+		const movedURL = "https://github.com/alice/project/pull/13"
+		save(true, 13, movedURL)
+		expect(1, branch, retry, "lifecycle-pick "+movedURL)
+		link(parent, 12)
+		setOrigin(original)
+		expect(0, branch, retry, "lifecycle-pick "+movedURL, "lifecycle-pick "+originURL)
+	})
+
+	t.Run("Should distinguish both slots for the same attempt and URL", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, at := subagentFixture(t)
+		id := seedCaseLifecycleAttempt(t, db, workspace, parent, at, true)
+		exec(t, db, `UPDATE sessions SET branch='delivery' WHERE id='parent'`)
+		exec(t, db, `CREATE TRIGGER fail_branch BEFORE INSERT ON case_facts WHEN NEW.outcome_kind='pull_request'
+			BEGIN SELECT RAISE(FAIL,'fixture'); END`)
+		const repo = "github.com/alice/project"
+		const url = "https://github.com/alice/project/pull/12"
+		if err := db.Worktrees.SavePullRequest(ctx, worktree.PullRequestEntry{
+			Key:         worktree.PullRequestKey{WorkspaceID: workspace, RepoKey: repo, Branch: "delivery"},
+			LookupState: "ok",
+			Facts:       &worktree.ForgeStatus{PRURL: url, PRNumber: new(12), PRState: new("open"), FetchedAt: &at},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		exec(t, db, "DROP TRIGGER fail_branch")
+		if err := db.SaveSessionWorkLink(ctx, store.SessionWorkLink{
+			WorkspaceID: workspace,
+			SessionID:   parent,
+			Repository:  repo,
+			Branch:      "delivery",
+			PRNumber:    12,
+			Provenance:  "user",
+		}, false); err != nil {
+			t.Fatal(err)
+		}
+		repair(t, db, 100, at.Add(time.Minute))
+		if count(t, db, id, globalDBOutcomeKey) != 1 || count(t, db, id, caseFactWriteRepaired) != 0 {
+			t.Fatal("a numbered observation closed the pending branch write")
+		}
+		exec(t, db, `UPDATE session_work_links SET pr_number=NULL WHERE session_id='parent'`)
+		repair(t, db, 100, at.Add(2*time.Minute))
+		if count(t, db, id, globalDBOutcomeKey) != 1 || count(t, db, id, caseFactWriteRepaired) != 1 {
+			t.Fatal("branch replay did not acknowledge exactly one outcome")
+		}
+	})
+
+	t.Run("Should require complete current evidence for a branch marker without an attempt", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, at := subagentFixture(t)
+		id := seedCaseLifecycleAttempt(t, db, workspace, parent, at, true)
+		exec(t, db, `UPDATE sessions SET branch='delivery' WHERE id='parent'`)
+		const repo = "github.com/alice/project"
+		entry := worktree.PullRequestEntry{
+			Key:         worktree.PullRequestKey{WorkspaceID: workspace, RepoKey: repo, Branch: "delivery"},
+			LookupState: "ok",
+			Facts: &worktree.ForgeStatus{
+				PRURL:     "https://github.com/parent/project/pull/12",
+				PRNumber:  new(12),
+				PRState:   new("open"),
+				FetchedAt: &at,
+			},
+		}
+		if err := db.Worktrees.SavePullRequest(ctx, entry); err != nil {
+			t.Fatal(err)
+		}
+		detail, err := json.Marshal(map[string]string{
+			"transition": caseKindPullRequest, "source_id": workspace + "\n" + repo + "\ndelivery",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen := at.Add(time.Hour)
+		if err := sqlcgen.New(db.DB()).InsertCaseFact(ctx, sqlcgen.InsertCaseFactParams{
+			ID: "old-branch-gap", CaseID: id, Kind: caseFactWriteMissing,
+			At: store.FormatTimestamp(seen), Detail: string(detail),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		repair(t, db, 100, seen)
+		if count(t, db, id, caseFactWriteRepaired) != 0 {
+			t.Fatal("an older outcome closed the gap")
+		}
+		entry.Facts.FetchedAt, entry.Facts.PRState = &seen, new("merged")
+		if err := db.Worktrees.SavePullRequest(ctx, entry); err != nil {
+			t.Fatal(err)
+		}
+		exec(t, db, `UPDATE forge_pull_requests SET origin_observation='{"fetched_at":"invalid"}'`)
+		repair(t, db, 100, seen)
+		if count(t, db, id, caseFactWriteRepaired) != 0 {
+			t.Fatal("a partial replay closed an ambiguous gap")
+		}
+		exec(t, db, "UPDATE forge_pull_requests SET origin_observation=NULL")
+		repair(t, db, 100, seen)
+		if count(t, db, id, caseFactWriteRepaired) != 1 {
+			t.Fatal("the original branch marker remained open after a complete replay")
+		}
+	})
 
 	t.Run("Should keep one row for a write that fails again", func(t *testing.T) {
 		t.Parallel()

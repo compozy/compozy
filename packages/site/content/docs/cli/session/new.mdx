@@ -39,7 +39,7 @@ compozy session new [flags]
       --agent string                               Agent definition name (defaults to config default)
       --cwd string                                 Absolute workspace directory to auto-register
       --folder string                              Create the session at the end of this session folder
-      --from-session string                        Record who creates the session: a session id, "auto" for the managed session this runs in (COMPOZY_SESSION_ID), or "none" for the operator. The default is "none" this release
+      --from-session string                        Use a session ID, "auto" for the current managed session, or "none" for the operator. The default is "auto" inside a managed session and "none" elsewhere
   -h, --help                                       help for new
       --lineage-kind string                        Relation to --parent: provenance (default) or recovery
       --name string                                Optional session label

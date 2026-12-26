@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/marketplace"
+	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/redact"
 )
 
@@ -26,7 +27,11 @@ type InputValueRecord struct {
 }
 
 // InputState is the effective input snapshot for one extension instance.
-type InputState struct{ Values map[string]InputValueRecord }
+type InputState struct {
+	Values map[string]InputValueRecord
+	// An entry with value false is an active binding with a missing secret. It still overrides the environment.
+	BoundEnv map[string]bool
+}
 
 // Readiness separates missing typed inputs from requires_env requirements.
 type Readiness struct {
@@ -36,6 +41,23 @@ type Readiness struct {
 	InvalidInputs []string
 	// DaemonEnvInputs are server-and-subprocess inputs satisfied only by the daemon environment.
 	DaemonEnvInputs []string
+	// BareDaemonEnv lists unbound names that only the daemon sees.
+	BareDaemonEnv []string
+}
+
+// DaemonEnvNames projects both kinds of warnings under their environment names for status.
+// The setup endpoint keeps the input IDs from DaemonEnvInputs.
+func (r Readiness) DaemonEnvNames(manifest *Manifest) []string {
+	names := slices.Clone(r.BareDaemonEnv)
+	if manifest != nil && len(r.DaemonEnvInputs) > 0 {
+		for _, input := range manifest.Inputs {
+			if input.Binding.Type == manifestEnvKey && slices.Contains(r.DaemonEnvInputs, input.ID) {
+				names = append(names, strings.TrimSpace(input.Binding.Name))
+			}
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 // RequiredError names manifest input IDs while retaining the separate missing environment list.
@@ -143,9 +165,17 @@ func InputReadiness(manifest *Manifest, state InputState, getenv func(string) st
 		result.addInput(manifest, input, state, getenv, satisfiedEnv)
 	}
 	for _, name := range manifest.RequiresEnv {
-		present, declared := satisfiedEnv[name]
-		if !declared {
-			present = strings.TrimSpace(getenv(name)) != ""
+		present, recorded := satisfiedEnv[name]
+		if !recorded {
+			present, recorded = state.BoundEnv[name]
+		}
+		if !recorded {
+			value := getenv(name)
+			present = strings.TrimSpace(value) != ""
+			// Remove the enablement allowance for unforwarded values in v0.10.0.
+			if present && !manifest.forwardsDaemonEnv(name, value) {
+				result.BareDaemonEnv = append(result.BareDaemonEnv, name)
+			}
 		}
 		if !present && !slices.Contains(result.MissingEnv, name) {
 			result.MissingEnv = append(result.MissingEnv, name)
@@ -155,7 +185,20 @@ func InputReadiness(manifest *Manifest, state InputState, getenv func(string) st
 	slices.Sort(result.MissingInputs)
 	slices.Sort(result.InvalidInputs)
 	slices.Sort(result.DaemonEnvInputs)
+	slices.Sort(result.BareDaemonEnv)
 	return result
+}
+
+// Explicit mappings override inherited values. Status must not expand templates or log proxy warnings.
+func (m *Manifest) forwardsDaemonEnv(name, value string) bool {
+	if _, overridden := m.Subprocess.SecretEnv[name]; overridden {
+		return false
+	}
+	if template, mapped := m.Subprocess.Env[name]; mapped {
+		return checkEnvTemplate(name) == nil && slices.Contains(envTemplateNames(template), name)
+	}
+	return slices.Contains(safeSubprocessEnvKeys, name) ||
+		procutil.ChildInheritsNetworkEnv(name, value, m.Subprocess.Env, m.Subprocess.SecretEnv)
 }
 
 func (r *Readiness) addInput(
@@ -193,10 +236,8 @@ func manifestInputValue(
 	return effectiveInputValue(input, state, getenv)
 }
 
-// daemonEnvInput reports a server-and-subprocess input with no stored value or default whose only
-// source is the daemon environment, which the subprocess never receives (rule 5a/5d). A released
-// manifest's required server env input is folded into RequiresEnv without an author declaration and
-// reaches the subprocess only through bindings, so it qualifies too.
+// daemonEnvInput reports an unbound server input whose daemon value never reaches the subprocess.
+// RequiresEnv also includes required server inputs from older manifests (rules 5a and 5d).
 func (m *Manifest) daemonEnvInput(input ManifestInput, state InputState, getenv func(string) string) bool {
 	if input.Binding.Type != manifestEnvKey || !slices.Contains(m.RequiresEnv, strings.TrimSpace(input.Binding.Name)) ||
 		!m.ServerInput(input) || len(input.Default) > 0 {
@@ -205,7 +246,11 @@ func (m *Manifest) daemonEnvInput(input ManifestInput, state InputState, getenv 
 	if record, found := state.Values[input.ID]; found && record.Active {
 		return false
 	}
-	return strings.TrimSpace(getenv(input.Binding.Name)) != ""
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	value := getenv(input.Binding.Name)
+	return strings.TrimSpace(value) != "" && !m.forwardsDaemonEnv(input.Binding.Name, value)
 }
 
 func effectiveInputValue(

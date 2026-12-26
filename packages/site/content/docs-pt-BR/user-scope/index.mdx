@@ -1,6 +1,6 @@
 ---
 title: "Escopo do usuário"
-description: "Execute sessões, Loops, terminais, tarefas e automações sem projeto na sua pasta pessoal, sem registrá-la como projeto."
+description: "Execute sessões, Loops, terminais e automações sem projeto na sua pasta pessoal, sem registrá-la como projeto."
 ---
 
 Nem todo trabalho pertence a um repositório. Planejar a semana, organizar a caixa de entrada, pedir uma comparação entre dois projetos ou manter um assistente sempre ativo dispensa uma pasta de projeto.
@@ -16,7 +16,7 @@ O **escopo do usuário** reúne esse trabalho. Cada perfil tem seu próprio esco
 | Criação, envio de prompts, retomada e derivação de sessões, sessões filhas e Goals | Worktrees                                                     |
 | Execuções e solicitações de Loops                                                  | Configurações e remoção de workspaces                         |
 | Terminais e seus históricos                                                        | Camadas de configuração do workspace e do perfil no workspace |
-| Tarefas e automações sem projeto de destino                                        |                                                               |
+| Automações sem projeto de destino                                                  |                                                               |
 | Heartbeat e soul das sessões de usuário                                            |                                                               |
 
 O trabalho do usuário lê as configurações integradas, do marketplace, do usuário, do perfil e do próprio agente. As sobreposições de projeto nunca se aplicam, mesmo que o diretório de trabalho contenha um projeto.
@@ -51,7 +51,7 @@ Quando a sessão usa a pasta pessoal como raiz, `approve-edits` e `auto` pedem c
 | Ferramentas nativas | `"workspace": "@user"`                              |
 | Criação de sessão   | `{"scope": "user"}` em `POST /api/sessions`         |
 
-`@user` sempre indica o escopo do usuário do perfil em uso. Um workspace vazio nunca indica Usuário. Nas respostas, os itens do usuário têm `workspace_id` vazio ou ausente. As sessões também incluem `"scope": "user"`. Tarefas e automações aceitam `user`, `@user` ou `global` como escopo de entrada. As linhas continuam a informar `"scope": "global"` para esse mesmo escopo. A criação fixa o escopo. Atualizações não podem alterá-lo.
+`@user` sempre indica o escopo do usuário do perfil em uso. Um workspace vazio nunca indica Usuário. Nas respostas, os itens do usuário têm `workspace_id` vazio ou ausente. As sessões também incluem `"scope": "user"`. Automações aceitam `user`, `@user` ou `global` como escopo de entrada. As linhas continuam a informar `"scope": "global"` para esse mesmo escopo. A criação fixa o escopo. Atualizações não podem alterá-lo.
 
 ## Quem pode acessar o escopo do usuário
 

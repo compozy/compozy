@@ -49,6 +49,7 @@ type CountedCursorPagePayload struct {
 // CreateAgentPayload is a daemon API value.
 type CreateAgentPayload struct {
 	MCPServers         []AgentMCPServerInput               `json:"mcp_servers,omitempty"`
+	RemoveMCPServers   []string                            `json:"remove_mcp_servers,omitempty"`
 	DisplayName        *string                             `json:"display_name,omitempty"`
 	Description        *string                             `json:"description,omitempty"`
 	Kind               string                              `json:"kind,omitempty"`

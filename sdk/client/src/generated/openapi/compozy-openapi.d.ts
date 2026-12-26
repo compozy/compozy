@@ -11822,6 +11822,7 @@ export interface components {
         [key: string]: unknown;
       };
       auto_compact_window?: number | null;
+      can_remove_mcp_servers?: boolean;
       category_path?: string[];
       command?: string;
       definition_digest: string;
@@ -14146,6 +14147,7 @@ export interface components {
       prompt: string;
       provider?: string;
       reasoning_effort?: string;
+      remove_mcp_servers?: string[];
       resolved_appearance?: {
         [key: string]: unknown;
       };
@@ -14939,6 +14941,7 @@ export interface components {
       capabilities?: string[];
       consecutive_failures: number;
       contents: components["schemas"]["ExtensionContentsPayload"];
+      daemon_env?: string[];
       daemon_running: boolean;
       declared_profiles?: components["schemas"]["ExtensionDeclaredProfilePayload"][];
       description?: string;
@@ -14995,6 +14998,7 @@ export interface components {
     ExtensionProvenancePayload: {
       allow_unverified: boolean;
       archive_digest_sha256?: string;
+      asset?: string;
       catalog_entry_id?: string;
       checksum_sha256: string;
       checksum_verified: boolean;
@@ -23046,7 +23050,20 @@ export interface components {
       unknown_keys?: string[];
     };
     SessionPullRequestLookupPayload: {
-      cause: string;
+      /** @enum {string} */
+      cause:
+        | "rate_limited"
+        | "access_denied"
+        | "sso_required"
+        | "repository_not_found"
+        | "credential_expired"
+        | "unsupported_remote"
+        | "credential_absent"
+        | ""
+        | "provider_disabled"
+        | "provider_failed"
+        | "pr_identity_changed"
+        | "repository_changed";
       /** Format: date-time */
       observed_at: string | null;
       /** Format: date-time */
@@ -27703,6 +27720,7 @@ export interface components {
     };
     UpdateExtensionRequest: {
       allow_unverified?: boolean;
+      asset?: string;
       check_only?: boolean;
       inputs?: {
         [key: string]: components["schemas"]["Value"];
@@ -27720,6 +27738,7 @@ export interface components {
     UpdateExtensionsRequest: {
       all?: boolean;
       allow_unverified?: boolean;
+      asset?: string;
       check_only?: boolean;
       inputs?: {
         [key: string]: components["schemas"]["Value"];
@@ -28848,9 +28867,11 @@ export interface components {
       untracked_truncated?: boolean;
     };
     WorktreeExitForgeCapabilities: {
+      base_repository?: string;
       compare_url_template?: string;
       credential_source?: string;
       default_branch?: string;
+      head_owner?: string;
       open_action_label: string;
       provider: string;
       request_noun: string;

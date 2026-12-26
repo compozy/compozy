@@ -18,7 +18,8 @@ export interface AgentMCPPickerRow {
   source: string;
   status: AgentMCPPickerStatus;
   checked: boolean;
-  /** Saved on the agent: the agent update only adds, so the picker cannot remove it. */
+  /** Older daemons cannot remove saved attachments. */
+  removable?: boolean;
   saved: boolean;
 }
 
@@ -60,7 +61,7 @@ function pickerStatus(
   return count > 0 ? { kind: "tools", count } : { kind: "none" };
 }
 
-/** Checked = saved on the agent, else the person's toggle, else the staged reference. */
+/** Keep saved attachments checked unless the daemon supports explicit removal. */
 export function agentMCPPickerRows(
   {
     entries,
@@ -79,6 +80,7 @@ export function agentMCPPickerRows(
   const staged = new Set(additions.flatMap(a => (a.reference ? [a.name] : [])));
   return attachableServers(entries, additions).map(entry => {
     const isSaved = saved.has(entry.name);
+    const removable = Boolean(isSaved && agent.can_remove_mcp_servers && !agent.package_owned);
     return {
       name: entry.name,
       transport: entry.transport === "http" ? "remote" : "local",
@@ -86,9 +88,12 @@ export function agentMCPPickerRows(
       status: pickerStatus(entry, locale),
       // Own keys only: a server named like an inherited property (`constructor`) has no toggle.
       checked:
-        isSaved ||
-        (Object.hasOwn(overrides, entry.name) ? overrides[entry.name]! : staged.has(entry.name)),
+        (isSaved && !removable) ||
+        (Object.hasOwn(overrides, entry.name)
+          ? overrides[entry.name]!
+          : isSaved || staged.has(entry.name)),
       saved: isSaved,
+      removable,
     };
   });
 }

@@ -43,7 +43,7 @@ describe("LegalPage", () => {
     render(<LegalPage docId="terms" />);
 
     expect(screen.getByRole("heading", { level: 1, name: "Terms of Service" })).toBeDefined();
-    expect(screen.getByText("Last updated: December 22, 2026")).toBeDefined();
+    expect(screen.getByText("Last updated: December 25, 2026")).toBeDefined();
     expect(screen.queryByText("Draft for legal review")).toBeNull();
 
     const docNav = screen.getByRole("navigation", { name: "Legal documents" });
@@ -63,7 +63,7 @@ describe("LegalPage", () => {
     expect(tocButton.getAttribute("aria-expanded")).toBe("true");
   });
 
-  it("renders Privacy Policy with all 10 sub-processors and the hosted-route encryption note", () => {
+  it("renders Privacy Policy with all 11 sub-processors and the hosted-route encryption note", () => {
     render(<LegalPage docId="privacy" />);
 
     expect(screen.getByRole("heading", { level: 1, name: "Privacy Policy" })).toBeDefined();
@@ -77,15 +77,45 @@ describe("LegalPage", () => {
       "Apple",
       "Google",
       "GitHub",
+      "Vercel",
       "Sentry",
       "Better Stack",
     ]) {
       expect(within(table).getByText(processor)).toBeDefined();
     }
-    expect(within(table).getAllByRole("row")).toHaveLength(11);
+    expect(within(table).getAllByRole("row")).toHaveLength(12);
     expect(screen.getByText(/encrypted end to end/)).toBeDefined();
     expect(screen.getByText(/analytics scripts are never loaded/)).toBeDefined();
   });
+
+  it.each(["en", "pt-BR"] as const)(
+    "distinguishes public site measurements from cloud sign-in in %s",
+    locale => {
+      const { rerender } = render(
+        <LocaleProvider locale={locale}>
+          <LegalPage docId="privacy" locale={locale} />
+        </LocaleProvider>
+      );
+      expect(screen.getByRole("link", { name: "Vercel Web Analytics" }).getAttribute("href")).toBe(
+        "https://vercel.com/docs/analytics/privacy-policy"
+      );
+      expect(screen.getByRole("link", { name: "Speed Insights" }).getAttribute("href")).toBe(
+        "https://vercel.com/docs/speed-insights/privacy-policy"
+      );
+      expect(within(screen.getByRole("table")).getByText("Vercel")).toBeDefined();
+
+      rerender(
+        <LocaleProvider locale={locale}>
+          <LegalPage docId="terms" locale={locale} />
+        </LocaleProvider>
+      );
+      const terms = screen.getByRole("region", {
+        name: locale === "en" ? /liability/i : /responsabilidade/i,
+      });
+      expect(terms.textContent).toContain("offline");
+      expect(terms.textContent).not.toContain("status.compozy.com");
+    }
+  );
 
   it("offers a hosted-route abuse reporting link from acceptable use in the Terms", () => {
     const { rerender } = render(<LegalPage docId="terms" />);

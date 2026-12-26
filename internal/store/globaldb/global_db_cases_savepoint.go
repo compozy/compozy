@@ -17,24 +17,40 @@ import (
 	"github.com/compozy/compozy/internal/telemetry"
 )
 
-// caseMissingWrite identifies one ledger write, however many times it fails.
-type caseMissingWrite struct {
+// caseWriteKey identifies one ledger write, however many times it fails.
+type caseWriteKey struct {
 	caseID     string
 	transition string
 	sourceID   string
+	attemptID  string
+	prURL      string
+	originOnly bool
 }
 
 // caseReplayTrace collects what went wrong while one missing write was replayed. Without it, a replay that
 // failed again and a replay with nothing left to write look the same.
 type caseReplayTrace struct {
-	failed     map[caseMissingWrite]bool
+	failed     map[caseWriteKey]bool
 	unreadable bool
+}
+
+func (t *caseReplayTrace) writeFailed(key caseWriteKey) bool {
+	if key.transition != caseKindPullRequest || key.attemptID != "" {
+		return t.failed[key]
+	}
+	// An older marker has no attempt to distinguish a partial replay of the same case.
+	for failed := range t.failed {
+		if failed.caseID == key.caseID && failed.transition == key.transition && failed.sourceID == key.sourceID {
+			return true
+		}
+	}
+	return t.unreadable
 }
 
 type caseReplayTraceKey struct{}
 
 func withCaseReplayTrace(ctx context.Context) (context.Context, *caseReplayTrace) {
-	trace := &caseReplayTrace{failed: map[caseMissingWrite]bool{}}
+	trace := &caseReplayTrace{failed: map[caseWriteKey]bool{}}
 	return context.WithValue(ctx, caseReplayTraceKey{}, trace), trace
 }
 
@@ -67,10 +83,18 @@ func caseSavepoint(
 	now time.Time,
 	write func() error,
 ) {
+	key := caseWriteKey{transition: transition, sourceID: sourceID}
+	key.savepoint(ctx, exec, caseID, now, write)
+}
+
+func (key caseWriteKey) savepoint(
+	ctx context.Context, exec globalSQLExecutor, caseID *string, now time.Time, write func() error,
+) bool {
+	transition := key.transition
 	if _, err := exec.ExecContext(ctx, "SAVEPOINT case_ledger"); err != nil {
 		telemetry.RecordCaseWriteFailure(ctx, transition)
 		warnCaseRead(ctx, "case ledger savepoint failed", "transition", transition, "error", err)
-		return
+		return false
 	}
 	err := write()
 	if err != nil {
@@ -80,7 +104,7 @@ func caseSavepoint(
 	_, releaseErr := exec.ExecContext(ctx, "RELEASE SAVEPOINT case_ledger")
 	err = errors.Join(err, releaseErr)
 	if err == nil {
-		return
+		return true
 	}
 	if *caseID != "" {
 		if _, lookupErr := sqlcgen.New(exec).GetCase(ctx, *caseID); errors.Is(lookupErr, sql.ErrNoRows) {
@@ -91,15 +115,16 @@ func caseSavepoint(
 	telemetry.RecordCaseWriteFailure(ctx, transition)
 	if *caseID == "" {
 		noteCaseReplayUnreadable(ctx)
-		return
+		return false
 	}
-	missing := caseMissingWrite{caseID: *caseID, transition: transition, sourceID: sourceID}
+	key.caseID = *caseID
 	if trace, ok := ctx.Value(caseReplayTraceKey{}).(*caseReplayTrace); ok {
-		trace.failed[missing] = true
+		trace.failed[key] = true
 	}
-	if recordErr := recordCaseMissingWrite(ctx, sqlcgen.New(exec), missing, now); recordErr != nil {
+	if recordErr := recordCaseMissingWrite(ctx, sqlcgen.New(exec), key, now); recordErr != nil {
 		slog.WarnContext(ctx, "case missing record failed", "case_id", *caseID, "error", recordErr)
 	}
+	return false
 }
 
 // recordCaseMissingWrite keeps one open row for each missing write. A write that fails again after it was
@@ -107,12 +132,14 @@ func caseSavepoint(
 func recordCaseMissingWrite(
 	ctx context.Context,
 	q *sqlcgen.Queries,
-	missing caseMissingWrite,
+	missing caseWriteKey,
 	now time.Time,
 ) error {
-	sum := sha256.Sum256([]byte(strings.Join(
-		[]string{missing.caseID, missing.transition, missing.sourceID}, "\x00",
-	)))
+	parts := []string{missing.caseID, missing.transition, missing.sourceID}
+	if missing.attemptID != "" {
+		parts = append(parts, missing.attemptID, missing.prURL, strconv.FormatBool(missing.originOnly))
+	}
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	base := caseFactIDPrefix + "_missing_" + hex.EncodeToString(sum[:16]) + "_"
 	id := ""
 	for generation := 0; ; generation++ {
@@ -129,7 +156,9 @@ func recordCaseMissingWrite(
 	if err != nil || recorded != 0 {
 		return err
 	}
-	record := caseMissingDetail{Transition: missing.transition, SourceID: missing.sourceID}
+	record := caseMissingDetail{
+		Transition: missing.transition, SourceID: missing.sourceID, OriginOnly: missing.originOnly,
+	}
 	if admission, ok := ctx.Value(caseMissingAdmissionKey{}).(caseAdmission); ok {
 		record.SignalKeys, record.PriorSubagentID = admission.SignalKeys, admission.PriorSubagentID
 	}
@@ -138,11 +167,13 @@ func recordCaseMissingWrite(
 		return err
 	}
 	if err := q.InsertCaseFact(ctx, sqlcgen.InsertCaseFactParams{
-		ID:     id,
-		CaseID: missing.caseID,
-		Kind:   caseFactWriteMissing,
-		At:     store.FormatTimestamp(now),
-		Detail: string(detail),
+		ID:        id,
+		CaseID:    missing.caseID,
+		AttemptID: sql.NullString{String: missing.attemptID, Valid: missing.attemptID != ""},
+		Url:       missing.prURL,
+		Kind:      caseFactWriteMissing,
+		At:        store.FormatTimestamp(now),
+		Detail:    string(detail),
 	}); err != nil {
 		return err
 	}

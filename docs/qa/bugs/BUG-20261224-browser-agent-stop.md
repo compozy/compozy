@@ -31,11 +31,20 @@ The official skill tells an agent to use Stop with the current navigation ID. Th
 
 ## Fix
 
-- **Root cause:** From the code: `stopNavigation` in `internal/browser/service_navigation_commit.go` requires `NavigationID`. The input schema in `internal/tools/builtin/browser.go` and the CLI do not have it. `skills/compozy/references/browser.md` line 165 gives the instruction. v0.8.16 has no such instruction in the skill, and its tool has no such field.
-- **Fix commit:** none
-- **Regression test:** none
+The original agent instructions described a service operation. The [native tool](../../../internal/tools/builtin/browser.go) and [CLI](../../../internal/cli/browser.go) do not accept `navigation_id`.
+
+[Commit 017e5b79a8](https://github.com/compozy/compozy/commit/017e5b79a85731243106700cce75b11df29bdc1e) corrected the [Browser instructions](../../../skills/compozy/references/browser.md#local-server-and-certificate-failures).
+The operator can select **Stop**. An agent can open another address or close its tab.
 
 ## Verification
 
 - **Retested:** not retested
 - **Result:** none
+
+### Automated evidence on 2026-12-25
+
+[Go integration on v0.8.19](https://github.com/compozy/compozy/actions/runs/51833142555/job/160246550504) passed the [local server retry case](../../../internal/browser/service_integration_test.go).
+`TestLocalServerNavigation` passes the current navigation ID directly to the Go service after the load. It verifies a single page load.
+
+The [operator and agent walk](../scenarios/BR-browser-open-worktree-server.md) still needs a packaged app.
+Test **Stop** in the operator UI. Test a new address and tab closure through the native tool.

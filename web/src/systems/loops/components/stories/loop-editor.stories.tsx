@@ -301,7 +301,7 @@ export const NodeEnvironmentRoot: Story = {
   parameters: { msw: { handlers: editorHandlers(nodeEnvironmentDetail({ mode: "root" })) } },
   play: async ({ canvasElement }) => {
     const canvas = await revealNodeEnvironment(canvasElement);
-    await canvas.findByText("Runs at the workspace root. Part of the session binding key.");
+    await canvas.findByText("Runs at the project root. Part of the session binding key.");
   },
 };
 
@@ -328,7 +328,7 @@ export const NodeEnvironmentWorktree: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = await revealNodeEnvironment(canvasElement, ["loop-field-environment-ref"]);
-    await canvas.findByText("Overrides the loop default (Workspace root) for this node.");
+    await canvas.findByText("Overrides the loop default (Project root) for this node.");
     const picker = canvas.getByTestId("loop-field-environment-ref");
     await waitFor(async () => {
       await expect(picker).not.toHaveAttribute("data-missing");

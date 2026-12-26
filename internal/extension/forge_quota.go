@@ -74,6 +74,39 @@ func (q *forgeQuota) storeCapabilities(
 	}
 }
 
+// statusOrigin binds rename evidence to the selected provider before the status RPC.
+// Other live candidate sets may contradict that selection but cannot supply a missing origin.
+func (q *forgeQuota) statusOrigin(
+	key string,
+	remotes []string,
+	selected extensioncontract.ForgeCapabilitiesResponse,
+	now time.Time,
+) extensioncontract.ForgeCapabilitiesResponse {
+	if len(remotes) != 1 || strings.ContainsAny(remotes[0], "\r\n") || selected.HeadOwner != "" {
+		return extensioncontract.ForgeCapabilitiesResponse{}
+	}
+	// An unchanged remote cannot be a rename. Avoid scanning the cache for ordinary status reads.
+	if strings.TrimSuffix(remotes[0], ".git") == strings.TrimSuffix(selected.ServedRemote, ".git") {
+		return extensioncontract.ForgeCapabilitiesResponse{}
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for k, entry := range q.capabilities {
+		if !strings.HasPrefix(k, key+"\n") || !now.Before(entry.until) {
+			continue
+		}
+		v := entry.response
+		if !v.Available || !v.Served || v.HeadOwner != "" {
+			continue
+		}
+		if v.Winner != selected.Winner || v.Provider != selected.Provider ||
+			v.ServedRemote != selected.ServedRemote || v.BaseRepository != selected.BaseRepository {
+			return extensioncontract.ForgeCapabilitiesResponse{}
+		}
+	}
+	return selected
+}
+
 // limitedUntil reports the reset time while provider is rate-limited.
 func (q *forgeQuota) limitedUntil(provider string, now time.Time) (time.Time, bool) {
 	q.mu.Lock()

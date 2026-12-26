@@ -69,7 +69,7 @@ func (l loopMonitorPullRequests) Read(
 	if err != nil {
 		return worktree.PullRequestEntry{}, fmt.Errorf("daemon: resolve monitor wait workspace: %w", err)
 	}
-	repo, err := source.reader.service.RepoKey(ctx, workspace.Root)
+	repo, err := source.reader.service.WorkspaceRepoKey(ctx, workspaceID, workspace.Root)
 	if err != nil {
 		return worktree.PullRequestEntry{}, fmt.Errorf("daemon: read monitor wait repository: %w", err)
 	}

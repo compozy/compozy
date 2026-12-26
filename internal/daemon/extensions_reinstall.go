@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
@@ -76,9 +77,7 @@ func (s *daemonExtensionService) reinstallPreparedExtension(
 	return nil
 }
 
-// validateReinstallAuthority keeps the origin and replacement guards out of the
-// transaction body: a local bundle rewrites the name-keyed package every attachment
-// resolves, so its authority check is repeated under the package lock.
+// validateReinstallAuthority checks the package origin and all affected attachments under the package lock.
 func (s *daemonExtensionService) validateReinstallAuthority(
 	ctx context.Context,
 	prepared preparedDaemonExtensionInstall,
@@ -93,7 +92,9 @@ func (s *daemonExtensionService) validateReinstallAuthority(
 	if err := prepared.published.ValidateReinstall(installed); err != nil {
 		return err
 	}
-	if normalizedInstallSource(request.Source) == contract.InstallExtensionSourceLocalPath {
+	assetReplacement := !actor.Scope.Operator && strings.TrimSpace(request.Asset) != "" &&
+		!prepared.published.MatchesInstalled(installed)
+	if normalizedInstallSource(request.Source) == contract.InstallExtensionSourceLocalPath || assetReplacement {
 		if err := s.authorizeExtensionReplace(ctx, installed.Name, actor, prepared.target); err != nil {
 			return err
 		}

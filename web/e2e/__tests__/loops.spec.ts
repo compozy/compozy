@@ -1473,7 +1473,7 @@ test("operator declares loop and node environments in the builder", async ({
   await expect(section).toBeVisible();
   await expect(section).toHaveAttribute("data-mode", "__inherit__");
 
-  await section.getByRole("button", { name: "Workspace root" }).click();
+  await section.getByRole("button", { name: "Project root" }).click();
   await expect(section).toHaveAttribute("data-mode", "root");
   await appPage.getByTestId("loop-configure-save").click();
   await expect(appPage.getByTestId("loop-configure-dialog")).not.toBeVisible({ timeout: 30_000 });

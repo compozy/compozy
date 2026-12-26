@@ -7,7 +7,7 @@ Structure for `_dx.md` — the developer-experience contract that freezes the pu
 - **As-if-shipped**: real names, real values, real output — never `<TBD>`, never "for example, something like". If a value is undecided, that is a surface-grill question, not a placeholder.
 - **Zero internals**: no implementation interfaces, no storage, no architecture, no package names. Those live in `_spec.md` Part II. This document never explains how — only what the user types and what they see.
 - **Pair every example**: what the user writes → what comes back. A command without its output, a request without its response, or a YAML file without its observed effect is half an example.
-- **Runtime truth**: every surface shown must be one the design will actually ship; agents are users too — `compozy__*` native tools and structured CLI output are part of the DX.
+- **Runtime truth**: show only surfaces the project will ship. Include agent tools and structured CLI output when applicable.
 - **Vocabulary**: the target project's established domain terms and copy guidelines throughout; when none exist, define the terms in the spec.
 - **Quality test**: pasted into the docs site as the feature's usage page, a new user succeeds without asking anything.
 
@@ -38,7 +38,7 @@ Per verb: the invocation, the human output, the structured output
 (`--json`), and the exit code. Include the failure invocations a user will
 actually hit, with their exact error output.
 
-## HTTP / UDS API
+## API
 
 Per route: method, path, request body, response body — as the client sees
 them, with realistic values and status codes for success and each documented
@@ -49,15 +49,14 @@ failure.
 The code a bridge or SDK consumer writes, compilable as shown, with the
 value or event it receives back.
 
-## config.toml
+## Configuration
 
 Every key with its default, as one pasteable block, plus one line per key on
 observable effect.
 
 ## Native Tools
 
-Per `compozy__*` tool an agent uses to operate the feature: the call
-arguments and the structured result.
+For each agent tool, show the call arguments and the structured result.
 
 ## Errors
 

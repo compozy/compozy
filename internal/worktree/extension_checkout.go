@@ -27,6 +27,38 @@ func (s *Service) RemoveForExtension(ctx context.Context, target *Worktree, land
 	return err
 }
 
+// discardFailedCreate keeps the ownership check, rollback and dismissal under
+// the repository lock. A retry can reuse the ID only after this operation ends.
+func (s *Service) discardFailedCreate(ctx context.Context, item Worktree, mode removalMode) error {
+	workspace, err := s.resolveProfileWorkspace(ctx, item.WorkspaceID, item.ProfileID)
+	if err != nil {
+		return err
+	}
+	commonDir, err := s.commonDir(ctx, workspace.Root)
+	if err != nil {
+		return err
+	}
+	release, err := s.locks.Acquire(ctx, commonDir)
+	if err != nil {
+		return err
+	}
+	defer release()
+	current, err := s.resolveRemovalTarget(ctx, item.WorkspaceID, item.ID, mode)
+	if err != nil {
+		return err
+	}
+	if current.State != StateFailed {
+		return ErrNotReady
+	}
+	if err := s.checkGuardedRemoval(ctx, *current, mode); err != nil {
+		return err
+	}
+	if err := s.retryFailedCreateRollbackLocked(ctx, workspace, commonDir, *current); err != nil {
+		return creationRollbackRefusal(err)
+	}
+	return s.dismissUnderUsage(ctx, current.WorkspaceID, current.ID)
+}
+
 func (m removalMode) matchesExtensionTarget(item *Worktree) bool {
 	target := m.extensionTarget
 	return target == nil || (item.ID == target.ID && item.ProfileID == target.ProfileID &&

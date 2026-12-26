@@ -3537,6 +3537,9 @@
             "nullable": true,
             "type": "integer"
           },
+          "can_remove_mcp_servers": {
+            "type": "boolean"
+          },
           "category_path": {
             "items": {
               "type": "string"
@@ -12672,6 +12675,12 @@
           "reasoning_effort": {
             "type": "string"
           },
+          "remove_mcp_servers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "resolved_appearance": {
             "additionalProperties": {},
             "type": "object"
@@ -15817,6 +15826,12 @@
           "contents": {
             "$ref": "#/components/schemas/ExtensionContentsPayload"
           },
+          "daemon_env": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "daemon_running": {
             "type": "boolean"
           },
@@ -16074,6 +16089,9 @@
             "type": "boolean"
           },
           "archive_digest_sha256": {
+            "type": "string"
+          },
+          "asset": {
             "type": "string"
           },
           "catalog_entry_id": {
@@ -44870,6 +44888,20 @@
       "SessionPullRequestLookupPayload": {
         "properties": {
           "cause": {
+            "enum": [
+              "rate_limited",
+              "access_denied",
+              "sso_required",
+              "repository_not_found",
+              "credential_expired",
+              "unsupported_remote",
+              "credential_absent",
+              "",
+              "provider_disabled",
+              "provider_failed",
+              "pr_identity_changed",
+              "repository_changed"
+            ],
             "type": "string"
           },
           "observed_at": {
@@ -59361,6 +59393,9 @@
           "allow_unverified": {
             "type": "boolean"
           },
+          "asset": {
+            "type": "string"
+          },
           "check_only": {
             "type": "boolean"
           },
@@ -59398,6 +59433,9 @@
           },
           "allow_unverified": {
             "type": "boolean"
+          },
+          "asset": {
+            "type": "string"
           },
           "check_only": {
             "type": "boolean"
@@ -64002,6 +64040,9 @@
       },
       "WorktreeExitForgeCapabilities": {
         "properties": {
+          "base_repository": {
+            "type": "string"
+          },
           "compare_url_template": {
             "type": "string"
           },
@@ -64009,6 +64050,9 @@
             "type": "string"
           },
           "default_branch": {
+            "type": "string"
+          },
+          "head_owner": {
             "type": "string"
           },
           "open_action_label": {

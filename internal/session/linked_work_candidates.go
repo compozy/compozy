@@ -1,20 +1,26 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"strconv"
+	"strings"
 
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 type WorkCandidate struct {
-	Repository     string `json:"repository"`
-	HeadRepository string `json:"head_repository,omitempty"`
-	Branch         string `json:"branch"`
-	PRNumber       int    `json:"pr_number,omitempty"`
-	Title          string `json:"title,omitempty"`
-	URL            string `json:"url,omitempty"`
-	State          string `json:"state,omitempty"`
+	// Only the trusted reader can establish an origin rename. Never accept it from a client.
+	CanonicalOrigin string `json:"-"`
+	Repository      string `json:"repository"`
+	HeadRepository  string `json:"head_repository,omitempty"`
+	Branch          string `json:"branch"`
+	PRNumber        int    `json:"pr_number,omitempty"`
+	Title           string `json:"title,omitempty"`
+	URL             string `json:"url,omitempty"`
+	State           string `json:"state,omitempty"`
 }
 type WorkCandidates struct {
 	Items               []WorkCandidate `json:"items"`
@@ -52,6 +58,9 @@ func (m *Manager) resolveWorkNumber(ctx context.Context, info *Info, link *store
 	if link.PRNumber == 0 {
 		return nil
 	}
+	if link.PRNumber < 0 {
+		return ErrLinkedWorkInvalid
+	}
 	m.mu.RLock()
 	reader, ok := m.pullRequestReader.(WorkCandidateReader)
 	m.mu.RUnlock()
@@ -62,15 +71,58 @@ func (m *Manager) resolveWorkNumber(ctx context.Context, info *Info, link *store
 	if err != nil {
 		return err
 	}
-	if candidate.HeadRepository != "" && candidate.HeadRepository != link.Repository {
+	origin := cmp.Or(candidate.CanonicalOrigin, link.Repository)
+	if candidate.HeadRepository != "" && candidate.HeadRepository != origin {
 		return ErrLinkedWorkForkUnsupported
 	}
 	if candidate.Repository != link.Repository {
 		return ErrLinkedWorkRepository
 	}
-	if link.Branch != "" && link.Branch != candidate.Branch {
+	if err := ValidateWorkPR(origin, link.PRNumber, candidate.URL); err != nil {
+		return err
+	}
+	if candidate.PRNumber != link.PRNumber || link.Branch != "" && link.Branch != candidate.Branch {
 		return ErrLinkedWorkInvalid
 	}
 	link.Branch = candidate.Branch
+	return nil
+}
+
+// WorkCandidateNumber binds a pasted pull request URL to the project that owns the link.
+func WorkCandidateNumber(query, repository string) (int, error) {
+	query = strings.TrimSpace(query)
+	if number, err := strconv.Atoi(strings.TrimPrefix(query, "#")); err == nil && number > 0 {
+		return number, nil
+	}
+	return workURLNumber(query, repository)
+}
+
+func workURLNumber(query, repository string) (int, error) {
+	repo, number, recognized := worktree.PullRequestURLIdentity(query)
+	if !recognized {
+		return 0, nil
+	}
+	if repo == "" || repo != repository {
+		return 0, ErrLinkedWorkRepository
+	}
+	if number < 1 {
+		return 0, ErrLinkedWorkInvalid
+	}
+	return number, nil
+}
+
+// ValidateWorkPR checks the base repository independently of the head branch.
+// Other forges can return links outside the URL formats the picker understands.
+func ValidateWorkPR(repository string, number int, rawURL string) error {
+	resolved, err := workURLNumber(rawURL, repository)
+	if err != nil {
+		return err
+	}
+	if resolved == 0 && strings.HasPrefix(repository, "github.com/") {
+		return ErrLinkedWorkRepository
+	}
+	if number <= 0 || resolved != 0 && resolved != number {
+		return ErrLinkedWorkInvalid
+	}
 	return nil
 }

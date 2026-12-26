@@ -13,7 +13,7 @@ O CompozyOS acompanha a integridade de cada sessão ativa apenas com metadados d
 <OperatorNote>
   O daemon mantém a integridade da sessão em uma tabela de metadados. O autor não define esses
   dados. Eles são independentes da política de reativação de `HEARTBEAT.md` e do heartbeat da
-  concessão de execução de tarefas. A tabela serve às decisões de reativação, aos comandos `compozy
+  concessão de execuções de Loops. A tabela serve às decisões de reativação, aos comandos `compozy
   session health|status|inspect` e à rota `GET
   /api/workspaces/:workspace_id/sessions/:session_id/health|status|inspect`.
 </OperatorNote>
@@ -22,9 +22,9 @@ O CompozyOS acompanha a integridade de cada sessão ativa apenas com metadados d
 
 A supervisão da sessão emite um aviso após `session.supervision.quiet_after` (30 minutos por padrão) quando um turno aguarda o agente e já não há evidências recentes de trabalho. Depois disso, um valor positivo de `stop_grace` (10 minutos por padrão) permite interromper a árvore de processos após verificação. Sinais válidos de trabalho, fontes de sinal desconhecidas e pedidos pendentes de permissão ou esclarecimento impedem essa interrupção. A inatividade nunca interrompe uma sessão sem turno em andamento. O sistema pode liberar o processo do agente após `session.supervision.idle_release_after` e manter a sessão ativa. Consulte [Liberação do runtime ocioso](/docs/sessions/lifecycle#idle-runtime-release).
 
-Após uma interrupção verificada, o vínculo responsável pela tarefa pode recuperar o trabalho por meio de uma tentativa vinculada na fila. O orçamento existente de `max_attempts` inclui as recuperações de concessão anteriores. Definir o valor como `1` desativa novas tentativas automáticas. Quando as tentativas se esgotam, o trabalho permanece visível em `needs_attention` com `supervised_silence_exhausted`. Um cancelamento explícito ou uma sessão sem responsabilidade pela tarefa nunca gera outra tentativa. O histórico de recuperação registra `task.run_recovered` com o motivo `supervised_silence` e a ação `requeue`. O total de itens reenfileirados já inclui essa recuperação.
+Após uma interrupção verificada, o CompozyOS libera cada execução de Loop que a sessão controlava. A mesma execução volta para `queued`, sem a reivindicação e sem a sessão, e o daemon pode reivindicá-la de novo. O hook `loop.execution.released` informa o motivo `supervised_silence:<event id>`. Um cancelamento explícito, ou uma sessão que não controla nenhuma execução, não libera nada. Consulte [Execuções e recuperação](/docs/loops/executions).
 
-A tentativa substituta mantém a tarefa, o perfil, o workspace e a worktree. Para um trabalho `run-agent` gerenciado por um Loop, o sistema avança a época do nó. Vínculos pausados, em quarentena e vínculos de meta emprestados mantêm os requisitos de controle existentes. Os arquivos com commit continuam disponíveis. Antes de repetir uma ação externa, os workers devem examinar os efeitos parciais e usar o mecanismo de idempotência do destino quando disponível. A recuperação automática não garante que os efeitos externos ocorram uma única vez.
+A execução mantém o Loop, o nó, a tentativa, o perfil, o workspace e a worktree. Os arquivos com commit continuam disponíveis. Antes de repetir uma ação externa, os workers devem examinar os efeitos parciais e usar o mecanismo de idempotência do destino quando disponível. A recuperação automática não garante que os efeitos externos ocorram uma única vez.
 
 ## O que a integridade descreve
 
@@ -43,7 +43,7 @@ O daemon armazena os dados de integridade junto à sessão e os mantém atualiza
 | `last_error`           | Último erro com dados sensíveis ocultos, se houver.                                                  |
 | `updated_at`           | Última gravação dos dados de integridade.                                                            |
 
-Atualizações de integridade nunca inserem prompts, renovam concessões de tarefas, chamam o modelo nem transferem a responsabilidade por uma tarefa. Editar ou excluir `HEARTBEAT.md` não altera a integridade.
+Atualizações de integridade nunca inserem prompts, renovam concessões de execuções de Loops, chamam o modelo nem transferem o controle de uma execução. Editar ou excluir `HEARTBEAT.md` não altera a integridade.
 
 ## Origem dos dados de integridade
 
@@ -107,7 +107,7 @@ Esses motivos aparecem nas respostas de `compozy agent heartbeat status`, `compo
 
 ## Limites de responsabilidade
 
-- A integridade da sessão **não** renova a concessão de execução de uma tarefa. Apenas `task_runs`, `ClaimNextRun` e `HeartbeatRunLease` determinam quem controla a execução.
+- A integridade da sessão **não** renova a concessão de uma execução de Loop. Apenas o serviço de execuções de Loops do daemon determina quem controla a execução.
 - A integridade da sessão **não** substitui `[session.supervision]`. A supervisão controla os temporizadores persistentes de atividade e os eventos de progresso do runtime. A integridade fornece metadados para consulta.
 - A integridade da sessão **não** depende de `HEARTBEAT.md`. O autor usa esse arquivo para indicar preferências de reativação e reentrada dentro dos limites da configuração. A integridade está sempre presente e `HEARTBEAT.md` é opcional.
 

@@ -173,6 +173,8 @@ function dataPages(): Set<string> {
 
 /** Addresses that a tagged release, a README or the npm page of a package still points at. */
 const publishedAddresses = [
+  ["/docs/operations/desktop-release/", "/docs/operations/desktop-app/"],
+  ["/docs/computers/cloud-service/", "/docs/computers/hosted-service/"],
   ["/docs/cli-reference/", "/docs/cli/"],
   ["/docs/install/", "/docs/getting-started/installation/"],
   ["/docs/network/protocol/", "/docs/migration/#networks-bridges-and-sandbox-removal"],

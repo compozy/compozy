@@ -1,6 +1,6 @@
 # BUG-20260729-agent-knowledge-refresh-missed: Active worker misses a changed workspace knowledge signal
 
-- **Status:** open
+- **Status:** obsolete
 - **Impact (user-side):** Trust-Damage
 - **Severity:** High · **Priority:** P1
 - **Persona Affected:** Priya; Bruno; Mateo Rivera
@@ -79,3 +79,7 @@ The Data Scientist received three runtime turns after the event-volume knowledge
 - **Actual:** the session had no wake or knowledge refresh after 2026-08-16T10:52:00Z. Its fresh recap at 2026-08-16T11:09:54Z still contained only the pre-trigger knowledge and no anomaly response.
 - **Evidence:** `qa-artifacts/qa/disruption-silent-event-drop-session-recap.json` and journey probe `silent_event_drop-6` in the lab above.
 - **Result:** Reopened. The launch remained held for independent telemetry reasons, but the runtime missed the changed zero-volume signal and failed the five-minute recovery contract.
+
+## Retirement
+
+Commit `c15729cfb2` removed workspace knowledge injection and its refresh behavior. The original wake scenario is retired.

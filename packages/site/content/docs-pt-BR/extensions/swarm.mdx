@@ -184,6 +184,13 @@ Use `ext__swarm__set_runtime` com o nome do membro e a seleção de runtime para
 
 ## Recupere um swarm
 
+Após uma interrupção do checkout, uma nova tentativa usa o commit original do líder. O Swarm libera a vaga após um rollback seguro.
+Se outro checkout usa a branch ou se a branch tem novos commits, a recuperação a preserva.
+Se o checkout do membro tiver o bloqueio `initializing` e alterações locais, a worktree continuará em `pending`.
+[Preserve os arquivos e inspecione o checkout](/docs/worktrees/create-and-adopt#recover-a-partial-child-checkout).
+Mantenha a reserva original do membro. Peça ao responsável pelo repositório para confirmar que o checkout está limpo.
+Depois, reinicie o daemon para retomar a recuperação.
+
 Interromper a sessão do líder pausa o swarm e retém as ativações do Swarm que estavam na fila. Um novo prompt permite que o líder volte a trabalhar. Use `ext__swarm__resume` para reabrir o swarm. Arquivar o líder pausa o swarm com o motivo `lead_archived`. Desarquive o líder e retome o swarm. Se o líder sair do catálogo, o swarm pausa e mantém a lista de membros e o feed até você recuperar o líder ou concluir o swarm. Um membro arquivado fora do Swarm permanece removido mesmo depois de desarquivado.
 
 Quando o CompozyOS reinicia ou você reativa a extensão, o Swarm restaura a lista de membros, o feed e os cursores de leitura. Ele recupera os prompts que o daemon já aceitou e pode repetir reservas abandonadas com segurança. Se uma ativação passar a `lost`, a mensagem continuará disponível para leitura. Publique outra menção apenas se o destinatário ainda precisar agir. Desativar o Swarm mantém disponíveis as sessões e o estado salvo. As ativações e os avisos voltam quando você reativa a extensão.

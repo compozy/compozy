@@ -3,13 +3,34 @@ package contract
 import "time"
 
 const (
-	ForgeCauseRateLimited = "rate_limited"
+	ForgeCauseRateLimited        = "rate_limited"
+	ForgeCauseAccessDenied       = "access_denied"
+	ForgeCauseSSORequired        = "sso_required"
+	ForgeCauseRepositoryNotFound = "repository_not_found"
 	// #nosec G101 -- these are public error cause identifiers, not credentials.
 	ForgeCauseCredentialExpired = "credential_expired"
 	ForgeCauseUnsupportedRemote = "unsupported_remote"
 	// #nosec G101 -- these are public error cause identifiers, not credentials.
 	ForgeCauseCredentialAbsent = "credential_absent"
 )
+
+// ForgeProviderCauses defines the public, sanitized failure vocabulary.
+func ForgeProviderCauses() []string {
+	return []string{ForgeCauseRateLimited, ForgeCauseAccessDenied, ForgeCauseSSORequired, ForgeCauseRepositoryNotFound,
+		ForgeCauseCredentialExpired, ForgeCauseUnsupportedRemote, ForgeCauseCredentialAbsent}
+}
+
+// SessionPullRequestLookupCauses includes an empty cause for successful or pending lookups.
+func SessionPullRequestLookupCauses() []string {
+	return append(
+		ForgeProviderCauses(),
+		"",
+		"provider_disabled",
+		"provider_failed",
+		"pr_identity_changed",
+		"repository_changed",
+	)
+}
 
 // Forge review states carried by ForgeReview.State.
 const (
@@ -45,6 +66,8 @@ type ForgeCapabilitiesResponse struct {
 	TemplatePaths       []string `json:"template_paths,omitempty"`
 	CredentialSource    string   `json:"credential_source,omitempty"`
 	DefaultBranch       string   `json:"default_branch,omitempty"`
+	BaseRepository      string   `json:"base_repository,omitempty"`
+	HeadOwner           string   `json:"head_owner,omitempty"`
 	Cause               string   `json:"cause,omitempty"`
 	// RetryAfter is when a rate-limited provider may be asked again; it accompanies Cause rate_limited.
 	RetryAfter *time.Time `json:"retry_after,omitempty"`

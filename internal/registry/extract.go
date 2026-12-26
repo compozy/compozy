@@ -107,7 +107,8 @@ func extractTar(reader io.Reader, root *fileutil.Directory, limits ExtractionLim
 
 		// Git archives include a global PAX header carrying commit metadata.
 		// archive/tar has consumed its bounded payload; it is not a filesystem node.
-		if header.Typeflag == tar.TypeXGlobalHeader {
+		if header.Typeflag == tar.TypeXGlobalHeader ||
+			(header.Typeflag == tar.TypeDir && (header.Name == "." || header.Name == "./")) {
 			continue
 		}
 

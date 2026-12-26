@@ -17,3 +17,7 @@ overlaps: RT-worktree-exit-pr-idempotency; RT-worktree-api-surface-parity
 ---
 
 QA impact: Task 05 adds the zero-credential browser tier without exposing credentials or URL secrets.
+
+Use a private SSH remote with a nonstandard port. Verify that the browser link omits the SSH port and username.
+Repeat with an HTTPS port. Verify that the browser link retains that port.
+With a different default GitHub CLI host, confirm the provider requests the github.com login only.

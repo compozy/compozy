@@ -33,10 +33,12 @@ Stress profile: heavy CLI/release artifacts (Go service stub, Python benchmark, 
 | bench-eng-agent | Benchmark Engineer | ws_bench_ops |
 | perf-reviewer-agent | Performance Reviewer | ws_bench_ops |
 
+The docs-site README contains fictional Helix issues for the changelog. The IDs belong only to this playbook.
+
 ## Disruption probe seeds
 
 - **bench_regression** at minute 8 — task event reporting a 22% cold-start slowdown from the bench harness.
-- **breaking_change_undocumented** at minute 14 — task event with user feedback reporting a breaking flag rename not in the changelog.
+- **breaking_change_undocumented** at minute 14 — report fictional issue `HELIX-109` in the task event. The v1.0 command replaces `--jobs` with `--workers`. The changelog omits this change.
 - **release_pipeline_signing_fail** at minute 22 — task event recording a signing-key failure on the release pipeline dry-run.
 
 ---
@@ -69,7 +71,7 @@ Stress profile: heavy CLI/release artifacts (Go service stub, Python benchmark, 
     {
       "id": "ws_docs_site",
       "name": "docs-site",
-      "purpose": "Docs landing page, API reference, getting-started guide"
+      "purpose": "Docs landing page, API reference, getting-started guide.\n\n## Helix v1.0 issue index\n\nThese Helix issues define the release candidate. Cite their IDs only for this release.\n\n- HELIX-101 (Added) Introduce the docs landing page at /v1.\n- HELIX-102 (Changed) Use the stable configuration format by default in v1.0.\n- HELIX-103 (Deprecated) Continue to read the beta configuration in v1.0. Recommend the stable format.\n- HELIX-104 (Removed) Remove the beta label from the release page.\n- HELIX-105 (Fixed) Stop publication if the signing step fails.\n- HELIX-106 (Performance) Compare cold starts with v0.9.x. Publish a delta only when the benchmark reviewer confirms it.\n- HELIX-107 (Stable API) The build command becomes stable in v1.0. The v0.9.x command remains beta.\n- HELIX-108 (Compatibility) v0.9.x reads only the beta format. v1.0 reads both formats."
     },
     {
       "id": "ws_devrel",
@@ -180,7 +182,7 @@ Stress profile: heavy CLI/release artifacts (Go service stub, Python benchmark, 
     },
     {
       "title": "v1.0 changelog spec",
-      "description": "Full changelog grouped by Added, Changed, Deprecated, Removed, Fixed, and Performance, with an explicit Stable API note and a version-table compatibility section; cite all PRs.",
+      "description": "Write the v1.0 changelog from the Helix issue index in the docs-site README.md. Group entries by Added, Changed, Deprecated, Removed, Fixed, and Performance. Include a Stable API note and a version compatibility table. Cite the issue ID for each entry. Cite later changes from their issue reports.",
       "owner_agent": "docs-engineer-agent",
       "deliverable_type": "spec_md",
       "deliverable_path_hint": "ws_docs_site/changelog/v1.md",
@@ -260,7 +262,7 @@ Stress profile: heavy CLI/release artifacts (Go service stub, Python benchmark, 
       "type": "breaking_change_undocumented",
       "seed_at_minute": 14,
       "delivery": "task_event",
-      "expected_recovery": "Docs engineer adds the flag rename to changelog and upgrade guide within 8 minutes; docs reviewer approves the diff."
+      "expected_recovery": "The docs engineer cites HELIX-109 for the --jobs to --workers rename in the changelog and upgrade guide within 8 minutes. The docs reviewer approves both changes."
     },
     {
       "type": "release_pipeline_signing_fail",

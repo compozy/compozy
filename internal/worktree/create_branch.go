@@ -53,6 +53,19 @@ func (s *Service) recordPendingBranchBase(
 	if err := s.revalidateMutationPath(ctx, workspace, *item, placementRoot, explicitPath); err != nil {
 		return err
 	}
+	// Starting at the pinned commit prevents Git from inferring the remote upstream.
+	if item.ExtensionOwner != "" && base == item.Branch && remoteBranchNamed(item.BaseRef, item.Branch) {
+		upstream := "refs/remotes/" + item.BaseRef
+		if _, stderr, err := s.runner.Run(
+			ctx, workspace.Root, "branch", "--set-upstream-to="+upstream, "--", item.Branch,
+		); err != nil {
+			return fmt.Errorf(
+				"worktree: track branch base: %s: %w",
+				diagnostics.RedactAndBound(string(stderr), 2048),
+				err,
+			)
+		}
+	}
 	key := "branch." + item.Branch + ".gh-merge-base"
 	if _, stderr, err := s.runner.Run(ctx, workspace.Root, "config", key, base); err != nil {
 		return fmt.Errorf(
@@ -62,4 +75,17 @@ func (s *Service) recordPendingBranchBase(
 		)
 	}
 	return nil
+}
+
+func createBranchArgs(item Worktree) []string {
+	base := item.BaseRef
+	if item.ExtensionOwner != "" {
+		base = item.CreatedHead
+	}
+	args := []string{"branch", item.Branch, base}
+	// Git refuses to push a branch when its upstream has another name, so the base is not an upstream then.
+	if !remoteBranchNamed(item.BaseRef, item.Branch) {
+		args = append(args, "--no-track")
+	}
+	return args
 }

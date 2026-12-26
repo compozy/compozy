@@ -68,10 +68,10 @@ func forbiddenOwner(key string) string {
 		return "scheduler config"
 	case "task", "tasks", "task_runs", "task_run", "claim_next_run", "claimnextrun",
 		"claim", "claim_token", "claim_token_hash", "ownership", "owner", "queue", "queues":
-		return "task runtime and ClaimNextRun"
+		return "Loop execution service"
 	case "lease", "leases", "lease_duration", "task_lease", "lease_heartbeat",
 		"heartbeat_run_lease", "heartbeatrunlease", "heartbeat_at":
-		return "task lease heartbeat"
+		return "Loop execution lease"
 	case "network", "greet", "presence", "peer_presence", "peers",
 		"channels", "channel":
 		return "runtime state"

@@ -10,8 +10,8 @@ prompt and a compact projection in `/agent/context`.
 
 <OperatorNote>
   `SOUL.md` is persona only. It cannot define provider, command, model, tools, capabilities, MCP
-  servers, hooks, permissions, tasks, leases, or scheduler behavior — those authorities belong to
-  `AGENT.md`, capabilities, `config.toml`, and the runtime.
+  servers, hooks, permissions, Loop executions, leases, or scheduler behavior — those authorities
+  belong to `AGENT.md`, capabilities, `config.toml`, and the runtime.
 </OperatorNote>
 
 ## Where SOUL.md lives
@@ -80,7 +80,7 @@ the correct surface.
 | `name`, `provider`, `command`, `model`                                   | `AGENT.md`                              |
 | `tools`, `toolsets`, `deny_tools`, `permissions`, `mcp_servers`, `hooks` | `AGENT.md` or `config.toml`             |
 | `capabilities`                                                           | `capabilities.toml` or `capabilities/*` |
-| `tasks`, `task_runs`, `scheduler`, `lease`                               | Runtime task APIs                       |
+| `tasks`, `task_runs`, `scheduler`, `lease`                               | The runtime (Loops and the scheduler)   |
 | `heartbeat`                                                              | `HEARTBEAT.md` and `[agents.heartbeat]` |
 | `spawn`, `env`, `config`                                                 | Runtime config                          |
 
@@ -93,21 +93,16 @@ to start until the file is fixed or removed.
    `[agents.soul]` config, computes the canonical digest, and writes an immutable snapshot to
    `agent_soul_snapshots`. The session row records `soul_snapshot_id` and `soul_digest`.
 2. **Prompt assembly.** When `enabled=true`, CompozyOS inserts a bounded `Agent Soul` block after the
-   `AGENT.md` system prompt and before runtime situation/task context.
+   `AGENT.md` system prompt and before the runtime situation context.
 3. **`/agent/context`.** A compact projection (`enabled`, `present`, `digest`, `source_path`,
    `role`, `truncated`, `snapshot_id`) appears in `AgentContextPayload.soul`. The full prose body
    never appears in compact context.
-4. **Task claim.** `ClaimNextRun` copies the already-loaded session `soul_snapshot_id` and
-   `soul_digest` into `task_runs.metadata_json` for provenance. The claim transaction does not
-   read `SOUL.md` from disk.
-5. **Spawned sessions.** A spawned session resolves the target agent's own `SOUL.md`. Parent
+4. **Spawned sessions.** A spawned session resolves the target agent's own `SOUL.md`. Parent
    persona never carries over as behavioral instruction; only `parent_soul_digest` is recorded as
    provenance metadata.
-6. **Refresh.** `compozy session soul refresh <session-id>` re-resolves the file for an idle session.
-   Active task runs reject refresh with `409 soul_conflict`.
+5. **Refresh.** `compozy session soul refresh <session-id>` re-resolves the file for an idle session. A session that owns an active Loop execution rejects the refresh with HTTP `409`.
 
-Editing `SOUL.md` does not silently affect active sessions or running task runs. New sessions and
-new claims see the latest valid resolved persona.
+Editing `SOUL.md` does not silently affect active sessions. New sessions see the latest valid resolved persona.
 
 ## Managed authoring
 
@@ -116,20 +111,18 @@ hooks, extensions, tools, resources, MCP sidecars, or web code are
 explicitly forbidden. Every write/delete/rollback against an existing file requires
 `expected_digest`; stale writes fail without persistence and never partially replace the file.
 
-| Action   | CLI                            | HTTP                                                                   | UDS                            | Host API               |
-| -------- | ------------------------------ | ---------------------------------------------------------------------- | ------------------------------ | ---------------------- |
-| Inspect  | `compozy agent soul inspect`   | `GET /api/agents/{name}/soul`                                          | `agent.soul.inspectDefinition` | `agents/soul/get`      |
-| Validate | `compozy agent soul validate`  | `POST /api/agent/soul/validate`                                        | `agent.soul.validate`          | `agents/soul/validate` |
-| Write    | `compozy agent soul write`     | `PUT /api/agents/{name}/soul`                                          | `agent.soul.put`               | `agents/soul/put`      |
-| Delete   | `compozy agent soul delete`    | `DELETE /api/agents/{name}/soul`                                       | `agent.soul.delete`            | `agents/soul/delete`   |
-| History  | `compozy agent soul history`   | `GET /api/agents/{name}/soul/history`                                  | `agent.soul.history`           | `agents/soul/history`  |
-| Rollback | `compozy agent soul rollback`  | `POST /api/agents/{name}/soul/rollback`                                | `agent.soul.rollback`          | `agents/soul/rollback` |
-| Refresh  | `compozy session soul refresh` | `POST /api/workspaces/:workspace_id/sessions/:session_id/soul/refresh` | `session.soul.refresh`         | n/a                    |
-| Compact  | n/a                            | `GET /api/agent/context`                                               | `agent.context.get`            | n/a                    |
+| Action   | CLI                            | HTTP and UDS                                                           | Host API               |
+| -------- | ------------------------------ | ---------------------------------------------------------------------- | ---------------------- |
+| Inspect  | `compozy agent soul inspect`   | `GET /api/agents/{name}/soul`                                          | `agents/soul/get`      |
+| Validate | `compozy agent soul validate`  | `POST /api/agent/soul/validate`                                        | `agents/soul/validate` |
+| Write    | `compozy agent soul write`     | `PUT /api/agents/{name}/soul`                                          | `agents/soul/put`      |
+| Delete   | `compozy agent soul delete`    | `DELETE /api/agents/{name}/soul`                                       | `agents/soul/delete`   |
+| History  | `compozy agent soul history`   | `GET /api/agents/{name}/soul/history`                                  | `agents/soul/history`  |
+| Rollback | `compozy agent soul rollback`  | `POST /api/agents/{name}/soul/rollback`                                | `agents/soul/rollback` |
+| Refresh  | `compozy session soul refresh` | `POST /api/workspaces/:workspace_id/sessions/:session_id/soul/refresh` | n/a                    |
+| Compact  | n/a                            | `GET /api/agent/context`                                               | n/a                    |
 
-CAS contract: every mutating transport carries `expected_digest` in the request body. HTTP
-`If-Match` headers are not honored — the body field is the deterministic CAS shape across CLI,
-HTTP, UDS, Host API, and SDKs.
+CAS contract: every mutating transport carries `expected_digest` in the request body. HTTP refuses a request that has an `If-Match` header with `soul_if_match_header_unsupported`. The body field is the CAS shape across CLI, HTTP, UDS, Host API, and SDKs.
 
 ### Author and validate before writing
 
@@ -166,8 +159,7 @@ compozy session soul refresh sess_123
 ```
 
 Refresh is split into validation under the request context and a durable mutation phase that runs
-under `context.WithoutCancel` so snapshot upsert and session row update finish atomically. Active
-runs return `409 soul_conflict`.
+under `context.WithoutCancel` so snapshot upsert and session row update finish atomically. A session that owns an active Loop execution returns HTTP `409`.
 
 ## Diagnostics
 

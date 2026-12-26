@@ -174,13 +174,14 @@ function PickerList({
           >
             <Checkbox
               aria-label={row.name}
-              aria-describedby={row.saved ? `${listId}-${index}-saved` : undefined}
+              aria-describedby={
+                row.saved && !row.removable ? `${listId}-${index}-saved` : undefined
+              }
               checked={row.checked}
-              disabled={row.saved}
+              disabled={row.saved && !row.removable}
               onCheckedChange={checked => onToggleServer(row.name, checked)}
             />
-            {row.saved ? (
-              // A saved server can't be unchecked here; say why to a screen reader too.
+            {row.saved && !row.removable ? (
               <span className="sr-only" id={`${listId}-${index}-saved`}>
                 {m.agent_already_added({}, { locale })}
               </span>

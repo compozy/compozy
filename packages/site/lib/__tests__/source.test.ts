@@ -71,6 +71,7 @@ describe("docs sidebar groups (D14)", () => {
     expect(DOCS_GROUP_BY_FOLDER.get("configuration")).toBe("Operations");
     expect(DOCS_GROUP_BY_FOLDER.get("cli")).toBe("Reference");
     expect(DOCS_GROUP_BY_FOLDER.get("api")).toBe("Reference");
+    expect(docsGroupForUrl("/docs/tools/reference")).toBe("Reference");
   });
 
   it("Should resolve page URLs to their sidebar group with Docs as the ungrouped fallback", () => {

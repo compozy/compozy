@@ -30,3 +30,23 @@ Confirm that the dialog leaves the body empty.
 Use `.github/team/PULL_REQUEST_TEMPLATE/review.md` as the only template. Verify that the dialog uses it.
 Add another template at `teams/design/Pull_Request_Template/nested/review.txt`. Expect an empty body unless the provider selects one explicitly.
 Live walk pending.
+
+## Compare a fork with its parent
+
+1. Use a fork as `origin`. Configure the parent as `source` with a Git `insteadOf` alias.
+2. Fetch only the fork. Publish the feature branch. Set `origin/main` to the same feature commit.
+3. Give the fork and parent different PR templates. Keep the parent one commit behind.
+   Prepare the plan without `source/main`. Verify that Open PR reports an unavailable comparison.
+   Verify that the plan omits the fork template. Fetch `source/main`.
+4. Prepare the exit plan. Verify that Open PR is available and uses the template from `source/main`.
+   Update the template on the parent and fetch the new commit. Verify the next plan shows the revised template.
+5. Track `source/release` without a recorded merge base. Verify the plan targets `release` and reads its template.
+6. Make a commit and push. Verify only the fork receives it and the tracked base remains `source/release`.
+7. Override the base. Verify the PR uses the specified parent branch and its template.
+8. Select `origin` as the GitHub CLI base. Verify the plan compares against the fork.
+9. Inspect the provider requests. Verify remote URLs contain no credentials, query values or fragments.
+10. Replace the GitHub provider process between capability selection and the PR call in the local fixture.
+    Verify that status and creation use the parent repository and the fork owner's branch.
+11. Select the same PR action again. Verify that the fixture receives only one creation request.
+12. Return a PR URL for the fork or a different number. Verify that the operation fails.
+13. Change the selected parent after the plan. Verify that the provider receives no creation request.

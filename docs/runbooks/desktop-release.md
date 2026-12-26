@@ -1,7 +1,4 @@
----
-title: Desktop release operations
-description: Publish or repair the Electron update channels through verified GitHub release assets and audited branch updates.
----
+# Desktop release operations
 
 Stable desktop builds read manifests from the `channel-stable` branch; builds from the v0.3 beta
 line read `channel-beta`. `channel-beta` is frozen on the bridge beta (`0.3.0-beta.39`), whose app

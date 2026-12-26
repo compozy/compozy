@@ -24,15 +24,22 @@ A person follows the scenario and runs `compozy config set browser.remote.max_fp
 
 ## Evidence
 
-- `internal/config/tool_surface_security.go` keeps the `browser` keys for a manual edit of `config.toml`.
+- The original CLI refusal appears in the [Browser quality report](../reports/2026-12-24-browser-quality.md).
 
 ## Fix
 
-- **Root cause:** The scenario and the product do not agree. The restriction seems intentional, so the scenario text is the probable place of the correction.
-- **Fix commit:** none
-- **Regression test:** none
+[Commit c8c21fe53f](https://github.com/compozy/compozy/commit/c8c21fe53f9c7f628dbff44452436436591a8d86) corrected the [remote viewer walk](../scenarios/BR-browser-reconnect-remote-viewer.md) and the two local CLI settings.
+The [Browser settings guide](../../../packages/site/content/docs/browser/settings.mdx) distinguishes local and remote limits.
+Use `compozy config set --scope user` for `browser.stream_max_fps` and `browser.render_density`.
+On the linked computer, edit `max_fps` under `[browser.remote]` in the user `config.toml`. Run `compozy config reload`.
 
 ## Verification
 
 - **Retested:** not retested
 - **Result:** none
+
+### Automated evidence on 2026-12-25
+
+[Go tests on v0.8.19](https://github.com/compozy/compozy/actions/runs/51833142555/job/160246549992) passed the [user-scope stream settings case](../../../internal/cli/config_test.go).
+`TestConfigCommandsMutateValidateAndInspectTempHome` writes both local settings and checks the refusal of `browser.remote.max_fps`.
+The linked viewer still needs a live walk. Repeat steps 44–47 and verify the effective rates after each reconnect.

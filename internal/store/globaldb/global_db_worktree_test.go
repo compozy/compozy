@@ -470,6 +470,71 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 		}
 	})
 
+	t.Run("Should restart only the original child creation after rollback", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		ws := registerWorkspaceForGlobalTests(t, db, "retry-child", t.TempDir())
+		at := time.Date(2026, 10, 28, 0, 0, 0, 0, time.UTC)
+		item := worktreepkg.Worktree{
+			ID: "wt-child", ProfileID: store.DefaultProfileID, WorkspaceID: ws, ExtensionOwner: "swarm",
+			Name: "child", Branch: "child", Path: t.TempDir(), GitDir: t.TempDir(), Origin: worktreepkg.OriginManual,
+			State: worktreepkg.StatePending, PendingPhase: worktreepkg.PhaseCheckout, SetupState: worktreepkg.SetupNone,
+			BaseRef: "first", CreatedHead: "first", CreatedBranch: true, CreatedAt: at, UpdatedAt: at,
+			ChildBaseMode: worktreepkg.ChildBaseCallerHead,
+		}
+		if err := db.Worktrees.Insert(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Worktrees.FailCreate(ctx, ws, item.ID, "checkout failed", "rollback incomplete", at); err != nil {
+			t.Fatal(err)
+		}
+		item.State = worktreepkg.StateFailed
+		restarted := at.Add(time.Second)
+		refuse := func(stale worktreepkg.Worktree) {
+			t.Helper()
+			if err := db.Worktrees.RestartChildCreation(
+				ctx,
+				stale,
+				restarted,
+			); !errors.Is(
+				err,
+				worktreepkg.ErrNotReady,
+			) {
+				t.Fatalf("stale retry = %v, want refusal", err)
+			}
+		}
+		refuse(item)
+		if err := db.Worktrees.CompleteFailedCreateRollback(ctx, ws, item.ID, at); err != nil {
+			t.Fatal(err)
+		}
+		foreign := item
+		foreign.ExtensionOwner = "another"
+		refuse(foreign)
+		moved := item
+		moved.CreatedHead = "later"
+		refuse(moved)
+		changedMode := item
+		changedMode.ChildBaseMode = worktreepkg.ChildBaseExplicit
+		refuse(changedMode)
+		if err := db.Worktrees.RestartChildCreation(ctx, item, restarted); err != nil {
+			t.Fatal(err)
+		}
+		refuse(item)
+		item.State = worktreepkg.StatePending
+		refuse(item)
+		got, err := db.Worktrees.Get(ctx, ws, item.ID)
+		if err != nil || got.State != worktreepkg.StatePending || got.ChildBaseMode != item.ChildBaseMode ||
+			!got.CreatedAt.Equal(restarted) ||
+			got.GitDir != "" || got.CreateError != "" || got.CreateRollbackError != "" ||
+			got.PendingPhase != worktreepkg.PhaseNone || got.CreatedHead != item.CreatedHead || got.BaseRef != item.BaseRef {
+			t.Fatalf("restarted child = %#v, %v", got, err)
+		}
+		if err := db.Worktrees.RestartChildCreation(ctx, *got, restarted.Add(time.Second)); err != nil {
+			t.Fatalf("retry interrupted pending attempt: %v", err)
+		}
+	})
+
 	t.Run("Should retain missing worktrees until every bound session is archived", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -782,6 +847,77 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 			forge.FetchedAt == nil ||
 			!forge.FetchedAt.Equal(fetchedAt) {
 			t.Fatalf("durable PR = %#v", forge)
+		}
+	})
+
+	t.Run("Should identify a failed origin write and preserve the SQLite constraint", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		err := db.Worktrees.SavePullRequest(t.Context(), worktreepkg.PullRequestEntry{
+			Key: worktreepkg.PullRequestKey{
+				WorkspaceID: "missing", RepoKey: "github.com/alice/project", Branch: "topic", OriginOnly: true,
+			},
+			LookupState: "ok",
+		})
+		if !isSQLiteForeignKeyConstraint(err) || !strings.Contains(err.Error(), "store: upsert origin observation:") {
+			t.Fatalf("missing workspace origin write = %v, want a wrapped foreign key constraint", err)
+		}
+	})
+
+	t.Run("Should retain a verified origin observation independently of the parent branch", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openTestGlobalDB(t)
+		ws := registerWorkspaceForGlobalTests(t, db, "pr-origin", t.TempDir())
+		key := worktreepkg.PullRequestKey{WorkspaceID: ws, RepoKey: "github.com/alice/old", Branch: "topic"}
+		origin := key
+		origin.OriginOnly = true
+		now := time.Now().UTC()
+		const canonical = "github.com/alice/new"
+		entry := worktreepkg.PullRequestEntry{
+			Key: origin, LookupState: "ok", AttemptAt: &now,
+			Facts: &worktreepkg.ForgeStatus{
+				CanonicalOrigin: canonical, PRURL: "https://" + canonical + "/pull/42",
+				PRNumber: new(42), PRState: new("open"), FetchedAt: &now, Provider: "github",
+				Checks: &worktreepkg.ForgeChecks{
+					State: "failing", Failed: 6, FailedNames: []string{"a", "b", "c", "d", "e", "f"},
+				},
+				Reviews: &worktreepkg.ForgeReviews{UnresolvedThreads: 3},
+			},
+		}
+		if err := db.Worktrees.SavePullRequest(ctx, entry); err != nil {
+			t.Fatal(err)
+		}
+		keys := []worktreepkg.PullRequestKey{key, origin}
+		rows, err := db.Worktrees.ReadPullRequests(ctx, keys)
+		if err != nil || len(rows) != 1 || rows[origin].Facts == nil {
+			t.Fatalf("origin created a parent observation: %#v, %v", rows, err)
+		}
+		const parentURL = "https://github.com/acme/project/pull/42"
+		if err := db.Worktrees.SavePullRequest(ctx, worktreepkg.PullRequestEntry{
+			Key: key, LookupState: "ok",
+			Facts: &worktreepkg.ForgeStatus{PRURL: parentURL, PRNumber: new(42), PRState: new("open"), FetchedAt: &now},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		rows, err = db.Worktrees.ReadPullRequests(ctx, keys)
+		got := rows[origin]
+		if err != nil || len(rows) != 2 || got.Facts == nil || got.Facts.CanonicalOrigin != canonical ||
+			got.Facts.PRURL != entry.Facts.PRURL || got.Facts.Reviews != nil || got.Facts.Checks == nil ||
+			!slices.Equal(got.Facts.Checks.FailedNames, []string{"a", "b", "c", "d", "e"}) {
+			t.Fatalf("retained origin = %#v, %v", got, err)
+		}
+		got.LookupState, got.LookupCause, got.FailureCount = "error", "provider_failed", 1
+		got.RetryAfter = new(now.Add(time.Minute))
+		if err := db.Worktrees.SavePullRequest(ctx, got); err != nil {
+			t.Fatal(err)
+		}
+		rows, err = db.Worktrees.ReadPullRequests(ctx, keys)
+		retry := rows[origin]
+		if err != nil || rows[key].Facts == nil || rows[key].Facts.PRURL != parentURL || retry.Facts == nil ||
+			retry.Facts.CanonicalOrigin != canonical || retry.LookupCause != got.LookupCause ||
+			retry.RetryAfter == nil || !retry.RetryAfter.Equal(*got.RetryAfter) {
+			t.Fatalf("failed origin refresh = %#v, %v", rows, err)
 		}
 	})
 

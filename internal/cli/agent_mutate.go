@@ -33,7 +33,7 @@ func newAgentCreateCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return wrapCLIError(agentClientInitError, err)
 			}
-			request, err := createAgentRequestFromFlags(cmd, deps, client, args[0], flags)
+			request, err := createAgentRequestFromFlags(cmd, deps, client, args[0], &flags)
 			if err != nil {
 				return wrapCLIError("cli: build create-agent request", err)
 			}
@@ -77,7 +77,7 @@ func newAgentUpdateCommand(deps commandDeps) *cobra.Command {
 				args[0],
 				workspace,
 				expectedDigest,
-				flags,
+				&flags,
 			)
 			if err != nil {
 				return wrapCLIError("cli: build update-agent request", err)
@@ -93,6 +93,8 @@ func newAgentUpdateCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	cmd.Flags().String(workspaceSkillSource, "", "Override workspace context (ID, name, or path)")
+	cmd.Flags().
+		StringArrayVar(&flags.removeMCPServers, "remove-mcp-server", nil, "Detach a saved MCP server by name (repeatable)")
 	cmd.Flags().StringVar(&expectedDigest, "expected-digest", "", "Definition digest from the last read")
 	addAgentDefinitionFlags(cmd, &flags)
 	cmd.Flags().
@@ -146,7 +148,7 @@ func newAgentDuplicateCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return wrapCLIError(agentClientInitError, err)
 			}
-			request, err := duplicateAgentRequestFromFlags(cmd, deps, client, args[1], scope, flags)
+			request, err := duplicateAgentRequestFromFlags(cmd, deps, client, args[1], scope, &flags)
 			if err != nil {
 				return wrapCLIError("cli: build duplicate-agent request", err)
 			}

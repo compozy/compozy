@@ -127,10 +127,15 @@ UPDATE cases SET backfilled = 1 WHERE id = ?;
 SELECT c.* FROM cases c WHERE EXISTS (SELECT 1 FROM case_facts f WHERE f.case_id = c.id AND f.kind IN ('signal_seen', 'signal_changed') AND f.request_key = ?);
 
 -- name: ListCasePullRequestAttempts :many
-SELECT DISTINCT a.*, CASE WHEN l.session_id IS NOT NULL THEN 'recorded' ELSE 'derived' END AS evidence
+SELECT DISTINCT a.*, CASE WHEN l.session_id IS NOT NULL THEN 'recorded' ELSE 'derived' END AS evidence,
+ CAST(COALESCE(l.pr_number, 0) AS INTEGER) AS linked_number
 FROM case_attempts a JOIN sessions s ON s.id = a.session_id
 LEFT JOIN session_work_links l ON l.session_id = s.id AND l.workspace_id = sqlc.arg(workspace_id) AND l.repo_key = sqlc.arg(repo_key) AND l.branch = sqlc.arg(branch) AND l.unlinked = 0
-WHERE s.workspace_id = sqlc.arg(workspace_id) AND (l.session_id IS NOT NULL OR s.branch = sqlc.arg(branch));
+WHERE s.workspace_id = sqlc.arg(workspace_id) AND (l.session_id IS NOT NULL OR (
+ s.branch = sqlc.arg(branch) AND NOT EXISTS (
+  SELECT 1 FROM session_work_links other WHERE other.session_id = s.id AND other.branch = sqlc.arg(branch)
+ )
+));
 
 -- name: ListCaseMissingFacts :many
 SELECT f.* FROM case_facts f WHERE f.kind = 'write_missing'

@@ -2,6 +2,7 @@ package retired
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -25,16 +26,21 @@ func TestLookup(t *testing.T) {
 			{Tool, "compozy__task_typo", false, ""},
 			{Toolset, "compozy__tasks", true, "compozy__loops"},
 			{Toolset, "compozy__autonomy", true, "compozy__loops"},
+			{Toolset, "compozy__gateway", true, ""},
+			{Toolset, "compozy__coordination", true, "compozy__sessions"},
 			{Toolset, "compozy__loops", false, ""},
 		}
 		for _, tc := range cases {
-			gotReplace, gotFound := Lookup(tc.surface, tc.name)
-			if gotFound != tc.wantFound || gotReplace != tc.wantReplace {
-				t.Errorf(
-					"Lookup(%q, %q) = (%q, %v), want (%q, %v)",
-					tc.surface, tc.name, gotReplace, gotFound, tc.wantReplace, tc.wantFound,
-				)
-			}
+			t.Run("Should classify "+string(tc.surface)+" "+strings.TrimSpace(tc.name), func(t *testing.T) {
+				t.Parallel()
+				gotReplace, gotFound := Lookup(tc.surface, tc.name)
+				if gotFound != tc.wantFound || gotReplace != tc.wantReplace {
+					t.Errorf(
+						"Lookup(%q, %q) = (%q, %v), want (%q, %v)",
+						tc.surface, tc.name, gotReplace, gotFound, tc.wantReplace, tc.wantFound,
+					)
+				}
+			})
 		}
 	})
 

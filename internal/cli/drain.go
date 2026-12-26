@@ -80,7 +80,7 @@ func drainStatusBundle(result DrainStatusRecord) outputBundle {
 			return renderHumanSection("Daemon admission", []keyValue{
 				{Label: cliOutputStateValue, Value: humanRuntimeState(string(result.State))},
 				{Label: "Active session executions", Value: OutputHuman.count(result.ActiveSessionExecutions)},
-				{Label: "Active task claims", Value: OutputHuman.count(result.ActiveTaskClaims)},
+				{Label: "Active Loop execution claims", Value: OutputHuman.count(result.ActiveTaskClaims)},
 				{Label: "Safe to stop", Value: humanBool(result.SafeToStop)},
 			}), nil
 		},

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -58,11 +59,20 @@ type AgentDefinitionDraft struct {
 
 // CreateAgentDefFile renders, validates, and persists one AGENT.md definition.
 func CreateAgentDefFile(path string, draft AgentDefinitionDraft, overwrite bool) (AgentDef, error) {
+	return createAgentDefFile(context.Background(), path, draft, overwrite, nil)
+}
+
+func createAgentDefFile(
+	ctx context.Context, path string, draft AgentDefinitionDraft, overwrite bool, write func(string, []byte) error,
+) (AgentDef, error) {
 	normalizedPath := strings.TrimSpace(path)
 	if normalizedPath == "" {
 		return AgentDef{}, fmt.Errorf("config: agent definition path is required")
 	}
 
+	if err := ctx.Err(); err != nil {
+		return AgentDef{}, err
+	}
 	if overwrite {
 		current, err := LoadAgentDefFile(normalizedPath)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -83,9 +93,14 @@ func CreateAgentDefFile(path string, draft AgentDefinitionDraft, overwrite bool)
 	if err != nil {
 		return AgentDef{}, err
 	}
-	write := writePersistedFile
-	if !overwrite {
-		write = writePersistedFileExclusive
+	if err := ctx.Err(); err != nil {
+		return AgentDef{}, err
+	}
+	if write == nil {
+		write = writePersistedFile
+		if !overwrite {
+			write = writePersistedFileExclusive
+		}
 	}
 	if err := write(normalizedPath, contents); err != nil {
 		if !overwrite && errors.Is(err, os.ErrExist) {

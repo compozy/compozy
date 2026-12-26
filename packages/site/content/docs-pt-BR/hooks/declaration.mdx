@@ -371,7 +371,7 @@ compozy hooks info block-secret-file-edits --workspace checkout
 compozy hooks runs --workspace checkout --session sess_9f4a --event tool.pre_call --last 20 -o json
 ```
 
-Os agentes podem ler os mesmos dados com `compozy__hooks_list`, `compozy__hooks_info`, `compozy__hooks_events` e `compozy__hooks_runs`. Também podem alterar declarações de configuração ou de sobreposição por meio de `compozy__hooks_create`, `compozy__hooks_update`, `compozy__hooks_delete`, `compozy__hooks_enable` e `compozy__hooks_disable`. As ferramentas de agentes não alteram a estrutura dos hooks definidos na origem. O daemon retorna `HOOK_SOURCE_IMMUTABLE` sem tentar a alteração.
+Os agentes podem ler os mesmos dados com `compozy__hooks_list`, `compozy__hooks_info`, `compozy__hooks_events` e `compozy__hooks_runs`. Também podem alterar declarações de configuração ou de sobreposição por meio de `compozy__hooks_create`, `compozy__hooks_update`, `compozy__hooks_delete`, `compozy__hooks_enable` e `compozy__hooks_disable`. As ferramentas de agentes não alteram a estrutura dos hooks definidos na origem. O daemon retorna `hook_source_immutable` sem tentar a alteração.
 
 Referências relacionadas
 

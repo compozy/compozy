@@ -105,11 +105,36 @@ commit, such as `own` Swarm members, can
 [share unchanged files](/docs/worktrees/configuration#share-unchanged-files-with-child-checkouts) with the
 caller's checkout. The same time limit applies to them.
 
-Cancel only while it is pending:
+You can cancel an ordinary creation while it is pending. For an interrupted child checkout, use the recovery procedure below.
 
 ```bash
 compozy worktree cancel feature-auth --workspace . -o json
 ```
+
+## Recover a partial child checkout
+
+If Git stops during `worktree add`, the checkout can contain files before Git writes the index.
+Git can report the same file as deleted and untracked. The `initializing` lock cannot identify who wrote the files.
+If Git reports changes, startup and retry keep the child checkout `pending` and reserve its ID and path.
+The reservation also stays `pending` if Git cannot read the index or the host cannot verify the checkout metadata.
+After repair, a retry can register the original checkout if Git completed it and released the lock.
+After a restart, `compozy worktree cancel` also checks the registration, lock, commit and files.
+A refusal keeps the reservation and the files, including ignored files.
+
+1. Confirm that the Git operation stopped. Stop other writes and automatic retries.
+2. In the original workspace, run `compozy worktree inspect <id> --workspace . -o json`.
+3. Compare `path`, `branch` and `created_head` with `git worktree list --porcelain`. Check for `locked initializing`.
+4. In the child checkout, run `git --no-optional-locks status --porcelain=v2 --branch --untracked-files=all --ignored=matching --ignore-submodules=none`.
+5. Save a separate backup of the checkout and Git metadata, including staged changes, ignored files and untracked files.
+6. Verify the backup. Ask the repository owner to compare each difference with `created_head` and preserve local work separately.
+7. Only after that review, have the owner return the index and tracked files to the recorded commit.
+8. Repeat the Git checks. Require the original branch, commit and lock, with no file entries or warnings.
+9. Retry the original extension request with the same worktree ID, name, branch and base.
+
+If you cannot verify the files or the registration, leave the reservation pending.
+Do not unlock the checkout or force removal. A successful retry can replace the clean checkout.
+Cancel only to abandon the request after step 8. Successful cancellation removes the clean checkout and releases the ID.
+Keep the backup until you recover all local work.
 
 ## Fill Git submodules
 

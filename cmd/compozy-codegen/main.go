@@ -26,7 +26,7 @@ const (
 
 const usage = "usage: compozy-codegen " +
 	"<host-api|openapi|sdk-contracts|sdk-contracts-go|sdk-client-go|sdk-samples|loop-enums|terminal-wire|browser-wire|" +
-	"lifecycle-matrix|native-tool-catalog|all|check>"
+	"lifecycle-matrix|native-tool-catalog|native-tool-docs|all|check>"
 
 const defaultSDKContractsPath = "sdk/typescript/src/generated/contracts.ts"
 const defaultLoopEnumsPath = "web/src/generated/loop-enums.ts"
@@ -50,7 +50,7 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	if len(args) > 0 && args[0] == subcommandCheck {
-		return checkSDKSampleMethods(".")
+		return checkSDKSampleMethods(ctx, ".")
 	}
 	return nil
 }
@@ -96,13 +96,7 @@ func runWithAllPaths(
 		}
 		return writeSDKClient(sdkClientPathFor(openapiPath))
 	case "sdk-samples":
-		if checkOnly {
-			if err := checkSDKSamples(openapiPath); err != nil {
-				return err
-			}
-			return checkSDKSampleMethods(filepath.Dir(filepath.Dir(openapiPath)))
-		}
-		return writeSDKSamples(openapiPath)
+		return runSDKSamples(ctx, openapiPath, checkOnly)
 	case "browser-wire":
 		return runBrowserWire(ctx, browserWirePathFor(openapiPath), checkOnly)
 	case "loop-enums", "terminal-wire":
@@ -111,6 +105,8 @@ func runWithAllPaths(
 		return writeLifecycleMatrix(lifecycleMatrixPath)
 	case "native-tool-catalog":
 		return writeNativeToolCatalog(nativeToolCatalogPath)
+	case "native-tool-docs":
+		return nativeToolDocs(ctx, checkOnly)
 	case subcommandAll:
 		return writeAll(
 			ctx,
@@ -130,6 +126,19 @@ func runWithAllPaths(
 	default:
 		return fmt.Errorf("unknown codegen target %q", args[0])
 	}
+}
+
+func runSDKSamples(ctx context.Context, openapiPath string, checkOnly bool) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("start SDK sample command: %w", err)
+	}
+	if checkOnly {
+		if err := checkSDKSamples(ctx, openapiPath); err != nil {
+			return err
+		}
+		return checkSDKSampleMethods(ctx, filepath.Dir(filepath.Dir(openapiPath)))
+	}
+	return writeSDKSamples(ctx, openapiPath)
 }
 
 func writeOpenAPI(ctx context.Context, path string) error {

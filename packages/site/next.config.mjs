@@ -54,6 +54,8 @@ const marketplaceRemoval = "/docs/migration/#marketplace-acquisition-hard-cut";
  * destination uses `:path+` only.
  */
 const publishedMoves = [
+  ["/docs/operations/desktop-release/", "/docs/operations/desktop-app/"],
+  ["/docs/computers/cloud-service/", "/docs/computers/hosted-service/"],
   ["/docs/install/", "/docs/getting-started/installation/"],
   ["/docs/cli-reference/:path*/", "/docs/cli/"],
   ["/docs/memory/:path*/", memoryRemoval],

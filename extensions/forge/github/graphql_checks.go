@@ -73,7 +73,7 @@ func (p *Provider) currentGraphChecks(
 	nodes, err := p.readWorkflowChecks(ctx, repo, head, token)
 	if err != nil {
 		// A limit or a credential failure applies to the whole read. Every other failure leaves the counts valid.
-		if githubErrorCause(err) != "" {
+		if !graphOptionalQueryUnsupported(err) && githubErrorCause(err) != "" {
 			return nil, err
 		}
 		return nil, nil

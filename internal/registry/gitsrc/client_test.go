@@ -123,22 +123,31 @@ func TestClientCheckout(t *testing.T) {
 				"-c", "commit.gpgsign=false", "commit", "-m", "fixture")
 			commit := runFixture("-C", source, "rev-parse", "HEAD")
 			const repository = "https://example.com/acme/repo"
+			fixtureArgs := func(args []string) []string {
+				t.Helper()
+				args = slices.Clone(args)
+				for i, arg := range args {
+					if arg == repository {
+						args[i] = source
+					}
+				}
+				return append([]string{"-c", "protocol.file.allow=always"}, args...)
+			}
 			client := NewClient(
 				WithCheckoutTempDir(t.TempDir()),
 				withRepositoryResolver(&staticRepositoryResolver{addresses: publicRepositoryAddresses()}),
 				WithRunner(func(ctx context.Context, executable string, args ...string) error {
-					args = slices.Clone(args)
-					for i, arg := range args {
-						if arg == repository {
-							args[i] = source
-						}
-					}
-					return runGitCommand(
-						ctx,
-						executable,
-						append([]string{"-c", "protocol.file.allow=always"}, args...)...)
+					localArgs := fixtureArgs(args)
+					return runGitCommand(ctx, executable, localArgs...)
 				}),
 			)
+			client.output = func(ctx context.Context, executable string, args ...string) (string, error) {
+				localArgs := fixtureArgs(args)
+				return runGitOutput(ctx, executable, localArgs...)
+			}
+			const version = "v1.1.0"
+			runFixture("-C", source, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+				"tag", "-a", version, "-m", "release")
 			runFixture("-C", source, "branch", "deadbee")
 			runFixture("-C", source, "tag", "cafe123")
 			if err := os.WriteFile(filepath.Join(source, "fixture.txt"), []byte("new contents"), 0o600); err != nil {
@@ -158,6 +167,40 @@ func TestClientCheckout(t *testing.T) {
 				"-m",
 				"advance",
 			)
+			runFixture("-C", source, "branch", version)
+			multi := registry.NewMultiRegistry(nil, client)
+			update, err := multi.CheckUpdate(t.Context(), repository, "1.0.0")
+			if err != nil || !update.HasUpdate || update.LatestVersion != version || update.GitCommit != commit {
+				t.Fatalf("release with a same-named branch = %+v, %v", update, err)
+			}
+			for _, tc := range []struct{ name, pin, want string }{
+				{"Should download the pinned tag commit", update.GitCommit, "pinned contents"},
+				{"Should download the branch when no commit is pinned", "", "new contents"},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					download, err := multi.Download(t.Context(), repository, registry.DownloadOpts{
+						Version: update.LatestVersion, GitCommit: tc.pin,
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+					archive, readErr := io.ReadAll(download.Reader)
+					if err := errors.Join(readErr, download.Reader.Close()); err != nil {
+						t.Fatal(err)
+					}
+					body := readArchiveFile(t, archive, "fixture.txt")
+					if download.Version != version || string(body) != tc.want {
+						t.Fatalf(
+							"archive for pin %q = %q, %q, want %q, %q",
+							tc.pin,
+							download.Version,
+							body,
+							version,
+							tc.want,
+						)
+					}
+				})
+			}
 			for _, ref := range []string{commit, commit[:8], "deadbee", "cafe123"} {
 				checkout, err := client.Checkout(t.Context(), repository, ref)
 				if err != nil {
@@ -243,6 +286,30 @@ func TestGitCommandStop(t *testing.T) {
 		}
 		return err
 	}
+
+	t.Run("Should reject oversized Git output without returning a partial result", func(t *testing.T) {
+		t.Parallel()
+		git, err := exec.LookPath("git")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := t.Context()
+		full, err := NewClient().output(ctx, git, "--version")
+		if err != nil || len(full) < 2 {
+			t.Fatalf("Git version = %q, %v", full, err)
+		}
+		for _, limit := range []int{len(full), 0, -1} {
+			client := NewClient(WithMaxOutputBytes(1), WithMaxOutputBytes(limit))
+			if got, err := client.output(ctx, git, "--version"); err != nil || got != full {
+				t.Fatalf("limit %d returned %q, %v, want %q", limit, got, err, full)
+			}
+		}
+		limit := len(full) - 1
+		got, err := NewClient(WithMaxOutputBytes(limit)).output(ctx, git, "--version")
+		if got != "" || err == nil || !strings.Contains(err.Error(), fmt.Sprintf("exceeds %d bytes", limit)) {
+			t.Fatalf("overflow returned %q, %v, want only the output limit error", got, err)
+		}
+	})
 
 	t.Run("Should end the helper of a canceled command", func(t *testing.T) {
 		t.Parallel()
@@ -455,7 +522,7 @@ func TestClientDownload(t *testing.T) {
 		if result.ContentSize != int64(len(archive)) {
 			t.Fatalf("ContentSize = %d, archive bytes = %d", result.ContentSize, len(archive))
 		}
-		assertArchiveFile(t, archive, "extension.toml")
+		readArchiveFile(t, archive, "extension.toml")
 		if gotExecutable != "/usr/bin/git" {
 			t.Fatalf("executable = %q, want /usr/bin/git", gotExecutable)
 		}
@@ -626,7 +693,7 @@ func TestClientDownload(t *testing.T) {
 	})
 }
 
-func assertArchiveFile(t *testing.T, archive []byte, wantName string) {
+func readArchiveFile(t *testing.T, archive []byte, wantName string) []byte {
 	t.Helper()
 
 	gzipReader, err := gzip.NewReader(bytes.NewReader(archive))
@@ -648,10 +715,15 @@ func assertArchiveFile(t *testing.T, archive []byte, wantName string) {
 			t.Fatalf("tar.Reader.Next() error = %v", err)
 		}
 		if header.Name == wantName {
-			return
+			content, err := io.ReadAll(tarReader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return content
 		}
 	}
 	t.Fatalf("archive does not contain %q", wantName)
+	return nil
 }
 
 func newFixtureGitClient(t *testing.T, archiveTempDir string, fileCount int) *Client {
@@ -712,6 +784,52 @@ func assertEmptyDirectory(t *testing.T, path string) {
 
 func TestClientSearch(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should compare only semantic Git tags through the pinned endpoint", func(t *testing.T) {
+		t.Parallel()
+		const repository = "https://example.com/acme/demo"
+		client := newFixtureGitClient(t, t.TempDir(), 0)
+		calls := 0
+		commit := strings.Repeat("c", 40)
+		client.output = func(_ context.Context, executable string, args ...string) (string, error) {
+			calls++
+			command := strings.Join(args, " ")
+			if executable != "/usr/bin/git" || !strings.HasSuffix(command, "ls-remote --tags -- "+repository) ||
+				!strings.Contains(
+					command,
+					"http.curloptResolve=+example.com:443:",
+				) || !strings.Contains(command, "http.followRedirects=false") {
+				t.Fatalf("tag lookup = %q %s", executable, command)
+			}
+			return "a\trefs/tags/v1.9.9\nb\trefs/tags/main\n" + commit + "\trefs/tags/1.10.0\nd\trefs/heads/v4.0.0\n", nil
+		}
+		multi := registry.NewMultiRegistry(nil, client)
+		update, err := multi.CheckUpdate(t.Context(), repository, "v1.9.9")
+		if err != nil || !update.HasUpdate || update.LatestVersion != "1.10.0" ||
+			update.GitCommit != commit || calls != 1 {
+			t.Fatalf("update = %#v, %v, calls = %d", update, err, calls)
+		}
+		branch, err := multi.CheckUpdate(t.Context(), repository, "main")
+		if err != nil || branch.HasUpdate || branch.LatestVersion != "" || calls != 1 {
+			t.Fatalf("branch = %#v, %v, calls = %d", branch, err, calls)
+		}
+	})
+
+	t.Run("Should refuse a malformed tag commit without a branch fallback", func(t *testing.T) {
+		t.Parallel()
+		client := newFixtureGitClient(t, t.TempDir(), 0)
+		client.output = func(context.Context, string, ...string) (string, error) {
+			return "bad\trefs/tags/v2.0.0\n", nil
+		}
+		multi := registry.NewMultiRegistry(nil, client)
+		if update, err := multi.CheckUpdate(
+			t.Context(),
+			"https://example.com/acme/demo",
+			"1.0.0",
+		); err == nil || !strings.Contains(err.Error(), "gitsrc: invalid release tag commit") || update != nil {
+			t.Fatalf("malformed tag = %+v, %v", update, err)
+		}
+	})
 
 	t.Run("Should report search as unsupported", func(t *testing.T) {
 		t.Parallel()

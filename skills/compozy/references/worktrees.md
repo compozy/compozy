@@ -66,7 +66,7 @@ Preserve that work before you retry.
 
 Creation is asynchronous. Follow the catalog/per-worktree streams or inspect the record while it is
 `pending`; success reaches `ready`. A failed accepted creation rolls back in order — the linked
-checkout and its Git admin entry first (a locked, half-written checkout included), then the branch,
+checkout and its Git admin entry first, then the branch,
 only when that creation minted it and the checkout is gone — and the record stays `failed` with
 `pending_phase` naming the failed phase and `create_error` its redacted cause (`inspect`/`list`).
 It emits `worktree.creation_failed` plus a WARN log, or an ERROR log when rollback is incomplete
@@ -83,6 +83,23 @@ Boot reconciliation settles an interrupted record the same way. `git worktree ad
 `worktrees.checkout_timeout` (default `15m`); raise it for very large repositories. A setup-command
 failure instead leaves a usable `ready` record with `setup_state=failed`.
 `compozy worktree cancel <ref>` applies only while creation is pending.
+
+Retry with the same child ID and base. `caller_head` retains the first commit across branch changes.
+Keep the original mode even for identical SHAs. Before the first session receipt, a different ref returns `worktree_name_taken`.
+Without a recorded mode, match the stored ref or sampled SHA exactly.
+
+Recovery verifies identity, branch, commit and files. It reuses a clean completed checkout with `setup_state=failed` after interrupted setup.
+Changes, untracked or ignored files, or unreadable status or metadata keep the child `pending` across restarts and retries.
+Recovery and discard preserve its ID, path, branch and lock.
+With `locked initializing`, a file can appear both deleted and untracked.
+Do not unlock or force removal.
+
+1. Compare `compozy worktree inspect <id> --workspace . -o json` with `git worktree list --porcelain`.
+2. In the child, use `git --no-optional-locks status --porcelain=v2 --branch --untracked-files=all --ignored=matching --ignore-submodules=none`.
+3. Back up the checkout and Git metadata separately. Ask the owner to reconcile the index and files with `created_head`.
+4. Retry only if Git confirms the original branch, commit and lock without changes or warnings.
+
+After restart, cancellation uses the same checks. Only successful cancellation of a clean checkout releases its ID.
 
 A child checkout with base `caller_head`, such as an `own` Swarm member, can share the disk blocks of
 unchanged files with the caller's checkout. This works on macOS with APFS, and on Linux with btrfs or
@@ -134,6 +151,13 @@ Accepted and terminal step events record the selected paths. A changed scope req
 An empty message becomes `Update N files`. Push publishes `origin/<branch>` and sets it as upstream when
 needed, also when the current upstream is the base branch. The plan's `base` is a branch name on the
 remote, not a start point such as `origin/main`, a tag or a commit.
+For a fork with a confirmed parent, Git resolves remote URL aliases before the provider selects the parent.
+The plan uses the recorded merge base, then a differently named branch tracked on the parent, then the parent default.
+The plan compares commits and reads the template at the same parent commit.
+If the comparison is unavailable, fetch the selected parent branch and request the plan again.
+Push targets `origin` and preserves parent tracking. Use the registered worktree branch for each exit action.
+If HEAD changes during a push, inspect the remote branch before another attempt.
+
 PR creation uses the serving `forge.provider` extension and returns an existing open PR instead of
 duplicating it. Without a serving credentialed provider, the plan can still expose a browser compare
 URL but does not claim that CompozyOS can create the PR.
@@ -415,7 +439,7 @@ HTTP/UDS: `PUT /api/workspaces/{ws}/sessions/{id}/worktree` accepts
 `{"worktree":"feature-auth","expected_worktree_id":""}`; `DELETE` accepts optional
 `?expected_worktree_id=`. Both return 200 with the same `SessionResponse`; app-token access is denied.
 
-Web offers Use worktree…, Change worktree…, and Use workspace root in the environment control.
+Web offers Use worktree…, Change worktree…, and Use project root in the environment control.
 The existing `session_catalog_changed` upsert carries optional `execution_location_changed: true`
 after a binding transition. File-picker clients must invalidate their session-scoped results even
 if independent detail polling already observed the new binding; ordinary upserts do not imply a cwd change.

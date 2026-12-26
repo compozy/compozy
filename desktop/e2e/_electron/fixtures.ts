@@ -178,7 +178,7 @@ async function registerLinuxPackage(home: string, executablePath: string): Promi
       "[Desktop Entry]",
       "Name=CompozyOS",
       `Exec=${executablePath}`,
-      "X-Compozy-Version=0.3.0",
+      "X-Compozy-Version=0.8.0",
       "Type=Application",
       "",
     ].join("\n"),

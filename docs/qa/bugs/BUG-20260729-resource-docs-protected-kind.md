@@ -1,6 +1,6 @@
 # BUG-20260729-resource-docs-protected-kind: Resource guide teaches a forbidden bundle mutation
 
-- **Status:** open
+- **Status:** fixed
 - **Impact (user-side):** Trust-Damage
 - **Severity:** Medium · **Priority:** P1
 - **Persona Affected:** Ada
@@ -36,12 +36,12 @@ activations to `/api/bundles/activations` or `compozy bundle`.
 
 - **Root cause:** The guide predated the hard service boundary that moved bundle activation
   mutations behind the bundle lifecycle API, while the generic resource examples remained unchanged.
-- **Fix commit:** pending completion gate
+- **Fix commit:** `351f35351f`
 - **Regression test:** No prose-string test. The runtime's canonical HTTP/UDS resource suites own
   the 403 boundary; site source generation and the site Turbo lane own the corrected MDX artifact.
 
 ## Verification
 
-- **Retested:** pending fix commit
+- **Retested:** See the recorded run in `SITE-resource-mutation-boundary`.
 - **Result:** The corrected guide uses `automation.job` for generic optimistic CRUD and explicitly
   routes `bundle.activation` mutations through the bundle service.

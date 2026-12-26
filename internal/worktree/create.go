@@ -17,6 +17,8 @@ type CreateOptions struct {
 	// checkout may share. Only caller_head children set it. Empty uses plain Git and
 	// emits no checkout event. It never changes the result's content.
 	DonorPath string
+	// BaseFromCallerHead distinguishes a sampled HEAD from an explicit ref, including an explicit commit ID.
+	BaseFromCallerHead bool
 	// ID assigns the new row's id; empty generates one. A caller that must find the
 	// worktree after a daemon restart, such as a session move, records it first.
 	ID                string
@@ -77,31 +79,35 @@ func (s *Service) CancelCreate(ctx context.Context, workspaceID, ref string) err
 		return err
 	}
 	defer release()
-	item, err = s.store.Get(ctx, workspaceID, worktreeID)
+	current, err := s.store.Get(ctx, workspaceID, worktreeID)
 	if errors.Is(err, ErrNotFound) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return fmt.Errorf("worktree: reread create cancellation target: %w", err)
 	}
-	if item == nil {
+	if current == nil || current.ID != worktreeID {
 		return ErrNotFound
 	}
-	if item.State != StatePending {
+	if current.State != StatePending || !current.CreatedAt.Equal(item.CreatedAt) {
 		return ErrNotPending
 	}
-	rollbackErr := s.rollbackCreate(context.WithoutCancel(ctx), workspace, commonDir, *item)
-	if rollbackErr != nil {
+	cleanupCtx := context.WithoutCancel(ctx)
+	if current.ExtensionOwner != "" {
+		// A child can remain pending after restart because recovery found local files.
+		// Use the same ownership and file checks. A refusal must keep the reservation.
+		if err := s.retryCreationArtifacts(cleanupCtx, workspace, commonDir, *current); err != nil {
+			return creationRollbackRefusal(err)
+		}
+	} else if rollbackErr := s.rollbackCreate(cleanupCtx, workspace, commonDir, *current); rollbackErr != nil {
 		// Boot reconciliation retries the rollback the failed row records as incomplete.
-		return errors.Join(rollbackErr, s.recordCreateFailure(
-			context.WithoutCancel(ctx), *item, context.Canceled, rollbackErr,
-		))
+		return errors.Join(rollbackErr, s.recordCreateFailure(cleanupCtx, *current, context.Canceled, rollbackErr))
 	}
-	if deleteErr := s.store.DeletePending(context.WithoutCancel(ctx), workspaceID, worktreeID); deleteErr != nil {
+	if deleteErr := s.store.DeletePending(cleanupCtx, workspaceID, worktreeID); deleteErr != nil {
 		return deleteErr
 	}
 	s.invalidateDiscovery(workspaceID)
-	s.emit(ctx, EventCreationCanceled, *item)
+	s.emit(ctx, EventCreationCanceled, *current)
 	return nil
 }
 
@@ -155,6 +161,12 @@ func (s *Service) createUnderLock(
 	if err := s.insertPendingUnderLock(ctx, workspace, commonDir, &item, options); err != nil {
 		return nil, err
 	}
+	return s.finishPendingUnderLock(ctx, workspace, commonDir, item, options)
+}
+
+func (s *Service) finishPendingUnderLock(
+	ctx context.Context, workspace Workspace, commonDir string, item Worktree, options CreateOptions,
+) (*Worktree, error) {
 	if err := s.materializePending(ctx, workspace, &item, options); err != nil {
 		return nil, s.failPendingCreate(ctx, workspace, commonDir, item, err)
 	}
@@ -174,7 +186,8 @@ func (s *Service) failPendingCreate(
 ) error {
 	cleanupCtx := context.WithoutCancel(ctx)
 	rollbackErr := s.rollbackCreate(cleanupCtx, workspace, commonDir, item)
-	if rollbackErr != nil {
+	// An assigned child ID must keep its base even after a complete rollback.
+	if rollbackErr != nil || item.ExtensionOwner != "" {
 		return errors.Join(cause, rollbackErr, s.recordCreateFailure(cleanupCtx, item, cause, rollbackErr))
 	}
 	deleteErr := s.store.DeletePending(cleanupCtx, item.WorkspaceID, item.ID)
@@ -326,6 +339,12 @@ func (s *Service) validateCreateUnderLock(
 	} else if getErr != nil && !errors.Is(getErr, ErrNotFound) {
 		return fmt.Errorf("worktree: recheck name availability: %w", getErr)
 	}
+	return s.validateCreateDestination(ctx, workspace, commonDir, item, options)
+}
+
+func (s *Service) validateCreateDestination(
+	ctx context.Context, workspace Workspace, commonDir string, item Worktree, options CreateOptions,
+) error {
 	if _, err := os.Lstat(item.Path); err == nil {
 		return refusal(ErrPathExists, item.Path)
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -380,11 +399,7 @@ func (s *Service) materializePending(
 		if err := s.revalidateMutationPath(ctx, workspace, *item, placementRoot, explicitPath); err != nil {
 			return err
 		}
-		args := []string{"branch", item.Branch, item.BaseRef}
-		// Git refuses to push a branch when its upstream has another name, so the base is not an upstream then.
-		if !remoteBranchNamed(item.BaseRef, item.Branch) {
-			args = append(args, "--no-track")
-		}
+		args := createBranchArgs(*item)
 		if _, stderr, err := s.runner.Run(ctx, workspace.Root, args...); err != nil {
 			return refusal(ErrBaseRefNotFound, diagnostics.RedactAndBound(string(stderr), 2048))
 		}

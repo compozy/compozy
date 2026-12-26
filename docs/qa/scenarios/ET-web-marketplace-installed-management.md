@@ -129,6 +129,13 @@ plus "Restarted acme-tool", the daemon-environment toast, the OAuth server under
 (action label "Sign in") and no secret prefill. The dev-overlay hide was not walked. Earlier
 contracts above were not re-walked.
 
+## Environment warnings
+
+1. Install an extension whose subprocess and MCP server share a required input named `region` bound to `REGION`.
+2. Supply `REGION` only in the daemon environment. Open the installed extension in Marketplace.
+3. Confirm Setup opens and indicates that the process does not receive `REGION`. Check English and Brazilian Portuguese.
+4. Save a value for `region`. Confirm the warning disappears and the stored value stays private.
+
 ## Responsive inventory checks
 
 At 720px, check that a Running row and its loading placeholder fit the controls beside the name.

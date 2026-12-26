@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -150,7 +151,7 @@ func exactGoTestRunPattern(tests []string) string {
 }
 
 // TestIntegration runs integration-tagged tests outside the dedicated E2E lanes.
-func TestIntegration() error {
+func TestIntegration() (err error) {
 	preparedAt := time.Now()
 	ctx := context.Background()
 	processes, err := parseGoIntegrationProcesses(os.Getenv(goIntegrationProcessesEnvVar))
@@ -177,7 +178,15 @@ func TestIntegration() error {
 		return err
 	}
 	fmt.Printf("Integration preparation (package and source discovery): %s\n", time.Since(preparedAt))
+	fixture, err := prepareDaemonIntegrationFixture(
+		ctx, os.Getenv(goIntegrationGroupEnvVar), len(invocations) > 0, runRaceEnabledGoCommand,
+	)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, fixture.Cleanup()) }()
 	singleEnv := integrationGlobalDBUpgradeSlotsEnv(processes)
+	maps.Copy(singleEnv, fixture.Values)
 	for index, invocation := range invocations {
 		args := goIntegrationInvocationArgs(jsonFileDir, index, invocation, packageLimit)
 		startedAt := time.Now()
@@ -227,7 +236,7 @@ func runIntegrationMultiProcess(
 	processes int,
 	jsonFileDir string,
 	packageLimit string,
-) error {
+) (err error) {
 	tests, census, err := discoverIntegrationInputs(ctx, group)
 	if err != nil {
 		return err
@@ -242,6 +251,11 @@ func runIntegrationMultiProcess(
 	if err := precompileIntegrationPackages(ctx, packages); err != nil {
 		return err
 	}
+	fixture, err := prepareDaemonIntegrationFixture(ctx, group, len(packages) > 0, runRaceEnabledGoCommand)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, fixture.Cleanup()) }()
 	goCache, err := resolveGoEnvDir(ctx, "GOCACHE")
 	if err != nil {
 		return err
@@ -265,6 +279,7 @@ func runIntegrationMultiProcess(
 		if err != nil {
 			return err
 		}
+		maps.Copy(subEnv, fixture.Values)
 		args := goIntegrationInvocationArgsForStamp(
 			jsonFileDir,
 			strconv.Itoa(sub.index),

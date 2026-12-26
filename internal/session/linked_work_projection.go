@@ -237,6 +237,10 @@ func (r linkedWorkReads) repositoryUnresolved(member store.SessionWorkMember) bo
 	return r.unresolved[repositoryScope{member.ProfileID, member.WorkspaceID}]
 }
 
+func linkedBranchKey(workspaceID, branch string, prNumber int) BranchKey {
+	return BranchKey{WorkspaceID: workspaceID, Branch: branch, OriginOnly: prNumber > 0}
+}
+
 // branchKeys lists every branch to read, and which of them a link names explicitly.
 func (r linkedWorkReads) branchKeys() ([]BranchKey, map[BranchKey]bool) {
 	keys := []BranchKey{}
@@ -251,13 +255,13 @@ func (r linkedWorkReads) branchKeys() ([]BranchKey, map[BranchKey]bool) {
 	for _, member := range r.family {
 		for _, link := range r.stored[member.ID] {
 			if !link.Unlinked && link.Repository == r.repository(member) {
-				key := BranchKey{member.WorkspaceID, link.Branch}
+				key := linkedBranchKey(member.WorkspaceID, link.Branch, link.PRNumber)
 				explicit[key] = true
 				add(key)
 			}
 		}
 		if branch := r.snapshots[member.ID]; branch != "" {
-			add(BranchKey{member.WorkspaceID, branch})
+			add(BranchKey{WorkspaceID: member.WorkspaceID, Branch: branch})
 		}
 	}
 	return keys, explicit
@@ -271,7 +275,8 @@ func (r linkedWorkReads) memberLinks(member store.SessionWorkMember) ([]store.Se
 		return item.Branch == branch &&
 			(item.Repository == r.repository(member) || r.repositoryUnresolved(member))
 	})
-	if branch == "" || found || r.defaults[BranchKey{member.WorkspaceID, branch}] && member.WorktreeID == "" {
+	key := BranchKey{WorkspaceID: member.WorkspaceID, Branch: branch}
+	if branch == "" || found || r.defaults[key] && member.WorktreeID == "" {
 		return items, found
 	}
 	return append(append([]store.SessionWorkLink{}, items...), store.SessionWorkLink{
@@ -289,11 +294,13 @@ func (r linkedWorkReads) linkView(
 	link store.SessionWorkLink,
 	derivedDefault bool,
 ) PullRequestView {
-	view := r.views[BranchKey{member.WorkspaceID, link.Branch}]
+	view := r.views[linkedBranchKey(member.WorkspaceID, link.Branch, link.PRNumber)]
 	if derivedDefault {
 		view = PullRequestView{Lookup: PullRequestLookup{State: LookupOK}}
 	}
-	if link.PRNumber > 0 && view.PullRequest != nil && view.PullRequest.Number != link.PRNumber {
+	origin := cmp.Or(view.CanonicalOrigin, link.Repository)
+	if pr := view.PullRequest; link.PRNumber > 0 && pr != nil &&
+		(pr.Number != link.PRNumber || ValidateWorkPR(origin, link.PRNumber, pr.URL) != nil) {
 		view = PullRequestView{
 			Lookup: PullRequestLookup{State: LookupError, Cause: "pr_identity_changed", Stale: true},
 		}
@@ -319,7 +326,7 @@ func (r linkedWorkReads) projectMember(
 		currentWorktreeID = root.WorktreeID
 	}
 	branch := r.snapshots[member.ID]
-	ownKey := BranchKey{member.WorkspaceID, branch}
+	ownKey := BranchKey{WorkspaceID: member.WorkspaceID, Branch: branch}
 	items, found := r.memberLinks(member)
 	projection.Pending = r.pending[root.ID]
 	if direct && !r.defaults[ownKey] {

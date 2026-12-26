@@ -133,6 +133,7 @@ function extensionPayload(): ExtensionEntry {
     digest_matched: false,
     format: mocks.extensionFormat,
     missing_env: ["PAGER_TOKEN"],
+    daemon_env: ["REGION"],
     name: "ops-extension",
     health: "healthy",
     health_message: "Runtime handshake is healthy.",
@@ -153,7 +154,7 @@ function extensionPayload(): ExtensionEntry {
       slug: "compozy/ops-extension",
     },
     remote_version: mocks.extensionRemoteVersion,
-    requires_env: ["PAGER_TOKEN", "REGION"],
+    requires_env: ["PAGER_TOKEN", "REGION", "OPTIONAL_TOKEN"],
     restart_backoff_ms: mocks.extensionRestartBackoffMs,
     source: "marketplace",
     state: "running",
@@ -325,6 +326,7 @@ describe("Marketplace installed-detail management", () => {
 
     // Setup opens itself only because something is missing; problems surface without a click.
     expect(screen.getByText("PAGER_TOKEN")).toBeInTheDocument();
+    expect(screen.getByText(/extension process does not receive it/i)).toBeInTheDocument();
     expect(screen.getByText("Missing")).toBeInTheDocument();
     expect(screen.getByText("Runtime handshake passed.")).toBeInTheDocument();
     expect(screen.getByTestId("marketplace-extension-status-word")).toHaveTextContent("Running");
@@ -402,6 +404,35 @@ describe("Marketplace installed-detail management", () => {
     const skipped = screen.getByTestId("extension-skipped-components");
     expect(within(skipped).getByText("mcp: legacy-events")).toBeInTheDocument();
     expect(within(skipped).getByText('unsupported transport "sse"')).toBeInTheDocument();
+  });
+
+  it("opens Setup and translates the warning for a typed input available only to the daemon", async () => {
+    const previous = getLocalePreference();
+    const extension = {
+      ...extensionPayload(),
+      inputs: [{ id: "region", type: "string", active: true, set: true, state: "daemon_env" }],
+      requires_env: ["REGION"],
+      missing_env: [],
+      daemon_env: ["REGION"],
+    };
+    server.use(http.get("*/api/extensions", () => HttpResponse.json({ extensions: [extension] })));
+    try {
+      await renderDetail(extensionDetailData());
+      const setup = screen.getByTestId("marketplace-extension-environment");
+      expect(within(setup).getByRole("button")).toHaveAttribute("aria-expanded", "true");
+      expect(setup).toHaveTextContent("Still needs setup");
+      expect(setup).toHaveTextContent("REGION");
+      expect(setup).toHaveTextContent("the extension process does not receive it");
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(setup).toHaveTextContent("Ainda requer configuração");
+      expect(setup).toHaveTextContent("O processo da extensão não recebe esse valor.");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should mark a declared environment name as bound when the daemon reports a binding", async () => {
@@ -607,6 +638,7 @@ describe("Marketplace installed-detail management", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Setup…" }));
 
     expect(await screen.findByTestId("extension-setup-dialog")).toBeInTheDocument();
+    expect(screen.getByTestId("extension-environment-state")).toHaveTextContent("No binding");
     expect(screen.queryByTestId("marketplace-extension-setup-notice")).not.toBeInTheDocument();
   });
 

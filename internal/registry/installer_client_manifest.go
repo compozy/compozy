@@ -27,7 +27,7 @@ func ValidateInstallPackageRoot(ctx context.Context, path string) (err error) {
 		return mapExtractionAccessError(err)
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
-	name, err := manifestNameAtRoot(root)
+	name, err := manifestNameAtRoot(ctx, root)
 	if err != nil {
 		return err
 	}
@@ -46,10 +46,7 @@ func ValidateInstallPackageRoot(ctx context.Context, path string) (err error) {
 
 func hasManifestlessPluginComponents(ctx context.Context, root *fileutil.Directory) (bool, error) {
 	for _, name := range []string{"mcp.json", ".mcp.json"} {
-		if err := ctx.Err(); err != nil {
-			return false, err
-		}
-		if present, err := manifestFileExists(root, name); present || err != nil {
+		if present, err := manifestFileExists(ctx, root, name); present || err != nil {
 			return present, err
 		}
 	}
@@ -66,8 +63,11 @@ func hasManifestlessPluginComponents(ctx context.Context, root *fileutil.Directo
 	return true, skills.Close()
 }
 
-func clientManifestNameAtRoot(root *fileutil.Directory) (string, error) {
+func clientManifestNameAtRoot(ctx context.Context, root *fileutil.Directory) (string, error) {
 	for _, layout := range installerClientPluginDirectories {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		directory, err := root.OpenDirectory(layout)
 		if errors.Is(err, os.ErrNotExist) {
 			continue

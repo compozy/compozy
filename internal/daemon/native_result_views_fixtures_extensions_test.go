@@ -22,6 +22,7 @@ func nativeResultViewFixturesExtensions(t *testing.T) []nativeResultViewFixture 
 		); err != nil {
 			t.Fatal(err)
 		}
+		payload.Extension.DaemonEnv = []string{"REGION"}
 		rows = append(
 			rows,
 			nativeResultViewFixture{
@@ -29,6 +30,7 @@ func nativeResultViewFixturesExtensions(t *testing.T) []nativeResultViewFixture 
 				Name:   "failure",
 				MustKeep: []string{
 					"extension.name",
+					"extension.daemon_env.0",
 					"extension.state",
 					"extension.last_error",
 					"extension.diagnostics.0.severity",
@@ -196,6 +198,7 @@ func nativeResultViewFixturesExtensions(t *testing.T) []nativeResultViewFixture 
 		); err != nil {
 			t.Fatal(err)
 		}
+		payload[0].DaemonEnv = []string{"REGION"}
 		rows = append(
 			rows,
 			nativeResultViewFixture{
@@ -203,6 +206,7 @@ func nativeResultViewFixturesExtensions(t *testing.T) []nativeResultViewFixture 
 				Name:   "failure",
 				MustKeep: []string{
 					"extensions.0.name",
+					"extensions.0.daemon_env.0",
 					"extensions.0.last_error",
 					"extensions.0.installation_profile",
 					"extensions.0.origin.entry_id",

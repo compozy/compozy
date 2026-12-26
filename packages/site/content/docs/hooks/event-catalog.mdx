@@ -9,9 +9,9 @@ payload type and a fixed patch type. A hook reads the payload from stdin, decide
 JSON patch to stdout.
 
 <OperatorNote>
-  The catalog below is generated from the same event taxonomy used by `GET /api/hooks/events` and
-  `compozy hooks events`. Use the CLI when you need the daemon's active view: `compozy hooks events
-  --family tool --sync-only`.
+  The catalog below uses the same event taxonomy as `GET /api/hooks/events` and `compozy hooks
+  events`. Use the CLI when you need the daemon's active view: `compozy hooks events --family tool
+  --sync-only`.
 </OperatorNote>
 
 ## Runtime Placement
@@ -53,18 +53,20 @@ pre-operation control points, CompozyOS returns the event-specific denial error 
 
 ## Session Events
 
-| Event                                | Sync       | Payload                                  | Patch                              | Fires when                                             |
-| ------------------------------------ | ---------- | ---------------------------------------- | ---------------------------------- | ------------------------------------------------------ |
-| `session.pre_create`                 | yes        | `SessionPreCreatePayload`                | `SessionCreatePatch`               | Before CompozyOS creates a session record.             |
-| `session.post_create`                | yes        | `SessionPostCreatePayload`               | `SessionPostCreatePatch`           | After CompozyOS creates a session record.              |
-| `session.pre_resume`                 | yes        | `SessionPreResumePayload`                | `SessionPreResumePatch`            | Before CompozyOS resumes an existing session.          |
-| `session.post_resume`                | yes        | `SessionPostResumePayload`               | `SessionPostResumePatch`           | After CompozyOS resumes an existing session.           |
-| `session.pre_stop`                   | yes        | `SessionPreStopPayload`                  | `SessionPreStopPatch`              | Before CompozyOS stops a session.                      |
-| `session.post_stop`                  | yes        | `SessionPostStopPayload`                 | `SessionPostStopPatch`             | After CompozyOS stops a session.                       |
-| `session.runtime_recovery.started`   | async only | `SessionRuntimeRecoveryStartedPayload`   | `AuthoredContextObservationPatch`  | Before one automatic recovery attempt.                 |
-| `session.runtime_recovery.succeeded` | async only | `SessionRuntimeRecoverySucceededPayload` | `AuthoredContextObservationPatch`  | After the replacement runtime accepts the turn.        |
-| `session.runtime_recovery.exhausted` | async only | `SessionRuntimeRecoveryExhaustedPayload` | `AuthoredContextObservationPatch`  | After the final automatic recovery attempt fails.      |
-| `session.attention.changed`          | async only | `SessionAttentionChangedPayload`         | `SessionAttentionObservationPatch` | After a canonical session-attention edge is committed. |
+| Event                                | Sync       | Payload                                  | Patch                              | Fires when                                                          |
+| ------------------------------------ | ---------- | ---------------------------------------- | ---------------------------------- | ------------------------------------------------------------------- |
+| `session.pre_create`                 | yes        | `SessionPreCreatePayload`                | `SessionCreatePatch`               | Before CompozyOS creates a session record.                          |
+| `session.post_create`                | yes        | `SessionPostCreatePayload`               | `SessionPostCreatePatch`           | After CompozyOS creates a session record.                           |
+| `session.pre_resume`                 | yes        | `SessionPreResumePayload`                | `SessionPreResumePatch`            | Before CompozyOS resumes an existing session.                       |
+| `session.post_resume`                | yes        | `SessionPostResumePayload`               | `SessionPostResumePatch`           | After CompozyOS resumes an existing session.                        |
+| `session.pre_stop`                   | yes        | `SessionPreStopPayload`                  | `SessionPreStopPatch`              | Before CompozyOS stops a session.                                   |
+| `session.post_stop`                  | yes        | `SessionPostStopPayload`                 | `SessionPostStopPatch`             | After CompozyOS stops a session.                                    |
+| `session.runtime_recovery.started`   | async only | `SessionRuntimeRecoveryStartedPayload`   | `AuthoredContextObservationPatch`  | Before one automatic recovery attempt.                              |
+| `session.runtime_recovery.succeeded` | async only | `SessionRuntimeRecoverySucceededPayload` | `AuthoredContextObservationPatch`  | After the replacement runtime accepts the turn.                     |
+| `session.runtime_recovery.exhausted` | async only | `SessionRuntimeRecoveryExhaustedPayload` | `AuthoredContextObservationPatch`  | After the final automatic recovery attempt fails.                   |
+| `session.attention.changed`          | async only | `SessionAttentionChangedPayload`         | `SessionAttentionObservationPatch` | After a canonical session-attention edge is committed.              |
+| `session.message_persisted`          | async only | `SessionMessagePersistedPayload`         | `AuthoredContextObservationPatch`  | After CompozyOS stores an agent message in the session event store. |
+| `session.health.update.after`        | async only | `SessionHealthUpdateAfterPayload`        | `AuthoredContextObservationPatch`  | After the health state of a session changes.                        |
 
 Session lifecycle patches can set `session_name`, `session_type`, `agent_name`, `workspace_id`,
 or `workspace`. `session.pre_create` cannot change a session into or out of the daemon-owned
@@ -123,6 +125,20 @@ Loop execution hooks observe and gate daemon-owned Loop execution lifecycles (`c
 never replace lease or spawn-policy authority: a `loop.execution.pre_claim` hook can deny a claim
 or narrow its criteria, but hooks cannot mint raw claim tokens, complete an execution through prompt
 text, bypass TTL, widen child permissions, or bypass depth and child count limits.
+
+### Loop Run
+
+| Event                  | Sync       | Payload                     | Patch                    | Fires when                                                                    |
+| ---------------------- | ---------- | --------------------------- | ------------------------ | ----------------------------------------------------------------------------- |
+| `loop.started`         | async only | `LoopStartedPayload`        | `LoopObservationPatch`   | After a run starts.                                                           |
+| `loop.generation.pre`  | yes        | `LoopGenerationPrePayload`  | `LoopGenerationPrePatch` | Before the coordinator plans a generation. A deny ends the run as `failed`.   |
+| `loop.generation.post` | async only | `LoopGenerationPostPayload` | `LoopObservationPatch`   | After the coordinator plans a generation.                                     |
+| `loop.gate.pre`        | yes        | `LoopGatePrePayload`        | `LoopGatePrePatch`       | Before a gate or terminal decision commits. A deny ends the run as `blocked`. |
+| `loop.gate.post`       | async only | `LoopGatePostPayload`       | `LoopObservationPatch`   | After a gate decision.                                                        |
+| `loop.node.terminal`   | async only | `LoopNodeTerminalPayload`   | `LoopObservationPatch`   | After a node execution reaches a terminal state.                              |
+| `loop.terminal`        | async only | `LoopTerminalPayload`       | `LoopObservationPatch`   | After a run reaches a terminal outcome.                                       |
+
+[Loop hooks](/docs/loops/hooks) lists the payload fields and the effect of a denial.
 
 ### Loop Execution
 
@@ -208,6 +224,30 @@ snapshot); unavailable settlement facts remain absent.
 
 `agent.pre_start` patches can replace `command`, `args`, or `cwd`, or deny process startup. The
 post-start lifecycle patches accept `labels` for observation.
+
+### Agent context
+
+| Event                             | Sync       | Payload                               | Patch                             | Fires when                                                                                     |
+| --------------------------------- | ---------- | ------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `agent.soul.snapshot.resolved`    | async only | `AgentSoulSnapshotResolvedPayload`    | `AuthoredContextObservationPatch` | After the daemon validates a `SOUL.md` file.                                                   |
+| `agent.soul.mutation.after`       | async only | `AgentSoulMutationAfterPayload`       | `AuthoredContextObservationPatch` | After a managed write, delete, or rollback of `SOUL.md`.                                       |
+| `agent.heartbeat.policy.resolved` | async only | `AgentHeartbeatPolicyResolvedPayload` | `AuthoredContextObservationPatch` | After the daemon resolves a `HEARTBEAT.md` policy for an inspect, validate, or status request. |
+| `agent.heartbeat.wake.before`     | yes        | `AgentHeartbeatWakeBeforePayload`     | `AgentHeartbeatWakePatch`         | Before a Heartbeat wake. `cancel: true` stops only `timer` and `instance_check` wakes.         |
+| `agent.heartbeat.wake.after`      | async only | `AgentHeartbeatWakeAfterPayload`      | `AuthoredContextObservationPatch` | After the daemon decides a Heartbeat wake.                                                     |
+
+These payloads carry ids, digests, and redacted actor data. They never contain the text of `SOUL.md` or
+`HEARTBEAT.md`.
+
+### Always-on agents
+
+| Event                            | Sync       | Payload                | Patch                           | Fires when                                                                |
+| -------------------------------- | ---------- | ---------------------- | ------------------------------- | ------------------------------------------------------------------------- |
+| `agent.instance.created`         | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After an always-on agent gets its main session.                           |
+| `agent.instance.adopted`         | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After an existing session becomes the main session of an always-on agent. |
+| `agent.instance.paused`          | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After an always-on agent is paused.                                       |
+| `agent.instance.resumed`         | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After a paused always-on agent resumes.                                   |
+| `agent.instance.archived`        | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After an always-on agent is archived.                                     |
+| `agent.instance.proposal.picked` | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After a person picks a proposal from a check-in report.                   |
 
 ## Turn And Message Events
 
@@ -479,10 +519,6 @@ Related references:
 
 ## Subagent Events
 
-| Event              | Sync | Payload                  | Patch                      | When                                   |
-| ------------------ | ---- | ------------------------ | -------------------------- | -------------------------------------- |
-| `subagent.settled` | no   | `SubagentSettledPayload` | `SubagentObservationPatch` | A subagent reaches its terminal state. |
-
 This family is observe-only. The payload includes `workspace_id`, `subagent_id`,
 `parent_session_id`, nullable `child_session_id`, `origin`, `status`, `runtime.provider`,
 `runtime.model`, and `duration_ms`, in addition to the common event metadata.
@@ -512,6 +548,47 @@ optional `origin`, and `changes` with the ids the command touched: `tab_ids`, `t
 `tab_unsplit`, `desktop_ids`, `window_ids`, `node_ids`, and `client_ids`. Saved hooks for retired stack events remain inactive. Pointer previews, navigation,
 focus changes and desktop switching emit no window-manager hooks. `compozy hooks list` warns about a hook bound to a retired or deprecated event; see
 [Window management](/docs/workspaces/window-management#retired-in-v070).
+
+## Browser Events
+
+| Event                     | Sync       | Payload          | Patch                     | Fires when                                                                         |
+| ------------------------- | ---------- | ---------------- | ------------------------- | ---------------------------------------------------------------------------------- |
+| `browser.pre_navigate`    | yes        | `BrowserPayload` | `ControlPatch`            | Before each navigation request, including redirects, form submissions, and popups. |
+| `browser.navigated`       | async only | `BrowserPayload` | `BrowserObservationPatch` | After a tab opens another address.                                                 |
+| `browser.console_error`   | async only | `BrowserPayload` | `BrowserObservationPatch` | After a page reports a console error.                                              |
+| `browser.control_taken`   | async only | `BrowserPayload` | `BrowserObservationPatch` | After the control of a tab changes.                                                |
+| `browser.login_requested` | async only | `BrowserPayload` | `BrowserObservationPatch` | After an agent asks a person to sign in.                                           |
+| `browser.tab_opened`      | async only | `BrowserPayload` | `BrowserObservationPatch` | After a tab opens.                                                                 |
+| `browser.tab_closed`      | async only | `BrowserPayload` | `BrowserObservationPatch` | After a tab closes.                                                                |
+
+[Browser hooks](/docs/browser/automation#browser-hooks) explains the navigation guard.
+
+## Terminal Events
+
+| Event                         | Sync       | Payload                            | Patch                      | Fires when                                                                          |
+| ----------------------------- | ---------- | ---------------------------------- | -------------------------- | ----------------------------------------------------------------------------------- |
+| `terminal.opened`             | async only | `TerminalOpenedPayload`            | `TerminalObservationPatch` | After a terminal opens.                                                             |
+| `terminal.closed`             | async only | `TerminalClosedPayload`            | `TerminalObservationPatch` | After a terminal closes.                                                            |
+| `terminal.command_started`    | async only | `TerminalCommandStartedPayload`    | `TerminalObservationPatch` | After a command starts.                                                             |
+| `terminal.command_finished`   | async only | `TerminalCommandFinishedPayload`   | `TerminalObservationPatch` | After a command ends.                                                               |
+| `terminal.input_requested`    | async only | `TerminalInputRequestedPayload`    | `TerminalObservationPatch` | After a terminal or an agent asks a person for input.                               |
+| `terminal.input_provided`     | async only | `TerminalInputProvidedPayload`     | `TerminalObservationPatch` | After an input request ends. The payload has the length of the input, not the text. |
+| `terminal.recording_started`  | async only | `TerminalRecordingStartedPayload`  | `TerminalObservationPatch` | After a recording starts.                                                           |
+| `terminal.recording_stopped`  | async only | `TerminalRecordingStoppedPayload`  | `TerminalObservationPatch` | After a recording stops.                                                            |
+| `terminal.subscriber_evicted` | async only | `TerminalSubscriberEvictedPayload` | `TerminalObservationPatch` | After the daemon disconnects a viewer that cannot keep up.                          |
+| `terminal.limit_rejected`     | async only | `TerminalLimitRejectedPayload`     | `TerminalObservationPatch` | After a terminal limit refuses a new terminal or viewer.                            |
+
+## Worktree Events
+
+| Event                 | Sync       | Payload                      | Patch                      | Fires when                                                       |
+| --------------------- | ---------- | ---------------------------- | -------------------------- | ---------------------------------------------------------------- |
+| `worktree.pre_create` | yes        | `WorktreePreCreatePayload`   | `WorktreeControlPatch`     | Before CompozyOS creates a worktree. A deny stops the operation. |
+| `worktree.pre_remove` | yes        | `WorktreePreRemovePayload`   | `WorktreeControlPatch`     | Before CompozyOS removes a worktree. A deny stops the operation. |
+| `worktree.created`    | async only | `WorktreeObservationPayload` | `WorktreeObservationPatch` | After CompozyOS creates a worktree.                              |
+| `worktree.adopted`    | async only | `WorktreeObservationPayload` | `WorktreeObservationPatch` | After CompozyOS adopts an existing worktree.                     |
+| `worktree.removed`    | async only | `WorktreeObservationPayload` | `WorktreeObservationPatch` | After CompozyOS removes a worktree.                              |
+
+[Worktree events and hooks](/docs/worktrees/agent-surface#durable-events-and-hooks) explains the two gates.
 
 ## Remote Push Events
 

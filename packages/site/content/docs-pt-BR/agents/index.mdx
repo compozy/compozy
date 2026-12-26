@@ -69,6 +69,10 @@ Em um projeto novo, comece pelas definições e confirme o ID do provedor na pá
   />
 </RouteList>
 
+- [Agentes sempre ativos](/docs/agents/always-on)
+- [Casos](/docs/agents/cases)
+- [Catálogo de modelos dos providers](/docs/agents/model-catalog)
+
 ## Consultas de atividade
 
 `GET /api/agents/{name}/activity?days=30&workspace=<id>&profile=<name>` retorna `reports_by_day`, `cost_by_project` e `busy_by_hour`. Se você omitir `workspace`, a consulta agrega todos os projetos que pode ler e o escopo do usuário. Use `workspace=@user` para consultar apenas o escopo do usuário. O intervalo aceito é de 1 a 365 dias.

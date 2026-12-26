@@ -25,5 +25,6 @@ CREATE TABLE forge_pull_requests (
  attempt_at TEXT,
  failure_count INTEGER NOT NULL DEFAULT 0 CHECK (failure_count >= 0),
  retry_after TEXT,
+ origin_observation TEXT CHECK (origin_observation IS NULL OR json_valid(origin_observation)),
  PRIMARY KEY (workspace_id, repo_key, branch)
 );

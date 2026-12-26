@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -96,6 +97,22 @@ func TestGenerateNativeToolCatalog(t *testing.T) {
 
 func TestRunWithPaths(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should cancel SDK sample generation and inspection before file access", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		root := t.TempDir()
+		for _, args := range [][]string{{"sdk-samples"}, {"sdk-samples", "--check"}} {
+			err := runWithPaths(ctx, args, filepath.Join(root, "openapi", "compozy.json"), "ignored.ts")
+			if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "start SDK sample command") {
+				t.Fatalf("runWithPaths(%q) = %v, want SDK sample cancellation", args, err)
+			}
+		}
+		if files, err := os.ReadDir(root); err != nil || len(files) != 0 {
+			t.Fatalf("canceled generator changed its directory: %v, %v", files, err)
+		}
+	})
 
 	t.Run("ShouldReturnUsageWhenTargetIsMissing", func(t *testing.T) {
 		t.Parallel()

@@ -137,6 +137,7 @@ const causeCodes: ReadonlySet<keyof DaemonCatalog> = new Set<keyof DaemonCatalog
   "daemon_errors_extension_mcp_server_unhealthy",
   "daemon_errors_extension_restore_failed",
   "daemon_errors_extension_update_failed",
+  "daemon_errors_extension_update_version_unknown",
   "daemon_errors_forge_error",
   "daemon_errors_heartbeat_allow_writes_unknown_tool",
   "daemon_errors_heartbeat_check_ins_invalid",

@@ -176,7 +176,7 @@ Na interface Web, uma nova sessão reutiliza uma janela de Sessão existente. Is
 2. Caso contrário, o CompozyOS escolhe uma janela de Sessão na área de trabalho atual. Dá preferência a uma que exiba a lista de sessões vazia e depois à usada mais recentemente. A aba fica ativa e a janela mantém a posição na barra de abas ou na divisão da tela.
 3. Se a área de trabalho atual não tiver uma janela de Sessão, uma nova janela será aberta.
 
-O sistema nunca reutiliza janelas de Sessão fixadas ou em outras áreas de trabalho. A conversa anterior continua em execução e mantém o rascunho não enviado. Selecione-a novamente na barra lateral de sessões da janela. Se uma sessão já tiver uma janela própria, ela recebe o foco. Ao criar um fork ou continuar uma sessão, escolha **Nova janela** para manter as duas conversas lado a lado na tela.
+O sistema nunca reutiliza janelas de Sessão fixadas ou em outras áreas de trabalho. A conversa anterior continua em execução e mantém o rascunho não enviado. Selecione-a novamente na barra lateral de sessões da janela. Se uma sessão já tiver uma janela própria, ela recebe o foco. Um fork abre na própria janela, e as duas conversas ficam na tela. Uma continuação com outro agente substitui a conversa de origem na mesma janela.
 
 ## Como trocar de agente pelo editor de mensagens
 
@@ -220,13 +220,13 @@ Quando vários computadores estiverem visíveis, use o **+** do projeto para cri
 
 1. Abra o menu **+** do projeto e selecione **Nova pasta**.
 2. Digite o nome da pasta.
-3. Abra o menu de contexto da sessão e selecione **Mover para pasta** ou arraste a sessão até o cabeçalho da pasta.
+3. Abra o menu de contexto da sessão, selecione **Mover** e escolha a pasta. Você também pode arrastar a sessão até o cabeçalho da pasta.
 4. Para reordenar as sessões, selecione **Opções de visualização → Ordenar por → Manual**.
 5. Arraste as sessões para reordená-las. Pelo teclado, abra o menu da linha com **Shift+F10**. Selecione **Mover para cima** ou **Mover para baixo**.
 
 Clique com o botão direito no cabeçalho da pasta para iniciar uma **Nova sessão na pasta**, renomear, mover ou excluir a pasta. Excluir a pasta devolve as sessões à lista sem excluir nenhuma.
 
-Para organizar várias sessões de uma vez, selecione-as pelas caixas de seleção ou use **⌘**/**Ctrl** + clique. Arraste uma das linhas selecionadas até uma pasta ou de volta para a lista. Outra opção é abrir **…** na barra de seleção e escolher **Mover para pasta**. O submenu mostra suas pastas, **Sem pasta** se alguma sessão selecionada estiver em uma pasta e **Nova pasta…** para nomear uma pasta e mover a seleção para ela. Essa operação move todas as sessões selecionadas de uma vez ou nenhuma. Em caso de recusa, a seleção permanece para você tentar novamente. Sessões que já estão no destino mantêm a posição. Na ordenação **Manual**, as movidas aparecem no topo do destino na mesma ordem da tela. Sessões filhas acompanham a sessão pai. Uma filha selecionada só muda de lugar se a sessão pai também estiver selecionada. Para mover sessões para uma pasta, selecione itens do mesmo computador, projeto e perfil.
+Para organizar várias sessões de uma vez, selecione-as pelas caixas de seleção ou use **⌘**/**Ctrl** + clique. Arraste uma das linhas selecionadas até uma pasta ou de volta para a lista. Outra opção é abrir **…** na barra de seleção e escolher **Mover**. O grupo **Pasta** mostra suas pastas, **Remover da pasta** se alguma sessão selecionada estiver em uma pasta e **Nova pasta…** para nomear uma pasta e mover a seleção para ela. Essa operação move todas as sessões selecionadas de uma vez ou nenhuma. Em caso de recusa, a seleção permanece para você tentar novamente. Sessões que já estão no destino mantêm a posição. Na ordenação **Manual**, as movidas aparecem no topo do destino na mesma ordem da tela. Sessões filhas acompanham a sessão pai. Uma filha selecionada só muda de lugar se a sessão pai também estiver selecionada. Para mover sessões para uma pasta, selecione itens do mesmo computador, projeto e perfil.
 
 ### Pastas em Todos os projetos e Todos os perfis
 
@@ -236,7 +236,7 @@ A lista sem agrupamento em Todos os projetos ou Todos os perfis não define um �
 
 ### Como agrupar projetos em pastas
 
-Em **Todos os projetos**, com **Agrupar por → Projeto**, as pastas também podem conter projetos inteiros. Escolha **Nova pasta** na barra de ferramentas para criar uma pasta na raiz. Arraste o cabeçalho de um projeto até ela ou clique nele com o botão direito e escolha **Mover para pasta**. Use a barra de ferramentas quando a janela mostrar um computador. Para reordenar projetos no mesmo computador, arraste um cabeçalho entre os demais. Para tirar um projeto da pasta, arraste-o para a lista abaixo das pastas ou escolha **Remover da pasta**. Arraste os cabeçalhos das pastas para reordená-las. Uma pasta de projetos tem um único nível e contém apenas projetos. O **+** do projeto continua iniciando sessões nele e uma pasta de projetos nunca fica dentro de um projeto. Excluir uma pasta de projetos devolve os projetos à lista sem alterar projetos nem sessões. As pastas de projetos e sua ordem pertencem ao perfil. Em **Todos os perfis**, **Nova pasta** fica desativada com o motivo visível. Projetos que você nunca moveu permanecem em ordem alfabética depois dos que você posicionou.
+Em **Todos os projetos**, com **Agrupar por → Projeto**, as pastas também podem conter projetos inteiros. Escolha **Nova pasta** na barra de ferramentas para criar uma pasta na raiz. Arraste o cabeçalho de um projeto até ela ou clique nele com o botão direito, escolha **Mover** e depois a pasta. Use a barra de ferramentas quando a janela mostrar um computador. Para reordenar projetos no mesmo computador, arraste um cabeçalho entre os demais. Para tirar um projeto da pasta, arraste-o para a lista abaixo das pastas ou escolha **Mover para fora da pasta**. Arraste os cabeçalhos das pastas para reordená-las. Uma pasta de projetos tem um único nível e contém apenas projetos. O **+** do projeto continua iniciando sessões nele e uma pasta de projetos nunca fica dentro de um projeto. Excluir uma pasta de projetos devolve os projetos à lista sem alterar projetos nem sessões. As pastas de projetos e sua ordem pertencem ao perfil. Em **Todos os perfis**, **Nova pasta** fica desativada com o motivo visível. Projetos que você nunca moveu permanecem em ordem alfabética depois dos que você posicionou.
 
 A lista agrupada por projeto mostra apenas projetos com sessões na visualização atual. Uma pasta em que todos os projetos estão vazios também fica oculta. Para ver todos os projetos registrados, abra **Agrupar por** e marque **Mostrar projetos vazios**. Cada janela memoriza a escolha. O grupo de um projeto vazio exibe `No sessions in <project> yet.`.
 
@@ -312,7 +312,7 @@ A operação é recusada nos casos abaixo. A caixa de diálogo informa o motivo.
 - A sessão está em execução. Pare-a primeiro.
 - Há descendentes em execução ou descendentes não arquivados fora do conjunto de subagentes arquivados com a original. Pare-os e arquive-os primeiro.
 - A sessão está arquivada, aninhada em outra sessão ou pertence a um subagente ou worker criado por spawn. Se estiver aninhada, mova-a para o nível superior primeiro.
-- O worktree tem alterações sem commit, ainda é usado por outra sessão não arquivada, está com o checkout desvinculado ou pertence a uma execução de tarefa.
+- O worktree tem alterações sem commit, ainda é usado por outra sessão não arquivada, está com o checkout desvinculado ou pertence a uma execução de Loop.
 - O worktree tem arquivos ignorados que o daemon não consegue ler ou copiar, ou tem mais de 200.000 arquivos ignorados ou mais de 10 GiB deles. Exclua os arquivos, mova-os para fora do worktree ou adicione os nomes das pastas a `session.move.ignored_regenerable`.
 - A sessão mudou de worktree durante o início da operação. Tente novamente.
 - A sessão continuou a conversa por meio de uma troca de agente que substituiu uma sessão anterior.
@@ -335,7 +335,7 @@ Agentes usam `compozy__session_move_to_profile` com `session_id` e `target_profi
 
 Transfira um trabalho em andamento para outro computador vinculado, por exemplo de um notebook para uma máquina de desenvolvimento. **Continuar em outro computador** transfere a sessão, a conversa e o código. A branch, os commits ainda sem push e as alterações dentro e fora da área de stage chegam ao destino sem um push para nenhum remoto. O agente continua em um novo turno no outro computador. A cópia na origem fica disponível somente para leitura e indica o novo local.
 
-Você precisa do [Compozy Pro](/docs/computers) e de pelo menos dois [computadores vinculados](/docs/computers/controller). Ambos devem usar uma versão do CompozyOS compatível com a transferência de sessões. O destino deve estar conectado e permitir a execução de agentes (**Executar agentes aqui**). O destino confirma a identidade da origem com o Compozy Cloud. Por isso, os dois computadores precisam estar conectados à mesma conta.
+Você precisa do [Compozy Pro](/docs/computers) e de pelo menos dois [computadores vinculados](/docs/computers/controller). Ambos devem usar uma versão do CompozyOS compatível com a transferência de sessões. O destino deve estar conectado e permitir a execução de agentes (**Executar agentes neste computador**). O destino confirma a identidade da origem com o Compozy Cloud. Por isso, os dois computadores precisam estar conectados à mesma conta.
 
 Antes da transferência, aguarde a conclusão do objetivo ativo da sessão ou da execução de Loop na fila ou em andamento.
 
@@ -409,25 +409,25 @@ O computador que executa a transferência é aquele com que seu app se comunica.
 
 Recusas comuns
 
-| Código                          | Significado                                                                |
-| ------------------------------- | -------------------------------------------------------------------------- |
-| `move_requires_linked_computer` | O computador precisa estar vinculado à sua conta.                          |
-| `move_requires_pro`             | Continuar em outro computador faz parte do Compozy Pro.                    |
-| `move_target_runs_no_agents`    | O destino não executa agentes. Ative **Executar agentes aqui** no destino. |
-| `move_session_busy_interaction` | Responda primeiro à pergunta pendente.                                     |
-| `move_queued_input`             | Limpe ou envie primeiro as mensagens na fila da sessão.                    |
-| `move_live_descendants`         | Feche as conversas paralelas e pare os subagentes ou as sessões filhas.    |
-| `move_shallow_repository`       | Obtenha o histórico Git ausente no computador de origem.                   |
-| `move_operation_in_progress`    | Conclua ou aborte primeiro o merge ou rebase aberto na origem.             |
-| `move_project_not_found`        | O destino ainda não tem o projeto. Use **Adicionar projeto e mover**.      |
-| `move_policy_unsupported`       | O destino não consegue aplicar uma configuração de permissão do workspace. |
-| `move_branch_diverged`          | A branch é diferente nos dois computadores. Reconcilie-a primeiro.         |
-| `move_bundle_too_large`         | As alterações ultrapassam `session.move.max_bundle_bytes`.                 |
-| `move_timeout`                  | Uma etapa usou todo o `session.move.phase_timeout`. Aumente esse prazo.    |
-| `move_source_key_unavailable`   | O destino não conseguiu confirmar a identidade da origem. Tente novamente. |
-| `move_committed`                | A transferência já foi efetivada e não pode ser cancelada.                 |
-| `session_moved`                 | A sessão mudou de computador. Envie as mensagens no novo computador.       |
-| `session_move_in_progress`      | A sessão está em transferência. Aguarde a conclusão.                       |
+| Código                          | Significado                                                                            |
+| ------------------------------- | -------------------------------------------------------------------------------------- |
+| `move_requires_linked_computer` | O computador precisa estar vinculado à sua conta.                                      |
+| `move_requires_pro`             | Continuar em outro computador faz parte do Compozy Pro.                                |
+| `move_target_runs_no_agents`    | O destino não executa agentes. Ative **Executar agentes neste computador** no destino. |
+| `move_session_busy_interaction` | Responda primeiro à pergunta pendente.                                                 |
+| `move_queued_input`             | Limpe ou envie primeiro as mensagens na fila da sessão.                                |
+| `move_live_descendants`         | Feche as conversas paralelas e pare os subagentes ou as sessões filhas.                |
+| `move_shallow_repository`       | Obtenha o histórico Git ausente no computador de origem.                               |
+| `move_operation_in_progress`    | Conclua ou aborte primeiro o merge ou rebase aberto na origem.                         |
+| `move_project_not_found`        | O destino ainda não tem o projeto. Use **Adicionar projeto e mover**.                  |
+| `move_policy_unsupported`       | O destino não consegue aplicar uma configuração de permissão do workspace.             |
+| `move_branch_diverged`          | A branch é diferente nos dois computadores. Reconcilie-a primeiro.                     |
+| `move_bundle_too_large`         | As alterações ultrapassam `session.move.max_bundle_bytes`.                             |
+| `move_timeout`                  | Uma etapa usou todo o `session.move.phase_timeout`. Aumente esse prazo.                |
+| `move_source_key_unavailable`   | O destino não conseguiu confirmar a identidade da origem. Tente novamente.             |
+| `move_committed`                | A transferência já foi efetivada e não pode ser cancelada.                             |
+| `session_moved`                 | A sessão mudou de computador. Envie as mensagens no novo computador.                   |
+| `session_move_in_progress`      | A sessão está em transferência. Aguarde a conclusão.                                   |
 
 O sistema usa o nome para associar diretórios extras registrados no projeto (`--add-dir`) aos mesmos diretórios no destino. Se faltar um diretório extra correspondente no destino, a transferência continua. Um aviso identifica o diretório ignorado e a permissão correspondente não é aplicada no destino.
 
@@ -462,7 +462,7 @@ Abra o menu **…** da linha ou clique nela com o botão direito. Escolha **Copi
 
 ## Como localizar sessões que requerem atenção
 
-O daemon define uma única ordem de prioridade para os indicadores de sessão. Os valores `waiting-for-auth`, `waiting-for-input`, `failed` e `needs-attention` indicam que a sessão requer atenção. Uma falha na confirmação da parada mantém a sessão em estado não terminal com `attention: "stop_verification_failed"` até uma nova tentativa confirmar a parada. O valor `done` indica que um turno terminou sem que um cliente do operador estivesse visivelmente focado na sessão e que o resultado ainda não foi visto. Iniciar um turno ou entrar em um estado terminal do ciclo de vida tem prioridade sobre `done`. Ler uma sessão pela CLI ou API nunca remove o indicador. O valor `waiting` indica que o turno terminou, mas a sessão ainda aguarda trabalho que iniciou. Pode ser uma sessão filha, uma resposta esperada, uma execução de Loop ou uma concessão de tarefa (`waiting_on: "sessions"`). Caso contrário, ela aguarda um [monitor](/docs/sessions/monitors) (`waiting_on: "monitor"`). A espera nunca gera uma notificação de conclusão. O indicador `done` aparece quando a última pendência termina. O [quadro de sessões](/docs/sessions/board) distribui os indicadores entre Precisa de você, Trabalhando, Em revisão e Concluído.
+O daemon define uma única ordem de prioridade para os indicadores de sessão. Os valores `waiting-for-auth`, `waiting-for-input`, `failed` e `needs-attention` indicam que a sessão requer atenção. Uma falha na confirmação da parada mantém a sessão em estado não terminal com `attention: "stop_verification_failed"` até uma nova tentativa confirmar a parada. O valor `done` indica que um turno terminou sem que um cliente do operador estivesse visivelmente focado na sessão e que o resultado ainda não foi visto. Iniciar um turno ou entrar em um estado terminal do ciclo de vida tem prioridade sobre `done`. Ler uma sessão pela CLI ou API nunca remove o indicador. O valor `waiting` indica que o turno terminou, mas a sessão ainda aguarda trabalho que iniciou. Pode ser uma sessão filha, uma resposta esperada, uma execução de Loop ou uma concessão de execução (`waiting_on: "sessions"`). Caso contrário, ela aguarda um [monitor](/docs/sessions/monitors) (`waiting_on: "monitor"`). A espera nunca gera uma notificação de conclusão. O indicador `done` aparece quando a última pendência termina. O [quadro de sessões](/docs/sessions/board) distribui os indicadores entre Precisa de você, Trabalhando, Em revisão e Concluído.
 
 Um turno que termina com erro do provider não é um resultado concluído. A sessão continua ativa e recebe `needs-attention` com `attention: "turn_failed"`. A linha mostra “Turno com falha”. O próximo prompt remove o aviso. Abrir a sessão ou escolher **Marcar como vista** também remove. Um turno que você cancela não é uma falha. Se a sessão estiver aberta na sua frente quando o turno falhar, ela recebe `idle`. A sessão que a criou ainda recebe a falha.
 
@@ -512,7 +512,7 @@ A ordem de leitura acompanha o ciclo de vida. Comece pelo ciclo de vida para ent
     href="/docs/sessions/health"
     label="Integridade"
     title="Presença, conexão e critérios para reativar sessões"
-    description="Entenda a integridade baseada em metadados, seus limites em relação às concessões de execução de tarefas e ao HEARTBEAT.md e as operações de integridade, status e inspeção da CLI e da API."
+    description="Entenda a integridade baseada em metadados, seus limites em relação às concessões de execuções de Loops e ao HEARTBEAT.md e as operações de integridade, status e inspeção da CLI e da API."
     meta="Atividade"
   />
   <RouteRow
@@ -540,7 +540,7 @@ A ordem de leitura acompanha o ciclo de vida. Comece pelo ciclo de vida para ent
     href="/docs/sessions/permissions"
     label="Permissões"
     title="Modos estáticos, limites do workspace e fluxo de aprovação"
-    description="Entenda o que `deny-all`, `approve-reads` e `approve-all` permitem e como funcionam as aprovações interativas."
+    description="Entenda o que os cinco níveis de permissão permitem e como funcionam as aprovações interativas."
     meta="Governança"
   />
   <RouteRow
@@ -551,6 +551,16 @@ A ordem de leitura acompanha o ciclo de vida. Comece pelo ciclo de vida para ent
     meta="Segredos"
   />
 </RouteList>
+
+- [Escreva uma mensagem](/docs/sessions/composer)
+- [Consulte e vincule o trabalho de uma sessão](/docs/sessions/linked-work)
+- [Busca de sessões](/docs/sessions/search)
+- [Plano de controle de sessões](/docs/sessions/control-plane)
+- [Orquestração de sessões](/docs/sessions/orchestration)
+- [Criação segura de sessões](/docs/sessions/safe-spawn)
+- [Conversas laterais](/docs/sessions/side-chats)
+- [Processos da sessão](/docs/sessions/processes)
+- [Divida o trabalho em pull requests com subagentes isolados](/docs/sessions/isolated-subagents)
 
 ## Custos por turno
 

@@ -293,14 +293,44 @@ type forgeKey struct {
 }
 
 type forgeEntry struct {
-	pr    forgePR
-	until time.Time
+	pr            forgePR
+	readAt, until time.Time
+	failures      int
+}
+
+// unavailable marks only the caller's copy. A live waiter can refresh immediately.
+func (entry forgeEntry) unavailable() forgeEntry {
+	entry.failures = max(1, entry.failures)
+	return entry
 }
 
 type forgeCache struct {
-	flight  sync.Mutex
+	flights map[forgeKey]chan struct{}
 	mu      sync.Mutex
 	entries map[forgeKey]forgeEntry
+	refresh forgeRefreshOptions
+}
+
+// Each cache owns its schedule. Unset intervals use the default for that step.
+type forgeRefreshOptions struct {
+	openTTL     time.Duration
+	terminalTTL time.Duration
+	retryDelays [4]time.Duration
+}
+
+func (o forgeRefreshOptions) withDefaults() forgeRefreshOptions {
+	if o.openTTL <= 0 {
+		o.openTTL = time.Minute
+	}
+	if o.terminalTTL <= 0 {
+		o.terminalTTL = time.Hour
+	}
+	for i, delay := range [...]time.Duration{time.Minute, 2 * time.Minute, 5 * time.Minute, 15 * time.Minute} {
+		if o.retryDelays[i] <= 0 {
+			o.retryDelays[i] = delay
+		}
+	}
+	return o
 }
 
 func (c *forgeCache) last(key forgeKey) forgeEntry {
@@ -309,14 +339,45 @@ func (c *forgeCache) last(key forgeKey) forgeEntry {
 	return c.entries[key]
 }
 
+// A canceled owner closes its channel without updating the entry. A waiting
+// caller must check freshness again before it uses the result.
+func (c *forgeCache) begin(ctx context.Context, key forgeKey) (forgeEntry, chan struct{}) {
+	for {
+		c.mu.Lock()
+		entry := c.entries[key]
+		if time.Now().Before(entry.until) {
+			c.mu.Unlock()
+			return entry, nil
+		}
+		if ctx.Err() != nil {
+			c.mu.Unlock()
+			return entry.unavailable(), nil
+		}
+		done := c.flights[key]
+		if done == nil {
+			if c.flights == nil {
+				c.flights = make(map[forgeKey]chan struct{})
+			}
+			done = make(chan struct{})
+			c.flights[key] = done
+			c.mu.Unlock()
+			return entry, done
+		}
+		c.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return entry.unavailable(), nil
+		case <-done:
+		}
+	}
+}
+
 func (c *forgeCache) read(ctx context.Context, key forgeKey, path string) forgeEntry {
 	if path == "" || key.number < 1 {
 		return forgeEntry{}
 	}
-	c.flight.Lock()
-	defer c.flight.Unlock()
-	entry := c.last(key)
-	if time.Now().Before(entry.until) || ctx.Err() != nil {
+	entry, done := c.begin(ctx, key)
+	if done == nil {
 		return entry
 	}
 	var pr forgePR
@@ -325,14 +386,40 @@ func (c *forgeCache) read(ctx context.Context, key forgeKey, path string) forgeE
 	if err != nil || json.Unmarshal([]byte(out), &pr) != nil {
 		pr = forgePR{}
 	}
+	return c.finish(ctx, key, done, pr)
+}
+
+func (c *forgeCache) finish(ctx context.Context, key forgeKey, done chan struct{}, pr forgePR) forgeEntry {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	defer close(done)
+	delete(c.flights, key)
+	entry := c.entries[key]
+	if ctx.Err() != nil {
+		return entry.unavailable()
+	}
+	entry.update(pr, time.Now(), c.refresh)
 	if c.entries == nil {
 		c.entries = make(map[forgeKey]forgeEntry)
 	}
-	entry.pr, entry.until = pr, time.Now().Add(time.Minute)
 	c.entries[key] = entry
 	return entry
+}
+
+func (entry *forgeEntry) update(pr forgePR, now time.Time, options forgeRefreshOptions) {
+	refresh := options.withDefaults()
+	switch pr.State {
+	case forgeOpen, "MERGED", "CLOSED":
+		entry.pr, entry.readAt, entry.failures = pr, now, 0
+		delay := refresh.openTTL
+		if pr.State != forgeOpen {
+			delay = refresh.terminalTTL
+		}
+		entry.until = now.Add(delay)
+	default:
+		entry.failures = min(entry.failures+1, len(refresh.retryDelays))
+		entry.until = now.Add(refresh.retryDelays[entry.failures-1])
+	}
 }
 
 func httpsLink(label, raw string) *contracts.PanelLink {

@@ -5628,6 +5628,338 @@ func TestBaseHandlersCreateAgentEndpoint(t *testing.T) {
 }
 
 func TestBaseHandlersAgentDefinitionMutations(t *testing.T) {
+	t.Run("Should restore a detached server when the committed definition cannot be read", func(t *testing.T) {
+		t.Parallel()
+		fixture, path := workspaceAgentMCPFixture(t)
+		draft := compozyconfig.AgentDefinitionDraft{
+			Name: "worker", Provider: "codex", Prompt: "Original.",
+			MCPServers: []compozyconfig.MCPServer{{Name: "front", Command: "old"}},
+		}
+		side := []compozyconfig.MCPServer{{Name: "side", Reference: true}}
+		if _, err := compozyconfig.CreateAgentDefWithMCPServers(
+			t.Context(),
+			path,
+			draft,
+			false,
+			side,
+			nil,
+		); err != nil {
+			t.Fatal(err)
+		}
+		currentDigest := func() string {
+			t.Helper()
+			agent, err := compozyconfig.LoadAgentDefFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			digest, err := compozyconfig.AgentDefinitionDigest(agent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return digest
+		}
+		digest := currentDigest()
+		stored := map[string]string{}
+		fixture.Handlers.Vault = &stubVaultService{
+			putSecretFn: func(_ context.Context, ref, _ string, value string) (vault.Metadata, error) {
+				stored[ref] = value
+				return vault.Metadata{Ref: ref, Present: true}, nil
+			},
+			deleteSecretFn: func(_ context.Context, ref string) error { delete(stored, ref); return nil },
+		}
+		capabilities := filepath.Join(filepath.Dir(path), "capabilities.json")
+		publications := 0
+		fixture.Handlers.Settings = &agentMCPApprovalSettings{
+			stubSettingsService: &stubSettingsService{},
+			record: func(_ context.Context, write settingspkg.WorkspaceMCPWrite) (string, error) {
+				if err := write.Write(); err != nil {
+					return "", err
+				}
+				publications++
+				if publications == 1 {
+					// The approval succeeds. Only the subsequent full definition read fails.
+					if committed, err := write.ReadCommitted(); err != nil || committed.Name != "new" {
+						t.Fatalf("committed server = %v, %v", committed, err)
+					}
+					if err := os.WriteFile(capabilities, []byte("{"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return "", nil
+			},
+		}
+		syncer := &recordingAgentDefinitionSync{onSync: func(_ context.Context, call int) {
+			if call != 1 {
+				return
+			}
+			if err := os.Remove(capabilities); err != nil {
+				t.Fatal(err)
+			}
+			if currentDigest() != digest || len(stored) != 1 {
+				t.Fatal("catalog reconciliation must see the original definition before Vault cleanup")
+			}
+		}}
+		fixture.Handlers.AgentDefinitionSync = syncer
+		body := mustJSON(t, contract.UpdateAgentRequest{
+			Workspace: "alpha", ExpectedDigest: digest,
+			Agent: contract.CreateAgentPayload{
+				Name: "worker", Provider: "codex", Prompt: "Updated.", RemoveMCPServers: []string{"front", "side"},
+				MCPServers: []contract.AgentMCPServerInput{{
+					Name: "new", Transport: "http", URL: "https://new.example/mcp",
+					SecretHeaderValues: map[string]string{"Authorization": "temporary"},
+				}},
+			},
+		})
+		failed := performRequest(t, fixture.Engine, http.MethodPut, "/agents/worker", body)
+		if failed.Code != http.StatusInternalServerError ||
+			!strings.Contains(failed.Body.String(), "decode capability JSON") {
+			t.Fatalf("reread failure = %d, %s", failed.Code, failed.Body)
+		}
+		if syncer.calls != 1 || len(stored) != 0 || currentDigest() != digest {
+			t.Fatalf("reconciliation calls = %d, credentials = %d", syncer.calls, len(stored))
+		}
+		retried := performRequest(t, fixture.Engine, http.MethodPut, "/agents/worker", body)
+		if retried.Code != http.StatusOK || publications != 2 || syncer.calls != 2 || len(stored) != 1 {
+			t.Fatalf("retry with original digest = %d %s, syncs = %d", retried.Code, retried.Body, syncer.calls)
+		}
+	})
+
+	for _, scenario := range []string{
+		"existing sidecar", "new sidecar", "frontmatter only", "concurrent edit", "reconciliation failure",
+		"edit during reconciliation",
+	} {
+		t.Run("Should recover a failed MCP removal during catalog sync with "+scenario, func(t *testing.T) {
+			t.Parallel()
+			fixture := newHandlerFixture(
+				t,
+				&testutil.StubSessionManager{},
+				testutil.StubObserver{},
+				testutil.StubWorkspaceService{},
+			)
+			dir := filepath.Join(fixture.HomePaths.AgentsDir, "coder")
+			path := filepath.Join(dir, compozyconfig.AgentDefinitionFileName)
+			sidecar := filepath.Join(dir, compozyconfig.MCPJSONName)
+			const oldRef = "vault:mcp/shared/agent-attachments/old"
+			var prior []compozyconfig.MCPServer
+			remove := []string{"legacy"}
+			if scenario != "new sidecar" && scenario != "frontmatter only" {
+				prior = []compozyconfig.MCPServer{{
+					Name: "private", Transport: compozyconfig.MCPServerTransportHTTP, URL: "https://old.example/mcp",
+					SecretHeaders: map[string]string{"Authorization": oldRef},
+				}}
+				remove = append(remove, "private")
+			}
+			_, err := compozyconfig.CreateAgentDefWithMCPServers(t.Context(), path, compozyconfig.AgentDefinitionDraft{
+				Name: "coder", Provider: "codex", Prompt: "Original.",
+				MCPServers: []compozyconfig.MCPServer{{Name: "legacy", Command: "old"}},
+			}, false, prior, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			read := func(name string) []byte {
+				t.Helper()
+				data, err := os.ReadFile(name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return data
+			}
+			original := append(read(path), '\n')
+			if err := os.WriteFile(path, original, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var oldSidecar []byte
+			if len(prior) > 0 {
+				oldSidecar = append(read(sidecar), '\n')
+				if err := os.WriteFile(sidecar, oldSidecar, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			def, err := compozyconfig.LoadAgentDefFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			digest, err := compozyconfig.AgentDefinitionDigest(def)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stored := map[string]string{oldRef: "old secret"}
+			fixture.Handlers.Vault = &stubVaultService{
+				putSecretFn: func(_ context.Context, ref, _ string, value string) (vault.Metadata, error) {
+					stored[ref] = value
+					return vault.Metadata{Ref: ref, Present: true}, nil
+				},
+				deleteSecretFn: func(ctx context.Context, ref string) error {
+					if ctx.Err() != nil {
+						t.Fatalf("credential cleanup context: %v", ctx.Err())
+					}
+					delete(stored, ref)
+					return nil
+				},
+			}
+			var additions []contract.AgentMCPServerInput
+			if scenario != "frontmatter only" {
+				additions = []contract.AgentMCPServerInput{{
+					Name: "added", Transport: "http", URL: "https://new.example/mcp",
+					SecretHeaderValues: map[string]string{"Authorization": "new secret"},
+				}}
+			}
+			body := mustJSON(t, contract.UpdateAgentRequest{ExpectedDigest: digest, Agent: contract.CreateAgentPayload{
+				Name: "coder", Provider: "codex", Prompt: "Updated.", MCPServers: additions, RemoveMCPServers: remove,
+			}})
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			syncer := &recordingAgentDefinitionSync{errs: []error{errors.New("catalog unavailable")}}
+			if scenario == "reconciliation failure" {
+				syncer.errs = append(syncer.errs, errors.New("reconciliation failed"))
+			}
+			budget := 10 * time.Second
+			switch scenario {
+			case "new sidecar":
+				budget = 23 * time.Second
+				fixture.Handlers.AgentMCPRecoveryTimeout = budget
+			case "frontmatter only":
+				fixture.Handlers.AgentMCPRecoveryTimeout = -time.Second
+			}
+			var failedAt time.Time
+			var external, published []byte
+			var catalog compozyconfig.AgentDef
+			syncer.onSync = func(ctx context.Context, call int) {
+				t.Helper()
+				switch call {
+				case 1:
+					changed, err := compozyconfig.LoadAgentDefFile(path)
+					if err != nil || changed.Prompt != "Updated." || len(changed.MCPServers) != len(additions) {
+						t.Fatalf("committed definition = %#v, %v", changed, err)
+					}
+					// The catalog stores the new spec before a later publication step fails.
+					catalog = changed
+					if scenario == "edit during reconciliation" {
+						published = read(sidecar)
+					}
+					if scenario == "concurrent edit" {
+						// An external editor changes only whitespace. The semantic digest stays the same.
+						external = append(read(sidecar), '\n')
+						if err := os.WriteFile(sidecar, external, 0o600); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if scenario == "new sidecar" {
+						cancel()
+					}
+					failedAt = time.Now()
+				case 2:
+					deadline, bounded := ctx.Deadline()
+					if !bounded || deadline.Before(failedAt.Add(budget)) || deadline.After(time.Now().Add(budget)) {
+						t.Fatalf("recovery deadline = %v, want budget %v after failure", deadline, budget)
+					}
+					if ctx.Err() != nil {
+						t.Fatalf("reconciliation inherited cancellation: %v", ctx.Err())
+					}
+					if external == nil && !bytes.Equal(read(path), original) {
+						t.Fatal("reconciled the detached definition")
+					}
+					if len(additions) > 0 &&
+						stored[catalog.MCPServers[0].SecretHeaders["Authorization"]] != "new secret" {
+						t.Fatal("catalog referenced a deleted credential during reconciliation")
+					}
+					if scenario == "edit during reconciliation" {
+						if err := os.WriteFile(sidecar, published, 0o600); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if scenario != "reconciliation failure" {
+						recovered, err := compozyconfig.LoadAgentDefFile(path)
+						if err != nil {
+							t.Fatal(err)
+						}
+						catalog = recovered
+					}
+				}
+			}
+			fixture.Handlers.AgentDefinitionSync = syncer
+			req := testutil.NewRequest(t, http.MethodPut, "/agents/coder", bytes.NewReader(body)).WithContext(ctx)
+			req.Header.Set("Content-Type", "application/json")
+			failed := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(failed, req)
+			wantStatus, wantErr := http.StatusInternalServerError, "catalog unavailable"
+			if scenario == "new sidecar" {
+				wantStatus, wantErr = 499, context.Canceled.Error()
+			}
+			if failed.Code != wantStatus || !strings.Contains(failed.Body.String(), wantErr) || syncer.calls != 2 {
+				t.Fatalf("failed update = %d, %s, syncs=%d", failed.Code, failed.Body, syncer.calls)
+			}
+			recoveryPattern := filepath.Join(dir, ".compozy-agent-recovery-*")
+			retained, err := filepath.Glob(recoveryPattern)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if scenario == "existing sidecar" {
+				if len(retained) != 2 {
+					t.Fatalf("recovery files = %v", retained)
+				}
+				for _, file := range retained {
+					if !strings.Contains(failed.Body.String(), filepath.Base(file)) {
+						t.Fatalf("missing recovery location in %s", failed.Body)
+					}
+				}
+			}
+			if stored[oldRef] != "old secret" || strings.Contains(failed.Body.String(), "new secret") {
+				t.Fatal("credential changed or leaked")
+			}
+			if scenario == "concurrent edit" {
+				if !bytes.Equal(read(sidecar), external) || bytes.Equal(read(path), original) || len(stored) != 2 ||
+					!strings.Contains(failed.Body.String(), "agent files changed") {
+					t.Fatalf("concurrent edit was not preserved: %s", failed.Body)
+				}
+				return
+			}
+			if scenario == "edit during reconciliation" {
+				if !bytes.Equal(read(sidecar), published) ||
+					!strings.Contains(failed.Body.String(), "agent files changed") {
+					t.Fatalf("missed an edit during reconciliation: %s", failed.Body)
+				}
+				for _, server := range catalog.MCPServers {
+					if server.Name == "added" && stored[server.SecretHeaders["Authorization"]] == "new secret" {
+						return
+					}
+				}
+				t.Fatal("the reconciled catalog lost its live credential")
+			}
+			wantRefs := 1
+			if scenario == "reconciliation failure" {
+				wantRefs++
+				if !strings.Contains(failed.Body.String(), "reconciliation failed") {
+					t.Fatalf("missing reconciliation error: %s", failed.Body)
+				}
+				if ref := catalog.MCPServers[0].SecretHeaders["Authorization"]; stored[ref] != "new secret" {
+					t.Fatal("the last published catalog contains a dangling Vault reference")
+				}
+			}
+			if !bytes.Equal(read(path), original) || len(stored) != wantRefs {
+				t.Fatalf(
+					"unexpected definition or credential count after recovery: got %d, want %d",
+					len(stored),
+					wantRefs,
+				)
+			}
+			if oldSidecar != nil {
+				if !bytes.Equal(read(sidecar), oldSidecar) {
+					t.Fatal("sidecar changed during recovery")
+				}
+			} else if _, err := os.Lstat(sidecar); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("unexpected sidecar: %v", err)
+			}
+			retried := performRequest(t, fixture.Engine, http.MethodPut, "/agents/coder", body)
+			if retried.Code != http.StatusOK || syncer.calls != 3 {
+				t.Fatalf("retry with original digest = %d %s, syncs=%d", retried.Code, retried.Body, syncer.calls)
+			}
+			if after, err := filepath.Glob(recoveryPattern); err != nil || !slices.Equal(after, retained) {
+				t.Fatalf("successful retry changed recovery files: %v, %v", after, err)
+			}
+		})
+	}
+
 	t.Run("Should allow only one concurrent attachment update for one digest", func(t *testing.T) {
 		t.Parallel()
 		fixture := newHandlerFixture(
@@ -5839,6 +6171,46 @@ func TestBaseHandlersAgentDefinitionMutations(t *testing.T) {
 				response.Agent.DefinitionDigest != latestDigest {
 				t.Fatalf("unrelated save lost effective servers or digest: %#v", response.Agent)
 			}
+		}
+		if !response.Agent.CanRemoveMCPServers {
+			t.Fatal("editable definition does not advertise MCP removal")
+		}
+		for _, tc := range []struct {
+			name      string
+			add       []contract.AgentMCPServerInput
+			remove    []string
+			rejection string
+		}{
+			{name: "Should reject an unknown server", remove: []string{"unknown"}, rejection: `server "unknown" is not attached to this agent`},
+			{name: "Should reject conflicting operations on one server", add: []contract.AgentMCPServerInput{{Name: "missing", Reference: true}}, remove: []string{"missing"}, rejection: `cannot attach and remove "missing" in one update`},
+			{name: "Should detach saved servers without deleting credentials", remove: []string{"legacy", "missing", "private"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				next := performRequest(
+					t,
+					fixture.Engine,
+					http.MethodPut,
+					"/agents/coder",
+					mustJSON(t, contract.UpdateAgentRequest{
+						ExpectedDigest: response.Agent.DefinitionDigest,
+						Agent: contract.CreateAgentPayload{
+							Name: "coder", Provider: "codex", Prompt: "Work.", Tools: response.Agent.Tools,
+							MCPServers: tc.add, RemoveMCPServers: tc.remove,
+						},
+					}),
+				)
+				if tc.rejection != "" {
+					assertAPIErrorResponse(t, next, http.StatusUnprocessableEntity, tc.rejection)
+					return
+				}
+				if next.Code != http.StatusOK {
+					t.Fatalf("remove %q status = %d body = %s", tc.remove, next.Code, next.Body.String())
+				}
+			})
+		}
+		detached, err := compozyconfig.LoadAgentDefFile(path)
+		if err != nil || len(detached.MCPServers) != 0 || stored[ref] != "Bearer test-secret-value" {
+			t.Fatalf("removal failed or changed a Vault entry: %v", err)
 		}
 	})
 
@@ -6914,13 +7286,17 @@ func TestBaseHandlersAgentDefinitionMutations(t *testing.T) {
 }
 
 type recordingAgentDefinitionSync struct {
-	calls int
-	err   error
-	errs  []error
+	calls  int
+	err    error
+	errs   []error
+	onSync func(context.Context, int)
 }
 
-func (s *recordingAgentDefinitionSync) Sync(context.Context) error {
+func (s *recordingAgentDefinitionSync) Sync(ctx context.Context) error {
 	s.calls++
+	if s.onSync != nil {
+		s.onSync(ctx, s.calls)
+	}
 	if s.calls <= len(s.errs) {
 		return s.errs[s.calls-1]
 	}
@@ -8997,32 +9373,7 @@ func TestDraftAgentInstructionsEndpoint(t *testing.T) {
 // authoring; canonical suite: handlers_test.go.
 func TestBaseHandlersWorkspaceAgentMCPApproval(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	path := filepath.Join(
-		root,
-		compozyconfig.DirName,
-		compozyconfig.ProfilesDirName,
-		"default",
-		compozyconfig.AgentsDirName,
-		"worker",
-		compozyconfig.AgentDefinitionFileName,
-	)
-	workspaces := testutil.StubWorkspaceService{
-		ResolveForProfileFn: func(_ context.Context, _, profile string) (workspacepkg.ResolvedWorkspace, error) {
-			resolved := workspacepkg.ResolvedWorkspace{
-				ID: "ws-agent", RootDir: root,
-				ProfileName: profile,
-				Config:      compozyconfig.Config{Defaults: compozyconfig.DefaultsConfig{Provider: "codex"}},
-			}
-			if agent, err := compozyconfig.LoadAgentDefFile(path); err == nil {
-				resolved.Agents = []compozyconfig.AgentDef{agent}
-			} else if !errors.Is(err, os.ErrNotExist) {
-				return resolved, err
-			}
-			return resolved, nil
-		},
-	}
-	fixture := newHandlerFixture(t, &testutil.StubSessionManager{}, testutil.StubObserver{}, workspaces)
+	fixture, path := workspaceAgentMCPFixture(t)
 	calls := 0
 	fixture.Handlers.Settings = &agentMCPApprovalSettings{
 		stubSettingsService: &stubSettingsService{},
@@ -9087,6 +9438,37 @@ func TestBaseHandlersWorkspaceAgentMCPApproval(t *testing.T) {
 		agent.MCPServers[0].Args[0] != "second" {
 		t.Fatalf("durable sidecar=%+v %v", agent.MCPServers, err)
 	}
+}
+
+func workspaceAgentMCPFixture(t *testing.T) (handlerFixture, string) {
+	t.Helper()
+	root := t.TempDir()
+	path := filepath.Join(
+		root,
+		compozyconfig.DirName,
+		compozyconfig.ProfilesDirName,
+		"default",
+		compozyconfig.AgentsDirName,
+		"worker",
+		compozyconfig.AgentDefinitionFileName,
+	)
+	workspaces := testutil.StubWorkspaceService{
+		ResolveForProfileFn: func(_ context.Context, _, profile string) (workspacepkg.ResolvedWorkspace, error) {
+			resolved := workspacepkg.ResolvedWorkspace{
+				ID: "ws-agent", RootDir: root,
+				ProfileName: profile,
+				Config:      compozyconfig.Config{Defaults: compozyconfig.DefaultsConfig{Provider: "codex"}},
+			}
+			if agent, err := compozyconfig.LoadAgentDefFile(path); err == nil {
+				resolved.Agents = []compozyconfig.AgentDef{agent}
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return resolved, err
+			}
+			return resolved, nil
+		},
+	}
+	fixture := newHandlerFixture(t, &testutil.StubSessionManager{}, testutil.StubObserver{}, workspaces)
+	return fixture, path
 }
 
 type agentMCPApprovalSettings struct {

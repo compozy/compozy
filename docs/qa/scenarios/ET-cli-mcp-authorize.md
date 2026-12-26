@@ -8,9 +8,9 @@ expected: `compozy mcp auth login <name>` prints a live copyable URL, waits for 
 entry_points: compozy mcp auth login <name>; compozy mcp auth login <name> --scope workspace --workspace <id>
 qa_status: fail
 bug_ids: BUG-20260729-mcp-cli-json-parity; BUG-20260914-mcp-secret-replacement-owner; BUG-20260914-mcp-invalid-definition-repair
-fix_status: pending
+fix_status: fixed
 retest_status: blocked-decision
-fix_commits:
+fix_commits: 7f3fb64152; 2422a5793; 71fb14665
 evidence: /Users/pedronauck/dev/qa-labs/compozy-marketplace-task11-final-20260715-20260716-011529-818379-lab/qa-artifacts/qa/notes/marketplace-agent-parity-final.json; /Users/pedronauck/dev/qa-labs/compozy-marketplace-task11-final-20260715-20260716-011529-818379-lab/qa-artifacts/qa/notes/mcp-oauth-name-segment.json; /Users/pedronauck/dev/qa-labs/compozy-northstar-pay-20260729-021949-664736-lab/qa-artifacts/qa/evidence/023-mcp-catalog-install
 last_report: docs/qa/reports/2026-07-30-mcp-2026-catalog-v2.md
 overlaps: ET-047; ET-cli-mcp-auth-manual-exchange; ET-cli-mcp-install
@@ -88,6 +88,17 @@ restores authenticated status. For a refreshable credential, require `expired` a
 one successful refresh on the next check, even if the stored expiry time is still in the future.
 With HTTP 503 or a JSON-RPC error, require `mcp_unreachable` with the redacted upstream cause and an
 unchanged authenticated status. Inspect the diagnostic for credential echoes using the fixture only.
+
+### Workspace JSON parity on 2026-12-26
+
+Commit `7f3fb64152` preserves the daemon status record for login, status and logout.
+The [September 14 report](../reports/2026-09-14-marketplace-review-public.md) records the repairs for credential ownership and invalid definitions.
+The previous journey verdict and retest record remain unchanged.
+
+Use a controlled OAuth server. Run `compozy mcp auth login <name> --scope workspace --workspace <id> -o json`.
+Repeat with `status` and `logout` in place of `login`.
+Compare each complete redacted record with the corresponding daemon response. Status returns an array.
+Reject extra fields such as `resolution_source`. Keep the same workspace and definition owner throughout.
 
 ## Status during tool discovery
 

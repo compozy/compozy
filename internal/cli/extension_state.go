@@ -10,8 +10,15 @@ import (
 
 	compozydaemon "github.com/compozy/compozy/internal/daemon"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
+	"github.com/compozy/compozy/internal/profile"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/spf13/cobra"
 )
+
+type localExtensionRegistry struct {
+	*extensionpkg.Registry
+	db *globaldb.GlobalDB
+}
 
 type extensionCommandClient interface {
 	extensionClientAPI
@@ -43,7 +50,11 @@ func loadExtensionRecords(cmd *cobra.Command, deps commandDeps, workspaceRef str
 	return withLocalExtensionRegistry(
 		cmd.Context(),
 		deps,
-		func(_ *runtimeContext, registry localExtensionRegistry) ([]ExtensionRecord, error) {
+		func(runtime *runtimeContext, registry localExtensionRegistry) ([]ExtensionRecord, error) {
+			lens, err := registry.readProfile(cmd, deps, runtime)
+			if err != nil {
+				return nil, err
+			}
 			infos, err := registry.List()
 			if err != nil {
 				return nil, err
@@ -51,7 +62,24 @@ func loadExtensionRecords(cmd *cobra.Command, deps commandDeps, workspaceRef str
 
 			items := make([]ExtensionRecord, 0, len(infos))
 			for infoIndex := range infos {
-				item, err := localExtensionRecord(cmd.Context(), &infos[infoIndex], deps.now, deps.getenv)
+				info := &infos[infoIndex]
+				_, err := registry.ResolveInstallation(
+					cmd.Context(),
+					info.Name,
+					extensionpkg.InstallationScope{ProfileID: lens.ID},
+				)
+				if errors.Is(err, extensionpkg.ErrExtensionNotFound) {
+					continue
+				}
+				if err != nil {
+					return nil, err
+				}
+				enabled, err := registry.IsEnabledForProfileContext(cmd.Context(), info.Name, lens.ID)
+				if err != nil {
+					return nil, err
+				}
+				info.Enabled = enabled
+				item, err := registry.localExtensionRecord(cmd.Context(), info, deps.now, deps.getenv, lens)
 				if err != nil {
 					return nil, err
 				}
@@ -60,6 +88,26 @@ func loadExtensionRecords(cmd *cobra.Command, deps commandDeps, workspaceRef str
 			return items, nil
 		},
 	)
+}
+
+func (registry localExtensionRegistry) readProfile(
+	cmd *cobra.Command, deps commandDeps, runtime *runtimeContext,
+) (extensionpkg.ProfileLens, error) {
+	flag, err := requestedProfileName(cmd)
+	if err != nil {
+		return extensionpkg.ProfileLens{}, err
+	}
+	profiles, err := profile.NewManager(profile.WithStore(registry.db), profile.WithHomePaths(runtime.HomePaths))
+	if err != nil {
+		return extensionpkg.ProfileLens{}, err
+	}
+	selected, err := profiles.Resolve(cmd.Context(), profile.ResolveInput{
+		Flag: flag, Env: deps.getenv(profileEnvName), Lens: profile.Lens{Kind: profile.SelectionLensGlobal},
+	})
+	if err != nil {
+		return extensionpkg.ProfileLens{}, wrapCLIError("cli: resolve extension profile", err)
+	}
+	return extensionpkg.ProfileLens{ID: selected.Profile.ID, Name: selected.Profile.Name}, nil
 }
 
 func extensionStatus(
@@ -190,5 +238,8 @@ func withLocalExtensionRegistry[T any](
 		err = errors.Join(err, closeErr)
 	}()
 
-	return fn(runtime, extensionpkg.NewRegistry(globalDB.DB(), extensionpkg.WithRegistryReadDB(globalDB.ReadDB())))
+	return fn(runtime, localExtensionRegistry{
+		Registry: extensionpkg.NewRegistry(globalDB.DB(), extensionpkg.WithRegistryReadDB(globalDB.ReadDB())),
+		db:       globalDB,
+	})
 }

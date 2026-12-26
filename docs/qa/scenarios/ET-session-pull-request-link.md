@@ -41,6 +41,38 @@ claim that walk passed.
 
 Review regression checks:
 
+- Link a GitHub PR. Rename the repository on GitHub and retain the old `origin`.
+  Refresh the PR. Confirm the new URL, the original project key and the same PR number and checks.
+  Paste each URL into the picker. Confirm both select the same PR.
+  Wait for the ten-minute capability cache to expire. Interrupt provider access and refresh the saved link.
+  Verify that the last confirmed URL and checks remain visible with a stale lookup.
+  Restart the provider and daemon. Repeat the failed refresh. Verify the same saved key, URL, number and checks.
+  Restore provider access. Check that a successful refresh replaces the old observation and clears the error.
+  Repeat with an unrelated project or a confirmed fork parent. Neither can replace the saved PR.
+
+- Load a PR and its checks through GraphQL. Return HTTP 404 for the optional review query.
+  Confirm the PR and checks stay visible. Confirm the provider sends no REST request.
+  Repeat with HTTP 501. Repeat with a missing workflow endpoint and a canceled check.
+  The check count must include that check when the provider cannot verify a newer run.
+
+- Configure a GitHub fork as `origin` and its parent as `upstream`.
+  Use PRs with the same number and head branch in both repositories.
+  Paste the fork URL and link the result. Confirm the fork URL and PR number.
+  Repeat the search by number. Paste the parent URL and confirm the picker directs you to that project.
+  Refresh the saved link with only the parent's status in the branch cache.
+  Confirm that the link requests status from the fork and shows its URL, number and checks.
+  Verify that the branch chip can still show the parent's PR.
+  Start a branch monitor and restart the daemon. Change a check on the parent PR before any list read.
+  Confirm that the first monitor poll reads the parent PR. Keep the numbered link on the fork.
+  Return a parent URL for an origin request. Verify `pr_identity_changed` and the last verified fork facts.
+  Check that the parent URL and checks never appear on the numbered link.
+
+- Link a PR by number through HTTP with an empty capability cache.
+  Stall the capability lookup. Confirm that discovery stops after 15 seconds and saves no link.
+  Repeat with ten seconds for capabilities and a stalled PR read. The total limit stays at 15 seconds.
+- Paste `https://gitlab.com/team/platform/pulls/123/project/-/merge_requests/7/diffs` in the picker for that project.
+  Confirm that the picker selects merge request 7. Link it by number and refresh the session.
+  Confirm that the session still shows merge request 7. The `team/platform` project must reject the URL.
 - Display a parent and child on one page. Link a PR to the child. Both rows show the PR once.
   The parent attributes it to the child. Queue input for the child and confirm only the child's pending state changes.
 - Run cached CLI reads on a default-branch, detached-HEAD, or never-settled session in human and
@@ -146,3 +178,11 @@ Statistics-free family traversal regression:
   These are storage/read-model checks; they do not claim a browser or live-provider walk.
 
 Open linked work at 320px with several pull requests and a long worktree name. Verify the full location and linking consequence appear together. On touch check that each PR number and its menu remain visible. Search for a long candidate title and cancel the picker.
+
+## Preserve numbered links across an upgrade
+
+1. Before the upgrade, link a session to an origin PR by number. Refresh the PR to store its status.
+2. Upgrade with the origin provider offline. Refresh the link. Verify the previous URL, state and failed lookup remain visible.
+3. Fetch a parent PR with the same number and branch. Restart the daemon. Verify the original link still shows its previous status.
+4. Repeat with the parent refresh first. Verify the same result.
+5. Repeat with a saved URL from another repository or a different PR number. Verify the session omits those facts.

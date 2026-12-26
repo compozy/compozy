@@ -30,11 +30,13 @@ The conductor reads one spec directory. This example uses `.compozy/tasks/billin
 `_slices.md` is the file that matters most. It lists each slice and what it waits for:
 
 ```markdown title=".compozy/tasks/billing-export/_slices.md"
-| Slice | Layer    | Depends on | Scope           | Spec refs |
-| ----- | -------- | ---------- | --------------- | --------- |
-| S1    | backend  | none       | Export contract | US-001    |
-| S2    | frontend | S1         | Export dialog   | US-002    |
+| Slice | Layer    | Depends on | Scope           | Spec refs | Tests  |
+| ----- | -------- | ---------- | --------------- | --------- | ------ |
+| S1    | backend  | none       | Export contract | US-001    | UT-001 |
+| S2    | frontend | S1         | Export dialog   | US-002    | IT-001 |
 ```
+
+In `Tests`, list IDs from `_tests.md` or write `none`. Assign each ID to one slice.
 
 ## Run it
 
@@ -161,10 +163,9 @@ panel shows these as **Handled by conductor** cards, with a link to the tab that
 
 ### Without a forge
 
-The Delivery tab reads the pull request in `_run.md` with the `gh` CLI. It caches the result for
-one minute. When `gh` is not installed or cannot read the pull request, the tab shows no checks or
-bot reviews. The progress bar can show **Forge unavailable**. The rest of the panel works as
-usual.
+The Delivery tab reads the pull request in `_run.md` with `gh`. It caches open requests for one minute and closed or merged requests for one hour.
+After a failed read, it shows the last known state and read time. Without cached data, it reports **Forge unavailable**.
+The retry delay increases from one minute to two, five, and then fifteen minutes.
 
 A run without a forge can still reach the merge stop. The conductor records a verified local branch
 as `- Delivery: local-ready | head <SHA>`. When that head is the integration head and every part

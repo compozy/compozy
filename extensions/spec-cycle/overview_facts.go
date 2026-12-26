@@ -197,6 +197,9 @@ func collectOverviewFacts(dir string, docs map[string][]byte) (overview.Facts, m
 	waves := planWaves(plan)
 	linked := make(map[string]bool)
 	for _, part := range plan {
+		if !part.TestsKnown {
+			facts.MissingTestSlices = append(facts.MissingTestSlices, part.ID)
+		}
 		ids := overviewActiveIDs(part.Tests, retiredTests)
 		for id := range ids {
 			linked[id] = true
@@ -215,12 +218,8 @@ func collectOverviewFacts(dir string, docs map[string][]byte) (overview.Facts, m
 			},
 		)
 	}
-	for id := range activeTests {
-		if !linked[id] &&
-			(strings.HasPrefix(id, "UT-") || strings.HasPrefix(id, "IT-") || strings.HasPrefix(id, "E2E-")) {
-			facts.Unlinked++
-		}
-	}
+	facts.UnlinkedIDs = unlinkedOverviewTests(activeTests, linked)
+	facts.Unlinked = len(facts.UnlinkedIDs)
 	if facts.TestsKnown && facts.PlanOK && facts.Unlinked == 0 {
 		for i := range facts.Slices {
 			if !plan[i].TestsUnknown {
@@ -229,6 +228,18 @@ func collectOverviewFacts(dir string, docs map[string][]byte) (overview.Facts, m
 		}
 	}
 	return facts, all
+}
+
+func unlinkedOverviewTests(activeTests, linked map[string]bool) []string {
+	var unlinked []string
+	for id := range activeTests {
+		if !linked[id] &&
+			(strings.HasPrefix(id, "UT-") || strings.HasPrefix(id, "IT-") || strings.HasPrefix(id, "E2E-")) {
+			unlinked = append(unlinked, id)
+		}
+	}
+	slices.Sort(unlinked)
+	return unlinked
 }
 
 func overviewTestsNote(part partPlan) string {

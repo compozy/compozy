@@ -11,6 +11,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/spf13/cobra"
 )
 
@@ -60,7 +61,7 @@ func installExtension(
 			}
 			if err := installPreparedExtension(
 				runtime.HomePaths,
-				registry,
+				registry.Registry,
 				prepared,
 				deps.now(),
 				request.AllowUnverified,
@@ -72,7 +73,9 @@ func installExtension(
 			if err != nil {
 				return ExtensionRecord{}, err
 			}
-			return localExtensionRecord(ctx, info, deps.now, deps.getenv)
+			return registry.localExtensionRecord(ctx, info, deps.now, deps.getenv, extensionpkg.ProfileLens{
+				ID: store.DefaultProfileID, Name: configDefaultKey,
+			})
 		},
 	)
 }

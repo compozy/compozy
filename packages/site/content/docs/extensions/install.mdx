@@ -41,6 +41,9 @@ URL carrying embedded credentials is rejected before any request. HTTP, UDS, and
 submit the structured union directly; the shorthand is a CLI convenience.
 
 `--version` and `--asset` select a specific registry version or archive for published sources.
+If several archives match a dependency, the API identifies that package in `dependency`.
+Install it separately with `--asset` in the same scope and profile. Then retry the original install.
+The error lists any dependencies already installed in `dependencies_installed`.
 
 ## Choose an installation scope
 
@@ -193,6 +196,9 @@ CompozyOS detects the package layout after acquiring the source. You do not sele
 | `plugin.json` only                   | `agent-plugin`  | CompozyOS reads Agent Plugins schema `1.0.0` and synthesizes a resource-only manifest.       |
 | Native manifest and `plugin.json`    | `compozy`       | The native manifest wins. Install records an informational diagnostic about the unused file. |
 
+For a source archive without a root manifest, include one built extension under `dist/gen-<id>/`.
+Keep `SKILL.md` separate from `extension.toml` or `extension.json`. The installer rejects both manifests in the same package directory.
+
 An Agent Plugins package may provide immediate child directories under `skills/` and MCP servers in
 `mcp.json`. CompozyOS maps `stdio` and `streamable-http` servers, records unsupported components as
 skipped diagnostics, and keeps the rest of the package usable. Client layouts use the [client grammar adapter](/docs/extensions/agent-plugins#client-plugin-layouts),
@@ -326,9 +332,8 @@ compozy extension status hello
 compozy extension provenance hello
 ```
 
-`list` uses the daemon when it is running and falls back to the local registry when it is offline. It
-carries an `Update` column driven by the `update_available` projection, so a pending update is
-visible without asking for it. `status` and `provenance` require the daemon.
+`list` uses the daemon when it is running and falls back to the local registry when it is offline. The
+`Update` column marks pending catalog updates only. Use `compozy extension update <name> --check` for direct GitHub and Git installs. `status` and `provenance` require the daemon.
 
 Both read the global installed set. A workspace-scoped dev instance is not part of it — read those
 through `GET /api/extensions?workspace=<id>`, through an agent caller whose session binds the
@@ -376,9 +381,23 @@ Selectors choose the input cell and existing attachment; updates do not create a
 new manifest scope defaults. The package version is shared by its attachments. Each attachment and
 its creation time survives the update, while values and credentials in other cells remain unchanged.
 
-A batch update stops at the first failing target **without discarding earlier progress**: the
-response is `200` and carries every completed item plus the failed one, whose `status` is `failed`
-with `extension_update_failed`. Targets after the failure are not attempted.
+GitHub updates reuse the selected archive, including its platform when a version in the file name changes.
+If several archives match, repeat the original command for one extension with `--asset hello-darwin-arm64.tar.gz`.
+Keep the same version, workspace, profile and consent options.
+Use `--asset` without `--version` to change archives on the latest installed release.
+The CLI, HTTP, UDS and native tool accept `asset` for one named extension only.
+An agent can select an archive only if it can replace the package for every attachment.
+If another workspace or profile uses the package, ask an operator to select the archive.
+
+Automatic Git updates compare semantic tags and verify the selected commit before installation.
+A branch with the same name cannot change that selection.
+A check without a comparable semantic tag reports `extension_update_version_unknown`.
+Repeating `--version HEAD` or the same branch name keeps this warning. A matching full commit ID needs no update.
+Use `compozy extension update hello --version <ref>` to select the revision.
+On DNS64 networks, public downloads accept public IPv4 destinations in `64:ff9b::/96`.
+
+A batch continues after a failure. The HTTP response contains a result for each selected extension.
+Check each `status` for `failed` and each error for `extension_update_failed`. Retry only failed targets.
 
 The runtime activation is the commit point. If the new version is active but CompozyOS cannot remove a
 staging directory or backup, the result is still `status: "updated"` with an
@@ -519,6 +538,22 @@ CompozyOS validates `requires_env` at install and status load. Diagnostics repor
 An unset or empty variable surfaces through `missing_env` in `list`, `status`, the API, and the
 settings page.
 
+Status lists unbound environment names in `daemon_env` when the daemon has a value that the extension process does not receive.
+Compact and full results from `compozy__extensions_info` and `compozy__extensions_list` include these names. They omit the values.
+For example, status reports `REGION` for the input `region`. Setup keeps the input ID `region` and its state `daemon_env`.
+The process can inherit a variable such as `HOME` or receive it through a permitted `subprocess.env` template.
+Neither case triggers a warning when the process receives the daemon value under the same name.
+Enablement remains available during the transition. If only daemon warnings remain, the CLI suggests `compozy extension status <name>`.
+Use `compozy extension setup <name>` to save an input for an MCP server.
+
+For a required variable without a declared input, use `compozy extension secrets set <name> --env <KEY>`.
+If you delete the Vault item, the binding remains in `bound_env_keys`. The daemon lists the name in `missing_env`.
+The binding still takes priority over the daemon environment. Restore the value or remove the binding.
+
+With the daemon stopped, `compozy extension list -o json` checks global installations for the selected profile.
+The CLI compares the shell environment with saved inputs and active bindings. It lists only unbound names in `daemon_env`.
+Start the daemon to check Vault values or inspect a workspace.
+
 Bind required values through the instance-scoped Vault flow described in
 [Extension secret bindings](/docs/extensions/secrets). Bindings survive an update of the same managed
 instance, while stale bindings remain visible but are never injected when the new manifest stops
@@ -602,11 +637,11 @@ instance env bindings in the Vault, non-secret values included. At launch the su
 bound value as its env name, or the input default when nothing is bound. If a server also references
 the input, the server receives it as well.
 
-The extension process receives only the basic system variables and the
-[proxy and certificate variables](/docs/operations/networks) of the daemon. An input used only by the
-subprocess is satisfied by a stored value or a default, not by a daemon environment variable. An
-input that a server also consumes stays ready when only the daemon environment provides it, as
-before, but the extension process does not receive that value until one is stored for the instance.
+By default, the extension process receives basic system variables and the daemon's
+[proxy and certificate variables](/docs/operations/networks).
+An input that only the subprocess uses needs a stored value or a default.
+If a server also uses the input, the server can read the daemon value.
+The subprocess needs an instance binding or an allowed explicit mapping to receive that value.
 
 A stored value is checked against the input type each time it is read. If a package update changes
 the type and the old value no longer fits, the input reads as invalid: a required invalid input
@@ -725,7 +760,7 @@ server name, owner, launch command and authorization declaration read-only. It a
 variables for a local server, or headers and an optional endpoint for a remote server.
 
 Saved values override the extension's declaration in the selected definition's scope. A blank endpoint
-uses the package URL. **Reset override** removes the stored override and restores the package values;
+uses the package URL. **Reset to extension defaults** removes the stored override and restores the package values;
 it does not uninstall the extension. Manual servers use their own editor and removal action in Settings.
 
 ## Agent surfaces
@@ -763,8 +798,8 @@ Permanent removal of a built-in has no tool and is operator-only: run
 
 Tools that execute author or extension code (`build`, `dev`, `reload`) are interaction-gated;
 `publish` is additionally `open_world`; `validate` is read-only. Deterministic denials include
-`EXTENSION_SOURCE_FORBIDDEN`, `EXTENSION_APPROVAL_REQUIRED`, `EXTENSION_NOT_INSTALLED`, and
-`EXTENSION_VALIDATION_FAILED`. Credentials never appear in tool inputs: the publish token is resolved
+`extension_source_forbidden`, `tool_approval_required`, `extension_not_installed`, and
+`extension_validation_failed`. Credentials never appear in tool inputs: the publish token is resolved
 server-side and registered for redaction.
 
 Native `dev` and `reload` never build. Call `compozy__extensions_build` first and pass its

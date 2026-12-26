@@ -217,7 +217,7 @@ export const MaterializingPhase: Story = {
 /**
  * VC-11 — creation failed and the draft survives it.
  *
- * Authorized delta: production recovery is Retry, Use workspace root, and the
+ * Authorized delta: production recovery is Retry, Use project root, and the
  * still-enabled select (pick another ready worktree). There is no `Pick
  * another…`, `draft kept`, or `Continue at workspace root` control.
  */

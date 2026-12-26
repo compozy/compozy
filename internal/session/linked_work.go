@@ -21,7 +21,9 @@ const (
 	LinkProvenanceAgent   = "agent"
 )
 
-var ErrLinkedWorkRepository = errors.New("linked work belongs to another repository")
+var ErrLinkedWorkRepository = errors.New(
+	"linked work belongs to another repository. Select work from the current project",
+)
 var ErrLinkedWorkForkUnsupported = errors.New("pull requests from another head repository cannot be linked")
 var ErrLinkedWorkInvalid = errors.New("linked work requires a branch and repository")
 
@@ -86,7 +88,7 @@ func (m *Manager) LinkSessionWork(
 		return err
 	}
 	link.Branch = strings.TrimSpace(link.Branch)
-	if link.Branch == "" || link.PRNumber < 0 {
+	if link.Branch == "" {
 		return ErrLinkedWorkInvalid
 	}
 	if link.Provenance == "" {
@@ -189,10 +191,11 @@ func (m *Manager) RefreshSessionWorkLink(ctx context.Context, sessionID, reposit
 	if err != nil {
 		return err
 	}
-	listed := slices.ContainsFunc(views[info.ID].Items, func(item LinkedWorkItem) bool {
+	items := views[info.ID].Items
+	index := slices.IndexFunc(items, func(item LinkedWorkItem) bool {
 		return item.Branch == branch && item.Repository == repository
 	})
-	if !listed {
+	if index < 0 {
 		return ErrLinkedWorkInvalid
 	}
 	m.mu.RLock()
@@ -205,7 +208,8 @@ func (m *Manager) RefreshSessionWorkLink(ctx context.Context, sessionID, reposit
 	}
 	refreshCtx, cancel := context.WithTimeout(ctx, linkedWorkRefreshTimeout)
 	defer cancel()
-	if _, err := refresher.RefreshBranch(refreshCtx, BranchKey{info.WorkspaceID, branch}); err != nil {
+	key := linkedBranchKey(info.WorkspaceID, branch, items[index].PRNumber)
+	if _, err := refresher.RefreshBranch(refreshCtx, key); err != nil {
 		slog.WarnContext(ctx, "linked work refresh failed", "session_id", info.ID, "branch", branch, "error", err)
 	}
 	return nil

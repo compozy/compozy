@@ -80,9 +80,8 @@ func newSessionCreateCommand(deps commandDeps) *cobra.Command {
 		&flags.fromSession,
 		fromSessionFlagName,
 		"",
-		"Record who creates the session: a session id, \"auto\" for the managed session this runs in ("+
-			agentidentity.EnvSessionID+"), or \"none\" for the operator. "+
-			"The default is \"none\" this release",
+		"Use a session ID, \"auto\" for the current managed session, or \"none\" for the operator. "+
+			"The default is \"auto\" inside a managed session and \"none\" elsewhere",
 	)
 	cmd.MarkFlagsMutuallyExclusive("user", "workspace")
 	cmd.MarkFlagsMutuallyExclusive("user", "cwd")
@@ -147,8 +146,8 @@ func (flags *sessionCreateCommandFlags) run(cmd *cobra.Command, deps commandDeps
 	return writeCommandOutput(cmd, sessionBundle(&created, deps.now))
 }
 
-// creatorCredentials resolves the session that the daemon records as the creator. The operator stays the
-// default through v0.8.20. In v0.8.21 remove the managed-session hint and default to auto (SD-013).
+// creatorCredentials uses the calling session by default. A refused identity must
+// reach the caller without a retry under operator authority.
 func (flags *sessionCreateCommandFlags) creatorCredentials(
 	cmd *cobra.Command,
 	deps commandDeps,
@@ -157,7 +156,11 @@ func (flags *sessionCreateCommandFlags) creatorCredentials(
 	if fromSession := strings.TrimSpace(flags.fromSession); fromSession != "" {
 		return fromSessionCredentials(cmd, deps, client, fromSession)
 	}
-	return agentidentity.Credentials{}, hintFromSession(cmd, deps, creatorSessionHint)
+	env := agentCredentialsFromEnv(deps)
+	if env.SessionID == "" {
+		return agentidentity.Credentials{}, nil
+	}
+	return env, nil
 }
 
 // sessionCreatorRefusal names the way to continue when the daemon does not accept the creator session.

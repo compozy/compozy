@@ -176,7 +176,7 @@ func ownerSurfaceForAuthoredDiagnostic(code string, field string, section string
 	case authoredContextProviderField, authoredContextModelField, "permission", "permissions":
 		return "AGENT.md"
 	case "task", "tasks", "lease", "claim", "claim_token", "heartbeat":
-		return "task runtime"
+		return "Loop execution service"
 	case "scheduler", "wake":
 		return "config"
 	default:

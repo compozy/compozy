@@ -83,6 +83,7 @@ const (
 	CodeExtensionInstallCleanupFailed      = "extension_install_cleanup_failed"
 	CodeExtensionRemoveCleanupFailed       = "extension_remove_cleanup_failed"
 	CodeExtensionUpdateFailed              = "extension_update_failed"
+	CodeExtensionUpdateVersionUnknown      = "extension_update_version_unknown"
 	CodeExtensionUpdateCleanupFailed       = "extension_update_cleanup_failed"
 	CodeExtensionInUse                     = "extension_in_use"
 	CodeExtensionNotFound                  = "extension_not_found"
@@ -257,6 +258,7 @@ var diagnosticCodeSpecs = []DiagnosticCodeSpec{
 	{Code: CodeExtensionInstallCleanupFailed, Category: CategoryExtension},
 	{Code: CodeExtensionRemoveCleanupFailed, Category: CategoryExtension},
 	{Code: CodeExtensionUpdateFailed, Category: CategoryExtension},
+	{Code: CodeExtensionUpdateVersionUnknown, Category: CategoryExtension},
 	{Code: CodeExtensionUpdateCleanupFailed, Category: CategoryExtension},
 	{Code: CodeExtensionInUse, Category: CategoryExtension},
 	{Code: CodeExtensionNotFound, Category: CategoryExtension},

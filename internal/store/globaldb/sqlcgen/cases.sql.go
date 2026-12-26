@@ -293,7 +293,7 @@ func (q *Queries) GetCaseOwner(ctx context.Context, id string) (GetCaseOwnerRow,
 }
 
 const getCasePullRequest = `-- name: GetCasePullRequest :one
-SELECT workspace_id, repo_key, branch, provider, pr_number, title, pr_url, pr_state, merged, draft, head_sha, base_ref, checks_state, checks_passed, checks_failed, checks_pending, checks_failed_names, review_decision, mergeable, pr_updated_at, observed_at, lookup_state, lookup_cause, attempt_at, failure_count, retry_after FROM forge_pull_requests WHERE workspace_id = ? AND repo_key = ? AND branch = ?
+SELECT workspace_id, repo_key, branch, provider, pr_number, title, pr_url, pr_state, merged, draft, head_sha, base_ref, checks_state, checks_passed, checks_failed, checks_pending, checks_failed_names, review_decision, mergeable, pr_updated_at, observed_at, lookup_state, lookup_cause, attempt_at, failure_count, retry_after, origin_observation FROM forge_pull_requests WHERE workspace_id = ? AND repo_key = ? AND branch = ?
 `
 
 type GetCasePullRequestParams struct {
@@ -332,6 +332,7 @@ func (q *Queries) GetCasePullRequest(ctx context.Context, arg GetCasePullRequest
 		&i.AttemptAt,
 		&i.FailureCount,
 		&i.RetryAfter,
+		&i.OriginObservation,
 	)
 	return i, err
 }
@@ -845,7 +846,7 @@ func (q *Queries) ListCaseAttempts(ctx context.Context, caseID string) ([]CaseAt
 }
 
 const listCaseBackfillPullRequests = `-- name: ListCaseBackfillPullRequests :many
-SELECT workspace_id, repo_key, branch, provider, pr_number, title, pr_url, pr_state, merged, draft, head_sha, base_ref, checks_state, checks_passed, checks_failed, checks_pending, checks_failed_names, review_decision, mergeable, pr_updated_at, observed_at, lookup_state, lookup_cause, attempt_at, failure_count, retry_after FROM forge_pull_requests WHERE workspace_id || char(10) || repo_key || char(10) || branch > ?1
+SELECT workspace_id, repo_key, branch, provider, pr_number, title, pr_url, pr_state, merged, draft, head_sha, base_ref, checks_state, checks_passed, checks_failed, checks_pending, checks_failed_names, review_decision, mergeable, pr_updated_at, observed_at, lookup_state, lookup_cause, attempt_at, failure_count, retry_after, origin_observation FROM forge_pull_requests WHERE workspace_id || char(10) || repo_key || char(10) || branch > ?1
 ORDER BY workspace_id, repo_key, branch LIMIT ?2
 `
 
@@ -890,6 +891,7 @@ func (q *Queries) ListCaseBackfillPullRequests(ctx context.Context, arg ListCase
 			&i.AttemptAt,
 			&i.FailureCount,
 			&i.RetryAfter,
+			&i.OriginObservation,
 		); err != nil {
 			return nil, err
 		}
@@ -1605,10 +1607,15 @@ func (q *Queries) ListCaseMissingFacts(ctx context.Context, arg ListCaseMissingF
 }
 
 const listCasePullRequestAttempts = `-- name: ListCasePullRequestAttempts :many
-SELECT DISTINCT a.id, a.case_id, a.kind, a.caller_attempt_id, a.caller_session_id, a.caller_title, a.caller_agent_name, a.session_id, a.workspace_id, a.profile_id, a.whole_session, a.subagent_id, a.report_id, a.proposal_index, a.admission_id, a.agent_name, a.role, a.title, a.prior_attempt_id, a.shared, a.last_status, a.started_at, a.ended_at, a.error, a.session_deleted_at, CASE WHEN l.session_id IS NOT NULL THEN 'recorded' ELSE 'derived' END AS evidence
+SELECT DISTINCT a.id, a.case_id, a.kind, a.caller_attempt_id, a.caller_session_id, a.caller_title, a.caller_agent_name, a.session_id, a.workspace_id, a.profile_id, a.whole_session, a.subagent_id, a.report_id, a.proposal_index, a.admission_id, a.agent_name, a.role, a.title, a.prior_attempt_id, a.shared, a.last_status, a.started_at, a.ended_at, a.error, a.session_deleted_at, CASE WHEN l.session_id IS NOT NULL THEN 'recorded' ELSE 'derived' END AS evidence,
+ CAST(COALESCE(l.pr_number, 0) AS INTEGER) AS linked_number
 FROM case_attempts a JOIN sessions s ON s.id = a.session_id
 LEFT JOIN session_work_links l ON l.session_id = s.id AND l.workspace_id = ?1 AND l.repo_key = ?2 AND l.branch = ?3 AND l.unlinked = 0
-WHERE s.workspace_id = ?1 AND (l.session_id IS NOT NULL OR s.branch = ?3)
+WHERE s.workspace_id = ?1 AND (l.session_id IS NOT NULL OR (
+ s.branch = ?3 AND NOT EXISTS (
+  SELECT 1 FROM session_work_links other WHERE other.session_id = s.id AND other.branch = ?3
+ )
+))
 `
 
 type ListCasePullRequestAttemptsParams struct {
@@ -1644,6 +1651,7 @@ type ListCasePullRequestAttemptsRow struct {
 	Error            string         `json:"error"`
 	SessionDeletedAt sql.NullString `json:"session_deleted_at"`
 	Evidence         string         `json:"evidence"`
+	LinkedNumber     int64          `json:"linked_number"`
 }
 
 func (q *Queries) ListCasePullRequestAttempts(ctx context.Context, arg ListCasePullRequestAttemptsParams) ([]ListCasePullRequestAttemptsRow, error) {
@@ -1682,6 +1690,7 @@ func (q *Queries) ListCasePullRequestAttempts(ctx context.Context, arg ListCaseP
 			&i.Error,
 			&i.SessionDeletedAt,
 			&i.Evidence,
+			&i.LinkedNumber,
 		); err != nil {
 			return nil, err
 		}

@@ -305,3 +305,13 @@ A falha de uma fonte nunca bloqueia as outras fontes do agente. Após três falh
 - [`config.toml`](/docs/configuration/config-toml) apresenta os limites de `[agents.heartbeat.sources]`.
 
 A fonte do GitHub lê no máximo uma página de issues por consulta, das mais antigas às mais recentes. Seu estado opaco registra o progresso na página. O marcador de avanço só passa pelas issues entregues ou filtradas. Uma página pode exigir vários lotes. `more` mantém as próximas verificações no intervalo mínimo até o processamento de todos os itens pendentes.
+
+A fonte usa o horário da primeira resposta do GitHub para definir o filtro da próxima leitura.
+Ela considera a duração da solicitação e mantém o filtro atual até ler todas as páginas.
+Se o GitHub omitir uma data válida, a fonte mantém o filtro anterior.
+A fonte compara os números das issues com o valor do início da leitura.
+Uma issue transferida com número alto não oculta as páginas seguintes.
+
+A fonte lê o corpo apenas das issues que atendem aos filtros do lote atual.
+Defina `with.body_concurrency` como um inteiro de 1 a 25 para limitar as solicitações simultâneas de corpos de issues.
+O padrão é 4 solicitações. Cada solicitação lê até dois corpos.

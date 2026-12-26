@@ -1,0 +1,33 @@
+{
+    "pages": [
+        "index",
+        "agents",
+        "authored-context",
+        "automation",
+        "bootstrap",
+        "browser",
+        "catalog",
+        "clarify",
+        "config",
+        "extensions",
+        "hooks",
+        "loops",
+        "marketplace",
+        "mcp",
+        "mcp-auth",
+        "observe",
+        "provider-adapters",
+        "provider-models",
+        "provider-usage",
+        "resources",
+        "sessions",
+        "terminal",
+        "tool-approvals",
+        "tool-artifacts",
+        "window-manager",
+        "workspace",
+        "worktree",
+        "individual"
+    ],
+    "title": "Native tools"
+}

@@ -114,8 +114,25 @@ The bundled `forge-github` extension is enrolled and enabled by daemon boot. It 
 remotes and resolves credentials in this order:
 
 1. Instance-bound `GITHUB_TOKEN`.
-2. `gh auth token` from the daemon's operator environment, with a five-second lookup deadline.
+2. `gh auth token --hostname github.com` from the daemon's operator environment, with a five-second lookup deadline.
 3. No credential.
+
+The `github_token` secret input is optional. You can enable the provider again with only your GitHub CLI login.
+
+When `origin` is a fork, configure another remote for its parent to target upstream pull requests.
+CompozyOS checks the parent with GitHub and respects a remote marked as the base by `gh`.
+Git expands `url.*.insteadOf` aliases before CompozyOS checks the remote URLs.
+The dialog shows the fork owner and the target repository. Without a matching parent remote, the pull request stays in the fork.
+
+Fetch the parent branches before you open the plan. The plan uses the recorded merge base first.
+If your branch tracks a differently named branch on the parent, the plan uses that branch next.
+Otherwise, it uses the parent's default branch.
+For example, if `feature` tracks `source/release`, the plan compares commits and reads the PR template from `source/release`.
+An explicit base overrides this selection. Git still pushes to `origin/feature` and preserves parent tracking.
+
+A missing or expired login reports `credential_absent` or `credential_expired`. Run `gh auth login` or update the bound token.
+Check permissions for `access_denied` and authorize the token for single sign-on for `sso_required`.
+For `repository_not_found`, check both the name and private repository access. Retry a `provider_failed` lookup.
 
 The remote can use an SSH host alias of `github.com`, for example `git@github.com-work:org/repo.git`,
 or the port 443 host `ssh.github.com`. The daemon reads your SSH configuration to find the forge, and
@@ -142,7 +159,7 @@ gh auth login
 gh auth status
 ```
 
-The provider reads `gh auth token` for a capability probe and does not write GitHub CLI state.
+The provider reads `gh auth token --hostname github.com` for a capability probe and does not write GitHub CLI state.
 
 ## Zero-credential tier
 

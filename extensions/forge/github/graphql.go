@@ -72,10 +72,11 @@ type graphContexts struct {
 type graphResponse struct {
 	Data struct {
 		Repository *struct {
-			PullRequests graphPage
-			Pages        map[string]graphPage `json:"-"`
-			Issues       *graphIssuesPage
-			Object       *struct {
+			PullRequests  graphPage
+			Pages         map[string]graphPage `json:"-"`
+			Issues        *graphIssuesPage
+			First, Second *graphIssue
+			Object        *struct {
 				OID               string
 				StatusCheckRollup *struct{ Contexts graphContexts }
 			}
@@ -110,8 +111,14 @@ func graphErrorMeansUnsupported(failure *graphError) bool {
 	}
 }
 
+func graphRepositoryVariables(repo repository) map[string]any {
+	return map[string]any{"owner": repo.owner, "name": repo.name}
+}
+
 func graphPageVariables(repo repository, cursor *string) map[string]any {
-	return map[string]any{"owner": repo.owner, "name": repo.name, "after": cursor}
+	variables := graphRepositoryVariables(repo)
+	variables["after"] = cursor
+	return variables
 }
 
 func (p *Provider) graphRequest(
@@ -126,7 +133,7 @@ func (p *Provider) graphRequest(
 		operation = "checks"
 	case reviewsQuery:
 		operation = "reviews"
-	case issuesQuery:
+	case issuesQuery, issueBodiesQuery:
 		operation = "issues"
 	case pullQuery:
 		operation = "pull_lookup"
@@ -173,6 +180,11 @@ func (p *Provider) graphRequest(
 	}
 	if result.Data.Repository == nil {
 		return result, errors.New("github forge: repository unavailable")
+	}
+	if issues := result.Data.Repository.Issues; issues != nil {
+		if date, err := http.ParseTime(headers.Get("Date")); err == nil {
+			issues.serverDate = date.UTC()
+		}
 	}
 	return result, nil
 }
@@ -246,17 +258,22 @@ func (p *Provider) graphStatus(
 	switch {
 	case err == nil:
 		response.Reviews = reviews
+	case graphOptionalQueryUnsupported(err):
+		// The PR and checks already resolved. A missing review endpoint does not invalidate them.
+		return response, nil
 	case githubErrorCause(err) != "":
 		// Reviews are optional, but a limit or credential failure applies to the whole read.
 		return response, err
-	case !graphReviewsUnsupported(err):
+	default:
 		// Checks stay good, and a transient failure must not read as a forge without reviews.
 		response.ReviewsUnavailable = true
 	}
 	return response, nil
 }
 
-func graphReviewsUnsupported(err error) bool {
+// After the required query succeeds, a 404 or 501 on an optional operation
+// means the endpoint cannot supply that detail. Keep the observed facts.
+func graphOptionalQueryUnsupported(err error) bool {
 	if errors.Is(err, errGraphUnsupported) {
 		return true
 	}

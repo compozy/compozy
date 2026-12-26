@@ -73,6 +73,7 @@ type Worktree struct {
 	// incomplete; boot reconciliation retries it until it clears.
 	CreateRollbackError string
 	BaseRef             string
+	ChildBaseMode       ChildBaseMode `json:"-"`
 	CreatedBranch       bool
 	RunNamespace        string
 	CreatedHead         string
@@ -146,9 +147,11 @@ type ForgeReviews struct {
 }
 
 type ForgeStatus struct {
-	Title   string
-	Checks  *ForgeChecks
-	Reviews *ForgeReviews
+	// The origin-only lookup verified this rename when it accepted the PR facts.
+	CanonicalOrigin string `json:"-"`
+	Title           string
+	Checks          *ForgeChecks
+	Reviews         *ForgeReviews
 	// ReviewsUnavailable reports a failed review read, as opposed to a provider without reviews.
 	ReviewsUnavailable bool
 	ReviewDecision     string
@@ -222,6 +225,8 @@ type Store interface {
 	// FailCreate moves a pending row to failed and records the creation cause
 	// and, when its rollback is incomplete, the rollback error.
 	FailCreate(context.Context, string, string, string, string, time.Time) error
+	// RestartChildCreation atomically reserves the original base for another attempt.
+	RestartChildCreation(context.Context, Worktree, time.Time) error
 	// CompleteFailedCreateRollback clears a failed row's incomplete rollback.
 	CompleteFailedCreateRollback(context.Context, string, string, time.Time) error
 	CompareAndSwapState(context.Context, string, string, State, State, time.Time) (bool, error)

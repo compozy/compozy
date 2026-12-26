@@ -723,11 +723,19 @@ func TestExtensionSecretsGarbageCollectionAndStaleProjection(t *testing.T) {
 			[]string{"API_KEY", "PROCESS_MISSING"},
 			secretVault,
 		)
+		service.getenv = func(name string) string {
+			if name == "API_KEY" {
+				return "daemon-fixture"
+			}
+			return ""
+		}
+		ref := vault.ExtensionProfileSecretRef("kit", store.DefaultProfileID, "", "API_KEY")
+		secretVault.seed(ref, extensionpkg.ExtensionEnvBindingKind, "vault-fixture")
 		for _, binding := range []extensionpkg.EnvBinding{
 			{
 				ExtensionName: "kit", EnvName: "API_KEY",
 				ProfileID: store.DefaultProfileID,
-				SecretRef: vault.ExtensionProfileSecretRef("kit", store.DefaultProfileID, "", "API_KEY"),
+				SecretRef: ref,
 				Kind:      extensionpkg.ExtensionEnvBindingKind,
 			},
 			{
@@ -761,6 +769,25 @@ func TestExtensionSecretsGarbageCollectionAndStaleProjection(t *testing.T) {
 		}
 		if !slices.Equal(payload.MissingEnv, []string{"PROCESS_MISSING"}) {
 			t.Fatalf("MissingEnv = %#v, want only unbound declared env", payload.MissingEnv)
+		}
+		if err := secretVault.DeleteSecret(t.Context(), ref); err != nil {
+			t.Fatal(err)
+		}
+		payload, err = service.payloadFromExtension(t.Context(), ext, extensionDefaultProfileLens())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(payload.MissingEnv, []string{"API_KEY", "PROCESS_MISSING"}) || len(payload.DaemonEnv) != 0 {
+			t.Fatal("a daemon value masked a missing bound secret")
+		}
+		if secretVault.resolveCallCount() != 0 {
+			t.Fatal("status resolved a secret instead of reading metadata")
+		}
+		secretVault.failMetadataAt = secretVault.metadataCalls + 1
+		_, err = service.payloadFromExtension(t.Context(), ext, extensionDefaultProfileLens())
+		if !errors.Is(err, errInjectedSecretMetadata) ||
+			strings.Contains(err.Error(), errInjectedSecretMetadata.Error()) {
+			t.Fatal("status must preserve a metadata failure without exposing its cause")
 		}
 	})
 }

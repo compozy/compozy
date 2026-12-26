@@ -65,7 +65,7 @@ func (h *RuntimeHarness) stopWithContext(ctx context.Context) error {
 		return err
 	}
 
-	waitErr := h.waitForExit(ctx)
+	waitErr := h.WaitForExit(ctx)
 	if waitErr == nil {
 		return nil
 	}
@@ -125,7 +125,7 @@ func (h *RuntimeHarness) forceKillDaemonProcess() error {
 func (h *RuntimeHarness) waitAfterForceKill(ctx context.Context) error {
 	killCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	killWaitErr := h.waitForExit(killCtx)
+	killWaitErr := h.WaitForExit(killCtx)
 	if killWaitErr == nil {
 		return nil
 	}

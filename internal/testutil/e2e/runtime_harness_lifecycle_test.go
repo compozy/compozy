@@ -221,6 +221,30 @@ func TestInferSSEEventNameRecognizesAdditionalFrameTypes(t *testing.T) {
 func TestRuntimeHarnessStopLifecycle(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should observe the exit after cancellation and retain the result for cleanup", func(t *testing.T) {
+		t.Parallel()
+		waitCh := make(chan error, 1)
+		harness := &RuntimeHarness{waitCh: waitCh}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := harness.WaitForExit(ctx); !errors.Is(err, context.Canceled) {
+			t.Fatalf("WaitForExit() before reaping = %v, want context.Canceled", err)
+		}
+		if exited, err := harness.pollExit(); exited || err != nil {
+			t.Fatalf("canceled wait reported an exit: %v, %v", exited, err)
+		}
+
+		exitErr := errors.New("daemon exited with an error")
+		waitCh <- exitErr
+		close(waitCh)
+		if err := harness.WaitForExit(t.Context()); !errors.Is(err, exitErr) {
+			t.Fatalf("WaitForExit() after reaping = %v, want %v", err, exitErr)
+		}
+		if err := harness.Stop(t.Context()); !errors.Is(err, exitErr) {
+			t.Fatalf("Stop() lost the observed process result: %v", err)
+		}
+	})
+
 	t.Run("Should fall back to interrupt when CLI stop fails", func(t *testing.T) {
 		t.Parallel()
 
@@ -294,8 +318,8 @@ while :; do sleep 1; done
 			}
 			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), time.Second)
 			defer cleanupCancel()
-			if err := harness.waitForExit(cleanupCtx); err != nil {
-				t.Errorf("waitForExit() cleanup error = %v", err)
+			if err := harness.WaitForExit(cleanupCtx); err != nil {
+				t.Errorf("WaitForExit() cleanup error = %v", err)
 			}
 		})
 

@@ -273,7 +273,7 @@ func buildDatabaseSeederBinary(ctx context.Context, outputPath string) error {
 func buildStampedDaemonBinary(ctx context.Context, outputPath string) error {
 	return runCommandInDir(
 		ctx, ".", "go", "build", "-ldflags",
-		"-X github.com/compozy/compozy/internal/version.Version=v0.3.0-beta.1",
+		"-X github.com/compozy/compozy/internal/version.Version=v0.7.9",
 		"-o", outputPath, "./cmd/compozy",
 	)
 }

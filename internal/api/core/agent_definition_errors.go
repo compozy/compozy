@@ -43,7 +43,7 @@ func statusForAgentDefinitionError(err error) int {
 	switch {
 	case errors.Is(err, compozyconfig.ErrAgentKindImmutable):
 		return http.StatusConflict
-	case errors.Is(err, compozyconfig.ErrAgentNameReserved):
+	case errors.Is(err, compozyconfig.ErrAgentNameReserved), errors.Is(err, compozyconfig.ErrAgentMCPRemoval):
 		return http.StatusUnprocessableEntity
 	case errors.Is(err, errAgentDefinitionInvalid),
 		errors.Is(err, errCreateAgentRequestInvalid),

@@ -884,6 +884,21 @@ func TestExtensionEnableOutputUsesTheActionResult(t *testing.T) {
 		}
 	})
 
+	t.Run("Should suggest status when only the daemon supplies an input", func(t *testing.T) {
+		t.Parallel()
+
+		human, err := extensionEnableBundle(&ExtensionEnableRecord{
+			Extension: ExtensionRecord{Name: "alpha", Enabled: true, DaemonEnv: []string{"REGION"}},
+		}).human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(human, "next: compozy extension status alpha") || !strings.Contains(human, "REGION") ||
+			strings.Contains(human, "secrets set") {
+			t.Fatalf("enable human output = %q, want status and the daemon-only name", human)
+		}
+	})
+
 	t.Run("Should omit the automation section for an empty kit", func(t *testing.T) {
 		t.Parallel()
 

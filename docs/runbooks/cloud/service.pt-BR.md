@@ -1,7 +1,4 @@
----
-title: Serviço Compozy Cloud
-description: Login na nuvem, confiança dos dispositivos, vínculos de computadores e eventos de controle para Computadores remotos.
----
+# Operações do Compozy Cloud
 
 O Compozy Cloud coordena as contas e o acesso aos computadores. As sessões dos agentes são executadas nos computadores que as hospedam. Os prompts, arquivos e o tráfego das sessões permanecem nesses computadores e nas rotas entre eles.
 
@@ -66,7 +63,7 @@ O computador de destino verifica a prova `DPoP` do navegador e chama `POST /v1/b
 
 ## Login pelo celular
 
-O [app CompozyOS para celular](/docs/computers/phone-app) entra com PKCE no navegador de autenticação
+O [app CompozyOS para celular](https://compozy.com/pt-BR/docs/computers/phone-app) entra com PKCE no navegador de autenticação
 do sistema. Ele nunca vê um cookie do navegador. Cada login cria um dispositivo novo do tipo
 `mobile`, ligado a uma chave de hardware nova. Um dispositivo `mobile` nunca é administrador e não
 conta para a regra do primeiro administrador.
@@ -233,6 +230,6 @@ Por padrão, o Compozy Pro inclui dez rotas hospedadas. O Cloud reserva uma vaga
 
 Se o operador do serviço remover uma rota hospedada por abuso, o provisionamento retorna `403 hosted_route_taken_down`. Para tratar de uma rota removida, entre em contato pelo e-mail support@compozy.com.
 
-Para comunicar o uso indevido de um endereço `*.compozy.run`, [denuncie o abuso de uma rota hospedada](/abuse).
+Para comunicar o uso indevido de um endereço `*.compozy.run`, [denuncie o abuso de uma rota hospedada](https://compozy.com/pt-BR/abuse).
 
 Consulte o nome do host atribuído na lista de computadores da conta. A conexão de controle envia atualizações `peers` com as outras rotas hospedadas ativas da conta.

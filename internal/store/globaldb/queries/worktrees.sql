@@ -3,14 +3,14 @@ INSERT INTO worktrees (
   profile_id,
   id, workspace_id, name, branch, path, git_dir, state, pending_phase, origin,
   setup_state, setup_error, base_ref, created_branch, run_namespace, created_head,
-  run_id, created_at, updated_at, extension_owner
+  run_id, created_at, updated_at, extension_owner, child_base_mode
 ) VALUES (
   sqlc.arg(profile_id),
   sqlc.arg(id), sqlc.arg(workspace_id), sqlc.arg(name), sqlc.arg(branch), sqlc.arg(path),
   sqlc.arg(git_dir), sqlc.arg(state), sqlc.arg(pending_phase), sqlc.arg(origin),
   sqlc.arg(setup_state), sqlc.arg(setup_error), sqlc.arg(base_ref), sqlc.arg(created_branch),
   sqlc.arg(run_namespace), sqlc.arg(created_head), sqlc.arg(run_id), sqlc.arg(created_at),
-  sqlc.arg(updated_at), sqlc.arg(extension_owner)
+  sqlc.arg(updated_at), sqlc.arg(extension_owner), sqlc.arg(child_base_mode)
 );
 
 -- name: GetWorktreeByName :one
@@ -71,6 +71,23 @@ WHERE worktrees.workspace_id = sqlc.arg(workspace_id) AND worktrees.id = sqlc.ar
   AND worktrees.run_id = sqlc.arg(run_id) AND worktrees.origin = 'per_run' AND worktrees.state IN ('pending', 'ready')
   AND EXISTS (SELECT 1 FROM sessions WHERE sessions.workspace_id = worktrees.workspace_id
     AND sessions.worktree_id = worktrees.id);
+
+-- name: RestartChildWorktree :execrows
+UPDATE worktrees SET
+  state = 'pending', pending_phase = '', git_dir = '',
+  setup_state = 'none', setup_error = '', create_error = '',
+  created_at = sqlc.arg(restarted_at), updated_at = sqlc.arg(restarted_at)
+WHERE workspace_id = sqlc.arg(workspace_id)
+  AND id = sqlc.arg(worktree_id)
+  AND profile_id = sqlc.arg(profile_id)
+  AND extension_owner = sqlc.arg(extension_owner)
+  AND origin = 'manual' AND created_branch = 1
+  AND name = sqlc.arg(name) AND branch = sqlc.arg(branch) AND path = sqlc.arg(path)
+  AND base_ref = sqlc.arg(base_ref) AND created_head = sqlc.arg(created_head)
+  AND child_base_mode = sqlc.arg(child_base_mode)
+  AND created_at = sqlc.arg(created_at)
+  AND state = sqlc.arg(expected_state) AND state IN ('failed', 'pending')
+  AND create_rollback_error = '';
 
 -- name: UpdatePendingWorktree :execrows
 UPDATE worktrees SET

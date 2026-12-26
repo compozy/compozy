@@ -14,6 +14,12 @@ Canonical QA tree for Compozy. Owned by the `qa-report` (planning) + `qa-executi
 - `automation-backlog/<slug>.md` — one conflict-resistant automation intent per file.
 - `templates/` — project copies of scenario, bug, charter, and report templates.
 
+## Update a bug when the code changes
+
+When a pull request fixes a bug, update the bug file in the same commit.
+Use `fixed` for a code correction. Use `obsolete` when a release removed the affected feature. Add the commit ID when available.
+Keep the original evidence. Change the scenario verdict only after a new run of the affected journey.
+
 ## Area codes (scenario id prefixes)
 
 | Code | Area |
