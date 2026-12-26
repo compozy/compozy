@@ -961,33 +961,36 @@ env = { REGION = "region", ZONE = "zone" }
 		{"default", nil, []string{"UNBOUND_TOKEN"}},
 		{"work", []string{"--profile", "work"}, []string{"REGION", "UNBOUND_TOKEN", "ZONE"}},
 	} {
-		args := append([]string{"extension", "list", "-o", "json"}, tc.flags...)
-		stdout, stderr, err := executeRootCommand(t, deps, args...)
-		if err != nil {
-			t.Fatalf("list for %s failed: %v", tc.profile, err)
-		}
-		for _, private := range []string{"shell-private-value", "stored-private-value", "vault:"} {
-			if strings.Contains(stdout+stderr, private) {
-				t.Fatal("extension list exposed an input value or Vault reference")
+		t.Run("Should list daemon-only names for the "+tc.profile+" profile", func(t *testing.T) {
+			// The profiles share one offline registry and its exclusive home lock.
+			args := append([]string{"extension", "list", "-o", "json"}, tc.flags...)
+			stdout, stderr, err := executeRootCommand(t, deps, args...)
+			if err != nil {
+				t.Fatalf("list for %s failed: %v", tc.profile, err)
 			}
-		}
-		var items []ExtensionRecord
-		if err := json.Unmarshal([]byte(stdout), &items); err != nil {
-			t.Fatalf("decode extension list: %v", err)
-		}
-		if len(items) != 1 || items[0].Name != name || items[0].Profile != tc.profile ||
-			items[0].Enabled != (tc.profile == "default") {
-			t.Fatalf("expected one extension with the selected profile and enablement for %s", tc.profile)
-		}
-		if got := items[0]; !slices.Equal(got.DaemonEnv, tc.want) || len(got.MissingEnv) != 0 {
-			t.Fatalf(
-				"%s daemon_env = %q, want %q, missing_env = %q, want none",
-				tc.profile,
-				got.DaemonEnv,
-				tc.want,
-				got.MissingEnv,
-			)
-		}
+			for _, private := range []string{"shell-private-value", "stored-private-value", "vault:"} {
+				if strings.Contains(stdout+stderr, private) {
+					t.Fatal("extension list exposed an input value or Vault reference")
+				}
+			}
+			var items []ExtensionRecord
+			if err := json.Unmarshal([]byte(stdout), &items); err != nil {
+				t.Fatalf("decode extension list: %v", err)
+			}
+			if len(items) != 1 || items[0].Name != name || items[0].Profile != tc.profile ||
+				items[0].Enabled != (tc.profile == "default") {
+				t.Fatalf("expected one extension with the selected profile and enablement for %s", tc.profile)
+			}
+			if got := items[0]; !slices.Equal(got.DaemonEnv, tc.want) || len(got.MissingEnv) != 0 {
+				t.Fatalf(
+					"%s daemon_env = %q, want %q, missing_env = %q, want none",
+					tc.profile,
+					got.DaemonEnv,
+					tc.want,
+					got.MissingEnv,
+				)
+			}
+		})
 	}
 }
 
