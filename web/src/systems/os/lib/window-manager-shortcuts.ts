@@ -264,7 +264,8 @@ export function isShortcutOverrideActionId(value: string, knownIds: ReadonlySet<
 export function shortcutBindingProblem(
   actionId: string,
   binding: ShortcutBinding,
-  locale: Locale = getLocale()
+  locale: Locale = getLocale(),
+  stored = false
 ): string | null {
   if (binding.length === 0 || (binding.length === 1 && binding[0]?.trim() === "")) return null;
   const family = SHORTCUT_RANGE_FAMILIES.find(candidate => candidate.action === actionId);
@@ -286,7 +287,7 @@ export function shortcutBindingProblem(
     }
     if (range !== null)
       return m.shell_commands_range_bindings_are_valid_only_for_indexed_shortcut({}, { locale });
-    if (parseShortcutChord(shortcutCode(member)) === null) {
+    if (parseShortcutChord(stored ? shortcutCode(member) : member) === null) {
       return m.shell_commands_shortcut_must_contain_modifiers_plus_one_keyboard_event(
         {},
         { locale }

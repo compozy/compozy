@@ -160,6 +160,14 @@ describe("window-manager settings API adapter", () => {
     expect(section.config.effectiveShortcuts["layout.undo"]).toEqual(["meta+KeyZ", "meta+KeyQ"]);
   });
 
+  it("Should refuse layout markers in the daemon defaults and the effective keymap", () => {
+    for (const field of ["defaults", "effective_shortcuts"] as const) {
+      const wire = sectionWire();
+      wire[field]["layout.undo"] = ["layout:meta+KeyZ"];
+      expect(() => parseSettingsWindowManagerSection(wire)).toThrow(ZodError);
+    }
+  });
+
   it("Should encode trimmed workspace and client on the query [RA0252]", async () => {
     const wire = sectionWire();
     apiClient.GET.mockResolvedValue({

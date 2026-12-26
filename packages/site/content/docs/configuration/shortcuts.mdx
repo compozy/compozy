@@ -62,6 +62,9 @@ On the Settings API, send `Accept: application/json; shortcuts=layout-v1` on GET
 The daemon returns that content type when it supports the format.
 The `effective_shortcuts` map always contains plain codes.
 
+The v0.8.19 daemon cannot read a `layout:` prefix in `config.toml`.
+Before a [rollback](/docs/operations/upgrade-and-rollback), restore the earlier user and project configuration files from your backup.
+
 ### Examples
 
 ```toml

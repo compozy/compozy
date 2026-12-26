@@ -60,6 +60,9 @@ Na API de configurações, envie `Accept: application/json; shortcuts=layout-v1`
 O daemon retorna esse tipo de conteúdo quando aceita o formato.
 O mapa `effective_shortcuts` sempre contém códigos sem prefixo.
 
+O daemon da v0.8.19 não aceita o prefixo `layout:` em `config.toml`.
+Antes de [voltar à versão anterior](/docs/operations/upgrade-and-rollback), restaure as configurações do usuário e do projeto a partir do backup.
+
 ### Exemplos
 
 ```toml
