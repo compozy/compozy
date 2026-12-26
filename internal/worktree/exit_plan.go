@@ -116,6 +116,7 @@ func (s *Service) exitPlan(ctx context.Context, workspaceID, id string, action b
 	plan.Actions = buildExitActions(
 		status, forge, forgeStatus, baseAhead, len(remoteURLs) > 0, plan.BrowserURL, paused,
 	)
+	s.guardForkPushActions(ctx, item.Path, plan)
 	plan.Primary = selectExitPrimary(plan.Actions, status)
 	plan.Cleanup = s.exitCleanupEvidence(ctx, *item, nil)
 	return plan, nil

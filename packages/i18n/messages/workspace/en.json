@@ -2,6 +2,8 @@
     "workspace_worktree_branch_mismatch": "Switch to the registered worktree branch before continuing.",
     "workspace_worktree_base_unavailable": "Cannot compare branches. Fetch the pull request base and try again.",
     "workspace_worktree_push_head_changed": "HEAD changed during the push. Check the remote branch.",
+    "workspace_worktree_fork_destination": "Set one push URL for origin that points to the planned repository fork.",
+    "workspace_worktree_fork_receipt": "Git did not confirm the push destination. Check the branch in the repository fork.",
     "workspace_failed_to_fetch_workspaces": "Failed to fetch projects",
     "workspace_failed_to_fetch_workspace": "Failed to fetch project",
     "workspace_failed_to_delete_workspace": "Failed to delete project",

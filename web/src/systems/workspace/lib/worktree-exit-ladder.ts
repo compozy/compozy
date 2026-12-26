@@ -76,6 +76,10 @@ export function worktreeExitReason(reason: string | undefined, locale: Locale): 
       return workspace.workspace_worktree_base_unavailable({}, { locale });
     case "HEAD changed during the push. Check the remote branch.":
       return workspace.workspace_worktree_push_head_changed({}, { locale });
+    case "Set one push URL for origin that points to the planned repository fork.":
+      return workspace.workspace_worktree_fork_destination({}, { locale });
+    case "Git did not confirm the push destination. Check the branch in the repository fork.":
+      return workspace.workspace_worktree_fork_receipt({}, { locale });
     default:
       return reason;
   }

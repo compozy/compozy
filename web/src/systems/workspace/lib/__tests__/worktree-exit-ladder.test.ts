@@ -93,6 +93,13 @@ describe("toWorktreeExitLadder", () => {
     expect(
       worktreeExitReason("HEAD changed during the push. Check the remote branch.", "pt-BR")
     ).toContain("branch remota");
+    const destination = "Set one push URL for origin that points to the planned repository fork.";
+    const receipt =
+      "Git did not confirm the push destination. Check the branch in the repository fork.";
+    expect(worktreeExitReason(destination, "en")).toBe(destination);
+    expect(worktreeExitReason(destination, "pt-BR")).toContain("uma única URL de push");
+    expect(worktreeExitReason(receipt, "en")).toBe(receipt);
+    expect(worktreeExitReason(receipt, "pt-BR")).toContain("não confirmou o destino do push");
     expect(worktreeExitReason("remote: hook declined", "pt-BR")).toBe("remote: hook declined");
   });
 

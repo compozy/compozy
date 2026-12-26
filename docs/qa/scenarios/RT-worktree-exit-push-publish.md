@@ -36,3 +36,15 @@ Git command works. The 15-minute limit of one Git command has unit coverage in `
 5. Return to the registered branch. Verify that a new plan permits publication.
 6. Change HEAD during a push in a test repository. Verify that the result omits the pushed SHA.
 7. Check the guidance in English and Brazilian Portuguese. Inspect the remote before another attempt.
+
+## Check the fork destination
+
+1. Use a local Git fixture with a fork at `origin` and a separate parent repository.
+2. Set the push URL of `origin` to the parent. Verify that the plan blocks Push and Commit & push.
+3. Verify that Commit remains available for local changes. Repeat with `pushInsteadOf` and multiple push URLs.
+4. Set one SSH push URL for the same fork as the HTTPS fetch URL. Verify that the plan permits publication.
+5. In the Git fixture, change the destination after planning. Verify that Git receives no push command.
+6. Simulate a successful push with a different destination or branch in the Git report.
+7. Verify that the result reports failure and omits the SHA and upstream. Check both languages.
+
+`TestWorktreeLifecycleIntegration` reads local Git configuration. `TestExitActions` simulates publication and checks the Git report.

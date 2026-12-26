@@ -276,7 +276,7 @@ func (s *Service) runExitSequence(
 		case ExitPhaseCommit:
 			step, err = s.runExitCommit(ctx, operation, request.Action, item, plan.CommitScope, request.Message)
 		case ExitPhasePush:
-			step, err = s.runExitPush(ctx, operation, request.Action, item, plan.baseRemote != "")
+			step, err = s.runExitPush(ctx, operation, request.Action, item, plan)
 		case ExitPhasePR:
 			step, err = s.runExitPR(ctx, item, plan, request)
 		}

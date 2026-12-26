@@ -450,6 +450,67 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("Should block only publication when Git resolves a different fork push URL", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		root, ctx := f.workspace.Root, t.Context()
+		f.git(root, "remote", "add", "origin", "https://github.com/alice/renamed.git")
+		f.git(root, "remote", "add", "source", "https://github.com/acme/repo.git")
+		f.git(root, "update-ref", "refs/remotes/source/main", "HEAD")
+		f.git(root, "config", "url.https://github.com/other/.pushInsteadOf", "https://github.com/alice/")
+		item, err := f.service.Create(ctx, f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "Feature", Branch: "feature", BaseRef: "HEAD",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		WithForge(&recordingExitForge{capabilities: &ForgeCapabilities{
+			Provider: "github", DefaultBranch: "main", HeadOwner: "alice", BaseRepository: "acme/repo",
+		}})(f.service)
+		readPlan := func() *ExitPlan {
+			t.Helper()
+			plan, err := f.service.PrepareExitPlan(ctx, f.workspace.ID, item.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return plan
+		}
+		if row := exitActionRow(
+			t,
+			readPlan().Actions,
+			ExitActionPush,
+		); row.Enabled ||
+			row.BlockedReason != reasonForkDestination {
+			t.Fatalf("pushInsteadOf destination = %#v", row)
+		}
+		if err := os.WriteFile(filepath.Join(item.Path, "work.txt"), []byte("work\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		dirty := readPlan()
+		if row := exitActionRow(
+			t,
+			dirty.Actions,
+			ExitActionCommitPush,
+		); row.Enabled ||
+			row.BlockedReason != reasonForkDestination ||
+			!exitActionRow(t, dirty.Actions, ExitActionCommit).Enabled {
+			t.Fatalf("commit choices = %#v", dirty.Actions)
+		}
+		f.git(root, "config", "remote.origin.pushurl", "git@github.com:alice/renamed.git")
+		if row := exitActionRow(t, readPlan().Actions, ExitActionCommitPush); !row.Enabled {
+			t.Fatalf("matching SSH destination = %#v", row)
+		}
+		f.git(root, "config", "--add", "remote.origin.pushurl", "https://github.com/acme/repo.git")
+		if row := exitActionRow(
+			t,
+			readPlan().Actions,
+			ExitActionCommitPush,
+		); row.Enabled ||
+			row.BlockedReason != reasonForkDestination {
+			t.Fatalf("multiple push URLs = %#v", row)
+		}
+	})
+
 	t.Run("Should compare the fork against the selected Git parent and read its PR templates", func(t *testing.T) {
 		t.Parallel()
 		f := newRealGitFixture(t)
@@ -1728,7 +1789,7 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 			}
 			f.git(item.Path, "add", "work.txt")
 			f.git(item.Path, "commit", "-m", testCase.name)
-			step, err := f.service.runExitPush(t.Context(), ExitOperation{}, ExitActionPush, *item, false)
+			step, err := f.service.runExitPush(t.Context(), ExitOperation{}, ExitActionPush, *item, &ExitPlan{})
 			if err != nil || step.Upstream != "origin/"+item.Branch {
 				t.Fatalf("%s push = %#v, %v, want the published branch", testCase.name, step, err)
 			}

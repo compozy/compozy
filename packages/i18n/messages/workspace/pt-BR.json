@@ -2,6 +2,8 @@
     "workspace_worktree_branch_mismatch": "Volte para a branch registrada da worktree antes de continuar.",
     "workspace_worktree_base_unavailable": "Não foi possível comparar as branches. Faça fetch da base do PR e tente novamente.",
     "workspace_worktree_push_head_changed": "O HEAD mudou durante o push. Verifique a branch remota.",
+    "workspace_worktree_fork_destination": "Configure uma única URL de push para origin que aponte para o fork do repositório definido no plano.",
+    "workspace_worktree_fork_receipt": "O Git não confirmou o destino do push. Verifique a branch no fork do repositório.",
     "workspace_failed_to_fetch_workspaces": "Não foi possível carregar os projetos",
     "workspace_failed_to_fetch_workspace": "Não foi possível carregar o projeto",
     "workspace_failed_to_delete_workspace": "Não foi possível excluir o projeto",
