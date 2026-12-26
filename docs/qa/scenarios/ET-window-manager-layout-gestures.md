@@ -107,3 +107,14 @@ Fixture teardown completed successfully. Linux and Electron were not run locally
 qa-impact: 2026-09-30 shell-rail polish E2E triage — a side or corner snap now stores the exact zone fraction (one-half is 0.5) instead of normalizing the preview's whole-pixel edge, which drifted to 0.50036 on the odd-width desk the new 1px desk hairline produces. No visible change beyond sub-pixel; flag only, E2E-026/027/029 cover it.
 
 qa-impact: 2026-11-13 window-tabs-split S10. Snap bands, corner targets, repeated side snapping, center swaps and deck grouping are gone; the scenario now owns split by drag and by menu. Walk: Preconditions: an isolated lab from `eng-qa-bootstrap` running this build, one workspace open in the Web shell. Open three tabs A, B, C. (1) Drag C left along the bar between A and B: a marker shows the slot, nothing activates, release reorders. (2) With A active, drag B down into the content: past about 24px under the bar, the left or right half of A nearest the pointer tints with an edge line; drop on the right: one tab holds A|B. (3) Drag C down to within 24px of the bottom edge of the content: the target is the full width; drop: B and A sit above C across the full width. (4) Drag A's header onto C's right half: A moves there. (5) Start a drag and press Escape: order and active tab are as before. (6) Right-click a single tab › Split with ▸ › another tab: same result as a drag. (7) Narrow the window until a split cannot fit: drop targets that would squeeze a window below its minimum are not offered. ⌘Z after each landed drop undoes it. Check `compozy layout get` after (2): one tab with a horizontal split of two leaves.
+
+### Compact split switcher
+
+1. Put a terminal between two sessions with long names in a split.
+2. At 320 px, swipe the switcher to each end. Tap each button and check the visible window.
+3. Use Tab and Shift+Tab to reach each button. Check that the entire focused button stays inside the switcher.
+4. Press Enter. Check that the selected window appears and the previous window disappears.
+5. Confirm that a screen reader announces each full name, including names that end with an ellipsis on screen.
+6. Widen the pane until the buttons fit. Check that the group stays centered while the split remains collapsed.
+
+Repeat in light and dark themes.

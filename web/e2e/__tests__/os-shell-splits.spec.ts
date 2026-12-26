@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
   menubarCommandItem,
   openAppWindow as openDockApp,
@@ -11,6 +11,7 @@ import {
   desktopTabIds,
   nodeWindowIds,
   openFixtureWindows,
+  openSessionWindowInAuthority,
   osShellRuntimeOptions,
   resizeSplitOf,
   showTab,
@@ -23,6 +24,7 @@ import {
 import {
   barTabIds,
   boxCenter,
+  createNamedSession,
   focusWindow,
   movePointer,
   openMenu,
@@ -128,6 +130,71 @@ test("E2E-011: a compact viewport shows one split member at a time and keeps its
   await appPage.setViewportSize({ width: 1280, height: 720 });
   await expect(members).toHaveCount(2);
   await expect(appPage.getByLabel("Windows in this split")).toHaveCount(0);
+});
+
+test.describe("Compact split switcher", () => {
+  test.use({ hasTouch: true });
+
+  test("keeps both ends of a long split reachable by touch and keyboard", async ({
+    appPage,
+    runtime,
+  }) => {
+    const { id } = await prepareShell(appPage, runtime);
+    const start = "Pick the Pix QR layout for small screens";
+    const end = "Review the checkout confirmation on a mobile device";
+    const firstID = await openSessionWindowInAuthority(
+      runtime,
+      id,
+      await createNamedSession(runtime, id, start)
+    );
+    const [terminalID] = await openFixtureWindows(runtime, id, ["terminal"]);
+    if (!terminalID) throw new Error("The split needs a terminal.");
+    const lastID = await openSessionWindowInAuthority(
+      runtime,
+      id,
+      await createNamedSession(runtime, id, end)
+    );
+    await arrangeSplitFromCLI(runtime, id, "desktop-default", [firstID, terminalID, lastID]);
+    await showTab(appPage, runtime, id, firstID);
+    await appPage.setViewportSize({ width: 320, height: 800 });
+
+    const shell = osShellSelectors(appPage);
+    const rail = appPage.locator('[data-slot="os-split-member-switcher"]');
+    const group = rail.getByRole("group", { name: "Windows in this split" });
+    const first = group.getByRole("button", { name: start, exact: true });
+    const last = group.getByRole("button", { name: end, exact: true });
+    async function expectInsideRail(button: Locator) {
+      const bounds = await requiredBox(rail);
+      const item = await requiredBox(button);
+      expect(item.x).toBeGreaterThanOrEqual(bounds.x);
+      expect(item.x + item.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+      expect(item.y).toBeGreaterThanOrEqual(bounds.y);
+      expect(item.y + item.height).toBeLessThanOrEqual(bounds.y + bounds.height);
+    }
+
+    await expect(last).toBeAttached();
+    await expect.poll(() => rail.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+    await first.tap();
+    await expect(shell.window(firstID)).toBeVisible();
+    await expect(first).toHaveAttribute("aria-pressed", "true");
+    await expectInsideRail(first);
+
+    await first.press("Tab");
+    const middle = group.getByRole("button").nth(1);
+    await expect(middle).toBeFocused();
+    await expectInsideRail(middle);
+    await appPage.keyboard.press("Tab");
+    await expect(last).toBeFocused();
+    await expectInsideRail(last);
+    await appPage.keyboard.press("Enter");
+    await expect(shell.window(lastID)).toBeVisible();
+    await expect(shell.window(firstID)).toBeHidden();
+    await expect(last).toHaveAttribute("aria-pressed", "true");
+
+    await first.tap();
+    await expect(shell.window(firstID)).toBeVisible();
+    await expectInsideRail(first);
+  });
 });
 
 // Invariant: dragging a tab along the bar reorders it within its range and the order persists;
