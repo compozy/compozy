@@ -3012,6 +3012,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		}
 		// #1845 S7: the experimental dependency guard adds force, dependents and unmet_dependencies.
 		addExtensionDependencyGuardFields(t, baseline, current, newComponents)
+		addAgentExtensionAndForgeFields(t, baseline)
 		// #2154 & #2135: daemon status/identity add optional os; settings endpoints and error payloads
 		// add optional revision, expected_revision, and current_revision.
 		addDaemonOSAndSettingsRevisionSchemas(t, baseline, newComponents)
@@ -4798,7 +4799,12 @@ func addSessionsKanbanSchemas(t *testing.T, baseline map[string]any) {
 			"type":"object", "required":["cause","observed_at","stale","state"],
 			"properties": {
 				"state":{"type":"string","enum":["ok","pending","error","incomplete"]},
-				"cause":{"type":"string"},"observed_at":{"type":"string","format":"date-time","nullable":true},
+				"cause":{"type":"string","enum":[
+					"rate_limited","access_denied","sso_required","repository_not_found","credential_expired",
+					"unsupported_remote","credential_absent","","provider_disabled","provider_failed",
+					"pr_identity_changed","repository_changed"
+				]},
+				"observed_at":{"type":"string","format":"date-time","nullable":true},
 				"stale":{"type":"boolean"},
 				"retry_after":{"type":"string","format":"date-time","nullable":true}
 			}
@@ -7684,6 +7690,46 @@ func addExtensionDependencyFields(baseline map[string]any, components map[string
 		}
 	}
 	return matched
+}
+
+// Keep each new field optional. Declare the expected types independently of the generated components.
+func addAgentExtensionAndForgeFields(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	text := map[string]any{"type": "string"}
+	names := map[string]any{"type": "array", "items": text}
+	for _, field := range []struct {
+		name      string
+		signature []string
+		schema    map[string]any
+	}{
+		{
+			"can_remove_mcp_servers", []string{"definition_digest", "prompt", "mcp_servers"},
+			map[string]any{"type": "boolean"},
+		},
+		{"daemon_env", []string{"missing_env", "consecutive_failures", "restart_backoff_ms"}, names},
+		{"asset", []string{"installed_from", "archive_digest_sha256", "resolved_ref"}, text},
+	} {
+		expected := map[string]any{field.name: field.schema}
+		if addSchemaPropertiesBySignature(baseline, field.signature, 0, []string{field.name}, expected, nil) == 0 {
+			t.Fatalf("no historical response schemas for %s", field.name)
+		}
+	}
+
+	request := func(path, method string) map[string]any {
+		t.Helper()
+		return nodeAt(t, baseline, "paths", path, method, "requestBody",
+			"content", "application/json", "schema", "properties")
+	}
+	for _, agent := range []map[string]any{request("/api/agents", "post"), request("/api/agents/{name}", "put")} {
+		nodeAt(t, agent, "agent", "properties")["remove_mcp_servers"] = names
+	}
+	request("/api/extensions/{name}", "put")["asset"] = text
+	request("/api/extensions/update", "post")["asset"] = text
+
+	forge := nodeAt(t, baseline, "paths", "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/exit",
+		"get", "responses", "200", "content", "application/json", "schema", "properties", "forge", "properties")
+	forge["base_repository"] = text
+	forge["head_owner"] = text
 }
 
 // addExtensionDependencyGuardFields approves the experimental dependency guard: operation errors gain dependents,
