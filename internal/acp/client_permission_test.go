@@ -840,6 +840,7 @@ func TestHomeRootEditPermissions(t *testing.T) {
 				{"project/.env", "environment", true},
 				{".cargo/sub/../credentials", "cargo", true},
 				{"notes", "text", false},
+				{".gitignore", "ignore", false},
 			} {
 				path := tc.path
 				link := path
@@ -910,11 +911,22 @@ func TestHomeRootEditPermissions(t *testing.T) {
 				".zshenv",
 				".profile",
 				".gitconfig",
+				"repo/.git/config",
+				"repo/.git/config.worktree",
+				"repo/.git/hooks/pre-commit",
+				"worktree/.git",
+				"dotfiles/autostart/job",
 				"Library/LaunchAgents/job",
 				".config/systemd/user/job",
 				".config/autostart/job",
 				"custom/compozy.db",
 				".compozy/config.toml",
+			}
+			if err := os.Mkdir(filepath.Join(home, "dotfiles"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(home, "dotfiles"), filepath.Join(home, ".config")); err != nil {
+				t.Fatal(err)
 			}
 			if err := os.Mkdir(filepath.Join(home, ".ssh"), 0o700); err != nil {
 				t.Fatal(err)

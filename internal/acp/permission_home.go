@@ -29,7 +29,7 @@ func (p permissionPolicy) sensitiveHomeEdit(requestPath, resolved string) bool {
 	// A credential name can link to an ordinary file, and an ordinary name can link to a credential.
 	requested := p.absoluteRequestPath(requestPath)
 	if (isWithinRoot(p.homeRoot, requested) || isWithinRoot(p.homeRoot, resolved)) &&
-		(fileutil.Sensitive(requested) || fileutil.Sensitive(resolved)) {
+		(sensitiveHomePath(requested) || sensitiveHomePath(resolved)) {
 		return true
 	}
 	if home, err := compozyconfig.ResolveHomePaths(); err == nil &&
@@ -44,13 +44,22 @@ func (p permissionPolicy) sensitiveHomeEdit(requestPath, resolved string) bool {
 	return false
 }
 
+func sensitiveHomePath(path string) bool {
+	// Worktrees use a .git file. Other repositories keep config and hooks inside .git.
+	return fileutil.Sensitive(path) || strings.Contains(strings.ToLower(filepath.ToSlash(path))+"/", "/.git/")
+}
+
 func containsHomeLocation(location, requested, resolved string) bool {
 	root := strings.ToLower(location)
 	if isWithinRoot(root, strings.ToLower(requested)) || isWithinRoot(root, strings.ToLower(resolved)) {
 		return true
 	}
-	canonical, err := filepath.EvalSymlinks(location)
-	return err == nil && isWithinRoot(strings.ToLower(canonical), strings.ToLower(resolved))
+	canonical, _, err := resolveExistingAwarePath(location)
+	if err != nil {
+		return false
+	}
+	root = strings.ToLower(canonical)
+	return isWithinRoot(root, strings.ToLower(requested)) || isWithinRoot(root, strings.ToLower(resolved))
 }
 
 func (p permissionPolicy) providerMode(
