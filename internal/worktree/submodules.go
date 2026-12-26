@@ -97,7 +97,7 @@ func (s *Service) confirmCleanSubmodules(ctx context.Context, item Worktree, mod
 	}
 	// validateRemovalIdentity has just matched this linked checkout's absolute
 	// Git directory to its backlink. The shared common directory is unrelated.
-	repositories, err := retainedModuleRepositories(item.GitDir)
+	repositories, err := retainedModuleRepositories(ctx, item.GitDir)
 	if err != nil {
 		return false, errors.Join(ErrSafetyCheckFailed, err)
 	}
@@ -160,17 +160,22 @@ func (s *Service) checkSubmoduleHistory(ctx context.Context, root, gitDir string
 // Git retains repositories under modules/<name> after deinitialization.
 // Names can contain path separators and need not match the checkout paths.
 // Descend into nested module stores, never into object or reference trees.
-func retainedModuleRepositories(gitDir string) (map[string]struct{}, error) {
+func retainedModuleRepositories(
+	ctx context.Context, gitDir string,
+) (repositories map[string]struct{}, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	admin, err := os.OpenRoot(gitDir)
 	if err != nil {
 		return nil, err
 	}
-	defer admin.Close()
-	repositories := make(map[string]struct{})
+	defer func() { err = errors.Join(err, admin.Close()) }()
+	repositories = make(map[string]struct{})
 	directories := []string{submoduleStoreDir}
 	for index := 0; index < len(directories); index++ {
 		dir := directories[index]
-		entries, err := moduleStoreEntries(admin, dir)
+		entries, err := moduleStoreEntries(ctx, admin, dir)
 		if err != nil {
 			return nil, err
 		}
@@ -197,7 +202,10 @@ func retainedModuleRepositories(gitDir string) (map[string]struct{}, error) {
 	return repositories, nil
 }
 
-func moduleStoreEntries(admin *os.Root, dir string) ([]fs.DirEntry, error) {
+func moduleStoreEntries(ctx context.Context, admin *os.Root, dir string) ([]fs.DirEntry, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	info, err := admin.Lstat(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -213,13 +221,12 @@ func moduleStoreEntries(admin *os.Root, dir string) ([]fs.DirEntry, error) {
 
 // The index identifies Git links independently of submodule names, ignore
 // rules and activation settings. Missing and empty folders have no checkout.
-func (s *Service) populatedGitlinks(ctx context.Context, checkout string) ([]string, error) {
+func (s *Service) populatedGitlinks(ctx context.Context, checkout string) (children []string, err error) {
 	root, err := os.OpenRoot(checkout)
 	if err != nil {
 		return nil, err
 	}
-	defer root.Close()
-	var children []string
+	defer func() { err = errors.Join(err, root.Close()) }()
 	visit := func(record []byte) error {
 		if !bytes.HasPrefix(record, []byte(gitModeLink+" ")) {
 			return nil

@@ -174,19 +174,24 @@ func TestServiceStatus(t *testing.T) {
 		}
 	})
 
-	t.Run("Should reject incomplete records after valid status headers", func(t *testing.T) {
-		t.Parallel()
-		for _, tail := range []string{"? incomplete", "2 R. N... new.txt\x00"} {
+	for _, tc := range []struct {
+		name, tail, diagnostic string
+	}{
+		{"Should reject an incomplete status record", "? incomplete", "incomplete Git record"},
+		{"Should reject a rename without its source", "2 R. N... new.txt\x00", "missing rename source"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			runner := &recordingGitRunner{responses: []gitResponse{{
-				stdout: []byte("# branch.oid abc\x00# branch.head topic\x00? valid.txt\x00" + tail),
+				stdout: []byte("# branch.oid abc\x00# branch.head topic\x00? valid.txt\x00" + tc.tail),
 			}}}
 			service := NewService(newMemoryWorktreeStore(), runner)
 			status := service.collectStatus(t.Context(), statusTestWorktree())
-			if status.ReadError == "" || status.DirtyFiles != nil || status.Branch != nil {
-				t.Fatalf("incomplete status %q = %#v", tail, status)
+			if !strings.Contains(status.ReadError, tc.diagnostic) || status.DirtyFiles != nil || status.Branch != nil {
+				t.Fatalf("incomplete status %q = %#v, want %q and no counts or branch", tc.tail, status, tc.diagnostic)
 			}
-		}
-	})
+		})
+	}
 
 	t.Run("Should map malformed porcelain into read_error instead of returning a parser failure", func(t *testing.T) {
 		t.Parallel()
