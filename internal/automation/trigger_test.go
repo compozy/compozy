@@ -10,10 +10,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/session"
+	storepkg "github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
@@ -24,18 +26,33 @@ func (s testStringer) String() string {
 	return string(s)
 }
 
+type contendedEventRunStore struct {
+	*memoryRunStore
+	first sync.Once
+}
+
+func (s *contendedEventRunStore) ReserveRun(
+	ctx context.Context, reservation RunReservation,
+) (RunReservationResult, error) {
+	var err error
+	s.first.Do(func() {
+		err = &storepkg.WriteContentionError{
+			Operation: "reserve automation run", Phase: "begin", Attempts: 3, Err: errors.New("database is locked"),
+		}
+	})
+	if err != nil {
+		return RunReservationResult{}, err
+	}
+	return s.memoryRunStore.ReserveRun(ctx, reservation)
+}
+
 func TestTriggerEngineEventQueue(t *testing.T) {
 	t.Parallel()
-	t.Run("Should keep a bounded FIFO for each trigger when execution slots are full", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t)
-		runs := newMemoryRunStore()
-		creator := newRecordingSessionCreator()
-		dispatcher := newTestDispatcher(t, creator, runs, WithDispatcherMaxConcurrent(1))
+	newEngine := func(t *testing.T, ctx context.Context, dispatcher *Dispatcher) *TriggerEngine {
+		t.Helper()
 		engine := newTestTriggerEngine(t, dispatcher)
-		var workers sync.WaitGroup
 		engine.events = &eventAdmission{
-			ctx: ctx, workers: &workers, engine: engine, dispatcher: dispatcher,
+			ctx: ctx, workers: new(sync.WaitGroup), engine: engine, dispatcher: dispatcher,
 			queues: make(map[string]*triggerQueue),
 		}
 		trigger := testEventTrigger(AutomationScopeGlobal, "review", "", sessionEventCreated)
@@ -43,6 +60,71 @@ func TestTriggerEngineEventQueue(t *testing.T) {
 		if err := engine.Register(TriggerRegistration{Trigger: trigger}); err != nil {
 			t.Fatal(err)
 		}
+		return engine
+	}
+
+	for _, tc := range []struct {
+		name     string
+		shutdown bool
+	}{
+		{name: "Should reserve a pending event once after SQLite contention despite a duplicate claim"},
+		{name: "Should retain the pending event on shutdown during SQLite contention", shutdown: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(testutil.Context(t))
+				defer cancel()
+				runs := &contendedEventRunStore{memoryRunStore: newMemoryRunStore()}
+				creator := newRecordingSessionCreator()
+				dispatcher := newTestDispatcher(t, creator, runs)
+				engine := newEngine(t, ctx, dispatcher)
+				result, err := engine.Fire(ctx, ActivationEnvelope{
+					Kind: sessionEventCreated, Scope: AutomationScopeGlobal, Source: ActivationSourceObserver,
+					Data: map[string]any{"session_id": "queued"},
+				})
+				if err != nil || len(result.Runs) != 1 {
+					t.Fatalf("queued event = %+v, error = %v", result, err)
+				}
+				queued := result.Runs[0]
+				synctest.Wait()
+				pending, err := runs.GetRun(ctx, queued.ID)
+				if err != nil || !isPendingEvent(pending) || len(creator.createCalls()) != 0 {
+					t.Fatalf("event during contention = %+v, error = %v", pending, err)
+				}
+				if tc.shutdown {
+					cancel()
+				} else {
+					// A stale recovery claim must lose to the retry of the original reservation.
+					engine.events.start(ctx, queued)
+				}
+				engine.events.workers.Wait()
+				stored := runs.listRuns()
+				if len(stored) != 1 || stored[0].ID != queued.ID {
+					t.Fatalf("stored events = %+v, want only %s", stored, queued.ID)
+				}
+				calls := creator.promptCalls()
+				if tc.shutdown {
+					if !isPendingEvent(stored[0]) || len(calls) != 0 {
+						t.Fatalf("shutdown lost the pending event or ran a turn: %+v, %+v", stored, calls)
+					}
+					return
+				}
+				if stored[0].Status != RunCompleted || stored[0].Metadata[pendingEventKey] != nil ||
+					len(calls) != 1 || calls[0].message != "Handle queued" {
+					t.Fatalf("event after contention = %+v, prompt calls = %+v", stored, calls)
+				}
+			})
+		})
+	}
+
+	t.Run("Should keep a bounded FIFO for each trigger when execution slots are full", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		runs := newMemoryRunStore()
+		creator := newRecordingSessionCreator()
+		dispatcher := newTestDispatcher(t, creator, runs, WithDispatcherMaxConcurrent(1))
+		engine := newEngine(t, ctx, dispatcher)
 		if !dispatcher.tryAcquire() {
 			t.Fatal("could not occupy the dispatch slot")
 		}
@@ -64,7 +146,7 @@ func TestTriggerEngineEventQueue(t *testing.T) {
 			}
 		}
 		dispatcher.release()
-		workers.Wait()
+		engine.events.workers.Wait()
 		calls := creator.promptCalls()
 		if len(calls) != eventQueueLimit {
 			t.Fatalf("prompt calls = %d, want %d", len(calls), eventQueueLimit)

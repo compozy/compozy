@@ -213,8 +213,8 @@ func (q *eventAdmission) run(source context.Context, run Run, release func()) er
 		switch {
 		case errors.Is(err, ErrConcurrencyLimitReached):
 			ready = d.CapacityAvailable()
-		case errors.Is(err, admission.ErrStarting), errors.Is(err, admission.ErrDraining):
-			// The admission checker has no change subscription.
+		case errors.Is(err, admission.ErrStarting), errors.Is(err, admission.ErrDraining), eventReservationBusy(err):
+			// Neither the gate nor SQLite signals readiness. Keep the same pending row and FIFO slot.
 			timer = time.After(time.Second)
 		case errors.Is(err, account.ErrSignInRequired):
 			_, skipErr := d.recordEventSkip(ctx, req, string(SchedulerSkipReasonSignInRequired))
@@ -232,6 +232,11 @@ func (q *eventAdmission) run(source context.Context, run Run, release func()) er
 		}
 	}
 	return ctx.Err()
+}
+
+func eventReservationBusy(err error) bool {
+	_, contended := errors.AsType[*store.WriteContentionError](err)
+	return contended || store.IsSQLiteBusy(err)
 }
 
 func (q *eventAdmission) registration(run Run, envelope ActivationEnvelope) (TriggerRegistration, bool) {
