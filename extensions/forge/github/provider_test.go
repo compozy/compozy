@@ -498,6 +498,66 @@ func TestProvider(t *testing.T) {
 			}
 		})
 	}
+	for _, state := range []string{"empty", "expired", "conflicting"} {
+		t.Run("Should use the selected parent when the target cache is "+state, func(t *testing.T) {
+			t.Parallel()
+			var writes atomic.Int32
+			pull := pullPayload{
+				Number: 7, State: "open", HTMLURL: "https://github.com/acme/repo/pull/7",
+				Head: pullRef{Ref: "topic", SHA: "abc"}, Base: pullRef{Ref: "main"}, Draft: new(false),
+			}
+			provider, closeServer := testProvider(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/repos/acme/repo/pulls" {
+					t.Errorf("unexpected repository: %s", r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				if r.Method == http.MethodGet {
+					if head := r.URL.Query().Get("head"); head != "alice:topic" {
+						t.Errorf("lookup head = %q", head)
+					}
+					if writes.Load() == 0 {
+						writeJSON(t, w, http.StatusOK, []pullPayload{})
+					} else {
+						writeJSON(t, w, http.StatusOK, []pullPayload{pull})
+					}
+					return
+				}
+				var body struct{ Head, Base string }
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil ||
+					r.Method != http.MethodPost || body.Head != "alice:topic" || body.Base != "main" {
+					t.Errorf("creation = %s %+v, %v", r.Method, body, err)
+				}
+				writes.Add(1)
+				writeJSON(t, w, http.StatusCreated, pull)
+			})
+			defer closeServer()
+			parent := []string{"https://github.com/acme/repo"}
+			if state != "empty" {
+				provider.rememberTarget(parent, repository{}, &repositoryPayload{FullName: "other/repo"})
+				if state == "expired" {
+					later := provider.now().Add(defaultTargetCacheLifetime)
+					provider.now = func() time.Time { return later }
+				}
+			}
+			request := extensioncontract.ForgePRCreateRequest{
+				RemoteURLs: parent, Head: "alice:topic", HeadSHA: "abc", Base: "main", Title: "Update",
+			}
+			for _, want := range []string{"created", "opened_existing"} {
+				got, err := provider.CreatePR(t.Context(), request)
+				if err != nil || got.Status != want || got.URL != pull.HTMLURL || got.Number != 7 ||
+					writes.Load() != 1 {
+					t.Fatalf("creation = %+v, error = %v, writes = %d", got, err, writes.Load())
+				}
+			}
+			got, err := provider.Status(t.Context(), extensioncontract.ForgeStatusRequest{
+				RemoteURLs: parent, Branch: request.Head, HeadSHA: request.HeadSHA, Base: request.Base,
+			})
+			if err != nil || got.PRURL != pull.HTMLURL || got.Head != "topic" {
+				t.Fatalf("status = %+v, error = %v", got, err)
+			}
+		})
+	}
 	t.Run("Should refuse redirected writes and reads outside the API origin", func(t *testing.T) {
 		t.Parallel()
 		get := httptest.NewRequestWithContext(

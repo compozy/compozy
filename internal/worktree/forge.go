@@ -34,6 +34,8 @@ type ForgeStatusRequest struct {
 }
 
 type ForgePRRequest struct {
+	// Selection records the provider and repository that supplied the exit plan.
+	Selection   *ForgeCapabilities `json:"-"`
 	WorkspaceID string
 	WorktreeID  string
 	RemoteURLs  []string

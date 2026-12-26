@@ -12,6 +12,7 @@ import (
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 const (
@@ -29,7 +30,7 @@ type ForgeRuntime interface {
 	ForgeStatus(context.Context, extensioncontract.ForgeStatusRequest) (ForgeStatusResult, error)
 	ForgeCreatePR(
 		context.Context,
-		extensioncontract.ForgePRCreateRequest,
+		worktree.ForgePRRequest,
 	) (extensioncontract.ForgePRCreateResponse, error)
 }
 
@@ -185,6 +186,11 @@ func (m *Manager) ForgeStatus(
 		return ForgeStatusResult{}, err
 	}
 	origin := m.forgeQuota.statusOrigin(key, remotes, capabilities, m.now())
+	target, err := forgePullTarget(capabilities, nil, remotes, request.Branch)
+	if err != nil {
+		return ForgeStatusResult{}, err
+	}
+	request.RemoteURLs, request.Branch = target.remotes, target.head
 	var response extensioncontract.ForgeStatusResponse
 	if err := process.Call(
 		ctx,
@@ -212,29 +218,35 @@ func (m *Manager) ForgeStatus(
 	if err := validateForgeStatusResponse(response); err != nil {
 		return ForgeStatusResult{}, fmt.Errorf("extension: forge status via %q: %w", name, err)
 	}
+	if response.PRNumber != nil && !target.matches(*response.PRNumber, response.PRURL) {
+		return ForgeStatusResult{}, errForgeTargetChanged
+	}
 	return ForgeStatusResult{ForgeStatusResponse: response, OriginCapabilities: origin}, nil
 }
 
 func (m *Manager) ForgeCreatePR(
 	ctx context.Context,
-	request extensioncontract.ForgePRCreateRequest,
+	request worktree.ForgePRRequest,
 ) (extensioncontract.ForgePRCreateResponse, error) {
 	remotes, err := normalizeForgeRemoteURLs(request.RemoteURLs)
 	if err != nil {
 		return extensioncontract.ForgePRCreateResponse{}, err
 	}
-	request.RemoteURLs = remotes
 	if strings.TrimSpace(request.Head) == "" || strings.TrimSpace(request.Base) == "" ||
 		strings.TrimSpace(request.Title) == "" {
 		return extensioncontract.ForgePRCreateResponse{}, errors.New(
 			"extension: forge head, base, and title are required",
 		)
 	}
-	capabilities, _, err := m.forgeCapabilities(ctx, request.RemoteURLs, true)
+	capabilities, _, err := m.forgeCapabilities(ctx, remotes, true)
 	if err != nil {
 		return extensioncontract.ForgePRCreateResponse{}, err
 	}
 	if err := requireAvailableForgeProvider(capabilities); err != nil {
+		return extensioncontract.ForgePRCreateResponse{}, err
+	}
+	target, err := forgePullTarget(capabilities, request.Selection, remotes, request.Head)
+	if err != nil {
 		return extensioncontract.ForgePRCreateResponse{}, err
 	}
 	process, name, err := m.extensionServiceProcess(
@@ -247,7 +259,10 @@ func (m *Manager) ForgeCreatePR(
 	if err := process.Call(
 		ctx,
 		string(extensionprotocol.ExtensionServiceMethodForgePRCreate),
-		request,
+		extensioncontract.ForgePRCreateRequest{
+			RemoteURLs: target.remotes, Head: target.head, HeadSHA: request.HeadSHA,
+			Base: request.Base, Title: request.Title, Body: request.Body, Draft: request.Draft,
+		},
 		&response,
 	); err != nil {
 		return extensioncontract.ForgePRCreateResponse{}, fmt.Errorf(
@@ -267,6 +282,9 @@ func (m *Manager) ForgeCreatePR(
 		return extensioncontract.ForgePRCreateResponse{}, fmt.Errorf(
 			"extension: forge PR create via %q returned an invalid pull request", name,
 		)
+	}
+	if !target.matches(response.Number, response.URL) {
+		return extensioncontract.ForgePRCreateResponse{}, errForgeTargetChanged
 	}
 	return response, nil
 }

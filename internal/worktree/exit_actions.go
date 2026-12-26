@@ -332,6 +332,7 @@ func (s *Service) runExitPR(
 		}
 	}
 	created, err := s.forge.CreatePR(ctx, ForgePRRequest{
+		Selection:   plan.Forge,
 		WorkspaceID: item.WorkspaceID, WorktreeID: item.ID, RemoteURLs: plan.RemoteURLs,
 		Head: item.Branch, Base: base, Title: title, Body: body, Draft: request.Draft, HeadSHA: request.ExpectedHead,
 	})

@@ -14,6 +14,7 @@ import (
 	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/subprocess"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 // Canonical suite: forge.provider selection, dispatch, and response validation.
@@ -169,7 +170,7 @@ func TestManagerForgeProvider(t *testing.T) {
 		if err != nil || status.Provider != "github-provider" || status.PRNumber == nil || *status.PRNumber != 7 {
 			t.Fatalf("ForgeStatus() = %#v, %v", status, err)
 		}
-		created, err := manager.ForgeCreatePR(t.Context(), extensioncontract.ForgePRCreateRequest{
+		created, err := manager.ForgeCreatePR(t.Context(), worktree.ForgePRRequest{
 			RemoteURLs: remotes, Head: "feature/exit", Base: "main", Title: "Exit worktree",
 		})
 		if err != nil || created.Status != "created" || created.Number != 8 {
@@ -187,6 +188,148 @@ func TestManagerForgeProvider(t *testing.T) {
 		}
 	})
 
+	for _, tc := range []struct {
+		name, operation, url string
+		reject               bool
+	}{
+		{"read status from the selected parent after a restart", "status", "https://github.com/acme/repo/pull/7", false},
+		{"create in the selected parent after a restart", "created", "https://github.com/acme/repo/pull/7", false},
+		{"reuse an existing parent PR after a restart", "opened_existing", "https://github.com/acme/repo/pull/7", false},
+		{"reject status from the fork", "status", "https://github.com/alice/repo/pull/7", true},
+		{"reject a created PR from the fork", "created", "https://github.com/alice/repo/pull/7", true},
+		{"reject an existing PR from the fork", "opened_existing", "https://github.com/alice/repo/pull/7", true},
+		{"reject a different PR number in the parent", "opened_existing", "https://github.com/acme/repo/pull/8", true},
+	} {
+		t.Run("Should "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			manager := NewManager(nil)
+			first, replacement := newFakeProcess(5401), newFakeProcess(5402)
+			remotes := []string{"git@github.com:alice/repo.git", "https://github.com/acme/repo.git"}
+			caps := availableForgeCapabilities()
+			caps.BaseRepository, caps.HeadOwner = "acme/repo", "alice"
+			first.callFn = func(_ context.Context, method string, params, result any) error {
+				if method != "forge/capabilities" || !slices.Equal(
+					params.(extensioncontract.ForgeCapabilitiesRequest).RemoteURLs, remotes,
+				) {
+					return errors.New("expected discovery on the original remotes")
+				}
+				*result.(*extensioncontract.ForgeCapabilitiesResponse) = caps
+				manager.mu.Lock()
+				installForgeTestProvider(manager, GitHubForgeName, replacement, time.Unix(2, 0))
+				manager.mu.Unlock()
+				return nil
+			}
+			replacement.callFn = func(_ context.Context, method string, params, result any) error {
+				parent := []string{caps.ServedRemote}
+				switch method {
+				case "forge/status":
+					req := params.(extensioncontract.ForgeStatusRequest)
+					if !slices.Equal(req.RemoteURLs, parent) || req.Branch != "alice:topic" {
+						t.Errorf("status target = %+v", req)
+					}
+					*result.(*extensioncontract.ForgeStatusResponse) = extensioncontract.ForgeStatusResponse{
+						Provider: "github", PRNumber: new(7), PRState: new("open"), PRURL: tc.url,
+						Merged: new(false), FetchedAt: time.Unix(3, 0),
+					}
+				case "forge/pr_create":
+					req := params.(extensioncontract.ForgePRCreateRequest)
+					if !slices.Equal(req.RemoteURLs, parent) || req.Head != "alice:topic" || req.Base != "main" ||
+						req.HeadSHA != "abc" || req.Title != "Update" || req.Body != "Ready" || !req.Draft {
+						t.Errorf("creation target = %+v", req)
+					}
+					*result.(*extensioncontract.ForgePRCreateResponse) = extensioncontract.ForgePRCreateResponse{
+						Status: tc.operation, Number: 7, URL: tc.url,
+					}
+				default:
+					return errors.New("unexpected call after provider replacement")
+				}
+				return nil
+			}
+			installForgeTestProvider(manager, GitHubForgeName, first, time.Unix(1, 0))
+			var err error
+			if tc.operation == "status" {
+				var status ForgeStatusResult
+				status, err = manager.ForgeStatus(t.Context(), extensioncontract.ForgeStatusRequest{
+					RemoteURLs: remotes, Branch: "topic",
+				})
+				if !tc.reject && status.PRURL != tc.url || tc.reject && status.PRNumber != nil {
+					t.Fatalf("status = %+v, error = %v", status, err)
+				}
+			} else {
+				var created extensioncontract.ForgePRCreateResponse
+				created, err = manager.ForgeCreatePR(t.Context(), worktree.ForgePRRequest{
+					Selection: &worktree.ForgeCapabilities{
+						Winner: GitHubForgeName, Provider: "github", BaseRepository: "acme/repo", HeadOwner: "alice",
+					},
+					RemoteURLs: remotes,
+					Head:       "topic",
+					HeadSHA:    "abc",
+					Base:       "main",
+					Title:      "Update",
+					Body:       "Ready",
+					Draft:      true,
+				})
+				if !tc.reject && created.Status != tc.operation || tc.reject && created.Number != 0 {
+					t.Fatalf("creation = %+v, error = %v", created, err)
+				}
+			}
+			if tc.reject && ForgeProviderErrorCause(err) != "pr_identity_changed" || !tc.reject && err != nil {
+				t.Fatalf("dispatch error = %v", err)
+			}
+		})
+	}
+	t.Run("Should refuse a different parent before the creation RPC", func(t *testing.T) {
+		t.Parallel()
+		manager := NewManager(nil)
+		process := newFakeProcess(5403)
+		process.callFn = func(_ context.Context, method string, _ any, result any) error {
+			if method != "forge/capabilities" {
+				t.Errorf("unexpected call after a target change: %s", method)
+				return errors.New("unexpected creation")
+			}
+			caps := availableForgeCapabilities()
+			caps.BaseRepository, caps.HeadOwner = "acme/repo", "alice"
+			*result.(*extensioncontract.ForgeCapabilitiesResponse) = caps
+			return nil
+		}
+		installForgeTestProvider(manager, GitHubForgeName, process, time.Unix(1, 0))
+		_, err := manager.ForgeCreatePR(t.Context(), worktree.ForgePRRequest{
+			Selection: &worktree.ForgeCapabilities{
+				Winner: GitHubForgeName, Provider: "github", BaseRepository: "original/repo", HeadOwner: "alice",
+			},
+			RemoteURLs: []string{"https://github.com/alice/repo", "https://github.com/acme/repo"},
+			Head:       "topic", Base: "main", Title: "Update",
+		})
+		if ForgeProviderErrorCause(err) != "pr_identity_changed" {
+			t.Fatalf("changed parent error = %v", err)
+		}
+	})
+	t.Run("Should leave the remote set and branch of a third-party GitHub provider intact", func(t *testing.T) {
+		t.Parallel()
+		caps := availableForgeCapabilities()
+		caps.Winner, caps.BaseRepository, caps.HeadOwner = "custom-provider", "acme/repo", "alice"
+		remotes := []string{"https://github.com/alice/repo", "https://github.com/acme/repo"}
+		route, err := forgePullTarget(caps, nil, remotes, "topic")
+		if err != nil || !slices.Equal(route.remotes, remotes) || route.head != "topic" || route.parent != "" {
+			t.Fatalf("third-party dispatch = %+v, error = %v", route, err)
+		}
+	})
+	t.Run("Should reject a fork head qualified with a different owner", func(t *testing.T) {
+		t.Parallel()
+		caps := availableForgeCapabilities()
+		caps.Winner, caps.BaseRepository, caps.HeadOwner = GitHubForgeName, "acme/repo", "alice"
+		remotes := []string{"https://github.com/alice/repo", "https://github.com/acme/repo"}
+		if _, err := forgePullTarget(
+			caps,
+			nil,
+			remotes,
+			"bob:topic",
+		); ForgeProviderErrorCause(
+			err,
+		) != "pr_identity_changed" {
+			t.Fatalf("changed head owner error = %v", err)
+		}
+	})
 	t.Run("Should reject an incomplete served capability response", func(t *testing.T) {
 		t.Parallel()
 		process := newFakeProcess(5103)
@@ -220,7 +363,7 @@ func TestManagerForgeProvider(t *testing.T) {
 		}
 		manager := NewManager(nil)
 		installForgeTestProvider(manager, "incomplete-pr", process, time.Unix(1, 0))
-		_, err := manager.ForgeCreatePR(t.Context(), extensioncontract.ForgePRCreateRequest{
+		_, err := manager.ForgeCreatePR(t.Context(), worktree.ForgePRRequest{
 			RemoteURLs: []string{"https://github.com/acme/repo"}, Head: "feature", Base: "main", Title: "Feature",
 		})
 		if err == nil || !strings.Contains(err.Error(), "returned an invalid pull request") {
@@ -242,7 +385,7 @@ func TestManagerForgeProvider(t *testing.T) {
 		}
 		manager := NewManager(nil)
 		installForgeTestProvider(manager, "refusing-pr", process, time.Unix(1, 0))
-		_, err := manager.ForgeCreatePR(t.Context(), extensioncontract.ForgePRCreateRequest{
+		_, err := manager.ForgeCreatePR(t.Context(), worktree.ForgePRRequest{
 			RemoteURLs: []string{"https://github.com/acme/repo"}, Head: "feature", Base: "main", Title: "Feature",
 		})
 		if _, ok := errors.AsType[*subprocess.RPCError](err); !ok || !strings.Contains(err.Error(), "base invalid") {
@@ -557,7 +700,7 @@ func TestManagerForgeQuota(t *testing.T) {
 		if ForgeProviderErrorCause(err) != extensioncontract.ForgeCauseRateLimited {
 			t.Fatalf("read hold = %v", err)
 		}
-		_, err = manager.ForgeCreatePR(t.Context(), extensioncontract.ForgePRCreateRequest{
+		_, err = manager.ForgeCreatePR(t.Context(), worktree.ForgePRRequest{
 			RemoteURLs: remotes, Head: "topic", Base: "main", Title: "Quota",
 		})
 		if err != nil || creates.Load() != 1 {

@@ -37,3 +37,8 @@ reason of GitHub and no credential.
 7. Override the base. Verify the PR uses the specified parent branch and its template.
 8. Select `origin` as the GitHub CLI base. Verify the plan compares against the fork.
 9. Inspect the provider requests. Verify remote URLs contain no credentials, query values or fragments.
+10. Replace the GitHub provider process between capability selection and the PR call in the local fixture.
+    Verify that status and creation use the parent repository and the fork owner's branch.
+11. Select the same PR action again. Verify that the fixture receives only one creation request.
+12. Return a PR URL for the fork or a different number. Verify that the operation fails.
+13. Change the selected parent after the plan. Verify that the provider receives no creation request.

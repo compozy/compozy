@@ -128,17 +128,7 @@ func (p daemonExtensionForgeProvider) CreatePR(
 	if err != nil {
 		return nil, err
 	}
-	response, err := runtime.ForgeCreatePR(ctx, extensioncontract.ForgePRCreateRequest{
-		RemoteURLs: append(
-			[]string(nil),
-			request.RemoteURLs...),
-		Head:    request.Head,
-		Base:    request.Base,
-		HeadSHA: request.HeadSHA,
-		Title:   request.Title,
-		Body:    request.Body,
-		Draft:   request.Draft,
-	})
+	response, err := runtime.ForgeCreatePR(ctx, request)
 	if err != nil {
 		return nil, mapForgeRuntimeError(err)
 	}

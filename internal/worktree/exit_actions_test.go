@@ -924,10 +924,17 @@ func TestExitActions(t *testing.T) {
 			URL: "https://secret@github.com/acme/repo/pull/51?token=bad#fragment",
 		}}
 		service := NewService(store, &recordingGitRunner{}, WithForge(provider), WithClock(statusTestClock))
+		selection := &ForgeCapabilities{
+			Provider: "github", Winner: "forge-github", BaseRepository: "acme/repo", HeadOwner: "alice",
+		}
 		step, err := service.runExitPR(t.Context(), item, &ExitPlan{
-			Base: "main", RemoteURLs: []string{"https://github.com/acme/repo.git"},
-			Forge: &ForgeCapabilities{Provider: "github"},
+			Base: "main", RemoteURLs: []string{"https://github.com/alice/repo.git", "https://github.com/acme/repo.git"},
+			Forge: selection,
 		}, ExitActionRequest{Action: ExitActionOpenPR, Title: "Exit", Body: "Ready", Draft: true})
+		if got := provider.lastCreate.Selection; got == nil || got.Winner != selection.Winner ||
+			got.HeadOwner != selection.HeadOwner || got.BaseRepository != selection.BaseRepository {
+			t.Fatalf("lost the exit plan selection: %+v", got)
+		}
 		cached, cacheErr := store.GetForgeStatus(t.Context(), item.WorkspaceID, item.ID)
 		if err != nil || cacheErr != nil || step.PRStatus != "opened_existing" || step.PRNumber != 51 ||
 			step.URL != "https://github.com/acme/repo/pull/51" || cached != nil || provider.createCalls != 1 ||

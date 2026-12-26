@@ -112,6 +112,16 @@ func (p *Provider) rememberTarget(remotes []string, origin repository, details *
 	return target
 }
 
+// A single remote and an owner-qualified head designate both sides of a fork PR.
+// A cached lookup for the same URL must not replace this explicit selection.
+func (p *Provider) pullRequestTarget(remotes []string, head string) (repositoryTarget, bool) {
+	if len(remotes) == 1 && strings.Contains(head, ":") {
+		base, ok := parseRepository(remotes[0])
+		return repositoryTarget{base: base}, ok
+	}
+	return p.pullTarget(remotes)
+}
+
 func (p *Provider) pullTarget(remotes []string) (repositoryTarget, bool) {
 	p.batchMu.Lock()
 	target, found := p.targets[strings.Join(remotes, "\x00")]

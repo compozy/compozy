@@ -153,7 +153,7 @@ func (p *Provider) Status(
 	request extensioncontract.ForgeStatusRequest,
 ) (extensioncontract.ForgeStatusResponse, error) {
 	ctx = context.WithValue(ctx, forgeSourceKey{}, "forge/status")
-	target, ok := p.pullTarget(request.RemoteURLs)
+	target, ok := p.pullRequestTarget(request.RemoteURLs, request.Branch)
 	repo := target.base
 	request.Branch = target.head(request.Branch)
 	if !ok {
@@ -218,7 +218,7 @@ func (p *Provider) CreatePR(
 	request extensioncontract.ForgePRCreateRequest,
 ) (extensioncontract.ForgePRCreateResponse, error) {
 	ctx = context.WithValue(ctx, forgeSourceKey{}, "forge/pr_create")
-	target, ok := p.pullTarget(request.RemoteURLs)
+	target, ok := p.pullRequestTarget(request.RemoteURLs, request.Head)
 	repo := target.base
 	request.Head = target.head(request.Head)
 	if !ok {
