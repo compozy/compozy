@@ -20,11 +20,9 @@ Planning 2026-09-28 (fallback-account task_02): new behavior. Walk with a seat t
 `session/new` (rate limit, missing login, or a missing CLI):
 
 1. `compozy agent update reviewer --fallback-route 'provider=claude,model=opus-4-8,command=CLAUDE_CONFIG_DIR=/Users/ada/.claude-work claude --acp'`
-   For a project agent, inspect the route with `compozy agent info reviewer -o json` before approval.
-   The route keeps its provider and model. It omits `command` and `command_fingerprint`.
-   Review the project `AGENT.md` and its commands.
-   Record the project root, relative file path and SHA-256 digest in `[[project_approvals]]` in `$COMPOZY_HOME/config.toml`.
-   Restart the daemon. Confirm that `compozy agent info reviewer -o json` lists the route with `command_fingerprint`.
+   Check **Settings → General → Project approvals**. The operator update approves the changed project declaration.
+   Revoke it. Confirm that the waiting route remains active in this release.
+   Review the route and select **Allow**. Confirm `command_fingerprint` with `compozy agent info reviewer -o json` without a restart.
 2. `compozy session new --agent reviewer`, then `compozy session prompt <id> "Review the diff on main"`
    while seat one refuses. The prompt streams on seat two.
 3. `compozy logs --session <id> --type session.fallback.used -o json` shows attempt 1, phase `bind`,

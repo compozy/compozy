@@ -67,7 +67,7 @@ func (s *service) updateRolesSection(
 		return MutationResult{}, validationError(err)
 	}
 	changed := diffRolesSettings(&loaded.config.Roles, &desired)
-	return s.updateScopedConfigSection(
+	result, err := s.updateScopedConfigSection(
 		ctx,
 		req.Section,
 		changed,
@@ -79,6 +79,19 @@ func (s *service) updateRolesSection(
 			return applyRolesSettings(editor, &desired)
 		},
 	)
+	if result.projectWrite != nil {
+		before := projectConfigWrite(
+			loaded.workspaceRoot,
+			result.writePath,
+			&loaded.config,
+			"role",
+			string(compozyconfig.RoleAutoTitle),
+		)
+		if before != nil && before.Digest == result.projectWrite.Digest {
+			result.projectWrite = nil
+		}
+	}
+	return result, err
 }
 
 func (s *service) updateGeneralSection(
@@ -426,11 +439,12 @@ func (s *service) updateScopedConfigSectionForProfile(
 		return MutationResult{}, err
 	}
 
-	if _, err := s.editConfigOverlay(ctx, workspaceRoot, target, mutate); err != nil {
+	committed, err := s.editConfigOverlay(ctx, workspaceRoot, target, mutate)
+	if err != nil {
 		return MutationResult{}, fmt.Errorf("settings: write section %q: %w", section, err)
 	}
 
-	return MutationResult{
+	result := MutationResult{
 		Section:         section,
 		Scope:           scope,
 		WriteTarget:     target.Kind(),
@@ -443,5 +457,15 @@ func (s *service) updateScopedConfigSectionForProfile(
 		Lifecycle:       classification.Lifecycle,
 		DiffClass:       classification.DiffClass,
 		writePath:       target.Path(),
-	}, nil
+	}
+	if section == SectionRoles && slices.Contains(changed, "roles.auto_title.fallback_chain") {
+		result.projectWrite = projectConfigWrite(
+			workspaceRoot,
+			result.writePath,
+			&committed,
+			"role",
+			string(compozyconfig.RoleAutoTitle),
+		)
+	}
+	return result, nil
 }

@@ -119,16 +119,18 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"session folder reorder":     variadicArgSpec(kindSessionFolder),
 
 	// Workspace commands
-	"workspace info":           singleArgSpec(kindWorkspace),
-	"workspace edit":           singleArgSpec(kindWorkspace),
-	"workspace remove":         singleArgSpec(kindWorkspace),
-	"workspace archive":        singleArgSpec(kindWorkspace),
-	"workspace unarchive":      singleArgSpec(kindWorkspace),
-	"workspace move":           singleArgSpec(kindWorkspace),
-	"workspace reorder":        variadicArgSpec(kindWorkspace),
-	"workspace folder rename":  singleArgSpec(kindWorkspaceFolder),
-	"workspace folder delete":  singleArgSpec(kindWorkspaceFolder),
-	"workspace folder reorder": variadicArgSpec(kindWorkspaceFolder),
+	"workspace info":             singleArgSpec(kindWorkspace),
+	"workspace edit":             singleArgSpec(kindWorkspace),
+	"workspace remove":           singleArgSpec(kindWorkspace),
+	"workspace archive":          singleArgSpec(kindWorkspace),
+	"workspace unarchive":        singleArgSpec(kindWorkspace),
+	"workspace move":             singleArgSpec(kindWorkspace),
+	"workspace reorder":          variadicArgSpec(kindWorkspace),
+	"workspace folder rename":    singleArgSpec(kindWorkspaceFolder),
+	"workspace folder delete":    singleArgSpec(kindWorkspaceFolder),
+	"workspace approvals allow":  {}, // Declaration ID
+	"workspace approvals revoke": {}, // Declaration ID
+	"workspace folder reorder":   variadicArgSpec(kindWorkspaceFolder),
 
 	// Agent commands
 	"agent info":                        singleArgSpec(kindAgent),

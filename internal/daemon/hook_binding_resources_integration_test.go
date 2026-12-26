@@ -5,6 +5,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -300,23 +301,26 @@ args = ["-c", 'cat >/dev/null; printf "%%s\n" "$1" >> "$2"; printf "{}"', "hook"
 %[3]s
 `, name, capture, extra)
 		}
-		writeAgentSkillIntegrationFile(t, home.ConfigFile, declare("everywhere", "")+
-			declare("muted-by-alpha", "")+
-			declare("named-project", "[hooks.declarations.matcher]\nworkspace_id = \""+namedProject+"\"\n")+
-			`[[hooks.declarations]]
+		const pushHook = `[[hooks.declarations]]
 name = "push"
 event = "remote.push.sent"
 command = "/bin/sh"
-`)
+`
+		writeAgentSkillIntegrationFile(t, home.ConfigFile, declare("everywhere", "")+
+			declare("muted-by-alpha", "")+
+			declare("named-project", "[hooks.declarations.matcher]\nworkspace_id = \""+namedProject+"\"\n")+
+			pushHook)
 		writeAgentSkillIntegrationFile(t, filepath.Join(home.ProfilesDir, "alpha", "config.toml"),
 			declare("alpha-only", "")+declare("muted-by-alpha", "enabled = false\n"))
 
+		state := &bootState{registry: h.db}
 		resolver, err := workspacepkg.NewResolver(
 			h.db,
 			workspacepkg.WithHomePaths(home),
 			workspacepkg.WithOperatorHomeDir(t.TempDir()),
 			workspacepkg.WithLogger(discardLogger()),
 			workspacepkg.WithProfileAvailabilityChecker(profiles),
+			workspacepkg.WithProjectConsent(state.resolveProjectConsent),
 			workspacepkg.WithConfigLoader(func(root string) (compozyconfig.Config, error) {
 				return compozyconfig.LoadForHome(home, compozyconfig.WithWorkspaceRoot(root))
 			}),
@@ -328,6 +332,33 @@ command = "/bin/sh"
 		)
 		if err != nil {
 			t.Fatal(err)
+		}
+		state.workspaceResolver = resolver
+		plain, err := h.db.GetWorkspace(ctx, plainProject)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeAgentSkillIntegrationFile(t, filepath.Join(plain.RootDir, ".compozy", "config.toml"), pushHook)
+		view, err := resolver.ResolveForProfile(ctx, plainProject, beta.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		items := view.Config.ProjectDeclarations(view.RootDir)
+		if len(items) != 1 || items[0].Name != "push" {
+			t.Fatalf("project copy of global hook = %+v", items)
+		}
+		if err := state.ChangeProjectConsent(ctx, beta.ID, plainProject, items[0], false); err != nil {
+			t.Fatal(err)
+		}
+		view, err = resolver.ResolveForProfile(ctx, plainProject, beta.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if approved := view.Config.ProjectDeclarations(
+			view.RootDir,
+		); len(approved) != 1 ||
+			approved[0].State != "approved" {
+			t.Fatalf("expected an approved project copy, got %+v", approved)
 		}
 		codec, err := newHookBindingCodec()
 		if err != nil {
@@ -386,7 +417,7 @@ command = "/bin/sh"
 
 		push, err := h.hooks.Catalog(hookspkg.CatalogFilter{Event: hookspkg.HookRemotePushSent})
 		if err != nil || len(push) != 1 {
-			t.Fatalf("hooks for one push event = %d, want 1: %v", len(push), err)
+			t.Fatalf("hooks for one push event with an approved project copy = %d, want 1: %v", len(push), err)
 		}
 		inProject, err := h.hooks.Catalog(hookspkg.CatalogFilter{
 			ProfileID: beta.ID, WorkspaceID: plainProject, Event: hookspkg.HookToolPreCall,
@@ -971,4 +1002,221 @@ func integrationSession() *session.Session {
 		CreatedAt:   now.Add(-time.Minute),
 		UpdatedAt:   now,
 	}
+}
+
+func TestProjectConsentUpgrade(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retry a failed revocation and remove only the revoked binding of a held project", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newHookBindingIntegrationHarness(t, nil)
+		ws := workspacepkg.Workspace{ID: "ws_0000000000000001", RootDir: t.TempDir(), Name: "held"}
+		if err := h.db.InsertWorkspace(ctx, ws); err != nil {
+			t.Fatal(err)
+		}
+		resolver, err := workspacepkg.NewResolver(h.db, workspacepkg.WithHomePaths(testHomePaths(t)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := &bootState{registry: h.db, workspaceResolver: resolver}
+		view := workspacepkg.ResolvedWorkspace{Workspace: ws}
+		path := filepath.Join(ws.RootDir, ".compozy", "config.toml")
+		for _, name := range []string{"first", "second"} {
+			view.Config.AddProjectHook(path, hookspkg.HookDecl{
+				Name: name, Event: hookspkg.HookToolPreCall, Source: hookspkg.HookSourceConfig,
+				Mode: hookspkg.HookModeSync, Command: "/bin/true",
+			})
+		}
+		items := view.Config.ProjectDeclarations(ws.RootDir)
+		if len(items) != 2 {
+			t.Fatalf("declarations = %v", items)
+		}
+		view.Config.ApplyProjectApprovals(ws.RootDir, nil, items)
+		decls, err := workspaceHookDeclarations(&view)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lenses := hookProfileLenses{profiles: []extensionpkg.ProfileLens{{ID: storepkg.DefaultProfileID}, {ID: "team"}}}
+		merged, err := lenses.merge([]profileHookDeclarations{
+			{profileID: storepkg.DefaultProfileID, hooks: projectHookDeclarations{configured: decls}},
+			{profileID: "team", hooks: projectHookDeclarations{configured: decls}},
+		}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		current := hookBindingDeclarations{decls: merged.configured}
+		codec, err := newHookBindingCodec()
+		if err != nil {
+			t.Fatal(err)
+		}
+		state.hookBindings = newHookBindingSourceSyncer(h.store, codec, h.actor, discardLogger(),
+			state.triggerHookReconcile, func(context.Context) (hookBindingDeclarations, error) { return current, nil })
+		if err := state.ChangeProjectConsent(ctx, storepkg.DefaultProfileID, ws.ID, items[0], false); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.driver.RunBoot(ctx); err != nil {
+			t.Fatal(err)
+		}
+		filter := hookspkg.CatalogFilter{
+			ProfileID:   storepkg.DefaultProfileID,
+			WorkspaceID: ws.ID,
+			Event:       hookspkg.HookToolPreCall,
+		}
+		if entries, err := h.hooks.Catalog(filter); err != nil || len(entries) != 2 {
+			t.Fatalf("published hooks = %v, %v", entries, err)
+		}
+		current = hookBindingDeclarations{held: heldSources{heldProject(&ws, errors.New("invalid hook"))}}
+		failure := errors.New("queue unavailable")
+		state.resourceReconcile = &fakeResourceReconcileDriver{triggerErr: failure}
+		revoke := func() error {
+			return state.ChangeProjectConsent(ctx, storepkg.DefaultProfileID, ws.ID, items[0], true)
+		}
+		if err := revoke(); !errors.Is(err, failure) || !strings.Contains(err.Error(), "can still run") {
+			t.Fatalf("revoke error = %v, want the projection warning and cause", err)
+		}
+		if entries, err := h.hooks.Catalog(filter); err != nil || len(entries) != 2 {
+			t.Fatalf("hooks before retry = %v, %v", entries, err)
+		}
+		state.resourceReconcile = h.driver
+		if err := revoke(); err != nil {
+			t.Fatal(err)
+		}
+		if entries, err := h.hooks.Catalog(filter); err != nil || len(entries) != 1 || entries[0].Name != "second" {
+			t.Fatalf("hooks immediately after retry = %v, %v", entries, err)
+		}
+		filter.ProfileID = "team"
+		if entries, err := h.hooks.Catalog(filter); err != nil || len(entries) != 2 {
+			t.Fatalf("revoke affected another profile: %v, %v", entries, err)
+		}
+	})
+	t.Run("Should retain an offline upgrade and approve each profile only once", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openDaemonTestGlobalDB(t)
+		home := testHomePaths(t)
+		profiles, err := profilepkg.NewManager(profilepkg.WithStore(db), profilepkg.WithHomePaths(home))
+		if err != nil {
+			t.Fatal(err)
+		}
+		team, err := profiles.Create(ctx, profilepkg.CreateInput{Name: "team"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ws := workspacepkg.Workspace{
+			ID:      "ws_0000000000000001",
+			Name:    "existing",
+			RootDir: filepath.Join(t.TempDir(), "offline"),
+		}
+		if err := db.InsertWorkspace(ctx, ws); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().
+			ExecContext(ctx, "INSERT INTO project_declaration_backfills SELECT id, ? FROM profiles", ws.ID); err != nil {
+			t.Fatal(err)
+		}
+		start := func() *bootState {
+			t.Helper()
+			state := &bootState{registry: db}
+			r, err := workspacepkg.NewResolver(
+				db,
+				workspacepkg.WithHomePaths(home),
+				workspacepkg.WithOperatorHomeDir(t.TempDir()),
+				workspacepkg.WithProfileAvailabilityChecker(
+					profiles,
+				),
+				workspacepkg.WithProjectConsent(state.resolveProjectConsent),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			state.workspaceResolver = r
+			return state
+		}
+		if _, err := start().workspaceResolver.Resolve(
+			ctx,
+			ws.ID,
+		); !errors.Is(
+			err,
+			workspacepkg.ErrWorkspaceRootMissing,
+		) {
+			t.Fatalf("offline resolution = %v, want ErrWorkspaceRootMissing", err)
+		}
+		for _, profile := range []string{storepkg.DefaultProfileID, team.ID} {
+			if pending, err := db.PendingProjectBackfill(ctx, profile, ws.ID); err != nil || !pending {
+				t.Fatalf("offline marker for %s = %v, %v", profile, pending, err)
+			}
+		}
+		const hook = "[[hooks.declarations]]\nname = %q\nevent = 'session.post_create'\ncommand = %q\n"
+		path := filepath.Join(ws.RootDir, ".compozy", "config.toml")
+		writeAgentSkillIntegrationFile(t, path, fmt.Sprintf(hook, "shared", "first"))
+		writeAgentSkillIntegrationFile(
+			t,
+			filepath.Join(ws.RootDir, ".compozy", "profiles", "team", "config.toml"),
+			fmt.Sprintf(hook, "team-hook", "second"),
+		)
+		state := start()
+		if resolved, err := state.workspaceResolver.Resolve(
+			ctx,
+			ws.ID,
+		); err != nil ||
+			len(resolved.Config.Hooks.Declarations) != 1 {
+			t.Fatalf("default resolution = %v, %v", resolved.Config.Hooks.Declarations, err)
+		}
+		defaultView, err := state.workspaceResolver.Resolve(ctx, ws.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fallback := defaultView.Config.WithoutProjectConsent(defaultView.Agents)
+		if len(fallback.Hooks.Declarations) != 0 || len(defaultView.Config.Hooks.Declarations) != 1 {
+			t.Fatal("fallback reused a different profile grant or changed its snapshot")
+		}
+		if pending, err := db.PendingProjectBackfill(ctx, team.ID, ws.ID); err != nil || !pending {
+			t.Fatalf("default consumed team marker = %v, %v", pending, err)
+		}
+		teamView, err := state.workspaceResolver.ResolveForProfile(ctx, ws.ID, team.Name)
+		if err != nil || len(teamView.Config.Hooks.Declarations) != 2 {
+			t.Fatalf("team resolution = %v, %v", teamView.Config.Hooks.Declarations, err)
+		}
+		if pending, err := db.PendingProjectBackfill(ctx, team.ID, ws.ID); err != nil || pending {
+			t.Fatalf("remaining team marker = %v, %v", pending, err)
+		}
+		if err := db.DeleteProjectApproval(
+			ctx,
+			team.ID,
+			ws.ID,
+			storepkg.ProjectApproval{Kind: "hook", Source: ".compozy/config.toml", Name: "shared"},
+		); err != nil {
+			t.Fatal(err)
+		}
+		state = start()
+		teamView, err = state.workspaceResolver.ResolveForProfile(ctx, ws.ID, team.Name)
+		if err != nil || len(teamView.Config.Hooks.Declarations) != 1 ||
+			teamView.Config.Hooks.Declarations[0].Name != "team-hook" {
+			t.Fatalf("team revoke = %v, %v", teamView.Config.Hooks.Declarations, err)
+		}
+		if resolved, err := state.workspaceResolver.Resolve(
+			ctx,
+			ws.ID,
+		); err != nil ||
+			len(resolved.Config.Hooks.Declarations) != 1 {
+			t.Fatalf("team revoke affected default: %v, %v", resolved.Config.Hooks.Declarations, err)
+		}
+		writeAgentSkillIntegrationFile(t, path, fmt.Sprintf(hook, "shared", "changed"))
+		state = start()
+		resolved, err := state.workspaceResolver.Resolve(ctx, ws.ID)
+		if err != nil || len(resolved.Config.Hooks.Declarations) != 0 ||
+			len(resolved.Config.WaitingProjectHooks()) != 1 {
+			t.Fatalf("edited hook after restart = %v, %v", resolved.Config.Hooks.Declarations, err)
+		}
+		catalog := projectHookCatalog{state: state}
+		filter := hookspkg.CatalogFilter{WorkspaceID: ws.ID, Event: hookspkg.HookSessionPostCreate}
+		entries, err := catalog.CatalogForWorkspace(ctx, filter)
+		if err != nil || len(entries) != 1 || entries[0].ApprovalState != "waiting" || entries[0].Name != "shared" {
+			t.Fatalf("waiting catalog = %v, %v", entries, err)
+		}
+		filter.Event = hookspkg.HookToolPreCall
+		if filtered, err := catalog.CatalogForWorkspace(ctx, filter); err != nil || len(filtered) != 0 {
+			t.Fatalf("filtered catalog = %v, %v", filtered, err)
+		}
+	})
 }

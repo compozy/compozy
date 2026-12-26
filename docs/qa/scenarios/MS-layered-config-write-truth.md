@@ -80,15 +80,25 @@ Verify that CLI status reports port zero. Confirm that the local TCP listener is
 Save an unrelated General setting with a client that omits `enabled`. Restart and verify that TCP stays off.
 Set `http.enabled` to `true` and restart. Verify the configured HTTP port and the private socket.
 
-Add a project hook, an agent hook, a skill hook, a test provider command and a more permissive mode.
-Confirm that the user settings remain active and that the project hooks do not run.
-Add an operator approval for each reviewed file. Reload and confirm that `project_approvals` requires a restart.
-Restart the daemon. Verify the effective settings and hook catalog.
-Edit one file. Restart and verify that only the unchanged approvals remain effective.
-Repeat with a project profile and a second copy of the project. Verify that approvals stay local to the reviewed path.
-Open the same root through a symbolic link. Verify that the original approval still applies.
-Approve a skill from a configured directory outside `.compozy`. Change the file and verify that the hook stops.
-Set a stricter agent permission in the project. Verify that the agent keeps any stricter level in its own file.
-Declare a fallback command and a test environment reference in the project agent and role settings.
-Check that the effective routes retain their models and omit both launch settings until file approval.
-Edit the approved file. Verify that the daemon omits the launch settings again.
+## Review project changes
+
+1. Upgrade a home with an existing project. Verify that its declarations remain active and approved.
+2. Register a clone with project, agent and skill hooks, a provider command, a role and higher permissions.
+3. Run `compozy workspace approvals list --workspace <id> -o json`. Compare the waiting count with the project notice.
+4. Confirm that waiting hooks have `active: false`. Other waiting declarations have `active: true` until v0.9.0.
+5. Start a session. Confirm that waiting hooks do not run and that `compozy hooks list --workspace <id>` shows them.
+6. Dismiss the notice. Reopen the project and reorder declarations. Expect no repeat.
+7. Change one command. Follow **Review changes** to **Settings → General → Project approvals**. Check every source and exact change.
+8. Change the command again before approval. Expect HTTP 409 with `project_declaration_changed` and the refreshed command.
+9. Open **Settings → Hooks**. Use the keyboard to allow one hook. Verify its next event without a restart.
+10. Select **Revoke** in General. Verify that the next event skips that hook.
+11. From an agent session, try both mutations through the CLI and HTTP. Expect `project_declaration_operator_only`.
+12. As operator, use `compozy workspace approvals allow <id>` and `compozy workspace approvals revoke <id>`. Verify each state immediately.
+13. Save one declaration in CompozyOS. Verify that only the changed declaration gains approval. Restart and check persistence.
+14. Change a different declaration in the same file. Verify that the first approval remains effective after another upgrade.
+15. Repeat with a project profile and another clone. Verify that approvals stay local to the reviewed scope.
+16. Open the original root through a symbolic link. Verify that its approvals still apply.
+17. Approve a skill hook outside `.compozy`. Change its command. Confirm that the hook stops.
+18. Set a stricter agent permission. Verify that the agent keeps the stricter level.
+19. Declare fallback commands and test environment references on agent and role routes. Confirm the waiting values remain active.
+20. Switch to Portuguese. Verify the single and plural notices, action names and the stale review message.

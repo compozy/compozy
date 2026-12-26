@@ -21,7 +21,11 @@ func ProviderUsageConsentProfile(ctx context.Context) (string, bool) {
 }
 
 func (h *BaseHandlers) settingsMutationContext(c *gin.Context) context.Context {
-	return settingspkg.WithMutationSource(c.Request.Context(), h.TransportName)
+	ctx := settingspkg.WithMutationSource(c.Request.Context(), h.TransportName)
+	if projectOperator(c) {
+		ctx = settingspkg.WithProjectOperator(ctx)
+	}
+	return ctx
 }
 
 // prepareProviderUsageConsent validates collection identity independently of settings scope.

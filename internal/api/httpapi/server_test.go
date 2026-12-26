@@ -946,6 +946,7 @@ func TestNonLoopbackServerBlocksDaemonAPIRoutes(t *testing.T) {
 		path string
 	}{
 		{name: "Should block reading the general settings section", path: "/api/settings/general"},
+		{name: "Should block listing project declarations", path: "/api/settings/project-declarations"},
 		{name: "Should block reading restart status", path: "/api/settings/actions/restart/op-123"},
 		{name: "Should block listing extensions", path: "/api/extensions"},
 		{name: "Should block reading extension status", path: "/api/extensions/demo"},
@@ -1038,6 +1039,17 @@ func TestNonLoopbackServerBlocksDaemonAPIRoutes(t *testing.T) {
 			body:   []byte(`{}`),
 		},
 		{name: "Should block hook deletions", method: http.MethodDelete, path: "/api/settings/hooks/capture"},
+		{
+			name:   "Should block project approvals",
+			method: http.MethodPut,
+			path:   "/api/settings/project-declarations/deploy/approval",
+			body:   []byte(`{}`),
+		},
+		{
+			name:   "Should block project approval revocations",
+			method: http.MethodDelete,
+			path:   "/api/settings/project-declarations/deploy/approval",
+		},
 		{
 			name:   "Should block restart actions",
 			method: http.MethodPost,

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
 type UserScopeMigration struct {
@@ -90,6 +91,16 @@ func (g *GlobalDB) CompleteUserScopeMigration(ctx context.Context, id string) er
 			}
 			if ready != 1 {
 				return errors.New("migration stores for the User scope are not verified")
+			}
+			// Migration 00277 adds both tables. User scope cannot inherit project consent.
+			if _, exists := references["project_declaration_approvals"]; exists {
+				q := sqlcgen.New(tx)
+				if err := q.DeleteWorkspaceProjectApprovals(ctx, id); err != nil {
+					return err
+				}
+				if err := q.DeleteWorkspaceProjectBackfills(ctx, id); err != nil {
+					return err
+				}
 			}
 			for table, columns := range references {
 				for _, column := range columns {

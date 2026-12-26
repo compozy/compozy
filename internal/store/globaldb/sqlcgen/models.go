@@ -2405,6 +2405,21 @@ type ProfileSelection struct {
 	UpdatedAt   string `json:"updated_at"`
 }
 
+type ProjectDeclarationApproval struct {
+	ProfileID   string `json:"profile_id"`
+	WorkspaceID string `json:"workspace_id"`
+	Kind        string `json:"kind"`
+	Source      string `json:"source"`
+	Name        string `json:"name"`
+	Digest      string `json:"digest"`
+	ApprovedAt  string `json:"approved_at"`
+}
+
+type ProjectDeclarationBackfill struct {
+	ProfileID   string `json:"profile_id"`
+	WorkspaceID string `json:"workspace_id"`
+}
+
 type RemoteApprovalReplay struct {
 	Jti       string `json:"jti"`
 	ExpiresAt int64  `json:"expires_at"`

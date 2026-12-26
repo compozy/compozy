@@ -73,14 +73,20 @@ Read and write scalar keys with `compozy config show|list|get|set|unset|path` or
 
 ## Project approvals and local HTTP
 
-Only the operator can add `[[project_approvals]]` to the user config.
-Each entry contains an absolute `root`, a relative `file`, and a reviewed `sha256`.
-Use a path under `.compozy` or the path to an alternative skill source's `SKILL.md`.
-Recheck approvals after changes to project config, `AGENT.md`, or `SKILL.md`.
-Approval also covers `command`, `session_env`, and permission options on each project fallback route.
-Unapproved execution settings and hooks stay inactive. Refer to the operator for review.
+Use `compozy workspace approvals list --workspace <id> -o json` to inspect project declarations for one profile.
+CompozyOS records each approval only for the current profile and requests it again in profiles you create later.
+Check `source`, `details`, `state`, and `active` for each declaration. Do not approve or revoke a change from an agent session.
+Direct the operator to **Settings → General → Project approvals**. **Settings → Hooks** also shows waiting hooks.
+The operator can use `compozy workspace approvals allow <id>` or `compozy workspace approvals revoke <id>`.
+Approvals apply without a restart. If a declaration changes, the operator must review the new version.
+A waiting hook cannot run. Other waiting values remain active for this release. From v0.9.0 they require approval.
+The first upgrade approves existing projects once. A new clone needs review. An operator save approves the declaration that changed.
+
+In User scope, `approve-edits` and `auto` allow ordinary edits in the home folder.
+Credentials, shell startup files, autostart entries and the CompozyOS home still require approval.
+
 The user can set `http.enabled = false` to disable the TCP listener and retain the private socket.
-Both changes require a daemon restart.
+Restart the daemon after a change to this setting.
 
 ## Profile Layers And Credentials
 

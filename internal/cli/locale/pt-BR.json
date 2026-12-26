@@ -1,4 +1,8 @@
 {
+    "Review project declarations": "Revisar declarações do projeto",
+    "List project declarations and approval states": "Listar declarações do projeto e estados de aprovação",
+    "Allow a project declaration": "Permitir uma declaração do projeto",
+    "Revoke approval for a project declaration": "Revogar a aprovação de uma declaração do projeto",
     "Read every database, page and event": "Ler todos os bancos, páginas e eventos",
     "Limit --full to core, telemetry, search, session or workspace": "Limitar --full a core, telemetry, search, session ou workspace",
     "Report local database sizes and sample session content by event type": "Mostrar tamanhos dos bancos locais e uma amostra do conteúdo das sessões por tipo de evento",

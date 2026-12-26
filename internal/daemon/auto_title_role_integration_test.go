@@ -164,7 +164,6 @@ func runAutoTitleRoleSingleChainOwnerIntegration(t *testing.T) {
 	if len(created.FallbackChain) != 1 {
 		t.Fatalf("agent fallback_chain = %#v, want the A1 route", created.FallbackChain)
 	}
-	approveAgentDefinitionFixture(t, harness, ownerAgent)
 	active := agentDefinitionE2EInfo(t, ctx, harness, ownerAgent)
 	if active.Command != registration.Command || len(active.FallbackChain) != 1 ||
 		active.FallbackChain[0].Provider != agentProvider || active.FallbackChain[0].Model != agentModel ||

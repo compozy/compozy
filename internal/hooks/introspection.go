@@ -29,6 +29,7 @@ type CatalogFilter struct {
 
 // CatalogEntry describes one resolved hook in pipeline order.
 type CatalogEntry struct {
+	ApprovalState         string
 	Order                 int
 	Name                  string
 	Event                 HookEvent
@@ -176,4 +177,25 @@ func (src HookMatcher) Clone() HookMatcher {
 		cloned.Autonomy = new(*src.Autonomy)
 	}
 	return cloned
+}
+
+// WaitingCatalogEntry uses the active catalog filters without attaching an executor.
+func WaitingCatalogEntry(raw HookDecl, filter CatalogFilter) (CatalogEntry, bool) {
+	h, err := normalizeHookDecl(raw, nil, false)
+	if err != nil || !h.Decl.EnabledValue() || !catalogHookMatchesFilter(&h, filter) {
+		return CatalogEntry{}, false
+	}
+	return CatalogEntry{
+		ApprovalState: "waiting",
+		Name:          h.Name,
+		Event:         h.Event,
+		Source:        h.Source,
+		SkillSource:   h.Decl.SkillSource,
+		Mode:          h.Mode,
+		Required:      h.Required,
+		Priority:      h.Priority,
+		Timeout:       h.Timeout,
+		ExecutorKind:  h.Decl.ExecutorKind,
+		Matcher:       h.Matcher.Clone(),
+	}, true
 }

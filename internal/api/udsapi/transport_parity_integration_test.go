@@ -2981,6 +2981,11 @@ func TestUDSTransportSettingsReadParityMatchesHTTP(t *testing.T) {
 			decode: func() any { return &compozycontract.SettingsProvidersResponse{} },
 		},
 		{
+			name:   "project declarations",
+			path:   "/api/settings/project-declarations?workspace_id=" + url.QueryEscape(workspaceID),
+			decode: func() any { return &compozycontract.ProjectDeclarationsResponse{} },
+		},
+		{
 			name: "workspace mcp servers collection",
 			path: "/api/settings/mcp-servers?scope=workspace&workspace_id=" + url.QueryEscape(workspaceID),
 			decode: func() any {

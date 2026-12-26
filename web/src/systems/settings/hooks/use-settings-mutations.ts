@@ -73,6 +73,7 @@ function invalidateRoles(queryClient: ReturnType<typeof useQueryClient>) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: settingsKeys.section("roles") }),
     queryClient.invalidateQueries({ queryKey: settingsKeys.rolesStatus() }),
+    queryClient.invalidateQueries({ queryKey: settingsKeys.projectDeclarationsRoot() }),
     invalidateSettingsApplyRecords(queryClient),
   ]);
 }
@@ -80,6 +81,7 @@ function invalidateRoles(queryClient: ReturnType<typeof useQueryClient>) {
 function invalidateProviders(queryClient: ReturnType<typeof useQueryClient>, name?: string) {
   const tasks = [
     queryClient.invalidateQueries({ queryKey: settingsKeys.providersRoot() }),
+    queryClient.invalidateQueries({ queryKey: settingsKeys.projectDeclarationsRoot() }),
     invalidateSettingsApplyRecords(queryClient),
   ];
 
@@ -93,6 +95,7 @@ function invalidateProviders(queryClient: ReturnType<typeof useQueryClient>, nam
 function invalidateHooks(queryClient: ReturnType<typeof useQueryClient>) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: settingsKeys.hooksRoot() }),
+    queryClient.invalidateQueries({ queryKey: settingsKeys.projectDeclarationsRoot() }),
     queryClient.invalidateQueries({ queryKey: settingsKeys.section("hooks-extensions") }),
     invalidateSettingsApplyRecords(queryClient),
   ]);
@@ -409,6 +412,7 @@ export function useSetProviderEnabled() {
 }
 
 export function usePutSettingsHook() {
+  const locale = useLocale();
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -418,7 +422,12 @@ export function usePutSettingsHook() {
       filter,
     }: NameBodyParams<SettingsHookRequest> & { filter?: SettingsHookPutFilter }) =>
       putSettingsHook(name, body, filter ?? {}),
-    onSuccess: recordSettingsMutation,
+    onSuccess: result => {
+      recordSettingsMutation(result);
+      if (result.warning_codes?.includes("project_declaration_approval_failed")) {
+        toast.warning(m.settings_forms_project_approval_failed({}, { locale }));
+      }
+    },
     onSettled: () => invalidateHooks(queryClient),
   });
 }

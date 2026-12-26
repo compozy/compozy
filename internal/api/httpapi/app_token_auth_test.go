@@ -269,6 +269,9 @@ func TestAppTokenRouteAuthorization(t *testing.T) {
 		{http.MethodPost, "/api/workspaces/resolve"},
 		{http.MethodGet, "/api/fs/browse"},
 		{http.MethodPatch, "/api/settings/general"},
+		{http.MethodGet, "/api/settings/project-declarations"},
+		{http.MethodPut, "/api/settings/project-declarations/:id/approval"},
+		{http.MethodDelete, "/api/settings/project-declarations/:id/approval"},
 		{http.MethodGet, "/api/vault/secrets"},
 		{http.MethodPost, "/api/app-tokens"},
 		{http.MethodGet, "/api/migration-notices"},
@@ -305,11 +308,29 @@ func TestAppTokenRouteAuthorization(t *testing.T) {
 			router.NoRoute(func(c *gin.Context) { calls++; c.JSON(http.StatusNotFound, gin.H{"missing": true}) })
 			response := httptest.NewRecorder()
 			path := strings.ReplaceAll(route.path, ":workspace_id", "ws-1")
+			path = strings.ReplaceAll(path, ":id", "deploy")
 			router.ServeHTTP(response, appTokenTestRequest(t, route.method, path, "http://a.test", "cpz_app_valid"))
 			assertAppTokenHTTPResponse(t, response, http.StatusForbidden, "app_token_route_forbidden")
 			if calls != 0 || touches != 0 {
 				t.Fatalf("denied request side effects = handler:%d touches:%d", calls, touches)
 			}
+		})
+	}
+
+	for _, method := range []string{http.MethodPut, http.MethodDelete} {
+		t.Run("Should deny local app tokens on project approval "+method, func(t *testing.T) {
+			t.Parallel()
+			auth := appTokenHTTPAuthenticatorStub{
+				authenticate: func(context.Context, string) (apptoken.Token, error) {
+					return apptoken.Token{ID: "apt_local"}, nil
+				},
+			}
+			router := newAppTokenTestRouter(t, appTokenTestHost, auth, nil, nil)
+			registerSettingsRoutes(router.Group("/api"), newHandlers(nil))
+			response := httptest.NewRecorder()
+			const path = "/api/settings/project-declarations/deploy/approval"
+			router.ServeHTTP(response, appTokenTestRequest(t, method, path, "", "cpz_app_valid"))
+			assertAppTokenHTTPResponse(t, response, http.StatusForbidden, "project_declaration_operator_only")
 		})
 	}
 }

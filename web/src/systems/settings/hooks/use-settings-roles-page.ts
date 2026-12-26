@@ -25,6 +25,7 @@ import {
 import type { RoleName, SettingsRolesConfig, SettingsUpdateRolesRequest } from "../types";
 import { useRolesDisclosure, type RolesDisclosure } from "./use-roles-disclosure";
 import { useRolesRuntimeOptions, type RolesRuntimeOptions } from "./use-roles-runtime-options";
+import { settingsWarnings } from "./settings-mutation-helpers";
 import { useSettingsPage } from "./use-settings-page";
 import {
   isSettingsStaleError,
@@ -266,7 +267,7 @@ export function useSettingsRolesPage() {
     isSaving: draftFlow.pendingSaveAttempt !== null,
     isSaveConflict: isSettingsStaleError(mutation.error),
     saveError: errorMessage(mutation.error),
-    warnings: mutation.data?.warnings,
+    warnings: settingsWarnings(mutation.data, locale),
     lastAppliedLabel: lastAppliedLabel(draftFlow.hasApplied, locale),
     restart: page.restart,
     setRoleEnabled,

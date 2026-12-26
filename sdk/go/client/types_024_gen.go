@@ -7,6 +7,34 @@ import (
 	"time"
 )
 
+// QuietCheckSource is a daemon API value.
+type QuietCheckSource struct {
+	SourceID      string `json:"source_id"`
+	Items         int64  `json:"items"`
+	Error         *Error `json:"error,omitempty"`
+	LastSuccessAt string `json:"last_success_at,omitempty"`
+}
+
+// QuietSourceFailure is a daemon API value.
+type QuietSourceFailure struct {
+	AgentInstanceID  string `json:"agent_instance_id"`
+	AgentName        string `json:"agent_name"`
+	SourceID         string `json:"source_id"`
+	Count            int64  `json:"count"`
+	CalledModelCount int64  `json:"called_model_count"`
+	FirstAt          string `json:"first_at"`
+	LastAt           string `json:"last_at"`
+	Error            *Error `json:"error,omitempty"`
+	LastSuccessAt    string `json:"last_success_at,omitempty"`
+}
+
+// QuietWarning is a daemon API value.
+type QuietWarning struct {
+	QuietSince time.Time  `json:"quiet_since"`
+	WarnedAt   time.Time  `json:"warned_at"`
+	StopAt     *time.Time `json:"stop_at"`
+}
+
 // ReadEvidence is a daemon API value.
 type ReadEvidence struct {
 	ReadID      string `json:"read_id"`
@@ -418,31 +446,4 @@ type RerunLoopResponse struct {
 	RerunNodes       []string `json:"rerun_nodes"`
 	Carried          int      `json:"carried"`
 	Replayed         bool     `json:"replayed,omitzero"`
-}
-
-// Resolution is a daemon API value.
-type Resolution struct {
-	Requested Speed            `json:"requested"`
-	Status    ResolutionStatus `json:"status"`
-	Reason    ResolutionReason `json:"reason,omitempty"`
-}
-
-// ResolutionReason is a daemon API value.
-type ResolutionReason string
-
-// ResolutionStatus is a daemon API value.
-type ResolutionStatus string
-
-// ResolveSessionComponentRequest is a daemon API value.
-type ResolveSessionComponentRequest struct {
-	EntryKey   string          `json:"entry_key"`
-	FenceIndex int64           `json:"fence_index"`
-	NodePath   string          `json:"node_path"`
-	Component  string          `json:"component"`
-	Props      json.RawMessage `json:"props"`
-}
-
-// ResolveSessionComponentResponse is a daemon API value.
-type ResolveSessionComponentResponse struct {
-	Record SessionComponentRecord `json:"record"`
 }

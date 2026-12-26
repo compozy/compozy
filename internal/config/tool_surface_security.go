@@ -117,8 +117,7 @@ func configPathIsTrustRoot(path []string) bool {
 		return true
 	}
 	switch path[0] {
-	case projectApprovalsKey,
-		daemonConfigKey,
+	case daemonConfigKey,
 		string(MCPServerTransportHTTP),
 		toolSurfacePermissionsKey,
 		observabilityConfigKey,

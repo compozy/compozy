@@ -11,6 +11,7 @@
         "remove",
         "reorder",
         "unarchive",
+        "approvals",
         "folder"
     ]
 }

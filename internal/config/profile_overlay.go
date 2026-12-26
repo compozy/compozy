@@ -10,7 +10,7 @@ import (
 const profileConfigKeyDeniedCode = "profile_config_key_denied"
 
 var profileOverlayDeniedRoots = []string{
-	projectApprovalsKey, "http", daemonConfigKey, "log", "database", toolSurfaceShellKey, desktopConfigKey,
+	"http", daemonConfigKey, "log", "database", toolSurfaceShellKey, desktopConfigKey,
 	toolSurfaceMarketplaceKey, observabilityConfigKey, vaultConfigKey, ProviderUsageConfigKey,
 	ProviderAdaptersConfigKey, "client",
 }

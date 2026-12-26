@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -14,7 +15,11 @@ import (
 
 	"github.com/BurntSushi/toml"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/skills"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/workspace"
 	"github.com/goccy/go-yaml"
 )
 
@@ -269,26 +274,54 @@ func ApproveProjectFiles(t testing.TB, home compozyconfig.HomePaths, root string
 	if len(files) == 0 {
 		return
 	}
-	canonical, err := filepath.EvalSymlinks(root)
+	ctx := t.Context()
+	db, err := globaldb.OpenGlobalDB(ctx, home.DatabaseFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var records strings.Builder
+	defer func() {
+		if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+			t.Error(err)
+		}
+	}()
+	resolver, err := workspace.NewResolver(db, workspace.WithHomePaths(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, err := resolver.ResolveOrRegisterForProfile(ctx, root, compozyconfig.DefaultProfileDirName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected := make(map[string]bool)
 	for _, file := range files {
-		source := filepath.Join(canonical, file)
-		contents, err := os.ReadFile(source)
+		selected[filepath.ToSlash(file)] = true
+		if filepath.Base(file) != "SKILL.md" {
+			continue
+		}
+		skill, err := skills.ParseSkillFileWithSource(filepath.Join(ws.RootDir, file), skills.SourceWorkspace)
 		if err != nil {
 			t.Fatal(err)
 		}
-		fmt.Fprintf(&records, "\n[[project_approvals]]\nroot = %q\nfile = %q\nsha256 = %q\n",
-			canonical, file, compozyconfig.ProjectFileDigest(contents))
+		for _, hook := range skill.Hooks {
+			ws.Config.AddProjectHook(skill.FilePath, hook)
+		}
 	}
-	f, err := os.OpenFile(home.ConfigFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		t.Fatal(err)
+	var rows []store.ProjectApproval
+	for _, d := range ws.Config.ProjectDeclarations(ws.RootDir) {
+		if selected[d.Source] {
+			rows = append(
+				rows,
+				store.ProjectApproval{
+					Kind:       d.Kind,
+					Source:     d.Source,
+					Name:       d.Name,
+					Digest:     d.Digest,
+					ApprovedAt: time.Now().UTC(),
+				},
+			)
+		}
 	}
-	_, err = f.WriteString(records.String())
-	if err := errors.Join(err, f.Close()); err != nil {
+	if err := db.SaveProjectApprovals(ctx, store.DefaultProfileID, ws.ID, rows, false); err != nil {
 		t.Fatal(err)
 	}
 }

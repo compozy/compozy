@@ -1024,6 +1024,7 @@ export type AgentRef = {
 
 export type AgentResponse = {
   agent: AgentPayload;
+  warning_codes?: Array<string>;
   warnings?: Array<string>;
 };
 
@@ -5703,6 +5704,7 @@ export type HeartbeatWakeStatePayload = {
 };
 
 export type HookCatalogPayload = {
+  approval_state?: string;
   event: string;
   executor_kind?: string;
   matcher: HookMatcher;
@@ -9275,6 +9277,37 @@ export type ProgressRequest = {
   step: string;
 };
 
+export type ProjectDeclarationApprovalRequest = {
+  digest: string;
+  profile?: string;
+  workspace_id: string;
+};
+
+export type ProjectDeclarationDetail = {
+  field: string;
+  value: string;
+};
+
+export type ProjectDeclarationPayload = {
+  active: boolean;
+  approved_at?: string;
+  details: Array<ProjectDeclarationDetail>;
+  digest: string;
+  id: string;
+  kind: string;
+  name: string;
+  source: string;
+  state: string;
+};
+
+export type ProjectDeclarationResponse = {
+  declaration: ProjectDeclarationPayload;
+};
+
+export type ProjectDeclarationsResponse = {
+  declarations: Array<ProjectDeclarationPayload>;
+};
+
 export type PromoteSessionInputRequest = {
   expected_turn_id?: string;
   idempotency_key: string;
@@ -12831,6 +12864,7 @@ export type SettingsApplyResponse = {
     | "hooks";
   skipped?: boolean;
   skipped_reason?: string;
+  warning_codes?: Array<string>;
   warnings?: Array<string>;
   workspace_id?: string;
   write_target?:
@@ -14013,6 +14047,7 @@ export type SettingsShellMutationResponse = {
     | "hooks";
   skipped?: boolean;
   skipped_reason?: string;
+  warning_codes?: Array<string>;
   warnings?: Array<string>;
   workspace_id?: string;
   write_target?:
@@ -14160,6 +14195,7 @@ export type SettingsSkillsMutationResponse = {
   skipped?: boolean;
   skipped_reason?: string;
   sources: Array<SettingsSkillSourcePayload>;
+  warning_codes?: Array<string>;
   warnings?: Array<string>;
   workspace_id?: string;
   write_target?:
@@ -40753,6 +40789,178 @@ export type UpdateSettingsPersonaResponses = {
 
 export type UpdateSettingsPersonaResponse =
   UpdateSettingsPersonaResponses[keyof UpdateSettingsPersonaResponses];
+
+export type ListProjectDeclarationsData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+    /**
+     * Profile name
+     */
+    profile?: string;
+  };
+  url: "/api/settings/project-declarations";
+};
+
+export type ListProjectDeclarationsErrors = {
+  /**
+   * Invalid declaration request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Project or declaration not found
+   */
+  404: ErrorPayload;
+  /**
+   * The declaration changed
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Settings are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListProjectDeclarationsError =
+  ListProjectDeclarationsErrors[keyof ListProjectDeclarationsErrors];
+
+export type ListProjectDeclarationsResponses = {
+  /**
+   * OK
+   */
+  200: ProjectDeclarationsResponse;
+};
+
+export type ListProjectDeclarationsResponse =
+  ListProjectDeclarationsResponses[keyof ListProjectDeclarationsResponses];
+
+export type RevokeProjectDeclarationData = {
+  body?: never;
+  path: {
+    /**
+     * Project declaration ID
+     */
+    id: string;
+  };
+  query: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+    /**
+     * Profile name
+     */
+    profile?: string;
+  };
+  url: "/api/settings/project-declarations/{id}/approval";
+};
+
+export type RevokeProjectDeclarationErrors = {
+  /**
+   * Invalid declaration request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Project or declaration not found
+   */
+  404: ErrorPayload;
+  /**
+   * The declaration changed
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Settings are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type RevokeProjectDeclarationError =
+  RevokeProjectDeclarationErrors[keyof RevokeProjectDeclarationErrors];
+
+export type RevokeProjectDeclarationResponses = {
+  /**
+   * OK
+   */
+  200: ProjectDeclarationResponse;
+};
+
+export type RevokeProjectDeclarationResponse =
+  RevokeProjectDeclarationResponses[keyof RevokeProjectDeclarationResponses];
+
+export type ApproveProjectDeclarationData = {
+  /**
+   * JSON request body
+   */
+  body: ProjectDeclarationApprovalRequest;
+  path: {
+    /**
+     * Project declaration ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/settings/project-declarations/{id}/approval";
+};
+
+export type ApproveProjectDeclarationErrors = {
+  /**
+   * Invalid declaration request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Project or declaration not found
+   */
+  404: ErrorPayload;
+  /**
+   * The declaration changed
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Settings are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ApproveProjectDeclarationError =
+  ApproveProjectDeclarationErrors[keyof ApproveProjectDeclarationErrors];
+
+export type ApproveProjectDeclarationResponses = {
+  /**
+   * OK
+   */
+  200: ProjectDeclarationResponse;
+};
+
+export type ApproveProjectDeclarationResponse =
+  ApproveProjectDeclarationResponses[keyof ApproveProjectDeclarationResponses];
 
 export type GetSettingsProviderAdaptersData = {
   body?: never;
