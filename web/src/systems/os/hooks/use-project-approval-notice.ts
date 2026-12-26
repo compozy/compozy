@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { useProjectDeclarations } from "@/systems/settings/hooks/use-project-declarations";
+import { useProjectDeclarations } from "@/systems/settings";
 
 const changed = new EventTarget();
 const fallback = new Map<string, string>();
