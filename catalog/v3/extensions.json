@@ -14,7 +14,7 @@
       "published_at": "2026-09-08T15:26:31Z",
       "install_slug": "AlexandreAkao/herdr-bridge-compozy",
       "artifact_url": "https://raw.githubusercontent.com/compozy/compozy/main/catalog/artifacts/herdr-bridge-v0.3.4.tar.gz",
-      "digest_sha256": "2a956e40123f3f47c00facd03966db6cc3b55d9c3e8a086e67ca6b0a0210b745",
+      "digest_sha256": "4ca7214ad3fc7eb255b7d7620c202c51bd272fc41f61c87cb5d47a9eec23e337",
       "tier": "community",
       "format": "compozy",
       "author": "Alexandre Akira",
