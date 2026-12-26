@@ -136,6 +136,11 @@ func TestSearchDatabaseText(t *testing.T) {
 		pages := make(map[string][]Entry)
 		for index := range stored {
 			content := "always " + spellings[index%len(spellings)]
+			// Only older rows have a prefix of "seldom" without the word. Those rows must
+			// neither count toward the limit nor hide older complete matches.
+			if index < 600 {
+				content += " selected"
+			}
 			for word, present := range map[string]bool{
 				"often": index%2 == 0, "seldom": index%97 == 0, "recent": index >= stored-600, "older": index < 600,
 			} {

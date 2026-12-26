@@ -51,7 +51,10 @@ func (x *Indexer) Search(ctx context.Context, request Request) (Result, error) {
 	if !allApplied(result.Filters) {
 		return result, nil
 	}
-	refs := filters.narrow(permitted)
+	refs := permitted
+	if len(query.Filters) != 0 {
+		refs = filters.narrow(permitted)
+	}
 	result.refs = refs
 	size := searchSize{permitted: len(refs)}
 	if len(query.Terms) == 0 {
