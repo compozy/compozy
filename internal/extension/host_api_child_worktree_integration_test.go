@@ -126,8 +126,10 @@ func TestHostAPIIntegrationChildWorktreeProvisioning(t *testing.T) {
 			}
 			stored, err := env.registry.Worktrees.Get(ctx, item.WorkspaceID, item.ID)
 			gitDir := trees.git(t, "-C", item.Path, "rev-parse", "--absolute-git-dir")
-			if err != nil || stored == nil || stored.State != worktree.StateReady || stored.SetupState != worktree.SetupFailed ||
-				stored.GitDir != gitDir || stored.CreateRollbackError != "" {
+			if err != nil || stored == nil || stored.State != worktree.StateReady ||
+				stored.SetupState != worktree.SetupFailed ||
+				stored.GitDir != gitDir ||
+				stored.CreateRollbackError != "" {
 				t.Fatalf("completed checkout = %+v, %v", stored, err)
 			}
 			if after, err := os.Stat(item.Path); err != nil || !os.SameFile(before, after) {
@@ -135,7 +137,12 @@ func TestHostAPIIntegrationChildWorktreeProvisioning(t *testing.T) {
 			}
 			switch action {
 			case "recover":
-				if base := trees.git(t, "config", "--get", "branch."+item.Branch+".gh-merge-base"); base != item.BaseRef {
+				if base := trees.git(
+					t,
+					"config",
+					"--get",
+					"branch."+item.Branch+".gh-merge-base",
+				); base != item.BaseRef {
 					t.Fatalf("recorded branch base = %q, want %q", base, item.BaseRef)
 				}
 				assertRecoveredChildSession(t, env, params, item)
@@ -173,7 +180,8 @@ func TestHostAPIIntegrationChildWorktreeProvisioning(t *testing.T) {
 				t.Fatalf("unexpected adoption of unsafe checkout: %v", err)
 			}
 			stored, err := env.registry.Worktrees.Get(ctx, item.WorkspaceID, item.ID)
-			if err != nil || stored == nil || stored.State != worktree.StatePending || stored.PendingPhase != worktree.PhaseCheckout {
+			if err != nil || stored == nil || stored.State != worktree.StatePending ||
+				stored.PendingPhase != worktree.PhaseCheckout {
 				t.Fatalf("retained checkout = %+v, %v", stored, err)
 			}
 			if change == "detached HEAD" {
@@ -435,7 +443,12 @@ func (f *childHostTestTrees) initialize(t *testing.T, env *hostAPITestEnv) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.workspace = worktree.Workspace{ID: env.workspaceID, Name: "fixture", Root: env.workspace.RootDir, WorktreesRoot: root}
+	f.workspace = worktree.Workspace{
+		ID:            env.workspaceID,
+		Name:          "fixture",
+		Root:          env.workspace.RootDir,
+		WorktreesRoot: root,
+	}
 	f.git(t, "init", "-b", "main")
 	if err := os.WriteFile(filepath.Join(f.workspace.Root, "tracked.txt"), []byte("initial"), 0o600); err != nil {
 		t.Fatal(err)
