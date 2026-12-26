@@ -38,3 +38,7 @@ retain their existing contracts. New worktree creation must reach ready before a
 session can bind. Targeted runtime evidence is recorded in [the binding report](../reports/2026-10-28-issue-992-session-binding.md);
 current-head browser/CI results and review dispositions are recorded in [PR #1002](https://github.com/compozy/compozy/pull/1002).
 Historical passes do not validate the added path.
+
+## Project labels
+
+Check **Project root** in session creation and **Use project root** in the composer. In Brazilian Portuguese, check **Raiz do projeto** and **Usar raiz do projeto**.

@@ -133,7 +133,7 @@
     "session_dialogs_move_to_a_separate_copy_worktree": " — move to a separate copy (worktree)",
     "session_dialogs_change_worktree": "Change worktree…",
     "session_dialogs_use_worktree": "Use worktree…",
-    "session_dialogs_use_workspace_root": "Use workspace root",
+    "session_dialogs_use_workspace_root": "Use project root",
     "session_dialogs_fork_into_a_worktree": "Fork into a worktree…",
     "session_dialogs_link_a_pull_request_or_branch": "Link a pull request or branch…",
     "session_dialogs_new_worktree": "new worktree",

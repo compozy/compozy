@@ -403,7 +403,7 @@ HTTP/UDS: `PUT /api/workspaces/{ws}/sessions/{id}/worktree` accepts
 `{"worktree":"feature-auth","expected_worktree_id":""}`; `DELETE` accepts optional
 `?expected_worktree_id=`. Both return 200 with the same `SessionResponse`; app-token access is denied.
 
-Web offers Use worktree…, Change worktree…, and Use workspace root in the environment control.
+Web offers Use worktree…, Change worktree…, and Use project root in the environment control.
 The existing `session_catalog_changed` upsert carries optional `execution_location_changed: true`
 after a binding transition. File-picker clients must invalidate their session-scoped results even
 if independent detail polling already observed the new binding; ordinary upserts do not imply a cwd change.

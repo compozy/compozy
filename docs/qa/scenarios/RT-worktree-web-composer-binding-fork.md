@@ -4,7 +4,7 @@ area: RT
 title: Change a session environment in place or fork into a worktree
 persona: Ada
 journey: J-worktree-management
-expected: The composer shows the actual environment and daemon-reported availability. Use worktree, Change worktree, and Use workspace root change an idle ordinary session in place with the same ID, transcript, window, and list row. Only ready targets are offered. Branch, PR, board, dirty/ahead, and exit controls follow the binding. Busy or owned sessions are refused without a deferred change. The separate qualified fork action and /worktree keep creating a new session and leave the original untouched.
+expected: The composer shows the actual environment and daemon-reported availability. Use worktree, Change worktree, and Use project root change an idle ordinary session in place with the same ID, transcript, window, and list row. Only ready targets are offered. Branch, PR, board, dirty/ahead, and exit controls follow the binding. Busy or owned sessions are refused without a deferred change. The separate qualified fork action and /worktree keep creating a new session and leave the original untouched.
 entry_points: S8 Session composer environment chip and /worktree command; S9 fork confirmation; S16 session header binding chip
 qa_status: pending
 bug_ids:

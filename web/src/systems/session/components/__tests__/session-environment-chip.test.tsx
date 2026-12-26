@@ -122,7 +122,7 @@ describe("SessionEnvironmentChip", () => {
         state="worktree"
         menu={
           <DropdownMenuItem disabled onClick={bind}>
-            Use workspace root
+            Use project root
           </DropdownMenuItem>
         }
       />
@@ -130,7 +130,7 @@ describe("SessionEnvironmentChip", () => {
     await user.click(
       screen.getByRole("button", { name: "Worktree: feature — session environment" })
     );
-    const action = await screen.findByRole("menuitem", { name: "Use workspace root" });
+    const action = await screen.findByRole("menuitem", { name: "Use project root" });
     expect(action).toHaveAttribute("aria-disabled", "true");
     await user.click(action);
     expect(bind).not.toHaveBeenCalled();

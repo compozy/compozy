@@ -27,7 +27,7 @@ const meta: Meta<typeof LoopWorktreeSection> = {
     docs: {
       description: {
         component:
-          "The loop-level environment default. Web authors choose Inherit, Workspace root, or Named worktree. Directory and Per-run values created through the API or CLI remain visible as read-only values.",
+          "The loop-level environment default. Web authors choose Inherit, Project root, or Named worktree. Directory and Per-run values created through the API or CLI remain visible as read-only values.",
       },
     },
   },

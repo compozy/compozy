@@ -27,3 +27,7 @@ read. A subsequent CLI-authored per-run value rendered as `Per-run (read-only)`.
 
 QA follow-up 2026-09-01: fresh Web loads rendered both CLI-authored `Directory (read-only)` and
 `Per-run (read-only)` controls as disabled while preserving the directory value exactly.
+
+## Project labels
+
+Choose **Project root** for a Loop. Verify the node description identifies the project root. Switch to Brazilian Portuguese and check **Raiz do projeto**.

@@ -533,7 +533,7 @@ test("operator picks a session environment under Workspace", async ({ appPage, r
 
   const environment = appPage.getByTestId("session-create-environment");
   await expect(environment).toBeVisible();
-  await expect(environment).toContainText("Workspace root");
+  await expect(environment).toContainText("Project root");
 
   await environment.click();
   await expect(appPage.getByRole("option", { name: new RegExp(ready.name) })).toBeVisible();
@@ -558,7 +558,7 @@ test("operator picks a session environment under Workspace", async ({ appPage, r
   await appPage.getByTestId("session-create-mode-advanced").click();
   const reopenedEnvironment = appPage.getByTestId("session-create-environment");
   await expect(reopenedEnvironment).toBeVisible();
-  await expect(reopenedEnvironment).toContainText("Workspace root");
+  await expect(reopenedEnvironment).toContainText("Project root");
 });
 
 // E2E-009 (US-004 AC-2): starting a session materializes its chosen environment;
@@ -731,7 +731,7 @@ for (const bindingAgent of [worktreeSessionAgent, "browser-binding-replay"]) {
     }
     await appPage.screenshot({ path: testInfo.outputPath("session-bound-in-place.png") });
     await chip.click();
-    await appPage.getByRole("menuitem", { name: "Use workspace root", exact: true }).click();
+    await appPage.getByRole("menuitem", { name: "Use project root", exact: true }).click();
     await expect(chip).toHaveAttribute("data-binding", "root");
     await expectDetailsBinding(ui, null);
     await expect(headerBranch.filter({ hasText: second.branch })).toHaveCount(0);
