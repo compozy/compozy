@@ -26,7 +26,6 @@ import {
 const HOOKS_DOCS_URL = "https://compozy.com/docs/hooks";
 
 interface HooksSectionProps {
-  hasProjectHooks?: boolean;
   hooks: SettingsHookEntry[];
   catalogHooks?: HookCatalogEntry[];
   pendingHookName: string | null;
@@ -50,7 +49,6 @@ function hookMatches(row: HookDisplayRow, query: string, state: HookStateFilter)
 
 export function HooksSection({
   hooks,
-  hasProjectHooks = false,
   catalogHooks = [],
   pendingHookName,
   hookError,
@@ -64,7 +62,6 @@ export function HooksSection({
   const rows = buildHooksDisplayRows(hooks, catalogHooks, locale);
   const visible = rows.filter(row => hookMatches(row, query, stateFilter));
   const isFiltered = query.trim() !== "" || stateFilter !== "all";
-  if (hasProjectHooks && rows.length === 0 && !hookError) return null;
 
   return (
     <SettingsGroup

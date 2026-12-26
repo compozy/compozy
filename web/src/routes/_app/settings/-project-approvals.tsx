@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+import { useLocale } from "@compozy/i18n/react";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_forms";
 import * as shell from "@compozy/i18n/messages/shell_core";
@@ -7,7 +9,7 @@ import {
   SettingRow,
   SettingsGroup,
   SettingsApiError,
-  type useProjectApprovals,
+  useProjectApprovals,
 } from "@/systems/settings";
 
 function kindLabel(kind: string, locale: Locale) {
@@ -37,15 +39,19 @@ function keyedDetails(details: readonly { field: string; value: string }[]) {
   });
 }
 
-export function renderProjectApprovals(
-  review: ReturnType<typeof useProjectApprovals>,
-  locale: Locale,
-  openAll?: () => void
-) {
+export function ProjectApprovals({
+  openAll,
+  fallback = null,
+}: {
+  openAll?: () => void;
+  fallback?: ReactNode;
+}) {
+  const review = useProjectApprovals();
+  const locale = useLocale();
   const { project, profile, data, error, isLoading, pending, failure } = review;
-  if (!project) return null;
+  if (!project) return fallback;
   const items = (data ?? []).filter(item => !openAll || item.kind === "hook");
-  if (openAll && !isLoading && !error && !failure && items.length === 0) return null;
+  if (openAll && !isLoading && !error && !failure && items.length === 0) return fallback;
   const changed =
     failure instanceof SettingsApiError && failure.code === "project_declaration_changed";
   return (
